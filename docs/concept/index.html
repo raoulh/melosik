@@ -1,0 +1,904 @@
+<title>Calaos Squeeze</title>
+<meta name="claude:search" content="Fiche de concept d'un radio-réveil réseau qui succède à la Squeezebox Radio, client de Lyrion Music Server. Elle compare les processeurs, propose la chaîne audio et l'alimentation sur batterie, montre trois boîtiers cotés à imprimer en 3D et les écrans de l'interface tactile carrée. Elle se termine par les spécifications, la pile logicielle, le budget du prototype et les points à trancher.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: fiche de concept industriel. Une colonne de lecture, les planches (face + profil cotés) et les écrans en pleine largeur. */
+:root {
+  --bg: #e9edf1;
+  --surface: #f6f8fa;
+  --ink: #17212b;
+  --muted: #566573;
+  --line: #c5ced7;
+  --accent: #b5640f;
+  --blue: #2a6492;
+  --case: #fcfcfb;
+  --case-stroke: #2c3742;
+  --part: #dfe4e9;
+  --grille: #6d7a87;
+  --screen: #0b0e12;
+  --glow: #ffb24a;
+  --screen-fg: #eef1f4;
+  --screen-dim: #8b96a3;
+  --display: "Archivo", "Arial Narrow", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10151b; --surface: #171e26; --ink: #e5e9ee; --muted: #93a0ad; --line: #2b3540;
+    --accent: #f0a040; --blue: #7fb4dc; --case: #2a313a; --case-stroke: #77838f; --part: #3a434e; --grille: #8b97a4;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10151b; --surface: #171e26; --ink: #e5e9ee; --muted: #93a0ad; --line: #2b3540;
+  --accent: #f0a040; --blue: #7fb4dc; --case: #2a313a; --case-stroke: #77838f; --part: #3a434e; --grille: #8b97a4;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--ink);
+  font: 400 16px/1.6 var(--body);
+  padding-block: 2.5rem 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.page { max-width: 1040px; margin-inline: auto; display: flex; flex-direction: column; gap: 3.5rem; }
+.prose { max-width: 66ch; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); font-weight: 800; font-stretch: 112%; line-height: 1.02; letter-spacing: -0.01em; }
+h2 { font-size: 1.6rem; font-weight: 700; font-stretch: 108%; line-height: 1.15; }
+h3 { font-size: 1.15rem; font-weight: 700; }
+p { margin: 0; }
+.eyebrow { font: 500 0.75rem/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+header { display: flex; flex-direction: column; gap: 1rem; }
+.lede { font-size: 1.15rem; color: var(--muted); max-width: 60ch; }
+section { display: flex; flex-direction: column; gap: 1.25rem; }
+.stack { display: flex; flex-direction: column; gap: 0.75rem; }
+
+.verdict { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1.5rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 1.5rem 2.5rem; }
+.verdict .pick { font: 700 1.9rem/1.1 var(--display); font-stretch: 108%; }
+.verdict .pick small { display: block; font: 500 0.8rem/1.5 var(--mono); color: var(--accent); margin-top: 0.5rem; }
+.verdict ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.4rem; }
+@media (max-width: 700px) { .verdict { grid-template-columns: minmax(0, 1fr); } }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: 0.6rem 0.9rem 0.6rem 0; border-bottom: 1px solid var(--line); }
+thead th { font: 600 0.75rem/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid var(--ink); }
+tbody th { font-weight: 600; white-space: nowrap; }
+.cmp { min-width: 860px; }
+.cmp .best { color: var(--accent); font-weight: 600; }
+td.num { text-align: right; font-family: var(--mono); white-space: nowrap; padding-right: 0; }
+thead th.num { text-align: right; padding-right: 0; }
+tfoot td { font-weight: 600; border-bottom: 0; border-top: 2px solid var(--ink); }
+
+.concept { display: flex; flex-direction: column; gap: 1rem; padding-top: 1.5rem; border-top: 2px solid var(--ink); }
+.concept-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.25rem; }
+.concept-head .size { font: 500 0.85rem/1 var(--mono); color: var(--blue); }
+.plate { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.plate svg { display: block; width: 100%; min-width: 620px; height: auto; }
+.concept-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem 2.5rem; }
+@media (max-width: 700px) { .concept-body { grid-template-columns: minmax(0, 1fr); } }
+ol.keys { margin: 0; padding: 0; list-style: none; counter-reset: k; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; }
+ol.keys li { counter-increment: k; display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: 0.5rem; }
+ol.keys li::before { content: counter(k); font: 600 0.7rem/1.5rem var(--mono); text-align: center; background: var(--ink); color: var(--bg); border-radius: 50%; width: 1.5rem; height: 1.5rem; }
+
+svg text { font-family: var(--mono); }
+.case { fill: var(--case); stroke: var(--case-stroke); stroke-width: 1.6; }
+.part { fill: var(--part); stroke: var(--case-stroke); stroke-width: 1.2; }
+.glass { fill: var(--screen); }
+.glassline { stroke: var(--screen); stroke-width: 6; stroke-linecap: round; fill: none; }
+.hid { fill: none; stroke: var(--grille); stroke-width: 1.1; stroke-dasharray: 4 3; }
+.ring { fill: none; stroke: var(--case-stroke); stroke-width: 1.2; }
+.dot { fill: var(--grille); }
+.fab { stroke: var(--grille); stroke-width: 0.8; fill: none; }
+.dim { stroke: var(--blue); stroke-width: 1; fill: none; }
+.dimt { fill: var(--blue); font-size: 11px; font-weight: 500; text-anchor: middle; }
+.view { fill: var(--muted); font-size: 10px; font-weight: 500; letter-spacing: 0.14em; }
+.key circle { fill: var(--ink); }
+.key text { fill: var(--bg); font-size: 10px; font-weight: 600; text-anchor: middle; }
+.glow { fill: var(--glow); }
+.sfg { fill: var(--screen-fg); }
+.sdim { fill: var(--screen-dim); }
+.sbar { fill: var(--screen-dim); opacity: 0.4; }
+.clock { font-family: var(--display); font-weight: 700; }
+
+.flow { margin: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.flow svg { color: var(--ink); }
+.flow .bx { fill: var(--bg); stroke: currentColor; stroke-width: 1.3; }
+.flow .bx.hot { stroke: var(--accent); stroke-width: 2; }
+.flow .wire { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.flow .wire.hot { stroke: var(--accent); stroke-width: 2; }
+.flow .head { fill: currentColor; }
+.flow .head.hot { fill: var(--accent); }
+.flow .t { fill: currentColor; font-size: 13px; font-weight: 600; text-anchor: middle; }
+.flow .s { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+.flow .lbl { fill: currentColor; font-size: 11.5px; }
+.flow .lbl.hot { fill: var(--accent); font-weight: 600; }
+.flow figcaption { font-size: 0.88rem; color: var(--muted); max-width: 70ch; }
+
+.screens { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem 1.25rem; }
+.screens.trio { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 780px; }
+@media (max-width: 820px) { .screens { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .screens { grid-template-columns: repeat(2, minmax(0, 1fr)); } .screens.trio { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 0.6rem; } }
+.screens figure { margin: 0; display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+.bezel { background: var(--screen); padding: 6px; border-radius: 14px; }
+.bezel img { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: 8px; }
+.screens figcaption { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.86rem; line-height: 1.45; }
+.screens figcaption b { font-family: var(--display); font-size: 0.98rem; font-weight: 700; }
+.screens figcaption span { color: var(--muted); }
+
+.layers { display: flex; flex-direction: column; gap: 2px; }
+.layer { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 1rem; padding: 0.8rem 1rem; background: var(--surface); border-left: 3px solid var(--line); }
+.layer:first-child { border-left-color: var(--accent); }
+.layer b { font: 600 0.78rem/1.6 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.layer span { font-size: 0.95rem; }
+@media (max-width: 560px) { .layer { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; } }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 2rem 3rem; }
+.note { font-size: 0.88rem; color: var(--muted); }
+.plan .wall { fill: var(--part); stroke: var(--case-stroke); stroke-width: 1.2; }
+.plan .void { fill: var(--surface); }
+.plan .air { fill: var(--blue); fill-opacity: 0.08; }
+.plan .pcb { fill: var(--part); stroke: var(--case-stroke); stroke-width: 1; }
+.plan .pcb.lowered { fill-opacity: 0.55; }
+.plan .shelf { fill: var(--case); stroke: var(--case-stroke); stroke-width: 1; }
+.plan .spacer { fill: var(--grille); }
+.plan .cell { fill: none; stroke: var(--accent); stroke-width: 1.2; }
+.plan .flex { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.plan .flex.dash { stroke-dasharray: 5 3; }
+.plan .lead { fill: none; stroke: var(--muted); stroke-width: 0.8; }
+.plan .tip { fill: var(--muted); }
+.plan .lab { fill: currentColor; font-size: 12px; }
+.plan .xz { fill: var(--accent); fill-opacity: 0.28; }
+.plan .grille { fill: none; stroke: var(--grille); stroke-width: 2.5; stroke-dasharray: 2 2.5; }
+.plan .above { fill: none; stroke: currentColor; stroke-width: 1; stroke-dasharray: 1.5 2.5; }
+.plan .air-t { fill: var(--blue); font-weight: 600; }
+code { font: 500 0.88em var(--mono); }
+ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.4rem; }
+</style>
+
+<div class="page">
+
+<header>
+  <span class="eyebrow">Concept · successeur de la Squeezebox Radio</span>
+  <h1>Calaos Squeeze</h1>
+  <p class="lede">Un radio-réveil réseau pour Lyrion Music Server, construit avec des modules du commerce, un écran tactile, un vrai haut-parleur et un boîtier imprimé en 3D.</p>
+</header>
+
+<section>
+  <h2>Quel CPU</h2>
+  <div class="verdict">
+    <div>
+      <span class="eyebrow">Recommandation</span>
+      <p class="pick">Linux sur Rockchip Cortex-A7, UI en Slint<small>Prototype : Luckfox Pico Ultra W (RV1106G3) · Cible : Luckfox Lyra Ultra W (RK3506B)</small></p>
+    </div>
+    <ul>
+      <li>Squeezelite upstream tourne tel quel sous Linux : tous les codecs, lecture synchronisée, gapless. Aucun portage.</li>
+      <li>Ces puces embarquent leur RAM DDR3 (256 ou 512 Mo), donc elles échappent à la hausse des prix mémoire qui a touché les Raspberry Pi.</li>
+      <li>Aucune n'a de GPU 3D. L'UI est rendue par le CPU, ce qui impose une interface sobre (pas de flou, peu de transparence) et une mesure sur la carte avant de s'engager.</li>
+      <li>Slint garde la porte ouverte : la même UI tourne en rendu logiciel sur RV1106 et RK3506, et en rendu GPU sur un RK3566 si la fluidité ne suffit pas.</li>
+      <li>Les deux cartes Luckfox Ultra ont le même format, 8 Go d'eMMC, l'Ethernet 100 Mb et un module PoE 5 V optionnel.</li>
+    </ul>
+  </div>
+
+  <div class="scroll">
+    <table class="cmp">
+      <thead>
+        <tr><th></th><th>ESP32-P4</th><th>RV1106G3<br>Pico Ultra W</th><th>RK3506B<br>Lyra Ultra W</th><th>RK3566<br>module avec GPU</th></tr>
+      </thead>
+      <tbody>
+        <tr><th>CPU</th><td>2 cœurs RISC-V 400 MHz</td><td>1 cœur A7 1,2 GHz</td><td class="best">3 cœurs A7 1,2 GHz</td><td class="best">4 cœurs A55 1,6 GHz</td></tr>
+        <tr><th>RAM</th><td>32 Mo PSRAM</td><td>256 Mo intégrés</td><td>512 Mo</td><td>1 à 8 Go LPDDR4</td></tr>
+        <tr><th>Rendu de l'UI</th><td>logiciel, bridé par la PSRAM</td><td>logiciel, partagé avec l'audio</td><td>logiciel, un cœur dédié</td><td class="best">GPU Mali-G52, 60 i/s</td></tr>
+        <tr><th>Écran</th><td>DSI</td><td>RGB parallèle, 4″ 720×720</td><td class="best">DSI 2 voies, jusqu'à 1280×800</td><td class="best">DSI</td></tr>
+        <tr><th>Lecteur LMS</th><td>squeezelite-esp32 à porter</td><td class="best">squeezelite upstream</td><td class="best">squeezelite upstream</td><td class="best">squeezelite upstream</td></tr>
+        <tr><th>Réseau</th><td>100 Mb, Wi-Fi 6 par C6</td><td>100 Mb, Wi-Fi 6 2,4 GHz</td><td>100 Mb, Wi-Fi 6 2,4 GHz</td><td>gigabit, Wi-Fi selon carte</td></tr>
+        <tr><th>PoE</th><td>selon carte</td><td class="best">module optionnel</td><td class="best">module optionnel</td><td>selon carte</td></tr>
+        <tr><th>Démarrage</th><td class="best">1 à 2 s</td><td>2 à 5 s</td><td>3 à 5 s</td><td>4 à 7 s</td></tr>
+        <tr><th>Conso au repos</th><td class="best">moins de 1 W</td><td class="best">moins de 1 W</td><td>environ 1 W</td><td>1,5 à 2,5 W</td></tr>
+        <tr><th>Noyau</th><td>ESP-IDF</td><td>BSP Rockchip 5.10</td><td>BSP Rockchip 6.1</td><td class="best">mainline</td></tr>
+        <tr><th>Statut</th><td>écarté</td><td class="best">prototype, carte en main</td><td class="best">cible probable</td><td>repli si la fluidité manque</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="stack prose">
+    <p><b>Slint sur ESP32-P4 ne règle pas la fluidité.</b> Slint y fait un rendu logiciel, comme LVGL, et le goulot est le même : pousser 518 000 pixels par image dans de la PSRAM. LVGL sait au moins utiliser l'accélérateur PPA du P4. Changer de toolkit sans changer de puce donnera au mieux le même résultat sur un swipe plein écran.</p>
+    <p><b>Le RV1106G3 est un bon prototype et une cible incertaine.</b> Son cœur unique rend l'UI et décode l'audio en même temps, et il n'a pas de sortie DSI, ce qui exclut l'écran bandeau du concept B. Le RK3506B corrige ces deux points pour un prix voisin.</p>
+    <p class="note">Démarrage, consommation et fluidité sont des estimations. Aucun benchmark public de Slint sur ces puces n'existe : la première étape est de mesurer un swipe de page et un défilement de liste en 720×720 sur la Pico Ultra.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Audio et alimentation</h2>
+  <div class="verdict">
+    <div>
+      <span class="eyebrow">Proposition</span>
+      <p class="pick">HiFiBerry Amp4 sur une batterie 3S<small>Ampli : HiFiBerry Amp4 (Audiophonics) · HP : Dayton Audio RS100-4 (Audiophonics) · Batterie : UPS Module 3S (Waveshare ou LAFVIN)</small></p>
+    </div>
+    <ul>
+      <li>Une seule carte reçoit l'I2S du Luckfox et attaque le haut-parleur : DAC, ampli classe D et DSP sont dans la même puce TI TAS5756M. Environ sept fils suffisent : I2S, I2C, 3,3 V et masse.</li>
+      <li>La tension fixe la puissance. À 5 V, aucun ampli sans élévateur ne dépasse environ 3 W sous 4 Ω (P = V²/2R). À 12 V, l'Amp4 donne 14 W par canal sous 4 Ω.</li>
+      <li>Trois cellules 18650 en série fournissent les deux rails : 9 à 12,6 V pour l'ampli, 5 V régulés pour le Luckfox et l'écran. Le module passe sur batterie sans coupure et donne la charge restante par I2C.</li>
+      <li>En contrepartie, le module PoE Luckfox, limité à 5 V et 12,5 W, ne peut pas alimenter l'ampli. Le PoE reste possible dans une version sans batterie.</li>
+    </ul>
+  </div>
+
+  <figure class="flow">
+    <div class="plate scroll">
+      <svg viewBox="0 0 820 284" role="img" aria-label="Le bloc secteur 12,6 V charge le module batterie 3S. Le module sort 5 V régulés vers le Luckfox et l'écran, et 9 à 12,6 V vers l'ampli HiFiBerry Amp4. Le Luckfox envoie l'I2S et l'I2C à l'ampli, qui attaque le haut-parleur 4 ohms.">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ahh" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path class="head hot" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+
+        <rect class="bx" x="20" y="118" width="150" height="60" rx="6"/>
+        <text class="t" x="95" y="144">Bloc secteur</text>
+        <text class="s" x="95" y="163">12,6 V · 2 A</text>
+
+        <rect class="bx" x="230" y="104" width="180" height="88" rx="6"/>
+        <text class="t" x="320" y="134">UPS Module 3S</text>
+        <text class="s" x="320" y="154">3 × 18650 en série</text>
+        <text class="s" x="320" y="171">jauge I2C</text>
+
+        <rect class="bx" x="500" y="24" width="180" height="64" rx="6"/>
+        <text class="t" x="590" y="51">Luckfox Ultra W</text>
+        <text class="s" x="590" y="71">écran 720×720 tactile</text>
+
+        <rect class="bx hot" x="500" y="200" width="180" height="64" rx="6"/>
+        <text class="t" x="590" y="227">HiFiBerry Amp4</text>
+        <text class="s" x="590" y="247">TAS5756M · DAC + ampli</text>
+
+        <rect class="bx" x="720" y="200" width="90" height="64" rx="6"/>
+        <text class="t" x="765" y="227">HP 4 Ω</text>
+        <text class="s" x="765" y="247">RS100-4</text>
+
+        <path class="wire" d="M170,148 H224" marker-end="url(#ah)"/>
+        <text class="lbl" x="176" y="140">charge</text>
+
+        <path class="wire" d="M410,132 H450 V56 H494" marker-end="url(#ah)"/>
+        <text class="lbl" x="456" y="106">5 V régulé</text>
+
+        <path class="wire hot" d="M410,170 H450 V232 H494" marker-end="url(#ahh)"/>
+        <text class="lbl hot" x="456" y="190">9 à 12,6 V</text>
+
+        <path class="wire" d="M590,88 V194" marker-end="url(#ah)"/>
+        <text class="lbl" x="598" y="146">I2S + I2C</text>
+
+        <path class="wire" d="M680,232 H714" marker-end="url(#ah)"/>
+      </svg>
+    </div>
+    <figcaption>Deux rails sortent de la batterie : 9 à 12,6 V pour l'ampli, 5 V régulés pour la carte et l'écran. Le Luckfox ne fournit à l'ampli que le signal I2S et la commande I2C.</figcaption>
+  </figure>
+
+  <div class="scroll">
+    <table class="cmp">
+      <thead>
+        <tr><th></th><th>HiFiBerry Amp4</th><th>Louder Raspberry HAT</th><th>Innomaker HiFi AMP Pro</th><th>DAC ES9038Q2M<br>+ Wondom TPA3110</th><th>MAX98357A</th></tr>
+      </thead>
+      <tbody>
+        <tr><th>Où</th><td class="best">Audiophonics</td><td>Tindie, Elecrow (Sonocotta)</td><td>Innomaker</td><td class="best">Audiophonics</td><td>Adafruit et revendeurs</td></tr>
+        <tr><th>Puce</th><td>TI TAS5756M : DAC, ampli, DSP</td><td>TI TAS5805M : DAC, ampli, DSP</td><td>Infineon MA12070P : DAC, ampli, limiteur</td><td>DAC ESS, puis ampli analogique</td><td>DAC et ampli mono</td></tr>
+        <tr><th>Liaison</th><td class="best">I2S + I2C, une carte</td><td class="best">I2S + I2C, une carte</td><td class="best">I2S + I2C, une carte</td><td>I2S, puis analogique entre deux cartes</td><td class="best">I2S seul, une carte</td></tr>
+        <tr><th>Puissance</th><td>14 W par canal sous 4 Ω à 12 V</td><td>25 W annoncés</td><td>environ 18 W par canal sous 4 Ω à 12 V (calcul)</td><td>2 × 15 W sous 8 Ω</td><td>3,2 W sous 4 Ω à 5 V</td></tr>
+        <tr><th>Alimentation</th><td>12 à 24 V, 12 à 20 V conseillés en 4 Ω</td><td>jusqu'à 28 V</td><td class="best">9 à 24 V, couvre la batterie 3S</td><td>8 V et plus pour l'ampli</td><td class="best">5 V, compatible PoE Luckfox</td></tr>
+        <tr><th>Égalisation</th><td class="best">DSP intégré</td><td class="best">DSP intégré, réglages issus de l'outil PPC3 de TI</td><td>logicielle seulement</td><td>logicielle seulement</td><td>logicielle seulement</td></tr>
+        <tr><th>Pilote Linux</th><td class="best">celui du HiFiBerry DAC+ (pcm512x)</td><td class="best">tas5805m, dans le noyau depuis 2022</td><td>ma120x0p, noyau Raspberry Pi seulement : à porter</td><td>à vérifier pour le module DAC</td><td class="best">max98357a, dans le noyau</td></tr>
+        <tr><th>Prix</th><td>84,90 € chez Audiophonics</td><td class="best">environ 20 $</td><td>39 à 42 $</td><td>16,90 € l'ampli, plus le DAC</td><td class="best">5 à 10 €</td></tr>
+        <tr><th>Statut</th><td class="best">proposé</td><td>alternative moins chère</td><td>alternative, dès 9 V</td><td>écarté</td><td>repli si le PoE prime</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="stack prose">
+    <p><b>Pourquoi l'Amp4.</b> C'est la seule carte d'Audiophonics qui fait tout depuis l'I2S, et son pilote est celui, éprouvé, du HiFiBerry DAC+. La Louder Raspberry HAT de Sonocotta fait la même chose pour un tiers du prix, avec des schémas publiés, mais elle s'achète hors de France. Son TAS5805M est aussi la puce à reprendre si une carte porteuse sur mesure voit le jour.</p>
+    <p><b>Innomaker HiFi AMP Pro.</b> Elle se câble comme l'Amp4 pour environ 40&nbsp;$ au lieu de 85&nbsp;€, et sa plage d'entrée commence à 9 V : elle couvre la batterie 3S jusqu'à 3 V par cellule, ce que l'Amp4, donnée pour 12 V minimum, ne garantit pas. En contrepartie, son pilote n'existe que dans le noyau Raspberry Pi et doit être porté, elle plafonne à 48 kHz, ce qui oblige squeezelite à rééchantillonner le 44,1 kHz, et Innomaker la dit sensible aux surtensions et aux branchements à chaud. Câblée en permanence derrière le module batterie, elle n'est jamais branchée à chaud. Sa page produit annonce 40 W crête sur l'alimentation 5 V du Pi : la phrase vient de la carte Infineon d'origine et ne vaut pas pour elle.</p>
+    <p><b>Pour une version PoE.</b> La carte Infineon KIT_40W_AMP_HAT_ZW, dont l'AMP Pro est dérivée, embarque un élévateur de 5 V à 20 V. Elle tourne sur le même 5 V que la carte, 2,5 A au minimum d'après sa notice, et donne 7 W par canal en continu et 20 W en crête sous 4 Ω, contre 3 W pour le MAX98357A. Le module PoE Luckfox fournit tout juste ces 2,5 A pour la carte, l'écran et l'ampli ensemble : il faudrait brider le limiteur de la puce pour que les crêtes ne fassent pas chuter le 5 V. DigiKey l'affiche sans stock, autour de 33&nbsp;$.</p>
+    <p><b>Ce qui est écarté chez Audiophonics.</b> Le couple DAC ES9038Q2M et ampli Wondom TPA3110 demande deux cartes, une liaison analogique et une égalisation logicielle. Les cartes Wondom JAB (DSP ADAU1701 et Bluetooth) prennent une entrée analogique et 12 à 26 V : elles sont trop grosses et font double emploi.</p>
+    <p><b>Haut-parleur.</b> Dayton Audio RS100-4 chez Audiophonics : Ø 10 cm, 4 Ω, 87 dB, 80 Hz à 20 kHz, 47,90 €. Le ND91-4 prévu d'abord n'est plus en stock. Le RS100-4 monte jusqu'à 20 kHz, ce qui compte pour un seul large bande. Le TCP115-4, moins cher, s'arrête à 5 kHz et ne servirait que dans un 2 voies.</p>
+    <p><b>Radiateur passif.</b> Dayton DMA105-PR chez Audiophonics, 12,90 €, en derniers exemplaires. Sa surface de 54 cm² et sa course donnent 49 cm³ de volume déplacé, plus de trois fois celui du RS100-4, et sa masse se règle. Dans la chambre d'environ 1,1 L du boîtier A, l'accord tombe vers 70 Hz d'après un calcul simple, à confirmer en simulation. En clos, sans radiateur, la coupure remonterait vers 130 Hz.</p>
+    <p class="note">Prix relevés en décembre 2026, L'Amp4 coûte 84,90 € chez Audiophonics, contre 64,90 $ chez HiFiBerry. Le prix de l'AMP Pro est celui du site Innomaker, hors port. Aucune de ces cartes n'a été essayée sur un Luckfox.</p>
+  </div>
+</section>
+
+<section>
+  <div class="stack prose">
+    <h2>Trois boîtiers</h2>
+    <p>Les trois partagent la même électronique. Seuls changent l'écran, le nombre de haut-parleurs et la forme. Chaque pièce tient sur un plateau de 256 mm.</p>
+  </div>
+
+  <!-- ================= CONCEPT A ================= -->
+  <article class="concept">
+    <div class="concept-head">
+      <h3>A · Chevet</h3>
+      <span class="size">210 × 120 × 125 mm · mono · écran 4″ carré</span>
+    </div>
+    <!-- plan-a:vue:debut -->
+    <div class="plate scroll">
+      <svg viewBox="0 0 880 372" role="img" aria-label="Boîtier A : vue de face avec le haut-parleur de 10 cm à gauche, l'écran carré à droite et les commandes groupées sur le dessus côté écran ; vue de profil de 125 mm de profondeur avec le radiateur passif à l'arrière et le tiroir électronique.">
+      <defs><pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.15" class="dot"/></pattern><pattern id="fabric" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0,5 L5,0" class="fab"/></pattern><linearGradient id="art" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2d5d8a"/><stop offset="0.55" stop-color="#7a4a7e"/><stop offset="1" stop-color="#ffb24a"/></linearGradient></defs>
+      <text class="view" x="40" y="28">FACE</text>
+      <text class="view" x="570" y="28">PROFIL</text>
+      <rect class="part" x="355" y="35.4" width="70" height="38.6" rx="4"/>
+      <rect class="part" x="276" y="58" width="116" height="16" rx="3"/>
+      <rect class="part" x="414.5" y="64" width="19" height="10" rx="2"/>
+      <rect class="part" x="60" y="308" width="40" height="9" rx="2"/>
+      <rect class="part" x="400" y="308" width="40" height="9" rx="2"/>
+      <rect class="case" x="40" y="70" width="420" height="240" rx="30"/>
+      <circle cx="152" cy="186" r="100" fill="url(#dots)"/>
+      <circle class="ring" cx="152" cy="186" r="102"/>
+      <rect class="glass" x="285" y="112" width="148" height="148" rx="8"/>
+      <text class="sdim" font-size="9" x="359" y="146" text-anchor="middle">LUN 30 NOV</text>
+      <text class="glow clock" font-size="46" x="359" y="204" text-anchor="middle">22:41</text>
+      <text class="sfg" font-size="9" x="359" y="232" text-anchor="middle">Réveil 06:45 · FIP</text>
+      <rect class="sbar" x="329" y="242" width="60" height="3" rx="1.5"/>
+      <circle class="glass" cx="440" cy="90" r="2.2"/>
+      <path class="dim" d="M40,342 H460 M40,337 V347 M460,337 V347"/><text class="dimt" x="250" y="358">210 mm</text>
+      <path class="dim" d="M20,70 V310 M15,70 H25 M15,310 H25"/><text class="dimt" x="12" y="190" transform="rotate(-90 12 190)">120</text>
+      <g class="key" transform="translate(314,44)"><circle r="9"/><text y="3.5">1</text></g>
+      <g class="key" transform="translate(445.5,58)"><circle r="9"/><text y="3.5">2</text></g>
+      <g class="key" transform="translate(390,22.4)"><circle r="9"/><text y="3.5">3</text></g>
+      <g class="key" transform="translate(425,276)"><circle r="9"/><text y="3.5">4</text></g>
+      <g class="key" transform="translate(64,98)"><circle r="9"/><text y="3.5">5</text></g>
+      <rect class="part" x="626" y="58" width="36" height="16" rx="3"/>
+      <rect class="part" x="719" y="35.4" width="70" height="38.6" rx="4"/>
+      <rect class="part" x="578" y="308" width="32" height="9" rx="2"/>
+      <rect class="part" x="770" y="308" width="32" height="9" rx="2"/>
+      <polygon class="case" points="570,310 820,310 820,70 608,70"/>
+      <path class="glassline" d="M578.9,269 L605.2,103"/>
+      <rect class="hid" x="624" y="249.8" width="186" height="54.2" rx="3"/>
+      <rect class="hid" x="638" y="125.5" width="176" height="112.5" rx="3"/>
+      <rect class="part" x="820" y="86" width="6" height="208" rx="1"/>
+      <rect class="hid" x="780" y="92" width="40" height="196"/>
+      <rect class="part" x="820" y="122" width="3" height="34"/>
+      <rect class="part" x="820" y="246" width="8" height="32" rx="1"/>
+      <path class="dim" d="M570,342 H820 M570,337 V347 M820,337 V347"/><text class="dimt" x="695" y="358">125 mm</text>
+      <text class="dimt" x="562" y="190">9°</text>
+      <g class="key" transform="translate(840,110)"><circle r="9"/><text y="3.5">6</text></g>
+      <g class="key" transform="translate(710,274)"><circle r="9"/><text y="3.5">7</text></g>
+      <g class="key" transform="translate(840,250)"><circle r="9"/><text y="3.5">8</text></g>
+      <g class="key" transform="translate(726,182)"><circle r="9"/><text y="3.5">9</text></g>
+      </svg>
+    </div>
+    <!-- plan-a:vue:fin -->
+    <div class="concept-body">
+      <ol class="keys">
+        <li>Barre snooze sur le dessus, articulée sur son bord arrière, trouvable les yeux fermés</li>
+        <li>Bouton veille, capuchon Ø9,5 sur bouton tactile</li>
+        <li>Molette volume à 24 crans, bouton alu Ø35, clic pour pause</li>
+        <li>Écran 4″ 720×720 tactile capacitif, capteur de lumière au-dessus</li>
+        <li>Haut-parleur 4″ large bande Dayton RS100-4 derrière une grille imprimée</li>
+        <li>Radiateur passif Dayton DMA105-PR sur le fond de la chambre</li>
+        <li>Module UPS et 3×18650 au plancher, côté électronique</li>
+        <li>Jack 12,6 V, interrupteur, RJ45 et USB-A sur la plaque arrière</li>
+        <li>Tiroir électronique : ampli et Luckfox sur deux plateaux, amovible par l'arrière</li>
+      </ol>
+      <p>La disposition de la Radio d'origine, haut-parleur à gauche et écran à droite, avec une façade inclinée de 9° pour être lue depuis l'oreiller. La chambre fait environ 1,1 L net avec son radiateur passif. La profondeur passe de 100 à 125 mm pour loger le radiateur derrière le haut-parleur ; sans lui, elle reviendrait à 100 mm, en clos d'environ 0,8 L. C'est le plus simple à imprimer et à accorder, donc le meilleur candidat pour un premier prototype.</p>
+    </div>
+    <!-- plan-a:implantation:debut -->
+    <div class="stack prose">
+      <h3>Implantation</h3>
+      <p>Une cloison sépare deux compartiments. À gauche, la chambre close : le haut-parleur se visse en façade, le radiateur passif sur le fond, et seuls les deux fils du haut-parleur la traversent. À droite, l'écran contre la façade et, derrière lui, un tiroir imprimé à trois étages qui sort par l'arrière avec sa plaque : le module UPS au plancher, l'ampli au milieu, le Luckfox en haut, son RJ45 au ras de la plaque.</p>
+    </div>
+    <!-- plan-a:coupes:debut -->
+    <figure class="flow plan">
+      <div class="plate scroll">
+        <svg viewBox="0 0 1000 386" role="img" aria-label="Deux coupes de profil du boîtier A. Côté électronique : écran contre la façade, module UPS au plancher, ampli puis Luckfox sur deux plateaux du tiroir, commandes sous le dessus. Côté chambre : haut-parleur en façade, radiateur passif à l'arrière, avec environ 5 mm entre l'aimant et l'écrou du radiateur en fin de course.">
+        <text class="view" x="135" y="22">COUPE PAR L'ÉLECTRONIQUE (X = 160)</text>
+        <text class="view" x="615" y="22">COUPE PAR LA CHAMBRE (X = 56)</text>
+        <g transform="translate(0,14)">
+        <polygon class="wall" points="135,290 385,290 385,50 173,50"/><polygon class="void" points="142,284 379,284 379,56 178.1,56"/>
+        <polygon class="void" points="142.1,238.9 165.2,92.8 173.1,94 150,240.2"/>
+        <polygon class="glass" points="147.4,249.9 173.7,84 185.6,85.8 159.3,251.8"/>
+        <polygon class="pcb" points="161.8,236 168.4,194.5 176.3,195.7 169.7,237.2"/>
+        <path class="flex" d="M153.4,250.8 Q155.4,269.3 163.8,236.3"/>
+        <path class="flex dash" d="M178.2,196.1 L197.7,122 L255,122 L311,129"/>
+        <rect class="pcb" x="195" y="276" width="6" height="8"/>
+        <rect class="pcb" x="363" y="276" width="6" height="8"/>
+        <rect class="pcb" x="189" y="272.8" width="186" height="3.2"/>
+        <rect class="part" x="203" y="229.8" width="155.6" height="43"/>
+        <rect class="cell" x="213" y="232.8" width="134" height="37" rx="4"/>
+        <rect class="pcb" x="361" y="259.8" width="12" height="13"/>
+        <rect class="shelf" x="203" y="212" width="176" height="6"/>
+        <rect class="shelf" x="267" y="144" width="112" height="6"/>
+        <rect class="shelf" x="373" y="144" width="6" height="140"/>
+        <rect class="spacer" x="247" y="188" width="6" height="24"/>
+        <rect class="spacer" x="363" y="188" width="6" height="24"/>
+        <rect class="pcb" x="243" y="185.2" width="130" height="2.8"/>
+        <rect class="part" x="251" y="188" width="114" height="14"/>
+        <rect class="part" x="296" y="157.5" width="62.4" height="27.7"/>
+        <rect class="part" x="278" y="163.2" width="18" height="22"/>
+        <rect class="spacer" x="277" y="137" width="6" height="7"/>
+        <rect class="spacer" x="367" y="137" width="6" height="7"/>
+        <rect class="pcb" x="275" y="133.8" width="100" height="3.2"/>
+        <rect class="part" x="335.8" y="107" width="42.7" height="26.8"/>
+        <rect class="part" x="283" y="125.6" width="50" height="8.2"/>
+        <rect class="void" x="378" y="102" width="8" height="34"/>
+        <rect class="part" x="191" y="38" width="36" height="12" rx="2"/>
+        <rect class="pcb" x="195" y="72.8" width="28" height="3.2"/>
+        <rect class="part" x="201" y="57.8" width="16" height="15"/>
+        <rect class="hid" x="305.6" y="54" width="26.8" height="13"/>
+        <rect class="hid" x="313" y="67" width="12" height="7.4"/>
+        <rect class="part" x="284" y="15.4" width="70" height="32.6" rx="3"/>
+        <circle class="ring" cx="227" cy="47" r="2.6"/>
+        <path class="dim" d="M135,312 H385 M135,307 V317 M385,307 V317"/><text class="dimt" x="260" y="328">125</text>
+        <path class="dim" d="M109,50 V290 M104,50 H114 M104,290 H114"/><text class="dimt" x="101" y="170" transform="rotate(-90 101 170)">120</text>
+        <text class="dimt" x="391" y="216" text-anchor="start">39</text>
+        <text class="dimt" x="391" y="148" text-anchor="start">73</text>
+        <path class="lead" d="M175.9,108.6 L118,120"/><circle class="tip" cx="175.9" cy="108.6" r="1.8"/><text class="lab" x="114" y="124" text-anchor="end">Écran 84 × 84</text>
+        <path class="lead" d="M168.9,216.9 L118,228"/><circle class="tip" cx="168.9" cy="216.9" r="1.8"/><text class="lab" x="114" y="232" text-anchor="end">Adaptateur</text>
+        <path class="lead" d="M154.1,259.1 L118,262"/><circle class="tip" cx="154.1" cy="259.1" r="1.8"/><text class="lab" x="114" y="266" text-anchor="end">Nappe repliée</text>
+        <path class="lead" d="M197.7,110 L118,92"/><circle class="tip" cx="197.7" cy="110" r="1.8"/><text class="lab" x="114" y="96" text-anchor="end">Nappe 40 br.</text>
+        <path class="lead" d="M207,44 L118,36"/><circle class="tip" cx="207" cy="44" r="1.8"/><text class="lab" x="114" y="40" text-anchor="end">Barre snooze</text>
+        <path class="lead" d="M339,34 L417,34"/><circle class="tip" cx="339" cy="34" r="1.8"/><text class="lab" x="421" y="38" text-anchor="start">Bouton Ø35</text>
+        <path class="lead" d="M325,60 L417,58"/><circle class="tip" cx="325" cy="60" r="1.8"/><text class="lab" x="421" y="62" text-anchor="start">Encodeur PEC11R</text>
+        <path class="lead" d="M359,113 L417,92"/><circle class="tip" cx="359" cy="113" r="1.8"/><text class="lab" x="421" y="96" text-anchor="start">RJ45 à l'arrière</text>
+        <path class="lead" d="M315,135 L417,116"/><circle class="tip" cx="315" cy="135" r="1.8"/><text class="lab" x="421" y="120" text-anchor="start">Luckfox Pico Ultra W</text>
+        <path class="lead" d="M323,161.5 L417,160"/><circle class="tip" cx="323" cy="161.5" r="1.8"/><text class="lab" x="421" y="164" text-anchor="start">Amp4, entretoises 12</text>
+        <path class="lead" d="M355,214 L417,186"/><circle class="tip" cx="355" cy="214" r="1.8"/><text class="lab" x="421" y="190" text-anchor="start">Plateaux du tiroir</text>
+        <path class="lead" d="M279,252.8 L417,236"/><circle class="tip" cx="279" cy="252.8" r="1.8"/><text class="lab" x="421" y="240" text-anchor="start">UPS 3S, 3 × 18650</text>
+        <polygon class="wall" points="615,290 865,290 865,50 653,50"/><polygon class="void" points="622,284 859,284 859,56 658.1,56"/>
+        <polygon class="air" points="622,284 859,284 859,56 658.1,56"/>
+        <polygon class="void" points="621.6,242.1 645.7,89.6 653.6,90.8 629.5,243.3"/>
+        <polygon class="part" points="613.4,261.9 644,68.3 650,69.2 619.3,262.8"/>
+        <polygon class="part" points="621.5,249 647.8,83 695.2,129 680.8,219.9"/>
+        <polygon class="pcb" points="677,243.6 698.9,105.3 744.4,112.5 722.5,250.8"/>
+        <path class="grille" d="M605.5,260.6 L636.1,67"/>
+        <rect class="void" x="858" y="72" width="8" height="196"/>
+        <rect class="part" x="865" y="66" width="6" height="208"/>
+        <rect class="part" x="825" y="72" width="40" height="196"/>
+        <rect class="pcb" x="821" y="87" width="4" height="166"/>
+        <rect class="pcb" x="767.2" y="150" width="53.8" height="40"/>
+        <rect class="xz" x="749.2" y="150" width="18" height="40"/>
+        <rect class="xz" x="803" y="87" width="18" height="166"/>
+        <path class="dim" d="M615,312 H865 M615,307 V317 M865,307 V317"/><text class="dimt" x="740" y="328">125</text>
+        <path class="dim" d="M738.4,138 H749.2 M738.4,134 V142 M749.2,134 V142"/>
+        <text class="dimt" x="743.8" y="132">≈ 5</text>
+        <text class="lab air-t" x="775" y="246" text-anchor="middle">≈ 1,1 L net</text>
+        <path class="lead" d="M608.3,242.8 L600,300"/><circle class="tip" cx="608.3" cy="242.8" r="1.8"/><text class="lab" x="596" y="304" text-anchor="end">Grille</text>
+        <path class="lead" d="M663.8,109.9 L600,40"/><circle class="tip" cx="663.8" cy="109.9" r="1.8"/><text class="lab" x="596" y="44" text-anchor="end">RS100-4</text>
+        <path class="lead" d="M871,90 L889,58"/><circle class="tip" cx="871" cy="90" r="1.8"/><text class="lab" x="893" y="62" text-anchor="start">DMA105-PR</text>
+        <path class="lead" d="M759.2,182 L889,196"/><circle class="tip" cx="759.2" cy="182" r="1.8"/><text class="lab" x="893" y="200" text-anchor="start">Course ± 9</text>
+        <path class="lead" d="M733.4,181.6 L889,236"/><circle class="tip" cx="733.4" cy="181.6" r="1.8"/><text class="lab" x="893" y="240" text-anchor="start">Aimant Ø70</text>
+        </g>
+        </svg>
+      </div>
+      <figcaption>Coupes de profil à l'échelle, avant à gauche. Côté électronique, tout tient sous les commandes avec au moins 3,8 mm entre deux étages. Côté chambre, c'est la profondeur de 125 mm qui laisse environ 5 mm entre l'aimant et l'écrou du radiateur passif à fond de course.</figcaption>
+    </figure>
+    <!-- plan-a:coupes:fin -->
+    <!-- plan-a:dessus:debut -->
+    <figure class="flow plan">
+      <div class="plate scroll">
+        <svg viewBox="0 0 1120 290" role="img" aria-label="Vue de dessus en coupe et vue arrière du boîtier A : chambre à gauche avec haut-parleur et radiateur passif, compartiment électronique à droite avec le module UPS, l'ampli et le Luckfox empilés ; à l'arrière, le radiateur passif, le RJ45, l'USB-A, le jack 12,6 V et l'interrupteur.">
+        <text class="view" x="655" y="24">DESSUS, EN COUPE SOUS LES COMMANDES</text>
+        <rect class="wall" x="655" y="40" width="336" height="200"/>
+        <polygon class="air" points="659.8,209.8 829.4,209.8 829.4,44.8 659.8,44.8"/>
+        <polygon class="void" points="834.2,209.8 986.2,209.8 986.2,44.8 834.2,44.8"/>
+        <path class="hid" d="M655,209.6 H991"/>
+        <rect class="part" x="666.2" y="210.5" width="156.8" height="25.9"/>
+        <polygon class="part" points="677.4,219.4 811.8,219.4 800.6,182.1 688.6,182.1"/>
+        <rect class="pcb" x="688.6" y="145.3" width="112" height="36.8"/>
+        <rect class="part" x="661.4" y="35.2" width="166.4" height="4.8"/>
+        <rect class="part" x="666.2" y="40" width="156.8" height="32"/>
+        <rect class="pcb" x="728.6" y="72" width="32" height="46.2"/>
+        <rect class="xz" x="728.6" y="118.2" width="32" height="14.4"/>
+        <rect class="wall" x="829.4" y="44.8" width="4.8" height="165"/>
+        <circle class="tip" cx="831.8" cy="144" r="3"/>
+        <rect class="glass" x="843" y="199.3" width="134.4" height="30.6"/>
+        <rect class="hid" x="855" y="48" width="96" height="148.8" rx="4"/>
+        <rect class="pcb lowered" x="853.4" y="49.6" width="89.6" height="104" rx="3"/>
+        <rect class="part" x="931.8" y="61.3" width="11.2" height="64.3"/>
+        <rect class="part" x="855" y="60.8" width="8" height="81.6"/>
+        <rect class="pcb" x="887" y="48" width="80" height="80" rx="2"/>
+        <rect class="part" x="931.5" y="45.2" width="25.6" height="34.2"/>
+        <rect class="part" x="918.5" y="45.4" width="11.5" height="25"/>
+        <rect class="part" x="950" y="87.2" width="5.6" height="40"/>
+        <rect class="part" x="958.5" y="66.7" width="8.1" height="52.8"/>
+        <rect class="part" x="887.3" y="66.7" width="8.1" height="52.8"/>
+        <rect class="above" x="843.8" y="166.4" width="92.8" height="28.8" rx="3"/>
+        <circle class="above" cx="962.2" cy="180.8" r="7.6"/>
+        <circle class="above" cx="935" cy="92.8" r="28"/>
+        <path class="dim" d="M655,260 H991 M655,255 V265 M991,255 V265"/><text class="dimt" x="823" y="276">210</text>
+        <path class="dim" d="M637,40 V240 M632,40 H642 M632,240 H642"/><text class="dimt" x="629" y="140" transform="rotate(-90 629 140)">125</text>
+        <path class="lead" d="M962.2,96 L1003,66"/><circle class="tip" cx="962.2" cy="96" r="1.8"/><text class="lab" x="1007" y="70" text-anchor="start">Luckfox (haut)</text>
+        <path class="lead" d="M938.2,147.2 L1003,110"/><circle class="tip" cx="938.2" cy="147.2" r="1.8"/><text class="lab" x="1007" y="114" text-anchor="start">Amp4 (milieu)</text>
+        <path class="lead" d="M949.4,174.4 L1003,150"/><circle class="tip" cx="949.4" cy="174.4" r="1.8"/><text class="lab" x="1007" y="154" text-anchor="start">UPS (plancher)</text>
+        <path class="lead" d="M971.8,180.8 L1003,190"/><circle class="tip" cx="971.8" cy="180.8" r="1.8"/><text class="lab" x="1007" y="194" text-anchor="start">Commandes</text>
+        <path class="lead" d="M958.2,216.7 L1003,230"/><circle class="tip" cx="958.2" cy="216.7" r="1.8"/><text class="lab" x="1007" y="234" text-anchor="start">Écran</text>
+        <text class="view" x="140" y="24">ARRIÈRE, VUE DE DOS</text>
+        <rect class="case" x="140" y="40" width="336" height="192" rx="24"/>
+        <path class="hid" d="M296.8,42 V230"/>
+        <rect class="part" x="303.2" y="52.8" width="166.4" height="166.4" rx="4"/>
+        <circle class="ring" cx="386.4" cy="136" r="66.4"/>
+        <circle class="part" cx="386.4" cy="136" r="14.4"/>
+        <circle class="void" cx="459.2" cy="208.8" r="3.5"/>
+        <circle class="void" cx="459.2" cy="63.2" r="3.5"/>
+        <circle class="void" cx="313.6" cy="208.8" r="3.5"/>
+        <circle class="void" cx="313.6" cy="63.2" r="3.5"/>
+        <rect class="glass" x="173.1" y="81.6" width="27.2" height="27.2" rx="1"/>
+        <rect class="glass" x="201" y="83.2" width="11.5" height="22.4" rx="1"/>
+        <circle class="part" cx="168.8" cy="193.6" r="8.7"/>
+        <circle class="glass" cx="168.8" cy="193.6" r="3"/>
+        <circle class="part" cx="207.2" cy="193.6" r="12.8"/>
+        <circle class="ring" cx="207.2" cy="193.6" r="8"/>
+        <rect class="glass" x="276" y="120" width="4.8" height="44.8" rx="1.5"/>
+        <rect class="glass" x="264.8" y="120" width="4.8" height="44.8" rx="1.5"/>
+        <rect class="glass" x="253.6" y="120" width="4.8" height="44.8" rx="1.5"/>
+        <rect class="glass" x="242.4" y="120" width="4.8" height="44.8" rx="1.5"/>
+        <rect class="glass" x="231.2" y="120" width="4.8" height="44.8" rx="1.5"/>
+        <circle class="ring" cx="287.2" cy="219.2" r="3"/>
+        <circle class="ring" cx="149.6" cy="219.2" r="3"/>
+        <circle class="ring" cx="287.2" cy="52.8" r="3"/>
+        <circle class="ring" cx="149.6" cy="52.8" r="3"/>
+        <path class="dim" d="M140,252 H476 M140,247 V257 M476,247 V257"/><text class="dimt" x="308" y="268">210</text>
+        <path class="lead" d="M186.4,84.8 L126,80"/><circle class="tip" cx="186.4" cy="84.8" r="1.8"/><text class="lab" x="122" y="84" text-anchor="end">RJ45</text>
+        <path class="lead" d="M207.2,105.6 L126,104"/><circle class="tip" cx="207.2" cy="105.6" r="1.8"/><text class="lab" x="122" y="108" text-anchor="end">USB-A</text>
+        <path class="lead" d="M268,142.4 L126,140"/><circle class="tip" cx="268" cy="142.4" r="1.8"/><text class="lab" x="122" y="144" text-anchor="end">Aérations</text>
+        <path class="lead" d="M216.8,184 L126,196"/><circle class="tip" cx="216.8" cy="184" r="1.8"/><text class="lab" x="122" y="200" text-anchor="end">Interrupteur</text>
+        <path class="lead" d="M175.2,200 L126,222"/><circle class="tip" cx="175.2" cy="200" r="1.8"/><text class="lab" x="122" y="226" text-anchor="end">Jack 12,6 V</text>
+        <path class="lead" d="M450.4,72 L492,80"/><circle class="tip" cx="450.4" cy="72" r="1.8"/><text class="lab" x="496" y="84" text-anchor="start">Radiateur passif</text>
+        <path class="lead" d="M274.4,72 L126,48"/><circle class="tip" cx="274.4" cy="72" r="1.8"/><text class="lab" x="122" y="52" text-anchor="end">Plaque du tiroir</text>
+        <path class="lead" d="M301.6,65.6 L492,48"/><circle class="tip" cx="301.6" cy="65.6" r="1.8"/><text class="lab" x="496" y="52" text-anchor="start">Fond de la chambre</text>
+        </svg>
+      </div>
+      <figcaption>Dessus en coupe (en pointillé, le module UPS au plancher ; en trait fin, les commandes au-dessus) et face arrière, vue de dos : la chambre passe à droite. La plaque arrière du tiroir porte le jack, l'interrupteur et l'ouverture du RJ45.</figcaption>
+    </figure>
+    <!-- plan-a:dessus:fin -->
+    <div class="two">
+      <div class="stack">
+        <h3>Cotes retenues</h3>
+        <table>
+          <thead><tr><th>Pièce</th><th>Encombrement (mm)</th><th>Source</th></tr></thead>
+          <tbody>
+            <tr><td>Écran Luckfox LF40-720720-ARK</td><td>verre 84 × 84, zone active 72 × 72, nappe en bas sur 15, adaptateur 35 × 21, épaisseur prise à 6</td><td>plan Luckfox, épaisseur non publiée</td></tr>
+            <tr><td>Luckfox Pico Ultra W</td><td>50 × 50 × 18,2, RJ45 et USB-A sur un bord, USB-C en face, trous Ø2,7 à 45,1 d'entraxe</td><td>modèle 3D Luckfox</td></tr>
+            <tr><td>HiFiBerry Amp4</td><td>65 × 56, 13,9 au-dessus de la carte, connecteur de 7 dessous, entretoises de 12 fournies</td><td>modèle 3D HiFiBerry</td></tr>
+            <tr><td>Module UPS 3S</td><td>60 × 93 × 23,1 avec le support des cellules, environ 4 dessous, trous Ø3 à 46 × 86</td><td>CAO Waveshare</td></tr>
+            <tr><td>Dayton RS100-4</td><td>bride Ø98, découpe 77,2, 50 derrière la façade, aimant Ø70, 6 vis sur Ø90</td><td>fiche et modèle 3D Dayton</td></tr>
+            <tr><td>Dayton DMA105-PR</td><td>bride carrée 104, découpe 98, 52 de profondeur avec l'écrou, course d'environ 9</td><td>fiche Dayton</td></tr>
+            <tr><td>Encodeur Bourns PEC11R et bouton alu</td><td>canon M7 × 0,75 de 5, axe D de 15, 24 crans, 10,2 sous le dessus broches comprises, trou Ø7,5 ; bouton Ø35 × 16,3</td><td>fiche Bourns, Audiophonics</td></tr>
+            <tr><td>Barre snooze</td><td>deux micro-rupteurs Omron D2F-01F de 12,8 × 5,8 × 6,5, 0,74 N chacun, surcourse 0,25</td><td>fiche Omron</td></tr>
+            <tr><td>Bouton veille</td><td>Omron B3F-4055 (12 × 12) et capuchon B32-1610 Ø9,5, trou Ø9,7, 3 au-dessus du dessus</td><td>fiches Omron</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="stack">
+        <h3>Câblage et montage</h3>
+        <ul class="plain">
+          <li>Le 5 V et la jauge I2C passent du connecteur 2×4 du module UPS aux broches du Luckfox. Un câble USB-C n'aurait pas la place de se courber devant la carte.</li>
+          <li>L'ampli prend la sortie batterie du module sur son bornier d'alimentation, pas sur son jack : une fiche dépasserait d'environ 30 mm.</li>
+          <li>Du Luckfox vers l'ampli, seulement I2S, I2C, 3,3 V et masse. Les fils montent le long de la cloison, là où le plateau du Luckfox s'arrête.</li>
+          <li>La nappe de l'écran remonte entre l'écran et les plateaux, puis passe au-dessus du plateau du Luckfox : prévoir une nappe 40 broches de 150 mm.</li>
+          <li>Toutes les commandes sont au-dessus du compartiment électronique, pour ne percer la chambre que pour les fils du haut-parleur.</li>
+          <li>La barre snooze pivote sur son bord arrière, ce qui l'empêche de se coincer quand on tape sur un bout. Elle appuie sur les deux micro-rupteurs par des languettes souples imprimées et bute sur le dessus : les D2F n'admettent que 0,25 mm de surcourse. Un ressort lame imprimé la remonte.</li>
+          <li>Le canon de l'encodeur ne dépasse que de 5 mm : une poche de 1 mm sous le dessus, à la forme du boîtier de l'encodeur, laisse la place à la rondelle et à l'écrou et l'empêche de tourner. L'axe dépasse alors de 13 mm.</li>
+          <li>Rappels de 3,3 kΩ vers le 3,3 V sur les entrées des commandes : les contacts dorés des D2F demandent au moins 1 mA.</li>
+          <li>Le jack 12,6 V et l'interrupteur fournis avec le module UPS sont au bout de câbles de 15 cm : ils se fixent sur la plaque du tiroir.</li>
+          <li>L'antenne Wi-Fi est externe, sur prise IPEX : la coller contre la paroi droite.</li>
+          <li>Le fond de la chambre est collé, ou vissé sur un joint mousse. Le haut-parleur se monte en dernier, par l'avant, et sa découpe de 77 mm laisse passer la ouate.</li>
+        </ul>
+        <h3>À mesurer à réception</h3>
+        <ul class="plain">
+          <li>L'épaisseur de l'écran et la longueur de sa nappe.</li>
+          <li>La hauteur sous le module UPS, et le diamètre du jack et de l'interrupteur fournis.</li>
+          <li>La profondeur réelle du radiateur passif, tige comprise. Si elle dépasse, une bague de 5 mm derrière le fond recule le radiateur.</li>
+          <li>L'encombrement de l'AMP Pro si elle remplace l'Amp4 : l'étage du milieu laisse 31 mm, entretoises comprises.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note">Les plans sont tracés à l'échelle par un script du dépôt, hw/boitier-a/plan.py, qui refuse tout jeu de moins de 1 mm entre deux pièces.</p>
+    <!-- plan-a:implantation:fin -->
+  </article>
+
+  <!-- ================= CONCEPT B ================= -->
+  <article class="concept">
+    <div class="concept-head">
+      <h3>B · Barre</h3>
+      <span class="size">250 × 125 × 90 mm · stéréo · écran 7,9″ panoramique</span>
+    </div>
+    <div class="plate scroll">
+      <svg viewBox="0 0 830 365" role="img" aria-label="Concept B : vue de face avec écran panoramique au-dessus d'une façade en tissu, molette sur le côté droit, et vue de profil">
+        <text class="view" x="30" y="30">FACE</text>
+        <text class="view" x="640" y="30">PROFIL</text>
+
+        <rect class="part" x="170" y="62" width="220" height="10" rx="3"/>
+        <rect class="part" x="446" y="64" width="40" height="8" rx="2"/>
+        <rect class="part" x="528" y="116" width="18" height="76" rx="4"/>
+        <rect class="case" x="30" y="70" width="500" height="250" rx="24"/>
+        <rect class="glass" x="80" y="88" width="400" height="126" rx="8"/>
+        <text class="glow clock" x="98" y="166" font-size="54">07:12</text>
+        <text class="sdim" x="100" y="190" font-size="9">MAR 1 DÉC · Réveil 06:45</text>
+        <rect x="286" y="106" width="90" height="90" rx="4" fill="url(#art)"/>
+        <text class="sfg" x="388" y="132" font-size="13" font-weight="600">So What</text>
+        <text class="sdim" x="388" y="150" font-size="9.5">Miles Davis</text>
+        <text class="sdim" x="388" y="165" font-size="8.5">FLAC 44,1 kHz</text>
+        <rect class="sbar" x="388" y="184" width="78" height="3" rx="1.5"/>
+        <rect class="glow" x="388" y="184" width="30" height="3" rx="1.5"/>
+
+        <rect x="50" y="228" width="460" height="76" rx="10" fill="url(#fabric)"/>
+        <rect class="ring" x="50" y="228" width="460" height="76" rx="10"/>
+        <circle class="hid" cx="104" cy="266" r="32"/>
+        <circle class="hid" cx="456" cy="266" r="32"/>
+        <rect class="hid" x="200" y="240" width="160" height="52" rx="26"/>
+
+        <path class="dim" d="M30,342 H530 M30,337 V347 M530,337 V347"/>
+        <text class="dimt" x="280" y="359">250 mm</text>
+        <path class="dim" d="M14,70 V320 M9,70 H19 M9,320 H19"/>
+        <text class="dimt" x="8" y="199" transform="rotate(-90 8 199)">125</text>
+
+        <g class="key" transform="translate(280,48)"><circle r="9"/><text y="3.5">1</text></g>
+        <g class="key" transform="translate(466,48)"><circle r="9"/><text y="3.5">2</text></g>
+        <g class="key" transform="translate(58,100)"><circle r="9"/><text y="3.5">3</text></g>
+        <g class="key" transform="translate(562,154)"><circle r="9"/><text y="3.5">4</text></g>
+        <g class="key" transform="translate(104,266)"><circle r="9"/><text y="3.5">5</text></g>
+        <g class="key" transform="translate(280,266)"><circle r="9"/><text y="3.5">6</text></g>
+
+        <!-- profil -->
+        <rect class="part" x="690" y="62" width="50" height="10" rx="3"/>
+        <path class="case" d="M680,70 L800,70 Q820,70 820,90 L820,300 Q820,320 800,320 L660,320 Q641,320 643,302 L665,86 Q667,70 683,70 Z"/>
+        <path class="glassline" d="M650,212 L662,92"/>
+        <circle class="part" cx="738" cy="154" r="36"/>
+        <circle class="ring" cx="738" cy="154" r="27"/>
+        <path class="ring" d="M738,127 V140"/>
+        <rect class="hid" x="676" y="286" width="124" height="24" rx="4"/>
+        <rect class="part" x="814" y="216" width="8" height="60" rx="3"/>
+
+        <path class="dim" d="M640,342 H820 M640,337 V347 M820,337 V347"/>
+        <text class="dimt" x="730" y="359">90 mm</text>
+
+        <g class="key" transform="translate(738,154)"><circle r="9"/><text y="3.5">4</text></g>
+        <g class="key" transform="translate(738,270)"><circle r="9"/><text y="3.5">7</text></g>
+      </svg>
+    </div>
+    <div class="concept-body">
+      <ol class="keys">
+        <li>Barre snooze</li>
+        <li>Bouton veille</li>
+        <li>Écran 7,9″ 400×1280 tactile, utilisé en paysage</li>
+        <li>Molette volume en bout, comme un bouton de tuner</li>
+        <li>Deux haut-parleurs 45 mm large bande derrière un tissu acoustique</li>
+        <li>Radiateur passif central</li>
+        <li>Batterie 3×18650 dans le socle</li>
+      </ol>
+      <p>L'écran bandeau affiche l'heure et la lecture en cours côte à côte, sans changer de vue. La stéréo est surtout symbolique à cet entraxe, mais les deux canaux de l'ampli sont exploités. C'est le plus élégant des trois et le plus exigeant : l'UI doit être pensée pour un ratio 3,2:1 et les petits haut-parleurs demandent un accord DSP soigné. L'écran est en DSI, donc ce concept demande un RK3506B ou un RK3566, pas le RV1106.</p>
+    </div>
+  </article>
+
+  <!-- ================= CONCEPT C ================= -->
+  <article class="concept">
+    <div class="concept-head">
+      <h3>C · Cube</h3>
+      <span class="size">125 × 130 × 125 mm · mono 360° · écran 4″ carré</span>
+    </div>
+    <div class="plate scroll">
+      <svg viewBox="0 0 800 380" role="img" aria-label="Concept C : cube avec écran carré en façade, grille périphérique en bas et bague rotative sur le dessus">
+        <text class="view" x="120" y="30">FACE</text>
+        <text class="view" x="500" y="30">PROFIL</text>
+
+        <rect class="part" x="170" y="58" width="150" height="14" rx="6"/>
+        <rect class="case" x="120" y="70" width="250" height="260" rx="34"/>
+        <rect class="glass" x="163" y="92" width="164" height="164" rx="12"/>
+        <rect x="171" y="100" width="148" height="92" rx="4" fill="url(#art)"/>
+        <text class="sfg" x="171" y="212" font-size="12.5" font-weight="600">Blue in Green</text>
+        <text class="sdim" x="171" y="227" font-size="9">Miles Davis · Kind of Blue</text>
+        <rect class="sbar" x="171" y="240" width="148" height="3" rx="1.5"/>
+        <rect class="glow" x="171" y="240" width="62" height="3" rx="1.5"/>
+        <rect x="134" y="274" width="222" height="38" rx="8" fill="url(#dots)"/>
+        <rect class="ring" x="134" y="274" width="222" height="38" rx="8"/>
+
+        <path class="dim" d="M120,354 H370 M120,349 V359 M370,349 V359"/>
+        <text class="dimt" x="245" y="372">125 mm</text>
+        <path class="dim" d="M100,70 V330 M95,70 H105 M95,330 H105"/>
+        <text class="dimt" x="92" y="204" transform="rotate(-90 92 204)">130</text>
+
+        <g class="key" transform="translate(245,42)"><circle r="9"/><text y="3.5">1</text></g>
+        <g class="key" transform="translate(344,84)"><circle r="9"/><text y="3.5">2</text></g>
+        <g class="key" transform="translate(386,293)"><circle r="9"/><text y="3.5">3</text></g>
+
+        <!-- profil -->
+        <rect class="part" x="580" y="58" width="130" height="14" rx="6"/>
+        <path class="case" d="M556,70 L720,70 Q740,70 740,90 L740,310 Q740,330 720,330 L510,330 Q491,330 494,311 L537,87 Q540,70 558,70 Z"/>
+        <path class="glassline" d="M505,256 L536,92"/>
+        <rect x="506" y="274" width="226" height="38" rx="8" fill="url(#dots)"/>
+        <rect class="ring" x="506" y="274" width="226" height="38" rx="8"/>
+        <path class="hid" d="M585,226 H655 L672,270 H568 Z"/>
+        <rect class="hid" x="604" y="204" width="32" height="22"/>
+        <path class="hid" d="M590,312 L620,286 L650,312"/>
+        <rect class="hid" x="690" y="96" width="30" height="150" rx="4"/>
+        <rect class="hid" x="560" y="100" width="6" height="100"/>
+        <rect class="part" x="738" y="150" width="6" height="26" rx="1"/>
+
+        <path class="dim" d="M490,354 H740 M490,349 V359 M740,349 V359"/>
+        <text class="dimt" x="615" y="372">125 mm</text>
+        <text class="dimt" x="480" y="180">11°</text>
+
+        <g class="key" transform="translate(645,42)"><circle r="9"/><text y="3.5">1</text></g>
+        <g class="key" transform="translate(620,248)"><circle r="9"/><text y="3.5">4</text></g>
+        <g class="key" transform="translate(705,120)"><circle r="9"/><text y="3.5">5</text></g>
+        <g class="key" transform="translate(760,163)"><circle r="9"/><text y="3.5">6</text></g>
+      </svg>
+    </div>
+    <div class="concept-body">
+      <ol class="keys">
+        <li>Bague rotative pour le volume, tape sur le dessus pour le snooze</li>
+        <li>Écran 4″ 720×720 tactile, incliné de 11°</li>
+        <li>Grille périphérique sur les quatre faces</li>
+        <li>Haut-parleur 2,5″ orienté vers le bas sur un cône diffuseur</li>
+        <li>Batterie 3×18650 verticale à l'arrière</li>
+        <li>Jack d'alimentation et RJ45</li>
+      </ol>
+      <p>L'empreinte la plus petite sur une table de nuit, et un son diffusé dans toutes les directions. L'écran occupe presque toute la façade, ce qui convient bien aux pochettes. Le volume acoustique est le plus contraint des trois (environ 0,5 L) et la bague rotative est la pièce mécanique la plus délicate à imprimer.</p>
+    </div>
+  </article>
+</section>
+
+<section>
+  <div class="stack prose">
+    <h2>Interface</h2>
+    <p>L'interface validée pour l'écran carré 720×720. Le fond de chaque écran est tiré de la pochette en cours, flouté et assombri, avec un texte blanc par-dessus. La police est Cantarell, les cibles tactiles font au moins 88 px (9 mm) et le texte courant au moins 28 px, pour une lecture depuis l'oreiller.</p>
+  </div>
+
+  <div class="screens">
+    <figure>
+      <div class="bezel"><img src="ui/horloge.jpg" width="540" height="540" alt="Écran horloge : 06:42 en grand au centre, lundi 30 novembre dessous, puis deux cartes, prochain réveil 06:45 et lecture en cours"></div>
+      <figcaption><b>Horloge</b><span>Heure et date centrées, prochain réveil et lecture en cours dessous.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/lecture.jpg" width="540" height="540" alt="Écran de lecture : pochette à gauche, titre, artiste et album à droite, forme d'onde avec 1:20 et 4:05, boutons précédent, pause et suivant"></div>
+      <figcaption><b>Lecture en cours</b><span>Pochette à gauche, textes à droite, progression en forme d'onde.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/volume.jpg" width="540" height="540" alt="Écran de lecture où un bandeau de volume à 40 remplace les boutons de lecture"></div>
+      <figcaption><b>Volume</b><span>Quand la molette tourne, un bandeau remplace les commandes.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/menu.jpg" width="540" height="540" alt="Menu plein écran : horloge, lecture en cours, file d'attente, parcourir, réveils, réglages"></div>
+      <figcaption><b>Menu</b><span>Plein écran, ouvert depuis l'en-tête de chaque vue.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/parcourir.jpg" width="540" height="540" alt="Parcourir : bibliothèque, radios, favoris, services, rechercher, en liste"></div>
+      <figcaption><b>Parcourir</b><span>Menus fournis par LMS, en liste au premier niveau.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/albums-grille.jpg" width="540" height="540" alt="Albums en grille de trois colonnes, pochette, titre et artiste"></div>
+      <figcaption><b>Albums</b><span>Grille de pochettes aux niveaux suivants.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/file.jpg" width="540" height="540" alt="File d'attente : six titres avec vignette, le titre en cours marqué"></div>
+      <figcaption><b>File d'attente</b><span>Vignette, titre et artiste, titre en cours marqué.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/reveils.jpg" width="540" height="540" alt="Liste des réveils : 06:45 du lundi au vendredi, 08:30 le week-end, 07:15 désactivé, bouton ajouter un réveil"></div>
+      <figcaption><b>Réveils</b><span>Heure, jours et source, activation en un geste.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/reveil-edition.jpg" width="540" height="540" alt="Édition d'un réveil : 06:45 avec boutons haut et bas pour l'heure et les minutes, jours de la semaine en pastilles"></div>
+      <figcaption><b>Édition d'un réveil</b><span>Boutons ▲▼, appui long pour défiler vite, jours en pastilles.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/sonnerie.jpg" width="540" height="540" alt="Réveil qui sonne : 06:45 en grand, bloc Répéter ambre, bloc Arrêter blanc dessous"></div>
+      <figcaption><b>Réveil qui sonne</b><span>Répéter en haut, Arrêter en bas, en deux grands blocs.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/lecture-barre.jpg" width="540" height="540" alt="Écran de lecture avec une barre de progression simple à la place de la forme d'onde"></div>
+      <figcaption><b>Repli sans forme d'onde</b><span>Barre simple quand l'onde n'est pas disponible ou désactivée.</span></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/reglages.jpg" width="540" height="540" alt="Réglages : thème de nuit, onde de lecture, serveur LMS, lecteur, volume du réveil, langue"></div>
+      <figcaption><b>Réglages</b><span>Thème de nuit, onde, serveur, lecteur, volume du réveil, langue.</span></figcaption>
+    </figure>
+  </div>
+
+  <h3>Mode nuit</h3>
+  <div class="screens trio">
+    <figure>
+      <div class="bezel"><img src="ui/nuit-ambre.jpg" width="540" height="540" alt="Horloge de nuit ambre sur fond noir"></div>
+      <figcaption><b>Ambre</b></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/nuit-blanc.jpg" width="540" height="540" alt="Horloge de nuit blanc atténué sur fond noir"></div>
+      <figcaption><b>Blanc atténué</b></figcaption>
+    </figure>
+    <figure>
+      <div class="bezel"><img src="ui/nuit-rouge.jpg" width="540" height="540" alt="Horloge de nuit rouge sombre sur fond noir"></div>
+      <figcaption><b>Rouge sombre</b></figcaption>
+    </figure>
+  </div>
+  <p class="prose">Fond noir, heure, date et prochain réveil seulement. Le capteur de luminosité bascule l'écran, et la couleur se choisit dans les réglages.</p>
+
+  <div class="two">
+    <div class="stack">
+      <h3>Rendu sans GPU</h3>
+      <ul class="plain">
+        <li>Le fond flouté est calculé une fois par morceau, puis affiché comme une image fixe.</li>
+        <li>Seules des surfaces opaques bougent, aucun panneau translucide en mouvement.</li>
+        <li>Pas de zoom ni de rotation animés de la pochette.</li>
+        <li>Animations permises : glissement de page entière, fondus courts, petites zones.</li>
+      </ul>
+    </div>
+    <div class="stack">
+      <h3>Contrôlé sur la maquette</h3>
+      <ul class="plain">
+        <li>Contraste AA sur toutes les pochettes. Pire cas sur une pochette blanche : 5,16:1 pour le texte atténué.</li>
+        <li>Aucun débordement ni cible sous 88 px sur les 60 écrans, en français, en anglais et avec des libellés 30 % plus longs.</li>
+        <li>États prévus : chargement, liste vide, pochette absente, serveur injoignable, réseau coupé.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note prose">Captures de la maquette HTML (<code>docs/design/ui/current.html</code>), pas du rendu Slint sur la carte. Pochettes et données simulées.</p>
+</section>
+
+<section>
+  <h2>Spécifications cibles</h2>
+  <div class="scroll">
+    <table>
+      <tbody>
+        <tr><th>Calcul</th><td>Luckfox Pico Ultra W (RV1106G3, 256 Mo) pour le prototype, Lyra Ultra W (RK3506B, 512 Mo) en cible. 8 Go d'eMMC dans les deux cas</td></tr>
+        <tr><th>Écran</th><td>IPS 4″ 720×720 tactile capacitif (A, C), en RGB parallèle sur RV1106. Le 7,9″ 400×1280 DSI (B) demande le RK3506B</td></tr>
+        <tr><th>Audio</th><td>HiFiBerry Amp4 (TI TAS5756M : DAC, ampli classe D et DSP), entrée I2S, 14 W par canal sous 4 Ω à 12 V. Égalisation, limiteur et filtre réglés pour le haut-parleur. Repli sur un DAC USB si l'I2S n'est pas disponible une fois l'écran RGB câblé</td></tr>
+        <tr><th>Haut-parleur</th><td>Dayton Audio RS100-4 (Ø 10 cm, 4 Ω, 87 dB, 80 Hz à 20 kHz) et radiateur passif Dayton DMA105-PR, chambre imprimée d'environ 1,1 L net</td></tr>
+        <tr><th>Sorties</th><td>Jack casque 3,5 mm, à décider</td></tr>
+        <tr><th>Réseau</th><td>Ethernet 100 Mb, Wi-Fi 6 en 2,4 GHz seulement, Bluetooth 5.2</td></tr>
+        <tr><th>Commandes</th><td>Molette à encodeur cliquable, bouton veille, barre snooze</td></tr>
+        <tr><th>Capteurs</th><td>Luminosité ambiante pour passer en horloge de nuit sur fond noir (ambre, blanc atténué ou rouge, au choix), RTC sauvegardée</td></tr>
+        <tr><th>Batterie</th><td>3×18650 en série sur un UPS Module 3S (Waveshare, ou la même carte vendue par LAFVIN), environ 32 Wh. Sortie 5 V régulée pour la carte et l'écran, sortie 9 à 12,6 V pour l'ampli (2 A d'après Waveshare), bascule sans coupure, jauge I2C (INA219). Cellules sans circuit de protection, 67 mm au plus</td></tr>
+        <tr><th>Alimentation</th><td>Bloc secteur 12,6 V 2 A. PoE seulement dans une version sans batterie, à trancher</td></tr>
+        <tr><th>Boîtier</th><td>PETG ou ASA, parois de 3 mm. Coque avant d'une pièce avec la cloison, fond de chambre collé ou vissé sur joint mousse, tiroir électronique amovible par l'arrière, inserts M3</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>Logiciel</h2>
+  <div class="layers">
+    <div class="layer"><b>Interface</b><span>Slint sur LinuxKMS, rendu logiciel, sans compositeur. Vues : horloge, lecture en cours, menu, file d'attente, parcourir, réveils, réglages. Pochettes redimensionnées une fois puis mises en cache, pour que le défilement ne fasse que des copies opaques.</span></div>
+    <div class="layer"><b>Client LMS</b><span>JSON-RPC et abonnement Cometd pour l'état en temps réel. Les menus viennent du serveur (requêtes <code>menu</code> de SlimBrowse), donc les plugins Qobuz, Spotify ou radios apparaissent sans code spécifique, comme sur la Radio.</span></div>
+    <div class="layer"><b>Lecteur</b><span>squeezelite sur ALSA, avec le pilote de l'Amp4. Égalisation du haut-parleur d'abord en logiciel (CamillaDSP), avant d'exploiter le DSP de l'ampli. En option : shairport-sync pour AirPlay, librespot pour Spotify Connect, BlueZ pour le Bluetooth.</span></div>
+    <div class="layer"><b>Réveil</b><span>Réveils gérés par LMS, doublés d'un réveil local sur la RTC avec une sonnerie embarquée si le serveur ou le réseau ne répond pas.</span></div>
+    <div class="layer"><b>Système</b><span>Buildroot sur le noyau du SDK Luckfox (5.10 pour le RV1106, 6.1 pour le RK3506), rootfs en lecture seule et partition de données séparée.</span></div>
+    <div class="layer"><b>Mise à jour</b><span>RAUC en A/B : bundles signés, téléchargés en tâche de fond, bascule au redémarrage et retour automatique si le nouveau système ne démarre pas.</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="two">
+    <div class="stack">
+      <h2>Budget du prototype A</h2>
+      <table>
+        <thead><tr><th>Poste</th><th class="num">Environ</th></tr></thead>
+        <tbody>
+          <tr><td>Luckfox Pico Ultra W (déjà en main)</td><td class="num">25 €</td></tr>
+          <tr><td>Écran 4″ 720×720 tactile</td><td class="num">30 €</td></tr>
+          <tr><td>HiFiBerry Amp4</td><td class="num">85 €</td></tr>
+          <tr><td>Dayton Audio RS100-4</td><td class="num">48 €</td></tr>
+          <tr><td>Radiateur passif Dayton DMA105-PR</td><td class="num">13 €</td></tr>
+          <tr><td>UPS Module 3S (LAFVIN, Amazon) et 3 cellules 18650</td><td class="num">46 €</td></tr>
+          <tr><td>Bloc secteur 12,6 V</td><td class="num">10 €</td></tr>
+          <tr><td>Encodeur, bouton de volume, interrupteurs, capteur, câblage</td><td class="num">20 €</td></tr>
+          <tr><td>Filament, inserts, tissu</td><td class="num">15 €</td></tr>
+        </tbody>
+        <tfoot><tr><td>Total</td><td class="num">292 €</td></tr></tfoot>
+      </table>
+      <p class="note">Relevés : le RS100-4 et le DMA105-PR chez Audiophonics (47,90 € et 12,90 €), le module UPS LAFVIN sur Amazon (28 €, sans cellules), l'encodeur et le bouton de volume chez Audiophonics (3 € et 5,90 €), les interrupteurs Omron chez DigiKey ou TME (environ 4 € les quatre). Les autres prix sont estimés et à confirmer avant commande. Avec la Louder Raspberry HAT à la place de l'Amp4, le total baisse d'environ 65 €, et d'environ 45 € avec l'Innomaker AMP Pro.</p>
+    </div>
+    <div class="stack">
+      <h2>À trancher</h2>
+      <ul class="plain">
+        <li><b>Le boîtier.</b> A pour valider l'électronique et l'acoustique, B ensuite si l'écran bandeau séduit. Seul A a un plan d'implantation coté ; B et C restent à reprendre avec les mêmes cartes.</li>
+        <li><b>L'écran de la Lyra.</b> La Lyra Ultra W n'a qu'un connecteur DSI, et l'écran Luckfox LF40-720720-ARK est en RGB. Passer au RK3506 demandera un écran 720×720 en DSI, à trouver. Les deux cartes ont le même format, donc le boîtier ne change pas.</li>
+        <li><b>La fluidité sans GPU.</b> Un banc d'essai Slint sur la Pico Ultra : swipe de page et liste avec pochettes en 720×720. En dessous de 40 i/s environ, passer au RK3566.</li>
+        <li><b>PoE ou batterie.</b> Le module PoE Luckfox ne fournit que 5 V et 12,5 W, trop peu pour un ampli 12 V. Avec batterie, l'appareil passe par un bloc secteur. Sans batterie, le PoE reste possible par un séparateur PoE 12 V, ou en 5 V avec un MAX98357A (3 W, sans DSP) ou la carte Infineon à élévateur (7 W, stock incertain).</li>
+        <li><b>L'Amp4 sous 12 V.</b> La batterie descend à 9 V, et HiFiBerry conseille 12 à 20 V. Vérifier que la carte tient sur toute la décharge, sinon prendre l'Innomaker AMP Pro, donnée à partir de 9 V, ou la Louder Raspberry HAT.</li>
+        <li><b>La sortie audio du RV1106.</b> Le bus I2S0 sort sur les broches 64 à 71 de la Pico Ultra W, où un utilisateur a déjà branché un MAX98357. Vérifier qu'il reste libre une fois l'écran RGB câblé.</li>
+        <li><b>Le Wi-Fi 2,4 GHz seul.</b> Suffisant pour du FLAC, à valider dans un environnement radio chargé.</li>
+        <li><b>La licence Slint.</b> GPLv3 pour un projet libre, à confirmer pour l'embarqué.</li>
+        <li><b>Un tweeter.</b> Les deux canaux de l'Amp4 permettent un 2 voies avec filtrage actif, comme la Radio d'origine. À évaluer après écoute du large bande seul.</li>
+        <li><b>La source de la forme d'onde.</b> LMS ne la fournit pas en standard : plugin côté serveur ou analyse côté lecteur. Sinon, la barre simple reste.</li>
+        <li><b>La touche Répéter en mode nuit rouge.</b> Garder l'ambre vif ou la teinter selon le thème.</li>
+        <li><b>Les écrans restants.</b> Sonnerie de secours sans serveur, suppression d'un réveil, choix du son, choix de la langue.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</div>

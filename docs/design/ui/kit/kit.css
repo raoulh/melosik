@@ -1,0 +1,143 @@
+/* Polices embarquées (D10) : familles préfixées "CS " pour qu'un navigateur ne les remplace pas
+   par une police système du même nom. Toutes SIL OFL 1.1, voir kit/fonts/LICENSES.txt. */
+@font-face{font-family:"CS Titillium";font-weight:300;src:url("fonts/TitilliumWeb-Light.ttf")}
+@font-face{font-family:"CS Titillium";font-weight:400;src:url("fonts/TitilliumWeb-Regular.ttf")}
+@font-face{font-family:"CS Titillium";font-weight:600;src:url("fonts/TitilliumWeb-SemiBold.ttf")}
+@font-face{font-family:"CS Titillium";font-weight:700;src:url("fonts/TitilliumWeb-Bold.ttf")}
+@font-face{font-family:"CS RedHat";font-weight:300 400;src:url("fonts/RedHatDisplay-Regular.otf")}
+@font-face{font-family:"CS RedHat";font-weight:500 600;src:url("fonts/RedHatDisplay-SemiBold.otf")}
+@font-face{font-family:"CS RedHat";font-weight:700;src:url("fonts/RedHatDisplay-Bold.otf")}
+@font-face{font-family:"CS Cantarell";font-weight:100 800;src:url("fonts/Cantarell-VF.otf")}
+.f-titillium{--font:"CS Titillium",sans-serif}
+.f-redhat{--font:"CS RedHat",sans-serif}
+.f-cantarell{--font:"CS Cantarell",sans-serif}
+/* Kit calaos-squeeze, écran 720x720, haute fidélité (R2).
+   Source unique : ref/style-reference-800x480.png (pas de thème de projet).
+   Valeurs mesurées au pixel sur la référence (R2), sauf mention. */
+:root{
+  /* écran et cibles (BRIEF.md) */
+  --screen:720px; --touch:88px; --fs-body:28px;
+  --fs-title:36px; --fs-artist:32px; --fs-clock:200px;
+  --gap:24px; --radius:20px;
+  /* Texte : blanc pur (titre mesuré #fff). Dim : 0.92. Mesuré en navigateur sur
+     pochette 100 % blanche : titre 6,4:1, artiste 5,7:1, dim 28 px >= 4,75:1 (avant : 3,4:1 avec shade .5 / dim .86). */
+  --fg:#fff; --fg-dim:rgba(255,255,255,.92); --line:rgba(255,255,255,.18);
+  /* Disque du bouton lecture : blanc translucide statique, mesuré +~16 % sur le fond. */
+  --disc:rgba(255,255,255,.16);
+  /* Fond : pochette floue puis assombrie. Réf : centre ~#685454, bords #1a1214..#44352a,
+     soit ~x0.55 au centre et ~x0.2 aux coins. --shade 0.6 + vignette : fond le plus clair
+     mesuré #666 (pochette blanche), >= 4,5:1 pour tout le texte (mesure pixel par pixel, voir SPEC.md). */
+  --shade:.6; --vignette:.55; --base:#1a1214;
+  /* Surfaces opaques (cartes, surcouches) : noir translucide STATIQUE, jamais animé. */
+  --card:rgba(0,0,0,.30); --card-solid:#1f1618;
+  /* Onde : jouée blanc .9 / à venir blanc .35 (la réf met du noir sur fond clair, illisible
+     sur pochette sombre) ; ligne centrale mesurée #979494 = blanc .55. */
+  --wave-on:rgba(255,255,255,.92); --wave-off:rgba(255,255,255,.35); --wave-mid:rgba(255,255,255,.55);
+  --shadow-cover:8px 12px 28px rgba(0,0,0,.55);
+  /* Police par défaut (D10-C) : Cantarell embarquée. */
+  --font:"CS Cantarell","Cantarell","Noto Sans",system-ui,sans-serif;
+}
+.scr{position:relative;width:var(--screen);height:var(--screen);overflow:hidden;flex:none;
+  background:var(--base);color:var(--fg);font:300 var(--fs-body)/1.2 var(--font)}
+.abs{position:absolute;box-sizing:border-box}
+/* fond pré-calculé : flou une fois, jamais animé */
+.bg{position:absolute;inset:-90px;filter:blur(48px)}
+.shade{position:absolute;inset:0;background:
+  radial-gradient(ellipse 78% 78% at 50% 46%,rgba(0,0,0,0) 28%,rgba(0,0,0,var(--vignette)) 100%),
+  linear-gradient(rgba(0,0,0,var(--shade)),rgba(0,0,0,var(--shade)))}
+/* pochettes simulées (CSS seul) */
+.art-a{background:radial-gradient(circle at 28% 22%,#f2c14e 0 9%,transparent 26%),
+  radial-gradient(circle at 72% 34%,#e8183a 0 22%,transparent 48%),
+  radial-gradient(circle at 40% 82%,#19a0b5 0 20%,transparent 46%),
+  linear-gradient(150deg,#3a1a4a,#c21f4d 60%,#f08a5d)}
+.art-b{background:radial-gradient(circle at 70% 30%,#ffd23f 0 14%,transparent 30%),linear-gradient(160deg,#0b3d91,#1b7f8f)}
+.art-c{background:linear-gradient(135deg,#f3d9a4 0 35%,#d5513a 35% 70%,#2d1b3d 70%)}
+.art-d{background:radial-gradient(circle at 50% 50%,#f4f4f4 0 18%,#222 19% 40%,#c0392b 41%)}
+.art-e{background:linear-gradient(200deg,#134e4a,#a3e635)}
+.art-f{background:radial-gradient(circle at 30% 70%,#fb7185 0 25%,transparent 50%),linear-gradient(#312e81,#0f172a)}
+.art-w{background:#fff} /* pire cas de contraste */
+.cover{border-radius:6px;box-shadow:var(--shadow-cover)}
+.cover.none{display:grid;place-items:center;background:#3b3033;color:var(--fg-dim)}
+/* icônes pleines (sprite inline) */
+.ic{width:48px;height:48px;fill:#fff;display:block}
+.ic.s{width:40px;height:40px}.ic.l{width:56px;height:56px}
+.tap{display:grid;place-items:center;width:var(--touch);height:var(--touch)}
+.tap.disc{width:120px;height:120px;border-radius:50%;background:var(--disc)}
+.tap.disc .ic{width:64px;height:64px}
+.hdr-l{left:16px;top:0}.hdr-r{right:16px;top:0}
+.hdr-t{left:120px;top:0;width:480px;height:88px;line-height:88px;text-align:center;font-weight:600;font-size:var(--fs-title)}
+.t{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.c2{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.t-title{font-size:var(--fs-title);font-weight:600;line-height:42px}
+.t-artist{font-size:var(--fs-artist);font-weight:300;line-height:38px}
+.t-body{font-size:var(--fs-body);font-weight:300;line-height:34px}
+.t-dim{color:var(--fg-dim)}.t-c{text-align:center}.t-b{font-weight:600}
+/* lecture en cours (D1-B) */
+.pl-cover{left:24px;top:104px;width:300px;height:300px}
+.pl-title{left:348px;top:104px;width:348px;height:84px;text-align:center}
+.pl-artist{left:348px;top:196px;width:348px;height:76px;text-align:center}
+.pl-album{left:348px;top:280px;width:348px;height:68px;text-align:center}
+.pl-tl{left:24px;top:456px;width:84px;height:64px;line-height:64px}
+.pl-tr{left:612px;top:456px;width:84px;height:64px;line-height:64px;text-align:right}
+.pl-wave{left:112px;top:456px;width:496px;height:64px}
+.pl-prev{left:168px;top:576px}.pl-play{left:300px;top:560px}.pl-next{left:464px;top:576px}
+/* onde */
+.wave{display:block;width:100%;height:100%}
+.wave rect.on{fill:var(--wave-on)}.wave rect.off{fill:var(--wave-off)}
+.wave line{stroke:var(--wave-mid);stroke-width:1}
+/* barre simple (repli) */
+.pbar{height:88px;display:flex;align-items:center}
+.pbar .trk{position:relative;width:100%;height:8px;border-radius:4px;background:var(--wave-off)}
+.pbar .trk i{position:absolute;left:0;top:0;height:100%;border-radius:4px;background:#fff}
+.pbar .trk b{position:absolute;top:-10px;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.5)}
+/* menu / listes (D2-C, D4-C) */
+.row{position:absolute;left:0;width:720px;box-sizing:border-box;border-bottom:1px solid var(--line)}
+.row .ic{position:absolute;left:28px}
+.row .lbl{position:absolute;left:112px;width:520px}
+.row .chev{position:absolute;right:20px}
+.row.m{height:100px}.row.m .ic{top:26px}
+.row.l{height:120px}.row.l .ic{top:36px}
+/* horloge (D3-B, heure et date centrées) */
+.ck-time{left:0;top:56px;width:720px;height:200px;text-align:center;font-size:var(--fs-clock);font-weight:200;line-height:200px;letter-spacing:-2px}
+.ck-date{left:0;top:264px;width:720px;height:48px;line-height:48px;text-align:center;font-size:var(--fs-title);font-weight:300}
+.card{top:400px;width:324px;height:280px;border-radius:var(--radius);background:var(--card);text-align:center}
+.card.l{left:24px}.card.r{left:372px}
+.card .k{position:absolute;left:12px;right:12px;top:14px;height:36px;line-height:36px}
+.card .big{position:absolute;left:0;right:0;top:56px;height:96px;line-height:96px;font-size:80px;font-weight:300}
+.card .v{position:absolute;left:16px;right:16px;top:164px;height:68px}
+.card .cv{position:absolute;left:102px;top:60px;width:120px;height:120px}
+.card .vt{position:absolute;left:16px;right:16px;top:192px;height:72px;line-height:36px}
+/* surcouches volume (opaques, fixes) */
+.ovl{position:absolute;box-sizing:border-box;background:var(--card-solid);border-radius:var(--radius);box-shadow:0 6px 24px rgba(0,0,0,.5)}
+/* nuit */
+.night{background:#000}
+.row .lbl{top:0;height:100%;display:flex;flex-direction:column;justify-content:center}
+.row .lbl small{font-size:var(--fs-body);color:var(--fg-dim);font-weight:300}
+.row .lbl b{font-weight:600}
+.gr{position:absolute;width:208px}
+.gr .cover{width:208px;height:208px}
+.gr .t{height:34px;line-height:34px}
+.nt-wrap{position:absolute;left:0;right:0;text-align:center}
+
+/* états (final) : bandeau d'erreur, vide, chargement statique, interrupteur, pastilles, boutons */
+.btn{display:grid;place-items:center;height:88px;min-width:88px;padding:0 32px;box-sizing:border-box;border-radius:var(--radius);
+  background:var(--card-solid);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35);font-weight:600}
+.btn.on{background:#fff;color:#1a1214;box-shadow:none}
+.banner{position:absolute;left:24px;right:24px;box-sizing:border-box;background:var(--card-solid);border-radius:var(--radius);
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.state{position:absolute;left:48px;right:48px;text-align:center}
+.state .ic{margin:0 auto 20px;width:96px;height:96px;opacity:.85}
+.spin{width:96px;height:96px;margin:0 auto 20px;border-radius:50%;border:8px solid var(--wave-off);border-top-color:#fff}
+.sw{position:absolute;right:28px;width:112px;height:64px;border-radius:32px;background:var(--wave-off)}
+.sw i{position:absolute;top:8px;left:8px;width:48px;height:48px;border-radius:50%;background:#fff}
+.sw.on{background:#fff}.sw.on i{left:56px;background:#1a1214}
+.skel{position:absolute;border-radius:10px;background:rgba(255,255,255,.14)}
+.day{position:absolute;width:88px;height:88px;border-radius:44px;display:grid;place-items:center;font-weight:600;
+  background:var(--card-solid);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.day.on{background:#fff;color:#1a1214;box-shadow:none}
+.row .lbl>*{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+.art-none{background:linear-gradient(150deg,#3b3033,#1a1214)}
+.art-k{background:#050505}
+.swt{position:absolute;width:136px;height:88px}.swt .sw{right:12px;top:12px}
+.sel{position:absolute;right:28px;width:44px;height:44px;border-radius:50%;box-shadow:inset 0 0 0 3px rgba(255,255,255,.6)}
+.sel.on{background:#fff;box-shadow:none}.sel.on i{position:absolute;left:14px;top:14px;width:16px;height:16px;border-radius:50%;background:#1a1214}

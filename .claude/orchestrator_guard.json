@@ -1,0 +1,99 @@
+{
+  "paths": [
+    "CLAUDE.md",
+    "docs/**",
+    "bin/README.md",
+    "scratch/*/*.md",
+    "scratch/verify/*/summary.md",
+    "~/.claude/projects/-home-raoul-repos-calaos-squeeze/memory/**"
+  ],
+  "write_paths": [
+    "docs/BOARD.md",
+    "docs/REPRISE.md",
+    "docs/DECISIONS.md",
+    "docs/PROPOSALS.md",
+    "docs/tasks/**",
+    "docs/archive/**",
+    "docs/design/**",
+    "scratch/*/*.md",
+    "~/.claude/projects/-home-raoul-repos-calaos-squeeze/memory/**"
+  ],
+  "bash_prefixes": [
+    "gh pr list",
+    "gh pr view",
+    "gh pr checks",
+    "gh pr merge",
+    "gh pr comment",
+    "gh pr edit",
+    "gh pr create",
+    "gh pr ready",
+    "gh pr close",
+    "gh run list",
+    "gh run watch",
+    "gh issue",
+    "rtk proxy gh pr checks",
+    "rtk proxy gh pr view",
+    "git status",
+    "git log --oneline",
+    "git fetch",
+    "git pull --ff-only",
+    "git branch",
+    "git diff --stat",
+    "git add docs/BOARD.md",
+    "git add docs/REPRISE.md",
+    "git add docs/DECISIONS.md",
+    "git add docs/PROPOSALS.md",
+    "git add docs/tasks/",
+    "git add docs/archive/",
+    "git commit -m",
+    "mkdir -p scratch/",
+    "bin/verify"
+  ],
+  "bash_regex": [
+    "^git worktree add -b sq-\\d+[\\w-]* \\.wt/SQ-\\d+-calaos-squeeze main$",
+    "^git worktree (remove \\.wt/SQ-\\d+-calaos-squeeze|list|prune)$",
+    "^git mv docs/tasks/SQ-\\d+\\.md docs/archive/tasks/SQ-\\d+\\.md$"
+  ],
+  "bash_hints": [
+    "git worktree add -b sq-<n>-<mot> .wt/SQ-<n>-calaos-squeeze main",
+    "git worktree remove .wt/SQ-<n>-calaos-squeeze",
+    "git mv docs/tasks/SQ-<n>.md docs/archive/tasks/SQ-<n>.md"
+  ],
+  "tools": [
+    "Agent",
+    "Task",
+    "SendMessage",
+    "ListAgents",
+    "TaskStop",
+    "TaskList",
+    "TaskGet",
+    "TaskCreate",
+    "TaskUpdate",
+    "TaskOutput",
+    "TodoWrite",
+    "AskUserQuestion",
+    "ToolSearch",
+    "ScheduleWakeup",
+    "CronCreate",
+    "CronList",
+    "CronDelete",
+    "Monitor",
+    "PushNotification",
+    "Artifact",
+    "ArtifactComments",
+    "Skill"
+  ],
+  "tool_prefixes": [
+    "mcp__happier__",
+    "mcp__claude_ai_Claude_Docs__"
+  ],
+  "denied_actions": {
+    "mcp__happier__action_execute": {
+      "field": "actionId",
+      "values": [
+        "session.transcript.get"
+      ]
+    }
+  },
+  "agent_types_extra": ["hw-designer", "hw-reviewer"]
+}

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# usage: bin/build <worktree> [-jN]
+# Nothing compiles yet: src/ gets its containerised build with the first code.
+# shellcheck source=lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/lib/common.sh"
+WT=$(sq_worktree "${1:-}")
+
+if [ ! -x "$WT/src/build.sh" ]; then
+    echo "rien à builder en local : pas de src/build.sh dans $WT"
+    exit 3
+fi
+shift
+run_step build "$(sq_log "$WT" build)" "$WT/src/build.sh" "$@" || exit 2

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# usage: bin/verify <worktree>
+# Build and tests once per commit; result in scratch/verify/calaos-squeeze-<sha>/summary.md.
+# A SHA already verified is not run again: its summary and exit code are returned.
+# shellcheck source=lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/lib/common.sh"
+WT=$(sq_worktree "${1:-}")
+SHA=$(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null) || die "pas un dépôt git : $WT"
+# Uncommitted changes would be verified under a SHA that does not contain them.
+[ -z "$(git -C "$WT" status --porcelain --untracked-files=no)" ] ||
+    die "modifications non commitées dans $WT : commiter avant verify"
+
+OUT=$SCRATCH/verify/calaos-squeeze-$SHA
+if [ -f "$OUT/summary.md" ] && [ -f "$OUT/rc" ]; then
+    echo "déjà vérifié : $OUT/summary.md"
+    exit "$(cat "$OUT/rc")"
+fi
+mkdir -p "$SCRATCH/verify"
+mkdir "$OUT.lock" 2>/dev/null || die "verify déjà en cours pour $SHA ($OUT.lock)"
+trap 'rmdir "$OUT.lock"' EXIT
+mkdir -p "$OUT"
+
+"$SQ_BIN/build" "$WT" >"$OUT/build.txt" 2>&1
+brc=$?
+"$SQ_BIN/test" "$WT" >"$OUT/test.txt" 2>&1
+trc=$?
+
+case $brc in 0) b="ok" ;; 3) b="rien à builder" ;; *) b="ÉCHEC (rc=$brc)" ;; esac
+[ $trc -eq 0 ] && t="ok" || t="ÉCHEC (rc=$trc)"
+if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2; elif [ $trc -ne 0 ]; then rc=1; else rc=0; fi
+[ $rc -eq 0 ] && verdict="VERT" || verdict="ROUGE"
+
+{
+    echo "# verify calaos-squeeze $SHA : $verdict"
+    echo
+    echo "Branche : $(git -C "$WT" rev-parse --abbrev-ref HEAD), $(date -Iseconds)"
+    echo
+    echo "| Étape | Résultat |"
+    echo "|---|---|"
+    echo "| build | $b |"
+    echo "| tests | $t |"
+    echo "| mutants | pas encore de runner : aucun code dans src/ |"
+    echo
+    echo "## Tests"
+    echo '```'
+    cat "$OUT/test.txt"
+    echo '```'
+    if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then
+        echo "## Build"
+        echo '```'
+        tail -60 "$OUT/build.txt"
+        echo '```'
+    fi
+} >"$OUT/summary.md"
+echo $rc >"$OUT/rc"
+echo "$verdict : $OUT/summary.md"
+exit $rc

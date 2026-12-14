@@ -1,0 +1,69 @@
+# Décisions
+
+Une entrée par décision, la plus récente en haut. « Proposé » : direction retenue, pas encore
+confirmée par un essai ou par l'humain. Les choix de l'interface sont dans
+[design/ui/DECISIONS.md](design/ui/DECISIONS.md).
+
+## D-13 — Organisation du dépôt (2026-12-14) : décidé
+Mono-dépôt. Board, fiches, règles et décisions dans `docs/` ; matériel dans `hw/` ; code dans
+`src/` ; outils dans `bin/`. Pilotage par `claude --agent orchestrator` et agents typés.
+Raison : demandé par l'humain ; un seul chantier, pas de dossier `pilot/`.
+SQ-2 (build de `src/`) et SQ-10 (génération CAO) peuvent étendre `bin/` dans leur périmètre ;
+toute autre modification de `bin/` passe par `docs/PROPOSALS.md`.
+
+## D-12 — Réveil de secours local (2026-12) : décidé
+Les réveils sont gérés par LMS et doublés d'un réveil local sur la RTC, avec une sonnerie
+embarquée, quand le serveur ou le réseau ne répond pas. Raison : un radio-réveil qui ne sonne
+pas pendant une panne réseau ou secteur est inutilisable. Voir [software/reveil.md](software/reveil.md).
+
+## D-11 — Système (2026-12) : proposé
+Buildroot sur le noyau du SDK Luckfox, rootfs en lecture seule, partition de données, mise à jour
+RAUC en A/B. Raison : démarrage rapide, image reproductible, retour arrière automatique.
+
+## D-10 — Commandes du boîtier A (2026-12) : décidé
+Molette Bourns PEC11R 24 crans avec bouton aluminium Ø35 (Audiophonics 12121 et 18638), barre
+snooze articulée sur deux Omron D2F-01F, bouton veille Omron B3F-4055 et capuchon B32-1610.
+Toutes au-dessus du compartiment électronique. Raison : la chambre n'est percée que pour les fils
+du haut-parleur. Voir [hardware/commandes.md](hardware/commandes.md).
+
+## D-9 — Boîtier A en premier (2026-12) : décidé
+210 × 120 × 125 mm, façade inclinée de 9°, chambre close d'environ 1,1 L net avec radiateur
+passif à gauche, tiroir électronique à trois étages amovible par l'arrière à droite. Profondeur
+portée de 100 à 125 mm : à 100, l'aimant du haut-parleur touchait le radiateur passif. Raison : le
+plus simple à imprimer et à accorder. B et C attendent. Voir [hardware/boitier-a.md](hardware/boitier-a.md).
+
+## D-8 — Haut-parleur et radiateur passif (2026-12) : décidé
+Dayton RS100-4 (le ND91-4 prévu est épuisé ; le TCP115-4 s'arrête à 5 kHz) et radiateur passif
+Dayton DMA105-PR. Raison : large bande jusqu'à 20 kHz, en stock chez Audiophonics ; le radiateur
+descend l'accord vers 70 Hz (estimé, SQ-11) contre 130 Hz en clos.
+
+## D-7 — Alimentation sur batterie 3S (2026-12) : proposé
+UPS Module 3S (Waveshare, ou le même chez LAFVIN) et trois 18650 : 5 V régulés pour la carte et
+l'écran, 9 à 12,6 V pour l'ampli, bascule sans coupure, jauge INA219. Le PoE seulement dans une
+version sans batterie. Raison : un ampli sous 5 V plafonne vers 3 W sous 4 Ω.
+
+## D-6 — Ampli (2026-12) : proposé, à trancher dans SQ-13
+HiFiBerry Amp4 (TAS5756M, pilote pcm512x éprouvé). Alternatives : Innomaker AMP Pro (dès 9 V,
+pilote à porter, 48 kHz max), Louder Raspberry HAT (TAS5805M, moins chère, hors de France).
+Voir [hardware/audio.md](hardware/audio.md).
+
+## D-5 — Interface (2026-12) : décidé
+Style fond pochette flouté et texte blanc, Cantarell, cibles de 88 px, mode nuit en trois
+couleurs, règles de rendu sans GPU. Détail : [design/ui/SPEC.md](design/ui/SPEC.md).
+
+## D-4 — Écran du prototype (2026-12) : décidé
+Luckfox LF40-720720-ARK, IPS 4″ 720×720 en RGB parallèle, tactile GT911. La Lyra Ultra W n'a que
+du DSI : un écran DSI est à trouver (SQ-12).
+
+## D-3 — UI en Slint (2026-12) : proposé
+Slint sur LinuxKMS en rendu logiciel, sans compositeur. Raison : même UI en rendu logiciel sur
+RV1106 et RK3506, et en GPU sur RK3566 si besoin. À confirmer par le banc SQ-3 ; licence GPLv3
+à confirmer pour l'embarqué.
+
+## D-2 — Cartes Luckfox (2026-12) : décidé pour le prototype
+Prototype sur Luckfox Pico Ultra W (RV1106G3, 256 Mo), cible probable Lyra Ultra W (RK3506B,
+512 Mo), même format. Repli sur un module RK3566 si le banc donne moins de 40 i/s environ.
+
+## D-1 — Linux sur Cortex-A7 plutôt qu'ESP32-P4 (2026-12) : décidé
+Raison : squeezelite upstream tourne tel quel (codecs, synchro, gapless) ; RAM intégrée à la
+puce ; sur P4, Slint comme LVGL rendent en logiciel dans la PSRAM, sans gain de fluidité.

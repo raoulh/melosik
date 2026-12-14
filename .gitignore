@@ -1,0 +1,10 @@
+/scratch/
+/.wt/
+/.happier/
+/.playwright-mcp/
+/.claude/settings.local.json
+/.claude/scheduled_tasks.lock
+/hw/vendor/*
+!/hw/vendor/README.md
+/hw/**/build/
+__pycache__/

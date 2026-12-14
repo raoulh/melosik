@@ -1,0 +1,41 @@
+# shellcheck shell=bash
+# Shared by bin/build, bin/test and bin/verify. Sourced, never executed.
+# Exit codes: 0 ok, 1 tests failed, 2 build failed or bad usage, 3 nothing to do locally.
+
+SQ_BIN=$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")
+SQ_LIB=$SQ_BIN/lib
+# scratch/ belongs to the main checkout, so every worktree shares logs and verify results.
+if SQ_MAIN=$(git -C "$SQ_BIN" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    SQ_MAIN=$(dirname "$SQ_MAIN")
+else
+    SQ_MAIN=$(dirname "$SQ_BIN")
+fi
+SCRATCH=$SQ_MAIN/scratch
+
+die() { echo "$*" >&2; exit "${2:-2}"; }
+
+sq_worktree() {
+    [ -n "${1:-}" ] || die "usage : $(basename "$0") <worktree> …"
+    [ -d "$1" ] || die "worktree introuvable : $1"
+    readlink -f "$1"
+}
+
+sq_log() {  # sq_log <worktree> <step>
+    mkdir -p "$SCRATCH/logs"
+    echo "$SCRATCH/logs/$(basename "$1")-$2-$(date +%Y%m%d-%H%M%S).log"
+}
+
+# run_step <name> <log> <cmd…>: full output to the log, a filtered excerpt on screen.
+run_step() {
+    local name=$1 log=$2 rc
+    shift 2
+    "$@" >"$log" 2>&1
+    rc=$?
+    if [ $rc -eq 0 ]; then
+        echo "ok     $name"
+    else
+        echo "ÉCHEC  $name (rc=$rc) — log : $log"
+        grep -i -E 'error|erreur|fail|échec|insuffisant|introuvable|cassé|diffèr|traceback' "$log" | head -60
+    fi
+    return $rc
+}

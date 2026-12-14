@@ -1,0 +1,93 @@
+---
+id: SQ-4
+feature: prototype-a
+repos: [calaos-squeeze]
+branch: sq-4-buildroot
+base: main
+depends: [SQ-2]
+agent: implementer
+complexity: high
+review: [reviewer]
+skills: [luckfox-bsp, docker-builds]
+mutation: false
+status: todo
+---
+
+# SQ-4 — Image Buildroot de la Pico Ultra W
+
+## Contexte
+Le produit tourne sur notre propre image Buildroot, pas sur l'image de démonstration Luckfox.
+Cette image apporte :
+
+- un rootfs en lecture seule ;
+- un démarrage rapide ;
+- une partition de données séparée ;
+- une disposition de l'eMMC prête pour RAUC A/B (SQ-9).
+
+Elle part du noyau 5.10 et de l'U-Boot du SDK Luckfox. La carte est la Pico Ultra W :
+
+- eMMC de 8 Go ;
+- Ethernet 100 Mb ;
+- Wi-Fi 2,4 GHz et Bluetooth ;
+- écran RGB LF40-720720-ARK avec tactile GT911.
+
+## Contrat
+- Disposition de l'eMMC, rootfs et `/data` : `../software/systeme.md`.
+- Écran, nappe et broches : `../hardware/cpu-ecran.md`.
+- Arborescence de `src/` : celle fixée par SQ-1 (`../../src/README.md`).
+
+## Travail attendu
+1. Écrire un arbre externe Buildroot (BR2_EXTERNAL) dans `src/`. Il contient :
+   - le defconfig de la carte ;
+   - le noyau et l'U-Boot du SDK, épinglés ;
+   - l'overlay du rootfs ;
+   - les scripts post-build et post-image.
+2. Compléter le device tree de la carte :
+   - écran RGB LF40, avec les timings du wiki Luckfox, et son rétroéclairage ;
+   - tactile GT911 en I2C ;
+   - Ethernet ;
+   - Wi-Fi et Bluetooth, avec leur firmware.
+3. Découper l'eMMC : U-Boot, deux emplacements système (A et B) dimensionnés pour RAUC, et
+   `/data` en ext4. Seul l'emplacement A est rempli dans cette tâche.
+4. Monter le rootfs en lecture seule : squashfs, ou ext4 monté en ro, choix à justifier.
+   `/data` est monté en lecture-écriture. Seul ce qui doit changer à l'usage est modifiable
+   dans `/etc` (réseau, fuseau horaire), et cette partie est stockée dans `/data`.
+5. Configurer le réseau :
+   - Ethernet en DHCP ;
+   - Wi-Fi configurable, avec wpa_supplicant ou iwd (choix à justifier) ;
+   - NTP et nom d'hôte ;
+   - SSH pour le développement, désactivable.
+6. Mesurer le temps de démarrage jusqu'à l'écran allumé, et relever la taille de l'image.
+7. Relever dans le DT si les broches I2S0 (64 à 71) restent libres avec l'écran RGB. Il
+   s'agit seulement de le relever : le câblage de l'audio est SQ-5.
+
+## Hors périmètre
+- Audio (SQ-5), RAUC (SQ-9), appli (SQ-7).
+- Commandes physiques, capteur de lumière, jauge batterie : aucune tâche ne les couvre
+  encore. Si le DT doit leur réserver des broches, le signaler.
+
+## Critères de fin
+- `bin/build .wt/SQ-4-calaos-squeeze` produit une image au format attendu par l'outil de flash
+  Luckfox. Le DT compile sans nouvel avertissement.
+- Contrôles sur l'hôte :
+  - la table de partitions est celle attendue ;
+  - le rootfs est monté en ro dans fstab ;
+  - aucun service n'écrit hors de `/data`, ce que vérifie un script sur l'arbre du rootfs.
+- Validation sur carte, par l'humain (état « en attente » au board). Le protocole, écrit dans la PR, vérifie :
+  - flash et console série ;
+  - adresse IP obtenue en Ethernet, association Wi-Fi ;
+  - écran allumé avec une mire, tactile vu par `evtest` ;
+  - écriture dans `/usr` refusée, contenu de `/data` conservé après un redémarrage ;
+  - temps de démarrage.
+
+## Tests attendus
+- Un script hôte de contrôle de l'image : partitions, fstab, droits.
+- Commande : `bin/test .wt/SQ-4-calaos-squeeze`.
+
+## Références
+- `../software/systeme.md`, `../hardware/cpu-ecran.md`
+- SDK Luckfox Pico : https://github.com/LuckfoxTECH/luckfox-pico
+- Device tree du RV1106 : https://wiki.luckfox.com/Luckfox-Pico-RV1106/SDK/Device-Tree/
+- Écran RGB : https://wiki.luckfox.com/Luckfox-Pico-Ultra/RGB-Screen
+- Manuel Buildroot : https://buildroot.org/downloads/manual/manual.html
+- Skills `luckfox-bsp` et `docker-builds`

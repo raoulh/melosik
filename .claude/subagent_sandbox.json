@@ -1,0 +1,8 @@
+{
+  "write_zones": [
+    ".wt/*-*/**",
+    "scratch/*/**",
+    "docs/design/**",
+    "docs/tasks/*.mut.json"
+  ]
+}

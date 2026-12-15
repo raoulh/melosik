@@ -15,8 +15,8 @@ No code exists yet. This doc collects the choices from the concept page
 | Interface | Slint: linuxkms with software rendering on the board, winit window on a desktop; layout chosen from the screen shape | decided (D-3, D-16), smoothness to be measured (SQ-3) |
 | Player | built into the app: SlimProto, streaming, decoding, ALSA output; replaces squeezelite | decided (D-17), to be written (SQ-20, SQ-21) |
 | LMS controller | built into the app: JSON-RPC, Cometd, SlimBrowse menus; replaces Jive | to be written (SQ-6) |
-| Equalization | in the player (proposed) or through CamillaDSP | to be decided (SQ-1), then SQ-18 |
-| Alarm | LMS alarms, backed by a local alarm on the RTC | to be written (SQ-8) |
+| Equalization | in the player: filters and limiter on the audio thread | proposed by SQ-1, awaiting the human; then SQ-18 |
+| Alarm | LMS alarms, backed by a local alarm in the app (option A) and the RTC | option A proposed by SQ-1, awaiting the human; to be written (SQ-8) |
 | System | Buildroot on the Luckfox SDK kernel, read-only rootfs | to be set up (SQ-4) |
 | Update | RAUC in A/B, signed bundles, automatic rollback | to be set up (SQ-9) |
 | Tests | all code in CI, blocking coverage | decided (D-18); toolchain: SQ-2; forge: SQ-23 |
@@ -47,14 +47,16 @@ also runs on a Linux development machine.
    rauc (system service): installs bundles in the inactive slot, switches at reboot
 ```
 
-The crates, the thread model, the hardware config and the place of the local alarm are
-discussed in [architecture.md](architecture.md).
+The crates, the thread model and the place of the local alarm are fixed in
+[architecture.md](architecture.md); the hardware config in [config.md](config.md).
 
 ## Files in this folder
 
 | File | Contents |
 |---|---|
-| [architecture.md](architecture.md) | requirements, app roles, crates, config, adaptable UI, threads, tests and CI |
+| [architecture.md](architecture.md) | software contract: crates and their API, threads, player and controller, persistent data, logging, adaptable UI, libraries |
+| [config.md](config.md) | config file schema, command-line options, squeezelite mapping, examples |
+| [tests.md](tests.md) | test levels, CI order, coverage threshold and exclusions, mutants, screenshots |
 | [ui.md](ui.md) | screens, screen adaptation, GPU-less rendering rules, SPEC to Slint mapping |
 | [lms.md](lms.md) | LMS controller: JSON-RPC, Cometd, SlimBrowse, discovery, player identity |
 | [audio.md](audio.md) | built-in player, ALSA, amp driver, equalization, volume |
@@ -69,8 +71,8 @@ discussed in [architecture.md](architecture.md).
   with the UI: to be measured (SQ-3, SQ-20).
 - License: the project is GPL-3.0-or-later (D-21), which covers Slint under GPLv3, embedded
   use included.
-- Image toolchain: the RV1106 SDK toolchain would be uClibc, a tier 3 Rust target (to be
-  checked, SQ-2 and SQ-4).
+- Image toolchain: the RV1106 SDK toolchain is uClibc, a tier 3 Rust target; SQ-1 proposes
+  a glibc toolchain built by Buildroot, SQ-4 confirms.
 - Progress waveform: LMS does not provide it by default. The built-in player sees the samples
   and could compute it (proposed); otherwise the plain bar from the SPEC.
 - RV1106 I2S0 output: check that it stays free once the RGB screen is wired.

@@ -36,9 +36,11 @@ to be checked) and against a real server in a container.
 ## Player identity
 
 - The LMS playerid is the MAC address that the built-in player announces to the server. It
-  must not change between Ethernet and Wi-Fi. Two routes, to be decided in SQ-1: set by the
-  config or a command-line option, or derived at first boot then kept with the settings.
-- The player name comes from the config, and a rename from LMS must persist.
+  must not change between Ethernet and Wi-Fi. Both routes are kept: set by the config or
+  `-m`, otherwise drawn at the first start and kept in `identity.toml`
+  ([architecture.md](architecture.md#persistent-data)).
+- The player name comes from the config or `-n`, and a rename from LMS persists in
+  `identity.toml`.
 - The controller uses this same identifier in every command: it always targets the local
   player.
 

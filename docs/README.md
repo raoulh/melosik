@@ -32,7 +32,9 @@ Hardware project (drawing generator, CAD, acoustics): [../hw/](../hw/README.md).
 
 | File | Subject |
 |---|---|
-| [software/architecture.md](software/architecture.md) | requirements, app roles, crates, config, tests |
+| [software/architecture.md](software/architecture.md) | software contract: crates and their API, threads, persistent data, logging, libraries |
+| [software/config.md](software/config.md) | config file and command-line options, examples |
+| [software/tests.md](software/tests.md) | test levels, CI order, coverage, mutants, screenshots |
 | [software/ui.md](software/ui.md) | Slint interface from the SPEC, adaptation to the screen |
 | [software/lms.md](software/lms.md) | LMS controller: JSON-RPC, Cometd, SlimBrowse, player identity |
 | [software/audio.md](software/audio.md) | built-in player, ALSA, amp driver, equalization |

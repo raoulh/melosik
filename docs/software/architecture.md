@@ -1,193 +1,490 @@
 # Software architecture
 
-The requirements are decided (D-14 to D-18 in [../DECISIONS.md](../DECISIONS.md)). The
-structure below is proposed: task SQ-1 decides it and makes it the contract. After SQ-1, this
-document becomes the reference.
+This document is the software contract, set by SQ-1. The requirements come from D-14 to D-18
+in [../DECISIONS.md](../DECISIONS.md). The config file and the command-line options are in
+[config.md](config.md); the tests and the CI are in [tests.md](tests.md).
+
+Four choices still await the human's answer: the alarm (option A), the equalizer (in the
+player), the coverage threshold (90 %) and the squeezelite options that are kept. They are
+written below as proposed. Once the human answers, the answer goes to `DECISIONS.md` and this
+document follows it.
 
 ## Requirements (decided)
 
 - **Rust** for the whole app (D-14).
-- **Portable**: the app runs on any Linux, board or desktop, with no Rockchip-specific code.
-  Anything specific to a board goes through a config file and command-line options:
-  button GPIOs, input devices, backlight, sensors, RTC, audio output (D-15).
-- **Adaptable**: the UI adapts to the screen size and shape. 720×720 comes first; the
-  1280×400 strip of enclosure B and other formats will come later (D-16).
-- **Replaces squeezelite and Jive**: one app that is both an LMS player and a controller with
-  a screen, like SqueezePlay on the Squeezebox Radio (D-17).
-- **Tested in CI**: all code, with measured and blocking coverage (D-18).
+- **Portable**: the app runs on any Linux, on a board or a desktop, with no Rockchip-specific
+  code. Everything specific to a board comes from the config file or the command-line
+  options: buttons, input devices, backlight, sensors, RTC and audio output (D-15).
+- **Adaptable**: the UI adapts to the size and shape of the screen. 720×720 comes first; the
+  1280×400 strip of enclosure B and other formats come later (D-16).
+- **Replaces squeezelite and Jive**: one app is both the LMS player and the controller with a
+  screen, like SqueezePlay on the Squeezebox Radio (D-17).
+- **Tested in CI**: all code, with coverage that is measured and blocking (D-18).
 
 ## Hardware constraints
 
-- RV1106G3: a single Cortex-A7 core at 1.2 GHz for the UI, audio decoding, equalization and
-  network. 256 MB of built-in DDR3. No GPU: the UI is rendered by the CPU.
-- RK3506B (target): three A7 cores, 512 MB. The same binary, recompiled, must run on it.
+- RV1106G3: a single Cortex-A7 core at 1.2 GHz runs the UI, audio decoding, equalization and
+  the network. 256 MB of built-in DDR3. No GPU, so the CPU renders the UI.
+- RK3506B (target): three A7 cores and 512 MB. The same code, recompiled, must run on it.
 - Audio comes before the UI: a sound dropout is worse than a lost frame.
 - Fast boot: the clock shows within a few seconds (2 to 5 s estimated, not measured).
-- Read-only rootfs; changeable state lives on a data partition.
+- The rootfs is read-only. State that changes lives on the data partition `/data`.
 - The alarm sounds even if the server or the network does not answer, and during a power
-  cut (3S battery).
+  cut, on the 3S battery.
+
+## Decisions of SQ-1
+
+| # | Subject | Choice | Reason |
+|---|---|---|---|
+| 1 | Crates and layout of `src/` | Cargo workspace `src/app/`, crates `melosik-*` in `src/app/crates/`, tools in `src/app/tools/`, board files in `src/system/` ([crates](#crates)) | Logic without input/output is testable without a board; the adapters stay thin. |
+| 2 | Local alarm | **Option A**, everything in the app, with a supervisor, an internal watchdog and catch-up at start (proposed, awaiting the human) | The player is built in, so option B would need a second audio output or a shared one. A restart within seconds plus catch-up covers the crash case. |
+| 3 | Equalization | **In the player**: biquad filters and a limiter on the audio thread (proposed, awaiting the human) | No ALSA loopback and no second process on a single core; the same config on every machine. |
+| 4 | Runtime, threads, audio priority | tokio current-thread runtime on one network thread; separate UI, audio and cover art threads; audio priority optional `SCHED_FIFO` ([threads](#threads)) | One network thread is enough for a single player and keeps the memory low; audio never waits on the network. |
+| 5 | Config | One TOML file, the CLI overrides it, squeezelite short options kept where they mean the same thing ([config.md](config.md)) | One format for the board and the desktop; squeezelite users keep their command lines. |
+| 6 | UI scale, layout, fonts | Scale from the screen density, layout from the aspect ratio, glyphs rasterized at run time ([Adaptable UI](#adaptable-ui-d-16)) | A touch target keeps the same physical size; one layout per shape; a scale computed at run time needs glyphs at any size. |
+| 7 | Coverage and tools | 90 % of lines over the workspace, blocking (proposed, awaiting the human); cargo-llvm-cov, cargo-mutants, cargo-deny ([tests.md](tests.md)) | The logic is written to be tested; the exclusions are few and listed. |
+| 8 | Libraries | symphonia, alsa, hyper, own Cometd client, evdev, gpiocdev ([comparison](#library-comparison)) | Licenses compatible with D-21, maintained, armv7 supported, pure Rust where possible. |
 
 ## One app, two roles
 
 | Role | Replaces | Contents |
 |---|---|---|
-| Player | squeezelite | SlimProto to LMS (TCP 3483), HTTP stream, decoding, buffer, ALSA output, volume, group sync, gapless |
-| Controller | Jive / SqueezePlay | Cometd and JSON-RPC (HTTP 9000), SlimBrowse menus, cover art, Slint UI, physical controls, alarms |
+| Player | squeezelite | SlimProto to LMS (TCP 3483), HTTP stream, decoding, buffers, ALSA output, volume, equalizer, group sync, gapless |
+| Controller | Jive / SqueezePlay | Cometd and JSON-RPC (HTTP 9000), SlimBrowse menus, cover art, Slint UI, physical controls, local alarms |
 
-- As on the Radio, the controller does not drive the local player directly: it sends its
-  commands to LMS, which drives the player over SlimProto. The server stays the source of
-  truth, and the other remotes stay up to date.
-- One exception: the local alarm sound, when the server does not answer. It goes through the
-  same audio engine, with a local source (embedded file) instead of the server stream.
-- Headless mode (proposed): a command-line option turns off the UI. The app then replaces
-  squeezelite alone, on a desktop or a server.
+Headless mode (`--headless`, or a config file without `[display]`) runs the player alone:
+the app then replaces squeezelite on a desktop or a server. The UI thread and the cover art
+thread do not start.
 
-Processes of the image: the app, `rauc`, and maybe an alarm daemon (option B below). Neither
-squeezelite nor CamillaDSP.
+Processes of the board image: the app, its supervisor and `rauc`. Neither squeezelite nor
+CamillaDSP nor an alarm daemon.
 
-## Proposed crate split
+## Crates
 
-A Cargo workspace in `src/app/`. The logic crates do no input/output: network, audio and
-hardware sit at the edges, behind traits, which makes them testable without a board.
+A Cargo workspace in `src/app/`. The logic crates do no input/output. Network, audio and
+hardware sit at the edges, behind traits, so the logic is tested without a board.
 
-| Crate (proposed name) | Role | Input/output |
+| Crate | Kind | Role |
 |---|---|---|
-| `melosik-config` | config file, command-line options, defaults, validation | file read |
-| `slimproto` | player protocol messages, binary encoding, state machine | none |
-| `melosik-player` | streaming, decoding, buffer, clock and sync, volume, audio output | output behind a trait: ALSA, memory, file |
-| `lms-client` | Cometd, JSON-RPC, SlimBrowse, discovery, cover art | HTTP, UDP |
-| `melosik-hal` | controls, backlight, light, gauge, RTC | thin Linux adapters, fakes for tests |
-| `melosik-alarm` | local alarms, catch-up, fallback alarm sound | injected clock |
-| `melosik-ui` | theme, Slint components and layouts, models exposed to the UI | none |
-| `melosik` (binary) | assembly, threads, logging | — |
+| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock` |
+| `melosik-slimproto` | logic | SlimProto messages: binary encoding and decoding, without input/output |
+| `melosik-hal` | logic | hardware traits, debouncing and encoder decoding, fakes (`fake` feature) |
+| `melosik-player` | logic | audio engine (stream buffer, decoding, equalizer, volume, sources) and the SlimProto player session |
+| `melosik-lms` | logic | JSON-RPC requests, Cometd session, SlimBrowse menus, discovery packets, cover art URLs |
+| `melosik-alarm` | logic | local alarms, snooze, catch-up, fallback sound decision |
+| `melosik-ui` | UI | Slint components, theme, layouts, models bound to the UI, scale and layout choice |
+| `melosik-config` | edge | config file, command-line options, validation, atomic writing of the state files |
+| `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output |
+| `melosik-net` | adapter | sockets: SlimProto TCP, HTTP stream, JSON-RPC and Cometd over HTTP, UDP discovery, cover art downloads |
+| `melosik` | binary | wiring, threads, logging, signals, watchdog, headless mode |
+| `melosik-testkit` | tests only | fake clock, LMS container control, reference squeezelite, PCM comparison |
 
-## Hardware configuration (proposed)
+Tools, outside the coverage: `melosik-bench` in `src/app/tools/bench/` (SQ-3) and
+`melosik-capture` in `src/app/tools/capture/` (SQ-7).
 
-- Two levels:
-  - the board config, read-only, shipped with the image (`/etc/melosik/`) or written by the
-    user on a desktop (`$XDG_CONFIG_HOME/melosik/`);
-  - the settings changeable from the UI, on the data partition or in `$XDG_DATA_HOME`.
-- Command-line options override the file, and `--config` points to another file. Reusing the
-  squeezelite options that mean the same thing (name, MAC, server, output) would make the
-  replacement easier. To be decided in SQ-1.
-- A missing section disables the feature: without a gauge, no battery indicator; without a
-  sensor, night mode follows the time; without an alarm RTC, the local alarm sounds only if
-  the app is running. A malformed config stops the app with a message that names the key. A
-  missing device disables its feature and logs it.
-- Each physical control accepts two sources:
-  - an evdev device, if a kernel driver (gpio-keys, rotary-encoder) or a keyboard provides
-    it;
-  - a GPIO line read through the kernel character interface, with debouncing and encoder
-    decoding in the app.
-- On a desktop, keyboard and mouse replace the controls; the keys are configurable.
+### Allowed dependencies
 
-Example of the shape, to be fixed by SQ-1 and SQ-22; the board values come from SQ-17:
-
-```toml
-[display]
-backend = "linuxkms"            # "winit" on a desktop; absent: Slint's default choice
-diagonal_mm = 101               # used to compute the scale
-
-[audio]
-output = "default"              # ALSA device name
-
-[inputs.snooze]
-source = "gpio"
-chip = "<gpiochip>"
-line = 0                        # to be read off by SQ-17
-active_low = true
-
-[inputs.volume]
-source = "evdev"
-device = "/dev/input/by-path/<…>"
-
-[battery]
-source = "hwmon"
-path = "/sys/class/hwmon/<…>"
+```text
+melosik-core        → (none of the workspace)
+melosik-slimproto   → core
+melosik-hal         → core
+melosik-lms         → core
+melosik-alarm       → core
+melosik-player      → core, slimproto, hal
+melosik-ui          → core
+melosik-config      → core
+melosik-linux       → core, hal
+melosik-net         → core, slimproto, lms, player
+melosik (binary)    → all of the above
+melosik-testkit     → core, hal (fake), slimproto        (dev-dependency only)
+tools               → ui, player, core, hal (fake)
 ```
+
+Rules, checked in review and by `cargo tree` in SQ-2's tests if SQ-2 adds it:
+
+- The graph has no cycle. A logic crate never depends on an adapter (`melosik-linux`,
+  `melosik-net`) nor on the binary.
+- tokio appears only in `melosik-net`, `melosik-linux` (async sources) and the binary; a logic
+  crate may have it as a dev-dependency. Logic crates expose `futures-core` streams or plain
+  functions, not tokio types.
+- Slint appears only in `melosik-ui`, the binary and the capture tool.
+- Nothing names a device path, a GPIO number, a sound card or a SoC. Those values come from
+  `melosik-config` and are passed to the adapters by the binary (D-15).
+
+### Public API
+
+Signatures are the contract; the variants marked `…` are filled by the task that owns them
+(SQ-6, SQ-7, SQ-8, SQ-20, SQ-22). Errors use `thiserror` in libraries and are logged by the
+binary.
+
+**`melosik-core`**
+
+```rust
+pub struct Mac(pub [u8; 6]);                    // Display: "ab:cd:ef:12:34:56"
+pub struct PlayerIdentity { pub mac: Mac, pub name: String }
+
+pub trait Clock: Send + Sync {
+    fn now(&self) -> std::time::SystemTime;
+    fn monotonic(&self) -> std::time::Instant;
+}
+
+pub enum PlayerCommand {          // io thread → audio thread
+    Stream(StreamStart), Pause, Unpause { at: Option<Instant> }, Stop, Flush,
+    Skip(Duration), Volume(Gain), SetEq(EqSettings),
+    PlayLocal(LocalSound), StopLocal, …
+}
+pub enum PlayerEvent {            // audio thread → io thread
+    StreamStarted, TrackStarted, DecoderReady, OutputUnderrun, StreamStarved,
+    LocalSoundEnded, OutputError(String), …
+}
+pub enum UiCommand {              // UI thread → io thread
+    Lms(LmsAction), Alarm(AlarmEdit), Setting(SettingChange),
+    Snooze, StopAlarm, Standby(bool), Backlight(u8), …
+}
+pub enum UiUpdate {               // io thread → UI thread
+    Connection(ConnectionState), NowPlaying(NowPlaying), Menu(MenuPage), Queue(QueuePage),
+    Alarms(Vec<AlarmView>), Settings(SettingsView), Battery(Option<BatteryView>),
+    Ambient(AmbientView), Cover(CoverImages), …
+}
+pub enum HalEvent {               // adapters → io thread
+    Button { id: ButtonId, pressed: bool }, Knob { delta: i32 },
+    Light { lux: f32 }, Battery(BatteryReading), …
+}
+pub trait CommandSink: Send { fn send(&self, cmd: UiCommand) -> Result<(), Busy>; }
+```
+
+The models (`NowPlaying`, `MenuPage`, `QueuePage`…) carry no size and no pixel: only text,
+numbers and image handles.
+
+**`melosik-slimproto`**
+
+```rust
+pub enum ServerMessage { Strm(Strm), Audg(Audg), Aude(Aude), Setd(Setd), Serv(Serv), … }
+pub enum ClientMessage { Helo(Helo), Stat(Stat), Resp(Vec<u8>), Meta(Vec<u8>), Setd(Setd), Dsco(u8), … }
+pub fn encode(msg: &ClientMessage, out: &mut Vec<u8>);
+pub struct Decoder;                              // reassembles frames from a byte stream
+impl Decoder {
+    pub fn push(&mut self, bytes: &[u8]);
+    pub fn next(&mut self) -> Result<Option<ServerMessage>, ProtocolError>;
+}
+```
+
+**`melosik-hal`**
+
+```rust
+pub type EventStream = Pin<Box<dyn Stream<Item = io::Result<HalEvent>> + Send>>;
+pub trait InputSource: Send { fn events(self: Box<Self>) -> EventStream; }
+pub trait Backlight: Send { fn max(&self) -> u32; fn set(&mut self, level: u32) -> io::Result<()>; }
+pub trait LightSensor: Send { fn read_lux(&mut self) -> io::Result<f32>; }
+pub trait Gauge: Send { fn read(&mut self) -> io::Result<BatteryReading>; }
+pub trait Rtc: Send {
+    fn set_wake(&mut self, at: SystemTime) -> io::Result<()>;
+    fn clear_wake(&mut self) -> io::Result<()>;
+}
+pub trait AudioOutput: Send {
+    fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError>; // negotiated
+    fn write(&mut self, frames: &[i32]) -> Result<usize, AudioError>; // interleaved, blocks for room
+    fn delay_frames(&mut self) -> Result<u64, AudioError>;
+    fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>; // false: no mixer
+    fn close(&mut self);
+}
+pub struct Debouncer;           // pure: (level, Instant) → Option<pressed>
+pub struct QuadratureDecoder;   // pure: (a, b) → steps, steps_per_notch → detents
+#[cfg(feature = "fake")] pub mod fake; // FakeInput, FakeGauge, MemoryOutput, …
+```
+
+**`melosik-player`**
+
+```rust
+pub fn stream_buffer(bytes: usize) -> (StreamProducer, StreamConsumer); // SPSC byte ring
+pub struct EngineStatus;        // atomics: elapsed, buffer fill, underruns; snapshot() → Status
+pub struct Engine<O: AudioOutput> { … }
+impl<O: AudioOutput> Engine<O> {
+    pub fn new(cfg: EngineConfig, output: O, input: StreamConsumer,
+               status: Arc<EngineStatus>, events: EventSender) -> Self;
+    pub fn handle(&mut self, cmd: PlayerCommand);
+    pub fn step(&mut self) -> Step;   // Step::Wrote(frames) | Step::Idle(Duration)
+}
+pub struct Session { … }          // SlimProto player session, without input/output
+impl Session {
+    pub fn new(identity: PlayerIdentity, caps: Capabilities) -> Self;
+    pub fn on_connected(&mut self, now: Instant) -> Vec<SessionAction>;
+    pub fn on_server(&mut self, msg: ServerMessage, now: Instant) -> Vec<SessionAction>;
+    pub fn on_player(&mut self, ev: PlayerEvent, status: Status, now: Instant) -> Vec<SessionAction>;
+    pub fn on_tick(&mut self, status: Status, now: Instant) -> Vec<SessionAction>;
+}
+pub enum SessionAction {
+    Send(ClientMessage), Player(PlayerCommand), OpenStream(StreamRequest),
+    CloseStream, Rename(String), Reconnect(ServerAddr), …
+}
+```
+
+**`melosik-lms`**
+
+```rust
+pub trait Transport {            // implemented by melosik-net, faked in tests
+    async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError>;
+    async fn get(&self, path: &str) -> Result<Vec<u8>, TransportError>;
+}
+pub struct Client<T: Transport> { … }   // typed JSON-RPC requests, format owned by SQ-6
+pub struct CometdSession { … }          // handshake, connect, subscribe; no input/output
+impl CometdSession {
+    pub fn handshake(&mut self) -> Vec<u8>;
+    pub fn on_response(&mut self, body: &[u8]) -> Result<Vec<CometdEvent>, CometdError>;
+    pub fn next_request(&mut self) -> Option<Vec<u8>>;
+}
+pub fn menu_from_slimbrowse(json: &serde_json::Value) -> Result<MenuPage, ModelError>;
+pub mod discovery { pub fn request() -> Vec<u8>; pub fn parse(packet: &[u8]) -> Option<ServerInfo>; }
+pub fn cover_url(track: &TrackRef, size: u32) -> String; // LMS resizes before sending
+```
+
+**`melosik-alarm`**
+
+```rust
+pub struct AlarmScheduler { … }
+impl AlarmScheduler {
+    pub fn new(alarms: Vec<LocalAlarm>, cfg: AlarmConfig) -> Self;
+    pub fn on_input(&mut self, input: AlarmInput, now: LocalDateTime) -> Vec<AlarmAction>;
+    pub fn next_deadline(&self, now: LocalDateTime) -> Option<LocalDateTime>;
+}
+pub enum AlarmInput  { Tick, Boot { last_seen: Option<LocalDateTime> }, LmsAlarmStarted,
+                       LmsReachable(bool), Snooze, Stop, Edit(AlarmEdit), … }
+pub enum AlarmAction { PlayLocal, StopLocal, AskLmsToPlay(AlarmId), SetRtcWake(SystemTime),
+                       ClearRtcWake, Persist(Vec<LocalAlarm>), Show(Vec<AlarmView>), … }
+```
+
+The rules (catch-up, delay D, snooze) are SQ-8's; the local time zone comes from the system
+(`/etc/localtime`, `TZ`), and the time zone crate is chosen by SQ-8 (to be checked).
+
+**`melosik-ui`**
+
+```rust
+pub struct ScreenInfo { pub width_px: u32, pub height_px: u32, pub diagonal_mm: Option<f32> }
+pub fn scale_for(screen: ScreenInfo, forced: Option<f32>) -> f32;
+pub enum Layout { Square, Strip, CenteredSquare }
+pub fn layout_for(width_px: u32, height_px: u32) -> Layout;
+pub struct Ui { … }
+impl Ui {
+    pub fn new(opts: UiOptions, commands: Box<dyn CommandSink>) -> Result<Self, UiError>;
+    pub fn handle(&self) -> UiHandle;             // Clone + Send
+    pub fn run(self) -> Result<(), UiError>;      // Slint event loop, main thread
+}
+impl UiHandle { pub fn apply(&self, update: UiUpdate); } // posts into the Slint loop
+pub fn render_capture(size: (u32, u32), state: &UiState) -> Result<Rgba8Image, UiError>;
+```
+
+**`melosik-config`**
+
+```rust
+pub fn load(args: impl IntoIterator<Item = OsString>, env: &Env) -> Result<Config, ConfigError>;
+pub struct Config { pub player: Player, pub server: Server, pub audio: Audio,
+                    pub alarm: Alarm, pub eq: Option<Eq>, pub display: Option<Display>,
+                    pub backlight: Option<Backlight>, pub light_sensor: Option<LightSensor>,
+                    pub battery: Option<Battery>, pub rtc: Option<Rtc>,
+                    pub inputs: Inputs, pub paths: Paths, pub log: Log, pub system: System }
+pub struct ConfigError { pub file: Option<PathBuf>, pub line: Option<u32>, pub col: Option<u32>,
+                         pub key: String, pub problem: String }
+pub mod store {               // state files: settings, alarms, identity
+    pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T; // corrupt file kept as .bad
+    pub fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()>; // atomic
+}
+```
+
+**`melosik-linux`**: `SysfsBacklight`, `IioLight`, `HwmonGauge` (found by hwmon name),
+`RtcDevice`, `EvdevInput`, `GpioInput`, `KeyboardInput` (desktop, through the UI),
+`AlsaOutput`, `FileOutput` (WAV or raw), `list_alsa_outputs()`. Each constructor takes plain
+values (path, line, code) and returns `io::Result<Self>`.
+
+**`melosik-net`**: `HyperTransport` (implements `Transport`), `run_slimproto(…)`,
+`run_stream(StreamRequest, StreamProducer)`, `run_cometd(…)`, `discover(…)`,
+`fetch_cover(…)`. They are async functions run on the io thread; they only move bytes between
+sockets and the sessions of the logic crates.
+
+## Threads
+
+| Thread | Contents | Priority |
+|---|---|---|
+| main (UI) | Slint event loop: rendering, touch, keyboard on a desktop. Nothing else. | normal |
+| io | tokio current-thread runtime: SlimProto, HTTP stream, JSON-RPC, Cometd, discovery, cover downloads, input sources, sensor polling, alarm timer, state writes | normal |
+| audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
+| art | cover art: decoding, resizing, blur once per track, cache | nice 10 |
+| watchdog | sleeps, then checks the heartbeat of the three others | normal |
+
+- The tokio blocking pool runs file reads and writes and sysfs reads (`spawn_blocking`), at
+  most 2 threads.
+- Failure to get `SCHED_FIFO` (no right) logs a warning and the app goes on.
+- The audio thread blocks in one place only: the ALSA write, or the wait on the command
+  channel when it is idle (timeout ≤ 1 s, for the heartbeat). No busy wait anywhere.
+- One audio thread does decoding and output. If SQ-3 or SQ-20 measure that this is not enough,
+  SQ-20 may split decoding and output into two threads; the channels below do not change.
+
+### Channels
+
+| From → to | Channel | When full |
+|---|---|---|
+| UI → io | tokio `mpsc` bounded at 64, `try_send` | the UI drops the command and logs it; no wait on the UI thread |
+| io → UI | `slint::invoke_from_event_loop` | updates are coalesced on the io side: one pending update per kind |
+| io → audio, bytes | SPSC byte ring (`stream_buffer`, crate `rtrb`, to be checked) | the stream reader stops reading the socket |
+| io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
+| audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns), read on each STAT | — |
+| audio → io, events | `sync_channel(64)`, `try_send`; the io side reads it from a `spawn_blocking` loop | an overflow flag is set and logged; the audio thread never waits |
+| io → art | `sync_channel(4)`, `try_send` | the oldest request is dropped, the latest track wins |
+| art → UI | `slint::invoke_from_event_loop` with the ready images | — |
+| any → watchdog | one heartbeat counter per thread (atomic) | — |
+
+### Watchdog and "app alive"
+
+- The watchdog checks every 5 s that the UI, io and audio counters move. If one stops for more
+  than `system.watchdog_s` (default 10 s), it logs the thread and exits with code 70. The
+  supervisor restarts the app, which catches up the missed alarm (option A).
+- The app is "alive" for SQ-9 when, within 30 s of the start: the first frame is rendered (or
+  headless), the audio output has opened, and the io runtime answers.
+  It then runs `system.healthy_command` once (on the board: `rauc status mark-good`). Without
+  this key, nothing is run.
+
+## Player and controller
+
+- The controller does not drive the local player: it sends its commands to LMS through
+  JSON-RPC and Cometd, with the local MAC as the player ID. LMS drives the player over
+  SlimProto. LMS stays the source of truth and the other remotes stay up to date.
+- Inside the app, the controller and the player share only `melosik-core` types and the io
+  thread. There is no shortcut from the UI to the engine, with three exceptions:
+  - `PlayLocal` and `StopLocal`, sent by the alarm logic when LMS does not answer;
+  - the volume of the local alarm sound;
+  - the backlight and the standby, which are not LMS state.
+- **Audio output shared with the alarm.** One engine owns the ALSA device and has two sources:
+  the server stream and a local sound. The local sound has priority: `PlayLocal` pauses the
+  server stream and plays the local sound in a loop until `StopLocal`; the output stays open
+  in between. The equalizer, the limiter and the volume apply to both sources.
+- The default alarm sound is built into the binary (`include_bytes!`, a short FLAC or WAV
+  file, license compatible with D-21). `alarm.sound` replaces it with a file; an unreadable
+  file is logged and the built-in sound plays. The io thread reads the file and passes the
+  bytes in `LocalSound`: the engine reads no file.
+
+## Persistent data
+
+| Data | Format | Board | Desktop |
+|---|---|---|---|
+| Board config | TOML, read-only ([config.md](config.md)) | `/etc/melosik/melosik.toml` | `$XDG_CONFIG_HOME/melosik/melosik.toml` |
+| Settings changed from the UI | TOML `settings.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
+| Local alarms | TOML `alarms.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
+| Player identity (MAC, name renamed by LMS) | TOML `identity.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
+| Cover art cache | JPEG as served by LMS, blurred background as raw RGB | `/data/melosik/cache/` | `$XDG_CACHE_HOME/melosik/` |
+
+- The board config sets `paths.data_dir = "/data/melosik"`; the desktop uses the XDG defaults
+  (`~/.local/share`, `~/.cache` when the variables are unset). The app writes nowhere else.
+- Each state file starts with `version = 1`. A newer version than the app knows is refused
+  (the file is kept, defaults are used, an error is logged); an older one is migrated in code.
+  This is the hook SQ-9 needs to migrate `/data`.
+- **Safe writing**: write `name.tmp`, `fsync` it, `rename` it over `name`, `fsync` the
+  directory. At start, leftover `.tmp` files are removed. A file that does not parse is
+  renamed `name.bad` (the previous `.bad` is replaced) and the defaults are used, with an
+  error in the log. A power cut thus leaves either the old or the new file, never a mix.
+- Settings writes are delayed 2 s after the last change, so a knob turn does not write ten
+  files. Alarm and identity writes are immediate.
+- **Identity**: the MAC comes from `player.mac` or `-m`; otherwise from `identity.toml`;
+  otherwise a random locally administered unicast MAC is drawn at the first start and saved.
+  The name: `-n` > the name set by LMS (saved in `identity.toml`) > `player.name` > the host
+  name. This replaces squeezelite's `-N`.
+- **Cover art cache**: limited by `paths.cover_cache_mb` (default 32 MB), oldest files removed
+  first. In memory, at most the previous, current and next covers, already decoded and at
+  screen size (about 2 MB each at 720×720). A cache entry that does not decode is removed and
+  downloaded again. No full-size image is kept (256 MB of RAM).
+
+## Logging and measurements
+
+- `tracing` with `tracing-subscriber`, on stderr (the supervisor collects it). Text format by
+  default, JSON with `log.format = "json"`. Level from `log.level`, per-module filter from
+  `log.filter` or `MELOSIK_LOG`.
+- **Boot time**: one `INFO` line per milestone with the time since the process start and the
+  system uptime (`/proc/uptime`): `config_loaded`, `first_frame`, `audio_open`,
+  `lms_connected`, `player_ready`. SQ-3 and SQ-9 read them.
+- **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
+  10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The
+  Slint hook used to count frames is chosen by SQ-7 (to be checked).
+- **Audio underruns**: two separate counters, ALSA underruns (`OutputUnderrun`) and stream
+  starvation (`StreamStarved`, the buffer emptied while playing). Each one is logged at
+  `WARN` with the buffer fill, counted in `EngineStatus`, and reported to LMS in the STAT
+  message as squeezelite does (SQ-20).
+- With metrics on: CPU time and RSS of the process from `/proc/self`, at the same interval.
+- Metrics never write to `/data`: they go to the log only.
 
 ## Adaptable UI (D-16)
 
 - The models (now playing, menus, queue, alarms, settings) do not know the screen size. Only
   the Slint layouts do.
-- The SPEC tokens (target 88, body 28, clock 200…) are defined for the 4″ 720×720 screen.
-  They are multiplied by a scale computed at launch. Proposed: the scale comes from the
-  screen density (diagonal from the config), so a touch target keeps the same size under the
-  finger. Without a diagonal, it comes from the short side relative to 720. Slint works in
-  logical pixels with a window scale factor, which can serve as the mechanism.
-- The layout is chosen from the width/height ratio: square (the SPEC one), strip (to be
-  mocked up for enclosure B), and a fallback for other formats (centered square layout). On a
-  desktop, resizing the window picks the layout again.
+- **Tokens and scale.** The SPEC tokens (touch target 88, body 28, clock 200…) are defined
+  for the 4″ 720×720 screen. A global `Theme` exposes each token multiplied by
+  `Theme.scale`. No `.slint` file writes a size in pixels outside `Theme`. Reason for a theme
+  property rather than Slint's window scale factor: it behaves the same on every backend and
+  in headless captures.
+- **Scale**: `display.scale` (or `--scale`) if set. Otherwise, with `display.diagonal_mm`, the
+  pixel density divided by the reference density, so a touch target keeps the same size under
+  the finger. Otherwise the short side divided by 720. The result is clamped to [0.5, 3].
+  The reference is the 720×720 screen with a 4″ (101.6 mm) diagonal: 720 / (101.6 / √2) ≈
+  10.0 px/mm.
+- **Layout** from the ratio r = width / height:
+  - 0.8 ≤ r ≤ 1.25: `Square` (the SPEC layout);
+  - r ≥ 2.5: `Strip`, once mocked up and specified (enclosure B); until then `CenteredSquare`;
+  - otherwise: `CenteredSquare`, a square of side min(width, height), centered.
+- On a desktop, resizing the window picks the layout again; the scale is computed again only
+  without `diagonal_mm` and without a forced scale.
 - A new layout starts with a round of mockups (ui-designer) and a SPEC section, then is
   implemented without touching the models.
-- Font pitfall: with software rendering, the embedded glyphs are pre-rendered at the sizes
-  written in the `.slint` files. A scale computed at run time falls outside those sizes. Either
-  declare at compile time the sizes of each planned scale, or let Slint read the installed
-  fonts (`software-renderer-systemfonts` feature). This choice is to be measured on the board.
+- **Fonts**: the software renderer pre-renders the embedded glyphs at the sizes written in the
+  `.slint` files; a scale computed at run time falls outside them. Choice: the installed font
+  is rasterized at run time (`software-renderer-systemfonts` feature), and the image installs
+  the font. SQ-3 measures the cost on the board; if it is too high, the board runs at scale 1
+  with embedded glyphs, and other scales keep run-time rasterization.
+- GPU-less rules (SPEC section 5): the blur is computed once per track on the art thread, only
+  opaque surfaces move, no zoom nor rotation of the cover.
+- Backend: `display.backend` (`linuxkms` on the board, `winit` on a desktop), otherwise
+  `SLINT_BACKEND`, otherwise Slint's choice. Software renderer on both.
 
-## Thread model (proposed)
+## Library comparison
 
-- UI thread (Slint loop): rendering and events, nothing else. State reaches it by messages,
-  posted into its loop.
-- An async runtime for the network: SlimProto, HTTP stream, Cometd, JSON-RPC, cover art.
-- An audio thread: decoding and ALSA writes from a buffer. It never blocks on the network or
-  on the UI; its priority is to be tuned on the board so that scrolling does not make the
-  sound crackle.
-- Cover art: decoding, resizing and blur on a worker thread, results cached.
+Checked on 2026-12-15 against crates.io, the repositories and the upstream docs. "To be
+checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the binary.
 
-## Questions inherited from the draft
+| Need | Candidate | License | Maturity | armv7 | Codecs / scope | Size | Verdict |
+|---|---|---|---|---|---|---|---|
+| Decoding | **symphonia** 0.6.1 | MPL-2.0 | maintained, release 2026-08 | pure Rust; NEON option is AArch64 only | FLAC, MP1/2/3, PCM, WAV, AIFF, CAF, MP4, MKV, Ogg, AAC-LC, ALAC, Vorbis, ADPCM; no Opus, WavPack nor HE-AAC | per-codec features | **chosen** |
+| Decoding | symphonia-adapter-libopus 0.3.0 | MIT/Apache-2.0 (bundles libopus, BSD-3) | young | C build, to be checked on armv7 | Opus into symphonia | C library | candidate for Opus (SQ-21) |
+| Decoding | claxon 0.4.3 | Apache-2.0 | no release since 2020 | pure Rust | FLAC only | small | rejected: unmaintained |
+| Decoding | minimp3 0.6.1 / nanomp3 0.2.0 | MIT / MIT-Apache | C wrapper, borderline / young pure Rust port | yes | MP3 | small | fallback if symphonia's MP3 is too slow (SQ-3) |
+| Decoding | lewton 0.10.2 | MIT/Apache-2.0 | unmaintained since 2021 | pure Rust | Vorbis | small | rejected |
+| Decoding | ffmpeg-next 9.1.0 | WTFPL; FFmpeg LGPL-2.1+ or GPL-2+ | maintained | needs FFmpeg cross-built | everything | heavy for 256 MB | rejected: size |
+| ALSA | **alsa** 0.12.2 | Apache-2.0/MIT; links libasound (LGPL-2.1+, to be checked) | maintained, release 2026-12 | yes | full PCM and mixer API, period and buffer control | thin | **chosen** |
+| ALSA | cpal 0.18.2 | Apache-2.0 | maintained | yes | portable, but `BufferSize::Fixed` gives no guarantee; no period control | larger | rejected: no buffer control |
+| HTTP | **hyper** 1.13.1 + hyper-util 0.1.22 | MIT | maintained | yes | HTTP/1 client, no TLS | small with `http1` and `client` only | **chosen** |
+| HTTP | reqwest 0.13.5 | MIT/Apache-2.0 | maintained | yes | client with TLS (rustls + aws-lc-rs by default) | larger | rejected: weight we do not need |
+| HTTP | ureq 3.6.0 | MIT/Apache-2.0 | maintained | yes | blocking client | small | rejected: one thread per request |
+| TLS | rustls 0.23.49 with ring 0.17.14 | Apache-2.0/ISC/MIT | maintained | ring tested on armv7 gnueabihf and musleabihf | TLS | medium | only if SQ-21 finds that LMS does not proxy HTTPS streams (to be checked) |
+| Cometd | cometd 0.1.2, cometd-client 0.3.6 | — | unmaintained (2019, 2023) | — | — | — | rejected |
+| Cometd | **own client** in `melosik-lms` | GPL-3.0-or-later | ours | yes | handshake, connect, subscribe: the subset LMS uses | small | **chosen** |
+| evdev | **evdev** 0.13.2 | Apache-2.0/MIT | maintained, release 2025-09 | pure Rust | events, `tokio` feature | small | **chosen** |
+| evdev | input-linux 0.7.1 | MIT | no release since 2024 | yes | events | small | rejected |
+| GPIO | **gpiocdev** 0.8.0 | Apache-2.0/MIT | maintained, release 2025-11 | pure Rust | character device uAPI v2, `async_tokio` | small | **chosen** |
+| GPIO | gpio-cdev 0.6.0 | Apache-2.0/MIT | release 2023; uAPI v2 support to be checked | yes | uAPI v1 documented | small | rejected |
+| GPIO | libgpiod 1.0.0 | Apache-2.0/BSD-3 (wrapper); C library license to be checked | maintained | needs libgpiod ≥ 2.0 | full | C library | rejected: C dependency without need |
 
-- **Local alarm.**
-  - Option A: everything in the app. A supervisor restarts it, and it catches up a missed
-    alarm at reboot.
-  - Option B: a separate daemon owns the RTC and the alarm sound. It then needs its own audio
-    output, or a share with the app.
+Other dependencies, same date: tokio 1.54.2 (MIT, `rt` current-thread; MSRV 1.85), toml 1.2.3,
+serde 1.0.230, clap 4.6.10, tracing 0.1.45, tracing-subscriber 0.3.24, image 0.25.10 and
+zune-jpeg 0.5.15 for JPEG, fast_image_resize 6.2.0 (NEON on armv7 to be checked), rubato 5.1.1
+for resampling (SQ-21), biquad 0.6.0 or own filters for the equalizer (SQ-18), rtrb (to be
+checked). Slint 1.19.1 is under GPL-3.0-only (or Slint's other licenses): the combined binary
+is therefore distributed under GPL-3.0, which GPL-3.0-or-later allows; see the question raised
+with SQ-1.
 
-  With the built-in player, option A costs less; option B protects the alarm better against a
-  UI crash. See [alarm.md](alarm.md).
-- **Equalization.**
-  - In the player: cascaded filters and a limiter, with the same config on all machines. No
-    ALSA loopback and no extra process.
-  - Through CamillaDSP behind the player: proven, but one more process and a loopback on a
-    single core.
-
-  Proposed: in the player.
-
-## Tests and CI (D-18)
-
-| Level | Contents | Where |
-|---|---|---|
-| Unit | protocols, state machines, config, alarm logic, scale computation | CI |
-| Adapters | simulated sysfs in a temporary folder, input sources and audio output replaced by fakes | CI |
-| Integration | LMS in a container. The player plays generated files to a file output, and the output is compared with a reference; sync with a reference squeezelite; the controller follows the state | CI |
-| UI | screenshots rendered headless at several sizes: 720×720 compared with the reference, 480×480 and 1080×1080 without overflow, 1280×400 and 800×480 without crashing | CI |
-| Board | protocols run by the human | outside CI |
-
-- Coverage measured over the whole workspace, with a blocking threshold (proposed: 90% of
-  lines, then never decreasing). Exclusions are listed one by one, with their reason.
-- Mutants on the logic crates: `slimproto`, player state, `lms-client`, `melosik-alarm`.
-- Cross builds in CI: x86_64, aarch64 and armv7 hard-float. The Buildroot image stays out of
-  CI at first, because it is too heavy.
-- Dependency licenses and security advisories checked in CI; the licenses must stay
-  compatible with the project's GPL-3.0-or-later (D-21).
-- Remote CI only calls `bin/`: a local green equals a green in CI.
+Codecs: SQ-20 enables FLAC, MP3, PCM, WAV and AIFF; SQ-21 adds AAC, ALAC, MP4, Ogg and Vorbis.
+The player announces only what it decodes, so LMS transcodes the rest (Opus and WavPack
+through LMS transcoding rules, to be checked by SQ-21).
 
 ## Toolchain
 
-- Stable Rust, pinned, in a container image: nothing is installed on the host.
-- The CI cross builds use the standard Rust targets.
-- For the board image, Buildroot builds the app with its own toolchain. The RV1106 SDK
-  toolchain would be uClibc, a tier 3 Rust target. This must be checked, and a glibc or musl
-  toolchain built by Buildroot proposed (SQ-2, SQ-4).
-
-## To be decided in SQ-1
-
-1. Crates, names and layout of `src/`.
-2. Local alarm: option A or B, and the IPC if B.
-3. Equalization: in the player or through CamillaDSP.
-4. Async runtime, threads and audio thread priority.
-5. Config: schema, locations, command-line options, compatibility with squeezelite.
-6. UI scale, layout choice, font strategy.
-7. Coverage threshold, exclusions, coverage, mutant and license tools.
-8. Libraries to evaluate: decoding, ALSA, HTTP, evdev, GPIO. For each: license, maturity,
-   armv7 support, codecs covered.
+- Stable Rust, pinned, in a container image: nothing is installed on the host (SQ-2).
+- CI builds x86_64 and cross-builds `aarch64-unknown-linux-gnu` and
+  `armv7-unknown-linux-gnueabihf` (tier 2 with host tools).
+- Board image: Buildroot builds the app with a glibc toolchain it builds itself (proposed;
+  musl as an alternative, `armv7-unknown-linux-musleabihf` is tier 2). The uClibc toolchain of
+  the RV1106 SDK is rejected: `armv7-unknown-linux-uclibceabihf` is tier 3. SQ-4 confirms.

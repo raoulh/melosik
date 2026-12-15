@@ -29,8 +29,8 @@ Expected parity with squeezelite, in priority order:
   sync, output compared on the same files, behavior against the server.
 - Protocol references: the LMS code (`Slim/Networking/Slimproto.pm`) and the squeezelite code
   (`slimproto.c`). Exact formats are read off these sources, not from memory.
-- Decoding and ALSA libraries: to be evaluated in SQ-1 (license, codecs covered, armv7
-  support).
+- Decoding and ALSA libraries: symphonia and the `alsa` crate
+  ([comparison](architecture.md#library-comparison)).
 - Buffers and priority: the RV1106 has only one core, shared with the UI. The audio thread
   never blocks on the network or on the UI. Buffer sizes and its priority are to be tuned on
   the board so that UI scrolling does not make the sound crackle.
@@ -66,7 +66,7 @@ core is to be measured. The Amp4 does not have this constraint (exact rates to b
 
 Correction of the Dayton RS100-4 speaker and the passive radiator, a high-pass filter below
 the tuning (about 70 Hz from a simple calculation, to be confirmed by simulation, SQ-11), a
-limiter to protect the speaker. Two possible places, decided in SQ-1, built in SQ-18:
+limiter to protect the speaker. Two possible places; SQ-1 proposes the player (awaiting the human), SQ-18 builds it:
 
 | Option | Pros | Cons |
 |---|---|---|

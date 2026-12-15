@@ -2,8 +2,8 @@
 
 The alarm is the function that must never fail. It is managed by LMS, as on the Squeezebox
 Radio, and backed by a local alarm that sounds even without a server, without a network or
-during a power cut. Task: SQ-8. Where the local alarm lives (in the app or in a separate
-daemon) is decided in SQ-1 ([architecture.md](architecture.md)).
+during a power cut. Task: SQ-8. SQ-1 proposes option A, the local alarm in the app, awaiting the human's
+answer ([architecture.md](architecture.md#player-and-controller)).
 
 ## Sources of truth
 

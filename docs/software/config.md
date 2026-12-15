@@ -1,0 +1,406 @@
+# Config file and command-line options
+
+Contract set by SQ-1 ([architecture.md](architecture.md)); implemented by `melosik-config`
+(SQ-22). The board values come from SQ-17. Proposed values that await the human's answer are
+marked "proposed".
+
+## Where the config comes from
+
+1. `--config <file>`: this file only. A missing file is an error.
+2. Otherwise `$XDG_CONFIG_HOME/melosik/melosik.toml` (`~/.config/melosik/melosik.toml` when
+   the variable is unset), if it exists.
+3. Otherwise `/etc/melosik/melosik.toml`, if it exists. The board image installs it there,
+   read-only.
+4. Otherwise the built-in defaults: a desktop without hardware (see [below](#built-in-defaults)).
+
+Precedence, highest first: command-line option > environment variable (`SLINT_BACKEND`,
+`MELOSIK_LOG`) > config file > built-in default. `--print-default-config` prints the built-in
+defaults as TOML; `--check-config` loads, validates, prints the result and exits.
+
+Example files in the repository, both parsed by the tests of `melosik-config`:
+
+| File | Use |
+|---|---|
+| `src/app/config/desktop.toml` | desktop without hardware ([example](#desktop-without-hardware)) |
+| `src/system/melosik/enclosure-a.toml` | enclosure A board, installed as `/etc/melosik/melosik.toml` by the image (SQ-4) ([example](#enclosure-a-board)) |
+
+## Rules
+
+- Format: TOML, UTF-8. The first key is `version = 1`; another value is an error.
+- **Section absent, feature disabled.** The hardware sections (`[display]`, `[backlight]`,
+  `[light_sensor]`, `[battery]`, `[rtc]`, `[eq]`, each `[inputs.<control>]`) turn on their
+  feature when present. Without them:
+
+  | Absent | Effect |
+  |---|---|
+  | `[display]` | headless: player only, no UI |
+  | `[backlight]` | no brightness control; night mode only darkens the colors |
+  | `[light_sensor]` | night mode follows the time (settings) |
+  | `[battery]` | no battery indicator, no low-battery behavior |
+  | `[rtc]` | no wake by RTC; the local alarm sounds only if the app runs |
+  | `[eq]` | no equalizer, no limiter: the signal is untouched |
+  | `[inputs.<control>]` | the control does not exist; the touch screen stays the fallback |
+
+  The other sections (`[player]`, `[server]`, `[audio]`, `[alarm]`, `[paths]`, `[log]`,
+  `[system]`) always apply, with the defaults below for the missing keys.
+- An unknown section or key is an error (`deny_unknown_fields`): a typo must not silently
+  disable a feature.
+- A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
+  logs a `WARN` naming the key and the path, disables that feature, and the app goes on. The
+  audio output is retried every 5 s.
+- Paths are absolute. `~` and variables are not expanded, except the XDG defaults computed by
+  the app.
+
+### Error messages
+
+A malformed file stops the app with exit code 2 and one line per error on stderr:
+
+```text
+melosik: config error: /etc/melosik/melosik.toml:14:9: inputs.knob.source: unknown value "gpi", expected one of "evdev", "gpio", "keyboard"
+melosik: config error: /home/me/.config/melosik/melosik.toml:3:1: displya: unknown section
+melosik: config error: --scale: 7.0 is outside [0.5, 3]
+melosik: config error: /tmp/x.toml: cannot read: No such file or directory
+```
+
+Format: `melosik: config error: <file>[:<line>:<col>]: <key>: <problem>`, or
+`<option>: <problem>` for a command-line option. The key is the full dotted path.
+
+Exit codes: 0 normal stop, 1 other error, 2 config or command-line error, 70 internal
+watchdog ([architecture.md](architecture.md#watchdog-and-app-alive)).
+
+## Schema
+
+Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by the key.
+
+### Top level
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `version` | int | required in a file | config format version, `1` |
+
+### `[player]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | host name | player name shown in LMS; a rename done in LMS wins ([identity](architecture.md#persistent-data)) |
+| `mac` | string `ab:cd:ef:12:34:56` | from `identity.toml`, otherwise random and saved | player ID for LMS |
+
+### `[server]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `host` | string | discovery | LMS host name or address; absent: UDP discovery on port 3483 |
+| `slimproto_port` | int | 3483 | SlimProto port |
+| `http_port` | int | 9000 | JSON-RPC, Cometd and cover art port; a value announced by discovery wins when `host` is absent |
+
+### `[audio]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `output` | string | `"default"` | ALSA PCM name (`hw:…`, `plughw:…`, a name from `asound.conf`), or `"file:<path>"` for a WAV file, `"null"` for no sound |
+| `alsa_buffer_ms` | int | 40 | ALSA buffer time (squeezelite `ALSA_BUFFER_TIME`) |
+| `alsa_periods` | int | 4 | ALSA period count (squeezelite `ALSA_PERIOD_COUNT`) |
+| `stream_buffer_kb` | int | 2048 | compressed stream buffer (squeezelite `STREAMBUF_SIZE`, 2 MiB) |
+| `output_buffer_kb` | int | 3445 | decoded audio buffer (squeezelite `OUTPUTBUF_SIZE`, 3 528 000 bytes, 10 s at 44.1 kHz) |
+| `rates` | list of int | probed | sample rates the output accepts; absent: asked from ALSA |
+| `mixer` | string | absent | ALSA mixer control for the volume; absent: software volume |
+| `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority |
+| `close_idle_s` | int | absent | close the output after this idle time; absent: keep it open |
+
+### `[alarm]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `sound` | path | built-in sound | file played by the local alarm; unreadable: built-in sound, error logged |
+| `fallback_delay_s` | int | 30 (proposed, SQ-8 fixes it) | delay D after the alarm time before the local sound plays if LMS has not started |
+| `catch_up_max_min` | int | 10 (proposed, SQ-8 fixes it) | at start, an alarm missed by less than this sounds |
+| `snooze_min` | int | 9 (proposed, SQ-8 fixes it) | snooze when LMS does not give one |
+| `volume` | int 0–100 | 50 | local alarm sound volume until the user changes it (then `settings.toml`) |
+
+### `[eq]` (absent: no equalizer)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `filters` | list of tables | `[]` | biquads in order: `{ type, freq_hz, q, gain_db }`, `type` in `lowpass`, `highpass`, `peaking`, `lowshelf`, `highshelf`, `notch` |
+| `preamp_db` | float | 0.0 | gain before the filters, to leave headroom |
+| `limiter.threshold_db` | float | absent (no limiter) | limiter threshold, dBFS |
+| `limiter.release_ms` | int | 100 | limiter release |
+
+The filter values for the RS100-4 speaker come from SQ-18. The section applies to the server
+stream and to the local alarm sound.
+
+### `[display]` (absent: headless)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `backend` | string `auto`, `linuxkms`, `winit` | `auto` | Slint backend; `auto` follows `SLINT_BACKEND`, then Slint's choice |
+| `size` | string `WxH` | screen size | window size on a desktop; ignored by `linuxkms` |
+| `fullscreen` | bool | false | full screen on a desktop |
+| `diagonal_mm` | float | absent | screen diagonal, for the scale ([architecture.md](architecture.md#adaptable-ui-d-16)) |
+| `scale` | float 0.5–3 | computed | forces the scale |
+| `rotation` | int 0, 90, 180, 270 | 0 | screen rotation (Slint `SLINT_KMS_ROTATION` on `linuxkms`, to be checked by SQ-7) |
+
+### `[backlight]` (absent: no brightness control)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `path` | path | required | sysfs backlight directory (`/sys/class/backlight/<name>`) |
+| `min_percent` | int | 5 | lowest level used by night mode, so the screen never goes fully dark by accident |
+
+### `[light_sensor]` (absent: night mode by the time)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `path` | path | required | IIO device directory (`/sys/bus/iio/devices/iio:deviceN`) |
+| `channel` | string | `"in_illuminance"` | channel prefix; `_raw`, `_scale` and `_input` are looked for |
+| `poll_ms` | int | 1000 | read interval |
+
+### `[battery]` (absent: no battery indicator)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `hwmon_name` | string | required | `name` file of the hwmon device to look for (the `hwmonN` number changes between boots) |
+| `voltage` | string | `"in1_input"` | bus voltage file, mV |
+| `current` | string | absent | current file, mA; absent: no charge/discharge state |
+| `current_sign` | string `charge-positive`, `discharge-positive` | `charge-positive` | sign convention of the current |
+| `empty_mv` | int | required | pack voltage read as 0 % |
+| `full_mv` | int | required | pack voltage read as 100 % |
+| `poll_s` | int | 10 | read interval |
+
+### `[rtc]` (absent: no wake by RTC)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `device` | path | required | RTC device whose wake alarm is set (`/dev/rtcN`) |
+| `wake` | bool | true | program the next alarm as the RTC wake time |
+
+### `[inputs.<control>]` (absent: control missing)
+
+Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary encoder) and
+`knob_button` (encoder push). Each one picks a `source`:
+
+| `source` | Keys | Meaning |
+|---|---|---|
+| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder) or any input device |
+| `gpio` | `chip` (path or label); `line` (int) or `line_name` (string); `active_low` (bool, false); `debounce_ms` (int, 20); knob: `line_a`, `line_b`, `steps_per_notch` (int, 4) | GPIO lines read through the kernel character device, debounced and decoded in the app |
+| `keyboard` | `key` (string, Slint key name); knob: `keys = ["Up", "Down"]` | keys of the window, desktop only; needs `[display]` |
+
+### `[paths]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity; the board config sets `/data/melosik` |
+| `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
+| `cover_cache_mb` | int | 32 | size limit of the cover art cache |
+
+### `[log]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `level` | string `error`, `warn`, `info`, `debug`, `trace` | `info` | global level |
+| `filter` | string | absent | `tracing` filter (`melosik_net=debug,…`); `MELOSIK_LOG` wins |
+| `format` | string `text`, `json` | `text` | log format on stderr |
+| `metrics` | bool | false | periodic measurements: fps, underruns, CPU, RSS |
+| `metrics_interval_s` | int | 10 | measurement interval |
+
+### `[system]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `healthy_command` | list of string | absent | command run once when the app is alive (board: `["rauc", "status", "mark-good"]`) |
+| `watchdog_s` | int | 10 | internal watchdog: a thread stuck longer stops the app with code 70 |
+
+## Command-line options
+
+Short options are those of squeezelite when they mean the same thing; the other options are
+long only.
+
+| Option | Config key | Notes |
+|---|---|---|
+| `-n <name>` | `player.name` | same as squeezelite |
+| `-m <mac>` | `player.mac` | same as squeezelite |
+| `-s <host>[:<port>]` | `server.host`, `server.slimproto_port` | same as squeezelite |
+| `-o <output>` | `audio.output` | ALSA name; squeezelite's `-` (stdout) is replaced by `file:<path>` |
+| `-a <ms>:<periods>` | `audio.alsa_buffer_ms`, `audio.alsa_periods` | only these two fields; squeezelite's format and mmap fields and the size in bytes are refused with a message |
+| `-b <stream>:<output>` | `audio.stream_buffer_kb`, `audio.output_buffer_kb` | KB, same as squeezelite |
+| `-r <rates>` | `audio.rates` | list or range, same as squeezelite; the `:<delay>` part is refused |
+| `-p <priority>` | `audio.realtime_priority` | same as squeezelite |
+| `-V <control>` | `audio.mixer` | same as squeezelite |
+| `-C <timeout>` | `audio.close_idle_s` | same as squeezelite |
+| `-l` | — | lists the ALSA outputs and exits |
+| `--config <file>` | — | no short form: `-c` means codecs in squeezelite |
+| `--data-dir <dir>`, `--cache-dir <dir>` | `paths.data_dir`, `paths.cache_dir` | |
+| `--headless` | — | no UI, even with `[display]` |
+| `--backend <name>`, `--size <WxH>`, `--scale <f>` | `display.backend`, `display.size`, `display.scale` | |
+| `--log-level <level>`, `--log-format <fmt>`, `--metrics` | `log.level`, `log.format`, `log.metrics` | |
+| `--check-config`, `--print-default-config` | — | see [above](#where-the-config-comes-from) |
+| `--version`, `--help` | — | |
+
+squeezelite options that are **not** kept (proposed, awaiting the human):
+
+| squeezelite | Why not |
+|---|---|
+| `-c`, `-e` (codec list) | the player announces what it decodes; LMS transcodes the rest |
+| `-d`, `-f` (log levels, log file) | replaced by `--log-level`, `MELOSIK_LOG`; logs go to stderr |
+| `-N <file>` (name file) | replaced by `identity.toml` in `paths.data_dir` |
+| `-M <model>` | the model name is fixed by the app |
+| `-z` (daemon), `-P` (PID file) | the supervisor runs the app in the foreground |
+| `-u`, `-R` (resampling) | to be decided by SQ-21 with rubato |
+| `-D` (DSD), `-v` (visualizer), `-L`, `-U`, `-X`, `-t` | not needed by the radio alarm clock |
+
+## Built-in defaults
+
+Without a config file, the app behaves as this file (printed by `--print-default-config`):
+
+```toml
+version = 1
+
+[display]
+backend = "auto"
+size = "720x720"
+
+[inputs.snooze]
+source = "keyboard"
+key = "S"
+
+[inputs.standby]
+source = "keyboard"
+key = "P"
+
+[inputs.knob]
+source = "keyboard"
+keys = ["Up", "Down"]
+
+[inputs.knob_button]
+source = "keyboard"
+key = "Return"
+```
+
+The other sections take the defaults of the tables above: default ALSA output, discovery of
+the server, XDG paths, no equalizer, no battery, no RTC.
+
+## Examples
+
+### Desktop without hardware
+
+`src/app/config/desktop.toml`:
+
+```toml
+version = 1
+
+[player]
+name = "Melosik desktop"
+
+[server]
+host = "127.0.0.1"              # the test LMS container; remove for discovery
+
+[audio]
+output = "default"
+
+[display]
+backend = "winit"
+size = "720x720"
+diagonal_mm = 101.6             # same scale as the 4-inch screen
+
+[inputs.snooze]
+source = "keyboard"
+key = "S"
+
+[inputs.standby]
+source = "keyboard"
+key = "P"
+
+[inputs.knob]
+source = "keyboard"
+keys = ["Up", "Down"]
+
+[inputs.knob_button]
+source = "keyboard"
+key = "Return"
+
+[log]
+level = "debug"
+```
+
+### Enclosure A board
+
+`src/system/melosik/enclosure-a.toml`, installed as `/etc/melosik/melosik.toml`. Every value
+marked `SQ-17` is to be read off by SQ-17 on the board; the file is valid TOML as is, but the
+app must not ship before these values are filled.
+
+```toml
+version = 1
+
+[player]
+name = "Melosik"
+
+[audio]
+output = "default"              # SQ-17: ALSA name of the amp output
+mixer = "Digital"               # SQ-17: mixer control of the amp, or remove for software volume
+realtime_priority = 45          # squeezelite default
+
+[eq]
+preamp_db = -6.0
+filters = [
+  { type = "highpass", freq_hz = 70.0, q = 0.707, gain_db = 0.0 },   # SQ-11 and SQ-18 set the curve
+]
+limiter.threshold_db = -1.0
+
+[display]
+backend = "linuxkms"
+diagonal_mm = 101.6             # 4-inch 720x720 panel
+rotation = 0                    # SQ-17: mounting orientation
+
+[backlight]
+path = "/sys/class/backlight/backlight"          # SQ-17
+
+[light_sensor]
+path = "/sys/bus/iio/devices/iio:device0"        # SQ-17
+
+[battery]
+hwmon_name = "ina219"           # SQ-17: gauge driver name
+voltage = "in1_input"
+current = "curr1_input"
+current_sign = "charge-positive"                 # SQ-17
+empty_mv = 9000                 # 3S pack, 3.0 V per cell
+full_mv = 12600                 # 3S pack, 4.2 V per cell
+
+[rtc]
+device = "/dev/rtc0"            # SQ-17
+
+[inputs.snooze]
+source = "gpio"
+chip = "gpiochip1"              # SQ-17
+line = 0                        # SQ-17
+active_low = true
+
+[inputs.standby]
+source = "gpio"
+chip = "gpiochip1"              # SQ-17
+line = 1                        # SQ-17
+active_low = true
+
+[inputs.knob]
+source = "evdev"
+device_name = "rotary@0"        # SQ-17: name of the rotary-encoder device
+axis = "REL_X"
+
+[inputs.knob_button]
+source = "gpio"
+chip = "gpiochip1"              # SQ-17
+line = 2                        # SQ-17
+active_low = true
+
+[paths]
+data_dir = "/data/melosik"
+cache_dir = "/data/melosik/cache"
+
+[log]
+level = "info"
+
+[system]
+healthy_command = ["rauc", "status", "mark-good"]
+```
+
+The pack voltages follow the 3S battery of [../hardware/power.md](../hardware/power.md) (to be
+checked against the chosen cells by SQ-17).

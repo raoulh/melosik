@@ -4,6 +4,45 @@ Une entrée par décision, la plus récente en haut. « Proposé » : direction 
 confirmée par un essai ou par l'humain. Les choix de l'interface sont dans
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-18 — Tout le code de l'appli est testé en CI (2026-12-15) : décidé
+Chaque changement passe une CI bloquante : format, lint sans avertissement, tests unitaires et
+d'intégration, couverture mesurée avec un seuil bloquant, builds croisés. Le code qui touche le
+matériel se réduit à des adaptateurs minces derrière des traits, testés avec des faux ; ce qui ne
+se prouve que sur la carte a un protocole de validation. La CI distante lance les mêmes
+commandes que `bin/verify`, dans la même image de conteneur. Raison : demandé par l'humain.
+Seuil de couverture : SQ-1. Forge et dépôt distant : SQ-23.
+
+## D-17 — L'appli remplace squeezelite et Jive (2026-12-15) : décidé
+Une seule appli tient les deux rôles de SqueezePlay sur la Squeezebox Radio. Comme lecteur
+LMS, elle gère SlimProto, le flux, le décodage, la sortie audio et la synchro. Comme
+contrôleur, elle gère l'UI, Cometd, JSON-RPC et SlimBrowse. squeezelite et CamillaDSP ne sont
+plus prévus dans l'image : squeezelite reste seulement le lecteur de référence des tests, et la
+place de l'égalisation se tranche dans SQ-1. Raison : demandé par l'humain. Un seul
+processus partage aussi le cœur unique du RV1106, et la sortie audio avec la sonnerie locale.
+Conséquence : la raison « squeezelite tourne tel quel » de D-1 tombe, et le lecteur est à
+écrire (SQ-20, SQ-21).
+
+## D-16 — UI adaptable à la taille de l'écran (2026-12-15) : décidé
+L'UI tire ses dimensions de la taille et de la densité de l'écran, et choisit une disposition
+selon sa forme. Le 720×720 de la SPEC est la première disposition et la seule implémentée pour
+l'instant. Le bandeau 1280×400 du boîtier B, ou un autre format, s'ajoute comme une nouvelle
+disposition, sans toucher aux modèles ni à la logique. Aucune taille en pixels n'est écrite
+hors des tokens du thème. Raison : demandé par l'humain.
+
+## D-15 — Appli portable sur tout Linux, matériel configuré (2026-12-15) : décidé
+L'appli ne dépend ni de Rockchip ni de Luckfox. Elle compile et tourne sur tout Linux
+(x86_64, aarch64, armv7), en plein écran KMS sur la carte ou dans une fenêtre sur un bureau.
+Le spécifique à une carte se règle par un fichier de config et des options de lancement, sans
+recompiler : lignes GPIO ou périphériques d'entrée des commandes, rétroéclairage, capteur de
+lumière, jauge, RTC, sortie ALSA, écran. Une fonction absente de la config est désactivée.
+Le spécifique Rockchip reste dans `src/system/` (Buildroot, device tree). Raison : demandé par
+l'humain ; une seule base pour le prototype, la Lyra, un RK3566 et un poste de développement.
+
+## D-14 — Appli en Rust (2026-12-15) : décidé
+Raison : demandé par l'humain. Slint est natif en Rust. La chaîne uClibc du SDK RV1106 n'est
+pas une cible Rust courante : la chaîne de l'image se choisit dans SQ-2 et SQ-4 (glibc ou musl
+proposés).
+
 ## D-13 — Organisation du dépôt (2026-12-14) : décidé
 Mono-dépôt. Board, fiches, règles et décisions dans `docs/` ; matériel dans `hw/` ; code dans
 `src/` ; outils dans `bin/`. Pilotage par `claude --agent orchestrator` et agents typés.
@@ -58,7 +97,8 @@ du DSI : un écran DSI est à trouver (SQ-12).
 ## D-3 — UI en Slint (2026-12) : proposé
 Slint sur LinuxKMS en rendu logiciel, sans compositeur. Raison : même UI en rendu logiciel sur
 RV1106 et RK3506, et en GPU sur RK3566 si besoin. À confirmer par le banc SQ-3 ; licence GPLv3
-à confirmer pour l'embarqué.
+à confirmer pour l'embarqué. Depuis D-15, le backend Slint se choisit au lancement : linuxkms
+sur la carte, winit sur un bureau.
 
 ## D-2 — Cartes Luckfox (2026-12) : décidé pour le prototype
 Prototype sur Luckfox Pico Ultra W (RV1106G3, 256 Mo), cible probable Lyra Ultra W (RK3506B,
@@ -67,3 +107,4 @@ Prototype sur Luckfox Pico Ultra W (RV1106G3, 256 Mo), cible probable Lyra Ultra
 ## D-1 — Linux sur Cortex-A7 plutôt qu'ESP32-P4 (2026-12) : décidé
 Raison : squeezelite upstream tourne tel quel (codecs, synchro, gapless) ; RAM intégrée à la
 puce ; sur P4, Slint comme LVGL rendent en logiciel dans la PSRAM, sans gain de fluidité.
+Revue le 2026-12-15 : la raison squeezelite tombe avec D-17 ; les deux autres tiennent.

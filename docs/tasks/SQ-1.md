@@ -6,102 +6,99 @@ branch: sq-1-contrat-logiciel
 base: main
 depends: []
 agent: implementer
-complexity: medium
+complexity: high
 review: [reviewer]
-skills: [slint-ui, lms-client, luckfox-bsp]
+skills: [rust-app, slint-ui, lms-client, luckfox-bsp]
 mutation: false
 status: todo
 ---
 
-# SQ-1 — Contrat logiciel : processus, IPC, langage
+# SQ-1 — Contrat logiciel : crates, config, UI adaptable, tests
 
 ## Contexte
-Il n'y a encore aucun code. Les tâches logicielles qui suivent ont toutes besoin du même
-découpage en processus, du même mécanisme d'échange et d'un langage fixé avant la première
-ligne. Elles sont : chaîne de build, banc Slint, client LMS, UI, réveil local, audio.
+Il n'y a encore aucun code. L'humain a fixé cinq exigences (D-14 à D-18) :
 
-Le contrat doit tenir sur deux cartes :
+- l'appli est en Rust ;
+- elle tourne sur tout Linux, le spécifique à la carte passant par la config ;
+- l'UI s'adapte à la taille de l'écran ;
+- l'appli remplace squeezelite et Jive ;
+- tout le code est testé en CI.
 
-- le prototype, Luckfox Pico Ultra W : RV1106G3, un cœur A7, 256 Mo ;
-- la cible probable, Lyra Ultra W : RK3506B, trois cœurs, 512 Mo.
-
-L'agent prépare la décision. L'humain tranche le langage de l'appli (Rust ou C++ pour Slint) et
-le mécanisme d'IPC, et sa décision est consignée dans `docs/DECISIONS.md`.
+Toutes les tâches de code ont besoin du même découpage, des mêmes frontières et de la même
+stratégie de test avant la première ligne. Ce sont la chaîne de build, le lecteur, le client
+LMS, la couche matérielle, l'UI et le réveil. Le contrat doit tenir sur la Pico Ultra W
+(RV1106G3, un cœur A7, 256 Mo), sur la Lyra Ultra W (RK3506B, trois cœurs, 512 Mo) et sur un
+poste Linux de développement.
 
 ## Contrat
-Pile retenue, en extrait (version complète : `../software/README.md` et
-`../concept/index.html`, section « Logiciel ») :
-
-- UI en Slint sur LinuxKMS, en rendu logiciel, sans compositeur.
-- Client LMS en JSON-RPC, avec abonnement Cometd pour l'état en temps réel, et menus fournis
-  par le serveur (SlimBrowse).
-- Lecteur : squeezelite upstream sur ALSA. L'égalisation est d'abord logicielle (CamillaDSP),
-  avant le DSP de l'ampli.
-- Réveils gérés par LMS, doublés d'un réveil local sur la RTC avec une sonnerie embarquée.
-- Système : Buildroot sur le noyau du SDK Luckfox, rootfs en lecture seule, partition de
-  données séparée, mises à jour RAUC A/B.
-
-Règles de rendu sans GPU : `../design/ui/SPEC.md`, section 5.
+- Exigences : `../DECISIONS.md`, D-14 à D-18.
+- Structure proposée et questions ouvertes : `../software/architecture.md`, que cette tâche
+  transforme en contrat.
+- Règles de rendu sans GPU : `../design/ui/SPEC.md`, section 5.
 
 ## Travail attendu
-1. Écrire `docs/software/architecture.md`, qui remplace l'ébauche. Le document couvre :
-   - les processus, avec pour chacun son rôle, son langage, qui le lance et ce qui se passe
-     s'il meurt ;
-   - les frontières : ce qui reste dans le processus UI et ce qui en sort (squeezelite,
-     réveil local, jauge batterie INA219, capteur de lumière, commandes physiques, mise à
-     jour) ;
-   - le mécanisme d'IPC (bibliothèque dans le même processus, socket Unix avec messages JSON,
-     D-Bus…) et la liste des messages avec leurs champs ;
-   - le modèle de fils : le fil UI ne fait jamais d'appel réseau ni d'entrée/sortie
-     bloquante. Le document dit où tournent le client LMS, le décodage des pochettes et le
-     calcul du flou ;
-   - les données persistantes sur `/data` (réglages, réveils locaux, cache des pochettes) :
-     format et emplacement ;
-   - les entrées physiques telles que l'appli les voit (evdev, I2C, sysfs) : encodeur,
-     barre snooze, bouton veille, capteur de lumière ;
-   - le partage de la sortie audio entre squeezelite et la sonnerie locale : qui ouvre le
-     périphérique ALSA, et quand ;
-   - la journalisation et les mesures (temps de démarrage, images par seconde).
-2. Comparer Rust et C++ pour Slint sur ces cibles, en une page au plus dans le même document.
-   Critères :
-   - maturité de l'API ;
-   - plateforme personnalisée et rendu logiciel ;
-   - compilation croisée avec la chaîne du SDK Luckfox ;
-   - taille du binaire ;
-   - tests sur l'hôte ;
-   - bibliothèques HTTP, Cometd et JSON ;
-   - licence.
+1. Réécrire `docs/software/architecture.md` en contrat. Chaque point de la section « À
+   trancher dans SQ-1 » reçoit un choix et sa raison en une ligne. Le document fixe :
+   - les crates, leurs dépendances autorisées (un graphe sans cycle, la logique ne dépendant
+     d'aucun adaptateur) et l'API publique de chacune, en signatures ou en messages ;
+   - le modèle de fils : fil UI, runtime réseau, fil audio, fil des pochettes, et les canaux
+     entre eux ;
+   - la frontière lecteur / contrôleur, et le partage de la sortie audio avec la sonnerie
+     locale ;
+   - les données persistantes : réglages, réveils locaux, identité du lecteur, cache des
+     pochettes. Pour chacune, le format, l'emplacement sur la carte et sur un bureau, et
+     l'écriture sûre en cas de coupure ;
+   - la journalisation et les mesures : temps de démarrage, images par seconde, sous-débits
+     audio.
+2. Écrire `docs/software/config.md` : le schéma complet du fichier de config et des options de
+   lancement, les valeurs par défaut, les emplacements, la règle « section absente, fonction
+   désactivée », les messages d'erreur, et la correspondance avec les options de squeezelite
+   reprises. Y joindre deux exemples, un bureau sans matériel et la carte du boîtier A
+   (valeurs marquées « à relever par SQ-17 »).
+3. Écrire `docs/software/tests.md` : les niveaux de test, ce que la CI lance et dans quel
+   ordre, le seuil de couverture proposé et la liste des exclusions admises, les crates à
+   mutants, et les tailles d'écran des captures.
+4. Comparer en une page, dans `architecture.md`, les bibliothèques candidates pour le
+   décodage, ALSA, HTTP, Cometd, evdev et GPIO. Critères : licence compatible avec celle de
+   Slint retenue, maturité, support armv7, codecs couverts, taille. Ce qui n'est pas vérifié
+   est marqué « à vérifier ».
+5. Mettre à jour `../../src/README.md` avec l'arborescence retenue.
+6. Dans la description de la PR, poser à l'humain des questions fermées :
+   - réveil A ou B ;
+   - égalisation dans le lecteur ou par CamillaDSP ;
+   - seuil de couverture ;
+   - options de squeezelite à reprendre ;
+   - licence du projet.
 
-   Un point est à vérifier, pas à supposer : la chaîne Buildroot du SDK RV1106 serait en
-   uClibc, et Rust n'y aurait alors qu'une cible de niveau 3.
-3. Proposer l'arborescence de `src/` (appli, client LMS, réveil, arbre externe Buildroot,
-   overlays DT) et mettre à jour `../../src/README.md`.
-4. Dans la description de la PR, poser à l'humain des questions fermées sur le langage et
-   l'IPC. Après sa réponse, inscrire les décisions dans `docs/DECISIONS.md` : date, choix,
-   raison.
+   Après sa réponse, inscrire les décisions dans `docs/DECISIONS.md` : date, choix, raison.
 
 ## Hors périmètre
 - Code, conteneurs, et toute modification de `bin/` : c'est SQ-2.
-- Le format exact des requêtes LMS (SQ-6) et la logique du réveil (SQ-8). Le contrat fixe
-  les frontières, pas les implémentations.
-- Le choix de l'ampli (SQ-13).
+- Le format des requêtes LMS (SQ-6), les messages SlimProto (SQ-20), la logique du réveil
+  (SQ-8). Le contrat fixe les frontières, pas les implémentations.
+- Les maquettes d'une disposition bandeau : plus tard, par ui-designer.
 
 ## Critères de fin
-- `docs/software/architecture.md` couvre les points 1 et 2, et chaque choix a sa raison en
-  une ligne.
-- `src/README.md` décrit l'arborescence retenue.
-- Le langage et l'IPC sont tranchés par l'humain et inscrits dans `docs/DECISIONS.md`.
-- Les fiches SQ-2, SQ-6, SQ-7 et SQ-8 restent cohérentes avec le contrat. Sinon, les écarts
-  sont listés dans POINTS REMONTÉS.
+- `architecture.md`, `config.md` et `tests.md` couvrent les points 1 à 4, et chaque choix a
+  sa raison.
+- Aucun élément du contrat n'impose du code propre à Rockchip hors de `src/system/` (D-15).
+- Les tailles de l'UI passent toutes par le thème et l'échelle (D-16).
+- Les décisions de l'humain sont inscrites dans `docs/DECISIONS.md`.
+- Les fiches SQ-2, SQ-6, SQ-7, SQ-8, SQ-20 et SQ-22 restent cohérentes avec le contrat.
+  Sinon, les écarts sont listés dans POINTS REMONTÉS.
 
 ## Tests attendus
-Pas de code dans cette tâche. `bin/test .wt/SQ-1-calaos-squeeze` doit rester vert (contrôles
-de `hw/` et de la page concept).
+Pas de code dans cette tâche. `bin/test .wt/SQ-1-calaos-squeeze` reste vert : liens de la
+doc, page concept, plans de `hw/`.
 
 ## Références
-- `../software/README.md`, `../software/architecture.md` (ébauche), `../software/lms.md`,
-  `../software/audio.md`, `../software/reveil.md`, `../software/systeme.md`
-- `../design/ui/SPEC.md`
-- `../concept/index.html`, sections « Quel CPU » et « Logiciel »
+- `../software/architecture.md`, `../software/README.md`, `../software/lms.md`,
+  `../software/audio.md`, `../software/reveil.md`, `../software/systeme.md`,
+  `../software/ui.md`
+- `../design/ui/SPEC.md` ; boîtier B (bandeau 1280×400) : `../hardware/boitier-a.md`,
+  section « Boîtiers B et C »
 - Slint, backends et rendus :
   https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backends_and_renderers/
+- Lecteur de référence : squeezelite, https://github.com/ralph-irving/squeezelite
+- Protocole lecteur côté serveur : code de LMS, https://github.com/LMS-Community/slimserver
+  (`Slim/Networking/Slimproto.pm`)

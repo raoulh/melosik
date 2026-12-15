@@ -32,10 +32,10 @@ Projet matériel (générateur de plans, CAO, acoustique) : [../hw/](../hw/READM
 
 | Fichier | Sujet |
 |---|---|
-| [software/architecture.md](software/architecture.md) | processus, IPC, langage |
-| [software/ui.md](software/ui.md) | interface Slint, d'après la SPEC |
-| [software/lms.md](software/lms.md) | client LMS : JSON-RPC, Cometd, SlimBrowse |
-| [software/audio.md](software/audio.md) | squeezelite, ALSA, pilote de l'ampli, égalisation |
+| [software/architecture.md](software/architecture.md) | exigences, rôles de l'appli, crates, config, tests |
+| [software/ui.md](software/ui.md) | interface Slint d'après la SPEC, adaptation à l'écran |
+| [software/lms.md](software/lms.md) | contrôleur LMS : JSON-RPC, Cometd, SlimBrowse, identité du lecteur |
+| [software/audio.md](software/audio.md) | lecteur intégré, ALSA, pilote de l'ampli, égalisation |
 | [software/systeme.md](software/systeme.md) | Buildroot, device tree, rootfs, mise à jour RAUC |
 | [software/reveil.md](software/reveil.md) | réveils LMS et réveil local de secours |
 

@@ -37,9 +37,20 @@ changement vaut pour les deux cartes, ou dit explicitement laquelle il ne couvre
   la valeur obtenue dans le `.config` généré.
 - Noyau et U-Boot du SDK épinglés à un commit. Un patch du noyau va dans `src/system/` sous forme
   de patch numéroté, jamais en modifiant l'arbre du SDK sur place.
-- Chaîne : celle du SDK RV1106 serait basée sur uClibc (à vérifier) ; une chaîne glibc de
-  Buildroot est plus simple pour Rust. Le choix est fixé par SQ-1 ; ne pas en changer dans une
-  tâche.
+- Chaîne : celle du SDK RV1106 serait en uClibc (à vérifier), cible Rust de niveau 3. Proposé :
+  glibc ou musl construite par Buildroot. Fixée par SQ-2 et SQ-4 ; n'en changer nulle part
+  ailleurs.
+
+## Appli et config de la carte
+
+- Un seul paquet du projet : l'appli Rust de `src/app/`, par l'infrastructure Cargo de
+  Buildroot (à vérifier dans la version épinglée). Ni squeezelite ni CamillaDSP, sauf si SQ-1
+  retient CamillaDSP.
+- Rien de propre à Rockchip ni à la carte dans `src/app/` (D-15) : tout va dans la config de
+  la carte, posée par un overlay dans `/etc/calaos-squeeze/` (sortie ALSA, commandes, capteurs,
+  RTC…). Schéma : SQ-1, SQ-22 ; valeurs de la Pico Ultra W : SQ-17.
+- Un nœud de DT ajouté ou renommé se reporte dans cette config dans la même tâche, sinon
+  l'appli désactive la fonction et ne fait que le journaliser.
 
 ## Device tree
 
@@ -51,8 +62,10 @@ changement vaut pour les deux cartes, ou dit explicitement laquelle il ne couvre
   (`pinctrl` en erreur dans `dmesg`), pas au build.
 - Écran LF40-720720-ARK : RGB, timings et overlay sur le wiki Luckfox « RGB-Screen ». Tactile
   GT911 en I2C. Ne marche pas sur la Lyra (DSI).
-- Commandes : `gpio-keys` (snooze, veille, clic de l'encodeur), `rotary-encoder` (voies A et B),
-  rappels externes de 3,3 kΩ, donc pas de pull-up interne en plus.
+- Commandes, deux voies, choisies par SQ-17 et déclarées dans la config de la carte :
+  `gpio-keys` (snooze, veille, clic) et `rotary-encoder` (voies A et B), lus par l'appli en
+  evdev ; ou lignes GPIO laissées libres, lues par l'appli par l'interface caractère du noyau.
+  Rappels externes de 3,3 kΩ, donc pas de pull-up interne en plus.
 - I2C : codec de l'ampli, INA219 du module UPS, capteur de lumière. Adresses à vérifier sur les
   fiches avant de les écrire.
 - Mémoire : sur 256 Mo, vérifier ce que le DTS du SDK réserve (zones pour la caméra et le NPU,
@@ -66,7 +79,7 @@ changement vaut pour les deux cartes, ou dit explicitement laquelle il ne couvre
 - Aucune alimentation de l'ampli par le Luckfox : seulement I2S, I2C, 3,3 V et masse. Une carte
   d'ampli qui renvoie du 5 V sur le connecteur ne doit pas être reliée au 5 V de la carte.
 - Validation : `dmesg | grep -i -E "pcm512|tas57|i2s"`, `aplay -l`, `i2cdetect -y <bus>`,
-  `speaker-test -c2 -r 48000`.
+  `speaker-test -c2 -r 48000`, puis lecture depuis LMS par l'appli sur la sortie de la config.
 
 ## Rootfs et RAUC
 
@@ -78,18 +91,14 @@ changement vaut pour les deux cartes, ou dit explicitement laquelle il ne couvre
 - Toute modification du schéma de partitions ou de la config RAUC demande l'accord de l'humain :
   une erreur rend la carte non démarrable sans reflash.
 
-## Flash et console
+## Flash, console et réseau
 
 - Flash par USB-C en mode de téléchargement Rockchip avec les outils Luckfox ; procédure exacte
   à vérifier sur le wiki de chaque carte. C'est l'humain qui flashe.
 - Console série sur l'UART de debug (broches et vitesse à vérifier). Les journaux de boot
   demandés à l'humain sont filtrés avant d'être lus.
-
-## Réseau
-
-- Wi-Fi 2,4 GHz seulement : ne pas proposer de réglage 5 GHz. Le pilote et le firmware Wi-Fi
-  viennent du SDK ; vérifier leur présence dans l'image.
-- SSH seulement dans les images de développement.
+- Wi-Fi 2,4 GHz seulement, pilote et firmware du SDK (présence à vérifier dans l'image). SSH
+  seulement dans les images de développement.
 
 ## Protocole de validation (à livrer avec chaque tâche système)
 

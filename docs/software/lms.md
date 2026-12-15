@@ -1,8 +1,14 @@
-# Client LMS
+# Contrôleur LMS
 
-squeeze-app est une télécommande de Lyrion Music Server (LMS, ex-Logitech Media Server),
-comme l'était la Squeezebox Radio : elle ne parle jamais directement à squeezelite. Le
-serveur fait foi pour l'état de lecture, la file d'attente, le volume et les réveils.
+L'appli joue les deux rôles de SqueezePlay sur la Squeezebox Radio (D-17) :
+
+- **lecteur**, qui parle SlimProto au serveur et joue le flux ([audio.md](audio.md)) ;
+- **contrôleur**, qui pilote ce lecteur à travers Lyrion Music Server (LMS, ex-Logitech Media
+  Server) en JSON-RPC et Cometd. Ce document décrit ce rôle.
+
+Le contrôleur ne commande pas le lecteur local en direct : il passe par le serveur, qui fait
+foi pour l'état de lecture, la file d'attente, le volume et les réveils. Seule exception, la
+sonnerie locale quand le serveur ne répond pas ([reveil.md](reveil.md)).
 
 Les commandes et formats ci-dessous sont à vérifier contre la documentation CLI que LMS sert
 lui-même (Aide > Documentation technique > interface en ligne de commande, chemin
@@ -21,20 +27,20 @@ lui-même (Aide > Documentation technique > interface en ligne de commande, chem
 
 ## Découverte du serveur
 
-- squeezelite sait trouver un serveur seul (diffusion UDP sur le port 3483) ou le prend par
-  `-s <ip[:port]>`.
-- squeeze-app doit connaître le même serveur que squeezelite. Proposé : l'appli découvre les
-  serveurs (même diffusion UDP, réponse avec le nom et le port HTTP, format à vérifier),
-  propose le choix dans les réglages, l'enregistre sur la partition de données, puis lance
-  squeezelite avec `-s`.
+- Proposé : l'appli découvre les serveurs par diffusion UDP sur le port 3483 (réponse avec le
+  nom et le port HTTP, format à vérifier), propose le choix dans les réglages et l'enregistre
+  dans les réglages modifiables. Une option de lancement ou la config peut l'imposer.
+- Le lecteur et le contrôleur utilisent le même serveur : il n'y a plus de squeezelite à qui
+  passer l'adresse.
 
 ## Identité du lecteur
 
-- Le playerid LMS est l'adresse MAC annoncée par squeezelite. On la fixe avec `-m` pour qu'elle
-  ne change pas entre Ethernet et Wi-Fi : proposé, la MAC Ethernet de la carte, ou une adresse
-  générée au premier démarrage et gardée sur /data.
-- Le nom vient de `-n`, ou d'un fichier avec `-N` pour que le renommage depuis LMS persiste.
-- squeeze-app utilise ce même identifiant dans chaque commande.
+- Le playerid LMS est l'adresse MAC que le lecteur intégré annonce au serveur. Elle ne doit pas
+  changer entre Ethernet et Wi-Fi. Deux voies, à trancher dans SQ-1 : fixée par la config ou
+  une option de lancement, ou dérivée au premier démarrage puis gardée avec les réglages.
+- Le nom du lecteur vient de la config, et un renommage depuis LMS doit persister.
+- Le contrôleur utilise ce même identifiant dans chaque commande : il vise toujours le lecteur
+  local.
 
 ## Menus SlimBrowse
 
@@ -48,8 +54,9 @@ apparaissent sans code spécifique.
   réveils, aux réglages et à la file.
 - Listes longues : pagination par `<début> <nombre>`, chargée au défilement.
 - Pochettes : `/music/<coverid>/cover.jpg`, avec un suffixe de redimensionnement côté serveur
-  (`cover_<L>x<H>_o`, à vérifier) pour ne pas décoder de grandes images sur la carte. Images
-  externes des plugins : par le proxy d'images de LMS (`/imageproxy/…`, à vérifier).
+  (`cover_<L>x<H>_o`, à vérifier) pour ne pas décoder de grandes images sur la carte. La
+  taille demandée suit l'échelle de l'UI ([ui.md](ui.md)). Images externes des plugins : par
+  le proxy d'images de LMS (`/imageproxy/…`, à vérifier).
 
 ## Commandes par écran (à vérifier)
 
@@ -78,8 +85,9 @@ et du CPU au décodage JSON.
 ## Tests
 
 - Sur l'hôte, sans carte : LMS en conteneur (image communautaire, nom exact à vérifier, par
-  exemple `lmscommunity/lyrionmusicserver`), une petite bibliothèque de fichiers libres en
-  fixture, et un squeezelite hôte qui sort vers un fichier ou `-o -` pour qu'un lecteur existe.
+  exemple `lmscommunity/lyrionmusicserver`) et une petite bibliothèque de fichiers libres en
+  fixture. Il faut un lecteur connecté : en attendant SQ-20, un squeezelite de référence avec
+  sortie nulle ; ensuite, le lecteur de l'appli, squeezelite restant pour les tests de synchro.
 - Tests de contrat : réponses JSON enregistrées depuis ce serveur et rejouées, pour que les
   tests unitaires ne dépendent pas du conteneur.
 - Sur carte : protocole manuel (lecture, pause, volume, menu d'un plugin, perte et retour du

@@ -21,6 +21,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ ${#triples[@]} -gt 0 ] || triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
+# On an aarch64 host, host and aarch64 are the same triple.
+mapfile -t triples < <(printf '%s\n' "${triples[@]}" | awk '!seen[$0]++')
 
 if [ ! -f "$WT/src/app/Cargo.toml" ]; then
     echo "nothing to build locally: no src/app/Cargo.toml in $WT"
@@ -37,10 +39,19 @@ build() {
     # One summary line per binary, with its host path, for the screen and for verify.
     sq_rust "$WT" file -E "${bins[@]}" | sed "s#^/cache/#summary: $SCRATCH/cache/#"
     [ "${PIPESTATUS[0]}" -eq 0 ] || return 2
+    [[ " ${triples[*]} " == *" armv7-unknown-linux-gnueabihf "* ]] || return 0
+    local arm=/cache/target/$wtname/armv7-unknown-linux-gnueabihf/release/melosik attrs vfp glibc
     # file does not tell soft-float from hard-float; the ELF attributes do.
-    if [[ " ${triples[*]} " == *" armv7-unknown-linux-gnueabihf "* ]]; then
-        sq_rust "$WT" readelf -A "/cache/target/$wtname/armv7-unknown-linux-gnueabihf/release/melosik" |
-            sed -n 's/^ *Tag_ABI_VFP_args: */summary: armv7 float arguments: /p'
+    attrs=$(sq_rust "$WT" readelf -A "$arm") || return 2
+    vfp=$(sed -n 's/^ *Tag_ABI_VFP_args: *//p' <<<"$attrs")
+    [ -n "$vfp" ] || { echo "FAILED: no Tag_ABI_VFP_args in the armv7 binary"; return 2; }
+    echo "summary: armv7 float arguments: $vfp"
+    glibc=$(sq_glibc_max "$WT" "$arm") || return 2
+    [ -n "$glibc" ] || { echo "FAILED: no GLIBC_ symbol version found in the armv7 binary"; return 2; }
+    echo "summary: armv7 needs glibc $glibc, board has $SQ_ARMV7_GLIBC_MAX"
+    if [ "$(printf '%s\n' "$glibc" "$SQ_ARMV7_GLIBC_MAX" | sort -V | tail -1)" != "$SQ_ARMV7_GLIBC_MAX" ]; then
+        echo "FAILED: armv7 binary needs glibc $glibc, above the board's $SQ_ARMV7_GLIBC_MAX"
+        return 2
     fi
 }
 

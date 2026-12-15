@@ -2,6 +2,7 @@
 # Mutant runners of bin/verify, sourced after rust.sh. Contract: bin/README.md.
 
 SQ_MUTANT_WORKERS=4
+SQ_BASE=${SQ_BASE:-main}
 
 # sq_task_id <worktree>: .wt/SQ-7-melosik is task SQ-7.
 sq_task_id() { local b; b=$(basename "$1"); echo "${b%-melosik}"; }
@@ -19,18 +20,18 @@ sq_mutants_json() {
     python3 -I "$SQ_LIB/mut_json.py" "$1" "$(sq_task_id "$1")" "$SCRATCH/tmp/mutants-$(basename "$1")"
 }
 
-# sq_mutants_diff <worktree>: cargo-mutants on the lines of src/app changed since main.
+# sq_mutants_diff <worktree>: cargo-mutants on the lines of src/app changed since $SQ_BASE.
 # Each worker builds its own copy of the tree: CARGO_TARGET_DIR would make them share one, and
 # the copies go to the cache disk, not to the container's /tmp.
 sq_mutants_diff() {
     local wt=$1 name base diff
     name=$(basename "$wt")
-    base=$(git -C "$wt" merge-base main HEAD) || return 2
+    base=$(git -C "$wt" merge-base "$SQ_BASE" HEAD) || return 2
     diff=$SCRATCH/cache/target/$name/branch.diff
     mkdir -p "$SCRATCH/cache/target/$name" "$SCRATCH/cache/tmp/$name"
     git -C "$wt" diff --relative=src/app "$base" HEAD -- src/app >"$diff" || return 2
     if ! grep -q '^+++ .*\.rs$' "$diff"; then
-        echo "summary: cargo-mutants: no Rust change since main"
+        echo "summary: cargo-mutants: no Rust change since $SQ_BASE"
         return 0
     fi
     sq_rust "$wt" env -u CARGO_TARGET_DIR TMPDIR="/cache/tmp/$name" \

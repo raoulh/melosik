@@ -34,17 +34,23 @@ summary_of() { sed -n 's/^summary: //p' "$1" | paste -s -d ';' | sed 's/;/; /g';
 
 case $brc in 0) b="ok" ;; 3) b="nothing to build" ;; *) b="FAILED (rc=$brc)" ;; esac
 [ $trc -eq 0 ] && t="ok" || t="FAILED (rc=$trc)"
-bins=$(grep -E 'release/melosik:|float arguments' "$OUT/build.txt" |
+bins=$(grep -E 'release/melosik:|float arguments|needs glibc' "$OUT/build.txt" |
     sed -E 's#^ *.*/([^/]+)/release/melosik: +#\1: #; s/^ +//; s/, (BuildID|interpreter).*//' |
     paste -s -d ';' | sed 's/;/; /g')
 
 if [ -f "$WT/src/app/Cargo.toml" ]; then
     cov=$(grep -m1 -o -E 'coverage [0-9.]+% of lines.*' "$OUT/test.txt")
     grep -q '^FAILED rust_test' "$OUT/test.txt" && cov="FAILED: ${cov:-not measured}"
-    run_step advisories "$OUT/advisories.log" sq_rust "$WT" cargo deny --locked check advisories \
-        >/dev/null
-    arc=$?
-    [ $arc -eq 0 ] && adv="ok" || adv="FAILED (rc=$arc), log: $OUT/advisories.log"
+    # The fetch is the only network step: its failure says nothing about this SHA.
+    if ! sq_rust "$WT" cargo deny fetch db >"$OUT/advisories.log" 2>&1; then
+        arc=3
+        adv="unavailable: advisory database fetch failed, log: $OUT/advisories.log"
+    else
+        run_step advisories "$OUT/advisories-check.log" \
+            sq_rust "$WT" cargo deny --frozen check advisories >/dev/null
+        arc=$?
+        [ $arc -eq 0 ] && adv="ok" || adv="FAILED (rc=$arc), log: $OUT/advisories-check.log"
+    fi
 else
     cov="nothing to measure: no src/app"
     adv="nothing to check: no src/app"
@@ -75,9 +81,10 @@ case $(sq_task_mutation "$WT") in
 esac
 
 if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2
-elif [ $trc -ne 0 ] || [ $arc -ne 0 ] || [ $mrc -ne 0 ]; then rc=1
+elif [ $trc -ne 0 ] || { [ $arc -ne 0 ] && [ $arc -ne 3 ]; } || [ $mrc -ne 0 ]; then rc=1
+elif [ $arc -eq 3 ]; then rc=3
 else rc=0; fi
-[ $rc -eq 0 ] && verdict="GREEN" || verdict="RED"
+case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;; esac
 
 {
     echo "# verify melosik $SHA: $verdict"
@@ -111,6 +118,7 @@ else rc=0; fi
         echo '```'
     fi
 } >"$OUT/summary.md"
-echo $rc >"$OUT/rc"
+# Not cached while advisories were unavailable: the next run retries the whole SHA.
+[ $arc -eq 3 ] || echo $rc >"$OUT/rc"
 echo "$verdict: $OUT/summary.md"
 exit $rc

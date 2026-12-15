@@ -7,6 +7,8 @@ slint::slint! {
     #[edition = "1.19"]
     export component MainWindow inherits Window {
         title: "Melosik";
+        // A colour no default style uses: the board test can tell the app from a blank screen.
+        background: #008080;
     }
 }
 

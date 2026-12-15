@@ -2,8 +2,8 @@
 # bin/ tags it with a hash of this file, so any change here builds a new image.
 FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
 
-# Bookworm rather than trixie: glibc 2.36 instead of 2.41, so the cross binaries also
-# start on older glibc systems.
+# Bookworm rather than trixie: glibc 2.36 instead of 2.41, closer to the board's. The symbol
+# versions the armv7 binary needs are checked by bin/build against SQ_ARMV7_GLIBC_MAX.
 # The :arm64 and :armhf libraries are those linked by the linuxkms backend (libinput).
 RUN dpkg --add-architecture arm64 && dpkg --add-architecture armhf \
  && apt-get update \
@@ -17,8 +17,7 @@ RUN dpkg --add-architecture arm64 && dpkg --add-architecture armhf \
  && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add rustfmt clippy llvm-tools-preview \
- && rustup target add aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf \
-      armv7-unknown-linux-musleabihf
+ && rustup target add aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf
 
 ARG CARGO_LLVM_COV=0.9.4
 ARG CARGO_MUTANTS=27.1.0
@@ -29,7 +28,6 @@ RUN cargo install --locked --root /usr/local \
 
 ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
     CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc \
-    CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER=arm-linux-gnueabihf-gcc \
     CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc \
     CC_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-gcc \
     PKG_CONFIG_ALLOW_CROSS=1 \

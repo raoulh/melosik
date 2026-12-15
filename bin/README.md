@@ -2,12 +2,14 @@
 
 | Command | Contract |
 |---|---|
-| `bin/build <worktree> [-jN] [--target host\|aarch64\|armv7]…` | release build of `src/app` in the Rust container; without `--target`, all three: `host` (`<arch>-unknown-linux-gnu` of the machine), `aarch64` (`aarch64-unknown-linux-gnu`), `armv7` (`armv7-unknown-linux-gnueabihf`, hard-float). Full log in `scratch/logs/`; on screen: `file` of each binary, the float ABI of the armv7 one, the number of crates compiled, or the filtered errors (60 lines max) and the log path |
+| `bin/build <worktree> [-jN] [--target host\|aarch64\|armv7]…` | release build of `src/app` in the Rust container; without `--target`, all three: `host` (`<arch>-unknown-linux-gnu` of the machine), `aarch64` (`aarch64-unknown-linux-gnu`), `armv7` (`armv7-unknown-linux-gnueabihf`, hard-float). Full log in `scratch/logs/`; on screen: `file` of each binary, the float ABI of the armv7 one and the highest glibc symbol version it needs, the number of crates compiled, or the filtered errors (60 lines max) and the log path. Fails (rc 2) if the armv7 binary is not hard-float or needs a glibc above the board's (`SQ_ARMV7_GLIBC_MAX` in `bin/lib/rust.sh`, with its source) |
 | `bin/test <worktree> [test…]` | all tests, or the named ones; same display, plus the summary |
 | `bin/fmt <worktree>` | `cargo fmt` of `src/app`, in place; `bin/test` only checks it |
 | `bin/verify <worktree>` | build, tests, advisories and mutants on the committed SHA; one-page `scratch/verify/melosik-<sha>/summary.md` whose rows are build, binaries, tests, coverage, advisories, mutants, cargo-mutants on the diff; does nothing if this SHA is already verified; refuses a tree with uncommitted changes |
 
-Exit codes: 0 ok, 1 failing tests, 2 broken build or usage, 3 nothing to do locally.
+Exit codes: 0 ok, 1 failing tests, 2 broken build or usage, 3 nothing to do locally. For
+`bin/verify`, 3 also means INCOMPLETE: everything else passed but the advisory database could
+not be fetched (network); that result is not cached, the next run redoes the SHA.
 
 Binaries: `scratch/cache/target/<worktree>/<triple>/release/melosik`.
 
@@ -35,16 +37,17 @@ Binaries: `scratch/cache/target/<worktree>/<triple>/release/melosik`.
 | `docs_html` | opening and closing tags of `docs/concept/index.html` |
 | `rust_fmt` | `cargo fmt --all --check` |
 | `rust_lint` | `cargo clippy --workspace --all-targets --locked -- -D warnings`: any warning is red |
-| `rust_test` | the workspace tests, run once under cargo-llvm-cov; blocking threshold of 90 % of lines (`SQ_COVERAGE_MIN` in `bin/lib/rust.sh`); missing lines listed in the log |
+| `rust_test` | the workspace tests, run once under cargo-llvm-cov; blocking threshold of 90 % of lines (`SQ_COVERAGE_MIN` in `bin/lib/rust.sh`); missing lines listed in the log; red if an exclusion has no reason |
 | `rust_licenses` | `cargo deny check licenses bans sources` with `src/app/deny.toml`: licenses compatible with GPL-3.0-or-later, crates.io only, no wildcard version |
-| `bin_contract` | exit codes of `bin/build`, `bin/test` and the mut.json runner on a small crate in `scratch/tmp/bin-contract-<worktree>/`: bad option, clean crate, syntax error, lint warning, coverage under the threshold, killed, surviving and missing mutants |
+| `bin_contract` | exit codes of `bin/build`, `bin/test` and the mut.json runner on a small crate in `scratch/tmp/bin-contract-<worktree>/`: bad option, clean crate, syntax error, armv7 glibc above the limit, lint warning, coverage under the threshold, exclusion without reason, killed, surviving and missing mutants of mut.json, cargo-mutants `--in-diff` on a fixture repo with a surviving mutant |
 
 Coverage exclusions: `src/app/coverage-exclude.txt`, one regex per line on the source path,
-each with its reason in a comment. The same files are excluded from cargo-mutants in
+each right under a comment that gives its reason. The same files are excluded from cargo-mutants in
 `src/app/.cargo/mutants.toml`.
 
 Security advisories need the network and change without any commit: `bin/verify` checks them
-(`cargo deny check advisories`), `bin/test` does not.
+(`cargo deny fetch db`, then the offline `cargo deny --frozen check advisories`), `bin/test` does
+not. Duplicate crate versions are reported as warnings (`multiple-versions = "warn"`).
 
 ## Mutants (`bin/verify`, tasks with `mutation: true`)
 
@@ -53,7 +56,8 @@ Security advisories need the network and change without any commit: `bin/verify`
   `scratch/tmp/mutants-<worktree>/`, never to the worktree, then its `expect` tests run.
   Killed if one of them fails; a survivor, a missing `old` or a mutant that does not compile
   turns verify red.
-- cargo-mutants on the lines of `src/app` changed since `main` (`--in-diff`), four workers.
+- cargo-mutants on the lines of `src/app` changed since the merge base with `SQ_BASE`
+  (default `main`) (`--in-diff`), four workers.
   Its survivors are listed in summary.md and judged by the review (`docs/rules/review.md`);
   they do not change the exit code by themselves. Output in
   `scratch/cache/target/<worktree>/mutants.out/`.
@@ -63,4 +67,5 @@ Security advisories need the network and change without any commit: `bin/verify`
 - `src/system/` build with the Luckfox SDK in its own container (SQ-4).
 
 Containers: `-u $(id -u):$(id -g)`, HOME and caches shared in `scratch/cache/`, label
-`melosik.task=<worktree>`. Cleanup by label, never by image.
+`melosik.task=<worktree>`, name `melosik-<worktree>-<pid>-<random>`. Cleanup by label, never
+by image. The image carries `melosik.image=rust`.

@@ -3,6 +3,9 @@
 
 SQ_COVERAGE_MIN=90
 SQ_JOBS=${SQ_JOBS:-16}
+# Highest glibc symbol version the armv7 binary may need: glibc of the board's Ubuntu 22.04
+# image, libc6 2.35-0ubuntu3 (packages.ubuntu.com/jammy/libc6, 2026-12-15).
+SQ_ARMV7_GLIBC_MAX=${SQ_ARMV7_GLIBC_MAX:-2.35}
 
 # The tag is a hash of the Dockerfile: editing it builds a new image, never a stale one.
 sq_image() {  # sq_image <worktree>
@@ -14,7 +17,7 @@ sq_image() {  # sq_image <worktree>
         (
             flock 9
             docker image inspect "$tag" >/dev/null 2>&1 ||
-                docker build --label "melosik.task=$(basename "$1")" -t "$tag" "$(dirname "$df")" >&2
+                docker build --label melosik.image=rust -t "$tag" "$(dirname "$df")" >&2
         ) 9>"$SCRATCH/cache/image.lock" || return 2
     fi
     echo "$tag"
@@ -31,15 +34,29 @@ sq_rust() {
     name=$(basename "$wt")
     mkdir -p "$SCRATCH/cache/home" "$SCRATCH/cache/cargo" "$SCRATCH/cache/target/$name"
     docker run --rm -u "$(id -u):$(id -g)" --label "melosik.task=$name" \
+        --name "melosik-$name-$$-${SRANDOM:-$RANDOM}" \
         -v "$wt:/work" -w /work/src/app -v "$SCRATCH/cache:/cache" \
         -e HOME=/cache/home -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR="/cache/target/$name" \
         -e CARGO_BUILD_JOBS="$SQ_JOBS" -e CARGO_TERM_COLOR=never -e MELOSIK_GIT_SHA="$(sq_sha "$wt")" \
         "$tag" "$@"
 }
 
-# Joins the regexes of src/app/coverage-exclude.txt, comments and blank lines skipped.
+# Joins the regexes of src/app/coverage-exclude.txt, comments and blank lines skipped. Fails if
+# a regex is not right under a comment: each exclusion carries its reason.
 sq_coverage_exclude() {
     local f=$1/src/app/coverage-exclude.txt
     [ -f "$f" ] || return 0
+    awk '/^[[:space:]]*$/ { prev = ""; next }
+         /^[[:space:]]*#/ { prev = "#"; next }
+         prev != "#" { printf "FAILED: %s:%d: exclusion without a reason comment right above\n", FILENAME, FNR > "/dev/stderr"; bad = 1 }
+         { prev = "re" }
+         END { exit bad }' "$f" || return 2
     grep -v -E '^[[:space:]]*(#|$)' "$f" | paste -s -d '|'
+}
+
+# sq_glibc_max <worktree> <binary in the container>: highest GLIBC_ symbol version it needs.
+sq_glibc_max() {
+    local out
+    out=$(sq_rust "$1" readelf -W --version-info "$2") || return 2
+    grep -o -E 'GLIBC_[0-9]+(\.[0-9]+)+' <<<"$out" | sed 's/^GLIBC_//' | sort -u -V | tail -1
 }

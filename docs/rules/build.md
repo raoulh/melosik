@@ -38,8 +38,15 @@ performance on the host.
 ## Containers
 - Always `-u $(id -u):$(id -g)`: no root file in the worktrees.
 - HOME and caches (ccache, Buildroot downloads) shared in `scratch/cache/`.
-- Each container carries the label `melosik.task=<worktree>`; cleanup by label or by worktree
-  mount, **never by image**: the image is shared.
+- Each container carries the label `melosik.task=<worktree>` and the name
+  `melosik-<worktree>-<pid>-<random>` (the name to give in a `STATUS: waiting`); cleanup by
+  label or by worktree mount, **never by image**: the image is shared. The Rust image itself
+  carries `melosik.image=rust`.
+- The Rust image tag hashes the text of `src/container/Dockerfile`, not what it installs: the
+  apt packages are not pinned, so a rebuild of the same tag (new host, pruned image) can pick
+  newer Debian bookworm packages. Accepted: bookworm only takes security and point-release
+  fixes. The Rust toolchain (image digest) and the cargo tools (versions, `--locked`) stay
+  pinned.
 
 ## Files
 - An agent deletes only the exact path it created, never a parent folder.

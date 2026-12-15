@@ -17,7 +17,7 @@ t_rust_lint() { sq_rust "$1" cargo clippy --workspace --all-targets --locked -- 
 t_rust_test() {
     local wt=$1 name re json rc
     name=$(basename "$wt")
-    re=$(sq_coverage_exclude "$wt")
+    re=$(sq_coverage_exclude "$wt") || return 1
     json=$SCRATCH/cache/target/$name/coverage.json
     rm -f "$json"
     sq_rust "$wt" cargo llvm-cov clean --workspace || return 1

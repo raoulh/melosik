@@ -31,7 +31,7 @@ confidence-threshold = 0.9
 ignore = true
 
 [bans]
-multiple-versions = "allow"
+multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 

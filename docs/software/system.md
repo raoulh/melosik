@@ -36,7 +36,13 @@ screen.
     `arm-rockchip830-linux-uclibcgnueabihf`
     ([Luckfox wiki, cross-compile](https://wiki.luckfox.com/Luckfox-Pico-RV1106/Cross-Compile)).
     uClibc is a tier 3 Rust target, with no precompiled standard library;
-  - the Ubuntu 22.04 image offered for the Pico Ultra uses glibc.
+  - the Pico Ultra series (Ultra, Ultra W) also has a third-party Ubuntu 22.04 image, for its
+    eMMC ([Luckfox wiki, image overview](https://wiki.luckfox.com/Luckfox-Pico-RV1106/Getting-Started/overview),
+    the page the [Pico Ultra flashing page](https://wiki.luckfox.com/Luckfox-Pico-Ultra/Flash-image)
+    points to, read on 2026-12-15). Ubuntu 22.04 ships glibc 2.35
+    ([libc6 in jammy](https://packages.ubuntu.com/jammy/libc6): 2.35-0ubuntu3 on armhf, read on
+    2026-12-15). The glibc of the Luckfox image itself is **to be checked on the board**
+    (`ldd --version`, first step of the SQ-2 board protocol).
 
   `bin/build` (SQ-2) produces `armv7-unknown-linux-gnueabihf`, a standard glibc target with
   hard-float arguments. Consequences:
@@ -44,6 +50,9 @@ screen.
     `/lib/ld-linux-armhf.so.3` and glibc are missing there;
   - until SQ-4, a board test of the app needs the Ubuntu image, with `libinput`, `libudev`,
     `libxkbcommon` and `libfontconfig` installed (`apt`);
+  - the binary is linked on Debian bookworm (glibc 2.36) but may only use symbol versions up
+    to the board's glibc: `bin/build` fails above `SQ_ARMV7_GLIBC_MAX` (2.35, in
+    `bin/lib/rust.sh`);
   - SQ-4 builds its own Buildroot with a glibc (or musl) toolchain, which keeps the app on a
     standard Rust target. A static musl binary is not an easy way around it: the linuxkms
     backend needs libinput and libudev, built for musl too.

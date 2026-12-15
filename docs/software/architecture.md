@@ -308,10 +308,14 @@ sockets and the sessions of the logic crates.
 | io | tokio current-thread runtime: SlimProto, HTTP stream, JSON-RPC, Cometd, discovery, cover downloads, input sources, sensor polling, alarm timer, state writes | normal |
 | audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, cache | nice 10 |
+| audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | sleeps, then checks the heartbeat of the three others | normal |
 
 - The tokio blocking pool runs file reads and writes and sysfs reads (`spawn_blocking`), at
-  most 2 threads.
+  most 2 threads. No long-lived loop runs in it, so neither thread is ever held for good.
+- Audio events go through a dedicated `audio-events` thread rather than a `spawn_blocking`
+  loop, which would hold one of the 2 pool threads forever. It costs one blocked thread with a
+  small stack, and the audio thread keeps a single lock-free `try_send`.
 - Failure to get `SCHED_FIFO` (no right) logs a warning and the app goes on.
 - The audio thread blocks in one place only: the ALSA write, or the wait on the command
   channel when it is idle (timeout ≤ 1 s, for the heartbeat). No busy wait anywhere.
@@ -324,16 +328,20 @@ sockets and the sessions of the logic crates.
 |---|---|---|
 | UI → io | tokio `mpsc` bounded at 64, `try_send` | the UI drops the command and logs it; no wait on the UI thread |
 | io → UI | `slint::invoke_from_event_loop` | updates are coalesced on the io side: one pending update per kind |
-| io → audio, bytes | SPSC byte ring (`stream_buffer`, crate `rtrb`, to be checked) | the stream reader stops reading the socket |
+| io → audio, bytes | SPSC byte ring (`stream_buffer`, crate `rtrb`) | the stream reader stops reading the socket |
 | io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
 | audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns), read on each STAT | — |
-| audio → io, events | `sync_channel(64)`, `try_send`; the io side reads it from a `spawn_blocking` loop | an overflow flag is set and logged; the audio thread never waits |
-| io → art | `sync_channel(4)`, `try_send` | the oldest request is dropped, the latest track wins |
+| audio → io, events | `sync_channel(64)`, `try_send`; the `audio-events` thread reads it with `recv` and forwards to io over a tokio `mpsc` | an overflow flag is set and logged; the audio thread never waits |
+| io → art | one-slot mailbox (`Mutex<Option<ArtRequest>>` + `Condvar`): each send overwrites the slot and notifies | a pending request is replaced, the latest track wins; io never waits (the lock is only held to swap the slot) |
 | art → UI | `slint::invoke_from_event_loop` with the ready images | — |
 | any → watchdog | one heartbeat counter per thread (atomic) | — |
 
 ### Watchdog and "app alive"
 
+- Each thread bumps its own counter even when idle: a `slint::Timer` on the UI thread and a
+  tokio `interval` on io, both every 2 s; the audio thread on each period or on its ≤ 1 s
+  idle wait timeout. An idle Slint loop or runtime does not tick by itself, so without them
+  the app would restart every night.
 - The watchdog checks every 5 s that the UI, io and audio counters move. If one stops for more
   than `system.watchdog_s` (default 10 s), it logs the thread and exits with code 70. The
   supervisor restarts the app, which catches up the missed alarm (option A).
@@ -382,13 +390,16 @@ sockets and the sessions of the logic crates.
   error in the log. A power cut thus leaves either the old or the new file, never a mix.
 - Settings writes are delayed 2 s after the last change, so a knob turn does not write ten
   files. Alarm and identity writes are immediate.
+- A power cut inside the 2 s window loses only the settings changed less than 2 s before it;
+  the file on disk stays the previous valid one, never a corrupted one.
 - **Identity**: the MAC comes from `player.mac` or `-m`; otherwise from `identity.toml`;
   otherwise a random locally administered unicast MAC is drawn at the first start and saved.
   The name: `-n` > the name set by LMS (saved in `identity.toml`) > `player.name` > the host
   name. This replaces squeezelite's `-N`.
 - **Cover art cache**: limited by `paths.cover_cache_mb` (default 32 MB), oldest files removed
   first. In memory, at most the previous, current and next covers, already decoded and at
-  screen size (about 2 MB each at 720×720). A cache entry that does not decode is removed and
+  screen size (about 2 MB each at 720×720), plus their blurred backgrounds in RGB (about
+  1.5 MB each): about 10 MB in all. A cache entry that does not decode is removed and
   downloaded again. No full-size image is kept (256 MB of RAM).
 
 ## Logging and measurements
@@ -460,7 +471,7 @@ checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the b
 | HTTP | reqwest 0.13.5 | MIT/Apache-2.0 | maintained | yes | client with TLS (rustls + aws-lc-rs by default) | larger | rejected: weight we do not need |
 | HTTP | ureq 3.6.0 | MIT/Apache-2.0 | maintained | yes | blocking client | small | rejected: one thread per request |
 | TLS | rustls 0.23.49 with ring 0.17.14 | Apache-2.0/ISC/MIT | maintained | ring tested on armv7 gnueabihf and musleabihf | TLS | medium | only if SQ-21 finds that LMS does not proxy HTTPS streams (to be checked) |
-| Cometd | cometd 0.1.2, cometd-client 0.3.6 | — | unmaintained (2019, 2023) | — | — | — | rejected |
+| Cometd | cometd 0.1.2, cometd-client 0.3.6 | MIT; Apache-2.0 | unmaintained (2019, 2023) | — | — | — | rejected |
 | Cometd | **own client** in `melosik-lms` | GPL-3.0-or-later | ours | yes | handshake, connect, subscribe: the subset LMS uses | small | **chosen** |
 | evdev | **evdev** 0.13.2 | Apache-2.0/MIT | maintained, release 2025-09 | pure Rust | events, `tokio` feature | small | **chosen** |
 | evdev | input-linux 0.7.1 | MIT | no release since 2024 | yes | events | small | rejected |
@@ -468,11 +479,13 @@ checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the b
 | GPIO | gpio-cdev 0.6.0 | Apache-2.0/MIT | release 2023; uAPI v2 support to be checked | yes | uAPI v1 documented | small | rejected |
 | GPIO | libgpiod 1.0.0 | Apache-2.0/BSD-3 (wrapper); C library license to be checked | maintained | needs libgpiod ≥ 2.0 | full | C library | rejected: C dependency without need |
 
-Other dependencies, same date: tokio 1.54.2 (MIT, `rt` current-thread; MSRV 1.85), toml 1.2.3,
-serde 1.0.230, clap 4.6.10, tracing 0.1.45, tracing-subscriber 0.3.24, image 0.25.10 and
-zune-jpeg 0.5.15 for JPEG, fast_image_resize 6.2.0 (NEON on armv7 to be checked), rubato 5.1.1
-for resampling (SQ-21), biquad 0.6.0 or own filters for the equalizer (SQ-18), rtrb (to be
-checked). Slint 1.19.1 is under GPL-3.0-only (or Slint's other licenses): the combined binary
+Other dependencies, same date, licenses from crates.io: tokio 1.54.2 (MIT, `rt`
+current-thread; MSRV 1.85), tracing 0.1.45 and tracing-subscriber 0.3.24 (MIT); toml 1.2.3,
+serde 1.0.230, clap 4.6.10, image 0.25.10, fast_image_resize 6.2.0 (NEON on armv7 to be
+checked), rubato 5.1.1 for resampling (SQ-21), biquad 0.6.0 or own filters for the equalizer
+(SQ-18), rtrb 0.4.1 (byte chunks through `write_chunk_uninit` and `read_chunk`) (all
+MIT/Apache-2.0); zune-jpeg 0.5.15 for JPEG (MIT/Apache-2.0/Zlib). All are compatible with
+GPL-3.0-or-later; `cargo deny` (SQ-2) keeps checking the whole tree. Slint 1.19.1 is under GPL-3.0-only (or Slint's other licenses): the combined binary
 is therefore distributed under GPL-3.0, which GPL-3.0-or-later allows; see the question raised
 with SQ-1.
 

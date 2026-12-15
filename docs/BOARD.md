@@ -5,8 +5,8 @@ task file goes to `archive/tasks/`.
 
 | ID | Task | Branch / PR | Depends on | Agent (model) | Review | State | Next action |
 |---|---|---|---|---|---|---|---|
-| [SQ-1](tasks/SQ-1.md) | Software contract: crates, config, adaptable UI, tests | sq-1-software-contract | — | implementer | reviewer | 📋 | launch |
-| [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | sq-2-build-chain | — | implementer | reviewer | 📋 | launch with SQ-1, merge after it |
+| [SQ-1](tasks/SQ-1.md) | Software contract: crates, config, adaptable UI, tests | sq-1-software-contract | — | implementer | reviewer | 🔨 | implementer running |
+| [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | sq-2-build-chain | — | implementer | reviewer | 🔨 | implementer running; merge after SQ-1 |
 | [SQ-22](tasks/SQ-22.md) | Portable config and hardware layer | sq-22-hardware-config | SQ-2 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-2 |
 | [SQ-20](tasks/SQ-20.md) | Basic SlimProto player | sq-20-player | SQ-2 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-2 |
 | [SQ-21](tasks/SQ-21.md) | Player: squeezelite parity, to be split | to be split | SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | split when SQ-20 is merged |

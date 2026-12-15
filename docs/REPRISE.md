@@ -28,9 +28,12 @@ State as of 2026-12-15.
   - coverage threshold;
   - squeezelite options carried over.
 
+## In progress
+SQ-1 and SQ-2, launched together on 2026-12-15 at the human's request; SQ-2 is merged after
+SQ-1.
+
 ## Next launchable tasks
-SQ-1 and SQ-2 together (the human's request; SQ-2 is merged after SQ-1). SQ-10, SQ-11,
-SQ-12, SQ-16 and SQ-24 have no dependency; SQ-24 does not run alongside SQ-10.
+SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24 have no dependency; SQ-24 does not run alongside SQ-10.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

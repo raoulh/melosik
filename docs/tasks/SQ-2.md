@@ -1,7 +1,7 @@
 ---
 id: SQ-2
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-2-chaine-build
 base: main
 depends: [SQ-1]
@@ -71,10 +71,10 @@ qu'appeler `bin/`.
 - La Lyra : la chaîne est déjà portable, rien de plus à prévoir.
 
 ## Critères de fin
-- `bin/build .wt/SQ-2-calaos-squeeze` produit trois binaires : x86_64, aarch64 et armv7. Pour
+- `bin/build .wt/SQ-2-melosik` produit trois binaires : x86_64, aarch64 et armv7. Pour
   l'armv7, `file` indique ARM EABI5 hard-float. Un second appel sans changement ne recompile
   rien.
-- `bin/test .wt/SQ-2-calaos-squeeze` lance le format, le lint, les tests et la couverture de
+- `bin/test .wt/SQ-2-melosik` lance le format, le lint, les tests et la couverture de
   `src/`, et les contrôles de `hw/`.
 - `bin/verify` produit un `summary.md` dont les lignes couverture et mutants sont remplies.
 - Aucun fichier root dans le worktree après le build, et rien d'installé sur l'hôte.
@@ -92,7 +92,7 @@ qu'appeler `bin/`.
   - un build cassé sort avec le code 2 ;
   - un avertissement de lint rend `bin/test` rouge ;
   - une couverture sous le seuil rend `bin/test` rouge.
-- Commande : `bin/test .wt/SQ-2-calaos-squeeze`.
+- Commande : `bin/test .wt/SQ-2-melosik`.
 
 ## Références
 - `../software/architecture.md`, `../software/systeme.md`, `../../src/README.md`

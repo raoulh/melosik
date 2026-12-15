@@ -1,7 +1,7 @@
 ---
 id: SQ-6
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-6-client-lms
 base: main
 depends: [SQ-2]
@@ -95,8 +95,8 @@ En extrait :
   - changement de volume reçu par Cometd ;
   - LMS relancé avec `docker restart`, puis reprise ;
   - menu racine non vide.
-- Commandes : `bin/test .wt/SQ-6-calaos-squeeze`, ou
-  `bin/test .wt/SQ-6-calaos-squeeze <test>` pour un seul test.
+- Commandes : `bin/test .wt/SQ-6-melosik`, ou
+  `bin/test .wt/SQ-6-melosik <test>` pour un seul test.
 
 ## Invariants à protéger
 1. Après une coupure de la connexion Cometd (serveur relancé, ou réseau coupé puis rétabli),

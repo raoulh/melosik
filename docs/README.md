@@ -1,4 +1,4 @@
-# Documentation de Calaos Squeeze
+# Documentation de Melosik
 
 Radio-réveil réseau libre, client Lyrion Music Server, successeur de la Squeezebox Radio.
 Pour une vue d'ensemble, commencer par la page concept : [concept/index.html](concept/index.html).

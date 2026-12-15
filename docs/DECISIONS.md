@@ -4,13 +4,32 @@ Une entrée par décision, la plus récente en haut. « Proposé » : direction 
 confirmée par un essai ou par l'humain. Les choix de l'interface sont dans
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-21 — Licence GPL-3.0-or-later (2026-12-15) : décidé
+Tout le dépôt est sous GPL-3.0-or-later (`LICENSE`). Raison : Slint n'est utilisable sans
+licence commerciale sur l'embarqué que sous GPLv3, sa licence libre de redevances excluant
+l'embarqué ; squeezelite, lecteur de référence, est aussi sous GPLv3. Les dépendances doivent
+être compatibles ; la CI le vérifie (SQ-2).
+
+## D-20 — Langue du projet : anglais (2026-12-15) : décidé
+Code, docs, fiches, board, skills et agents sont en anglais. La page concept, les maquettes
+HTML et le texte des générateurs de `hw/` passent en anglais dans une tâche à part. Les
+échanges avec l'humain restent en français. Raison : projet publié sur GitHub, ouvert aux
+contributions.
+
+## D-19 — Nom Melosik, dépôt github.com/raoulh/melosik (2026-12-15) : décidé
+Le projet s'appelle Melosik ; il est publié sur GitHub, dépôt public `raoulh/melosik`, logo
+dans `logo/`. Identifiants : crates `melosik-*`, binaire `melosik`, config dans `/etc/melosik/`
+et `$XDG_CONFIG_HOME/melosik/`, worktrees `.wt/SQ-<n>-melosik`. Les tâches gardent le préfixe
+SQ ; le dossier local garde son nom tant que l'humain ne le renomme pas. Raison : choix de
+l'humain.
+
 ## D-18 — Tout le code de l'appli est testé en CI (2026-12-15) : décidé
 Chaque changement passe une CI bloquante : format, lint sans avertissement, tests unitaires et
 d'intégration, couverture mesurée avec un seuil bloquant, builds croisés. Le code qui touche le
 matériel se réduit à des adaptateurs minces derrière des traits, testés avec des faux ; ce qui ne
 se prouve que sur la carte a un protocole de validation. La CI distante lance les mêmes
 commandes que `bin/verify`, dans la même image de conteneur. Raison : demandé par l'humain.
-Seuil de couverture : SQ-1. Forge et dépôt distant : SQ-23.
+Seuil de couverture : SQ-1. Forge : GitHub (D-19) ; CI distante : SQ-23.
 
 ## D-17 — L'appli remplace squeezelite et Jive (2026-12-15) : décidé
 Une seule appli tient les deux rôles de SqueezePlay sur la Squeezebox Radio. Comme lecteur
@@ -97,7 +116,7 @@ du DSI : un écran DSI est à trouver (SQ-12).
 ## D-3 — UI en Slint (2026-12) : proposé
 Slint sur LinuxKMS en rendu logiciel, sans compositeur. Raison : même UI en rendu logiciel sur
 RV1106 et RK3506, et en GPU sur RK3566 si besoin. À confirmer par le banc SQ-3 ; licence GPLv3
-à confirmer pour l'embarqué. Depuis D-15, le backend Slint se choisit au lancement : linuxkms
+retenue par D-21. Depuis D-15, le backend Slint se choisit au lancement : linuxkms
 sur la carte, winit sur un bureau.
 
 ## D-2 — Cartes Luckfox (2026-12) : décidé pour le prototype

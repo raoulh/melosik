@@ -5,7 +5,7 @@
 |---|---|---|
 | `bin/build <worktree> [-jN]` | agents | build, erreurs filtrées, log complet dans `scratch/logs/` |
 | `bin/test <worktree> [test…]` | agents | tests (tous, ou ceux nommés) |
-| `bin/verify <worktree>` | orchestrateur, en arrière-plan | build + tests (+ mutants quand le runner existera) ; `scratch/verify/calaos-squeeze-<sha>/summary.md` ; rien n'est refait si le SHA est déjà vérifié |
+| `bin/verify <worktree>` | orchestrateur, en arrière-plan | build + tests (+ mutants quand le runner existera) ; `scratch/verify/melosik-<sha>/summary.md` ; rien n'est refait si le SHA est déjà vérifié |
 
 Un sous-agent lance bin/build et bin/test au premier plan, en un seul appel (timeout jusqu'à
 600000). Un build qui dépasse le timeout de l'outil ne se relance pas : `STATUS: waiting` avec
@@ -30,7 +30,7 @@ des millisecondes quand un test mesure une performance sur l'hôte.
 ## Conteneurs
 - Toujours `-u $(id -u):$(id -g)` : aucun fichier root dans les worktrees.
 - HOME et caches (ccache, téléchargements Buildroot) partagés dans `scratch/cache/`.
-- Chaque conteneur porte le label `calaos-squeeze.task=<worktree>` ; nettoyage par label ou par
+- Chaque conteneur porte le label `melosik.task=<worktree>` ; nettoyage par label ou par
   montage du worktree, **jamais par image** : l'image est partagée.
 
 ## Fichiers

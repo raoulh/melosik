@@ -1,7 +1,7 @@
 ---
 id: SQ-3
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-3-banc-slint
 base: main
 depends: [SQ-2]
@@ -91,7 +91,7 @@ adaptable ».
 ## Tests attendus
 - Sur l'hôte, en mode hors écran, chaque scène tourne N images et produit un CSV bien formé.
 - Le calcul de l'échelle à partir de la taille de l'écran a ses tests unitaires.
-- Commande : `bin/test .wt/SQ-3-calaos-squeeze`.
+- Commande : `bin/test .wt/SQ-3-melosik`.
 
 ## Références
 - `../design/ui/SPEC.md`, `../software/ui.md`, `../software/architecture.md`,

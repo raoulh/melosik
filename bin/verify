@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: bin/verify <worktree>
-# Build and tests once per commit; result in scratch/verify/calaos-squeeze-<sha>/summary.md.
+# Build and tests once per commit; result in scratch/verify/melosik-<sha>/summary.md.
 # A SHA already verified is not run again: its summary and exit code are returned.
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
@@ -10,7 +10,7 @@ SHA=$(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null) || die "pas un dépôt
 [ -z "$(git -C "$WT" status --porcelain --untracked-files=no)" ] ||
     die "modifications non commitées dans $WT : commiter avant verify"
 
-OUT=$SCRATCH/verify/calaos-squeeze-$SHA
+OUT=$SCRATCH/verify/melosik-$SHA
 if [ -f "$OUT/summary.md" ] && [ -f "$OUT/rc" ]; then
     echo "déjà vérifié : $OUT/summary.md"
     exit "$(cat "$OUT/rc")"
@@ -31,7 +31,7 @@ if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2; elif [ $trc -ne 0 ]; then rc=1; 
 [ $rc -eq 0 ] && verdict="VERT" || verdict="ROUGE"
 
 {
-    echo "# verify calaos-squeeze $SHA : $verdict"
+    echo "# verify melosik $SHA : $verdict"
     echo
     echo "Branche : $(git -C "$WT" rev-parse --abbrev-ref HEAD), $(date -Iseconds)"
     echo

@@ -30,7 +30,7 @@ partant d'une autre branche non mergée** : une tâche démarre après le merge 
 
 ## Après le merge
 1. Vérifier que `main` contient le SHA attendu (`git log --oneline -1 main`).
-2. `git worktree remove .wt/<ID>-calaos-squeeze`, puis `git worktree prune`, puis
+2. `git worktree remove .wt/<ID>-melosik`, puis `git worktree prune`, puis
    suppression de la branche par le merger.
 3. Ligne du board retirée, fiche déplacée dans `docs/archive/tasks/`, une ligne dans
    `docs/DECISIONS.md` si le merge a tranché quelque chose, `docs/REPRISE.md` à jour au jalon.

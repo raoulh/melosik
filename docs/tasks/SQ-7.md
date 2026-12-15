@@ -1,7 +1,7 @@
 ---
 id: SQ-7
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-7-ui-horloge-lecture
 base: main
 depends: [SQ-3, SQ-6, SQ-22]
@@ -78,7 +78,7 @@ sont multipliés par l'échelle ; la disposition se choisit au rapport largeur/h
    comme une image fixe.
 7. Bandeau de volume : il apparaît quand le volume change, dans LMS ou par une commande
    locale, puis disparaît après un délai. Les commandes locales arrivent comme événements
-   de `squeeze-hal` (SQ-22) : clavier sur un bureau, evdev ou GPIO sur la carte selon la
+   de `melosik-hal` (SQ-22) : clavier sur un bureau, evdev ou GPIO sur la carte selon la
    config.
 8. Backend choisi au lancement (config ou `SLINT_BACKEND`) : winit sur un bureau, linuxkms
    sur la carte. Le même binaire tourne sur les deux.
@@ -117,8 +117,8 @@ sont multipliés par l'échelle ; la disposition se choisit au rapport largeur/h
   affichées.
 - Calcul de l'échelle et choix de la disposition pour les cinq tailles ci-dessus.
 - Un rendu hors écran par état et par taille, sans erreur.
-- Bandeau de volume déclenché par un faux événement de `squeeze-hal`.
-- Commande : `bin/test .wt/SQ-7-calaos-squeeze`.
+- Bandeau de volume déclenché par un faux événement de `melosik-hal`.
+- Commande : `bin/test .wt/SQ-7-melosik`.
 
 ## Références
 - `../design/ui/SPEC.md`, `../design/ui/current.html`, `../design/ui/kit/kit.css`,

@@ -17,7 +17,7 @@ Il ajoute une entrée à `docs/PROPOSALS.md`, avant de passer à la suite :
 
 ```
 ## P-<n> — <titre court>                       état: proposée
-- Dépôt : calaos-squeeze | claude-config
+- Dépôt : melosik | claude-config
 - Révélé par : <tâche>, <agent ou hook>, <date>
 - Manque : <ce qui manque ou se contredit, 2 lignes>
 - Proposition : <fichier(s) à créer ou modifier, contenu en 3-5 lignes>
@@ -30,7 +30,7 @@ bloquée, sinon à chaque jalon (merge, fin de série, reprise). Il ne modifie j
 
 ## Après la décision
 - **Validée** : état `validée <date>` ; une fiche `docs/tasks/P-<n>.md` et une ligne dans le
-  board ; implementer-light (ou implementer) dans `.wt/P-<n>-calaos-squeeze` (ou un worktree
+  board ; implementer-light (ou implementer) dans `.wt/P-<n>-melosik` (ou un worktree
   de claude-config) ; reviewer ; merge. État `appliquée <date> <sha>`.
 - **Refusée** : état `refusée <date> : <raison>` ; la tâche bloquée est replanifiée autrement.
 - Une tâche qui attend une proposition est `🧑` dans le board, avec le numéro P-<n>.

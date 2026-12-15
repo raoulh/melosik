@@ -1,4 +1,4 @@
-# Brief : UI du radio-réveil Calaos Squeeze
+# Brief : UI du radio-réveil Melosik
 
 ## But
 Interface tactile d'un radio-réveil réseau, successeur de la Squeezebox Radio, client de

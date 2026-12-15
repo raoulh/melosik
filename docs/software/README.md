@@ -32,7 +32,7 @@ tourne aussi sur un poste Linux de développement.
                   ^ JSON-RPC + Cometd (HTTP 9000)      ^ SlimProto (TCP 3483) + flux HTTP
                   |                                     |
    +--------------+-------------------------------------+--------------+
-   | appli Calaos Squeeze (Rust)                                        |
+   | appli Melosik (Rust)                                        |
    |  contrôleur : UI Slint, client LMS, réveils, sonnerie locale       |
    |  lecteur    : SlimProto, flux, décodage, synchro, égalisation (?)  |
    |  matériel   : adaptateurs choisis par la config                    |
@@ -67,7 +67,7 @@ discutés dans [architecture.md](architecture.md).
   passer au RK3566.
 - Coût CPU du lecteur intégré (décodage FLAC, égalisation), qui partage un seul cœur avec
   l'UI : à mesurer (SQ-3, SQ-20).
-- Licence Slint : GPLv3 pour un projet libre, à confirmer pour l'embarqué.
+- Licence : projet sous GPL-3.0-or-later (D-21), ce qui couvre Slint sous GPLv3, embarqué compris.
 - Chaîne de compilation de l'image : celle du SDK RV1106 serait en uClibc, une cible Rust de
   niveau 3 (à vérifier, SQ-2 et SQ-4).
 - Forme d'onde de la progression : LMS ne la fournit pas en standard. Le lecteur intégré voit

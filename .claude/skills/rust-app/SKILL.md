@@ -1,6 +1,6 @@
 ---
 name: rust-app
-description: Utiliser pour écrire, relire, builder ou tester le code Rust de l'appli Calaos Squeeze (workspace Cargo de src/app/, crates sans entrée/sortie, adaptateurs derrière des traits avec leurs faux, config du matériel, fils UI/réseau/audio, erreurs, journaux, couverture bloquante, mutants, licences, builds croisés x86_64, aarch64 et armv7).
+description: Utiliser pour écrire, relire, builder ou tester le code Rust de l'appli Melosik (workspace Cargo de src/app/, crates sans entrée/sortie, adaptateurs derrière des traits avec leurs faux, config du matériel, fils UI/réseau/audio, erreurs, journaux, couverture bloquante, mutants, licences, builds croisés x86_64, aarch64 et armv7).
 ---
 
 # Appli Rust : règles et pièges
@@ -19,7 +19,7 @@ proposées, config, fils, tests ; contrat après SQ-1), [DECISIONS.md](../../../
   `bin/build` et `bin/test`, dans le conteneur du projet (Rust stable épinglé). Commandes
   exactes fixées par SQ-2.
 - Une dépendance nouvelle se justifie dans la PR : licence, maturité, support armv7, taille.
-  Les licences doivent rester compatibles avec celle de Slint retenue par SQ-1.
+  Les licences doivent rester compatibles avec la GPL-3.0-or-later du projet (D-21).
 - Avant d'écrire du code qui utilise une bibliothèque, lire sa doc pour la version épinglée
   (Context7 ou docs.rs), pas de mémoire.
 
@@ -68,7 +68,7 @@ proposées, config, fils, tests ; contrat après SQ-1), [DECISIONS.md](../../../
   `--workspace`, `--fail-under-lines`, `--ignore-filename-regex`, vérifiées sur sa doc ;
   commande exacte fixée par SQ-2). Chaque exclusion est listée une par une, avec sa raison.
 - Mutants sur les crates de logique (`slimproto`, état du lecteur, `lms-client`,
-  `squeeze-alarm`) ; outil proposé cargo-mutants, commande exacte fixée par SQ-2. Un mutant
+  `melosik-alarm`) ; outil proposé cargo-mutants, commande exacte fixée par SQ-2. Un mutant
   survivant demande un test ou une justification.
 - Licences et avis de sécurité des dépendances en CI ; outil proposé cargo-deny, commande
   exacte fixée par SQ-2.

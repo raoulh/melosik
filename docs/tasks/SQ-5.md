@@ -1,7 +1,7 @@
 ---
 id: SQ-5
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-5-audio
 base: main
 depends: [SQ-4, SQ-13, SQ-17]
@@ -52,7 +52,7 @@ périphérique et quels contrôles utiliser (D-15).
    - Louder : rétroporter tas5805m de la même façon.
 3. Configurer ALSA : nom stable de la carte, et contrôle de volume matériel exposé. Si la
    carte plafonne à 48 kHz, le noter : le rééchantillonnage se fait dans le lecteur (SQ-21).
-4. Compléter la config de la carte dans `/etc/calaos-squeeze/` : nom du périphérique ALSA,
+4. Compléter la config de la carte dans `/etc/melosik/` : nom du périphérique ALSA,
    contrôle de volume matériel s'il existe, fréquences acceptées, ligne de sourdine de l'ampli
    s'il y en a une.
 5. Éviter les claquements au démarrage et à l'arrêt, en pilotant la sourdine de l'ampli si la
@@ -89,7 +89,7 @@ périphérique et quels contrôles utiliser (D-15).
   carte son).
 - Présence de la configuration ALSA dans l'arbre du rootfs, et validation de la config de la
   carte.
-- Commande : `bin/test .wt/SQ-5-calaos-squeeze`.
+- Commande : `bin/test .wt/SQ-5-melosik`.
 
 ## Références
 - `../hardware/audio.md`, `../hardware/alimentation.md`, `../software/audio.md`,

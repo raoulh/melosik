@@ -1,7 +1,7 @@
 ---
 id: SQ-9
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-9-rauc
 base: main
 depends: [SQ-4]
@@ -52,7 +52,7 @@ L'eMMC a déjà ses emplacements A et B, et `/data` (SQ-4).
   delta.
 
 ## Critères de fin
-- `bin/build .wt/SQ-9-calaos-squeeze` produit un bundle signé avec la clé de développement.
+- `bin/build .wt/SQ-9-melosik` produit un bundle signé avec la clé de développement.
 - Contrôles sur l'hôte : un bundle non signé, ou signé par une autre clé, est refusé à la
   vérification. La configuration RAUC est cohérente avec la table de partitions.
 - Points de sécurité, relus par security-auditor :
@@ -71,7 +71,7 @@ L'eMMC a déjà ses emplacements A et B, et `/data` (SQ-4).
 - Sur l'hôte, `rauc info` ou la vérification de signature est lancée en conteneur sur des
   bundles valides, non signés et mal signés.
 - Contrôle de `system.conf` face à la table de partitions de SQ-4.
-- Commande : `bin/test .wt/SQ-9-calaos-squeeze`.
+- Commande : `bin/test .wt/SQ-9-melosik`.
 
 ## Références
 - `../software/systeme.md`, `../software/architecture.md`

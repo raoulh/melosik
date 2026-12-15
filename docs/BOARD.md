@@ -15,7 +15,7 @@ part dans `archive/tasks/`.
 | [SQ-7](tasks/SQ-7.md) | UI : horloge et lecture en cours | sq-7-ui-horloge-lecture | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | attendre SQ-3, SQ-6 et SQ-22 |
 | [SQ-8](tasks/SQ-8.md) | Réveil local sur la RTC | sq-8-reveil-local | SQ-6, SQ-20, SQ-22 | implementer | reviewer | 📋 | attendre SQ-6, SQ-20 et SQ-22 |
 | [SQ-19](tasks/SQ-19.md) | UI : écrans restants, à découper | à découper | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | découper quand SQ-7 et SQ-16 sont mergées |
-| [SQ-23](tasks/SQ-23.md) | Forge, dépôt distant et CI | sq-23-ci | SQ-2 | humain, puis implementer-light | reviewer | 🧑 | décision : forge (GitHub proposé) et accord de push |
+| [SQ-23](tasks/SQ-23.md) | CI GitHub Actions | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | attendre SQ-2 |
 | [SQ-4](tasks/SQ-4.md) | Arbre externe Buildroot Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | attendre SQ-2 |
 | [SQ-17](tasks/SQ-17.md) | Commandes et capteurs de la carte : broches, DT, config | sq-17-entrees-capteurs | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | attendre SQ-4 et SQ-22 |
 | [SQ-5](tasks/SQ-5.md) | Audio : I2S0, pilote de l'ampli, ALSA | sq-5-audio | SQ-4, SQ-13, SQ-17 | implementer | reviewer, embedded-reviewer | 📋 | attendre SQ-13 et SQ-17 |

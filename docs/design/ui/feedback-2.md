@@ -1,4 +1,4 @@
-## Retour Calaos Squeeze — round 2
+## Retour Melosik — round 2
 - D5 (Progression du titre) : A — A et si pas possible B en replie. On verra l'aspect technique plus tard
 - D6 (Retour visuel du volume) : A
 - D9 (Mode nuit) : Les 3 sont ok. Ca sera configurable.

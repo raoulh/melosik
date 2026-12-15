@@ -1,6 +1,6 @@
 ---
 name: enclosure-cad
-description: Utiliser pour concevoir, modifier ou relire le boîtier imprimé de Calaos Squeeze et ses plans (hw/, plan.py, CAO paramétrique, exports STEP/STL), pour intégrer une nouvelle pièce ou reporter une mesure, et pour vérifier jeux et imprimabilité.
+description: Utiliser pour concevoir, modifier ou relire le boîtier imprimé de Melosik et ses plans (hw/, plan.py, CAO paramétrique, exports STEP/STL), pour intégrer une nouvelle pièce ou reporter une mesure, et pour vérifier jeux et imprimabilité.
 ---
 
 # Boîtier imprimé : règles et pièges

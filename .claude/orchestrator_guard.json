@@ -50,13 +50,13 @@
     "bin/verify"
   ],
   "bash_regex": [
-    "^git worktree add -b sq-\\d+[\\w-]* \\.wt/SQ-\\d+-calaos-squeeze main$",
-    "^git worktree (remove \\.wt/SQ-\\d+-calaos-squeeze|list|prune)$",
+    "^git worktree add -b sq-\\d+[\\w-]* \\.wt/SQ-\\d+-melosik main$",
+    "^git worktree (remove \\.wt/SQ-\\d+-melosik|list|prune)$",
     "^git mv docs/tasks/SQ-\\d+\\.md docs/archive/tasks/SQ-\\d+\\.md$"
   ],
   "bash_hints": [
-    "git worktree add -b sq-<n>-<mot> .wt/SQ-<n>-calaos-squeeze main",
-    "git worktree remove .wt/SQ-<n>-calaos-squeeze",
+    "git worktree add -b sq-<n>-<mot> .wt/SQ-<n>-melosik main",
+    "git worktree remove .wt/SQ-<n>-melosik",
     "git mv docs/tasks/SQ-<n>.md docs/archive/tasks/SQ-<n>.md"
   ],
   "tools": [

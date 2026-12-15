@@ -17,7 +17,7 @@ src/
   tranche. Rien de propre à Rockchip ni à une carte : pas de chemin `/dev`, de numéro de GPIO
   ni de nom de carte son écrit dans le code. Tout se teste sur l'hôte et en CI, sans carte.
 - Configs : un exemple pour un bureau (fenêtre, sortie audio par défaut, clavier) dans `app/`,
-  et la config de la Pico Ultra W dans `system/`, posée dans `/etc/calaos-squeeze/` par
+  et la config de la Pico Ultra W dans `system/`, posée dans `/etc/melosik/` par
   l'image. Emplacements exacts fixés par SQ-1 et SQ-22.
 - `system/` : le seul endroit propre à Rockchip. Se build en conteneur seulement. Le noyau et
   U-Boot viennent du SDK Luckfox.

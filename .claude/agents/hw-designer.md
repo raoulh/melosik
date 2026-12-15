@@ -1,6 +1,6 @@
 ---
 name: hw-designer
-description: Réalise UNE tâche matérielle de calaos-squeeze dans le worktree fourni (plans et CAO du boîtier, choix et recherche de pièces, nomenclature, simulation acoustique, docs/hardware), jusqu'au commit sur la branche de la tâche. Ne surveille ni verify ni la review.
+description: Réalise UNE tâche matérielle de melosik dans le worktree fourni (plans et CAO du boîtier, choix et recherche de pièces, nomenclature, simulation acoustique, docs/hardware), jusqu'au commit sur la branche de la tâche. Ne surveille ni verify ni la review.
 model: opus
 effort: high
 maxTurns: 100

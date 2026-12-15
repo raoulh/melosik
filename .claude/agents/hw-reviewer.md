@@ -1,6 +1,6 @@
 ---
 name: hw-reviewer
-description: Relit UNE tâche matérielle de calaos-squeeze (cotes, jeux, sources, nomenclature, bilan de puissance, imprimabilité, cohérence des docs). Sans worktree ni build. À côté de reviewer quand la tâche touche aussi du code.
+description: Relit UNE tâche matérielle de melosik (cotes, jeux, sources, nomenclature, bilan de puissance, imprimabilité, cohérence des docs). Sans worktree ni build. À côté de reviewer quand la tâche touche aussi du code.
 model: opus
 effort: high
 maxTurns: 40
@@ -15,7 +15,7 @@ projet ; tu écris seulement ta review dans le scratch de la tâche.
 - Le diff : `gh pr diff <n>` si une PR existe, sinon `scratch/<ID>/diff.patch` préparé par
   explorer (`git diff main...<branche>`).
 - Le pack d'explorer `scratch/<ID>/pack.md`, les captures du scratch de la tâche, et
-  `scratch/verify/calaos-squeeze-<sha>/summary.md`. Verify rouge ou absent : pas de review,
+  `scratch/verify/melosik-<sha>/summary.md`. Verify rouge ou absent : pas de review,
   `STATUS: blocked`.
 
 ## Liste de contrôle

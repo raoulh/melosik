@@ -1,6 +1,6 @@
 ---
 name: lms-client
-description: Utiliser pour écrire, relire ou tester la partie LMS de l'appli Calaos Squeeze, lecteur et contrôleur (SlimProto, flux, JSON-RPC, Cometd, menus SlimBrowse, pochettes, réveils, identité du lecteur, découverte, LMS de test en conteneur, squeezelite de référence).
+description: Utiliser pour écrire, relire ou tester la partie LMS de l'appli Melosik, lecteur et contrôleur (SlimProto, flux, JSON-RPC, Cometd, menus SlimBrowse, pochettes, réveils, identité du lecteur, découverte, LMS de test en conteneur, squeezelite de référence).
 ---
 
 # Lecteur et contrôleur LMS : règles et pièges
@@ -22,7 +22,7 @@ utilisé est vérifié contre une source avant d'être codé, jamais de mémoire
 |---|---|---|
 | Protocole | SlimProto, TCP 3483, binaire | JSON-RPC et Cometd, HTTP 9000 |
 | Données | flux audio en HTTP, demandé par le serveur | menus, état, pochettes, réveils |
-| Crates proposées | `slimproto`, `squeeze-player` | `lms-client` |
+| Crates proposées | `slimproto`, `melosik-player` | `lms-client` |
 
 - Le contrôleur ne pilote jamais le lecteur local en direct : il passe par LMS, qui pilote le
   lecteur par SlimProto. Seule exception, la sonnerie locale de secours (skill rust-app).

@@ -1,4 +1,4 @@
-# SPEC — Calaos Squeeze (radio-réveil 720×720, client LMS/Lyrion)
+# SPEC — Melosik (radio-réveil 720×720, client LMS/Lyrion)
 
 Référence visuelle : `current.html` (60 écrans, ouvrable en `file://`), `kit/kit.css` (tokens et composants).
 Écran carré 720×720 à l'échelle 1, tactile, sans GPU.

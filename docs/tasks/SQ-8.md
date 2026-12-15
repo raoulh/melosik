@@ -1,7 +1,7 @@
 ---
 id: SQ-8
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-8-reveil-local
 base: main
 depends: [SQ-6, SQ-20, SQ-22]
@@ -24,7 +24,7 @@ Le lecteur garde donc une copie locale des réveils. Si LMS ne lance pas la lect
 lui-même, avec une sonnerie embarquée.
 
 Le lecteur est intégré à l'appli (D-17, SQ-20) : la sonnerie passe par son moteur audio, sans
-second accès à ALSA. La RTC est décrite par la config et lue par `squeeze-hal` (D-15,
+second accès à ALSA. La RTC est décrite par la config et lue par `melosik-hal` (D-15,
 SQ-22). Le même code tourne sur un bureau, où l'absence de RTC limite le réveil à l'appli
 lancée.
 
@@ -33,7 +33,7 @@ lancée.
   rattrapage au redémarrage et la règle anti-double son.
 - Processus qui porte le réveil (option A ou B) et partage de la sortie audio :
   `../software/architecture.md` (fixé par SQ-1).
-- Section RTC de la config et interface de `squeeze-hal` : `../software/architecture.md`,
+- Section RTC de la config et interface de `melosik-hal` : `../software/architecture.md`,
   fixées par SQ-1 et SQ-22.
 - Écrans de référence : `../design/ui/SPEC.md`.
   - D7-B : édition par ▲▼.
@@ -55,10 +55,10 @@ lancée.
    - au volume du réveil, avec une montée progressive ;
    - arrêt automatique après une durée maximale.
 5. Répéter et Arrêter, depuis trois sources : l'écran, la barre snooze et le bouton veille.
-   Les deux boutons arrivent comme événements de `squeeze-hal`.
+   Les deux boutons arrivent comme événements de `melosik-hal`.
 6. RTC :
    - si la config décrit une RTC avec alarme, y programmer la prochaine échéance par
-     `squeeze-hal` ;
+     `melosik-hal` ;
    - sans RTC dans la config, le réveil ne sonne que si l'appli tourne ; l'appli le
      journalise au démarrage ;
    - au redémarrage, rattraper une échéance manquée selon le seuil de `reveil.md`.
@@ -74,7 +74,7 @@ lancée.
 ## Critères de fin
 - Sur l'hôte, des tests avec une horloge injectée, un faux client LMS, une fausse RTC et une
   sortie audio factice couvrent chaque invariant ci-dessous.
-- La couverture de `squeeze-alarm` atteint le seuil fixé par SQ-1 ; `bin/verify` passe les
+- La couverture de `melosik-alarm` atteint le seuil fixé par SQ-1 ; `bin/verify` passe les
   mutants.
 - `bin/build` compile pour l'hôte, aarch64 et armv7 hard-float.
 - Sur un bureau, avec une config sans RTC : un réveil à +2 minutes sonne par la sortie audio
@@ -94,8 +94,8 @@ lancée.
 - Unitaires, avec une horloge injectée : échéances, changement d'heure, répétition, arrêt,
   repli, anti-double son, rattrapage au redémarrage.
 - Config sans RTC : aucune programmation d'alarme, avertissement journalisé.
-- Commandes : `bin/test .wt/SQ-8-calaos-squeeze`, ou
-  `bin/test .wt/SQ-8-calaos-squeeze <test>`.
+- Commandes : `bin/test .wt/SQ-8-melosik`, ou
+  `bin/test .wt/SQ-8-melosik <test>`.
 
 ## Invariants à protéger
 1. Si le lecteur local ne joue pas D secondes après l'échéance d'un réveil actif, la

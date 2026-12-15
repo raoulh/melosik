@@ -1,7 +1,7 @@
 ---
 id: SQ-4
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-4-buildroot
 base: main
 depends: [SQ-2]
@@ -54,7 +54,7 @@ L'appli est portable (D-15) : tout ce qui est propre à Rockchip et à cette car
    - le defconfig de la carte ;
    - le noyau et l'U-Boot du SDK, épinglés ;
    - le paquet de l'appli Rust, construit depuis le workspace de `src/app/` ;
-   - la config de la carte installée dans `/etc/calaos-squeeze/`. Elle commence avec
+   - la config de la carte installée dans `/etc/melosik/`. Elle commence avec
      l'écran et la sortie audio nulle ; SQ-5 et SQ-17 la complètent ;
    - l'overlay du rootfs ;
    - les scripts post-build et post-image.
@@ -84,13 +84,13 @@ L'appli est portable (D-15) : tout ce qui est propre à Rockchip et à cette car
   des broches, le signaler.
 
 ## Critères de fin
-- `bin/build .wt/SQ-4-calaos-squeeze` produit une image au format attendu par l'outil de flash
+- `bin/build .wt/SQ-4-melosik` produit une image au format attendu par l'outil de flash
   Luckfox. Le DT compile sans nouvel avertissement.
 - Contrôles sur l'hôte :
   - la table de partitions est celle attendue ;
   - le rootfs est monté en ro dans fstab ;
   - aucun service n'écrit hors de `/data`, ce que vérifie un script sur l'arbre du rootfs ;
-  - le binaire de l'appli et `/etc/calaos-squeeze/` sont présents, et la config est acceptée
+  - le binaire de l'appli et `/etc/melosik/` sont présents, et la config est acceptée
     par la validation de l'appli.
 - Validation sur carte, par l'humain (état ⏸ au board). Le protocole, écrit dans la PR,
   vérifie :
@@ -103,7 +103,7 @@ L'appli est portable (D-15) : tout ce qui est propre à Rockchip et à cette car
 ## Tests attendus
 - Un script hôte de contrôle de l'image : partitions, fstab, droits, présence de l'appli et de
   sa config.
-- Commande : `bin/test .wt/SQ-4-calaos-squeeze`.
+- Commande : `bin/test .wt/SQ-4-melosik`.
 
 ## Références
 - `../software/systeme.md`, `../software/architecture.md`, `../hardware/cpu-ecran.md`

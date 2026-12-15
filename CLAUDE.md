@@ -1,4 +1,4 @@
-# Calaos Squeeze
+# Melosik
 
 Radio-réveil réseau libre, successeur de la Squeezebox Radio : une appli Rust qui est à la fois
 lecteur et contrôleur Lyrion Music Server (LMS), en remplacement de squeezelite et de Jive ;
@@ -24,13 +24,14 @@ Index de la doc : [docs/README.md](docs/README.md). Page de présentation :
 | `hw/` | projet matériel : générateur de plans, CAO, acoustique |
 | `src/` | code : `app/` (workspace Rust portable : lecteur, contrôleur, UI, réveil) et `system/` (Buildroot, DT, RAUC, config de la carte) |
 | `bin/` | `build`, `test`, `verify` (contrat : `bin/README.md`) |
+| `logo/` | logo du projet (SVG source, PNG, favicon) |
 | `scratch/`, `.wt/` | ignorés par git : fichiers de tâche, logs, verify ; worktrees des tâches |
 
 ## Travailler sur une tâche
 
 - Session de pilotage : `claude --agent orchestrator` depuis la racine. Elle lit le board et
   délègue à des agents typés ; elle n'écrit ni code ni doc technique.
-- Une tâche = une fiche, une branche `sq-<n>-<mot>`, un worktree `.wt/SQ-<n>-calaos-squeeze`
+- Une tâche = une fiche, une branche `sq-<n>-<mot>`, un worktree `.wt/SQ-<n>-melosik`
   partant de `main`. Jamais de branche partant d'une branche non mergée.
 - Agents de projet : `hw-designer` (matériel), `hw-reviewer` (relecture matériel). Skills de
   projet : `rust-app`, `slint-ui`, `lms-client`, `luckfox-bsp`, `enclosure-cad`.
@@ -41,7 +42,7 @@ Index de la doc : [docs/README.md](docs/README.md). Page de présentation :
 
 | Dépôt | Rôle | Langage | Build / test | Branche | Distant |
 |---|---|---|---|---|---|
-| calaos-squeeze | tout le projet | Rust (`src/app/`), Python (`hw/`), Buildroot | `bin/build`, `bin/test` | `main` | aucun pour l'instant (SQ-23) |
+| melosik | tout le projet | Rust (`src/app/`), Python (`hw/`), Buildroot | `bin/build`, `bin/test` | `main` | `origin` : github.com/raoulh/melosik |
 
 Contrats qui font foi :
 - UI : [docs/design/ui/SPEC.md](docs/design/ui/SPEC.md) et `docs/design/ui/current.html`.
@@ -69,6 +70,7 @@ Contrats qui font foi :
 - Rien ne s'installe sur l'hôte : chaîne Rust, SDK Luckfox, Buildroot, CAO et LMS de test
   tournent en conteneur Docker.
 - Push et achats : jamais sans l'accord de l'humain.
+- Licence GPL-3.0-or-later (D-21) : une dépendance nouvelle doit lui être compatible.
 
 Appli (`src/app/`, décisions D-14 à D-18) :
 - Elle tourne sur tout Linux. Aucun chemin de périphérique, numéro de GPIO, nom de carte son

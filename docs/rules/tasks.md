@@ -9,7 +9,7 @@
 - `docs/tasks/<ID>.mut.json` : les mutants, uniquement si `mutation: true`.
 - `scratch/<ID>/` : fichiers temporaires de la tâche (pack de review, diff, review, notes).
   Jamais versionné.
-- Worktree : `.wt/<ID>-calaos-squeeze`, branche `sq-<n>-<mot>`, partant de `main`.
+- Worktree : `.wt/<ID>-melosik`, branche `sq-<n>-<mot>`, partant de `main`.
 
 ## Ligne de board
 
@@ -27,7 +27,7 @@
 ---
 id: SQ-1
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-1-<mot>
 base: main
 depends: []
@@ -79,7 +79,7 @@ que son runner existe (voir `bin/README.md`).
 ```json
 {
   "task": "SQ-6",
-  "repo": "calaos-squeeze",
+  "repo": "melosik",
   "mutants": [
     {
       "id": "M01",

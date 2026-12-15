@@ -1,6 +1,6 @@
 ---
 name: slint-ui
-description: Utiliser pour écrire, relire ou mesurer l'UI Slint de Calaos Squeeze (Rust, LinuxKMS en rendu logiciel sans GPU, fenêtre winit sur un bureau, UI adaptable à la taille de l'écran, règles de rendu de la SPEC, polices embarquées, cache des pochettes et du flou, mesures d'images par seconde, captures multi-tailles pour ui-reviewer).
+description: Utiliser pour écrire, relire ou mesurer l'UI Slint de Melosik (Rust, LinuxKMS en rendu logiciel sans GPU, fenêtre winit sur un bureau, UI adaptable à la taille de l'écran, règles de rendu de la SPEC, polices embarquées, cache des pochettes et du flou, mesures d'images par seconde, captures multi-tailles pour ui-reviewer).
 ---
 
 # Slint en Rust, sans GPU, à toutes les tailles : règles et pièges

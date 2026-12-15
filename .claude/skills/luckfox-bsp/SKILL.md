@@ -1,6 +1,6 @@
 ---
 name: luckfox-bsp
-description: Utiliser pour builder, modifier ou relire le système de Calaos Squeeze sur cartes Luckfox (SDK Luckfox, arbre externe Buildroot, noyaux Rockchip 5.10 et 6.1, device tree et overlays, ALSA et pilotes d'ampli, RAUC, flash et console série).
+description: Utiliser pour builder, modifier ou relire le système de Melosik sur cartes Luckfox (SDK Luckfox, arbre externe Buildroot, noyaux Rockchip 5.10 et 6.1, device tree et overlays, ALSA et pilotes d'ampli, RAUC, flash et console série).
 ---
 
 # Luckfox et Buildroot : règles et pièges
@@ -47,7 +47,7 @@ changement vaut pour les deux cartes, ou dit explicitement laquelle il ne couvre
   Buildroot (à vérifier dans la version épinglée). Ni squeezelite ni CamillaDSP, sauf si SQ-1
   retient CamillaDSP.
 - Rien de propre à Rockchip ni à la carte dans `src/app/` (D-15) : tout va dans la config de
-  la carte, posée par un overlay dans `/etc/calaos-squeeze/` (sortie ALSA, commandes, capteurs,
+  la carte, posée par un overlay dans `/etc/melosik/` (sortie ALSA, commandes, capteurs,
   RTC…). Schéma : SQ-1, SQ-22 ; valeurs de la Pico Ultra W : SQ-17.
 - Un nœud de DT ajouté ou renommé se reporte dans cette config dans la même tâche, sinon
   l'appli désactive la fonction et ne fait que le journaliser.

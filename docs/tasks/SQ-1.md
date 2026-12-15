@@ -1,7 +1,7 @@
 ---
 id: SQ-1
 feature: prototype-a
-repos: [calaos-squeeze]
+repos: [melosik]
 branch: sq-1-contrat-logiciel
 base: main
 depends: []
@@ -59,16 +59,15 @@ poste Linux de développement.
    ordre, le seuil de couverture proposé et la liste des exclusions admises, les crates à
    mutants, et les tailles d'écran des captures.
 4. Comparer en une page, dans `architecture.md`, les bibliothèques candidates pour le
-   décodage, ALSA, HTTP, Cometd, evdev et GPIO. Critères : licence compatible avec celle de
-   Slint retenue, maturité, support armv7, codecs couverts, taille. Ce qui n'est pas vérifié
+   décodage, ALSA, HTTP, Cometd, evdev et GPIO. Critères : licence compatible avec la
+   GPL-3.0-or-later du projet (D-21), maturité, support armv7, codecs couverts, taille. Ce qui n'est pas vérifié
    est marqué « à vérifier ».
 5. Mettre à jour `../../src/README.md` avec l'arborescence retenue.
 6. Dans la description de la PR, poser à l'humain des questions fermées :
    - réveil A ou B ;
    - égalisation dans le lecteur ou par CamillaDSP ;
    - seuil de couverture ;
-   - options de squeezelite à reprendre ;
-   - licence du projet.
+   - options de squeezelite à reprendre.
 
    Après sa réponse, inscrire les décisions dans `docs/DECISIONS.md` : date, choix, raison.
 
@@ -88,7 +87,7 @@ poste Linux de développement.
   Sinon, les écarts sont listés dans POINTS REMONTÉS.
 
 ## Tests attendus
-Pas de code dans cette tâche. `bin/test .wt/SQ-1-calaos-squeeze` reste vert : liens de la
+Pas de code dans cette tâche. `bin/test .wt/SQ-1-melosik` reste vert : liens de la
 doc, page concept, plans de `hw/`.
 
 ## Références

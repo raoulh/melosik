@@ -16,7 +16,7 @@ Jamais de worktree ni de build pour une review. Le relecteur lit :
 2. le diff : `gh pr diff <n>` si une PR existe, sinon `scratch/<ID>/diff.patch`, écrit par
    explorer avec `git diff main...<branche>` ;
 3. le pack préparé par explorer : `scratch/<ID>/pack.md` ;
-4. `scratch/verify/calaos-squeeze-<sha>/summary.md` pour le SHA de tête de la branche ;
+4. `scratch/verify/melosik-<sha>/summary.md` pour le SHA de tête de la branche ;
 5. pour l'UI et le matériel : les captures du scratch de la tâche.
 
 Verify rouge ou absent pour ce SHA : pas de review, l'orchestrateur relance d'abord verify ou

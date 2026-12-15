@@ -53,20 +53,20 @@ sans carte.
 
 | Crate (nom proposé) | Rôle | Entrées/sorties |
 |---|---|---|
-| `squeeze-config` | fichier de config, options de lancement, valeurs par défaut, validation | lecture du fichier |
+| `melosik-config` | fichier de config, options de lancement, valeurs par défaut, validation | lecture du fichier |
 | `slimproto` | messages du protocole lecteur, codage binaire, machine à états | aucune |
-| `squeeze-player` | flux, décodage, tampon, horloge et synchro, volume, sortie audio | sortie derrière un trait : ALSA, mémoire, fichier |
+| `melosik-player` | flux, décodage, tampon, horloge et synchro, volume, sortie audio | sortie derrière un trait : ALSA, mémoire, fichier |
 | `lms-client` | Cometd, JSON-RPC, SlimBrowse, découverte, pochettes | HTTP, UDP |
-| `squeeze-hal` | commandes, rétroéclairage, lumière, jauge, RTC | adaptateurs Linux minces, faux pour les tests |
-| `squeeze-alarm` | réveils locaux, rattrapage, sonnerie de secours | horloge injectée |
-| `squeeze-ui` | thème, composants et dispositions Slint, modèles exposés à l'UI | aucune |
-| `squeeze` (binaire) | assemblage, fils, journalisation | — |
+| `melosik-hal` | commandes, rétroéclairage, lumière, jauge, RTC | adaptateurs Linux minces, faux pour les tests |
+| `melosik-alarm` | réveils locaux, rattrapage, sonnerie de secours | horloge injectée |
+| `melosik-ui` | thème, composants et dispositions Slint, modèles exposés à l'UI | aucune |
+| `melosik` (binaire) | assemblage, fils, journalisation | — |
 
 ## Configuration du matériel (proposé)
 
 - Deux niveaux :
-  - la config de la carte, en lecture seule, livrée avec l'image (`/etc/calaos-squeeze/`) ou
-    écrite par l'utilisateur sur un bureau (`$XDG_CONFIG_HOME/calaos-squeeze/`) ;
+  - la config de la carte, en lecture seule, livrée avec l'image (`/etc/melosik/`) ou
+    écrite par l'utilisateur sur un bureau (`$XDG_CONFIG_HOME/melosik/`) ;
   - les réglages modifiables depuis l'UI, sur la partition de données ou dans
     `$XDG_DATA_HOME`.
 - Les options de lancement priment sur le fichier, et `--config` désigne un autre fichier.
@@ -170,11 +170,11 @@ path = "/sys/class/hwmon/<…>"
 - Couverture mesurée sur tout le workspace, avec un seuil bloquant (proposé : 90 % des
   lignes, puis jamais en baisse). Les exclusions sont listées une par une, avec leur raison.
 - Mutants sur les crates de logique : `slimproto`, état du lecteur, `lms-client`,
-  `squeeze-alarm`.
+  `melosik-alarm`.
 - Builds croisés en CI : x86_64, aarch64 et armv7 hard-float. L'image Buildroot reste hors de
   la CI au début, car elle est trop lourde.
 - Licences et avis de sécurité des dépendances vérifiés en CI ; les licences doivent rester
-  compatibles avec la licence de Slint retenue.
+  compatibles avec la GPL-3.0-or-later du projet (D-21).
 - La CI distante n'appelle que `bin/` : un vert local vaut un vert en CI.
 
 ## Chaîne de compilation

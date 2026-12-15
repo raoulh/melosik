@@ -4,7 +4,7 @@ Pas de round de direction : le style est fixé par la référence du brief.
 
 ## Retour round 1 (copié tel quel)
 ```
-## Retour Calaos Squeeze — round 1
+## Retour Melosik — round 1
 - D1 (Lecture en cours sur un carré) : B
 - D2 (Navigation entre horloge, lecture, file, parcourir) : C
 - D3 (Horloge / veille) : B — L'heure doit etre en grand centré et pas aligné a gauche, pareil pour la date
@@ -13,7 +13,7 @@ Pas de round de direction : le style est fixé par la référence du brief.
 
 ## Retour round 2 (copié tel quel)
 ```
-## Retour Calaos Squeeze — round 2
+## Retour Melosik — round 2
 - D5 (Progression du titre) : A — A et si pas possible B en replie. On verra l'aspect technique plus tard
 - D6 (Retour visuel du volume) : A
 - D9 (Mode nuit) : Les 3 sont ok. Ca sera configurable.

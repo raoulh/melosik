@@ -23,7 +23,7 @@ en DSI.
   - un defconfig par carte ;
   - un paquet du projet, l'appli Rust compilée depuis `src/app/`. Ni squeezelite ni
     CamillaDSP, sauf si SQ-1 retient CamillaDSP pour l'égalisation ;
-  - la config de la carte, posée dans `/etc/calaos-squeeze/` par un overlay de rootfs ;
+  - la config de la carte, posée dans `/etc/melosik/` par un overlay de rootfs ;
   - les overlays de rootfs, les device trees et la configuration RAUC.
 - Noyau et U-Boot : ceux du SDK Luckfox, épinglés à un commit. Deux voies à comparer dans SQ-4 :
   le Buildroot livré dans le SDK, ou un Buildroot upstream qui ne prend du SDK que le noyau,
@@ -38,7 +38,7 @@ en DSI.
 ## Config de la carte
 
 - Fichier lu par l'appli au lancement, livré en lecture seule avec l'image :
-  `/etc/calaos-squeeze/`. Format et schéma : SQ-1 et SQ-22 ([architecture.md](architecture.md)).
+  `/etc/melosik/`. Format et schéma : SQ-1 et SQ-22 ([architecture.md](architecture.md)).
 - Il décrit ce que le code ne doit pas connaître : sortie ALSA, sources des commandes (evdev ou
   lignes GPIO), rétroéclairage, capteur de lumière, jauge, RTC de réveil, diagonale de l'écran.
 - Les valeurs de la Pico Ultra W viennent de SQ-17. Une fonction absente de la config est

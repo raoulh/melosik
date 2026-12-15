@@ -42,7 +42,7 @@ document follows it.
 | 4 | Runtime, threads, audio priority | tokio current-thread runtime on one network thread; separate UI, audio and cover art threads; audio priority optional `SCHED_FIFO` ([threads](#threads)) | One network thread is enough for a single player and keeps the memory low; audio never waits on the network. |
 | 5 | Config | One TOML file, the CLI overrides it, squeezelite short options kept where they mean the same thing ([config.md](config.md)) | One format for the board and the desktop; squeezelite users keep their command lines. |
 | 6 | UI scale, layout, fonts | Scale from the screen density, layout from the aspect ratio, glyphs rasterized at run time ([Adaptable UI](#adaptable-ui-d-16)) | A touch target keeps the same physical size; one layout per shape; a scale computed at run time needs glyphs at any size. |
-| 7 | Coverage and tools | 90 % of lines over the workspace, blocking (proposed, awaiting the human); cargo-llvm-cov, cargo-mutants, cargo-deny ([tests.md](tests.md)) | The logic is written to be tested; the exclusions are few and listed. |
+| 7 | Coverage and tools | 90 % of lines over the workspace, blocking (proposed, awaiting the human); cargo-llvm-cov, cargo-mutants, cargo-deny ([tests.md](tests.md)) | The logic is written to be tested; the exclusions are few and listed in `src/app/coverage-exclude.txt`. |
 | 8 | Libraries | symphonia, alsa, hyper, own Cometd client, evdev, gpiocdev ([comparison](#library-comparison)) | Licenses compatible with D-21, maintained, armv7 supported, pure Rust where possible. |
 
 ## One app, two roles
@@ -485,7 +485,7 @@ serde 1.0.230, clap 4.6.10, image 0.25.10, fast_image_resize 6.2.0 (NEON on armv
 checked), rubato 5.1.1 for resampling (SQ-21), biquad 0.6.0 or own filters for the equalizer
 (SQ-18), rtrb 0.4.1 (byte chunks through `write_chunk_uninit` and `read_chunk`) (all
 MIT/Apache-2.0); zune-jpeg 0.5.15 for JPEG (MIT/Apache-2.0/Zlib). All are compatible with
-GPL-3.0-or-later; `cargo deny` (SQ-2) keeps checking the whole tree. Slint 1.19.1 is under GPL-3.0-only (or Slint's other licenses): the combined binary
+GPL-3.0-or-later; `cargo deny check licenses` in `bin/test` (SQ-2) keeps checking the whole tree. Slint 1.19.1 is under GPL-3.0-only (or Slint's other licenses): the combined binary
 is therefore distributed under GPL-3.0, which GPL-3.0-or-later allows; see the question raised
 with SQ-1.
 

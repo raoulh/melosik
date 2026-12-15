@@ -2,7 +2,7 @@
 id: SQ-7
 feature: prototype-a
 repos: [melosik]
-branch: sq-7-ui-horloge-lecture
+branch: sq-7-ui-clock-playback
 base: main
 depends: [SQ-3, SQ-6, SQ-22]
 agent: implementer
@@ -13,116 +13,109 @@ mutation: false
 status: todo
 ---
 
-# SQ-7 — UI : Horloge et Lecture en cours
+# SQ-7 — UI: Clock and Now Playing
 
-## Contexte
-Cette tâche écrit les premiers écrans réels : l'Horloge et la Lecture en cours, conformes à
-la SPEC, et le bandeau de volume. Ils sont branchés sur le client LMS (SQ-6). Les 60 écrans
-de la maquette sont dans `current.html`. Le banc SQ-3 a montré ce que le rendu logiciel
-permet sur la carte, et quelle stratégie de polices tient une échelle calculée.
+## Context
+This task writes the first real screens: the Clock and Now Playing, conforming to the SPEC,
+and the volume banner. They are wired to the LMS client (SQ-6). The 60 screens of the mockup
+are in `current.html`. The SQ-3 benchmark showed what software rendering allows on the board,
+and which font strategy holds up with a computed scale.
 
-L'UI doit s'adapter à la taille de l'écran (D-16). Le 720×720 est la seule disposition
-maquettée. Cette tâche pose donc l'échelle des tokens, le choix de la disposition et un
-repli, pour que la disposition en bandeau du boîtier B s'ajoute plus tard sans toucher aux
-modèles.
+The UI must adapt to the screen size (D-16). 720×720 is the only mocked-up layout. This task
+therefore sets up the token scale, the layout choice and a fallback, so that the strip layout
+of enclosure B can be added later without touching the models.
 
-## Contrat
-Extraits de `../design/ui/SPEC.md` (complet : sections 1 à 5).
+## Contract
+Excerpts from `../design/ui/SPEC.md` (complete: sections 1 to 5).
 
-Décisions :
+Decisions:
 
-- D3-B Horloge : heure et date en grand, centrées, et deux cartes (prochain réveil, lecture
-  en cours).
-- D1-B Lecture : pochette à gauche, titre, artiste et album à droite, progression,
-  trois boutons.
-- D5 Progression : onde (D5-A), avec repli sur une barre simple (D5-B). La source de l'onde
-  n'est pas tranchée. Donc D5-B d'abord, et D5-A seulement si des données d'onde sont
-  disponibles.
-- D6-A Volume : bandeau opaque en bas.
+- D3-B Clock: time and date large and centered, and two cards (next alarm, now playing).
+- D1-B Now Playing: cover art on the left, title, artist and album on the right, progress,
+  three buttons.
+- D5 Progress: waveform (D5-A), falling back to a simple bar (D5-B). The source of the
+  waveform is not decided. So D5-B first, and D5-A only if waveform data is available.
+- D6-A Volume: opaque banner at the bottom.
 
-Tokens, pour le 720×720 :
+Tokens, for 720×720:
 
-- cibles tactiles de 88 px ;
-- texte : corps 28 px, artiste 32 px, titre 36 px, horloge 200 px, police Cantarell ;
-- fond : pochette floutée et assombrie, précalculée.
+- touch targets of 88 px;
+- text: body 28 px, artist 32 px, title 36 px, clock 200 px, Cantarell font;
+- background: blurred and darkened cover art, precomputed.
 
-États :
+States:
 
-- chargement, avec des squelettes ;
-- rien en lecture ;
-- pochette absente ;
-- LMS injoignable, en plein écran ;
-- réseau coupé, en bandeau ;
-- textes longs : deux lignes, puis points de suspension.
+- loading, with skeletons;
+- nothing playing;
+- cover art missing;
+- LMS unreachable, full screen;
+- network down, as a banner;
+- long texts: two lines, then ellipsis.
 
-Adaptation : `../software/architecture.md`, section « UI adaptable (D-16) ». Les tokens
-sont multipliés par l'échelle ; la disposition se choisit au rapport largeur/hauteur.
+Adaptation: `../software/architecture.md`, section "Adaptable UI (D-16)". The tokens are
+multiplied by the scale; the layout is chosen by the width/height ratio.
 
-Écrans de référence : sections Horloge et Lecture de `../design/ui/current.html`. Tokens :
+Reference screens: Clock and Now Playing sections of `../design/ui/current.html`. Tokens:
 `../design/ui/kit/kit.css`.
 
-## Travail attendu
-1. Traduire les tokens et les composants du kit en Slint, dans un seul fichier de thème. Les
-   tokens y sont multipliés par l'échelle calculée au lancement (règle fixée par SQ-1). Aucune
-   taille en pixels hors du thème.
-2. Sélection de la disposition au rapport largeur/hauteur : la carrée de la SPEC est
-   implémentée ; tout autre format retombe sur la carrée centrée. Sur un bureau, un
-   redimensionnement de fenêtre rechoisit la disposition. Les modèles ne connaissent pas la
-   taille.
-3. Écran Horloge et ses états : jour, sans réveil ni lecture, LMS injoignable, réseau coupé.
-4. Écran Lecture et ses états de la SPEC. Les textes sont extraits pour la traduction, en
-   français et en anglais.
-5. Navigation entre Horloge et Lecture par glissement de page entière. L'en-tête donne accès
-   au menu ; l'écran du menu reste vide dans cette tâche.
-6. Fond : flou et assombrissement calculés une fois par piste hors du fil UI, puis affichés
-   comme une image fixe.
-7. Bandeau de volume : il apparaît quand le volume change, dans LMS ou par une commande
-   locale, puis disparaît après un délai. Les commandes locales arrivent comme événements
-   de `melosik-hal` (SQ-22) : clavier sur un bureau, evdev ou GPIO sur la carte selon la
-   config.
-8. Backend choisi au lancement (config ou `SLINT_BACKEND`) : winit sur un bureau, linuxkms
-   sur la carte. Le même binaire tourne sur les deux.
-9. Mode capture : rendre un état donné en PNG, à une taille donnée, hors écran, avec des
-   données simulées, pour ui-reviewer et la CI. Si le contrat de `bin/` ne prévoit pas où
-   déposer ces captures, le remonter en `[outillage]`, avec une proposition dans
-   `docs/PROPOSALS.md`.
+## Work
+1. Translate the kit's tokens and components into Slint, in a single theme file. The tokens
+   are multiplied there by the scale computed at launch (rule fixed by SQ-1). No size in
+   pixels outside the theme.
+2. Layout selection by width/height ratio: the square layout of the SPEC is implemented; any
+   other format falls back to the centered square. On a desktop, resizing the window picks the
+   layout again. The models do not know the size.
+3. Clock screen and its states: day, no alarm or playback, LMS unreachable, network down.
+4. Now Playing screen and its states from the SPEC. The texts are extracted for translation,
+   in French and in English.
+5. Navigation between Clock and Now Playing by full-page slide. The header gives access to the
+   menu; the menu screen stays empty in this task.
+6. Background: blur and darkening computed once per track off the UI thread, then displayed
+   as a fixed image.
+7. Volume banner: it appears when the volume changes, in LMS or by a local command, then
+   disappears after a delay. Local commands arrive as events from `melosik-hal` (SQ-22):
+   keyboard on a desktop, evdev or GPIO on the board depending on the config.
+8. Backend chosen at launch (config or `SLINT_BACKEND`): winit on a desktop, linuxkms on the
+   board. The same binary runs on both.
+9. Capture mode: render a given state to PNG, at a given size, off-screen, with simulated
+   data, for ui-reviewer and CI. If the `bin/` contract does not say where to put these
+   captures, raise it as `[outillage]`, with a proposal in `docs/PROPOSALS.md`.
 
-## Hors périmètre
-- Menu, Parcourir, File d'attente, Réveils, Réglages.
-- Mode nuit et écran du réveil qui sonne.
-- La disposition en bandeau (1280×400) : maquette d'abord, puis sa propre tâche.
-- Les adaptateurs d'entrée et la config des commandes (SQ-22, SQ-17).
+## Out of scope
+- Menu, Browse, Queue, Alarms, Settings.
+- Night mode and the ringing alarm screen.
+- The strip layout (1280×400): mockup first, then its own task.
+- The input adapters and the controls config (SQ-22, SQ-17).
 
-## Critères de fin
-- `bin/build` compile pour l'hôte, aarch64 et armv7 hard-float ; `bin/test` est vert, et la
-  couverture atteint le seuil fixé par SQ-1.
-- Captures de chaque état listé, rendues par `bin/test` :
-  - 720×720 : ui-reviewer les compare à `current.html` ;
-  - 480×480 et 1080×1080 : aucun texte ni composant ne déborde ;
-  - 1280×400 et 800×480 : l'appli démarre sur le repli centré, sans plantage.
-- Aucune cible sous 88 px et aucun texte sous 28 px à l'échelle 1, sauf le clamp volontaire
-  des textes longs. Aux autres échelles, les mêmes tokens multipliés. Le contrôle est
-  automatique sur l'arbre de composants si Slint le permet, sinon sur les captures.
-- Aucune taille en pixels dans les `.slint` hors du fichier de thème : contrôle automatique
-  dans `bin/test`.
-- Validation sur carte, par l'humain (état « en attente » au board). Avec un LMS réel, le
-  protocole vérifie :
-  - lecture d'un album et affichage des pochettes ;
-  - volume, depuis LMS et depuis la molette ;
-  - coupure du serveur, puis retour ;
-  - relevé des images par seconde du glissement.
+## Done criteria
+- `bin/build` compiles for the host, aarch64 and armv7 hard-float; `bin/test` is green, and
+  coverage reaches the threshold fixed by SQ-1.
+- Captures of each listed state, rendered by `bin/test`:
+  - 720×720: ui-reviewer compares them to `current.html`;
+  - 480×480 and 1080×1080: no text or component overflows;
+  - 1280×400 and 800×480: the app starts on the centered fallback, without crashing.
+- No target under 88 px and no text under 28 px at scale 1, except the deliberate clamp of
+  long texts. At other scales, the same tokens multiplied. The check is automatic on the
+  component tree if Slint allows it, otherwise on the captures.
+- No size in pixels in the `.slint` files outside the theme file: automatic check in
+  `bin/test`.
+- On-board validation, by the human (state "waiting" on the board). With a real LMS, the
+  protocol checks:
+  - playing an album and showing the cover art;
+  - volume, from LMS and from the rotary encoder;
+  - server cut, then return;
+  - frames per second of the slide.
 
-## Tests attendus
-- Tests de la logique de vue : à partir d'un état du client LMS, les bonnes propriétés sont
-  affichées.
-- Calcul de l'échelle et choix de la disposition pour les cinq tailles ci-dessus.
-- Un rendu hors écran par état et par taille, sans erreur.
-- Bandeau de volume déclenché par un faux événement de `melosik-hal`.
-- Commande : `bin/test .wt/SQ-7-melosik`.
+## Expected tests
+- View logic tests: from a given LMS client state, the right properties are displayed.
+- Computation of the scale and choice of the layout for the five sizes above.
+- One off-screen render per state and per size, without error.
+- Volume banner triggered by a fake `melosik-hal` event.
+- Command: `bin/test .wt/SQ-7-melosik`.
 
-## Références
+## References
 - `../design/ui/SPEC.md`, `../design/ui/current.html`, `../design/ui/kit/kit.css`,
   `../design/ui/DECISIONS.md`
-- `../software/ui.md` (avec les mesures de SQ-3), `../software/architecture.md`,
+- `../software/ui.md` (with the SQ-3 measurements), `../software/architecture.md`,
   `../DECISIONS.md` (D-16)
 - Skills `slint-ui`, `rust-app`

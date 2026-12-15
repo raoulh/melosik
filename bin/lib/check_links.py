@@ -14,7 +14,8 @@ EXTERNAL = ("http://", "https://", "mailto:", "#")
 
 def markdown_files(root):
     yield root / "CLAUDE.md"
-    for top in ("docs", "hw", "src", "bin"):
+    yield root / "README.md"
+    for top in ("docs", "hw", "src", "bin", "logo"):
         for f in sorted((root / top).glob("**/*.md")):
             # archived task files keep the links they had when they were closed
             if "archive" not in f.relative_to(root).parts:
@@ -37,10 +38,10 @@ def main():
                 continue
             if not (f.parent / path).exists():
                 line = text.count("\n", 0, m.start()) + 1
-                broken.append(f"{f.relative_to(root)}:{line}: lien cassé vers {target}")
+                broken.append(f"{f.relative_to(root)}:{line}: broken link to {target}")
     for b in broken:
         print(b)
-    print(f"{len(broken)} lien(s) cassé(s)" if broken else "liens : ok")
+    print(f"{len(broken)} broken link(s)" if broken else "links: ok")
     sys.exit(1 if broken else 0)
 
 

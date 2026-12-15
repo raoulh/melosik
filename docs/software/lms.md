@@ -1,94 +1,93 @@
-# Contrôleur LMS
+# LMS controller
 
-L'appli joue les deux rôles de SqueezePlay sur la Squeezebox Radio (D-17) :
+The app plays both roles of SqueezePlay on the Squeezebox Radio (D-17):
 
-- **lecteur**, qui parle SlimProto au serveur et joue le flux ([audio.md](audio.md)) ;
-- **contrôleur**, qui pilote ce lecteur à travers Lyrion Music Server (LMS, ex-Logitech Media
-  Server) en JSON-RPC et Cometd. Ce document décrit ce rôle.
+- **player**, which speaks SlimProto to the server and plays the stream ([audio.md](audio.md));
+- **controller**, which drives that player through Lyrion Music Server (LMS, formerly Logitech
+  Media Server) over JSON-RPC and Cometd. This document describes that role.
 
-Le contrôleur ne commande pas le lecteur local en direct : il passe par le serveur, qui fait
-foi pour l'état de lecture, la file d'attente, le volume et les réveils. Seule exception, la
-sonnerie locale quand le serveur ne répond pas ([reveil.md](reveil.md)).
+The controller does not command the local player directly: it goes through the server, which
+is authoritative for playback state, the queue, the volume and the alarms. The only exception
+is the local alarm sound when the server does not answer ([alarm.md](alarm.md)).
 
-Les commandes et formats ci-dessous sont à vérifier contre la documentation CLI que LMS sert
-lui-même (Aide > Documentation technique > interface en ligne de commande, chemin
-`/html/docs/cli-api.html`, à vérifier) et contre un serveur réel en conteneur.
+The commands and formats below are to be checked against the CLI documentation that LMS serves
+itself (Help > Technical Information > Command Line Interface, path `/html/docs/cli-api.html`,
+to be checked) and against a real server in a container.
 
 ## Transport
 
-- **JSON-RPC** : `POST http://<serveur>:9000/jsonrpc.js`, corps
-  `{"id":1,"method":"slim.request","params":["<playerid>",["<cmd>","<arg>",…]]}`. Le résultat
-  est l'objet `result`. Le playerid vaut `""` ou `"-"` pour une commande serveur (à vérifier).
-- **Cometd** (Bayeux en long polling) sur `/cometd` : handshake, connect, puis abonnements via
-  le canal `/slim/subscribe`. C'est ainsi que la Radio recevait l'état du lecteur sans
-  interroger le serveur en boucle (à vérifier sur le code de SqueezePlay et de LMS).
-- Aucune bibliothèque Cometd maintenue n'est retenue : un client minimal (handshake, connect,
-  subscribe, reconnexion) est à écrire et à tester contre le conteneur.
+- **JSON-RPC**: `POST http://<server>:9000/jsonrpc.js`, body
+  `{"id":1,"method":"slim.request","params":["<playerid>",["<cmd>","<arg>",…]]}`. The result
+  is the `result` object. The playerid is `""` or `"-"` for a server command (to be checked).
+- **Cometd** (Bayeux long polling) on `/cometd`: handshake, connect, then subscriptions
+  through the `/slim/subscribe` channel. This is how the Radio received the player state
+  without polling the server in a loop (to be checked in the SqueezePlay and LMS code).
+- No maintained Cometd library is picked: a minimal client (handshake, connect, subscribe,
+  reconnect) is to be written and tested against the container.
 
-## Découverte du serveur
+## Server discovery
 
-- Proposé : l'appli découvre les serveurs par diffusion UDP sur le port 3483 (réponse avec le
-  nom et le port HTTP, format à vérifier), propose le choix dans les réglages et l'enregistre
-  dans les réglages modifiables. Une option de lancement ou la config peut l'imposer.
-- Le lecteur et le contrôleur utilisent le même serveur : il n'y a plus de squeezelite à qui
-  passer l'adresse.
+- Proposed: the app discovers servers by UDP broadcast on port 3483 (reply with the name and
+  the HTTP port, format to be checked), offers the choice in the settings and saves it in the
+  changeable settings. A command-line option or the config can force it.
+- The player and the controller use the same server: there is no squeezelite left to pass the
+  address to.
 
-## Identité du lecteur
+## Player identity
 
-- Le playerid LMS est l'adresse MAC que le lecteur intégré annonce au serveur. Elle ne doit pas
-  changer entre Ethernet et Wi-Fi. Deux voies, à trancher dans SQ-1 : fixée par la config ou
-  une option de lancement, ou dérivée au premier démarrage puis gardée avec les réglages.
-- Le nom du lecteur vient de la config, et un renommage depuis LMS doit persister.
-- Le contrôleur utilise ce même identifiant dans chaque commande : il vise toujours le lecteur
-  local.
+- The LMS playerid is the MAC address that the built-in player announces to the server. It
+  must not change between Ethernet and Wi-Fi. Two routes, to be decided in SQ-1: set by the
+  config or a command-line option, or derived at first boot then kept with the settings.
+- The player name comes from the config, and a rename from LMS must persist.
+- The controller uses this same identifier in every command: it always targets the local
+  player.
 
-## Menus SlimBrowse
+## SlimBrowse menus
 
-Les menus viennent du serveur, comme sur la Radio : les plugins (radios, Qobuz, Spotify…)
-apparaissent sans code spécifique.
+The menus come from the server, as on the Radio: plugins (radios, Qobuz, Spotify…) appear
+without specific code.
 
-- Menu d'accueil : commande `menu` avec `direct:1` (à vérifier). Chaque entrée porte ses
-  actions (`go`, `play`, `add`…) avec la commande et les paramètres à envoyer ; une entrée
-  peut renvoyer aux actions de base de son parent.
-- Le client suit ces actions sans connaître les plugins. Il ne code en dur que l'accès aux
-  réveils, aux réglages et à la file.
-- Listes longues : pagination par `<début> <nombre>`, chargée au défilement.
-- Pochettes : `/music/<coverid>/cover.jpg`, avec un suffixe de redimensionnement côté serveur
-  (`cover_<L>x<H>_o`, à vérifier) pour ne pas décoder de grandes images sur la carte. La
-  taille demandée suit l'échelle de l'UI ([ui.md](ui.md)). Images externes des plugins : par
-  le proxy d'images de LMS (`/imageproxy/…`, à vérifier).
+- Home menu: `menu` command with `direct:1` (to be checked). Each entry carries its actions
+  (`go`, `play`, `add`…) with the command and the parameters to send; an entry can refer to
+  the base actions of its parent.
+- The client follows these actions without knowing the plugins. It hard-codes only access to
+  the alarms, the settings and the queue.
+- Long lists: pagination by `<start> <count>`, loaded on scroll.
+- Cover art: `/music/<coverid>/cover.jpg`, with a server-side resize suffix
+  (`cover_<W>x<H>_o`, to be checked) so as not to decode large images on the board. The
+  requested size follows the UI scale ([ui.md](ui.md)). External plugin images: through the
+  LMS image proxy (`/imageproxy/…`, to be checked).
 
-## Commandes par écran (à vérifier)
+## Commands per screen (to be checked)
 
-| Écran | Commandes |
+| Screen | Commands |
 |---|---|
-| Horloge | `status` du lecteur (mode, titre en cours) ; `alarms` pour le prochain réveil |
-| Lecture | abonnement à `status` ; `pause`, `play`, `playlist index +1` / `-1`, `time` |
-| Volume | `mixer volume +N` / `-N` à chaque cran ; valeur reçue par l'abonnement |
-| Parcourir | `menu`, puis les actions des entrées SlimBrowse |
-| File d'attente | `status <début> <nombre>` avec les tags de titre, artiste et pochette ; `playlist index <n>` |
-| Réveils | `alarms`, `alarm add`, `alarm update id:<id>`, `alarm delete id:<id>` ; préférences d'alarme du lecteur |
-| Réglages | `serverstatus`, `players`, `playerpref`, renommage du lecteur |
+| Clock | player `status` (mode, current title); `alarms` for the next alarm |
+| Now playing | `status` subscription; `pause`, `play`, `playlist index +1` / `-1`, `time` |
+| Volume | `mixer volume +N` / `-N` at each notch; value received through the subscription |
+| Browse | `menu`, then the actions of the SlimBrowse entries |
+| Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>` |
+| Alarms | `alarms`, `alarm add`, `alarm update id:<id>`, `alarm delete id:<id>`; player alarm preferences |
+| Settings | `serverstatus`, `players`, `playerpref`, player rename |
 
-Les tags demandés dans `status` doivent rester courts : chaque champ inutile coûte du réseau
-et du CPU au décodage JSON.
+The tags requested in `status` must stay short: each useless field costs network and CPU in
+JSON decoding.
 
-## Comportement attendu
+## Expected behavior
 
-- Au démarrage : afficher l'horloge sans attendre le serveur, puis se connecter.
-- Serveur injoignable : états de la SPEC (plein écran « Réessayer », ou bandeau si l'écran est
-  rempli). Reconnexion avec délai croissant et plafonné.
-- Après une reconnexion Cometd, se réabonner et relire l'état complet : des événements ont pu
-  être perdus.
-- Les réveils lus sur le serveur sont recopiés vers le réveil local ([reveil.md](reveil.md)).
+- At start: show the clock without waiting for the server, then connect.
+- Server unreachable: SPEC states (full-screen "Réessayer", or a banner if the screen is
+  full). Reconnect with a growing, capped delay.
+- After a Cometd reconnect, resubscribe and reread the full state: events may have been lost.
+- The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
 
 ## Tests
 
-- Sur l'hôte, sans carte : LMS en conteneur (image communautaire, nom exact à vérifier, par
-  exemple `lmscommunity/lyrionmusicserver`) et une petite bibliothèque de fichiers libres en
-  fixture. Il faut un lecteur connecté : en attendant SQ-20, un squeezelite de référence avec
-  sortie nulle ; ensuite, le lecteur de l'appli, squeezelite restant pour les tests de synchro.
-- Tests de contrat : réponses JSON enregistrées depuis ce serveur et rejouées, pour que les
-  tests unitaires ne dépendent pas du conteneur.
-- Sur carte : protocole manuel (lecture, pause, volume, menu d'un plugin, perte et retour du
-  réseau), décrit dans la fiche de la tâche.
+- On the host, without a board: LMS in a container (community image, exact name to be checked,
+  for example `lmscommunity/lyrionmusicserver`) and a small library of free files as a
+  fixture. A connected player is needed: until SQ-20, a reference squeezelite with null
+  output; afterwards, the app's player, with squeezelite remaining for sync tests.
+- Contract tests: JSON responses recorded from this server and replayed, so the unit tests do
+  not depend on the container.
+- On the board: manual protocol (play, pause, volume, a plugin menu, network loss and return),
+  described in the task file.

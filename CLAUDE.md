@@ -1,102 +1,102 @@
 # Melosik
 
-Radio-réveil réseau libre, successeur de la Squeezebox Radio : une appli Rust qui est à la fois
-lecteur et contrôleur Lyrion Music Server (LMS), en remplacement de squeezelite et de Jive ;
-écran tactile 720×720, vrai haut-parleur, batterie de secours pour le réveil, boîtier imprimé
-en 3D, modules du commerce. Prototype en cours : boîtier A sur Luckfox Pico Ultra W.
+Open-source network radio alarm clock, successor to the Squeezebox Radio: a Rust app that is
+both player and controller for Lyrion Music Server (LMS), replacing squeezelite and Jive;
+720×720 touchscreen, real speaker, backup battery for the alarm, 3D-printed enclosure,
+off-the-shelf modules. Current prototype: enclosure A on a Luckfox Pico Ultra W.
 
-Index de la doc : [docs/README.md](docs/README.md). Page de présentation :
+Docs index: [docs/README.md](docs/README.md). Presentation page:
 [docs/concept/index.html](docs/concept/index.html).
 
-## Où est quoi
+## What is where
 
-| Chemin | Contenu |
+| Path | Content |
 |---|---|
-| `docs/BOARD.md` | tâches actives ou à faire, une ligne chacune |
-| `docs/tasks/<ID>.md` | fiches de tâches (format : `docs/rules/tasks.md`) |
-| `docs/REPRISE.md` | état courant, réinjecté au démarrage des sessions |
-| `docs/DECISIONS.md` | décisions du projet, datées, avec leur raison |
-| `docs/rules/` | règles de travail : tâches, review, merge, build, routage, évolution |
-| `docs/hardware/` | matériel : cartes, audio, alimentation, boîtier, commandes, nomenclature |
-| `docs/software/` | logiciel : architecture, UI, LMS, audio, système, réveil |
-| `docs/design/ui/` | maquettes UI validées, SPEC de passation |
-| `docs/concept/` | page concept (publiée en artifact), captures |
-| `hw/` | projet matériel : générateur de plans, CAO, acoustique |
-| `src/` | code : `app/` (workspace Rust portable : lecteur, contrôleur, UI, réveil) et `system/` (Buildroot, DT, RAUC, config de la carte) |
-| `bin/` | `build`, `test`, `verify` (contrat : `bin/README.md`) |
-| `logo/` | logo du projet (SVG source, PNG, favicon) |
-| `scratch/`, `.wt/` | ignorés par git : fichiers de tâche, logs, verify ; worktrees des tâches |
+| `docs/BOARD.md` | active or to-do tasks, one line each |
+| `docs/tasks/<ID>.md` | task files (format: `docs/rules/tasks.md`) |
+| `docs/REPRISE.md` | current state, re-injected at session start |
+| `docs/DECISIONS.md` | project decisions, dated, with their reason |
+| `docs/rules/` | working rules: tasks, review, merge, build, routing, evolution |
+| `docs/hardware/` | hardware: boards, audio, power supply, enclosure, controls, bill of materials |
+| `docs/software/` | software: architecture, UI, LMS, audio, system, alarm |
+| `docs/design/ui/` | validated UI mockups, handoff SPEC |
+| `docs/concept/` | concept page (published as an artifact), screenshots |
+| `hw/` | hardware project: drawing generator, CAD, acoustics |
+| `src/` | code: `app/` (portable Rust workspace: player, controller, UI, alarm) and `system/` (Buildroot, DT, RAUC, board config) |
+| `bin/` | `build`, `test`, `verify` (contract: `bin/README.md`) |
+| `logo/` | project logo (source SVG, PNG, favicon) |
+| `scratch/`, `.wt/` | ignored by git: task files, logs, verify; task worktrees |
 
-## Travailler sur une tâche
+## Working on a task
 
-- Session de pilotage : `claude --agent orchestrator` depuis la racine. Elle lit le board et
-  délègue à des agents typés ; elle n'écrit ni code ni doc technique.
-- Une tâche = une fiche, une branche `sq-<n>-<mot>`, un worktree `.wt/SQ-<n>-melosik`
-  partant de `main`. Jamais de branche partant d'une branche non mergée.
-- Agents de projet : `hw-designer` (matériel), `hw-reviewer` (relecture matériel). Skills de
-  projet : `rust-app`, `slint-ui`, `lms-client`, `luckfox-bsp`, `enclosure-cad`.
-- Tests : `bin/test <worktree>` ; vérification complète : `bin/verify <worktree>`
-  (orchestrateur seulement).
+- Driving session: `claude --agent orchestrator` from the root. It reads the board and
+  delegates to typed agents; it writes neither code nor technical docs.
+- One task = one task file, one branch `sq-<n>-<word>`, one worktree `.wt/SQ-<n>-melosik`
+  starting from `main`. Never a branch starting from an unmerged branch.
+- Project agents: `hw-designer` (hardware), `hw-reviewer` (hardware review). Project skills:
+  `rust-app`, `slint-ui`, `lms-client`, `luckfox-bsp`, `enclosure-cad`.
+- Tests: `bin/test <worktree>`; full verification: `bin/verify <worktree>`
+  (orchestrator only).
 
-## Dépôt
+## Repository
 
-| Dépôt | Rôle | Langage | Build / test | Branche | Distant |
+| Repository | Role | Language | Build / test | Branch | Remote |
 |---|---|---|---|---|---|
-| melosik | tout le projet | Rust (`src/app/`), Python (`hw/`), Buildroot | `bin/build`, `bin/test` | `main` | `origin` : github.com/raoulh/melosik |
+| melosik | whole project | Rust (`src/app/`), Python (`hw/`), Buildroot | `bin/build`, `bin/test` | `main` | `origin`: github.com/raoulh/melosik |
 
-Contrats qui font foi :
-- UI : [docs/design/ui/SPEC.md](docs/design/ui/SPEC.md) et `docs/design/ui/current.html`.
-- Cotes du boîtier A : `hw/boitier-a/plan.py` (les planches de la page en sont générées) et
-  [docs/hardware/boitier-a.md](docs/hardware/boitier-a.md).
-- Architecture logicielle : [docs/software/architecture.md](docs/software/architecture.md).
-  Les exigences D-14 à D-18 sont décidées ; la structure reste proposée tant que SQ-1 n'est
-  pas mergée.
+Authoritative contracts:
+- UI: [docs/design/ui/SPEC.md](docs/design/ui/SPEC.md) and `docs/design/ui/current.html`.
+- Enclosure A dimensions: `hw/boitier-a/plan.py` (the drawing sheets of the page are generated
+  from it) and [docs/hardware/enclosure-a.md](docs/hardware/enclosure-a.md).
+- Software architecture: [docs/software/architecture.md](docs/software/architecture.md).
+  Requirements D-14 to D-18 are decided; the structure stays proposed until SQ-1 is merged.
 
-## Règles
+## Rules
 
-- Docs et pages en français. Code, commentaires de code et messages de commit en anglais,
-  sauf les générateurs de doc de `hw/`, en français comme la page qu'ils écrivent.
-- Commentaires : le pourquoi et les pièges seulement, 1 à 3 lignes ; ni ticket, ni historique.
-- Les décisions d'architecture vont dans `docs/`, pas dans le code.
-- Matériel : chaque cote et chaque prix porte sa source (fiche, modèle 3D, page vendeur datée).
-  Une cote non publiée n'est jamais devinée : elle est marquée « à mesurer ».
-- Boîtier : jeu d'au moins 1 mm entre deux pièces ; `bin/test` le vérifie par
+- Everything is written in English: docs, task files, code, comments and commit messages
+  (D-20). Until SQ-24, `docs/concept/index.html`, the HTML mockups of `docs/design/ui/` and
+  the text written by the `hw/` generators stay in French. The human is addressed in French.
+- Comments: only the why and pitfalls, 1 to 3 lines; no ticket, no history.
+- Architecture decisions go in `docs/`, not in the code.
+- Hardware: every dimension and every price carries its source (datasheet, 3D model, dated
+  vendor page). An unpublished dimension is never guessed: it is marked "to be measured".
+- Enclosure: at least 1 mm clearance between two parts; `bin/test` checks it with
   `hw/boitier-a/plan.py --check`.
-- `docs/concept/index.html` : les blocs `<!-- plan-a:… -->` sont générés par plan.py, ne pas
-  les éditer à la main. La page est publiée en artifact ; la republier seulement à la demande
-  de l'humain.
-- Les agents n'ont pas accès au matériel. Ce qui ne se prouve pas par un build ou un test hôte
-  est livré avec un protocole de validation sur carte, exécuté par l'humain.
-- Rien ne s'installe sur l'hôte : chaîne Rust, SDK Luckfox, Buildroot, CAO et LMS de test
-  tournent en conteneur Docker.
-- Push et achats : jamais sans l'accord de l'humain.
-- Licence GPL-3.0-or-later (D-21) : une dépendance nouvelle doit lui être compatible.
+- `docs/concept/index.html`: the `<!-- plan-a:… -->` blocks are generated by plan.py, do not
+  edit them by hand. The page is published as an artifact; republish it only when the human
+  asks.
+- Agents have no access to the hardware. What cannot be proven by a build or a host test is
+  delivered with an on-board validation protocol, run by the human.
+- Nothing is installed on the host: Rust toolchain, Luckfox SDK, Buildroot, CAD and the test
+  LMS run in Docker containers.
+- Push and purchases: never without the human's approval.
+- License GPL-3.0-or-later (D-21): a new dependency must be compatible with it.
 
-Appli (`src/app/`, décisions D-14 à D-18) :
-- Elle tourne sur tout Linux. Aucun chemin de périphérique, numéro de GPIO, nom de carte son
-  ni code propre à Rockchip : tout vient de la config ou des options de lancement. Le
-  spécifique à la carte vit dans `src/system/`.
-- UI : aucune dimension en pixels hors des tokens du thème. Les modèles ignorent la taille de
-  l'écran, seules les dispositions la connaissent.
-- Elle est lecteur et contrôleur LMS. squeezelite ne sert que de référence dans les tests.
-- Tout code est testé en CI, avec une couverture bloquante. Le matériel passe par des
-  adaptateurs minces derrière des traits, avec un faux pour les tests.
+App (`src/app/`, decisions D-14 to D-18):
+- It runs on any Linux. No device path, GPIO number, sound card name or Rockchip-specific code:
+  everything comes from the config or the command-line options. Board-specific code lives in
+  `src/system/`.
+- UI: no dimension in pixels outside the theme tokens. Models ignore the screen size, only
+  the layouts know it.
+- It is both LMS player and controller. squeezelite is only a reference in tests.
+- All code is tested in CI, with blocking coverage. Hardware goes through thin adapters
+  behind traits, with a fake for tests.
 
-## Checklists de review
+## Review checklists
 
-Matériel (hw-reviewer) :
-- chaque cote nouvelle ou changée a une source ; les jeux de plan.py restent ≥ 1 mm ;
-- nomenclature, plans, page concept et `docs/hardware/` disent la même chose ;
-- bilan de puissance : rails 5 V et 9 à 12,6 V, courant crête de l'ampli, autonomie ;
-- pièce imprimable : porte-à-faux, épaisseurs, accès des vis, ordre de montage.
+Hardware (hw-reviewer):
+- every new or changed dimension has a source; the plan.py clearances stay ≥ 1 mm;
+- bill of materials, drawings, concept page and `docs/hardware/` say the same thing;
+- power budget: 5 V and 9 to 12.6 V rails, amp peak current, battery runtime;
+- printable part: overhang, thicknesses, screw access, assembly order.
 
-Logiciel embarqué (embedded-reviewer, reviewer) :
-- un seul cœur Cortex-A7 sur RV1106 : rien de bloquant sur le fil de l'UI, pas d'attente active ;
-- le fil audio n'attend jamais le réseau ni l'UI ; un sous-débit se signale et se rattrape ;
-- rien de propre à la carte en dur : le diff passe-t-il sur un bureau avec la config d'exemple ?
-- chaque nouvel écran ou composant a ses captures à plusieurs tailles ;
-- le code nouveau est couvert ; toute exclusion de couverture a sa raison ;
-- 256 Mo de RAM : pochettes redimensionnées et mises en cache, pas de copie pleine image par trame ;
-- rootfs en lecture seule : écritures seulement dans la partition data ;
-- le réveil local sonne même sans réseau, sans LMS et sur batterie ;
-- coupure secteur ou batterie vide : aucun état corrompu au redémarrage.
+Embedded software (embedded-reviewer, reviewer):
+- a single Cortex-A7 core on the RV1106: nothing blocking on the UI thread, no busy wait;
+- the audio thread never waits for the network or the UI; an underrun is signaled and recovered;
+- nothing board-specific hardcoded: does the diff work on a desktop with the example config?
+- every new screen or component has its screenshots at several sizes;
+- new code is covered; every coverage exclusion has its reason;
+- 256 MB of RAM: cover art resized and cached, no full-frame copy per frame;
+- read-only rootfs: writes only in the data partition;
+- the local alarm rings even without network, without LMS and on battery;
+- mains loss or empty battery: no corrupted state at restart.

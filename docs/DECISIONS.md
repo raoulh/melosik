@@ -1,129 +1,131 @@
-# Décisions
+# Decisions
 
-Une entrée par décision, la plus récente en haut. « Proposé » : direction retenue, pas encore
-confirmée par un essai ou par l'humain. Les choix de l'interface sont dans
+One entry per decision, the most recent on top. "Proposed": direction chosen, not yet
+confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
-## D-21 — Licence GPL-3.0-or-later (2026-12-15) : décidé
-Tout le dépôt est sous GPL-3.0-or-later (`LICENSE`). Raison : Slint n'est utilisable sans
-licence commerciale sur l'embarqué que sous GPLv3, sa licence libre de redevances excluant
-l'embarqué ; squeezelite, lecteur de référence, est aussi sous GPLv3. Les dépendances doivent
-être compatibles ; la CI le vérifie (SQ-2).
+## D-21 — License GPL-3.0-or-later (2026-12-15): decided
+The whole repository is under GPL-3.0-or-later (`LICENSE`). Reason: on embedded targets, Slint
+is usable without a commercial license only under GPLv3, since its royalty-free license
+excludes embedded; squeezelite, the reference player, is also GPLv3. Dependencies must be
+compatible; CI checks it (SQ-2).
 
-## D-20 — Langue du projet : anglais (2026-12-15) : décidé
-Code, docs, fiches, board, skills et agents sont en anglais. La page concept, les maquettes
-HTML et le texte des générateurs de `hw/` passent en anglais dans une tâche à part. Les
-échanges avec l'humain restent en français. Raison : projet publié sur GitHub, ouvert aux
-contributions.
+## D-20 — Project language: English (2026-12-15): decided
+Code, docs, task files, board, skills and agents are in English. The concept page, the HTML
+mockups and the text of the `hw/` generators move to English in SQ-24. Exchanges
+with the human stay in French. Reason: project published on GitHub, open to contributions.
 
-## D-19 — Nom Melosik, dépôt github.com/raoulh/melosik (2026-12-15) : décidé
-Le projet s'appelle Melosik ; il est publié sur GitHub, dépôt public `raoulh/melosik`, logo
-dans `logo/`. Identifiants : crates `melosik-*`, binaire `melosik`, config dans `/etc/melosik/`
-et `$XDG_CONFIG_HOME/melosik/`, worktrees `.wt/SQ-<n>-melosik`. Les tâches gardent le préfixe
-SQ ; le dossier local garde son nom tant que l'humain ne le renomme pas. Raison : choix de
-l'humain.
+## D-19 — Name Melosik, repository github.com/raoulh/melosik (2026-12-15): decided
+The project is called Melosik; it is published on GitHub, public repository `raoulh/melosik`,
+logo in `logo/`. Identifiers: crates `melosik-*`, binary `melosik`, config in `/etc/melosik/`
+and `$XDG_CONFIG_HOME/melosik/`, worktrees `.wt/SQ-<n>-melosik`. Tasks keep the SQ prefix; the
+local folder keeps its name until the human renames it. The repository uses SHA-256 object
+IDs, the format of the GitHub repository. Reason: the human's choice.
 
-## D-18 — Tout le code de l'appli est testé en CI (2026-12-15) : décidé
-Chaque changement passe une CI bloquante : format, lint sans avertissement, tests unitaires et
-d'intégration, couverture mesurée avec un seuil bloquant, builds croisés. Le code qui touche le
-matériel se réduit à des adaptateurs minces derrière des traits, testés avec des faux ; ce qui ne
-se prouve que sur la carte a un protocole de validation. La CI distante lance les mêmes
-commandes que `bin/verify`, dans la même image de conteneur. Raison : demandé par l'humain.
-Seuil de couverture : SQ-1. Forge : GitHub (D-19) ; CI distante : SQ-23.
+## D-18 — All app code is tested in CI (2026-12-15): decided
+Every change goes through a blocking CI: format, lint without warnings, unit and integration
+tests, measured coverage with a blocking threshold, cross builds. Code that touches the
+hardware is reduced to thin adapters behind traits, tested with fakes; what can only be proven
+on the board has a validation protocol. The remote CI runs the same commands as `bin/verify`,
+in the same container image. Reason: requested by the human. Coverage threshold: SQ-1. Forge:
+GitHub (D-19); remote CI: SQ-23.
 
-## D-17 — L'appli remplace squeezelite et Jive (2026-12-15) : décidé
-Une seule appli tient les deux rôles de SqueezePlay sur la Squeezebox Radio. Comme lecteur
-LMS, elle gère SlimProto, le flux, le décodage, la sortie audio et la synchro. Comme
-contrôleur, elle gère l'UI, Cometd, JSON-RPC et SlimBrowse. squeezelite et CamillaDSP ne sont
-plus prévus dans l'image : squeezelite reste seulement le lecteur de référence des tests, et la
-place de l'égalisation se tranche dans SQ-1. Raison : demandé par l'humain. Un seul
-processus partage aussi le cœur unique du RV1106, et la sortie audio avec la sonnerie locale.
-Conséquence : la raison « squeezelite tourne tel quel » de D-1 tombe, et le lecteur est à
-écrire (SQ-20, SQ-21).
+## D-17 — The app replaces squeezelite and Jive (2026-12-15): decided
+A single app holds both roles of SqueezePlay on the Squeezebox Radio. As an LMS player, it
+handles SlimProto, the stream, decoding, audio output and sync. As a controller, it handles the
+UI, Cometd, JSON-RPC and SlimBrowse. squeezelite and CamillaDSP are no longer planned in the
+image: squeezelite remains only the reference player of the tests, and where equalization
+lives is decided in SQ-1. Reason: requested by the human. A single process also shares the
+RV1106's single core, and the audio output with the local alarm sound.
+Consequence: the "squeezelite runs as is" reason of D-1 falls, and the player has to be
+written (SQ-20, SQ-21).
 
-## D-16 — UI adaptable à la taille de l'écran (2026-12-15) : décidé
-L'UI tire ses dimensions de la taille et de la densité de l'écran, et choisit une disposition
-selon sa forme. Le 720×720 de la SPEC est la première disposition et la seule implémentée pour
-l'instant. Le bandeau 1280×400 du boîtier B, ou un autre format, s'ajoute comme une nouvelle
-disposition, sans toucher aux modèles ni à la logique. Aucune taille en pixels n'est écrite
-hors des tokens du thème. Raison : demandé par l'humain.
+## D-16 — UI adaptable to the screen size (2026-12-15): decided
+The UI derives its dimensions from the size and density of the screen, and picks a layout
+according to its shape. The 720×720 of the SPEC is the first layout and the only one
+implemented for now. The 1280×400 strip of enclosure B, or another format, is added as a new
+layout, without touching the models or the logic. No size in pixels is written outside the
+theme tokens. Reason: requested by the human.
 
-## D-15 — Appli portable sur tout Linux, matériel configuré (2026-12-15) : décidé
-L'appli ne dépend ni de Rockchip ni de Luckfox. Elle compile et tourne sur tout Linux
-(x86_64, aarch64, armv7), en plein écran KMS sur la carte ou dans une fenêtre sur un bureau.
-Le spécifique à une carte se règle par un fichier de config et des options de lancement, sans
-recompiler : lignes GPIO ou périphériques d'entrée des commandes, rétroéclairage, capteur de
-lumière, jauge, RTC, sortie ALSA, écran. Une fonction absente de la config est désactivée.
-Le spécifique Rockchip reste dans `src/system/` (Buildroot, device tree). Raison : demandé par
-l'humain ; une seule base pour le prototype, la Lyra, un RK3566 et un poste de développement.
+## D-15 — App portable to any Linux, hardware configured (2026-12-15): decided
+The app depends neither on Rockchip nor on Luckfox. It builds and runs on any Linux (x86_64,
+aarch64, armv7), full-screen KMS on the board or in a window on a desktop. Anything specific to
+a board is set by a config file and command-line options, without recompiling: GPIO lines or
+input devices of the controls, backlight, light sensor, battery gauge, RTC, ALSA output,
+screen. A function absent from the config is disabled. Rockchip-specific code stays in
+`src/system/` (Buildroot, device tree). Reason: requested by the human; a single base for the
+prototype, the Lyra, an RK3566 and a development machine.
 
-## D-14 — Appli en Rust (2026-12-15) : décidé
-Raison : demandé par l'humain. Slint est natif en Rust. La chaîne uClibc du SDK RV1106 n'est
-pas une cible Rust courante : la chaîne de l'image se choisit dans SQ-2 et SQ-4 (glibc ou musl
-proposés).
+## D-14 — App in Rust (2026-12-15): decided
+Reason: requested by the human. Slint is native to Rust. The uClibc toolchain of the RV1106 SDK
+is not a common Rust target: the image toolchain is chosen in SQ-2 and SQ-4 (glibc or musl
+proposed).
 
-## D-13 — Organisation du dépôt (2026-12-14) : décidé
-Mono-dépôt. Board, fiches, règles et décisions dans `docs/` ; matériel dans `hw/` ; code dans
-`src/` ; outils dans `bin/`. Pilotage par `claude --agent orchestrator` et agents typés.
-Raison : demandé par l'humain ; un seul chantier, pas de dossier `pilot/`.
-SQ-2 (build de `src/`) et SQ-10 (génération CAO) peuvent étendre `bin/` dans leur périmètre ;
-toute autre modification de `bin/` passe par `docs/PROPOSALS.md`.
+## D-13 — Repository organization (2026-12-14): decided
+Monorepo. Board, task files, rules and decisions in `docs/`; hardware in `hw/`; code in
+`src/`; tools in `bin/`. Driven by `claude --agent orchestrator` and typed agents.
+Reason: requested by the human; a single project, no `pilot/` folder.
+SQ-2 (build of `src/`) and SQ-10 (CAD generation) may extend `bin/` within their scope;
+any other change to `bin/` goes through `docs/PROPOSALS.md`.
 
-## D-12 — Réveil de secours local (2026-12) : décidé
-Les réveils sont gérés par LMS et doublés d'un réveil local sur la RTC, avec une sonnerie
-embarquée, quand le serveur ou le réseau ne répond pas. Raison : un radio-réveil qui ne sonne
-pas pendant une panne réseau ou secteur est inutilisable. Voir [software/reveil.md](software/reveil.md).
+## D-12 — Local fallback alarm (2026-12): decided
+Alarms are managed by LMS and backed up by a local alarm on the RTC, with an embedded alarm
+sound, when the server or the network does not answer. Reason: a radio alarm clock that does
+not ring during a network or mains outage is unusable. See
+[software/alarm.md](software/alarm.md).
 
-## D-11 — Système (2026-12) : proposé
-Buildroot sur le noyau du SDK Luckfox, rootfs en lecture seule, partition de données, mise à jour
-RAUC en A/B. Raison : démarrage rapide, image reproductible, retour arrière automatique.
+## D-11 — System (2026-12): proposed
+Buildroot on the Luckfox SDK kernel, read-only rootfs, data partition, RAUC A/B update.
+Reason: fast boot, reproducible image, automatic rollback.
 
-## D-10 — Commandes du boîtier A (2026-12) : décidé
-Molette Bourns PEC11R 24 crans avec bouton aluminium Ø35 (Audiophonics 12121 et 18638), barre
-snooze articulée sur deux Omron D2F-01F, bouton veille Omron B3F-4055 et capuchon B32-1610.
-Toutes au-dessus du compartiment électronique. Raison : la chambre n'est percée que pour les fils
-du haut-parleur. Voir [hardware/commandes.md](hardware/commandes.md).
+## D-10 — Controls of enclosure A (2026-12): decided
+Bourns PEC11R rotary encoder with 24 detents and Ø35 aluminum knob (Audiophonics 12121 and
+18638), snooze bar hinged on two Omron D2F-01F, Omron B3F-4055 standby button and B32-1610
+cap. All above the electronics compartment. Reason: the chamber is pierced only for the
+speaker wires. See [hardware/controls.md](hardware/controls.md).
 
-## D-9 — Boîtier A en premier (2026-12) : décidé
-210 × 120 × 125 mm, façade inclinée de 9°, chambre close d'environ 1,1 L net avec radiateur
-passif à gauche, tiroir électronique à trois étages amovible par l'arrière à droite. Profondeur
-portée de 100 à 125 mm : à 100, l'aimant du haut-parleur touchait le radiateur passif. Raison : le
-plus simple à imprimer et à accorder. B et C attendent. Voir [hardware/boitier-a.md](hardware/boitier-a.md).
+## D-9 — Enclosure A first (2026-12): decided
+210 × 120 × 125 mm, front panel tilted 9°, closed chamber of about 1.1 L net with the passive
+radiator on the left, three-level electronics drawer removable from the back on the right.
+Depth raised from 100 to 125 mm: at 100, the speaker magnet touched the passive radiator.
+Reason: the simplest to print and to tune. B and C wait. See
+[hardware/enclosure-a.md](hardware/enclosure-a.md).
 
-## D-8 — Haut-parleur et radiateur passif (2026-12) : décidé
-Dayton RS100-4 (le ND91-4 prévu est épuisé ; le TCP115-4 s'arrête à 5 kHz) et radiateur passif
-Dayton DMA105-PR. Raison : large bande jusqu'à 20 kHz, en stock chez Audiophonics ; le radiateur
-descend l'accord vers 70 Hz (estimé, SQ-11) contre 130 Hz en clos.
+## D-8 — Speaker and passive radiator (2026-12): decided
+Dayton RS100-4 (the planned ND91-4 is out of stock; the TCP115-4 stops at 5 kHz) and Dayton
+DMA105-PR passive radiator. Reason: full range up to 20 kHz, in stock at Audiophonics; the
+radiator lowers the tuning to about 70 Hz (estimated, SQ-11) against 130 Hz sealed.
 
-## D-7 — Alimentation sur batterie 3S (2026-12) : proposé
-UPS Module 3S (Waveshare, ou le même chez LAFVIN) et trois 18650 : 5 V régulés pour la carte et
-l'écran, 9 à 12,6 V pour l'ampli, bascule sans coupure, jauge INA219. Le PoE seulement dans une
-version sans batterie. Raison : un ampli sous 5 V plafonne vers 3 W sous 4 Ω.
+## D-7 — Power supply on a 3S battery (2026-12): proposed
+UPS Module 3S (Waveshare, or the same at LAFVIN) and three 18650 cells: regulated 5 V for the
+board and the screen, 9 to 12.6 V for the amp, seamless switchover, INA219 gauge. PoE only in a
+version without battery. Reason: an amp on 5 V tops out around 3 W into 4 Ω.
 
-## D-6 — Ampli (2026-12) : proposé, à trancher dans SQ-13
-HiFiBerry Amp4 (TAS5756M, pilote pcm512x éprouvé). Alternatives : Innomaker AMP Pro (dès 9 V,
-pilote à porter, 48 kHz max), Louder Raspberry HAT (TAS5805M, moins chère, hors de France).
-Voir [hardware/audio.md](hardware/audio.md).
+## D-6 — Amp (2026-12): proposed, to be decided in SQ-13
+HiFiBerry Amp4 (TAS5756M, proven pcm512x driver). Alternatives: Innomaker AMP Pro (from 9 V,
+driver to port, 48 kHz max), Louder Raspberry HAT (TAS5805M, cheaper, outside France).
+See [hardware/audio.md](hardware/audio.md).
 
-## D-5 — Interface (2026-12) : décidé
-Style fond pochette flouté et texte blanc, Cantarell, cibles de 88 px, mode nuit en trois
-couleurs, règles de rendu sans GPU. Détail : [design/ui/SPEC.md](design/ui/SPEC.md).
+## D-5 — Interface (2026-12): decided
+Blurred cover-art background and white text style, Cantarell, 88 px targets, three-color night
+mode, rendering rules without GPU. Details: [design/ui/SPEC.md](design/ui/SPEC.md).
 
-## D-4 — Écran du prototype (2026-12) : décidé
-Luckfox LF40-720720-ARK, IPS 4″ 720×720 en RGB parallèle, tactile GT911. La Lyra Ultra W n'a que
-du DSI : un écran DSI est à trouver (SQ-12).
+## D-4 — Prototype screen (2026-12): decided
+Luckfox LF40-720720-ARK, 4″ IPS 720×720 on parallel RGB, GT911 touch. The Lyra Ultra W has
+only DSI: a DSI screen has to be found (SQ-12).
 
-## D-3 — UI en Slint (2026-12) : proposé
-Slint sur LinuxKMS en rendu logiciel, sans compositeur. Raison : même UI en rendu logiciel sur
-RV1106 et RK3506, et en GPU sur RK3566 si besoin. À confirmer par le banc SQ-3 ; licence GPLv3
-retenue par D-21. Depuis D-15, le backend Slint se choisit au lancement : linuxkms
-sur la carte, winit sur un bureau.
+## D-3 — UI in Slint (2026-12): proposed
+Slint on LinuxKMS in software rendering, without a compositor. Reason: same UI in software
+rendering on RV1106 and RK3506, and on GPU on RK3566 if needed. To be confirmed by the SQ-3
+benchmark; GPLv3 license chosen by D-21. Since D-15, the Slint backend is chosen at launch:
+linuxkms on the board, winit on a desktop.
 
-## D-2 — Cartes Luckfox (2026-12) : décidé pour le prototype
-Prototype sur Luckfox Pico Ultra W (RV1106G3, 256 Mo), cible probable Lyra Ultra W (RK3506B,
-512 Mo), même format. Repli sur un module RK3566 si le banc donne moins de 40 i/s environ.
+## D-2 — Luckfox boards (2026-12): decided for the prototype
+Prototype on Luckfox Pico Ultra W (RV1106G3, 256 MB), probable target Lyra Ultra W (RK3506B,
+512 MB), same form factor. Fallback to an RK3566 module if the benchmark gives less than about
+40 fps.
 
-## D-1 — Linux sur Cortex-A7 plutôt qu'ESP32-P4 (2026-12) : décidé
-Raison : squeezelite upstream tourne tel quel (codecs, synchro, gapless) ; RAM intégrée à la
-puce ; sur P4, Slint comme LVGL rendent en logiciel dans la PSRAM, sans gain de fluidité.
-Revue le 2026-12-15 : la raison squeezelite tombe avec D-17 ; les deux autres tiennent.
+## D-1 — Linux on Cortex-A7 rather than ESP32-P4 (2026-12): decided
+Reason: upstream squeezelite runs as is (codecs, sync, gapless); RAM integrated in the chip;
+on the P4, Slint and LVGL both render in software in PSRAM, with no gain in smoothness.
+Reviewed on 2026-12-15: the squeezelite reason falls with D-17; the other two hold.

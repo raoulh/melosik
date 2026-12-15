@@ -13,102 +13,102 @@ mutation: false
 status: todo
 ---
 
-# SQ-4 — Image Buildroot de la Pico Ultra W
+# SQ-4 — Buildroot image for the Pico Ultra W
 
-## Contexte
-Le produit tourne sur notre propre image Buildroot, pas sur l'image de démonstration Luckfox.
-Cette image apporte :
+## Context
+The product runs on our own Buildroot image, not on the Luckfox demo image. This image
+provides:
 
-- un rootfs en lecture seule ;
-- un démarrage rapide ;
-- une partition de données séparée ;
-- une disposition de l'eMMC prête pour RAUC A/B (SQ-9) ;
-- l'appli Rust, compilée par Buildroot, avec la config de la carte.
+- a read-only rootfs;
+- a fast boot;
+- a separate data partition;
+- an eMMC layout ready for RAUC A/B (SQ-9);
+- the Rust app, built by Buildroot, with the board config.
 
-Elle part du noyau 5.10 et de l'U-Boot du SDK Luckfox. La carte est la Pico Ultra W :
+It starts from the 5.10 kernel and the U-Boot of the Luckfox SDK. The board is the Pico
+Ultra W:
 
-- eMMC de 8 Go ;
-- Ethernet 100 Mb ;
-- Wi-Fi 2,4 GHz et Bluetooth ;
-- écran RGB LF40-720720-ARK avec tactile GT911.
+- 8 GB eMMC;
+- 100 Mb Ethernet;
+- 2.4 GHz Wi-Fi and Bluetooth;
+- LF40-720720-ARK RGB screen with GT911 touch.
 
-L'appli est portable (D-15) : tout ce qui est propre à Rockchip et à cette carte vit ici, dans
-`src/system/`, jamais dans le code de l'appli. Il n'y a plus de squeezelite dans l'image
-(D-17).
+The app is portable (D-15): everything specific to Rockchip and to this board lives here, in
+`src/system/`, never in the app code. There is no squeezelite in the image any more (D-17).
 
-## Contrat
-- Disposition de l'eMMC, rootfs et `/data` : `../software/systeme.md`.
-- Écran, nappe et broches : `../hardware/cpu-ecran.md`.
-- Arborescence de `src/` et emplacements de la config : ceux fixés par SQ-1
-  (`../../src/README.md`, `../software/architecture.md`, section « Configuration du
-  matériel »).
-- Chaîne Rust et conteneurs : SQ-2 (`../../bin/README.md`, `../rules/build.md`).
+## Contract
+- eMMC layout, rootfs and `/data`: `../software/system.md`.
+- Screen, ribbon cable and pins: `../hardware/cpu-display.md`.
+- `src/` tree and config locations: those fixed by SQ-1
+  (`../../src/README.md`, `../software/architecture.md`, section "Hardware
+  configuration").
+- Rust chain and containers: SQ-2 (`../../bin/README.md`, `../rules/build.md`).
 
-## Travail attendu
-1. Ajouter le SDK Luckfox RV1106, épinglé à un commit, dans une image de conteneur
-   versionnée. Mêmes règles de conteneur que SQ-2.
-2. Choisir la chaîne de l'image. La chaîne du SDK serait en uClibc, une cible Rust de niveau 3
-   (à vérifier). Proposé : une chaîne glibc ou musl construite par Buildroot, avec le noyau
-   et l'U-Boot du SDK. Justifier le choix dans `../software/systeme.md`.
-3. Écrire un arbre externe Buildroot (BR2_EXTERNAL) dans `src/system/`. Il contient :
-   - le defconfig de la carte ;
-   - le noyau et l'U-Boot du SDK, épinglés ;
-   - le paquet de l'appli Rust, construit depuis le workspace de `src/app/` ;
-   - la config de la carte installée dans `/etc/melosik/`. Elle commence avec
-     l'écran et la sortie audio nulle ; SQ-5 et SQ-17 la complètent ;
-   - l'overlay du rootfs ;
-   - les scripts post-build et post-image.
-4. Compléter le device tree de la carte :
-   - écran RGB LF40, avec les timings du wiki Luckfox, et son rétroéclairage ;
-   - tactile GT911 en I2C ;
-   - Ethernet ;
-   - Wi-Fi et Bluetooth, avec leur firmware.
-5. Découper l'eMMC : U-Boot, deux emplacements système (A et B) dimensionnés pour RAUC, et
-   `/data` en ext4. Seul l'emplacement A est rempli dans cette tâche.
-6. Monter le rootfs en lecture seule : squashfs, ou ext4 monté en ro, choix à justifier.
-   `/data` est monté en lecture-écriture. Seul ce qui doit changer à l'usage est modifiable
-   dans `/etc` (réseau, fuseau horaire), et cette partie est stockée dans `/data`.
-7. Configurer le réseau :
-   - Ethernet en DHCP ;
-   - Wi-Fi configurable, avec wpa_supplicant ou iwd (choix à justifier) ;
-   - NTP et nom d'hôte ;
-   - SSH pour le développement, désactivable.
-8. Lancer l'appli au démarrage, relancée par le superviseur si elle meurt.
-9. Mesurer le temps de démarrage jusqu'à l'écran allumé, et relever la taille de l'image.
-10. Relever dans le DT si les broches I2S0 (64 à 71) restent libres avec l'écran RGB. Il
-    s'agit seulement de le relever : le câblage de l'audio est SQ-5.
+## Work
+1. Add the Luckfox RV1106 SDK, pinned to a commit, in a versioned container image. Same
+   container rules as SQ-2.
+2. Choose the toolchain of the image. The SDK toolchain would be uClibc, a Rust tier 3 target
+   (to be checked). Proposed: a glibc or musl toolchain built by Buildroot, with the SDK's
+   kernel and U-Boot. Justify the choice in `../software/system.md`.
+3. Write a Buildroot external tree (BR2_EXTERNAL) in `src/system/`. It contains:
+   - the board defconfig;
+   - the SDK's kernel and U-Boot, pinned;
+   - the Rust app package, built from the `src/app/` workspace;
+   - the board config installed in `/etc/melosik/`. It starts with the screen and the null
+     audio output; SQ-5 and SQ-17 complete it;
+   - the rootfs overlay;
+   - the post-build and post-image scripts.
+4. Complete the board's device tree:
+   - LF40 RGB screen, with the timings from the Luckfox wiki, and its backlight;
+   - GT911 touch on I2C;
+   - Ethernet;
+   - Wi-Fi and Bluetooth, with their firmware.
+5. Partition the eMMC: U-Boot, two system slots (A and B) sized for RAUC, and `/data` in
+   ext4. Only slot A is filled in this task.
+6. Mount the rootfs read-only: squashfs, or ext4 mounted ro, choice to be justified. `/data`
+   is mounted read-write. Only what must change in use is writable in `/etc` (network,
+   time zone), and this part is stored in `/data`.
+7. Configure the network:
+   - Ethernet with DHCP;
+   - configurable Wi-Fi, with wpa_supplicant or iwd (choice to be justified);
+   - NTP and hostname;
+   - SSH for development, can be disabled.
+8. Start the app at boot, restarted by the supervisor if it dies.
+9. Measure the boot time until the screen is on, and record the image size.
+10. Read off in the DT whether the I2S0 pins (64 to 71) stay free with the RGB screen. This is
+    only to be read off: the audio wiring is SQ-5.
 
-## Hors périmètre
-- Audio (SQ-5), RAUC (SQ-9), écrans de l'appli (SQ-7).
-- Commandes physiques, capteur de lumière, jauge et RTC (SQ-17). Si le DT doit leur réserver
-  des broches, le signaler.
+## Out of scope
+- Audio (SQ-5), RAUC (SQ-9), app screens (SQ-7).
+- Physical controls, light sensor, battery gauge and RTC (SQ-17). If the DT must reserve pins
+  for them, flag it.
 
-## Critères de fin
-- `bin/build .wt/SQ-4-melosik` produit une image au format attendu par l'outil de flash
-  Luckfox. Le DT compile sans nouvel avertissement.
-- Contrôles sur l'hôte :
-  - la table de partitions est celle attendue ;
-  - le rootfs est monté en ro dans fstab ;
-  - aucun service n'écrit hors de `/data`, ce que vérifie un script sur l'arbre du rootfs ;
-  - le binaire de l'appli et `/etc/melosik/` sont présents, et la config est acceptée
-    par la validation de l'appli.
-- Validation sur carte, par l'humain (état ⏸ au board). Le protocole, écrit dans la PR,
-  vérifie :
-  - flash et console série ;
-  - adresse IP obtenue en Ethernet, association Wi-Fi ;
-  - l'appli démarre en plein écran, et le tactile est vu par `evtest` ;
-  - écriture dans `/usr` refusée, contenu de `/data` conservé après un redémarrage ;
-  - temps de démarrage.
+## Done criteria
+- `bin/build .wt/SQ-4-melosik` produces an image in the format expected by the Luckfox flash
+  tool. The DT compiles without new warnings.
+- Checks on the host:
+  - the partition table is the expected one;
+  - the rootfs is mounted ro in fstab;
+  - no service writes outside `/data`, which a script checks on the rootfs tree;
+  - the app binary and `/etc/melosik/` are present, and the config is accepted by the app's
+    validation.
+- On-board validation, by the human (state ⏸ on the board). The protocol, written in the PR,
+  checks:
+  - flash and serial console;
+  - IP address obtained over Ethernet, Wi-Fi association;
+  - the app starts full screen, and the touch is seen by `evtest`;
+  - writing to `/usr` refused, contents of `/data` kept after a reboot;
+  - boot time.
 
-## Tests attendus
-- Un script hôte de contrôle de l'image : partitions, fstab, droits, présence de l'appli et de
-  sa config.
-- Commande : `bin/test .wt/SQ-4-melosik`.
+## Expected tests
+- A host script that checks the image: partitions, fstab, permissions, presence of the app and
+  of its config.
+- Command: `bin/test .wt/SQ-4-melosik`.
 
-## Références
-- `../software/systeme.md`, `../software/architecture.md`, `../hardware/cpu-ecran.md`
-- SDK Luckfox Pico : https://github.com/LuckfoxTECH/luckfox-pico
-- Device tree du RV1106 : https://wiki.luckfox.com/Luckfox-Pico-RV1106/SDK/Device-Tree/
-- Écran RGB : https://wiki.luckfox.com/Luckfox-Pico-Ultra/RGB-Screen
-- Manuel Buildroot : https://buildroot.org/downloads/manual/manual.html
-- Skills `luckfox-bsp`, `rust-app` et `docker-builds`
+## References
+- `../software/system.md`, `../software/architecture.md`, `../hardware/cpu-display.md`
+- Luckfox Pico SDK: https://github.com/LuckfoxTECH/luckfox-pico
+- RV1106 device tree: https://wiki.luckfox.com/Luckfox-Pico-RV1106/SDK/Device-Tree/
+- RGB screen: https://wiki.luckfox.com/Luckfox-Pico-Ultra/RGB-Screen
+- Buildroot manual: https://buildroot.org/downloads/manual/manual.html
+- Skills `luckfox-bsp`, `rust-app` and `docker-builds`

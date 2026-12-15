@@ -1,7 +1,6 @@
-# Propositions d'évolution de l'outillage
+# Tooling change proposals
 
-Règles : [rules/archi.md](rules/archi.md). Une entrée par proposition, la plus récente en haut.
-Les propositions appliquées ou refusées depuis plus d'un mois partent dans
-`archive/proposals.md`.
+Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
+Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
-(aucune proposition en attente)
+(no pending proposal)

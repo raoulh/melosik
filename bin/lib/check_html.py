@@ -28,8 +28,8 @@ class Checker(html.parser.HTMLParser):
         if self.stack and self.stack[-1][0] == tag:
             self.stack.pop()
             return
-        opened = f", <{self.stack[-1][0]}> ouvert ligne {self.stack[-1][1]}" if self.stack else ""
-        self.errors.append(f"ligne {line} : </{tag}> inattendu{opened}")
+        opened = f", <{self.stack[-1][0]}> opened on line {self.stack[-1][1]}" if self.stack else ""
+        self.errors.append(f"line {line}: unexpected </{tag}>{opened}")
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:
                 del self.stack[i:]
@@ -42,10 +42,10 @@ def main():
     with open(page, encoding="utf-8") as fh:
         c.feed(fh.read())
     c.close()
-    c.errors += [f"ligne {line} : <{tag}> jamais fermé" for tag, line in c.stack]
+    c.errors += [f"line {line}: <{tag}> never closed" for tag, line in c.stack]
     for e in c.errors:
         print(f"{page}: {e}")
-    print(f"{len(c.errors)} erreur(s) de balisage" if c.errors else "balisage : ok")
+    print(f"{len(c.errors)} markup error(s)" if c.errors else "markup: ok")
     sys.exit(1 if c.errors else 0)
 
 

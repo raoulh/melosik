@@ -1,103 +1,101 @@
 # Audio
 
-Chaîne prévue : LMS → appli (lecteur intégré) → ALSA → I2S0 du Luckfox → ampli → haut-parleur.
-Le matériel (ampli, haut-parleur, alimentation) est décrit dans
-[../hardware/README.md](../hardware/README.md). Aucune carte d'ampli n'a encore été essayée sur
-un Luckfox. Rôles et structure de l'appli : [architecture.md](architecture.md).
+Planned chain: LMS → app (built-in player) → ALSA → Luckfox I2S0 → amp → speaker.
+The hardware (amp, speaker, power supply) is described in
+[../hardware/README.md](../hardware/README.md). No amp board has been tried on a Luckfox yet.
+Roles and structure of the app: [architecture.md](architecture.md).
 
-## Lecteur intégré
+## Built-in player
 
-L'appli est elle-même le lecteur LMS (D-17) : elle remplace squeezelite. Elle parle SlimProto
-au serveur, lit le flux HTTP qu'il lui désigne, décode, tamponne et écrit dans ALSA. Le
-périphérique ALSA se règle dans la config (D-15) : un nom comme `default` sur un bureau, la
-carte de l'ampli sur le Luckfox. La sortie est derrière un trait, pour que les tests écrivent
-dans un fichier ou en mémoire.
+The app is itself the LMS player (D-17): it replaces squeezelite. It speaks SlimProto to the
+server, reads the HTTP stream the server points it to, decodes, buffers and writes to ALSA.
+The ALSA device is set in the config (D-15): a name like `default` on a desktop, the amp board
+on the Luckfox. The output sits behind a trait, so tests write to a file or to memory.
 
-Parité attendue avec squeezelite, par ordre de priorité :
+Expected parity with squeezelite, in priority order:
 
-| Priorité | Fonction | Tâche |
+| Priority | Feature | Task |
 |---|---|---|
-| 1 | SlimProto : annonce, commandes de lecture, état, volume, nom du lecteur | SQ-20 |
-| 1 | flux HTTP, tampon, décodage FLAC, MP3 et PCM (WAV, AIFF) | SQ-20 |
-| 1 | sortie ALSA, reprise après sous-alimentation du tampon | SQ-20 |
-| 2 | gapless, transitions et fondus demandés par le serveur | SQ-21 |
-| 2 | synchro de groupe avec d'autres lecteurs | SQ-21 |
-| 2 | replay gain, métadonnées ICY des radios | SQ-21 |
-| 2 | autres codecs (AAC, Vorbis, Opus, ALAC…) | SQ-21 |
-| 3 | rééchantillonnage vers les fréquences acceptées par la sortie | SQ-21 |
+| 1 | SlimProto: announce, playback commands, state, volume, player name | SQ-20 |
+| 1 | HTTP stream, buffer, FLAC, MP3 and PCM (WAV, AIFF) decoding | SQ-20 |
+| 1 | ALSA output, recovery after a buffer underrun | SQ-20 |
+| 2 | gapless, transitions and fades requested by the server | SQ-21 |
+| 2 | group sync with other players | SQ-21 |
+| 2 | replay gain, ICY metadata of radios | SQ-21 |
+| 2 | other codecs (AAC, Vorbis, Opus, ALAC…) | SQ-21 |
+| 3 | resampling to the rates accepted by the output | SQ-21 |
 
-- squeezelite n'est plus dans l'image. Il reste seulement le lecteur de référence des tests :
-  synchro, sortie comparée sur les mêmes fichiers, comportement face au serveur.
-- Références du protocole : le code de LMS (`Slim/Networking/Slimproto.pm`) et celui de
-  squeezelite (`slimproto.c`). Les formats exacts se relèvent dans ces sources, pas de mémoire.
-- Bibliothèques de décodage et d'ALSA : à évaluer dans SQ-1 (licence, codecs couverts,
-  support armv7).
-- Tampons et priorité : le RV1106 n'a qu'un cœur, partagé avec l'UI. Le fil audio ne bloque
-  jamais sur le réseau ni sur l'UI. Les tailles de tampon et sa priorité sont à régler sur
-  carte pour qu'un défilement de l'UI ne fasse pas craquer le son.
+- squeezelite is no longer in the image. It remains only the reference player for tests:
+  sync, output compared on the same files, behavior against the server.
+- Protocol references: the LMS code (`Slim/Networking/Slimproto.pm`) and the squeezelite code
+  (`slimproto.c`). Exact formats are read off these sources, not from memory.
+- Decoding and ALSA libraries: to be evaluated in SQ-1 (license, codecs covered, armv7
+  support).
+- Buffers and priority: the RV1106 has only one core, shared with the UI. The audio thread
+  never blocks on the network or on the UI. Buffer sizes and its priority are to be tuned on
+  the board so that UI scrolling does not make the sound crackle.
 
-## Ampli et pilote
+## Amp and driver
 
-| Carte | Puce | Pilote Linux | Remarques |
+| Board | Chip | Linux driver | Notes |
 |---|---|---|---|
-| HiFiBerry Amp4 (proposée) | TI TAS5756M : DAC, ampli classe D, DSP | celui du HiFiBerry DAC+ (codec pcm512x) | compatible TAS5756M dans le noyau du SDK à vérifier |
-| Innomaker HiFi AMP Pro (alternative) | Infineon MA12070P | ma120x0p, noyau Raspberry Pi seulement | à porter ; 48 kHz au plus |
+| HiFiBerry Amp4 (proposed) | TI TAS5756M: DAC, class D amp, DSP | the HiFiBerry DAC+ one (pcm512x codec) | TAS5756M compatibility in the SDK kernel to be checked |
+| Innomaker HiFi AMP Pro (alternative) | Infineon MA12070P | ma120x0p, Raspberry Pi kernel only | to be ported; 48 kHz at most |
 
-Le choix de l'ampli est la tâche humaine SQ-13. Les deux se commandent par I2C et reçoivent
-l'audio en I2S : seulement I2S, I2C, 3,3 V et masse vers le Luckfox. Leur alimentation vient
-de la sortie batterie du module UPS, jamais du Luckfox. Pilote, DT et ALSA : SQ-5.
+The amp choice is human task SQ-13. Both are controlled over I2C and receive audio over I2S:
+only I2S, I2C, 3.3 V and ground go to the Luckfox. Their power comes from the UPS module's
+battery output, never from the Luckfox. Driver, DT and ALSA: SQ-5.
 
-À vérifier sur la carte : adresse I2C du codec, maître d'horloge I2S (le Luckfox fournit-il
-BCLK et LRCK, l'ampli tire-t-il son horloge interne de BCLK), fréquences acceptées.
+To be checked on the board: codec I2C address, I2S clock master (does the Luckfox provide
+BCLK and LRCK, does the amp derive its internal clock from BCLK), accepted rates.
 
-## I2S0 du RV1106
+## RV1106 I2S0
 
-Le bus I2S0 sort sur les broches 64 à 71 de la Pico Ultra W ; un utilisateur y a déjà branché un
-MAX98357. Il faut vérifier que ces broches restent libres une fois l'écran RGB câblé (conflit de
-multiplexage possible). Repli : un DAC USB. Le nœud I2S, le nœud du codec et la carte son
-simple-audio-card sont décrits dans [systeme.md](systeme.md).
+The I2S0 bus comes out on pins 64 to 71 of the Pico Ultra W; a user has already wired a
+MAX98357 there. Check that these pins stay free once the RGB screen is wired (possible
+multiplexing conflict). Fallback: a USB DAC. The I2S node, the codec node and the
+simple-audio-card sound card are described in [system.md](system.md).
 
-## Rééchantillonnage (AMP Pro seulement)
+## Resampling (AMP Pro only)
 
-L'AMP Pro plafonne à 48 kHz : la musique en 44,1 kHz doit être rééchantillonnée. Proposé :
-dans le lecteur, juste avant la sortie, quand la config déclare des fréquences limitées
-(SQ-21). Le coût CPU sur un cœur A7 est à mesurer. L'Amp4 n'a pas cette contrainte
-(fréquences exactes à vérifier).
+The AMP Pro tops out at 48 kHz: 44.1 kHz music must be resampled. Proposed: in the player,
+just before the output, when the config declares limited rates (SQ-21). The CPU cost on an A7
+core is to be measured. The Amp4 does not have this constraint (exact rates to be checked).
 
-## Égalisation
+## Equalization
 
-Correction du haut-parleur Dayton RS100-4 et du radiateur passif, filtre passe-haut sous
-l'accord (environ 70 Hz d'après un calcul simple, à confirmer en simulation, SQ-11), limiteur
-pour protéger le haut-parleur. Deux places possibles, tranchées dans SQ-1, réalisées dans SQ-18 :
+Correction of the Dayton RS100-4 speaker and the passive radiator, a high-pass filter below
+the tuning (about 70 Hz from a simple calculation, to be confirmed by simulation, SQ-11), a
+limiter to protect the speaker. Two possible places, decided in SQ-1, built in SQ-18:
 
-| Option | Pour | Contre |
+| Option | Pros | Cons |
 |---|---|---|
-| Dans le lecteur (proposé) | filtres en cascade et limiteur dans le fil audio, même config sur toute machine, aucun processus ni loopback en plus | filtres et limiteur à écrire et à tester |
-| CamillaDSP derrière le lecteur | outil éprouvé, config externe | loopback ALSA (`snd-aloop`) et un processus de plus sur un cœur unique |
+| In the player (proposed) | cascaded filters and limiter in the audio thread, same config on every machine, no extra process or loopback | filters and limiter to write and test |
+| CamillaDSP behind the player | proven tool, external config | ALSA loopback (`snd-aloop`) and one more process on a single core |
 
-Ensuite, peut-être : charger les mêmes filtres dans le DSP du TAS5756M par I2C, ce qui libère
-le CPU. Outil et format des coefficients à étudier.
+Afterwards, maybe: load the same filters into the TAS5756M's DSP over I2C, which frees the
+CPU. Tool and coefficient format to be studied.
 
 ## Volume
 
-- La molette envoie le volume à LMS (côté contrôleur). Le serveur renvoie le gain au lecteur
-  intégré, qui l'applique en numérique.
-- Le volume matériel du TAS5756M (mixeur ALSA) est une piste pour garder la résolution aux
-  faibles niveaux : à étudier, et à déclarer dans la config s'il est retenu.
-- La sonnerie locale, sans serveur, règle son volume elle-même ([reveil.md](reveil.md)).
+- The knob sends the volume to LMS (controller side). The server sends the gain back to the
+  built-in player, which applies it digitally.
+- The TAS5756M hardware volume (ALSA mixer) is a lead to keep resolution at low levels: to be
+  studied, and declared in the config if chosen.
+- The local alarm sound, without a server, sets its own volume ([alarm.md](alarm.md)).
 
 ## Options
 
-Hors du prototype, à évaluer une fois la base stable : shairport-sync (AirPlay), librespot
-(Spotify Connect), BlueZ (Bluetooth 5.2 de la carte). Chacun doit partager la sortie avec
-l'appli sans la bloquer, ni bloquer la sonnerie du réveil.
+Outside the prototype, to be evaluated once the base is stable: shairport-sync (AirPlay),
+librespot (Spotify Connect), BlueZ (the board's Bluetooth 5.2). Each must share the output
+with the app without blocking it, or blocking the alarm sound.
 
-## Validation sur carte
+## On-board validation
 
-1. `dmesg` : le codec est sondé sans erreur ; `aplay -l` liste la carte.
-2. `i2cdetect` sur le bus de l'ampli : le codec répond à l'adresse attendue.
-3. `speaker-test` ou un fichier de test à 44,1 et 48 kHz : son propre, sans craquement.
-4. L'appli contre le LMS du réseau : le lecteur apparaît dans LMS ; lecture, pause, volume,
-   enchaînement des morceaux.
-5. Défilement de l'UI pendant la lecture : aucun craquement.
-6. Batterie à 9 V (fin de décharge) : l'ampli tient-il ? L'Amp4 est donnée pour 12 V minimum.
+1. `dmesg`: the codec probes without error; `aplay -l` lists the board.
+2. `i2cdetect` on the amp's bus: the codec answers at the expected address.
+3. `speaker-test` or a test file at 44.1 and 48 kHz: clean sound, no crackle.
+4. The app against the network's LMS: the player appears in LMS; play, pause, volume, track
+   chaining.
+5. UI scrolling during playback: no crackle.
+6. Battery at 9 V (end of discharge): does the amp hold? The Amp4 is rated for 12 V minimum.

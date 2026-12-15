@@ -1,38 +1,38 @@
-# Tâches : format des fiches et découpage
+# Tasks: task file format and splitting
 
-## Où vivent les fiches
+## Where task files live
 
-- `docs/BOARD.md` : une ligne par tâche active ou à faire, moins de 20 Ko. Une tâche terminée
-  sort du board et sa fiche part dans `docs/archive/tasks/`.
-- `docs/tasks/<ID>.md` : la fiche, autonome, 2 à 3 pages maximum. ID `SQ-<n>`, ou `P-<n>` pour
-  une évolution de l'outillage (`rules/archi.md`).
-- `docs/tasks/<ID>.mut.json` : les mutants, uniquement si `mutation: true`.
-- `scratch/<ID>/` : fichiers temporaires de la tâche (pack de review, diff, review, notes).
-  Jamais versionné.
-- Worktree : `.wt/<ID>-melosik`, branche `sq-<n>-<mot>`, partant de `main`.
+- `docs/BOARD.md`: one line per active or to-do task, under 20 KB. A finished task leaves the
+  board and its task file goes to `docs/archive/tasks/`.
+- `docs/tasks/<ID>.md`: the task file, self-contained, 2 to 3 pages at most. ID `SQ-<n>`, or
+  `P-<n>` for a tooling change (`rules/archi.md`).
+- `docs/tasks/<ID>.mut.json`: the mutants, only if `mutation: true`.
+- `scratch/<ID>/`: temporary files of the task (review pack, diff, review, notes). Never
+  versioned.
+- Worktree: `.wt/<ID>-melosik`, branch `sq-<n>-<word>`, starting from `main`.
 
-## Ligne de board
+## Board line
 
 ```
-| ID | Tâche | Branche / PR | Dépend de | Agent (modèle) | Review | État | Prochaine action |
+| ID | Task | Branch / PR | Depends on | Agent (model) | Review | State | Next action |
 ```
 
-États : `📋` à faire · `🔨` en cours · `⏳` verify en cours · `👀` en review ·
-`🔧` corrections · `✅` mergé (la ligne sort du board) · `🧑` needs-human · `💤` reporté ·
-`⏸` en attente d'un événement externe (essai sur carte, pièces reçues).
+States: `📋` to do · `🔨` in progress · `⏳` verify running · `👀` in review ·
+`🔧` fixes · `✅` merged (the line leaves the board) · `🧑` needs-human · `💤` postponed ·
+`⏸` waiting for an external event (board test, parts received).
 
-## Fiche `tasks/<ID>.md`
+## Task file `tasks/<ID>.md`
 
 ```markdown
 ---
 id: SQ-1
 feature: prototype-a
 repos: [melosik]
-branch: sq-1-<mot>
+branch: sq-1-<word>
 base: main
 depends: []
-agent: implementer            # implementer | implementer-light | hw-designer | ui-designer | humain
-model: opus                   # seulement si différent du modèle par défaut de l'agent
+agent: implementer            # implementer | implementer-light | hw-designer | ui-designer | human
+model: opus                   # only if different from the agent's default model
 complexity: high              # low | medium | high
 review: [reviewer]            # + embedded-reviewer, ui-reviewer, security-auditor, hw-reviewer
 skills: [luckfox-bsp]
@@ -40,41 +40,42 @@ mutation: false
 status: todo
 ---
 
-# <ID> — <titre>
+# <ID> — <title>
 
-## Contexte
-Pourquoi cette tâche, en 5 à 10 lignes. Pas d'historique.
+## Context
+Why this task, in 5 to 10 lines. No history.
 
-## Contrat
-L'extrait exact de la spec ou de la doc nécessaire, avec un lien vers la section complète
-(`docs/software/lms.md#…`, `docs/design/ui/SPEC.md`). Jamais la copie intégrale.
+## Contract
+The exact excerpt of the spec or doc that is needed, with a link to the full section
+(`docs/software/lms.md#…`, `docs/design/ui/SPEC.md`). Never the full copy.
 
-## Travail attendu
-Liste numérotée, fichiers ou modules concernés.
+## Work
+Numbered list, files or modules involved.
 
-## Hors périmètre
-Ce que l'agent ne touche pas, même s'il le voit.
+## Out of scope
+What the agent does not touch, even if it sees it.
 
-## Critères de fin
-Vérifiables : tests nommés, comportement observable, doc mise à jour. Si la tâche touche la
-carte : d'abord ce que l'agent prouve (build, tests hôte), puis le protocole d'essai sur carte
-que l'humain exécute (la tâche passe en ⏸ jusqu'à son retour).
+## Done criteria
+Verifiable: named tests, observable behavior, doc updated. If the task touches the board:
+first what the agent proves (build, host tests), then the on-board test protocol that the
+human runs (the task goes to ⏸ until the human reports back).
 
-## Tests attendus
-Les tests à écrire, et la commande `bin/test` qui les lance.
+## Expected tests
+The tests to write, and the `bin/test` command that runs them.
 
-## Invariants à protéger        (si mutation: true)
-Les propriétés tirées de la spec qu'un mutant doit casser. L'implementer ne les traduit
-pas en mutants : c'est le rôle de test-engineer ou de reviewer, après l'implémentation.
+## Invariants to protect        (if mutation: true)
+The properties taken from the spec that a mutant must break. The implementer does not
+translate them into mutants: that is the role of test-engineer or reviewer, after the
+implementation.
 
-## Références
-Liens vers les sections complètes de docs/, hw/ et src/.
+## References
+Links to the full sections of docs/, hw/ and src/.
 ```
 
 ## Mutants `tasks/<ID>.mut.json`
 
-Écrit par test-engineer ou reviewer, jamais par l'implementer. Exécuté par `bin/verify` dès
-que son runner existe (voir `bin/README.md`).
+Written by test-engineer or reviewer, never by the implementer. Run by `bin/verify` as soon
+as its runner exists (see `bin/README.md`).
 
 ```json
 {
@@ -86,47 +87,48 @@ que son runner existe (voir `bin/README.md`).
       "file": "src/app/lms/cometd.rs",
       "old": "if attempt < MAX_BACKOFF {",
       "new": "if false {",
-      "why": "la reconnexion Cometd reprend après une coupure du serveur",
+      "why": "Cometd reconnection resumes after a server outage",
       "expect": ["cometd_reconnect"]
     }
   ]
 }
 ```
 
-- `old` doit apparaître exactement une fois dans `file`, sinon le mutant est en erreur
-  (« mutant introuvable », rouge dans summary.md). Il n'est jamais ignoré.
-- `expect` : les tests lancés pour ce mutant ; il est tué si au moins un échoue.
+- `old` must appear exactly once in `file`, otherwise the mutant is in error
+  ("mutant not found", red in summary.md). It is never ignored.
+- `expect`: the tests run for this mutant; it is killed if at least one fails.
 
-## Taille
+## Size
 
-Une tâche demande au plus 100 tours d'agent environ. Au-delà, il faut la découper. Un agent
-qui rend `blocked` parce que la tâche est trop grosse propose un découpage. L'orchestrateur
-l'écrit dans le board au lieu de relancer le même agent avec plus de tours.
+A task takes about 100 agent turns at most. Beyond that, it must be split. An agent that
+returns `blocked` because the task is too big proposes a split. The orchestrator writes it
+into the board instead of relaunching the same agent with more turns.
 
-## Matériel et logiciel
+## Hardware and software
 
-- Une tâche « contrat » (doc seule) passe avant les tâches qui codent contre elle.
-- Deux tâches parallèles ne modifient pas les mêmes fichiers. Points chauds :
-  `docs/concept/index.html` (texte, budget, planches), `docs/hardware/nomenclature.md`,
-  `hw/boitier-a/plan.py`. Si c'est inévitable, une dépendance les sérialise.
-- Une tâche humaine (commande, mesure, essai sur carte, décision) a sa fiche comme les autres,
-  `agent: humain`, état `🧑` ; l'orchestrateur la présente à l'humain au lieu de la lancer.
-- Jamais de branche partant d'une autre branche non mergée.
+- A "contract" task (doc only) goes before the tasks that code against it.
+- Two parallel tasks do not modify the same files. Hot spots:
+  `docs/concept/index.html` (text, budget, drawing sheets), `docs/hardware/bom.md`,
+  `hw/boitier-a/plan.py`. If unavoidable, a dependency serializes them.
+- A human task (order, measurement, on-board test, decision) has its task file like the
+  others, `agent: human`, state `🧑`; the orchestrator presents it to the human instead of
+  launching it.
+- Never a branch starting from another unmerged branch.
 
-## Prompt de découpage
+## Splitting prompt
 
-À utiliser une fois un plan validé :
+To use once a plan is validated:
 
 ```
-Découpe le plan <docs/…> en tâches pour docs/tasks/, selon docs/rules/tasks.md.
+Split the plan <docs/…> into tasks for docs/tasks/, following docs/rules/tasks.md.
 
-- Commence par les tâches « contrat », puis le code et le matériel, puis l'intégration.
-- Chaque fiche est autonome (2 à 3 pages) : l'extrait du plan et du contrat nécessaire,
-  avec un lien vers les sections complètes. Jamais de copie intégrale.
-- Pour chaque tâche : agent, modèle si différent, branche, dépendances, complexité,
-  reviewers, skills, mutation: true si la tâche protège un invariant (et liste-les).
-- Vise au plus ~100 tours d'agent par tâche ; découpe au-delà.
-- Deux tâches parallèles ne modifient pas les mêmes fichiers.
-- Écris les fiches dans docs/tasks/, ajoute une ligne par tâche dans docs/BOARD.md, et rends
-  la liste des tâches avec leurs dépendances (15 lignes max).
+- Start with the "contract" tasks, then code and hardware, then integration.
+- Each task file is self-contained (2 to 3 pages): the excerpt of the plan and of the
+  contract that is needed, with a link to the full sections. Never a full copy.
+- For each task: agent, model if different, branch, dependencies, complexity,
+  reviewers, skills, mutation: true if the task protects an invariant (and list them).
+- Aim for at most ~100 agent turns per task; split beyond that.
+- Two parallel tasks do not modify the same files.
+- Write the task files in docs/tasks/, add one line per task to docs/BOARD.md, and return
+  the list of tasks with their dependencies (15 lines max).
 ```

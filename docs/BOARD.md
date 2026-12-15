@@ -1,41 +1,48 @@
-# Board : prototype A
+# Board: prototype A
 
-Format et états : [rules/tasks.md](rules/tasks.md). Une tâche mergée sort du board et sa fiche
-part dans `archive/tasks/`.
+Format and states: [rules/tasks.md](rules/tasks.md). A merged task leaves the board and its
+task file goes to `archive/tasks/`.
 
-| ID | Tâche | Branche / PR | Dépend de | Agent (modèle) | Review | État | Prochaine action |
+| ID | Task | Branch / PR | Depends on | Agent (model) | Review | State | Next action |
 |---|---|---|---|---|---|---|---|
-| [SQ-1](tasks/SQ-1.md) | Contrat logiciel : crates, config, UI adaptable, tests | sq-1-contrat-logiciel | — | implementer | reviewer | 📋 | lancer |
-| [SQ-2](tasks/SQ-2.md) | Chaîne Rust portable : conteneur, workspace, bin/, couverture | sq-2-chaine-build | SQ-1 | implementer | reviewer | 📋 | attendre SQ-1 |
-| [SQ-22](tasks/SQ-22.md) | Config et couche matérielle portable | sq-22-config-materiel | SQ-2 | implementer | reviewer, embedded-reviewer | 📋 | attendre SQ-2 |
-| [SQ-20](tasks/SQ-20.md) | Lecteur SlimProto de base | sq-20-lecteur | SQ-2 | implementer | reviewer, embedded-reviewer | 📋 | attendre SQ-2 |
-| [SQ-21](tasks/SQ-21.md) | Lecteur : parité avec squeezelite, à découper | à découper | SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | découper quand SQ-20 est mergée |
-| [SQ-6](tasks/SQ-6.md) | Client LMS sans UI, testé contre un LMS en conteneur | sq-6-client-lms | SQ-2 | implementer | reviewer | 📋 | attendre SQ-2 |
-| [SQ-3](tasks/SQ-3.md) | Banc Slint 720×720 sur Pico Ultra W | sq-3-banc-slint | SQ-2 | implementer | reviewer | 📋 | attendre SQ-2 |
-| [SQ-7](tasks/SQ-7.md) | UI : horloge et lecture en cours | sq-7-ui-horloge-lecture | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | attendre SQ-3, SQ-6 et SQ-22 |
-| [SQ-8](tasks/SQ-8.md) | Réveil local sur la RTC | sq-8-reveil-local | SQ-6, SQ-20, SQ-22 | implementer | reviewer | 📋 | attendre SQ-6, SQ-20 et SQ-22 |
-| [SQ-19](tasks/SQ-19.md) | UI : écrans restants, à découper | à découper | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | découper quand SQ-7 et SQ-16 sont mergées |
-| [SQ-23](tasks/SQ-23.md) | CI GitHub Actions | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | attendre SQ-2 |
-| [SQ-4](tasks/SQ-4.md) | Arbre externe Buildroot Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | attendre SQ-2 |
-| [SQ-17](tasks/SQ-17.md) | Commandes et capteurs de la carte : broches, DT, config | sq-17-entrees-capteurs | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | attendre SQ-4 et SQ-22 |
-| [SQ-5](tasks/SQ-5.md) | Audio : I2S0, pilote de l'ampli, ALSA | sq-5-audio | SQ-4, SQ-13, SQ-17 | implementer | reviewer, embedded-reviewer | 📋 | attendre SQ-13 et SQ-17 |
-| [SQ-9](tasks/SQ-9.md) | Mise à jour RAUC A/B | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | attendre SQ-4 |
-| [SQ-18](tasks/SQ-18.md) | Égalisation du haut-parleur | sq-18-egalisation | SQ-11, SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | attendre SQ-11 et SQ-20 |
-| [SQ-10](tasks/SQ-10.md) | CAO paramétrique du boîtier A | sq-10-cao-boitier-a | — | hw-designer | hw-reviewer | 📋 | lancer |
-| [SQ-11](tasks/SQ-11.md) | Simulation acoustique RS100-4 + DMA105-PR | sq-11-simulation-acoustique | — | hw-designer | hw-reviewer | 📋 | lancer |
-| [SQ-12](tasks/SQ-12.md) | Écran 720×720 DSI pour la Lyra | sq-12-ecran-dsi-lyra | — | hw-designer | hw-reviewer | 📋 | lancer |
-| [SQ-13](tasks/SQ-13.md) | Choix de l'ampli | — | — | humain | — | 🧑 | décision : Amp4, AMP Pro ou Louder |
-| [SQ-14](tasks/SQ-14.md) | Commande des pièces | — | SQ-13 | humain | — | 🧑 | commander après SQ-13 |
-| [SQ-15](tasks/SQ-15.md) | Mesures à réception, report dans plan.py | sq-15-cotes-mesurees | SQ-14 | humain, puis hw-designer | hw-reviewer | 💤 | attendre les pièces |
-| [SQ-16](tasks/SQ-16.md) | Écrans UI restants : maquettes | — | — | ui-designer | humain | 📋 | lancer le round 1 |
+| [SQ-1](tasks/SQ-1.md) | Software contract: crates, config, adaptable UI, tests | sq-1-software-contract | — | implementer | reviewer | 📋 | launch |
+| [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | sq-2-build-chain | — | implementer | reviewer | 📋 | launch with SQ-1, merge after it |
+| [SQ-22](tasks/SQ-22.md) | Portable config and hardware layer | sq-22-hardware-config | SQ-2 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-2 |
+| [SQ-20](tasks/SQ-20.md) | Basic SlimProto player | sq-20-player | SQ-2 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-2 |
+| [SQ-21](tasks/SQ-21.md) | Player: squeezelite parity, to be split | to be split | SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | split when SQ-20 is merged |
+| [SQ-6](tasks/SQ-6.md) | LMS client without UI, tested against an LMS in a container | sq-6-lms-client | SQ-2 | implementer | reviewer | 📋 | wait for SQ-2 |
+| [SQ-3](tasks/SQ-3.md) | Slint 720×720 benchmark on Pico Ultra W | sq-3-slint-bench | SQ-2 | implementer | reviewer | 📋 | wait for SQ-2 |
+| [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | wait for SQ-3, SQ-6 and SQ-22 |
+| [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-20, SQ-22 | implementer | reviewer | 📋 | wait for SQ-6, SQ-20 and SQ-22 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
+| [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | wait for SQ-2 |
+| [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | wait for SQ-2 |
+| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 and SQ-22 |
+| [SQ-5](tasks/SQ-5.md) | Audio: I2S0, amp driver, ALSA | sq-5-audio | SQ-4, SQ-13, SQ-17 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-13 and SQ-17 |
+| [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | wait for SQ-4 |
+| [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 and SQ-20 |
+| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
+| [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | sq-11-acoustic-simulation | — | hw-designer | hw-reviewer | 📋 | launch |
+| [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
+| [SQ-13](tasks/SQ-13.md) | Amp choice | — | — | human | — | 🧑 | decision: Amp4, AMP Pro or Louder |
+| [SQ-14](tasks/SQ-14.md) | Parts order | — | SQ-13 | human | — | 🧑 | order after SQ-13 |
+| [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 💤 | wait for the parts |
+| [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
+| [SQ-24](tasks/SQ-24.md) | Concept page, mockups and drawing generator in English | sq-24-english-pages | — | implementer-light | reviewer, ui-reviewer | 📋 | launch; asks the human the on-screen language |
 
-SQ-10, SQ-11 et SQ-12 peuvent tourner ensemble : SQ-10 seule modifie `hw/boitier-a/`, la page
-concept, `boitier-a.md`, `commandes.md` et `nomenclature.md` ; SQ-11 écrit `audio.md` et
-`hw/acoustique/` ; SQ-12 écrit `cpu-ecran.md`.
+SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/boitier-a/`, the concept
+page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
+`hw/acoustique/`; SQ-12 writes `cpu-display.md`.
 
-Après SQ-2, SQ-6, SQ-20 et SQ-22 peuvent tourner ensemble : chacune écrit ses propres crates.
-Les fichiers partagés du workspace (`Cargo.toml` racine, verrou) se fusionnent au merge.
+SQ-1 and SQ-2 run together at the human's request: SQ-2 uses the values proposed in
+`software/architecture.md` and is merged after SQ-1, adjusted if the contract changed them.
 
-## Suivis notés
+SQ-24 rewrites `plan.py`, the concept page and `hw/boitier-a/`: never at the same time as
+SQ-10 or SQ-15.
 
-(aucun)
+After SQ-2, SQ-6, SQ-20 and SQ-22 can run together: each writes its own crates. The shared
+workspace files (root `Cargo.toml`, lock file) are merged at merge time.
+
+## Noted follow-ups
+
+(none)

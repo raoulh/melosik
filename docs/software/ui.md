@@ -1,113 +1,112 @@
 # Interface
 
-La maquette fait foi. Documents de référence, dans [../design/ui/](../design/ui/) :
+The mockup is authoritative. Reference documents, in [../design/ui/](../design/ui/):
 
-- [SPEC.md](../design/ui/SPEC.md) : décisions verrouillées, écrans, tokens, états, règles de
-  rendu, contraste mesuré, questions ouvertes.
-- [current.html](../design/ui/current.html) : les 60 écrans en 720×720, à ouvrir en `file://`.
-- [kit/kit.css](../design/ui/kit/kit.css) : tokens et composants.
-- [DECISIONS.md](../design/ui/DECISIONS.md) : retours des trois rounds, choix et rejets.
-- [BRIEF.md](../design/ui/BRIEF.md) : usages, contraintes de départ.
+- [SPEC.md](../design/ui/SPEC.md): locked decisions, screens, tokens, states, rendering
+  rules, measured contrast, open questions.
+- [current.html](../design/ui/current.html): the 60 screens at 720×720, to open as `file://`.
+- [kit/kit.css](../design/ui/kit/kit.css): tokens and components.
+- [DECISIONS.md](../design/ui/DECISIONS.md): feedback from the three rounds, choices and
+  rejections.
+- [BRIEF.md](../design/ui/BRIEF.md): uses, starting constraints.
 
-Ce document ne répète pas la SPEC : il dit comment la passer en Slint, à toutes les tailles
-d'écran.
+This document does not repeat the SPEC: it says how to carry it into Slint, at all screen
+sizes.
 
-## Écrans
+## Screens
 
-| Écran | Contenu | Décision |
+| Screen | Contents | Decision |
 |---|---|---|
-| Horloge | heure et date centrées, prochain réveil, lecture en cours | D3-B |
-| Lecture en cours | pochette à gauche, textes à droite, onde, trois boutons | D1-B, D5-A |
-| Volume | bandeau opaque en bas quand la molette tourne | D6-A |
-| Menu | plein écran, ouvert depuis l'en-tête de chaque vue | D2-C |
-| Parcourir | menus LMS en liste au premier niveau, grille de pochettes ensuite | D4-C |
-| File d'attente | vignette, titre, artiste, titre en cours marqué | — |
-| Réveils | heure, jours, source, activation en un geste | — |
-| Édition d'un réveil | ▲▼, appui long pour défiler vite, jours en pastilles de 88 px | D7-B |
-| Réveil qui sonne | Répéter (ambre) en haut, Arrêter (blanc) en bas | D8-A |
-| Réglages | thème de nuit, onde, serveur, lecteur, volume du réveil, langue | — |
+| Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
+| Now playing (Lecture en cours) | cover art on the left, text on the right, waveform, three buttons | D1-B, D5-A |
+| Volume | opaque banner at the bottom when the knob turns | D6-A |
+| Menu | full screen, opened from the header of each view | D2-C |
+| Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
+| Queue (File d'attente) | thumbnail, title, artist, current track marked | — |
+| Alarms (Réveils) | time, days, source, one-gesture activation | — |
+| Alarm edit (Édition d'un réveil) | ▲▼, long press to scroll fast, days as 88 px pills | D7-B |
+| Alarm ringing (Réveil qui sonne) | Répéter (amber) at the top, Arrêter (white) at the bottom | D8-A |
+| Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
-Navigation : menu depuis toute en-tête, retour `<` à gauche, action contextuelle à droite.
+Navigation: menu from every header, back `<` on the left, contextual action on the right.
 
-## Adaptation à l'écran
+## Screen adaptation
 
-L'UI s'adapte à la taille et à la forme de l'écran (D-16). La structure est proposée dans
-[architecture.md](architecture.md#ui-adaptable-d-16) et tranchée par SQ-1.
+The UI adapts to the screen size and shape (D-16). The structure is proposed in
+[architecture.md](architecture.md#adaptable-ui-d-16) and decided by SQ-1.
 
-- **Tokens × échelle.** Les valeurs de la SPEC (cible 88, corps 28, horloge 200…) valent pour
-  le 720×720 de 4″. Elles sont multipliées par une échelle calculée au lancement, à partir de
-  la diagonale donnée par la config, ou à défaut du petit côté rapporté à 720.
-- **Dispositions par forme.** Le rapport largeur/hauteur choisit la disposition :
-  - carrée : celle de la SPEC, la seule implémentée pour l'instant ;
-  - bandeau 1280×400 du boîtier B : à maquetter plus tard par un round ui-designer et une
-    section de la SPEC, avant tout code ;
-  - autres formats : repli sur la disposition carrée, centrée.
-- **Modèles indépendants de l'écran.** Lecture en cours, menus, file, réveils et réglages ne
-  connaissent ni la taille ni la disposition. Une nouvelle disposition ne touche pas aux
-  modèles.
-- **Sur un bureau**, redimensionner la fenêtre recalcule l'échelle et rechoisit la
-  disposition.
-- **Captures en CI** à plusieurs tailles (D-18) : 720×720 comparée à la référence, 480×480 et
-  1080×1080 sans débordement, 1280×400 et 800×480 sans plantage.
+- **Tokens × scale.** The SPEC values (target 88, body 28, clock 200…) hold for the 4″
+  720×720 screen. They are multiplied by a scale computed at launch, from the diagonal given
+  by the config, or failing that from the short side relative to 720.
+- **Layouts by shape.** The width/height ratio picks the layout:
+  - square: the SPEC one, the only one implemented for now;
+  - 1280×400 strip of enclosure B: to be mocked up later by a ui-designer round and a SPEC
+    section, before any code;
+  - other formats: fall back to the square layout, centered.
+- **Screen-independent models.** Now playing, menus, queue, alarms and settings know neither
+  the size nor the layout. A new layout does not touch the models.
+- **On a desktop**, resizing the window recomputes the scale and picks the layout again.
+- **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
+  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing.
 
-## Règles de rendu sans GPU
+## GPU-less rendering rules
 
-- Le fond flouté et assombri est calculé une fois par morceau, hors du fil UI, puis affiché
-  comme une image fixe. Jamais de flou recalculé pendant une animation.
-- Seules des surfaces opaques bougent. Aucun panneau translucide en mouvement.
-- Pas de zoom ni de rotation animés de la pochette.
-- Animations permises : glissement de page entière, fondus courts, petites zones.
-- Pochettes redimensionnées une fois aux tailles utilisées à l'échelle courante, puis mises en
-  cache : le défilement ne fait que des copies opaques.
+- The blurred, darkened background is computed once per track, off the UI thread, then shown
+  as a still image. Never a blur recomputed during an animation.
+- Only opaque surfaces move. No translucent panel in motion.
+- No animated zoom or rotation of the cover art.
+- Allowed animations: full-page slide, short fades, small areas.
+- Cover art resized once to the sizes used at the current scale, then cached: scrolling only
+  does opaque copies.
 
-## États
+## States
 
-Chargement (squelettes et indicateur, jamais d'écran vide), liste vide (icône, titre, action),
-serveur injoignable (plein écran avec « Réessayer », ou bandeau si l'écran est déjà rempli),
-réseau coupé (bandeau, contenu conservé), pochette absente, textes longs (deux lignes puis
-points de suspension, jamais de défilement automatique permanent).
+Loading (skeletons and indicator, never an empty screen), empty list (icon, title, action),
+server unreachable (full screen with "Réessayer", or a banner if the screen is already full),
+network down (banner, content kept), missing cover art, long texts (two lines then ellipsis,
+never permanent automatic scrolling).
 
-## Mode nuit
+## Night mode
 
-Fond #000, heure, date et prochain réveil seulement. Trois thèmes au choix : ambre #b8741a,
-blanc atténué #8a8a8a, rouge sombre #a01818. Le capteur de luminosité bascule l'écran ; le
-seuil et l'hystérésis sont à définir. Sans capteur dans la config, le mode nuit suit l'heure
-(D-15).
+#000 background, time, date and next alarm only. Three themes to choose from: amber #b8741a,
+dimmed white #8a8a8a, dark red #a01818. The light sensor switches the screen; the threshold
+and the hysteresis are to be defined. Without a sensor in the config, night mode follows the
+time (D-15).
 
-## Correspondance prévue SPEC vers Slint
+## Planned SPEC to Slint mapping
 
-| SPEC / kit.css | Slint (proposé) |
+| SPEC / kit.css | Slint (proposed) |
 |---|---|
-| tokens (`--touch` 88 px, corps 28, artiste 32, titre 36, horloge 200, `--gap` 24, rayon 20, couleurs) | un `global Theme` : une propriété par token, valeur de la SPEC × échelle ; les couleurs ne changent pas |
-| `.row.m` 100 px, `.row.l` 120 px | composant `Row` avec une variante de hauteur, en tokens |
+| tokens (`--touch` 88 px, body 28, artist 32, title 36, clock 200, `--gap` 24, radius 20, colors) | a `global Theme`: one property per token, SPEC value × scale; colors do not change |
+| `.row.m` 100 px, `.row.l` 120 px | `Row` component with a height variant, in tokens |
 | `.sw`, `.sel`, `.day`, `.btn` | `Switch`, `Select`, `DayPill`, `Button` |
 | `.banner`, `.state`, `.spin`, `.skel` | `Banner`, `StateView`, `Spinner`, `Skeleton` |
-| couverture, `.cover.none` | `Cover` avec un état « absente » |
-| onde (D5-A), barre (D5-B) | `Waveform` et `ProgressBar`, choisis par réglage et par disponibilité des données |
-| bandeau de volume (D6-A) | `VolumeBar` opaque, affiché par la molette |
-| sprite SVG d'icônes | images SVG ou PNG embarquées, rendues aux tailles utilisées |
-| écrans de current.html | un composant par écran et par disposition, une pile de pages pour la navigation |
+| cover art, `.cover.none` | `Cover` with a "missing" state |
+| waveform (D5-A), bar (D5-B) | `Waveform` and `ProgressBar`, chosen by setting and by data availability |
+| volume banner (D6-A) | opaque `VolumeBar`, shown by the knob |
+| SVG icon sprite | embedded SVG or PNG images, rendered at the sizes used |
+| screens of current.html | one component per screen and per layout, a page stack for navigation |
 
-Aucune taille en pixels n'est écrite en dur dans un composant : tout passe par `Theme`.
+No size in pixels is hard-coded in a component: everything goes through `Theme`.
 
-Police : Cantarell, embarquée dans le binaire. Piège : avec le rendu logiciel, Slint pré-rend
-les glyphes aux tailles écrites dans les `.slint`, et une échelle calculée à l'exécution en
-sort. Les deux parades et leur mesure sont décrites dans
-[architecture.md](architecture.md#ui-adaptable-d-16) et dans la skill slint-ui.
+Font: Cantarell, embedded in the binary. Pitfall: with software rendering, Slint pre-renders
+the glyphs at the sizes written in the `.slint` files, and a scale computed at run time falls
+outside them. The two remedies and their measurement are described in
+[architecture.md](architecture.md#adaptable-ui-d-16) and in the slint-ui skill.
 
-## Vérifications à refaire en Slint
+## Checks to redo in Slint
 
-La maquette a été contrôlée en HTML : 60 écrans sans débordement, aucune cible sous 88 px,
-aucun texte sous 28 px, libellés +30 % et anglais, contraste AA sur pochette blanche. Rien de
-cela n'est prouvé pour le rendu Slint. Chaque tâche UI fournit les captures rendues par Slint
-aux tailles listées plus haut, pour ui-reviewer. La fluidité se mesure sur la carte (SQ-3).
+The mockup was checked in HTML: 60 screens without overflow, no target under 88 px, no text
+under 28 px, labels +30% and English, AA contrast on white cover art. None of this is proven
+for Slint rendering. Each UI task provides the screenshots rendered by Slint at the sizes
+listed above, for ui-reviewer. Smoothness is measured on the board (SQ-3).
 
-## Reste à faire
+## To do
 
-- Écrans non maquettés : sonnerie de secours sans serveur, suppression d'un réveil, choix du
-  son ou de la station, choix de la langue, aperçu complet du thème (SQ-16).
-- Disposition en bandeau pour le boîtier B : round de maquettes à ouvrir le moment venu.
-- Touche Répéter ambre sur le thème de nuit rouge : garder ou teinter selon le thème.
-- Source de la forme d'onde : plugin LMS, ou calcul par le lecteur intégré qui décode déjà
-  le flux ; sinon barre simple.
-- File d'attente et Réglages : montés avec les composants verrouillés, sans variantes.
+- Screens not mocked up: fallback alarm sound without a server, deleting an alarm, choosing
+  the sound or the station, choosing the language, full theme preview (SQ-16).
+- Strip layout for enclosure B: mockup round to open when the time comes.
+- Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
+- Source of the waveform: LMS plugin, or computed by the built-in player, which already
+  decodes the stream; otherwise a plain bar.
+- Queue and Settings: built with the locked components, without variants.

@@ -2,7 +2,7 @@
 id: SQ-1
 feature: prototype-a
 repos: [melosik]
-branch: sq-1-contrat-logiciel
+branch: sq-1-software-contract
 base: main
 depends: []
 agent: implementer
@@ -13,91 +13,90 @@ mutation: false
 status: todo
 ---
 
-# SQ-1 — Contrat logiciel : crates, config, UI adaptable, tests
+# SQ-1 — Software contract: crates, config, adaptable UI, tests
 
-## Contexte
-Il n'y a encore aucun code. L'humain a fixé cinq exigences (D-14 à D-18) :
+## Context
+There is no code yet. The human has set five requirements (D-14 to D-18):
 
-- l'appli est en Rust ;
-- elle tourne sur tout Linux, le spécifique à la carte passant par la config ;
-- l'UI s'adapte à la taille de l'écran ;
-- l'appli remplace squeezelite et Jive ;
-- tout le code est testé en CI.
+- the app is written in Rust;
+- it runs on any Linux, with board-specific details coming from the config;
+- the UI adapts to the screen size;
+- the app replaces squeezelite and Jive;
+- all code is tested in CI.
 
-Toutes les tâches de code ont besoin du même découpage, des mêmes frontières et de la même
-stratégie de test avant la première ligne. Ce sont la chaîne de build, le lecteur, le client
-LMS, la couche matérielle, l'UI et le réveil. Le contrat doit tenir sur la Pico Ultra W
-(RV1106G3, un cœur A7, 256 Mo), sur la Lyra Ultra W (RK3506B, trois cœurs, 512 Mo) et sur un
-poste Linux de développement.
+All code tasks need the same split, the same boundaries and the same test strategy before the
+first line is written. These are the build chain, the player, the LMS client, the hardware
+layer, the UI and the alarm. The contract must hold on the Pico Ultra W (RV1106G3, one A7
+core, 256 MB), on the Lyra Ultra W (RK3506B, three cores, 512 MB) and on a Linux development
+machine.
 
-## Contrat
-- Exigences : `../DECISIONS.md`, D-14 à D-18.
-- Structure proposée et questions ouvertes : `../software/architecture.md`, que cette tâche
-  transforme en contrat.
-- Règles de rendu sans GPU : `../design/ui/SPEC.md`, section 5.
+## Contract
+- Requirements: `../DECISIONS.md`, D-14 to D-18.
+- Proposed structure and open questions: `../software/architecture.md`, which this task
+  turns into a contract.
+- Rendering rules without a GPU: `../design/ui/SPEC.md`, section 5.
 
-## Travail attendu
-1. Réécrire `docs/software/architecture.md` en contrat. Chaque point de la section « À
-   trancher dans SQ-1 » reçoit un choix et sa raison en une ligne. Le document fixe :
-   - les crates, leurs dépendances autorisées (un graphe sans cycle, la logique ne dépendant
-     d'aucun adaptateur) et l'API publique de chacune, en signatures ou en messages ;
-   - le modèle de fils : fil UI, runtime réseau, fil audio, fil des pochettes, et les canaux
-     entre eux ;
-   - la frontière lecteur / contrôleur, et le partage de la sortie audio avec la sonnerie
-     locale ;
-   - les données persistantes : réglages, réveils locaux, identité du lecteur, cache des
-     pochettes. Pour chacune, le format, l'emplacement sur la carte et sur un bureau, et
-     l'écriture sûre en cas de coupure ;
-   - la journalisation et les mesures : temps de démarrage, images par seconde, sous-débits
-     audio.
-2. Écrire `docs/software/config.md` : le schéma complet du fichier de config et des options de
-   lancement, les valeurs par défaut, les emplacements, la règle « section absente, fonction
-   désactivée », les messages d'erreur, et la correspondance avec les options de squeezelite
-   reprises. Y joindre deux exemples, un bureau sans matériel et la carte du boîtier A
-   (valeurs marquées « à relever par SQ-17 »).
-3. Écrire `docs/software/tests.md` : les niveaux de test, ce que la CI lance et dans quel
-   ordre, le seuil de couverture proposé et la liste des exclusions admises, les crates à
-   mutants, et les tailles d'écran des captures.
-4. Comparer en une page, dans `architecture.md`, les bibliothèques candidates pour le
-   décodage, ALSA, HTTP, Cometd, evdev et GPIO. Critères : licence compatible avec la
-   GPL-3.0-or-later du projet (D-21), maturité, support armv7, codecs couverts, taille. Ce qui n'est pas vérifié
-   est marqué « à vérifier ».
-5. Mettre à jour `../../src/README.md` avec l'arborescence retenue.
-6. Dans la description de la PR, poser à l'humain des questions fermées :
-   - réveil A ou B ;
-   - égalisation dans le lecteur ou par CamillaDSP ;
-   - seuil de couverture ;
-   - options de squeezelite à reprendre.
+## Work
+1. Rewrite `docs/software/architecture.md` as a contract. Each item of the section "To be
+   decided in SQ-1" gets a choice and its reason in one line. The document fixes:
+   - the crates, their allowed dependencies (a graph without cycles, the logic depending on
+     no adapter) and the public API of each, as signatures or messages;
+   - the thread model: UI thread, network runtime, audio thread, cover art thread, and the
+     channels between them;
+   - the player / controller boundary, and how the audio output is shared with the local
+     alarm sound;
+   - persistent data: settings, local alarms, player identity, cover art cache. For each,
+     the format, the location on the board and on a desktop, and safe writing in case of
+     power loss;
+   - logging and measurements: boot time, frames per second, audio underruns.
+2. Write `docs/software/config.md`: the full schema of the config file and the command-line
+   options, the default values, the locations, the rule "section absent, feature disabled",
+   the error messages, and the mapping to the squeezelite options that are kept. Attach two
+   examples, a desktop without hardware and the enclosure A board (values marked "to be read
+   off by SQ-17").
+3. Write `docs/software/tests.md`: the test levels, what CI runs and in what order, the
+   proposed coverage threshold and the list of allowed exclusions, the crates that get
+   mutants, and the screen sizes of the screenshots.
+4. In `architecture.md`, compare the candidate libraries for decoding, ALSA, HTTP, Cometd,
+   evdev and GPIO in one page. Criteria: license compatible with the project's
+   GPL-3.0-or-later (D-21), maturity, armv7 support, codecs covered, size. Whatever is not
+   verified is marked "to be checked".
+5. Update `../../src/README.md` with the chosen tree.
+6. In the PR description, ask the human closed questions:
+   - alarm A or B;
+   - equalization (EQ) in the player or through CamillaDSP;
+   - coverage threshold;
+   - squeezelite options to keep.
 
-   Après sa réponse, inscrire les décisions dans `docs/DECISIONS.md` : date, choix, raison.
+   After the answer, record the decisions in `docs/DECISIONS.md`: date, choice, reason.
 
-## Hors périmètre
-- Code, conteneurs, et toute modification de `bin/` : c'est SQ-2.
-- Le format des requêtes LMS (SQ-6), les messages SlimProto (SQ-20), la logique du réveil
-  (SQ-8). Le contrat fixe les frontières, pas les implémentations.
-- Les maquettes d'une disposition bandeau : plus tard, par ui-designer.
+## Out of scope
+- Code, containers, and any change to `bin/`: that is SQ-2.
+- The LMS request format (SQ-6), the SlimProto messages (SQ-20), the alarm logic (SQ-8). The
+  contract fixes the boundaries, not the implementations.
+- Mockups of a strip layout: later, by ui-designer.
 
-## Critères de fin
-- `architecture.md`, `config.md` et `tests.md` couvrent les points 1 à 4, et chaque choix a
-  sa raison.
-- Aucun élément du contrat n'impose du code propre à Rockchip hors de `src/system/` (D-15).
-- Les tailles de l'UI passent toutes par le thème et l'échelle (D-16).
-- Les décisions de l'humain sont inscrites dans `docs/DECISIONS.md`.
-- Les fiches SQ-2, SQ-6, SQ-7, SQ-8, SQ-20 et SQ-22 restent cohérentes avec le contrat.
-  Sinon, les écarts sont listés dans POINTS REMONTÉS.
+## Done criteria
+- `architecture.md`, `config.md` and `tests.md` cover items 1 to 4, and each choice has its
+  reason.
+- No element of the contract requires Rockchip-specific code outside `src/system/` (D-15).
+- All UI sizes go through the theme and the scale (D-16).
+- The human's decisions are recorded in `docs/DECISIONS.md`.
+- The task files SQ-2, SQ-6, SQ-7, SQ-8, SQ-20 and SQ-22 stay consistent with the contract.
+  Otherwise, the differences are listed in POINTS REMONTÉS.
 
-## Tests attendus
-Pas de code dans cette tâche. `bin/test .wt/SQ-1-melosik` reste vert : liens de la
-doc, page concept, plans de `hw/`.
+## Expected tests
+No code in this task. `bin/test .wt/SQ-1-melosik` stays green: doc links, concept page,
+drawings in `hw/`.
 
-## Références
+## References
 - `../software/architecture.md`, `../software/README.md`, `../software/lms.md`,
-  `../software/audio.md`, `../software/reveil.md`, `../software/systeme.md`,
+  `../software/audio.md`, `../software/alarm.md`, `../software/system.md`,
   `../software/ui.md`
-- `../design/ui/SPEC.md` ; boîtier B (bandeau 1280×400) : `../hardware/boitier-a.md`,
-  section « Boîtiers B et C »
-- Slint, backends et rendus :
+- `../design/ui/SPEC.md`; enclosure B (strip 1280×400): `../hardware/enclosure-a.md`,
+  section "Enclosures B and C"
+- Slint, backends and renderers:
   https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backends_and_renderers/
-- Lecteur de référence : squeezelite, https://github.com/ralph-irving/squeezelite
-- Protocole lecteur côté serveur : code de LMS, https://github.com/LMS-Community/slimserver
+- Reference player: squeezelite, https://github.com/ralph-irving/squeezelite
+- Player protocol on the server side: LMS code, https://github.com/LMS-Community/slimserver
   (`Slim/Networking/Slimproto.pm`)

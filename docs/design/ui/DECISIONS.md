@@ -1,68 +1,69 @@
-# Décisions
+# Decisions
 
-Pas de round de direction : le style est fixé par la référence du brief.
+No direction round: the style is fixed by the brief's reference.
 
-## Retour round 1 (copié tel quel)
+## Round 1 feedback (copied as is)
 ```
-## Retour Melosik — round 1
-- D1 (Lecture en cours sur un carré) : B
-- D2 (Navigation entre horloge, lecture, file, parcourir) : C
-- D3 (Horloge / veille) : B — L'heure doit etre en grand centré et pas aligné a gauche, pareil pour la date
-- D4 (Parcourir) : C
-```
-
-## Retour round 2 (copié tel quel)
-```
-## Retour Melosik — round 2
-- D5 (Progression du titre) : A — A et si pas possible B en replie. On verra l'aspect technique plus tard
-- D6 (Retour visuel du volume) : A
-- D9 (Mode nuit) : Les 3 sont ok. Ca sera configurable.
-- D10 (Police) : Le preview est le meme dans mon browser, j'ai 2x les meme polices remplacé par mon browser.
-- Q1 (Favori en 3 touches depuis l'horloge) : c'est ok
+## Melosik feedback — round 1
+- D1 (Now playing on a square): B
+- D2 (Navigation between clock, now playing, queue, browse): C
+- D3 (Clock / standby): B — The time must be large and centered, not left-aligned, same for the date
+- D4 (Browse): C
 ```
 
-## Verrouillé
-- D0 Style : fond flouté tiré de la pochette, texte blanc, pictogrammes pleins, selon
-  `ref/style-reference-800x480.png`. Raison : demandé par l'utilisateur.
-- D0b Format : écran carré 720×720. Raison : choix de l'utilisateur.
-- D1 B : pochette à gauche, textes à droite, textes centrés dans la colonne (R2). Raison : choix de l'utilisateur.
-- D2 C : menu plein écran. Raison : choix de l'utilisateur (R1).
-- D3 B : heure + deux cartes ; heure ET date en grand, centrées. Raison : demandé par l'utilisateur.
-- D4 C : liste (niveau 1) puis grille de pochettes (niveau 2). Raison : choix de l'utilisateur (R1).
-- D5 A : progression en forme d'onde. Repli B (barre simple avec curseur) si l'onde est
-  techniquement impossible ; les deux états sont dans current.html. Raison : choix de l'utilisateur (R2).
-- D6 A : retour du volume en bandeau opaque en bas. Raison : choix de l'utilisateur (R2).
-- D9 : les 3 couleurs de nuit (ambre, blanc atténué, rouge sombre) sont livrées comme thèmes
-  sélectionnables dans les réglages. Raison : « les 3 sont ok, ce sera configurable » (R2).
+## Round 2 feedback (copied as is)
+```
+## Melosik feedback — round 2
+- D5 (Track progress): A — A and if not possible B as a fallback. We'll look at the technical side later
+- D6 (Visual volume feedback): A
+- D9 (Night mode): All 3 are ok. It will be configurable.
+- D10 (Font): The preview is the same in my browser, I have the same fonts twice, replaced by my browser.
+- Q1 (Favorite in 3 touches from the clock): that's ok
+```
 
-## Rejeté
-- R1 (raison non précisée) : D1 A, D1 C, D2 A, D2 B, D3 A, D3 C, D4 A, D4 B.
+## Locked
+- D0 Style: blurred background taken from the cover art, white text, solid pictograms, per
+  `ref/style-reference-800x480.png`. Reason: requested by the user.
+- D0b Format: square 720×720 screen. Reason: user's choice.
+- D1 B: cover art on the left, texts on the right, texts centered in the column (R2). Reason: user's choice.
+- D2 C: full-screen menu. Reason: user's choice (R1).
+- D3 B: time + two cards; time AND date large, centered. Reason: requested by the user.
+- D4 C: list (level 1) then cover art grid (level 2). Reason: user's choice (R1).
+- D5 A: progress as a waveform. Fallback B (simple bar with a cursor) if the waveform is
+  technically impossible; both states are in current.html. Reason: user's choice (R2).
+- D6 A: volume feedback as an opaque banner at the bottom. Reason: user's choice (R2).
+- D9: the 3 night colors (amber, dimmed white, dark red) are delivered as themes selectable in
+  the settings. Reason: "all 3 are ok, it will be configurable" (R2).
 
-## Retour round 3 (copié tel quel)
-D10 : C ; D7 : B ; D8 : A ; Q1 : C
+## Rejected
+- R1 (reason not given): D1 A, D1 C, D2 A, D2 B, D3 A, D3 C, D4 A, D4 B.
 
-## Verrouillé (R3)
-- D10-C Cantarell (police par défaut du kit). Raison non donnée.
-- D7-B boutons ▲▼ avec appui long pour l'édition de l'heure ; jours en pastilles de 88 px. Raison non donnée.
-- D8-A deux blocs empilés : Répéter ambre en haut, Arrêter blanc en bas. Raison non donnée.
-- Q1-C rien de plus : lancer un favori prend 4 touches (menu, Parcourir, Favoris, radio). La contrainte
-  « trois touches au plus » du brief est levée par l'humain.
+## Round 3 feedback (copied as is)
+D10: C; D7: B; D8: A; Q1: C
 
-## Rejeté (R3)
-- D10 A Titillium Web, B Red Hat Display. D7 A roues, C pavé numérique. D8 B toucher/glisser, C deux disques.
-- Q1 A carte Favoris sur l'horloge, B ligne Favoris dans le menu. Aucune raison donnée.
+## Locked (R3)
+- D10-C Cantarell (the kit's default font). Reason not given.
+- D7-B ▲▼ buttons with long press for editing the time; days as 88 px pills. Reason not given.
+- D8-A two stacked blocks: amber Répéter (Repeat) on top, white Arrêter (Stop) at the bottom.
+  Reason not given.
+- Q1-C nothing more: launching a favorite takes 4 touches (menu, Parcourir, Favoris, radio).
+  The brief's "three touches at most" constraint is lifted by the human.
 
-## Ouvert (final)
-- Question restée sans réponse : la touche Répéter ambre (#f0a030) de D8-A quand le thème de nuit est le rouge
-  sombre. Non tranché ; rendu gardé tel que maquetté, repris dans SPEC.md comme question ouverte.
+## Rejected (R3)
+- D10 A Titillium Web, B Red Hat Display. D7 A wheels, C numeric keypad. D8 B touch/swipe, C two discs.
+- Q1 A Favoris card on the clock, B Favoris line in the menu. No reason given.
 
-## Correctifs après le final
-- kit.css : `--shade` .5 vers .6 et `--fg-dim` .86 vers .92. Raison : AA sur pochette blanche (`.art-w`), pire cas.
-  Mesure pixel par pixel (titre 36 / artiste 32 / dim 28) : avant 4,54 / 4,00 / 3,42 ; après 6,4 / 5,7 / 5,16.
-  Colorée : dim 11,8 ; sombre : 17,4. Aucun choix verrouillé touché.
-- current.html écran 3 : bannière « Pas de réseau » ramenée de 136 à 78 px (top 316), entre la date et les cartes
-  (y 400) ; elles ne bougent pas. Mêmes bannières écrans 21 et 46 : en capture, rien d'utile n'est recouvert
-  (écran 46 : mord sur la marge basse de la 3e ligne, texte intact).
+## Open (final)
+- Question left unanswered: the amber Répéter key (#f0a030) of D8-A when the night theme is
+  dark red. Not decided; rendering kept as mocked up, carried into SPEC.md as an open question.
 
-## Points en trop
-- Aucun.
+## Fixes after the final
+- kit.css: `--shade` .5 to .6 and `--fg-dim` .86 to .92. Reason: AA on white cover art (`.art-w`), worst case.
+  Pixel-by-pixel measurement (title 36 / artist 32 / dim 28): before 4.54 / 4.00 / 3.42; after 6.4 / 5.7 / 5.16.
+  Colored: dim 11.8; dark: 17.4. No locked choice touched.
+- current.html screen 3: "Pas de réseau" (No network) banner reduced from 136 to 78 px (top 316), between the date and
+  the cards (y 400); they do not move. Same banners on screens 21 and 46: in the capture, nothing useful is covered
+  (screen 46: bites into the bottom margin of the 3rd row, text intact).
+
+## Extra points
+- None.

@@ -2,7 +2,7 @@
 id: SQ-6
 feature: prototype-a
 repos: [melosik]
-branch: sq-6-client-lms
+branch: sq-6-lms-client
 base: main
 depends: [SQ-2]
 agent: implementer
@@ -13,108 +13,103 @@ mutation: true
 status: todo
 ---
 
-# SQ-6 — Client LMS sans UI
+# SQ-6 — LMS client without UI
 
-## Contexte
-L'appli est à la fois le lecteur et le contrôleur, comme la Squeezebox Radio (D-17). Côté
-contrôleur, elle pilote son propre lecteur à travers LMS. Le client se compose de trois
-parties :
+## Context
+The app is both the player and the controller, like the Squeezebox Radio (D-17). On the
+controller side, it drives its own player through LMS. The client has three parts:
 
-- l'état en temps réel, reçu par Cometd ;
-- les commandes, envoyées en JSON-RPC ;
-- les menus, fournis par le serveur (SlimBrowse). Les plugins Qobuz, Spotify ou radios
-  apparaissent ainsi sans code spécifique.
+- real-time state, received by Cometd;
+- commands, sent as JSON-RPC;
+- menus, provided by the server (SlimBrowse). Qobuz, Spotify or radio plugins thus appear
+  without specific code.
 
-Cette tâche livre le client seul, sans UI : la crate `lms-client`, testable sur l'hôte contre
-un vrai LMS en conteneur. Le lecteur intégré arrive avec SQ-20. D'ici là, le banc utilise un
-squeezelite de référence, pour les tests seulement.
+This task delivers the client alone, without UI: the `lms-client` crate, testable on the
+host against a real LMS in a container. The built-in player comes with SQ-20. Until then, the
+benchmark uses a reference squeezelite, for tests only.
 
-## Contrat
-- Protocoles, requêtes utilisées, format des menus : `../software/lms.md`.
-- Frontières du client, modèle de fils, API exposée à l'UI, crates :
-  `../software/architecture.md` (fixé par SQ-1).
+## Contract
+- Protocols, requests used, menu format: `../software/lms.md`.
+- Client boundaries, thread model, API exposed to the UI, crates:
+  `../software/architecture.md` (fixed by SQ-1).
 
-En extrait :
+In brief:
 
-- JSON-RPC : `POST /jsonrpc.js`, méthode `slim.request`, avec en paramètres l'identifiant du
-  lecteur et la commande.
-- Cometd : endpoint `/cometd`, abonnements par `/slim/subscribe`, au format de SqueezePlay.
-- Identifiant du lecteur : l'adresse MAC annoncée par le lecteur intégré. Elle est lue dans
-  la config (D-15). Le client la reçoit à la construction et ne la calcule pas.
+- JSON-RPC: `POST /jsonrpc.js`, method `slim.request`, with the player identifier and the
+  command as parameters.
+- Cometd: `/cometd` endpoint, subscriptions through `/slim/subscribe`, in the SqueezePlay
+  format.
+- Player identifier: the MAC address announced by the built-in player. It is read from the
+  config (D-15). The client receives it at construction and does not compute it.
 
-## Travail attendu
-1. Trouver le serveur par découverte UDP sur le port 3483 (format de SqueezePlay), ou par
-   l'adresse donnée dans la config ou en option de lancement.
-2. Gérer la session Cometd :
-   - handshake, puis connect en long polling ;
-   - abonnements à `serverstatus` et au statut du lecteur local ;
-   - réabonnement après une coupure, avec un délai croissant.
-3. Envoyer les commandes JSON-RPC :
-   - lecture, pause, suivant, précédent ;
-   - volume et position ;
-   - file d'attente : lire, déplacer, supprimer ;
-   - réveils (lister, créer, modifier, supprimer), qui serviront à SQ-8.
-4. Naviguer dans SlimBrowse :
-   - requête de menu du lecteur ;
-   - actions `go`, `do`, `play`, `add`, `more`, avec fusion des actions de base ;
-   - pagination et recherche par saisie ;
-   - un modèle de données neutre, exposé à l'UI.
-5. Télécharger les pochettes à la taille demandée au serveur, hors du fil appelant, avec un
-   cache dans le dossier de données (`/data` sur la carte, `$XDG_DATA_HOME` sur un bureau).
-6. Rendre toute l'API publique asynchrone (messages ou callbacks) : aucune méthode ne bloque
-   l'appelant.
-7. Monter un banc de test lancé par `bin/test`, dont les conteneurs portent un label de
-   tâche :
-   - LMS en conteneur (image `lmscommunity/lyrionmusicserver`) ;
-   - un squeezelite de référence avec sortie nulle, MAC fixée par le test, jusqu'à ce que
-     SQ-20 fournisse le lecteur intégré ; il n'entre jamais dans l'image ;
-   - une petite bibliothèque de fichiers FLAC générés et tagués.
+## Work
+1. Find the server by UDP discovery on port 3483 (SqueezePlay format), or by the address given
+   in the config or as a command-line option.
+2. Handle the Cometd session:
+   - handshake, then connect with long polling;
+   - subscriptions to `serverstatus` and to the local player's status;
+   - resubscription after a disconnection, with an increasing delay.
+3. Send the JSON-RPC commands:
+   - play, pause, next, previous;
+   - volume and position;
+   - queue: play, move, remove;
+   - alarms (list, create, modify, delete), which SQ-8 will use.
+4. Browse SlimBrowse:
+   - the player's menu request;
+   - `go`, `do`, `play`, `add`, `more` actions, with merging of the base actions;
+   - pagination and search by input;
+   - a neutral data model, exposed to the UI.
+5. Download cover art at the size requested from the server, off the calling thread, with a
+   cache in the data folder (`/data` on the board, `$XDG_DATA_HOME` on a desktop).
+6. Make the whole public API asynchronous (messages or callbacks): no method blocks the
+   caller.
+7. Set up a test bench run by `bin/test`, whose containers carry a task label:
+   - LMS in a container (image `lmscommunity/lyrionmusicserver`);
+   - a reference squeezelite with null output, MAC set by the test, until SQ-20 provides the
+     built-in player; it never goes into the image;
+   - a small library of generated and tagged FLAC files.
 
-## Hors périmètre
-- Le lecteur SlimProto (SQ-20), l'UI (SQ-7) et le réveil local (SQ-8).
-- Plusieurs lecteurs, la synchronisation de groupes, les comptes mysqueezebox.
+## Out of scope
+- The SlimProto player (SQ-20), the UI (SQ-7) and the local alarm (SQ-8).
+- Several players, group synchronization, mysqueezebox accounts.
 
-## Critères de fin
-- `bin/test` lance deux séries de tests : les tests unitaires, sur des réponses enregistrées,
-  et les tests d'intégration contre le LMS en conteneur. Les conteneurs sont ensuite
-  nettoyés par label.
-- Chaque invariant ci-dessous est couvert par au moins un test nommé.
-- La couverture de la crate atteint le seuil fixé par SQ-1 ; `bin/verify` passe les mutants.
-- `bin/build` compile le client pour l'hôte, aarch64 et armv7 hard-float.
+## Done criteria
+- `bin/test` runs two series of tests: unit tests, on recorded responses, and integration
+  tests against the LMS in a container. The containers are then cleaned up by label.
+- Each invariant below is covered by at least one named test.
+- The crate's coverage reaches the threshold fixed by SQ-1; `bin/verify` passes the mutants.
+- `bin/build` compiles the client for the host, aarch64 and armv7 hard-float.
 
-## Tests attendus
-- Unitaires :
-  - décodage des réponses `status` et `menu` ;
-  - fusion des actions SlimBrowse ;
-  - appariement des identifiants de requête ;
-  - calcul des délais de reconnexion ;
-  - identifiant du lecteur pris dans la config, et refus d'une MAC mal formée.
-- Intégration :
-  - connexion ;
-  - lecture d'un fichier ;
-  - changement de volume reçu par Cometd ;
-  - LMS relancé avec `docker restart`, puis reprise ;
-  - menu racine non vide.
-- Commandes : `bin/test .wt/SQ-6-melosik`, ou
-  `bin/test .wt/SQ-6-melosik <test>` pour un seul test.
+## Expected tests
+- Unit:
+  - decoding of `status` and `menu` responses;
+  - merging of SlimBrowse actions;
+  - matching of request identifiers;
+  - computation of reconnection delays;
+  - player identifier taken from the config, and rejection of a malformed MAC.
+- Integration:
+  - connection;
+  - playing a file;
+  - volume change received by Cometd;
+  - LMS restarted with `docker restart`, then recovery;
+  - non-empty root menu.
+- Commands: `bin/test .wt/SQ-6-melosik`, or
+  `bin/test .wt/SQ-6-melosik <test>` for a single test.
 
-## Invariants à protéger
-1. Après une coupure de la connexion Cometd (serveur relancé, ou réseau coupé puis rétabli),
-   le client se réabonne. L'état publié redevient celui du serveur sans action de
-   l'appelant.
-2. Toute commande vise le lecteur local, identifié par la MAC configurée. Aucune ne part vers
-   un autre lecteur. Aucune ne part sans identifiant quand la commande en exige un.
-3. Aucun appel de l'API publique ne bloque : les entrées/sorties réseau tournent hors du fil
-   appelant.
-4. Une réponse qui arrive après l'annulation ou le remplacement de sa requête, par exemple
-   pendant une navigation rapide dans les menus, ne modifie pas l'état courant.
-5. Une entrée SlimBrowse inconnue ou mal formée est ignorée et journalisée. Le client ne
-   s'arrête pas.
-6. Les délais de reconnexion croissent jusqu'à un plafond, et repartent de zéro après un
-   succès.
+## Invariants to protect
+1. After the Cometd connection is cut (server restarted, or network cut then restored), the
+   client resubscribes. The published state becomes the server's state again without any
+   action from the caller.
+2. Every command targets the local player, identified by the configured MAC. None goes to
+   another player. None goes out without an identifier when the command requires one.
+3. No call of the public API blocks: network I/O runs off the calling thread.
+4. A response that arrives after its request was cancelled or replaced, for example during
+   fast navigation in the menus, does not change the current state.
+5. An unknown or malformed SlimBrowse entry is ignored and logged. The client does not stop.
+6. Reconnection delays grow up to a ceiling, and restart from zero after a success.
 
-## Références
+## References
 - `../software/lms.md`, `../software/architecture.md`, `../DECISIONS.md` (D-15, D-17, D-18)
 - Skills `lms-client`, `rust-app`
-- Documentation CLI de LMS, servie par le serveur : Aide, puis Informations techniques
-- Image Docker : `lmscommunity/lyrionmusicserver`
+- LMS CLI documentation, served by the server: Help, then Technical Information
+- Docker image: `lmscommunity/lyrionmusicserver`

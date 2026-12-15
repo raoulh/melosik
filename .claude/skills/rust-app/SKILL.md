@@ -1,91 +1,91 @@
 ---
 name: rust-app
-description: Utiliser pour écrire, relire, builder ou tester le code Rust de l'appli Melosik (workspace Cargo de src/app/, crates sans entrée/sortie, adaptateurs derrière des traits avec leurs faux, config du matériel, fils UI/réseau/audio, erreurs, journaux, couverture bloquante, mutants, licences, builds croisés x86_64, aarch64 et armv7).
+description: Use to write, review, build or test the Rust code of the Melosik app (Cargo workspace in src/app/, crates without input/output, adapters behind traits with their fakes, hardware config, UI/network/audio threads, errors, logs, blocking coverage, mutants, licenses, cross builds x86_64, aarch64 and armv7).
 ---
 
-# Appli Rust : règles et pièges
+# Rust app: rules and pitfalls
 
-Principe : l'appli est portable sur tout Linux (D-15) et entièrement testée en CI (D-18). Ce
-qui ne se prouve pas sur l'hôte est livré avec un protocole de validation sur carte pour
-l'humain. Les agents n'ont pas la carte.
+Principle: the app is portable to any Linux (D-15) and fully tested in CI (D-18). Anything
+that cannot be proven on the host is delivered with an on-board validation protocol for the
+human. Agents have no access to the physical board.
 
-Références : [architecture.md](../../../docs/software/architecture.md) (exigences, crates
-proposées, config, fils, tests ; contrat après SQ-1), [DECISIONS.md](../../../docs/DECISIONS.md)
-(D-14 à D-18). Skills voisines : slint-ui (UI), lms-client (SlimProto, LMS), luckfox-bsp (image).
+References: [architecture.md](../../../docs/software/architecture.md) (requirements, proposed
+crates, config, threads, tests; contract after SQ-1), [DECISIONS.md](../../../docs/DECISIONS.md)
+(D-14 to D-18). Neighboring skills: slint-ui (UI), lms-client (SlimProto, LMS), luckfox-bsp
+(image).
 
-## Build et outils
+## Build and tools
 
-- Workspace Cargo dans `src/app/`. Cargo ne se lance jamais sur l'hôte : seulement par
-  `bin/build` et `bin/test`, dans le conteneur du projet (Rust stable épinglé). Commandes
-  exactes fixées par SQ-2.
-- Une dépendance nouvelle se justifie dans la PR : licence, maturité, support armv7, taille.
-  Les licences doivent rester compatibles avec la GPL-3.0-or-later du projet (D-21).
-- Avant d'écrire du code qui utilise une bibliothèque, lire sa doc pour la version épinglée
-  (Context7 ou docs.rs), pas de mémoire.
+- Cargo workspace in `src/app/`. Cargo is never run on the host: only through `bin/build` and
+  `bin/test`, in the project container (pinned stable Rust). Exact commands set by SQ-2.
+- A new dependency is justified in the PR: license, maturity, armv7 support, size. Licenses
+  must stay compatible with the project's GPL-3.0-or-later (D-21).
+- Before writing code that uses a library, read its docs for the pinned version (Context7 or
+  docs.rs), not from memory.
 
-## Règles de code
+## Code rules
 
-- **Logique sans entrée/sortie.** Protocoles, machines à états, config, réveil, calcul
-  d'échelle : fonctions pures ou structures pilotées par des messages. Pas de socket, de
-  fichier, d'horloge système ni de fil dans ces crates.
-- **Entrées/sorties derrière des traits**, avec un faux pour chacun : réseau, sortie audio
-  (ALSA, mémoire, fichier), commandes (evdev, ligne GPIO, clavier), sysfs, RTC, horloge. Les
-  adaptateurs Linux restent minces : ce qui reste dedans n'est testé que sur carte.
-- **Rien de propre à une carte dans le code.** Aucun chemin `/dev` ou `/sys`, numéro de GPIO,
-  nom de carte son ou code de touche en dur : tout vient de la config ou des options de
-  lancement. Une section absente désactive la fonction ; un périphérique absent la désactive et
-  le journalise ; une config mal formée arrête l'appli avec un message qui nomme la clé.
-- **Fil UI jamais bloqué** : pas de réseau, de disque ni de décodage dessus. L'état lui arrive
-  par messages postés dans la boucle Slint.
-- **Fil audio jamais bloqué par le réseau ni par l'UI** : il lit un tampon ; pas d'allocation
-  ni de verrou disputé dans sa boucle. Un trou de son est plus grave qu'une image perdue.
-- **Pas d'attente active**, pas de sondage serré : un seul cœur A7 sur le RV1106.
-- **Pas d'`unwrap` ni d'`expect` hors des tests**, sauf invariant prouvé localement et écrit
-  en commentaire sur la ligne. Pas de `panic!` sur une donnée venue du réseau, d'un fichier ou
-  de la config.
-- **Erreurs typées** par crate (une énumération par domaine) ; le binaire les agrège et les
-  journalise. Une erreur réseau mène à une reconnexion, pas à un arrêt.
-- **Journaux** structurés, niveaux respectés, débit borné : rien par image ni par trame audio.
-  Sur la carte, ils vont en RAM ou sur la partition data, jamais sur le rootfs.
-- Commentaires en anglais, le pourquoi et les pièges seulement ; décisions dans `docs/`.
+- **Logic without input/output.** Protocols, state machines, config, alarm, scale
+  computation: pure functions or structures driven by messages. No socket, file, system clock
+  or thread in these crates.
+- **Input/output behind traits**, with a fake for each: network, audio output (ALSA, memory,
+  file), controls (evdev, GPIO line, keyboard), sysfs, RTC, clock. Linux adapters stay thin:
+  what remains in them is only tested on the board.
+- **Nothing board-specific in the code.** No `/dev` or `/sys` path, GPIO number, sound card
+  name or key code hard-coded: everything comes from the config or the command-line options. A
+  missing section disables the feature; a missing device disables it and logs it; a malformed
+  config stops the app with a message that names the key.
+- **UI thread never blocked**: no network, disk or decoding on it. State reaches it by
+  messages posted into the Slint loop.
+- **Audio thread never blocked by the network or the UI**: it reads a buffer; no allocation
+  or contended lock in its loop. A gap in the sound is worse than a dropped frame.
+- **No busy wait**, no tight polling: a single A7 core on the RV1106.
+- **No `unwrap` or `expect` outside tests**, except for an invariant proven locally and
+  written as a comment on the line. No `panic!` on data coming from the network, a file or
+  the config.
+- **Typed errors** per crate (one enum per domain); the binary aggregates and logs them. A
+  network error leads to a reconnection, not a stop.
+- **Structured logs**, levels respected, bounded rate: nothing per frame or per audio frame.
+  On the board, they go to RAM or to the data partition, never to the rootfs.
+- Comments in English, the why and the pitfalls only; decisions in `docs/`.
 
 ## Tests
 
-| Niveau | Contenu |
+| Level | Content |
 |---|---|
-| Unitaires | chaque crate de logique : cas nominaux, limites, données corrompues |
-| Adaptateurs | sysfs simulé dans un dossier temporaire, faux evdev, GPIO et sortie audio |
-| Intégration | LMS en conteneur : le lecteur joue vers une sortie fichier comparée à une référence ; le contrôleur suit l'état ; squeezelite de référence pour la synchro |
-| UI | captures sans écran à plusieurs tailles (skill slint-ui) |
-| Carte | protocoles exécutés par l'humain, hors CI |
+| Unit | each logic crate: nominal cases, limits, corrupted data |
+| Adapters | simulated sysfs in a temporary folder, fake evdev, GPIO and audio output |
+| Integration | LMS in a container: the player plays to a file output compared to a reference; the controller follows the state; reference squeezelite for sync |
+| UI | screenless captures at several sizes (slint-ui skill) |
+| Board | protocols run by the human, outside CI |
 
-- Horloge injectée partout où le temps compte : réveil, reconnexion, synchro. Aucun test ne
-  dort ni ne dépend de l'heure réelle.
-- Tests déterministes : pas de port fixe partagé, pas d'ordre implicite entre tests, données
-  dans un dossier temporaire.
-- Couverture mesurée sur tout le workspace, **bloquante** (proposé : 90 % des lignes, puis
-  jamais en baisse ; seuil fixé par SQ-1). Outil proposé : cargo-llvm-cov (options
-  `--workspace`, `--fail-under-lines`, `--ignore-filename-regex`, vérifiées sur sa doc ;
-  commande exacte fixée par SQ-2). Chaque exclusion est listée une par une, avec sa raison.
-- Mutants sur les crates de logique (`slimproto`, état du lecteur, `lms-client`,
-  `melosik-alarm`) ; outil proposé cargo-mutants, commande exacte fixée par SQ-2. Un mutant
-  survivant demande un test ou une justification.
-- Licences et avis de sécurité des dépendances en CI ; outil proposé cargo-deny, commande
-  exacte fixée par SQ-2.
-- Builds croisés en CI : x86_64, aarch64 et armv7 hard-float, cibles Rust standard. La CI
-  distante n'appelle que `bin/` : un vert local vaut un vert en CI (SQ-23).
+- Clock injected wherever time matters: alarm, reconnection, sync. No test sleeps or depends
+  on real time.
+- Deterministic tests: no shared fixed port, no implicit order between tests, data in a
+  temporary folder.
+- Coverage measured on the whole workspace, **blocking** (proposed: 90 % of lines, then never
+  decreasing; threshold set by SQ-1). Proposed tool: cargo-llvm-cov (options `--workspace`,
+  `--fail-under-lines`, `--ignore-filename-regex`, checked against its doc; exact command set
+  by SQ-2). Every exclusion is listed one by one, with its reason.
+- Mutants on the logic crates (`slimproto`, player state, `lms-client`, `melosik-alarm`);
+  proposed tool cargo-mutants, exact command set by SQ-2. A surviving mutant needs a test or a
+  justification.
+- Dependency licenses and security advisories in CI; proposed tool cargo-deny, exact command
+  set by SQ-2.
+- Cross builds in CI: x86_64, aarch64 and armv7 hard-float, standard Rust targets. The remote
+  CI only calls `bin/`: a local green is a CI green (SQ-23).
 
-## Pièges
+## Pitfalls
 
-- **uClibc** : la chaîne du SDK RV1106 serait en uClibc (à vérifier), cible Rust de niveau 3
-  sans bibliothèque standard précompilée. Proposé : glibc ou musl construite par Buildroot
-  (SQ-2, SQ-4). Ne pas contourner dans une tâche.
-- **256 Mo de RAM** : tampons audio et caches bornés et dimensionnés ; pas de copie pleine
-  image par trame ; vérifier la taille du binaire en release (polices embarquées comprises).
-- **Un seul cœur** : un fil de travail de plus n'accélère rien ; il ajoute des changements de
-  contexte. Préférer l'asynchrone pour le réseau.
-- **Rootfs en lecture seule** : n'écrire que dans le dossier de données donné par la config
-  (partition data, `$XDG_DATA_HOME` sur un bureau). Écriture atomique (fichier temporaire puis
-  renommage) : une coupure secteur ne doit corrompre aucun état.
-- **Réveil** : la sonnerie locale doit partir sans réseau, sans LMS et sur batterie. Tout
-  changement qui touche au réveil ou au moteur audio le reteste.
+- **uClibc**: the RV1106 SDK toolchain would be uClibc (to be checked), a tier 3 Rust target
+  without a precompiled standard library. Proposed: glibc or musl built by Buildroot (SQ-2,
+  SQ-4). Do not work around it in a task.
+- **256 MB of RAM**: audio buffers and caches bounded and sized; no full-image copy per frame;
+  check the release binary size (embedded fonts included).
+- **A single core**: one more worker thread speeds up nothing; it adds context switches.
+  Prefer async for the network.
+- **Read-only rootfs**: write only in the data folder given by the config (data partition,
+  `$XDG_DATA_HOME` on a desktop). Atomic write (temporary file then rename): a mains cut must
+  corrupt no state.
+- **Alarm**: the local alarm sound must start without network, without LMS and on battery.
+  Any change that touches the alarm or the audio engine retests it.

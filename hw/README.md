@@ -1,43 +1,43 @@
 # hw/
 
-Tout ce qui sert à fabriquer l'objet : plans, modèles du boîtier, études acoustiques. La
-documentation (choix, cotes, sources, nomenclature) est dans
+Everything used to make the object: drawings, enclosure models, acoustic studies. The
+documentation (choices, dimensions, sources, bill of materials) is in
 [docs/hardware/](../docs/hardware/README.md).
 
-## Organisation
+## Organization
 
-| Dossier | Contenu |
+| Folder | Content |
 |---|---|
-| `boitier-a/` | `plan.py` : plans cotés du boîtier A, à l'échelle, et contrôle des jeux |
-| `vendor/` | modèles 3D et fiches des constructeurs, non versionnés : voir [vendor/README.md](vendor/README.md) |
-| `cao/` | à venir : modèle paramétrique du boîtier, exports STEP et STL |
-| `acoustique/` | à venir : simulation du haut-parleur et du radiateur passif dans la chambre |
+| `boitier-a/` | `plan.py`: dimensioned drawings of enclosure A, to scale, and clearance check |
+| `vendor/` | manufacturers' 3D models and datasheets, not versioned: see [vendor/README.md](vendor/README.md) |
+| `cao/` | to come: parametric model of the enclosure, STEP and STL exports |
+| `acoustique/` | to come: simulation of the speaker and passive radiator in the chamber |
 
-## Repère
+## Coordinate system
 
-En mm. X de gauche à droite vu de face, Y de l'avant vers l'arrière, Z vers le haut. Origine
-à l'arête basse de la façade, côté gauche. Le même repère sert à plan.py, à la CAO et aux
-cotes de [docs/hardware/boitier-a.md](../docs/hardware/boitier-a.md).
+In mm. X from left to right seen from the front, Y from front to back, Z upward. Origin at
+the bottom edge of the front panel, left side. The same system is used by plan.py, the CAD and
+the dimensions of [docs/hardware/enclosure-a.md](../docs/hardware/enclosure-a.md).
 
 ## Conventions
 
-- Une cote vient d'une fiche, d'un modèle 3D du constructeur ou d'une mesure. Sinon elle est
-  marquée « à mesurer » dans docs/hardware et commentée dans le code.
-- Jeu minimal de 1 mm entre deux pièces ; plan.py refuse moins.
-- Les constantes de pièces (dimensions, positions) sont en tête de script, une pièce par
-  dictionnaire, nommées comme dans la doc.
-- Un fichier généré (planche SVG, STEP, STL) se régénère depuis le script : on ne le retouche
-  pas à la main.
+- A dimension comes from a datasheet, a manufacturer's 3D model or a measurement. Otherwise it
+  is marked "to be measured" in docs/hardware and commented in the code.
+- Minimum clearance of 1 mm between two parts; plan.py refuses less.
+- Part constants (dimensions, positions) are at the top of the script, one part per
+  dictionary, named as in the doc.
+- A generated file (SVG drawing sheet, STEP, STL) is regenerated from the script: it is not
+  edited by hand.
 
 ## plan.py
 
 ```
-python3 hw/boitier-a/plan.py           # réécrit les planches de docs/concept/index.html
-python3 hw/boitier-a/plan.py --check   # n'écrit rien ; échoue si un jeu < 1 mm ou si la page n'est pas à jour
+python3 hw/boitier-a/plan.py           # rewrites the drawing sheets of docs/concept/index.html
+python3 hw/boitier-a/plan.py --check   # writes nothing; fails if a clearance < 1 mm or if the page is not up to date
 ```
 
-Le script affiche les jeux entre pièces et les volumes de la chambre. Il réécrit les blocs
-entre `<!-- plan-a:NOM:debut -->` et `<!-- plan-a:NOM:fin -->` de la page concept (`vue`,
-`coupes`, `dessus`) : ne pas éditer ces blocs à la main.
+The script prints the clearances between parts and the chamber volumes. It rewrites the blocks
+between `<!-- plan-a:NOM:debut -->` and `<!-- plan-a:NOM:fin -->` of the concept page
+(`vue`, `coupes`, `dessus`): do not edit these blocks by hand.
 
-`bin/test` lance `--check`.
+`bin/test` runs `--check`.

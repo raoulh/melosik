@@ -55,7 +55,7 @@
     "^git mv docs/tasks/SQ-\\d+\\.md docs/archive/tasks/SQ-\\d+\\.md$"
   ],
   "bash_hints": [
-    "git worktree add -b sq-<n>-<mot> .wt/SQ-<n>-melosik main",
+    "git worktree add -b sq-<n>-<word> .wt/SQ-<n>-melosik main",
     "git worktree remove .wt/SQ-<n>-melosik",
     "git mv docs/tasks/SQ-<n>.md docs/archive/tasks/SQ-<n>.md"
   ],

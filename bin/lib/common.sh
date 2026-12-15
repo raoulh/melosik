@@ -15,8 +15,8 @@ SCRATCH=$SQ_MAIN/scratch
 die() { echo "$*" >&2; exit "${2:-2}"; }
 
 sq_worktree() {
-    [ -n "${1:-}" ] || die "usage : $(basename "$0") <worktree> …"
-    [ -d "$1" ] || die "worktree introuvable : $1"
+    [ -n "${1:-}" ] || die "usage: $(basename "$0") <worktree> …"
+    [ -d "$1" ] || die "worktree not found: $1"
     readlink -f "$1"
 }
 
@@ -34,8 +34,9 @@ run_step() {
     if [ $rc -eq 0 ]; then
         echo "ok     $name"
     else
-        echo "ÉCHEC  $name (rc=$rc) — log : $log"
-        grep -i -E 'error|erreur|fail|échec|insuffisant|introuvable|cassé|diffèr|traceback' "$log" | head -60
+        echo "FAILED $name (rc=$rc), log: $log"
+        # French words match the output of the hw/ generators, still in French.
+        grep -i -E 'error|erreur|fail|échec|insuffisant|introuvable|cassé|diffèr|broken|not found|differ|too small|traceback' "$log" | head -60
     fi
     return $rc
 }

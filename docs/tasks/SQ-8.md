@@ -2,7 +2,7 @@
 id: SQ-8
 feature: prototype-a
 repos: [melosik]
-branch: sq-8-reveil-local
+branch: sq-8-local-alarm
 base: main
 depends: [SQ-6, SQ-20, SQ-22]
 agent: implementer
@@ -13,106 +13,105 @@ mutation: true
 status: todo
 ---
 
-# SQ-8 — Réveil local
+# SQ-8 — Local alarm
 
-## Contexte
-Un radio-réveil qui ne sonne pas a complètement échoué. Les réveils sont gérés par LMS, comme
-sur la Radio. Mais à l'heure dite, le serveur ou le réseau peuvent manquer, y compris pendant
-une coupure de courant, quand l'appareil tourne sur batterie.
+## Context
+A radio alarm clock that does not ring has completely failed. Alarms are managed by LMS, as
+on the Radio. But at the set time, the server or the network may be missing, including during
+a power cut, when the device runs on battery.
 
-Le lecteur garde donc une copie locale des réveils. Si LMS ne lance pas la lecture, il sonne
-lui-même, avec une sonnerie embarquée.
+The player therefore keeps a local copy of the alarms. If LMS does not start playback, it
+rings by itself, with an embedded alarm sound.
 
-Le lecteur est intégré à l'appli (D-17, SQ-20) : la sonnerie passe par son moteur audio, sans
-second accès à ALSA. La RTC est décrite par la config et lue par `melosik-hal` (D-15,
-SQ-22). Le même code tourne sur un bureau, où l'absence de RTC limite le réveil à l'appli
-lancée.
+The player is built into the app (D-17, SQ-20): the alarm sound goes through its audio engine,
+with no second access to ALSA. The RTC is described by the config and read by `melosik-hal`
+(D-15, SQ-22). The same code runs on a desktop, where the absence of an RTC limits the alarm
+to a running app.
 
-## Contrat
-- Règles du réveil : `../software/reveil.md`. Il fixe le délai D, la durée de répétition, le
-  rattrapage au redémarrage et la règle anti-double son.
-- Processus qui porte le réveil (option A ou B) et partage de la sortie audio :
-  `../software/architecture.md` (fixé par SQ-1).
-- Section RTC de la config et interface de `melosik-hal` : `../software/architecture.md`,
-  fixées par SQ-1 et SQ-22.
-- Écrans de référence : `../design/ui/SPEC.md`.
-  - D7-B : édition par ▲▼.
-  - D8-A : sur le réveil qui sonne, Répéter en haut et Arrêter en bas.
+## Contract
+- Alarm rules: `../software/alarm.md`. It fixes the delay D, the snooze duration, the
+  catch-up at restart and the anti-double-sound rule.
+- Process that carries the alarm (option A or B) and sharing of the audio output:
+  `../software/architecture.md` (fixed by SQ-1).
+- RTC section of the config and interface of `melosik-hal`: `../software/architecture.md`,
+  fixed by SQ-1 and SQ-22.
+- Reference screens: `../design/ui/SPEC.md`.
+  - D7-B: editing with ▲▼.
+  - D8-A: on the ringing alarm, Snooze at the top and Stop at the bottom.
 
-## Travail attendu
-1. Tenir une copie locale des réveils LMS, persistée dans le dossier de données (`/data` sur
-   la carte, `$XDG_DATA_HOME` sur un bureau). Le client SQ-6 la lit, puis la met à jour sur
-   notification.
-2. Écrire l'ordonnanceur, sur une horloge injectée. Il calcule la prochaine échéance en heure
-   locale, en tenant compte du fuseau, du passage à l'heure d'été ou d'hiver, des jours de la
-   semaine et des réveils ponctuels. Un changement de l'heure système recalcule l'échéance.
-3. À l'échéance :
-   - laisser LMS démarrer la lecture ;
-   - si le lecteur local ne joue pas au bout du délai D, lancer la sonnerie locale ;
-   - si LMS démarre ensuite, appliquer la règle anti-double son de `reveil.md`.
-4. Jouer la sonnerie embarquée par le moteur audio de l'appli (SQ-20) :
-   - fichier audio installé avec l'appli, chemin donné par la config ;
-   - au volume du réveil, avec une montée progressive ;
-   - arrêt automatique après une durée maximale.
-5. Répéter et Arrêter, depuis trois sources : l'écran, la barre snooze et le bouton veille.
-   Les deux boutons arrivent comme événements de `melosik-hal`.
-6. RTC :
-   - si la config décrit une RTC avec alarme, y programmer la prochaine échéance par
-     `melosik-hal` ;
-   - sans RTC dans la config, le réveil ne sonne que si l'appli tourne ; l'appli le
-     journalise au démarrage ;
-   - au redémarrage, rattraper une échéance manquée selon le seuil de `reveil.md`.
+## Work
+1. Keep a local copy of the LMS alarms, persisted in the data folder (`/data` on the board,
+   `$XDG_DATA_HOME` on a desktop). The SQ-6 client reads it, then updates it on notification.
+2. Write the scheduler, on an injected clock. It computes the next due time in local time,
+   taking into account the time zone, the switch to summer or winter time, the days of the
+   week and one-off alarms. A change of the system time recomputes the due time.
+3. At the due time:
+   - let LMS start playback;
+   - if the local player is not playing once the delay D has elapsed, start the local alarm
+     sound;
+   - if LMS starts afterwards, apply the anti-double-sound rule from `alarm.md`.
+4. Play the embedded alarm sound through the app's audio engine (SQ-20):
+   - audio file installed with the app, path given by the config;
+   - at the alarm volume, with a gradual ramp-up;
+   - automatic stop after a maximum duration.
+5. Snooze and Stop, from three sources: the screen, the snooze bar and the standby button. The
+   two buttons arrive as events from `melosik-hal`.
+6. RTC:
+   - if the config describes an RTC with alarm, program the next due time into it through
+     `melosik-hal`;
+   - with no RTC in the config, the alarm only rings if the app is running; the app logs this
+     at startup;
+   - at restart, catch up a missed due time according to the threshold in `alarm.md`.
 
-## Hors périmètre
-- Les écrans d'édition des réveils. Leur maquette est en partie à faire (SQ-16) et leur
-  implémentation viendra dans une tâche ultérieure.
-- Le choix du son ou de la station (SQ-16).
-- L'identification de la RTC de la carte, le réglage de l'heure système au démarrage et les
-  valeurs de la config de la carte (SQ-17).
-- Les adaptateurs Linux de la RTC et des boutons (SQ-22).
+## Out of scope
+- The alarm editing screens. Their mockup is partly still to be done (SQ-16) and their
+  implementation will come in a later task.
+- The choice of the sound or the station (SQ-16).
+- Identifying the board's RTC, setting the system time at boot and the values of the board
+  config (SQ-17).
+- The Linux adapters for the RTC and the buttons (SQ-22).
 
-## Critères de fin
-- Sur l'hôte, des tests avec une horloge injectée, un faux client LMS, une fausse RTC et une
-  sortie audio factice couvrent chaque invariant ci-dessous.
-- La couverture de `melosik-alarm` atteint le seuil fixé par SQ-1 ; `bin/verify` passe les
+## Done criteria
+- On the host, tests with an injected clock, a fake LMS client, a fake RTC and a dummy audio
+  output cover each invariant below.
+- Coverage of `melosik-alarm` reaches the threshold fixed by SQ-1; `bin/verify` passes the
   mutants.
-- `bin/build` compile pour l'hôte, aarch64 et armv7 hard-float.
-- Sur un bureau, avec une config sans RTC : un réveil à +2 minutes sonne par la sortie audio
-  de la machine.
-- Validation sur carte, par l'humain (état « en attente » au board), quand SQ-5 et SQ-17
-  sont mergées. Le protocole, écrit dans la PR, règle un réveil à +2 minutes dans chacun de
-  ces cas :
-  - LMS joignable ;
-  - LMS arrêté ;
-  - réseau coupé ;
-  - secteur débranché, sur batterie ;
-  - après un redémarrage sans réseau (heure prise sur la RTC).
+- `bin/build` compiles for the host, aarch64 and armv7 hard-float.
+- On a desktop, with a config without RTC: an alarm set at +2 minutes rings through the
+  machine's audio output.
+- On-board validation, by the human (state "waiting" on the board), once SQ-5 and SQ-17 are
+  merged. The protocol, written in the PR, sets an alarm at +2 minutes in each of these
+  cases:
+  - LMS reachable;
+  - LMS stopped;
+  - network cut;
+  - mains unplugged, on battery;
+  - after a restart without network (time taken from the RTC).
 
-  Il vérifie aussi Répéter puis Arrêter depuis la barre snooze.
+  It also checks Snooze then Stop from the snooze bar.
 
-## Tests attendus
-- Unitaires, avec une horloge injectée : échéances, changement d'heure, répétition, arrêt,
-  repli, anti-double son, rattrapage au redémarrage.
-- Config sans RTC : aucune programmation d'alarme, avertissement journalisé.
-- Commandes : `bin/test .wt/SQ-8-melosik`, ou
+## Expected tests
+- Unit, with an injected clock: due times, time change, snooze, stop, fallback,
+  anti-double-sound, catch-up at restart.
+- Config without RTC: no alarm programming, warning logged.
+- Commands: `bin/test .wt/SQ-8-melosik`, or
   `bin/test .wt/SQ-8-melosik <test>`.
 
-## Invariants à protéger
-1. Si le lecteur local ne joue pas D secondes après l'échéance d'un réveil actif, la
-   sonnerie locale démarre. Il n'y a jamais de réveil silencieux.
-2. Un réveil désactivé ou supprimé ne sonne jamais, ni en local ni par repli.
-3. Pas de double son. Si LMS joue au moment du repli, la sonnerie locale ne démarre pas. Si
-   LMS démarre pendant la sonnerie locale, la règle de `reveil.md` s'applique, et un test la
-   vérifie.
-4. Répéter reprogramme la sonnerie à « maintenant + durée de répétition ». Arrêter l'annule
-   jusqu'à la prochaine occurrence, sans désactiver le réveil.
-5. Les jours de changement d'heure, un réveil réglé à 07:00 sonne à 07:00 heure locale, et
-   une seule fois.
-6. La sonnerie part au volume du réveil, même si le volume courant est à zéro.
+## Invariants to protect
+1. If the local player is not playing D seconds after the due time of an active alarm, the
+   local alarm sound starts. There is never a silent alarm.
+2. A disabled or deleted alarm never rings, neither locally nor by fallback.
+3. No double sound. If LMS is playing at the time of the fallback, the local alarm sound does
+   not start. If LMS starts during the local alarm sound, the rule in `alarm.md` applies, and
+   a test checks it.
+4. Snooze reschedules the alarm sound at "now + snooze duration". Stop cancels it until the
+   next occurrence, without disabling the alarm.
+5. On time change days, an alarm set at 07:00 rings at 07:00 local time, and only once.
+6. The alarm sound starts at the alarm volume, even if the current volume is zero.
 
-## Références
-- `../software/reveil.md`, `../software/architecture.md`, `../software/audio.md`,
+## References
+- `../software/alarm.md`, `../software/architecture.md`, `../software/audio.md`,
   `../DECISIONS.md` (D-15, D-17)
-- `../design/ui/SPEC.md`, sections 1 et 4
-- `../hardware/cpu-ecran.md`, `../hardware/commandes.md`
+- `../design/ui/SPEC.md`, sections 1 and 4
+- `../hardware/cpu-display.md`, `../hardware/controls.md`
 - Skills `lms-client`, `rust-app`

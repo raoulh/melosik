@@ -1,37 +1,37 @@
 # hw/vendor/
 
-Modèles 3D et fiches des constructeurs. Ils ne sont pas versionnés : trop lourds (le STEP de la
-Pico Ultra W fait 18,6 Mo, celui de la Lyra 35 Mo zippé), et leurs conditions de
-redistribution n'ont pas été vérifiées. On les télécharge ici, un sous-dossier par constructeur (`luckfox/`, `dayton/`,
-`hifiberry/`…), ignoré par git.
+Manufacturers' 3D models and datasheets. They are not versioned: too heavy (the STEP of the
+Pico Ultra W is 18.6 MB, the Lyra one 35 MB zipped), and their redistribution terms have not
+been checked. Download them here, one subfolder per manufacturer (`luckfox/`, `dayton/`,
+`hifiberry/`…), ignored by git.
 
-Les cotes qui en sont tirées sont recopiées, avec leur source, dans
+The dimensions taken from them are copied, with their source, into
 [docs/hardware/](../../docs/hardware/README.md).
 
-## Modèles 3D
+## 3D models
 
-| Pièce | URL | Usage |
+| Part | URL | Use |
 |---|---|---|
-| Luckfox Pico Ultra W | https://github.com/LuckfoxTECH/Luckfox-Pico-docs/raw/main/Hardware/3D-Models/luckfox-pico-ultra_w.stp | cotes de la carte, hauteur des connecteurs, trous |
-| Luckfox Lyra Ultra W | https://github.com/LuckfoxTECH/Luckfox-Lyra-docs | STEP, DXF et module PoE de la Lyra |
-| Dayton RS100-4 | https://www.daytonaudio.com/images/resources/3D-Scans/rs100-4_and_-8_3D_Files.zip | enveloppe du haut-parleur, volume déplacé |
-| HiFiBerry Amp4 | https://www.hifiberry.com/wp-content/uploads/2023/09/amp4.zip | cotes de la carte et des entretoises |
-| Waveshare UPS Module 3S | https://www.waveshare.com/img/devkit/accBoard/UPS-Module-3S/UPS-Module-3S-details-size.jpg | cotes de la carte (dessin, pas de STEP relevé) |
+| Luckfox Pico Ultra W | https://github.com/LuckfoxTECH/Luckfox-Pico-docs/raw/main/Hardware/3D-Models/luckfox-pico-ultra_w.stp | board dimensions, connector height, holes |
+| Luckfox Lyra Ultra W | https://github.com/LuckfoxTECH/Luckfox-Lyra-docs | STEP, DXF and PoE module of the Lyra |
+| Dayton RS100-4 | https://www.daytonaudio.com/images/resources/3D-Scans/rs100-4_and_-8_3D_Files.zip | speaker envelope, displaced volume |
+| HiFiBerry Amp4 | https://www.hifiberry.com/wp-content/uploads/2023/09/amp4.zip | board and standoff dimensions |
+| Waveshare UPS Module 3S | https://www.waveshare.com/img/devkit/accBoard/UPS-Module-3S/UPS-Module-3S-details-size.jpg | board dimensions (drawing, no STEP found) |
 
-## Fiches techniques
+## Datasheets
 
-| Pièce | URL |
+| Part | URL |
 |---|---|
-| Écran LF40-720720-ARK | https://www.luckfox.com/Displays/LCD-Panel/LF40-720720-ARK |
-| Wiki Pico Ultra (écran RGB, audio) | https://wiki.luckfox.com/Luckfox-Pico-Ultra/ |
-| Wiki Lyra, I2S | https://wiki.luckfox.com/Luckfox-Lyra/Buildroot/Lyra-pinout/I2S/ |
-| Module PoE Luckfox | https://wiki.luckfox.com/Luckfox-PoE-Module |
+| LF40-720720-ARK screen | https://www.luckfox.com/Displays/LCD-Panel/LF40-720720-ARK |
+| Pico Ultra wiki (RGB screen, audio) | https://wiki.luckfox.com/Luckfox-Pico-Ultra/ |
+| Lyra wiki, I2S | https://wiki.luckfox.com/Luckfox-Lyra/Buildroot/Lyra-pinout/I2S/ |
+| Luckfox PoE module | https://wiki.luckfox.com/Luckfox-PoE-Module |
 | HiFiBerry Amp4 | https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/ |
-| Brochage Amp4 | https://www.hifiberry.com/wp-content/uploads/2023/09/amp4-connections.jpg |
+| Amp4 pinout | https://www.hifiberry.com/wp-content/uploads/2023/09/amp4-connections.jpg |
 | Innomaker AMP Pro | https://github.com/INNO-MAKER/AMP-Pro |
-| Innomaker AMP HAT (pilote, overlay) | https://github.com/INNO-MAKER/AMP-Hat-For-Raspberry-Pi |
-| Infineon KIT_40W_AMP_HAT_ZW, notice | https://www.infineon.com/assets/row/public/documents/24/44/infineon-class-d-audio-amplifier-evaluation-board-kit-40w-amp-hat-zw-usermanual-en.pdf |
-| Infineon KIT_40W_AMP_HAT_ZW, note d'application | https://www.mouser.com/datasheet/2/196/Infineon-KIT_40W_AMP_HAT_ZW-ApplicationNotes-v01_0-1775652.pdf |
+| Innomaker AMP HAT (driver, overlay) | https://github.com/INNO-MAKER/AMP-Hat-For-Raspberry-Pi |
+| Infineon KIT_40W_AMP_HAT_ZW, user manual | https://www.infineon.com/assets/row/public/documents/24/44/infineon-class-d-audio-amplifier-evaluation-board-kit-40w-amp-hat-zw-usermanual-en.pdf |
+| Infineon KIT_40W_AMP_HAT_ZW, application note | https://www.mouser.com/datasheet/2/196/Infineon-KIT_40W_AMP_HAT_ZW-ApplicationNotes-v01_0-1775652.pdf |
 | Waveshare UPS Module 3S | https://www.waveshare.com/wiki/UPS_Module_3S |
 | Dayton RS100-4 | https://www.daytonaudio.com/images/resources/295-378-dayton-audio-rs100-4-spec-sheet-revised.pdf |
 | Dayton DMA105-PR | https://www.daytonaudio.com/images/resources/295-597--dayton-audio-dma105-pr-specification-sheet.pdf |
@@ -40,5 +40,5 @@ Les cotes qui en sont tirées sont recopiées, avec leur source, dans
 | Omron B3F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf |
 | Omron B32 | https://omronfs.omron.com/en_US/ecb/products/pdf/en-b32.pdf |
 
-Une URL morte se remplace ici, avec la date du nouveau relevé ; une cote qui change se reporte
-dans docs/hardware et dans plan.py.
+A dead URL is replaced here, with the date of the new reading; a dimension that changes is
+carried over into docs/hardware and plan.py.

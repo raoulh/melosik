@@ -1,102 +1,100 @@
-# Architecture logicielle
+# Software architecture
 
-Les exigences sont décidées (D-14 à D-18 dans [../DECISIONS.md](../DECISIONS.md)). La
-structure qui suit est proposée : la tâche SQ-1 la tranche et en fait le contrat. Après SQ-1,
-ce document devient la référence.
+The requirements are decided (D-14 to D-18 in [../DECISIONS.md](../DECISIONS.md)). The
+structure below is proposed: task SQ-1 decides it and makes it the contract. After SQ-1, this
+document becomes the reference.
 
-## Exigences (décidées)
+## Requirements (decided)
 
-- **Rust** pour toute l'appli (D-14).
-- **Portable** : l'appli tourne sur tout Linux, carte ou bureau, sans code propre à Rockchip.
-  Le spécifique à une carte passe par un fichier de config et des options de lancement :
-  GPIO des boutons, périphériques d'entrée, rétroéclairage, capteurs, RTC, sortie audio (D-15).
-- **Adaptable** : l'UI s'adapte à la taille et à la forme de l'écran. Le 720×720 vient en
-  premier ; le bandeau 1280×400 du boîtier B ou d'autres formats viendront plus tard (D-16).
-- **Remplaçant de squeezelite et de Jive** : une appli qui est à la fois lecteur LMS et
-  contrôleur avec écran, comme SqueezePlay sur la Squeezebox Radio (D-17).
-- **Testée en CI** : tout le code, avec une couverture mesurée et bloquante (D-18).
+- **Rust** for the whole app (D-14).
+- **Portable**: the app runs on any Linux, board or desktop, with no Rockchip-specific code.
+  Anything specific to a board goes through a config file and command-line options:
+  button GPIOs, input devices, backlight, sensors, RTC, audio output (D-15).
+- **Adaptable**: the UI adapts to the screen size and shape. 720×720 comes first; the
+  1280×400 strip of enclosure B and other formats will come later (D-16).
+- **Replaces squeezelite and Jive**: one app that is both an LMS player and a controller with
+  a screen, like SqueezePlay on the Squeezebox Radio (D-17).
+- **Tested in CI**: all code, with measured and blocking coverage (D-18).
 
-## Contraintes matérielles
+## Hardware constraints
 
-- RV1106G3 : un seul cœur Cortex-A7 à 1,2 GHz pour l'UI, le décodage audio, l'égalisation et
-  le réseau. 256 Mo de DDR3 intégrée. Pas de GPU : l'UI est rendue par le CPU.
-- RK3506B (cible) : trois cœurs A7, 512 Mo. Le même binaire, recompilé, doit y tourner.
-- L'audio passe avant l'UI : une coupure du son est plus grave qu'une image perdue.
-- Démarrage rapide : l'horloge s'affiche en quelques secondes (2 à 5 s estimés, non mesuré).
-- Rootfs en lecture seule ; l'état modifiable vit sur une partition de données.
-- Le réveil sonne même si le serveur ou le réseau ne répond pas, et pendant une coupure de
-  courant (batterie 3S).
+- RV1106G3: a single Cortex-A7 core at 1.2 GHz for the UI, audio decoding, equalization and
+  network. 256 MB of built-in DDR3. No GPU: the UI is rendered by the CPU.
+- RK3506B (target): three A7 cores, 512 MB. The same binary, recompiled, must run on it.
+- Audio comes before the UI: a sound dropout is worse than a lost frame.
+- Fast boot: the clock shows within a few seconds (2 to 5 s estimated, not measured).
+- Read-only rootfs; changeable state lives on a data partition.
+- The alarm sounds even if the server or the network does not answer, and during a power
+  cut (3S battery).
 
-## Une appli, deux rôles
+## One app, two roles
 
-| Rôle | Remplace | Contenu |
+| Role | Replaces | Contents |
 |---|---|---|
-| Lecteur | squeezelite | SlimProto vers LMS (TCP 3483), flux HTTP, décodage, tampon, sortie ALSA, volume, synchro de groupe, gapless |
-| Contrôleur | Jive / SqueezePlay | Cometd et JSON-RPC (HTTP 9000), menus SlimBrowse, pochettes, UI Slint, commandes physiques, réveils |
+| Player | squeezelite | SlimProto to LMS (TCP 3483), HTTP stream, decoding, buffer, ALSA output, volume, group sync, gapless |
+| Controller | Jive / SqueezePlay | Cometd and JSON-RPC (HTTP 9000), SlimBrowse menus, cover art, Slint UI, physical controls, alarms |
 
-- Comme sur la Radio, le contrôleur ne pilote pas le lecteur local en direct : il envoie ses
-  commandes à LMS, qui pilote le lecteur par SlimProto. Le serveur reste la source de vérité,
-  et les autres télécommandes restent à jour.
-- Une seule exception : la sonnerie locale, quand le serveur ne répond pas. Elle passe par le
-  même moteur audio, avec une source locale (fichier embarqué) au lieu du flux du serveur.
-- Mode sans écran (proposé) : une option de lancement désactive l'UI. L'appli remplace alors
-  squeezelite seul, sur un bureau ou un serveur.
+- As on the Radio, the controller does not drive the local player directly: it sends its
+  commands to LMS, which drives the player over SlimProto. The server stays the source of
+  truth, and the other remotes stay up to date.
+- One exception: the local alarm sound, when the server does not answer. It goes through the
+  same audio engine, with a local source (embedded file) instead of the server stream.
+- Headless mode (proposed): a command-line option turns off the UI. The app then replaces
+  squeezelite alone, on a desktop or a server.
 
-Processus de l'image : l'appli, `rauc`, et peut-être un démon de réveil (option B
-ci-dessous). Ni squeezelite ni CamillaDSP.
+Processes of the image: the app, `rauc`, and maybe an alarm daemon (option B below). Neither
+squeezelite nor CamillaDSP.
 
-## Découpage proposé en crates
+## Proposed crate split
 
-Un workspace Cargo dans `src/app/`. Les crates de logique ne font aucune entrée/sortie : le
-réseau, l'audio et le matériel sont aux bords, derrière des traits, ce qui les rend testables
-sans carte.
+A Cargo workspace in `src/app/`. The logic crates do no input/output: network, audio and
+hardware sit at the edges, behind traits, which makes them testable without a board.
 
-| Crate (nom proposé) | Rôle | Entrées/sorties |
+| Crate (proposed name) | Role | Input/output |
 |---|---|---|
-| `melosik-config` | fichier de config, options de lancement, valeurs par défaut, validation | lecture du fichier |
-| `slimproto` | messages du protocole lecteur, codage binaire, machine à états | aucune |
-| `melosik-player` | flux, décodage, tampon, horloge et synchro, volume, sortie audio | sortie derrière un trait : ALSA, mémoire, fichier |
-| `lms-client` | Cometd, JSON-RPC, SlimBrowse, découverte, pochettes | HTTP, UDP |
-| `melosik-hal` | commandes, rétroéclairage, lumière, jauge, RTC | adaptateurs Linux minces, faux pour les tests |
-| `melosik-alarm` | réveils locaux, rattrapage, sonnerie de secours | horloge injectée |
-| `melosik-ui` | thème, composants et dispositions Slint, modèles exposés à l'UI | aucune |
-| `melosik` (binaire) | assemblage, fils, journalisation | — |
+| `melosik-config` | config file, command-line options, defaults, validation | file read |
+| `slimproto` | player protocol messages, binary encoding, state machine | none |
+| `melosik-player` | streaming, decoding, buffer, clock and sync, volume, audio output | output behind a trait: ALSA, memory, file |
+| `lms-client` | Cometd, JSON-RPC, SlimBrowse, discovery, cover art | HTTP, UDP |
+| `melosik-hal` | controls, backlight, light, gauge, RTC | thin Linux adapters, fakes for tests |
+| `melosik-alarm` | local alarms, catch-up, fallback alarm sound | injected clock |
+| `melosik-ui` | theme, Slint components and layouts, models exposed to the UI | none |
+| `melosik` (binary) | assembly, threads, logging | — |
 
-## Configuration du matériel (proposé)
+## Hardware configuration (proposed)
 
-- Deux niveaux :
-  - la config de la carte, en lecture seule, livrée avec l'image (`/etc/melosik/`) ou
-    écrite par l'utilisateur sur un bureau (`$XDG_CONFIG_HOME/melosik/`) ;
-  - les réglages modifiables depuis l'UI, sur la partition de données ou dans
-    `$XDG_DATA_HOME`.
-- Les options de lancement priment sur le fichier, et `--config` désigne un autre fichier.
-  Reprendre les options de squeezelite qui ont le même sens (nom, MAC, serveur, sortie)
-  faciliterait le remplacement. À trancher dans SQ-1.
-- Une section absente désactive la fonction : sans jauge, pas d'indicateur de batterie ; sans
-  capteur, le mode nuit suit l'heure ; sans RTC de réveil, le réveil local ne sonne que si
-  l'appli tourne. Une config mal formée arrête l'appli avec un message qui nomme la clé. Un
-  périphérique absent désactive sa fonction et le journalise.
-- Chaque commande physique accepte deux sources :
-  - un périphérique evdev, si un pilote du noyau (gpio-keys, rotary-encoder) ou un clavier
-    la fournit ;
-  - une ligne GPIO lue par l'interface caractère du noyau, avec anti-rebond et décodage de
-    l'encodeur dans l'appli.
-- Sur un bureau, clavier et souris remplacent les commandes ; les touches sont configurables.
+- Two levels:
+  - the board config, read-only, shipped with the image (`/etc/melosik/`) or written by the
+    user on a desktop (`$XDG_CONFIG_HOME/melosik/`);
+  - the settings changeable from the UI, on the data partition or in `$XDG_DATA_HOME`.
+- Command-line options override the file, and `--config` points to another file. Reusing the
+  squeezelite options that mean the same thing (name, MAC, server, output) would make the
+  replacement easier. To be decided in SQ-1.
+- A missing section disables the feature: without a gauge, no battery indicator; without a
+  sensor, night mode follows the time; without an alarm RTC, the local alarm sounds only if
+  the app is running. A malformed config stops the app with a message that names the key. A
+  missing device disables its feature and logs it.
+- Each physical control accepts two sources:
+  - an evdev device, if a kernel driver (gpio-keys, rotary-encoder) or a keyboard provides
+    it;
+  - a GPIO line read through the kernel character interface, with debouncing and encoder
+    decoding in the app.
+- On a desktop, keyboard and mouse replace the controls; the keys are configurable.
 
-Exemple de forme, à fixer par SQ-1 et SQ-22 ; les valeurs de la carte viennent de SQ-17 :
+Example of the shape, to be fixed by SQ-1 and SQ-22; the board values come from SQ-17:
 
 ```toml
 [display]
-backend = "linuxkms"            # "winit" sur un bureau ; absent : choix par défaut de Slint
-diagonal_mm = 101               # sert au calcul de l'échelle
+backend = "linuxkms"            # "winit" on a desktop; absent: Slint's default choice
+diagonal_mm = 101               # used to compute the scale
 
 [audio]
-output = "default"              # nom de périphérique ALSA
+output = "default"              # ALSA device name
 
 [inputs.snooze]
 source = "gpio"
 chip = "<gpiochip>"
-line = 0                        # à relever par SQ-17
+line = 0                        # to be read off by SQ-17
 active_low = true
 
 [inputs.volume]
@@ -108,91 +106,88 @@ source = "hwmon"
 path = "/sys/class/hwmon/<…>"
 ```
 
-## UI adaptable (D-16)
+## Adaptable UI (D-16)
 
-- Les modèles (lecture en cours, menus, file, réveils, réglages) ne connaissent pas la taille
-  de l'écran. Seules les dispositions Slint la connaissent.
-- Les tokens de la SPEC (cible 88, corps 28, horloge 200…) sont définis pour le 720×720 de
-  4″. Ils sont multipliés par une échelle calculée au lancement. Proposé : l'échelle vient de
-  la densité de l'écran (diagonale de la config), pour qu'une cible tactile garde la même
-  taille au doigt. À défaut de diagonale, elle vient du petit côté rapporté à 720. Slint
-  travaille en pixels logiques avec un facteur d'échelle de fenêtre, ce qui peut servir de
-  mécanisme.
-- La disposition se choisit selon le rapport largeur/hauteur : carrée (celle de la SPEC),
-  bandeau (à maquetter pour le boîtier B), et un repli pour les autres formats (disposition
-  carrée centrée). Sur un bureau, redimensionner la fenêtre rechoisit la disposition.
-- Une nouvelle disposition commence par un round de maquettes (ui-designer) et une section
-  de la SPEC, puis s'implémente sans toucher aux modèles.
-- Piège des polices : en rendu logiciel, les glyphes embarqués sont pré-rendus aux tailles
-  écrites dans les `.slint`. Une échelle calculée à l'exécution sort de ces tailles. Il faut
-  soit déclarer à la compilation les tailles de chaque échelle prévue, soit laisser Slint lire
-  les polices installées (fonction `software-renderer-systemfonts`). Ce choix est à mesurer
-  sur carte.
+- The models (now playing, menus, queue, alarms, settings) do not know the screen size. Only
+  the Slint layouts do.
+- The SPEC tokens (target 88, body 28, clock 200…) are defined for the 4″ 720×720 screen.
+  They are multiplied by a scale computed at launch. Proposed: the scale comes from the
+  screen density (diagonal from the config), so a touch target keeps the same size under the
+  finger. Without a diagonal, it comes from the short side relative to 720. Slint works in
+  logical pixels with a window scale factor, which can serve as the mechanism.
+- The layout is chosen from the width/height ratio: square (the SPEC one), strip (to be
+  mocked up for enclosure B), and a fallback for other formats (centered square layout). On a
+  desktop, resizing the window picks the layout again.
+- A new layout starts with a round of mockups (ui-designer) and a SPEC section, then is
+  implemented without touching the models.
+- Font pitfall: with software rendering, the embedded glyphs are pre-rendered at the sizes
+  written in the `.slint` files. A scale computed at run time falls outside those sizes. Either
+  declare at compile time the sizes of each planned scale, or let Slint read the installed
+  fonts (`software-renderer-systemfonts` feature). This choice is to be measured on the board.
 
-## Modèle de fils (proposé)
+## Thread model (proposed)
 
-- Fil UI (boucle Slint) : rendu et événements, rien d'autre. L'état lui arrive par messages,
-  postés dans sa boucle.
-- Un runtime asynchrone pour le réseau : SlimProto, flux HTTP, Cometd, JSON-RPC, pochettes.
-- Un fil audio : décodage et écriture ALSA depuis un tampon. Il ne bloque jamais sur le
-  réseau ni sur l'UI ; sa priorité est à régler sur carte pour qu'un défilement ne fasse pas
-  craquer le son.
-- Pochettes : décodage, redimensionnement et flou sur un fil de travail, résultats en cache.
+- UI thread (Slint loop): rendering and events, nothing else. State reaches it by messages,
+  posted into its loop.
+- An async runtime for the network: SlimProto, HTTP stream, Cometd, JSON-RPC, cover art.
+- An audio thread: decoding and ALSA writes from a buffer. It never blocks on the network or
+  on the UI; its priority is to be tuned on the board so that scrolling does not make the
+  sound crackle.
+- Cover art: decoding, resizing and blur on a worker thread, results cached.
 
-## Questions héritées de l'ébauche
+## Questions inherited from the draft
 
-- **Réveil local.**
-  - Option A : tout dans l'appli. Un superviseur la relance, et elle rattrape un réveil
-    manqué au redémarrage.
-  - Option B : un démon séparé possède la RTC et la sonnerie. Il a alors besoin de sa propre
-    sortie audio, ou d'un partage avec l'appli.
+- **Local alarm.**
+  - Option A: everything in the app. A supervisor restarts it, and it catches up a missed
+    alarm at reboot.
+  - Option B: a separate daemon owns the RTC and the alarm sound. It then needs its own audio
+    output, or a share with the app.
 
-  Avec le lecteur intégré, l'option A coûte moins cher ; l'option B protège mieux le réveil
-  contre un plantage de l'UI. Voir [reveil.md](reveil.md).
-- **Égalisation.**
-  - Dans le lecteur : des filtres en cascade et un limiteur, avec la même config sur toutes les
-    machines. Pas de loopback ALSA ni de processus en plus.
-  - Par CamillaDSP derrière le lecteur : éprouvé, mais un processus de plus et un loopback
-    sur un cœur unique.
+  With the built-in player, option A costs less; option B protects the alarm better against a
+  UI crash. See [alarm.md](alarm.md).
+- **Equalization.**
+  - In the player: cascaded filters and a limiter, with the same config on all machines. No
+    ALSA loopback and no extra process.
+  - Through CamillaDSP behind the player: proven, but one more process and a loopback on a
+    single core.
 
-  Proposé : dans le lecteur.
+  Proposed: in the player.
 
-## Tests et CI (D-18)
+## Tests and CI (D-18)
 
-| Niveau | Contenu | Où |
+| Level | Contents | Where |
 |---|---|---|
-| Unitaires | protocoles, machines à états, config, logique de réveil, calcul d'échelle | CI |
-| Adaptateurs | sysfs simulé dans un dossier temporaire, sources d'entrée et sortie audio remplacées par des faux | CI |
-| Intégration | LMS en conteneur. Le lecteur joue des fichiers générés vers une sortie fichier, et la sortie se compare à une référence ; synchro avec un squeezelite de référence ; le contrôleur suit l'état | CI |
-| UI | captures rendues sans écran à plusieurs tailles : 720×720 comparée à la référence, 480×480 et 1080×1080 sans débordement, 1280×400 et 800×480 sans plantage | CI |
-| Carte | protocoles exécutés par l'humain | hors CI |
+| Unit | protocols, state machines, config, alarm logic, scale computation | CI |
+| Adapters | simulated sysfs in a temporary folder, input sources and audio output replaced by fakes | CI |
+| Integration | LMS in a container. The player plays generated files to a file output, and the output is compared with a reference; sync with a reference squeezelite; the controller follows the state | CI |
+| UI | screenshots rendered headless at several sizes: 720×720 compared with the reference, 480×480 and 1080×1080 without overflow, 1280×400 and 800×480 without crashing | CI |
+| Board | protocols run by the human | outside CI |
 
-- Couverture mesurée sur tout le workspace, avec un seuil bloquant (proposé : 90 % des
-  lignes, puis jamais en baisse). Les exclusions sont listées une par une, avec leur raison.
-- Mutants sur les crates de logique : `slimproto`, état du lecteur, `lms-client`,
-  `melosik-alarm`.
-- Builds croisés en CI : x86_64, aarch64 et armv7 hard-float. L'image Buildroot reste hors de
-  la CI au début, car elle est trop lourde.
-- Licences et avis de sécurité des dépendances vérifiés en CI ; les licences doivent rester
-  compatibles avec la GPL-3.0-or-later du projet (D-21).
-- La CI distante n'appelle que `bin/` : un vert local vaut un vert en CI.
+- Coverage measured over the whole workspace, with a blocking threshold (proposed: 90% of
+  lines, then never decreasing). Exclusions are listed one by one, with their reason.
+- Mutants on the logic crates: `slimproto`, player state, `lms-client`, `melosik-alarm`.
+- Cross builds in CI: x86_64, aarch64 and armv7 hard-float. The Buildroot image stays out of
+  CI at first, because it is too heavy.
+- Dependency licenses and security advisories checked in CI; the licenses must stay
+  compatible with the project's GPL-3.0-or-later (D-21).
+- Remote CI only calls `bin/`: a local green equals a green in CI.
 
-## Chaîne de compilation
+## Toolchain
 
-- Rust stable épinglé, dans une image de conteneur : rien ne s'installe sur l'hôte.
-- Les builds croisés de la CI utilisent les cibles Rust standard.
-- Pour l'image de la carte, Buildroot compile l'appli avec sa propre chaîne. La chaîne du SDK
-  RV1106 serait en uClibc, une cible Rust de niveau 3. Il faut le vérifier, et proposer une
-  chaîne glibc ou musl construite par Buildroot (SQ-2, SQ-4).
+- Stable Rust, pinned, in a container image: nothing is installed on the host.
+- The CI cross builds use the standard Rust targets.
+- For the board image, Buildroot builds the app with its own toolchain. The RV1106 SDK
+  toolchain would be uClibc, a tier 3 Rust target. This must be checked, and a glibc or musl
+  toolchain built by Buildroot proposed (SQ-2, SQ-4).
 
-## À trancher dans SQ-1
+## To be decided in SQ-1
 
-1. Crates, noms et arborescence de `src/`.
-2. Réveil local : option A ou B, et l'IPC si B.
-3. Égalisation : dans le lecteur ou par CamillaDSP.
-4. Runtime asynchrone, fils et priorité du fil audio.
-5. Config : schéma, emplacements, options de lancement, compatibilité avec squeezelite.
-6. Échelle de l'UI, choix de la disposition, stratégie des polices.
-7. Seuil de couverture, exclusions, outils de couverture, de mutants et de licences.
-8. Bibliothèques à évaluer : décodage, ALSA, HTTP, evdev, GPIO. Pour chacune : licence,
-   maturité, support armv7, codecs couverts.
+1. Crates, names and layout of `src/`.
+2. Local alarm: option A or B, and the IPC if B.
+3. Equalization: in the player or through CamillaDSP.
+4. Async runtime, threads and audio thread priority.
+5. Config: schema, locations, command-line options, compatibility with squeezelite.
+6. UI scale, layout choice, font strategy.
+7. Coverage threshold, exclusions, coverage, mutant and license tools.
+8. Libraries to evaluate: decoding, ALSA, HTTP, evdev, GPIO. For each: license, maturity,
+   armv7 support, codecs covered.

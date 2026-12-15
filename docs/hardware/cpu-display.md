@@ -1,0 +1,109 @@
+# Compute board and screen
+
+## Choice
+
+Linux on Rockchip Cortex-A7, UI in Slint. Prototype: Luckfox Pico Ultra W (RV1106G3), already
+in hand. Likely target: Luckfox Lyra Ultra W (RK3506B). Fallback: an RK3566 module with a GPU
+if smoothness is lacking.
+
+- Upstream squeezelite runs as is under Linux: all codecs, synchronized playback, gapless,
+  no porting.
+- RV1106 and RK3506 embed their DDR3 (256 or 512 MB): they escape the memory price increase
+  that hit the Raspberry Pi.
+- Neither has a 3D GPU. The UI is rendered by the CPU, hence a plain interface and a
+  measurement on the board before committing (see [../software/ui.md](../software/ui.md)).
+- Both Luckfox Ultra boards have the same form factor, 8 GB of eMMC, 100 Mb Ethernet and an
+  optional 5 V PoE module: the enclosure does not change from one to the other.
+
+## Comparison
+
+Taken from the concept page. Boot time, power draw and smoothness are estimates: no public
+Slint benchmark exists on these chips.
+
+| | ESP32-P4 | RV1106G3 (Pico Ultra W) | RK3506B (Lyra Ultra W) | RK3566 |
+|---|---|---|---|---|
+| CPU | 2 RISC-V cores 400 MHz | 1 A7 core 1.2 GHz | 3 A7 cores 1.2 GHz | 4 A55 cores 1.6 GHz |
+| RAM | 32 MB PSRAM | 256 MB integrated | 512 MB | 1 to 8 GB LPDDR4 |
+| UI rendering | software, limited by the PSRAM | software, shared with audio | software, one dedicated core | Mali-G52 GPU |
+| Screen | DSI | parallel RGB | 2-lane DSI, up to 1280×800 | DSI |
+| LMS player | squeezelite-esp32 to be ported | upstream squeezelite | upstream squeezelite | upstream squeezelite |
+| Network | 100 Mb, Wi-Fi 6 via C6 | 100 Mb, Wi-Fi 6 2.4 GHz | 100 Mb, Wi-Fi 6 2.4 GHz | gigabit, Wi-Fi depends on board |
+| Boot (estimated) | 1 to 2 s | 2 to 5 s | 3 to 5 s | 4 to 7 s |
+| Idle power (estimated) | < 1 W | < 1 W | about 1 W | 1.5 to 2.5 W |
+| Kernel | ESP-IDF | Rockchip BSP 5.10 | Rockchip BSP 6.1 | mainline |
+| Status | ruled out | prototype | likely target | fallback |
+
+The ESP32-P4 is ruled out: Slint does software rendering there as LVGL does, and the
+bottleneck remains pushing 518,000 pixels per frame into PSRAM.
+
+The RV1106G3 is a good prototype and an uncertain target: its single core renders the UI and
+decodes audio at the same time, and it has no DSI output.
+
+## Luckfox Pico Ultra W (RV1106G3)
+
+Dimensions read off the Luckfox STEP model (`luckfox-pico-ultra_w.stp`, see
+[hw/vendor](../../hw/vendor/README.md)):
+
+| Item | Value |
+|---|---|
+| Board | 50 × 50 mm |
+| Total height | 18.2 mm: USB-A 14.15 and RJ45 13.4 above the circuit, 2.46 below |
+| Mounting | 4 holes Ø2.7, 45.1 mm spacing |
+| Rear edge | RJ45 and USB-A side by side |
+| Opposite edge | USB-C |
+| Screen | 40-pin FPC connector at 0.5 mm pitch (parallel RGB), along the left edge |
+| Wi-Fi | external antenna on an IPEX socket |
+| Pins | two 2 × 13 rows from the 3D model, pinout to be taken from the wiki |
+
+- Memory: 256 MB of DDR3 in the chip, 8 GB of eMMC.
+- Network: 100 Mb Ethernet, Wi-Fi 6 on 2.4 GHz only, Bluetooth 5.2.
+- Kernel: Rockchip BSP 5.10 from the Luckfox SDK.
+- Audio: the I2S0 bus comes out on pins 64 to 71, where a user has already connected a
+  MAX98357. **To be checked**: that these pins stay free once the RGB screen is wired. Otherwise,
+  fall back to a USB DAC.
+- 2.4 GHz Wi-Fi only: enough for FLAC, to be validated in a crowded radio environment.
+
+## Luckfox Lyra Ultra W (RK3506B)
+
+- Same form factor as the Pico Ultra W. The exact position of each connector is to be compared
+  on its 3D model (`Luckfox-Lyra-docs` repository) before fixing the drawer's back plate.
+- 3 A7 cores at 1.2 GHz, 512 MB, BSP 6.1 kernel.
+- **Display output in DSI only** (2 lanes, up to 1280×800): it cannot drive the
+  LF40-720720-ARK, which is RGB. Moving to the Lyra requires a 720×720 DSI screen, to be found.
+- I2S documented on the Luckfox wiki (Lyra pinout I2S page).
+
+## RK3566 fallback
+
+Module with a Mali-G52 GPU: the same Slint UI switches to GPU rendering. To be taken if the
+Pico Ultra benchmark gives less than about 40 fps on a full-screen swipe. Candidate cited:
+Luckfox Core3566 (not studied).
+
+## Luckfox LF40-720720-ARK screen
+
+| Item | Value | Source |
+|---|---|---|
+| Panel | 4″ IPS 720×720, capacitive touch | Luckfox |
+| Touch | GT911, I2C | Luckfox |
+| Interface | parallel RGB, 40-pin 0.5 mm FPC | Luckfox |
+| Glass | 84 × 84 mm | Luckfox drawing |
+| Active area | 71.93 × 71.93 mm | Luckfox drawing |
+| Ribbon | leaves the bottom edge, 15 mm below the glass | Luckfox drawing |
+| Adapter board | 35 × 21 mm | Luckfox drawing |
+| Mounting | no holes: the screen is wedged into the front panel | Luckfox drawing |
+| Thickness | **not published**, taken as 6 mm in plan.py | to be measured |
+| Price | $29.99 | Waveshare, Dec 2026 |
+
+The ribbon runs back behind the screen to the Luckfox: plan on a 150 mm 40-pin ribbon
+(length to be confirmed on receipt, see [enclosure-a.md](enclosure-a.md)).
+
+## Sources
+
+- Luckfox Pico Ultra wiki: https://wiki.luckfox.com/Luckfox-Pico-Ultra/ (RGB-Screen and Audio
+  pages); device tree: https://wiki.luckfox.com/Luckfox-Pico-RV1106/SDK/Device-Tree/
+- Lyra wiki, I2S: https://wiki.luckfox.com/Luckfox-Lyra/Buildroot/Lyra-pinout/I2S/
+- Screen: https://www.luckfox.com/Displays/LCD-Panel/LF40-720720-ARK and
+  https://www.waveshare.com/lf40-720720-ark.htm
+- Boards: https://www.waveshare.com/luckfox-pico-ultra.htm,
+  https://www.waveshare.com/luckfox-lyra-ultra.htm
+- PoE module: https://wiki.luckfox.com/Luckfox-PoE-Module
+- 3D models: [hw/vendor/README.md](../../hw/vendor/README.md)

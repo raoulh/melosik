@@ -13,90 +13,89 @@ mutation: false
 status: todo
 ---
 
-# SQ-5 — Audio : I2S0, pilote de l'ampli, ALSA
+# SQ-5 — Audio: I2S0, amplifier driver, ALSA
 
-## Contexte
-Le Luckfox envoie à l'ampli l'I2S et la commande I2C. L'ampli est alimenté par la sortie
-batterie du module UPS, entre 9 et 12,6 V.
+## Context
+The Luckfox sends I2S and I2C control to the amplifier. The amplifier is powered from the
+battery output of the UPS module, between 9 and 12.6 V.
 
-L'ampli est choisi dans SQ-13 parmi trois cartes :
+The amplifier is chosen in SQ-13 among three boards:
 
-- HiFiBerry Amp4 : puce TAS5756M, pilote pcm512x du HiFiBerry DAC+ ;
-- Innomaker AMP Pro : puce MA12070P, pilote ma120x0p présent seulement dans le noyau
-  Raspberry Pi, donc à porter, et 48 kHz au plus ;
-- Louder Raspberry HAT : puce TAS5805M, pilote tas5805m dans le noyau principal depuis 2022,
-  donc absent du noyau 5.10 du SDK, à rétroporter.
+- HiFiBerry Amp4: TAS5756M chip, pcm512x driver of the HiFiBerry DAC+;
+- Innomaker AMP Pro: MA12070P chip, ma120x0p driver found only in the Raspberry Pi kernel,
+  so it must be ported, and 48 kHz at most;
+- Louder Raspberry HAT: TAS5805M chip, tas5805m driver in the mainline kernel since 2022,
+  so absent from the SDK's 5.10 kernel, and to be backported.
 
-Le bus I2S0 de la Pico Ultra W sort sur les broches 64 à 71. SQ-4 a relevé s'il reste libre
-quand l'écran RGB est câblé.
+The I2S0 bus of the Pico Ultra W comes out on pins 64 to 71. SQ-4 read off whether it stays
+free when the RGB screen is wired.
 
-Le lecteur LMS est l'appli elle-même (D-17) : il n'y a pas de squeezelite dans l'image. Cette
-tâche livre une carte son ALSA qui marche, et dit à l'appli, par la config de la carte, quel
-périphérique et quels contrôles utiliser (D-15).
+The LMS player is the app itself (D-17): there is no squeezelite in the image. This task
+delivers a working ALSA sound card, and tells the app, through the board config, which
+device and which controls to use (D-15).
 
-## Contrat
-- Câblage : `../hardware/audio.md`. Il ne passe que l'I2S, l'I2C, le 3,3 V et la masse ;
-  l'ampli est alimenté sur son bornier.
-- Chaîne logicielle, ALSA et volume : `../software/audio.md`.
-- Clés de la config de la carte (section audio) : `../software/architecture.md`, section
-  « Configuration du matériel », telle que fixée par SQ-1 et SQ-22.
-- Rails d'alimentation : `../hardware/alimentation.md`.
+## Contract
+- Wiring: `../hardware/audio.md`. It carries only I2S, I2C, 3.3 V and ground; the amplifier
+  is powered on its terminal block.
+- Software chain, ALSA and volume: `../software/audio.md`.
+- Board config keys (audio section): `../software/architecture.md`, section
+  "Hardware configuration", as fixed by SQ-1 and SQ-22.
+- Power rails: `../hardware/power.md`.
 
-## Travail attendu
-1. Dans le DT, activer I2S0, horloges fournies par le RV1106. Déclarer une carte son avec le
-   codec de l'ampli choisi, à l'adresse I2C relevée sur la fiche du fabricant.
-2. Pilote :
-   - Amp4 : activer pcm512x dans le noyau du SDK ;
-   - AMP Pro : porter ma120x0p du noyau Raspberry Pi vers le 5.10 du SDK, en patch versionné
-     dans l'arbre externe, licence GPL conservée ;
-   - Louder : rétroporter tas5805m de la même façon.
-3. Configurer ALSA : nom stable de la carte, et contrôle de volume matériel exposé. Si la
-   carte plafonne à 48 kHz, le noter : le rééchantillonnage se fait dans le lecteur (SQ-21).
-4. Compléter la config de la carte dans `/etc/melosik/` : nom du périphérique ALSA,
-   contrôle de volume matériel s'il existe, fréquences acceptées, ligne de sourdine de l'ampli
-   s'il y en a une.
-5. Éviter les claquements au démarrage et à l'arrêt, en pilotant la sourdine de l'ampli si la
-   carte le permet. Décrire ce que l'appli doit faire entre deux morceaux.
+## Work
+1. In the DT, enable I2S0, with clocks provided by the RV1106. Declare a sound card with the
+   codec of the chosen amplifier, at the I2C address read off from the manufacturer's
+   datasheet.
+2. Driver:
+   - Amp4: enable pcm512x in the SDK kernel;
+   - AMP Pro: port ma120x0p from the Raspberry Pi kernel to the SDK's 5.10, as a versioned
+     patch in the external tree, GPL license kept;
+   - Louder: backport tas5805m the same way.
+3. Configure ALSA: stable card name, and exposed hardware volume control. If the card is
+   limited to 48 kHz, note it: resampling is done in the player (SQ-21).
+4. Complete the board config in `/etc/melosik/`: ALSA device name, hardware volume control if
+   there is one, accepted sample rates, the amplifier's mute line if there is one.
+5. Avoid pops at start and stop, by driving the amplifier's mute if the board allows it.
+   Describe what the app must do between two tracks.
 
-## Hors périmètre
-- Le lecteur LMS (SQ-20, SQ-21) et l'égalisation (SQ-18).
-- Entrées physiques, capteur de lumière, jauge et RTC : SQ-17, déjà mergée (même DT de carte).
-- Le DSP intégré de l'ampli.
-- La sonnerie du réveil local (SQ-8).
+## Out of scope
+- The LMS player (SQ-20, SQ-21) and equalization (SQ-18).
+- Physical inputs, light sensor, battery gauge and RTC: SQ-17, already merged (same board DT).
+- The amplifier's built-in DSP.
+- The local alarm sound (SQ-8).
 - AirPlay, Spotify Connect, Bluetooth.
 
-## Critères de fin
-- `bin/build` produit l'image avec le pilote. Le DT compile, et le patch du pilote compile
-  s'il y en a un.
-- Contrôles sur l'hôte : la configuration ALSA est présente dans le rootfs, et la config de la
-  carte nomme la sortie audio et passe la validation de l'appli.
-- Validation sur carte, par l'humain (état « en attente » au board). Le protocole, écrit dans la PR,
-  vérifie :
-  - `aplay -l` liste la carte, et `speaker-test` joue sur les deux canaux ;
-  - un FLAC 44,1 kHz puis 48 kHz, décodé en WAV sur l'hôte et joué par `aplay` pendant
-    30 minutes, passe sans craquement ;
-  - le contrôle de volume matériel agit (`amixer`) ;
-  - aucun claquement au démarrage ni à l'arrêt ;
-  - l'I2S fonctionne écran RGB allumé ;
-  - sous alimentation de laboratoire à 9,0 V puis 12,6 V, au volume maximal pendant
-    5 minutes, l'ampli ne se coupe pas. C'est la question « L'Amp4 sous 12 V » de la page
-    concept.
-- La PR contient aussi un second protocole, à exécuter quand SQ-20 sera mergée : l'appli
-  apparaît comme lecteur dans LMS, lit un album, et le volume réglé dans LMS agit.
+## Done criteria
+- `bin/build` produces the image with the driver. The DT compiles, and the driver patch
+  compiles if there is one.
+- Checks on the host: the ALSA configuration is present in the rootfs, and the board config
+  names the audio output and passes the app's validation.
+- On-board validation, by the human (state "waiting" on the board). The protocol, written in
+  the PR, checks:
+  - `aplay -l` lists the card, and `speaker-test` plays on both channels;
+  - a 44.1 kHz then 48 kHz FLAC, decoded to WAV on the host and played by `aplay` for
+    30 minutes, goes through without crackle;
+  - the hardware volume control works (`amixer`);
+  - no pop at start or stop;
+  - I2S works with the RGB screen on;
+  - on a lab power supply at 9.0 V then 12.6 V, at maximum volume for 5 minutes, the
+    amplifier does not shut down. This is the question "L'Amp4 sous 12 V" of the concept
+    page.
+- The PR also contains a second protocol, to run once SQ-20 is merged: the app shows up as a
+  player in LMS, plays an album, and the volume set in LMS takes effect.
 
-## Tests attendus
-- Contrôle du DTB compilé : décompilé avec dtc, il contient les nœuds attendus (I2S0, codec,
-  carte son).
-- Présence de la configuration ALSA dans l'arbre du rootfs, et validation de la config de la
-  carte.
-- Commande : `bin/test .wt/SQ-5-melosik`.
+## Expected tests
+- Check of the compiled DTB: decompiled with dtc, it contains the expected nodes (I2S0, codec,
+  sound card).
+- Presence of the ALSA configuration in the rootfs tree, and validation of the board config.
+- Command: `bin/test .wt/SQ-5-melosik`.
 
-## Références
-- `../hardware/audio.md`, `../hardware/alimentation.md`, `../software/audio.md`,
+## References
+- `../hardware/audio.md`, `../hardware/power.md`, `../software/audio.md`,
   `../software/architecture.md`
-- Audio de la Pico Ultra : https://wiki.luckfox.com/Luckfox-Pico-Ultra/Audio/
-- HiFiBerry Amp4 : https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/
-- Innomaker AMP Pro : https://github.com/INNO-MAKER/AMP-Hat-For-Raspberry-Pi
-- Overlays Raspberry Pi (merus-amp) :
+- Pico Ultra audio: https://wiki.luckfox.com/Luckfox-Pico-Ultra/Audio/
+- HiFiBerry Amp4: https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/
+- Innomaker AMP Pro: https://github.com/INNO-MAKER/AMP-Hat-For-Raspberry-Pi
+- Raspberry Pi overlays (merus-amp):
   https://github.com/raspberrypi/linux/blob/rpi-6.12.y/arch/arm/boot/dts/overlays/README
-- Louder Raspberry HAT : https://www.tindie.com/products/sonocotta/louder-raspberry-pi-hat
+- Louder Raspberry HAT: https://www.tindie.com/products/sonocotta/louder-raspberry-pi-hat

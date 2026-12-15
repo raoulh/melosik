@@ -1,36 +1,37 @@
 # Merge
 
-## Conditions (toutes)
-1. Review close : APPROVE de chaque relecteur demandé par la fiche, ou points bloquants corrigés
-   et revus.
-2. `bin/verify` vert sur le **SHA final** (après le dernier rebase). Un rebase qui change le
-   SHA impose un nouveau verify.
-3. Tâche qui touche la carte : protocole d'essai exécuté par l'humain et résultat conforme,
-   ou accord écrit de l'humain pour merger avant l'essai.
-4. Plus tard, avec un dépôt distant : CI verte (`rtk proxy gh pr checks <n>`) et `mergeable`.
+## Conditions (all)
+1. Review closed: APPROVE from every reviewer requested by the task file, or blocking points
+   fixed and reviewed.
+2. `bin/verify` green on the **final SHA** (after the last rebase). A rebase that changes the
+   SHA requires a new verify.
+3. Task that touches the board: test protocol run by the human with a conforming result, or
+   written approval from the human to merge before the test.
+4. With pull requests on GitHub (after SQ-23): CI green (`rtk proxy gh pr checks <n>`) and `mergeable`.
 
 ## Modes
-| Cas | Mode | Qui |
+| Case | Mode | Who |
 |---|---|---|
-| sans dépôt distant (actuel) | rebase sur `main` + `git merge --ff-only` | agent merger, puis l'orchestrateur vérifie |
-| avec dépôt distant | `gh pr merge <n> --squash --delete-branch` | l'orchestrateur, en commande seule, après accord de l'humain pour le push |
+| local branches, no PR (current, until SQ-23) | rebase on `main` + `git merge --ff-only` | merger agent, then the orchestrator checks |
+| pull requests on GitHub (after SQ-23) | `gh pr merge <n> --squash --delete-branch` | the orchestrator, as a single command, after the human's approval for the push |
 
-Avec plusieurs branches prêtes, chacune est rebasée juste avant son merge. **Jamais de branche
-partant d'une autre branche non mergée** : une tâche démarre après le merge de ses dépendances.
+With several branches ready, each is rebased right before its merge. **Never a branch
+starting from another unmerged branch**: a task starts after the merge of its dependencies.
 
-## Conflits connus
-- `docs/concept/index.html`, blocs `<!-- plan-a:… -->` : ne pas résoudre à la main. Garder la
-  version de `main`, puis relancer `python3 hw/boitier-a/plan.py` sur la branche rebasée et
-  commiter le résultat.
-- `docs/BOARD.md`, `docs/REPRISE.md`, `docs/DECISIONS.md` : écrits par l'orchestrateur seul ;
-  une branche de tâche n'y touche pas.
-- `docs/hardware/nomenclature.md` et le budget de la page : une seule tâche matérielle à la
-  fois les modifie (dépendance dans le board).
-- Une fenêtre de merge à la fois : ne pas commiter sur `main` pendant qu'un merger rebase.
+## Known conflicts
+- `docs/concept/index.html`, `<!-- plan-a:… -->` blocks: do not resolve by hand. Keep the
+  version from `main`, then rerun `python3 hw/boitier-a/plan.py` on the rebased branch and
+  commit the result.
+- `docs/BOARD.md`, `docs/REPRISE.md`, `docs/DECISIONS.md`: written by the orchestrator alone;
+  a task branch does not touch them.
+- `docs/hardware/bom.md` and the budget of the page: only one hardware task at a time
+  modifies them (dependency in the board).
+- One merge window at a time: do not commit on `main` while a merger is rebasing.
 
-## Après le merge
-1. Vérifier que `main` contient le SHA attendu (`git log --oneline -1 main`).
-2. `git worktree remove .wt/<ID>-melosik`, puis `git worktree prune`, puis
-   suppression de la branche par le merger.
-3. Ligne du board retirée, fiche déplacée dans `docs/archive/tasks/`, une ligne dans
-   `docs/DECISIONS.md` si le merge a tranché quelque chose, `docs/REPRISE.md` à jour au jalon.
+## After the merge
+1. Check that `main` contains the expected SHA (`git log --oneline -1 main`).
+2. `git worktree remove .wt/<ID>-melosik`, then `git worktree prune`, then deletion of the
+   branch by the merger.
+3. Board line removed, task file moved to `docs/archive/tasks/`, a line in
+   `docs/DECISIONS.md` if the merge settled something, `docs/REPRISE.md` updated at the
+   milestone.

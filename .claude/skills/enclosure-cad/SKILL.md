@@ -1,85 +1,83 @@
 ---
 name: enclosure-cad
-description: Utiliser pour concevoir, modifier ou relire le boîtier imprimé de Melosik et ses plans (hw/, plan.py, CAO paramétrique, exports STEP/STL), pour intégrer une nouvelle pièce ou reporter une mesure, et pour vérifier jeux et imprimabilité.
+description: Use to design, modify or review the printed enclosure of Melosik and its drawings (hw/, plan.py, parametric CAD, STEP/STL exports), to integrate a new part or enter a measurement, and to check clearances and printability.
 ---
 
-# Boîtier imprimé : règles et pièges
+# Printed enclosure: rules and pitfalls
 
-Principe : l'agent n'a ni la pièce ni l'imprimante. Toute cote vient d'une source citée ; ce
-qui ne se prouve pas par le script ou la CAO part chez l'humain comme « à mesurer » ou « à
-imprimer en éprouvette ».
+Principle: the agent has neither the part nor the printer. Every dimension comes from a cited
+source. Anything the script or the CAD cannot prove goes to the human as "to be measured" or
+"to be printed as a test piece".
 
-## Repère et fichiers
+## Coordinate system and files
 
-- Repère en mm : X de gauche à droite vu de face, Y de l'avant vers l'arrière, Z vers le haut,
-  origine à l'arête basse de la façade, côté gauche. Façade inclinée de 9° : la face avant est
-  à Y = tan(9°) · Z. Ne pas changer de repère d'un fichier à l'autre.
-- `hw/boitier-a/plan.py` : constantes des pièces en tête (un dictionnaire par pièce), jeux,
-  planches SVG de `docs/concept/index.html`. Les blocs entre `<!-- plan-a:NOM:debut -->` et
-  `<!-- plan-a:NOM:fin -->` sont générés : on change le script, jamais la page.
-- `docs/hardware/*.md` : cotes, références et sources. Une cote change : script et doc dans le
-  même commit.
-- `hw/vendor/` : STEP et fiches des constructeurs, non versionnés ; leurs URL sont dans
+- Coordinates in mm: X from left to right seen from the front, Y from front to back, Z up,
+  origin at the bottom edge of the front panel, left side. Front panel tilted by 9°: the front
+  face is at Y = tan(9°) · Z. Do not change the coordinate system from one file to another.
+- `hw/boitier-a/plan.py`: part constants at the top (one dictionary per part), clearances,
+  SVG drawing sheets of `docs/concept/index.html`. The blocks between `<!-- plan-a:NAME:debut -->`
+  and `<!-- plan-a:NAME:fin -->` are generated: change the script, never the page.
+- `docs/hardware/*.md`: dimensions, references and sources. When a dimension changes, script
+  and doc change in the same commit.
+- `hw/vendor/`: manufacturers' STEP files and datasheets, not versioned; their URLs are in
   `hw/vendor/README.md`.
 
-## D'où vient une cote
+## Where a dimension comes from
 
-1. Fiche technique du constructeur (citer le document).
-2. Modèle STEP du constructeur (mesurer la boîte englobante ou la face utile, citer le
-   fichier).
-3. Mesure humaine sur pièce reçue (citer la date).
+1. Manufacturer datasheet (cite the document).
+2. Manufacturer STEP model (measure the bounding box or the useful face, cite the file).
+3. Human measurement on a received part (cite the date).
 
-Rien d'autre. Une photo de boutique, une annonce ou une « valeur courante » ne sont pas des
-sources : la cote est alors prise par excès, commentée `# à mesurer` dans le script et listée
-dans la section « À mesurer à réception » de `docs/hardware/boitier-a.md`. Les cotes encore
-ouvertes y sont déjà : épaisseur de l'écran, longueur de sa nappe, dessous du module UPS,
-jack et interrupteur, profondeur réelle du radiateur passif, AMP Pro, alésage du bouton.
+Nothing else. A shop photo, a listing or a "typical value" is not a source: the dimension is
+then taken on the safe side, commented `# to be measured` in the script and listed in the
+section "To be measured on receipt" of `docs/hardware/enclosure-a.md`.
+The dimensions still open are already there: screen thickness, length of its ribbon cable,
+underside of the UPS module, jack and switch, real depth of the passive radiator, AMP Pro,
+knob bore.
 
-## Jeux
+## Clearances
 
-- 1 mm au minimum entre deux pièces ; plan.py échoue en dessous. Un jeu calculé à 1,04 mm
-  (dessous du Luckfox) est valable sur le papier, pas à l'impression : le signaler.
-- Prendre la pièce à fond de course : radiateur passif à Xmax, barre snooze enfoncée.
-- Les câbles prennent de la place : nappe de l'écran (rayon de courbure), fils I2S le long de
-  la cloison, fiches et cosses. Les compter comme des pièces.
-- Après toute modification : `python3 hw/boitier-a/plan.py` puis
-  `python3 hw/boitier-a/plan.py --check` (ou `bin/test`), et relire la sortie des jeux.
+- 1 mm minimum between two parts; plan.py fails below that. A clearance computed at 1.04 mm
+  (underside of the Luckfox) is valid on paper, not in print: flag it.
+- Take the part at full travel: passive radiator at Xmax, snooze bar pressed.
+- Cables take room: screen ribbon cable (bend radius), I2S wires along the partition,
+  connectors and lugs. Count them as parts.
+- After any change: `python3 hw/boitier-a/plan.py` then
+  `python3 hw/boitier-a/plan.py --check` (or `bin/test`), and read the clearance output.
 
-## Imprimabilité
+## Printability
 
-- Matière PETG ou ASA, parois de 3 mm (choix de la page concept).
-- Chaque pièce tient sur un plateau de 256 × 256 mm ; une pièce plus grande se découpe avec
-  un assemblage vissé ou à tenons.
-- Porte-à-faux de 45° au plus sans support ; ponts courts. Orienter la pièce pour que la face
-  vue (façade, dessus) ne porte pas de supports.
-- Inserts M3 à chaud : diamètre et profondeur du trou selon la fiche de l'insert, une paroi
-  d'au moins 2 mm autour.
-- Les trous sortent plus petits à l'impression : majorer de 0,2 à 0,4 mm et le dire. Valeur
-  exacte à caler sur une éprouvette imprimée par l'humain.
-- Chambre acoustique étanche : joint EVA ou collage, pas de jour entre pièces ; seuls les fils
-  du haut-parleur la traversent, par un trou rebouché.
-- Pièces souples imprimées (languettes de la barre snooze, ressort lame) : épaisseur et
-  longueur à valider sur éprouvette ; prévoir un paramètre par pièce.
+- Material PETG or ASA, 3 mm walls (choice of the concept page).
+- Each part fits on a 256 × 256 mm bed; a larger part is split with a screwed or tenon joint.
+- Overhang of 45° at most without support; short bridges. Orient the part so the visible face
+  (front panel, top) carries no supports.
+- Heat-set M3 inserts: hole diameter and depth per the insert datasheet, a wall of at least
+  2 mm around.
+- Holes come out smaller in print: add 0.2 to 0.4 mm and say so. Exact value to be set on a
+  test piece printed by the human.
+- Sealed acoustic chamber: EVA gasket or glue, no gap between parts; only the speaker wires
+  go through it, by a hole that is then sealed.
+- Printed flexible parts (snooze bar tabs, leaf spring): thickness and length to be validated
+  on a test piece; provide one parameter per part.
 
-## CAO paramétrique
+## Parametric CAD
 
-Outil conseillé : CadQuery ou build123d (Python, export STEP et STL), dans un conteneur
-`-u $(id -u):$(id -g)`. **Rien n'est installé à ce jour** : la première tâche CAO crée
-l'image et l'entrée `bin/` correspondante, ou remonte `[outillage]`. Ne rien installer sur
-l'hôte.
+Recommended tool: CadQuery or build123d (Python, STEP and STL export), in a container
+`-u $(id -u):$(id -g)`. **Nothing is installed at this time**: the first CAD task creates the
+image and the matching `bin/` entry, or raises `[outillage]`. Install nothing on the host.
 
-- Les constantes de pièces viennent d'un seul endroit (celles de plan.py, ou un module
-  partagé que les deux importent) : jamais deux copies d'une même cote.
-- Exports générés dans `hw/cao/build/`, non versionnés sauf release ; un STL par pièce
-  imprimée, nommé `a-<piece>.stl` (`a-coque-avant`, `a-tiroir`, `a-fond-chambre`…).
-- Assemblage : les modèles STEP des constructeurs placés dans le repère, pour un contrôle
-  d'interférence.
+- Part constants come from a single place (those of plan.py, or a shared module that both
+  import): never two copies of one dimension.
+- Exports generated in `hw/cao/build/`, not versioned except at release; one STL per printed
+  part, named `a-<piece>.stl` (`a-coque-avant`, `a-tiroir`, `a-fond-chambre`…).
+- Assembly: the manufacturers' STEP models placed in the coordinate system, for an
+  interference check.
 
-## Ce que rend l'agent
+## What the agent delivers
 
-Dans le scratch de la tâche et dans la description de la PR :
+In the task scratch and in the PR description:
 
-- les captures des planches ou des vues CAO touchées (rendu headless) ;
-- la sortie des jeux, avant et après ;
-- la liste des cotes non vérifiées utilisées, avec la valeur prise ;
-- ce que l'humain doit mesurer ou imprimer en éprouvette, et ce qui en dépend.
+- screenshots of the drawing sheets or CAD views touched (headless render);
+- the clearance output, before and after;
+- the list of unverified dimensions used, with the value taken;
+- what the human must measure or print as a test piece, and what depends on it.

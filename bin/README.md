@@ -1,26 +1,26 @@
-# Contrat de bin/
+# bin/ contract
 
-| Commande | Contrat |
+| Command | Contract |
 |---|---|
-| `bin/build <worktree> [-jN]` | build de `src/` en conteneur ; log complet dans `scratch/logs/` ; à l'écran : erreurs filtrées (60 lignes max) et chemin du log ; code de sortie conservé (2 = build cassé, 3 = rien à faire en local) |
-| `bin/test <worktree> [test…]` | tous les tests, ou ceux nommés ; même affichage, plus le résumé |
-| `bin/verify <worktree>` | build et tests sur le SHA commité ; `scratch/verify/melosik-<sha>/summary.md` d'une page ; ne refait rien si ce SHA est déjà vérifié ; refuse un arbre avec des modifications non commitées |
+| `bin/build <worktree> [-jN]` | build of `src/` in a container; full log in `scratch/logs/`; on screen: filtered errors (60 lines max) and the log path; exit code preserved (2 = broken build, 3 = nothing to do locally) |
+| `bin/test <worktree> [test…]` | all tests, or the named ones; same display, plus the summary |
+| `bin/verify <worktree>` | build and tests on the committed SHA; one-page `scratch/verify/melosik-<sha>/summary.md`; does nothing if this SHA is already verified; refuses a tree with uncommitted changes |
 
-Codes de sortie : 0 ok, 1 tests en échec, 2 build cassé ou usage, 3 rien à faire en local.
+Exit codes: 0 ok, 1 failing tests, 2 broken build or usage, 3 nothing to do locally.
 
-## Tests actuels (`bin/lib/tests.sh`)
+## Current tests (`bin/lib/tests.sh`)
 
-| Test | Vérifie |
+| Test | Checks |
 |---|---|
-| `hw_plan` | `hw/boitier-a/plan.py --check` : jeux du boîtier A ≥ 1 mm, planches de la page à jour |
-| `docs_links` | liens relatifs des `.md` de la racine, `docs/`, `hw/`, `src/`, `bin/` (sauf archives) |
-| `docs_html` | balises ouvrantes et fermantes de `docs/concept/index.html` |
+| `hw_plan` | `hw/boitier-a/plan.py --check`: enclosure A clearances ≥ 1 mm, drawing sheets of the page up to date |
+| `docs_links` | relative links of the `.md` files in the root, `docs/`, `hw/`, `src/`, `bin/` (except archives) |
+| `docs_html` | opening and closing tags of `docs/concept/index.html` |
 
-## À venir
+## To come
 
-- `src/build.sh` et ses tests, avec la chaîne de build du SDK Luckfox en conteneur (SQ-2).
-  `bin/build` l'appelle dès qu'il existe.
-- Mutants (`docs/tasks/<ID>.mut.json`) : runner à ajouter avec le premier code testable.
+- `src/build.sh` and its tests, with the Luckfox SDK build toolchain in a container (SQ-2).
+  `bin/build` calls it as soon as it exists.
+- Mutants (`docs/tasks/<ID>.mut.json`): runner to add with the first testable code.
 
-Conteneurs : `-u $(id -u):$(id -g)`, HOME et caches partagés dans `scratch/cache/`, label
-`melosik.task=<worktree>`. Nettoyage par label, jamais par image.
+Containers: `-u $(id -u):$(id -g)`, HOME and caches shared in `scratch/cache/`, label
+`melosik.task=<worktree>`. Cleanup by label, never by image.

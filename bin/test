@@ -14,12 +14,12 @@ else
     tests=("$@")
 fi
 for t in "${tests[@]}"; do
-    declare -F "t_$t" >/dev/null || die "test inconnu : $t (connus : $SQ_TESTS)"
+    declare -F "t_$t" >/dev/null || die "unknown test: $t (known: $SQ_TESTS)"
 done
 
 failed=0
 for t in "${tests[@]}"; do
     run_step "$t" "$(sq_log "$WT" "$t")" "t_$t" "$WT" || failed=$((failed + 1))
 done
-echo "tests : $((${#tests[@]} - failed))/${#tests[@]} ok"
+echo "tests: $((${#tests[@]} - failed))/${#tests[@]} ok"
 [ $failed -eq 0 ] || exit 1

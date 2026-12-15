@@ -1,0 +1,2 @@
+# Same exclusions as coverage-exclude.txt, with the same reasons.
+exclude_globs = ["crates/melosik/src/main.rs"]

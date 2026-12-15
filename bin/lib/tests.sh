@@ -1,8 +1,36 @@
 # shellcheck shell=bash
 # Test registry for bin/test: one t_<name> function per test, run with the worktree as $1.
+# shellcheck source=rust.sh
+. "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_licenses bin_contract"
 
 t_hw_plan()    { python3 -I "$1/hw/boitier-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
 t_docs_html()  { python3 -I "$SQ_LIB/check_html.py" "$1/docs/concept/index.html"; }
+
+t_rust_fmt()  { sq_rust "$1" cargo fmt --all --check; }
+t_rust_lint() { sq_rust "$1" cargo clippy --workspace --all-targets --locked -- -D warnings; }
+
+# Tests run once under instrumentation; both reports reuse the profile data. The clean drops
+# the profiles and objects of earlier runs (a moved file would be counted twice), not the deps.
+t_rust_test() {
+    local wt=$1 name re json rc
+    name=$(basename "$wt")
+    re=$(sq_coverage_exclude "$wt")
+    json=$SCRATCH/cache/target/$name/coverage.json
+    rm -f "$json"
+    sq_rust "$wt" cargo llvm-cov clean --workspace || return 1
+    sq_rust "$wt" cargo llvm-cov --no-report --workspace --locked || return 1
+    sq_rust "$wt" cargo llvm-cov report ${re:+--ignore-filename-regex "$re"} --show-missing-lines || return 1
+    sq_rust "$wt" cargo llvm-cov report ${re:+--ignore-filename-regex "$re"} --json --summary-only \
+        --output-path "/cache/target/$name/coverage.json" --fail-under-lines "$SQ_COVERAGE_MIN"
+    rc=$?
+    [ -f "$json" ] && python3 -I "$SQ_LIB/coverage_summary.py" "$json" "$SQ_COVERAGE_MIN"
+    [ $rc -eq 0 ] || { echo "FAILED: coverage below ${SQ_COVERAGE_MIN}% of lines (rc=$rc)"; return 1; }
+}
+
+# Advisories need the network and change without any commit: bin/verify checks them.
+t_rust_licenses() { sq_rust "$1" cargo deny --locked check licenses bans sources; }
+
+t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }

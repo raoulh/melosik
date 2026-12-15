@@ -5,7 +5,8 @@
 |---|---|---|
 | `bin/build <worktree> [-jN]` | agents | build, filtered errors, full log in `scratch/logs/` |
 | `bin/test <worktree> [test…]` | agents | tests (all, or the named ones) |
-| `bin/verify <worktree>` | orchestrator, in the background | build + tests (+ mutants when the runner exists); `scratch/verify/melosik-<sha>/summary.md`; nothing is redone if the SHA is already verified |
+| `bin/fmt <worktree>` | agents | formats `src/app` in place |
+| `bin/verify <worktree>` | orchestrator, in the background | build + tests + advisories (+ mutants if `mutation: true`); `scratch/verify/melosik-<sha>/summary.md`; nothing is redone if the SHA is already verified |
 
 A subagent runs bin/build and bin/test in the foreground, in a single call (timeout up to
 600000). A build that exceeds the tool timeout is not relaunched: `STATUS: waiting` with the
@@ -15,7 +16,8 @@ container name.
 | Part | Environment |
 |---|---|
 | `hw/`, doc checks | host `python3`, standard library only |
-| `src/` (application, system) | Luckfox SDK container, to be created by SQ-2 |
+| `src/app/` (application) | Rust container built from `src/container/Dockerfile` (SQ-2): pinned Rust, cross linkers for aarch64 and armv7 hard-float, coverage, mutant and license tools |
+| `src/system/` (Buildroot, kernel) | Luckfox SDK container, to be created by SQ-4 |
 | CAD, acoustic simulation | container, to be created by the task that needs it |
 | Test LMS | container, to be created by SQ-6 |
 
@@ -23,8 +25,13 @@ Nothing is installed on the host without the human. Exception: `python3` and `sh
 already present.
 
 ## Parallelism
-Host: 64 cores, 62 GB of RAM. `-j16` by default; at most two Buildroot or SDK builds at the
-same time (each takes several GB of disk and RAM). No wall-clock measurement is valid under
+Host: 64 cores, 62 GB of RAM. `-j16` by default (`SQ_JOBS`, or `bin/build <wt> -jN`): four
+heavy builds at the same time fill the cores, so at most four Rust builds or verifies run
+together, and at most two Buildroot or SDK builds (each takes several GB of disk and RAM).
+The Rust image is built once per Dockerfile version, under a lock, and shared; each worktree
+has its own Cargo target dir in `scratch/cache/target/<worktree>/`, so a second build without
+change compiles nothing. A verify with mutants runs four mutant workers of `-j16` each: count
+it as four builds. No wall-clock measurement is valid under
 load: count events (rendered frames, samples) rather than milliseconds when a test measures
 performance on the host.
 

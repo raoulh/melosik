@@ -4,6 +4,10 @@
 # A SHA already verified is not run again: its summary and exit code are returned.
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
+# shellcheck source=lib/rust.sh
+. "$SQ_LIB/rust.sh"
+# shellcheck source=lib/mutants.sh
+. "$SQ_LIB/mutants.sh"
 WT=$(sq_worktree "${1:-}")
 SHA=$(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null) || die "not a git repository: $WT"
 # Uncommitted changes would be verified under a SHA that does not contain them.
@@ -25,9 +29,54 @@ brc=$?
 "$SQ_BIN/test" "$WT" >"$OUT/test.txt" 2>&1
 trc=$?
 
+# summary: lines of a step output, without their prefix.
+summary_of() { sed -n 's/^summary: //p' "$1" | paste -s -d ';' | sed 's/;/; /g'; }
+
 case $brc in 0) b="ok" ;; 3) b="nothing to build" ;; *) b="FAILED (rc=$brc)" ;; esac
 [ $trc -eq 0 ] && t="ok" || t="FAILED (rc=$trc)"
-if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2; elif [ $trc -ne 0 ]; then rc=1; else rc=0; fi
+bins=$(grep -E 'release/melosik:|float arguments' "$OUT/build.txt" |
+    sed -E 's#^ *.*/([^/]+)/release/melosik: +#\1: #; s/^ +//; s/, (BuildID|interpreter).*//' |
+    paste -s -d ';' | sed 's/;/; /g')
+
+if [ -f "$WT/src/app/Cargo.toml" ]; then
+    cov=$(grep -m1 -o -E 'coverage [0-9.]+% of lines.*' "$OUT/test.txt")
+    grep -q '^FAILED rust_test' "$OUT/test.txt" && cov="FAILED: ${cov:-not measured}"
+    run_step advisories "$OUT/advisories.log" sq_rust "$WT" cargo deny --locked check advisories \
+        >/dev/null
+    arc=$?
+    [ $arc -eq 0 ] && adv="ok" || adv="FAILED (rc=$arc), log: $OUT/advisories.log"
+else
+    cov="nothing to measure: no src/app"
+    adv="nothing to check: no src/app"
+    arc=0
+fi
+
+mrc=0
+task=$(sq_task_id "$WT")
+case $(sq_task_mutation "$WT") in
+    true)
+        sq_mutants_json "$WT" >"$OUT/mutants.txt" 2>&1
+        mrc=$?
+        mut="$(summary_of "$OUT/mutants.txt") (log: $OUT/mutants.txt)"
+        [ $mrc -eq 0 ] || mut="FAILED: $mut"
+        # Survivors here are not blocking by themselves: the review judges them (review.md).
+        sq_mutants_diff "$WT" >"$OUT/cargo-mutants.txt" 2>&1
+        cm=$(grep -E 'mutants tested|^summary:' "$OUT/cargo-mutants.txt" | sed 's/^summary: //' |
+            paste -s -d ';' | sed 's/;/; /g')
+        ;;
+    false)
+        mut="not required (mutation: false in docs/tasks/$task.md)"
+        cm="not run (mutation: false)"
+        ;;
+    *)
+        mut="not run: no mutation flag in docs/tasks/$task.md"
+        cm="not run"
+        ;;
+esac
+
+if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2
+elif [ $trc -ne 0 ] || [ $arc -ne 0 ] || [ $mrc -ne 0 ]; then rc=1
+else rc=0; fi
 [ $rc -eq 0 ] && verdict="GREEN" || verdict="RED"
 
 {
@@ -38,8 +87,12 @@ if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2; elif [ $trc -ne 0 ]; then rc=1; 
     echo "| Step | Result |"
     echo "|---|---|"
     echo "| build | $b |"
+    echo "| binaries | $bins |"
     echo "| tests | $t |"
-    echo "| mutants | no runner yet: no code in src/ |"
+    echo "| coverage | $cov |"
+    echo "| advisories | $adv |"
+    echo "| mutants | $mut |"
+    echo "| cargo-mutants on the diff | $cm |"
     echo
     echo "## Tests"
     echo '```'
@@ -49,6 +102,12 @@ if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2; elif [ $trc -ne 0 ]; then rc=1; 
         echo "## Build"
         echo '```'
         tail -60 "$OUT/build.txt"
+        echo '```'
+    fi
+    if [ -f "$OUT/mutants.txt" ]; then
+        echo "## Mutants"
+        echo '```'
+        tail -60 "$OUT/mutants.txt"
         echo '```'
     fi
 } >"$OUT/summary.md"

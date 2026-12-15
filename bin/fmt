@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# usage: bin/fmt <worktree>
+# Formats src/app in place; bin/test (rust_fmt) only checks it.
+# shellcheck source=lib/common.sh
+. "$(dirname "$(readlink -f "$0")")/lib/common.sh"
+# shellcheck source=lib/rust.sh
+. "$SQ_LIB/rust.sh"
+WT=$(sq_worktree "${1:-}")
+[ -f "$WT/src/app/Cargo.toml" ] || { echo "nothing to format: no src/app/Cargo.toml in $WT"; exit 3; }
+sq_rust "$WT" cargo fmt --all || exit 2
+git -C "$WT" diff --stat -- src/app

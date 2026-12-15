@@ -1,0 +1,5 @@
+# One regex per line, matched by cargo llvm-cov --ignore-filename-regex against source paths.
+# Each exclusion states why it cannot be covered by a host test.
+
+# Opens a window and runs the event loop: needs a display, validated on the board.
+crates/melosik/src/main\.rs$

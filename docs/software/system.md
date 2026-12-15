@@ -31,10 +31,22 @@ screen.
   kernel, U-Boot and blobs from the SDK.
 - Always in a container, never on the host, with `-u uid:gid`. The SDK pins tool versions that
   the host does not have.
-- Toolchain: Rust is decided (D-14). The RV1106 SDK toolchain would be based on uClibc (to be
-  checked), a tier 3 Rust target, with no precompiled standard library binaries. Proposed: a
-  glibc or musl toolchain built by Buildroot, which gives a standard Rust target. To be
-  checked in SQ-2 and SQ-4.
+- Toolchain: Rust is decided (D-14). The libc of the Luckfox images, checked on 2026-12-15:
+  - the official Buildroot image of the Pico Ultra uses **uClibc**: its SDK toolchain is
+    `arm-rockchip830-linux-uclibcgnueabihf`
+    ([Luckfox wiki, cross-compile](https://wiki.luckfox.com/Luckfox-Pico-RV1106/Cross-Compile)).
+    uClibc is a tier 3 Rust target, with no precompiled standard library;
+  - the Ubuntu 22.04 image offered for the Pico Ultra uses glibc.
+
+  `bin/build` (SQ-2) produces `armv7-unknown-linux-gnueabihf`, a standard glibc target with
+  hard-float arguments. Consequences:
+  - this binary does not start on the official Buildroot image: its loader
+    `/lib/ld-linux-armhf.so.3` and glibc are missing there;
+  - until SQ-4, a board test of the app needs the Ubuntu image, with `libinput`, `libudev`,
+    `libxkbcommon` and `libfontconfig` installed (`apt`);
+  - SQ-4 builds its own Buildroot with a glibc (or musl) toolchain, which keeps the app on a
+    standard Rust target. A static musl binary is not an easy way around it: the linuxkms
+    backend needs libinput and libudev, built for musl too.
 
 ## Board config
 

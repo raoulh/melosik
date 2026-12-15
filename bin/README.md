@@ -2,11 +2,29 @@
 
 | Command | Contract |
 |---|---|
-| `bin/build <worktree> [-jN]` | build of `src/` in a container; full log in `scratch/logs/`; on screen: filtered errors (60 lines max) and the log path; exit code preserved (2 = broken build, 3 = nothing to do locally) |
+| `bin/build <worktree> [-jN] [--target host\|aarch64\|armv7]…` | release build of `src/app` in the Rust container; without `--target`, all three: `host` (`<arch>-unknown-linux-gnu` of the machine), `aarch64` (`aarch64-unknown-linux-gnu`), `armv7` (`armv7-unknown-linux-gnueabihf`, hard-float). Full log in `scratch/logs/`; on screen: `file` of each binary, the float ABI of the armv7 one, the number of crates compiled, or the filtered errors (60 lines max) and the log path |
 | `bin/test <worktree> [test…]` | all tests, or the named ones; same display, plus the summary |
-| `bin/verify <worktree>` | build and tests on the committed SHA; one-page `scratch/verify/melosik-<sha>/summary.md`; does nothing if this SHA is already verified; refuses a tree with uncommitted changes |
+| `bin/fmt <worktree>` | `cargo fmt` of `src/app`, in place; `bin/test` only checks it |
+| `bin/verify <worktree>` | build, tests, advisories and mutants on the committed SHA; one-page `scratch/verify/melosik-<sha>/summary.md` whose rows are build, binaries, tests, coverage, advisories, mutants, cargo-mutants on the diff; does nothing if this SHA is already verified; refuses a tree with uncommitted changes |
 
 Exit codes: 0 ok, 1 failing tests, 2 broken build or usage, 3 nothing to do locally.
+
+Binaries: `scratch/cache/target/<worktree>/<triple>/release/melosik`.
+
+## Rust container
+
+- Image built from `src/container/Dockerfile`, tagged `melosik-rust:<first 12 hex of the
+  sha256 of the Dockerfile>`. Editing the Dockerfile builds a new image on the next run, once,
+  under a lock (`scratch/cache/image.lock`); an old tag is never reused.
+- Pinned in the Dockerfile: the Rust toolchain (with rustfmt, clippy, llvm-tools), the cross
+  linkers and target libraries of aarch64 and armv7, cargo-llvm-cov, cargo-mutants and
+  cargo-deny.
+- Caches: `scratch/cache/cargo` (registry), `scratch/cache/home`, and one target dir per
+  worktree, `scratch/cache/target/<worktree>/`. A second build without change compiles nothing.
+- Git runs on the host, never in the container: the worktree's `.git` is a file that points
+  outside the mount, and the repository uses SHA-256 object IDs. The short SHA reaches the
+  build through `MELOSIK_GIT_SHA` (`melosik --version`).
+- `-jN` or `SQ_JOBS` sets `CARGO_BUILD_JOBS` (default 16, see `docs/rules/build.md`).
 
 ## Current tests (`bin/lib/tests.sh`)
 
@@ -15,12 +33,34 @@ Exit codes: 0 ok, 1 failing tests, 2 broken build or usage, 3 nothing to do loca
 | `hw_plan` | `hw/boitier-a/plan.py --check`: enclosure A clearances ≥ 1 mm, drawing sheets of the page up to date |
 | `docs_links` | relative links of the `.md` files in the root, `docs/`, `hw/`, `src/`, `bin/` (except archives) |
 | `docs_html` | opening and closing tags of `docs/concept/index.html` |
+| `rust_fmt` | `cargo fmt --all --check` |
+| `rust_lint` | `cargo clippy --workspace --all-targets --locked -- -D warnings`: any warning is red |
+| `rust_test` | the workspace tests, run once under cargo-llvm-cov; blocking threshold of 90 % of lines (`SQ_COVERAGE_MIN` in `bin/lib/rust.sh`); missing lines listed in the log |
+| `rust_licenses` | `cargo deny check licenses bans sources` with `src/app/deny.toml`: licenses compatible with GPL-3.0-or-later, crates.io only, no wildcard version |
+| `bin_contract` | exit codes of `bin/build`, `bin/test` and the mut.json runner on a small crate in `scratch/tmp/bin-contract-<worktree>/`: bad option, clean crate, syntax error, lint warning, coverage under the threshold, killed, surviving and missing mutants |
+
+Coverage exclusions: `src/app/coverage-exclude.txt`, one regex per line on the source path,
+each with its reason in a comment. The same files are excluded from cargo-mutants in
+`src/app/.cargo/mutants.toml`.
+
+Security advisories need the network and change without any commit: `bin/verify` checks them
+(`cargo deny check advisories`), `bin/test` does not.
+
+## Mutants (`bin/verify`, tasks with `mutation: true`)
+
+- `docs/tasks/<ID>.mut.json` (format: `docs/rules/tasks.md`), `<ID>` taken from the worktree
+  name `.wt/<ID>-melosik`: each mutant is applied to a mirror of `src/app` in
+  `scratch/tmp/mutants-<worktree>/`, never to the worktree, then its `expect` tests run.
+  Killed if one of them fails; a survivor, a missing `old` or a mutant that does not compile
+  turns verify red.
+- cargo-mutants on the lines of `src/app` changed since `main` (`--in-diff`), four workers.
+  Its survivors are listed in summary.md and judged by the review (`docs/rules/review.md`);
+  they do not change the exit code by themselves. Output in
+  `scratch/cache/target/<worktree>/mutants.out/`.
 
 ## To come
 
-- `src/build.sh` and its tests, with the Luckfox SDK build toolchain in a container (SQ-2).
-  `bin/build` calls it as soon as it exists.
-- Mutants (`docs/tasks/<ID>.mut.json`): runner to add with the first testable code.
+- `src/system/` build with the Luckfox SDK in its own container (SQ-4).
 
 Containers: `-u $(id -u):$(id -g)`, HOME and caches shared in `scratch/cache/`, label
 `melosik.task=<worktree>`. Cleanup by label, never by image.

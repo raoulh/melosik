@@ -29,10 +29,11 @@ with no second access to ALSA. The RTC is described by the config and read by `m
 to a running app.
 
 ## Contract
-- Alarm rules: `../software/alarm.md`. It fixes the delay D, the snooze duration, the
-  catch-up at restart and the anti-double-sound rule.
-- Process that carries the alarm (option A or B) and sharing of the audio output:
-  `../software/architecture.md` (fixed by SQ-1).
+- Alarm rules, including the anti-double-sound rule: `../software/alarm.md`.
+- Delay D, snooze duration and catch-up threshold: proposed in `../software/config.md`,
+  section `[alarm]` (30 s, 9 min, 10 min). This task fixes them.
+- The alarm runs in the app (option A, D-22); sharing of the audio output:
+  `../software/architecture.md`.
 - RTC section of the config and interface of `melosik-hal`: `../software/architecture.md`,
   fixed by SQ-1 and SQ-22.
 - Reference screens: `../design/ui/SPEC.md`.
@@ -61,7 +62,7 @@ to a running app.
      `melosik-hal`;
    - with no RTC in the config, the alarm only rings if the app is running; the app logs this
      at startup;
-   - at restart, catch up a missed due time according to the threshold in `alarm.md`.
+   - at restart, catch up a missed due time according to `catch_up_max_min`.
 
 ## Out of scope
 - The alarm editing screens. Their mockup is partly still to be done (SQ-16) and their

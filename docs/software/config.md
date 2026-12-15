@@ -1,7 +1,7 @@
 # Config file and command-line options
 
 Contract set by SQ-1 ([architecture.md](architecture.md)); implemented by `melosik-config`
-(SQ-22). The board values come from SQ-17. Proposed values that await the human's answer are
+(SQ-22). The board values come from SQ-17. Values that a later task still has to fix are
 marked "proposed".
 
 ## Where the config comes from
@@ -236,7 +236,7 @@ long only.
 | `--check-config`, `--print-default-config` | — | see [above](#where-the-config-comes-from) |
 | `--version`, `--help` | — | |
 
-squeezelite options that are **not** kept (proposed, awaiting the human):
+squeezelite options that are **not** kept (D-25):
 
 | squeezelite | Why not |
 |---|---|

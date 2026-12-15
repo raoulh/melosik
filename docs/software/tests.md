@@ -55,7 +55,7 @@ The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its 
 ## Coverage
 
 - Tool: cargo-llvm-cov. Line coverage over the whole workspace.
-- Threshold: **90 % of lines** (proposed, awaiting the human), blocking. The threshold then
+- Threshold: **90 % of lines** (D-24), blocking. The threshold then
   never decreases: a task that raises the coverage may raise it, none lowers it.
 - Exclusions are listed in `src/app/coverage-exclude.txt`: one regex on the source path
   per line, each with its reason in a comment above it. The excluded file itself carries no

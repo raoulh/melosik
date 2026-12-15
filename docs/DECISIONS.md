@@ -4,11 +4,39 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-25 — squeezelite options carried over (2026-12-15): decided
+The app accepts the squeezelite options `-n -m -s -o -a -b -r -p -V -C -l` where they mean the
+same thing (`-a` only as `<ms>:<periods>`, `-r` without its `:<delay>` part); the others are
+refused, each with its reason in [software/config.md](software/config.md#command-line-options).
+Reason: squeezelite users keep their command lines for what the app does; the other options
+cover features it does not have or sets elsewhere.
+
+## D-24 — Coverage threshold 90 % of lines (2026-12-15): decided
+Line coverage of the whole `src/app` workspace, measured by cargo-llvm-cov, blocking at 90 % in
+`bin/test` and in CI; the threshold never decreases. Exclusions are listed with their reason in
+`src/app/coverage-exclude.txt`. Details: [software/tests.md](software/tests.md). Reason: the
+logic does no input/output and is tested on the host; only thin adapters and the entry point
+are left out.
+
+## D-23 — Equalization in the player (2026-12-15): decided
+Speaker correction, high-pass and limiter run as biquad filters and a limiter on the audio
+thread of the app; no CamillaDSP. Reason: no ALSA loopback and no second process on the
+single core, and the same config on every machine. Built by SQ-18; see
+[software/audio.md](software/audio.md#equalization).
+
+## D-22 — Local alarm in the app, option A (2026-12-15): decided
+The local alarm lives in the app, with a supervisor that restarts it, an internal watchdog and
+catch-up at start; no separate alarm daemon. Reason: the player is built in (D-17), so a daemon
+would need a second or a shared audio output; a restart within seconds plus catch-up covers a
+crash. Rules: [software/alarm.md](software/alarm.md) and
+[software/architecture.md](software/architecture.md#player-and-controller). Built by SQ-8.
+
 ## D-21 — License GPL-3.0-or-later (2026-12-15): decided
 The whole repository is under GPL-3.0-or-later (`LICENSE`). Reason: on embedded targets, Slint
 is usable without a commercial license only under GPLv3, since its royalty-free license
 excludes embedded; squeezelite, the reference player, is also GPLv3. Dependencies must be
-compatible; CI checks it (SQ-2).
+compatible; CI checks it (SQ-2). Slint is GPL-3.0-only, so the `melosik` binary, which links
+it, is in effect distributed under GPL-3.0; GPL-3.0-or-later allows it.
 
 ## D-20 — Project language: English (2026-12-15): decided
 Code, docs, task files, board, skills and agents are in English. The concept page, the HTML
@@ -27,7 +55,7 @@ Every change goes through a blocking CI: format, lint without warnings, unit and
 tests, measured coverage with a blocking threshold, cross builds. Code that touches the
 hardware is reduced to thin adapters behind traits, tested with fakes; what can only be proven
 on the board has a validation protocol. The remote CI runs the same commands as `bin/verify`,
-in the same container image. Reason: requested by the human. Coverage threshold: SQ-1. Forge:
+in the same container image. Reason: requested by the human. Coverage threshold: D-24. Forge:
 GitHub (D-19); remote CI: SQ-23.
 
 ## D-17 — The app replaces squeezelite and Jive (2026-12-15): decided

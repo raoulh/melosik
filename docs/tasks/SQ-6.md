@@ -24,8 +24,8 @@ controller side, it drives its own player through LMS. The client has three part
 - menus, provided by the server (SlimBrowse). Qobuz, Spotify or radio plugins thus appear
   without specific code.
 
-This task delivers the client alone, without UI: the `lms-client` crate, testable on the
-host against a real LMS in a container. The built-in player comes with SQ-20. Until then, the
+This task delivers the client alone, without UI: the `melosik-lms` crate, its sockets in
+`melosik-net`, testable on the host against a real LMS in a container. The built-in player comes with SQ-20. Until then, the
 benchmark uses a reference squeezelite, for tests only.
 
 ## Contract

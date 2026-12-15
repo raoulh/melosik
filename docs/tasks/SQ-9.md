@@ -28,7 +28,7 @@ The eMMC already has its A and B slots, and `/data` (SQ-4).
 ## Contract
 - eMMC layout, A/B slots, `/data`: `../software/system.md`.
 - The "app alive" criterion that allows marking a slot as good:
-  `../software/architecture.md` (set by SQ-1).
+  `../software/architecture.md`, section "Watchdog and "app alive"".
 
 ## Work
 1. Add RAUC to the image: `system.conf`, slots A and B, keyring.

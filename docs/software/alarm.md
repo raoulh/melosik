@@ -2,8 +2,8 @@
 
 The alarm is the function that must never fail. It is managed by LMS, as on the Squeezebox
 Radio, and backed by a local alarm that sounds even without a server, without a network or
-during a power cut. Task: SQ-8. SQ-1 proposes option A, the local alarm in the app, awaiting the human's
-answer ([architecture.md](architecture.md#player-and-controller)).
+during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
+[architecture.md](architecture.md#player-and-controller)).
 
 ## Sources of truth
 
@@ -27,8 +27,7 @@ answer ([architecture.md](architecture.md#player-and-controller)).
 The embedded alarm sound is a file shipped with the app, played by the built-in player's
 audio engine with a local source instead of the server stream (D-17). There is no second
 process to compete with for the ALSA output. The alarm has its own volume ("volume du réveil"
-setting), and a gradual ramp-up (proposed). If SQ-1 picks a separate alarm daemon (option B),
-the question of sharing the output comes back: see [architecture.md](architecture.md).
+setting), and a gradual ramp-up (proposed).
 
 ## "Réveil qui sonne" screen (SPEC D8-A)
 

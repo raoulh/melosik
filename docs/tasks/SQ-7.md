@@ -73,8 +73,9 @@ Reference screens: Clock and Now Playing sections of `../design/ui/current.html`
 6. Background: blur and darkening computed once per track off the UI thread, then displayed
    as a fixed image.
 7. Volume banner: it appears when the volume changes, in LMS or by a local command, then
-   disappears after a delay. Local commands arrive as events from `melosik-hal` (SQ-22):
-   keyboard on a desktop, evdev or GPIO on the board depending on the config.
+   disappears after a delay. Local commands come from the hardware layer (SQ-22):
+   keyboard on a desktop, evdev or GPIO on the board depending on the config. They reach
+   the UI as a `UiUpdate` through the io thread: `melosik-ui` depends only on `melosik-core`.
 8. Backend chosen at launch (config or `SLINT_BACKEND`): winit on a desktop, linuxkms on the
    board. The same binary runs on both.
 9. Capture mode: render a given state to PNG, at a given size, off-screen, with simulated
@@ -110,7 +111,7 @@ Reference screens: Clock and Now Playing sections of `../design/ui/current.html`
 - View logic tests: from a given LMS client state, the right properties are displayed.
 - Computation of the scale and choice of the layout for the five sizes above.
 - One off-screen render per state and per size, without error.
-- Volume banner triggered by a fake `melosik-hal` event.
+- Volume banner triggered by a `UiUpdate`, and at binary level by the `melosik-hal` fake.
 - Command: `bin/test .wt/SQ-7-melosik`.
 
 ## References

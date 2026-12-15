@@ -45,8 +45,8 @@ GPU". UI scale and the font pitfall: `../software/architecture.md`, section "UI
 adaptable".
 
 ## Work
-1. Write a benchmark app in the workspace of `src/app/`, at the location fixed by SQ-1, in
-   software rendering on LinuxKMS. First check that the Luckfox image exposes the RGB screen
+1. Write a benchmark app, `melosik-bench` in `src/app/tools/bench/`
+   (`../software/architecture.md`, section "Crates"), in software rendering on LinuxKMS. First check that the Luckfox image exposes the RGB screen
    through DRM (`/dev/dri/card0`). If it does not, go through a custom Slint platform whose
    software rendering writes to `/dev/fb0`, and note it.
 2. Provide scenes, each launched by a command-line option:

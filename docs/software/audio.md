@@ -66,11 +66,12 @@ core is to be measured. The Amp4 does not have this constraint (exact rates to b
 
 Correction of the Dayton RS100-4 speaker and the passive radiator, a high-pass filter below
 the tuning (about 70 Hz from a simple calculation, to be confirmed by simulation, SQ-11), a
-limiter to protect the speaker. Two possible places; SQ-1 proposes the player (awaiting the human), SQ-18 builds it:
+limiter to protect the speaker. It runs in the player (D-23); SQ-18 builds it. The two options
+that were compared:
 
 | Option | Pros | Cons |
 |---|---|---|
-| In the player (proposed) | cascaded filters and limiter in the audio thread, same config on every machine, no extra process or loopback | filters and limiter to write and test |
+| In the player (chosen) | cascaded filters and limiter in the audio thread, same config on every machine, no extra process or loopback | filters and limiter to write and test |
 | CamillaDSP behind the player | proven tool, external config | ALSA loopback (`snd-aloop`) and one more process on a single core |
 
 Afterwards, maybe: load the same filters into the TAS5756M's DSP over I2C, which frees the

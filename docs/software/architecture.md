@@ -4,10 +4,8 @@ This document is the software contract, set by SQ-1. The requirements come from 
 in [../DECISIONS.md](../DECISIONS.md). The config file and the command-line options are in
 [config.md](config.md); the tests and the CI are in [tests.md](tests.md).
 
-Four choices still await the human's answer: the alarm (option A), the equalizer (in the
-player), the coverage threshold (90 %) and the squeezelite options that are kept. They are
-written below as proposed. Once the human answers, the answer goes to `DECISIONS.md` and this
-document follows it.
+The human confirmed four of these choices on 2026-12-15: the alarm (D-22), the equalizer
+(D-23), the coverage threshold (D-24) and the squeezelite options that are kept (D-25).
 
 ## Requirements (decided)
 
@@ -37,12 +35,12 @@ document follows it.
 | # | Subject | Choice | Reason |
 |---|---|---|---|
 | 1 | Crates and layout of `src/` | Cargo workspace `src/app/`, crates `melosik-*` in `src/app/crates/`, tools in `src/app/tools/`, board files in `src/system/` ([crates](#crates)) | Logic without input/output is testable without a board; the adapters stay thin. |
-| 2 | Local alarm | **Option A**, everything in the app, with a supervisor, an internal watchdog and catch-up at start (proposed, awaiting the human) | The player is built in, so option B would need a second audio output or a shared one. A restart within seconds plus catch-up covers the crash case. |
-| 3 | Equalization | **In the player**: biquad filters and a limiter on the audio thread (proposed, awaiting the human) | No ALSA loopback and no second process on a single core; the same config on every machine. |
+| 2 | Local alarm | **Option A**, everything in the app, with a supervisor, an internal watchdog and catch-up at start (D-22) | The player is built in, so option B would need a second audio output or a shared one. A restart within seconds plus catch-up covers the crash case. |
+| 3 | Equalization | **In the player**: biquad filters and a limiter on the audio thread (D-23) | No ALSA loopback and no second process on a single core; the same config on every machine. |
 | 4 | Runtime, threads, audio priority | tokio current-thread runtime on one network thread; separate UI, audio and cover art threads; audio priority optional `SCHED_FIFO` ([threads](#threads)) | One network thread is enough for a single player and keeps the memory low; audio never waits on the network. |
-| 5 | Config | One TOML file, the CLI overrides it, squeezelite short options kept where they mean the same thing ([config.md](config.md)) | One format for the board and the desktop; squeezelite users keep their command lines. |
+| 5 | Config | One TOML file, the CLI overrides it, squeezelite short options kept where they mean the same thing (D-25, [config.md](config.md)) | One format for the board and the desktop; squeezelite users keep their command lines. |
 | 6 | UI scale, layout, fonts | Scale from the screen density, layout from the aspect ratio, glyphs rasterized at run time ([Adaptable UI](#adaptable-ui-d-16)) | A touch target keeps the same physical size; one layout per shape; a scale computed at run time needs glyphs at any size. |
-| 7 | Coverage and tools | 90 % of lines over the workspace, blocking (proposed, awaiting the human); cargo-llvm-cov, cargo-mutants, cargo-deny ([tests.md](tests.md)) | The logic is written to be tested; the exclusions are few and listed in `src/app/coverage-exclude.txt`. |
+| 7 | Coverage and tools | 90 % of lines over the workspace, blocking (D-24); cargo-llvm-cov, cargo-mutants, cargo-deny ([tests.md](tests.md)) | The logic is written to be tested; the exclusions are few and listed in `src/app/coverage-exclude.txt`. |
 | 8 | Libraries | symphonia, alsa, hyper, own Cometd client, evdev, gpiocdev ([comparison](#library-comparison)) | Licenses compatible with D-21, maintained, armv7 supported, pure Rust where possible. |
 
 ## One app, two roles

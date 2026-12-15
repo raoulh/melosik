@@ -33,7 +33,7 @@ The depth is decided at split time, in the task file, not by the reviewer.
 | update, signatures, network, root | + security-auditor |
 | UI | + ui-reviewer, 720×720 screenshots mandatory |
 | hardware (dimensions, parts, bill of materials, CAD, acoustics) | hw-reviewer |
-| `mutation: true` | the mutants must be killed in summary.md; a survivor is blocking unless justified in writing in the review |
+| `mutation: true` | the mutants must be killed in summary.md; a survivor is blocking. An equivalent mutant (no test can kill it) is removed from `mut.json`, its reason written in the review |
 
 The proof is read in summary.md: the reviewer does not replay the campaign. What can only be
 proven on the board is checked in the test protocol: complete, runnable as is, expected result

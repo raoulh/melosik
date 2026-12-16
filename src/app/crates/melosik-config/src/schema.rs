@@ -95,6 +95,7 @@ pub struct Alarm {
     pub fallback_delay_s: u32,
     pub catch_up_max_min: u32,
     pub snooze_min: u32,
+    pub ring_max_min: u32,
     pub volume: u8,
 }
 
@@ -105,6 +106,7 @@ impl Default for Alarm {
             fallback_delay_s: 30,
             catch_up_max_min: 10,
             snooze_min: 9,
+            ring_max_min: 60,
             volume: 50,
         }
     }

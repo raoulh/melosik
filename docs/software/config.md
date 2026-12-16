@@ -112,9 +112,10 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `sound` | path | built-in sound | file played by the local alarm; unreadable: built-in sound, error logged |
-| `fallback_delay_s` | int | 30 (proposed, SQ-8 fixes it) | delay D after the alarm time before the local sound plays if LMS has not started |
-| `catch_up_max_min` | int | 10 (proposed, SQ-8 fixes it) | at start, an alarm missed by less than this sounds |
-| `snooze_min` | int | 9 (proposed, SQ-8 fixes it) | snooze when LMS does not give one |
+| `fallback_delay_s` | int | 30 | delay D after the alarm time before the local sound plays if the player has not started a server stream |
+| `catch_up_max_min` | int | 10 | at start or after a clock jump, an alarm missed by less than this sounds |
+| `snooze_min` | int ≥ 1 | 9 | snooze duration |
+| `ring_max_min` | int ≥ 1 | 60 | an alarm nobody stops or snoozes ends by itself after this long |
 | `volume` | int 0–100 | 50 | local alarm sound volume until the user changes it (then `settings.toml`) |
 
 ### `[eq]` (absent: no equalizer)

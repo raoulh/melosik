@@ -120,7 +120,10 @@ fn defaults_are_a_desktop_without_hardware() {
         (c.server.slimproto_port, c.server.http_port, c.server.host),
         (3483, 9000, None)
     );
-    assert_eq!((c.alarm.volume, c.alarm.snooze_min), (50, 9));
+    assert_eq!(
+        (c.alarm.volume, c.alarm.snooze_min, c.alarm.ring_max_min),
+        (50, 9, 60)
+    );
     assert_eq!(
         c.paths.data_dir,
         PathBuf::from("/home/me/.local/share/melosik")
@@ -252,6 +255,8 @@ fn values_out_of_range_are_refused() {
         ("[audio]\nstream_buffer_kb = 63", "audio.stream_buffer_kb"),
         ("[alarm]\nvolume = 101", "alarm.volume"),
         ("[alarm]\nsound = \"rel.wav\"", "alarm.sound"),
+        ("[alarm]\nsnooze_min = 0", "alarm.snooze_min"),
+        ("[alarm]\nring_max_min = 0", "alarm.ring_max_min"),
         ("[backlight]\npath = \"rel\"", "backlight.path"),
         (
             "[backlight]\npath = \"/b\"\nmin_percent = 101",

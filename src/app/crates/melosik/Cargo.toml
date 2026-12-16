@@ -35,6 +35,7 @@ fontique = { version = "0.12", default-features = false, features = ["fontconfig
 [dev-dependencies]
 melosik-lms.workspace = true
 melosik-testkit.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }
 

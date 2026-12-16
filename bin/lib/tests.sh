@@ -73,7 +73,7 @@ t_lms_ctl() { bash "$SQ_LIB/test_lms_bench.sh" "$1"; }
 
 # Not in SQ_TESTS: needs Docker images and runs for minutes; bin/verify runs it. The tests are
 # built first on the default network, the bench network has no way out.
-SQ_BENCH_TESTS=(-p melosik-net --test lms_bench)
+SQ_BENCH_TESTS=(-p melosik-net -p melosik --test lms_bench --test lms_player)
 t_lms_bench() {
     local wt=$1 bench=$SQ_LIB/lms_bench.sh net ctl rc
     sq_rust "$wt" cargo test "${SQ_BENCH_TESTS[@]}" --locked --no-run || return 1

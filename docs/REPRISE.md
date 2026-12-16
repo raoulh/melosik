@@ -40,8 +40,9 @@ State as of 2026-12-16.
 
 ## In progress
 - Basic player, in four tasks. SQ-20 is merged: SlimProto codec, audio engine and session,
-  host-tested with fake outputs. SQ-27 (sockets) and SQ-28 (ALSA, file and null outputs) run
-  together, then SQ-29 (binary, identity, supervision, LMS bench, on-board protocol).
+  host-tested with fake outputs. SQ-28 is merged: ALSA, file and null outputs. SQ-27
+  (sockets) is approved and goes through its final verify, then SQ-29 (binary, identity,
+  supervision, LMS bench, on-board protocol).
 
 ## Next launchable tasks
 - Code: SQ-4 and SQ-23.

@@ -1,0 +1,1 @@
+[{"version":"1.0","clientId":"b4cd6ad8","id":"","advice":{"reconnect":"retry","timeout":60000,"interval":0},"channel":"/meta/handshake","successful":true,"supportedConnectionTypes":["long-polling","streaming"]}]

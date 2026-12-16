@@ -1,0 +1,1 @@
+{"id":1,"method":"slim.request","params":["02:00:00:00:00:01",["alarms","0",10,"filter:all"]],"result":{"count":1,"alarms_loop":[{"volume":"50","time":"25200","dow":"1,2,3,4,5","enabled":"1","id":"e1f43ade","url":"CURRENT_PLAYLIST","repeat":1,"shufflemode":0}],"fade":"1"}}

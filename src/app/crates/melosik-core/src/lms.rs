@@ -1,13 +1,183 @@
-// Placeholders: filled by the LMS client.
+use std::time::Duration;
+
+/// What the UI asks of LMS. Every command targets the local player: none carries a player id.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LmsAction;
-#[derive(Clone, Debug, PartialEq)]
-pub struct ConnectionState;
-#[derive(Clone, Debug, PartialEq)]
-pub struct NowPlaying;
-#[derive(Clone, Debug, PartialEq)]
-pub struct MenuPage;
-#[derive(Clone, Debug, PartialEq)]
-pub struct QueuePage;
-#[derive(Clone, Debug, PartialEq)]
-pub struct CoverImages;
+pub enum LmsAction {
+    Play,
+    Pause,
+    Next,
+    Previous,
+    /// Absolute volume, 0 to 100.
+    SetVolume(u8),
+    /// Relative volume step, grouped by the caller.
+    StepVolume(i8),
+    Seek(Duration),
+    QueuePlay(u32),
+    QueueMove {
+        from: u32,
+        to: u32,
+    },
+    QueueRemove(u32),
+    QueuePage {
+        start: u32,
+        count: u32,
+    },
+    /// Root menu of the player, one page.
+    RootMenu {
+        start: u32,
+        count: u32,
+    },
+    /// Runs an action of a menu entry; `input` fills the entry's text input, if any.
+    Menu {
+        command: MenuCommand,
+        input: Option<String>,
+        start: u32,
+        count: u32,
+    },
+    Alarms,
+    AlarmAdd(AlarmSpec),
+    AlarmUpdate {
+        id: String,
+        spec: AlarmSpec,
+    },
+    AlarmDelete {
+        id: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum ConnectionState {
+    #[default]
+    Disconnected,
+    Connecting,
+    Connected {
+        version: String,
+    },
+    /// Next attempt after `delay`; `attempt` counts the failures since the last success.
+    Retrying {
+        attempt: u32,
+        delay: Duration,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PlayMode {
+    Play,
+    Pause,
+    #[default]
+    Stop,
+}
+
+/// Where the cover art of a track or a menu entry comes from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CoverRef {
+    /// LMS artwork id (`coverid` or a track id).
+    Artwork(String),
+    /// Remote URL, fetched through the LMS image proxy.
+    Remote(String),
+    /// Path served by LMS, e.g. a plugin icon.
+    Server(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Track {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration: Option<Duration>,
+    pub cover: Option<CoverRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct NowPlaying {
+    pub player_name: String,
+    pub player_connected: bool,
+    pub mode: PlayMode,
+    pub volume: u8,
+    pub elapsed: Duration,
+    pub index: Option<u32>,
+    pub tracks: u32,
+    pub track: Option<Track>,
+}
+
+/// A command of a SlimBrowse entry, base actions already merged.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct MenuCommand {
+    pub cmd: Vec<String>,
+    /// `key:value` parameters; values may hold the `__INPUT__` or `__TAGGEDINPUT__` markers.
+    pub params: Vec<(String, String)>,
+    /// `go` and `more` open a page and take `start count`; `do`, `play` and `add` do not.
+    pub paged: bool,
+    pub next_window: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ActionKind {
+    Go,
+    Do,
+    Play,
+    Add,
+    More,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct MenuInput {
+    pub title: Option<String>,
+    pub initial: Option<String>,
+    pub min_len: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct MenuItem {
+    pub id: Option<String>,
+    pub text: String,
+    /// Parent node in the root menu; entries of a browse page have none.
+    pub node: Option<String>,
+    pub is_node: bool,
+    pub icon: Option<CoverRef>,
+    pub input: Option<MenuInput>,
+    pub actions: Vec<(ActionKind, MenuCommand)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct MenuPage {
+    pub title: Option<String>,
+    pub offset: u32,
+    pub total: u32,
+    pub items: Vec<MenuItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QueuePage {
+    pub offset: u32,
+    pub total: u32,
+    pub current: Option<u32>,
+    pub items: Vec<Track>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoverImages {
+    pub cover: CoverRef,
+    pub size: u32,
+    /// Encoded image as served by LMS (JPEG or PNG).
+    pub bytes: Vec<u8>,
+}
+
+/// An LMS alarm. Days: 0 = Sunday to 6; `time` from midnight.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct AlarmSpec {
+    pub time: Duration,
+    pub days: Vec<u8>,
+    pub enabled: bool,
+    pub repeat: bool,
+    /// None: the player's default volume.
+    pub volume: Option<u8>,
+    /// None: the current playlist.
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LmsAlarm {
+    pub id: String,
+    pub spec: AlarmSpec,
+}

@@ -8,6 +8,19 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+melosik-core.workspace = true
+melosik-lms.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "time", "sync", "fs"] }
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+http-body-util.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+melosik-testkit.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "test-util", "io-util"] }
 
 [lints]
 workspace = true

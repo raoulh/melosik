@@ -1,0 +1,270 @@
+//! Decoding of `status`, `alarms` and `serverstatus` results.
+
+use std::time::Duration;
+
+use melosik_core::{AlarmSpec, CoverRef, LmsAlarm, NowPlaying, PlayMode, QueuePage, Track};
+use serde_json::Value;
+
+use crate::json::{as_bool, as_f64, field_str, field_u32};
+use crate::slimbrowse::{ModelError, cover_ref};
+
+/// Tags asked with every `status`: artist, album, duration, coverid, artwork flag and URL.
+pub const STATUS_TAGS: &str = "tags:aAlKcdj";
+
+fn seconds(v: Option<&Value>) -> Option<Duration> {
+    v.and_then(as_f64)
+        .filter(|f| f.is_finite() && *f >= 0.0)
+        .map(Duration::from_secs_f64)
+}
+
+fn track_from(item: &Value) -> Track {
+    let has_art = item.get("coverart").and_then(as_bool).unwrap_or(false);
+    let cover = match (field_str(item, "artwork_url"), field_str(item, "coverid")) {
+        (_, Some(id)) if has_art => Some(CoverRef::Artwork(id)),
+        (Some(url), _) => Some(cover_ref(&url)),
+        (None, _) if has_art => field_str(item, "id").map(CoverRef::Artwork),
+        _ => None,
+    };
+    Track {
+        title: field_str(item, "title").unwrap_or_default(),
+        artist: field_str(item, "artist").unwrap_or_default(),
+        album: field_str(item, "album").unwrap_or_default(),
+        duration: seconds(item.get("duration")),
+        cover,
+    }
+}
+
+fn playlist(result: &Value) -> &[Value] {
+    result
+        .get("playlist_loop")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+/// Player state from `status - 1` or from a `status` subscription event.
+pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError> {
+    if !result.is_object() {
+        return Err(ModelError::NotAnObject);
+    }
+    let mode = match result.get("mode").and_then(Value::as_str) {
+        Some("play") => PlayMode::Play,
+        Some("pause") => PlayMode::Pause,
+        _ => PlayMode::Stop,
+    };
+    let index = field_u32(result, "playlist_cur_index");
+    // A muted player reports a negative volume.
+    let volume = result
+        .get("mixer volume")
+        .and_then(as_f64)
+        .map_or(0.0, |v| v.abs().min(100.0)) as u8;
+    let track = playlist(result)
+        .iter()
+        .find(|t| index.is_some() && field_u32(t, "playlist index") == index)
+        .or_else(|| playlist(result).first())
+        .map(track_from);
+    Ok(NowPlaying {
+        player_name: field_str(result, "player_name").unwrap_or_default(),
+        player_connected: result
+            .get("player_connected")
+            .and_then(as_bool)
+            .unwrap_or(false),
+        mode,
+        volume,
+        elapsed: seconds(result.get("time")).unwrap_or_default(),
+        index,
+        tracks: field_u32(result, "playlist_tracks").unwrap_or(0),
+        track,
+    })
+}
+
+/// One queue page from `status <start> <count>`.
+pub fn queue_from_status(result: &Value) -> Result<QueuePage, ModelError> {
+    if !result.is_object() {
+        return Err(ModelError::NotAnObject);
+    }
+    let items = playlist(result);
+    Ok(QueuePage {
+        offset: items
+            .first()
+            .and_then(|t| field_u32(t, "playlist index"))
+            .unwrap_or(0),
+        total: field_u32(result, "playlist_tracks").unwrap_or(0),
+        current: field_u32(result, "playlist_cur_index"),
+        items: items.iter().map(track_from).collect(),
+    })
+}
+
+/// Alarms from `alarms <start> <count> filter:all`; malformed entries are skipped and logged.
+pub fn alarms_from_result(result: &Value) -> Result<Vec<LmsAlarm>, ModelError> {
+    if !result.is_object() {
+        return Err(ModelError::NotAnObject);
+    }
+    let items = result
+        .get("alarms_loop")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    Ok(items
+        .iter()
+        .filter_map(|a| {
+            let alarm = alarm_from(a);
+            if alarm.is_none() {
+                tracing::warn!("LMS alarm entry ignored");
+            }
+            alarm
+        })
+        .collect())
+}
+
+fn alarm_from(a: &Value) -> Option<LmsAlarm> {
+    let id = field_str(a, "id")?;
+    let time = Duration::from_secs(u64::from(field_u32(a, "time")?));
+    let days = field_str(a, "dow")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|d| !d.is_empty())
+        .map(|d| d.trim().parse::<u8>().ok().filter(|d| *d <= 6))
+        .collect::<Option<Vec<_>>>()?;
+    let default_volume = a
+        .get("usesdefaultvolume")
+        .and_then(as_bool)
+        .unwrap_or(false);
+    let url = field_str(a, "url").filter(|u| u != "CURRENT_PLAYLIST");
+    Some(LmsAlarm {
+        id,
+        spec: AlarmSpec {
+            time,
+            days,
+            enabled: a.get("enabled").and_then(as_bool).unwrap_or(false),
+            repeat: a.get("repeat").and_then(as_bool).unwrap_or(true),
+            volume: if default_volume {
+                None
+            } else {
+                field_u32(a, "volume").map(|v| v.min(100) as u8)
+            },
+            url,
+        },
+    })
+}
+
+/// Server version from `serverstatus` or `version ?`.
+pub fn server_version(result: &Value) -> Option<String> {
+    field_str(result, "version").or_else(|| field_str(result, "_version"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fixture(text: &str) -> Value {
+        serde_json::from_str::<Value>(text).unwrap()["result"].clone()
+    }
+
+    #[test]
+    fn decodes_a_status_response() {
+        let r = fixture(include_str!("../fixtures/status_queue.json"));
+        let np = now_playing_from_status(&r).unwrap();
+        assert_eq!(np.player_name, "bench-player");
+        assert!(np.player_connected);
+        assert_eq!(np.tracks, 3);
+        assert_eq!(np.index, Some(0));
+        let t = np.track.unwrap();
+        assert_eq!(t.album, "Bench Album");
+        assert_eq!(t.duration, Some(Duration::from_secs(20)));
+        assert_eq!(t.cover, None);
+        let q = queue_from_status(&r).unwrap();
+        assert_eq!(
+            (q.offset, q.total, q.current, q.items.len()),
+            (0, 3, Some(0), 3)
+        );
+    }
+
+    #[test]
+    fn decodes_a_status_subscription_event() {
+        let events: Value =
+            serde_json::from_str(include_str!("../fixtures/cometd_longpoll_volume.json")).unwrap();
+        let np = now_playing_from_status(&events[1]["data"]).unwrap();
+        assert_eq!(np.volume, 37);
+        assert_eq!(np.mode, PlayMode::Stop);
+    }
+
+    #[test]
+    fn status_fields_accept_strings_numbers_and_absence() {
+        let np = now_playing_from_status(&json!({
+            "mode": "pause", "mixer volume": "-30", "time": "12.5", "playlist_cur_index": "1",
+            "playlist_loop": [
+                {"playlist index": 1, "title": "Café", "coverart": "1", "coverid": "ab12cd34"},
+            ]
+        }))
+        .unwrap();
+        assert_eq!(np.mode, PlayMode::Pause);
+        assert_eq!(np.volume, 30);
+        assert_eq!(np.elapsed, Duration::from_millis(12500));
+        let t = np.track.unwrap();
+        assert_eq!(t.title, "Café");
+        assert_eq!(t.cover, Some(CoverRef::Artwork("ab12cd34".into())));
+        let play = now_playing_from_status(&json!({"mode": "play", "time": -1})).unwrap();
+        assert_eq!(
+            (play.mode, play.elapsed, play.track),
+            (PlayMode::Play, Duration::ZERO, None)
+        );
+        assert_eq!(
+            now_playing_from_status(&json!("x")),
+            Err(ModelError::NotAnObject)
+        );
+        assert_eq!(queue_from_status(&json!(1)), Err(ModelError::NotAnObject));
+    }
+
+    #[test]
+    fn track_cover_comes_from_artwork_url_or_track_id() {
+        let remote = track_from(&json!({"artwork_url": "http://radio.example/logo.png"}));
+        assert_eq!(
+            remote.cover,
+            Some(CoverRef::Remote("http://radio.example/logo.png".into()))
+        );
+        let by_id = track_from(&json!({"coverart": 1, "id": 7}));
+        assert_eq!(by_id.cover, Some(CoverRef::Artwork("7".into())));
+    }
+
+    #[test]
+    fn decodes_alarms() {
+        let r = fixture(include_str!("../fixtures/alarms_one.json"));
+        let alarms = alarms_from_result(&r).unwrap();
+        assert_eq!(alarms.len(), 1);
+        let a = &alarms[0];
+        assert_eq!(a.id, "e1f43ade");
+        assert_eq!(a.spec.time, Duration::from_secs(7 * 3600));
+        assert_eq!(a.spec.days, [1, 2, 3, 4, 5]);
+        assert!(a.spec.enabled && a.spec.repeat);
+        assert_eq!((a.spec.volume, a.spec.url.as_deref()), (Some(50), None));
+        let mixed = alarms_from_result(&json!({"alarms_loop": [
+            {"id": "a", "time": 60, "dow": "0,9"},
+            {"id": "b"},
+            {"id": "c", "time": "60", "dow": "", "usesdefaultvolume": 1, "volume": 80, "url": "file:///x.m3u"},
+        ]}))
+        .unwrap();
+        assert_eq!(mixed.len(), 1);
+        assert_eq!(mixed[0].spec.volume, None);
+        assert_eq!(mixed[0].spec.url.as_deref(), Some("file:///x.m3u"));
+        assert!(mixed[0].spec.days.is_empty());
+        assert_eq!(
+            alarms_from_result(&json!(null)),
+            Err(ModelError::NotAnObject)
+        );
+    }
+
+    #[test]
+    fn reads_the_server_version() {
+        assert_eq!(
+            server_version(&json!({"version": "9.1.2"})).as_deref(),
+            Some("9.1.2")
+        );
+        assert_eq!(
+            server_version(&json!({"_version": "9.1.2"})).as_deref(),
+            Some("9.1.2")
+        );
+        assert_eq!(server_version(&json!({})), None);
+    }
+}

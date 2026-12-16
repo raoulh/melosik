@@ -1,0 +1,404 @@
+//! SlimBrowse menus as served by `menu … direct:1` and the `items` commands of LMS, decoded into
+//! the neutral model of melosik-core. Action resolution follows SqueezePlay's SlimBrowserApplet:
+//! `<kind>Action` aliases, item actions over base actions, `itemsParams` merged into `params`.
+
+use melosik_core::{ActionKind, CoverRef, MenuCommand, MenuInput, MenuItem, MenuPage};
+use serde_json::{Map, Value};
+
+use crate::json::{as_bool, as_text, field_str, field_u32};
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ModelError {
+    #[error("LMS result is not an object")]
+    NotAnObject,
+    #[error("`{0}` has an unexpected type")]
+    BadField(&'static str),
+}
+
+const KINDS: [(ActionKind, &str); 5] = [
+    (ActionKind::Go, "go"),
+    (ActionKind::Do, "do"),
+    (ActionKind::Play, "play"),
+    (ActionKind::Add, "add"),
+    (ActionKind::More, "more"),
+];
+
+const INPUT: &str = "__INPUT__";
+const TAGGED_INPUT: &str = "__TAGGEDINPUT__";
+
+/// Decodes one page. An entry that cannot be decoded is skipped and logged: a buggy plugin must
+/// not empty the whole menu.
+pub fn menu_from_slimbrowse(result: &Value) -> Result<MenuPage, ModelError> {
+    let obj = result.as_object().ok_or(ModelError::NotAnObject)?;
+    let empty = Vec::new();
+    let items = match obj.get("item_loop") {
+        None => &empty,
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err(ModelError::BadField("item_loop")),
+    };
+    let base = obj
+        .get("base")
+        .and_then(|b| b.get("actions"))
+        .and_then(Value::as_object);
+    let title = obj
+        .get("window")
+        .and_then(|w| field_str(w, "text"))
+        .or_else(|| field_str(result, "title"));
+    let offset = field_u32(result, "offset").unwrap_or(0);
+    let total = field_u32(result, "count").unwrap_or(0);
+    let items = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| match item_from(item, base) {
+            Ok(it) => Some(it),
+            Err(why) => {
+                tracing::warn!(index = i, offset, why, "SlimBrowse entry ignored");
+                None
+            }
+        })
+        .collect();
+    Ok(MenuPage {
+        title,
+        offset,
+        total,
+        items,
+    })
+}
+
+fn item_from(item: &Value, base: Option<&Map<String, Value>>) -> Result<MenuItem, &'static str> {
+    let obj = item.as_object().ok_or("not an object")?;
+    let text = match obj.get("text") {
+        Some(Value::String(s)) => s.clone(),
+        Some(_) => return Err("text is not a string"),
+        None => return Err("no text"),
+    };
+    let input = obj
+        .get("input")
+        .and_then(Value::as_object)
+        .map(|i| MenuInput {
+            title: i.get("title").and_then(as_text),
+            initial: i.get("initialText").and_then(as_text),
+            min_len: i.get("len").and_then(crate::json::as_u32).unwrap_or(0),
+        });
+    let icon = ["icon-id", "icon"]
+        .iter()
+        .find_map(|k| field_str(item, k))
+        .or_else(|| obj.get("window").and_then(|w| field_str(w, "icon-id")))
+        .map(|s| cover_ref(&s));
+    let actions = KINDS
+        .iter()
+        .filter_map(|&(kind, name)| resolve(obj, base, name).map(|c| (kind, c)))
+        .collect();
+    Ok(MenuItem {
+        id: field_str(item, "id"),
+        text,
+        node: field_str(item, "node"),
+        is_node: obj.get("isANode").and_then(as_bool).unwrap_or(false),
+        icon,
+        input,
+        actions,
+    })
+}
+
+/// LMS gives artwork either as an id, a remote URL or a path it serves.
+pub fn cover_ref(s: &str) -> CoverRef {
+    if s.starts_with("http://") || s.starts_with("https://") {
+        CoverRef::Remote(s.to_owned())
+    } else if !s.is_empty() && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        CoverRef::Artwork(s.to_owned())
+    } else {
+        CoverRef::Server(s.trim_start_matches('/').to_owned())
+    }
+}
+
+fn resolve(
+    item: &Map<String, Value>,
+    base: Option<&Map<String, Value>>,
+    kind: &str,
+) -> Option<MenuCommand> {
+    let name = item
+        .get(&format!("{kind}Action"))
+        .and_then(Value::as_str)
+        .unwrap_or(kind);
+    if name == "none" {
+        return None;
+    }
+    let paged = matches!(name, "go" | "more");
+    if let Some(action) = item.get("actions").and_then(|a| a.get(name)) {
+        return command(action, None, item, paged);
+    }
+    let action = base?.get(name)?;
+    let merged = match action.get("itemsParams") {
+        None => None,
+        Some(key) => {
+            let key = key.as_str()?;
+            // Without its parameters the base action would act on the whole list.
+            Some(item.get(key)?.as_object()?)
+        }
+    };
+    command(action, merged, item, paged)
+}
+
+fn command(
+    action: &Value,
+    merged: Option<&Map<String, Value>>,
+    item: &Map<String, Value>,
+    paged: bool,
+) -> Option<MenuCommand> {
+    let Some(cmd) = action.get("cmd").and_then(Value::as_array) else {
+        // `choices` and `on`/`off` toggles carry no command of their own.
+        tracing::debug!("SlimBrowse action without cmd ignored");
+        return None;
+    };
+    let Some(cmd) = cmd.iter().map(as_text).collect::<Option<Vec<_>>>() else {
+        tracing::warn!("SlimBrowse action with a non-scalar cmd ignored");
+        return None;
+    };
+    let mut params: Vec<(String, String)> = Vec::new();
+    let sources = action
+        .get("params")
+        .and_then(Value::as_object)
+        .into_iter()
+        .chain(merged);
+    for map in sources {
+        for (k, v) in map {
+            let Some(v) = as_text(v) else { continue };
+            match params.iter_mut().find(|(pk, _)| pk == k) {
+                Some(slot) => slot.1 = v,
+                None => params.push((k.clone(), v)),
+            }
+        }
+    }
+    let next_window = [action, &Value::Object(item.clone())]
+        .iter()
+        .find_map(|v| field_str(v, "nextWindow"));
+    Some(MenuCommand {
+        cmd,
+        params,
+        paged,
+        next_window,
+    })
+}
+
+/// The command line LMS expects: `cmd [start count] key:value…`, input markers replaced.
+/// None when the command needs an input and none was given.
+pub fn menu_args(
+    c: &MenuCommand,
+    start: u32,
+    count: u32,
+    input: Option<&str>,
+) -> Option<Vec<String>> {
+    let mut args = c.cmd.clone();
+    if c.paged {
+        args.push(start.to_string());
+        args.push(count.to_string());
+    }
+    for (k, v) in &c.params {
+        let v = if v == INPUT || v == TAGGED_INPUT {
+            input?.to_owned()
+        } else {
+            v.clone()
+        };
+        args.push(format!("{k}:{v}"));
+    }
+    Some(args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fixture(name: &str) -> Value {
+        let text = match name {
+            "menu_home" => include_str!("../fixtures/menu_home.json"),
+            "browse_albums" => include_str!("../fixtures/browse_albums.json"),
+            "browse_tracks" => include_str!("../fixtures/browse_tracks.json"),
+            _ => include_str!("../fixtures/radios.json"),
+        };
+        let v: Value = serde_json::from_str(text).unwrap();
+        v["result"].clone()
+    }
+
+    fn action(item: &MenuItem, kind: ActionKind) -> &MenuCommand {
+        &item.actions.iter().find(|(k, _)| *k == kind).unwrap().1
+    }
+
+    #[test]
+    fn decodes_the_root_menu_of_a_real_server() {
+        let page = menu_from_slimbrowse(&fixture("menu_home")).unwrap();
+        assert_eq!(page.total, 51);
+        assert_eq!(page.items.len(), page.total as usize);
+        let music = page
+            .items
+            .iter()
+            .find(|i| i.id.as_deref() == Some("myMusic"))
+            .unwrap();
+        assert!(music.is_node);
+        assert_eq!(music.node.as_deref(), Some("home"));
+        let search = page
+            .items
+            .iter()
+            .find(|i| i.id.as_deref() == Some("opmlsearch"))
+            .unwrap();
+        assert_eq!(search.input.as_ref().unwrap().min_len, 1);
+        let go = action(search, ActionKind::Go);
+        let args = menu_args(go, 0, 20, Some("jazz é")).unwrap();
+        assert_eq!(args[..4], ["search", "items", "0", "20"]);
+        assert!(args.contains(&"search:jazz é".to_owned()));
+        assert_eq!(menu_args(go, 0, 20, None), None);
+        let rename = page
+            .items
+            .iter()
+            .find(|i| i.id.as_deref() == Some("settingsPlayerNameChange"))
+            .unwrap();
+        let args = menu_args(action(rename, ActionKind::Do), 0, 0, Some("Kitchen")).unwrap();
+        assert_eq!(args, ["name", "playername:Kitchen"]);
+        let power = page
+            .items
+            .iter()
+            .find(|i| i.id.as_deref() == Some("playerpower"))
+            .unwrap();
+        assert_eq!(
+            menu_args(action(power, ActionKind::Do), 0, 0, None).unwrap(),
+            ["power", "0"]
+        );
+        // `do` with `choices` has no command of its own.
+        let repeat = page
+            .items
+            .iter()
+            .find(|i| i.id.as_deref() == Some("settingsRepeat"))
+            .unwrap();
+        assert!(repeat.actions.is_empty());
+    }
+
+    #[test]
+    fn base_actions_are_merged_with_item_params() {
+        let page = menu_from_slimbrowse(&fixture("browse_albums")).unwrap();
+        let album = &page.items[0];
+        assert_eq!(album.text, "Bench Album\nMelosik Bench");
+        let go = action(album, ActionKind::Go);
+        assert!(go.paged);
+        assert_eq!(
+            menu_args(go, 0, 50, None).unwrap(),
+            [
+                "browselibrary",
+                "items",
+                "0",
+                "50",
+                "menu:1",
+                "mode:tracks",
+                "album_id:1",
+                "performance:"
+            ]
+        );
+        let play = action(album, ActionKind::Play);
+        assert!(!play.paged);
+        assert_eq!(play.next_window.as_deref(), Some("nowPlaying"));
+        assert!(
+            menu_args(play, 0, 0, None)
+                .unwrap()
+                .contains(&"album_id:1".to_owned())
+        );
+        assert!(album.actions.iter().any(|(k, _)| *k == ActionKind::More));
+    }
+
+    #[test]
+    fn action_alias_points_to_another_action() {
+        let page = menu_from_slimbrowse(&fixture("browse_tracks")).unwrap();
+        let track = &page.items[0];
+        // goAction "play": a tap on a track plays it, from its index in the album.
+        let go = action(track, ActionKind::Go);
+        assert!(!go.paged);
+        let args = menu_args(go, 0, 0, None).unwrap();
+        assert_eq!(args[0], "playlistcontrol");
+        assert!(args.contains(&"cmd:load".to_owned()));
+        assert!(args.contains(&"play_index:0".to_owned()));
+    }
+
+    #[test]
+    fn decodes_a_radio_plugin_page() {
+        let page = menu_from_slimbrowse(&fixture("radios")).unwrap();
+        assert!(!page.items.is_empty());
+        let first = &page.items[0];
+        assert_eq!(
+            first.icon,
+            Some(CoverRef::Server(
+                "plugins/TuneIn/html/images/radiopresets.png".into()
+            ))
+        );
+        assert_eq!(action(first, ActionKind::Go).cmd, ["presets", "items"]);
+    }
+
+    #[test]
+    fn malformed_entries_are_ignored_and_the_rest_is_kept() {
+        let page = menu_from_slimbrowse(&json!({
+            "count": "5",
+            "offset": 0,
+            "window": {"text": "Mixed"},
+            "item_loop": [
+                42,
+                {"id": "no-text"},
+                {"text": ["not", "a", "string"]},
+                {"text": "Bad cmd", "actions": {"go": {"cmd": [{"x": 1}]}}},
+                {"text": "Good", "icon": "https://img.example/a.jpg",
+                 "actions": {"go": {"cmd": ["x", "items"], "params": {"a": null, "b": 2}}}},
+                {"text": "Missing items params", "goAction": "none"}
+            ],
+            "base": {"actions": {"play": {"cmd": ["y"], "itemsParams": "absent"}}}
+        }))
+        .unwrap();
+        assert_eq!(page.title.as_deref(), Some("Mixed"));
+        assert_eq!(page.total, 5);
+        let texts: Vec<_> = page.items.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, ["Bad cmd", "Good", "Missing items params"]);
+        assert!(page.items[0].actions.is_empty());
+        assert_eq!(
+            page.items[1].icon,
+            Some(CoverRef::Remote("https://img.example/a.jpg".into()))
+        );
+        assert_eq!(
+            menu_args(&page.items[1].actions[0].1, 0, 1, None).unwrap(),
+            ["x", "items", "0", "1", "b:2"]
+        );
+        assert!(page.items[2].actions.is_empty());
+    }
+
+    #[test]
+    fn rejects_a_result_that_is_not_a_menu() {
+        assert_eq!(
+            menu_from_slimbrowse(&json!([])),
+            Err(ModelError::NotAnObject)
+        );
+        assert_eq!(
+            menu_from_slimbrowse(&json!({"item_loop": 3})),
+            Err(ModelError::BadField("item_loop"))
+        );
+        let empty = menu_from_slimbrowse(&json!({"count": 0, "title": "Empty"})).unwrap();
+        assert!(empty.items.is_empty());
+        assert_eq!(empty.title.as_deref(), Some("Empty"));
+    }
+
+    #[test]
+    fn base_action_without_items_params_is_used_as_is() {
+        let page = menu_from_slimbrowse(&json!({
+            "item_loop": [{"text": "A", "window": {"icon-id": "1a2b3c4d"}, "nextWindow": "parent"},
+                          {"text": "B", "actions": {"add": {"cmd": ["z"], "nextWindow": "home"}}}],
+            "base": {"actions": {"add": {"cmd": ["w"], "params": {"k": "v"}},
+                                 "more": {"cmd": ["m"], "itemsParams": 7}}}
+        }))
+        .unwrap();
+        let a = &page.items[0];
+        assert_eq!(a.icon, Some(CoverRef::Artwork("1a2b3c4d".into())));
+        assert_eq!(a.actions.len(), 1);
+        let add = action(a, ActionKind::Add);
+        assert_eq!(menu_args(add, 0, 0, None).unwrap(), ["w", "k:v"]);
+        assert_eq!(add.next_window.as_deref(), Some("parent"));
+        assert_eq!(
+            action(&page.items[1], ActionKind::Add)
+                .next_window
+                .as_deref(),
+            Some("home")
+        );
+    }
+}

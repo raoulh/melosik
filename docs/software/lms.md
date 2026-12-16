@@ -10,26 +10,35 @@ The controller does not command the local player directly: it goes through the s
 is authoritative for playback state, the queue, the volume and the alarms. The only exception
 is the local alarm sound when the server does not answer ([alarm.md](alarm.md)).
 
-The commands and formats below are to be checked against the CLI documentation that LMS serves
-itself (Help > Technical Information > Command Line Interface, path `/html/docs/cli-api.html`,
-to be checked) and against a real server in a container.
+The transport, discovery, menu and cover formats below were checked against LMS 9.1.2 in a
+container and the slimserver sources (`public/9.2`, commit `c209ec45e615`, files
+`Slim/Web/Cometd.pm`, `Slim/Web/JSONRPC.pm`, `Slim/Networking/Discovery.pm`,
+`Slim/Control/Commands.pm`, `Slim/Web/ImageProxy.pm`) and SqueezePlay (`758bc110e16d`,
+`jive/net/Comet.lua`, `SlimBrowserApplet.lua`). The commands per screen remain to be checked.
 
 ## Transport
 
 - **JSON-RPC**: `POST http://<server>:9000/jsonrpc.js`, body
   `{"id":1,"method":"slim.request","params":["<playerid>",["<cmd>","<arg>",…]]}`. The result
-  is the `result` object. The playerid is `""` or `"-"` for a server command (to be checked).
+  is the `result` object. The playerid is `""` for a server command. A rejected command does
+not answer with a JSON error: LMS closes the socket with an empty reply.
 - **Cometd** (Bayeux long polling) on `/cometd`: handshake, connect, then subscriptions
-  through the `/slim/subscribe` channel. This is how the Radio received the player state
-  without polling the server in a loop (to be checked in the SqueezePlay and LMS code).
+  through the `/slim/subscribe` channel (`data: {request: [playerid, [cmd…]], response:
+  "/<clientId>/…"}`). The handshake advises a 60 s timeout: a `connect` is held up to 60 s,
+  and LMS forgets a client that sends no `connect` for 180 s. An unknown `clientId` answers
+  `successful: false` with `advice.reconnect: handshake`; the subscriptions are then lost and
+  must be sent again. A `status … subscribe:0` subscription answers with the full state at
+  once and on every change; `serverstatus … subscribe:60` gives the server version.
 - No maintained Cometd library is picked: a minimal client (handshake, connect, subscribe,
   reconnect) is to be written and tested against the container.
 
 ## Server discovery
 
-- Proposed: the app discovers servers by UDP broadcast on port 3483 (reply with the name and
-  the HTTP port, format to be checked), offers the choice in the settings and saves it in the
-  changeable settings. A command-line option or the config can force it.
+- Proposed: the app discovers servers by UDP broadcast on port 3483, offers the choice in the
+  settings and saves it in the changeable settings. A command-line option or the config can
+  force it. Request: `e` followed by TLVs (4-byte tag, 1-byte length, value), here `NAME`,
+  `IPAD`, `JSON` (HTTP port), `VERS`, `UUID` with length 0; reply: `E` followed by the same
+  TLVs filled. An empty `IPAD` means the sender's address.
 - The player and the controller use the same server: there is no squeezelite left to pass the
   address to.
 
@@ -49,16 +58,16 @@ to be checked) and against a real server in a container.
 The menus come from the server, as on the Radio: plugins (radios, Qobuz, Spotify…) appear
 without specific code.
 
-- Home menu: `menu` command with `direct:1` (to be checked). Each entry carries its actions
+- Home menu: `menu <start> <count> direct:1` on the player. Each entry carries its actions
   (`go`, `play`, `add`…) with the command and the parameters to send; an entry can refer to
   the base actions of its parent.
 - The client follows these actions without knowing the plugins. It hard-codes only access to
   the alarms, the settings and the queue.
 - Long lists: pagination by `<start> <count>`, loaded on scroll.
-- Cover art: `/music/<coverid>/cover.jpg`, with a server-side resize suffix
-  (`cover_<W>x<H>_o`, to be checked) so as not to decode large images on the board. The
-  requested size follows the UI scale ([ui.md](ui.md)). External plugin images: through the
-  LMS image proxy (`/imageproxy/…`, to be checked).
+- Cover art: `/music/<coverid>/cover_<W>x<H>_m`, resized by the server (`_m`: fit inside,
+  keep the ratio) so as not to decode large images on the board. The requested size follows
+  the UI scale ([ui.md](ui.md)). External plugin images: `/imageproxy/<url-encoded
+  url>/image_<W>x<H>_m`; server icons: the suffix `_<W>x<H>_m` before the extension.
 
 ## Commands per screen (to be checked)
 
@@ -85,9 +94,9 @@ JSON decoding.
 
 ## Tests
 
-- On the host, without a board: LMS in a container (community image, exact name to be checked,
-  for example `lmscommunity/lyrionmusicserver`) and a small library of free files as a
-  fixture. A connected player is needed: until SQ-20, a reference squeezelite with null
+- On the host, without a board: LMS in a container
+  (`lmscommunity/lyrionmusicserver:9.1.2`, pinned by digest, run as the caller's uid) and a
+  small generated library of tagged FLAC files as a fixture. A connected player is needed: until SQ-20, a reference squeezelite with null
   output; afterwards, the app's player, with squeezelite remaining for sync tests.
 - Contract tests: JSON responses recorded from this server and replayed, so the unit tests do
   not depend on the container.

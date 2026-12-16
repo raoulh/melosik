@@ -225,16 +225,26 @@ pub trait Transport {            // implemented by melosik-net, faked in tests
     async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError>;
     async fn get(&self, path: &str) -> Result<Vec<u8>, TransportError>;
 }
-pub struct Client<T: Transport> { … }   // typed JSON-RPC requests, format owned by SQ-6
+pub struct Client<T: Transport> { … }   // JSON-RPC; every player command carries `player`
+impl<T: Transport> Client<T> {
+    pub fn new(transport: T, player: Mac) -> Self;
+    pub async fn perform(&self, action: &LmsAction) -> Result<Reply, RpcError>;
+    pub async fn now_playing(&self) -> Result<NowPlaying, RpcError>;
+    pub async fn version(&self) -> Result<String, RpcError>;
+}
 pub struct CometdSession { … }          // handshake, connect, subscribe; no input/output
 impl CometdSession {
+    pub fn new(player: Mac) -> Self;
     pub fn handshake(&mut self) -> Vec<u8>;
     pub fn on_response(&mut self, body: &[u8]) -> Result<Vec<CometdEvent>, CometdError>;
     pub fn next_request(&mut self) -> Option<Vec<u8>>;
 }
 pub fn menu_from_slimbrowse(json: &serde_json::Value) -> Result<MenuPage, ModelError>;
 pub mod discovery { pub fn request() -> Vec<u8>; pub fn parse(packet: &[u8]) -> Option<ServerInfo>; }
-pub fn cover_url(track: &TrackRef, size: u32) -> String; // LMS resizes before sending
+pub fn cover_url(cover: &CoverRef, size: u32) -> String; // LMS resizes before sending
+pub fn cover_cache_key(cover: &CoverRef, size: u32) -> String;
+pub struct Backoff { … }   // new(base, cap); failure() -> next delay; success() restarts from zero
+pub struct Latest { … }    // begin() -> Ticket; a reply whose ticket is no longer current is dropped
 ```
 
 **`melosik-alarm`**
@@ -298,6 +308,36 @@ values (path, line, code) and returns `io::Result<Self>`.
 `run_stream(StreamRequest, StreamProducer)`, `run_cometd(…)`, `discover(…)`,
 `fetch_cover(…)`. They are async functions run on the io thread; they only move bytes between
 sockets and the sessions of the logic crates.
+
+```rust
+impl HyperTransport { pub fn new(host: &str, port: u16, timeout: Duration) -> Self; }
+pub async fn run_cometd<T: Transport>(transport: T, player: Mac, backoff: Backoff,
+                                      state: watch::Sender<LmsState>);
+pub async fn discover(target: SocketAddr, wait: Duration) -> io::Result<Option<ServerInfo>>;
+pub async fn fetch_cover<T: Transport>(transport: &T, cache_dir: &Path, cover: &CoverRef,
+                                       size: u32) -> Result<Vec<u8>, CoverError>;
+```
+
+**`melosik-testkit`** (dev-dependency only; std only, no tokio):
+
+```rust
+pub struct FakeClock { … }               // implements Clock; advanced by the test
+pub struct LmsBench { … }                // LMS of the bench, started by bin/lib on the host
+impl LmsBench {
+    pub fn from_env() -> Result<Self, BenchError>;   // fails, never skips, if LMS is absent
+    pub fn host(&self) -> &str;
+    pub fn http_port(&self) -> u16;
+    pub fn restart_lms(&self, timeout: Duration) -> Result<(), BenchError>;
+}
+pub struct ReferencePlayer { … }         // squeezelite, null output, MAC chosen by the test
+impl ReferencePlayer {
+    pub fn start(bench: &LmsBench, mac: Mac, timeout: Duration) -> Result<Self, BenchError>;
+}                                        // stopped on drop
+```
+
+The bench containers are started and stopped by `bin/lib` on the host, never from a
+container: the test asks for a restart or a player through a control file of the bench
+folder, and the host side answers in it.
 
 ## Threads
 

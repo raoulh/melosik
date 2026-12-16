@@ -1,0 +1,534 @@
+//! JSON-RPC (`POST /jsonrpc.js`, method `slim.request`). The player id is the MAC given at
+//! construction; no public method takes another one, so no command can reach another player.
+
+use std::cell::Cell;
+
+use melosik_core::{AlarmSpec, LmsAction, LmsAlarm, Mac, MenuPage, NowPlaying, QueuePage};
+use serde_json::{Value, json};
+
+use crate::slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
+use crate::status::{
+    STATUS_TAGS, alarms_from_result, now_playing_from_status, queue_from_status, server_version,
+};
+use crate::{Transport, TransportError};
+
+pub const JSONRPC_PATH: &str = "/jsonrpc.js";
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RpcError {
+    #[error(transparent)]
+    Transport(#[from] TransportError),
+    #[error(transparent)]
+    Model(#[from] ModelError),
+    #[error("LMS reply is not valid JSON-RPC: {0}")]
+    Malformed(String),
+    #[error("LMS reply has id {got}, expected {expected}")]
+    IdMismatch { expected: u64, got: String },
+    #[error("this menu entry needs a text input")]
+    MissingInput,
+    #[error("an alarm needs at least one day, each from 0 to 6")]
+    InvalidAlarm,
+}
+
+/// Result of [`Client::perform`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reply {
+    Done,
+    Menu(MenuPage),
+    Queue(QueuePage),
+    Alarms(Vec<LmsAlarm>),
+    AlarmId(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    Server,
+    Player,
+}
+
+pub struct Client<T: Transport> {
+    transport: T,
+    player: Mac,
+    next_id: Cell<u64>,
+}
+
+impl<T: Transport> Client<T> {
+    pub fn new(transport: T, player: Mac) -> Self {
+        Self {
+            transport,
+            player,
+            next_id: Cell::new(1),
+        }
+    }
+
+    pub fn player(&self) -> Mac {
+        self.player
+    }
+
+    pub fn transport(&self) -> &T {
+        &self.transport
+    }
+
+    async fn call(&self, target: Target, args: Vec<String>) -> Result<Value, RpcError> {
+        let id = self.next_id.get();
+        self.next_id.set(id.wrapping_add(1));
+        let player = match target {
+            Target::Player => self.player.to_string(),
+            Target::Server => String::new(),
+        };
+        let body = json!({"id": id, "method": "slim.request", "params": [player, args]});
+        let reply = self
+            .transport
+            .post(JSONRPC_PATH, body.to_string().into_bytes())
+            .await?;
+        parse_reply(&reply, id)
+    }
+
+    /// A command for the local player, e.g. `["mixer", "volume", "+5"]`.
+    pub async fn player_request(&self, args: Vec<String>) -> Result<Value, RpcError> {
+        self.call(Target::Player, args).await
+    }
+
+    /// A command that concerns the server and no player, e.g. `["serverstatus", "0", "50"]`.
+    pub async fn server_request(&self, args: Vec<String>) -> Result<Value, RpcError> {
+        self.call(Target::Server, args).await
+    }
+
+    pub async fn version(&self) -> Result<String, RpcError> {
+        let r = self.server_request(strings(&["version", "?"])).await?;
+        server_version(&r).ok_or_else(|| RpcError::Malformed("no version".into()))
+    }
+
+    pub async fn now_playing(&self) -> Result<NowPlaying, RpcError> {
+        let r = self
+            .player_request(strings(&["status", "-", "1", STATUS_TAGS]))
+            .await?;
+        Ok(now_playing_from_status(&r)?)
+    }
+
+    pub async fn perform(&self, action: &LmsAction) -> Result<Reply, RpcError> {
+        let args = action_args(action)?;
+        let result = self.player_request(args).await?;
+        Ok(match action {
+            LmsAction::RootMenu { .. } => Reply::Menu(menu_from_slimbrowse(&result)?),
+            LmsAction::Menu { command, .. } if command.paged => {
+                Reply::Menu(menu_from_slimbrowse(&result)?)
+            }
+            LmsAction::QueuePage { .. } => Reply::Queue(queue_from_status(&result)?),
+            LmsAction::Alarms => Reply::Alarms(alarms_from_result(&result)?),
+            LmsAction::AlarmAdd(_) => Reply::AlarmId(
+                crate::json::field_str(&result, "id")
+                    .ok_or_else(|| RpcError::Malformed("no alarm id".into()))?,
+            ),
+            _ => Reply::Done,
+        })
+    }
+}
+
+fn strings(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// Checks the reply belongs to request `id` and returns its `result`.
+pub fn parse_reply(reply: &[u8], id: u64) -> Result<Value, RpcError> {
+    if reply.is_empty() {
+        return Err(TransportError::Empty.into());
+    }
+    let mut v: Value =
+        serde_json::from_slice(reply).map_err(|e| RpcError::Malformed(e.to_string()))?;
+    let got = v.get("id").cloned().unwrap_or(Value::Null);
+    if crate::json::as_f64(&got) != Some(id as f64) {
+        return Err(RpcError::IdMismatch {
+            expected: id,
+            got: got.to_string(),
+        });
+    }
+    match v.get_mut("result") {
+        Some(r) => Ok(r.take()),
+        None => Err(RpcError::Malformed("no result".into())),
+    }
+}
+
+fn alarm_args(spec: &AlarmSpec, args: &mut Vec<String>) -> Result<(), RpcError> {
+    if spec.days.is_empty() || spec.days.iter().any(|d| *d > 6) {
+        return Err(RpcError::InvalidAlarm);
+    }
+    let days: Vec<String> = spec.days.iter().map(u8::to_string).collect();
+    args.push(format!("time:{}", spec.time.as_secs()));
+    args.push(format!("dow:{}", days.join(",")));
+    args.push(format!("enabled:{}", u8::from(spec.enabled)));
+    args.push(format!("repeat:{}", u8::from(spec.repeat)));
+    match spec.volume {
+        Some(v) => args.push(format!("volume:{}", v.min(100))),
+        None => args.push("usedefaultvolume:1".into()),
+    }
+    // `url:0` is the current playlist.
+    args.push(format!("url:{}", spec.url.as_deref().unwrap_or("0")));
+    Ok(())
+}
+
+/// The LMS command of an action. Every action targets the local player.
+pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
+    let n = |v: &u32| v.to_string();
+    Ok(match action {
+        LmsAction::Play => strings(&["play"]),
+        LmsAction::Pause => strings(&["pause", "1"]),
+        LmsAction::Next => strings(&["playlist", "index", "+1"]),
+        // Like the Radio: back one track at the start of a track, otherwise restart it.
+        LmsAction::Previous => strings(&["button", "jump_rew"]),
+        LmsAction::SetVolume(v) => vec!["mixer".into(), "volume".into(), (*v).min(100).to_string()],
+        LmsAction::StepVolume(d) => vec!["mixer".into(), "volume".into(), format!("{d:+}")],
+        LmsAction::Seek(at) => vec!["time".into(), format!("{:.3}", at.as_secs_f64())],
+        LmsAction::QueuePlay(i) => vec!["playlist".into(), "index".into(), n(i)],
+        LmsAction::QueueMove { from, to } => vec!["playlist".into(), "move".into(), n(from), n(to)],
+        LmsAction::QueueRemove(i) => vec!["playlist".into(), "delete".into(), n(i)],
+        LmsAction::QueuePage { start, count } => {
+            vec!["status".into(), n(start), n(count), STATUS_TAGS.into()]
+        }
+        LmsAction::RootMenu { start, count } => {
+            vec!["menu".into(), n(start), n(count), "direct:1".into()]
+        }
+        LmsAction::Menu {
+            command,
+            input,
+            start,
+            count,
+        } => menu_args(command, *start, *count, input.as_deref()).ok_or(RpcError::MissingInput)?,
+        LmsAction::Alarms => strings(&["alarms", "0", "100", "filter:all"]),
+        LmsAction::AlarmAdd(spec) => {
+            let mut args = strings(&["alarm", "add"]);
+            alarm_args(spec, &mut args)?;
+            args
+        }
+        LmsAction::AlarmUpdate { id, spec } => {
+            let mut args = vec!["alarm".into(), "update".into(), format!("id:{id}")];
+            alarm_args(spec, &mut args)?;
+            args
+        }
+        LmsAction::AlarmDelete { id } => vec!["alarm".into(), "delete".into(), format!("id:{id}")],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::future::{Future, ready};
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+    use std::time::Duration;
+
+    use melosik_core::{MenuCommand, PlayMode};
+
+    use super::*;
+
+    /// Records each request and answers from a queue; `None` echoes `{"id", "result": {}}`.
+    #[derive(Default)]
+    pub(crate) struct FakeTransport {
+        pub sent: RefCell<Vec<(String, Value)>>,
+        pub replies: RefCell<VecDeque<Result<Option<Value>, TransportError>>>,
+    }
+
+    impl Transport for FakeTransport {
+        fn post(
+            &self,
+            path: &str,
+            body: Vec<u8>,
+        ) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+            let req: Value = serde_json::from_slice(&body).unwrap();
+            self.sent.borrow_mut().push((path.to_owned(), req.clone()));
+            let reply = match self.replies.borrow_mut().pop_front() {
+                Some(Err(e)) => Err(e),
+                Some(Ok(Some(result))) => Ok(json!({"id": req["id"], "result": result})
+                    .to_string()
+                    .into_bytes()),
+                _ => Ok(json!({"id": req["id"], "result": {}})
+                    .to_string()
+                    .into_bytes()),
+            };
+            ready(reply)
+        }
+
+        fn get(&self, _path: &str) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+            ready(Err(TransportError::Status(404)))
+        }
+    }
+
+    /// The fake transport never pends: one poll completes the future.
+    pub(crate) fn block<F: Future>(f: F) -> F::Output {
+        let mut f = pin!(f);
+        match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(v) => v,
+            Poll::Pending => panic!("fake transport pended"),
+        }
+    }
+
+    const MAC: Mac = Mac([0x02, 0, 0, 0, 0, 0x01]);
+
+    fn every_action() -> Vec<LmsAction> {
+        let spec = AlarmSpec {
+            time: Duration::from_secs(25200),
+            days: vec![1, 2],
+            enabled: true,
+            ..Default::default()
+        };
+        let go = MenuCommand {
+            cmd: vec!["x".into()],
+            paged: true,
+            ..Default::default()
+        };
+        vec![
+            LmsAction::Play,
+            LmsAction::Pause,
+            LmsAction::Next,
+            LmsAction::Previous,
+            LmsAction::SetVolume(150),
+            LmsAction::StepVolume(-3),
+            LmsAction::Seek(Duration::from_millis(1500)),
+            LmsAction::QueuePlay(2),
+            LmsAction::QueueMove { from: 1, to: 3 },
+            LmsAction::QueueRemove(4),
+            LmsAction::QueuePage {
+                start: 0,
+                count: 10,
+            },
+            LmsAction::RootMenu {
+                start: 0,
+                count: 100,
+            },
+            LmsAction::Menu {
+                command: go,
+                input: None,
+                start: 0,
+                count: 5,
+            },
+            LmsAction::Alarms,
+            LmsAction::AlarmAdd(spec.clone()),
+            LmsAction::AlarmUpdate {
+                id: "e1".into(),
+                spec,
+            },
+            LmsAction::AlarmDelete { id: "e1".into() },
+        ]
+    }
+
+    #[test]
+    fn every_command_targets_the_configured_player() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        assert_eq!(client.player(), MAC);
+        for action in every_action() {
+            let reply = match action {
+                LmsAction::AlarmAdd(_) => Some(json!({"id": "e9"})),
+                _ => None,
+            };
+            client.transport().replies.borrow_mut().push_back(Ok(reply));
+            block(client.perform(&action)).unwrap();
+        }
+        let sent = client.transport().sent.borrow();
+        assert_eq!(sent.len(), every_action().len());
+        for (path, req) in sent.iter() {
+            assert_eq!(path, JSONRPC_PATH);
+            assert_eq!(req["method"], "slim.request");
+            assert_eq!(req["params"][0], "02:00:00:00:00:01", "{req}");
+        }
+    }
+
+    #[test]
+    fn server_commands_carry_no_player() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        client
+            .transport()
+            .replies
+            .borrow_mut()
+            .push_back(Ok(Some(json!({"_version": "9.1.2"}))));
+        assert_eq!(block(client.version()).unwrap(), "9.1.2");
+        assert_eq!(
+            client.transport().sent.borrow()[0].1["params"],
+            json!(["", ["version", "?"]])
+        );
+        client
+            .transport()
+            .replies
+            .borrow_mut()
+            .push_back(Ok(Some(json!({}))));
+        assert!(matches!(
+            block(client.version()),
+            Err(RpcError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn command_lines_follow_the_lms_cli() {
+        let args: Vec<Vec<String>> = every_action()
+            .iter()
+            .map(|a| action_args(a).unwrap())
+            .collect();
+        assert_eq!(args[0], ["play"]);
+        assert_eq!(args[1], ["pause", "1"]);
+        assert_eq!(args[2], ["playlist", "index", "+1"]);
+        assert_eq!(args[3], ["button", "jump_rew"]);
+        assert_eq!(args[4], ["mixer", "volume", "100"]);
+        assert_eq!(args[5], ["mixer", "volume", "-3"]);
+        assert_eq!(args[6], ["time", "1.500"]);
+        assert_eq!(args[7], ["playlist", "index", "2"]);
+        assert_eq!(args[8], ["playlist", "move", "1", "3"]);
+        assert_eq!(args[9], ["playlist", "delete", "4"]);
+        assert_eq!(args[10], ["status", "0", "10", STATUS_TAGS]);
+        assert_eq!(args[11], ["menu", "0", "100", "direct:1"]);
+        assert_eq!(args[12], ["x", "0", "5"]);
+        assert_eq!(
+            args[14],
+            [
+                "alarm",
+                "add",
+                "time:25200",
+                "dow:1,2",
+                "enabled:1",
+                "repeat:0",
+                "usedefaultvolume:1",
+                "url:0"
+            ]
+        );
+        assert_eq!(args[15][..3], ["alarm", "update", "id:e1"]);
+        assert_eq!(args[16], ["alarm", "delete", "id:e1"]);
+        assert_eq!(action_args(&LmsAction::StepVolume(4)).unwrap()[2], "+4");
+        let full = AlarmSpec {
+            days: vec![0],
+            volume: Some(120),
+            url: Some("file:///a.m3u".into()),
+            ..Default::default()
+        };
+        let args = action_args(&LmsAction::AlarmAdd(full)).unwrap();
+        assert!(
+            args.contains(&"volume:100".to_owned())
+                && args.contains(&"url:file:///a.m3u".to_owned())
+        );
+    }
+
+    #[test]
+    fn invalid_actions_send_nothing() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        let bad_days = AlarmSpec {
+            days: vec![7],
+            ..Default::default()
+        };
+        let no_days = AlarmSpec::default();
+        let needs_input = MenuCommand {
+            cmd: vec!["search".into()],
+            params: vec![("q".into(), "__INPUT__".into())],
+            ..Default::default()
+        };
+        for action in [
+            LmsAction::AlarmAdd(no_days),
+            LmsAction::AlarmUpdate {
+                id: "x".into(),
+                spec: bad_days,
+            },
+            LmsAction::Menu {
+                command: needs_input,
+                input: None,
+                start: 0,
+                count: 1,
+            },
+        ] {
+            assert!(block(client.perform(&action)).is_err());
+        }
+        assert!(client.transport().sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn replies_are_matched_to_their_request_id() {
+        assert_eq!(
+            parse_reply(br#"{"id":7,"result":{"a":1}}"#, 7).unwrap(),
+            json!({"a": 1})
+        );
+        assert_eq!(
+            parse_reply(br#"{"id":"7","result":{}}"#, 7).unwrap(),
+            json!({})
+        );
+        assert!(matches!(
+            parse_reply(br#"{"id":6,"result":{}}"#, 7),
+            Err(RpcError::IdMismatch { expected: 7, .. })
+        ));
+        assert!(matches!(
+            parse_reply(br#"{"result":{}}"#, 7),
+            Err(RpcError::IdMismatch { .. })
+        ));
+        assert!(matches!(
+            parse_reply(br#"{"id":7}"#, 7),
+            Err(RpcError::Malformed(_))
+        ));
+        assert!(matches!(
+            parse_reply(b"<html>", 7),
+            Err(RpcError::Malformed(_))
+        ));
+        assert_eq!(
+            parse_reply(b"", 7),
+            Err(RpcError::Transport(TransportError::Empty))
+        );
+    }
+
+    #[test]
+    fn request_ids_increase() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        block(client.player_request(vec!["play".into()])).unwrap();
+        block(client.server_request(vec!["rescan".into()])).unwrap();
+        let sent = client.transport().sent.borrow();
+        assert_eq!(
+            (sent[0].1["id"].as_u64(), sent[1].1["id"].as_u64()),
+            (Some(1), Some(2))
+        );
+    }
+
+    #[test]
+    fn replies_are_decoded_by_action() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        let fx = |t: &str| serde_json::from_str::<Value>(t).unwrap()["result"].clone();
+        let q = client.transport();
+        q.replies.borrow_mut().extend([
+            Ok(Some(fx(include_str!("../fixtures/menu_home.json")))),
+            Ok(Some(fx(include_str!("../fixtures/status_queue.json")))),
+            Ok(Some(fx(include_str!("../fixtures/alarms_one.json")))),
+            Ok(Some(fx(include_str!("../fixtures/status_queue.json")))),
+            Err(TransportError::Timeout),
+            Ok(Some(json!({}))),
+        ]);
+        let Reply::Menu(menu) = block(client.perform(&LmsAction::RootMenu {
+            start: 0,
+            count: 100,
+        }))
+        .unwrap() else {
+            panic!("menu expected")
+        };
+        assert_eq!(menu.total, 51);
+        let Reply::Queue(queue) = block(client.perform(&LmsAction::QueuePage {
+            start: 0,
+            count: 10,
+        }))
+        .unwrap() else {
+            panic!("queue expected")
+        };
+        assert_eq!(queue.items.len(), 3);
+        let Reply::Alarms(alarms) = block(client.perform(&LmsAction::Alarms)).unwrap() else {
+            panic!("alarms expected")
+        };
+        assert_eq!(alarms[0].id, "e1f43ade");
+        assert_eq!(block(client.now_playing()).unwrap().mode, PlayMode::Play);
+        assert_eq!(
+            block(client.perform(&LmsAction::Play)),
+            Err(RpcError::Transport(TransportError::Timeout))
+        );
+        let add = LmsAction::AlarmAdd(AlarmSpec {
+            days: vec![1],
+            ..Default::default()
+        });
+        assert!(matches!(
+            block(client.perform(&add)),
+            Err(RpcError::Malformed(_))
+        ));
+        assert_eq!(
+            block(client.transport().get("/x")),
+            Err(TransportError::Status(404))
+        );
+    }
+}

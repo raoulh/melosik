@@ -1,1 +1,300 @@
+//! Keeps a Cometd session alive and publishes the server's state. After any failure the
+//! session is dropped and rebuilt (handshake then subscriptions) after a growing delay.
 
+use melosik_core::{ConnectionState, Mac, NowPlaying};
+use melosik_lms::cometd::COMETD_PATH;
+use melosik_lms::{Backoff, CometdError, CometdEvent, CometdSession, Transport, TransportError};
+use tokio::sync::watch;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LmsState {
+    pub connection: ConnectionState,
+    pub now_playing: Option<NowPlaying>,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum RoundError {
+    #[error(transparent)]
+    Transport(#[from] TransportError),
+    #[error(transparent)]
+    Cometd(#[from] CometdError),
+}
+
+/// Runs until every receiver of `state` is dropped.
+pub async fn run_cometd<T: Transport>(
+    transport: T,
+    player: Mac,
+    mut backoff: Backoff,
+    state: watch::Sender<LmsState>,
+) {
+    let mut session = CometdSession::new(player);
+    while !state.is_closed() {
+        set_connection(&state, ConnectionState::Connecting);
+        let err = keep_session(&transport, &mut session, &mut backoff, &state).await;
+        if state.is_closed() {
+            break;
+        }
+        session.reset();
+        let delay = backoff.failure();
+        tracing::warn!(error = %err, ?delay, "LMS Cometd session lost");
+        set_connection(
+            &state,
+            ConnectionState::Retrying {
+                attempt: backoff.failures(),
+                delay,
+            },
+        );
+        tokio::time::sleep(delay).await;
+    }
+}
+
+fn set_connection(state: &watch::Sender<LmsState>, c: ConnectionState) {
+    state.send_if_modified(|s| {
+        let changed = s.connection != c;
+        s.connection = c;
+        changed
+    });
+}
+
+/// Returns on failure, or when nobody listens any more.
+async fn keep_session<T: Transport>(
+    transport: &T,
+    session: &mut CometdSession,
+    backoff: &mut Backoff,
+    state: &watch::Sender<LmsState>,
+) -> RoundError {
+    let mut version = String::new();
+    let mut body = session.handshake();
+    let mut rounds = 0u32;
+    loop {
+        let reply = match transport.post(COMETD_PATH, body).await {
+            Ok(reply) => reply,
+            Err(e) => return e.into(),
+        };
+        let events = match session.on_response(&reply) {
+            Ok(events) => events,
+            Err(e) => return e.into(),
+        };
+        for ev in events {
+            match ev {
+                CometdEvent::Handshaken | CometdEvent::ServerStatus { version: None } => {}
+                CometdEvent::ServerStatus { version: Some(v) } => version = v,
+                CometdEvent::PlayerStatus(np) => {
+                    // The subscription pushes the full state on every change: publish only diffs.
+                    state.send_if_modified(|s| {
+                        let changed = s.now_playing.as_ref() != Some(&np);
+                        s.now_playing = Some(np);
+                        changed
+                    });
+                }
+            }
+        }
+        rounds += 1;
+        if rounds >= 2 {
+            backoff.success();
+            set_connection(
+                state,
+                ConnectionState::Connected {
+                    version: version.clone(),
+                },
+            );
+        }
+        if state.is_closed() {
+            return CometdError::NoSession.into();
+        }
+        body = match session.next_request() {
+            Some(b) => b,
+            None => return CometdError::NoSession.into(),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use serde_json::Value;
+
+    use super::*;
+
+    type Reply = Result<Vec<u8>, TransportError>;
+
+    /// Answers from a script, then times out after an hour; records each request body.
+    #[derive(Clone, Default)]
+    struct Scripted {
+        replies: Rc<RefCell<VecDeque<Reply>>>,
+        sent: Rc<RefCell<Vec<Value>>>,
+    }
+
+    impl Transport for Scripted {
+        fn post(&self, _path: &str, body: Vec<u8>) -> impl Future<Output = Reply> {
+            self.sent
+                .borrow_mut()
+                .push(serde_json::from_slice(&body).unwrap());
+            let next = self.replies.borrow_mut().pop_front();
+            let fut: Pin<Box<dyn Future<Output = Reply>>> = match next {
+                Some(r) => Box::pin(std::future::ready(r)),
+                None => Box::pin(async {
+                    tokio::time::sleep(Duration::from_secs(3600)).await;
+                    Err(TransportError::Timeout)
+                }),
+            };
+            fut
+        }
+
+        fn get(&self, _path: &str) -> impl Future<Output = Reply> {
+            std::future::ready(Err(TransportError::Status(404)))
+        }
+    }
+
+    const MAC: Mac = Mac([0x02, 0, 0, 0, 0, 0x01]);
+    const HANDSHAKE: &[u8] = include_bytes!("../../melosik-lms/fixtures/cometd_handshake.json");
+    const SUBSCRIBED: &[u8] =
+        include_bytes!("../../melosik-lms/fixtures/cometd_connect_subscribe.json");
+    const VOLUME_37: &[u8] =
+        include_bytes!("../../melosik-lms/fixtures/cometd_longpoll_volume.json");
+
+    fn ok(b: &[u8]) -> Reply {
+        Ok(b.to_vec())
+    }
+
+    fn channels(sent: &[Value]) -> Vec<String> {
+        sent.iter()
+            .map(|batch| {
+                let names: Vec<&str> = batch
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|m| m["channel"].as_str().unwrap())
+                    .collect();
+                names.join("+")
+            })
+            .collect()
+    }
+
+    async fn run(script: Vec<Reply>, until: impl Fn(&LmsState) -> bool) -> (Scripted, LmsState) {
+        let t = Scripted::default();
+        t.replies.borrow_mut().extend(script);
+        let (tx, mut rx) = watch::channel(LmsState::default());
+        let backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(4));
+        let local = tokio::task::LocalSet::new();
+        let task = local.spawn_local(run_cometd(t.clone(), MAC, backoff, tx));
+        let state = local
+            .run_until(async { rx.wait_for(|s| until(s)).await.unwrap().clone() })
+            .await;
+        task.abort();
+        (t, state)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn session_is_handshaken_then_subscribed() {
+        let (t, state) = run(vec![ok(HANDSHAKE), ok(SUBSCRIBED)], |s| {
+            matches!(s.connection, ConnectionState::Connected { .. })
+        })
+        .await;
+        assert_eq!(state.now_playing.unwrap().volume, 50);
+        let sent = t.sent.borrow();
+        assert_eq!(
+            channels(&sent)[..3],
+            [
+                "/meta/handshake",
+                "/meta/connect+/slim/subscribe+/slim/subscribe",
+                "/meta/connect"
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn state_follows_the_server_after_a_cut() {
+        let script = vec![
+            ok(HANDSHAKE),
+            ok(SUBSCRIBED),
+            Err(TransportError::Connect("reset".into())),
+            ok(HANDSHAKE),
+            ok(VOLUME_37),
+        ];
+        let (t, state) = run(script, |s| {
+            s.now_playing.as_ref().is_some_and(|n| n.volume == 37)
+        })
+        .await;
+        assert!(matches!(
+            state.connection,
+            ConnectionState::Connected { .. }
+        ));
+        let sent = channels(&t.sent.borrow());
+        assert_eq!(sent[3], "/meta/handshake");
+        assert_eq!(
+            sent[4], "/meta/connect+/slim/subscribe+/slim/subscribe",
+            "resubscribed without the caller"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn expired_client_is_handshaken_again() {
+        let expired = br#"[{"error":"invalid clientId","advice":{"reconnect":"handshake"},"successful":false,"clientId":null,"channel":"/meta/connect"}]"#;
+        let script = vec![
+            ok(HANDSHAKE),
+            ok(SUBSCRIBED),
+            ok(expired),
+            ok(HANDSHAKE),
+            ok(VOLUME_37),
+        ];
+        let (t, _) = run(script, |s| {
+            s.now_playing.as_ref().is_some_and(|n| n.volume == 37)
+        })
+        .await;
+        assert_eq!(channels(&t.sent.borrow())[3], "/meta/handshake");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retries_wait_longer_each_time() {
+        let script = vec![
+            Err(TransportError::Timeout),
+            ok(b"not json"),
+            ok(br#"[{"channel":"/meta/handshake","successful":true}]"#),
+        ];
+        let t0 = tokio::time::Instant::now();
+        let (_, state) = run(script, |s| {
+            matches!(s.connection, ConnectionState::Retrying { attempt: 3, .. })
+        })
+        .await;
+        assert_eq!(
+            state.connection,
+            ConnectionState::Retrying {
+                attempt: 3,
+                delay: Duration::from_secs(2)
+            }
+        );
+        assert_eq!(t0.elapsed(), Duration::from_millis(1500));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stops_when_nobody_listens() {
+        let t = Scripted::default();
+        let (tx, rx) = watch::channel(LmsState::default());
+        drop(rx);
+        run_cometd(t.clone(), MAC, Backoff::default(), tx).await;
+        assert!(t.sent.borrow().is_empty());
+
+        t.replies
+            .borrow_mut()
+            .extend([ok(HANDSHAKE), ok(SUBSCRIBED)]);
+        let (tx, mut rx) = watch::channel(LmsState::default());
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async move {
+                let task =
+                    tokio::task::spawn_local(run_cometd(t.clone(), MAC, Backoff::default(), tx));
+                rx.wait_for(|s| s.now_playing.is_some()).await.unwrap();
+                drop(rx);
+                let done = tokio::time::timeout(Duration::from_secs(7200), task).await;
+                assert!(matches!(done, Ok(Ok(()))));
+            })
+            .await;
+    }
+}

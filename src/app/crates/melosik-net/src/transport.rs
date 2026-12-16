@@ -1,1 +1,247 @@
+//! HTTP/1.1 transport for the LMS client, one connection per request: the Cometd long poll
+//! holds its own, and LMS closes the socket on any command error anyway.
 
+use std::time::Duration;
+
+use http_body_util::{BodyExt, Full};
+use hyper::body::Bytes;
+use hyper::header::{CONTENT_TYPE, HOST};
+use hyper::{Method, Request};
+use hyper_util::rt::TokioIo;
+use melosik_lms::{Transport, TransportError};
+use tokio::net::TcpStream;
+
+#[derive(Clone, Debug)]
+pub struct HyperTransport {
+    authority: String,
+    timeout: Duration,
+}
+
+impl HyperTransport {
+    /// `timeout` bounds the whole exchange; a Cometd transport needs more than the
+    /// server's 60 s long-poll hold.
+    pub fn new(host: &str, port: u16, timeout: Duration) -> Self {
+        let host = if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        Self {
+            authority: format!("{host}:{port}"),
+            timeout,
+        }
+    }
+
+    pub fn authority(&self) -> &str {
+        &self.authority
+    }
+
+    async fn exchange(
+        &self,
+        method: Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<Vec<u8>, TransportError> {
+        let stream = TcpStream::connect(&self.authority)
+            .await
+            .map_err(|e| TransportError::Connect(e.to_string()))?;
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+            .await
+            .map_err(http_error)?;
+        tokio::spawn(async move {
+            if let Err(e) = conn.await {
+                tracing::debug!(error = %e, "LMS connection closed");
+            }
+        });
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(HOST, &self.authority)
+            .header(CONTENT_TYPE, "application/json")
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|e| TransportError::Http(e.to_string()))?;
+        let res = sender.send_request(req).await.map_err(http_error)?;
+        let status = res.status();
+        let bytes = res
+            .into_body()
+            .collect()
+            .await
+            .map_err(http_error)?
+            .to_bytes();
+        if !status.is_success() {
+            return Err(TransportError::Status(status.as_u16()));
+        }
+        Ok(bytes.to_vec())
+    }
+
+    async fn bounded(
+        &self,
+        method: Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<Vec<u8>, TransportError> {
+        tokio::time::timeout(self.timeout, self.exchange(method, path, body))
+            .await
+            .unwrap_or(Err(TransportError::Timeout))
+    }
+}
+
+fn http_error(e: hyper::Error) -> TransportError {
+    // LMS answers an unknown command or player by closing the socket.
+    if e.is_incomplete_message() {
+        TransportError::Empty
+    } else {
+        TransportError::Http(e.to_string())
+    }
+}
+
+impl Transport for HyperTransport {
+    async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
+        self.bounded(Method::POST, path, body).await
+    }
+
+    async fn get(&self, path: &str) -> Result<Vec<u8>, TransportError> {
+        self.bounded(Method::GET, path, Vec::new()).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    /// Serves one connection: reads the request head and body, then writes `reply`.
+    async fn serve_once(reply: &'static [u8]) -> (u16, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let task = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = Vec::new();
+            let mut buf = [0u8; 1024];
+            loop {
+                let n = sock.read(&mut buf).await.unwrap();
+                req.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&req);
+                if let Some(head_end) = text.find("\r\n\r\n") {
+                    let len = text
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length: ")
+                                .map(str::to_owned)
+                        })
+                        .map_or(0, |v| v.trim().parse::<usize>().unwrap());
+                    if req.len() >= head_end + 4 + len || n == 0 {
+                        break;
+                    }
+                }
+            }
+            sock.write_all(reply).await.unwrap();
+            sock.shutdown().await.ok();
+            String::from_utf8(req).unwrap()
+        });
+        (port, task)
+    }
+
+    #[tokio::test]
+    async fn posts_json_and_returns_the_body() {
+        let (port, server) =
+            serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"id\":1}  \n").await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));
+        assert_eq!(
+            t.post("/jsonrpc.js", b"{\"a\":1}".to_vec()).await.unwrap(),
+            b"{\"id\":1}  \n"
+        );
+        let req = server.await.unwrap();
+        assert!(req.starts_with("POST /jsonrpc.js HTTP/1.1\r\n"), "{req}");
+        assert!(
+            req.contains(&format!("host: 127.0.0.1:{port}")) && req.ends_with("{\"a\":1}"),
+            "{req}"
+        );
+    }
+
+    #[tokio::test]
+    async fn get_reports_http_errors() {
+        let (port, _server) =
+            serve_once(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));
+        assert_eq!(
+            t.get("/music/0/cover_1x1_m").await,
+            Err(TransportError::Status(404))
+        );
+    }
+
+    #[tokio::test]
+    async fn closed_socket_is_an_empty_reply() {
+        let (port, _server) = serve_once(b"").await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));
+        assert_eq!(
+            t.post("/jsonrpc.js", b"{}".to_vec()).await,
+            Err(TransportError::Empty)
+        );
+    }
+
+    #[tokio::test]
+    async fn garbage_reply_is_an_http_error() {
+        let (port, _server) = serve_once(b"NOT HTTP\r\n\r\n").await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));
+        assert!(matches!(
+            t.post("/", Vec::new()).await,
+            Err(TransportError::Http(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn refused_connection_is_reported() {
+        let port = {
+            let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));
+        assert!(matches!(t.get("/").await, Err(TransportError::Connect(_))));
+    }
+
+    #[tokio::test]
+    async fn silent_server_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_millis(100));
+        assert_eq!(
+            t.post("/cometd", b"[]".to_vec()).await,
+            Err(TransportError::Timeout)
+        );
+        drop(listener);
+    }
+
+    #[tokio::test]
+    async fn calls_never_block_the_io_thread() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let transport = HyperTransport::new("127.0.0.1", port, Duration::from_secs(30));
+        let client = melosik_lms::Client::new(transport, melosik_core::Mac([2, 0, 0, 0, 0, 1]));
+        let mut request = std::pin::pin!(client.now_playing());
+        let mut ticks = 0;
+        // The runtime has a single thread: the ticks only run if the pending call yields it.
+        while ticks < 5 {
+            tokio::select! {
+                _ = &mut request => panic!("a silent server cannot answer"),
+                () = tokio::time::sleep(Duration::from_millis(10)) => ticks += 1,
+            }
+        }
+        drop(listener);
+    }
+
+    #[test]
+    fn ipv6_hosts_are_bracketed() {
+        assert_eq!(
+            HyperTransport::new("::1", 9000, Duration::ZERO).authority(),
+            "[::1]:9000"
+        );
+        assert_eq!(
+            HyperTransport::new("lms", 9000, Duration::ZERO).authority(),
+            "lms:9000"
+        );
+    }
+}

@@ -1,0 +1,531 @@
+{
+  "task": "SQ-8",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "fallback-waits-twice-the-delay",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "quiet >= self.cfg.fallback_delay) {",
+      "new": "quiet >= self.cfg.fallback_delay * 2) {",
+      "why": "A silent server must get the local sound after the configured delay, not later.",
+      "expect": [
+        "silent_server_gets_the_local_sound_after_the_delay"
+      ]
+    },
+    {
+      "id": "unreachable-server-waits-for-the-delay",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "(!self.connected || quiet >= self.cfg.fallback_delay)",
+      "new": "(quiet >= self.cfg.fallback_delay)",
+      "why": "With no server connected the local sound starts at once: there is nobody to wait for.",
+      "expect": [
+        "unreachable_server_rings_locally_at_once",
+        "alarm_rings_locally_at_its_volume_without_a_server"
+      ]
+    },
+    {
+      "id": "local-sound-ignores-the-alarm-volume",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "AlarmAction::PlayLocal { volume: r.volume }",
+      "new": "AlarmAction::PlayLocal { volume: self.cfg.volume }",
+      "why": "The local sound plays at the alarm's own volume, not the configured default.",
+      "expect": [
+        "alarm_rings_locally_at_its_volume_without_a_server"
+      ]
+    },
+    {
+      "id": "quiet-time-ignores-the-last-stream",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "r.heard.unwrap_or(r.started).max(r.started)",
+      "new": "r.started",
+      "why": "After the server stopped, the delay counts from the stop, not from the start of the ring.",
+      "expect": [
+        "server_stopping_during_the_ring_restarts_the_local_sound_after_the_delay"
+      ]
+    },
+    {
+      "id": "ring-never-times-out",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": ">= self.cfg.ring_max {",
+      "new": ">= self.cfg.ring_max * 1000 {",
+      "why": "An unanswered ring stops after ring_max_min.",
+      "expect": [
+        "unanswered_ring_stops_after_the_maximum_duration"
+      ]
+    },
+    {
+      "id": "disabled-alarm-rings",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": ".filter(|(_, a)| a.enabled)",
+      "new": ".filter(|(_, _)| true)",
+      "why": "A disabled alarm never rings.",
+      "expect": [
+        "disabled_alarm_never_rings"
+      ]
+    },
+    {
+      "id": "disabled-while-snoozed-still-rings",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "is_some_and(|s| !live(&s.id)) {",
+      "new": "is_some_and(|s| !live(&s.id) && false) {",
+      "why": "An alarm disabled or deleted during its snooze does not ring again.",
+      "expect": [
+        "alarm_disabled_while_snoozed_does_not_ring_again",
+        "snoozed_alarm_removed_by_the_server_does_not_ring_again"
+      ]
+    },
+    {
+      "id": "disabled-while-ringing-keeps-ringing",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "self.ring.as_ref().is_some_and(|r| !live(&r.id))",
+      "new": "self.ring.as_ref().is_some_and(|r| !live(&r.id) && false)",
+      "why": "An alarm disabled or deleted while it rings stops, with its local sound.",
+      "expect": [
+        "alarm_removed_by_the_server_stops_ringing_and_never_falls_back",
+        "alarm_disabled_while_playing_locally_stops_the_sound"
+      ]
+    },
+    {
+      "id": "live-ignores-enabled",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "a.id == id && a.enabled",
+      "new": "a.id == id",
+      "why": "A disabled alarm is not live: only deletion would stop its snooze.",
+      "expect": [
+        "alarm_disabled_while_snoozed_does_not_ring_again"
+      ]
+    },
+    {
+      "id": "disabled-alarm-arms-the-rtc",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": ".filter(|a| a.enabled)",
+      "new": ".filter(|_| true)",
+      "why": "The RTC is never armed for a disabled alarm.",
+      "expect": [
+        "no_alarm_clears_the_rtc_wake",
+        "disabled_alarm_never_rings"
+      ]
+    },
+    {
+      "id": "one-off-alarm-stays-enabled",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "if !self.alarms[i].repeat {",
+      "new": "if false {",
+      "why": "A one-off alarm disables itself once it rang.",
+      "expect": [
+        "one_off_alarm_rings_once_then_disables_itself"
+      ]
+    },
+    {
+      "id": "server-playing-does-not-silence-the-fallback",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "if self.playing {",
+      "new": "if false {",
+      "why": "While the server plays, the local sound stays off.",
+      "expect": [
+        "server_playing_at_the_fallback_keeps_the_local_sound_off",
+        "server_stream_keeps_the_local_sound_off_until_it_stops"
+      ]
+    },
+    {
+      "id": "local-sound-kept-when-the-server-starts",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "r.local = false;\n                out.push(AlarmAction::StopLocal);",
+      "new": "r.local = false;",
+      "why": "The server starting during the local sound stops it.",
+      "expect": [
+        "server_starting_during_the_local_sound_stops_it"
+      ]
+    },
+    {
+      "id": "stop-local-command-dropped",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "AlarmAction::StopLocal => self.send(PlayerCommand::StopLocal),",
+      "new": "AlarmAction::StopLocal => {}",
+      "why": "The engine is told to stop the local sound.",
+      "expect": [
+        "snooze_then_stop_from_the_inputs"
+      ]
+    },
+    {
+      "id": "stream-state-never-sampled",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "let now_playing = status.stream_playing.load(Relaxed);",
+      "new": "let now_playing = false;",
+      "why": "The engine's stream state feeds the scheduler: a playing server keeps the sound off.",
+      "expect": [
+        "server_stream_keeps_the_local_sound_off_until_it_stops"
+      ]
+    },
+    {
+      "id": "snooze-lasts-a-minute-longer",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "until: now + self.cfg.snooze,",
+      "new": "until: now + self.cfg.snooze + Duration::from_secs(60),",
+      "why": "Snooze reschedules at now plus the snooze duration.",
+      "expect": [
+        "snooze_rings_again_after_the_snooze_duration"
+      ]
+    },
+    {
+      "id": "snooze-rings-one-instant-late",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "now >= s.until",
+      "new": "now > s.until",
+      "why": "A snooze rings exactly at its deadline.",
+      "expect": [
+        "snooze_rings_again_after_the_snooze_duration"
+      ]
+    },
+    {
+      "id": "stop-keeps-the-snooze",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "fn stop(&mut self, out: &mut Vec<AlarmAction>) {\n        self.snoozed = None;",
+      "new": "fn stop(&mut self, out: &mut Vec<AlarmAction>) {",
+      "why": "Stop cancels a pending snooze.",
+      "expect": [
+        "stop_during_snooze_cancels_the_snooze"
+      ]
+    },
+    {
+      "id": "snooze-keeps-the-local-sound",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "            if r.local {\n                out.push(AlarmAction::StopLocal);\n            }\n",
+      "new": "",
+      "why": "Ending a ring stops its local sound.",
+      "expect": [
+        "stop_ends_the_ring_until_the_next_occurrence_without_disabling",
+        "snooze_rings_again_after_the_snooze_duration"
+      ]
+    },
+    {
+      "id": "next-deadline-ignores-the-snooze",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "(Some(a), Some(b)) => Some(a.min(b)),",
+      "new": "(Some(a), Some(_)) => Some(a),",
+      "why": "The RTC wakes for the earliest of the next occurrence and a pending snooze.",
+      "expect": [
+        "next_deadline_is_the_earliest_of_alarms_and_snooze"
+      ]
+    },
+    {
+      "id": "config-snooze-in-seconds",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "snooze: min(alarm.snooze_min),",
+      "new": "snooze: Duration::from_secs(u64::from(alarm.snooze_min)),",
+      "why": "The config gives minutes.",
+      "expect": [
+        "config_minutes_and_seconds_become_durations"
+      ]
+    },
+    {
+      "id": "config-ring-max-in-seconds",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "ring_max: min(alarm.ring_max_min),",
+      "new": "ring_max: Duration::from_secs(u64::from(alarm.ring_max_min)),",
+      "why": "The config gives minutes.",
+      "expect": [
+        "config_minutes_and_seconds_become_durations"
+      ]
+    },
+    {
+      "id": "weekday-filter-removed",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "if a.days.contains(&weekday) {",
+      "new": "if true {",
+      "why": "An alarm rings only on its selected days.",
+      "expect": [
+        "rings_at_local_time_on_selected_days_only",
+        "alarm_without_days_never_rings"
+      ]
+    },
+    {
+      "id": "repeated-hour-rings-twice",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": ".compatible()",
+      "new": ".later()",
+      "why": "A repeated hour rings the first time only.",
+      "expect": [
+        "alarm_in_the_repeated_hour_rings_the_first_time_only",
+        "alarm_at_seven_rings_once_at_seven_on_the_autumn_change_day"
+      ]
+    },
+    {
+      "id": "occurrence-search-starts-today",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": ".date().yesterday()",
+      "new": ".date()",
+      "why": "The search starts a day back: a zone ahead of UTC still finds its local occurrence.",
+      "expect": [
+        "alarm_at_seven_rings_once_at_seven_on_the_spring_change_day",
+        "rings_at_local_time_on_selected_days_only",
+        "alarm_in_the_skipped_hour_rings_once_just_after_the_gap"
+      ]
+    },
+    {
+      "id": "last-fired-forgotten",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "from = from.max(f);",
+      "new": "let _ = f;",
+      "why": "An occurrence that rang never rings again, after a clock set back or a restart.",
+      "expect": [
+        "clock_set_back_does_not_ring_the_same_occurrence_twice",
+        "restart_after_an_alarm_that_rang_does_not_ring_it_again"
+      ]
+    },
+    {
+      "id": "catch-up-window-unbounded",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": ".checked_sub(self.cfg.catch_up_max)",
+      "new": ".checked_sub(self.cfg.catch_up_max * 1000)",
+      "why": "An alarm missed by more than the catch-up window does not ring.",
+      "expect": [
+        "clock_set_forward_far_past_the_alarm_does_not_ring_it",
+        "restart_long_after_a_missed_alarm_does_not_ring"
+      ]
+    },
+    {
+      "id": "catch-up-window-disabled",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": ".checked_sub(self.cfg.catch_up_max)",
+      "new": ".checked_sub(Duration::ZERO)",
+      "why": "An alarm just missed (restart, clock set forward) still rings within the window.",
+      "expect": [
+        "clock_set_forward_past_the_alarm_rings_within_the_catch_up_window",
+        "restart_shortly_after_a_missed_alarm_catches_it_up"
+      ]
+    },
+    {
+      "id": "earliest-due-occurrence-wins",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": ".max_by_key(|(t, _)| *t)",
+      "new": ".min_by_key(|(t, _)| *t)",
+      "why": "Several alarms due at once: the latest occurrence rings.",
+      "expect": [
+        "a_new_occurrence_replaces_the_current_ring"
+      ]
+    },
+    {
+      "id": "clock-set-back-moves-the-checked-mark",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "Some(c) if c <= now => c.max(window),",
+      "new": "Some(c) => c.max(window),",
+      "why": "A clock set back does not re-open the past.",
+      "expect": [
+        "clock_set_back_does_not_ring_the_same_occurrence_twice"
+      ]
+    },
+    {
+      "id": "server-time-not-wrapped",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "a.spec.time.as_secs() % 86_400",
+      "new": "a.spec.time.as_secs()",
+      "why": "A server time of day is kept within one day.",
+      "expect": [
+        "server_alarm_converts_to_a_local_alarm"
+      ]
+    },
+    {
+      "id": "server-days-not-bounded",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": ".filter(|d| *d < 7)",
+      "new": ".filter(|d| *d < 8)",
+      "why": "Weekdays are 0 to 6.",
+      "expect": [
+        "server_alarm_converts_to_a_local_alarm"
+      ]
+    },
+    {
+      "id": "server-volume-not-bounded",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "v.min(100)",
+      "new": "v",
+      "why": "An alarm volume is a percentage.",
+      "expect": [
+        "server_alarm_converts_to_a_local_alarm"
+      ]
+    },
+    {
+      "id": "boot-keeps-the-previous-wake",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "self.armed = None;\n                self.checked = None;",
+      "new": "self.checked = None;",
+      "why": "Every boot arms the RTC again: the wake set before the stop may be stale.",
+      "expect": [
+        "every_boot_arms_the_rtc_even_when_nothing_changed"
+      ]
+    },
+    {
+      "id": "rtc-failure-never-retried",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "self.rtc_retry = Some(now + RTC_RETRY);",
+      "new": "self.rtc_retry = None;",
+      "why": "A refused wake is retried after a minute, not at each tick.",
+      "expect": [
+        "rtc_error_is_retried_after_a_minute_not_on_every_tick"
+      ]
+    },
+    {
+      "id": "rtc-armed-at-every-tick",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "if self.armed == Some(next) {",
+      "new": "if false {",
+      "why": "The RTC is written only when the next occurrence changes.",
+      "expect": [
+        "same_alarms_from_the_server_change_nothing"
+      ]
+    },
+    {
+      "id": "rtc-failure-not-reported",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "Some(AlarmInput::RtcFailed)",
+      "new": "None",
+      "why": "A refused wake is reported to the scheduler, which retries it.",
+      "expect": [
+        "refused_rtc_wake_is_retried_and_the_alarm_still_rings"
+      ]
+    },
+    {
+      "id": "rtc-armed-without-wake-support",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "if setup.wake {",
+      "new": "if true {",
+      "why": "rtc.wake off: the RTC is never armed.",
+      "expect": [
+        "rtc_without_wake_is_never_armed"
+      ]
+    },
+    {
+      "id": "zero-volume-not-muted",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "if volume == 0 {",
+      "new": "if volume == 255 {",
+      "why": "Volume 0 is mute, not the quietest audible step.",
+      "expect": [
+        "alarm_gain_is_unity_at_full_volume_and_mute_at_zero"
+      ]
+    },
+    {
+      "id": "alarm-gain-curve-halved",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "(f64::from(volume.min(100)) - 100.0) / 2.0",
+      "new": "(f64::from(volume.min(100)) - 100.0) / 4.0",
+      "why": "Half a decibel per volume step.",
+      "expect": [
+        "alarm_gain_is_unity_at_full_volume_and_mute_at_zero"
+      ]
+    },
+    {
+      "id": "local-sound-at-unity-gain",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "gain: alarm_gain(volume),",
+      "new": "gain: Gain::UNITY,",
+      "why": "The local sound carries the alarm volume as its gain.",
+      "expect": [
+        "alarm_rings_locally_at_its_volume_without_a_server"
+      ]
+    },
+    {
+      "id": "alarm-mixer-follows-the-playback-volume",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if let Err(e) = self.out.set_hw_volume(Gain::UNITY) {",
+      "new": "if let Err(e) = self.out.set_hw_volume(self.volume) {",
+      "why": "Under the alarm sound the hardware mixer is at unity, even at zero playback volume.",
+      "expect": [
+        "alarm_sound_plays_at_its_own_gain_with_the_mixer_at_unity_even_at_zero_volume"
+      ]
+    },
+    {
+      "id": "playback-volume-overrides-the-alarm",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.volume = g;\n        if self.local.is_some() {\n            return;\n        }",
+      "new": "self.volume = g;",
+      "why": "A volume change during the alarm sound waits for its end.",
+      "expect": [
+        "alarm_sound_plays_at_its_own_gain_with_the_mixer_at_unity_even_at_zero_volume",
+        "alarm_sound_plays_at_its_own_gain_with_a_software_volume_at_zero"
+      ]
+    },
+    {
+      "id": "alarm-sound-at-unity-target",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let target = [i64::from(sound.gain.left), i64::from(sound.gain.right)];",
+      "new": "let target = [i64::from(Gain::UNITY.left), i64::from(Gain::UNITY.right)];",
+      "why": "The alarm sound is played at its own gain.",
+      "expect": [
+        "alarm_sound_plays_at_its_own_gain_with_a_software_volume_at_zero",
+        "alarm_sound_rises_from_silence_over_its_ramp"
+      ]
+    },
+    {
+      "id": "playback-volume-not-restored-after-the-alarm",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.reopen_at = None;\n        self.volume(self.volume);\n",
+      "new": "        self.reopen_at = None;\n",
+      "why": "When the alarm sound ends the playback volume returns to the mixer.",
+      "expect": [
+        "alarm_sound_plays_at_its_own_gain_with_the_mixer_at_unity_even_at_zero_volume"
+      ]
+    },
+    {
+      "id": "newer-alarm-file-overwritten",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "if !self.writable {",
+      "new": "if false {",
+      "why": "A file written by a newer app is never overwritten.",
+      "expect": [
+        "newer_alarm_file_is_never_overwritten"
+      ]
+    },
+    {
+      "id": "newer-alarm-file-read-as-current",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "&& version > FILE_VERSION",
+      "new": "&& version > FILE_VERSION + 1",
+      "why": "A newer alarms.toml is neither used nor touched.",
+      "expect": [
+        "alarm_file_from_a_newer_app_is_kept_and_not_used"
+      ]
+    },
+    {
+      "id": "data-dir-not-created",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "std::fs::create_dir_all(dir)?;",
+      "new": "let _ = dir;",
+      "why": "The alarm file is written under a data directory that may not exist yet.",
+      "expect": [
+        "alarms_from_the_server_arm_the_rtc_and_are_saved"
+      ]
+    },
+    {
+      "id": "ringing-flag-not-published",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "self.ringing.send_replace(on);",
+      "new": "let _ = on;",
+      "why": "The ring state is published to the UI.",
+      "expect": [
+        "alarm_rings_locally_at_its_volume_without_a_server"
+      ]
+    },
+    {
+      "id": "full-engine-queue-drops-the-command",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "self.unsent = Some(cmd);",
+      "new": "self.unsent = None;",
+      "why": "A command the engine queue refused is sent again at the next tick.",
+      "expect": [
+        "a_full_engine_queue_gets_the_command_at_the_next_tick"
+      ]
+    },
+    {
+      "id": "rtc-result-not-fed-back",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "actions.extend(self.scheduler.on_input(next, now));",
+      "new": "let _ = next;",
+      "why": "The result of an action (a failed wake) goes back to the scheduler.",
+      "expect": [
+        "refused_rtc_wake_is_retried_and_the_alarm_still_rings"
+      ]
+    }
+  ]
+}

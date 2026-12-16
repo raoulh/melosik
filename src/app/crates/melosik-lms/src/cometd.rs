@@ -1,10 +1,15 @@
 //! Cometd (Bayeux 1.0, long polling) as served by LMS on `/cometd`, without input/output:
 //! the session builds request bodies and decodes reply bodies; the caller does the HTTP.
 
+use std::time::Duration;
+
 use melosik_core::{Mac, NowPlaying};
 use serde_json::{Value, json};
 
 use crate::status::{STATUS_TAGS, now_playing_from_status, server_version};
+
+/// How long LMS holds a Cometd `connect`: a transport timeout must exceed it.
+pub const CONNECT_HOLD: Duration = Duration::from_secs(60);
 
 pub const COMETD_PATH: &str = "/cometd";
 

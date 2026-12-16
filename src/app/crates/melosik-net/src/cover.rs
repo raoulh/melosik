@@ -2,6 +2,9 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use tokio::io::AsyncWriteExt;
 
 use melosik_core::CoverRef;
 use melosik_lms::{Transport, TransportError, cover_cache_key, cover_url};
@@ -15,6 +18,8 @@ pub enum CoverError {
     Cache(#[from] io::Error),
 }
 
+static PART_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// The cover at `size`, from `cache_dir` when already fetched.
 pub async fn fetch_cover<T: Transport>(
     transport: &T,
@@ -24,7 +29,9 @@ pub async fn fetch_cover<T: Transport>(
 ) -> Result<Vec<u8>, CoverError> {
     let path = cache_dir.join(cover_cache_key(cover, size));
     match tokio::fs::read(&path).await {
-        Ok(bytes) => return Ok(bytes),
+        Ok(bytes) if !bytes.is_empty() => return Ok(bytes),
+        // Left empty by a filesystem that lost the data after the rename: a miss.
+        Ok(_) => tokio::fs::remove_file(&path).await?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
@@ -33,10 +40,17 @@ pub async fn fetch_cover<T: Transport>(
         return Err(TransportError::Empty.into());
     }
     tokio::fs::create_dir_all(cache_dir).await?;
-    // Written aside then renamed: a power cut never leaves a truncated cover in the cache.
-    let tmp: PathBuf = path.with_extension("part");
-    tokio::fs::write(&tmp, &bytes).await?;
+    // Unique per fetch: concurrent fetches of one cover must not share a `.part`.
+    let seq = PART_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp: PathBuf = path.with_extension(format!("{}.{seq}.part", std::process::id()));
+    // Data synced before the rename and the folder after it: a power cut leaves the old
+    // state or the whole cover, never a renamed empty file.
+    let mut file = tokio::fs::File::create(&tmp).await?;
+    file.write_all(&bytes).await?;
+    file.sync_all().await?;
+    drop(file);
     tokio::fs::rename(&tmp, &path).await?;
+    tokio::fs::File::open(cache_dir).await?.sync_all().await?;
     Ok(bytes)
 }
 
@@ -118,6 +132,23 @@ mod tests {
             missing.post("/", Vec::new()).await,
             Err(TransportError::Status(405))
         ));
+    }
+
+    #[tokio::test]
+    async fn an_empty_cached_file_is_a_miss() {
+        let dir = temp_dir("emptyfile");
+        let cover = CoverRef::Artwork("8a2c".into());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(cover_cache_key(&cover, 300)), b"").unwrap();
+        let t = Covers {
+            reply: Some(b"jpeg".to_vec()),
+            ..Default::default()
+        };
+        assert_eq!(fetch_cover(&t, &dir, &cover, 300).await.unwrap(), b"jpeg");
+        assert_eq!(t.asked.borrow().len(), 1);
+        let kept = std::fs::read(dir.join(cover_cache_key(&cover, 300))).unwrap();
+        assert_eq!(kept, b"jpeg");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

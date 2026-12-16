@@ -14,7 +14,7 @@ The transport, discovery, menu and cover formats below were checked against LMS 
 container and the slimserver sources (`public/9.2`, commit `c209ec45e615`, files
 `Slim/Web/Cometd.pm`, `Slim/Web/JSONRPC.pm`, `Slim/Networking/Discovery.pm`,
 `Slim/Control/Commands.pm`, `Slim/Web/ImageProxy.pm`) and SqueezePlay (`758bc110e16d`,
-`jive/net/Comet.lua`, `SlimBrowserApplet.lua`). The commands per screen remain to be checked.
+`jive/net/Comet.lua`, `SlimBrowserApplet.lua`). The commands of the settings screen remain to be checked.
 
 ## Transport
 
@@ -69,17 +69,17 @@ without specific code.
   the UI scale ([ui.md](ui.md)). External plugin images: `/imageproxy/<url-encoded
   url>/image_<W>x<H>_m`; server icons: the suffix `_<W>x<H>_m` before the extension.
 
-## Commands per screen (to be checked)
+## Commands per screen
 
 | Screen | Commands |
 |---|---|
 | Clock | player `status` (mode, current title); `alarms` for the next alarm |
-| Now playing | `status` subscription; `pause`, `play`, `playlist index +1` / `-1`, `time` |
+| Now playing | `status` subscription; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time` |
 | Volume | `mixer volume +N` / `-N` at each notch; value received through the subscription |
 | Browse | `menu`, then the actions of the SlimBrowse entries |
 | Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>` |
 | Alarms | `alarms`, `alarm add`, `alarm update id:<id>`, `alarm delete id:<id>`; player alarm preferences |
-| Settings | `serverstatus`, `players`, `playerpref`, player rename |
+| Settings (to be checked) | `serverstatus`, `players`, `playerpref`, player rename |
 
 The tags requested in `status` must stay short: each useless field costs network and CPU in
 JSON decoding.

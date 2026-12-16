@@ -222,9 +222,12 @@ pub enum SessionAction {
 
 ```rust
 pub trait Transport {            // implemented by melosik-net, faked in tests
-    async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError>;
-    async fn get(&self, path: &str) -> Result<Vec<u8>, TransportError>;
+    fn post(&self, path: &str, body: Vec<u8>)
+        -> impl Future<Output = Result<Vec<u8>, TransportError>>;
+    fn get(&self, path: &str) -> impl Future<Output = Result<Vec<u8>, TransportError>>;
 }
+// The futures are not `Send` on purpose: everything runs on the single-threaded io runtime.
+pub const CONNECT_HOLD: Duration;   // 60 s: how long LMS holds a Cometd `connect`
 pub struct Client<T: Transport> { … }   // JSON-RPC; every player command carries `player`
 impl<T: Transport> Client<T> {
     pub fn new(transport: T, player: Mac) -> Self;
@@ -311,6 +314,8 @@ sockets and the sessions of the logic crates.
 
 ```rust
 impl HyperTransport { pub fn new(host: &str, port: u16, timeout: Duration) -> Self; }
+// The transport used by `run_cometd` needs a `timeout` above `melosik_lms::CONNECT_HOLD`,
+// or every held `connect` ends as a timeout.
 pub async fn run_cometd<T: Transport>(transport: T, player: Mac, backoff: Backoff,
                                       state: watch::Sender<LmsState>);
 pub async fn discover(target: SocketAddr, wait: Duration) -> io::Result<Option<ServerInfo>>;

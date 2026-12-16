@@ -15,7 +15,7 @@ pub mod status;
 
 pub use backoff::Backoff;
 pub use client::{Client, RpcError};
-pub use cometd::{CometdError, CometdEvent, CometdSession};
+pub use cometd::{CONNECT_HOLD, CometdError, CometdEvent, CometdSession};
 pub use cover::{cover_cache_key, cover_url};
 pub use discovery::ServerInfo;
 pub use slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};

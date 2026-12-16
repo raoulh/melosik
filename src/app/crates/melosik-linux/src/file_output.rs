@@ -1,1 +1,609 @@
+use std::fs::File;
+use std::io::{self, BufWriter, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
+use melosik_core::Gain;
+use melosik_hal::{AudioError, AudioOutput, OutputFormat};
+
+use crate::alsa::SampleFormat;
+
+/// The time base that paces the outputs without a sound card.
+pub trait Monotonic: Send {
+    fn now(&self) -> Duration;
+    /// Returns once `now()` has reached `t`.
+    fn wait_until(&self, t: Duration);
+}
+
+pub struct RealTime(Instant);
+
+impl Default for RealTime {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
+
+impl Monotonic for RealTime {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+
+    fn wait_until(&self, t: Duration) {
+        if let Some(d) = t.checked_sub(self.now()) {
+            std::thread::sleep(d);
+        }
+    }
+}
+
+/// A virtual device buffer that drains at the sample rate: a write waits until it fits, as a
+/// blocking ALSA write would, so the engine and the stream see real-time pace.
+struct Pacer<C> {
+    clock: C,
+    buffer_ms: u32,
+    rate: u32,
+    buffer: u64,
+    base: Duration,
+    queued: u64,
+}
+
+impl<C: Monotonic> Pacer<C> {
+    fn new(clock: C, buffer_ms: u32) -> Self {
+        Self {
+            clock,
+            buffer_ms,
+            rate: 1,
+            buffer: 0,
+            base: Duration::ZERO,
+            queued: 0,
+        }
+    }
+
+    fn start(&mut self, rate: u32) {
+        self.rate = rate.max(1);
+        self.buffer = u64::from(self.rate) * u64::from(self.buffer_ms) / 1000;
+        self.base = self.clock.now();
+        self.queued = 0;
+    }
+
+    fn played(&self, now: Duration) -> u64 {
+        let f = now.saturating_sub(self.base).as_nanos() * u128::from(self.rate) / 1_000_000_000;
+        u64::try_from(f).unwrap_or(u64::MAX)
+    }
+
+    fn push(&mut self, frames: u64) {
+        let now = self.clock.now();
+        // An empty buffer (pause, late writer) starts again from now instead of letting the
+        // next writes through unpaced to catch up.
+        if self.played(now) >= self.queued {
+            self.base = now;
+            self.queued = 0;
+        }
+        let need = (self.queued + frames).saturating_sub(self.buffer);
+        if need > self.played(now) {
+            let ns = (u128::from(need) * 1_000_000_000).div_ceil(u128::from(self.rate));
+            let at = Duration::from_nanos(u64::try_from(ns).unwrap_or(u64::MAX));
+            self.clock.wait_until(self.base + at);
+        }
+        self.queued += frames;
+    }
+
+    fn delay(&self) -> u64 {
+        self.queued.saturating_sub(self.played(self.clock.now()))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Wav,
+    Raw,
+}
+
+impl FileKind {
+    pub fn from_path(path: &Path) -> Self {
+        match path.extension() {
+            Some(e) if e.eq_ignore_ascii_case("wav") => Self::Wav,
+            _ => Self::Raw,
+        }
+    }
+}
+
+const WAV_HEADER: usize = 44;
+
+/// Writes what the player plays, at real-time pace, for tests against LMS and for a desktop
+/// without a sound card. The file is rewritten at each `open`.
+pub struct FileOutput<C: Monotonic = RealTime> {
+    path: PathBuf,
+    kind: FileKind,
+    format: SampleFormat,
+    pacer: Pacer<C>,
+    open: Option<OpenFile>,
+}
+
+struct OpenFile {
+    out: BufWriter<File>,
+    got: OutputFormat,
+    data_bytes: u64,
+}
+
+impl FileOutput {
+    pub fn new(
+        path: impl Into<PathBuf>,
+        kind: FileKind,
+        format: SampleFormat,
+        buffer_ms: u32,
+    ) -> io::Result<Self> {
+        Self::with_clock(path, kind, format, buffer_ms, RealTime::default())
+    }
+}
+
+impl<C: Monotonic> FileOutput<C> {
+    pub fn with_clock(
+        path: impl Into<PathBuf>,
+        kind: FileKind,
+        format: SampleFormat,
+        buffer_ms: u32,
+        clock: C,
+    ) -> io::Result<Self> {
+        if kind == FileKind::Wav && format == SampleFormat::S24 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "WAV has no 24-in-32 sample layout",
+            ));
+        }
+        let path = path.into();
+        // Created now so that a bad path stops the app at start, not at the first track.
+        File::create(&path)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+        Ok(Self {
+            path,
+            kind,
+            format,
+            pacer: Pacer::new(clock, buffer_ms),
+            open: None,
+        })
+    }
+
+    fn error(&self, e: io::Error) -> AudioError {
+        AudioError::Device(format!("{}: {e}", self.path.display()))
+    }
+
+    fn header(&self, got: OutputFormat, data_bytes: u64) -> [u8; WAV_HEADER] {
+        let bytes = u16::try_from(self.format.bytes()).unwrap_or(4);
+        let align = got.channels.saturating_mul(bytes);
+        let data = u32::try_from(data_bytes).unwrap_or(u32::MAX - 36);
+        let mut h = [0u8; WAV_HEADER];
+        let fields: [&[u8]; 13] = [
+            b"RIFF",
+            &(data + 36).to_le_bytes(),
+            b"WAVEfmt ",
+            &16u32.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &got.channels.to_le_bytes(),
+            &got.rate.to_le_bytes(),
+            &got.rate.saturating_mul(u32::from(align)).to_le_bytes(),
+            &align.to_le_bytes(),
+            &(bytes * 8).to_le_bytes(),
+            b"data",
+            &data.to_le_bytes(),
+            &[],
+        ];
+        let mut at = 0;
+        for f in fields {
+            h[at..at + f.len()].copy_from_slice(f);
+            at += f.len();
+        }
+        h
+    }
+
+    fn finish(&mut self) -> io::Result<()> {
+        let Some(mut o) = self.open.take() else {
+            return Ok(());
+        };
+        if self.kind == FileKind::Wav {
+            let h = self.header(o.got, o.data_bytes);
+            o.out.seek(SeekFrom::Start(0))?;
+            o.out.write_all(&h)?;
+        }
+        o.out.flush()
+    }
+}
+
+impl<C: Monotonic> AudioOutput for FileOutput<C> {
+    fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError> {
+        self.close();
+        if wanted.channels == 0 || wanted.rate == 0 {
+            return Err(AudioError::Unsupported(wanted));
+        }
+        let mut out = BufWriter::new(File::create(&self.path).map_err(|e| self.error(e))?);
+        if self.kind == FileKind::Wav {
+            out.write_all(&self.header(wanted, 0))
+                .map_err(|e| self.error(e))?;
+        }
+        self.pacer.start(wanted.rate);
+        self.open = Some(OpenFile {
+            out,
+            got: wanted,
+            data_bytes: 0,
+        });
+        Ok(wanted)
+    }
+
+    fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError> {
+        let o = self.open.as_mut().ok_or(AudioError::NotOpen)?;
+        let mut b = [0u8; 4];
+        for s in samples {
+            let n = self.format.pack(std::slice::from_ref(s), &mut b);
+            if let Err(e) = o.out.write_all(b.get(..n).unwrap_or_default()) {
+                return Err(AudioError::Device(format!("{}: {e}", self.path.display())));
+            }
+        }
+        o.data_bytes += (samples.len() * self.format.bytes()) as u64;
+        let frames = samples.len() / usize::from(o.got.channels);
+        self.pacer.push(frames as u64);
+        Ok(frames)
+    }
+
+    fn delay_frames(&mut self) -> Result<u64, AudioError> {
+        self.open.as_ref().ok_or(AudioError::NotOpen)?;
+        Ok(self.pacer.delay())
+    }
+
+    fn set_hw_volume(&mut self, _: Gain) -> Result<bool, AudioError> {
+        Ok(false)
+    }
+
+    // The trait gives close no error path; a failed flush shows as a short file.
+    fn close(&mut self) {
+        let _ = self.finish();
+    }
+
+    fn take_xruns(&mut self) -> u32 {
+        0
+    }
+}
+
+impl<C: Monotonic> Drop for FileOutput<C> {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// Discards the samples at real-time pace. ALSA's `null` device does not pace, so the
+/// engine would spin through a whole track in a moment.
+pub struct NullOutput<C: Monotonic = RealTime> {
+    pacer: Pacer<C>,
+    channels: Option<u16>,
+}
+
+impl NullOutput {
+    pub fn new(buffer_ms: u32) -> Self {
+        Self::with_clock(buffer_ms, RealTime::default())
+    }
+}
+
+impl<C: Monotonic> NullOutput<C> {
+    pub fn with_clock(buffer_ms: u32, clock: C) -> Self {
+        Self {
+            pacer: Pacer::new(clock, buffer_ms),
+            channels: None,
+        }
+    }
+}
+
+impl<C: Monotonic> AudioOutput for NullOutput<C> {
+    fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError> {
+        if wanted.channels == 0 || wanted.rate == 0 {
+            return Err(AudioError::Unsupported(wanted));
+        }
+        self.pacer.start(wanted.rate);
+        self.channels = Some(wanted.channels);
+        Ok(wanted)
+    }
+
+    fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError> {
+        let ch = self.channels.ok_or(AudioError::NotOpen)?;
+        let frames = samples.len() / usize::from(ch);
+        self.pacer.push(frames as u64);
+        Ok(frames)
+    }
+
+    fn delay_frames(&mut self) -> Result<u64, AudioError> {
+        self.channels.ok_or(AudioError::NotOpen)?;
+        Ok(self.pacer.delay())
+    }
+
+    fn set_hw_volume(&mut self, _: Gain) -> Result<bool, AudioError> {
+        Ok(false)
+    }
+
+    fn close(&mut self) {
+        self.channels = None;
+    }
+
+    fn take_xruns(&mut self) -> u32 {
+        0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    #[derive(Clone, Default)]
+    struct FakeClock {
+        now: Arc<Mutex<Duration>>,
+        waits: Arc<Mutex<Vec<Duration>>>,
+    }
+
+    impl FakeClock {
+        fn advance(&self, d: Duration) {
+            *self.now.lock().unwrap() += d;
+        }
+        fn waits(&self) -> Vec<Duration> {
+            std::mem::take(&mut self.waits.lock().unwrap())
+        }
+    }
+
+    impl Monotonic for FakeClock {
+        fn now(&self) -> Duration {
+            *self.now.lock().unwrap()
+        }
+        fn wait_until(&self, t: Duration) {
+            let mut now = self.now.lock().unwrap();
+            self.waits.lock().unwrap().push(t);
+            *now = (*now).max(t);
+        }
+    }
+
+    const FMT: OutputFormat = OutputFormat {
+        rate: 1000,
+        channels: 2,
+    };
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn writes_wait_for_room_in_a_buffer_that_drains_at_the_rate() {
+        let clock = FakeClock::default();
+        let mut out = NullOutput::with_clock(100, clock.clone());
+        out.open(FMT).unwrap();
+        // 100 frames fit in the 100 ms buffer at 1000 Hz: no wait.
+        assert_eq!(out.write(&[0; 200]).unwrap(), 100);
+        assert!(clock.waits().is_empty());
+        assert_eq!(out.delay_frames().unwrap(), 100);
+        // 50 more need 50 frames played first.
+        out.write(&[0; 100]).unwrap();
+        assert_eq!(clock.waits(), [ms(50)]);
+        assert_eq!(out.delay_frames().unwrap(), 100);
+        clock.advance(ms(30));
+        assert_eq!(out.delay_frames().unwrap(), 70);
+        // A write larger than the buffer waits until all but a buffer's worth has played.
+        out.write(&[0; 600]).unwrap();
+        assert_eq!(clock.waits(), [ms(350)]);
+    }
+
+    #[test]
+    fn a_drained_buffer_starts_again_from_now() {
+        let clock = FakeClock::default();
+        let mut out = NullOutput::with_clock(100, clock.clone());
+        out.open(FMT).unwrap();
+        out.write(&[0; 200]).unwrap();
+        clock.advance(Duration::from_secs(10));
+        assert_eq!(out.delay_frames().unwrap(), 0);
+        // After a pause the writer does not get ten seconds of unpaced writes.
+        out.write(&[0; 200]).unwrap();
+        out.write(&[0; 200]).unwrap();
+        assert_eq!(clock.waits(), [Duration::from_secs(10) + ms(100)]);
+    }
+
+    #[test]
+    fn the_null_output_takes_any_format_and_refuses_writes_when_closed() {
+        let mut out = NullOutput::with_clock(100, FakeClock::default());
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        assert_eq!(out.delay_frames(), Err(AudioError::NotOpen));
+        let odd = OutputFormat {
+            rate: 7,
+            channels: 5,
+        };
+        assert_eq!(out.open(odd), Ok(odd));
+        assert_eq!(out.write(&[0; 10]).unwrap(), 2);
+        let none = OutputFormat {
+            rate: 7,
+            channels: 0,
+        };
+        assert_eq!(out.open(none), Err(AudioError::Unsupported(none)));
+        out.close();
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
+        assert_eq!(out.take_xruns(), 0);
+    }
+
+    fn tmp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("melosik-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(name)
+    }
+
+    #[test]
+    fn the_extension_picks_the_container() {
+        assert_eq!(FileKind::from_path(Path::new("/a/b.WAV")), FileKind::Wav);
+        assert_eq!(FileKind::from_path(Path::new("b.wav")), FileKind::Wav);
+        assert_eq!(FileKind::from_path(Path::new("b.raw")), FileKind::Raw);
+        assert_eq!(FileKind::from_path(Path::new("b")), FileKind::Raw);
+    }
+
+    #[test]
+    fn raw_files_hold_the_packed_samples_and_are_rewritten_at_each_open() {
+        let path = tmp("raw.pcm");
+        let clock = FakeClock::default();
+        let mut out =
+            FileOutput::with_clock(&path, FileKind::Raw, SampleFormat::S16, 50, clock).unwrap();
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        out.open(FMT).unwrap();
+        assert_eq!(out.write(&[0x1234_5678, -0x1000_0000]).unwrap(), 1);
+        out.close();
+        assert_eq!(std::fs::read(&path).unwrap(), [0x34, 0x12, 0x00, 0xf0]);
+        out.open(FMT).unwrap();
+        out.write(&[0; 4]).unwrap();
+        assert_eq!(out.delay_frames().unwrap(), 2);
+        assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
+        assert_eq!(out.take_xruns(), 0);
+        drop(out);
+        assert_eq!(std::fs::read(&path).unwrap().len(), 8);
+    }
+
+    #[test]
+    fn a_wav_file_reads_back_with_its_format_and_samples() {
+        use symphonia::core::codecs::CodecParameters;
+        use symphonia::core::codecs::audio::AudioDecoderOptions;
+        use symphonia::core::formats::probe::Hint;
+        use symphonia::core::formats::{FormatOptions, TrackType};
+        use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
+        use symphonia::core::meta::MetadataOptions;
+
+        let path = tmp("out.wav");
+        let fmt = OutputFormat {
+            rate: 44_100,
+            channels: 2,
+        };
+        let samples: Vec<i32> = (0..2000).map(|i| (i - 1000) << 20).collect();
+        let mut out = FileOutput::with_clock(
+            &path,
+            FileKind::Wav,
+            SampleFormat::S32,
+            50,
+            FakeClock::default(),
+        )
+        .unwrap();
+        out.open(fmt).unwrap();
+        out.write(&samples[..1000]).unwrap();
+        out.write(&samples[1000..]).unwrap();
+        out.close();
+
+        let file = File::open(&path).unwrap();
+        let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
+        let mut hint = Hint::new();
+        hint.with_extension("wav");
+        let mut reader = symphonia::default::get_probe()
+            .probe(
+                &hint,
+                mss,
+                FormatOptions::default(),
+                MetadataOptions::default(),
+            )
+            .unwrap();
+        let track = reader.default_track(TrackType::Audio).unwrap();
+        let Some(CodecParameters::Audio(params)) = track.codec_params.clone() else {
+            panic!("no audio parameters");
+        };
+        assert_eq!(params.sample_rate, Some(44_100));
+        assert_eq!(params.channels.as_ref().map(|c| c.count()), Some(2));
+        let mut dec = symphonia::default::get_codecs()
+            .make_audio_decoder(&params, &AudioDecoderOptions::default())
+            .unwrap();
+        let mut got: Vec<i32> = Vec::new();
+        while let Some(p) = reader.next_packet().unwrap() {
+            let mut part: Vec<i32> = Vec::new();
+            dec.decode(&p).unwrap().copy_to_vec_interleaved(&mut part);
+            got.extend_from_slice(&part);
+        }
+        assert_eq!(got, samples);
+    }
+
+    #[test]
+    fn a_wav_header_carries_the_sample_width() {
+        let path = tmp("narrow.wav");
+        let mut out = FileOutput::with_clock(
+            &path,
+            FileKind::Wav,
+            SampleFormat::S24Packed,
+            50,
+            FakeClock::default(),
+        )
+        .unwrap();
+        out.open(FMT).unwrap();
+        out.write(&[0x0102_0304, 0]).unwrap();
+        out.close();
+        let b = std::fs::read(&path).unwrap();
+        assert_eq!(b.len(), WAV_HEADER + 6);
+        assert_eq!(&b[4..8], &42u32.to_le_bytes());
+        assert_eq!(&b[28..32], &6000u32.to_le_bytes());
+        assert_eq!(&b[32..34], &6u16.to_le_bytes());
+        assert_eq!(&b[34..36], &24u16.to_le_bytes());
+        assert_eq!(&b[40..44], &6u32.to_le_bytes());
+        assert_eq!(&b[44..47], &[0x03, 0x02, 0x01]);
+    }
+
+    #[test]
+    fn bad_file_settings_fail_at_construction() {
+        let e = FileOutput::new(tmp("x.wav"), FileKind::Wav, SampleFormat::S24, 50).err();
+        assert_eq!(e.map(|e| e.kind()), Some(io::ErrorKind::InvalidInput));
+        let missing = tmp("no-such-dir").join("x.wav");
+        let e = FileOutput::new(&missing, FileKind::Wav, SampleFormat::S32, 50).err();
+        assert_eq!(e.map(|e| e.kind()), Some(io::ErrorKind::NotFound));
+        let mut out =
+            FileOutput::new(tmp("bad.raw"), FileKind::Raw, SampleFormat::S32, 50).unwrap();
+        assert_eq!(
+            out.open(OutputFormat {
+                rate: 0,
+                channels: 2
+            }),
+            Err(AudioError::Unsupported(OutputFormat {
+                rate: 0,
+                channels: 2
+            }))
+        );
+    }
+
+    #[test]
+    fn write_and_open_failures_are_device_errors() {
+        // /dev/full refuses every write with ENOSPC.
+        let mut out = FileOutput::with_clock(
+            "/dev/full",
+            FileKind::Raw,
+            SampleFormat::S32,
+            50,
+            FakeClock::default(),
+        )
+        .unwrap();
+        out.open(FMT).unwrap();
+        assert!(matches!(out.write(&[0; 8192]), Err(AudioError::Device(_))));
+
+        let dir = tmp("gone");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("x.wav");
+        let mut out = FileOutput::with_clock(
+            &path,
+            FileKind::Wav,
+            SampleFormat::S16,
+            50,
+            FakeClock::default(),
+        )
+        .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        match out.open(FMT) {
+            Err(AudioError::Device(e)) => assert!(e.contains("x.wav"), "{e}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_real_clock_holds_writes_to_the_sample_rate() {
+        let mut out = NullOutput::new(10);
+        out.open(OutputFormat {
+            rate: 48_000,
+            channels: 2,
+        })
+        .unwrap();
+        let start = Instant::now();
+        out.write(&[0; 9600]).unwrap();
+        out.write(&[0; 9600]).unwrap();
+        // 0.2 s of audio less the 10 ms buffer; only a lower bound, which load cannot break.
+        assert!(start.elapsed() >= ms(150), "{:?}", start.elapsed());
+        RealTime::default().wait_until(Duration::ZERO);
+    }
+}

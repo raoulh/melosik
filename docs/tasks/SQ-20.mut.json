@@ -27,7 +27,7 @@
     {
       "id": "starve-uncounted",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "self.status.underruns.fetch_add(1, Relaxed);",
+      "old": "self.status.starvations.fetch_add(1, Relaxed);",
       "new": "",
       "why": "The underrun counter no longer moves when the stream starves.",
       "expect": [
@@ -39,8 +39,8 @@
     {
       "id": "starve-no-refill-wait",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "let refilled = self.queue.len() >= self.cap_samples() / 4;",
-      "new": "let refilled = true;",
+      "old": "if self.queue.len() < level && self.track.is_some() {",
+      "new": "if false {",
       "why": "Playback resumes on the first decoded chunk after a starvation, which stutters.",
       "expect": [
         "starved_output_waits_for_a_refill_before_resuming"
@@ -49,8 +49,8 @@
     {
       "id": "starve-never-recovers",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "            self.starved = false;\n        }\n        while self.boundaries",
-      "new": "        }\n        while self.boundaries",
+      "old": "            self.starved = false;\n        }\n        if self.fmt.is_none() {",
+      "new": "        }\n        if self.fmt.is_none() {",
       "why": "The starved flag is never cleared: the output stays gated and a second starvation is never reported.",
       "expect": [
         "stalled_stream_reports_an_underrun_then_recovers",
@@ -66,7 +66,7 @@
       "why": "The decoder reads an underfilled ring and the audio thread waits on the stream.",
       "expect": [
         "inv_an_underfilled_ring_is_never_read_by_the_audio_thread",
-        "a_read_on_a_silent_stream_gives_up"
+        "a_replayed_read_continues_into_the_bytes_that_arrived_since"
       ]
     },
     {
@@ -303,8 +303,8 @@
     {
       "id": "reset-keeps-boundaries",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "        self.boundaries.clear();\n",
-      "new": "",
+      "old": "        self.queue = VecDeque::new();\n        self.boundaries.clear();",
+      "new": "        self.queue = VecDeque::new();",
       "why": "Boundaries of dropped streams survive a flush and fire TrackStarted on the next stream.",
       "expect": [
         "inv_flush_drops_the_boundaries_of_the_queued_streams"
@@ -357,8 +357,8 @@
     {
       "id": "stop-keeps-format",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "self.out.close();\n                self.fmt = None;",
-      "new": "self.out.close();",
+      "old": "self.out.close();\n                self.fmt = None;\n                self.requested = None;",
+      "new": "self.out.close();\n                self.requested = None;",
       "why": "Stop forgets to reset the negotiated format: the device is never reopened.",
       "expect": [
         "inv_stop_after_pause_then_a_new_stream_plays_from_scratch"
@@ -367,12 +367,162 @@
     {
       "id": "queue-unbounded",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "while self.queue.len() + self.scratch.len().max(8192) <= cap {",
-      "new": "while self.queue.len() + self.scratch.len().max(8192) <= cap * 8 {",
+      "old": "while budget > 0 && self.queue.len() + self.scratch.len().max(8192) <= cap {",
+      "new": "while budget > 0 {",
       "why": "The decoded queue grows eight times past the configured output buffer.",
       "expect": [
         "memory_stays_bounded_by_the_output_buffer",
         "inv_output_queue_stays_bounded_across_repeated_flushes"
+      ]
+    },
+    {
+      "id": "boundary-cap-off",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.boundaries.len() == MAX_BOUNDARIES {",
+      "new": "if false {",
+      "why": "Unplayed track starts pile up without limit.",
+      "expect": [
+        "unplayed_track_starts_are_capped"
+      ]
+    },
+    {
+      "id": "reset-keeps-held",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.held.clear();\n        self.state = Out::Waiting;",
+      "new": "        self.state = Out::Waiting;",
+      "why": "A flush leaves held end-of-track events that would be sent for the next stream.",
+      "expect": [
+        "a_flush_drops_the_events_held_for_the_old_stream"
+      ]
+    },
+    {
+      "id": "pause-guard-dropped",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "PlayerCommand::Pause if self.state == Out::Playing => self.state = Out::Paused,",
+      "new": "PlayerCommand::Pause => self.state = Out::Paused,",
+      "why": "A pause while the output waits for audio keeps the track from ever starting.",
+      "expect": [
+        "pause_while_waiting_does_not_stop_the_track_from_starting"
+      ]
+    },
+    {
+      "id": "step-wrote-lost",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if wrote > 0 {",
+      "new": "if false {",
+      "why": "The step never reports that it wrote frames, so the loop idles while audio is queued.",
+      "expect": [
+        "step_reports_the_frames_it_wrote"
+      ]
+    },
+    {
+      "id": "elapsed-ignores-device-delay",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.frames.saturating_sub(delay)",
+      "new": "self.frames",
+      "why": "Elapsed time counts frames still in the device.",
+      "expect": [
+        "elapsed_time_excludes_the_frames_still_in_the_device"
+      ]
+    },
+    {
+      "id": "elapsed-delay-wraps",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.frames.saturating_sub(delay)",
+      "new": "self.frames.wrapping_sub(delay)",
+      "why": "Elapsed time wraps when the device holds more than was written.",
+      "expect": [
+        "elapsed_time_never_goes_below_zero"
+      ]
+    },
+    {
+      "id": "elapsed-unknown-delay-ignored",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "delay_frames().unwrap_or(0)",
+      "new": "delay_frames().unwrap_or(u64::MAX)",
+      "why": "An output that cannot report its delay loses all elapsed time.",
+      "expect": [
+        "elapsed_time_counts_every_frame_when_the_delay_is_unknown"
+      ]
+    },
+    {
+      "id": "codec-lone-empty-frame-waits",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "if self.buf.len() < 2 + len {",
+      "new": "if self.buf.len() <= 2 + len {",
+      "why": "A frame with an empty body is held back until another byte arrives.",
+      "expect": [
+        "codec_a_lone_empty_frame_is_reported_at_once"
+      ]
+    },
+    {
+      "id": "codec-empty-header-waits",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "if self.buf.len() < 2 {",
+      "new": "if self.buf.len() <= 2 {",
+      "why": "A lone length header of zero is held back until another byte arrives.",
+      "expect": [
+        "codec_a_lone_empty_frame_is_reported_at_once"
+      ]
+    },
+    {
+      "id": "codec-stat-voltage-offset",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "voltage: u16_at(41),",
+      "new": "voltage: u16_at(51),",
+      "why": "STAT voltage read from the error code offset.",
+      "expect": [
+        "codec_stat_keeps_voltage_and_error_code_apart"
+      ]
+    },
+    {
+      "id": "codec-stat-error-offset",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "error_code: u16_at(51),",
+      "new": "error_code: u16_at(41),",
+      "why": "STAT error code read from the voltage offset.",
+      "expect": [
+        "codec_stat_keeps_voltage_and_error_code_apart"
+      ]
+    },
+    {
+      "id": "box-hw-volume-not-forwarded",
+      "file": "src/app/crates/melosik-hal/src/audio.rs",
+      "old": "(**self).set_hw_volume(gain)",
+      "new": "Ok(false)",
+      "why": "A boxed output does not forward hw-volume to the real device.",
+      "expect": [
+        "boxed_outputs_forward_every_call"
+      ]
+    },
+    {
+      "id": "box-xruns-not-forwarded",
+      "file": "src/app/crates/melosik-hal/src/audio.rs",
+      "old": "(**self).take_xruns()",
+      "new": "0",
+      "why": "A boxed output does not forward xruns to the real device.",
+      "expect": [
+        "boxed_outputs_forward_every_call"
+      ]
+    },
+    {
+      "id": "box-delay-not-forwarded",
+      "file": "src/app/crates/melosik-hal/src/audio.rs",
+      "old": "(**self).delay_frames()",
+      "new": "Ok(0)",
+      "why": "A boxed output does not forward delay to the real device.",
+      "expect": [
+        "boxed_outputs_forward_every_call"
+      ]
+    },
+    {
+      "id": "box-close-not-forwarded",
+      "file": "src/app/crates/melosik-hal/src/audio.rs",
+      "old": "(**self).close()",
+      "new": "{}",
+      "why": "A boxed output does not forward close to the real device.",
+      "expect": [
+        "boxed_outputs_forward_every_call"
       ]
     }
   ]

@@ -354,3 +354,30 @@ fn stream_events_are_reported() {
         [Action::Send(ClientMessage::Dsco(0))]
     );
 }
+
+#[test]
+fn stat_carries_every_engine_figure() {
+    let (mut s, status, t0) = session();
+    status.stream_size.store(1_000_001, Relaxed);
+    status.stream_fill.store(2_000_002, Relaxed);
+    status.output_size.store(3_000_003, Relaxed);
+    status.output_fill.store(4_000_004, Relaxed);
+    // Above 2^32: the counter is 64-bit on the wire.
+    status.bytes_received.store(0x1_0000_0005, Relaxed);
+    status.elapsed_ms.store(65_432, Relaxed);
+    s.on_server(ServerMessage::Strm(strm_start(b'f', *b"????")), t0);
+    s.on_tick(t0);
+    let a = s.on_tick(t0 + Duration::from_millis(1500));
+    let [Action::Send(ClientMessage::Stat(st))] = a.as_slice() else {
+        panic!("{a:?}")
+    };
+    assert_eq!(st.event, *b"STMt");
+    assert_eq!(st.stream_buffer_size, 1_000_001);
+    assert_eq!(st.stream_buffer_fullness, 2_000_002);
+    assert_eq!(st.output_buffer_size, 3_000_003);
+    assert_eq!(st.output_buffer_fullness, 4_000_004);
+    assert_eq!(st.bytes_received, 0x1_0000_0005);
+    assert_eq!(st.jiffies, 1500);
+    assert_eq!(st.elapsed_ms, 65_432);
+    assert_eq!(st.elapsed_seconds, 65);
+}

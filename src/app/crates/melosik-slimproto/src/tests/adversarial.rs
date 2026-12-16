@@ -271,3 +271,28 @@ fn codec_client_frame_waits_for_its_whole_payload() {
     assert_eq!(split_client(&mut empty), Some((*b"BYE!", Vec::new())));
     assert!(empty.is_empty());
 }
+
+#[test]
+fn codec_a_lone_empty_frame_is_reported_at_once() {
+    for (bytes, len) in [(&[0u8, 0][..], 0), (&[0, 3, 1, 2, 3][..], 3)] {
+        let mut d = Decoder::new();
+        d.push(bytes);
+        assert_eq!(d.next_message(), Err(ProtocolError::NoOpcode { len }));
+        assert_eq!(d.next_message(), Ok(None));
+    }
+}
+
+#[test]
+fn codec_stat_keeps_voltage_and_error_code_apart() {
+    let stat = Stat {
+        event: *b"STMu",
+        voltage: 0x1234,
+        error_code: 0x0506,
+        elapsed_ms: 0x0102_0304,
+        ..Stat::default()
+    };
+    let mut buf = Vec::new();
+    encode(&ClientMessage::Stat(stat.clone()), &mut buf);
+    let (_, payload) = split_client(&mut buf).unwrap();
+    assert_eq!(parse_stat(&payload), Some(stat));
+}

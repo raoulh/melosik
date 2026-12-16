@@ -1,0 +1,34 @@
+[package]
+name = "melosik-bench"
+description = "Slint software-rendering benchmark for the Melosik boards"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Two binaries, one per font strategy, so that their sizes and memory can be compared.
+[[bin]]
+name = "melosik-bench"
+path = "src/bin/embedded.rs"
+
+[[bin]]
+name = "melosik-bench-sysfonts"
+path = "src/bin/sysfonts.rs"
+
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-18",
+    "backend-winit",
+    "backend-linuxkms-noseat",
+    "renderer-software",
+] }
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+png = "0.18"
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[lints]
+workspace = true

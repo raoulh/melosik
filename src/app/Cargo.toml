@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 # A glob matching nothing is a Cargo error: each tool is added here with its task.
-members = ["crates/*"]
+members = ["crates/*", "tools/bench"]
 
 [workspace.package]
 version = "0.1.0"

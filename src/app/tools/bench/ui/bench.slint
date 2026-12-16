@@ -1,0 +1,244 @@
+import "../fonts/Cantarell-VF.otf";
+
+// SPEC tokens, defined for 720×720 on 4", multiplied by the scale computed at launch.
+export global Theme {
+    in property <float> scale: 1.0;
+    out property <length> touch: 88px * scale;
+    out property <length> row-m: 100px * scale;
+    out property <length> body: 28px * scale;
+    out property <length> artist: 32px * scale;
+    out property <length> title: 36px * scale;
+    out property <length> clock: 200px * scale;
+    out property <length> date: 36px * scale;
+    out property <length> card-big: 80px * scale;
+    out property <length> gap: 24px * scale;
+    out property <length> radius: 20px * scale;
+    out property <length> clock-top: 56px * scale;
+    out property <length> date-top: 264px * scale;
+    out property <length> date-height: 48px * scale;
+    out property <length> cards-top: 400px * scale;
+    out property <length> card-width: 324px * scale;
+    out property <length> card-height: 280px * scale;
+    out property <length> clock-spacing: -2px * scale;
+    out property <length> thumb: 76px * scale;
+    out property <color> base: #1a1214;
+    out property <color> card: #1f1618;
+    out property <color> fg: #ffffff;
+    out property <color> fg-dim: #ffffffeb;
+}
+
+export struct Row {
+    title: string,
+    artist: string,
+    cover: image,
+}
+
+component Page inherits Rectangle {
+    in property <image> backdrop;
+    in property <string> title;
+    in property <string> artist;
+    background: Theme.base;
+    clip: true;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    Text {
+        x: Theme.gap;
+        y: parent.height - 3 * Theme.row-m;
+        width: parent.width - 2 * Theme.gap;
+        text: root.title;
+        color: Theme.fg;
+        font-size: Theme.title;
+        font-weight: 400;
+        overflow: elide;
+    }
+    Text {
+        x: Theme.gap;
+        y: parent.height - 3 * Theme.row-m + Theme.date-height;
+        width: parent.width - 2 * Theme.gap;
+        text: root.artist;
+        color: Theme.fg-dim;
+        font-size: Theme.artist;
+        overflow: elide;
+    }
+    Rectangle {
+        x: Theme.gap;
+        y: parent.height - 1.5 * Theme.row-m;
+        width: parent.width - 2 * Theme.gap;
+        height: Theme.touch;
+        border-radius: Theme.radius;
+        background: Theme.card;
+        Text {
+            text: "Lecture · 2:41 / 4:05";
+            color: Theme.fg;
+            font-size: Theme.body;
+        }
+    }
+}
+
+component Card inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    background: Theme.card;
+    border-radius: Theme.radius;
+    Text {
+        x: Theme.gap;
+        y: Theme.gap;
+        width: parent.width - 2 * Theme.gap;
+        text: root.label;
+        color: Theme.fg-dim;
+        font-size: Theme.body;
+        overflow: elide;
+    }
+    Text {
+        x: Theme.gap;
+        y: parent.height - Theme.gap - self.height;
+        width: parent.width - 2 * Theme.gap;
+        text: root.value;
+        color: Theme.fg;
+        font-size: Theme.card-big;
+        font-weight: 300;
+        overflow: elide;
+    }
+}
+
+export component Bench inherits Window {
+    // 0 page slide, 1 list, 2 grid, 3 clock.
+    in property <int> scene: 3;
+    // Horizontal offset of the slide, or vertical offset of the list and the grid.
+    in property <length> offset: 0px;
+    // Square of the SPEC layout, centered when the screen is not square.
+    in property <length> side: 720px;
+    in property <image> backdrop;
+    in property <[Row]> rows;
+    in property <[image]> covers;
+    in property <string> time: "07:30";
+    in property <string> date: "Mercredi 16 décembre";
+    out property <length> list-height: rows.length * Theme.row-m;
+    out property <length> grid-height: ceil(covers.length / 3) * (self.cell + Theme.gap) + Theme.gap;
+    out property <length> cell: (self.side - 4 * Theme.gap) / 3;
+    title: "melosik-bench";
+    background: Theme.base;
+    default-font-family: "Cantarell";
+
+    Rectangle {
+        x: (parent.width - root.side) / 2;
+        y: (parent.height - root.side) / 2;
+        width: root.side;
+        height: root.side;
+        clip: true;
+
+        if root.scene == 0: Rectangle {
+            x: -root.offset;
+            width: 2 * root.side;
+            Page {
+                x: 0;
+                width: root.side;
+                height: root.side;
+                backdrop: root.backdrop;
+                title: "Écoute en cours";
+                artist: "Artiste — Album";
+            }
+            Page {
+                x: root.side;
+                width: root.side;
+                height: root.side;
+                backdrop: root.backdrop;
+                title: "Réveil à 7:30";
+                artist: "Radio · Fréquence";
+            }
+        }
+
+        if root.scene == 1: Rectangle {
+            y: -root.offset;
+            height: root.list-height;
+            for row[i] in root.rows: Rectangle {
+                y: i * Theme.row-m;
+                height: Theme.row-m;
+                background: Theme.base;
+                Image {
+                    x: Theme.gap;
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.thumb;
+                    height: Theme.thumb;
+                    source: row.cover;
+                }
+                Text {
+                    x: 2 * Theme.gap + Theme.thumb;
+                    y: (Theme.row-m - Theme.body - Theme.artist) / 2 - Theme.gap / 4;
+                    width: parent.width - 3 * Theme.gap - Theme.thumb;
+                    text: row.title;
+                    color: Theme.fg;
+                    font-size: Theme.body;
+                    overflow: elide;
+                }
+                Text {
+                    x: 2 * Theme.gap + Theme.thumb;
+                    y: Theme.row-m / 2 + Theme.gap / 8;
+                    width: parent.width - 3 * Theme.gap - Theme.thumb;
+                    text: row.artist;
+                    color: Theme.fg-dim;
+                    font-size: Theme.body;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if root.scene == 2: Rectangle {
+            y: -root.offset;
+            height: root.grid-height;
+            for cover[i] in root.covers: Image {
+                x: Theme.gap + mod(i, 3) * (root.cell + Theme.gap);
+                y: Theme.gap + floor(i / 3) * (root.cell + Theme.gap);
+                width: root.cell;
+                height: root.cell;
+                source: cover;
+            }
+        }
+
+        if root.scene == 3: Rectangle {
+            Text {
+                y: Theme.clock-top;
+                width: parent.width;
+                height: Theme.clock;
+                text: root.time;
+                color: Theme.fg;
+                font-size: Theme.clock;
+                font-weight: 200;
+                letter-spacing: Theme.clock-spacing;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                y: Theme.date-top;
+                width: parent.width;
+                height: Theme.date-height;
+                text: root.date;
+                color: Theme.fg-dim;
+                font-size: Theme.date;
+                font-weight: 300;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Card {
+                x: Theme.gap;
+                y: Theme.cards-top;
+                width: Theme.card-width;
+                height: Theme.card-height;
+                label: "Réveil";
+                value: "07:30";
+            }
+            Card {
+                x: parent.width - Theme.gap - Theme.card-width;
+                y: Theme.cards-top;
+                width: Theme.card-width;
+                height: Theme.card-height;
+                label: "Lecture";
+                value: "Radio";
+            }
+        }
+    }
+}

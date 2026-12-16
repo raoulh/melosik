@@ -1,0 +1,369 @@
+// Shared by both binaries: each one includes its own generated UI as `crate::ui`.
+
+use std::cell::{Cell, RefCell};
+use std::error::Error;
+use std::io::Write;
+use std::process::ExitCode;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use melosik_bench::{
+    Command, FrameStats, Options, Record, Scene, USAGE, clock_text, compute_scale, frame_stats,
+    parse_proc_cpu_ticks, parse_status_kib, parse_system_ticks, picture_rgb, proc_cpu_percent,
+    scene_offset, square_side, system_cpu_percent,
+};
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Platform, WindowAdapter};
+use slint::{
+    ComponentHandle, Image, ModelRc, PlatformError, Rgb8Pixel, SharedPixelBuffer, VecModel,
+};
+
+use crate::ui::{Bench, Row, Theme};
+
+type Res<T> = Result<T, Box<dyn Error>>;
+
+const LIST_ROWS: u32 = 50;
+const GRID_COVERS: u32 = 30;
+/// Virtual frame period of the off-screen run, so that the motion matches a 60 Hz panel.
+const OFFSCREEN_FRAME: Duration = Duration::from_nanos(16_666_667);
+
+pub fn main(variant: &str) -> ExitCode {
+    let opts = match melosik_bench::parse_args(std::env::args().skip(1)) {
+        Ok(Command::Run(opts)) => opts,
+        Ok(Command::Help) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(err) => {
+            eprintln!("melosik-bench: {err}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let result = if opts.offscreen() {
+        run_offscreen(&opts, variant)
+    } else {
+        run_display(&opts, variant)
+    };
+    match result.and_then(|records| report(&opts, &records)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("melosik-bench: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn report(opts: &Options, records: &[Record]) -> Res<()> {
+    for record in records {
+        println!("{}", record.console_line());
+    }
+    if let Some(path) = &opts.csv {
+        let new = std::fs::metadata(path)
+            .map(|m| m.len() == 0)
+            .unwrap_or(true);
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        if new {
+            writeln!(file, "{}", melosik_bench::CSV_HEADER)?;
+        }
+        for record in records {
+            writeln!(file, "{}", record.csv_line())?;
+        }
+    }
+    Ok(())
+}
+
+/// CPU and memory readings around one scene.
+struct Sampler {
+    start: Instant,
+    proc_ticks: u64,
+    system: (u64, u64),
+}
+
+fn read_proc(path: &str) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+impl Sampler {
+    fn start() -> Self {
+        Sampler {
+            start: Instant::now(),
+            proc_ticks: parse_proc_cpu_ticks(&read_proc("/proc/self/stat")).unwrap_or(0),
+            system: parse_system_ticks(&read_proc("/proc/stat")).unwrap_or((0, 0)),
+        }
+    }
+
+    fn finish(&self, base: Record, stats: FrameStats) -> Record {
+        let wall = self.start.elapsed();
+        let ticks = parse_proc_cpu_ticks(&read_proc("/proc/self/stat")).unwrap_or(0);
+        let system = parse_system_ticks(&read_proc("/proc/stat")).unwrap_or((0, 0));
+        Record {
+            stats,
+            seconds: wall.as_secs_f64(),
+            proc_cpu_pct: proc_cpu_percent(ticks.saturating_sub(self.proc_ticks), wall),
+            system_cpu_pct: system_cpu_percent(self.system, system),
+            max_rss_kib: parse_status_kib(&read_proc("/proc/self/status"), "VmHWM").unwrap_or(0),
+            ..base
+        }
+    }
+}
+
+fn image(seed: u32, side: u32) -> Image {
+    let side = side.max(1);
+    let pixels = picture_rgb(seed, side, side);
+    Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
+        &pixels, side, side,
+    ))
+}
+
+/// Logical size of the square layout and its UI scale.
+#[derive(Clone, Copy)]
+struct Geometry {
+    side: f32,
+    scale: f32,
+    content_list: f32,
+    content_grid: f32,
+}
+
+/// Sizes the UI for a `width`×`height` window and loads the pictures, decoded once at their
+/// display size as the app will cache them.
+fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
+    let scale = compute_scale(width, height, opts.diagonal_mm, opts.scale);
+    let side = square_side(width, height);
+    ui.global::<Theme>().set_scale(scale);
+    ui.set_side(side as f32);
+    ui.set_backdrop(image(0, side));
+    let thumb = (76.0 * scale).round() as u32;
+    let rows: Vec<Row> = (0..LIST_ROWS)
+        .map(|i| Row {
+            title: format!("Morceau {:02} · Écoute", i + 1).into(),
+            artist: format!("Artiste {} — Album {}", i % 7 + 1, i % 5 + 1).into(),
+            cover: image(i + 1, thumb),
+        })
+        .collect();
+    ui.set_rows(ModelRc::new(VecModel::from(rows)));
+    let cell = ((side as f32 - 4.0 * 24.0 * scale) / 3.0).round() as u32;
+    let covers: Vec<Image> = (0..GRID_COVERS).map(|i| image(100 + i, cell)).collect();
+    ui.set_covers(ModelRc::new(VecModel::from(covers)));
+    Geometry {
+        side: side as f32,
+        scale,
+        content_list: ui.get_list_height(),
+        content_grid: ui.get_grid_height(),
+    }
+}
+
+fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration) {
+    let content = match scene {
+        Scene::List => geo.content_list,
+        Scene::Grid => geo.content_grid,
+        Scene::Slide | Scene::Clock => 0.0,
+    };
+    ui.set_offset(scene_offset(scene, t.as_secs_f32(), geo.side, content));
+    if scene == Scene::Clock {
+        ui.set_time(clock_text(t).into());
+    }
+}
+
+fn base_record(
+    variant: &str,
+    opts: &Options,
+    backend: &str,
+    scene: Scene,
+    size: (u32, u32),
+    scale: f32,
+) -> Record {
+    Record {
+        variant: variant.into(),
+        label: opts.label.clone(),
+        backend: backend.into(),
+        scene,
+        width: size.0,
+        height: size.1,
+        scale,
+        stats: frame_stats(&[]),
+        seconds: 0.0,
+        proc_cpu_pct: 0.0,
+        system_cpu_pct: 0.0,
+        max_rss_kib: 0,
+    }
+}
+
+struct OffscreenPlatform {
+    window: Rc<MinimalSoftwareWindow>,
+    now: Rc<Cell<Duration>>,
+}
+
+impl Platform for OffscreenPlatform {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        Ok(self.window.clone())
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.now.get()
+    }
+}
+
+/// Renders N frames per scene into a memory buffer: the cost of the software renderer alone,
+/// without presenting. Works without any display, on the host and on the board.
+fn run_offscreen(opts: &Options, variant: &str) -> Res<Vec<Record>> {
+    let (w, h) = (opts.width, opts.height);
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+    let now = Rc::new(Cell::new(Duration::ZERO));
+    slint::platform::set_platform(Box::new(OffscreenPlatform {
+        window: window.clone(),
+        now: now.clone(),
+    }))
+    .map_err(|e| e.to_string())?;
+    window.set_size(slint::PhysicalSize::new(w, h));
+    let ui = Bench::new()?;
+    ui.show()?;
+    let geo = setup(&ui, opts, w, h);
+    let mut buffer = vec![Rgb8Pixel::default(); (w * h) as usize];
+    let render = |buffer: &mut [Rgb8Pixel]| {
+        window.draw_if_needed(|r| {
+            r.render(buffer, w as usize);
+        })
+    };
+
+    let mut records = Vec::new();
+    for &scene in &opts.scenes {
+        ui.set_scene(scene.index());
+        apply_frame(&ui, &geo, scene, Duration::ZERO);
+        slint::platform::update_timers_and_animations();
+        render(&mut buffer);
+        let sampler = Sampler::start();
+        let mut times = Vec::with_capacity(opts.frames as usize);
+        for i in 1..=opts.frames {
+            now.set(now.get() + OFFSCREEN_FRAME);
+            // The clock at rest only redraws when the minute changes: one minute per frame.
+            let t = if scene == Scene::Clock {
+                Duration::from_secs(60 * u64::from(i))
+            } else {
+                OFFSCREEN_FRAME * i
+            };
+            apply_frame(&ui, &geo, scene, t);
+            slint::platform::update_timers_and_animations();
+            let start = Instant::now();
+            if render(&mut buffer) {
+                times.push(start.elapsed());
+            }
+        }
+        let base = base_record(variant, opts, "offscreen", scene, (w, h), geo.scale);
+        records.push(sampler.finish(base, frame_stats(&times)));
+    }
+    if let Some(path) = &opts.capture {
+        write_png(path, &buffer, w, h)?;
+    }
+    Ok(records)
+}
+
+fn write_png(path: &str, pixels: &[Rgb8Pixel], w: u32, h: u32) -> Res<()> {
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut encoder = png::Encoder::new(file, w, h);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(&bytes)?;
+    writer.finish()?;
+    Ok(())
+}
+
+/// State of the run on a real display, advanced by a timer.
+struct DisplayRun {
+    scenes: Vec<Scene>,
+    current: usize,
+    scene_start: Instant,
+    last_tick: Option<Instant>,
+    times: Vec<Duration>,
+    sampler: Sampler,
+    records: Vec<Record>,
+}
+
+/// On LinuxKMS each event-loop turn runs the due timers, then renders and presents once: with a
+/// timer due on every turn, one tick is one presented frame and the gap between two ticks is
+/// the frame time. On winit the count is only indicative.
+fn run_display(opts: &Options, variant: &str) -> Res<Vec<Record>> {
+    let mut selector = slint::BackendSelector::new().renderer_name("software".into());
+    if let Some(backend) = &opts.backend {
+        selector = selector.backend_name(backend.clone());
+    }
+    selector.select()?;
+    let ui = Bench::new()?;
+    ui.window()
+        .set_size(slint::PhysicalSize::new(opts.width, opts.height));
+    ui.show()?;
+    let physical = ui.window().size();
+    let factor = ui.window().scale_factor().max(0.1);
+    let (w, h) = (
+        (physical.width as f32 / factor) as u32,
+        (physical.height as f32 / factor) as u32,
+    );
+    let geo = setup(&ui, opts, w, h);
+    let backend = opts.backend.clone().unwrap_or_else(|| "default".into());
+
+    let state = Rc::new(RefCell::new(DisplayRun {
+        scenes: opts.scenes.clone(),
+        current: 0,
+        scene_start: Instant::now(),
+        last_tick: None,
+        times: Vec::new(),
+        sampler: Sampler::start(),
+        records: Vec::new(),
+    }));
+    let timer = Rc::new(slint::Timer::default());
+    let interval = |scene: Scene| {
+        // The clock at rest wakes once a second, as the real one will.
+        if scene == Scene::Clock {
+            Duration::from_secs(1)
+        } else {
+            Duration::from_millis(1)
+        }
+    };
+    let first = opts.scenes.first().copied().unwrap_or(Scene::Clock);
+    ui.set_scene(first.index());
+    let duration = Duration::from_secs_f32(opts.seconds);
+    let (weak_ui, weak_timer, tick_state) = (ui.as_weak(), Rc::downgrade(&timer), state.clone());
+    let opts_c = opts.clone();
+    let variant = variant.to_string();
+    timer.start(slint::TimerMode::Repeated, interval(first), move || {
+        let (Some(ui), Some(timer)) = (weak_ui.upgrade(), weak_timer.upgrade()) else {
+            return;
+        };
+        let mut st = tick_state.borrow_mut();
+        let now = Instant::now();
+        let scene = st.scenes[st.current];
+        if now - st.scene_start < duration {
+            apply_frame(&ui, &geo, scene, now - st.scene_start);
+            if let Some(last) = st.last_tick.replace(now)
+                && scene != Scene::Clock
+            {
+                st.times.push(now - last);
+            }
+            return;
+        }
+        let stats = frame_stats(&st.times);
+        let base = base_record(&variant, &opts_c, &backend, scene, (w, h), geo.scale);
+        let record = st.sampler.finish(base, stats);
+        st.records.push(record);
+        st.current += 1;
+        let Some(&next) = st.scenes.get(st.current) else {
+            timer.stop();
+            let _ = slint::quit_event_loop();
+            return;
+        };
+        ui.set_scene(next.index());
+        timer.set_interval(interval(next));
+        st.times.clear();
+        st.last_tick = None;
+        st.scene_start = Instant::now();
+        st.sampler = Sampler::start();
+    });
+    slint::run_event_loop()?;
+    ui.hide()?;
+    let records = std::mem::take(&mut state.borrow_mut().records);
+    Ok(records)
+}

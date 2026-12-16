@@ -3,3 +3,5 @@
 
 # Opens a window and runs the event loop: needs a display, validated on the board.
 crates/melosik/src/main\.rs$
+# Benchmark tool, not shipped: tools are outside the coverage. Its pure logic keeps unit tests.
+tools/bench/

@@ -1,1 +1,405 @@
+//! Local copy of the alarms and the decision to ring: when an alarm is due, whether the local
+//! sound must cover for a silent server, snooze, stop, catch-up after a stop and the next RTC
+//! wake. Driven by inputs stamped with the wall-clock time; reads no clock and no file.
 
+use std::time::{Duration, SystemTime};
+
+use jiff::Timestamp;
+use jiff::civil::{Date, Time};
+use jiff::tz::TimeZone;
+use melosik_core::LmsAlarm;
+use serde::{Deserialize, Serialize};
+
+#[cfg(test)]
+mod tests;
+
+/// Version of the alarm file this build writes and reads.
+pub const FILE_VERSION: u32 = 1;
+/// An RTC that refused a wake is tried again after this long, not on every tick.
+pub const RTC_RETRY: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalAlarm {
+    pub id: String,
+    /// Local time of day, in seconds from midnight.
+    pub time_s: u32,
+    /// Weekdays, 0 = Sunday; empty never rings, as on the server.
+    #[serde(default)]
+    pub days: Vec<u8>,
+    pub enabled: bool,
+    /// `false`: rings once, then disables itself.
+    pub repeat: bool,
+    /// 0 to 100; `None` takes the configured alarm volume.
+    #[serde(default)]
+    pub volume: Option<u8>,
+}
+
+impl From<&LmsAlarm> for LocalAlarm {
+    fn from(a: &LmsAlarm) -> Self {
+        Self {
+            id: a.id.clone(),
+            time_s: u32::try_from(a.spec.time.as_secs() % 86_400).unwrap_or(0),
+            days: a.spec.days.iter().copied().filter(|d| *d < 7).collect(),
+            enabled: a.spec.enabled,
+            repeat: a.spec.repeat,
+            volume: a.spec.volume.map(|v| v.min(100)),
+        }
+    }
+}
+
+/// Contents of the alarm file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    pub version: u32,
+    #[serde(default)]
+    pub alarms: Vec<LocalAlarm>,
+    /// Unix seconds of the last occurrence that rang: a restart does not ring it again.
+    #[serde(default)]
+    pub last_fired: Option<u64>,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            version: FILE_VERSION,
+            alarms: Vec::new(),
+            last_fired: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct AlarmConfig {
+    /// How long the server has to start playing before the local sound covers for it.
+    pub fallback_delay: Duration,
+    /// How late an alarm may still ring after the app was not running or the clock jumped.
+    pub catch_up_max: Duration,
+    pub snooze: Duration,
+    /// A ring nobody answers stops by itself after this long.
+    pub ring_max: Duration,
+    /// Local sound volume when the alarm has none, 0 to 100.
+    pub volume: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AlarmInput {
+    /// Periodic check; also how a change of the system clock is noticed.
+    Tick,
+    /// First input after start.
+    Boot,
+    /// Whether the player outputs a server stream, sampled from the engine.
+    Player {
+        playing: bool,
+    },
+    /// Whether the server answers: without it, nothing will play and the local sound starts
+    /// at once.
+    Server {
+        connected: bool,
+    },
+    /// The alarms as the server has them now.
+    Synced(Vec<LocalAlarm>),
+    Snooze,
+    Stop,
+    /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
+    RtcFailed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AlarmAction {
+    /// Starts the built-in or configured sound at this volume, 0 to 100.
+    PlayLocal {
+        volume: u8,
+    },
+    StopLocal,
+    /// For the screen: an alarm is ringing (or is no longer).
+    Ringing(bool),
+    SetRtcWake(SystemTime),
+    ClearRtcWake,
+    /// [`Scheduler::saved`] changed and must be written now.
+    Persist,
+}
+
+#[derive(Clone, Debug)]
+struct Ring {
+    id: String,
+    volume: u8,
+    started: SystemTime,
+    /// Last time the server stream was seen playing during this ring.
+    heard: Option<SystemTime>,
+    local: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Snoozed {
+    id: String,
+    volume: u8,
+    until: SystemTime,
+}
+
+pub struct Scheduler {
+    alarms: Vec<LocalAlarm>,
+    cfg: AlarmConfig,
+    tz: TimeZone,
+    last_fired: Option<SystemTime>,
+    /// Occurrences up to here were considered.
+    checked: Option<SystemTime>,
+    playing: bool,
+    connected: bool,
+    ring: Option<Ring>,
+    snoozed: Option<Snoozed>,
+    /// What the RTC was last asked to do: `Some(None)` cleared, `None` unknown.
+    armed: Option<Option<SystemTime>>,
+    rtc_retry: Option<SystemTime>,
+}
+
+impl Scheduler {
+    pub fn new(saved: Saved, cfg: AlarmConfig, tz: TimeZone) -> Self {
+        Self {
+            alarms: saved.alarms,
+            cfg,
+            tz,
+            last_fired: saved
+                .last_fired
+                .map(|s| SystemTime::UNIX_EPOCH + Duration::from_secs(s)),
+            checked: None,
+            playing: false,
+            connected: false,
+            ring: None,
+            snoozed: None,
+            armed: None,
+            rtc_retry: None,
+        }
+    }
+
+    pub fn saved(&self) -> Saved {
+        Saved {
+            version: FILE_VERSION,
+            alarms: self.alarms.clone(),
+            last_fired: self.last_fired.map(|t| {
+                t.duration_since(SystemTime::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs())
+            }),
+        }
+    }
+
+    pub fn alarms(&self) -> &[LocalAlarm] {
+        &self.alarms
+    }
+
+    pub fn is_ringing(&self) -> bool {
+        self.ring.is_some()
+    }
+
+    pub fn on_input(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {
+        let mut out = Vec::new();
+        match input {
+            AlarmInput::Tick => {}
+            AlarmInput::Boot => {
+                // A wake set before the stop may be gone or stale: it is always set again.
+                self.armed = None;
+                self.checked = None;
+            }
+            AlarmInput::Player { playing } => {
+                if let Some(r) = self.ring.as_mut().filter(|_| self.playing) {
+                    r.heard = Some(now);
+                }
+                self.playing = playing;
+            }
+            AlarmInput::Server { connected } => self.connected = connected,
+            AlarmInput::Synced(alarms) => self.sync(alarms, &mut out),
+            AlarmInput::Snooze => self.snooze(now, &mut out),
+            AlarmInput::Stop => self.stop(&mut out),
+            AlarmInput::RtcFailed => {
+                self.armed = None;
+                self.rtc_retry = Some(now + RTC_RETRY);
+            }
+        }
+        self.drive(now, &mut out);
+        out
+    }
+
+    fn sync(&mut self, alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
+        if alarms == self.alarms {
+            return;
+        }
+        self.alarms = alarms;
+        out.push(AlarmAction::Persist);
+        let live = |id: &str| self.alarms.iter().any(|a| a.id == id && a.enabled);
+        if self.snoozed.as_ref().is_some_and(|s| !live(&s.id)) {
+            self.snoozed = None;
+        }
+        if self.ring.as_ref().is_some_and(|r| !live(&r.id)) {
+            self.end_ring(out);
+        }
+    }
+
+    fn snooze(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
+        if let Some(r) = self.ring.clone() {
+            self.end_ring(out);
+            self.snoozed = Some(Snoozed {
+                id: r.id,
+                volume: r.volume,
+                until: now + self.cfg.snooze,
+            });
+        }
+    }
+
+    fn stop(&mut self, out: &mut Vec<AlarmAction>) {
+        self.snoozed = None;
+        if self.ring.is_some() {
+            self.end_ring(out);
+        }
+    }
+
+    fn end_ring(&mut self, out: &mut Vec<AlarmAction>) {
+        if let Some(r) = self.ring.take() {
+            if r.local {
+                out.push(AlarmAction::StopLocal);
+            }
+            out.push(AlarmAction::Ringing(false));
+        }
+    }
+
+    fn start_ring(&mut self, id: String, volume: u8, now: SystemTime, out: &mut Vec<AlarmAction>) {
+        self.end_ring(out);
+        self.snoozed = None;
+        self.ring = Some(Ring {
+            id,
+            volume,
+            started: now,
+            heard: None,
+            local: false,
+        });
+        out.push(AlarmAction::Ringing(true));
+    }
+
+    fn drive(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
+        self.fire_due(now, out);
+        if self.snoozed.as_ref().is_some_and(|s| now >= s.until)
+            && let Some(s) = self.snoozed.take()
+        {
+            self.start_ring(s.id, s.volume, now, out);
+        }
+        self.cover(now, out);
+        self.arm(now, out);
+    }
+
+    /// Rings the latest occurrence in `(checked, now]`, no older than the catch-up window and
+    /// newer than the last one that rang: a clock set back never rings an alarm twice.
+    fn fire_due(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
+        let window = now
+            .checked_sub(self.cfg.catch_up_max)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        let mut from = match self.checked {
+            Some(c) if c <= now => c.max(window),
+            _ => window,
+        };
+        if let Some(f) = self.last_fired {
+            from = from.max(f);
+        }
+        self.checked = Some(now);
+        let due = self
+            .alarms
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.enabled)
+            .filter_map(|(i, a)| self.next_after(a, from).map(|t| (t, i)))
+            .filter(|(t, _)| *t <= now)
+            .max_by_key(|(t, _)| *t);
+        let Some((at, i)) = due else { return };
+        self.last_fired = Some(at);
+        let volume = self.alarms[i].volume.unwrap_or(self.cfg.volume);
+        if !self.alarms[i].repeat {
+            self.alarms[i].enabled = false;
+        }
+        let id = self.alarms[i].id.clone();
+        out.push(AlarmAction::Persist);
+        self.start_ring(id, volume, now, out);
+    }
+
+    /// The server rings its own alarm; the local sound covers only while the stream is
+    /// silent, and gives way as soon as the server plays (docs/software/alarm.md).
+    fn cover(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
+        let Some(r) = self.ring.as_mut() else { return };
+        if now.duration_since(r.started).unwrap_or_default() >= self.cfg.ring_max {
+            return self.end_ring(out);
+        }
+        if self.playing {
+            r.heard = Some(now);
+            if r.local {
+                r.local = false;
+                out.push(AlarmAction::StopLocal);
+            }
+            return;
+        }
+        let quiet_since = r.heard.unwrap_or(r.started).max(r.started);
+        let quiet = now.duration_since(quiet_since).unwrap_or_default();
+        if !r.local && (!self.connected || quiet >= self.cfg.fallback_delay) {
+            r.local = true;
+            out.push(AlarmAction::PlayLocal { volume: r.volume });
+        }
+    }
+
+    fn arm(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
+        if self.rtc_retry.is_some_and(|t| now < t) {
+            return;
+        }
+        self.rtc_retry = None;
+        let next = self.next_deadline(now);
+        if self.armed == Some(next) {
+            return;
+        }
+        self.armed = Some(next);
+        out.push(match next {
+            Some(t) => AlarmAction::SetRtcWake(t),
+            None => AlarmAction::ClearRtcWake,
+        });
+    }
+
+    /// The next time an alarm or a snooze rings, after `now`.
+    pub fn next_deadline(&self, now: SystemTime) -> Option<SystemTime> {
+        let next = self
+            .alarms
+            .iter()
+            .filter(|a| a.enabled)
+            .filter_map(|a| self.next_after(a, now))
+            .min();
+        let snooze = self.snoozed.as_ref().map(|s| s.until).filter(|t| *t > now);
+        match (next, snooze) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// First occurrence strictly after `after`, in the zone's civil time: a time skipped by
+    /// a DST change rings just after the gap, a repeated one rings the first time only.
+    fn next_after(&self, a: &LocalAlarm, after: SystemTime) -> Option<SystemTime> {
+        let ts = Timestamp::try_from(after).ok()?;
+        let secs = a.time_s % 86_400;
+        let time = Time::new(
+            i8::try_from(secs / 3600).ok()?,
+            i8::try_from(secs / 60 % 60).ok()?,
+            i8::try_from(secs % 60).ok()?,
+            0,
+        )
+        .ok()?;
+        let mut date: Date = self.tz.to_datetime(ts).date().yesterday().ok()?;
+        // Yesterday to a week ahead: a weekly alarm always has an occurrence in it.
+        for _ in 0..9 {
+            let weekday = u8::try_from(date.weekday().to_sunday_zero_offset()).ok()?;
+            if a.days.contains(&weekday) {
+                let at = self
+                    .tz
+                    .to_ambiguous_timestamp(date.to_datetime(time))
+                    .compatible()
+                    .ok()?;
+                let at = SystemTime::try_from(at).ok()?;
+                if at > after {
+                    return Some(at);
+                }
+            }
+            date = date.tomorrow().ok()?;
+        }
+        None
+    }
+}

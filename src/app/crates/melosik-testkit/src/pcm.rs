@@ -101,6 +101,9 @@ impl Capture {
 
 /// Reads a capture: WAV when the path ends in `.wav`, otherwise raw in `raw` format.
 pub fn read_file(path: &Path, raw: RawFormat) -> Result<Capture, PcmError> {
+    if raw.channels == 0 {
+        return Err(PcmError::Param("raw capture with no channels"));
+    }
     let bytes = std::fs::read(path).map_err(|e| PcmError::Io {
         path: path.display().to_string(),
         reason: e.to_string(),
@@ -299,49 +302,54 @@ impl Prefix {
     }
 }
 
-struct Pair<'a> {
-    a: &'a [f64],
-    b: &'a [f64],
-    b_energy: Prefix,
-    start: usize,
-    window: usize,
+/// Duration of `frames` at `rate`, in milliseconds.
+pub fn frames_to_ms(frames: i64, rate: u32) -> f64 {
+    frames as f64 * 1000.0 / f64::from(rate.max(1))
 }
 
-impl Pair<'_> {
-    fn score(&self, shift: i64) -> f64 {
-        let at = (self.start as i64 + shift) as usize;
-        let dot: f64 = self.a[self.start..self.start + self.window]
-            .iter()
-            .zip(&self.b[at..at + self.window])
-            .map(|(x, y)| x * y)
-            .sum();
-        let norm = self.b_energy.energy(at, self.window);
-        if norm <= 0.0 { 0.0 } else { dot / norm.sqrt() }
-    }
-
-    fn best(&self, lo: i64, hi: i64, step: i64) -> (i64, f64) {
-        let mut best = (lo, f64::NEG_INFINITY);
-        let mut k = lo;
-        while k <= hi {
-            let s = self.score(k);
-            if s > best.1 {
-                best = (k, s);
-            }
-            k += step;
+/// Radix-2 FFT in place; `x.len()` is a power of two. `inverse` leaves the result unscaled.
+fn fft(x: &mut [(f64, f64)], inverse: bool) {
+    let n = x.len();
+    let mut j = 0;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
         }
-        best
+        j |= bit;
+        if i < j {
+            x.swap(i, j);
+        }
     }
-}
-
-fn max_pool(x: &[f64], by: usize) -> Vec<f64> {
-    x.chunks_exact(by)
-        .map(|c| c.iter().fold(0.0_f64, |m, v| m.max(v.abs())))
-        .collect()
+    let sign = if inverse { 1.0 } else { -1.0 };
+    let mut len = 2;
+    while len <= n {
+        let half = len / 2;
+        // One sin/cos per twiddle, not a running product: the error would grow with `len`.
+        let tw: Vec<(f64, f64)> = (0..half)
+            .map(|k| {
+                let ang = sign * 2.0 * std::f64::consts::PI * k as f64 / len as f64;
+                (ang.cos(), ang.sin())
+            })
+            .collect();
+        for blk in x.chunks_exact_mut(len) {
+            let (lo, hi) = blk.split_at_mut(half);
+            for ((u, v), w) in lo.iter_mut().zip(hi.iter_mut()).zip(&tw) {
+                let t = (v.0 * w.0 - v.1 * w.1, v.0 * w.1 + v.1 * w.0);
+                *v = (u.0 - t.0, u.1 - t.1);
+                *u = (u.0 + t.0, u.1 + t.1);
+            }
+        }
+        len *= 2;
+    }
 }
 
 /// Shift of `b` against `a`, found by normalized cross-correlation of a window of `a` taken
-/// `max_shift` frames in. Coarse pass on peak-pooled copies, then a pass on the samples over
-/// the coarse step, so the result is exact to the frame at a bounded cost.
+/// `max_shift` frames in, against every shift within `max_shift` of `b`. The correlation is
+/// computed by FFT, so the search is exact to the frame for any signal, at O(N log N) with
+/// N the next power of two above `window + 2 * max_shift`: a 3 s window and 100 ms of shift
+/// at 44.1 kHz take a few tens of milliseconds even in a debug build.
 pub fn find_offset(a: &[i32], b: &[i32], search: Search) -> Result<Offset, PcmError> {
     let Search { window, max_shift } = search;
     if window == 0 {
@@ -356,51 +364,44 @@ pub fn find_offset(a: &[i32], b: &[i32], search: Search) -> Result<Offset, PcmEr
             });
         }
     }
-    let af: Vec<f64> = a.iter().map(|s| f64::from(*s)).collect();
-    let bf: Vec<f64> = b.iter().map(|s| f64::from(*s)).collect();
-    if af[max_shift..max_shift + window].iter().all(|s| *s == 0.0) {
+    let af: Vec<f64> = a[max_shift..max_shift + window]
+        .iter()
+        .map(|s| f64::from(*s))
+        .collect();
+    let bf: Vec<f64> = b[..need].iter().map(|s| f64::from(*s)).collect();
+    if af.iter().all(|s| *s == 0.0) || bf.iter().all(|s| s.abs() == 0.0) {
         return Err(PcmError::Silent);
     }
-    let reach = max_shift as i64;
-    let by = (max_shift / 16).clamp(1, 32);
-    let step = by as i64;
-    let coarse = if by == 1 {
-        (0, f64::NEG_INFINITY)
-    } else {
-        let (ca, cb) = (max_pool(&af, by), max_pool(&bf, by));
-        let pair = Pair {
-            b_energy: Prefix::of_squares(&cb),
-            start: max_shift / by,
-            window: window / by,
-            a: &ca,
-            b: &cb,
-        };
-        let (k, _) = pair.best(-(reach / step), reach / step, 1);
-        (k * step, 0.0)
+    let size = need.next_power_of_two();
+    let load = |x: &[f64]| {
+        let mut v = vec![(0.0, 0.0); size];
+        for (d, s) in v.iter_mut().zip(x) {
+            d.0 = *s;
+        }
+        fft(&mut v, false);
+        v
     };
-    let pair = Pair {
-        b_energy: Prefix::of_squares(&bf),
-        start: max_shift,
-        window,
-        a: &af,
-        b: &bf,
-    };
-    let (lo, hi) = if by == 1 {
-        (-reach, reach)
-    } else {
-        (
-            (coarse.0 - 2 * step).max(-reach),
-            (coarse.0 + 2 * step).min(reach),
-        )
-    };
-    let (frames, dot) = pair.best(lo, hi, 1);
-    let a_norm = af[max_shift..max_shift + window]
+    let (fa, fb) = (load(&af), load(&bf));
+    let mut c: Vec<(f64, f64)> = fa
         .iter()
-        .map(|s| s * s)
-        .sum::<f64>()
-        .sqrt();
+        .zip(&fb)
+        .map(|(x, y)| (x.0 * y.0 + x.1 * y.1, x.0 * y.1 - x.1 * y.0))
+        .collect();
+    fft(&mut c, true);
+    let energy = Prefix::of_squares(&bf);
+    let mut best = (0, f64::NEG_INFINITY);
+    for (j, z) in c.iter().enumerate().take(2 * max_shift + 1) {
+        let norm = energy.energy(j, window);
+        let dot = z.0 / size as f64;
+        let sc = if norm <= 0.0 { 0.0 } else { dot / norm.sqrt() };
+        if sc > best.1 {
+            best = (j, sc);
+        }
+    }
+    let a_norm = af.iter().map(|s| s * s).sum::<f64>().sqrt();
+    let dot = best.1;
     Ok(Offset {
-        frames,
+        frames: best.0 as i64 - max_shift as i64,
         score: dot / a_norm,
     })
 }
@@ -467,6 +468,69 @@ mod tests {
             assert_eq!(o.frames, k, "shift {k}");
             assert!(o.score > 0.99, "shift {k}: {}", o.score);
         }
+    }
+
+    #[test]
+    fn the_peak_is_found_on_a_tiny_window_and_at_both_ends_of_the_range() {
+        let a = noise(2000, 11);
+        let tiny = Search {
+            window: 20,
+            max_shift: 600,
+        };
+        let need = tiny.window + 2 * tiny.max_shift;
+        let a = &a[..need.max(1300)];
+        for k in [-600, -599, 0, 599, 600] {
+            let o = find_offset(a, &shifted(a, k), tiny).unwrap();
+            assert_eq!(o.frames, k, "tiny window, shift {k}");
+        }
+        let wide = noise(4000, 12);
+        let s = Search {
+            window: 2000,
+            max_shift: 600,
+        };
+        for k in [-600, 599, 600] {
+            assert_eq!(find_offset(&wide, &shifted(&wide, k), s).unwrap().frames, k);
+        }
+    }
+
+    #[test]
+    fn a_silent_second_capture_is_silent_not_a_bogus_offset() {
+        let a = noise(6000, 13);
+        assert_eq!(
+            find_offset(&a, &vec![0; 6000], SEARCH),
+            Err(PcmError::Silent)
+        );
+    }
+
+    #[test]
+    fn a_scaled_noisy_pair_still_gives_the_shift() {
+        let a = noise(6000, 14);
+        let hiss = noise(6000, 15);
+        let b: Vec<i32> = shifted(&a, 123)
+            .iter()
+            .zip(&hiss)
+            .map(|(x, h)| x / 3 + h / 40)
+            .collect();
+        let o = find_offset(&a, &b, SEARCH).unwrap();
+        assert_eq!(o.frames, 123);
+        assert!(o.score > 0.9 && o.score <= 1.0, "{}", o.score);
+    }
+
+    #[test]
+    fn frames_convert_to_milliseconds_and_raw_needs_channels() {
+        assert!((frames_to_ms(441, 44100) - 10.0).abs() < 1e-9);
+        assert!((frames_to_ms(-48, 48000) + 1.0).abs() < 1e-9);
+        let dir = std::env::temp_dir().join(format!("pcm-ch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("x.raw");
+        std::fs::write(&f, [0u8; 8]).unwrap();
+        let raw = RawFormat {
+            width: Width::S16,
+            rate: 44100,
+            channels: 0,
+        };
+        assert!(matches!(read_file(&f, raw), Err(PcmError::Param(_))));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

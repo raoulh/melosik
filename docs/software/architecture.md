@@ -143,7 +143,7 @@ pub enum UiCommand {              // UI thread → io thread
 pub enum UiUpdate {               // io thread → UI thread
     Connection(ConnectionState), NowPlaying(NowPlaying), Menu(MenuPage), Queue(QueuePage),
     Alarms(Vec<AlarmView>), Settings(SettingsView), Battery(Option<BatteryView>),
-    Ambient(AmbientView), Cover(CoverImages), …
+    Ambient(AmbientView), Cover(CoverImages), AlarmRinging(bool), …
 }
 pub enum HalEvent {               // adapters → io thread
     Button { id: ButtonId, pressed: bool }, Knob { delta: i32 },
@@ -272,20 +272,26 @@ pub struct Latest { … }    // begin() -> Ticket; a reply whose ticket is no lo
 **`melosik-alarm`**
 
 ```rust
-pub struct AlarmScheduler { … }
-impl AlarmScheduler {
-    pub fn new(alarms: Vec<LocalAlarm>, cfg: AlarmConfig) -> Self;
-    pub fn on_input(&mut self, input: AlarmInput, now: LocalDateTime) -> Vec<AlarmAction>;
-    pub fn next_deadline(&self, now: LocalDateTime) -> Option<LocalDateTime>;
+pub struct Scheduler { … }
+impl Scheduler {
+    pub fn new(saved: Saved, cfg: AlarmConfig, tz: jiff::tz::TimeZone) -> Self;
+    pub fn on_input(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction>;
+    pub fn next_deadline(&self, now: SystemTime) -> Option<SystemTime>;
+    pub fn saved(&self) -> Saved;  // the alarm file: alarms and last occurrence that rang
 }
-pub enum AlarmInput  { Tick, Boot { last_seen: Option<LocalDateTime> }, LmsAlarmStarted,
-                       LmsReachable(bool), Snooze, Stop, Edit(AlarmEdit), … }
-pub enum AlarmAction { PlayLocal, StopLocal, AskLmsToPlay(AlarmId), SetRtcWake(SystemTime),
-                       ClearRtcWake, Persist(Vec<LocalAlarm>), Show(Vec<AlarmView>), … }
+pub enum AlarmInput  { Tick, Boot, Player { playing: bool }, Server { connected: bool },
+                       Synced(Vec<LocalAlarm>), Snooze, Stop, RtcFailed }
+pub enum AlarmAction { PlayLocal { volume: u8 }, StopLocal, Ringing(bool),
+                       SetRtcWake(SystemTime), ClearRtcWake, Persist }
 ```
 
-The rules (catch-up, delay D, snooze) are SQ-8's; the local time zone comes from the system
-(`/etc/localtime`, `TZ`), and the time zone crate is chosen by SQ-8 (to be checked).
+The rules are in [alarm.md](alarm.md). The time zone crate is `jiff` (system zone from `TZ`
+and `/etc/localtime`, read at start). In the binary, `alarm::spawn` feeds the scheduler every
+second from the system clock, the engine's `stream_playing` flag and the server address
+published by SlimProto (`PlayerLink.connected: watch::Sender<Option<Ipv4Addr>>`), reads the
+server alarms over JSON-RPC, and owns the RTC. The local sound is a `LocalSound { rate,
+channels, samples, gain, ramp }` decoded once by `melosik_player::decode_sound` on the
+blocking pool and looped by the engine.
 
 **`melosik-ui`**
 

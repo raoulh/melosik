@@ -547,3 +547,47 @@ async fn garbled_reply_is_an_error() {
     let e = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await;
     assert!(e.is_err(), "{e:?}");
 }
+
+#[tokio::test(start_paused = true)]
+async fn corrupt_alarm_file_is_set_aside_and_the_alarm_still_rings() {
+    let r = rig(Some("alarms = {{ broken"), None, 8).await;
+    r.inputs
+        .send(AlarmInput::Synced(vec![seven(Some(40))]))
+        .await
+        .unwrap();
+    r.until("ringing", |r| *r.ringing.borrow()).await;
+    assert!(is_play(&r.commands()[0]));
+    let bad = r.dir.path().join("data").join(format!("{FILE}.bad"));
+    assert_eq!(std::fs::read_to_string(bad).unwrap(), "alarms = {{ broken");
+    r.until("saved", |r| {
+        load_saved(&r.path()).0.alarms == vec![seven(Some(40))]
+    })
+    .await;
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_ring_stops_after_the_maximum_duration() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.until("ringing", |r| *r.ringing.borrow()).await;
+    assert!(is_play(&r.commands()[0]));
+    tokio::time::sleep(cfg().ring_max - Duration::from_secs(120)).await;
+    assert!(*r.ringing.borrow());
+    assert_eq!(r.commands(), vec![]);
+    r.until("ring ended", |r| !*r.ringing.borrow()).await;
+    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_disabled_while_ringing_goes_silent() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.until("ringing", |r| *r.ringing.borrow()).await;
+    assert!(is_play(&r.commands()[0]));
+    let mut off = seven(None);
+    off.enabled = false;
+    r.inputs.send(AlarmInput::Synced(vec![off])).await.unwrap();
+    r.until("silent", |r| !*r.ringing.borrow()).await;
+    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    r.task.abort();
+}

@@ -4,7 +4,7 @@ feature: prototype-a
 repos: [melosik]
 branch: sq-6-lms-client
 base: main
-depends: [SQ-2]
+depends: [SQ-25]
 agent: implementer
 complexity: high
 review: [reviewer]
@@ -41,6 +41,9 @@ In brief:
   format.
 - Player identifier: the MAC address announced by the built-in player. It is read from the
   config (D-15). The client receives it at construction and does not compute it.
+- Files: the crate skeletons and module split come from SQ-25. This task edits
+  `melosik-lms`, `core/src/lms.rs`, its own modules of `melosik-net` and `melosik-testkit`,
+  the Dockerfile and `bin/lib` for the bench; not `melosik-config` nor the binary (SQ-22).
 
 ## Work
 1. Find the server by UDP discovery on port 3483 (SqueezePlay format), or by the address given
@@ -63,7 +66,9 @@ In brief:
    cache in the data folder (`/data` on the board, `$XDG_DATA_HOME` on a desktop).
 6. Make the whole public API asynchronous (messages or callbacks): no method blocks the
    caller.
-7. Set up a test bench run by `bin/test`, whose containers carry a task label:
+7. Set up the test bench, whose containers carry a task label. Its integration tests are
+   `#[ignore]` and run by `bin/verify` with `--ignored` (`../software/tests.md`); SQ-20 reuses
+   it:
    - LMS in a container (image `lmscommunity/lyrionmusicserver`);
    - a reference squeezelite with null output, MAC set by the test, until SQ-20 provides the
      built-in player; it never goes into the image;
@@ -74,8 +79,9 @@ In brief:
 - Several players, group synchronization, mysqueezebox accounts.
 
 ## Done criteria
-- `bin/test` runs two series of tests: unit tests, on recorded responses, and integration
-  tests against the LMS in a container. The containers are then cleaned up by label.
+- Two series of tests: unit tests on recorded responses, run by `bin/test`, and integration
+  tests against the LMS in a container, run by `bin/verify`. The containers are then cleaned
+  up by label.
 - Each invariant below is covered by at least one named test.
 - The crate's coverage reaches the threshold fixed by SQ-1; `bin/verify` passes the mutants.
 - `bin/build` compiles the client for the host, aarch64 and armv7 hard-float.
@@ -86,7 +92,8 @@ In brief:
   - merging of SlimBrowse actions;
   - matching of request identifiers;
   - computation of reconnection delays;
-  - player identifier taken from the config, and rejection of a malformed MAC.
+  - player identifier received at construction and sent with every command (MAC parsing is
+    tested by SQ-25).
 - Integration:
   - connection;
   - playing a file;

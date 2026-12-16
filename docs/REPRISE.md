@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-15.
+State as of 2026-12-16.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -28,10 +28,11 @@ State as of 2026-12-15.
   binary on the screen). Merged before the test with the human's approval.
 
 ## In progress
-Nothing.
+- SQ-25: workspace skeleton and shared core types (before SQ-6, SQ-22, then SQ-20).
+- SQ-3: Slint benchmark.
 
 ## Next launchable tasks
-- Code: SQ-3, SQ-4, SQ-6, SQ-20, SQ-22 and SQ-23; SQ-6, SQ-20 and SQ-22 can run together.
+- Code: SQ-4 and SQ-23; SQ-6 and SQ-22 together once SQ-25 is merged, then SQ-20.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

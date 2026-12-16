@@ -43,29 +43,50 @@ Expected parity with squeezelite, in priority order:
   is picked up. It is opened non-blocking, so a device held by another program fails at open
   instead of hanging the audio thread; writes then wait for room with `snd_pcm_wait` (poll,
   no busy wait), which is the audio thread's pace. One wait lasts three buffer times, at
-  most 500 ms; after 1 s of waiting without a frame written the write fails, so the engine
-  thread keeps its commands and beats flowing. The sample format is the first the device
-  takes among S32, S24 (in 32 bits), S24_3 and S16, little-endian; the rate and channel count are asked with
-  `set_rate_near` and read back, so `open` returns what the device applied and the engine
-  closes it if it differs. Buffer time and period count come from `alsa_buffer_ms` and
-  `alsa_periods`.
+  most 500 ms. The write fails once 1 s has passed without a frame taken, however the waits
+  end (timeout, signal, or a device that wakes the poll and still takes nothing), so the
+  engine thread keeps its commands and beats flowing. The sample format is the first the
+  device takes among S32, S24 (in 32 bits), S24_3 and S16, little-endian; the rate and
+  channel count are asked with `set_rate_near` and read back, so `open` returns what the
+  device applied and the engine closes it if it differs. Buffer time and period count come
+  from `alsa_buffer_ms` and `alsa_periods`, periods set before buffer time as squeezelite's
+  `alsa_open` does.
+- Start threshold: the whole buffer, as squeezelite (`start_frames`); wake-up threshold: one
+  period. Pitfall: a stream shorter than the buffer stays queued until more audio comes, and
+  `close` drops it.
+- Device names: `plughw:` and `default` go through alsa-lib's plug layer, which converts
+  the format and resamples on the audio thread's CPU; `open` then reports the plug's format,
+  not the hardware's. On the board, use `hw:` and list what the card takes in `rates`, so
+  that LMS resamples instead.
+- A slice that ends inside a frame is refused (`AudioError::PartialFrame`) by every output,
+  without writing any of it.
 - Underrun (`EPIPE`): `prepare` and the write goes on. Suspend (`ESTRPIPE`): `resume`, else
   `prepare`. Both are counted and handed to the engine by `take_xruns`. `snd_pcm_recover` is
   not used: it waits for the resume by polling once per second. After 8 recoveries without a
   single frame written, the write fails and the engine reopens the device.
-- A write that comes after a gap longer than the buffer (pause, starved stream) prepares
-  the drained device first; that xrun is not counted, since the engine already knows it
-  stopped writing. `take_xruns` counts only the xruns met while writes keep up.
+- A write that comes after a gap longer than the buffer (pause, starved stream) drops and
+  prepares the device first: `prepare` alone fails with `EBUSY` on a device that has not
+  noticed its underrun yet. That xrun is not counted, since the engine already knows it
+  stopped writing. `take_xruns` counts only the xruns met while writes keep up, and hands
+  each one over once.
 - `close` drops the pending frames instead of draining them, as squeezelite does: a close is
   a stop or a format change, and a drain would hold the audio thread for a whole buffer.
 - Mixer: the simple control named by `mixer` on the card of the output (`hw:1` for
   `plughw:1,0`; other names are used as the control device). Set in dB when the control has
-  a dB scale, in raw steps otherwise; its switch mutes at gain 0. A missing control is
-  reported once per `open`, then the volume stays in software until the next `open`.
+  a dB scale, in raw steps otherwise; its switch mutes at gain 0. Pending mixer events are
+  read before each set, so a change made by `amixer` is not overwritten with a stale value.
+  A missing control is reported once per `open`, then the volume stays in software until
+  the next `open`. If setting a gain fails halfway (one channel set, not the other), the
+  control is put back to unity before falling back to software, so the two gains do not
+  stack.
 - `null` and `file:`: paced by a clock, with a virtual buffer of `alsa_buffer_ms`, so that a
-  track lasts its duration. ALSA's own `null` PCM does not pace writes. A file is rewritten
-  at each `open`: WAV with its sizes fixed at close when the path ends in `.wav`, raw S32
-  little-endian otherwise.
+  track lasts its duration. ALSA's own `null` PCM does not pace writes.
+- `file:` is a test tool, not a recorder. The file is rewritten at each `open`, including the
+  reopen of a format change in the middle of a track, so it holds only the last stretch
+  played. WAV when the path ends in `.wav`, with its sizes fixed only at close (a file read
+  while it is written, or left by a power cut, has a zero-length header); raw S32
+  little-endian otherwise. Its size is not bounded (about 21 MB per minute in S32 at
+  44.1 kHz stereo): point it at the data partition, never at the read-only rootfs.
 
 ## Amp and driver
 

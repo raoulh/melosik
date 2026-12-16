@@ -217,21 +217,42 @@ fn inv_output_queue_stays_bounded_across_repeated_flushes() {
 #[test]
 fn inv_an_underfilled_ring_is_never_read_by_the_audio_thread() {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
-    let half = RAW.len() / 2;
-    let _p = r.stream(start(raw_le(), true), &RAW[..half], true).unwrap();
-    let mut ev = r.until(&PlayerEvent::StreamStarved);
+    // The metadata, then less than the largest frame the STREAMINFO announces (3050 bytes).
+    let audio = 8304;
+    let (mut p, c) = stream_ring(256 * 1024);
+    p.write_all(&FLAC[..audio + 2000]).unwrap();
+    let head = StreamStart {
+        threshold: 16,
+        ..start(StreamFormat::Flac, true)
+    };
+    r.engine.handle(EngineCommand::Stream(head, c));
+    for _ in 0..20 {
+        r.engine.step();
+    }
+    let free = p.slots();
     for _ in 0..200 {
         r.engine.step();
     }
-    ev.extend(r.events.try_iter());
+    assert_eq!(p.slots(), free, "the ring was read below a packet");
+    assert!(r.out.samples().is_empty());
+    let ev: Vec<_> = r.events.try_iter().collect();
+    assert!(ev.is_empty(), "{ev:?}");
+    assert_eq!(EngineStatus::get(&r.status.output_fill), 0);
+    // Fed a few bytes at a time, the decoder never stops inside a frame.
+    for piece in FLAC[audio + 2000..].chunks(97) {
+        p.write_all(piece).unwrap();
+        for _ in 0..3 {
+            r.engine.step();
+        }
+    }
+    drop(p);
+    let mut ev: Vec<_> = r.events.try_iter().collect();
+    ev.extend(r.until(&PlayerEvent::PlaybackEnded));
     assert!(
-        ev.iter()
-            .all(|e| !matches!(e, PlayerEvent::DecodeError(_) | PlayerEvent::PlaybackEnded)),
+        ev.iter().all(|e| !matches!(e, PlayerEvent::DecodeError(_))),
         "{ev:?}"
     );
-    assert!(r.out.samples().is_empty());
-    assert_eq!(EngineStatus::get(&r.status.output_fill), 0);
-    assert_eq!(EngineStatus::get(&r.status.starvations), 1);
+    assert_eq!(r.out.samples(), pcm::s16le(RAW));
 }
 
 #[test]

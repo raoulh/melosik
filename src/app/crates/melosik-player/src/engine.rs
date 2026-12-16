@@ -11,9 +11,8 @@ use crate::decode::{Decoder, Progress, Shared};
 use crate::source::{RingView, StreamConsumer};
 use crate::status::EngineStatus;
 
-/// Bytes a ring must hold before a packet is decoded, so that the decoder never runs dry
-/// inside a packet.
-const DECODE_GATE: usize = 64 * 1024;
+/// Least growth of the ring before a stream that could not be recognised is parsed again.
+const PROBE_STEP: usize = 2048;
 const WAITING: Duration = Duration::from_millis(5);
 const IDLE: Duration = Duration::from_millis(500);
 /// Events that must reach the session even late, held while the channel is full.
@@ -80,6 +79,14 @@ impl Act {
     }
 }
 
+enum Open {
+    Ready,
+    /// The output failed recently and is left alone until `reopen_at`.
+    Later,
+    Device(String),
+    Format(String),
+}
+
 struct Track {
     start: StreamStart,
     ring: RingView,
@@ -111,6 +118,9 @@ pub struct Engine<O: AudioOutput> {
     /// Output failures since the last good write.
     failures: u32,
     state: Out,
+    /// The output has written audio since playback started: only then is an empty queue a
+    /// starved stream rather than one still filling.
+    played: bool,
     starved: bool,
     end_reported: bool,
     volume: Gain,
@@ -148,6 +158,7 @@ impl<O: AudioOutput> Engine<O> {
             reopen_at: None,
             failures: 0,
             state: Out::Waiting,
+            played: false,
             starved: false,
             end_reported: true,
             volume: Gain::UNITY,
@@ -233,6 +244,7 @@ impl<O: AudioOutput> Engine<O> {
         self.boundaries.clear();
         self.held.clear();
         self.state = Out::Waiting;
+        self.played = false;
         self.starved = false;
         self.end_reported = true;
         self.frames = 0;
@@ -272,12 +284,18 @@ impl<O: AudioOutput> Engine<O> {
         if wrote > 0 {
             return Step::Wrote(wrote);
         }
-        let reopening = self.state == Out::Playing && self.fmt.is_none() && !self.queue.is_empty();
-        let mut act = decoded;
-        if reopening || !self.held.is_empty() {
-            act = act.max(Act::Waiting);
+        let mut wait = decoded.wait();
+        if !self.held.is_empty() {
+            wait = wait.min(WAITING);
         }
-        Step::Idle(act.wait())
+        if self.state == Out::Playing && self.fmt.is_none() && !self.queue.is_empty() {
+            let now = Instant::now();
+            wait = wait.min(match self.reopen_at {
+                Some(t) if t > now => t - now,
+                _ => WAITING,
+            });
+        }
+        Step::Idle(wait)
     }
 
     // The io side may be reconnecting: the engine never waits for it. The end of a stream and
@@ -328,15 +346,17 @@ impl<O: AudioOutput> Engine<O> {
         let Some(t) = self.track.as_mut() else {
             return Act::Idle;
         };
-        let gate = DECODE_GATE.min(t.ring.capacity() / 2);
         if t.dec.is_none() {
             if t.ring.available() < t.wait_for && !t.ring.ended() {
                 return Act::Waiting;
             }
             match Decoder::open(t.start.format, &t.src) {
                 Ok(Some(d)) => t.dec = Some(d),
+                // Every attempt parses all the bytes kept so far again: the next one waits for
+                // the stream to grow by a share of them.
                 Ok(None) => {
-                    t.wait_for = gate;
+                    let step = PROBE_STEP.max(t.src.kept() / 8);
+                    t.wait_for = (t.ring.available() + step).min(t.ring.capacity());
                     return Act::Waiting;
                 }
                 Err(e) => {
@@ -367,9 +387,12 @@ impl<O: AudioOutput> Engine<O> {
                 self.out.close();
             }
             self.requested = Some(format);
-            if let Err(e) = self.open_output(format) {
-                self.output_failed(e);
-                return Act::Busy;
+            match self.open_output(format) {
+                Open::Ready | Open::Later => {}
+                Open::Device(e) | Open::Format(e) => {
+                    self.output_failed(e);
+                    return Act::Busy;
+                }
             }
         }
         let Some(t) = self.track.as_mut() else {
@@ -381,8 +404,9 @@ impl<O: AudioOutput> Engine<O> {
         // Bounded so that one step never decodes much more than it writes.
         let mut budget = 4 * self.cfg.chunk_frames * usize::from(format.channels);
         let mut act = Act::Idle;
+        let bound = dec.packet_bound().min(t.ring.capacity() / 2);
         while budget > 0 && self.queue.len() + self.scratch.len().max(8192) <= cap {
-            if t.ring.available() < gate && !t.ring.ended() {
+            if t.ring.available() < bound && !t.ring.ended() {
                 return act.max(Act::Waiting);
             }
             match dec.decode(&mut self.scratch) {
@@ -412,32 +436,38 @@ impl<O: AudioOutput> Engine<O> {
         self.emit(PlayerEvent::DecodeError(e));
     }
 
-    /// Opens the output with exactly `want`: a device that picks another format would play
-    /// the queue at the wrong speed or channel layout.
-    fn open_output(&mut self, want: OutputFormat) -> Result<(), String> {
+    /// Opens the output with exactly `want`, once the backoff after a failure is over. A
+    /// device that picks another format would play the queue at the wrong speed or channel
+    /// layout.
+    fn open_output(&mut self, want: OutputFormat) -> Open {
+        if self.reopen_at.is_some_and(|t| Instant::now() < t) {
+            return Open::Later;
+        }
         match self.out.open(want) {
             Ok(got) if got == want => {
                 self.fmt = Some(got);
                 // A reopened mixer may come back at its default level.
                 self.volume(self.volume);
-                Ok(())
+                Open::Ready
             }
             Ok(got) => {
                 self.out.close();
-                Err(format!("output opened as {got:?} instead of {want:?}"))
+                Open::Format(format!("output opened as {got:?} instead of {want:?}"))
             }
-            Err(e) => Err(e.to_string()),
+            Err(e) => Open::Device(e.to_string()),
         }
     }
 
-    // The track cannot be played at all: it is dropped, and LMS moves on.
+    // The track cannot be played at all: it is dropped, and LMS moves on. A new queue rather
+    // than clear(), which would keep the allocation of a full buffer.
     fn output_failed(&mut self, e: String) {
         tracing::warn!("audio output: {e}");
         self.track = None;
-        self.queue.clear();
+        self.queue = VecDeque::new();
         self.boundaries.clear();
         self.requested = None;
         self.state = Out::Waiting;
+        self.played = false;
         self.end_reported = true;
         self.emit(PlayerEvent::OutputError(e));
     }
@@ -455,7 +485,7 @@ impl<O: AudioOutput> Engine<O> {
         }
         if self.queue.is_empty() {
             if self.track.is_some() {
-                if !self.starved {
+                if self.played && !self.starved {
                     self.starved = true;
                     self.status.starvations.fetch_add(1, Relaxed);
                     tracing::warn!(
@@ -468,6 +498,7 @@ impl<O: AudioOutput> Engine<O> {
             } else if !self.end_reported {
                 self.end_reported = true;
                 self.state = Out::Waiting;
+                self.played = false;
                 self.emit(PlayerEvent::PlaybackEnded);
             }
             return 0;
@@ -484,13 +515,19 @@ impl<O: AudioOutput> Engine<O> {
             self.starved = false;
         }
         if self.fmt.is_none() {
-            if self.reopen_at.is_some_and(|t| Instant::now() < t) {
-                return 0;
-            }
-            if let Err(e) = self.open_output(want) {
-                tracing::warn!("audio output reopen: {e}");
-                self.retry_later();
-                return 0;
+            match self.open_output(want) {
+                Open::Ready => {}
+                Open::Later => return 0,
+                Open::Device(e) => {
+                    tracing::warn!("audio output reopen: {e}");
+                    self.retry_later();
+                    return 0;
+                }
+                // Not retried: the device would keep picking the same format.
+                Open::Format(e) => {
+                    self.output_failed(e);
+                    return 0;
+                }
             }
         }
         while self.boundaries.front() == Some(&0) {
@@ -519,6 +556,7 @@ impl<O: AudioOutput> Engine<O> {
         match written {
             Ok(frames) => {
                 self.failures = 0;
+                self.played = true;
                 self.frames += frames as u64;
                 let delay = self.out.delay_frames().unwrap_or(0);
                 let ms = self.frames.saturating_sub(delay) * 1000 / u64::from(want.rate);

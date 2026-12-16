@@ -4,7 +4,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use melosik_core::{PcmParams, StreamFormat};
 use melosik_hal::OutputFormat;
 use symphonia::core::codecs::CodecParameters;
-use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::audio::well_known::{
+    CODEC_ID_FLAC, CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3,
+};
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
@@ -15,6 +18,10 @@ use crate::source::StreamConsumer;
 
 const RAW_CHUNK_FRAMES: usize = 4096;
 const MAX_CHANNELS: u16 = 8;
+/// Largest read symphonia makes from the ring at once.
+const READ_CAP: usize = 2048;
+/// Packet size assumed for a codec whose parameters do not bound it.
+const UNKNOWN_PACKET: usize = 64 * 1024;
 
 /// A stream consumer that the engine and the decoder both hold: the engine rewinds it when
 /// the stream could not be recognised yet, symphonia reads it through its own buffer.
@@ -29,11 +36,27 @@ impl Shared {
     fn with<T>(&self, f: impl FnOnce(&mut StreamConsumer) -> T) -> T {
         f(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
+
+    /// Bytes a new attempt to recognise the stream reads again.
+    pub fn kept(&self) -> usize {
+        self.with(|s| s.kept())
+    }
 }
 
 impl Read for Shared {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.with(|s| s.read(buf))
+    }
+}
+
+// symphonia refills its own buffer up to 32 KiB at a time. Bytes it holds are out of the ring
+// the engine paces decoding on, so a low-bitrate stream would sit there for seconds.
+struct Capped(Shared);
+
+impl Read for Capped {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = buf.len().min(READ_CAP);
+        self.0.read(&mut buf[..n])
     }
 }
 
@@ -51,6 +74,7 @@ pub(crate) enum Decoder {
         dec: Box<dyn AudioDecoder>,
         track: u32,
         format: OutputFormat,
+        bound: usize,
         skipped: u64,
     },
     Raw {
@@ -115,7 +139,7 @@ impl Decoder {
         };
         src.with(StreamConsumer::rewind);
         let mss = MediaSourceStream::new(
-            Box::new(ReadOnlySource::new(src.clone())),
+            Box::new(ReadOnlySource::new(Capped(src.clone()))),
             MediaSourceStreamOptions::default(),
         );
         let mut hint = Hint::new();
@@ -138,6 +162,7 @@ impl Decoder {
             return Err("sample rate or channels unknown".into());
         };
         let format = checked(rate, ch.count())?;
+        let bound = packet_bound(params, usize::from(format.channels), rate);
         let id = track.id;
         let dec = symphonia::default::get_codecs()
             .make_audio_decoder(params, &AudioDecoderOptions::default())
@@ -148,6 +173,7 @@ impl Decoder {
             dec,
             track: id,
             format,
+            bound,
             skipped: 0,
         })
     }
@@ -179,6 +205,14 @@ impl Decoder {
         }
     }
 
+    /// Stream bytes that always hold the next packet whole.
+    pub fn packet_bound(&self) -> usize {
+        match self {
+            Self::Sym { bound, .. } => *bound,
+            Self::Raw { bytes, format, .. } => bytes * usize::from(format.channels),
+        }
+    }
+
     /// Replaces `out` with the next decoded samples.
     pub fn decode(&mut self, out: &mut Vec<i32>) -> Result<Progress, String> {
         out.clear();
@@ -192,7 +226,7 @@ impl Decoder {
                 ..
             } => loop {
                 let next = reader.next_packet();
-                // The decode gate keeps more bytes buffered than a packet takes; a reader that
+                // The engine waits for a packet bound of bytes before decoding; a reader that
                 // still runs dry is left mid-packet and cannot resume.
                 if src.with(StreamConsumer::take_blocked) {
                     return Err("stream ran dry inside a packet".into());
@@ -254,6 +288,46 @@ impl Decoder {
             }
         }
     }
+}
+
+// Sizes are the worst case the codec allows, plus room for the next frame header that some
+// readers look at before returning a packet.
+pub(crate) fn packet_bound(p: &AudioCodecParameters, channels: usize, rate: u32) -> usize {
+    const SLACK: usize = 1024;
+    let rate = usize::try_from(rate).unwrap_or(usize::MAX).max(1);
+    let max_frames = p
+        .max_frames_per_packet
+        .and_then(|n| usize::try_from(n).ok());
+    let bytes = if p.codec == CODEC_ID_MP1 || p.codec == CODEC_ID_MP2 || p.codec == CODEC_ID_MP3 {
+        // Layer II at its top bitrate has the largest frame: 384 kbps for MPEG-1 (32 kHz and
+        // up), 160 kbps for MPEG-2 and 2.5.
+        let top = if rate >= 32_000 { 384_000 } else { 160_000 };
+        144 * top / rate + 1
+    } else if p.codec == CODEC_ID_FLAC {
+        // STREAMINFO: maximum frame size in bytes 7..10, 0 when the encoder did not know it.
+        let max = p
+            .extra_data
+            .as_deref()
+            .and_then(|d| d.get(7..10))
+            .map_or(0, |b| {
+                usize::from(b[0]) << 16 | usize::from(b[1]) << 8 | usize::from(b[2])
+            });
+        if max > 0 {
+            max
+        } else {
+            max_frames.map_or(UNKNOWN_PACKET, |n| n * channels * 4)
+        }
+    } else if let Some(n) = max_frames {
+        let sample = if p.bits_per_sample.is_some_and(|b| b > 32) {
+            8
+        } else {
+            4
+        };
+        n * channels * sample
+    } else {
+        UNKNOWN_PACKET
+    };
+    bytes.saturating_add(SLACK)
 }
 
 // Checked before any buffer is sized from them: LMS sends whatever its scanner found.

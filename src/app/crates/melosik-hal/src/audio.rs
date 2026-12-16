@@ -25,7 +25,9 @@ pub trait AudioOutput: Send {
     fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError>;
     /// Frames written but not heard yet.
     fn delay_frames(&mut self) -> Result<u64, AudioError>;
-    /// `false`: the output has no mixer and the gain is applied in software.
+    /// `false`: the output has no mixer and the gain is applied in software. Also called
+    /// while the output is closed: the answer must still say whether the device has a mixer,
+    /// and the gain is given again after every `open`.
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>;
     fn close(&mut self);
     /// Xruns recovered since the last call.

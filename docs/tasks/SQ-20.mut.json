@@ -5,7 +5,7 @@
     {
       "id": "starve-not-reported",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "if !self.starved {",
+      "old": "if self.played && !self.starved {",
       "new": "if false {",
       "why": "A starved queue is never reported: no event, no underrun count.",
       "expect": [
@@ -16,12 +16,12 @@
     {
       "id": "starve-reported-every-step",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "if !self.starved {",
-      "new": "if true {",
+      "old": "if self.played && !self.starved {",
+      "new": "if self.played {",
       "why": "Starvation is reported on every step instead of once per episode.",
       "expect": [
         "stalled_stream_reports_an_underrun_then_recovers",
-        "inv_an_underfilled_ring_is_never_read_by_the_audio_thread"
+        "inv_a_second_starvation_after_a_recovery_is_reported_again"
       ]
     },
     {
@@ -61,9 +61,9 @@
     {
       "id": "decode-gate-off",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "if t.ring.available() < gate && !t.ring.ended() {",
+      "old": "if t.ring.available() < bound && !t.ring.ended() {",
       "new": "if false {",
-      "why": "The decoder reads an underfilled ring and the audio thread waits on the stream.",
+      "why": "The decoder reads a ring that holds less than a packet and stops inside it.",
       "expect": [
         "inv_an_underfilled_ring_is_never_read_by_the_audio_thread",
         "a_replayed_read_continues_into_the_bytes_that_arrived_since"
@@ -72,9 +72,9 @@
     {
       "id": "decode-gate-ignores-end",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "if t.ring.available() < gate && !t.ring.ended() {",
-      "new": "if t.ring.available() < gate {",
-      "why": "The tail of a stream shorter than the gate is never decoded: the track never ends.",
+      "old": "if t.ring.available() < bound && !t.ring.ended() {",
+      "new": "if t.ring.available() < bound {",
+      "why": "The tail of a stream shorter than a packet bound is never decoded: the track never ends.",
       "expect": [
         "next_stream_starts_at_its_boundary",
         "inv_flush_drops_the_boundaries_of_the_queued_streams"
@@ -83,9 +83,9 @@
     {
       "id": "decode-gate-zero",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "const DECODE_GATE: usize = 64 * 1024;",
-      "new": "const DECODE_GATE: usize = 0;",
-      "why": "The decode gate is zero: any byte in the ring triggers a read that can block the audio thread.",
+      "old": "let bound = dec.packet_bound().min(t.ring.capacity() / 2);",
+      "new": "let bound = 0;",
+      "why": "The packet bound is zero: any byte in the ring starts a decode that can stop inside a packet.",
       "expect": [
         "inv_an_underfilled_ring_is_never_read_by_the_audio_thread"
       ]
@@ -280,8 +280,8 @@
     {
       "id": "reset-keeps-queue",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "        self.queue = VecDeque::new();\n",
-      "new": "",
+      "old": "        self.track = None;\n        self.queue = VecDeque::new();\n        self.boundaries.clear();\n        self.held.clear();",
+      "new": "        self.track = None;\n        self.boundaries.clear();\n        self.held.clear();",
       "why": "A flush leaves the decoded samples in the output queue.",
       "expect": [
         "stop_and_flush_free_the_buffer_and_close_the_stream",
@@ -292,8 +292,8 @@
     {
       "id": "reset-keeps-stream",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "        self.track = None;\n        self.queue = VecDeque::new();",
-      "new": "        self.queue = VecDeque::new();",
+      "old": "        self.track = None;\n        self.queue = VecDeque::new();\n        self.boundaries.clear();\n        self.held.clear();",
+      "new": "        self.queue = VecDeque::new();\n        self.boundaries.clear();\n        self.held.clear();",
       "why": "A flush keeps the stream and its ring alive.",
       "expect": [
         "stop_and_flush_free_the_buffer_and_close_the_stream",
@@ -303,8 +303,8 @@
     {
       "id": "reset-keeps-boundaries",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "        self.queue = VecDeque::new();\n        self.boundaries.clear();",
-      "new": "        self.queue = VecDeque::new();",
+      "old": "        self.boundaries.clear();\n        self.held.clear();",
+      "new": "        self.held.clear();",
       "why": "Boundaries of dropped streams survive a flush and fire TrackStarted on the next stream.",
       "expect": [
         "inv_flush_drops_the_boundaries_of_the_queued_streams"
@@ -323,8 +323,8 @@
     {
       "id": "reset-keeps-state",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "        self.state = Out::Waiting;\n        self.starved = false;",
-      "new": "        self.starved = false;",
+      "old": "        self.state = Out::Waiting;\n        self.played = false;\n        self.starved = false;",
+      "new": "        self.played = false;\n        self.starved = false;",
       "why": "A flush leaves the output in its playing state.",
       "expect": [
         "stop_and_flush_free_the_buffer_and_close_the_stream",

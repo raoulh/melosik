@@ -391,12 +391,24 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - Failure to get `SCHED_FIFO` (no right) logs a warning and the app goes on.
 - The audio thread blocks in one place only: the ALSA write, or the wait on the command
   channel between steps (500 ms when idle, 5 ms while it waits for stream bytes, for the
-  heartbeat and so a command is handled within about 100 ms). No busy wait anywhere.
-- One audio thread does decoding and output. Reads of the stream ring never wait: a decoder
-  that runs short of bytes gives up the step and replays its input on the next one, so a slow
+  heartbeat and so a command is handled within about 100 ms; while a failed output waits for
+  its reopen, until the reopen time, at most 500 ms). No busy wait anywhere.
+- One audio thread does decoding and output. Reads of the stream ring never wait, so a slow
   network can never hold the output or a command. Each step decodes a bounded batch (four
   output chunks), so decoding cannot starve the output either. A second thread would add a
   queue and a lock for no measured gain on a single core.
+- A symphonia decoder that runs dry inside a packet cannot resume it. So a packet is decoded
+  only once the ring holds the codec's worst-case packet (from its parameters: the MPEG
+  frame at the top bitrate, the FLAC STREAMINFO maximum frame, 64 KiB when unknown) plus
+  1 KiB, or the stream has ended: the lag is about one packet, a few KiB on a 32 kbit/s
+  radio. symphonia reads the ring 2 KiB at a time, so that its own buffer does not hold
+  seconds of a low-bitrate stream out of that count.
+- Until the format is recognised, every attempt parses all the bytes received so far again: a
+  failed attempt waits for the ring to grow by 2 KiB or an eighth of those bytes, whichever is
+  larger, or for the end of the stream.
+- Starvation (`StreamStarved`, STMo) counts only once the output has played audio since
+  playback started, as in squeezelite: a stream still filling before its first sound is not
+  starved and does not wait for the `restart_ms` refill level.
 
 ### Channels
 
@@ -496,7 +508,11 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   stays local. The end of playback is a separate event, `PlaybackEnded` (STMu).
 - **Output failures**: a failed or short write closes the output and the engine retries the
   open after `reopen_ms`, doubling up to 16×; the first failure of a series emits
-  `OutputError` (logged, STMn to LMS), the retries only log.
+  `OutputError` (logged, STMn to LMS), the retries only log. Every open, including one for a
+  new stream, waits for the end of the backoff; `Stop` ends it.
+- An output that opens with another format than the one asked for (rate or channels) drops
+  the track with `OutputError` (STMn) and is not retried: the device would pick the same
+  format again.
 - With metrics on: CPU time and RSS of the process from `/proc/self`, at the same interval.
 - Metrics never write to `/data`: they go to the log only.
 

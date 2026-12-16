@@ -20,6 +20,7 @@ const AIFF: &[u8] = include_bytes!("../tests/fixtures/sine.aiff");
 const RAW: &[u8] = include_bytes!("../tests/fixtures/sine.raw");
 const MP3: &[u8] = include_bytes!("../tests/fixtures/sine.mp3");
 const MP3_REFERENCE: &[u8] = include_bytes!("../tests/fixtures/sine.mp3.raw");
+const MP3_32K: &[u8] = include_bytes!("../tests/fixtures/sine32.mp3");
 
 struct Rig {
     engine: Engine<MemoryOutput>,
@@ -87,7 +88,7 @@ impl Rig {
     }
 }
 
-/// `RAW` repeated `n` times: more than the decode gate from 2 on.
+/// `RAW` repeated `n` times.
 fn long(n: usize) -> Vec<u8> {
     RAW.iter().copied().cycle().take(RAW.len() * n).collect()
 }
@@ -187,7 +188,7 @@ fn stalled_stream_reports_an_underrun_then_recovers() {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let half = RAW.len() / 2;
     let mut p = r.stream(start(raw_le(), true), &RAW[..half], true).unwrap();
-    // The ring holds less than the decode gate: nothing is decoded until it refills or ends.
+    // The first half plays out, then the output starves until the stream refills or ends.
     let ev = r.until(&PlayerEvent::StreamStarved);
     assert!(!ev.contains(&PlayerEvent::PlaybackEnded));
     assert_eq!(EngineStatus::get(&r.status.starvations), 1);
@@ -196,6 +197,125 @@ fn stalled_stream_reports_an_underrun_then_recovers() {
     drop(p);
     let ev = r.until(&PlayerEvent::PlaybackEnded);
     assert!(ev.contains(&PlayerEvent::DecodeComplete), "{ev:?}");
+    assert_eq!(r.out.samples(), pcm::s16le(RAW));
+}
+
+#[test]
+fn packet_bounds_cover_the_largest_packet_of_each_codec() {
+    use symphonia::core::codecs::audio::AudioCodecParameters;
+    use symphonia::core::codecs::audio::well_known::{
+        CODEC_ID_FLAC, CODEC_ID_MP2, CODEC_ID_PCM_F64LE, CODEC_ID_PCM_S16LE,
+    };
+
+    use crate::decode::packet_bound;
+
+    let mut p = AudioCodecParameters::new();
+    p.for_codec(CODEC_ID_MP2);
+    // Layer II at 384 kbit/s and 32 kHz, then at 160 kbit/s and 8 kHz.
+    assert_eq!(packet_bound(&p, 2, 32_000), 1728 + 1 + 1024);
+    assert_eq!(packet_bound(&p, 2, 8_000), 2880 + 1 + 1024);
+    let mut p = AudioCodecParameters::new();
+    p.for_codec(CODEC_ID_FLAC);
+    assert_eq!(packet_bound(&p, 2, 44_100), 64 * 1024 + 1024);
+    p.with_extra_data(vec![0; 34].into_boxed_slice());
+    p.with_max_frames_per_packet(4608);
+    assert_eq!(packet_bound(&p, 2, 44_100), 4608 * 2 * 4 + 1024);
+    let mut info = [0u8; 34];
+    info[7..10].copy_from_slice(&[0x01, 0x02, 0x03]);
+    p.with_extra_data(info.into());
+    assert_eq!(packet_bound(&p, 2, 44_100), 0x01_0203 + 1024);
+    let mut p = AudioCodecParameters::new();
+    p.for_codec(CODEC_ID_PCM_S16LE);
+    assert_eq!(packet_bound(&p, 2, 44_100), 64 * 1024 + 1024);
+    p.with_max_frames_per_packet(1152).with_bits_per_sample(16);
+    assert_eq!(packet_bound(&p, 2, 44_100), 1152 * 2 * 4 + 1024);
+    let mut p = AudioCodecParameters::new();
+    p.for_codec(CODEC_ID_PCM_F64LE);
+    p.with_max_frames_per_packet(1152).with_bits_per_sample(64);
+    assert_eq!(packet_bound(&p, 1, 44_100), 1152 * 8 + 1024);
+}
+
+#[test]
+fn a_stream_still_filling_is_not_starved() {
+    let cfg = EngineConfig {
+        restart_ms: 60_000,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, MemoryOutput::new());
+    let (mut p, c) = stream_ring(256 * 1024);
+    p.write_all(&FLAC[..9000]).unwrap();
+    let head = StreamStart {
+        threshold: 16,
+        ..start(StreamFormat::Flac, true)
+    };
+    r.engine.handle(EngineCommand::Stream(head, c));
+    for _ in 0..200 {
+        r.engine.step();
+    }
+    let mut ev: Vec<_> = r.events.try_iter().collect();
+    assert!(ev.is_empty(), "{ev:?}");
+    assert_eq!(EngineStatus::get(&r.status.starvations), 0);
+    // Not held back by the refill level of a starved output either.
+    p.write_all(&FLAC[9000..]).unwrap();
+    ev.extend(r.until(&PlayerEvent::TrackStarted));
+    assert_eq!(ev, [PlayerEvent::TrackStarted]);
+    for _ in 0..50 {
+        r.engine.step();
+    }
+    assert!(!r.out.samples().is_empty());
+    drop(p);
+}
+
+#[test]
+fn a_low_bitrate_stream_plays_after_a_few_packets() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let (mut p, c) = stream_ring(256 * 1024);
+    let head = StreamStart {
+        threshold: 16,
+        ..start(StreamFormat::Mp3, true)
+    };
+    r.engine.handle(EngineCommand::Stream(head, c));
+    let mut sent = 0;
+    for piece in MP3_32K.chunks(256) {
+        if r.out.samples().is_empty() {
+            sent += piece.len();
+        }
+        p.write_all(piece).unwrap();
+        for _ in 0..3 {
+            r.engine.step();
+        }
+    }
+    // 32 kbit/s is 4 KB a second: a 64 KB wait would hold the start for 16 s.
+    assert!(sent <= 4096, "first sound after {sent} bytes");
+    drop(p);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), play_whole(StreamFormat::Mp3, MP3_32K).0);
+}
+
+#[test]
+fn an_unrecognised_stream_is_not_parsed_again_until_it_grows() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let (mut p, c) = stream_ring(256 * 1024);
+    p.write_all(&FLAC[..64]).unwrap();
+    let head = StreamStart {
+        threshold: 16,
+        ..start(StreamFormat::Flac, true)
+    };
+    r.engine.handle(EngineCommand::Stream(head, c));
+    r.engine.step();
+    let empty = p.slots();
+    p.write_all(&FLAC[64..65]).unwrap();
+    for _ in 0..100 {
+        r.engine.step();
+    }
+    assert_eq!(p.slots(), empty - 1, "parsed again after one byte");
+    p.write_all(&FLAC[65..4096]).unwrap();
+    r.engine.step();
+    assert_eq!(p.slots(), empty);
+    p.write_all(&FLAC[4096..]).unwrap();
+    drop(p);
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    assert!(ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
     assert_eq!(r.out.samples(), pcm::s16le(RAW));
 }
 
@@ -353,7 +473,7 @@ fn software_volume_ramps_without_a_jump() {
         left: 0x8000,
         right: 0x4000,
     }));
-    // More than the decode gate, so that decoding starts while the stream stays open.
+    // The stream stays open, so that the volume changes while it plays.
     let dc: Vec<u8> = std::iter::repeat_n([0x00, 0x40], 2 * 22_050)
         .flatten()
         .collect();

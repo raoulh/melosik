@@ -17,6 +17,8 @@ pub struct Recorded {
     pub volumes: Vec<Gain>,
     /// Writes still to fail, settable while the engine owns the output.
     pub failing_writes: usize,
+    /// Format `open` reports instead of the one asked for.
+    pub negotiate: Option<OutputFormat>,
 }
 
 /// Unpaced output that keeps every sample, for tests.
@@ -28,8 +30,6 @@ pub struct MemoryOutput {
     pub hw_volume: bool,
     /// Fails every write, to test device errors.
     pub fail_writes: bool,
-    /// Format `open` reports instead of the one asked for.
-    pub negotiate: Option<OutputFormat>,
     /// Frames a write takes at most, breaking the write contract.
     pub max_frames: Option<usize>,
 }
@@ -53,12 +53,12 @@ impl AudioOutput for MemoryOutput {
         if !self.rates.is_empty() && !self.rates.contains(&wanted.rate) {
             return Err(AudioError::Unsupported(wanted));
         }
-        let got = self.negotiate.unwrap_or(wanted);
-        self.with(|r| {
+        Ok(self.with(|r| {
+            let got = r.negotiate.unwrap_or(wanted);
             r.format = Some(got);
             r.opens += 1;
-        });
-        Ok(got)
+            got
+        }))
     }
 
     fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError> {
@@ -135,10 +135,10 @@ mod tests {
             channels: 1,
         };
         let mut odd = MemoryOutput {
-            negotiate: Some(other),
             max_frames: Some(1),
             ..MemoryOutput::new()
         };
+        odd.with(|r| r.negotiate = Some(other));
         assert_eq!(odd.open(fmt), Ok(other));
         assert_eq!(odd.write(&[7, 8, 9]), Ok(1));
         assert_eq!(odd.samples(), vec![7]);

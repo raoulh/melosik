@@ -1,4 +1,6 @@
 use super::*;
+use std::sync::atomic::Ordering::Relaxed;
+
 use melosik_hal::OutputFormat;
 
 fn count(ev: &[PlayerEvent], want: &PlayerEvent) -> usize {
@@ -46,7 +48,8 @@ fn the_audio_thread_takes_commands_while_the_stream_stalls() {
     let mut out = MemoryOutput::new();
     out.hw_volume = true;
     let (tx, _events) = sync_channel(64);
-    let engine = Engine::new(out.clone(), EngineConfig::default(), Arc::default(), tx);
+    let status = Arc::new(EngineStatus::default());
+    let engine = Engine::new(out.clone(), EngineConfig::default(), status.clone(), tx);
     let (cmd_tx, cmd_rx) = sync_channel(4);
     let (done_tx, done) = channel();
     std::thread::spawn(move || {
@@ -63,18 +66,19 @@ fn the_audio_thread_takes_commands_while_the_stream_stalls() {
         assert!(Instant::now() < deadline, "the queued audio never played");
         std::thread::park_timeout(Duration::from_millis(1));
     }
-    // The stream stays open below the decode gate: the engine waits on it.
-    let sent = Instant::now();
+    // The stream stays open and empty: the engine waits on it. Counted in steps rather than
+    // time, so that a loaded machine does not make the test fail.
+    let before = status.beats.load(Relaxed);
     cmd_tx
         .send(EngineCommand::Player(PlayerCommand::Volume(Gain::UNITY)))
         .unwrap();
-    deadline = sent + Duration::from_secs(10);
+    deadline = Instant::now() + Duration::from_secs(10);
     while out.with(|o| o.volumes.len()) < 2 {
         assert!(Instant::now() < deadline, "the command was never handled");
-        std::thread::park_timeout(Duration::from_millis(1));
+        std::thread::yield_now();
     }
-    let took = sent.elapsed();
-    assert!(took < Duration::from_millis(100), "handled after {took:?}");
+    let steps = status.beats.load(Relaxed) - before;
+    assert!(steps <= 3, "handled after {steps} steps");
     drop(cmd_tx);
     drop(p);
     done.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -82,12 +86,13 @@ fn the_audio_thread_takes_commands_while_the_stream_stalls() {
 
 #[test]
 fn an_output_that_opens_with_another_format_drops_the_track() {
-    let mut out = MemoryOutput::new();
-    out.negotiate = Some(OutputFormat {
-        rate: 48_000,
-        channels: 2,
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.out.with(|o| {
+        o.negotiate = Some(OutputFormat {
+            rate: 48_000,
+            channels: 2,
+        });
     });
-    let mut r = rig(EngineConfig::default(), out);
     r.stream(start(raw_le(), true), RAW, false);
     let ev = r.until_match(is_output_error);
     assert!(!ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
@@ -159,11 +164,89 @@ fn a_failing_output_is_reopened_after_a_backoff() {
     for _ in 0..10 {
         r.engine.step();
     }
+    // Asleep until the backoff ends, bounded by the idle wait.
     for _ in 0..20 {
-        assert_eq!(r.engine.step(), Step::Idle(Duration::from_millis(5)));
+        assert_eq!(r.engine.step(), Step::Idle(Duration::from_millis(500)));
     }
     assert_eq!(r.out.with(|o| (o.opens, o.closes)), (1, 1));
     assert!(r.out.samples().is_empty());
+}
+
+#[test]
+fn a_dead_output_sleeps_until_its_reopen() {
+    let cfg = EngineConfig {
+        reopen_ms: 200,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, MemoryOutput::new());
+    r.out.with(|o| o.failing_writes = 1);
+    r.stream(start(raw_le(), true), RAW, false);
+    r.until_match(is_output_error);
+    // The rest of the stream is decoded first, without waiting.
+    let wait = (0..100)
+        .map(|_| r.engine.step())
+        .find(|s| *s != Step::Idle(Duration::ZERO))
+        .unwrap();
+    let Step::Idle(wait) = wait else {
+        panic!("the output is closed, got {wait:?}")
+    };
+    assert!(wait > Duration::from_millis(5), "woke after {wait:?}");
+    assert!(wait <= Duration::from_millis(200), "slept {wait:?}");
+}
+
+#[test]
+fn a_new_stream_waits_for_the_backoff_before_opening() {
+    let cfg = EngineConfig {
+        reopen_ms: 60_000,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, MemoryOutput::new());
+    r.out.with(|o| o.failing_writes = 1);
+    r.stream(start(raw_le(), true), RAW, false);
+    r.until_match(is_output_error);
+    r.cmd(PlayerCommand::Flush);
+    let mono = StreamFormat::Pcm(PcmParams {
+        channels: Some(1),
+        ..PcmParams::default()
+    });
+    r.stream(start(mono, true), RAW, false);
+    for _ in 0..200 {
+        r.engine.step();
+    }
+    assert_eq!(r.out.with(|o| o.opens), 1);
+    assert!(r.out.samples().is_empty());
+}
+
+#[test]
+fn a_reopen_with_another_format_drops_the_track() {
+    let cfg = EngineConfig {
+        reopen_ms: 0,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, MemoryOutput::new());
+    r.out.with(|o| o.failing_writes = 1);
+    r.stream(start(raw_le(), true), RAW, false);
+    let mut ev = r.until_match(is_output_error);
+    r.out.with(|o| {
+        o.negotiate = Some(OutputFormat {
+            rate: 48_000,
+            channels: 2,
+        });
+    });
+    for _ in 0..200 {
+        r.engine.step();
+    }
+    ev.extend(r.events.try_iter());
+    assert_eq!(
+        ev.iter().filter(|e| is_output_error(e)).count(),
+        2,
+        "{ev:?}"
+    );
+    assert!(!ev.contains(&PlayerEvent::PlaybackEnded), "{ev:?}");
+    assert_eq!(r.out.with(|o| (o.opens, o.closes)), (2, 2));
+    assert_eq!(r.engine.step(), Step::Idle(Duration::from_millis(500)));
+    assert!(r.out.samples().is_empty());
+    assert_eq!(EngineStatus::get(&r.status.output_fill), 0);
 }
 
 #[test]
@@ -203,7 +286,6 @@ fn a_starved_output_resumes_once_restart_ms_is_queued() {
     };
     let mut r = rig(cfg, MemoryOutput::new());
     let data = long(2);
-    // The decoder keeps half the ring, 32 KB, unread while the stream is open.
     let (mut p, c) = stream_ring(64 * 1024);
     r.engine
         .handle(EngineCommand::Stream(start(raw_le(), true), c));

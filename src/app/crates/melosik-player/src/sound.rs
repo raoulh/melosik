@@ -1,4 +1,5 @@
-use std::io::Write;
+use std::f64::consts::TAU;
+use std::io::{self, Read, Write};
 use std::sync::Arc;
 
 use melosik_core::{PcmParams, StreamFormat};
@@ -7,35 +8,74 @@ use melosik_hal::OutputFormat;
 use crate::decode::{Decoder, Progress, Shared};
 use crate::source::stream_ring;
 
-/// Decodes a whole sound file held in memory (FLAC, WAV, AIFF or MP3), keeping at most
-/// `max_samples` interleaved samples. Meant for the blocking pool, never the audio thread.
+/// Decodes a whole sound file (FLAC, WAV, AIFF or MP3) of `len` bytes read from `src`,
+/// keeping at most `max_samples` interleaved samples. Meant for the blocking pool, never the
+/// audio thread.
 pub fn decode_sound(
-    bytes: &[u8],
+    mut src: impl Read,
+    len: usize,
     max_samples: usize,
 ) -> Result<(OutputFormat, Arc<[i32]>), String> {
-    let format = match bytes.get(..4) {
+    let text = |e: io::Error| e.to_string();
+    let mut head = Vec::with_capacity(4);
+    (&mut src).take(4).read_to_end(&mut head).map_err(text)?;
+    let format = match head.get(..4) {
         Some(b"fLaC") => StreamFormat::Flac,
         Some(b"RIFF" | b"FORM") => StreamFormat::Pcm(PcmParams::default()),
         _ => StreamFormat::Mp3,
     };
-    let (mut p, c) = stream_ring(bytes.len() + 1);
-    p.write_all(bytes).map_err(|e| e.to_string())?;
+    let len = len.max(head.len());
+    let (mut p, c) = stream_ring(len + 1);
+    p.write_all(&head).map_err(text)?;
+    let rest = u64::try_from(len - head.len()).unwrap_or(u64::MAX);
+    io::copy(&mut src.take(rest), &mut p).map_err(text)?;
     drop(p);
     let src = Shared::new(c);
     let mut dec = Decoder::open(format, &src)?.ok_or("sound file not recognised")?;
-    let mut samples = Vec::new();
+    // Sized once: growing it would hold two copies at the peak.
+    let mut samples = Vec::with_capacity(max_samples);
     let mut chunk = Vec::new();
     while samples.len() < max_samples {
         match dec.decode(&mut chunk)? {
-            Progress::Samples => samples.extend_from_slice(&chunk),
+            Progress::Samples => {
+                let room = max_samples - samples.len();
+                samples.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            }
             Progress::Wait | Progress::End => break,
         }
     }
     let format = dec.format();
     let ch = usize::from(format.channels).max(1);
-    samples.truncate(max_samples.min(samples.len()) / ch * ch);
+    samples.truncate(samples.len() / ch * ch);
     if samples.is_empty() {
         return Err("sound file holds no audio".into());
     }
     Ok((format, samples.into()))
+}
+
+/// Two short 880 Hz beeps then a pause, one second looped: needs no file, so it plays even
+/// when the data partition or the configured sound is lost.
+pub fn beeps(format: OutputFormat) -> Arc<[i32]> {
+    const BEEP: f64 = 0.15;
+    const FADE: f64 = 0.005;
+    let rate = f64::from(format.rate.max(1));
+    let at = |t: f64| -> i32 {
+        let within = |start: f64| {
+            let x = t - start;
+            (0.0..BEEP)
+                .contains(&x)
+                .then(|| (x / FADE).min((BEEP - x) / FADE).min(1.0))
+        };
+        let Some(envelope) = within(0.0).or_else(|| within(0.25)) else {
+            return 0;
+        };
+        // Half of full scale, at most 2^30: the cast cannot truncate.
+        #[allow(clippy::cast_possible_truncation)]
+        let v = (envelope * 0.5 * f64::from(1u32 << 31) * (TAU * 880.0 * t).sin()) as i32;
+        v
+    };
+    let ch = usize::from(format.channels.max(1));
+    (0..format.rate.max(1))
+        .flat_map(|i| std::iter::repeat_n(at(f64::from(i) / rate), ch))
+        .collect()
 }

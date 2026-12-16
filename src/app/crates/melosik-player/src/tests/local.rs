@@ -239,21 +239,106 @@ fn alarm_sound_output_failures_are_retried_without_an_output_error() {
     assert!(r.events.try_iter().next().is_none());
 }
 
+const FORTY_EIGHT: OutputFormat = OutputFormat {
+    rate: 48_000,
+    channels: 2,
+};
+
+/// Steps until the output holds samples; the engine may wait out a reopen delay first.
+fn until_heard(r: &mut Rig) {
+    for _ in 0..20 {
+        r.engine.step();
+        if !r.out.samples().is_empty() {
+            return;
+        }
+    }
+}
+
 #[test]
-fn alarm_sound_in_a_refused_format_is_retried_without_an_output_error() {
+fn alarm_sound_at_a_rate_the_output_refuses_becomes_the_built_in_one_at_its_rate() {
+    let built_in = sound(44_100, 2, crate::beeps(OutputFormat {
+        rate: 44_100,
+        channels: 2,
+    }).to_vec(), Gain::UNITY, Duration::ZERO);
+    let file = sound(22_050, 1, vec![LEVEL; 1000], Gain::UNITY, Duration::ZERO);
+    for refused in [file, built_in] {
+        let mut out = MemoryOutput::new();
+        out.rates = vec![48_000];
+        let mut r = rig(EngineConfig::default(), out);
+        r.cmd(PlayerCommand::PlayLocal(refused));
+        until_heard(&mut r);
+        assert_eq!(r.out.with(|o| o.format), Some(FORTY_EIGHT));
+        let s = r.out.samples();
+        let beeps = crate::beeps(FORTY_EIGHT);
+        assert_eq!(s[..], beeps[..s.len()], "the built-in beeps, unscaled");
+        assert!(s.iter().any(|&v| v != 0));
+        assert!(r.events.try_iter().next().is_none(), "no output error");
+    }
+}
+
+#[test]
+fn alarm_sound_in_a_format_the_output_changes_becomes_the_built_in_one_in_that_format() {
+    let out = MemoryOutput::new();
+    out.with(|o| o.negotiate = Some(FORTY_EIGHT));
+    let mut r = rig(EngineConfig::default(), out);
+    let file = sound(22_050, 1, vec![LEVEL; 1000], Gain::UNITY, Duration::ZERO);
+    r.cmd(PlayerCommand::PlayLocal(file));
+    until_heard(&mut r);
+    let s = r.out.samples();
+    assert!(!s.is_empty());
+    assert_eq!(s[..], crate::beeps(FORTY_EIGHT)[..s.len()]);
+    assert_eq!(r.out.with(|o| o.opens), 2);
+}
+
+#[test]
+fn alarm_sound_the_output_refuses_in_every_format_is_not_retried_without_a_delay() {
     let mut out = MemoryOutput::new();
-    out.rates = vec![48_000];
+    out.rates = vec![8_000];
     let cfg = EngineConfig {
-        reopen_ms: 0,
+        reopen_ms: 60_000,
         ..EngineConfig::default()
     };
     let mut r = rig(cfg, out);
     r.cmd(PlayerCommand::PlayLocal(dc(1000)));
     let step = r.engine.step();
     assert!(matches!(step, Step::Idle(_)));
-    steps(&mut r, 3);
+    steps(&mut r, 20);
     assert!(r.out.samples().is_empty());
+    assert_eq!(r.out.with(|o| o.opens), 0);
     assert!(r.events.try_iter().next().is_none());
+}
+
+#[test]
+fn alarm_sound_written_in_part_goes_on_from_the_last_frame_written() {
+    let mut out = MemoryOutput::new();
+    out.max_frames = Some(100);
+    let mut r = rig(EngineConfig::default(), out);
+    let samples: Vec<i32> = (1..=7).map(|v| v << 20).collect();
+    let short = sound(8000, 1, samples.clone(), Gain::UNITY, Duration::ZERO);
+    r.cmd(PlayerCommand::PlayLocal(short));
+    steps(&mut r, 5);
+    let s = r.out.samples();
+    assert_eq!(s.len(), 500);
+    let want: Vec<i32> = samples.iter().copied().cycle().take(s.len()).collect();
+    assert_eq!(s, want);
+}
+
+#[test]
+fn a_stream_at_zero_volume_is_playing_but_not_audible() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let _p = r.stream(start(raw_le(), true), &long(4), true).unwrap();
+    r.until(&PlayerEvent::TrackStarted);
+    assert!(r.status.stream_audible.load(Relaxed));
+    r.cmd(PlayerCommand::Volume(MUTE));
+    r.engine.step();
+    assert!(r.status.stream_playing.load(Relaxed));
+    assert!(!r.status.stream_audible.load(Relaxed));
+    r.cmd(PlayerCommand::Volume(Gain { left: 0, right: 1 }));
+    r.engine.step();
+    assert!(r.status.stream_audible.load(Relaxed));
+    r.cmd(PlayerCommand::Pause);
+    r.engine.step();
+    assert!(!r.status.stream_audible.load(Relaxed));
 }
 
 #[test]
@@ -272,24 +357,25 @@ fn stream_playing_is_off_when_idle_paused_or_starved() {
 #[test]
 fn sound_files_decode_whole() {
     for bytes in [WAV, FLAC, AIFF, MP3] {
-        let (format, samples) = decode_sound(bytes, usize::MAX).unwrap();
+        let (format, samples) = decode_sound(bytes, bytes.len(), 1 << 20).unwrap();
         assert_eq!(format.rate, 44_100);
         assert_eq!(format.channels, 2);
         assert!(samples.len() > 1000);
     }
-    let (_, wav) = decode_sound(WAV, usize::MAX).unwrap();
+    let (_, wav) = decode_sound(WAV, WAV.len(), 1 << 20).unwrap();
     assert_eq!(&wav[..], &pcm::s16le(RAW)[..]);
 }
 
 #[test]
 fn sound_file_is_cut_at_whole_frames() {
-    let (_, s) = decode_sound(WAV, 1001).unwrap();
+    let (_, s) = decode_sound(WAV, WAV.len(), 1001).unwrap();
     assert_eq!(s.len(), 1000);
 }
 
 #[test]
 fn bad_sound_files_are_errors() {
-    assert!(decode_sound(b"", 100).is_err());
-    assert!(decode_sound(b"not a sound at all, just text", 100).is_err());
-    assert!(decode_sound(&WAV[..44], 100).is_err(), "header only");
+    let text = b"not a sound at all, just text";
+    assert!(decode_sound(&b""[..], 0, 100).is_err());
+    assert!(decode_sound(&text[..], text.len(), 100).is_err());
+    assert!(decode_sound(&WAV[..44], 44, 100).is_err(), "header only");
 }

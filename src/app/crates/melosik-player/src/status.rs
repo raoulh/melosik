@@ -20,6 +20,8 @@ pub struct EngineStatus {
     pub events_dropped: AtomicU32,
     /// A server stream is playing, or would be without the alarm sound over it.
     pub stream_playing: AtomicBool,
+    /// `stream_playing`, at a volume above zero.
+    pub stream_audible: AtomicBool,
     /// Bumped on every engine loop: the watchdog checks that it moves.
     pub beats: AtomicU64,
 }

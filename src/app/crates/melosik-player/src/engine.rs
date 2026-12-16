@@ -5,9 +5,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, TryS
 use std::time::{Duration, Instant};
 
 use melosik_core::{Gain, LocalSound, PlayerCommand, PlayerEvent, StreamStart};
-use melosik_hal::{AudioOutput, OutputFormat};
+use melosik_hal::{AudioError, AudioOutput, OutputFormat};
 
 use crate::decode::{Decoder, Progress, Shared};
+use crate::sound::beeps;
 use crate::source::{RingView, StreamConsumer};
 use crate::status::EngineStatus;
 
@@ -17,6 +18,17 @@ const WAITING: Duration = Duration::from_millis(5);
 const IDLE: Duration = Duration::from_millis(500);
 /// Events that must reach the session even late, held while the channel is full.
 const HELD_EVENTS: usize = 16;
+/// Tried in turn when the output refuses the alarm sound without naming what it takes.
+const COMMON_FORMATS: [OutputFormat; 2] = [
+    OutputFormat {
+        rate: 48_000,
+        channels: 2,
+    },
+    OutputFormat {
+        rate: 44_100,
+        channels: 2,
+    },
+];
 const MAX_BOUNDARIES: usize = 8;
 
 pub enum EngineCommand {
@@ -84,7 +96,10 @@ enum Open {
     /// The output failed recently and is left alone until `reopen_at`.
     Later,
     Device(String),
-    Format(String),
+    /// The output does not take this format at all.
+    Refused(String),
+    /// The output opened in another format, which it would pick again.
+    Format(OutputFormat, String),
 }
 
 struct Track {
@@ -101,6 +116,8 @@ struct Local {
     format: OutputFormat,
     samples: Arc<[i32]>,
     pos: usize,
+    /// Built-in sounds tried after the output refused the format.
+    fallbacks: usize,
     gain: [i64; 2],
     target: [i64; 2],
     ramp: [i64; 2],
@@ -415,7 +432,7 @@ impl<O: AudioOutput> Engine<O> {
                 }
                 match self.open_output(format) {
                     Open::Ready | Open::Later => {}
-                    Open::Device(e) | Open::Format(e) => {
+                    Open::Device(e) | Open::Refused(e) | Open::Format(_, e) => {
                         self.output_failed(e);
                         return Act::Busy;
                     }
@@ -479,8 +496,9 @@ impl<O: AudioOutput> Engine<O> {
             }
             Ok(got) => {
                 self.out.close();
-                Open::Format(format!("output opened as {got:?} instead of {want:?}"))
+                Open::Format(got, format!("output opened as {got:?} instead of {want:?}"))
             }
+            Err(e @ AudioError::Unsupported(_)) => Open::Refused(e.to_string()),
             Err(e) => Open::Device(e.to_string()),
         }
     }
@@ -545,13 +563,13 @@ impl<O: AudioOutput> Engine<O> {
             match self.open_output(want) {
                 Open::Ready => {}
                 Open::Later => return 0,
-                Open::Device(e) => {
+                Open::Device(e) | Open::Refused(e) => {
                     tracing::warn!("audio output reopen: {e}");
                     self.retry_later();
                     return 0;
                 }
                 // Not retried: the device would keep picking the same format.
-                Open::Format(e) => {
+                Open::Format(_, e) => {
                     self.output_failed(e);
                     return 0;
                 }
@@ -659,6 +677,7 @@ impl<O: AudioOutput> Engine<O> {
             },
             samples: sound.samples,
             pos: 0,
+            fallbacks: 0,
             gain,
             target,
             ramp,
@@ -700,7 +719,9 @@ impl<O: AudioOutput> Engine<O> {
             match self.open_output(want) {
                 Open::Ready => self.local_mixer(),
                 Open::Later => return 0,
-                Open::Device(e) | Open::Format(e) => {
+                Open::Format(got, e) => return self.local_fallback(Some(got), &e),
+                Open::Refused(e) => return self.local_fallback(None, &e),
+                Open::Device(e) => {
                     if self.failures == 0 {
                         tracing::warn!("alarm sound output: {e}");
                     }
@@ -714,10 +735,11 @@ impl<O: AudioOutput> Engine<O> {
         let mut chunk = std::mem::take(&mut self.chunk);
         chunk.clear();
         if let Some(l) = self.local.as_mut() {
+            let mut pos = l.pos;
             while chunk.len() < n {
-                let take = (n - chunk.len()).min(l.samples.len() - l.pos);
-                chunk.extend_from_slice(&l.samples[l.pos..l.pos + take]);
-                l.pos = (l.pos + take) % l.samples.len();
+                let take = (n - chunk.len()).min(l.samples.len() - pos);
+                chunk.extend_from_slice(&l.samples[pos..pos + take]);
+                pos = (pos + take) % l.samples.len();
             }
             apply_gain(&mut chunk, ch, &mut l.gain, l.target, l.ramp);
         }
@@ -725,6 +747,10 @@ impl<O: AudioOutput> Engine<O> {
         self.chunk = chunk;
         match written {
             Ok(frames) => {
+                // A short write leaves the rest of the chunk to the next one.
+                if let Some(l) = self.local.as_mut() {
+                    l.pos = (l.pos + frames * ch) % l.samples.len();
+                }
                 self.failures = 0;
                 self.xruns();
                 frames
@@ -741,10 +767,42 @@ impl<O: AudioOutput> Engine<O> {
         }
     }
 
+    /// A sound the output will not play would leave the alarm silent: the built-in beeps
+    /// take its place, in the format the output offers, or in a common one when it names none.
+    fn local_fallback(&mut self, offered: Option<OutputFormat>, e: &str) -> usize {
+        let Some(l) = self.local.as_mut() else {
+            return 0;
+        };
+        let Some(format) = offered
+            .or_else(|| COMMON_FORMATS.into_iter().find(|f| *f != l.format))
+            .filter(|_| l.fallbacks < COMMON_FORMATS.len() + 1)
+        else {
+            if self.failures == 0 {
+                tracing::warn!("alarm sound output: {e}");
+            }
+            self.retry_later();
+            return 0;
+        };
+        if l.fallbacks == 0 {
+            tracing::warn!(
+                rate = format.rate,
+                channels = format.channels,
+                "alarm sound refused by the output ({e}): playing the built-in one"
+            );
+        }
+        l.fallbacks += 1;
+        l.format = format;
+        l.samples = beeps(format);
+        l.pos = 0;
+        self.play_local()
+    }
+
     fn publish(&self) {
         let s = &self.status;
-        s.stream_playing.store(
-            self.state == Out::Playing && !self.queue.is_empty() && !self.starved,
+        let playing = self.state == Out::Playing && !self.queue.is_empty() && !self.starved;
+        s.stream_playing.store(playing, Relaxed);
+        s.stream_audible.store(
+            playing && (self.volume.left | self.volume.right) != 0,
             Relaxed,
         );
         s.output_fill

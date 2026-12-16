@@ -2,9 +2,8 @@
 //! and carries out what it decides. Rules: `docs/software/alarm.md`.
 
 use std::collections::VecDeque;
-use std::f64::consts::TAU;
 use std::future::Future;
-use std::io::{self, Read};
+use std::io;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,11 +19,11 @@ use melosik_config::{Config, store};
 use melosik_core::{
     ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayerCommand, UiCommand,
 };
-use melosik_hal::{InputSource, Rtc};
+use melosik_hal::{InputSource, OutputFormat, Rtc};
 use melosik_lms::Client;
 use melosik_lms::client::Reply;
 use melosik_net::HyperTransport;
-use melosik_player::{EngineCommand, EngineStatus, decode_sound};
+use melosik_player::{EngineCommand, EngineStatus, beeps, decode_sound};
 use serde::Deserialize;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -40,10 +39,10 @@ pub const SYNC_PERIOD: Duration = Duration::from_secs(60);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(10);
 /// From silence to the alarm volume.
 pub const RAMP: Duration = Duration::from_secs(20);
-/// The sound stays in RAM for the whole run: 20 s of 48 kHz stereo, about 7.7 MB.
-pub const MAX_SOUND_SAMPLES: usize = 20 * 48_000 * 2;
-/// Enough for `MAX_SOUND_SAMPLES` of 16-bit WAV; a longer file is cut.
-const MAX_SOUND_BYTES: u64 = 8 << 20;
+/// The sound stays in RAM for the whole run, looped: 10 s of 48 kHz stereo, 3.84 MB.
+pub const MAX_SOUND_SAMPLES: usize = 10 * 48_000 * 2;
+/// Enough for `MAX_SOUND_SAMPLES` of 24-bit WAV; a longer file is cut.
+const MAX_SOUND_BYTES: u64 = 4 << 20;
 /// The rate most outputs take without resampling, which the engine does not do.
 pub const BUILT_IN_RATE: u32 = 44_100;
 
@@ -165,39 +164,15 @@ pub fn alarm_gain(volume: u8) -> Gain {
     Gain { left: g, right: g }
 }
 
-/// Two short beeps then a pause, looped: needs no file, so it plays even when the data
-/// partition or the configured sound is lost.
+/// The beeps of [`beeps`], which need no file.
 pub fn built_in_sound() -> LocalSound {
-    const BEEP: f64 = 0.15;
-    const FADE: f64 = 0.005;
-    let rate = f64::from(BUILT_IN_RATE);
-    let at = |t: f64| -> i32 {
-        let within = |start: f64| {
-            let x = t - start;
-            (0.0..BEEP)
-                .contains(&x)
-                .then(|| (x / FADE).min((BEEP - x) / FADE).min(1.0))
-        };
-        let Some(envelope) = within(0.0).or_else(|| within(0.25)) else {
-            return 0;
-        };
-        // Half of full scale, at most 2^30: the cast cannot truncate.
-        #[allow(clippy::cast_possible_truncation)]
-        let v = (envelope * 0.5 * f64::from(1u32 << 31) * (TAU * 880.0 * t).sin()) as i32;
-        v
-    };
-    let frames = BUILT_IN_RATE as usize;
-    let samples: Arc<[i32]> = (0..frames)
-        .flat_map(|i| {
-            #[allow(clippy::cast_precision_loss)]
-            let v = at(i as f64 / rate);
-            [v, v]
-        })
-        .collect();
     LocalSound {
         rate: BUILT_IN_RATE,
         channels: 2,
-        samples,
+        samples: beeps(OutputFormat {
+            rate: BUILT_IN_RATE,
+            channels: 2,
+        }),
         gain: Gain::UNITY,
         ramp: RAMP,
     }
@@ -208,16 +183,14 @@ pub fn load_sound(path: Option<&Path>) -> LocalSound {
     let Some(path) = path else {
         return built_in_sound();
     };
-    let read = || -> io::Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)?
-            .take(MAX_SOUND_BYTES)
-            .read_to_end(&mut bytes)?;
-        Ok(bytes)
+    let open = || -> io::Result<(std::fs::File, usize)> {
+        let file = std::fs::File::open(path)?;
+        let len = file.metadata()?.len().min(MAX_SOUND_BYTES);
+        Ok((file, usize::try_from(len).unwrap_or(usize::MAX)))
     };
-    let decoded = read()
+    let decoded = open()
         .map_err(|e| e.to_string())
-        .and_then(|bytes| decode_sound(&bytes, MAX_SOUND_SAMPLES));
+        .and_then(|(file, len)| decode_sound(file, len, MAX_SOUND_SAMPLES));
     match decoded {
         Ok((format, samples)) => LocalSound {
             rate: format.rate,

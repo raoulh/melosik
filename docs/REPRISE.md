@@ -16,7 +16,8 @@ State as of 2026-12-16.
   The contract is merged (SQ-1): [software/architecture.md](software/architecture.md),
   [config.md](software/config.md), [tests.md](software/tests.md); its four open choices are
   D-22 to D-25. The build chain is merged (SQ-2): Rust container, workspace `src/app/`, a
-  Slint window, builds for x86_64, aarch64 and armv7, coverage at 100 %.
+  Slint window, builds for x86_64, aarch64 and armv7, coverage at 100 %. Every contract crate
+  exists as a skeleton, with the shared core types and a dependency graph check (SQ-25).
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
@@ -28,11 +29,12 @@ State as of 2026-12-16.
   binary on the screen). Merged before the test with the human's approval.
 
 ## In progress
-- SQ-25: workspace skeleton and shared core types (before SQ-6, SQ-22, then SQ-20).
 - SQ-3: Slint benchmark.
+- SQ-6: LMS client and LMS test bench.
+- SQ-22: config and portable hardware layer.
 
 ## Next launchable tasks
-- Code: SQ-4 and SQ-23; SQ-6 and SQ-22 together once SQ-25 is merged, then SQ-20.
+- Code: SQ-4 and SQ-23; SQ-20 once SQ-6 and SQ-22 are merged.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

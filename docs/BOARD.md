@@ -6,11 +6,10 @@ task file goes to `archive/tasks/`.
 | ID | Task | Branch / PR | Depends on | Agent (model) | Review | State | Next action |
 |---|---|---|---|---|---|---|---|
 | [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | merged (`c3c47d4`) | — | implementer | reviewer | ⏸ | human: on-board protocol in `scratch/SQ-2/notes.md` |
-| [SQ-25](tasks/SQ-25.md) | Workspace skeleton and shared core types | sq-25-workspace-skeleton | SQ-2 | implementer-light | reviewer | 🔨 | implementation |
-| [SQ-22](tasks/SQ-22.md) | Portable config and hardware layer | sq-22-hardware-config | SQ-25 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-25 |
+| [SQ-22](tasks/SQ-22.md) | Portable config and hardware layer | sq-22-hardware-config | — | implementer | reviewer, embedded-reviewer | 🔨 | implementation |
 | [SQ-20](tasks/SQ-20.md) | Basic SlimProto player | sq-20-player | SQ-6, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-6 and SQ-22 |
 | [SQ-21](tasks/SQ-21.md) | Player: squeezelite parity, to be split | to be split | SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | split when SQ-20 is merged |
-| [SQ-6](tasks/SQ-6.md) | LMS client without UI, tested against an LMS in a container | sq-6-lms-client | SQ-25 | implementer | reviewer | 📋 | wait for SQ-25 |
+| [SQ-6](tasks/SQ-6.md) | LMS client without UI, tested against an LMS in a container | sq-6-lms-client | — | implementer | reviewer | 🔨 | implementation |
 | [SQ-3](tasks/SQ-3.md) | Slint 720×720 benchmark on Pico Ultra W | sq-3-slint-bench | SQ-2 | implementer | reviewer | 🔨 | implementation; on the board after step 1 of the SQ-2 protocol (glibc) |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | wait for SQ-3, SQ-6 and SQ-22 |
 | [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-20, SQ-22 | implementer | reviewer | 📋 | wait for SQ-6, SQ-20 and SQ-22 |
@@ -37,9 +36,9 @@ page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
 SQ-24 rewrites `plan.py`, the concept page and `hw/boitier-a/`: never at the same time as
 SQ-10 or SQ-15.
 
-SQ-25 creates every crate and splits the shared ones into one module file per owner. Then
-SQ-6 and SQ-22 run together, each in its own files (ownership in `tasks/SQ-25.md`); SQ-20
-follows them (config, LMS bench, discovery). SQ-3 runs alongside SQ-25. The shared
+SQ-25 (merged) created every crate and split the shared ones into one module file per owner.
+SQ-6 and SQ-22 run together, each in its own files (ownership in
+`archive/tasks/SQ-25.md`); SQ-20 follows them (config, LMS bench, discovery). The shared
 workspace files (root `Cargo.toml`, lock file) are merged at merge time.
 
 ## Noted follow-ups

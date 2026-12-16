@@ -41,8 +41,8 @@ In brief:
   format.
 - Player identifier: the MAC address announced by the built-in player. It is read from the
   config (D-15). The client receives it at construction and does not compute it.
-- Files: the crate skeletons and module split come from SQ-25. This task edits
-  `melosik-lms`, `core/src/lms.rs`, its own modules of `melosik-net` and `melosik-testkit`,
+- Files: the crate skeletons and module split come from SQ-25
+  (`../archive/tasks/SQ-25.md`). This task edits `melosik-lms`, `core/src/lms.rs`, its own modules of `melosik-net` and `melosik-testkit`,
   the Dockerfile and `bin/lib` for the bench; not `melosik-config` nor the binary (SQ-22).
 
 ## Work
@@ -66,7 +66,9 @@ In brief:
    cache in the data folder (`/data` on the board, `$XDG_DATA_HOME` on a desktop).
 6. Make the whole public API asynchronous (messages or callbacks): no method blocks the
    caller.
-7. Set up the test bench, whose containers carry a task label. Its integration tests are
+7. Add the public API of `melosik-testkit` (LMS bench, reference squeezelite, `FakeClock`)
+   to `../software/architecture.md`, section "Public API".
+8. Set up the test bench, whose containers carry a task label. Its integration tests are
    `#[ignore]` and run by `bin/verify` with `--ignored` (`../software/tests.md`); SQ-20 reuses
    it:
    - LMS in a container (image `lmscommunity/lyrionmusicserver`);

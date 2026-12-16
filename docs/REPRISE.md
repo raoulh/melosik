@@ -44,10 +44,12 @@ State as of 2026-12-16.
   SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- SQ-8: local alarm logic (implementer running).
-- SQ-30: bench capture of the reference squeezelite and PCM offset helper (implementer-light
-  running). SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37, run one at a time after
-  it; order on the board.
+- SQ-8: local alarm logic; both reviews approve, last small round then verify. Merged before
+  its on-board protocol only with the human's approval (merge rule 3).
+- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37. SQ-30 is merged: the bench
+  captures the reference squeezelite at a forced rate, finds the PCM offset between two
+  captures, and serves a fake radio (LMS probes the URL, then Melosik streams it itself).
+  SQ-31 starts after SQ-8; the order is on the board.
 
 ## Next launchable tasks
 - Code: SQ-4 and SQ-23.

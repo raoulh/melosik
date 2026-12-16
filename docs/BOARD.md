@@ -7,8 +7,7 @@ task file goes to `archive/tasks/`.
 |---|---|---|---|---|---|---|---|
 | [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | merged (`c3c47d4`) | — | implementer | reviewer | ⏸ | human: on-board protocol in `scratch/SQ-2/notes.md` |
 | [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | merged (`7194f57`) | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-29/notes.md` (55 steps, includes those of SQ-27 and SQ-28), after SQ-4 and SQ-5 |
-| [SQ-30](tasks/SQ-30.md) | Player bench: reference capture, PCM offset helper, fake radio check | sq-30-bench-capture | SQ-29 | implementer-light | reviewer | 🔨 | implementer-light running |
-| [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | sq-31-gapless-rg | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-8 and SQ-30 |
+| [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | sq-31-gapless-rg | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-8 |
 | [SQ-34](tasks/SQ-34.md) | Player: ICY metadata and endless streams | sq-34-icy-radio | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-31 |
 | [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | sq-35-codecs | SQ-34 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-34 |
 | [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | sq-32-transitions | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-35 (same files) |
@@ -17,7 +16,7 @@ task file goes to `archive/tasks/`.
 | [SQ-37](tasks/SQ-37.md) | Player: group sync | sq-37-group-sync | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-36 (same files) |
 | [SQ-3](tasks/SQ-3.md) | Slint 720×720 benchmark on Pico Ultra W | merged (`1da5fb8`) | SQ-2 | implementer | reviewer | ⏸ | human: board protocol in `software/ui.md`, "Measurements", after step 1 of the SQ-2 protocol; results in `scratch/SQ-3/board/` |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | wait for the SQ-3 board results |
-| [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-22, SQ-29 | implementer | reviewer | 🔨 | implementer running |
+| [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-22, SQ-29 | implementer | reviewer, embedded-reviewer | 🔨 | reviews APPROVE; last small round (`scratch/SQ-8/fix-3.md`), then verify |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | launch |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
@@ -47,8 +46,9 @@ waits for the board image and the amp.
 
 Parity with squeezelite (SQ-30 to SQ-37) is split by feature, but most tasks edit
 `engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, radio
-first, in this order: SQ-31, SQ-34, SQ-35, SQ-32, SQ-33, SQ-36, SQ-37. SQ-30 touches only
-the bench and the testkit, so it runs alongside SQ-8.
+first, in this order: SQ-31, SQ-34, SQ-35, SQ-32, SQ-33, SQ-36, SQ-37. SQ-30 (merged) gave
+them the bench tools: reference capture at a forced rate, exact PCM offset search, fake
+radio.
 
 ## Noted follow-ups
 
@@ -84,11 +84,18 @@ the bench and the testkit, so it runs alongside SQ-8.
 - The `--no-run` build mounts the worktree read-write, so a hostile `build.rs` could rewrite the
   `bin/` scripts that `bin/verify` runs next (SQ-26 security audit, R1): mount `/work`
   read-only for builds, or have verify run the `bin/` of `main`.
+- `bin/verify <worktree>` run from the root sources `bin/lib` of `main`, so a task that
+  changes `bin/lib/lms_ctl.sh` or `lms_bench.sh` tests main's scripts against its own bench
+  image (SQ-30 ran `.wt/…/bin/verify`). Taking `$WT/bin/lib` for those two tests in
+  `tests.sh` fixes it, but conflicts with the item above: decide both together.
 - The Bash hook of the agents refuses any command containing "mut" and a few harmless words,
   so agents edit `mut.json` with Edit and write commit messages through `git commit -F`:
   narrow the pattern of the hook.
 - `cargo-mutants` cannot reach the `Pcm for PCM` wrappers of `melosik-linux` (prepare, resume,
   drop_pending, wait, nap): they need a real device and are covered by the on-board protocol.
+- SQ-30 bench: `cargo-mutants` reaches neither what only `lms_bench` exercises
+  (`ReferencePlayer::options`) nor the write-retry paths of `FakeRadio::serve` (all-zero
+  body).
 - Player binary, left out of SQ-29:
   - `audio.close_idle_s` and `-C` are not applied yet (SQ-33), `system.healthy_command` is
     not run yet (SQ-9);

@@ -270,7 +270,7 @@ mod tests {
             .ancestors()
             .nth(3)
             .unwrap()
-            .join("bench-captures/0200000 0feed/reference.pcm".replace(' ', ""));
+            .join("bench-captures/02000000feed/reference.pcm");
         let _ = std::fs::remove_file(&kept);
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _held = player;

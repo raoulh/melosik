@@ -98,11 +98,12 @@ step as its "LMS bench" row.
   would stop on the underrun. The PCM goes to `<ctl>/cap/<mac without colons>.pcm` (raw
   S16 LE stereo, S32 with `-a 32`), readable by the test through
   `ReferencePlayer::read_capture`; `ReferencePlayer` stops the player and removes the file
-  on drop. The capture rate is the source rate (44100 Hz for the bench library) unless the
+  on drop. The capture is always at `capture_rate()`, 44100 Hz unless the
   test passes `-r <rate>`: the bench squeezelite is built with the resampler, and `-r` is
-  given with the async option (`-u hX`), so every track is converted to that rate and the
-  capture, and its `pv` pacing, are at it. (`-r` alone only caps the advertised rates and
-  would leave the source rate.) When the test panics, the capture is first copied to
+  always given with the async option (`-u hX`), so every track is converted to that rate
+  and the capture, and its `pv` pacing, are at it. (`-r` alone only caps the advertised
+  rates and would leave the source rate.) When the test panics, the reference capture is
+  copied (Melosik's own output file is not) to
   `<cargo target>/bench-captures/<mac without colons>/reference.pcm`, which is host-mounted
   (`scratch/cache/target/<worktree name>/` for `bin/test`), and the path is printed.
 - LMS volume: LMS scales the PCM by the player volume (default 50: clicks at about 3 % of full
@@ -120,8 +121,8 @@ step as its "LMS bench" row.
   network, so LMS fetches `http://<hostname>:<port>/stream` with no change to the runner.
   `melosik_testkit::FakeRadio` binds `0.0.0.0` on an ephemeral port and answers `200` with
   `icy-metaint`, and records the address of each request (`peers()`). The bench test
-  `lms_probes_a_radio_url_and_melosik_then_streams_it_itself` shows two requests: the first
-  from LMS (probe), then the audio GET from the test container, because Melosik announces
+  `lms_probes_a_radio_url_and_melosik_then_streams_it_itself` shows two requests, one
+  from LMS (probe) and one, the audio GET, from the test container, because Melosik announces
   `Model=squeezelite` and LMS tells it to direct-stream. The player must therefore fetch and
   decode the radio stream itself, including ICY metadata.
 - Proven by the five controller tests: JSON-RPC and Cometd connection, playback of a library

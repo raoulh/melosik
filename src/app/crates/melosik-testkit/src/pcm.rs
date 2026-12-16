@@ -283,22 +283,23 @@ pub struct Offset {
     pub score: f64,
 }
 
-struct Prefix(Vec<f64>);
+struct Prefix(Vec<u128>);
 
 impl Prefix {
     fn of_squares(x: &[f64]) -> Self {
-        let mut acc = 0.0;
+        let mut acc = 0u128;
         let mut v = Vec::with_capacity(x.len() + 1);
-        v.push(0.0);
+        v.push(0);
         for s in x {
-            acc += s * s;
+            let q = *s as i64 as i128;
+            acc += (q * q) as u128;
             v.push(acc);
         }
         Self(v)
     }
 
     fn energy(&self, from: usize, len: usize) -> f64 {
-        self.0[from + len] - self.0[from]
+        (self.0[from + len] - self.0[from]) as f64
     }
 }
 
@@ -349,7 +350,7 @@ fn fft(x: &mut [(f64, f64)], inverse: bool) {
 /// `max_shift` frames in, against every shift within `max_shift` of `b`. The correlation is
 /// computed by FFT, so the search is exact to the frame for any signal, at O(N log N) with
 /// N the next power of two above `window + 2 * max_shift`: a 3 s window and 100 ms of shift
-/// at 44.1 kHz take a few tens of milliseconds even in a debug build.
+/// at 44.1 kHz take well under a second even in a debug build.
 pub fn find_offset(a: &[i32], b: &[i32], search: Search) -> Result<Offset, PcmError> {
     let Search { window, max_shift } = search;
     if window == 0 {
@@ -369,7 +370,7 @@ pub fn find_offset(a: &[i32], b: &[i32], search: Search) -> Result<Offset, PcmEr
         .map(|s| f64::from(*s))
         .collect();
     let bf: Vec<f64> = b[..need].iter().map(|s| f64::from(*s)).collect();
-    if af.iter().all(|s| *s == 0.0) || bf.iter().all(|s| s.abs() == 0.0) {
+    if af.iter().all(|s| *s == 0.0) || bf.iter().all(|s| *s == 0.0) {
         return Err(PcmError::Silent);
     }
     let size = need.next_power_of_two();
@@ -534,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn small_search_windows_use_the_exact_pass_only() {
+    fn shifts_at_both_bounds_of_a_small_window_are_found() {
         let a = noise(300, 2);
         let s = Search {
             window: 100,

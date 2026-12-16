@@ -252,9 +252,7 @@ const PERIOD: i64 = 22050;
 /// Half the click fixture's peak (half scale), valid at LMS volume 100, which every bench test
 /// sets first. Above the codec noise, below the clicks.
 const CLICK_PEAK: i32 = 1 << 30;
-fn loud(_mono: &[i32]) -> i32 {
-    CLICK_PEAK / 2
-}
+const LOUD: i32 = CLICK_PEAK / 2;
 
 /// The clicks reach the fixture's amplitude: LMS applied no gain at volume 100. A wrong volume
 /// or a quiet decode fails here instead of passing on relative thresholds.
@@ -298,7 +296,7 @@ async fn captured(what: &str, need: usize, count: impl Fn() -> usize) {
 fn clicks_in(cap: Option<Capture>) -> usize {
     cap.map_or(0, |c| {
         let m = c.mono();
-        pcm::markers(&m, loud(&m), 5000).len()
+        pcm::markers(&m, LOUD, 5000).len()
     })
 }
 
@@ -321,12 +319,12 @@ fn own_capture(player: &Player) -> Capture {
 /// The mono signal from its first click on, and the frame where that click is.
 fn from_onset(cap: &Capture) -> (Vec<i32>, usize) {
     let mono = cap.mono();
-    let at = pcm::onset(&mono, loud(&mono)).expect("no click in the capture");
+    let at = pcm::onset(&mono, LOUD).expect("no click in the capture");
     (mono[at..].to_vec(), at)
 }
 
 fn assert_clicks(what: &str, mono: &[i32]) {
-    let at = pcm::markers(mono, loud(mono), 5000);
+    let at = pcm::markers(mono, LOUD, 5000);
     assert!(at.len() >= 6, "{what}: {} clicks", at.len());
     for w in at.windows(2) {
         let gap = (w[1] - w[0]) as i64;
@@ -430,7 +428,7 @@ async fn the_reference_resamples_to_the_requested_rate() {
     })
     .await;
     let (mono, _) = from_onset(&reference.read_capture().unwrap());
-    let at = pcm::markers(&mono, loud(&mono), 5000);
+    let at = pcm::markers(&mono, LOUD, 5000);
     assert!(at.len() >= 6, "{} clicks", at.len());
     let period = i64::from(FIXED) / 2;
     for w in at.windows(2) {

@@ -38,8 +38,8 @@
     {
       "id": "silent-reference-undetected",
       "file": "src/app/crates/melosik-testkit/src/pcm.rs",
-      "old": ".all(|s| *s == 0.0)",
-      "new": ".any(|s| *s == 0.0)",
+      "old": "af.iter().all(|s| *s == 0.0)",
+      "new": "af.iter().any(|s| *s == 0.0)",
       "why": "A reference without signal in its window is no longer reported as silent, or a reference with a single zero sample is.",
       "expect": [
         "a_reference_without_signal_in_its_window_is_silent_not_zero",

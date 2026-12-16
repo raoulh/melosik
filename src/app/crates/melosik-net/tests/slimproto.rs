@@ -363,25 +363,70 @@ fn hung_resolver(_: &str, _: u16) -> std::io::Result<Vec<std::net::SocketAddr>> 
     Err(std::io::Error::other("resolver gave up"))
 }
 
+static TIMEOUTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Counts the lookup timeouts the client logs, one per attempt while the resolver hangs.
+struct TimeoutCounter;
+
+struct IsTimeout(bool);
+
+impl tracing::field::Visit for IsTimeout {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        if field.name() == "message" && format!("{value:?}").contains("timed out") {
+            self.0 = true;
+        }
+    }
+}
+
+impl tracing::Subscriber for TimeoutCounter {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        let mut seen = IsTimeout(false);
+        event.record(&mut seen);
+        if seen.0 {
+            TIMEOUTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
 #[test]
 fn a_hung_lookup_is_never_doubled_and_leaves_a_pool_thread_free() {
-    let gate = GATE.lock().unwrap();
+    // Declared in this order so that, on a failed assert, the gate is released before the
+    // runtime drop waits for the resolver thread.
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(2)
         .build()
         .unwrap();
+    let _log = tracing::subscriber::set_default(TimeoutCounter);
+    let gate = GATE.lock().unwrap();
     rt.block_on(async {
         let mut cfg = config(Some("lms.invalid"), 3483);
         cfg.connect_timeout = Duration::from_millis(20);
         cfg.backoff = Backoff::new(Duration::from_millis(10), Duration::from_millis(20));
         cfg.resolver = hung_resolver;
         let p = start(cfg);
-        // Each attempt is a 20 ms timeout plus at least 100 ms of gap: several attempts.
-        time::sleep(Duration::from_millis(600)).await;
-        let save = within(tokio::task::spawn_blocking(|| 7)).await.unwrap();
-        assert_eq!(save, 7, "a file write still gets a pool thread");
+        within(async {
+            while TIMEOUTS.load(std::sync::atomic::Ordering::SeqCst) < 3 {
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
         assert_eq!(LOOKUPS.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let save = time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| 7)).await;
+        assert!(
+            matches!(save, Ok(Ok(7))),
+            "a file write still gets a pool thread"
+        );
         p.task.abort();
     });
     drop(gate);

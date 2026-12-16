@@ -6,9 +6,8 @@ task file goes to `archive/tasks/`.
 | ID | Task | Branch / PR | Depends on | Agent (model) | Review | State | Next action |
 |---|---|---|---|---|---|---|---|
 | [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | merged (`c3c47d4`) | — | implementer | reviewer | ⏸ | human: on-board protocol in `scratch/SQ-2/notes.md` |
-| [SQ-20](tasks/SQ-20.md) | Basic SlimProto player | sq-20-player | SQ-6, SQ-22, SQ-26 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-26 |
+| [SQ-20](tasks/SQ-20.md) | Basic SlimProto player | sq-20-player | SQ-6, SQ-22, SQ-26 | implementer | reviewer, embedded-reviewer | 🔨 | implementation |
 | [SQ-21](tasks/SQ-21.md) | Player: squeezelite parity, to be split | to be split | SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | split when SQ-20 is merged |
-| [SQ-26](tasks/SQ-26.md) | LMS test bench and controller integration tests | sq-26-lms-bench | SQ-6 | implementer | reviewer, security-auditor | 🔨 | rebase onto main after SQ-22, then verify and merge (reviews approved) |
 | [SQ-3](tasks/SQ-3.md) | Slint 720×720 benchmark on Pico Ultra W | merged (`1da5fb8`) | SQ-2 | implementer | reviewer | ⏸ | human: board protocol in `software/ui.md`, "Measurements", after step 1 of the SQ-2 protocol; results in `scratch/SQ-3/board/` |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | wait for the SQ-3 board results |
 | [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-20, SQ-22 | implementer | reviewer | 📋 | wait for SQ-20 |
@@ -36,10 +35,8 @@ SQ-24 rewrites `plan.py`, the concept page and `hw/boitier-a/`: never at the sam
 SQ-10 or SQ-15.
 
 SQ-25 (merged) created every crate and split the shared ones into one module file per owner.
-SQ-22 is merged; SQ-26 rebases onto it and keeps both new `bin/test` steps (`app_config`,
-`lms_ctl`) and both `melosik-testkit` dependencies.
-SQ-20 follows SQ-26 (LMS bench). The shared workspace files
-(root `Cargo.toml`, lock file) are merged at merge time.
+SQ-20 edits only the files listed in its task file; the shared workspace files (root
+`Cargo.toml`, lock file) are merged at merge time.
 
 ## Noted follow-ups
 

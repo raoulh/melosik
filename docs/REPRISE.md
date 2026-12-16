@@ -19,7 +19,8 @@ State as of 2026-12-16.
   Slint window, builds for x86_64, aarch64 and armv7, coverage at 100 %. Every contract crate
   exists as a skeleton, with the shared core types and a dependency graph check (SQ-25).
   The LMS controller client is merged (SQ-6): Cometd, JSON-RPC, SlimBrowse, discovery and
-  cover cache, tested on recorded responses; its bench against a real LMS is SQ-26.
+  cover cache, tested on recorded responses; its bench against a real LMS is merged (SQ-26):
+  `bin/test <worktree> lms_bench`, outside the default list, run by `bin/verify`.
   The config and the portable hardware layer are merged (SQ-22): `melosik-config` (schema,
   command line, state store), debounce and quadrature in `melosik-hal`, the Linux adapters
   (sysfs, IIO, hwmon, RTC, evdev, GPIO, keyboard) and the binary that opens what the config
@@ -38,11 +39,10 @@ State as of 2026-12-16.
   SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- SQ-26: LMS test bench and the controller integration tests; reviews approved, rebase onto
-  SQ-22, then verify and merge.
+- SQ-20: basic SlimProto player.
 
 ## Next launchable tasks
-- Code: SQ-4 and SQ-23; SQ-20 once SQ-26 is merged.
+- Code: SQ-4 and SQ-23.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

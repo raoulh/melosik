@@ -11,6 +11,7 @@ publish.workspace = true
 melosik-core.workspace = true
 serde.workspace = true
 jiff.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 toml.workspace = true

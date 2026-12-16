@@ -105,6 +105,24 @@ impl<T: Transport> Client<T> {
         Ok(now_playing_from_status(&r)?)
     }
 
+    /// Snoozes or stops the alarm the server rings on this player; a no-op on the server when
+    /// it rings none.
+    pub async fn answer_alarm(&self, snooze: bool) -> Result<(), RpcError> {
+        let arg = if snooze { "snooze:1" } else { "stop:1" };
+        self.player_request(strings(&["jivealarm", arg]))
+            .await
+            .map(|_| ())
+    }
+
+    /// The player's switch for all its alarms. Only an explicit 0 reads as off: a reply
+    /// without the value must not silence the local alarm.
+    pub async fn alarms_enabled(&self) -> Result<bool, RpcError> {
+        let r = self
+            .player_request(strings(&["playerpref", "alarmsEnabled", "?"]))
+            .await?;
+        Ok(r.get("_p2").and_then(crate::json::as_bool).unwrap_or(true))
+    }
+
     pub async fn perform(&self, action: &LmsAction) -> Result<Reply, RpcError> {
         let args = action_args(action)?;
         let result = self.player_request(args).await?;
@@ -354,6 +372,45 @@ mod tests {
             block(client.version()),
             Err(RpcError::Malformed(_))
         ));
+    }
+
+    #[test]
+    fn alarm_answers_use_the_jive_alarm_command_of_the_player() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        block(client.answer_alarm(true)).unwrap();
+        block(client.answer_alarm(false)).unwrap();
+        let sent = client.transport().sent.borrow();
+        assert_eq!(
+            sent[0].1["params"],
+            json!([MAC.to_string(), ["jivealarm", "snooze:1"]])
+        );
+        assert_eq!(
+            sent[1].1["params"],
+            json!([MAC.to_string(), ["jivealarm", "stop:1"]])
+        );
+    }
+
+    #[test]
+    fn alarms_are_off_only_on_an_explicit_zero() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        for (result, enabled) in [
+            (json!({"_p2": "0"}), false),
+            (json!({"_p2": 0}), false),
+            (json!({"_p2": "1"}), true),
+            (json!({"_p2": ""}), true),
+            (json!({}), true),
+        ] {
+            client
+                .transport()
+                .replies
+                .borrow_mut()
+                .push_back(Ok(Some(result.clone())));
+            assert_eq!(block(client.alarms_enabled()).unwrap(), enabled, "{result}");
+        }
+        assert_eq!(
+            client.transport().sent.borrow()[0].1["params"],
+            json!([MAC.to_string(), ["playerpref", "alarmsEnabled", "?"]])
+        );
     }
 
     #[test]

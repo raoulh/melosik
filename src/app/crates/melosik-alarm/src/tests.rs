@@ -221,7 +221,8 @@ fn alarm_disabled_while_playing_locally_stops_the_sound() {
     let mut off = alarm("a", 7, 0);
     off.enabled = false;
     let out = s.on_input(Synced(vec![off]), due + MIN);
-    assert_eq!(&out[..3], &[Persist, StopLocal, Ringing(false)]);
+    assert_eq!(&out[..2], &[StopLocal, Ringing(false)]);
+    assert_eq!(out.last(), Some(&Persist));
 }
 
 #[test]
@@ -275,11 +276,44 @@ fn server_starting_during_the_local_sound_stops_it() {
 }
 
 #[test]
-fn server_stopping_during_the_ring_restarts_the_local_sound_after_the_delay() {
+fn server_alarm_stopped_on_the_server_ends_the_ring_without_the_local_sound() {
     let due = at(2026, 6, 1, 7, 0);
     let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
     s.on_input(Tick, due);
     s.on_input(Player { playing: true }, due + Duration::from_secs(2));
+    let out = s.on_input(Player { playing: false }, due + 5 * MIN);
+    assert_eq!(out, vec![Ringing(false)]);
+    let out = run(&mut s, due + 5 * MIN, due + 30 * MIN, Duration::from_secs(5));
+    assert!(!plays(&out));
+}
+
+#[test]
+fn server_alarm_started_just_before_ours_still_counts_as_the_server_alarm() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(Player { playing: true }, due - DELAY);
+    s.on_input(Tick, due);
+    let out = s.on_input(Player { playing: false }, due + MIN);
+    assert_eq!(out, vec![Ringing(false)]);
+}
+
+#[test]
+fn server_stream_lost_with_the_server_gets_the_local_sound_at_once() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(Tick, due);
+    s.on_input(Player { playing: true }, due + Duration::from_secs(2));
+    s.on_input(Server { connected: false }, due + 5 * MIN);
+    let out = s.on_input(Player { playing: false }, due + 5 * MIN);
+    assert_eq!(out, vec![PlayLocal { volume: 70 }]);
+}
+
+#[test]
+fn radio_playing_before_the_ring_that_stops_gets_the_local_sound_after_the_delay() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(Player { playing: true }, due - DELAY - Duration::from_secs(1));
+    s.on_input(Tick, due);
     let silent = due + 5 * MIN;
     s.on_input(Player { playing: false }, silent);
     assert!(!plays(
@@ -417,7 +451,7 @@ fn alarm_at_seven_rings_once_at_seven_on_the_autumn_change_day() {
 }
 
 #[test]
-fn alarm_in_the_skipped_hour_rings_once_just_after_the_gap() {
+fn alarm_in_the_skipped_hour_rings_once_an_hour_later() {
     let start = at(2026, 3, 29, 0, 0);
     let mut s = booted(vec![alarm("a", 2, 30)], start);
     let out = run(&mut s, start, at(2026, 3, 29, 12, 0), MIN);
@@ -528,9 +562,9 @@ fn no_alarm_clears_the_rtc_wake() {
     let mut s = Scheduler::new(Saved::default(), cfg(), paris());
     assert_eq!(s.on_input(Boot, now), vec![ClearRtcWake]);
     let out = s.on_input(Synced(vec![alarm("a", 7, 0)]), now);
-    assert_eq!(out, vec![Persist, SetRtcWake(at(2026, 6, 1, 7, 0))]);
+    assert_eq!(out, vec![SetRtcWake(at(2026, 6, 1, 7, 0)), Persist]);
     let out = s.on_input(Synced(Vec::new()), now);
-    assert_eq!(out, vec![Persist, ClearRtcWake]);
+    assert_eq!(out, vec![ClearRtcWake, Persist]);
 }
 
 #[test]
@@ -574,10 +608,8 @@ fn a_new_occurrence_replaces_the_current_ring() {
     s.on_input(Tick, due);
     s.on_input(Tick, due + DELAY);
     let out = s.on_input(Tick, due + MIN);
-    assert_eq!(
-        out[..4],
-        [Persist, StopLocal, Ringing(false), Ringing(true)]
-    );
+    assert_eq!(out[..3], [StopLocal, Ringing(false), Ringing(true)]);
+    assert_eq!(out.last(), Some(&Persist));
 }
 
 #[test]
@@ -616,4 +648,62 @@ fn server_alarm_converts_to_a_local_alarm() {
             volume: Some(100),
         }
     );
+}
+
+#[test]
+fn due_alarm_asks_for_the_sound_before_the_disk() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(Server { connected: false }, due - MIN);
+    let out = s.on_input(Tick, due);
+    assert_eq!(&out[..2], &[Ringing(true), PlayLocal { volume: 70 }]);
+    assert_eq!(out.last(), Some(&Persist));
+    assert_eq!(out.iter().filter(|a| **a == Persist).count(), 1);
+}
+
+#[test]
+fn last_ring_stamped_by_a_clock_a_year_ahead_is_forgotten() {
+    let ahead = at(2027, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], ahead - MIN);
+    assert!(has(&s.on_input(Tick, ahead), &Ringing(true)));
+    s.on_input(Stop, ahead);
+    let back = at(2026, 6, 1, 12, 0);
+    let out = s.on_input(Tick, back);
+    assert!(has(&out, &Persist));
+    assert_eq!(s.saved().last_fired, None);
+    let next = at(2026, 6, 2, 7, 0);
+    assert_eq!(rings(&run(&mut s, back, next, MIN)), 1);
+
+    let mut stale = Saved {
+        alarms: vec![alarm("a", 7, 0)],
+        ..Saved::default()
+    };
+    stale.last_fired = Some(secs(ahead));
+    let mut s = Scheduler::new(stale, cfg(), paris());
+    assert!(has(&s.on_input(Boot, back), &Persist));
+    s.on_input(Server { connected: true }, back);
+    assert_eq!(rings(&run(&mut s, back, next, MIN)), 1);
+}
+
+#[test]
+fn last_ring_within_a_day_ahead_is_kept() {
+    let now = at(2026, 6, 1, 12, 0);
+    let mut saved = Saved {
+        alarms: vec![alarm("a", 7, 0)],
+        ..Saved::default()
+    };
+    saved.last_fired = Some(secs(now + FUTURE_SLACK));
+    let mut s = Scheduler::new(saved, cfg(), paris());
+    assert!(!has(&s.on_input(Boot, now), &Persist));
+    assert_eq!(s.saved().last_fired, Some(secs(now + FUTURE_SLACK)));
+}
+
+#[test]
+fn new_time_zone_moves_the_due_time_and_the_rtc_wake() {
+    let now = at(2026, 6, 1, 3, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], now);
+    let out = s.on_input(Zone(TimeZone::UTC), now);
+    assert_eq!(out, vec![SetRtcWake(utc(2026, 6, 1, 7, 0))]);
+    assert!(s.on_input(Tick, at(2026, 6, 1, 7, 0)).is_empty());
+    assert!(has(&s.on_input(Tick, utc(2026, 6, 1, 7, 0)), &Ringing(true)));
 }

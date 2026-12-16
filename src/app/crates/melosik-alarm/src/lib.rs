@@ -17,6 +17,9 @@ mod tests;
 pub const FILE_VERSION: u32 = 1;
 /// An RTC that refused a wake is tried again after this long, not on every tick.
 pub const RTC_RETRY: Duration = Duration::from_secs(60);
+/// A last ring further ahead than this was stamped by a clock set wrong, and would silence
+/// every alarm until the clock caught up with it.
+pub const FUTURE_SLACK: Duration = Duration::from_secs(86_400);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalAlarm {
@@ -102,6 +105,8 @@ pub enum AlarmInput {
     Stop,
     /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
     RtcFailed,
+    /// The system time zone changed.
+    Zone(TimeZone),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,7 +120,8 @@ pub enum AlarmAction {
     Ringing(bool),
     SetRtcWake(SystemTime),
     ClearRtcWake,
-    /// [`Scheduler::saved`] changed and must be written now.
+    /// [`Scheduler::saved`] changed and must be written; always the last action of a batch, so
+    /// that nothing waits for the disk.
     Persist,
 }
 
@@ -126,6 +132,9 @@ struct Ring {
     started: SystemTime,
     /// Last time the server stream was seen playing during this ring.
     heard: Option<SystemTime>,
+    /// The stream heard started with this ring, so it is the server's alarm: when it stops,
+    /// it was answered on the server.
+    server_alarm: bool,
     local: bool,
 }
 
@@ -144,12 +153,14 @@ pub struct Scheduler {
     /// Occurrences up to here were considered.
     checked: Option<SystemTime>,
     playing: bool,
+    stream_since: Option<SystemTime>,
     connected: bool,
     ring: Option<Ring>,
     snoozed: Option<Snoozed>,
     /// What the RTC was last asked to do: `Some(None)` cleared, `None` unknown.
     armed: Option<Option<SystemTime>>,
     rtc_retry: Option<SystemTime>,
+    dirty: bool,
 }
 
 impl Scheduler {
@@ -163,11 +174,13 @@ impl Scheduler {
                 .map(|s| SystemTime::UNIX_EPOCH + Duration::from_secs(s)),
             checked: None,
             playing: false,
+            stream_since: None,
             connected: false,
             ring: None,
             snoozed: None,
             armed: None,
             rtc_retry: None,
+            dirty: false,
         }
     }
 
@@ -203,6 +216,9 @@ impl Scheduler {
                 if let Some(r) = self.ring.as_mut().filter(|_| self.playing) {
                     r.heard = Some(now);
                 }
+                if playing && !self.playing {
+                    self.stream_since = Some(now);
+                }
                 self.playing = playing;
             }
             AlarmInput::Server { connected } => self.connected = connected,
@@ -213,9 +229,27 @@ impl Scheduler {
                 self.armed = None;
                 self.rtc_retry = Some(now + RTC_RETRY);
             }
+            AlarmInput::Zone(tz) => {
+                self.tz = tz;
+                self.armed = None;
+            }
         }
+        self.forget_future_ring(now);
         self.drive(now, &mut out);
+        if std::mem::take(&mut self.dirty) {
+            out.push(AlarmAction::Persist);
+        }
         out
+    }
+
+    fn forget_future_ring(&mut self, now: SystemTime) {
+        if let Some(f) = self.last_fired
+            && f > now + FUTURE_SLACK
+        {
+            tracing::warn!(?f, ?now, "alarm: last ring is in the future, forgotten");
+            self.last_fired = None;
+            self.dirty = true;
+        }
     }
 
     fn sync(&mut self, alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
@@ -223,7 +257,7 @@ impl Scheduler {
             return;
         }
         self.alarms = alarms;
-        out.push(AlarmAction::Persist);
+        self.dirty = true;
         let live = |id: &str| self.alarms.iter().any(|a| a.id == id && a.enabled);
         if self.snoozed.as_ref().is_some_and(|s| !live(&s.id)) {
             self.snoozed = None;
@@ -268,6 +302,7 @@ impl Scheduler {
             volume,
             started: now,
             heard: None,
+            server_alarm: false,
             local: false,
         });
         out.push(AlarmAction::Ringing(true));
@@ -313,12 +348,13 @@ impl Scheduler {
             self.alarms[i].enabled = false;
         }
         let id = self.alarms[i].id.clone();
-        out.push(AlarmAction::Persist);
+        self.dirty = true;
         self.start_ring(id, volume, now, out);
     }
 
     /// The server rings its own alarm; the local sound covers only while the stream is
-    /// silent, and gives way as soon as the server plays (docs/software/alarm.md).
+    /// silent, gives way as soon as the server plays, and stays off once the server's alarm
+    /// was stopped there (docs/software/alarm.md).
     fn cover(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
         let Some(r) = self.ring.as_mut() else { return };
         if now.duration_since(r.started).unwrap_or_default() >= self.cfg.ring_max {
@@ -326,11 +362,19 @@ impl Scheduler {
         }
         if self.playing {
             r.heard = Some(now);
+            // The server's own alarm may start a little before ours: clocks differ.
+            let since = r.started.checked_sub(self.cfg.fallback_delay);
+            if self.stream_since.is_some_and(|t| since.is_none_or(|s| t >= s)) {
+                r.server_alarm = true;
+            }
             if r.local {
                 r.local = false;
                 out.push(AlarmAction::StopLocal);
             }
             return;
+        }
+        if r.server_alarm && self.connected {
+            return self.end_ring(out);
         }
         let quiet_since = r.heard.unwrap_or(r.started).max(r.started);
         let quiet = now.duration_since(quiet_since).unwrap_or_default();
@@ -372,7 +416,8 @@ impl Scheduler {
     }
 
     /// First occurrence strictly after `after`, in the zone's civil time: a time skipped by
-    /// a DST change rings just after the gap, a repeated one rings the first time only.
+    /// a DST change rings an hour later, as in RFC 5545; a repeated one rings the first time
+    /// only.
     fn next_after(&self, a: &LocalAlarm, after: SystemTime) -> Option<SystemTime> {
         let ts = Timestamp::try_from(after).ok()?;
         let secs = a.time_s % 86_400;

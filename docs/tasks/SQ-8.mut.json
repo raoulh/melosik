@@ -40,7 +40,7 @@
       "new": "r.started",
       "why": "After the server stopped, the delay counts from the stop, not from the start of the ring.",
       "expect": [
-        "server_stopping_during_the_ring_restarts_the_local_sound_after_the_delay"
+        "radio_playing_before_the_ring_that_stops_gets_the_local_sound_after_the_delay"
       ]
     },
     {
@@ -259,7 +259,7 @@
       "expect": [
         "alarm_at_seven_rings_once_at_seven_on_the_spring_change_day",
         "rings_at_local_time_on_selected_days_only",
-        "alarm_in_the_skipped_hour_rings_once_just_after_the_gap"
+        "alarm_in_the_skipped_hour_rings_once_an_hour_later"
       ]
     },
     {

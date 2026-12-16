@@ -2,7 +2,7 @@ use std::ffi::CStr;
 use std::io;
 
 use alsa::device_name::HintIter;
-use alsa::pcm::{Access, Format, Frames, HwParams, PCM};
+use alsa::pcm::{Access, Format, HwParams, PCM};
 use alsa::{Direction, ValueOr};
 use melosik_hal::OutputFormat;
 use rustix::io::Errno;
@@ -66,15 +66,7 @@ pub(super) fn open(
         (format, OutputFormat { rate, channels })
     };
     let (buffer, period) = pcm.get_params()?;
-    // Playback starts once the buffer is full, as squeezelite holds its output until two
-    // buffers are queued (`start_frames` in alsa_open): the first period cannot underrun.
-    // Audio shorter than the buffer stays queued until more comes; `close` drops it.
-    {
-        let sw = pcm.sw_params_current()?;
-        sw.set_start_threshold(Frames::try_from(buffer).unwrap_or(Frames::MAX))?;
-        sw.set_avail_min(Frames::try_from(period).unwrap_or(Frames::MAX))?;
-        pcm.sw_params(&sw)?;
-    }
+    // No sw_params: as in squeezelite, the stream starts on the first frame written.
     Ok(Opened {
         pcm,
         got,

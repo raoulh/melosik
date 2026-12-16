@@ -79,7 +79,7 @@ fn a_partial_frame_is_refused_and_a_short_stream_closes_without_hanging() {
                     channels: 2
                 })
             );
-            // Less than the buffer: playback never starts, and close must not wait for it.
+            // Less than the buffer, closed at once: close drops it instead of waiting for it.
             assert_eq!(out.write(&[0; 2 * 10]), Ok(10));
             out.close();
             assert_eq!(out.open(CD), Ok(CD));

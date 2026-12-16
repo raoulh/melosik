@@ -51,9 +51,9 @@ Expected parity with squeezelite, in priority order:
   device applied and the engine closes it if it differs. Buffer time and period count come
   from `alsa_buffer_ms` and `alsa_periods`, periods set before buffer time as squeezelite's
   `alsa_open` does.
-- Start threshold: the whole buffer, as squeezelite (`start_frames`); wake-up threshold: one
-  period. Pitfall: a stream shorter than the buffer stays queued until more audio comes, and
-  `close` drops it.
+- No software parameters are set, as in squeezelite: the stream starts on the first frame
+  written. A start threshold of a full buffer would leave a track shorter than the buffer
+  unplayed, its delay would never drain and the end of the track would never reach LMS.
 - Device names: `plughw:` and `default` go through alsa-lib's plug layer, which converts
   the format and resamples on the audio thread's CPU; `open` then reports the plug's format,
   not the hardware's. On the board, use `hw:` and list what the card takes in `rates`, so

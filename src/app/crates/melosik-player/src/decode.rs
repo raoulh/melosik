@@ -61,6 +61,7 @@ impl Read for Capped {
 }
 
 pub(crate) enum Progress {
+    /// Possibly none, when a corrupt packet was skipped.
     Samples,
     /// The ring is empty and the stream still open.
     Wait,
@@ -253,6 +254,9 @@ impl Decoder {
                         if *skipped % 100 == 1 {
                             tracing::warn!("skipped packet ({skipped} so far): {e}");
                         }
+                        // No samples, but the next packet must wait for its bound like any
+                        // other: a burst of corrupt ones would otherwise run the ring dry.
+                        return Ok(Progress::Samples);
                     }
                     Err(e) => return Err(e.to_string()),
                 }

@@ -293,6 +293,64 @@ fn a_low_bitrate_stream_plays_after_a_few_packets() {
 }
 
 #[test]
+fn the_flac_packet_bound_comes_from_streaminfo() {
+    use crate::decode::{Decoder, Shared};
+
+    let (mut p, c) = stream_ring(64 * 1024);
+    p.write_all(FLAC).unwrap();
+    drop(p);
+    let dec = Decoder::open(StreamFormat::Flac, &Shared::new(c))
+        .unwrap()
+        .unwrap();
+    // sine.flac declares a largest frame of 3050 bytes.
+    assert_eq!(dec.packet_bound(), 3050 + 1024);
+}
+
+#[test]
+fn a_burst_of_corrupt_packets_on_a_slow_stream_keeps_playing() {
+    // Frames 2 to 9 of sine.mp3 keep valid headers but their side info is a decode error: a
+    // part2_3_length of 0 below scale factors that need bits. A main_data_begin of 0 keeps the
+    // decoder from skipping them silently after the previous one failed.
+    let mut bytes = MP3.to_vec();
+    let bad = [1252, 1879, 2506, 3133, 3760, 4387, 5014, 5641];
+    for at in bad {
+        assert_eq!(bytes[at..at + 2], [0xff, 0xfb]);
+        let side = at + 4;
+        bytes[side] = 0;
+        bytes[side + 1] &= 0x7f;
+        bytes[side + 2] &= 0xf0;
+        bytes[side + 3] = 0;
+        bytes[side + 6] |= 0x78;
+    }
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let (mut p, c) = stream_ring(256 * 1024);
+    let head = StreamStart {
+        threshold: 16,
+        ..start(StreamFormat::Mp3, true)
+    };
+    r.engine.handle(EngineCommand::Stream(head, c));
+    let mut ev = Vec::new();
+    for piece in bytes.chunks(64) {
+        p.write_all(piece).unwrap();
+        for _ in 0..3 {
+            r.engine.step();
+        }
+        ev.extend(r.events.try_iter());
+    }
+    drop(p);
+    ev.extend(r.until(&PlayerEvent::PlaybackEnded));
+    assert!(ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
+    assert!(
+        !ev.iter()
+            .any(|e| matches!(e, PlayerEvent::DecodeError(_) | PlayerEvent::OutputError(_))),
+        "{ev:?}"
+    );
+    let (whole, _) = play_whole(StreamFormat::Mp3, &bytes);
+    assert!(whole.len() <= play_whole(StreamFormat::Mp3, MP3).0.len() - bad.len() * 1152 * 2);
+    assert_eq!(r.out.samples(), whole);
+}
+
+#[test]
 fn an_unrecognised_stream_is_not_parsed_again_until_it_grows() {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let (mut p, c) = stream_ring(256 * 1024);

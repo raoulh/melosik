@@ -402,7 +402,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   frame at the top bitrate, the FLAC STREAMINFO maximum frame, 64 KiB when unknown) plus
   1 KiB, or the stream has ended: the lag is about one packet, a few KiB on a 32 kbit/s
   radio. symphonia reads the ring 2 KiB at a time, so that its own buffer does not hold
-  seconds of a low-bitrate stream out of that count.
+  seconds of a low-bitrate stream out of that count. A skipped corrupt packet waits like any
+  other before the next one. Free-format MPEG above 384 kbit/s can exceed the bound.
 - Until the format is recognised, every attempt parses all the bytes received so far again: a
   failed attempt waits for the ring to grow by 2 KiB or an eighth of those bytes, whichever is
   larger, or for the end of the stream.

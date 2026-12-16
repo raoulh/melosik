@@ -4,16 +4,17 @@ FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7de
 
 # Bookworm rather than trixie: glibc 2.36 instead of 2.41, closer to the board's. The symbol
 # versions the armv7 binary needs are checked by bin/build against SQ_ARMV7_GLIBC_MAX.
-# The :arm64 and :armhf libraries are those linked by the linuxkms backend (libinput).
+# The :arm64 and :armhf libraries are those linked by the linuxkms backend (libinput) and by
+# the ALSA output (libasound).
 RUN dpkg --add-architecture arm64 && dpkg --add-architecture armhf \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       file pkg-config \
       gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
       gcc-arm-linux-gnueabihf libc6-dev-armhf-cross \
-      libinput-dev libudev-dev libxkbcommon-dev libfontconfig-dev \
-      libinput-dev:arm64 libudev-dev:arm64 libxkbcommon-dev:arm64 \
-      libinput-dev:armhf libudev-dev:armhf libxkbcommon-dev:armhf \
+      libinput-dev libudev-dev libxkbcommon-dev libfontconfig-dev libasound2-dev \
+      libinput-dev:arm64 libudev-dev:arm64 libxkbcommon-dev:arm64 libasound2-dev:arm64 \
+      libinput-dev:armhf libudev-dev:armhf libxkbcommon-dev:armhf libasound2-dev:armhf \
  && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add rustfmt clippy llvm-tools-preview \

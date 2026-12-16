@@ -56,7 +56,9 @@ to a running app.
    - at the alarm volume, with a gradual ramp-up;
    - automatic stop after a maximum duration.
 5. Snooze and Stop, from three sources: the screen, the snooze bar and the standby button. The
-   two buttons arrive as events from `melosik-hal`.
+   two buttons arrive as events from `melosik-hal`. The screen sends the `Snooze` and
+   `StopAlarm` commands of the UI model (`../software/architecture.md`); the app publishes
+   whether an alarm is ringing so that the UI can show it.
 6. RTC:
    - if the config describes an RTC with alarm, program the next due time into it through
      `melosik-hal`;
@@ -73,8 +75,9 @@ to a running app.
      does not check the version yet.
 
 ## Out of scope
-- The alarm editing screens. Their mockup is partly still to be done (SQ-16) and their
-  implementation will come in a later task.
+- The alarm editing screens and the "Réveil qui sonne" screen (D8-A). Their mockup is partly
+  still to be done (SQ-16) and they come with the UI tasks (SQ-7, SQ-19), which wait for the
+  Slint board results (SQ-3).
 - The choice of the sound or the station (SQ-16).
 - Identifying the board's RTC, setting the system time at boot and the values of the board
   config (SQ-17).

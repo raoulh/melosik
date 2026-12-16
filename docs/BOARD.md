@@ -10,7 +10,7 @@ task file goes to `archive/tasks/`.
 | [SQ-21](tasks/SQ-21.md) | Player: squeezelite parity, to be split | to be split | SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | split |
 | [SQ-3](tasks/SQ-3.md) | Slint 720×720 benchmark on Pico Ultra W | merged (`1da5fb8`) | SQ-2 | implementer | reviewer | ⏸ | human: board protocol in `software/ui.md`, "Measurements", after step 1 of the SQ-2 protocol; results in `scratch/SQ-3/board/` |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | wait for the SQ-3 board results |
-| [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-22, SQ-29 | implementer | reviewer | 📋 | launch |
+| [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-22, SQ-29 | implementer | reviewer | 🔨 | implementer running |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | launch |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |

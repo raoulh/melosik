@@ -35,6 +35,34 @@ Expected parity with squeezelite, in priority order:
   never blocks on the network or on the UI. Buffer sizes and its priority are to be tuned on
   the board so that UI scrolling does not make the sound crackle.
 
+### Outputs
+
+`melosik-linux` holds the three outputs of the `AudioOutput` trait (config: `[audio] output`).
+
+- ALSA: the PCM is opened at the first track, not at start, so a device that appears later
+  is picked up. It is opened non-blocking, so a device held by another program fails at open
+  instead of hanging the audio thread; writes then wait for room with `snd_pcm_wait` (poll,
+  no busy wait), which is the audio thread's pace. A wait longer than 2 s counts as a write
+  without progress. The sample format is the first the device takes among S32, S24 (in 32
+  bits), S24_3 and S16, little-endian; the rate and channel count are asked with
+  `set_rate_near` and read back, so `open` returns what the device applied and the engine
+  closes it if it differs. Buffer time and period count come from `alsa_buffer_ms` and
+  `alsa_periods`.
+- Underrun (`EPIPE`): `prepare` and the write goes on. Suspend (`ESTRPIPE`): `resume`, else
+  `prepare`. Both are counted and handed to the engine by `take_xruns`. `snd_pcm_recover` is
+  not used: it waits for the resume by polling once per second. After 8 recoveries or wait
+  timeouts without a single frame written, the write fails and the engine reopens the device.
+- `close` drops the pending frames instead of draining them, as squeezelite does: a close is
+  a stop or a format change, and a drain would hold the audio thread for a whole buffer.
+- Mixer: the simple control named by `mixer` on the card of the output (`hw:1` for
+  `plughw:1,0`; other names are used as the control device). Set in dB when the control has
+  a dB scale, in raw steps otherwise; its switch mutes at gain 0. A missing control is
+  reported once per `open`, then the volume stays in software until the next `open`.
+- `null` and `file:`: paced by a clock, with a virtual buffer of `alsa_buffer_ms`, so that a
+  track lasts its duration. ALSA's own `null` PCM does not pace writes. A file is rewritten
+  at each `open`: WAV with its sizes fixed at close when the path ends in `.wav`, raw S32
+  little-endian otherwise.
+
 ## Amp and driver
 
 | Board | Chip | Linux driver | Notes |

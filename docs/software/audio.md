@@ -42,16 +42,20 @@ Expected parity with squeezelite, in priority order:
 - ALSA: the PCM is opened at the first track, not at start, so a device that appears later
   is picked up. It is opened non-blocking, so a device held by another program fails at open
   instead of hanging the audio thread; writes then wait for room with `snd_pcm_wait` (poll,
-  no busy wait), which is the audio thread's pace. A wait longer than 2 s counts as a write
-  without progress. The sample format is the first the device takes among S32, S24 (in 32
-  bits), S24_3 and S16, little-endian; the rate and channel count are asked with
+  no busy wait), which is the audio thread's pace. One wait lasts three buffer times, at
+  most 500 ms; after 1 s of waiting without a frame written the write fails, so the engine
+  thread keeps its commands and beats flowing. The sample format is the first the device
+  takes among S32, S24 (in 32 bits), S24_3 and S16, little-endian; the rate and channel count are asked with
   `set_rate_near` and read back, so `open` returns what the device applied and the engine
   closes it if it differs. Buffer time and period count come from `alsa_buffer_ms` and
   `alsa_periods`.
 - Underrun (`EPIPE`): `prepare` and the write goes on. Suspend (`ESTRPIPE`): `resume`, else
   `prepare`. Both are counted and handed to the engine by `take_xruns`. `snd_pcm_recover` is
-  not used: it waits for the resume by polling once per second. After 8 recoveries or wait
-  timeouts without a single frame written, the write fails and the engine reopens the device.
+  not used: it waits for the resume by polling once per second. After 8 recoveries without a
+  single frame written, the write fails and the engine reopens the device.
+- A write that comes after a gap longer than the buffer (pause, starved stream) prepares
+  the drained device first; that xrun is not counted, since the engine already knows it
+  stopped writing. `take_xruns` counts only the xruns met while writes keep up.
 - `close` drops the pending frames instead of draining them, as squeezelite does: a close is
   a stop or a format change, and a drain would hold the audio thread for a whole buffer.
 - Mixer: the simple control named by `mixer` on the card of the output (`hw:1` for

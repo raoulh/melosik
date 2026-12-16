@@ -25,6 +25,7 @@ pub(super) struct Opened {
     pub got: OutputFormat,
     pub format: SampleFormat,
     pub period_frames: usize,
+    pub buffer_frames: u64,
 }
 
 fn alsa_format(f: SampleFormat) -> Format {
@@ -63,18 +64,15 @@ pub(super) fn open(
         let rate = hw.get_rate()?;
         (format, OutputFormat { rate, channels })
     };
-    let (_, period) = pcm.get_params()?;
+    let (buffer, period) = pcm.get_params()?;
     Ok(Opened {
         pcm,
         got,
         format,
         period_frames: usize::try_from(period).unwrap_or(1).max(1),
+        buffer_frames: buffer,
     })
 }
-
-/// Longer than any sane buffer: a device whose clock stopped must not hold the audio thread
-/// forever; each timeout counts as a write without progress.
-const WAIT_MS: u32 = 2000;
 
 impl Pcm for PCM {
     fn writei(&mut self, bytes: &[u8]) -> Result<usize, i32> {
@@ -89,8 +87,8 @@ impl Pcm for PCM {
         PCM::resume(self).map_err(|e| e.errno())
     }
 
-    fn wait(&mut self) -> Result<(), i32> {
-        match PCM::wait(self, Some(WAIT_MS)) {
+    fn wait(&mut self, timeout_ms: u32) -> Result<(), i32> {
+        match PCM::wait(self, Some(timeout_ms)) {
             Ok(true) => Ok(()),
             Ok(false) => Err(Errno::TIMEDOUT.raw_os_error()),
             Err(e) => Err(e.errno()),

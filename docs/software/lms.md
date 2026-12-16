@@ -93,6 +93,18 @@ JSON decoding.
 - After a Cometd reconnect, resubscribe and reread the full state: events may have been lost.
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
 
+## Alarms
+
+- The list comes from `alarms 0 100 filter:all`, then `playerpref alarmsEnabled ?` (player
+  command, `_p2` in the result): only an explicit `0` disables all the player's alarms; an
+  empty or missing answer leaves them as they are.
+- Répéter and Arrêter during a ring send `jivealarm snooze:1` or `jivealarm stop:1` (player
+  commands, as Jive does). They act on the alarm the server is ringing and do nothing without
+  one. They are sent without waiting, with a 3 s timeout; a failure is logged at WARN and never
+  delays the local stop.
+- The fixtures `alarms_enabled_*.json` and `jivealarm_stop.json` are shaped from the LMS
+  source, not recorded from the bench server yet.
+
 ## Tests
 
 - On the host, without a board: LMS in a container

@@ -406,7 +406,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, cache | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
-| watchdog | wakes every second and checks the heartbeat of the others (audio, io, and UI when a screen is shown) | normal |
+| watchdog | wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
 - The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookup
   (`spawn_blocking`). It is shared, with one thread per configured sensor (`[light_sensor]`,
@@ -462,10 +462,13 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   tokio `interval` on io, both every second; the audio thread on each period or on its ≤ 1 s
   idle wait timeout. An idle Slint loop or runtime does not tick by itself, so without them
   the app would restart every night.
-- The watchdog checks every second that the UI, io and audio counters move. If one stops for
-  more than `system.watchdog_s` (default 10 s, at least 3), it logs the thread at `ERROR` and
-  exits with code 70. An io task that panics, or the io runtime that returns, also exits with
-  code 70. The supervisor restarts the app, which catches up the missed alarm (option A).
+- The alarm task on io bumps a counter of its own at each of its one-second checks, watched
+  as `alarm`: a stuck alarm task is caught even while the rest of io runs.
+- The watchdog checks every second that the UI, io, audio and alarm counters move. If one
+  stops for more than `system.watchdog_s` (default 10 s, at least 3), it logs the thread at
+  `ERROR` and exits with code 70. An io task that panics, or the io runtime that returns, also
+  exits with code 70. The supervisor restarts the app, which catches up the missed alarm
+  (option A).
 - A real-time audio thread that spins without blocking for 500 ms of CPU gets `SIGXCPU`
   (`RLIMIT_RTTIME`, hard limit 1 s): its counter keeps moving, so the watchdog alone would
   not see it, while it starves every other thread of the single core.

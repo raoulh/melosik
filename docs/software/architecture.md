@@ -64,7 +64,7 @@ hardware sit at the edges, behind traits, so the logic is tested without a board
 
 | Crate | Kind | Role |
 |---|---|---|
-| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock` |
+| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock`; one module per domain (`identity`, `clock`, `player`, `lms`, `hal`, `alarm`, `ui`) |
 | `melosik-slimproto` | logic | SlimProto messages: binary encoding and decoding, without input/output |
 | `melosik-hal` | logic | hardware traits, debouncing and encoder decoding, fakes (`fake` feature) |
 | `melosik-player` | logic | audio engine (stream buffer, decoding, equalizer, volume, sources) and the SlimProto player session |
@@ -98,7 +98,8 @@ melosik-testkit     → core, hal (fake), slimproto        (dev-dependency only)
 tools               → ui, player, core, hal (fake)
 ```
 
-Rules, checked in review and by `cargo tree` in SQ-2's tests if SQ-2 adds it:
+Rules, checked in review and by the `rust_deps` step of `bin/test` (`bin/lib/check_deps.py`,
+which reads `cargo metadata`; the graph above is its data table):
 
 - The graph has no cycle. A logic crate never depends on an adapter (`melosik-linux`,
   `melosik-net`) nor on the binary.

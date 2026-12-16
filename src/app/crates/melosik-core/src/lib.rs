@@ -1,0 +1,18 @@
+//! Shared types: messages between threads, models shown by the UI, player identity, `Clock`.
+//! One module per domain, so that each task edits only its own file.
+
+pub mod alarm;
+pub mod clock;
+pub mod hal;
+pub mod identity;
+pub mod lms;
+pub mod player;
+pub mod ui;
+
+pub use alarm::*;
+pub use clock::*;
+pub use hal::*;
+pub use identity::*;
+pub use lms::*;
+pub use player::*;
+pub use ui::*;

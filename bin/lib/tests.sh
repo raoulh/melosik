@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_licenses bin_contract"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_licenses rust_deps bin_contract"
 
 t_hw_plan()    { python3 -I "$1/hw/boitier-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
@@ -32,5 +32,15 @@ t_rust_test() {
 
 # Advisories need the network and change without any commit: bin/verify checks them.
 t_rust_licenses() { sq_rust "$1" cargo deny --locked check licenses bans sources; }
+
+# The allowed dependency graph: its own tests first, then the real workspace.
+t_rust_deps() {
+    local wt=$1 name json
+    name=$(basename "$wt")
+    json=$SCRATCH/cache/target/$name/metadata.json
+    python3 -I "$SQ_LIB/test_check_deps.py" || return 1
+    sq_rust "$wt" cargo metadata --format-version 1 --no-deps --locked >"$json" || return 1
+    python3 -I "$SQ_LIB/check_deps.py" "$json"
+}
 
 t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }

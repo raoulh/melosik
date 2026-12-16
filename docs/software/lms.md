@@ -97,7 +97,7 @@ JSON decoding.
 
 - On the host, without a board: LMS in a container
   (`lmscommunity/lyrionmusicserver:9.1.2`, pinned by digest, run as the caller's uid) and a
-  small generated library of tagged FLAC files as a fixture. A connected player is needed: until SQ-20, a reference squeezelite with null
+  small generated library of tagged FLAC files as a fixture. A connected player is needed: until SQ-29, a reference squeezelite with null
   output; afterwards, the app's player, with squeezelite remaining for sync tests.
 - Contract tests: JSON responses recorded from this server and replayed, so the unit tests do
   not depend on the container.

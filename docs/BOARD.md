@@ -6,18 +6,21 @@ task file goes to `archive/tasks/`.
 | ID | Task | Branch / PR | Depends on | Agent (model) | Review | State | Next action |
 |---|---|---|---|---|---|---|---|
 | [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | merged (`c3c47d4`) | — | implementer | reviewer | ⏸ | human: on-board protocol in `scratch/SQ-2/notes.md` |
-| [SQ-20](tasks/SQ-20.md) | Basic SlimProto player | sq-20-player | SQ-6, SQ-22, SQ-26 | implementer | reviewer, embedded-reviewer | 🔨 | implementation |
-| [SQ-21](tasks/SQ-21.md) | Player: squeezelite parity, to be split | to be split | SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | split when SQ-20 is merged |
+| [SQ-20](tasks/SQ-20.md) | Player core: SlimProto codec, audio engine, session | sq-20-player | SQ-6, SQ-22, SQ-26 | implementer | reviewer, embedded-reviewer | 🔧 | MP3 fixture and manifests, then mutants and verify |
+| [SQ-27](tasks/SQ-27.md) | Player sockets: SlimProto connection and HTTP stream | sq-27-player-net | SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-20 |
+| [SQ-28](tasks/SQ-28.md) | Audio outputs: ALSA, file and null | sq-28-audio-outputs | SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-20 |
+| [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | sq-29-player-binary | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-27 and SQ-28 |
+| [SQ-21](tasks/SQ-21.md) | Player: squeezelite parity, to be split | to be split | SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | split when SQ-29 is merged |
 | [SQ-3](tasks/SQ-3.md) | Slint 720×720 benchmark on Pico Ultra W | merged (`1da5fb8`) | SQ-2 | implementer | reviewer | ⏸ | human: board protocol in `software/ui.md`, "Measurements", after step 1 of the SQ-2 protocol; results in `scratch/SQ-3/board/` |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | wait for the SQ-3 board results |
-| [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-20, SQ-22 | implementer | reviewer | 📋 | wait for SQ-20 |
+| [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-22, SQ-29 | implementer | reviewer | 📋 | wait for SQ-29 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | launch |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 |
 | [SQ-5](tasks/SQ-5.md) | Audio: I2S0, amp driver, ALSA | sq-5-audio | SQ-4, SQ-13, SQ-17 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-13 and SQ-17 |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | wait for SQ-4 |
-| [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 and SQ-20 |
+| [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 and SQ-29 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | sq-11-acoustic-simulation | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
@@ -35,8 +38,10 @@ SQ-24 rewrites `plan.py`, the concept page and `hw/boitier-a/`: never at the sam
 SQ-10 or SQ-15.
 
 SQ-25 (merged) created every crate and split the shared ones into one module file per owner.
-SQ-20 edits only the files listed in its task file; the shared workspace files (root
-`Cargo.toml`, lock file) are merged at merge time.
+The player comes in four tasks: SQ-20, then SQ-27 and SQ-28 together, then SQ-29. Each one
+edits only the files listed in its task file. Of the two parallel ones, only SQ-27 edits
+`architecture.md`. The shared workspace files (root `Cargo.toml`, lock file) are merged at
+merge time.
 
 ## Noted follow-ups
 

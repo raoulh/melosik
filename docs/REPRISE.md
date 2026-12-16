@@ -39,7 +39,9 @@ State as of 2026-12-16.
   SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- SQ-20: basic SlimProto player.
+- SQ-20: player core (SlimProto codec, audio engine, session). The basic player is split
+  in four: SQ-20, then SQ-27 (sockets) and SQ-28 (outputs) together, then SQ-29 (binary,
+  identity, supervision, LMS bench, on-board protocol).
 
 ## Next launchable tasks
 - Code: SQ-4 and SQ-23.

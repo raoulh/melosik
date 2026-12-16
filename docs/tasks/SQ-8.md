@@ -4,7 +4,7 @@ feature: prototype-a
 repos: [melosik]
 branch: sq-8-local-alarm
 base: main
-depends: [SQ-6, SQ-20, SQ-22]
+depends: [SQ-6, SQ-22, SQ-29]
 agent: implementer
 complexity: high
 review: [reviewer]

@@ -81,7 +81,7 @@ device and which controls to use (D-15).
   - on a lab power supply at 9.0 V then 12.6 V, at maximum volume for 5 minutes, the
     amplifier does not shut down. This is the question "L'Amp4 sous 12 V" of the concept
     page.
-- The PR also contains a second protocol, to run once SQ-20 is merged: the app shows up as a
+- The PR also contains a second protocol, to run once SQ-29 is merged: the app shows up as a
   player in LMS, plays an album, and the volume set in LMS takes effect.
 
 ## Expected tests

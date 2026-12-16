@@ -16,9 +16,9 @@ Expected parity with squeezelite, in priority order:
 
 | Priority | Feature | Task |
 |---|---|---|
-| 1 | SlimProto: announce, playback commands, state, volume, player name | SQ-20 |
-| 1 | HTTP stream, buffer, FLAC, MP3 and PCM (WAV, AIFF) decoding | SQ-20 |
-| 1 | ALSA output, recovery after a buffer underrun | SQ-20 |
+| 1 | SlimProto: announce, playback commands, state, volume, player name | SQ-20, SQ-27 |
+| 1 | HTTP stream, buffer, FLAC, MP3 and PCM (WAV, AIFF) decoding | SQ-20, SQ-27 |
+| 1 | ALSA output, recovery after a buffer underrun | SQ-20, SQ-28 |
 | 2 | gapless, transitions and fades requested by the server | SQ-21 |
 | 2 | group sync with other players | SQ-21 |
 | 2 | replay gain, ICY metadata of radios | SQ-21 |

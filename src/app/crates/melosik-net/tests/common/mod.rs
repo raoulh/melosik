@@ -142,7 +142,7 @@ pub struct Player {
     pub events: mpsc::Sender<PlayerEvent>,
     pub status: Arc<EngineStatus>,
     pub name: watch::Receiver<String>,
-    pub connected: watch::Receiver<bool>,
+    pub connected: watch::Receiver<Option<Ipv4Addr>>,
 }
 
 pub fn config(host: Option<&str>, port: u16) -> SlimprotoConfig {
@@ -155,7 +155,7 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
     let (engine_tx, engine) = sync_channel(ENGINE_QUEUE);
     let (events, events_rx) = mpsc::channel(16);
     let (name_tx, name) = watch::channel(String::new());
-    let (connected_tx, connected) = watch::channel(false);
+    let (connected_tx, connected) = watch::channel(None);
     let status = Arc::new(EngineStatus::default());
     let info = PlayerInfo {
         mac: MAC,

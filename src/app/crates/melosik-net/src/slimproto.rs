@@ -95,8 +95,8 @@ pub struct PlayerLink {
     pub status: Arc<EngineStatus>,
     /// Player name set from LMS, to be kept by the caller.
     pub name: watch::Sender<String>,
-    /// True once the server has spoken on the current connection, false when it ends.
-    pub connected: watch::Sender<bool>,
+    /// The server's address once it has spoken on the current connection, `None` when it ends.
+    pub connected: watch::Sender<Option<Ipv4Addr>>,
 }
 
 /// Runs until `link.events` closes. `session` must share `link.status`.
@@ -273,7 +273,7 @@ impl Runner {
             };
             self.link
                 .connected
-                .send_if_modified(|c| std::mem::replace(c, false));
+                .send_if_modified(|c| c.take().is_some());
             let delay = match end {
                 End::Shutdown => return,
                 End::Failed => self.plan.failed(),
@@ -399,7 +399,7 @@ impl Runner {
                         self.plan.heard();
                         self.link
                             .connected
-                            .send_if_modified(|c| !std::mem::replace(c, true));
+                            .send_if_modified(|c| c.replace(ip) != Some(ip));
                     }
                     actions
                 }

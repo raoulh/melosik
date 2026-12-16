@@ -148,18 +148,20 @@ async fn connected_is_set_once_the_server_speaks_and_cleared_when_it_goes() {
     let mut conn = Conn::accept(&lms).await;
     conn.expect(b"HELO").await;
     assert!(
-        !*p.connected.borrow(),
+        p.connected.borrow().is_none(),
         "a HELO alone does not show the server serves us"
     );
     conn.send(b"setd", b"\x00Bedroom\x00").await;
-    within(p.connected.wait_for(|c| *c)).await.unwrap();
+    within(p.connected.wait_for(|c| *c == Some(Ipv4Addr::LOCALHOST)))
+        .await
+        .unwrap();
 
     drop(conn);
-    within(p.connected.wait_for(|c| !*c)).await.unwrap();
+    within(p.connected.wait_for(Option::is_none)).await.unwrap();
     let mut again = Conn::accept(&lms).await;
     again.expect(b"HELO").await;
     again.send(b"setd", b"\x00Bedroom\x00").await;
-    within(p.connected.wait_for(|c| *c)).await.unwrap();
+    within(p.connected.wait_for(Option::is_some)).await.unwrap();
     p.task.abort();
 }
 

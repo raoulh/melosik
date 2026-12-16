@@ -163,7 +163,7 @@ pub fn spawn_io(
     };
     let session = Session::new(info, engine.status.clone(), started);
     let (name, names) = watch::channel(identity.name.clone());
-    let (connected, mut is_connected) = watch::channel(false);
+    let (connected, mut is_connected) = watch::channel(None);
     let link = PlayerLink {
         engine: engine.commands,
         events: engine.events,
@@ -180,7 +180,7 @@ pub fn spawn_io(
         names,
     ));
     tasks.spawn(async move {
-        if is_connected.wait_for(|up| *up).await.is_ok() {
+        if is_connected.wait_for(Option::is_some).await.is_ok() {
             milestones.reach(LMS_CONNECTED);
         }
     });

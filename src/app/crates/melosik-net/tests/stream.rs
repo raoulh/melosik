@@ -49,10 +49,16 @@ impl Reader {
         within(self.events.recv()).await.unwrap()
     }
 
+    /// Real time on purpose: a stream that stalls must fail here, not at the guard.
     async fn received(&self, n: u64) {
-        while self.status.bytes_received.load(Relaxed) < n {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let wait = async {
+            while self.status.bytes_received.load(Relaxed) < n {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), wait)
+            .await
+            .expect("the stream stalled");
     }
 
     fn take(&mut self, n: usize) -> Vec<u8> {

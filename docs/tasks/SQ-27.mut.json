@@ -1,0 +1,426 @@
+{
+  "task": "SQ-27",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "backoff-never-reset",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.backoff.success();\n",
+      "new": "",
+      "why": "A successful connection does not reset the delays: a server that comes back is reached late.",
+      "expect": [
+        "delays_grow_to_the_ceiling_and_reset_after_a_connection"
+      ]
+    },
+    {
+      "id": "lost-connection-no-delay",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.reconnect = true;\n        self.backoff.failure()",
+      "new": "        self.reconnect = true;\n        Duration::ZERO",
+      "why": "A cut connection is retried at once, without growing delays: a dead server is hammered.",
+      "expect": [
+        "delays_grow_to_the_ceiling_and_reset_after_a_connection",
+        "a_silent_server_is_left_and_called_again"
+      ]
+    },
+    {
+      "id": "reconnect-flag-never-set",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.reconnect = true;\n",
+      "new": "        self.reconnect = false;\n",
+      "why": "The HELO after a cut never carries the reconnect flag.",
+      "expect": [
+        "first_helo_is_not_a_reconnection_and_later_ones_are",
+        "helo_announces_the_player_and_flags_a_reconnection"
+      ]
+    },
+    {
+      "id": "reconnect-flag-always-set",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "self.session.connected(ip, self.plan.reconnect)",
+      "new": "self.session.connected(ip, true)",
+      "why": "The first HELO claims to be a reconnection.",
+      "expect": [
+        "helo_announces_the_player_and_flags_a_reconnection"
+      ]
+    },
+    {
+      "id": "move-keeps-reconnect-flag",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.reconnect = false;\n",
+      "new": "",
+      "why": "A server switch after a cut is announced as a reconnection instead of a fresh connection.",
+      "expect": [
+        "a_move_goes_to_the_new_server_and_falls_back_once",
+        "a_move_after_a_cut_is_a_fresh_connection"
+      ]
+    },
+    {
+      "id": "resolve-threshold-off-by-one",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "self.failures > FAILURES_BEFORE_RESOLVE",
+      "new": "self.failures >= FAILURES_BEFORE_RESOLVE",
+      "why": "The known address is dropped one failure too early.",
+      "expect": [
+        "a_known_server_is_retried_then_looked_up_again"
+      ]
+    },
+    {
+      "id": "known-address-never-dropped",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "            self.failures = 0;\n            self.current = None;\n",
+      "new": "            self.failures = 0;\n",
+      "why": "A server that changed address is retried at its old address for ever.",
+      "expect": [
+        "a_known_server_is_retried_then_looked_up_again"
+      ]
+    },
+    {
+      "id": "connected-forgets-address",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.current = Some(ip);\n",
+      "new": "        self.current = None;\n",
+      "why": "A reached server is not remembered: every reconnection resolves or searches again.",
+      "expect": [
+        "a_known_server_is_retried_then_looked_up_again",
+        "a_reached_new_server_is_kept"
+      ]
+    },
+    {
+      "id": "move-without-fallback",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.fallback = Some(from);\n",
+      "new": "        self.fallback = None;\n",
+      "why": "An unreachable new server leaves the player without the server it was on.",
+      "expect": [
+        "a_move_goes_to_the_new_server_and_falls_back_once"
+      ]
+    },
+    {
+      "id": "fallback-kept-after-connection",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.fallback = None;\n",
+      "new": "",
+      "why": "The old server stays the fallback after the new one was reached.",
+      "expect": [
+        "a_reached_new_server_is_kept"
+      ]
+    },
+    {
+      "id": "redirect-never-consumed",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "self.redirect.take().or(self.current)",
+      "new": "self.redirect.or(self.current)",
+      "why": "The redirect is used on every attempt: the player never leaves the new server for good.",
+      "expect": [
+        "a_move_goes_to_the_new_server_and_falls_back_once",
+        "a_reached_new_server_is_kept"
+      ]
+    },
+    {
+      "id": "discovery-never-used",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        } else if self.configured {",
+      "new": "        } else if true {",
+      "why": "Without a configured host the player resolves a missing name instead of searching the network.",
+      "expect": [
+        "the_server_is_discovered_when_no_host_is_set"
+      ]
+    },
+    {
+      "id": "silence-timer-never-reset",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                    silent.as_mut().reset(Instant::now() + self.cfg.silence);\n",
+      "new": "",
+      "why": "A server that talks is declared silent after the first delay and dropped.",
+      "expect": [
+        "a_talking_server_is_not_left_as_silent"
+      ]
+    },
+    {
+      "id": "silence-never-detected",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "let silent = time::sleep(self.cfg.silence);",
+      "new": "let silent = time::sleep(self.cfg.silence * 1000);",
+      "why": "A server that stops talking without closing is never left.",
+      "expect": [
+        "a_silent_server_is_left_and_called_again"
+      ]
+    },
+    {
+      "id": "server-close-ends-the-link",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "Input::Read(Ok(0)) => return End::Lost(\"closed by the server\".into()),",
+      "new": "Input::Read(Ok(0)) => return End::Shutdown,",
+      "why": "A connection closed by the server ends the link for good instead of reconnecting.",
+      "expect": [
+        "helo_announces_the_player_and_flags_a_reconnection"
+      ]
+    },
+    {
+      "id": "bad-message-drops-the-rest",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "Err(e) => tracing::warn!(error = %e, \"SlimProto message skipped\"),",
+      "new": "Err(_) => return actions,",
+      "why": "A malformed message makes the messages behind it in the same read be lost.",
+      "expect": [
+        "unknown_and_truncated_messages_are_skipped",
+        "skipped_messages_do_not_hide_those_behind_them"
+      ]
+    },
+    {
+      "id": "unknown-message-drops-the-rest",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                    tracing::warn!(%tag, len, \"unknown SlimProto message skipped\");\n",
+      "new": "                    tracing::warn!(%tag, len, \"unknown SlimProto message skipped\");\n                    return actions;\n",
+      "why": "An unknown message makes the messages behind it in the same read be lost.",
+      "expect": [
+        "unknown_and_truncated_messages_are_skipped",
+        "skipped_messages_do_not_hide_those_behind_them"
+      ]
+    },
+    {
+      "id": "close-stream-keeps-socket",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "Action::CloseStream => self.stream = None,",
+      "new": "Action::CloseStream => {}",
+      "why": "Stop or flush leaves the HTTP socket open.",
+      "expect": [
+        "stop_closes_the_http_socket",
+        "flush_closes_the_http_socket"
+      ]
+    },
+    {
+      "id": "dropped-stream-task-keeps-running",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.task.abort();\n",
+      "new": "",
+      "why": "Dropping a stream does not stop its task: the socket stays open and keeps filling a dead ring.",
+      "expect": [
+        "stop_closes_the_http_socket",
+        "a_new_stream_replaces_the_previous_one"
+      ]
+    },
+    {
+      "id": "new-stream-keeps-previous",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                    self.stream = None;\n                    let (producer, consumer)",
+      "new": "                    std::mem::forget(self.stream.take());\n                    let (producer, consumer)",
+      "why": "A new stream does not stop the previous one: two HTTP sockets stay open.",
+      "expect": [
+        "a_new_stream_replaces_the_previous_one"
+      ]
+    },
+    {
+      "id": "byte-count-not-reset-by-a-new-stream",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                    self.link.status.bytes_received.store(0, Relaxed);\n",
+      "new": "",
+      "why": "The received byte count of a new stream starts from the previous total.",
+      "expect": [
+        "a_new_stream_starts_its_byte_count_from_zero"
+      ]
+    },
+    {
+      "id": "full-queue-not-reported",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                        queue.extend(self.session.on_stream(closed, now()));\n",
+      "new": "                        let _ = closed;\n",
+      "why": "A stream the engine cannot take is not reported: LMS waits for a track that never comes.",
+      "expect": [
+        "a_stream_the_engine_cannot_take_is_reported_to_lms"
+      ]
+    },
+    {
+      "id": "full-queue-wrong-reason",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "let closed = StreamEvent::Closed(Dsco::LocalReset);",
+      "new": "let closed = StreamEvent::Closed(Dsco::Ok);",
+      "why": "A stream the engine cannot take is reported as a normal end.",
+      "expect": [
+        "a_stream_the_engine_cannot_take_is_reported_to_lms"
+      ]
+    },
+    {
+      "id": "serv-redirect-ignored",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                        return Err(End::Moved(ip));",
+      "new": "                        return Ok(());",
+      "why": "The player stays on its server when LMS moves it to another.",
+      "expect": [
+        "serv_moves_the_player_to_another_server"
+      ]
+    },
+    {
+      "id": "squeezenetwork-redirect-followed",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "Action::Reconnect(ip) if ip == SQUEEZENETWORK =>",
+      "new": "Action::Reconnect(ip) if ip == Ipv4Addr::BROADCAST =>",
+      "why": "A move to SqueezeNetwork, which Melosik does not support, is followed.",
+      "expect": [
+        "a_move_to_squeezenetwork_is_ignored"
+      ]
+    },
+    {
+      "id": "player-commands-not-forwarded",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                    self.to_engine(EngineCommand::Player(cmd));\n",
+      "new": "                    let _ = cmd;\n",
+      "why": "Player commands from LMS never reach the engine.",
+      "expect": [
+        "commands_reach_the_engine_and_its_events_reach_lms"
+      ]
+    },
+    {
+      "id": "name-not-passed-on",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                    self.link.name.send_replace(name);\n",
+      "new": "                    let _ = name;\n",
+      "why": "A player name set from LMS is lost.",
+      "expect": [
+        "a_name_set_by_lms_is_passed_on"
+      ]
+    },
+    {
+      "id": "offline-ignores-engine-exit",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                    None => return false,",
+      "new": "                    None => std::future::pending().await,",
+      "why": "The link keeps waiting between two attempts after the engine is gone.",
+      "expect": [
+        "the_link_ends_when_the_engine_goes_away_while_offline"
+      ]
+    },
+    {
+      "id": "headers-limit-not-enforced",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "        if have == MAX_HEADER {",
+      "new": "        if have > MAX_HEADER {",
+      "why": "The limit is not checked before the read, so a header block at the limit that does not end is read with an empty buffer.",
+      "expect": [
+        "one_byte_over_the_limit_is_refused"
+      ]
+    },
+    {
+      "id": "header-end-across-two-reads-missed",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "let from = have.saturating_sub(3);",
+      "new": "let from = have;",
+      "why": "A header terminator split between two reads is not seen: the stream fails or reads without bound.",
+      "expect": [
+        "headers_split_across_reads_are_found"
+      ]
+    },
+    {
+      "id": "body-start-shifted",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "let end = from + i + 4;",
+      "new": "let end = from + i + 3;",
+      "why": "The last byte of the header block is taken for the first body byte.",
+      "expect": [
+        "headers_split_across_reads_are_found",
+        "resp_carries_the_headers_and_the_body_follows"
+      ]
+    },
+    {
+      "id": "headers-not-reported",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "StreamEvent::Headers(headers)",
+      "new": "StreamEvent::Headers(Vec::new())",
+      "why": "RESP carries no headers.",
+      "expect": [
+        "resp_carries_the_headers_and_the_body_follows"
+      ]
+    },
+    {
+      "id": "unreachable-reported-as-reset",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "error = %e, \"stream connection failed\");\n            return Dsco::Unreachable;",
+      "new": "error = %e, \"stream connection failed\");\n            return Dsco::LocalReset;",
+      "why": "A refused connection is reported with the wrong DSCO reason.",
+      "expect": [
+        "an_unreachable_server_is_reported"
+      ]
+    },
+    {
+      "id": "server-end-reported-as-reset",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "Ok(0) => return Dsco::Ok,",
+      "new": "Ok(0) => return Dsco::RemoteReset,",
+      "why": "A stream that the server closed normally is reported as a reset.",
+      "expect": [
+        "a_stream_closed_by_the_server_reports_dsco_ok"
+      ]
+    },
+    {
+      "id": "read-cap-ignores-room",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "let want = room.min(buf.len());",
+      "new": "let want = buf.len();",
+      "why": "The socket is read for more than the ring can take: bytes are lost or memory is not bounded by the ring.",
+      "expect": [
+        "a_full_ring_stops_reading_until_it_drains"
+      ]
+    },
+    {
+      "id": "full-ring-not-waited-for",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "        if room > 0 {",
+      "new": "        if true {",
+      "why": "A full ring does not stop the reads.",
+      "expect": [
+        "a_full_ring_stops_reading_until_it_drains"
+      ]
+    },
+    {
+      "id": "full-ring-never-rechecked",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "        time::sleep(FULL_RECHECK).await;",
+      "new": "        std::future::pending::<()>().await;",
+      "why": "Reading does not resume after the ring drained.",
+      "expect": [
+        "a_full_ring_stops_reading_until_it_drains"
+      ]
+    },
+    {
+      "id": "abandoned-ring-not-noticed",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "        if ring.is_abandoned() {",
+      "new": "        if false {",
+      "why": "A stream whose ring the engine dropped keeps reading until the server closes.",
+      "expect": [
+        "a_dropped_ring_ends_the_stream"
+      ]
+    },
+    {
+      "id": "body-bytes-not-counted",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "                status.bytes_received.fetch_add(n as u64, Relaxed);\n",
+      "new": "",
+      "why": "The bytes read after the headers are not counted: the buffer fullness reported to LMS is wrong.",
+      "expect": [
+        "a_stream_closed_by_the_server_reports_dsco_ok"
+      ]
+    },
+    {
+      "id": "header-body-bytes-not-counted",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "    status.bytes_received.fetch_add(body.len() as u64, Relaxed);\n",
+      "new": "",
+      "why": "Body bytes that arrived with the headers are not counted.",
+      "expect": [
+        "resp_carries_the_headers_and_the_body_follows"
+      ]
+    },
+    {
+      "id": "request-not-sent",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "sock.write_all(&req.request)",
+      "new": "sock.write_all(b\"\")",
+      "why": "The HTTP request of strm is not sent.",
+      "expect": [
+        "resp_carries_the_headers_and_the_body_follows"
+      ]
+    }
+  ]
+}

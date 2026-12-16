@@ -202,7 +202,11 @@ async fn a_stream_the_engine_cannot_take_is_reported_to_lms() {
         &strm(b's', http.port(), Ipv4Addr::UNSPECIFIED, &get),
     )
     .await;
-    assert_eq!(conn.expect(b"DSCO").await, [Dsco::LocalReset as u8]);
+    // Real time on purpose: a missing report must fail here, not at the guard.
+    let dsco = time::timeout(Duration::from_secs(20), conn.expect(b"DSCO"))
+        .await
+        .expect("the refused stream was not reported");
+    assert_eq!(dsco, [Dsco::LocalReset as u8]);
     assert!(
         p.engine
             .try_iter()

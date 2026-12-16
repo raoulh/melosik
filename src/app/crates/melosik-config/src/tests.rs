@@ -284,7 +284,7 @@ fn values_out_of_range_are_refused() {
         ),
         ("[rtc]\ndevice = \"rtc0\"", "rtc.device"),
         ("[log]\nmetrics_interval_s = 0", "log.metrics_interval_s"),
-        ("[system]\nwatchdog_s = 0", "system.watchdog_s"),
+        ("[system]\nwatchdog_s = 2", "system.watchdog_s"),
         ("[display]\nrotation = 45", "display.rotation"),
         ("[display]\nsize = \"720\"", "display.size"),
         ("[display]\nsize = \"0x720\"", "display.size"),
@@ -905,4 +905,19 @@ fn the_environment_is_read_once() {
         PathBuf::from("/etc/melosik/melosik.toml")
     );
     assert_eq!(Env::from_process().system_config, env.system_config);
+}
+
+#[test]
+fn the_floors_themselves_are_accepted() {
+    let c = ok("version = 1\n[audio]\nstream_buffer_kb = 64\n[system]\nwatchdog_s = 3\n");
+    assert_eq!(c.audio.stream_buffer_kb, 64);
+    assert_eq!(c.system.watchdog_s, 3);
+    assert_eq!(
+        fail("version = 1\n[audio]\nstream_buffer_kb = 63\n").problem,
+        "63 must be at least 64"
+    );
+    assert_eq!(
+        fail("version = 1\n[system]\nwatchdog_s = 2\n").problem,
+        "2 must be at least 3"
+    );
 }

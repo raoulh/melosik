@@ -22,6 +22,9 @@ struct Player {
 
 impl Player {
     fn start(fault: Option<&str>) -> Self {
+        // A fault must trip the smallest allowed limit; a healthy run gets ten missed beats
+        // of margin so that a loaded CI machine cannot trip it.
+        let watchdog_s = if fault.is_some() { 3 } else { 10 };
         let dir = tempfile::tempdir().unwrap();
         // A port nobody listens on: every connection attempt is refused at once.
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -33,7 +36,7 @@ impl Player {
         let text = format!(
             "version = 1\n[server]\nhost = \"127.0.0.1\"\nslimproto_port = {port}\n\
              [audio]\noutput = \"null\"\n[paths]\ndata_dir = {:?}\ncache_dir = {:?}\n\
-             [system]\nwatchdog_s = 1\n[log]\nlevel = \"info\"\n",
+             [system]\nwatchdog_s = {watchdog_s}\n[log]\nlevel = \"info\"\n",
             dir.path().join("data"),
             dir.path().join("cache"),
         );

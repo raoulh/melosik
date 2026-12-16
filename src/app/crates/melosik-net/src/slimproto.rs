@@ -11,7 +11,7 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{SyncSender, TrySendError};
@@ -48,6 +48,13 @@ const READ_CHUNK: usize = 4096;
 /// the connection loop): no server can make the player reconnect in a tight loop.
 const MIN_GAP: Duration = Duration::from_millis(100);
 
+/// A blocking name lookup, run on the blocking pool.
+pub type Resolver = fn(&str, u16) -> io::Result<Vec<SocketAddr>>;
+
+fn system_resolver(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    Ok((host, port).to_socket_addrs()?.collect())
+}
+
 #[derive(Clone, Debug)]
 pub struct SlimprotoConfig {
     /// Server name or address; `None` searches the network.
@@ -61,6 +68,7 @@ pub struct SlimprotoConfig {
     pub write_timeout: Duration,
     pub stream_ring_bytes: usize,
     pub backoff: Backoff,
+    pub resolver: Resolver,
 }
 
 impl SlimprotoConfig {
@@ -75,6 +83,7 @@ impl SlimprotoConfig {
             write_timeout: CONNECT_TIMEOUT,
             stream_ring_bytes,
             backoff: Backoff::default(),
+            resolver: system_resolver,
         }
     }
 }
@@ -100,6 +109,7 @@ pub async fn run_slimproto(cfg: SlimprotoConfig, session: Session, link: PlayerL
         plan,
         stream: None,
         frame: Vec::new(),
+        lookup: None,
     };
     runner.run().await;
 }
@@ -243,6 +253,10 @@ struct Runner {
     stream: Option<ActiveStream>,
     /// Reused for every frame sent.
     frame: Vec<u8>,
+    /// A lookup past its timeout: getaddrinfo cannot be cancelled and holds its pool thread
+    /// until the resolver gives up, so the next attempt waits on it instead of starting
+    /// another one that would take a second thread from the file writes.
+    lookup: Option<JoinHandle<io::Result<Vec<SocketAddr>>>>,
 }
 
 impl Runner {
@@ -280,27 +294,38 @@ impl Runner {
         }
     }
 
-    async fn resolve(&self) -> Option<Ipv4Addr> {
-        let host = self.cfg.host.as_deref()?;
-        let found = time::timeout(
-            self.cfg.connect_timeout,
-            tokio::net::lookup_host((host, self.cfg.port)),
-        )
-        .await;
-        let ip = match found {
-            Ok(Ok(mut addrs)) => addrs.find_map(|a| match a.ip() {
-                IpAddr::V4(v4) => Some(v4),
-                IpAddr::V6(_) => None,
-            }),
-            Ok(Err(e)) => {
+    async fn resolve(&mut self) -> Option<Ipv4Addr> {
+        let host = self.cfg.host.clone()?;
+        if let Ok(ip) = host.parse() {
+            return Some(ip);
+        }
+        let mut task = match self.lookup.take() {
+            Some(running) => running,
+            None => {
+                let (resolver, name, port) = (self.cfg.resolver, host.clone(), self.cfg.port);
+                tokio::task::spawn_blocking(move || resolver(&name, port))
+            }
+        };
+        let addrs = match time::timeout(self.cfg.connect_timeout, &mut task).await {
+            Ok(Ok(Ok(addrs))) => addrs,
+            Ok(Ok(Err(e))) => {
                 tracing::warn!(host, error = %e, "LMS server name not resolved");
                 return None;
             }
+            Ok(Err(e)) => {
+                tracing::warn!(host, error = %e, "LMS server lookup failed");
+                return None;
+            }
             Err(_) => {
+                self.lookup = Some(task);
                 tracing::warn!(host, "resolution of the LMS host timed out");
                 return None;
             }
         };
+        let ip = addrs.iter().find_map(|a| match a.ip() {
+            IpAddr::V4(v4) => Some(v4),
+            IpAddr::V6(_) => None,
+        });
         if ip.is_none() {
             tracing::warn!(host, "no IPv4 address for the LMS server");
         }

@@ -275,10 +275,7 @@
       "new": "if v > min {",
       "why": "The minimum stream buffer itself is refused.",
       "expect": [
-        "buffers_keep_empty_fields_at_their_default",
-        "a_command_line_option_always_wins_over_the_file",
-        "sysfs_devices_open_on_a_simulated_tree",
-        "the_current_sign_setting_decides_what_a_negative_current_means"
+        "the_floors_themselves_are_accepted"
       ]
     },
     {
@@ -320,6 +317,47 @@
       "why": "Events lost on a full queue are not counted.",
       "expect": [
         "a_full_event_queue_never_blocks_the_engine"
+      ]
+    },
+    {
+      "id": "lookup-doubled-while-one-hangs",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "self.lookup = Some(task);",
+      "new": "drop(task);",
+      "why": "A lookup past its timeout is forgotten: each reconnect attempt starts another one and the hung lookups take the pool threads of the file writes.",
+      "expect": [
+        "a_hung_lookup_is_never_doubled_and_leaves_a_pool_thread_free"
+      ]
+    },
+    {
+      "id": "rt-cpu-limit-not-set",
+      "file": "src/app/crates/melosik/src/player.rs",
+      "old": "if let Err(e) = melosik_linux::system::limit_realtime_cpu(RT_CPU_SOFT, RT_CPU_HARD) {",
+      "new": "if let Err(e) = Ok::<(), io::Error>(()) {",
+      "why": "The audio thread runs without RLIMIT_RTTIME: a spinning SCHED_FIFO thread starves the single core forever.",
+      "expect": [
+        "the_engine_beats_and_stops_when_its_commands_close"
+      ]
+    },
+    {
+      "id": "rt-cpu-hard-limit-raised",
+      "file": "src/app/crates/melosik-linux/src/system.rs",
+      "old": "Some(now) => now.min(micros(hard)),",
+      "new": "Some(_) => micros(hard),",
+      "why": "A hard limit already lower is raised: refused without CAP_SYS_RESOURCE, so no limit is set at all.",
+      "expect": [
+        "the_real_time_cpu_limit_is_set_below_its_hard_limit"
+      ]
+    },
+    {
+      "id": "watchdog-floor-lowered",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "pub const MIN_WATCHDOG_S: u32 = 3;",
+      "new": "pub const MIN_WATCHDOG_S: u32 = 2;",
+      "why": "A watchdog_s under three missed beats is accepted: one busy second stops the app.",
+      "expect": [
+        "the_floors_themselves_are_accepted",
+        "values_out_of_range_are_refused"
       ]
     }
   ]

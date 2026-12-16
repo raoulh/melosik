@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 pub const EXIT_STALLED: u8 = 70;
 
 /// How often the counters are read, and how often the io and UI beats are bumped.
-pub const PERIOD: Duration = Duration::from_millis(500);
+pub const PERIOD: Duration = Duration::from_secs(1);
 
 struct Beat {
     name: &'static str,
@@ -133,7 +133,7 @@ mod tests {
         let (name, log) = logged(|| {
             supervise(wd, || {
                 ticks += 1;
-                t0 + PERIOD * ticks
+                t0 + Duration::from_millis(500) * ticks
             })
         });
         assert_eq!(name, "ui");

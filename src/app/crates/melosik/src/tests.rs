@@ -621,7 +621,13 @@ mod running {
             tasks.spawn(async {});
             tasks.spawn(async { panic!("io bug") });
         }
-        let (panicked, log) = logged(|| rt.block_on(serve(Hardware::default(), tasks)));
+        let (panicked, log) = logged(|| {
+            rt.block_on(async {
+                tokio::time::timeout(Duration::from_secs(10), serve(Hardware::default(), tasks))
+                    .await
+                    .unwrap_or_else(|_| panic!("a panicked task did not end serve"))
+            })
+        });
         assert!(panicked.0.contains("panicked"), "{panicked:?}");
         assert!(
             log.contains("ERROR") && log.contains("exiting with 70"),
@@ -640,7 +646,7 @@ mod running {
 
     /// Two sensor reads hung in their driver and a hung name lookup: does a file write still
     /// get a blocking thread within `wait`?
-    fn write_through_hung_drivers(pool: usize, wait: Option<Duration>) -> bool {
+    fn write_through_hung_drivers(pool: usize, wait: Duration) -> bool {
         let rt = io_runtime(pool).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let (release, hung) = std::sync::mpsc::channel::<()>();
@@ -661,10 +667,7 @@ mod running {
                 ..identity::Stored::default()
             };
             let write = tokio::task::spawn_blocking(move || identity::save(&path, &stored));
-            let wrote = match wait {
-                Some(wait) => tokio::time::timeout(wait, write).await.is_ok(),
-                None => write.await.unwrap().is_ok(),
-            };
+            let wrote = matches!(tokio::time::timeout(wait, write).await, Ok(Ok(Ok(()))));
             for tx in [light_tx, gauge_tx, release] {
                 tx.send(()).unwrap();
             }
@@ -677,11 +680,11 @@ mod running {
     #[test]
     fn a_hung_sensor_driver_does_not_hold_the_file_writes() {
         let pool = blocking_threads(&config(SENSORS));
-        assert!(write_through_hung_drivers(pool, None));
+        assert!(write_through_hung_drivers(pool, Duration::from_secs(10)));
         // Without the thread kept for writes, the same write waits behind the hung reads.
         assert!(!write_through_hung_drivers(
             pool - 1,
-            Some(Duration::from_millis(100))
+            Duration::from_millis(100)
         ));
     }
 }

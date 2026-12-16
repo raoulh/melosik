@@ -76,9 +76,9 @@ fn format_version(version: &str, commit: Option<&str>) -> String {
     }
 }
 
-/// Threads of the io runtime's blocking pool: one per sensor read in flight, one for the
-/// server name lookup and one for file writes, so that a driver hung in a read never delays
-/// the save of the player name.
+/// Threads of the io runtime's blocking pool, which is shared: each sensor and the server name
+/// lookup keep at most one call in flight, so with one thread per sensor plus two, a hung
+/// driver and a hung lookup together still leave a thread for the save of the player name.
 pub fn blocking_threads(config: &Config) -> usize {
     let sensors = [
         config.light_sensor.is_some(),

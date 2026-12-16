@@ -353,3 +353,89 @@ async fn an_unknown_host_does_not_end_the_link() {
     assert!(!p.task.is_finished());
     p.task.abort();
 }
+
+static GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static LOOKUPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn hung_resolver(_: &str, _: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    LOOKUPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    drop(GATE.lock());
+    Err(std::io::Error::other("resolver gave up"))
+}
+
+#[test]
+fn a_hung_lookup_is_never_doubled_and_leaves_a_pool_thread_free() {
+    let gate = GATE.lock().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(2)
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let mut cfg = config(Some("lms.invalid"), 3483);
+        cfg.connect_timeout = Duration::from_millis(20);
+        cfg.backoff = Backoff::new(Duration::from_millis(10), Duration::from_millis(20));
+        cfg.resolver = hung_resolver;
+        let p = start(cfg);
+        // Each attempt is a 20 ms timeout plus at least 100 ms of gap: several attempts.
+        time::sleep(Duration::from_millis(600)).await;
+        let save = within(tokio::task::spawn_blocking(|| 7)).await.unwrap();
+        assert_eq!(save, 7, "a file write still gets a pool thread");
+        assert_eq!(LOOKUPS.load(std::sync::atomic::Ordering::SeqCst), 1);
+        p.task.abort();
+    });
+    drop(gate);
+}
+
+fn v6_only(_: &str, port: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    Ok(vec![std::net::SocketAddr::from((
+        std::net::Ipv6Addr::LOCALHOST,
+        port,
+    ))])
+}
+
+fn unknown_name(_: &str, _: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "no such host",
+    ))
+}
+
+fn panicking_resolver(_: &str, _: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    panic!("resolver bug")
+}
+
+fn named_localhost(_: &str, port: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    Ok(vec![
+        std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port)),
+        std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+    ])
+}
+
+#[tokio::test]
+async fn a_name_is_resolved_to_its_first_ipv4_address() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let mut cfg = config(Some("lms.example"), port(&lms));
+    cfg.resolver = named_localhost;
+    let p = start(cfg);
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    p.task.abort();
+}
+
+#[tokio::test]
+async fn a_lookup_that_fails_finds_no_ipv4_or_panics_is_retried() {
+    for resolver in [
+        v6_only as melosik_net::Resolver,
+        unknown_name,
+        panicking_resolver,
+    ] {
+        let mut cfg = config(Some("lms.example"), 3483);
+        cfg.backoff = Backoff::new(Duration::from_millis(10), Duration::from_millis(20));
+        cfg.resolver = resolver;
+        let p = start(cfg);
+        time::sleep(Duration::from_millis(300)).await;
+        assert!(!p.task.is_finished(), "the player keeps trying");
+        p.task.abort();
+    }
+}

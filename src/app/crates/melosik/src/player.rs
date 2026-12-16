@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use melosik_config::{Audio, Config};
 use melosik_core::{PlayerEvent, PlayerIdentity};
@@ -25,6 +25,12 @@ pub const COMMANDS: usize = 32;
 /// Engine events waiting for the io thread; past this the engine drops and counts them.
 pub const EVENTS: usize = 64;
 
+/// CPU time the real-time audio thread may take without blocking: it waits in ALSA at every
+/// period, so half a second without a wait only happens in a loop.
+pub const RT_CPU_SOFT: Duration = Duration::from_millis(500);
+/// Past the soft limit `SIGXCPU` ends the process; `SIGKILL` here if that signal is caught.
+pub const RT_CPU_HARD: Duration = Duration::from_secs(1);
+
 /// Name of the environment variable that injects a fault, for the supervision tests.
 pub const FAULT_VAR: &str = "MELOSIK_FAULT";
 
@@ -36,17 +42,28 @@ pub enum Fault {
     None,
     /// The audio thread parks instead of running the engine.
     StallAudio,
+    /// The audio thread spins on the CPU and keeps beating: only the real-time CPU limit
+    /// stops it.
+    SpinAudio,
     /// An io task panics.
     PanicIo,
 }
 
 impl Fault {
+    /// Warns on any value: a fault left in a service environment must show in the logs.
     pub fn parse(value: Option<&str>) -> Self {
-        match value {
+        let fault = match value {
+            None => return Self::None,
             Some("stall-audio") => Self::StallAudio,
             Some("panic-io") => Self::PanicIo,
-            _ => Self::None,
-        }
+            Some("spin-audio") => Self::SpinAudio,
+            Some(other) => {
+                tracing::warn!("{FAULT_VAR}={other:?} is not a known fault; ignored");
+                return Self::None;
+            }
+        };
+        tracing::warn!("{FAULT_VAR}: test fault {fault:?} injected");
+        fault
     }
 }
 
@@ -67,16 +84,25 @@ pub fn start_engine(out: Output, audio: &Audio, fault: Fault) -> io::Result<Engi
         ..EngineConfig::default()
     };
     let priority = audio.realtime_priority;
+    let beats = status.clone();
     let engine = Engine::new(out, cfg, status.clone(), events_tx);
     std::thread::Builder::new()
         .name("melosik-audio".into())
         .spawn(move || {
+            if let Err(e) = melosik_linux::system::limit_realtime_cpu(RT_CPU_SOFT, RT_CPU_HARD) {
+                tracing::warn!("audio thread: real-time CPU limit not set: {e}");
+            }
             if let Some(priority) = priority {
                 realtime(priority, melosik_linux::system::set_realtime);
             }
             if fault == Fault::StallAudio {
                 loop {
                     std::thread::park();
+                }
+            }
+            if fault == Fault::SpinAudio {
+                loop {
+                    beats.beats.fetch_add(1, Relaxed);
                 }
             }
             engine.run(&rx);
@@ -187,10 +213,23 @@ mod tests {
 
     #[test]
     fn faults_are_named_by_the_environment() {
-        assert_eq!(Fault::parse(None), Fault::None);
+        let (fault, log) = logged(|| Fault::parse(None));
+        assert_eq!(fault, Fault::None);
+        assert!(log.is_empty(), "{log}");
         assert_eq!(Fault::parse(Some("stall-audio")), Fault::StallAudio);
         assert_eq!(Fault::parse(Some("panic-io")), Fault::PanicIo);
-        assert_eq!(Fault::parse(Some("other")), Fault::None);
+        let (fault, log) = logged(|| Fault::parse(Some("spin-audio")));
+        assert_eq!(fault, Fault::SpinAudio);
+        assert!(
+            log.contains("WARN") && log.contains("SpinAudio injected"),
+            "{log}"
+        );
+        let (fault, log) = logged(|| Fault::parse(Some("other")));
+        assert_eq!(fault, Fault::None);
+        assert!(
+            log.contains("WARN") && log.contains("\"other\" is not a known fault"),
+            "{log}"
+        );
     }
 
     #[test]
@@ -212,9 +251,17 @@ mod tests {
         let link = start_engine(out, &audio, Fault::None).unwrap();
         let first = link.status.beats.load(Relaxed);
         // Each idle step waits at most 500 ms: the counter moves without any command.
+        let deadline = Instant::now() + Duration::from_secs(10);
         while link.status.beats.load(Relaxed) < first + 2 {
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline, "the engine does not beat");
+            std::thread::sleep(Duration::from_millis(10));
         }
+        // Set even without a real-time priority: the CI has none, and a later rights change
+        // must not leave a real-time thread without the limit.
+        assert_eq!(
+            melosik_linux::system::realtime_cpu_limit(),
+            Some(RT_CPU_SOFT)
+        );
         let EngineLink {
             commands,
             mut events,
@@ -222,7 +269,13 @@ mod tests {
         } = link;
         drop(commands);
         // The engine ends, drops its events, and the forwarding thread closes the channel.
-        assert_eq!(events.blocking_recv(), None);
+        let closed = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(async { tokio::time::timeout(Duration::from_secs(10), events.recv()).await })
+            .unwrap_or_else(|_| panic!("the engine did not stop"));
+        assert!(closed.is_none());
     }
 
     #[test]
@@ -267,7 +320,11 @@ mod tests {
             milestones.clone(),
             Instant::now(),
         );
-        let (mut sock, _) = lms.accept().await.unwrap();
+        let bound = Duration::from_secs(10);
+        let (mut sock, _) = tokio::time::timeout(bound, lms.accept())
+            .await
+            .unwrap_or_else(|_| panic!("no connection from the player"))
+            .unwrap();
         let mut head = [0; 4];
         sock.read_exact(&mut head).await.unwrap();
         assert_eq!(&head, b"HELO");
@@ -276,7 +333,9 @@ mod tests {
         let mut frame = u16::try_from(vers.len()).unwrap().to_be_bytes().to_vec();
         frame.extend_from_slice(vers);
         sock.write_all(&frame).await.unwrap();
+        let deadline = Instant::now() + bound;
         while !milestones.reached(LMS_CONNECTED) || beats.load(Relaxed) == 0 {
+            assert!(Instant::now() < deadline, "LMS connected never reached");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         tasks.abort_all();

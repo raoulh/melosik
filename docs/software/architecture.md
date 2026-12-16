@@ -400,13 +400,14 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, cache | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
-| watchdog | wakes every 500 ms and checks the heartbeat of the others (audio, io, and UI when a screen is shown) | normal |
+| watchdog | wakes every second and checks the heartbeat of the others (audio, io, and UI when a screen is shown) | normal |
 
-- The tokio blocking pool runs file reads and writes and sysfs reads (`spawn_blocking`). It
-  has one thread per configured sensor (`[light_sensor]`, `[battery]`, `[rtc]`) plus two, one
-  for the server name lookup and one for file writes: a driver hung in a read holds only its
-  own thread, so the save of a name set by LMS still goes through. No long-lived loop runs in
-  it.
+- The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookup
+  (`spawn_blocking`). It is shared, with one thread per configured sensor (`[light_sensor]`,
+  `[battery]`, `[rtc]`) plus two. Each sensor and the name lookup keep at most one call in
+  flight: a lookup past its timeout is awaited again by the next attempt instead of being
+  doubled. So a driver hung in a read and a hung lookup together still leave a thread, and
+  the save of a name set by LMS goes through. No long-lived loop runs in it.
 - Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io
   runs on a `melosik-io` thread and the main thread runs the Slint loop.
 - Audio events go through a dedicated `audio-events` thread rather than a `spawn_blocking`
@@ -452,16 +453,19 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 ### Watchdog and "app alive"
 
 - Each thread bumps its own counter even when idle: a `slint::Timer` on the UI thread and a
-  tokio `interval` on io, both every 2 s; the audio thread on each period or on its ≤ 1 s
+  tokio `interval` on io, both every second; the audio thread on each period or on its ≤ 1 s
   idle wait timeout. An idle Slint loop or runtime does not tick by itself, so without them
   the app would restart every night.
-- The watchdog checks every 500 ms that the UI, io and audio counters move. If one stops for
-  more than `system.watchdog_s` (default 10 s), it logs the thread at `ERROR` and exits with
-  code 70. An io task that panics, or the io runtime that returns, also exits with code 70.
+- The watchdog checks every second that the UI, io and audio counters move. If one stops for
+  more than `system.watchdog_s` (default 10 s, at least 3), it logs the thread at `ERROR` and
+  exits with code 70. An io task that panics, or the io runtime that returns, also exits with
+  code 70. The supervisor restarts the app, which catches up the missed alarm (option A).
+- A real-time audio thread that spins without blocking for 500 ms of CPU gets `SIGXCPU`
+  (`RLIMIT_RTTIME`, hard limit 1 s): its counter keeps moving, so the watchdog alone would
+  not see it, while it starves every other thread of the single core.
 - The audio output is built on its own thread: a missing or busy device logs a `WARN` naming
   `audio.output` and is retried every 5 s, never an exit. Until it opens, a track fails to
-  open (STMn) and the volume stays in software. The
-  supervisor restarts the app, which catches up the missed alarm (option A).
+  open (STMn) and the volume stays in software.
 - The app is "alive" for SQ-9 when, within 30 s of the start: the first frame is rendered (or
   headless), the audio output has opened, and the io runtime answers.
   It then runs `system.healthy_command` once (on the board: `rauc status mark-good`). Without

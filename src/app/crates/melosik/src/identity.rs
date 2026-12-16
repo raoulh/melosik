@@ -86,7 +86,12 @@ pub fn load(data_dir: &Path, sources: &Sources) -> (PlayerIdentity, Stored) {
     if (dirty || loaded.problem.is_some())
         && let Err(e) = save(data_dir, &stored)
     {
-        tracing::error!("{}: not saved: {e}", path.display());
+        let consequence = if dirty {
+            "; identity not persistent, LMS will see a new player at each start"
+        } else {
+            ""
+        };
+        tracing::error!("{}: not saved: {e}{consequence}", path.display());
     }
     (identity, stored)
 }
@@ -254,8 +259,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("file");
         std::fs::write(&file, "").unwrap();
-        let (id, _) = load(&file.join("data"), &sources());
+        let ((id, _), log) = crate::tests::logged(|| load(&file.join("data"), &sources()));
         assert_eq!(id.name, "host");
+        assert!(
+            log.contains("ERROR") && log.contains("LMS will see a new player"),
+            "{log}"
+        );
+        let configured = Sources {
+            config_mac: Some("02:00:00:00:00:01".into()),
+            ..sources()
+        };
+        let ((id, _), log) = crate::tests::logged(|| load(&file.join("data"), &configured));
+        assert_eq!(id.mac.to_string(), "02:00:00:00:00:01");
+        assert!(log.contains("not saved"), "{log}");
+        assert!(
+            !log.contains("new player"),
+            "the configured MAC stays: {log}"
+        );
     }
 
     #[tokio::test]

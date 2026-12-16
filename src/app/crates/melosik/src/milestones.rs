@@ -28,15 +28,23 @@ impl Milestones {
 
     /// Logs `name` the first time only: a reconnection is not a start-up.
     pub fn reach(&self, name: &'static str) {
-        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        if seen.contains(&name) {
-            return;
-        }
-        seen.push(name);
+        let ready = {
+            let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            if seen.contains(&name) {
+                return;
+            }
+            seen.push(name);
+            let ready = [AUDIO_OPEN, LMS_CONNECTED].iter().all(|m| seen.contains(m))
+                && !seen.contains(&PLAYER_READY);
+            if ready {
+                seen.push(PLAYER_READY);
+            }
+            ready
+        };
+        // Logged after the lock: a slow log writer must not hold the threads that reach a
+        // milestone.
         self.log(name);
-        let ready = [AUDIO_OPEN, LMS_CONNECTED].iter().all(|m| seen.contains(m));
-        if ready && !seen.contains(&PLAYER_READY) {
-            seen.push(PLAYER_READY);
+        if ready {
             self.log(PLAYER_READY);
         }
     }

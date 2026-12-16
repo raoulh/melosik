@@ -20,6 +20,36 @@ fn uptime_from(path: &Path) -> Option<Duration> {
     Duration::try_from_secs_f64(secs).ok()
 }
 
+/// Caps the CPU time a real-time thread may use without blocking: past `soft` it gets
+/// `SIGXCPU`, past `hard` `SIGKILL`, so a spinning `SCHED_FIFO` thread ends the process
+/// instead of starving the core. The limit is per process and only counts real-time threads.
+/// A hard limit already lower is kept: raising it needs `CAP_SYS_RESOURCE`.
+pub fn limit_realtime_cpu(soft: Duration, hard: Duration) -> io::Result<()> {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let micros = |d: Duration| u64::try_from(d.as_micros()).unwrap_or(u64::MAX);
+    let maximum = match getrlimit(Resource::Rttime).maximum {
+        Some(now) => now.min(micros(hard)),
+        None => micros(hard),
+    };
+    let current = Some(micros(soft).min(maximum));
+    setrlimit(
+        Resource::Rttime,
+        Rlimit {
+            current,
+            maximum: Some(maximum),
+        },
+    )
+    .map_err(io::Error::from)
+}
+
+/// The soft limit of [`limit_realtime_cpu`]; `None` when unlimited.
+pub fn realtime_cpu_limit() -> Option<Duration> {
+    use rustix::process::{Resource, getrlimit};
+    getrlimit(Resource::Rttime)
+        .current
+        .map(Duration::from_micros)
+}
+
 /// Moves the calling thread to `SCHED_FIFO` at `priority`. Without `CAP_SYS_NICE` or an
 /// `RLIMIT_RTPRIO` that allows it, the kernel refuses with `EPERM`.
 #[allow(unsafe_code)]
@@ -57,6 +87,21 @@ mod tests {
         assert_eq!(uptime_from(&path), None);
         assert_eq!(uptime_from(&dir.path().join("none")), None);
         assert!(uptime().is_some());
+    }
+
+    #[test]
+    fn the_real_time_cpu_limit_is_set_below_its_hard_limit() {
+        use rustix::process::{Resource, getrlimit};
+        limit_realtime_cpu(Duration::from_millis(500), Duration::from_secs(1)).unwrap();
+        assert_eq!(realtime_cpu_limit(), Some(Duration::from_millis(500)));
+        assert_eq!(getrlimit(Resource::Rttime).maximum, Some(1_000_000));
+        // A soft limit above the hard one is brought down to it; the hard limit never rises.
+        limit_realtime_cpu(Duration::from_secs(5), Duration::from_secs(2)).unwrap();
+        let set = getrlimit(Resource::Rttime);
+        assert_eq!(
+            (set.current, set.maximum),
+            (Some(1_000_000), Some(1_000_000))
+        );
     }
 
     #[test]

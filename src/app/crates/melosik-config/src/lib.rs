@@ -293,7 +293,7 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         must_be_absolute(&r.device).map_err(|e| err("rtc.device", e))?;
     }
     at_least(raw.log.metrics_interval_s, 1).map_err(|e| err("log.metrics_interval_s", e))?;
-    at_least(raw.system.watchdog_s, 1).map_err(|e| err("system.watchdog_s", e))?;
+    at_least(raw.system.watchdog_s, MIN_WATCHDOG_S).map_err(|e| err("system.watchdog_s", e))?;
     let display = raw.display.map(|d| display(d, &err)).transpose()?;
     let inputs = inputs::resolve(raw.inputs, &file)?;
     if display.is_none() {
@@ -502,6 +502,8 @@ fn in_range(v: u32, min: u32, max: u32) -> Result<(), String> {
 /// A smaller stream buffer underruns: a full ring must outlast the stream's 100 ms
 /// recheck, and 8 KiB of FLAC hold only about 80 ms. 64 KiB hold over 200 ms at 24/96.
 pub const MIN_STREAM_BUFFER_KB: u32 = 64;
+/// The beats tick once a second: below three missed beats, a busy second would stop the app.
+pub const MIN_WATCHDOG_S: u32 = 3;
 
 pub(crate) fn at_least(v: u32, min: u32) -> Result<(), String> {
     if v >= min {

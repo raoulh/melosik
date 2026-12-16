@@ -105,7 +105,7 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 | `rates` | list of int | probed | sample rates the output accepts; a stream at another rate is refused by `open`; absent: the rate ALSA applies |
 | `mixer` | string | absent | ALSA simple control for the volume, `name` or `name,index`, on the card of `output`; absent: software volume. A missing control is logged once per track opening and the volume falls back to software |
 | `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority; refused (no right): a warning, normal priority |
-| `close_idle_s` | int | absent | close the output after this idle time; absent: keep it open |
+| `close_idle_s` | int | absent | close the output after this idle time; absent: keep it open. Not applied yet: the output stays open |
 
 ### `[alarm]`
 
@@ -207,8 +207,8 @@ Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary enco
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `healthy_command` | list of string | absent | command run once when the app is alive (board: `["rauc", "status", "mark-good"]`) |
-| `watchdog_s` | int | 10 | internal watchdog: a thread (audio, io, UI) stuck longer stops the app with code 70 |
+| `healthy_command` | list of string | absent | command run once when the app is alive (board: `["rauc", "status", "mark-good"]`). Not run yet |
+| `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
 
 ## Command-line options
 
@@ -226,7 +226,7 @@ long only.
 | `-r <rates>` | `audio.rates` | list or range, same as squeezelite; the `:<delay>` part is refused |
 | `-p <priority>` | `audio.realtime_priority` | same as squeezelite |
 | `-V <control>` | `audio.mixer` | same as squeezelite |
-| `-C <timeout>` | `audio.close_idle_s` | same as squeezelite |
+| `-C <timeout>` | `audio.close_idle_s` | same as squeezelite; not applied yet |
 | `-l` | — | lists the ALSA outputs and exits |
 | `--config <file>` | — | no short form: `-c` means codecs in squeezelite |
 | `--data-dir <dir>`, `--cache-dir <dir>` | `paths.data_dir`, `paths.cache_dir` | |

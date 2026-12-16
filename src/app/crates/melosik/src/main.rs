@@ -219,8 +219,8 @@ fn show(
     beat.start(slint::TimerMode::Repeated, watchdog::PERIOD, move || {
         beats.fetch_add(1, Relaxed);
     });
-    // Fires on the first turn of the event loop, right after the first frame is drawn; close
-    // enough for a start-up figure, not a vsync timestamp.
+    // Fires on the first turn of the event loop, assumed to follow the first frame; not yet
+    // checked on the board. A start-up figure, not a vsync timestamp.
     let shown = milestones.clone();
     slint::Timer::single_shot(Duration::ZERO, move || shown.reach(milestones::FIRST_FRAME));
     window.run()

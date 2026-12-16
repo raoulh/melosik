@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use melosik::{Hardware, serve};
+use melosik::{Hardware, Panicked, serve};
 use tokio::task::JoinSet;
 
 // The virtual clock jumps only once every task is idle, so the timeout fires exactly when
@@ -9,6 +9,12 @@ async fn stays_pending(tasks: JoinSet<()>) -> bool {
     tokio::time::timeout(Duration::from_secs(3600), serve(Hardware::default(), tasks))
         .await
         .is_err()
+}
+
+async fn ends(tasks: JoinSet<()>) -> Panicked {
+    tokio::time::timeout(Duration::from_secs(3600), serve(Hardware::default(), tasks))
+        .await
+        .unwrap_or_else(|_| panic!("serve is still running with every task idle"))
 }
 
 #[tokio::test(start_paused = true)]
@@ -29,7 +35,7 @@ async fn tasks_that_end_normally_do_not_end_serve() {
 async fn a_panicking_task_is_reported_by_serve() {
     let mut tasks = JoinSet::new();
     tasks.spawn(async { panic!("io bug") });
-    let panicked = serve(Hardware::default(), tasks).await;
+    let panicked = ends(tasks).await;
     assert!(panicked.0.contains("panicked"), "{panicked:?}");
 }
 
@@ -41,6 +47,6 @@ async fn a_panic_after_quiet_tasks_still_ends_serve() {
         tokio::time::sleep(Duration::from_secs(30)).await;
         panic!("late io bug");
     });
-    let panicked = serve(Hardware::default(), tasks).await;
+    let panicked = ends(tasks).await;
     assert!(panicked.0.contains("late io bug"), "{panicked:?}");
 }

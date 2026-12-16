@@ -221,3 +221,21 @@ fn a_realtime_priority_is_applied_or_refused_without_ending_the_player() {
     player.wait_for(1, |l| l.contains("LMS connection failed"));
     assert!(player.is_alive(), "{}", player.log);
 }
+
+#[test]
+fn without_any_name_the_player_takes_the_kernel_host_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+    assert_eq!(launch(&dir, &[], NULL).1, host.trim());
+}
+
+#[test]
+fn a_configured_mac_is_announced_and_never_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = format!("[player]\nmac = \"02:11:22:33:44:55\"\n{NULL}");
+    assert_eq!(launch(&dir, &[], &config).0, "02:11:22:33:44:55");
+    let stored = std::fs::read_to_string(dir.path().join("data/identity.toml")).unwrap_or_default();
+    assert!(!stored.contains("mac"), "{stored}");
+    // Dropping the option draws a MAC: the configured one was never kept.
+    assert_ne!(launch(&dir, &[], NULL).0, "02:11:22:33:44:55");
+}

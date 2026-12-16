@@ -8,4 +8,6 @@ pub mod transport;
 pub use cometd::{LmsState, run_cometd};
 pub use cover::{CoverError, fetch_cover};
 pub use discovery::discover;
+pub use slimproto::{PlayerLink, SlimprotoConfig, run_slimproto};
+pub use stream::{StreamRequest, run_stream};
 pub use transport::HyperTransport;

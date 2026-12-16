@@ -10,7 +10,9 @@ publish.workspace = true
 [dependencies]
 melosik-core.workspace = true
 melosik-lms.workspace = true
-tokio = { workspace = true, features = ["rt", "net", "time", "sync", "fs", "io-util"] }
+melosik-player.workspace = true
+melosik-slimproto.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "time", "sync", "fs", "io-util", "macros"] }
 hyper = { workspace = true, features = ["client", "http1"] }
 hyper-util = { workspace = true, features = ["tokio"] }
 http-body-util.workspace = true

@@ -298,3 +298,5 @@ fn small_client_messages() {
     assert_eq!(split_client(&mut partial), None);
     assert_eq!(split_client(&mut b"STA".to_vec()), None);
 }
+
+mod adversarial;

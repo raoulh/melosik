@@ -1,0 +1,379 @@
+{
+  "task": "SQ-20",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "starve-not-reported",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if !self.starved {",
+      "new": "if false {",
+      "why": "A starved queue is never reported: no event, no underrun count.",
+      "expect": [
+        "stalled_stream_reports_an_underrun_then_recovers",
+        "inv_flush_during_starvation_resets_the_starvation_state"
+      ]
+    },
+    {
+      "id": "starve-reported-every-step",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if !self.starved {",
+      "new": "if true {",
+      "why": "Starvation is reported on every step instead of once per episode.",
+      "expect": [
+        "stalled_stream_reports_an_underrun_then_recovers",
+        "inv_an_underfilled_ring_is_never_read_by_the_audio_thread"
+      ]
+    },
+    {
+      "id": "starve-uncounted",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.status.underruns.fetch_add(1, Relaxed);",
+      "new": "",
+      "why": "The underrun counter no longer moves when the stream starves.",
+      "expect": [
+        "stalled_stream_reports_an_underrun_then_recovers",
+        "inv_flush_during_starvation_resets_the_starvation_state",
+        "inv_an_underfilled_ring_is_never_read_by_the_audio_thread"
+      ]
+    },
+    {
+      "id": "starve-no-refill-wait",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let refilled = self.queue.len() >= self.cap_samples() / 4;",
+      "new": "let refilled = true;",
+      "why": "Playback resumes on the first decoded chunk after a starvation, which stutters.",
+      "expect": [
+        "starved_output_waits_for_a_refill_before_resuming"
+      ]
+    },
+    {
+      "id": "starve-never-recovers",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "            self.starved = false;\n        }\n        while self.boundaries",
+      "new": "        }\n        while self.boundaries",
+      "why": "The starved flag is never cleared: the output stays gated and a second starvation is never reported.",
+      "expect": [
+        "stalled_stream_reports_an_underrun_then_recovers",
+        "starved_output_waits_for_a_refill_before_resuming",
+        "inv_a_second_starvation_after_a_recovery_is_reported_again"
+      ]
+    },
+    {
+      "id": "decode-gate-off",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if t.ring.available() < gate && !t.ring.ended() {",
+      "new": "if false {",
+      "why": "The decoder reads an underfilled ring and the audio thread waits on the stream.",
+      "expect": [
+        "inv_an_underfilled_ring_is_never_read_by_the_audio_thread",
+        "a_read_on_a_silent_stream_gives_up"
+      ]
+    },
+    {
+      "id": "decode-gate-ignores-end",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if t.ring.available() < gate && !t.ring.ended() {",
+      "new": "if t.ring.available() < gate {",
+      "why": "The tail of a stream shorter than the gate is never decoded: the track never ends.",
+      "expect": [
+        "next_stream_starts_at_its_boundary",
+        "inv_flush_drops_the_boundaries_of_the_queued_streams"
+      ]
+    },
+    {
+      "id": "decode-gate-zero",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "const DECODE_GATE: usize = 64 * 1024;",
+      "new": "const DECODE_GATE: usize = 0;",
+      "why": "The decode gate is zero: any byte in the ring triggers a read that can block the audio thread.",
+      "expect": [
+        "inv_an_underfilled_ring_is_never_read_by_the_audio_thread"
+      ]
+    },
+    {
+      "id": "codec-no-wait-for-payload",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "if self.buf.len() < 2 + len {",
+      "new": "if self.buf.len() < len {",
+      "why": "A frame is decoded before its last bytes arrived.",
+      "expect": [
+        "codec_result_is_the_same_whatever_the_split_point",
+        "codec_waits_for_the_last_byte_of_a_frame",
+        "incomplete_frame_waits_for_more_bytes"
+      ]
+    },
+    {
+      "id": "codec-drain-short",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "drain(..2 + len)",
+      "new": "drain(..1 + len)",
+      "why": "A consumed frame leaves one byte behind: the decoder loses step with the stream.",
+      "expect": [
+        "every_server_message_round_trips",
+        "codec_result_is_the_same_whatever_the_split_point",
+        "unknown_message_is_skipped_and_the_next_one_decoded"
+      ]
+    },
+    {
+      "id": "codec-no-length-limit",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "if len > MAX_FRAME {",
+      "new": "if false {",
+      "why": "An oversized frame is parsed instead of dropped.",
+      "expect": [
+        "oversized_frame_is_dropped_whole",
+        "codec_frame_limit_is_exact",
+        "codec_garbage_length_field_is_consumed_whole_and_the_stream_carries_on"
+      ]
+    },
+    {
+      "id": "codec-limit-off-by-one",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "if len > MAX_FRAME {",
+      "new": "if len >= MAX_FRAME {",
+      "why": "A frame of exactly the maximum size is rejected.",
+      "expect": [
+        "codec_frame_limit_is_exact"
+      ]
+    },
+    {
+      "id": "codec-strm-fixed-short",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "need(STRM_FIXED)?;",
+      "new": "need(STRM_FIXED - 1)?;",
+      "why": "A truncated strm frame is accepted and read past its end.",
+      "expect": [
+        "codec_fixed_part_is_enforced_to_the_byte_for_every_opcode",
+        "truncated_message_is_an_error_and_the_stream_carries_on"
+      ]
+    },
+    {
+      "id": "codec-audg-fixed-short",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "need(AUDG_FIXED)?;",
+      "new": "need(AUDG_FIXED - 1)?;",
+      "why": "A truncated audg frame is accepted and read past its end.",
+      "expect": [
+        "codec_fixed_part_is_enforced_to_the_byte_for_every_opcode",
+        "truncated_message_is_an_error_and_the_stream_carries_on"
+      ]
+    },
+    {
+      "id": "codec-cont-fixed-short",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "need(5)?;",
+      "new": "need(4)?;",
+      "why": "A truncated cont frame is accepted.",
+      "expect": [
+        "codec_fixed_part_is_enforced_to_the_byte_for_every_opcode"
+      ]
+    },
+    {
+      "id": "codec-header-short",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "if self.buf.len() < 2 {",
+      "new": "if self.buf.len() < 1 {",
+      "why": "The length prefix is read from a single byte.",
+      "expect": [
+        "codec_result_is_the_same_whatever_the_split_point",
+        "codec_random_bytes_never_panic_and_every_call_makes_progress"
+      ]
+    },
+    {
+      "id": "codec-client-no-wait",
+      "file": "src/app/crates/melosik-slimproto/src/lib.rs",
+      "old": "if buf.len() < 8 + len {",
+      "new": "if buf.len() < 8 {",
+      "why": "A client frame is split before its whole payload arrived.",
+      "expect": [
+        "codec_client_frame_waits_for_its_whole_payload"
+      ]
+    },
+    {
+      "id": "volume-hw-and-sw",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let g = if hw { Gain::UNITY } else { g };",
+      "new": "let g = g;",
+      "why": "The volume is applied twice when the device has a hardware mixer.",
+      "expect": [
+        "volume_is_applied_once_by_the_hardware_mixer",
+        "inv_hardware_mixer_leaves_the_samples_untouched_through_a_volume_change"
+      ]
+    },
+    {
+      "id": "volume-no-ramp-while-playing",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.state != Out::Playing {\n            self.gain = self.target;",
+      "new": "if true {\n            self.gain = self.target;",
+      "why": "The volume jumps to its target while playing.",
+      "expect": [
+        "software_volume_ramps_without_a_jump",
+        "inv_volume_decreasing_ramp_is_monotone_and_lands_on_the_target",
+        "inv_volume_retargeted_mid_ramp_continues_from_the_current_gain"
+      ]
+    },
+    {
+      "id": "volume-ramp-too-short",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "/ 1000).max(1);",
+      "new": "/ 100_000).max(1);",
+      "why": "The ramp is a hundred times shorter than configured: an audible step.",
+      "expect": [
+        "software_volume_ramps_without_a_jump",
+        "inv_volume_decreasing_ramp_is_monotone_and_lands_on_the_target"
+      ]
+    },
+    {
+      "id": "volume-no-minimal-step",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.ramp[i] == 0 {",
+      "new": "if false {",
+      "why": "A change smaller than the ramp length gets a zero step and never arrives.",
+      "expect": [
+        "inv_volume_change_smaller_than_the_ramp_length_still_arrives"
+      ]
+    },
+    {
+      "id": "volume-overshoot",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.gain[i] = if past { self.target[i] } else { next };",
+      "new": "self.gain[i] = next;",
+      "why": "The ramp is not clamped and passes the target.",
+      "expect": [
+        "inv_volume_change_smaller_than_the_ramp_length_still_arrives",
+        "inv_volume_decreasing_ramp_is_monotone_and_lands_on_the_target"
+      ]
+    },
+    {
+      "id": "volume-down-never-lands",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "|| (self.ramp[i] < 0 && next < self.target[i]);",
+      "new": "|| false;",
+      "why": "A decreasing ramp is not clamped and undershoots the target.",
+      "expect": [
+        "inv_volume_decreasing_ramp_is_monotone_and_lands_on_the_target",
+        "inv_volume_change_smaller_than_the_ramp_length_still_arrives"
+      ]
+    },
+    {
+      "id": "volume-wrong-scale",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let v = (i64::from(*s) * g) >> 16;",
+      "new": "let v = (i64::from(*s) * g) >> 15;",
+      "why": "The gain is applied with the wrong fixed-point scale.",
+      "expect": [
+        "software_volume_ramps_without_a_jump",
+        "inv_volume_decreasing_ramp_is_monotone_and_lands_on_the_target",
+        "inv_volume_set_while_paused_applies_at_once_on_resume"
+      ]
+    },
+    {
+      "id": "volume-paused-ramps",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.state != Out::Playing {\n            self.gain = self.target;",
+      "new": "if self.state == Out::Waiting {\n            self.gain = self.target;",
+      "why": "A volume set while paused ramps after the resume instead of applying at once.",
+      "expect": [
+        "inv_volume_set_while_paused_applies_at_once_on_resume"
+      ]
+    },
+    {
+      "id": "reset-keeps-queue",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.queue = VecDeque::new();\n",
+      "new": "",
+      "why": "A flush leaves the decoded samples in the output queue.",
+      "expect": [
+        "stop_and_flush_free_the_buffer_and_close_the_stream",
+        "inv_output_queue_stays_bounded_across_repeated_flushes",
+        "inv_flush_drops_the_boundaries_of_the_queued_streams"
+      ]
+    },
+    {
+      "id": "reset-keeps-stream",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.track = None;\n        self.queue = VecDeque::new();",
+      "new": "        self.queue = VecDeque::new();",
+      "why": "A flush keeps the stream and its ring alive.",
+      "expect": [
+        "stop_and_flush_free_the_buffer_and_close_the_stream",
+        "inv_output_queue_stays_bounded_across_repeated_flushes"
+      ]
+    },
+    {
+      "id": "reset-keeps-boundaries",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.boundaries.clear();\n",
+      "new": "",
+      "why": "Boundaries of dropped streams survive a flush and fire TrackStarted on the next stream.",
+      "expect": [
+        "inv_flush_drops_the_boundaries_of_the_queued_streams"
+      ]
+    },
+    {
+      "id": "reset-keeps-starvation",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.starved = false;\n        self.end_reported = true;",
+      "new": "        self.end_reported = true;",
+      "why": "A flush during starvation leaves the starved flag set: the next starvation goes unreported.",
+      "expect": [
+        "inv_flush_during_starvation_resets_the_starvation_state"
+      ]
+    },
+    {
+      "id": "reset-keeps-state",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.state = Out::Waiting;\n        self.starved = false;",
+      "new": "        self.starved = false;",
+      "why": "A flush leaves the output in its playing state.",
+      "expect": [
+        "stop_and_flush_free_the_buffer_and_close_the_stream",
+        "inv_stop_after_pause_then_a_new_stream_plays_from_scratch",
+        "pause_holds_the_output"
+      ]
+    },
+    {
+      "id": "flush-ignored",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "PlayerCommand::Flush => self.reset(),",
+      "new": "PlayerCommand::Flush => {}",
+      "why": "Flush does nothing.",
+      "expect": [
+        "stop_and_flush_free_the_buffer_and_close_the_stream",
+        "inv_output_queue_stays_bounded_across_repeated_flushes",
+        "inv_flush_during_starvation_resets_the_starvation_state"
+      ]
+    },
+    {
+      "id": "stop-keeps-device",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.reset();\n                self.out.close();",
+      "new": "self.reset();",
+      "why": "Stop leaves the audio device open.",
+      "expect": [
+        "stop_and_flush_free_the_buffer_and_close_the_stream"
+      ]
+    },
+    {
+      "id": "stop-keeps-format",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.out.close();\n                self.fmt = None;",
+      "new": "self.out.close();",
+      "why": "Stop forgets to reset the negotiated format: the device is never reopened.",
+      "expect": [
+        "inv_stop_after_pause_then_a_new_stream_plays_from_scratch"
+      ]
+    },
+    {
+      "id": "queue-unbounded",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "while self.queue.len() + self.scratch.len().max(8192) <= cap {",
+      "new": "while self.queue.len() + self.scratch.len().max(8192) <= cap * 8 {",
+      "why": "The decoded queue grows eight times past the configured output buffer.",
+      "expect": [
+        "memory_stays_bounded_by_the_output_buffer",
+        "inv_output_queue_stays_bounded_across_repeated_flushes"
+      ]
+    }
+  ]
+}

@@ -11,11 +11,12 @@ use std::time::Duration;
 
 use common::*;
 use melosik_core::{PlayerCommand, PlayerEvent};
+use melosik_lms::Backoff;
 use melosik_player::{Dsco, EngineCommand};
 use tokio::net::UdpSocket;
 use tokio::time::{self, Instant};
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn helo_announces_the_player_and_flags_a_reconnection() {
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
     let p = start(config(Some("127.0.0.1"), port(&lms)));
@@ -38,6 +39,7 @@ async fn helo_announces_the_player_and_flags_a_reconnection() {
 
 #[tokio::test(start_paused = true)]
 async fn a_silent_server_is_left_and_called_again() {
+    paused_clock();
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
     let p = start(config(Some("127.0.0.1"), port(&lms)));
 
@@ -176,11 +178,85 @@ async fn the_link_ends_when_the_engine_goes_away() {
 
 #[tokio::test(start_paused = true)]
 async fn the_link_ends_when_the_engine_goes_away_while_offline() {
+    paused_clock();
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
     let p = start(config(Some("127.0.0.1"), port(&lms)));
     drop(lms);
     drop(p.events);
     within(p.task).await.unwrap();
+}
+
+/// The player can only tell that a server works once it says something: one that hangs up
+/// right after the HELO is called again later and later, up to the ceiling.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_hangs_up_at_once_is_called_less_and_less() {
+    paused_clock();
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let p = start(config(Some("127.0.0.1"), port(&lms)));
+    Conn::accept(&lms).await.expect(b"HELO").await;
+    let mut hung_up = Instant::now();
+    for min_ms in [500, 1000, 2000, 4000, 4000] {
+        let mut conn = Conn::accept(&lms).await;
+        let gap = hung_up.elapsed();
+        assert!(
+            gap >= Duration::from_millis(min_ms),
+            "called again after {gap:?}"
+        );
+        conn.expect(b"HELO").await;
+        drop(conn);
+        hung_up = Instant::now();
+    }
+    p.task.abort();
+}
+
+/// Two servers that send the player to each other: the moves are spaced like failures and
+/// never follow each other at once.
+#[tokio::test(start_paused = true)]
+async fn servers_that_send_the_player_back_and_forth_are_called_less_and_less() {
+    paused_clock();
+    let a = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let b = listener(Ipv4Addr::new(127, 0, 0, 2), port(&a)).await;
+    let p = start(config(Some("127.0.0.1"), port(&a)));
+    let mut conn = Conn::accept(&a).await;
+    conn.expect(b"HELO").await;
+    conn.send(b"serv", &[127, 0, 0, 2]).await;
+    let mut sent = Instant::now();
+    for (i, min_ms) in [100, 500, 1000, 2000, 4000, 4000].into_iter().enumerate() {
+        let (here, there) = if i % 2 == 0 {
+            (&b, [127, 0, 0, 1])
+        } else {
+            (&a, [127, 0, 0, 2])
+        };
+        let mut conn = Conn::accept(here).await;
+        let gap = sent.elapsed();
+        assert!(
+            gap >= Duration::from_millis(min_ms),
+            "move {i} after {gap:?}"
+        );
+        conn.expect(b"HELO").await;
+        conn.send(b"serv", &there).await;
+        sent = Instant::now();
+    }
+    p.task.abort();
+}
+
+/// Real time with a long backoff: a single move waits the minimum gap, not a failure delay.
+#[tokio::test]
+async fn a_single_move_reconnects_after_the_minimum_gap() {
+    let a = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let b = listener(Ipv4Addr::new(127, 0, 0, 2), port(&a)).await;
+    let mut cfg = config(Some("127.0.0.1"), port(&a));
+    cfg.backoff = Backoff::new(Duration::from_secs(5), Duration::from_secs(5));
+    let p = start(cfg);
+    let mut conn = Conn::accept(&a).await;
+    conn.expect(b"HELO").await;
+    conn.send(b"serv", &[127, 0, 0, 2]).await;
+    let sent = Instant::now();
+    Conn::accept(&b).await.expect(b"HELO").await;
+    let gap = sent.elapsed();
+    assert!(gap >= Duration::from_millis(100), "moved after {gap:?}");
+    assert!(gap < Duration::from_secs(4), "moved after {gap:?}");
+    p.task.abort();
 }
 
 #[tokio::test]
@@ -219,6 +295,7 @@ async fn a_stream_the_engine_cannot_take_is_reported_to_lms() {
 /// lag behind the sends, so a slow loopback packet cannot fail the "not yet" checks.
 #[tokio::test(start_paused = true)]
 async fn an_unanswered_search_is_retried_after_growing_delays() {
+    paused_clock();
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let mut cfg = config(None, 1);
     cfg.discovery = udp.local_addr().unwrap();
@@ -245,6 +322,7 @@ async fn an_unanswered_search_is_retried_after_growing_delays() {
 
 #[tokio::test(start_paused = true)]
 async fn an_unknown_host_does_not_end_the_link() {
+    paused_clock();
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
     let p = start(config(Some("no-such-host.invalid"), port(&lms)));
     p.events.send(PlayerEvent::TrackStarted).await.unwrap();

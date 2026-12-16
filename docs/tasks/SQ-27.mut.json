@@ -365,7 +365,7 @@
     {
       "id": "full-ring-not-waited-for",
       "file": "src/app/crates/melosik-net/src/stream.rs",
-      "old": "        if room > 0 {",
+      "old": "        if room >= enough {",
       "new": "        if true {",
       "why": "A full ring does not stop the reads.",
       "expect": [
@@ -420,6 +420,67 @@
       "why": "The HTTP request of strm is not sent.",
       "expect": [
         "resp_carries_the_headers_and_the_body_follows"
+      ]
+    },
+    {
+      "id": "backoff-reset-on-helo",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.plan.reached(ip);\n",
+      "new": "        self.plan.reached(ip);\n        self.plan.heard();\n",
+      "why": "A server that accepts and hangs up resets the delays: the player calls it again every 500 ms for ever.",
+      "expect": [
+        "a_server_that_hangs_up_at_once_is_called_less_and_less"
+      ]
+    },
+    {
+      "id": "serv-counts-as-heard",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "heard |= !matches!(msg, ServerMessage::Serv { .. });",
+      "new": "heard = true;",
+      "why": "Two servers sending the player to each other reset the delays at each move.",
+      "expect": [
+        "servers_that_send_the_player_back_and_forth_are_called_less_and_less"
+      ]
+    },
+    {
+      "id": "no-minimum-gap",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "delay.max(MIN_GAP)",
+      "new": "delay",
+      "why": "A move reconnects at once, with no floor between two connections.",
+      "expect": [
+        "a_single_move_reconnects_after_the_minimum_gap"
+      ]
+    },
+    {
+      "id": "moves-not-spaced",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        if self.moves > 1 {",
+      "new": "        if false {",
+      "why": "Moves in a row all wait the minimum gap: two servers keep the player in a tight loop.",
+      "expect": [
+        "moves_in_a_row_are_spaced_like_failures",
+        "servers_that_send_the_player_back_and_forth_are_called_less_and_less"
+      ]
+    },
+    {
+      "id": "header-timeout-wrong-code",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "return Dsco::Timeout;",
+      "new": "return Dsco::Unreachable;",
+      "why": "LMS is told the server was unreachable when it accepted and never answered.",
+      "expect": [
+        "a_server_silent_after_the_request_is_left_on_timeout"
+      ]
+    },
+    {
+      "id": "header-timeout-unbounded",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "pub const HEADER_TIMEOUT: Duration = Duration::from_secs(15);",
+      "new": "pub const HEADER_TIMEOUT: Duration = Duration::from_secs(3600);",
+      "why": "A server silent after the request holds the stream for an hour.",
+      "expect": [
+        "a_server_silent_after_the_request_is_left_on_timeout"
       ]
     }
   ]

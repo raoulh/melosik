@@ -4,6 +4,11 @@
 //! the response headers are read up to the empty line within `MAX_HEADER` bytes and go back to
 //! the server in RESP, and the way the stream ends picks the DSCO reason. LMS reads those
 //! reasons in Slim/Networking/Slimproto.pm (public/9.1, commit 8ef55482).
+//!
+//! One difference: sending the request and reading the headers must end within
+//! `HEADER_TIMEOUT`, or the stream ends with `Dsco::Timeout`. squeezelite waits for ever, and
+//! a server that accepts but never answers leaves LMS and the alarm without any signal. The
+//! body has no such bound, as in squeezelite: a pause may leave it idle for hours.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -19,6 +24,7 @@ use tokio::time;
 /// Longest response header block, terminator included, as in squeezelite.
 pub const MAX_HEADER: usize = 4096;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
 /// How often a full ring is checked for room: the consumer has no way to wake the producer.
 pub const FULL_RECHECK: Duration = Duration::from_millis(100);
 const READ_CHUNK: usize = 16 * 1024;
@@ -66,15 +72,22 @@ async fn stream(
     if events.send(StreamEvent::Connected).await.is_err() {
         return Dsco::LocalReset;
     }
-    if let Err(e) = sock.write_all(&req.request).await {
-        tracing::warn!(error = %e, "stream request not sent");
-        return Dsco::LocalReset;
-    }
-    let (headers, body) = match read_headers(&mut sock).await {
-        Ok(h) => h,
-        Err(e) => {
+    let exchange = async {
+        if let Err(e) = sock.write_all(&req.request).await {
+            tracing::warn!(error = %e, "stream request not sent");
+            return Err(Dsco::LocalReset);
+        }
+        read_headers(&mut sock).await.map_err(|e| {
             tracing::warn!(error = %e, "stream headers unreadable");
-            return Dsco::LocalReset;
+            Dsco::LocalReset
+        })
+    };
+    let (headers, body) = match time::timeout(HEADER_TIMEOUT, exchange).await {
+        Ok(Ok(h)) => h,
+        Ok(Err(reason)) => return reason,
+        Err(_) => {
+            tracing::warn!(addr = %req.addr, "no stream headers in time");
+            return Dsco::Timeout;
         }
     };
     if events.send(StreamEvent::Headers(headers)).await.is_err() {
@@ -149,15 +162,18 @@ async fn read_body(sock: &mut TcpStream, ring: &mut StreamProducer, status: &Eng
     }
 }
 
-/// Room in the ring, waiting for some while it is full; `None` once the engine dropped it.
+/// Room in the ring; when it is nearly full, waits until a good share is free, so that a
+/// drained ring is refilled in large reads rather than a few bytes per recheck. `None` once
+/// the engine dropped it.
 // `&mut`: a shared reference to the producer is not `Send`, so it cannot live across an await.
 async fn wait_room(ring: &mut StreamProducer) -> Option<usize> {
+    let enough = READ_CHUNK.min(ring.buffer().capacity() / 4).max(1);
     loop {
         if ring.is_abandoned() {
             return None;
         }
         let room = ring.slots();
-        if room > 0 {
+        if room >= enough {
             return Some(room);
         }
         time::sleep(FULL_RECHECK).await;

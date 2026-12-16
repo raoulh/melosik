@@ -65,6 +65,7 @@ async fn skipped_messages_do_not_hide_those_behind_them() {
 /// the timeout is never left, however long the connection lasts.
 #[tokio::test(start_paused = true)]
 async fn a_talking_server_is_not_left_as_silent() {
+    paused_clock();
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
     let p = start(config(Some("127.0.0.1"), port(&lms)));
 

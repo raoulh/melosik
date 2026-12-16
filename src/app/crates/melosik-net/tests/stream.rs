@@ -12,6 +12,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use common::*;
+use melosik_net::stream::HEADER_TIMEOUT;
 use melosik_net::{StreamRequest, run_stream};
 use melosik_player::{Dsco, EngineCommand, EngineStatus, StreamConsumer, StreamEvent, stream_ring};
 use tokio::io::AsyncWriteExt;
@@ -151,6 +152,19 @@ async fn an_unreachable_server_is_reported() {
     );
 }
 
+/// A server that accepts and never answers would otherwise hold the stream for ever.
+#[tokio::test(start_paused = true)]
+async fn a_server_silent_after_the_request_is_left_on_timeout() {
+    paused_clock();
+    let http = Http::new().await;
+    let start = tokio::time::Instant::now();
+    let mut r = read_from(&http, RING);
+    let (_sock, _) = http.accept().await;
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Timeout));
+    assert!(start.elapsed() >= HEADER_TIMEOUT);
+}
+
 #[tokio::test]
 async fn a_full_ring_stops_reading_until_it_drains() {
     const CAP: usize = 1024;
@@ -163,6 +177,7 @@ async fn a_full_ring_stops_reading_until_it_drains() {
     assert_eq!(r.event().await, StreamEvent::Connected);
     assert!(matches!(r.event().await, StreamEvent::Headers(_)));
     tokio::time::pause();
+    paused_clock();
     let data = body(8 * CAP);
     sock.write_all(&data).await.unwrap();
 
@@ -182,11 +197,14 @@ async fn a_full_ring_stops_reading_until_it_drains() {
         (CAP + CAP / 2) as u64
     );
 
-    while got.len() < data.len() {
-        r.received(got.len() as u64 + 1).await;
-        let n = r.ring.view().available();
-        got.extend(r.take(n));
-    }
+    within(async {
+        while got.len() < data.len() {
+            r.received(got.len() as u64 + 1).await;
+            let n = r.ring.view().available();
+            got.extend(r.take(n));
+        }
+    })
+    .await;
     assert_eq!(got, data);
     tokio::time::resume();
     drop(sock);

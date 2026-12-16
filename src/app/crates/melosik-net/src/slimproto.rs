@@ -2,9 +2,11 @@
 //!
 //! Connection, HELO, the silent-server timeout and the `serv` redirect follow squeezelite
 //! slimproto.c (commit b02a9ac7); the server side is Slim/Networking/Slimproto.pm (public/9.1,
-//! commit 8ef55482). Two differences: a frame over the size limit is skipped instead of
-//! dropping the connection, and reconnection delays grow up to a ceiling instead of being
-//! fixed. The stream task outlives a SlimProto reconnection, so playback goes on, as in
+//! commit 8ef55482). Differences: a frame over the size limit is skipped instead of dropping
+//! the connection; reconnection delays grow up to a ceiling instead of being fixed, and are
+//! only reset once the server has sent something other than `serv`, so a server that accepts
+//! and closes, or two servers moving the player to each other, are not called in a loop.
+//! The stream task outlives a SlimProto reconnection, so playback goes on, as in
 //! squeezelite.
 
 use std::collections::VecDeque;
@@ -42,6 +44,9 @@ const FAILURES_BEFORE_RESOLVE: u32 = 5;
 /// `serv` to this address means SqueezeNetwork, which this player does not support.
 const SQUEEZENETWORK: Ipv4Addr = Ipv4Addr::new(0, 0, 0, 1);
 const READ_CHUNK: usize = 4096;
+/// squeezelite waits 100 ms after every connection, whatever ended it (slimproto.c, end of
+/// the connection loop): no server can make the player reconnect in a tight loop.
+const MIN_GAP: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug)]
 pub struct SlimprotoConfig {
@@ -92,6 +97,7 @@ pub async fn run_slimproto(cfg: SlimprotoConfig, session: Session, link: PlayerL
         link,
         plan,
         stream: None,
+        frame: Vec::new(),
     };
     runner.run().await;
 }
@@ -113,6 +119,8 @@ struct Plan {
     redirect: Option<Ipv4Addr>,
     fallback: Option<Ipv4Addr>,
     failures: u32,
+    /// Moves since the server last said something else.
+    moves: u32,
     reconnect: bool,
 }
 
@@ -125,6 +133,7 @@ impl Plan {
             redirect: None,
             fallback: None,
             failures: 0,
+            moves: 0,
             reconnect: false,
         }
     }
@@ -139,11 +148,17 @@ impl Plan {
         }
     }
 
-    fn connected(&mut self, ip: Ipv4Addr) {
-        self.backoff.success();
+    fn reached(&mut self, ip: Ipv4Addr) {
         self.failures = 0;
         self.fallback = None;
         self.current = Some(ip);
+    }
+
+    /// The server spoke: only then do the delays reset, so that one which accepts and closes,
+    /// or only answers with `serv`, keeps them growing.
+    fn heard(&mut self) {
+        self.backoff.success();
+        self.moves = 0;
     }
 
     /// The HELO of the next connection says it is a reconnection.
@@ -166,12 +181,18 @@ impl Plan {
     }
 
     /// A server switch is a fresh connection; the old server is tried once if the new one
-    /// cannot be reached.
-    fn moved(&mut self, to: Ipv4Addr, from: Ipv4Addr) {
+    /// cannot be reached. Moves in a row are spaced like failures.
+    fn moved(&mut self, to: Ipv4Addr, from: Ipv4Addr) -> Duration {
         self.redirect = Some(to);
         self.fallback = Some(from);
         self.current = None;
         self.reconnect = false;
+        self.moves += 1;
+        if self.moves > 1 {
+            self.backoff.failure()
+        } else {
+            Duration::ZERO
+        }
     }
 }
 
@@ -218,6 +239,8 @@ struct Runner {
     link: PlayerLink,
     plan: Plan,
     stream: Option<ActiveStream>,
+    /// Reused for every frame sent.
+    frame: Vec<u8>,
 }
 
 impl Runner {
@@ -243,11 +266,10 @@ impl Runner {
                 End::Moved(to) => {
                     let from = ip.unwrap_or(Ipv4Addr::UNSPECIFIED);
                     tracing::info!(%from, %to, "LMS moved the player to another server");
-                    self.plan.moved(to, from);
-                    Duration::ZERO
+                    self.plan.moved(to, from)
                 }
             };
-            if !delay.is_zero() && !self.offline(delay).await {
+            if !self.offline(delay.max(MIN_GAP)).await {
                 return;
             }
         }
@@ -269,7 +291,10 @@ impl Runner {
                 tracing::warn!(host, error = %e, "LMS server name not resolved");
                 return None;
             }
-            Err(_) => None,
+            Err(_) => {
+                tracing::warn!(host, "resolution of the LMS host timed out");
+                return None;
+            }
         };
         if ip.is_none() {
             tracing::warn!(host, "no IPv4 address for the LMS server");
@@ -316,7 +341,7 @@ impl Runner {
             tracing::warn!(%addr, error = %e, "HELO not sent");
             return End::Failed;
         }
-        self.plan.connected(ip);
+        self.plan.reached(ip);
         tracing::info!(%addr, reconnect = self.plan.reconnect, "connected to LMS");
 
         let mut decoder = Decoder::new();
@@ -339,7 +364,11 @@ impl Runner {
                 Input::Read(Ok(n)) => {
                     silent.as_mut().reset(Instant::now() + self.cfg.silence);
                     decoder.push(&buf[..n]);
-                    self.decode(&mut decoder)
+                    let (actions, heard) = self.decode(&mut decoder);
+                    if heard {
+                        self.plan.heard();
+                    }
+                    actions
                 }
                 Input::Player(None) => return End::Shutdown,
                 Input::Player(Some(ev)) => self.session.on_player(&ev, now()),
@@ -357,16 +386,22 @@ impl Runner {
         }
     }
 
-    fn decode(&mut self, decoder: &mut Decoder) -> Vec<Action> {
+    /// Also tells whether the server said anything that shows it serves this player; a move
+    /// alone does not.
+    fn decode(&mut self, decoder: &mut Decoder) -> (Vec<Action>, bool) {
         let mut actions = Vec::new();
+        let mut heard = false;
         loop {
             match decoder.next_message() {
                 Ok(Some(ServerMessage::Unknown { opcode, len })) => {
                     let tag = String::from_utf8_lossy(&opcode);
                     tracing::warn!(%tag, len, "unknown SlimProto message skipped");
                 }
-                Ok(Some(msg)) => actions.extend(self.session.on_server(msg, now())),
-                Ok(None) => return actions,
+                Ok(Some(msg)) => {
+                    heard |= !matches!(msg, ServerMessage::Serv { .. });
+                    actions.extend(self.session.on_server(msg, now()));
+                }
+                Ok(None) => return (actions, heard),
                 Err(e) => tracing::warn!(error = %e, "SlimProto message skipped"),
             }
         }
@@ -450,10 +485,10 @@ impl Runner {
         }
     }
 
-    async fn send(&self, wr: &mut OwnedWriteHalf, msg: &ClientMessage) -> io::Result<()> {
-        let mut frame = Vec::new();
-        encode(msg, &mut frame);
-        match time::timeout(self.cfg.write_timeout, wr.write_all(&frame)).await {
+    async fn send(&mut self, wr: &mut OwnedWriteHalf, msg: &ClientMessage) -> io::Result<()> {
+        self.frame.clear();
+        encode(msg, &mut self.frame);
+        match time::timeout(self.cfg.write_timeout, wr.write_all(&self.frame)).await {
             Ok(r) => r,
             Err(_) => Err(io::ErrorKind::TimedOut.into()),
         }
@@ -501,11 +536,14 @@ mod tests {
     }
 
     #[test]
-    fn delays_grow_to_the_ceiling_and_reset_after_a_connection() {
+    fn delays_grow_to_the_ceiling_and_reset_once_the_server_speaks() {
         let mut p = plan(true);
         let delays: Vec<_> = (0..5).map(|_| p.failed().as_millis()).collect();
         assert_eq!(delays, [500, 1000, 2000, 4000, 4000]);
-        p.connected(ip(1));
+        p.reached(ip(1));
+        assert_eq!(p.lost(), Duration::from_secs(4));
+        p.reached(ip(1));
+        p.heard();
         assert_eq!(p.lost(), Duration::from_millis(500));
         assert_eq!(p.failed(), Duration::from_secs(1));
     }
@@ -514,7 +552,7 @@ mod tests {
     fn first_helo_is_not_a_reconnection_and_later_ones_are() {
         let mut p = plan(true);
         assert!(!p.reconnect);
-        p.connected(ip(1));
+        p.reached(ip(1));
         p.lost();
         assert!(p.reconnect);
     }
@@ -523,7 +561,7 @@ mod tests {
     fn a_known_server_is_retried_then_looked_up_again() {
         let mut p = plan(false);
         assert_eq!(p.next(), Target::Discover);
-        p.connected(ip(1));
+        p.reached(ip(1));
         p.lost();
         for _ in 0..FAILURES_BEFORE_RESOLVE {
             assert_eq!(p.next(), Target::Ip(ip(1)));
@@ -540,7 +578,7 @@ mod tests {
     #[test]
     fn a_move_goes_to_the_new_server_and_falls_back_once() {
         let mut p = plan(false);
-        p.connected(ip(1));
+        p.reached(ip(1));
         p.lost();
         p.moved(ip(2), ip(1));
         assert!(!p.reconnect);
@@ -552,12 +590,26 @@ mod tests {
     }
 
     #[test]
+    fn moves_in_a_row_are_spaced_like_failures() {
+        let mut p = plan(false);
+        p.reached(ip(1));
+        let delays: Vec<_> = [ip(2), ip(1), ip(2), ip(1), ip(2), ip(1)]
+            .into_iter()
+            .map(|to| p.moved(to, ip(9)).as_millis())
+            .collect();
+        assert_eq!(delays, [0, 500, 1000, 2000, 4000, 4000]);
+        p.reached(ip(1));
+        p.heard();
+        assert_eq!(p.moved(ip(2), ip(1)), Duration::ZERO);
+    }
+
+    #[test]
     fn a_reached_new_server_is_kept() {
         let mut p = plan(false);
-        p.connected(ip(1));
+        p.reached(ip(1));
         p.moved(ip(2), ip(1));
         assert_eq!(p.next(), Target::Ip(ip(2)));
-        p.connected(ip(2));
+        p.reached(ip(2));
         p.lost();
         assert_eq!(p.next(), Target::Ip(ip(2)));
     }

@@ -2,6 +2,7 @@
 
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
+use std::cell::Cell;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};
@@ -21,15 +22,27 @@ pub const RING: usize = 64 * 1024;
 pub const ENGINE_QUEUE: usize = 16;
 
 /// Bound on any wait, only there so that a broken test fails instead of hanging.
+pub const GUARD: Duration = Duration::from_secs(60);
+/// The same bound on a paused clock, where waiting costs nothing.
 ///
 /// A paused clock jumps to the next timer as soon as the runtime idles, even while loopback
-/// traffic is still in flight under load: it would fire this guard or the player's own
-/// timeouts. Only tests whose subject is a timeout pause it, and only while no socket wait
-/// is left without a shorter timer of the player.
-pub const GUARD: Duration = Duration::from_secs(600);
+/// traffic is still in flight under load: it would fire the guard or the player's own
+/// timeouts. Only tests whose subject is a timeout or a delay pause it, and only while every
+/// socket wait has a shorter timer of the player running.
+pub const PAUSED_GUARD: Duration = Duration::from_secs(600);
+
+thread_local! {
+    // libtest runs each test on its own thread.
+    static BOUND: Cell<Duration> = const { Cell::new(GUARD) };
+}
+
+/// Called first by a test that runs on the paused clock.
+pub fn paused_clock() {
+    BOUND.set(PAUSED_GUARD);
+}
 
 pub async fn within<T>(f: impl Future<Output = T>) -> T {
-    match tokio::time::timeout(GUARD, f).await {
+    match tokio::time::timeout(BOUND.get(), f).await {
         Ok(v) => v,
         Err(_) => panic!("nothing happened before the guard ran out"),
     }

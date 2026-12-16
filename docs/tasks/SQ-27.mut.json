@@ -3,13 +3,23 @@
   "repo": "melosik",
   "mutants": [
     {
+      "id": "heard-never-set",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "                    heard |= !matches!(msg, ServerMessage::Serv { .. });\n",
+      "new": "                    heard &= !matches!(msg, ServerMessage::Serv { .. });\n",
+      "why": "A server that talked is not recognised as such: the delays never reset after a real connection.",
+      "expect": [
+        "a_server_that_spoke_is_called_again_after_the_shortest_delay"
+      ]
+    },
+    {
       "id": "backoff-never-reset",
       "file": "src/app/crates/melosik-net/src/slimproto.rs",
       "old": "        self.backoff.success();\n",
       "new": "",
       "why": "A successful connection does not reset the delays: a server that comes back is reached late.",
       "expect": [
-        "delays_grow_to_the_ceiling_and_reset_after_a_connection"
+        "delays_grow_to_the_ceiling_and_reset_once_the_server_speaks"
       ]
     },
     {
@@ -19,7 +29,7 @@
       "new": "        self.reconnect = true;\n        Duration::ZERO",
       "why": "A cut connection is retried at once, without growing delays: a dead server is hammered.",
       "expect": [
-        "delays_grow_to_the_ceiling_and_reset_after_a_connection",
+        "delays_grow_to_the_ceiling_and_reset_once_the_server_speaks",
         "a_silent_server_is_left_and_called_again"
       ]
     },
@@ -103,7 +113,8 @@
       "new": "",
       "why": "The old server stays the fallback after the new one was reached.",
       "expect": [
-        "a_reached_new_server_is_kept"
+        "a_reached_new_server_is_kept",
+        "a_reached_new_server_that_vanishes_is_not_given_up_for_the_old_one"
       ]
     },
     {
@@ -161,7 +172,7 @@
       "id": "bad-message-drops-the-rest",
       "file": "src/app/crates/melosik-net/src/slimproto.rs",
       "old": "Err(e) => tracing::warn!(error = %e, \"SlimProto message skipped\"),",
-      "new": "Err(_) => return actions,",
+      "new": "Err(_) => return (actions, heard),",
       "why": "A malformed message makes the messages behind it in the same read be lost.",
       "expect": [
         "unknown_and_truncated_messages_are_skipped",
@@ -172,7 +183,7 @@
       "id": "unknown-message-drops-the-rest",
       "file": "src/app/crates/melosik-net/src/slimproto.rs",
       "old": "                    tracing::warn!(%tag, len, \"unknown SlimProto message skipped\");\n",
-      "new": "                    tracing::warn!(%tag, len, \"unknown SlimProto message skipped\");\n                    return actions;\n",
+      "new": "                    tracing::warn!(%tag, len, \"unknown SlimProto message skipped\");\n                    return (actions, heard);\n",
       "why": "An unknown message makes the messages behind it in the same read be lost.",
       "expect": [
         "unknown_and_truncated_messages_are_skipped",
@@ -399,7 +410,7 @@
       "new": "",
       "why": "The bytes read after the headers are not counted: the buffer fullness reported to LMS is wrong.",
       "expect": [
-        "a_stream_closed_by_the_server_reports_dsco_ok"
+        "a_body_that_follows_the_headers_is_counted"
       ]
     },
     {

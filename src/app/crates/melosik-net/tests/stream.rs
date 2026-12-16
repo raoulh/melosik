@@ -110,6 +110,26 @@ async fn a_stream_closed_by_the_server_reports_dsco_ok() {
     within(r.task).await.unwrap();
 }
 
+/// The body read after the headers has its own count, apart from the bytes that arrived with
+/// the headers.
+#[tokio::test]
+async fn a_body_that_follows_the_headers_is_counted() {
+    let http = Http::new().await;
+    let mut r = read_from(&http, RING);
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(HEADERS).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    let data = body(3000);
+    sock.write_all(&data).await.unwrap();
+    drop(sock);
+
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Ok));
+    assert_eq!(r.status.bytes_received.load(Relaxed), 3000);
+    assert_eq!(r.take(3000), data);
+    within(r.task).await.unwrap();
+}
+
 #[tokio::test]
 async fn headers_over_the_limit_end_the_stream() {
     let http = Http::new().await;
@@ -290,6 +310,10 @@ async fn a_new_stream_replaces_the_previous_one() {
     conn.send(b"strm", &s).await;
     let (mut first, _) = http.accept().await;
     conn.expect_stat(b"STMe").await;
+    // Past its headers the first reader only ends if it is aborted: before them it would give
+    // up on its own at the header timeout.
+    first.write_all(HEADERS).await.unwrap();
+    conn.expect(b"RESP").await;
     conn.send(b"strm", &s).await;
     let (mut second, _) = http.accept().await;
     wait_eof(&mut first).await;

@@ -12,7 +12,7 @@ use std::time::Duration;
 use common::*;
 use melosik_player::Dsco;
 use tokio::io::AsyncWriteExt;
-use tokio::time;
+use tokio::time::{self, Instant};
 
 const HEADERS: &[u8] = b"HTTP/1.0 200 OK\r\n\r\n";
 
@@ -58,6 +58,59 @@ async fn skipped_messages_do_not_hide_those_behind_them() {
     ));
     conn.0.write_all(&burst).await.unwrap();
     conn.expect_stat(b"STMt").await;
+    p.task.abort();
+}
+
+/// A server that moved the player and was reached is the one to retry; the server it came from
+/// is only a way back while the new one has never answered.
+#[tokio::test]
+async fn a_reached_new_server_that_vanishes_is_not_given_up_for_the_old_one() {
+    let old = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let new = listener(Ipv4Addr::new(127, 0, 0, 2), port(&old)).await;
+    let p = start(config(Some("127.0.0.1"), port(&old)));
+
+    let mut first = Conn::accept(&old).await;
+    first.expect(b"HELO").await;
+    first.send(b"serv", &[127, 0, 0, 2]).await;
+    let mut second = Conn::accept(&new).await;
+    second.expect(b"HELO").await;
+    drop(second);
+    drop(new);
+
+    let back = time::timeout(Duration::from_secs(2), Conn::accept(&old)).await;
+    assert!(back.is_err(), "went back to the old server");
+    p.task.abort();
+}
+
+/// A server that talks resets the growth of the delays, even when it is lost afterwards.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_spoke_is_called_again_after_the_shortest_delay() {
+    paused_clock();
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let p = start(config(Some("127.0.0.1"), port(&lms)));
+
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    drop(conn);
+    for _ in 0..3 {
+        let mut conn = Conn::accept(&lms).await;
+        conn.expect(b"HELO").await;
+        drop(conn);
+    }
+    let mut talking = Conn::accept(&lms).await;
+    talking.expect(b"HELO").await;
+    talking
+        .send(b"strm", &strm(b't', 0, Ipv4Addr::UNSPECIFIED, b""))
+        .await;
+    talking.expect_stat(b"STMt").await;
+    drop(talking);
+    let lost = Instant::now();
+    Conn::accept(&lms).await.expect(b"HELO").await;
+    let gap = lost.elapsed();
+    assert!(
+        gap < Duration::from_millis(1500),
+        "called again after {gap:?}"
+    );
     p.task.abort();
 }
 

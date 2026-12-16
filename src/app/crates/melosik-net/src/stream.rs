@@ -139,7 +139,7 @@ async fn read_body(sock: &mut TcpStream, ring: &mut StreamProducer, status: &Eng
             Ok(n) => {
                 status.bytes_received.fetch_add(n as u64, Relaxed);
                 // Cannot fall short: n is within the room and this is the only producer.
-                ring.push_partial_slice(&buf[..n]);
+                let _ = ring.push_partial_slice(&buf[..n]);
             }
             Err(e) => {
                 tracing::warn!(error = %e, "stream read failed");

@@ -327,11 +327,30 @@ pub mod store {               // state files: settings, alarms, identity
 values (path, line, code) and returns `io::Result<Self>`.
 
 **`melosik-net`**: `HyperTransport` (implements `Transport`), `run_slimproto(…)`,
-`run_stream(StreamRequest, StreamProducer)`, `run_cometd(…)`, `discover(…)`,
-`fetch_cover(…)`. They are async functions run on the io thread; they only move bytes between
-sockets and the sessions of the logic crates.
+`run_stream(…)`, `run_cometd(…)`, `discover(…)`, `fetch_cover(…)`. They are async functions
+run on the io thread; they only move bytes between sockets and the sessions of the logic
+crates.
 
 ```rust
+// Runs until `link.events` closes: reconnects with `cfg.backoff`, leaves a server silent for
+// `cfg.silence`, searches the network when `cfg.host` is `None`. `session` shares `link.status`.
+pub async fn run_slimproto(cfg: SlimprotoConfig, session: Session, link: PlayerLink);
+pub struct SlimprotoConfig { pub host: Option<String>, pub port: u16,
+                             pub discovery: SocketAddr, pub discovery_wait: Duration,
+                             pub connect_timeout: Duration, pub silence: Duration,
+                             pub write_timeout: Duration, pub stream_ring_bytes: usize,
+                             pub backoff: Backoff }
+impl SlimprotoConfig { pub fn new(host: Option<String>, port: u16, stream_ring_bytes: usize) -> Self; }
+pub struct PlayerLink { pub engine: SyncSender<EngineCommand>,
+                        pub events: mpsc::Receiver<PlayerEvent>,
+                        pub status: Arc<EngineStatus>,
+                        pub name: watch::Sender<String> }   // name set from LMS
+// One track into the ring; ends with `StreamEvent::Closed`. Dropping it closes the socket.
+// Reads stop while the ring is full; headers over `MAX_HEADER` end it with a local reset.
+pub async fn run_stream(req: StreamRequest, ring: StreamProducer, status: Arc<EngineStatus>,
+                        events: mpsc::Sender<StreamEvent>);
+pub struct StreamRequest { pub addr: SocketAddr, pub request: Vec<u8> } // request from strm
+pub const MAX_HEADER: usize = 4096;
 impl HyperTransport { pub fn new(host: &str, port: u16, timeout: Duration) -> Self; }
 // The transport used by `run_cometd` needs a `timeout` above `melosik_lms::CONNECT_HOLD`,
 // or every held `connect` ends as a timeout.

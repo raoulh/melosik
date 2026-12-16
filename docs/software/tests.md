@@ -68,7 +68,7 @@ step as its "LMS bench" row.
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
   `flac`, `sox` and `pv`, pinned by version from a dated `snapshot.debian.org`, base pinned
   by digest; tagged with the hash of a canonical archive of the folder), generates a
-  three-track FLAC library with non-ASCII tags, starts `lmscommunity/lyrionmusicserver` pinned by digest
+  four-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms), starts `lmscommunity/lyrionmusicserver` pinned by digest
   on an `--internal` network (no way out), waits until the library is scanned, then starts the
   control loop. Names and the `melosik.bench.run` label carry the worktree name and a hash of
   the checkout's `scratch/`, so two clones never share a bench. `down` stops the loop (TERM,
@@ -88,14 +88,28 @@ step as its "LMS bench" row.
   `<id>.req` in the control folder; the loop, on the host, answers `<id>.ok` or `<id>.err`.
   It moves the request out of the control folder before looking at it, refuses a link, a
   FIFO or anything but a regular file, reads it once with a 65-byte bound, accepts only
-  `restart-lms`, `start-player <mac>` and `stop-player <mac>` (lowercase MAC), and runs each
+  `restart-lms`, `start-player <mac> [-a 16|32] [-r <rate>]` and `stop-player <mac>` (lowercase MAC; a 128-byte bound), and runs each
   action in its own process with fixed arguments, under `SQ_BENCH_REQ_TIMEOUT` (120 s). A
   failure is answered `failed (rc=N)`, without host paths. The loop stops on `down`, or
   after `SQ_BENCH_TTL` (3600 s), when it also stops LMS and the players. `bin/lib/test_lms_bench.sh` (step `lms_ctl` of `bin/test`)
   checks these rules offline, with a fake `docker`.
 - The reference player is squeezelite writing raw PCM to stdout, paced to real time by `pv`:
   ALSA's `null` device has no clock, so a track would end in a fraction of a second and LMS
-  would stop on the underrun.
+  would stop on the underrun. The PCM goes to `<ctl>/cap/<mac without colons>.pcm` (raw
+  S16 LE stereo at 44100 Hz, S32 with `-a 32`), readable by the test through
+  `ReferencePlayer::read_capture`; `ReferencePlayer` stops the player and removes the file
+  on drop. melosik's `file:` output is raw S32 LE, so both captures load with
+  `melosik_testkit::pcm::read_file`.
+- `melosik_testkit::pcm` is pure: WAV and raw reading, `find_offset` (cross-correlation over a
+  window, shifts within `max_shift`; `b[n+k] == a[n]` gives `k`; a capture shorter than
+  `window + 2 * max_shift` is an error), `zero_runs`, `rms`, `onset`, `markers`.
+  `melosik_testkit::fixtures` writes sines and click tracks.
+- Fake radio: a container on the `--internal` network can serve HTTP to LMS. The test
+  container's hostname (`/etc/hostname`) resolves through Docker's embedded DNS on that
+  network, so LMS fetches `http://<hostname>:<port>/stream` with no change to the runner.
+  `melosik_testkit::FakeRadio` binds `0.0.0.0` on an ephemeral port and answers `200` with
+  `icy-metaint`; the bench test `lms_fetches_a_stream_from_a_server_in_the_test_container`
+  proves that LMS issues the GET. What LMS does with the stream afterwards is not observed.
 - Proven by the five controller tests: JSON-RPC and Cometd connection, playback of a library
   file with its UTF-8 tags, a volume change seen through Cometd, recovery after an LMS
   restart, a non-empty root menu.

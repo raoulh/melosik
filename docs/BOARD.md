@@ -65,6 +65,9 @@ merge time.
 - `MemoryOutput::delay_frames` always returns 0: a settable delay in the fake would test the
   device-delay path without the `Probe` stand-in.
 - The hardware volume is applied twice when the output opens (harmless).
+- No `bin/` command updates `Cargo.lock`: a task that adds a dependency edits it by hand.
+  Add a lock update step to `bin/build` or a `bin/` helper that runs `cargo update -w` in the
+  container.
 - `mut.json` `expect` filters match by substring in every crate: a same-named test elsewhere
   runs too. A mutant that hangs one now counts as killed by timeout (180 s).
 - Regenerating `Cargo.lock` after a rebase needs `cargo fetch` through `sq_rust`: a

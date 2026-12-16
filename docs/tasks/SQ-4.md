@@ -53,7 +53,8 @@ The app is portable (D-15): everything specific to Rockchip and to this board li
 3. Write a Buildroot external tree (BR2_EXTERNAL) in `src/system/`. It contains:
    - the board defconfig;
    - the SDK's kernel and U-Boot, pinned;
-   - the Rust app package, built from the `src/app/` workspace;
+   - the Rust app package, built from the `src/app/` workspace; it links `libasound`, so the
+     image carries alsa-lib (`BR2_PACKAGE_ALSA_LIB`);
    - the board config installed in `/etc/melosik/`. It starts with the screen and the null
      audio output; SQ-5 and SQ-17 complete it;
    - the rootfs overlay;
@@ -101,8 +102,8 @@ The app is portable (D-15): everything specific to Rockchip and to this board li
   - boot time.
 
 ## Expected tests
-- A host script that checks the image: partitions, fstab, permissions, presence of the app and
-  of its config.
+- A host script that checks the image: partitions, fstab, permissions, presence of the app,
+  of its config and of `libasound.so.2`.
 - Command: `bin/test .wt/SQ-4-melosik`.
 
 ## References

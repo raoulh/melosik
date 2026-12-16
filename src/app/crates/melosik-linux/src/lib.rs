@@ -7,3 +7,8 @@ pub mod gpio;
 pub mod keyboard;
 pub mod light;
 pub mod rtc;
+mod sysfs;
+
+/// Standard sysfs class directories, not board paths: the devices in them come from the config.
+pub const HWMON_CLASS: &str = "/sys/class/hwmon";
+pub const RTC_CLASS: &str = "/sys/class/rtc";

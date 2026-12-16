@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 melosik-core.workspace = true
+# Re-exports the hardware fakes for tests; the rust_deps rule keeps them out of product builds.
+melosik-hal = { workspace = true, features = ["fake"] }
 
 [lints]
 workspace = true

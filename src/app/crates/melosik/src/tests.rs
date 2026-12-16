@@ -1,0 +1,471 @@
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use futures_util::stream;
+use melosik_core::{ButtonId, HalEvent};
+use melosik_hal::EventStream;
+use melosik_linux::keyboard::WindowInput;
+
+use super::*;
+
+const DESKTOP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/desktop.toml");
+
+fn env() -> Env {
+    Env {
+        home: Some("/home/test".into()),
+        ..Env::default()
+    }
+}
+
+fn run(args: &[&str]) -> Start {
+    start(args.iter().map(|a| a.to_string()), &env())
+}
+
+fn config(text: &str) -> Config {
+    melosik_config::parse(text, None, &env()).unwrap()
+}
+
+fn roots(dir: &Path) -> Roots {
+    Roots {
+        hwmon: dir.join("hwmon"),
+        rtc: dir.join("rtc"),
+    }
+}
+
+thread_local! {
+    static LOG: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+struct ThreadLog;
+
+impl std::io::Write for ThreadLog {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        LOG.with_borrow_mut(|log| log.extend_from_slice(data));
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Runs `f` with its thread's log captured as plain text.
+fn logged<T>(f: impl FnOnce() -> T) -> (T, String) {
+    // One global subscriber: a scoped one misses events when parallel tests hit the same
+    // callsites first and cache them as uninteresting.
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(|| ThreadLog)
+            .finish();
+        tracing::subscriber::set_global_default(subscriber).unwrap();
+    });
+    tracing::callsite::rebuild_interest_cache();
+    LOG.with_borrow_mut(Vec::clear);
+    let out = f();
+    let text = LOG.with_borrow_mut(std::mem::take);
+    (out, String::from_utf8(text).unwrap())
+}
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+mod start_up {
+    use super::*;
+
+    #[test]
+    fn informational_actions_print_without_loading_a_config() {
+        let printed = |args: &[&str]| match run(args) {
+            Start::Print(text) => text,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(printed(&["--help", "--config", "/nonexistent"]), USAGE);
+        assert_eq!(printed(&["--version"]), version());
+        assert_eq!(printed(&["--print-default-config"]), DEFAULT_CONFIG);
+        assert!(printed(&["-l"]).contains("no audio output"));
+        assert!(printed(&["--check-config", "--config", DESKTOP]).contains("Melosik desktop"));
+    }
+
+    #[test]
+    fn errors_exit_with_the_message_that_names_them() {
+        let Start::Fail(text) = run(&["--bogus"]) else {
+            panic!("expected a failure");
+        };
+        assert!(text.contains("--bogus") && text.ends_with(USAGE), "{text}");
+        let Start::Fail(text) = run(&["--config", "/nonexistent/melosik.toml"]) else {
+            panic!("expected a failure");
+        };
+        assert!(text.contains("/nonexistent/melosik.toml"), "{text}");
+    }
+
+    #[test]
+    fn the_desktop_config_runs() {
+        let Start::Run(config) = run(&["--config", DESKTOP, "-n", "cli"]) else {
+            panic!("expected a run");
+        };
+        assert_eq!(config.player.name.as_deref(), Some("cli"));
+        assert!(config.display.is_some());
+    }
+
+    #[test]
+    fn version_names_the_commit_when_known() {
+        assert_eq!(format_version("1.2.3", Some("abc")), "melosik 1.2.3 (abc)");
+        assert_eq!(format_version("1.2.3", Some("")), "melosik 1.2.3");
+        assert_eq!(format_version("1.2.3", None), "melosik 1.2.3");
+        assert!(version().starts_with(concat!("melosik ", env!("CARGO_PKG_VERSION"))));
+    }
+}
+
+mod devices {
+    use super::*;
+
+    #[tokio::test]
+    async fn no_absent_device_crashes_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = dir.path().display();
+        let text = format!(
+            r#"version = 1
+[backlight]
+path = "{tmp}/sys/class/backlight/backlight"
+[light_sensor]
+path = "{tmp}/sys/bus/iio/devices/iio:device0"
+[battery]
+hwmon_name = "ina219"
+empty_mv = 9000
+full_mv = 12600
+[rtc]
+device = "{tmp}/dev/rtc0"
+[inputs.snooze]
+source = "gpio"
+chip = "{tmp}/dev/gpiochip1"
+line = 0
+[inputs.standby]
+source = "gpio"
+chip = "{tmp}/dev/gpiochip1"
+line_name = "STANDBY"
+[inputs.knob]
+source = "evdev"
+device_name = "no such rotary"
+axis = "REL_X"
+[inputs.knob_button]
+source = "evdev"
+device = "{tmp}/dev/input/event9"
+code = "KEY_ENTER"
+"#
+        );
+        let (hw, log) = logged(|| hardware::open(&config(&text), &roots(dir.path())));
+        for setting in [
+            format!(r#"backlight.path = "{tmp}/sys/class/backlight/backlight""#),
+            format!(r#"light_sensor.path = "{tmp}/sys/bus/iio/devices/iio:device0""#),
+            r#"battery.hwmon_name = "ina219""#.into(),
+            format!(r#"rtc.device = "{tmp}/dev/rtc0""#),
+            format!(r#"inputs.snooze.chip = "{tmp}/dev/gpiochip1", inputs.snooze.line = 0"#),
+            r#"inputs.standby.line_name = "STANDBY""#.into(),
+            r#"inputs.knob.device_name = "no such rotary", inputs.knob.axis = "REL_X""#.into(),
+            format!(r#"inputs.knob_button.device = "{tmp}/dev/input/event9""#),
+        ] {
+            assert!(log.contains(&setting), "{setting} missing from:\n{log}");
+        }
+        assert_eq!(log.matches(" WARN ").count(), 8, "{log}");
+        assert!(hw.inputs.is_empty() && hw.keyboard.is_none());
+        assert!(hw.backlight.is_none() && hw.light.is_none());
+        assert!(hw.gauge.is_none() && hw.rtc.is_none());
+        let functions: Vec<_> = hw
+            .disabled
+            .iter()
+            .map(|line| line.split(':').next().unwrap())
+            .collect();
+        assert_eq!(
+            functions,
+            [
+                "inputs.snooze",
+                "inputs.standby",
+                "inputs.knob_button",
+                "inputs.knob",
+                "backlight",
+                "light_sensor",
+                "battery",
+                "rtc"
+            ]
+        );
+        serve(hw).await;
+    }
+
+    #[tokio::test]
+    async fn an_evdev_or_gpio_line_that_is_missing_is_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = dir.path().display();
+        let text = format!(
+            r#"version = 1
+[inputs.snooze]
+source = "evdev"
+device = "{tmp}/event0"
+code = "KEY_S"
+[inputs.knob]
+source = "gpio"
+chip = "{tmp}/gpiochip9"
+line_a = 1
+line_b = 2
+[inputs.knob_button]
+source = "evdev"
+device = "{tmp}/event0"
+code = "KEY_NOT_A_KEY"
+"#
+        );
+        let hw = hardware::open(&config(&text), &roots(dir.path()));
+        assert!(hw.inputs.is_empty());
+        assert_eq!(hw.disabled.len(), 8, "{:?}", hw.disabled);
+        assert!(
+            hw.disabled[2].contains("KEY_NOT_A_KEY"),
+            "{:?}",
+            hw.disabled
+        );
+    }
+
+    #[tokio::test]
+    async fn the_desktop_runs_without_hardware_on_the_keyboard() {
+        let Start::Run(config) = run(&["--config", DESKTOP]) else {
+            panic!("expected a run");
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut hw = hardware::open(&config, &roots(dir.path()));
+        assert_eq!(
+            hw.disabled,
+            [
+                "backlight: not configured",
+                "light_sensor: not configured",
+                "battery: not configured",
+                "rtc: not configured"
+            ]
+        );
+        let sink = hw.keyboard.take().unwrap();
+        assert!(sink.post(WindowInput::Key {
+            name: keys::from_text("s").unwrap(),
+            pressed: true
+        }));
+        assert!(sink.post(WindowInput::Wheel {
+            delta: keys::wheel_steps(-12.0)
+        }));
+        drop(sink);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let seen = events.clone();
+        watch(std::mem::take(&mut hw.inputs), move |e| {
+            seen.lock().unwrap().push(e)
+        })
+        .await;
+        assert_eq!(
+            *events.lock().unwrap(),
+            [
+                HalEvent::Button {
+                    id: ButtonId::Snooze,
+                    pressed: true
+                },
+                HalEvent::Knob { delta: -1 }
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_keyboard_keys_are_disabled() {
+        let text = r#"version = 1
+[display]
+[inputs.snooze]
+source = "keyboard"
+key = "Hyper"
+[inputs.knob]
+source = "keyboard"
+keys = ["Up", "F13"]
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let hw = hardware::open(&config(text), &roots(dir.path()));
+        assert!(hw.keyboard.is_none() && hw.inputs.is_empty());
+        assert!(hw.disabled[0].contains("\"Hyper\""), "{:?}", hw.disabled);
+        assert!(hw.disabled[3].contains("\"F13\""), "{:?}", hw.disabled);
+    }
+
+    #[tokio::test]
+    async fn sysfs_devices_open_on_a_simulated_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(&d.join("bl/max_brightness"), "255\n");
+        write(&d.join("bl/brightness"), "0\n");
+        write(&d.join("iio/in_illuminance_input"), "12.5\n");
+        write(&d.join("hwmon/hwmon3/name"), "ina219\n");
+        write(&d.join("hwmon/hwmon3/in1_input"), "11000\n");
+        write(&d.join("hwmon/hwmon3/curr1_input"), "-200\n");
+        write(&d.join("rtc/rtc0/since_epoch"), "1000\n");
+        write(&d.join("rtc/rtc0/wakealarm"), "\n");
+        let tmp = d.display();
+        let text = format!(
+            r#"version = 1
+[backlight]
+path = "{tmp}/bl"
+[light_sensor]
+path = "{tmp}/iio"
+poll_ms = 100
+[battery]
+hwmon_name = "ina219"
+current = "curr1_input"
+current_sign = "discharge-positive"
+empty_mv = 9000
+full_mv = 12600
+poll_s = 1
+[rtc]
+device = "/dev/rtc0"
+"#
+        );
+        let (mut hw, log) = logged(|| hardware::open(&config(&text), &roots(d)));
+        assert_eq!(hw.disabled.len(), 4, "{:?}", hw.disabled);
+        assert_eq!(hw.backlight.as_ref().unwrap().max(), 255);
+        assert!(log.contains("backlight: max_brightness 255"), "{log}");
+        let (light, period) = hw.light.as_mut().unwrap();
+        assert_eq!(
+            (light.read_lux().unwrap(), *period),
+            (12.5, Duration::from_millis(100))
+        );
+        let (gauge, period) = hw.gauge.as_mut().unwrap();
+        assert_eq!(gauge.read().unwrap().voltage_mv, 11000);
+        assert_eq!(*period, Duration::from_secs(1));
+        assert!(hw.rtc.is_some());
+        let served = tokio::time::timeout(Duration::from_millis(50), serve(hw)).await;
+        assert!(
+            served.is_err(),
+            "the sensors are polled until the app stops"
+        );
+    }
+}
+
+mod running {
+    use super::*;
+
+    struct Lost;
+
+    impl InputSource for Lost {
+        fn events(self: Box<Self>) -> EventStream {
+            Box::pin(stream::iter([Err(io::Error::other("gone"))]))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lost_source_does_not_stop_the_others() {
+        let (sink, input) = melosik_linux::keyboard::keyboard(
+            {
+                let mut map = melosik_linux::keyboard::KeyMap::default();
+                map.bind_button("P", ButtonId::Standby);
+                map
+            },
+            4,
+        );
+        sink.post(WindowInput::Key {
+            name: "p".into(),
+            pressed: true,
+        });
+        drop(sink);
+        let mut events = Vec::new();
+        watch(vec![Box::new(Lost), Box::new(input)], |e| events.push(e)).await;
+        assert_eq!(
+            events,
+            [HalEvent::Button {
+                id: ButtonId::Standby,
+                pressed: true
+            }]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failing_sensor_is_polled_again_without_stopping() {
+        let reads = Arc::new(Mutex::new(0));
+        let values = Arc::new(Mutex::new(Vec::new()));
+        let v = values.clone();
+        let sensor = Blocking::new(reads, Duration::from_secs(1), |r| {
+            let mut n = r.lock().unwrap();
+            *n += 1;
+            match *n {
+                2 | 3 => Err(io::Error::other("unreadable")),
+                n => Ok(n),
+            }
+        });
+        let polling = tokio::spawn(poll("test", Duration::from_secs(1), sensor, move |n| {
+            v.lock().unwrap().push(n)
+        }));
+        tokio::time::sleep(Duration::from_millis(4500)).await;
+        polling.abort();
+        assert_eq!(*values.lock().unwrap(), [1, 4, 5]);
+    }
+
+    /// Blocks on its first read until released, then answers at once.
+    struct Stuck {
+        release: std::sync::mpsc::Receiver<()>,
+        reads: Arc<Mutex<u32>>,
+    }
+
+    fn stuck_read(s: &mut Stuck) -> io::Result<u32> {
+        let n = {
+            let mut reads = s.reads.lock().unwrap();
+            *reads += 1;
+            *reads
+        };
+        if n == 1 {
+            // Bounded so that a regression fails the test instead of hanging it.
+            let _ = s.release.recv_timeout(Duration::from_secs(2));
+        }
+        Ok(n)
+    }
+
+    #[tokio::test]
+    async fn a_hung_sensor_does_not_delay_another_source() {
+        let (release, wait) = std::sync::mpsc::channel();
+        let reads = Arc::new(Mutex::new(0));
+        let stuck = Stuck {
+            release: wait,
+            reads: reads.clone(),
+        };
+        let stuck_values = Arc::new(Mutex::new(Vec::new()));
+        let v = stuck_values.clone();
+        let hung = tokio::spawn(poll(
+            "stuck",
+            Duration::from_millis(10),
+            Blocking::new(stuck, Duration::from_millis(30), stuck_read),
+            move |n| v.lock().unwrap().push(n),
+        ));
+        let quick = Arc::new(Mutex::new(0));
+        let q = quick.clone();
+        let other = tokio::spawn(poll(
+            "quick",
+            Duration::from_millis(10),
+            Blocking::new((), Duration::from_millis(30), |()| Ok(())),
+            move |()| *q.lock().unwrap() += 1,
+        ));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let quick_reads = *quick.lock().unwrap();
+        assert!(
+            quick_reads >= 10,
+            "only {quick_reads} reads of the other source"
+        );
+        assert_eq!(
+            *reads.lock().unwrap(),
+            1,
+            "a read was stacked on the hung one"
+        );
+        release.send(()).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        hung.abort();
+        other.abort();
+        let values = stuck_values.lock().unwrap();
+        assert_eq!(values.first(), Some(&2), "the device came back: {values:?}");
+    }
+
+    #[tokio::test]
+    async fn a_driver_that_panics_loses_its_device() {
+        let mut sensor = Blocking::new((), Duration::from_secs(1), |()| -> io::Result<()> {
+            panic!("driver bug")
+        });
+        let first = sensor.read().await.unwrap_err().to_string();
+        assert!(first.contains("panic"), "{first}");
+        let then = sensor.read().await.unwrap_err().to_string();
+        assert!(then.contains("lost"), "{then}");
+    }
+}

@@ -1,0 +1,35 @@
+# Desktop without hardware: melosik --config src/app/config/desktop.toml
+version = 1
+
+[player]
+name = "Melosik desktop"
+
+[server]
+host = "127.0.0.1"              # the test LMS container; remove for discovery
+
+[audio]
+output = "default"
+
+[display]
+backend = "winit"
+size = "720x720"
+diagonal_mm = 101.6             # same scale as the 4-inch screen
+
+[inputs.snooze]
+source = "keyboard"
+key = "S"
+
+[inputs.standby]
+source = "keyboard"
+key = "P"
+
+[inputs.knob]
+source = "keyboard"
+keys = ["Up", "Down"]
+
+[inputs.knob_button]
+source = "keyboard"
+key = "Return"
+
+[log]
+level = "debug"

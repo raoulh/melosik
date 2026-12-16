@@ -17,7 +17,7 @@ def pkg(name, deps=(), tool=False):
         "id": name,
         "name": name,
         "manifest_path": f"{ROOT}/{where}/{name}/Cargo.toml",
-        "dependencies": [{"name": d, "kind": k} for d, k in deps],
+        "dependencies": [{"name": d[0], "kind": d[1], "features": list(d[2:])} for d in deps],
     }
 
 
@@ -34,15 +34,25 @@ GOOD = meta(
     pkg("melosik-net", [("melosik-core", None), ("melosik-player", None), ("tokio", None)]),
     pkg("melosik-linux", [("melosik-hal", None), ("tokio", None)]),
     pkg("melosik-ui", [("melosik-core", None), ("slint", None)]),
-    pkg("melosik-testkit", [("melosik-core", None), ("melosik-hal", None)]),
+    pkg("melosik-testkit", [("melosik-core", None), ("melosik-hal", None, "fake")]),
     pkg("melosik", [("melosik-net", None), ("melosik-ui", None), ("slint", None), ("tokio", None)]),
-    pkg("melosik-bench", [("melosik-ui", None), ("melosik-hal", None), ("slint", None)], tool=True),
+    pkg("melosik-bench", [("melosik-ui", None), ("melosik-hal", None, "fake"), ("slint", None)], tool=True),
 )
 
 
-def with_dep(name, dep, kind=None):
+def with_dep(name, dep, kind=None, features=()):
     m = copy.deepcopy(GOOD)
-    next(p for p in m["packages"] if p["name"] == name)["dependencies"].append({"name": dep, "kind": kind})
+    next(p for p in m["packages"] if p["name"] == name)["dependencies"].append(
+        {"name": dep, "kind": kind, "features": list(features)}
+    )
+    return m
+
+
+def without_features(name, dep):
+    m = copy.deepcopy(GOOD)
+    for d in next(p for p in m["packages"] if p["name"] == name)["dependencies"]:
+        if d["name"] == dep:
+            d["features"] = []
     return m
 
 
@@ -92,6 +102,21 @@ class CheckDeps(unittest.TestCase):
     def test_accepts_dev_tokio_and_dev_testkit(self):
         self.assertEqual(check_deps.check(with_dep("melosik-player", "tokio", "dev")), [])
         self.assertEqual(check_deps.check(with_dep("melosik-player", "melosik-testkit", "dev")), [])
+
+    def test_rejects_test_only_crates_without_the_fake_feature(self):
+        self.assert_rejected(without_features("melosik-testkit", "melosik-hal"), "melosik-testkit -> melosik-hal: test-only")
+        self.assert_rejected(without_features("melosik-bench", "melosik-hal"), "melosik-bench -> melosik-hal: test-only")
+
+    def test_rejects_the_fake_feature_in_a_product_dependency(self):
+        m = copy.deepcopy(GOOD)
+        for d in next(p for p in m["packages"] if p["name"] == "melosik-linux")["dependencies"]:
+            if d["name"] == "melosik-hal":
+                d["features"] = ["fake"]
+        self.assert_rejected(m, "melosik-linux -> melosik-hal: fake feature in a product")
+        self.assert_rejected(with_dep("melosik", "melosik-hal", "build", ["fake"]), "melosik -> melosik-hal: fake feature")
+
+    def test_accepts_the_fake_feature_in_a_dev_dependency(self):
+        self.assertEqual(check_deps.check(with_dep("melosik-player", "melosik-hal", "dev", ["fake"])), [])
 
     def test_main_exit_codes(self):
         import json

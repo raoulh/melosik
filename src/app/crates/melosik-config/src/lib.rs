@@ -1,1 +1,525 @@
+//! Config file, command-line options and state files. The contract is docs/software/config.md.
 
+mod cli;
+mod error;
+mod inputs;
+mod schema;
+pub mod store;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+pub use cli::{Action, Cli, Overrides, USAGE, parse_args};
+pub use error::ConfigError;
+pub use inputs::{ButtonInput, DeviceRef, Inputs, KnobInput, LineRef};
+pub use schema::{
+    Alarm, Audio, Backend, Backlight, Battery, CurrentSign, Equalizer, Filter, FilterKind, Level,
+    LightSensor, Limiter, Log, LogFormat, Player, Rtc, Server, System,
+};
+
+use schema::{RawConfig, RawDisplay, RawPaths};
+
+/// Printed by `--print-default-config`, and the config used when no file is found.
+pub const DEFAULT_CONFIG: &str = r#"version = 1
+
+[display]
+backend = "auto"
+size = "720x720"
+
+[inputs.snooze]
+source = "keyboard"
+key = "S"
+
+[inputs.standby]
+source = "keyboard"
+key = "P"
+
+[inputs.knob]
+source = "keyboard"
+keys = ["Up", "Down"]
+
+[inputs.knob_button]
+source = "keyboard"
+key = "Return"
+"#;
+
+const SYSTEM_CONFIG: &str = "/etc/melosik/melosik.toml";
+
+/// What the process environment brings, gathered once so that the loader stays testable.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Env {
+    pub home: Option<PathBuf>,
+    pub xdg_config_home: Option<PathBuf>,
+    pub xdg_data_home: Option<PathBuf>,
+    pub xdg_cache_home: Option<PathBuf>,
+    pub slint_backend: Option<String>,
+    pub melosik_log: Option<String>,
+    /// Last file looked for before the built-in defaults.
+    pub system_config: PathBuf,
+}
+
+impl Env {
+    pub fn from_process() -> Self {
+        Self::from_vars(|name| std::env::var_os(name))
+    }
+
+    fn from_vars(var: impl Fn(&str) -> Option<OsString>) -> Self {
+        // XDG says a relative value must be ignored; an empty one means unset.
+        let dir = |name: &str| var(name).map(PathBuf::from).filter(|p| p.is_absolute());
+        let text = |name: &str| {
+            var(name)
+                .and_then(|v| v.into_string().ok())
+                .filter(|v| !v.is_empty())
+        };
+        Self {
+            home: dir("HOME"),
+            xdg_config_home: dir("XDG_CONFIG_HOME"),
+            xdg_data_home: dir("XDG_DATA_HOME"),
+            xdg_cache_home: dir("XDG_CACHE_HOME"),
+            slint_backend: text("SLINT_BACKEND"),
+            melosik_log: text("MELOSIK_LOG"),
+            system_config: SYSTEM_CONFIG.into(),
+        }
+    }
+
+    fn xdg(&self, set: &Option<PathBuf>, fallback: &str) -> Option<PathBuf> {
+        set.clone()
+            .or_else(|| self.home.as_ref().map(|h| h.join(fallback)))
+            .map(|d| d.join("melosik"))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Display {
+    pub backend: Backend,
+    pub size: Option<(u32, u32)>,
+    pub fullscreen: bool,
+    pub diagonal_mm: Option<f64>,
+    pub scale: Option<f64>,
+    pub rotation: u16,
+}
+
+impl Default for Display {
+    fn default() -> Self {
+        Self {
+            backend: Backend::Auto,
+            size: None,
+            fullscreen: false,
+            diagonal_mm: None,
+            scale: None,
+            rotation: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paths {
+    pub data_dir: PathBuf,
+    pub cache_dir: PathBuf,
+    pub cover_cache_mb: u32,
+}
+
+/// The loaded config. A hardware section that is `None` disables its feature.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    /// The file read, `None` for the built-in defaults.
+    pub file: Option<PathBuf>,
+    pub player: Player,
+    pub server: Server,
+    pub audio: Audio,
+    pub alarm: Alarm,
+    pub eq: Option<Equalizer>,
+    pub display: Option<Display>,
+    pub backlight: Option<Backlight>,
+    pub light_sensor: Option<LightSensor>,
+    pub battery: Option<Battery>,
+    pub rtc: Option<Rtc>,
+    pub inputs: Inputs,
+    pub paths: Paths,
+    pub log: Log,
+    pub system: System,
+}
+
+/// Parses the arguments, then loads the config they point to.
+pub fn load<I: IntoIterator<Item = String>>(
+    args: I,
+    env: &Env,
+) -> Result<(Cli, Config), ConfigError> {
+    let cli = parse_args(args)?;
+    let config = load_with(&cli, env)?;
+    Ok((cli, config))
+}
+
+/// Precedence, highest first: command line, environment, file, built-in default.
+pub fn load_with(cli: &Cli, env: &Env) -> Result<Config, ConfigError> {
+    let mut config = match locate(cli, env) {
+        Some(file) => {
+            let text = std::fs::read_to_string(&file).map_err(|e| {
+                ConfigError::key(Some(file.clone()), "", format!("cannot read: {e}"))
+            })?;
+            parse(&text, Some(file), env)?
+        }
+        None => parse(DEFAULT_CONFIG, None, env)?,
+    };
+    apply_env(&mut config, env);
+    apply_cli(&mut config, &cli.set);
+    Ok(config)
+}
+
+fn locate(cli: &Cli, env: &Env) -> Option<PathBuf> {
+    if let Some(file) = &cli.config {
+        return Some(file.clone());
+    }
+    let user = env
+        .xdg(&env.xdg_config_home, ".config")
+        .map(|d| d.join("melosik.toml"));
+    user.into_iter()
+        .chain([env.system_config.clone()])
+        .find(|p| p.is_file())
+}
+
+/// Parses and checks a config text; `file` only names it in the errors.
+pub fn parse(text: &str, file: Option<PathBuf>, env: &Env) -> Result<Config, ConfigError> {
+    let raw = deserialize(text, &file)?;
+    resolve(raw, file, env)
+}
+
+fn deserialize(text: &str, file: &Option<PathBuf>) -> Result<RawConfig, ConfigError> {
+    let located = |e: &toml::de::Error, key: String, problem: String| ConfigError {
+        file: file.clone(),
+        position: e.span().map(|s| position(text, s.start)),
+        key,
+        problem,
+    };
+    let de = toml::Deserializer::parse(text)
+        .map_err(|e| located(&e, String::new(), e.message().to_owned()))?;
+    serde_path_to_error::deserialize(de).map_err(|e| {
+        let path = e.path().to_string();
+        let path = if path == "." { String::new() } else { path };
+        let (key, problem) = describe(path, e.inner().message());
+        located(e.inner(), key, problem)
+    })
+}
+
+/// Rewrites serde's messages in the contract's words, naming the faulty key itself.
+fn describe(path: String, message: &str) -> (String, String) {
+    // The path already ends with the field name when serde_path_to_error saw the key.
+    let join = |name: &str| {
+        if path == name || path.ends_with(&format!(".{name}")) {
+            path.clone()
+        } else if path.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{path}.{name}")
+        }
+    };
+    let quoted = |rest: &str| rest.split('`').nth(1).unwrap_or_default().to_owned();
+    if let Some(rest) = message.strip_prefix("unknown field ") {
+        (join(&quoted(rest)), "unknown key".into())
+    } else if let Some(rest) = message.strip_prefix("missing field ") {
+        (join(&quoted(rest)), "required".into())
+    } else {
+        (
+            path,
+            message
+                .replace("unknown variant", "unknown value")
+                .replace('`', "\""),
+        )
+    }
+}
+
+/// 1-based line and column (in characters) of a byte offset.
+fn position(text: &str, offset: usize) -> (usize, usize) {
+    let before = &text[..offset.min(text.len())];
+    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+    (
+        before.matches('\n').count() + 1,
+        before[line_start..].chars().count() + 1,
+    )
+}
+
+fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, ConfigError> {
+    let err = |key: &str, problem: String| ConfigError::key(file.clone(), key, problem);
+    match raw.version {
+        Some(1) => {}
+        Some(v) => {
+            return Err(err(
+                "version",
+                format!("unsupported version {v}, expected 1"),
+            ));
+        }
+        None => return Err(err("version", "required, expected 1".into())),
+    }
+    if let Some(mac) = &raw.player.mac {
+        check_mac(mac).map_err(|p| err("player.mac", p))?;
+    }
+    if let Some(p) = raw.audio.realtime_priority {
+        in_range(u32::from(p), 1, 99).map_err(|e| err("audio.realtime_priority", e))?;
+    }
+    in_range(u32::from(raw.alarm.volume), 0, 100).map_err(|e| err("alarm.volume", e))?;
+    if let Some(sound) = &raw.alarm.sound {
+        must_be_absolute(sound).map_err(|e| err("alarm.sound", e))?;
+    }
+    if let Some(b) = &raw.backlight {
+        must_be_absolute(&b.path).map_err(|e| err("backlight.path", e))?;
+        in_range(u32::from(b.min_percent), 0, 100).map_err(|e| err("backlight.min_percent", e))?;
+    }
+    if let Some(l) = &raw.light_sensor {
+        must_be_absolute(&l.path).map_err(|e| err("light_sensor.path", e))?;
+        // A shorter period would keep the single core busy for a reading that changes slowly.
+        at_least(l.poll_ms, 100).map_err(|e| err("light_sensor.poll_ms", e))?;
+    }
+    if let Some(eq) = &raw.eq {
+        for (i, f) in eq.filters.iter().enumerate() {
+            above_zero(f.freq_hz).map_err(|e| err(&format!("eq.filters[{i}].freq_hz"), e))?;
+            above_zero(f.q).map_err(|e| err(&format!("eq.filters[{i}].q"), e))?;
+        }
+    }
+    if let Some(b) = &raw.battery {
+        if b.hwmon_name.is_empty() {
+            return Err(err("battery.hwmon_name", "must not be empty".into()));
+        }
+        if b.empty_mv >= b.full_mv {
+            return Err(err(
+                "battery.full_mv",
+                format!("{} must be above empty_mv ({})", b.full_mv, b.empty_mv),
+            ));
+        }
+        at_least(b.poll_s, 1).map_err(|e| err("battery.poll_s", e))?;
+    }
+    if let Some(r) = &raw.rtc {
+        must_be_absolute(&r.device).map_err(|e| err("rtc.device", e))?;
+    }
+    at_least(raw.log.metrics_interval_s, 1).map_err(|e| err("log.metrics_interval_s", e))?;
+    at_least(raw.system.watchdog_s, 1).map_err(|e| err("system.watchdog_s", e))?;
+    let display = raw.display.map(|d| display(d, &err)).transpose()?;
+    let inputs = inputs::resolve(raw.inputs, &file)?;
+    if display.is_none() {
+        let keyboard = [
+            (
+                "snooze",
+                inputs.snooze.as_ref().is_some_and(ButtonInput::is_keyboard),
+            ),
+            (
+                "standby",
+                inputs
+                    .standby
+                    .as_ref()
+                    .is_some_and(ButtonInput::is_keyboard),
+            ),
+            (
+                "knob",
+                inputs.knob.as_ref().is_some_and(KnobInput::is_keyboard),
+            ),
+            (
+                "knob_button",
+                inputs
+                    .knob_button
+                    .as_ref()
+                    .is_some_and(ButtonInput::is_keyboard),
+            ),
+        ];
+        if let Some((name, _)) = keyboard.iter().find(|(_, k)| *k) {
+            return Err(err(
+                &format!("inputs.{name}.source"),
+                "\"keyboard\" needs a [display] section".into(),
+            ));
+        }
+    }
+    let paths = paths(raw.paths, env, &err)?;
+    Ok(Config {
+        file: file.clone(),
+        player: raw.player,
+        server: raw.server,
+        audio: raw.audio,
+        alarm: raw.alarm,
+        eq: raw.eq,
+        display,
+        backlight: raw.backlight,
+        light_sensor: raw.light_sensor,
+        battery: raw.battery,
+        rtc: raw.rtc,
+        inputs,
+        paths,
+        log: raw.log,
+        system: raw.system,
+    })
+}
+
+fn display(
+    d: RawDisplay,
+    err: &impl Fn(&str, String) -> ConfigError,
+) -> Result<Display, ConfigError> {
+    if ![0, 90, 180, 270].contains(&d.rotation) {
+        return Err(err(
+            "display.rotation",
+            format!("{} is not one of 0, 90, 180, 270", d.rotation),
+        ));
+    }
+    let size = d
+        .size
+        .as_deref()
+        .map(parse_size)
+        .transpose()
+        .map_err(|e| err("display.size", e))?;
+    let scale = d
+        .scale
+        .map(check_scale)
+        .transpose()
+        .map_err(|e| err("display.scale", e))?;
+    Ok(Display {
+        backend: d.backend,
+        size,
+        fullscreen: d.fullscreen,
+        diagonal_mm: d.diagonal_mm,
+        scale,
+        rotation: d.rotation,
+    })
+}
+
+fn paths(
+    p: RawPaths,
+    env: &Env,
+    err: &impl Fn(&str, String) -> ConfigError,
+) -> Result<Paths, ConfigError> {
+    let dir = |key: &str, set: Option<PathBuf>, default: Option<PathBuf>| match set {
+        Some(d) => must_be_absolute(&d).map(|()| d).map_err(|e| err(key, e)),
+        None => default.ok_or_else(|| {
+            err(
+                key,
+                "no default without HOME or XDG variables; set it".into(),
+            )
+        }),
+    };
+    Ok(Paths {
+        data_dir: dir(
+            "paths.data_dir",
+            p.data_dir,
+            env.xdg(&env.xdg_data_home, ".local/share"),
+        )?,
+        cache_dir: dir(
+            "paths.cache_dir",
+            p.cache_dir,
+            env.xdg(&env.xdg_cache_home, ".cache"),
+        )?,
+        cover_cache_mb: p.cover_cache_mb,
+    })
+}
+
+fn apply_env(c: &mut Config, env: &Env) {
+    if env.slint_backend.is_some()
+        && let Some(d) = &mut c.display
+    {
+        d.backend = Backend::Auto;
+    }
+    if let Some(filter) = &env.melosik_log {
+        c.log.filter = Some(filter.clone());
+    }
+}
+
+fn apply_cli(c: &mut Config, o: &Overrides) {
+    fn set<T: Clone>(target: &mut T, value: &Option<T>) {
+        if let Some(v) = value {
+            *target = v.clone();
+        }
+    }
+    fn set_opt<T: Clone>(target: &mut Option<T>, value: &Option<T>) {
+        if value.is_some() {
+            target.clone_from(value);
+        }
+    }
+    set_opt(&mut c.player.name, &o.name);
+    set_opt(&mut c.player.mac, &o.mac);
+    set_opt(&mut c.server.host, &o.host);
+    set(&mut c.server.slimproto_port, &o.slimproto_port);
+    set(&mut c.audio.output, &o.output);
+    set(&mut c.audio.alsa_buffer_ms, &o.alsa_buffer_ms);
+    set(&mut c.audio.alsa_periods, &o.alsa_periods);
+    set(&mut c.audio.stream_buffer_kb, &o.stream_buffer_kb);
+    set(&mut c.audio.output_buffer_kb, &o.output_buffer_kb);
+    set_opt(&mut c.audio.rates, &o.rates);
+    set_opt(&mut c.audio.realtime_priority, &o.realtime_priority);
+    set_opt(&mut c.audio.mixer, &o.mixer);
+    set_opt(&mut c.audio.close_idle_s, &o.close_idle_s);
+    set(&mut c.paths.data_dir, &o.data_dir);
+    set(&mut c.paths.cache_dir, &o.cache_dir);
+    set(&mut c.log.level, &o.log_level);
+    set(&mut c.log.format, &o.log_format);
+    c.log.metrics |= o.metrics;
+    if o.headless {
+        c.display = None;
+    } else if o.backend.is_some() || o.size.is_some() || o.scale.is_some() {
+        // A display option asks for a UI even when the file has no [display].
+        let d = c.display.get_or_insert_with(Display::default);
+        set(&mut d.backend, &o.backend);
+        set_opt(&mut d.size, &o.size);
+        set_opt(&mut d.scale, &o.scale);
+    }
+}
+
+pub(crate) fn check_mac(mac: &str) -> Result<String, String> {
+    let parts: Vec<&str> = mac.split(':').collect();
+    if parts.len() == 6
+        && parts
+            .iter()
+            .all(|p| p.len() == 2 && p.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        Ok(mac.to_ascii_lowercase())
+    } else {
+        Err(format!(
+            "\"{mac}\" is not a MAC address like ab:cd:ef:12:34:56"
+        ))
+    }
+}
+
+pub(crate) fn parse_size(size: &str) -> Result<(u32, u32), String> {
+    let bad = || format!("\"{size}\" is not a size like 720x720");
+    let (w, h) = size.split_once('x').ok_or_else(bad)?;
+    match (w.parse(), h.parse()) {
+        (Ok(w), Ok(h)) if w > 0 && h > 0 => Ok((w, h)),
+        _ => Err(bad()),
+    }
+}
+
+pub(crate) fn check_scale(scale: f64) -> Result<f64, String> {
+    if (0.5..=3.0).contains(&scale) {
+        Ok(scale)
+    } else {
+        Err(format!("{scale:?} is outside [0.5, 3]"))
+    }
+}
+
+fn in_range(v: u32, min: u32, max: u32) -> Result<(), String> {
+    if (min..=max).contains(&v) {
+        Ok(())
+    } else {
+        Err(format!("{v} is outside [{min}, {max}]"))
+    }
+}
+
+fn at_least(v: u32, min: u32) -> Result<(), String> {
+    if v >= min {
+        Ok(())
+    } else {
+        Err(format!("{v} must be at least {min}"))
+    }
+}
+
+fn above_zero(v: f64) -> Result<(), String> {
+    if v > 0.0 && v.is_finite() {
+        Ok(())
+    } else {
+        Err(format!("{v} must be above 0"))
+    }
+}
+
+fn must_be_absolute(p: &Path) -> Result<(), String> {
+    if p.is_absolute() {
+        Ok(())
+    } else {
+        Err(format!("\"{}\" must be an absolute path", p.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests;

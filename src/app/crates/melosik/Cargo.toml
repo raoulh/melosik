@@ -8,6 +8,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+melosik-config.workspace = true
+melosik-core.workspace = true
+melosik-hal.workspace = true
+melosik-linux.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "sync", "signal", "macros"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+futures-util.workspace = true
 # Software renderer only: the RV1106 has no GPU. winit on a desktop, linuxkms on the board;
 # noseat opens the DRM device and input directly, without a seat manager.
 slint = { version = "=1.19.1", default-features = false, features = [
@@ -20,6 +28,10 @@ slint = { version = "=1.19.1", default-features = false, features = [
 # Only for its feature: libfontconfig is loaded at run time when present instead of linked, so
 # the board image may lack it and the cross builds need no target fontconfig.
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "test-util"] }
 
 [lints]
 workspace = true

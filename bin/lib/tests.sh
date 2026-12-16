@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_licenses rust_deps bin_contract"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_licenses rust_deps app_config bin_contract"
 
 t_hw_plan()    { python3 -I "$1/hw/boitier-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
@@ -41,6 +41,28 @@ t_rust_deps() {
     python3 -I "$SQ_LIB/test_check_deps.py" || return 1
     sq_rust "$wt" cargo metadata --format-version 1 --no-deps --locked >"$json" || return 1
     python3 -I "$SQ_LIB/check_deps.py" "$json"
+}
+
+# The files the crates may not read (board config, contract doc) checked with the host
+# release binary, run in the container where its libraries are. Same build as bin/build host.
+t_app_config() {
+    local wt=$1 name triple out bin f
+    name=$(basename "$wt")
+    triple=$(uname -m)-unknown-linux-gnu
+    out=$SCRATCH/cache/target/$name/config-check
+    bin=/cache/target/$name/$triple/release/melosik
+    sq_rust "$wt" cargo build --release --locked --target="$triple" || return 2
+    rm -rf "$out" && mkdir -p "$out" || return 2
+    sq_rust "$wt" "$bin" --print-default-config >"$out/default.toml" || return 1
+    python3 -I "$SQ_LIB/config_blocks.py" "$wt/docs/software/config.md" "$out/default.toml" "$out" || return 1
+    for f in src/system/melosik/enclosure-a.toml src/app/config/desktop.toml; do
+        [ -f "$wt/$f" ] || { echo "FAILED: $f not found"; return 1; }
+        sq_rust "$wt" "$bin" --config "/work/$f" --check-config || { echo "FAILED: $f"; return 1; }
+    done
+    for f in "$out"/example-*.toml; do
+        sq_rust "$wt" "$bin" --config "/cache/target/$name/config-check/$(basename "$f")" --check-config ||
+            { echo "FAILED: docs/software/config.md block at line ${f//[!0-9]/}"; return 1; }
+    done
 }
 
 t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }

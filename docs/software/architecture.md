@@ -177,6 +177,7 @@ pub trait Backlight: Send { fn max(&self) -> u32; fn set(&mut self, level: u32) 
 pub trait LightSensor: Send { fn read_lux(&mut self) -> io::Result<f32>; }
 pub trait Gauge: Send { fn read(&mut self) -> io::Result<BatteryReading>; }
 pub trait Rtc: Send {
+    fn read_time(&mut self) -> io::Result<SystemTime>;
     fn set_wake(&mut self, at: SystemTime) -> io::Result<()>;
     fn clear_wake(&mut self) -> io::Result<()>;
 }

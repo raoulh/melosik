@@ -24,6 +24,10 @@ ALLOWED["melosik"] = set(ALLOWED) - {"melosik-testkit"}
 TOOLS_ALLOWED = {"melosik-ui", "melosik-player", "melosik-core", "melosik-hal"}
 
 TESTKIT = "melosik-testkit"
+HAL = "melosik-hal"
+# The fakes are compiled into whoever enables this feature: test-only crates must, product
+# crates must not outside dev-dependencies (a release build never unifies dev features).
+FAKE = "fake"
 TOKIO_CRATES = {"melosik-net", "melosik-linux", "melosik"}
 SLINT_CRATES = {"melosik-ui", "melosik"}
 
@@ -55,6 +59,12 @@ def check(meta):
                     errors.append(f"{name}: tools may not use {TESTKIT}")
                 elif dep != TESTKIT and dep not in allowed:
                     errors.append(f"{name} -> {dep}: edge outside the allowed graph")
+            if dep == HAL and dep != name:
+                fake = FAKE in d.get("features", [])
+                if (is_tool or name == TESTKIT) and not fake:
+                    errors.append(f"{name} -> {HAL}: test-only crates enable the {FAKE} feature")
+                elif not (is_tool or name == TESTKIT) and fake and kind != "dev":
+                    errors.append(f"{name} -> {HAL}: {FAKE} feature in a product dependency")
             if dep == "tokio" and kind != "dev" and name not in TOKIO_CRATES:
                 errors.append(f"{name}: tokio as a normal dependency (only net, linux, binary)")
             if is_slint(dep) and not (is_tool or name in SLINT_CRATES):

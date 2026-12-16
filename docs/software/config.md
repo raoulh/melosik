@@ -121,7 +121,7 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `filters` | list of tables | `[]` | biquads in order: `{ type, freq_hz, q, gain_db }`, `type` in `lowpass`, `highpass`, `peaking`, `lowshelf`, `highshelf`, `notch` |
+| `filters` | list of tables | `[]` | biquads in order: `{ type, freq_hz, q, gain_db }`, `type` in `lowpass`, `highpass`, `peaking`, `lowshelf`, `highshelf`, `notch`; `freq_hz` and `q` above 0 |
 | `preamp_db` | float | 0.0 | gain before the filters, to leave headroom |
 | `limiter.threshold_db` | float | absent (no limiter) | limiter threshold, dBFS |
 | `limiter.release_ms` | int | 100 | limiter release |
@@ -152,20 +152,20 @@ stream and to the local alarm sound.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `path` | path | required | IIO device directory (`/sys/bus/iio/devices/iio:deviceN`) |
-| `channel` | string | `"in_illuminance"` | channel prefix; `_raw`, `_scale` and `_input` are looked for |
-| `poll_ms` | int | 1000 | read interval |
+| `channel` | string | `"in_illuminance"` | channel prefix; `_input` is used if present, otherwise `_raw`, `_offset` and `_scale`, read again at each poll |
+| `poll_ms` | int | 1000 | read interval, at least 100 |
 
 ### `[battery]` (absent: no battery indicator)
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `hwmon_name` | string | required | `name` file of the hwmon device to look for (the `hwmonN` number changes between boots) |
+| `hwmon_name` | string | required, not empty | `name` file of the hwmon device to look for (the `hwmonN` number changes between boots) |
 | `voltage` | string | `"in1_input"` | bus voltage file, mV |
 | `current` | string | absent | current file, mA; absent: no charge/discharge state |
 | `current_sign` | string `charge-positive`, `discharge-positive` | `charge-positive` | sign convention of the current |
 | `empty_mv` | int | required | pack voltage read as 0 % |
 | `full_mv` | int | required | pack voltage read as 100 % |
-| `poll_s` | int | 10 | read interval |
+| `poll_s` | int | 10 | read interval, at least 1 |
 
 ### `[rtc]` (absent: no wake by RTC)
 
@@ -181,7 +181,7 @@ Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary enco
 
 | `source` | Keys | Meaning |
 |---|---|---|
-| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder) or any input device |
+| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder) or any input device |
 | `gpio` | `chip` (path or label); `line` (int) or `line_name` (string); `active_low` (bool, false); `debounce_ms` (int, 20); knob: `line_a`, `line_b`, `steps_per_notch` (int, 4) | GPIO lines read through the kernel character device, debounced and decoded in the app |
 | `keyboard` | `key` (string, Slint key name); knob: `keys = ["Up", "Down"]` | keys of the window, desktop only; needs `[display]` |
 

@@ -1,8 +1,28 @@
-// Placeholders: filled by the hardware adapters.
+/// The physical buttons; the knob turns are `HalEvent::Knob`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ButtonId {
+    Snooze,
+    Standby,
+    KnobButton,
+}
+
+/// Where the power comes from, as far as the gauge can tell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ButtonId;
+pub enum PowerSource {
+    Mains,
+    Battery,
+    /// No current reading configured: charge and discharge cannot be told apart.
+    Unknown,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BatteryReading;
+pub struct BatteryReading {
+    pub voltage_mv: u32,
+    /// Positive while charging, whatever the sign convention of the gauge.
+    pub current_ma: Option<i32>,
+    pub source: PowerSource,
+    pub percent: u8,
+}
 
 /// adapters → io thread.
 #[derive(Clone, Debug, PartialEq)]

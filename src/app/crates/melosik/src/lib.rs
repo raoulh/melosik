@@ -1,87 +1,49 @@
-//! Command line of the melosik binary, kept free of I/O so that it is tested on the host.
+//! Start-up of the melosik binary, kept out of main.rs so that it is tested on the host.
 
-use std::fmt;
+pub mod hardware;
+pub mod keys;
 
-pub const USAGE: &str = "\
-usage: melosik [--backend winit|linuxkms]
-       melosik --version | --help
+use std::fmt::Debug;
+use std::io;
+use std::time::Duration;
 
-  --backend NAME  display backend; default: SLINT_BACKEND, then Slint's own choice";
+use futures_util::StreamExt;
+use futures_util::stream::select_all;
+use melosik_config::{Action, Config, DEFAULT_CONFIG, Env, USAGE, load_with, parse_args};
+use melosik_core::HalEvent;
+use melosik_hal::InputSource;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Backend {
-    Winit,
-    LinuxKms,
+pub use hardware::{Hardware, Roots};
+
+/// What `main` does once the command line is read.
+#[derive(Debug)]
+pub enum Start {
+    /// Print on stdout and exit 0.
+    Print(String),
+    /// Print on stderr and exit 2: a command-line or config error.
+    Fail(String),
+    Run(Box<Config>),
 }
 
-impl Backend {
-    pub fn slint_name(self) -> &'static str {
-        match self {
-            Backend::Winit => "winit",
-            Backend::LinuxKms => "linuxkms",
-        }
+pub fn start<I: IntoIterator<Item = String>>(args: I, env: &Env) -> Start {
+    let cli = match parse_args(args) {
+        Ok(cli) => cli,
+        Err(e) => return Start::Fail(format!("{e}\n{USAGE}")),
+    };
+    let config = match cli.action {
+        Action::Help => return Start::Print(USAGE.into()),
+        Action::Version => return Start::Print(version()),
+        Action::PrintDefaultConfig => return Start::Print(DEFAULT_CONFIG.into()),
+        Action::ListOutputs => return Start::Print("no audio output in this build".into()),
+        Action::CheckConfig | Action::Run => match load_with(&cli, env) {
+            Ok(config) => config,
+            Err(e) => return Start::Fail(e.to_string()),
+        },
+    };
+    if cli.action == Action::CheckConfig {
+        return Start::Print(format!("{config:#?}"));
     }
-
-    fn parse(name: &str) -> Result<Self, ArgError> {
-        match name {
-            "winit" => Ok(Backend::Winit),
-            "linuxkms" => Ok(Backend::LinuxKms),
-            other => Err(ArgError::UnknownBackend(other.to_owned())),
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Command {
-    /// `None` leaves the choice to Slint, which honours `SLINT_BACKEND`.
-    Run(Option<Backend>),
-    Version,
-    Help,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum ArgError {
-    MissingValue(&'static str),
-    UnknownBackend(String),
-    UnknownOption(String),
-}
-
-impl fmt::Display for ArgError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ArgError::MissingValue(opt) => write!(f, "{opt} needs a value"),
-            ArgError::UnknownBackend(name) => {
-                write!(f, "unknown backend '{name}' (expected winit or linuxkms)")
-            }
-            ArgError::UnknownOption(opt) => write!(f, "unknown option '{opt}'"),
-        }
-    }
-}
-
-impl std::error::Error for ArgError {}
-
-/// Parses the arguments that follow the program name.
-pub fn parse_args<I>(args: I) -> Result<Command, ArgError>
-where
-    I: IntoIterator<Item = String>,
-{
-    let mut backend = None;
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--version" | "-V" => return Ok(Command::Version),
-            "--help" | "-h" => return Ok(Command::Help),
-            "--backend" => {
-                let name = args.next().ok_or(ArgError::MissingValue("--backend"))?;
-                backend = Some(Backend::parse(&name)?);
-            }
-            other => match other.strip_prefix("--backend=") {
-                Some(name) => backend = Some(Backend::parse(name)?),
-                None => return Err(ArgError::UnknownOption(other.to_owned())),
-            },
-        }
-    }
-    Ok(Command::Run(backend))
+    Start::Run(Box::new(config))
 }
 
 /// Version line; the commit comes from bin/build, which knows the SHA-256 object ids.
@@ -96,72 +58,138 @@ fn format_version(version: &str, commit: Option<&str>) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(args: &[&str]) -> Result<Command, ArgError> {
-        parse_args(args.iter().map(|a| a.to_string()))
+/// Runs the opened hardware until every source is gone; the polled sensors never go.
+pub async fn serve(mut hw: Hardware) {
+    if let Some(rtc) = hw.rtc.take() {
+        let mut rtc = Blocking::new(rtc, READ_TIMEOUT, |rtc| rtc.read_time());
+        match rtc.read().await {
+            Ok(time) => tracing::info!(?time, "rtc: running"),
+            Err(e) => tracing::warn!("rtc: unreadable: {e}"),
+        }
     }
-
-    #[test]
-    fn no_argument_leaves_the_backend_to_slint() {
-        assert_eq!(parse(&[]), Ok(Command::Run(None)));
+    let mut tasks = tokio::task::JoinSet::new();
+    if let Some((sensor, period)) = hw.light.take() {
+        let sensor = Blocking::new(sensor, READ_TIMEOUT, |s| s.read_lux());
+        tasks.spawn(poll("light_sensor", period, sensor, |lux| {
+            tracing::debug!(lux, "light_sensor");
+        }));
     }
-
-    #[test]
-    fn backend_is_chosen_at_launch() {
-        assert_eq!(
-            parse(&["--backend", "linuxkms"]),
-            Ok(Command::Run(Some(Backend::LinuxKms)))
-        );
-        assert_eq!(
-            parse(&["--backend=winit"]),
-            Ok(Command::Run(Some(Backend::Winit)))
-        );
-        assert_eq!(
-            parse(&["--backend", "winit", "--backend", "linuxkms"]),
-            Ok(Command::Run(Some(Backend::LinuxKms)))
-        );
+    if let Some((gauge, period)) = hw.gauge.take() {
+        let gauge = Blocking::new(gauge, READ_TIMEOUT, |g| g.read());
+        tasks.spawn(poll("battery", period, gauge, |reading| {
+            tracing::debug!(?reading, "battery");
+        }));
     }
-
-    #[test]
-    fn backend_names_match_slint() {
-        assert_eq!(Backend::Winit.slint_name(), "winit");
-        assert_eq!(Backend::LinuxKms.slint_name(), "linuxkms");
-    }
-
-    #[test]
-    fn version_and_help_win_over_other_arguments() {
-        assert_eq!(
-            parse(&["--backend", "winit", "--version"]),
-            Ok(Command::Version)
-        );
-        assert_eq!(parse(&["-V"]), Ok(Command::Version));
-        assert_eq!(parse(&["--help", "--bogus"]), Ok(Command::Help));
-        assert_eq!(parse(&["-h"]), Ok(Command::Help));
-    }
-
-    #[test]
-    fn bad_arguments_are_named_in_the_error() {
-        let missing = parse(&["--backend"]).unwrap_err();
-        assert_eq!(missing, ArgError::MissingValue("--backend"));
-        assert_eq!(missing.to_string(), "--backend needs a value");
-
-        let backend = parse(&["--backend", "qt"]).unwrap_err();
-        assert_eq!(backend, ArgError::UnknownBackend("qt".into()));
-        assert!(backend.to_string().contains("'qt'"));
-
-        let option = parse(&["--fullscreen"]).unwrap_err();
-        assert_eq!(option, ArgError::UnknownOption("--fullscreen".into()));
-        assert!(option.to_string().contains("'--fullscreen'"));
-    }
-
-    #[test]
-    fn version_names_the_commit_when_known() {
-        assert_eq!(format_version("1.2.3", Some("abc")), "melosik 1.2.3 (abc)");
-        assert_eq!(format_version("1.2.3", Some("")), "melosik 1.2.3");
-        assert_eq!(format_version("1.2.3", None), "melosik 1.2.3");
-        assert!(version().starts_with(concat!("melosik ", env!("CARGO_PKG_VERSION"))));
+    tasks.spawn(watch(std::mem::take(&mut hw.inputs), |event| {
+        tracing::debug!(?event, "input");
+    }));
+    while let Some(done) = tasks.join_next().await {
+        if let Err(e) = done {
+            tracing::error!("io task ended: {e}");
+        }
     }
 }
+
+/// Merges the input sources; a source that fails is logged and dropped, the others go on.
+pub async fn watch(inputs: Vec<Box<dyn InputSource>>, mut report: impl FnMut(HalEvent)) {
+    let mut events = select_all(inputs.into_iter().map(|input| input.events()));
+    while let Some(event) = events.next().await {
+        match event {
+            Ok(event) => report(event),
+            Err(e) => tracing::warn!("input lost: {e}"),
+        }
+    }
+}
+
+/// A sysfs or I2C read can hang in the driver; past this it counts as failed.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// A device whose reads may block, read on the blocking pool so that the io thread never waits
+/// on a driver. A read past the timeout keeps the device until it returns: reads asked in the
+/// meantime fail at once rather than piling up blocked threads.
+pub struct Blocking<D, T> {
+    device: Option<D>,
+    pending: Option<tokio::task::JoinHandle<(D, io::Result<T>)>>,
+    timeout: Duration,
+    read: fn(&mut D) -> io::Result<T>,
+}
+
+impl<D: Send + 'static, T: Send + 'static> Blocking<D, T> {
+    pub fn new(device: D, timeout: Duration, read: fn(&mut D) -> io::Result<T>) -> Self {
+        Self {
+            device: Some(device),
+            pending: None,
+            timeout,
+            read,
+        }
+    }
+
+    pub async fn read(&mut self) -> io::Result<T> {
+        if let Some(late) = self.pending.take_if(|p| p.is_finished()) {
+            self.device = late.await.ok().map(|(device, _)| device);
+        }
+        if self.pending.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the previous read has not returned",
+            ));
+        }
+        let Some(mut device) = self.device.take() else {
+            return Err(io::Error::other("lost after a panic in its driver"));
+        };
+        let read = self.read;
+        let mut task = tokio::task::spawn_blocking(move || {
+            let value = read(&mut device);
+            (device, value)
+        });
+        match tokio::time::timeout(self.timeout, &mut task).await {
+            Ok(Ok((device, value))) => {
+                self.device = Some(device);
+                value
+            }
+            Ok(Err(e)) => Err(io::Error::other(format!(
+                "lost after a panic in its driver: {e}"
+            ))),
+            Err(_) => {
+                self.pending = Some(task);
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("no answer within {:?}", self.timeout),
+                ))
+            }
+        }
+    }
+}
+
+/// Reads a sensor at a fixed period; logs only when it starts or stops failing, so that a
+/// missing sensor cannot flood the log. `period` must not be zero; the config sets its floor.
+pub async fn poll<D: Send + 'static, T: Debug + Send + 'static>(
+    what: &'static str,
+    period: Duration,
+    mut device: Blocking<D, T>,
+    mut report: impl FnMut(T),
+) {
+    let mut ticks = tokio::time::interval(period);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut failing = false;
+    loop {
+        ticks.tick().await;
+        match device.read().await {
+            Ok(value) => {
+                if failing {
+                    tracing::info!("{what}: readable again");
+                    failing = false;
+                }
+                report(value);
+            }
+            Err(e) if !failing => {
+                tracing::warn!("{what}: unreadable: {e}");
+                failing = true;
+            }
+            Err(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

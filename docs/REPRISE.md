@@ -25,6 +25,9 @@ State as of 2026-12-16.
   command line, state store), debounce and quadrature in `melosik-hal`, the Linux adapters
   (sysfs, IIO, hwmon, RTC, evdev, GPIO, keyboard) and the binary that opens what the config
   describes; `mut.json` mutants now have a time bound per mutant.
+  The basic player is merged (SQ-20, SQ-27, SQ-28, SQ-29): the binary is an LMS player
+  (SlimProto, HTTP stream, decoding, ALSA, file and null outputs) with a persistent identity
+  and a watchdog, tested on the host and against a real LMS (`lms_bench`).
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
@@ -34,18 +37,17 @@ State as of 2026-12-16.
 - SQ-14: order, from [hardware/bom.md](hardware/bom.md).
 - SQ-2: on-board protocol in `scratch/SQ-2/notes.md` (glibc of the image, then the armv7
   binary on the screen). Merged before the test with the human's approval.
+- SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
+  includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-3: Slint benchmark merged; board protocol in [software/ui.md](software/ui.md),
   "Measurements" (fps, CPU and memory, with and without FLAC load). Its results decide the
   SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- Basic player, in four tasks. Merged: SQ-20 (SlimProto codec, audio engine and session),
-  SQ-27 (SlimProto connection, discovery and HTTP stream) and SQ-28 (ALSA, file and null
-  outputs), all host-tested. Next: SQ-29 (binary, identity, supervision, LMS bench, on-board
-  protocol).
+- Nothing in progress. Next on the player: split SQ-21 (squeezelite parity) into tasks.
 
 ## Next launchable tasks
-- Code: SQ-29, SQ-4 and SQ-23.
+- Code: SQ-8, SQ-4 and SQ-23; split of SQ-21.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

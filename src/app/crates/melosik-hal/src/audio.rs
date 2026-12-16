@@ -1,18 +1,54 @@
 use melosik_core::Gain;
 
-// Placeholders: filled by the audio engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OutputFormat;
-#[derive(Debug)]
-pub struct AudioError;
+pub struct OutputFormat {
+    pub rate: u32,
+    pub channels: u16,
+}
 
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum AudioError {
+    #[error("output not open")]
+    NotOpen,
+    #[error("format {0:?} not supported by the output")]
+    Unsupported(OutputFormat),
+    #[error("audio device: {0}")]
+    Device(String),
+}
+
+/// Samples are interleaved `i32` at full scale: a 16-bit source is shifted left by 16.
 pub trait AudioOutput: Send {
     /// Returns the negotiated format.
     fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError>;
-    /// Interleaved frames; blocks until there is room.
-    fn write(&mut self, frames: &[i32]) -> Result<usize, AudioError>;
+    /// Interleaved samples; blocks until there is room. Writes every frame or returns an
+    /// error: the return value is always `samples.len() / channels`.
+    fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError>;
+    /// Frames written but not heard yet.
     fn delay_frames(&mut self) -> Result<u64, AudioError>;
-    /// `false`: the output has no mixer.
+    /// `false`: the output has no mixer and the gain is applied in software.
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>;
     fn close(&mut self);
+    /// Xruns recovered since the last call.
+    fn take_xruns(&mut self) -> u32;
+}
+
+impl<O: AudioOutput + ?Sized> AudioOutput for Box<O> {
+    fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError> {
+        (**self).open(wanted)
+    }
+    fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError> {
+        (**self).write(samples)
+    }
+    fn delay_frames(&mut self) -> Result<u64, AudioError> {
+        (**self).delay_frames()
+    }
+    fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError> {
+        (**self).set_hw_volume(gain)
+    }
+    fn take_xruns(&mut self) -> u32 {
+        (**self).take_xruns()
+    }
+    fn close(&mut self) {
+        (**self).close()
+    }
 }

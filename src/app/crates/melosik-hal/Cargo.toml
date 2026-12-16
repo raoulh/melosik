@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 futures-core.workspace = true
 melosik-core.workspace = true
+thiserror.workspace = true
 
 [features]
 fake = []

@@ -26,6 +26,9 @@ http-body-util = "0.1.5"
 melosik-hal = { path = "crates/melosik-hal" }
 melosik-config = { path = "crates/melosik-config" }
 melosik-linux = { path = "crates/melosik-linux" }
+melosik-slimproto = { path = "crates/melosik-slimproto" }
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "pcm", "wav", "aiff"] }
+rtrb = "0.4.1"
 toml = "1.2.3"
 serde_path_to_error = "0.1.20"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

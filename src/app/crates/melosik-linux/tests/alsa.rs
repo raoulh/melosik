@@ -1,0 +1,152 @@
+//! The ALSA output against the `null` and `file` plugins, which need no sound card. Each test
+//! runs again in a child process whose ALSA configuration is `asound.conf` next to this file:
+//! libasound reads its configuration once per process.
+
+// The helpers outside #[test] functions are not covered by clippy.toml.
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use melosik_core::Gain;
+use melosik_hal::{AudioError, AudioOutput, OutputFormat};
+use melosik_linux::alsa::{AlsaOutput, list_alsa_outputs};
+
+const CHILD: &str = "MELOSIK_ALSA_TEST_CHILD";
+
+fn sandboxed(name: &str, body: impl FnOnce()) {
+    if std::env::var_os(CHILD).is_some() {
+        body();
+        return;
+    }
+    let conf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/asound.conf");
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .env(CHILD, "1")
+        .env("ALSA_CONFIG_PATH", conf)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("1 passed"), "{name} did not run: {text}");
+}
+
+const CD: OutputFormat = OutputFormat {
+    rate: 44_100,
+    channels: 2,
+};
+
+fn null(rates: Option<Vec<u32>>, mixer: Option<&str>) -> AlsaOutput {
+    AlsaOutput::new("melosik_null", 40, 4, rates, mixer).unwrap()
+}
+
+#[test]
+fn the_null_device_opens_takes_every_frame_and_closes() {
+    sandboxed("the_null_device_opens_takes_every_frame_and_closes", || {
+        let mut out = null(None, None);
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        assert_eq!(out.open(CD), Ok(CD));
+        assert_eq!(out.write(&vec![0; 2 * 10_000]), Ok(10_000));
+        assert!(out.delay_frames().is_ok());
+        assert_eq!(out.take_xruns(), 0);
+        let mono = OutputFormat {
+            rate: 96_000,
+            channels: 1,
+        };
+        assert_eq!(out.open(mono), Ok(mono));
+        assert_eq!(out.write(&[0; 333]), Ok(333));
+        out.close();
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        assert_eq!(out.delay_frames(), Err(AudioError::NotOpen));
+    });
+}
+
+#[test]
+fn the_file_plugin_receives_every_sample_in_the_negotiated_format() {
+    sandboxed(
+        "the_file_plugin_receives_every_sample_in_the_negotiated_format",
+        || {
+            let path =
+                std::env::temp_dir().join(format!("melosik-alsa-{}.raw", std::process::id()));
+            let device = format!("melosik_file:FILE=\"{}\"", path.display());
+            let mut out = AlsaOutput::new(&device, 40, 4, None, None).unwrap();
+            assert_eq!(out.open(CD), Ok(CD));
+            let samples: Vec<i32> = (0..2 * 4410).map(|i| i * 0x0001_0001).collect();
+            assert_eq!(out.write(&samples), Ok(4410));
+            out.close();
+            let bytes = std::fs::read(&path).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            // The null slave takes S32 first, so the file holds the samples unchanged.
+            let expected: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+            assert_eq!(bytes.len(), expected.len());
+            assert!(bytes == expected);
+        },
+    );
+}
+
+#[test]
+fn a_missing_device_is_an_open_error() {
+    sandboxed("a_missing_device_is_an_open_error", || {
+        let mut out = AlsaOutput::new("melosik_missing", 40, 4, None, None).unwrap();
+        match out.open(CD) {
+            Err(AudioError::Device(e)) => assert!(e.contains("melosik_missing"), "{e}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+    });
+}
+
+#[test]
+fn a_rate_outside_the_configured_ones_is_refused() {
+    sandboxed("a_rate_outside_the_configured_ones_is_refused", || {
+        let mut out = null(Some(vec![48_000, 96_000]), None);
+        assert_eq!(out.open(CD), Err(AudioError::Unsupported(CD)));
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        let hi = OutputFormat {
+            rate: 96_000,
+            channels: 2,
+        };
+        assert_eq!(out.open(hi), Ok(hi));
+    });
+}
+
+#[test]
+fn the_listing_shows_playback_devices_with_their_description() {
+    sandboxed(
+        "the_listing_shows_playback_devices_with_their_description",
+        || {
+            let all = list_alsa_outputs().unwrap();
+            let null = all.iter().find(|p| p.name == "melosik_null").unwrap();
+            assert_eq!(
+                null.description.as_deref(),
+                Some("Test output that discards everything")
+            );
+        },
+    );
+}
+
+#[test]
+fn a_missing_mixer_is_reported_once_per_open_then_left_to_software() {
+    sandboxed(
+        "a_missing_mixer_is_reported_once_per_open_then_left_to_software",
+        || {
+            let mut out = null(None, Some("Master"));
+            assert!(matches!(
+                out.set_hw_volume(Gain::UNITY),
+                Err(AudioError::Device(_))
+            ));
+            assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
+            out.open(CD).unwrap();
+            assert!(matches!(
+                out.set_hw_volume(Gain::UNITY),
+                Err(AudioError::Device(_))
+            ));
+            assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
+            assert_eq!(null(None, None).set_hw_volume(Gain::UNITY), Ok(false));
+        },
+    );
+}

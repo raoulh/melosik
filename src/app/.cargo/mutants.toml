@@ -1,2 +1,6 @@
 # Same exclusions as coverage-exclude.txt, with the same reasons.
-exclude_globs = ["crates/melosik/src/main.rs", "tools/bench/**"]
+exclude_globs = [
+    "crates/melosik/src/main.rs",
+    "tools/bench/**",
+    "crates/melosik-linux/src/alsa/mixer.rs",
+]

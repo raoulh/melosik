@@ -5,3 +5,6 @@
 crates/melosik/src/main\.rs$
 # Benchmark tool, not shipped: tools are outside the coverage. Its pure logic keeps unit tests.
 tools/bench/
+# Mixer control adapter: the ALSA test plugins have no mixer, it needs a sound card with a
+# volume control. Validated on the board; the fallback around it is covered.
+crates/melosik-linux/src/alsa/mixer\.rs$

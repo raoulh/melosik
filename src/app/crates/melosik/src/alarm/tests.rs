@@ -935,6 +935,44 @@ async fn start_up_beats_while_its_reads_hang() {
     assert_eq!(beating(&beats, async { 7 }).await, 7);
 }
 
+#[tokio::test]
+async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fifo(&dir, FILE);
+    let env = melosik_config::Env {
+        home: Some(dir.path().into()),
+        ..melosik_config::Env::default()
+    };
+    let mut config = melosik_config::parse("version = 1\n", None, &env).unwrap();
+    config.paths.data_dir = dir.path().into();
+    let (engine, _queue) = sync_channel(4);
+    let (_server, watched) = watch::channel(None);
+    let mut tasks = JoinSet::new();
+    let link = AlarmLink {
+        engine,
+        status: Arc::default(),
+        server: watched,
+    };
+    // Ends the hung read even when an assert fails: the runtime waits for it at shutdown.
+    struct Unblock(PathBuf);
+    impl Drop for Unblock {
+        fn drop(&mut self) {
+            let _ = std::fs::write(&self.0, format!("version = {}\n", u32::MAX));
+        }
+    }
+    let _unblock = Unblock(path);
+    let handle = spawn(&mut tasks, &config, Mac([2, 0, 0, 0, 0, 1]), None, link);
+    // Real time: the read is a blocking task, which holds a paused clock still.
+    tokio::time::sleep(TICK * 2 + TICK / 2).await;
+    assert!(START_TIMEOUT > TICK * 3);
+    assert!(
+        handle.beats.load(Relaxed) >= 2,
+        "{}",
+        handle.beats.load(Relaxed)
+    );
+    tasks.abort_all();
+}
+
 #[tokio::test(start_paused = true)]
 async fn server_alarm_answered_on_the_server_rings_nothing_locally() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;

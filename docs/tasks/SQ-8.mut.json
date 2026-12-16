@@ -549,6 +549,36 @@
       "expect": [
         "refused_rtc_wake_is_retried_and_the_alarm_still_rings"
       ]
+    },
+    {
+      "id": "any-server-stop-counts",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if matches!(cmd, PlayerCommand::Stop | PlayerCommand::Pause) && self.stream_playing() {",
+      "new": "if matches!(cmd, PlayerCommand::Stop | PlayerCommand::Pause) {",
+      "why": "A stop after the stream ended or ran dry (the end of the playlist) is not an answer.",
+      "expect": [
+        "only_a_stop_or_pause_of_a_playing_stream_counts_as_a_server_stop"
+      ]
+    },
+    {
+      "id": "server-stop-of-silence-answers",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "if self.playing && self.ring.as_ref().is_some_and(|r| r.server_alarm) {",
+      "new": "if self.ring.as_ref().is_some_and(|r| r.server_alarm) {",
+      "why": "Never a silent alarm: a server stop answers only while its stream plays.",
+      "expect": [
+        "server_stop_of_a_silent_stream_is_not_an_answer"
+      ]
+    },
+    {
+      "id": "start-up-without-heartbeat",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "let alarm = beating(&beat, Alarm::start(setup, link.engine, ringing)).await;",
+      "new": "let alarm = Alarm::start(setup, link.engine, ringing).await;",
+      "why": "Slow start-up reads must not let the watchdog stop the app before the alarm runs.",
+      "expect": [
+        "spawned_alarm_beats_while_its_alarm_file_hangs"
+      ]
     }
   ]
 }

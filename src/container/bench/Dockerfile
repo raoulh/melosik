@@ -2,9 +2,17 @@
 # library. Never part of the Rust image nor of the board image.
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
+# A dated snapshot, just after the base image: the pinned versions stay installable once
+# Debian drops them from its mirrors.
+ARG SNAPSHOT=20261201T000000Z
+RUN rm -f /etc/apt/sources.list.d/debian.sources \
+ && printf 'deb http://snapshot.debian.org/archive/%s/%s %s main\n' \
+      debian "$SNAPSHOT" bookworm debian-security "$SNAPSHOT" bookworm-security \
+      >/etc/apt/sources.list.d/snapshot.list
+
 # squeezelite is the reference the controller and player tests compare against: pinned, like
-# the tools whose output the library fixture depends on.
-RUN apt-get update \
+# the tools whose output the library fixture depends on. Snapshot Release files are expired.
+RUN apt-get -o Acquire::Check-Valid-Until=false update \
  && apt-get install -y --no-install-recommends \
       squeezelite=1.9.9-1414+git20221121.dbe69eb-1 flac=1.4.2+ds-2 sox=14.4.2+git20190427-3.5 \
       pv=1.6.20-1 \

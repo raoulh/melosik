@@ -75,13 +75,19 @@ t_lms_ctl() { bash "$SQ_LIB/test_lms_bench.sh" "$1"; }
 # built first on the default network, the bench network has no way out.
 SQ_BENCH_TESTS=(-p melosik-net --test lms_bench)
 t_lms_bench() {
-    local wt=$1 name rc
-    name=$(basename "$wt")
+    local wt=$1 bench=$SQ_LIB/lms_bench.sh net ctl rc
     sq_rust "$wt" cargo test "${SQ_BENCH_TESTS[@]}" --locked --no-run || return 1
-    bash "$SQ_LIB/lms_bench.sh" "$wt" up || return 1
-    SQ_BENCH_NET=melosik-$name-bench SQ_BENCH_CTL=$SCRATCH/cache/bench/$name/ctl \
-        sq_rust "$wt" cargo test "${SQ_BENCH_TESTS[@]}" --frozen -- --ignored --test-threads=1
-    rc=$?
-    bash "$SQ_LIB/lms_bench.sh" "$wt" down || rc=1
-    [ $rc -eq 0 ] || { echo "FAILED: LMS bench tests (rc=$rc)"; return 1; }
+    (
+        # Interrupted or not, the bench goes down: LMS must not outlive the run.
+        trap 'bash "$bench" "$wt" down >/dev/null 2>&1' EXIT
+        trap 'exit 130' INT TERM
+        read -r net ctl <<<"$(bash "$bench" "$wt" paths)"
+        bash "$bench" "$wt" up || exit 1
+        SQ_BENCH_NET=$net SQ_BENCH_CTL=$ctl \
+            sq_rust "$wt" cargo test "${SQ_BENCH_TESTS[@]}" --frozen -- --ignored --test-threads=1
+        rc=$?
+        trap - EXIT
+        bash "$bench" "$wt" down || rc=1
+        [ $rc -eq 0 ] || { echo "FAILED: LMS bench tests (rc=$rc)"; exit 1; }
+    )
 }

@@ -344,7 +344,7 @@ pub enum BenchError {
     MissingEnv(&'static str),            // MELOSIK_BENCH_LMS (host:port) or MELOSIK_BENCH_CTL
     BadEnv { var: &'static str, value: String, reason: &'static str },
     Unreachable { addr: String, source: io::Error },
-    Io(io::Error),
+    Io { op: &'static str, path: PathBuf, source: io::Error },
     Request { request: String, reason: String },   // the host refused or failed it
     Timeout { request: String, after: Duration },
 }

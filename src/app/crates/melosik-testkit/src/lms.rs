@@ -32,8 +32,13 @@ pub enum BenchError {
         #[source]
         source: io::Error,
     },
-    #[error("bench control folder: {0}")]
-    Io(#[from] io::Error),
+    #[error("bench control folder: cannot {op} {}: {source}", path.display())]
+    Io {
+        op: &'static str,
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("bench request {request:?} failed: {reason}")]
     Request { request: String, reason: String },
     #[error("bench request {request:?}: no answer after {after:?}")]
@@ -111,8 +116,9 @@ impl LmsBench {
         static SEQ: AtomicU32 = AtomicU32::new(0);
         let id = format!("t{}-{}", process::id(), SEQ.fetch_add(1, Ordering::Relaxed));
         let path = |ext: &str| self.ctl.join(format!("{id}.{ext}"));
-        fs::write(path("tmp"), line)?;
-        fs::rename(path("tmp"), path("req"))?;
+        let io = |op, path: PathBuf| move |source| BenchError::Io { op, path, source };
+        fs::write(path("tmp"), line).map_err(io("write", path("tmp")))?;
+        fs::rename(path("tmp"), path("req")).map_err(io("rename", path("tmp")))?;
         let deadline = Instant::now() + timeout;
         loop {
             for (ext, ok) in [("ok", true), ("err", false)] {
@@ -128,11 +134,12 @@ impl LmsBench {
                         };
                     }
                     Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e.into()),
+                    Err(e) => return Err(io("read", path(ext))(e)),
                 }
             }
             if Instant::now() >= deadline {
-                // Not taken yet: withdrawn, so that a late host does not act after the test.
+                // Withdrawn if the host has not taken it yet; a taken request still runs and is
+                // cleaned by `down`.
                 let _ = fs::remove_file(path("req"));
                 return Err(BenchError::Timeout {
                     request: line.to_owned(),
@@ -361,7 +368,10 @@ pub(crate) mod tests {
         let err = bench(&ctl)
             .request("restart-lms", Duration::ZERO)
             .unwrap_err();
-        assert!(matches!(err, BenchError::Io(_)), "{err:?}");
+        assert!(
+            matches!(&err, BenchError::Io { op: "write", path, .. } if path.starts_with(&ctl)),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -384,6 +394,11 @@ pub(crate) mod tests {
         let err = bench(&ctl)
             .request("restart-lms", Duration::from_secs(5))
             .unwrap_err();
-        assert!(matches!(err, BenchError::Io(_)), "{err:?}");
+        assert!(
+            matches!(&err, BenchError::Io { op: "read", path, .. }
+                if path.extension().is_some_and(|e| e == "ok")),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("cannot read"), "{err}");
     }
 }

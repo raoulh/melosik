@@ -62,22 +62,32 @@ A real LMS and reference players in containers, for the `#[ignore]` integration 
 step as its "LMS bench" row.
 
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
-  `flac`, `sox` and `pv`, pinned by version, base pinned by digest), generates a three-track
+  `flac`, `sox` and `pv`, pinned by version from a dated `snapshot.debian.org`, base pinned
+  by digest), generates a three-track
   FLAC library with non-ASCII tags, starts `lmscommunity/lyrionmusicserver` pinned by digest
   on an `--internal` network (no way out), waits until the library is scanned, then starts the
-  control loop. `down` stops the loop and removes every container and network carrying the
-  label `melosik.task=<worktree>`, never by image. The step runs `down` even when the tests
-  fail; `up` runs it when it fails half way.
+  control loop. Names and the `melosik.bench.run` label carry the worktree name and a hash of
+  the checkout's `scratch/`, so two clones never share a bench. `down` stops the loop (TERM,
+  then KILL; it fails if the loop survives) and removes the containers and the network of
+  this run only, by label, never by image. The step runs `down` even when the tests fail or
+  are interrupted; `up` runs it when it fails half way or is interrupted.
+- The bench state lives in `scratch/bench/<worktree>/`, mode 0700, outside `scratch/cache`
+  which every Rust container mounts: the LMS config and library, recreated on every `up`, the
+  loop's private work folder and logs, and a copy of `lms_bench.sh` and `common.sh` that the
+  loop and its actions run, so a test cannot change the code the host executes.
 - The tests run in the Rust container on that network, with `MELOSIK_BENCH_LMS=lms:9000` and
   `MELOSIK_BENCH_CTL` pointing at the control folder, mounted from
-  `scratch/cache/bench/<worktree>/ctl`. `LmsBench::from_env` fails with a `BenchError` when a
+  `scratch/bench/<worktree>/ctl`, the only bench folder a test sees; the worktree is mounted
+  read-only for that run. `LmsBench::from_env` fails with a `BenchError` when a
   variable is missing or LMS does not answer: the test fails, it does not skip.
 - No container gets the Docker socket. A test that needs a container started or stopped writes
   `<id>.req` in the control folder; the loop, on the host, answers `<id>.ok` or `<id>.err`.
-  It accepts only `restart-lms`, `start-player <mac>` and `stop-player <mac>` (lowercase MAC),
-  at most 64 bytes, a regular file, and runs each action in its own process with fixed
-  arguments, under `SQ_BENCH_REQ_TIMEOUT` (120 s). The loop stops on `down`, or by itself
-  after `SQ_BENCH_TTL` (3600 s). `bin/lib/test_lms_bench.sh` (step `lms_ctl` of `bin/test`)
+  It moves the request out of the control folder before looking at it, refuses a link, a
+  FIFO or anything but a regular file, reads it once with a 65-byte bound, accepts only
+  `restart-lms`, `start-player <mac>` and `stop-player <mac>` (lowercase MAC), and runs each
+  action in its own process with fixed arguments, under `SQ_BENCH_REQ_TIMEOUT` (120 s). A
+  failure is answered `failed (rc=N)`, without host paths. The loop stops on `down`, or
+  after `SQ_BENCH_TTL` (3600 s), when it also stops LMS and the players. `bin/lib/test_lms_bench.sh` (step `lms_ctl` of `bin/test`)
   checks these rules offline, with a fake `docker`.
 - The reference player is squeezelite writing raw PCM to stdout, paced to real time by `pv`:
   ALSA's `null` device has no clock, so a track would end in a fraction of a second and LMS

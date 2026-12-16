@@ -34,14 +34,20 @@ case $1 in
         ;;
     ps) cat "$FAKE_DIR/ps" 2>/dev/null ;;
     rm) rm -f "$FAKE_DIR/ps" ;;
-    restart) [ ! -f "$FAKE_DIR/hang" ] || exec sleep 300 ;;
+    restart)
+        [ ! -f "$FAKE_DIR/hang" ] || exec sleep 300
+        [ ! -f "$FAKE_DIR/fail" ] || exit 1
+        ;;
 esac
 exit 0
 EOF
 chmod +x "$FX/docker"
 export FAKE_DIR=$FX SQ_BENCH_DOCKER=$FX/docker SQ_BENCH_DIR=$FX/bench SQ_BENCH_READY_TIMEOUT=5
-export SQ_BENCH_REQ_TIMEOUT=3
+export SQ_BENCH_REQ_TIMEOUT=3 SQ_BENCH_TTL=60
 CTL=$FX/bench/ctl
+COPY=$FX/bench/bin/lms_bench.sh
+# A failed assertion must not leave a loop behind.
+trap 'bash "$BENCH_SH" "$WT" down >/dev/null 2>&1' EXIT
 
 ok()   { echo "ok   $1"; }
 fail() { echo "FAILED: $1"; failed=$((failed + 1)); }
@@ -96,6 +102,20 @@ grep "lmscommunity/" "$FX/calls" | grep -q -- "-u $(id -u):$(id -g) "
 check "LMS runs as the user"
 grep -q "lyrionmusicserver:9.1.2@sha256:" "$FX/calls"
 check "LMS image pinned by digest"
+run="$(basename "$WT")-[0-9a-f]{8}"
+grep -q -E -- "--name melosik-$run-lms --label melosik.task=.* --label melosik.bench.run=$run " \
+    "$FX/calls" &&
+    grep -q -E -- "--label melosik.bench.run=$run --label melosik.bench=network melosik-$run-bench" \
+        "$FX/calls"
+check "names and labels carry a per-checkout discriminator"
+[[ $(bash "$BENCH_SH" "$WT" paths) =~ ^melosik-$run-bench\ $CTL$ ]]
+check "paths prints the network and the ctl folder"
+[ "$(stat -c %a "$FX/bench" "$CTL" "$FX/bench/work" "$FX/bench/config" | sort -u)" = 700 ]
+check "bench folders are private to the user"
+tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q -F "bash $COPY $WT loop" && cmp -s "$COPY" "$BENCH_SH"
+check "the loop runs a private copy of the script"
+grep -q -- "^exec .* curl -s -m 3 --max-filesize 1M " "$FX/calls"
+check "LMS answers are bounded in size"
 
 expect "restart-lms" "ok*" "$(ask r1 restart-lms)"
 grep -q "^restart -t 5 " "$FX/calls"
@@ -106,12 +126,17 @@ expect "start-player" "ok*" "$(ask p1 "start-player $mac")"
 grep -q -- "--label melosik.bench.mac=$mac .*bench-player $mac bench-${mac//:/}" "$FX/calls"
 check "start-player runs the reference player with that MAC"
 expect "stop-player" "ok*" "$(ask p2 "stop-player $mac")"
+grep -q -E -- "^ps -aq --filter label=melosik.task=.* --filter label=melosik.bench.run=$run --filter label=melosik.bench.mac=$mac" "$FX/calls"
+check "stop-player selects this run's player only"
+touch "$FX/fail"
+expect "a failed action replies its rc only" "err failed (rc=1)" "$(ask f1 restart-lms)"
+rm -f "$FX/fail"
 
 n=$(calls)
 for req in "rm -rf /" "restart-lms;id" "restart-lms; touch $FX/pwned" "\$(touch $FX/pwned)" "start-player" \
     "start-player 0A:1B:2C:3D:4E:5F" "start-player 0a:1b:2c:3d:4e" "stop-player $mac x" \
     "start-player $mac;touch $FX/pwned" "restart-lms
-start-player $mac" "pause"; do
+start-player $mac" "pause" "start-player ../../$mac" "stop-player $mac/../.."; do
     expect "refused: ${req//$'\n'/\\n}" "err refused: *" "$(ask u1 "$req")"
 done
 [ "$(calls)" -eq "$n" ] && [ ! -e "$FX/pwned" ]
@@ -120,12 +145,24 @@ check "refused requests reach neither docker nor a shell"
 expect "oversized request" "err refused: malformed*" "$(ask big "$(printf 'restart-lms%0200d' 0)")"
 printf 'restart-lms\0' >"$CTL/nul.tmp" && mv "$CTL/nul.tmp" "$CTL/nul.req"
 expect "request with a NUL byte" "err refused: malformed*" "$(reply_of nul)"
-ln -s /etc/hostname "$CTL/lnk.req"
+head -c 10000000 /dev/zero >"$CTL/huge.tmp" && mv "$CTL/huge.tmp" "$CTL/huge.req"
+expect "huge request" "err refused: malformed*" "$(reply_of huge)"
+n=$(calls)
+printf 'restart-lms' >"$FX/target-req"
+ln -s "$FX/target-req" "$CTL/lnk.req"
 expect "symlink request" "err refused: not a regular file" "$(reply_of lnk)"
-touch "$CTL/bad.name.req"
-for ((i = 0; i < 20; i++)); do [ -e "$CTL/bad.name.req" ] || break; sleep 0.1; done
-[ ! -e "$CTL/bad.name.req" ]
-check "badly named request dropped"
+[ "$(cat "$FX/target-req")" = restart-lms ] && [ "$(calls)" -eq "$n" ]
+check "symlink target neither moved nor acted on"
+mkfifo "$CTL/fifo.req"
+expect "FIFO request" "err refused: not a regular file" "$(reply_of fifo)"
+mkdir "$CTL/dir.req"
+expect "directory request" "err refused: not a regular file" "$(reply_of dir)"
+for bad in "bad.name" "x..y" "a b" "$(printf 'x%.0s' {1..65})"; do
+    touch "$CTL/$bad.req"
+    for ((i = 0; i < 20; i++)); do [ -e "$CTL/$bad.req" ] || break; sleep 0.1; done
+    [ ! -e "$CTL/$bad.req" ]
+    check "badly named request dropped: ${bad:0:12}"
+done
 ln -s "$FX/target" "$CTL/lnk2.err"
 expect "reply replaces a planted link" "err*" "$(ask lnk2 pause)"
 [ ! -e "$FX/target" ]
@@ -144,16 +181,33 @@ if bash "$BENCH_SH" "$WT" down >"$FX/down.log" 2>&1; then ok "down"; else fail "
 check "down stops the loop"
 [ ! -e "$FX/bench/loop.pid" ] && [ ! -e "$CTL" ]
 check "down removes the pid file and ctl"
+bash -c 'trap "" TERM; while :; do sleep 0.2; done' "$COPY $WT loop" &
+stuck=$!
+disown $stuck
+echo $stuck >"$FX/bench/loop.pid"
+bash "$BENCH_SH" "$WT" down >"$FX/down.log" 2>&1
+! kill -0 $stuck 2>/dev/null
+check "down kills a loop that ignores TERM"
 grep -q "^ps -aq --filter label=melosik.task=.* --filter label=melosik.bench" "$FX/calls" &&
     grep -q "^network ls -q --filter label=melosik.task=" "$FX/calls" &&
     ! grep -q -E "ancestor=|^rm .*lmscommunity" "$FX/calls"
 check "cleanup selects by label, never by image"
 
+mkdir -p "$FX/outside"
+touch "$FX/outside/keep"
+for d in music config; do rm -rf "${FX:?}/bench/$d" && ln -s "$FX/outside" "$FX/bench/$d"; done
 SQ_BENCH_TTL=1 bash "$BENCH_SH" "$WT" up >"$FX/up2.log" 2>&1
+[ -d "$FX/bench/music" ] && [ ! -L "$FX/bench/music" ] && [ ! -L "$FX/bench/config" ] &&
+    [ -e "$FX/outside/keep" ] && [ ! -e "$FX/outside/prefs" ]
+check "up recreates music and config, never following a planted link"
 pid=$(cat "$FX/bench/loop.pid" 2>/dev/null)
+n=$(calls)
 for ((i = 0; i < 60; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
 [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null
 check "loop stops after its TTL"
+tail -n +"$((n + 1))" "$FX/calls" | grep -q "^network ls -q --filter label=melosik.task=" &&
+    [ ! -e "$CTL" ] && [ ! -e "$FX/bench/loop.pid" ]
+check "TTL expiry cleans the bench up"
 bash "$BENCH_SH" "$WT" down >/dev/null 2>&1
 
 echo "summary: lms bench control: $failed failed"

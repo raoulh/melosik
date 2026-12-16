@@ -162,20 +162,23 @@ async fn read_body(sock: &mut TcpStream, ring: &mut StreamProducer, status: &Eng
     }
 }
 
-/// Room in the ring; when it is nearly full, waits until a good share is free, so that a
-/// drained ring is refilled in large reads rather than a few bytes per recheck. `None` once
+/// Room in the ring; once it is full, waits until a good share is free, so that a draining
+/// ring is refilled in large reads rather than a few bytes per recheck. Any room is taken
+/// before that: the engine may wait for a full ring before it consumes anything. `None` once
 /// the engine dropped it.
 // `&mut`: a shared reference to the producer is not `Send`, so it cannot live across an await.
 async fn wait_room(ring: &mut StreamProducer) -> Option<usize> {
     let enough = READ_CHUNK.min(ring.buffer().capacity() / 4).max(1);
+    let mut full = false;
     loop {
         if ring.is_abandoned() {
             return None;
         }
         let room = ring.slots();
-        if room >= enough {
+        if room >= enough || (room > 0 && !full) {
             return Some(room);
         }
+        full = true;
         time::sleep(FULL_RECHECK).await;
     }
 }

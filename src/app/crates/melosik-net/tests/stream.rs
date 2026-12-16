@@ -231,6 +231,84 @@ async fn a_full_ring_stops_reading_until_it_drains() {
     assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Ok));
 }
 
+/// The engine consumes nothing until `min(threshold, capacity)` bytes are buffered: a reader
+/// that stops short of a full ring would never let the track start. The second write is sent
+/// only once the first is read, so that it cannot arrive in the same read.
+async fn the_ring_fills_to_the_brim(cap: usize, first: usize) {
+    let http = Http::new().await;
+    let mut r = read_from(&http, cap);
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(HEADERS).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    let data = body(cap + cap / 2);
+    sock.write_all(&data[..first]).await.unwrap();
+    r.received(first as u64).await;
+    sock.write_all(&data[first..]).await.unwrap();
+
+    let full = async {
+        while r.ring.view().available() < cap {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), full)
+        .await
+        .expect("the ring stopped short of full");
+    let mut got = r.take(cap);
+    within(async {
+        while got.len() < data.len() {
+            r.received(got.len() as u64 + 1).await;
+            let n = r.ring.view().available();
+            got.extend(r.take(n));
+        }
+    })
+    .await;
+    assert_eq!(got, data);
+}
+
+#[tokio::test]
+async fn a_nearly_full_ring_is_topped_up() {
+    the_ring_fills_to_the_brim(1024, 900).await;
+}
+
+#[tokio::test]
+async fn a_tiny_ring_is_topped_up() {
+    the_ring_fills_to_the_brim(16, 14).await;
+}
+
+#[tokio::test]
+async fn a_large_ring_is_topped_up() {
+    the_ring_fills_to_the_brim(256 * 1024, 256 * 1024 - 100).await;
+}
+
+/// Once the ring was full, a few freed bytes do not wake the reader: it waits for a good share,
+/// a quarter of the ring here, so that a draining ring is refilled in large reads.
+#[tokio::test]
+async fn after_a_full_ring_reads_wait_for_a_good_share_to_be_free() {
+    const CAP: usize = 1024;
+    let http = Http::new().await;
+    let mut r = read_from(&http, CAP);
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(HEADERS).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    tokio::time::pause();
+    paused_clock();
+    sock.write_all(&body(4 * CAP)).await.unwrap();
+    r.received(CAP as u64).await;
+
+    r.take(CAP / 8);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(
+        r.status.bytes_received.load(Relaxed),
+        CAP as u64,
+        "an eighth of the ring free is not worth a read"
+    );
+
+    r.take(CAP / 4);
+    r.received((CAP + CAP / 8 + CAP / 4) as u64).await;
+}
+
 #[tokio::test]
 async fn a_dropped_ring_ends_the_stream() {
     let http = Http::new().await;

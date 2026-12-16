@@ -107,6 +107,8 @@ async fn a_server_that_spoke_is_called_again_after_the_shortest_delay() {
     let lost = Instant::now();
     Conn::accept(&lms).await.expect(b"HELO").await;
     let gap = lost.elapsed();
+    // An upper bound on a paused clock, kept on purpose: delays that were not reset only show
+    // as a later call.
     assert!(
         gap < Duration::from_millis(1500),
         "called again after {gap:?}"

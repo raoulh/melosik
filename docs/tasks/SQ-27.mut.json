@@ -376,7 +376,7 @@
     {
       "id": "full-ring-not-waited-for",
       "file": "src/app/crates/melosik-net/src/stream.rs",
-      "old": "        if room >= enough {",
+      "old": "        if room >= enough || (room > 0 && !full) {",
       "new": "        if true {",
       "why": "A full ring does not stop the reads.",
       "expect": [
@@ -492,6 +492,38 @@
       "why": "A server silent after the request holds the stream for an hour.",
       "expect": [
         "a_server_silent_after_the_request_is_left_on_timeout"
+      ]
+    },
+    {
+      "id": "heard-moves-not-reset",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": "        self.moves = 0;\n",
+      "new": "",
+      "why": "A server that spoke does not end a run of moves: the next move waits like a failure.",
+      "expect": [
+        "moves_in_a_row_are_spaced_like_failures"
+      ]
+    },
+    {
+      "id": "full-ring-wakes-on-any-room",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "        if room >= enough || (room > 0 && !full) {",
+      "new": "        if room > 0 {",
+      "why": "After a full ring, every few freed bytes wake a read: a draining ring is refilled a few bytes per recheck.",
+      "expect": [
+        "after_a_full_ring_reads_wait_for_a_good_share_to_be_free"
+      ]
+    },
+    {
+      "id": "ring-left-short-of-full",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "        if room >= enough || (room > 0 && !full) {",
+      "new": "        if room >= enough {",
+      "why": "The reader stops with less than a quarter of the ring free: an engine waiting for a full ring never starts.",
+      "expect": [
+        "a_nearly_full_ring_is_topped_up",
+        "a_tiny_ring_is_topped_up",
+        "a_large_ring_is_topped_up"
       ]
     }
   ]

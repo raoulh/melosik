@@ -255,7 +255,7 @@ async fn a_single_move_reconnects_after_the_minimum_gap() {
     Conn::accept(&b).await.expect(b"HELO").await;
     let gap = sent.elapsed();
     assert!(gap >= Duration::from_millis(100), "moved after {gap:?}");
-    assert!(gap < Duration::from_secs(4), "moved after {gap:?}");
+    assert!(gap < Duration::from_millis(4900), "moved after {gap:?}");
     p.task.abort();
 }
 

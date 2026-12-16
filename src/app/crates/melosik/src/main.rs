@@ -124,7 +124,7 @@ fn run(
     let alarm_engine = engine.commands.clone();
 
     let mut tasks = JoinSet::new();
-    let io_beats = {
+    let (io_beats, alarm_beats) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
             tasks.spawn(async { panic!("injected io fault") });
@@ -149,7 +149,7 @@ fn run(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
         ));
-        beats
+        (beats, handle.beats)
     };
 
     let now = Instant::now();
@@ -157,6 +157,7 @@ fn run(
     let mut dog = Watchdog::new(limit);
     dog.watch("audio", move || audio_beats.beats.load(Relaxed), now);
     dog.watch("io", move || io_beats.load(Relaxed), now);
+    dog.watch("alarm", move || alarm_beats.load(Relaxed), now);
     let ui_beats = Arc::new(AtomicU64::new(0));
     if config.display.is_some() {
         let ui = ui_beats.clone();

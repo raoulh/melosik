@@ -203,6 +203,10 @@ impl Scheduler {
         self.ring.is_some()
     }
 
+    pub fn is_snoozed(&self) -> bool {
+        self.snoozed.is_some()
+    }
+
     pub fn on_input(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {
         let mut out = Vec::new();
         match input {
@@ -364,7 +368,10 @@ impl Scheduler {
             r.heard = Some(now);
             // The server's own alarm may start a little before ours: clocks differ.
             let since = r.started.checked_sub(self.cfg.fallback_delay);
-            if self.stream_since.is_some_and(|t| since.is_none_or(|s| t >= s)) {
+            if self
+                .stream_since
+                .is_some_and(|t| since.is_none_or(|s| t >= s))
+            {
                 r.server_alarm = true;
             }
             if r.local {

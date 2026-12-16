@@ -150,7 +150,7 @@
     {
       "id": "stream-state-never-sampled",
       "file": "src/app/crates/melosik/src/alarm.rs",
-      "old": "let now_playing = status.stream_playing.load(Relaxed);",
+      "old": "let now_playing = status.stream_audible.load(Relaxed);",
       "new": "let now_playing = false;",
       "why": "The engine's stream state feeds the scheduler: a playing server keeps the sound off.",
       "expect": [

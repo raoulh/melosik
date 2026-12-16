@@ -6,7 +6,9 @@ use std::future::Future;
 use std::io;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::time::{Duration, SystemTime};
@@ -37,6 +39,16 @@ pub const TICK: Duration = Duration::from_secs(1);
 /// Alarms edited on the server are picked up within this, or at the next connection.
 pub const SYNC_PERIOD: Duration = Duration::from_secs(60);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(10);
+/// A change of the system time zone is taken within this, without a restart.
+pub const ZONE_PERIOD: Duration = Duration::from_secs(60);
+/// Longest wait for the alarm file, then for the sound, at start: a stuck disk must not keep
+/// the alarm from ringing.
+pub const START_TIMEOUT: Duration = Duration::from_secs(5);
+/// A save that takes longer is reported; the next one still waits for it, so that two writes
+/// never race on the file.
+pub const SAVE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Snooze and Stop told to the server give up after this; the local stop never waits for it.
+const TELL_TIMEOUT: Duration = Duration::from_secs(3);
 /// From silence to the alarm volume.
 pub const RAMP: Duration = Duration::from_secs(20);
 /// The sound stays in RAM for the whole run, looped: 10 s of 48 kHz stereo, 3.84 MB.
@@ -45,6 +57,12 @@ pub const MAX_SOUND_SAMPLES: usize = 10 * 48_000 * 2;
 const MAX_SOUND_BYTES: u64 = 4 << 20;
 /// The rate most outputs take without resampling, which the engine does not do.
 pub const BUILT_IN_RATE: u32 = 44_100;
+
+pub type Pending<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+/// Writes the alarms to the file.
+pub type Saver = Arc<dyn Fn(PathBuf, Saved) -> Pending<io::Result<()>> + Send + Sync>;
+/// Snoozes (`true`) or stops the alarm the server rings.
+pub type Teller = Arc<dyn Fn(Ipv4Addr, bool) -> Pending<Result<(), String>> + Send + Sync>;
 
 pub struct AlarmLink {
     pub engine: SyncSender<EngineCommand>,
@@ -57,6 +75,10 @@ pub struct AlarmHandle {
     /// Snooze and Stop, from the buttons or the screen.
     pub inputs: mpsc::Sender<AlarmInput>,
     pub ringing: watch::Receiver<bool>,
+    /// No system time zone: alarms ring at the time of the last zone known, UTC at the start.
+    pub zone_missing: watch::Receiver<bool>,
+    /// Advanced at each tick, for the watchdog.
+    pub beats: Arc<AtomicU64>,
 }
 
 /// Starts the alarm and the reading of the server's alarms. `rtc` is armed with the next due
@@ -70,29 +92,42 @@ pub fn spawn(
 ) -> AlarmHandle {
     let (inputs, received) = mpsc::channel(16);
     let (ringing, rung) = watch::channel(false);
+    let beats = Arc::new(AtomicU64::new(0));
     let port = config.server.http_port;
     tasks.spawn(sync(
         link.server.clone(),
         move |ip| fetch_alarms(ip, port, mac),
         inputs.clone(),
     ));
+    let tz = system_zone();
+    if tz.is_none() {
+        tracing::error!("alarm: no system time zone; alarms use UTC");
+    }
+    let (missing, zone_missing) = watch::channel(tz.is_none());
+    tasks.spawn(zones(system_zone, tz.clone(), inputs.clone(), missing));
     let setup = Setup {
         path: config.paths.data_dir.join(FILE),
         sound: config.alarm.sound.clone(),
         cfg: alarm_config(&config.alarm),
         rtc,
         wake: config.rtc.as_ref().is_some_and(|r| r.wake),
-        tz: system_zone(),
+        tz: tz.unwrap_or(TimeZone::UTC),
+        save: Arc::new(|path, saved| Box::pin(save_file(path, saved))),
+        tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port, mac, snooze))),
+        start_timeout: START_TIMEOUT,
     };
+    let beat = beats.clone();
     tasks.spawn(async move {
         let alarm = Alarm::start(setup, link.engine, ringing).await;
         alarm
-            .run(received, link.server, link.status, SystemTime::now)
+            .run(received, link.server, link.status, beat, SystemTime::now)
             .await;
     });
     AlarmHandle {
         inputs,
         ringing: rung,
+        zone_missing,
+        beats,
     }
 }
 
@@ -107,12 +142,44 @@ pub fn alarm_config(alarm: &melosik_config::Alarm) -> AlarmConfig {
     }
 }
 
-/// Read once: a change of time zone is taken at the next start.
-fn system_zone() -> TimeZone {
-    TimeZone::try_system().unwrap_or_else(|e| {
-        tracing::error!("alarm: no system time zone ({e}); alarms use UTC");
-        TimeZone::UTC
-    })
+// jiff caches the system zone for a few minutes: a change reaches the alarm within about five.
+fn system_zone() -> Option<TimeZone> {
+    TimeZone::try_system().ok()
+}
+
+/// Reads the time zone every [`ZONE_PERIOD`] with `read` and hands a new one to the alarm.
+/// Without one the alarm keeps the last zone it had, and `missing` says so; both changes are
+/// logged once.
+pub async fn zones<F>(
+    read: F,
+    mut last: Option<TimeZone>,
+    inputs: mpsc::Sender<AlarmInput>,
+    missing: watch::Sender<bool>,
+) where
+    F: Fn() -> Option<TimeZone> + Clone + Send + 'static,
+{
+    while !inputs.is_closed() {
+        tokio::time::sleep(ZONE_PERIOD).await;
+        let read = tokio::task::spawn_blocking(read.clone());
+        // A read that hangs or fails tells nothing about the zone.
+        let Ok(Ok(zone)) = tokio::time::timeout(READ_TIMEOUT, read).await else {
+            continue;
+        };
+        if zone == last {
+            continue;
+        }
+        missing.send_replace(zone.is_none());
+        match &zone {
+            None => tracing::error!("alarm: system time zone gone; alarms keep the last one"),
+            Some(tz) => {
+                tracing::info!(zone = tz.iana_name(), "alarm: time zone changed");
+                if inputs.send(AlarmInput::Zone(tz.clone())).await.is_err() {
+                    return;
+                }
+            }
+        }
+        last = zone;
+    }
 }
 
 /// The snooze bar snoozes; the standby button stops a ring and is a no-op for the alarm
@@ -272,15 +339,85 @@ pub async fn sync<F, Fut>(
     }
 }
 
+/// The player's alarms, all disabled when its switch for all alarms is off.
 pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<Vec<LmsAlarm>, String> {
     let client = Client::new(
         HyperTransport::new(&ip.to_string(), port, SYNC_TIMEOUT),
         mac,
     );
-    match client.perform(&LmsAction::Alarms).await {
-        Ok(Reply::Alarms(alarms)) => Ok(alarms),
-        Ok(other) => Err(format!("unexpected reply {other:?}")),
-        Err(e) => Err(e.to_string()),
+    let mut alarms = match client.perform(&LmsAction::Alarms).await {
+        Ok(Reply::Alarms(alarms)) => alarms,
+        Ok(other) => return Err(format!("unexpected reply {other:?}")),
+        Err(e) => return Err(e.to_string()),
+    };
+    if !client.alarms_enabled().await.map_err(|e| e.to_string())? {
+        for alarm in &mut alarms {
+            alarm.spec.enabled = false;
+        }
+    }
+    Ok(alarms)
+}
+
+/// Snoozes or stops the alarm the server rings on this player.
+pub async fn answer_alarm(ip: Ipv4Addr, port: u16, mac: Mac, snooze: bool) -> Result<(), String> {
+    let client = Client::new(
+        HyperTransport::new(&ip.to_string(), port, TELL_TIMEOUT),
+        mac,
+    );
+    client.answer_alarm(snooze).await.map_err(|e| e.to_string())
+}
+
+pub async fn save_file(path: PathBuf, saved: Saved) -> io::Result<()> {
+    let written = tokio::task::spawn_blocking(move || {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        store::save(&path, &saved)
+    })
+    .await;
+    written.unwrap_or_else(|e| Err(io::Error::other(e)))
+}
+
+/// Writes the latest state it is given, one write at a time: states that come during a write
+/// are replaced by the newest.
+pub async fn writer(mut wanted: watch::Receiver<Option<Saved>>, path: PathBuf, save: Saver) {
+    while wanted.changed().await.is_ok() {
+        let Some(saved) = wanted.borrow_and_update().clone() else {
+            continue;
+        };
+        let mut write = save(path.clone(), saved);
+        let written = match tokio::time::timeout(SAVE_TIMEOUT, &mut write).await {
+            Ok(written) => written,
+            Err(_) => {
+                tracing::warn!(
+                    "alarm: saving {} takes over {SAVE_TIMEOUT:?}",
+                    path.display()
+                );
+                write.await
+            }
+        };
+        if let Err(e) = written {
+            tracing::error!("alarm: cannot save {}: {e}", path.display());
+        }
+    }
+}
+
+/// `read` on the blocking pool, given up after `limit`.
+async fn bounded<T: Send + 'static>(
+    limit: Duration,
+    what: &str,
+    read: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    match tokio::time::timeout(limit, tokio::task::spawn_blocking(read)).await {
+        Ok(Ok(value)) => Some(value),
+        Ok(Err(e)) => {
+            tracing::error!("alarm: reading the {what} failed: {e}; default used");
+            None
+        }
+        Err(_) => {
+            tracing::error!("alarm: {what} not read within {limit:?}; default used");
+            None
+        }
     }
 }
 
@@ -292,6 +429,10 @@ pub struct Setup {
     /// The config asks to arm the RTC.
     pub wake: bool,
     pub tz: TimeZone,
+    pub save: Saver,
+    pub tell: Teller,
+    /// See [`START_TIMEOUT`].
+    pub start_timeout: Duration,
 }
 
 type RtcCell = Blocking<Box<dyn Rtc>, Option<SystemTime>>;
@@ -305,28 +446,34 @@ pub struct Alarm {
     sound: LocalSound,
     rtc: Option<RtcCell>,
     ringing: watch::Sender<bool>,
-    path: PathBuf,
+    /// To the writer, so that the disk never holds the alarm.
+    saves: watch::Sender<Option<Saved>>,
     writable: bool,
+    tell: Teller,
+    server: Option<Ipv4Addr>,
 }
 
 impl Alarm {
-    /// Files are read on the blocking pool.
+    /// Files are read on the blocking pool. An alarm file not read is never written: it may be
+    /// from a newer app.
     pub async fn start(
         setup: Setup,
         engine: SyncSender<EngineCommand>,
         ringing: watch::Sender<bool>,
     ) -> Self {
+        let limit = setup.start_timeout;
         let path = setup.path.clone();
+        let (saved, writable) = bounded(limit, "alarm file", move || load_saved(&path))
+            .await
+            .unwrap_or_else(|| (Saved::default(), false));
         let sound_path = setup.sound.clone();
-        let loaded = tokio::task::spawn_blocking(move || {
-            let (saved, writable) = load_saved(&path);
-            (saved, writable, load_sound(sound_path.as_deref()))
+        let sound = bounded(limit, "alarm sound", move || {
+            load_sound(sound_path.as_deref())
         })
-        .await;
-        let (saved, writable, sound) = loaded.unwrap_or_else(|e| {
-            tracing::error!("alarm: loading failed: {e}; no saved alarm, built-in sound");
-            (Saved::default(), false, built_in_sound())
-        });
+        .await
+        .unwrap_or_else(built_in_sound);
+        let (saves, wanted) = watch::channel(None);
+        tokio::spawn(writer(wanted, setup.path, setup.save));
         let rtc = match setup.rtc {
             None => {
                 tracing::warn!("alarm: no rtc, alarms ring only while the app runs");
@@ -353,8 +500,10 @@ impl Alarm {
             sound,
             rtc,
             ringing,
-            path: setup.path,
+            saves,
             writable,
+            tell: setup.tell,
+            server: None,
         }
     }
 
@@ -363,6 +512,7 @@ impl Alarm {
         mut inputs: mpsc::Receiver<AlarmInput>,
         mut server: watch::Receiver<Option<Ipv4Addr>>,
         status: Arc<EngineStatus>,
+        beats: Arc<AtomicU64>,
         clock: impl Fn() -> SystemTime,
     ) {
         self.feed(AlarmInput::Boot, clock()).await;
@@ -373,11 +523,12 @@ impl Alarm {
         loop {
             tokio::select! {
                 _ = ticks.tick() => {
+                    beats.fetch_add(1, Relaxed);
                     let now = clock();
                     if let Some(cmd) = self.unsent.take() {
                         self.send(cmd);
                     }
-                    let now_playing = status.stream_playing.load(Relaxed);
+                    let now_playing = status.stream_audible.load(Relaxed);
                     if now_playing != playing {
                         playing = now_playing;
                         self.feed(AlarmInput::Player { playing }, now).await;
@@ -387,7 +538,8 @@ impl Alarm {
                 Some(input) = inputs.recv() => self.feed(input, clock()).await,
                 changed = server.changed(), if server_open => match changed {
                     Ok(()) => {
-                        let connected = server.borrow_and_update().is_some();
+                        self.server = *server.borrow_and_update();
+                        let connected = self.server.is_some();
                         self.feed(AlarmInput::Server { connected }, clock()).await;
                     }
                     Err(_) => server_open = false,
@@ -397,6 +549,26 @@ impl Alarm {
     }
 
     async fn feed(&mut self, input: AlarmInput, now: SystemTime) {
+        let snooze = match input {
+            AlarmInput::Snooze if self.scheduler.is_ringing() => Some(true),
+            AlarmInput::Stop if self.scheduler.is_ringing() || self.scheduler.is_snoozed() => {
+                Some(false)
+            }
+            _ => None,
+        };
+        if let Some(snooze) = snooze
+            && let Some(ip) = self.server
+        {
+            // The server may ring its own alarm on this player; it ignores this otherwise.
+            let tell = (self.tell)(ip, snooze);
+            tokio::spawn(async move {
+                match tokio::time::timeout(TELL_TIMEOUT, tell).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => tracing::warn!("alarm: server not told: {e}"),
+                    Err(_) => tracing::warn!("alarm: server not told within {TELL_TIMEOUT:?}"),
+                }
+            });
+        }
         let mut actions = VecDeque::from(self.scheduler.on_input(input, now));
         while let Some(action) = actions.pop_front() {
             if let Some(next) = self.act(action).await {
@@ -425,14 +597,14 @@ impl Alarm {
             AlarmAction::ClearRtcWake => {
                 return self.rtc_call(|r| r.clear_wake().map(|()| None)).await;
             }
-            AlarmAction::Persist => self.persist().await,
+            AlarmAction::Persist => self.persist(),
         }
         None
     }
 
     fn send(&mut self, cmd: PlayerCommand) {
         match self.engine.try_send(EngineCommand::Player(cmd)) {
-            Ok(()) => {}
+            Ok(()) => self.unsent = None,
             Err(TrySendError::Full(EngineCommand::Player(cmd))) => {
                 tracing::warn!("alarm: engine busy, {cmd:?} sent again in {TICK:?}");
                 self.unsent = Some(cmd);
@@ -455,24 +627,11 @@ impl Alarm {
         }
     }
 
-    async fn persist(&mut self) {
+    fn persist(&mut self) {
         if !self.writable {
             return;
         }
-        let path = self.path.clone();
-        let saved = self.scheduler.saved();
-        let written = tokio::task::spawn_blocking(move || {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            store::save(&path, &saved)
-        })
-        .await;
-        match written {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => tracing::error!("alarm: cannot save {}: {e}", self.path.display()),
-            Err(e) => tracing::error!("alarm: saving failed: {e}"),
-        }
+        self.saves.send_replace(Some(self.scheduler.saved()));
     }
 }
 

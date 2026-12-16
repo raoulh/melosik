@@ -2,7 +2,7 @@
 //! zeros with an empty metadata block after every `metaint` bytes.
 
 use std::io::{self, BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -15,7 +15,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 pub struct FakeRadio {
     port: u16,
     stop: Arc<AtomicBool>,
-    requests: Arc<Mutex<Vec<String>>>,
+    requests: Arc<Mutex<Vec<(IpAddr, String)>>>,
     accept: Option<JoinHandle<()>>,
 }
 
@@ -31,10 +31,10 @@ impl FakeRadio {
         let accept = thread::spawn(move || {
             while !s.load(Ordering::Relaxed) {
                 match listener.accept() {
-                    Ok((conn, _)) => {
+                    Ok((conn, peer)) => {
                         let (s, r) = (s.clone(), r.clone());
                         thread::spawn(move || {
-                            let _ = serve(conn, metaint, &s, &r);
+                            let _ = serve(conn, peer.ip(), metaint, &s, &r);
                         });
                     }
                     Err(_) => thread::sleep(POLL),
@@ -55,7 +55,14 @@ impl FakeRadio {
 
     /// The request lines received so far (`GET /stream HTTP/1.0`).
     pub fn requests(&self) -> Vec<String> {
-        self.requests.lock().map(|r| r.clone()).unwrap_or_default()
+        let all = self.requests.lock().map(|r| r.clone()).unwrap_or_default();
+        all.into_iter().map(|(_, line)| line).collect()
+    }
+
+    /// The address each request came from, in the order of `requests()`.
+    pub fn peers(&self) -> Vec<IpAddr> {
+        let all = self.requests.lock().map(|r| r.clone()).unwrap_or_default();
+        all.into_iter().map(|(peer, _)| peer).collect()
     }
 }
 
@@ -70,9 +77,10 @@ impl Drop for FakeRadio {
 
 fn serve(
     conn: TcpStream,
+    peer: IpAddr,
     metaint: usize,
     stop: &AtomicBool,
-    requests: &Mutex<Vec<String>>,
+    requests: &Mutex<Vec<(IpAddr, String)>>,
 ) -> io::Result<()> {
     conn.set_nonblocking(false)?;
     conn.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -81,7 +89,7 @@ fn serve(
     let mut first = String::new();
     reader.read_line(&mut first)?;
     if let Ok(mut r) = requests.lock() {
-        r.push(first.trim_end().to_owned());
+        r.push((peer, first.trim_end().to_owned()));
     }
     let mut line = String::new();
     while reader.read_line(&mut line)? > 2 {
@@ -93,10 +101,13 @@ fn serve(
         "HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nicy-name: Bench radio\r\n\
          icy-metaint: {metaint}\r\n\r\n"
     )?;
-    let block = vec![0u8; metaint];
+    // One audio block and its empty metadata byte. A timed-out write keeps its offset: resending
+    // from the start would shift every later metadata byte.
+    let block = vec![0u8; metaint + 1];
+    let mut done = 0;
     while !stop.load(Ordering::Relaxed) {
-        match out.write_all(&block).and_then(|()| out.write_all(&[0])) {
-            Ok(()) => {}
+        match out.write(&block[done..]) {
+            Ok(n) => done = (done + n) % block.len(),
             Err(e)
                 if matches!(
                     e.kind(),

@@ -32,7 +32,8 @@ impl Bits {
 pub struct PlayerOptions {
     /// `-a`: sample width of the capture; 16 bits when unset.
     pub bits: Option<Bits>,
-    /// `-r`: the rate LMS must send, 44100 Hz material when unset.
+    /// `-r` with the async resampler: every track is converted to this rate, so the capture
+    /// has it whatever the source; 44100 Hz when unset.
     pub rate: Option<u32>,
 }
 
@@ -92,12 +93,9 @@ impl ReferencePlayer {
             mac,
             options,
         };
-        if let Err(e) = bench.request(&options.request(mac), timeout) {
-            // The host may have created the capture before failing; no stop is needed.
-            let _ = std::fs::remove_file(player.capture());
-            std::mem::forget(player);
-            return Err(e);
-        }
+        // After a timeout the host may still start the player; Drop sends a best-effort
+        // stop, and `down` removes what is left by label.
+        bench.request(&options.request(mac), timeout)?;
         Ok(player)
     }
 
@@ -122,9 +120,33 @@ impl ReferencePlayer {
     }
 }
 
+impl ReferencePlayer {
+    /// Copies the capture to `<cargo target>/bench-captures/<mac>/`, which is mounted from the
+    /// host, so a failed test leaves the audio to listen to after the containers are gone.
+    fn keep_capture(&self) {
+        // <target>/<profile>/deps/<test binary>
+        let Some(target) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.ancestors().nth(3).map(PathBuf::from))
+        else {
+            return;
+        };
+        let dir = target
+            .join("bench-captures")
+            .join(self.mac.to_string().replace(':', ""));
+        let dest = dir.join("reference.pcm");
+        if std::fs::create_dir_all(&dir).is_ok() && std::fs::copy(self.capture(), &dest).is_ok() {
+            eprintln!("reference capture kept: {}", dest.display());
+        }
+    }
+}
+
 impl Drop for ReferencePlayer {
     fn drop(&mut self) {
         // A player left behind is removed by `lms_bench.sh down`, by label.
+        if std::thread::panicking() {
+            self.keep_capture();
+        }
         if let Err(e) = self
             .bench
             .request(&format!("stop-player {}", self.mac), STOP_TIMEOUT)
@@ -236,12 +258,42 @@ mod tests {
     }
 
     #[test]
+    fn a_panicking_test_keeps_the_capture_under_the_cargo_target() {
+        let ctl = temp_dir("kept");
+        let _host = Host::start(&ctl, |_| Some(("ok", "ok".into())));
+        std::fs::create_dir(ctl.join("cap")).unwrap();
+        let mac = Mac([0x02, 0, 0, 0, 0xfe, 0xed]);
+        let player = ReferencePlayer::start(&bench(&ctl), mac, Duration::from_secs(10)).unwrap();
+        std::fs::write(player.capture(), [7u8; 8]).unwrap();
+        let kept = std::env::current_exe()
+            .unwrap()
+            .ancestors()
+            .nth(3)
+            .unwrap()
+            .join("bench-captures/0200000 0feed/reference.pcm".replace(' ', ""));
+        let _ = std::fs::remove_file(&kept);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _held = player;
+            panic!("test failed");
+        }));
+        assert!(caught.is_err());
+        assert_eq!(std::fs::read(&kept).unwrap(), [7u8; 8]);
+        let _ = std::fs::remove_file(&kept);
+    }
+
+    #[test]
     fn refused_start_gives_no_player() {
         let ctl = temp_dir("refused");
         let host = Host::start(&ctl, |_| Some(("err", "failed (rc=1)".into())));
         let err = ReferencePlayer::start(&bench(&ctl), MAC, Duration::from_secs(10)).unwrap_err();
         assert!(err.to_string().contains("failed (rc=1)"), "{err}");
-        assert_eq!(host.lines(), ["start-player 02:00:00:00:00:ab"]);
+        assert_eq!(
+            host.lines(),
+            [
+                "start-player 02:00:00:00:00:ab",
+                "stop-player 02:00:00:00:00:ab"
+            ]
+        );
     }
 
     #[test]

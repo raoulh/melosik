@@ -88,7 +88,7 @@ step as its "LMS bench" row.
   `<id>.req` in the control folder; the loop, on the host, answers `<id>.ok` or `<id>.err`.
   It moves the request out of the control folder before looking at it, refuses a link, a
   FIFO or anything but a regular file, reads it once with a 65-byte bound, accepts only
-  `restart-lms`, `start-player <mac> [-a 16|32] [-r <rate>]` and `stop-player <mac>` (lowercase MAC; a 128-byte bound), and runs each
+  `restart-lms`, `start-player <mac> [-a 16|32] [-r <rate>]` and `stop-player <mac>` (lowercase MAC; a 128-byte bound; no `-o`: the output must stay stdout for the capture, so any other option is refused), and runs each
   action in its own process with fixed arguments, under `SQ_BENCH_REQ_TIMEOUT` (120 s). A
   failure is answered `failed (rc=N)`, without host paths. The loop stops on `down`, or
   after `SQ_BENCH_TTL` (3600 s), when it also stops LMS and the players. `bin/lib/test_lms_bench.sh` (step `lms_ctl` of `bin/test`)
@@ -96,20 +96,34 @@ step as its "LMS bench" row.
 - The reference player is squeezelite writing raw PCM to stdout, paced to real time by `pv`:
   ALSA's `null` device has no clock, so a track would end in a fraction of a second and LMS
   would stop on the underrun. The PCM goes to `<ctl>/cap/<mac without colons>.pcm` (raw
-  S16 LE stereo at 44100 Hz, S32 with `-a 32`), readable by the test through
+  S16 LE stereo, S32 with `-a 32`), readable by the test through
   `ReferencePlayer::read_capture`; `ReferencePlayer` stops the player and removes the file
-  on drop. melosik's `file:` output is raw S32 LE, so both captures load with
+  on drop. The capture rate is the source rate (44100 Hz for the bench library) unless the
+  test passes `-r <rate>`: the bench squeezelite is built with the resampler, and `-r` is
+  given with the async option (`-u hX`), so every track is converted to that rate and the
+  capture, and its `pv` pacing, are at it. (`-r` alone only caps the advertised rates and
+  would leave the source rate.) When the test panics, the capture is first copied to
+  `<cargo target>/bench-captures/<mac without colons>/reference.pcm`, which is host-mounted
+  (`scratch/cache/target/<worktree name>/` for `bin/test`), and the path is printed.
+- LMS volume: LMS scales the PCM by the player volume (default 50: clicks at about 3 % of full
+  scale). Every bench test that reads levels first sends `mixer volume 100` to each player,
+  then compares the absolute click peak with the fixture amplitude (5 % tolerance).
+- melosik's `file:` output is raw S32 LE, so both captures load with
   `melosik_testkit::pcm::read_file`.
 - `melosik_testkit::pcm` is pure: WAV and raw reading, `find_offset` (cross-correlation over a
-  window, shifts within `max_shift`; `b[n+k] == a[n]` gives `k`; a capture shorter than
-  `window + 2 * max_shift` is an error), `zero_runs`, `rms`, `onset`, `markers`.
+  window, shifts within `max_shift`; `b[n+k] == a[n]` gives `k`; exact for any signal, by FFT in
+  O(N log N); a capture shorter than `window + 2 * max_shift` is an error, a silent one is
+  `Silent`), `frames_to_ms`, `zero_runs`, `rms`, `onset`, `markers`.
   `melosik_testkit::fixtures` writes sines and click tracks.
 - Fake radio: a container on the `--internal` network can serve HTTP to LMS. The test
   container's hostname (`/etc/hostname`) resolves through Docker's embedded DNS on that
   network, so LMS fetches `http://<hostname>:<port>/stream` with no change to the runner.
   `melosik_testkit::FakeRadio` binds `0.0.0.0` on an ephemeral port and answers `200` with
-  `icy-metaint`; the bench test `lms_fetches_a_stream_from_a_server_in_the_test_container`
-  proves that LMS issues the GET. What LMS does with the stream afterwards is not observed.
+  `icy-metaint`, and records the address of each request (`peers()`). The bench test
+  `lms_probes_a_radio_url_and_melosik_then_streams_it_itself` shows two requests: the first
+  from LMS (probe), then the audio GET from the test container, because Melosik announces
+  `Model=squeezelite` and LMS tells it to direct-stream. The player must therefore fetch and
+  decode the radio stream itself, including ICY metadata.
 - Proven by the five controller tests: JSON-RPC and Cometd connection, playback of a library
   file with its UTF-8 tags, a volume change seen through Cometd, recovery after an LMS
   restart, a non-empty root menu.

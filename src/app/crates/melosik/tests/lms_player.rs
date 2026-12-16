@@ -249,12 +249,31 @@ async fn playback_resumes_after_an_lms_restart_without_restarting_the_player() {
 const CLICKS: &str = "/music/album/04.flac";
 const RATE: u32 = 44100;
 const PERIOD: i64 = 22050;
-// Above the codec noise, below the clicks (peak at half scale).
-/// Half the peak: LMS scales the volume, so the click level differs per player. The floor keeps
-/// an all-silent capture from counting every sample as a click.
-fn loud(mono: &[i32]) -> i32 {
-    let peak = mono.iter().map(|s| s.saturating_abs()).max().unwrap_or(0);
-    (peak / 2).max(1 << 22)
+/// Half the click fixture's peak (half scale), valid at LMS volume 100, which every bench test
+/// sets first. Above the codec noise, below the clicks.
+const CLICK_PEAK: i32 = 1 << 30;
+fn loud(_mono: &[i32]) -> i32 {
+    CLICK_PEAK / 2
+}
+
+/// The clicks reach the fixture's amplitude: LMS applied no gain at volume 100. A wrong volume
+/// or a quiet decode fails here instead of passing on relative thresholds.
+fn assert_peak(what: &str, mono: &[i32]) {
+    let peak = mono
+        .iter()
+        .map(|s| i64::from(s.saturating_abs()))
+        .max()
+        .unwrap_or(0);
+    let want = i64::from(CLICK_PEAK);
+    assert!(
+        (peak - want).abs() * 100 <= want * 5,
+        "{what}: peak {peak}, fixture {want} (tolerance 5 %)"
+    );
+}
+
+async fn full_volume(c: &Client<HyperTransport>) {
+    request(c, &["mixer", "volume", "100"]).await;
+    until(c, "volume 100", EVENT_TIMEOUT, |np| np.volume == 100).await;
 }
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -320,7 +339,7 @@ fn assert_clicks(what: &str, mono: &[i32]) {
 
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
-async fn melosik_and_the_reference_both_play_the_click_track_and_the_offset_is_measured() {
+async fn melosik_and_the_reference_play_the_clicks_and_their_alignment_is_measured() {
     let bench = bench();
     let own = Player::start(&bench, 5);
     let reference = ReferencePlayer::start(&bench, reference_mac(5), PLAYER_TIMEOUT).unwrap();
@@ -328,6 +347,8 @@ async fn melosik_and_the_reference_both_play_the_click_track_and_the_offset_is_m
     let c_ref = client(&bench, reference.mac());
     seen(&c_own).await;
     seen(&c_ref).await;
+    full_volume(&c_own).await;
+    full_volume(&c_ref).await;
     request(&c_own, &["playlist", "play", CLICKS]).await;
     request(&c_ref, &["playlist", "play", CLICKS]).await;
 
@@ -338,6 +359,8 @@ async fn melosik_and_the_reference_both_play_the_click_track_and_the_offset_is_m
     let (b, at_ref) = from_onset(&reference.read_capture().unwrap());
     assert_clicks("melosik", &a);
     assert_clicks("reference", &b);
+    assert_peak("melosik", &a);
+    assert_peak("reference", &b);
     eprintln!("first click: melosik at {at_own}, reference at {at_ref}");
 
     let search = Search {
@@ -374,6 +397,7 @@ async fn the_audio_width_option_reaches_the_reference_player() {
         ReferencePlayer::start_with(&bench, reference_mac(6), options, PLAYER_TIMEOUT).unwrap();
     let c = client(&bench, reference.mac());
     seen(&c).await;
+    full_volume(&c).await;
     request(&c, &["playlist", "play", CLICKS]).await;
     captured("reference -a 32", 7, || {
         clicks_in(reference.read_capture().ok())
@@ -382,24 +406,73 @@ async fn the_audio_width_option_reaches_the_reference_player() {
     // Read at the wrong width the clicks would not be 500 ms apart.
     let (mono, _) = from_onset(&reference.read_capture().unwrap());
     assert_clicks("reference -a 32", &mono);
+    assert_peak("reference -a 32", &mono);
 }
 
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
-async fn lms_fetches_a_stream_from_a_server_in_the_test_container() {
+async fn the_reference_resamples_to_the_requested_rate() {
+    const FIXED: u32 = 48000;
     let bench = bench();
-    let own = Player::start(&bench, 6);
-    let c = client(&bench, own.mac);
+    let options = PlayerOptions {
+        bits: None,
+        rate: Some(FIXED),
+    };
+    let reference =
+        ReferencePlayer::start_with(&bench, reference_mac(7), options, PLAYER_TIMEOUT).unwrap();
+    assert_eq!(options.capture_format().rate, FIXED);
+    let c = client(&bench, reference.mac());
+    seen(&c).await;
+    full_volume(&c).await;
+    request(&c, &["playlist", "play", CLICKS]).await;
+    captured("reference -r 48000", 7, || {
+        clicks_in(reference.read_capture().ok())
+    })
+    .await;
+    let (mono, _) = from_onset(&reference.read_capture().unwrap());
+    let at = pcm::markers(&mono, loud(&mono), 5000);
+    assert!(at.len() >= 6, "{} clicks", at.len());
+    let period = i64::from(FIXED) / 2;
+    for w in at.windows(2) {
+        let gap = (w[1] - w[0]) as i64;
+        assert!(
+            (gap - period).abs() <= 50,
+            "clicks {gap} frames apart, want {period} at {FIXED} Hz"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn lms_probes_a_radio_url_and_melosik_then_streams_it_itself() {
+    let bench = bench();
+    let player = Player::start(&bench, 6);
+    let c = client(&bench, player.mac);
     seen(&c).await;
     let radio = FakeRadio::start(8192).unwrap();
     // Docker's embedded DNS resolves a container by its id, which is its hostname.
     let me = std::fs::read_to_string("/etc/hostname").unwrap();
     let url = format!("http://{}:{}/stream", me.trim(), radio.port());
+    let mine: Vec<_> = std::net::ToSocketAddrs::to_socket_addrs(&(me.trim(), radio.port()))
+        .unwrap()
+        .map(|a| a.ip())
+        .collect();
     request(&c, &["playlist", "play", &url]).await;
+    // Melosik announces itself as squeezelite, so LMS hands it the URL (direct streaming): the
+    // audio GET comes from this container, after a request from LMS.
     let deadline = Instant::now() + EVENT_TIMEOUT;
-    while radio.requests().is_empty() {
-        assert!(Instant::now() < deadline, "LMS never asked {url}");
+    while !radio.peers().iter().any(|p| mine.contains(p)) {
+        assert!(
+            Instant::now() < deadline,
+            "Melosik never fetched {url}: {:?}",
+            radio.peers()
+        );
         tokio::time::sleep(POLL).await;
     }
-    eprintln!("LMS requested: {:?}", radio.requests());
+    let peers = radio.peers();
+    eprintln!("requested by {peers:?}, this container is {mine:?}");
+    assert!(
+        peers.iter().any(|p| !mine.contains(p)),
+        "LMS never asked the radio itself: {peers:?}"
+    );
 }

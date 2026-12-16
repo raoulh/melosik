@@ -136,9 +136,12 @@ fn frames_time(frames: u64, rate: u32) -> Duration {
 }
 
 /// One period, capped: long enough to stop a spinning poll, short enough not to underrun.
-fn nap_time(period_frames: usize, rate: u32) -> Duration {
+/// With a single period the period is the whole buffer, hence the half-buffer cap.
+fn nap_time(period_frames: usize, buffer_frames: u64, rate: u32) -> Duration {
     let frames = u64::try_from(period_frames).unwrap_or(u64::MAX);
-    frames_time(frames, rate).min(Duration::from_millis(10))
+    frames_time(frames, rate)
+        .min(frames_time(buffer_frames / 2, rate))
+        .min(Duration::from_millis(10))
 }
 
 impl AlsaOutput {
@@ -206,7 +209,7 @@ impl AudioOutput for AlsaOutput {
             channels,
             period_frames: p.period_frames,
             buffer: frames_time(p.buffer_frames, p.got.rate),
-            nap: nap_time(p.period_frames, p.got.rate),
+            nap: nap_time(p.period_frames, p.buffer_frames, p.got.rate),
             last_write: None,
         });
         if let Some(m) = &mut self.mixer {
@@ -717,10 +720,16 @@ mod tests {
 
     #[test]
     fn the_nap_lasts_one_period_and_at_most_ten_milliseconds() {
-        assert_eq!(nap_time(48, 48_000), Duration::from_millis(1));
-        assert_eq!(nap_time(1024, 48_000), Duration::from_millis(10));
-        assert_eq!(nap_time(441, 44_100), Duration::from_millis(10));
-        assert_eq!(nap_time(4, 0), Duration::from_millis(10));
+        assert_eq!(nap_time(48, 192, 48_000), Duration::from_millis(1));
+        assert_eq!(nap_time(1024, 4096, 48_000), Duration::from_millis(10));
+        assert_eq!(nap_time(441, 1764, 44_100), Duration::from_millis(10));
+        assert_eq!(nap_time(4, 16, 0), Duration::from_millis(10));
+    }
+
+    #[test]
+    fn a_single_period_naps_at_most_half_the_buffer() {
+        assert_eq!(nap_time(192, 192, 48_000), Duration::from_millis(2));
+        assert_eq!(nap_time(192, 256, 48_000), Duration::from_micros(2666));
         assert_eq!(frames_time(4410, 44_100), Duration::from_millis(100));
         assert_eq!(frames_time(1, 1_000_000), Duration::from_micros(1));
     }

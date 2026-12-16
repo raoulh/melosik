@@ -1,0 +1,361 @@
+{
+  "task": "SQ-28",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "short-write-ends-the-write",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "bytes = bytes.get(n * frame_bytes..).unwrap_or_default();",
+      "new": "bytes = &[];",
+      "why": "A short device write drops the rest of the chunk and reports success.",
+      "expect": [
+        "short_writes_continue_until_every_frame_is_written"
+      ]
+    },
+    {
+      "id": "write-count-in-samples",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "Ok(samples.len() / o.channels)",
+      "new": "Ok(samples.len())",
+      "why": "The frames reported as written are counted in samples.",
+      "expect": [
+        "the_null_device_opens_takes_every_frame_and_closes"
+      ]
+    },
+    {
+      "id": "recovery-bound-off-by-one",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "if stalls > MAX_RECOVERIES {",
+      "new": "if stalls > MAX_RECOVERIES + 1 {",
+      "why": "One more recovery than the bound is allowed before giving up.",
+      "expect": [
+        "a_device_that_never_progresses_is_given_up_without_hanging",
+        "an_xrun_or_error_seen_while_waiting_is_handled_like_a_write_error"
+      ]
+    },
+    {
+      "id": "progress-keeps-recovery-count",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "(stalls, waited) = (0, 0);",
+      "new": "waited = 0;",
+      "why": "Progress no longer resets the recovery count: a long healthy stream ends in a false failure.",
+      "expect": [
+        "a_device_that_never_progresses_is_given_up_without_hanging"
+      ]
+    },
+    {
+      "id": "epipe-not-counted",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "*xruns += 1;\n            pcm.prepare().map_err(failed)",
+      "new": "pcm.prepare().map_err(failed)",
+      "why": "An underrun is recovered but not counted.",
+      "expect": [
+        "an_underrun_is_prepared_counted_and_the_write_completes",
+        "an_xrun_while_writes_keep_up_is_counted"
+      ]
+    },
+    {
+      "id": "suspend-not-counted",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "*xruns += 1;\n            if pcm.resume().is_err() {",
+      "new": "if pcm.resume().is_err() {",
+      "why": "A suspend is recovered but not counted.",
+      "expect": [
+        "a_suspend_is_resumed_or_else_prepared_and_counted"
+      ]
+    },
+    {
+      "id": "suspend-never-resumed",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "if pcm.resume().is_err() {",
+      "new": "if true {",
+      "why": "A suspended device is re-prepared without trying to resume it first.",
+      "expect": [
+        "a_suspend_is_resumed_or_else_prepared_and_counted"
+      ]
+    },
+    {
+      "id": "gap-detection-inverted",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "now().saturating_duration_since(t) > self.buffer)",
+      "new": "now().saturating_duration_since(t) < self.buffer)",
+      "why": "A write after the device drained is not re-prepared, and a close write is.",
+      "expect": [
+        "a_write_after_the_device_drained_prepares_it_without_counting_an_xrun",
+        "an_xrun_while_writes_keep_up_is_counted"
+      ]
+    },
+    {
+      "id": "last-write-forgotten",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "self.last_write = Some(now());",
+      "new": "self.last_write = None;",
+      "why": "The time of the last write is lost, so a drained device is never re-prepared before writing.",
+      "expect": [
+        "a_write_after_the_device_drained_prepares_it_without_counting_an_xrun"
+      ]
+    },
+    {
+      "id": "stall-budget-doubled",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "if waited >= STALL_MS {",
+      "new": "if waited >= STALL_MS * 2 {",
+      "why": "The stall limit is no longer one second.",
+      "expect": [
+        "a_stalled_device_fails_the_write_after_a_second_of_waiting"
+      ]
+    },
+    {
+      "id": "stall-wait-not-counted",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "waited += timeout;",
+      "new": "waited += 1;",
+      "why": "A timed out wait counts one millisecond whatever its length.",
+      "expect": [
+        "a_stalled_device_fails_the_write_after_a_second_of_waiting"
+      ]
+    },
+    {
+      "id": "wait-not-clipped-to-budget",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "let timeout = wait_ms.min(STALL_MS - waited);",
+      "new": "let timeout = wait_ms;",
+      "why": "The last wait overshoots the one second limit.",
+      "expect": [
+        "a_stalled_device_fails_the_write_after_a_second_of_waiting"
+      ]
+    },
+    {
+      "id": "wait-one-buffer-time",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "buffer.as_millis().saturating_mul(3)",
+      "new": "buffer.as_millis().saturating_mul(1)",
+      "why": "A wait lasts one buffer time instead of three.",
+      "expect": [
+        "one_wait_lasts_a_few_buffer_times_and_at_most_half_a_second"
+      ]
+    },
+    {
+      "id": "wait-uncapped",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": ".clamp(1, 500)",
+      "new": ".clamp(1, 5000)",
+      "why": "A long buffer blocks the engine thread for seconds in one wait.",
+      "expect": [
+        "one_wait_lasts_a_few_buffer_times_and_at_most_half_a_second"
+      ]
+    },
+    {
+      "id": "no-mixer-claims-hardware-volume",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "None => Ok(false),",
+      "new": "None => Ok(true),",
+      "why": "Without a mixer the output claims to apply the volume, so the software gain is skipped.",
+      "expect": [
+        "without_a_mixer_the_volume_stays_in_software",
+        "outputs_without_a_mixer_leave_the_volume_to_software"
+      ]
+    },
+    {
+      "id": "mixer-failure-is-final",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "if matches!(self.state, MixerState::Failed) {",
+      "new": "if false {",
+      "why": "A mixer that failed is never tried again, even after a new open.",
+      "expect": [
+        "a_missing_mixer_fails_once_then_falls_back_until_the_next_open",
+        "a_missing_mixer_is_reported_once_per_open_then_left_to_software"
+      ]
+    },
+    {
+      "id": "open-does-not-retry-mixer",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "m.retry();",
+      "new": "let _ = m;",
+      "why": "The mixer is not retried at open: the failure is not reported again for the next track.",
+      "expect": [
+        "a_missing_mixer_fails_once_then_falls_back_until_the_next_open"
+      ]
+    },
+    {
+      "id": "rate-filter-inverted",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": ".is_some_and(|r| !r.contains(&wanted.rate))",
+      "new": ".is_some_and(|r| r.contains(&wanted.rate))",
+      "why": "A rate outside the configured ones is accepted and a configured one refused.",
+      "expect": [
+        "a_rate_outside_the_configured_ones_is_refused"
+      ]
+    },
+    {
+      "id": "open-reports-wanted-format",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "Ok(p.got)",
+      "new": "Ok(wanted)",
+      "why": "open returns the requested format instead of the one the device accepted.",
+      "expect": [
+        "open_reports_the_format_the_device_accepted"
+      ]
+    },
+    {
+      "id": "pacer-no-restart-when-drained",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "if self.played(now) >= self.queued {",
+      "new": "if false {",
+      "why": "A drained buffer is not restarted from now: the next writes run unpaced to catch up.",
+      "expect": [
+        "a_drained_buffer_starts_again_from_now",
+        "a_pause_does_not_let_the_writer_catch_up_unpaced"
+      ]
+    },
+    {
+      "id": "pacer-buffer-not-subtracted",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "let need = (self.queued + frames).saturating_sub(self.buffer);",
+      "new": "let need = self.queued + frames;",
+      "why": "The writer waits for the whole write to be played instead of keeping a buffer ahead.",
+      "expect": [
+        "writes_wait_for_room_in_a_buffer_that_drains_at_the_rate",
+        "a_stream_is_held_to_the_rate_whatever_the_write_sizes"
+      ]
+    },
+    {
+      "id": "pacer-wait-rounded-down",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": ".div_ceil(u128::from(self.rate))",
+      "new": "/ u128::from(self.rate)",
+      "why": "The wait deadline is rounded down, so the stream runs slightly fast.",
+      "expect": [
+        "a_write_never_leaves_more_than_the_buffer_queued"
+      ]
+    },
+    {
+      "id": "pacer-start-keeps-queue",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "self.base = self.clock.now();\n        self.queued = 0;",
+      "new": "self.base = self.clock.now();",
+      "why": "A new track inherits the queued frames of the previous one.",
+      "expect": [
+        "a_new_track_starts_with_an_empty_buffer"
+      ]
+    },
+    {
+      "id": "file-open-not-started",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "self.pacer.start(wanted.rate);\n        self.open = Some(OpenFile {",
+      "new": "self.open = Some(OpenFile {",
+      "why": "The file output does not restart its pacer at open.",
+      "expect": [
+        "a_new_track_starts_with_an_empty_buffer",
+        "the_file_output_is_paced_like_the_null_output"
+      ]
+    },
+    {
+      "id": "null-open-not-started",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "self.pacer.start(wanted.rate);\n        self.channels = Some(wanted.channels);",
+      "new": "self.channels = Some(wanted.channels);",
+      "why": "The null output does not restart its pacer at open.",
+      "expect": [
+        "a_new_track_starts_with_an_empty_buffer",
+        "a_44100_hz_stream_is_paced_to_within_a_frame"
+      ]
+    },
+    {
+      "id": "extension-case-sensitive",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "Some(e) if e.eq_ignore_ascii_case(\"wav\") => Self::Wav,",
+      "new": "Some(e) if e == \"wav\" => Self::Wav,",
+      "why": "A .WAV file is written as raw samples.",
+      "expect": [
+        "the_extension_picks_the_container_in_any_case"
+      ]
+    },
+    {
+      "id": "file-open-keeps-previous-track",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "AudioError> {\n        self.close();\n        if wanted.channels == 0",
+      "new": "AudioError> {\n        if wanted.channels == 0",
+      "why": "A new track does not finish the previous file first: its WAV header is never fixed.",
+      "expect": [
+        "each_track_replaces_the_previous_file"
+      ]
+    },
+    {
+      "id": "wav-header-not-written-at-open",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "if self.kind == FileKind::Wav {\n            out.write_all(&self.header(wanted, 0))",
+      "new": "if false {\n            out.write_all(&self.header(wanted, 0))",
+      "why": "A WAV file has no header placeholder, so its samples are shifted.",
+      "expect": [
+        "a_wav_file_reads_back_with_its_format_and_samples",
+        "a_wav_that_was_never_written_is_a_valid_empty_file"
+      ]
+    },
+    {
+      "id": "wav-header-not-fixed",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "if self.kind == FileKind::Wav {\n            let h = self.header(o.got, o.data_bytes);",
+      "new": "if false {\n            let h = self.header(o.got, o.data_bytes);",
+      "why": "The WAV header keeps its empty placeholder after the last write.",
+      "expect": [
+        "a_wav_header_describes_what_was_written",
+        "a_dropped_wav_output_still_gets_its_final_header"
+      ]
+    },
+    {
+      "id": "data-bytes-in-samples",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "o.data_bytes += (samples.len() * self.format.bytes()) as u64;",
+      "new": "o.data_bytes += samples.len() as u64;",
+      "why": "The WAV data size counts samples instead of bytes.",
+      "expect": [
+        "a_wav_header_describes_what_was_written",
+        "a_wav_header_carries_the_sample_width"
+      ]
+    },
+    {
+      "id": "file-write-count-in-samples",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "let frames = samples.len() / usize::from(o.got.channels);",
+      "new": "let frames = samples.len();",
+      "why": "The file output reports and paces samples instead of frames.",
+      "expect": [
+        "a_write_counts_whole_frames_only",
+        "the_file_output_is_paced_like_the_null_output"
+      ]
+    },
+    {
+      "id": "null-zero-format-accepted",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "AudioError> {\n        if wanted.channels == 0 || wanted.rate == 0 {",
+      "new": "AudioError> {\n        if false {",
+      "why": "The null output accepts a zero rate or channel count.",
+      "expect": [
+        "the_null_output_refuses_a_zero_format_and_keeps_the_open_track",
+        "the_null_output_takes_any_format_and_refuses_writes_when_closed"
+      ]
+    },
+    {
+      "id": "file-zero-format-accepted",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "self.close();\n        if wanted.channels == 0 || wanted.rate == 0 {",
+      "new": "self.close();\n        if false {",
+      "why": "The file output accepts a zero rate or channel count.",
+      "expect": [
+        "extreme_formats_do_not_panic",
+        "a_closed_or_refused_file_output_takes_no_writes"
+      ]
+    },
+    {
+      "id": "null-close-keeps-track",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "fn close(&mut self) {\n        self.channels = None;",
+      "new": "fn close(&mut self) {",
+      "why": "A closed null output still takes writes.",
+      "expect": [
+        "the_null_output_takes_any_format_and_refuses_writes_when_closed"
+      ]
+    }
+  ]
+}

@@ -89,6 +89,19 @@ fn the_file_plugin_receives_every_sample_in_the_negotiated_format() {
 }
 
 #[test]
+fn open_reports_the_format_the_device_accepted() {
+    sandboxed("open_reports_the_format_the_device_accepted", || {
+        let mut out = AlsaOutput::new("melosik_stereo", 40, 4, None, None).unwrap();
+        let mono = OutputFormat {
+            rate: 44_100,
+            channels: 1,
+        };
+        assert_eq!(out.open(mono), Ok(CD));
+        assert_eq!(out.write(&[0; 2 * 100]), Ok(100));
+    });
+}
+
+#[test]
 fn a_missing_device_is_an_open_error() {
     sandboxed("a_missing_device_is_an_open_error", || {
         let mut out = AlsaOutput::new("melosik_missing", 40, 4, None, None).unwrap();

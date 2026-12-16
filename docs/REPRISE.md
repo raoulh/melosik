@@ -39,13 +39,13 @@ State as of 2026-12-16.
   SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- Basic player, in four tasks. SQ-20 is merged: SlimProto codec, audio engine and session,
-  host-tested with fake outputs. SQ-28 is merged: ALSA, file and null outputs. SQ-27
-  (sockets) is approved and goes through its final verify, then SQ-29 (binary, identity,
-  supervision, LMS bench, on-board protocol).
+- Basic player, in four tasks. Merged: SQ-20 (SlimProto codec, audio engine and session),
+  SQ-27 (SlimProto connection, discovery and HTTP stream) and SQ-28 (ALSA, file and null
+  outputs), all host-tested. Next: SQ-29 (binary, identity, supervision, LMS bench, on-board
+  protocol).
 
 ## Next launchable tasks
-- Code: SQ-4 and SQ-23.
+- Code: SQ-29, SQ-4 and SQ-23.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

@@ -6,8 +6,7 @@ task file goes to `archive/tasks/`.
 | ID | Task | Branch / PR | Depends on | Agent (model) | Review | State | Next action |
 |---|---|---|---|---|---|---|---|
 | [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | merged (`c3c47d4`) | — | implementer | reviewer | ⏸ | human: on-board protocol in `scratch/SQ-2/notes.md` |
-| [SQ-27](tasks/SQ-27.md) | Player sockets: SlimProto connection and HTTP stream | sq-27-player-net | SQ-20 | implementer | reviewer, embedded-reviewer | ⏳ | rebase on main (SQ-28 merged), then verify the final SHA and merge |
-| [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | sq-29-player-binary | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-27 |
+| [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | sq-29-player-binary | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-21](tasks/SQ-21.md) | Player: squeezelite parity, to be split | to be split | SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | split when SQ-29 is merged |
 | [SQ-3](tasks/SQ-3.md) | Slint 720×720 benchmark on Pico Ultra W | merged (`1da5fb8`) | SQ-2 | implementer | reviewer | ⏸ | human: board protocol in `software/ui.md`, "Measurements", after step 1 of the SQ-2 protocol; results in `scratch/SQ-3/board/` |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | wait for the SQ-3 board results |
@@ -36,10 +35,8 @@ SQ-24 rewrites `plan.py`, the concept page and `hw/boitier-a/`: never at the sam
 SQ-10 or SQ-15.
 
 SQ-25 (merged) created every crate and split the shared ones into one module file per owner.
-The player comes in four tasks: SQ-20 and SQ-28 (merged), SQ-27, then SQ-29.
-Each one edits only the files listed in its task file. Of the two parallel ones, only SQ-27 edits
-`architecture.md`. The shared workspace files (root `Cargo.toml`, lock file) are merged at
-merge time.
+The player comes in four tasks: SQ-20, SQ-27 and SQ-28 are merged; SQ-29 wires them into the
+binary and carries their on-board protocols.
 
 ## Noted follow-ups
 
@@ -80,3 +77,5 @@ merge time.
   narrow the pattern of the hook.
 - `cargo-mutants` cannot reach the `Pcm for PCM` wrappers of `melosik-linux` (prepare, resume,
   drop_pending, wait, nap): they need a real device and are covered by the on-board protocol.
+- `melosik-net` resolves the LMS host name with no test seam: the DNS timeout path is checked
+  on the board only (C5 of the SQ-27 protocol).

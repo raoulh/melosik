@@ -50,34 +50,44 @@ class CheckDeps(unittest.TestCase):
     def test_accepts_the_contract_graph(self):
         self.assertEqual(check_deps.check(GOOD), [])
 
+    def assert_rejected(self, meta_, text):
+        errors = check_deps.check(meta_)
+        self.assertTrue(any(text in e for e in errors), errors)
+
     def test_rejects_edge_outside_the_graph(self):
-        self.assertTrue(check_deps.check(with_dep("melosik-hal", "melosik-net")))
-        self.assertTrue(check_deps.check(with_dep("melosik-core", "melosik-hal")))
-        self.assertTrue(check_deps.check(with_dep("melosik-player", "melosik-net", "dev")))
+        self.assert_rejected(with_dep("melosik-hal", "melosik-net"), "melosik-hal -> melosik-net: edge outside")
+        self.assert_rejected(with_dep("melosik-core", "melosik-hal"), "melosik-core -> melosik-hal: edge outside")
+        self.assert_rejected(with_dep("melosik-player", "melosik-net", "dev"), "melosik-player -> melosik-net: edge outside")
 
     def test_rejects_tool_edge_outside_its_line(self):
-        self.assertTrue(check_deps.check(with_dep("melosik-bench", "melosik-net")))
+        self.assert_rejected(with_dep("melosik-bench", "melosik-net"), "melosik-bench -> melosik-net: edge outside")
+
+    def test_rejects_a_crate_depending_on_itself(self):
+        self.assert_rejected(with_dep("melosik-hal", "melosik-hal", "dev"), "melosik-hal -> melosik-hal: edge outside")
 
     def test_rejects_normal_tokio_in_a_logic_crate(self):
-        self.assertTrue(check_deps.check(with_dep("melosik-player", "tokio")))
-        self.assertTrue(check_deps.check(with_dep("melosik-hal", "tokio", "build")))
+        self.assert_rejected(with_dep("melosik-player", "tokio"), "melosik-player: tokio as a normal dependency")
+        self.assert_rejected(with_dep("melosik-hal", "tokio", "build"), "melosik-hal: tokio as a normal dependency")
+
+    def test_rejects_normal_tokio_in_a_tool(self):
+        self.assert_rejected(with_dep("melosik-bench", "tokio"), "melosik-bench: tokio as a normal dependency")
 
     def test_rejects_slint_outside_ui_binary_and_tools(self):
-        self.assertTrue(check_deps.check(with_dep("melosik-core", "slint")))
-        self.assertTrue(check_deps.check(with_dep("melosik-hal", "slint-build", "build")))
+        self.assert_rejected(with_dep("melosik-core", "slint"), "melosik-core: slint outside ui")
+        self.assert_rejected(with_dep("melosik-hal", "slint-build", "build"), "melosik-hal: slint-build outside ui")
 
     def test_rejects_testkit_as_a_normal_dependency(self):
-        self.assertTrue(check_deps.check(with_dep("melosik-player", "melosik-testkit")))
-        self.assertTrue(check_deps.check(with_dep("melosik", "melosik-testkit")))
+        self.assert_rejected(with_dep("melosik-player", "melosik-testkit"), "melosik-testkit only as a dev-dependency")
+        self.assert_rejected(with_dep("melosik", "melosik-testkit"), "melosik-testkit only as a dev-dependency")
 
     def test_rejects_testkit_in_tools(self):
-        self.assertTrue(check_deps.check(with_dep("melosik-bench", "melosik-testkit", "dev")))
+        self.assert_rejected(with_dep("melosik-bench", "melosik-testkit", "dev"), "tools may not use melosik-testkit")
 
     def test_rejects_a_crate_missing_from_the_table(self):
         m = copy.deepcopy(GOOD)
         m["packages"].append(pkg("melosik-new"))
         m["workspace_members"].append("melosik-new")
-        self.assertTrue(check_deps.check(m))
+        self.assert_rejected(m, "melosik-new: not in the dependency table")
 
     def test_accepts_dev_tokio_and_dev_testkit(self):
         self.assertEqual(check_deps.check(with_dep("melosik-player", "tokio", "dev")), [])

@@ -48,7 +48,7 @@ def check(meta):
         allowed = TOOLS_ALLOWED if is_tool else ALLOWED[name]
         for d in p["dependencies"]:
             dep, kind = d["name"], d["kind"]  # kind: None (normal), "dev" or "build"
-            if dep in names and dep != name:
+            if dep in names:
                 if dep == TESTKIT and kind != "dev":
                     errors.append(f"{name}: {TESTKIT} only as a dev-dependency")
                 elif dep == TESTKIT and is_tool:

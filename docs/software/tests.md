@@ -55,7 +55,7 @@ Its exit code is red if any step is red.
   a step outside the default list. The controller tests are in
   `src/app/crates/melosik-net/tests/lms_bench.rs`; the player tests, which run the `melosik`
   binary against the bench, are in `src/app/crates/melosik/tests/lms_player.rs`; the sync
-  tests join them with SQ-21
+  tests join them with SQ-37
 
 The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its own container.
 

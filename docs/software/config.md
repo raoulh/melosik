@@ -245,7 +245,7 @@ squeezelite options that are **not** kept (D-25):
 | `-N <file>` (name file) | replaced by `identity.toml` in `paths.data_dir` |
 | `-M <model>` | the model name is fixed by the app |
 | `-z` (daemon), `-P` (PID file) | the supervisor runs the app in the foreground |
-| `-u`, `-R` (resampling) | to be decided by SQ-21 with rubato |
+| `-u`, `-R` (resampling) | to be decided by SQ-33 with rubato |
 | `-D` (DSD), `-v` (visualizer), `-L`, `-U`, `-X`, `-t` | not needed by the radio alarm clock |
 
 ## Built-in defaults

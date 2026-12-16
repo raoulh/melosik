@@ -44,10 +44,13 @@ State as of 2026-12-16.
   SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- Nothing in progress. Next on the player: split SQ-21 (squeezelite parity) into tasks.
+- SQ-8: local alarm logic (implementer running).
+- SQ-30: bench capture of the reference squeezelite and PCM offset helper (implementer-light
+  running). SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37, run one at a time after
+  it; order on the board.
 
 ## Next launchable tasks
-- Code: SQ-8, SQ-4 and SQ-23; split of SQ-21.
+- Code: SQ-4 and SQ-23.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

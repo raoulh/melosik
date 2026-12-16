@@ -591,7 +591,7 @@ checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the b
 | Need | Candidate | License | Maturity | armv7 | Codecs / scope | Size | Verdict |
 |---|---|---|---|---|---|---|---|
 | Decoding | **symphonia** 0.6.1 | MPL-2.0 | maintained, release 2026-08 | pure Rust; NEON option is AArch64 only | FLAC, MP1/2/3, PCM, WAV, AIFF, CAF, MP4, MKV, Ogg, AAC-LC, ALAC, Vorbis, ADPCM; no Opus, WavPack nor HE-AAC | per-codec features | **chosen** |
-| Decoding | symphonia-adapter-libopus 0.3.0 | MIT/Apache-2.0 (bundles libopus, BSD-3) | young | C build, to be checked on armv7 | Opus into symphonia | C library | candidate for Opus (SQ-21) |
+| Decoding | symphonia-adapter-libopus 0.3.0 | MIT/Apache-2.0 (bundles libopus, BSD-3) | young | C build, to be checked on armv7 | Opus into symphonia | C library | candidate for Opus (SQ-36) |
 | Decoding | claxon 0.4.3 | Apache-2.0 | no release since 2020 | pure Rust | FLAC only | small | rejected: unmaintained |
 | Decoding | minimp3 0.6.1 / nanomp3 0.2.0 | MIT / MIT-Apache | C wrapper, borderline / young pure Rust port | yes | MP3 | small | fallback if symphonia's MP3 is too slow (SQ-3) |
 | Decoding | lewton 0.10.2 | MIT/Apache-2.0 | unmaintained since 2021 | pure Rust | Vorbis | small | rejected |
@@ -601,7 +601,7 @@ checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the b
 | HTTP | **hyper** 1.13.1 + hyper-util 0.1.22 | MIT | maintained | yes | HTTP/1 client, no TLS | small with `http1` and `client` only | **chosen** |
 | HTTP | reqwest 0.13.5 | MIT/Apache-2.0 | maintained | yes | client with TLS (rustls + aws-lc-rs by default) | larger | rejected: weight we do not need |
 | HTTP | ureq 3.6.0 | MIT/Apache-2.0 | maintained | yes | blocking client | small | rejected: one thread per request |
-| TLS | rustls 0.23.49 with ring 0.17.14 | Apache-2.0/ISC/MIT | maintained | ring tested on armv7 gnueabihf and musleabihf | TLS | medium | only if SQ-21 finds that LMS does not proxy HTTPS streams (to be checked) |
+| TLS | rustls 0.23.49 with ring 0.17.14 | Apache-2.0/ISC/MIT | maintained | ring tested on armv7 gnueabihf and musleabihf | TLS | medium | only if SQ-34 finds that LMS does not proxy HTTPS streams (to be checked) |
 | Cometd | cometd 0.1.2, cometd-client 0.3.6 | MIT; Apache-2.0 | unmaintained (2019, 2023) | — | — | — | rejected |
 | Cometd | **own client** in `melosik-lms` | GPL-3.0-or-later | ours | yes | handshake, connect, subscribe: the subset LMS uses | small | **chosen** |
 | evdev | **evdev** 0.13.2 | Apache-2.0/MIT | maintained, release 2025-09 | pure Rust | events, `tokio` feature | small | **chosen** |
@@ -613,16 +613,16 @@ checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the b
 Other dependencies, same date, licenses from crates.io: tokio 1.54.2 (MIT, `rt`
 current-thread; MSRV 1.85), tracing 0.1.45 and tracing-subscriber 0.3.24 (MIT); toml 1.2.3,
 serde 1.0.230, clap 4.6.10, image 0.25.10, fast_image_resize 6.2.0 (NEON on armv7 to be
-checked), rubato 5.1.1 for resampling (SQ-21), biquad 0.6.0 or own filters for the equalizer
+checked), rubato 5.1.1 for resampling (SQ-33), biquad 0.6.0 or own filters for the equalizer
 (SQ-18), rtrb 0.4.1 (byte chunks through `write_chunk_uninit` and `read_chunk`) (all
 MIT/Apache-2.0); zune-jpeg 0.5.15 for JPEG (MIT/Apache-2.0/Zlib). All are compatible with
 GPL-3.0-or-later; `cargo deny check licenses` in `bin/test` (SQ-2) keeps checking the whole tree. Slint 1.19.1 is under GPL-3.0-only (or Slint's other licenses): the combined binary
 is therefore distributed under GPL-3.0, which GPL-3.0-or-later allows; see the question raised
 with SQ-1.
 
-Codecs: SQ-20 enables FLAC, MP3, PCM, WAV and AIFF; SQ-21 adds AAC, ALAC, MP4, Ogg and Vorbis.
+Codecs: SQ-20 enables FLAC, MP3, PCM, WAV and AIFF; SQ-35 adds AAC, ALAC, MP4, Ogg and Vorbis.
 The player announces only what it decodes, so LMS transcodes the rest (Opus and WavPack
-through LMS transcoding rules, to be checked by SQ-21).
+through LMS transcoding rules, to be checked by SQ-35 and SQ-36).
 
 ## Toolchain
 

@@ -19,11 +19,11 @@ Expected parity with squeezelite, in priority order:
 | 1 | SlimProto: announce, playback commands, state, volume, player name | SQ-20, SQ-27 |
 | 1 | HTTP stream, buffer, FLAC, MP3 and PCM (WAV, AIFF) decoding | SQ-20, SQ-27 |
 | 1 | ALSA output, recovery after a buffer underrun | SQ-20, SQ-28 |
-| 2 | gapless, transitions and fades requested by the server | SQ-21 |
-| 2 | group sync with other players | SQ-21 |
-| 2 | replay gain, ICY metadata of radios | SQ-21 |
-| 2 | other codecs (AAC, Vorbis, Opus, ALAC…) | SQ-21 |
-| 3 | resampling to the rates accepted by the output | SQ-21 |
+| 2 | gapless, transitions and fades requested by the server | SQ-31, SQ-32 |
+| 2 | group sync with other players | SQ-37 |
+| 2 | replay gain, ICY metadata of radios | SQ-31, SQ-34 |
+| 2 | other codecs (AAC, Vorbis, Opus, ALAC…) | SQ-35, SQ-36 |
+| 3 | resampling to the rates accepted by the output | SQ-33 |
 
 - squeezelite is no longer in the image. It remains only the reference player for tests:
   sync, output compared on the same files, behavior against the server.
@@ -117,7 +117,7 @@ simple-audio-card sound card are described in [system.md](system.md).
 ## Resampling (AMP Pro only)
 
 The AMP Pro tops out at 48 kHz: 44.1 kHz music must be resampled. Proposed: in the player,
-just before the output, when the config declares limited rates (SQ-21). The CPU cost on an A7
+just before the output, when the config declares limited rates (SQ-33). The CPU cost on an A7
 core is to be measured. The Amp4 does not have this constraint (exact rates to be checked).
 
 ## Equalization

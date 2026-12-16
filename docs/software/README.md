@@ -13,7 +13,7 @@ No code exists yet. This doc collects the choices from the concept page
 | App language | Rust | decided (D-14) |
 | Portability | any Linux; the hardware is described by a config file and command-line options | decided (D-15), hardware layer: SQ-22 |
 | Interface | Slint: linuxkms with software rendering on the board, winit window on a desktop; layout chosen from the screen shape | decided (D-3, D-16), smoothness to be measured (SQ-3) |
-| Player | built into the app: SlimProto, streaming, decoding, ALSA output; replaces squeezelite | decided (D-17), to be written (SQ-20, SQ-27 to SQ-29, SQ-21) |
+| Player | built into the app: SlimProto, streaming, decoding, ALSA output; replaces squeezelite | decided (D-17), to be written (SQ-20, SQ-27 to SQ-29; parity with squeezelite: SQ-30 to SQ-37) |
 | LMS controller | built into the app: JSON-RPC, Cometd, SlimBrowse menus; replaces Jive | to be written (SQ-6) |
 | Equalization | in the player: filters and limiter on the audio thread | proposed by SQ-1, awaiting the human; then SQ-18 |
 | Alarm | LMS alarms, backed by a local alarm in the app (option A) and the RTC | option A proposed by SQ-1, awaiting the human; to be written (SQ-8) |

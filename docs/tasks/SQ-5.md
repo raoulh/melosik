@@ -52,14 +52,14 @@ device and which controls to use (D-15).
      patch in the external tree, GPL license kept;
    - Louder: backport tas5805m the same way.
 3. Configure ALSA: stable card name, and exposed hardware volume control. If the card is
-   limited to 48 kHz, note it: resampling is done in the player (SQ-21).
+   limited to 48 kHz, note it: resampling is done in the player (SQ-33).
 4. Complete the board config in `/etc/melosik/`: ALSA device name, hardware volume control if
    there is one, accepted sample rates, the amplifier's mute line if there is one.
 5. Avoid pops at start and stop, by driving the amplifier's mute if the board allows it.
    Describe what the app must do between two tracks.
 
 ## Out of scope
-- The LMS player (SQ-20, SQ-21) and equalization (SQ-18).
+- The LMS player (SQ-20, SQ-30 to SQ-37) and equalization (SQ-18).
 - Physical inputs, light sensor, battery gauge and RTC: SQ-17, already merged (same board DT).
 - The amplifier's built-in DSP.
 - The local alarm sound (SQ-8).

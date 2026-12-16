@@ -283,7 +283,12 @@ fn server_alarm_stopped_on_the_server_ends_the_ring_without_the_local_sound() {
     s.on_input(Player { playing: true }, due + Duration::from_secs(2));
     let out = s.on_input(Player { playing: false }, due + 5 * MIN);
     assert_eq!(out, vec![Ringing(false)]);
-    let out = run(&mut s, due + 5 * MIN, due + 30 * MIN, Duration::from_secs(5));
+    let out = run(
+        &mut s,
+        due + 5 * MIN,
+        due + 30 * MIN,
+        Duration::from_secs(5),
+    );
     assert!(!plays(&out));
 }
 
@@ -312,7 +317,10 @@ fn server_stream_lost_with_the_server_gets_the_local_sound_at_once() {
 fn radio_playing_before_the_ring_that_stops_gets_the_local_sound_after_the_delay() {
     let due = at(2026, 6, 1, 7, 0);
     let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
-    s.on_input(Player { playing: true }, due - DELAY - Duration::from_secs(1));
+    s.on_input(
+        Player { playing: true },
+        due - DELAY - Duration::from_secs(1),
+    );
     s.on_input(Tick, due);
     let silent = due + 5 * MIN;
     s.on_input(Player { playing: false }, silent);
@@ -705,5 +713,8 @@ fn new_time_zone_moves_the_due_time_and_the_rtc_wake() {
     let out = s.on_input(Zone(TimeZone::UTC), now);
     assert_eq!(out, vec![SetRtcWake(utc(2026, 6, 1, 7, 0))]);
     assert!(s.on_input(Tick, at(2026, 6, 1, 7, 0)).is_empty());
-    assert!(has(&s.on_input(Tick, utc(2026, 6, 1, 7, 0)), &Ringing(true)));
+    assert!(has(
+        &s.on_input(Tick, utc(2026, 6, 1, 7, 0)),
+        &Ringing(true)
+    ));
 }

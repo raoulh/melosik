@@ -256,10 +256,17 @@ fn until_heard(r: &mut Rig) {
 
 #[test]
 fn alarm_sound_at_a_rate_the_output_refuses_becomes_the_built_in_one_at_its_rate() {
-    let built_in = sound(44_100, 2, crate::beeps(OutputFormat {
-        rate: 44_100,
-        channels: 2,
-    }).to_vec(), Gain::UNITY, Duration::ZERO);
+    let built_in = sound(
+        44_100,
+        2,
+        crate::beeps(OutputFormat {
+            rate: 44_100,
+            channels: 2,
+        })
+        .to_vec(),
+        Gain::UNITY,
+        Duration::ZERO,
+    );
     let file = sound(22_050, 1, vec![LEVEL; 1000], Gain::UNITY, Duration::ZERO);
     for refused in [file, built_in] {
         let mut out = MemoryOutput::new();

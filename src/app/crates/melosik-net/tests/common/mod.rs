@@ -18,6 +18,7 @@ use tokio::task::JoinHandle;
 
 pub const MAC: Mac = Mac([0x02, 0x20, 0, 0, 0, 7]);
 pub const RING: usize = 64 * 1024;
+pub const ENGINE_QUEUE: usize = 16;
 
 /// Bound on any wait, only there so that a broken test fails instead of hanging.
 ///
@@ -137,7 +138,7 @@ pub fn config(host: Option<&str>, port: u16) -> SlimprotoConfig {
 }
 
 pub fn start(cfg: SlimprotoConfig) -> Player {
-    let (engine_tx, engine) = sync_channel(16);
+    let (engine_tx, engine) = sync_channel(ENGINE_QUEUE);
     let (events, events_rx) = mpsc::channel(16);
     let (name_tx, name) = watch::channel(String::new());
     let status = Arc::new(EngineStatus::default());

@@ -7,6 +7,7 @@
 //! fixed. The stream task outlives a SlimProto reconnection, so playback goes on, as in
 //! squeezelite.
 
+use std::collections::VecDeque;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
@@ -17,7 +18,9 @@ use std::time::Duration;
 use melosik_core::PlayerEvent;
 use melosik_lms::Backoff;
 use melosik_lms::discovery::DISCOVERY_PORT;
-use melosik_player::{Action, EngineCommand, EngineStatus, Session, StreamEvent, stream_ring};
+use melosik_player::{
+    Action, Dsco, EngineCommand, EngineStatus, Session, StreamEvent, stream_ring,
+};
 use melosik_slimproto::{ClientMessage, Decoder, ServerMessage, encode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -376,7 +379,8 @@ impl Runner {
         actions: Vec<Action>,
         mut wr: Option<&mut OwnedWriteHalf>,
     ) -> Result<(), End> {
-        for action in actions {
+        let mut queue = VecDeque::from(actions);
+        while let Some(action) = queue.pop_front() {
             match action {
                 Action::Send(msg) => match wr.as_deref_mut() {
                     Some(w) => {
@@ -407,6 +411,12 @@ impl Runner {
                         let status = Arc::clone(&self.link.status);
                         let task = tokio::spawn(run_stream(req, producer, status, tx));
                         self.stream = Some(ActiveStream { task, events: rx });
+                    } else {
+                        // As squeezelite does when it gives up a stream itself (stream.c,
+                        // LOCAL_DISCONNECT): without a DSCO, LMS would wait for this track.
+                        tracing::warn!("stream not started, reported to LMS");
+                        let closed = StreamEvent::Closed(Dsco::LocalReset);
+                        queue.extend(self.session.on_stream(closed, now()));
                     }
                 }
                 Action::CloseStream => self.stream = None,

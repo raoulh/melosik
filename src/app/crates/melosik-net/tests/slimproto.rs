@@ -7,11 +7,13 @@ mod common;
 
 use std::net::Ipv4Addr;
 use std::sync::mpsc::TryRecvError;
+use std::time::Duration;
 
 use common::*;
 use melosik_core::{PlayerCommand, PlayerEvent};
-use melosik_player::EngineCommand;
+use melosik_player::{Dsco, EngineCommand};
 use tokio::net::UdpSocket;
+use tokio::time::{self, Instant};
 
 #[tokio::test(start_paused = true)]
 async fn helo_announces_the_player_and_flags_a_reconnection() {
@@ -181,12 +183,68 @@ async fn the_link_ends_when_the_engine_goes_away_while_offline() {
     within(p.task).await.unwrap();
 }
 
+#[tokio::test]
+async fn a_stream_the_engine_cannot_take_is_reported_to_lms() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let http = Http::new().await;
+    let p = start(config(Some("127.0.0.1"), port(&lms)));
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    for _ in 0..ENGINE_QUEUE {
+        conn.send(b"strm", &strm(b'p', 0, Ipv4Addr::UNSPECIFIED, b""))
+            .await;
+        conn.expect_stat(b"STMp").await;
+    }
+
+    let get = http_get("/track");
+    conn.send(
+        b"strm",
+        &strm(b's', http.port(), Ipv4Addr::UNSPECIFIED, &get),
+    )
+    .await;
+    assert_eq!(conn.expect(b"DSCO").await, [Dsco::LocalReset as u8]);
+    assert!(
+        p.engine
+            .try_iter()
+            .all(|c| matches!(c, EngineCommand::Player(PlayerCommand::Pause)))
+    );
+    p.task.abort();
+}
+
+/// Unanswered searches go out at 0, 0.5, 1.5 and 3.5 s. A count taken at a clock time can only
+/// lag behind the sends, so a slow loopback packet cannot fail the "not yet" checks.
 #[tokio::test(start_paused = true)]
-async fn an_unknown_host_is_retried() {
+async fn an_unanswered_search_is_retried_after_growing_delays() {
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let mut cfg = config(None, 1);
+    cfg.discovery = udp.local_addr().unwrap();
+    cfg.discovery_wait = Duration::ZERO;
+    let t0 = Instant::now();
+    let p = start(cfg);
+
+    let mut buf = [0u8; 512];
+    let mut seen = 0;
+    for (at_ms, at_most) in [(400, 1), (1400, 2), (3400, 3)] {
+        time::sleep_until(t0 + Duration::from_millis(at_ms)).await;
+        while udp.try_recv_from(&mut buf).is_ok() {
+            seen += 1;
+        }
+        assert!(seen <= at_most, "{seen} searches before {at_ms} ms");
+    }
+    while seen < 4 {
+        within(udp.recv_from(&mut buf)).await.unwrap();
+        seen += 1;
+    }
+    assert!(t0.elapsed() >= Duration::from_millis(3500));
+    p.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unknown_host_does_not_end_the_link() {
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
     let p = start(config(Some("no-such-host.invalid"), port(&lms)));
     p.events.send(PlayerEvent::TrackStarted).await.unwrap();
-    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    time::sleep(Duration::from_secs(30)).await;
     assert!(!p.task.is_finished());
     p.task.abort();
 }

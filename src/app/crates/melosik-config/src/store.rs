@@ -113,6 +113,8 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use serde::Deserialize;
 
     use super::*;
@@ -150,6 +152,23 @@ mod tests {
             }
         );
         assert!(!tmp_path(&path).exists());
+    }
+
+    /// A reader that opened the old file keeps the whole old content: the rename gives the new
+    /// one a new inode, where a write in place would truncate the file under the reader.
+    #[test]
+    fn save_then_load_round_trips_through_a_replaced_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        save(&path, &old()).unwrap();
+        let before = fs::read_to_string(&path).unwrap();
+        let mut reader = File::open(&path).unwrap();
+        save(&path, &new()).unwrap();
+        assert!(!tmp_path(&path).exists());
+        let mut seen = String::new();
+        reader.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, before);
+        assert_eq!(load::<Settings>(&path).value, new());
     }
 
     #[test]

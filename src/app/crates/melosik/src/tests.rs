@@ -202,6 +202,38 @@ code = "KEY_ENTER"
     }
 
     #[tokio::test]
+    async fn no_absent_device_crashes_the_app_when_inputs_are_left_out() {
+        let text = r#"version = 1
+[display]
+backend = "winit"
+[inputs.snooze]
+source = "keyboard"
+key = "S"
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let (hw, log) = logged(|| hardware::open(&config(text), &roots(dir.path())));
+        for function in ["inputs.standby", "inputs.knob_button", "inputs.knob"] {
+            assert!(
+                log.contains(&format!("{function}: disabled, not configured")),
+                "{log}"
+            );
+        }
+        assert_eq!(
+            hw.disabled,
+            [
+                "inputs.standby: not configured",
+                "inputs.knob_button: not configured",
+                "inputs.knob: not configured",
+                "backlight: not configured",
+                "light_sensor: not configured",
+                "battery: not configured",
+                "rtc: not configured"
+            ]
+        );
+        assert_eq!(hw.inputs.len(), 1, "the keyboard of the snooze key");
+    }
+
+    #[tokio::test]
     async fn an_evdev_or_gpio_line_that_is_missing_is_disabled() {
         let dir = tempfile::tempdir().unwrap();
         let tmp = dir.path().display();

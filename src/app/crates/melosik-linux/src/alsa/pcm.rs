@@ -1,5 +1,6 @@
 use std::ffi::CStr;
 use std::io;
+use std::time::Duration;
 
 use alsa::device_name::HintIter;
 use alsa::pcm::{Access, Format, HwParams, PCM};
@@ -99,6 +100,10 @@ impl Pcm for PCM {
             Ok(false) => Err(Errno::TIMEDOUT.raw_os_error()),
             Err(e) => Err(e.errno()),
         }
+    }
+
+    fn nap(&mut self, d: Duration) {
+        std::thread::sleep(d);
     }
 }
 

@@ -75,6 +75,8 @@ struct Open<P = alsa::PCM> {
     buf: Vec<u8>,
     /// Audio the device holds when full: a longer gap between writes has drained it.
     buffer: Duration,
+    /// Pause after a wake that brought no room.
+    nap: Duration,
     last_write: Option<Instant>,
 }
 
@@ -100,7 +102,11 @@ impl<P: Pcm> Open<P> {
         for chunk in samples.chunks(self.period_frames * self.channels) {
             let len = self.format.pack(chunk, &mut self.buf);
             let bytes = self.buf.get(..len).unwrap_or_default();
-            write_all(&mut self.pcm, bytes, frame_bytes, wait_ms, &mut now, xruns)?;
+            let pace = Pace {
+                wait_ms,
+                nap: self.nap,
+            };
+            write_all(&mut self.pcm, bytes, frame_bytes, pace, &mut now, xruns)?;
         }
         self.last_write = Some(now());
         Ok(())
@@ -123,6 +129,16 @@ pub(crate) fn whole_frames(samples: &[i32], channels: usize) -> Result<usize, Au
 fn wait_ms(buffer: Duration) -> u32 {
     let ms = buffer.as_millis().saturating_mul(3);
     u32::try_from(ms).unwrap_or(u32::MAX).clamp(1, 500)
+}
+
+fn frames_time(frames: u64, rate: u32) -> Duration {
+    Duration::from_micros(frames.saturating_mul(1_000_000) / u64::from(rate.max(1)))
+}
+
+/// One period, capped: long enough to stop a spinning poll, short enough not to underrun.
+fn nap_time(period_frames: usize, rate: u32) -> Duration {
+    let frames = u64::try_from(period_frames).unwrap_or(u64::MAX);
+    frames_time(frames, rate).min(Duration::from_millis(10))
 }
 
 impl AlsaOutput {
@@ -183,14 +199,14 @@ impl AudioOutput for AlsaOutput {
                 pcm::OpenError::Alsa(e) => self.device_error(e),
             })?;
         let channels = usize::from(p.got.channels);
-        let buffer_us = p.buffer_frames.saturating_mul(1_000_000) / u64::from(p.got.rate.max(1));
         self.open = Some(Open {
             buf: vec![0; p.period_frames * channels * p.format.bytes()],
             pcm: p.pcm,
             format: p.format,
             channels,
             period_frames: p.period_frames,
-            buffer: Duration::from_micros(buffer_us),
+            buffer: frames_time(p.buffer_frames, p.got.rate),
+            nap: nap_time(p.period_frames, p.got.rate),
             last_write: None,
         });
         if let Some(m) = &mut self.mixer {
@@ -248,6 +264,15 @@ trait Pcm {
     fn drop_pending(&mut self) -> Result<(), i32>;
     /// Blocks until the device has room, without polling; `ETIMEDOUT` after `timeout_ms`.
     fn wait(&mut self, timeout_ms: u32) -> Result<(), i32>;
+    /// Sleeps without touching the device.
+    fn nap(&mut self, d: Duration);
+}
+
+#[derive(Clone, Copy)]
+struct Pace {
+    /// Longest single wait for room.
+    wait_ms: u32,
+    nap: Duration,
 }
 
 use rustix::io::Errno;
@@ -270,23 +295,28 @@ fn write_all(
     pcm: &mut impl Pcm,
     mut bytes: &[u8],
     frame_bytes: usize,
-    wait_ms: u32,
+    pace: Pace,
     now: &mut impl FnMut() -> Instant,
     xruns: &mut u32,
 ) -> io::Result<()> {
     let mut stalls = 0;
     let mut since = now();
+    let mut woken = false;
     while !bytes.is_empty() {
         match pcm.writei(bytes) {
             Ok(n) if n > 0 => {
                 bytes = bytes.get(n * frame_bytes..).unwrap_or_default();
-                (stalls, since) = (0, now());
+                (stalls, since, woken) = (0, now(), false);
                 continue;
             }
             Ok(_) | Err(EINTR) => {}
             // A full buffer is the normal pace, not a stall. The time bound holds however the
-            // wait ends: a device can keep waking the poll without ever taking a frame.
+            // wait ends: a device can keep waking the poll without ever taking a frame, and
+            // the nap keeps that from spinning the core.
             Err(EAGAIN) => {
+                if woken {
+                    pcm.nap(pace.nap);
+                }
                 let left = STALL.saturating_sub(now().saturating_duration_since(since));
                 if left.is_zero() {
                     return Err(io::Error::other(format!(
@@ -295,8 +325,10 @@ fn write_all(
                     )));
                 }
                 let left_ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
-                let timeout = wait_ms.min(left_ms).max(1);
-                match pcm.wait(timeout) {
+                let timeout = pace.wait_ms.min(left_ms).max(1);
+                let r = pcm.wait(timeout);
+                woken = matches!(r, Ok(()) | Err(EINTR));
+                match r {
                     Ok(()) | Err(EINTR | ETIMEDOUT) => continue,
                     Err(e) => recover(pcm, e, xruns)?,
                 }
@@ -516,6 +548,10 @@ mod tests {
             self.clock.set(self.clock.get() + spent);
             r
         }
+        fn nap(&mut self, d: Duration) {
+            self.calls.push("nap");
+            self.clock.set(self.clock.get() + d.as_millis() as u64);
+        }
     }
 
     const FRAME: usize = 8;
@@ -532,7 +568,10 @@ mod tests {
             pcm,
             &vec![0; frames * FRAME],
             FRAME,
-            300,
+            Pace {
+                wait_ms: 300,
+                nap: Duration::from_millis(10),
+            },
             &mut now,
             &mut xruns,
         );
@@ -599,7 +638,7 @@ mod tests {
         let (r, xruns) = run(&mut pcm, 4);
         r.unwrap();
         assert_eq!((pcm.written, xruns), (4, 0));
-        assert_eq!(&pcm.calls[..4], ["write", "wait", "write", "wait"]);
+        assert_eq!(&pcm.calls[..5], ["write", "wait", "write", "nap", "wait"]);
         assert_eq!(pcm.calls.last(), Some(&"write"));
     }
 
@@ -644,17 +683,46 @@ mod tests {
 
     #[test]
     fn a_device_that_keeps_waking_without_taking_frames_fails_after_a_second() {
+        // Wakes that take no time: only the nap moves the clock, and it caps the syscalls.
         for wake in [0, EINTR] {
             let mut pcm = FakePcm::answering(&[Err(EAGAIN); 2000]);
             if wake != 0 {
                 pcm.waits = [wake; 2000].into();
             }
-            pcm.wake_ms = 1;
             let (r, xruns) = run(&mut pcm, 4);
             assert!(r.unwrap_err().to_string().contains("no frame taken"));
             assert_eq!((pcm.written, xruns), (0, 0));
             assert_eq!(pcm.clock.get(), 1000);
+            let writes = pcm.calls.iter().filter(|c| **c == "write").count();
+            assert_eq!(writes, 101);
         }
+    }
+
+    #[test]
+    fn only_a_wake_without_room_is_followed_by_a_nap() {
+        let mut pcm = FakePcm::answering(&[Err(EAGAIN), Err(EAGAIN), Ok(1), Err(EAGAIN)]);
+        pcm.waits = [ETIMEDOUT, ETIMEDOUT].into();
+        run(&mut pcm, 4).0.unwrap();
+        assert!(!pcm.calls.contains(&"nap"));
+
+        let mut pcm = FakePcm::answering(&[Err(EAGAIN), Err(EAGAIN), Ok(1), Err(EAGAIN)]);
+        run(&mut pcm, 4).0.unwrap();
+        assert_eq!(
+            pcm.calls,
+            [
+                "write", "wait", "write", "nap", "wait", "write", "write", "wait", "write"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_nap_lasts_one_period_and_at_most_ten_milliseconds() {
+        assert_eq!(nap_time(48, 48_000), Duration::from_millis(1));
+        assert_eq!(nap_time(1024, 48_000), Duration::from_millis(10));
+        assert_eq!(nap_time(441, 44_100), Duration::from_millis(10));
+        assert_eq!(nap_time(4, 0), Duration::from_millis(10));
+        assert_eq!(frames_time(4410, 44_100), Duration::from_millis(100));
+        assert_eq!(frames_time(1, 1_000_000), Duration::from_micros(1));
     }
 
     #[test]
@@ -672,6 +740,7 @@ mod tests {
             period_frames: 4,
             buf: vec![0; 4 * FRAME],
             buffer: Duration::from_millis(100),
+            nap: Duration::from_millis(1),
             last_write: None,
         }
     }
@@ -684,11 +753,17 @@ mod tests {
         o.write(&[1; 8], || now.get(), &mut xruns).unwrap();
         assert_eq!(o.pcm.calls, ["write"]);
 
+        // A gap of exactly the buffer time may not have drained it yet.
+        now.set(now.get() + Duration::from_millis(100));
+        o.write(&[1; 8], || now.get(), &mut xruns).unwrap();
+        assert_eq!(o.pcm.calls, ["write", "write"]);
+        o.pcm.calls.clear();
+
         now.set(now.get() + Duration::from_millis(150));
         o.pcm.running = false;
         o.write(&[1; 8], || now.get(), &mut xruns).unwrap();
-        assert_eq!(o.pcm.calls, ["write", "drop", "prepare", "write"]);
-        assert_eq!((o.pcm.written, xruns), (8, 0));
+        assert_eq!(o.pcm.calls, ["drop", "prepare", "write"]);
+        assert_eq!((o.pcm.written, xruns), (12, 0));
     }
 
     #[test]
@@ -749,6 +824,12 @@ mod tests {
         let (r, xruns) = run(&mut pcm, 4);
         assert!(r.unwrap_err().to_string().contains("no progress"));
         assert_eq!(xruns, MAX_RECOVERIES + 1);
+
+        // A write that keeps taking nothing is not progress either.
+        let mut pcm = FakePcm::answering(&[Ok(0); MAX_RECOVERIES as usize + 1]);
+        let (r, xruns) = run(&mut pcm, 4);
+        assert!(r.unwrap_err().to_string().contains("no progress"));
+        assert_eq!((pcm.written, xruns), (0, 0));
 
         // Progress resets the count: as many xruns spread over a long write still complete.
         let mut answers = Vec::new();

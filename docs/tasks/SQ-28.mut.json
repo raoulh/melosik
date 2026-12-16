@@ -37,8 +37,8 @@
     {
       "id": "progress-keeps-recovery-count",
       "file": "src/app/crates/melosik-linux/src/alsa.rs",
-      "old": "(stalls, since) = (0, now());",
-      "new": "(stalls, since) = (stalls, now());",
+      "old": "(stalls, since, woken) = (0, now(), false);",
+      "new": "(stalls, since, woken) = (stalls, now(), false);",
       "why": "Progress no longer resets the recovery count: a long healthy stream ends in a false failure.",
       "expect": [
         "a_device_that_never_progresses_is_given_up_without_hanging"
@@ -121,8 +121,8 @@
     {
       "id": "progress-keeps-stall-start",
       "file": "src/app/crates/melosik-linux/src/alsa.rs",
-      "old": "(stalls, since) = (0, now());",
-      "new": "stalls = 0;",
+      "old": "(stalls, since, woken) = (0, now(), false);",
+      "new": "(stalls, woken) = (0, false);",
       "why": "Progress no longer restarts the one second budget: a device that takes frames slowly fails.",
       "expect": [
         "a_stalled_device_fails_the_write_after_a_second_of_waiting"
@@ -131,8 +131,8 @@
     {
       "id": "wait-not-clipped-to-budget",
       "file": "src/app/crates/melosik-linux/src/alsa.rs",
-      "old": "let timeout = wait_ms.min(left_ms).max(1);",
-      "new": "let timeout = wait_ms;",
+      "old": "let timeout = pace.wait_ms.min(left_ms).max(1);",
+      "new": "let timeout = pace.wait_ms;",
       "why": "The last wait overshoots the one second limit.",
       "expect": [
         "a_stalled_device_fails_the_write_after_a_second_of_waiting"
@@ -187,7 +187,7 @@
       "new": "let _ = m;",
       "why": "The mixer is not retried at open: the failure is not reported again for the next track.",
       "expect": [
-        "a_missing_mixer_fails_once_then_falls_back_until_the_next_open"
+        "a_missing_mixer_is_reported_once_per_open_then_left_to_software"
       ]
     },
     {
@@ -412,6 +412,46 @@
       "why": "A volume control left half set after a failure stacks with the software volume.",
       "expect": [
         "a_failed_volume_set_puts_the_control_back_to_unity"
+      ]
+    },
+    {
+      "id": "missing-device-panics",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "pcm::OpenError::Alsa(e) => self.device_error(e),",
+      "new": "pcm::OpenError::Alsa(e) => panic!(\"{e}\"),",
+      "why": "A device that does not exist panics the player instead of being an open error.",
+      "expect": [
+        "a_missing_device_is_an_open_error"
+      ]
+    },
+    {
+      "id": "bad-path-panics",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "File::create(&self.path).map_err(|e| self.error(e))?",
+      "new": "File::create(&self.path).unwrap()",
+      "why": "A path that cannot be written panics at open instead of being an error naming it.",
+      "expect": [
+        "a_path_that_cannot_be_written_is_an_error_naming_it"
+      ]
+    },
+    {
+      "id": "spurious-wake-spins",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "pcm.nap(pace.nap);",
+      "new": "",
+      "why": "A poll that keeps waking without room spins writei and poll for a whole second.",
+      "expect": [
+        "a_device_that_keeps_waking_without_taking_frames_fails_after_a_second"
+      ]
+    },
+    {
+      "id": "nap-after-a-timeout",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "woken = matches!(r, Ok(()) | Err(EINTR));",
+      "new": "woken = true;",
+      "why": "A wait that already lasted its timeout is followed by a needless sleep.",
+      "expect": [
+        "only_a_wake_without_room_is_followed_by_a_nap"
       ]
     }
   ]

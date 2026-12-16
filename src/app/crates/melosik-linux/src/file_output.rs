@@ -536,6 +536,11 @@ mod tests {
         assert_eq!(&b[34..36], &24u16.to_le_bytes());
         assert_eq!(&b[40..44], &6u32.to_le_bytes());
         assert_eq!(&b[44..47], &[0x03, 0x02, 0x01]);
+
+        // Past 4 GiB the sizes saturate so that the RIFF size still fits its field.
+        let h = out.header(FMT, u64::from(u32::MAX) + 1);
+        assert_eq!(&h[4..8], &u32::MAX.to_le_bytes());
+        assert_eq!(&h[40..44], &(u32::MAX - 36).to_le_bytes());
     }
 
     #[test]
@@ -612,5 +617,18 @@ mod tests {
         // 0.2 s of audio less the 10 ms buffer; only a lower bound, which load cannot break.
         assert!(elapsed.unwrap() >= ms(150), "{elapsed:?}");
         RealTime::default().wait_until(Duration::ZERO);
+    }
+
+    #[test]
+    fn the_real_clock_drains_the_delay() {
+        let mut out = NullOutput::new(10);
+        out.open(OutputFormat {
+            rate: 48_000,
+            channels: 2,
+        })
+        .unwrap();
+        out.write(&[0; 1920]).unwrap();
+        std::thread::sleep(ms(100));
+        assert_eq!(out.delay_frames(), Ok(0));
     }
 }

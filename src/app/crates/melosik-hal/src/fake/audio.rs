@@ -67,10 +67,14 @@ impl AudioOutput for MemoryOutput {
                 r.failing_writes = r.failing_writes.saturating_sub(1);
                 return Err(AudioError::Device("write failed".into()));
             }
-            let ch = r
-                .format
-                .map(|f| usize::from(f.channels))
-                .ok_or(AudioError::NotOpen)?;
+            let channels = r.format.map(|f| f.channels).ok_or(AudioError::NotOpen)?;
+            let ch = usize::from(channels.max(1));
+            if !samples.len().is_multiple_of(ch) {
+                return Err(AudioError::PartialFrame {
+                    samples: samples.len(),
+                    channels,
+                });
+            }
             let frames = self
                 .max_frames
                 .map_or(samples.len() / ch, |m| m.min(samples.len() / ch));
@@ -123,6 +127,13 @@ mod tests {
         };
         assert_eq!(out.open(fmt), Ok(fmt));
         assert_eq!(out.write(&[1, 2, 3, 4]), Ok(2));
+        assert_eq!(
+            out.write(&[5, 6, 7]),
+            Err(AudioError::PartialFrame {
+                samples: 3,
+                channels: 2
+            })
+        );
         assert_eq!(out.delay_frames(), Ok(0));
         assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
         out.close();

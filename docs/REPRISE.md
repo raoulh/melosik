@@ -20,6 +20,10 @@ State as of 2026-12-16.
   exists as a skeleton, with the shared core types and a dependency graph check (SQ-25).
   The LMS controller client is merged (SQ-6): Cometd, JSON-RPC, SlimBrowse, discovery and
   cover cache, tested on recorded responses; its bench against a real LMS is SQ-26.
+  The config and the portable hardware layer are merged (SQ-22): `melosik-config` (schema,
+  command line, state store), debounce and quadrature in `melosik-hal`, the Linux adapters
+  (sysfs, IIO, hwmon, RTC, evdev, GPIO, keyboard) and the binary that opens what the config
+  describes; `mut.json` mutants now have a time bound per mutant.
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
@@ -34,11 +38,11 @@ State as of 2026-12-16.
   SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- SQ-22: config and portable hardware layer, in review.
-- SQ-26: LMS test bench and the controller integration tests.
+- SQ-26: LMS test bench and the controller integration tests; reviews approved, rebase onto
+  SQ-22, then verify and merge.
 
 ## Next launchable tasks
-- Code: SQ-4 and SQ-23; SQ-20 once SQ-22 and SQ-26 are merged.
+- Code: SQ-4 and SQ-23; SQ-20 once SQ-26 is merged.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

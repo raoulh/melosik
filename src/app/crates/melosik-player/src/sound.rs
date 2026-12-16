@@ -32,8 +32,10 @@ pub fn decode_sound(
     drop(p);
     let src = Shared::new(c);
     let mut dec = Decoder::open(format, &src)?.ok_or("sound file not recognised")?;
-    // Sized once: growing it would hold two copies at the peak.
-    let mut samples = Vec::with_capacity(max_samples);
+    // Sized once: growing it would hold two copies at the peak. A header that lies only
+    // costs that copy.
+    let ch = usize::from(dec.format().channels).max(1);
+    let mut samples = Vec::with_capacity(room(dec.frames(), ch, max_samples));
     let mut chunk = Vec::new();
     while samples.len() < max_samples {
         match dec.decode(&mut chunk)? {
@@ -45,12 +47,19 @@ pub fn decode_sound(
         }
     }
     let format = dec.format();
-    let ch = usize::from(format.channels).max(1);
     samples.truncate(samples.len() / ch * ch);
     if samples.is_empty() {
         return Err("sound file holds no audio".into());
     }
     Ok((format, samples.into()))
+}
+
+/// Samples to reserve: what the header announces, capped at `max_samples`.
+pub(crate) fn room(frames: Option<u64>, channels: usize, max_samples: usize) -> usize {
+    frames
+        .and_then(|f| usize::try_from(f).ok())
+        .map_or(max_samples, |f| f.saturating_mul(channels))
+        .min(max_samples)
 }
 
 /// Two short 880 Hz beeps then a pause, one second looped: needs no file, so it plays even

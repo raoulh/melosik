@@ -77,6 +77,7 @@ pub(crate) enum Decoder {
         format: OutputFormat,
         bound: usize,
         skipped: u64,
+        frames: Option<u64>,
     },
     Raw {
         src: Shared,
@@ -165,6 +166,7 @@ impl Decoder {
         let format = checked(rate, ch.count())?;
         let bound = packet_bound(params, usize::from(format.channels), rate);
         let id = track.id;
+        let frames = track.num_frames;
         let dec = symphonia::default::get_codecs()
             .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(|e| e.to_string())?;
@@ -176,6 +178,7 @@ impl Decoder {
             format,
             bound,
             skipped: 0,
+            frames,
         })
     }
 
@@ -203,6 +206,14 @@ impl Decoder {
     pub fn format(&self) -> OutputFormat {
         match self {
             Self::Sym { format, .. } | Self::Raw { format, .. } => *format,
+        }
+    }
+
+    /// Frames the header announces, when it does.
+    pub fn frames(&self) -> Option<u64> {
+        match self {
+            Self::Sym { frames, .. } => *frames,
+            Self::Raw { .. } => None,
         }
     }
 

@@ -374,6 +374,14 @@ fn sound_files_decode_whole() {
 }
 
 #[test]
+fn sound_buffer_is_sized_from_the_header_up_to_the_cap() {
+    assert_eq!(crate::sound::room(Some(441), 2, 1 << 20), 882);
+    assert_eq!(crate::sound::room(Some(1 << 30), 2, 1000), 1000);
+    assert_eq!(crate::sound::room(Some(u64::MAX), 2, 1000), 1000);
+    assert_eq!(crate::sound::room(None, 2, 1000), 1000);
+}
+
+#[test]
 fn sound_file_is_cut_at_whole_frames() {
     let (_, s) = decode_sound(WAV, WAV.len(), 1001).unwrap();
     assert_eq!(s.len(), 1000);

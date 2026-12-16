@@ -24,6 +24,8 @@ slint = { version = "=1.19.1", default-features = false, features = [
     "backend-linuxkms-noseat",
     "renderer-software",
 ] }
+# Only for its feature: libfontconfig is loaded at run time when present instead of linked, so
+# the board image may lack it and the cross builds need no target fontconfig.
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
 png = "0.18"
 

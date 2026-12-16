@@ -135,7 +135,8 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
     ui.global::<Theme>().set_scale(scale);
     ui.set_side(side as f32);
     ui.set_backdrop(image(0, side));
-    let thumb = (76.0 * scale).round() as u32;
+    // Read back from the theme so the pictures always match the layout's sizes.
+    let thumb = ui.global::<Theme>().get_thumb().round() as u32;
     let rows: Vec<Row> = (0..LIST_ROWS)
         .map(|i| Row {
             title: format!("Morceau {:02} · Écoute", i + 1).into(),
@@ -144,7 +145,7 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
         })
         .collect();
     ui.set_rows(ModelRc::new(VecModel::from(rows)));
-    let cell = ((side as f32 - 4.0 * 24.0 * scale) / 3.0).round() as u32;
+    let cell = ui.get_cell().round() as u32;
     let covers: Vec<Image> = (0..GRID_COVERS).map(|i| image(100 + i, cell)).collect();
     ui.set_covers(ModelRc::new(VecModel::from(covers)));
     Geometry {
@@ -276,6 +277,7 @@ fn write_png(path: &str, pixels: &[Rgb8Pixel], w: u32, h: u32) -> Res<()> {
 struct DisplayRun {
     scenes: Vec<Scene>,
     current: usize,
+    started: bool,
     scene_start: Instant,
     last_tick: Option<Instant>,
     times: Vec<Duration>,
@@ -285,7 +287,8 @@ struct DisplayRun {
 
 /// On LinuxKMS each event-loop turn runs the due timers, then renders and presents once: with a
 /// timer due on every turn, one tick is one presented frame and the gap between two ticks is
-/// the frame time. On winit the count is only indicative.
+/// the frame time. That holds for DRM only: the fbdev fallback presents without vsync, so it
+/// counts rendered frames, and on winit the count is only indicative.
 fn run_display(opts: &Options, variant: &str) -> Res<Vec<Record>> {
     let mut selector = slint::BackendSelector::new().renderer_name("software".into());
     if let Some(backend) = &opts.backend {
@@ -308,6 +311,7 @@ fn run_display(opts: &Options, variant: &str) -> Res<Vec<Record>> {
     let state = Rc::new(RefCell::new(DisplayRun {
         scenes: opts.scenes.clone(),
         current: 0,
+        started: false,
         scene_start: Instant::now(),
         last_tick: None,
         times: Vec::new(),
@@ -335,6 +339,12 @@ fn run_display(opts: &Options, variant: &str) -> Res<Vec<Record>> {
         };
         let mut st = tick_state.borrow_mut();
         let now = Instant::now();
+        // Window and DRM setup must not count in the first scene's CPU.
+        if !st.started {
+            st.started = true;
+            st.scene_start = now;
+            st.sampler = Sampler::start();
+        }
         let scene = st.scenes[st.current];
         if now - st.scene_start < duration {
             apply_frame(&ui, &geo, scene, now - st.scene_start);

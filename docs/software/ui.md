@@ -104,10 +104,22 @@ listed above, for ui-reviewer. Smoothness is measured on the board (SQ-3).
 ## Measurements
 
 `melosik-bench` (`src/app/tools/bench/`) measures the Slint software renderer on the board
-before the screens are written. It ships as two binaries that differ only by the fonts:
-`melosik-bench` renders glyphs pre-rendered at build time (Cantarell, sizes 28, 32, 36, 80
-and 200 at the scales 480/720, 1 and 1080/720, via `SLINT_FONT_SIZES`), and
-`melosik-bench-sysfonts` reads the installed fonts at run time.
+before the screens are written. It ships as two binaries that embed the same Cantarell file
+and differ only in how its glyphs are drawn:
+
+- `melosik-bench` uses glyphs pre-rendered at build time (`EmbedForSoftwareRenderer`), at
+  the sizes 28, 32, 36, 80 and 200 px times the scales 480/720, 1 and 1080/720
+  (`SLINT_FONT_SIZES`). Other scales (1280×400, 800×480, `--diagonal-mm`) use the nearest
+  pre-rendered size, so slightly fuzzy text there is expected, not a defect.
+- `melosik-bench-sysfonts` embeds the font file (`EmbedFiles`) and rasterizes it at run
+  time. It does not read the fonts installed on the board.
+
+Slint 1.19.1 has no separate switch for installed fonts. The `software-renderer-systemfonts`
+feature is only an alias of `renderer-software`, so it is not enabled. The `std` feature of
+the software renderer already brings the run-time rasterizer, and both binaries carry it.
+What is compared is therefore pre-rendered glyphs against run-time rasterization of the same
+file. Where the file comes from (embedded or installed) does not change the rendering path,
+so "run time" in the tables below means "rasterized at run time from an embedded file".
 
 Scenes (`--scene`, default `all`, one after the other):
 
@@ -116,14 +128,29 @@ Scenes (`--scene`, default `all`, one after the other):
 | `slide` | two full pages (fixed image background, texts) slide back and forth | page swipe |
 | `list` | 50 rows of 100 px with 76 px covers, scrolled back and forth | queue, menus |
 | `grid` | 3-column cover grid, scrolled back and forth | album browsing |
-| `clock` | the time text, changed once a second | screen at rest |
+| `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
 
-Per scene it reports, on the console and appended to the CSV (`--csv`): frames, fps, mean,
-p95 and max frame time, CPU of the process and of the whole system, peak RSS (`VmHWM`). On a
-display (`--backend linuxkms` or `winit`) a frame is a presented frame: the timer fires once
-per event-loop turn, after the previous page flip. The clock is ticked once a second, so
-only its CPU counts. With `--backend offscreen` nothing is shown and fps is the rendering
-throughput, not a display rate.
+Per scene, the bench reports on the console, and appends to the CSV (`--csv`):
+
+- frames and fps;
+- mean, p95 and max frame time;
+- CPU of the process and of the whole system, measured from the first frame of the scene, so
+  the window and DRM setup is not counted;
+- peak RSS so far (`VmHWM`, column `max_rss_kib`): the process peak since start, cumulative
+  over the scenes, not per scene.
+
+What a frame means depends on the backend:
+
+- DRM (`--backend linuxkms`): a frame is a presented frame. The timer fires once per
+  event-loop turn, and each turn first completes the previous page flip.
+- fbdev fallback (`SLINT_BACKEND_LINUXFB=1`): the frame is copied to the framebuffer with no
+  vsync. fps is then the render rate: it can exceed the refresh rate, with tearing.
+- winit: indicative only.
+- `--backend offscreen`: nothing is shown, and fps is the rendering throughput. It renders
+  into RGB888, while the board scans out XRGB8888 or RGB565, so offscreen numbers only
+  compare scenes and variants.
+
+For the clock, only the CPU counts.
 
 ### Host results (indicative)
 
@@ -132,53 +159,89 @@ with the Cortex-A7: these only show the relative cost of the scenes.
 
 | Size | Font | clock | slide | list | grid | Peak RSS |
 |---|---|---|---|---|---|---|
-| 720×720 | embedded | 0.17 | 1.20 | 1.13 | 0.67 | 19 MB |
+| 720×720 | pre-rendered | 0.17 | 1.20 | 1.13 | 0.67 | 19 MB |
 | 720×720 | run time | 0.24 | 1.20 | 1.18 | 0.67 | 20 MB |
-| 1080×1080 | embedded | 0.41 | 2.55 | 2.12 | 1.39 | 29 MB |
+| 1080×1080 | pre-rendered | 0.41 | 2.55 | 2.12 | 1.39 | 29 MB |
 | 1080×1080 | run time | 0.49 | 2.54 | 2.22 | 1.32 | 30 MB |
 
-armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`): `melosik-bench`
-39.4 MB / 31.8 MB, `melosik-bench-sysfonts` 24.6 MB / 17.7 MB, `melosik` 23.2 MB / 16.7 MB.
-The embedded glyphs cost about 14 MB at five sizes and three scales.
+armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
+
+| Binary | Release | Stripped |
+|---|---|---|
+| `melosik-bench` | 39.4 MB | 31.8 MB |
+| `melosik-bench-sysfonts` | 24.6 MB | 17.7 MB |
+| `melosik` | 23.2 MB | 16.7 MB |
+
+The pre-rendered glyphs cost about 14 MB at five sizes and three scales.
 
 ### Protocol on the board (human)
 
-On the Luckfox Ubuntu 22.04 image: the official Buildroot image uses uClibc and cannot run
-the glibc binary.
+Use the Luckfox Ubuntu 22.04 image. The official Buildroot image uses uClibc and cannot run
+the glibc binary. The board is `pico@172.32.0.70` over USB, as in the SQ-2 protocol
+(`scratch/SQ-2/notes.md`, "On-board validation protocol"). Host commands are run from the
+root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
 
-1. Run steps 1 and 2 of the SQ-2 protocol first (`ldd --version` gives 2.35 or more; the
-   four libraries are present). Stop if they fail.
-2. Find the display: `ls -l /dev/dri/card0 /dev/fb0`. Without `card0`, add
-   `SLINT_BACKEND_LINUXFB=1` before every command below and write it in the results.
-3. Free the display as in step 5 of the SQ-2 protocol (`sudo fuser -v /dev/dri/card0
-   /dev/fb0`, then stop the service that holds it).
-4. From the host, at the repository root, after `bin/build .wt/SQ-3-melosik`:
-   `scp scratch/cache/target/SQ-3-melosik/armv7-unknown-linux-gnueabihf/release/melosik-bench{,-sysfonts} pico@172.32.0.70:`
-5. On the board, idle system, 20 s per scene (about 1 min 30 per command):
+1. Check glibc and the libraries (SQ-2 steps 1 and 2):
+   - `ssh pico@172.32.0.70 ldd --version | head -1` must end in 2.35 or more.
+   - `ssh pico@172.32.0.70 "ldconfig -p | grep -E 'libinput.so.10|libudev.so.1|libxkbcommon.so.0|libfontconfig.so.1'"`
+     must print four lines.
+   - If a library is missing:
+     `ssh -t pico@172.32.0.70 sudo apt install -y libinput10 libudev1 libxkbcommon0 libfontconfig1`.
+
+   Stop if glibc is lower.
+2. Find the display: `ssh pico@172.32.0.70 ls -l /dev/dri/card0 /dev/fb0`.
+   - With `card0`, use the commands of step 5 as written.
+   - Without it, write `SLINT_BACKEND_LINUXFB=1` right after `sudo` in every `linuxkms`
+     command, e.g. `sudo SLINT_BACKEND_LINUXFB=1 ./melosik-bench …`. Before `sudo`, the
+     variable would be dropped. Note "fbdev" in the results.
+3. Free the display (SQ-2 step 5):
+   - Run `ssh -t pico@172.32.0.70 sudo fuser -v /dev/dri/card0 /dev/fb0`.
+   - For each process listed, stop its service:
+     `ssh -t pico@172.32.0.70 'sudo systemctl stop "$(ps -o unit= -p <PID>)"'`.
+   - Run `fuser` again: no process should be listed.
+4. Build and copy, from the host. `bin/build . --target armv7` builds into the target
+   directory named after the checkout. Then:
+   `scp scratch/cache/target/calaos-squeeze/armv7-unknown-linux-gnueabihf/release/melosik-bench{,-sysfonts} pico@172.32.0.70:`
+5. On the board, idle system, 20 s per scene, about 1 min 30 per command. Every command runs
+   under `sudo`, so that all three can append to the same root-owned `bench.csv`:
    ```
    sudo ./melosik-bench --backend linuxkms --seconds 20 --csv bench.csv --label idle
    sudo ./melosik-bench-sysfonts --backend linuxkms --seconds 20 --csv bench.csv --label idle
-   ./melosik-bench --backend offscreen --frames 300 --csv bench.csv --label offscreen
+   sudo ./melosik-bench --backend offscreen --frames 300 --csv bench.csv --label offscreen
    ```
    Watch the screen: note any tearing, missing accent, clipped text or frozen frame.
-6. Same two `linuxkms` commands under audio load, with `--label flac-load`. In a second
-   shell, decode a 44.1 kHz FLAC to the null ALSA device for the whole run:
-   `while true; do flac -d -c -s file.flac | aplay -q -D null; done` (packages
-   `flac` and `alsa-utils`), or squeezelite on the test LMS with `-o null`.
-7. Send back: `bench.csv`, `free -m` before the runs, `uname -a`, the backend used (DRM or
-   fbdev), the screen notes, a photo if something looks wrong.
+6. Run the same two `linuxkms` commands under audio load, with `--label flac-load`.
+   - In a second shell, play a 44.1 kHz, 16-bit stereo FLAC of a few minutes for the whole
+     run. Any CD track encoded to FLAC will do; copy it with `scp`. Packages: `flac`,
+     `alsa-utils`, `pv`.
+   - The decode must be paced at real time. `aplay -D null` drops samples as fast as it gets
+     them, so `flac` would run flat out and overstate the load.
+   - If `aplay -l` lists a sound card, play to it; its clock paces the decode, like the
+     future player: `while true; do flac -d -c -s file.flac | aplay -q -D plughw:<card>,0; done`.
+   - Otherwise, pace with `pv` at the CD byte rate (44100 × 2 channels × 2 bytes):
+     `while true; do flac -d -c -s file.flac | pv -qL 176400 | aplay -q -D null; done`.
+   - Check in `top` that `flac` stays under about 5 % CPU, and note which of the two was
+     used.
+7. Send the results to the orchestrator, which stores them in `scratch/SQ-3/board/`:
+   - `bench.csv`;
+   - `free -m` before the runs, and `uname -a`;
+   - the backend used (DRM or fbdev) and the audio pacing used (card or `pv`);
+   - the screen notes, and a photo if something looks wrong.
 
-Reading the results: smoothness threshold about 40 fps (concept page) on `slide` and `list`,
-idle and under `flac-load`. The CSV fills the table below; then propose in `DECISIONS.md`
-the SoC (RV1106 kept, or RK3566) and the font strategy (embedded glyphs if the 14 MB fit
-and the run-time fonts are slower or wrong; run-time fonts otherwise).
+Reading the results: the smoothness threshold is about 40 fps (concept page), on `slide`
+and `list`, both idle and under `flac-load`. p95 shows jank that the mean hides. The CSV
+fills the table below. Then propose in `DECISIONS.md`:
 
-| Board | Backend | Font | Label | slide fps | list fps | grid fps | clock CPU % | Peak RSS |
-|---|---|---|---|---|---|---|---|---|
-| Pico Ultra W | to be measured | embedded | idle | | | | | |
-| Pico Ultra W | to be measured | run time | idle | | | | | |
-| Pico Ultra W | to be measured | embedded | flac-load | | | | | |
-| Pico Ultra W | to be measured | run time | flac-load | | | | | |
+- the SoC: RV1106 kept, or RK3566;
+- the font strategy: pre-rendered glyphs if the 14 MB fit and run-time rasterization is
+  slower or wrong, run-time rasterization otherwise.
+
+| Board | Backend | Font | Label | slide fps | slide p95 ms | list fps | list p95 ms | grid fps | clock CPU % | Peak RSS |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Pico Ultra W | to be measured | pre-rendered | idle | | | | | | | |
+| Pico Ultra W | to be measured | run time | idle | | | | | | | |
+| Pico Ultra W | to be measured | pre-rendered | flac-load | | | | | | | |
+| Pico Ultra W | to be measured | run time | flac-load | | | | | | | |
 
 ## To do
 

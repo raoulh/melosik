@@ -89,7 +89,10 @@ Reference screens: Clock and Now Playing sections of `../design/ui/current.html`
       overwrite it;
     - covers go to `paths.cache_dir`, resolved by the config (SQ-22). The cache stays under
       `paths.cover_cache_mb`, oldest first; `.part` leftovers are removed at start, and an
-      undecodable entry is removed and fetched again (`melosik-net` cover module).
+      undecodable entry is removed and fetched again (`melosik-net` cover module). In the
+      same module: remove the `.part` file on a failed write, do not report a cached cover
+      as an error when only the folder fsync fails, and drop the redundant removal of an
+      empty entry, which can race with another fetch.
 
 ## Out of scope
 - Menu, Browse, Queue, Alarms, Settings.

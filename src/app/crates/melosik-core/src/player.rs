@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Container or codec of a stream, as the server announces it in `strm`.
@@ -43,8 +44,19 @@ impl Gain {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EqSettings;
+/// A sound held in memory, looped from start to end until `StopLocal`, at its own gain:
+/// the alarm. The stream, if any, waits under it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LocalSound;
+pub struct LocalSound {
+    pub rate: u32,
+    pub channels: u16,
+    /// Interleaved, full scale like decoded streams.
+    pub samples: Arc<[i32]>,
+    /// Applied in software, with the device mixer at unity.
+    pub gain: Gain,
+    /// From silence to `gain`.
+    pub ramp: Duration,
+}
 
 /// io thread → audio thread. Streams travel with their byte ring, outside this enum.
 #[derive(Clone, Debug, PartialEq)]

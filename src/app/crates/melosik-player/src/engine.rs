@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
 use std::time::{Duration, Instant};
 
-use melosik_core::{Gain, PlayerCommand, PlayerEvent, StreamStart};
+use melosik_core::{Gain, LocalSound, PlayerCommand, PlayerEvent, StreamStart};
 use melosik_hal::{AudioOutput, OutputFormat};
 
 use crate::decode::{Decoder, Progress, Shared};
@@ -96,6 +96,16 @@ struct Track {
     wait_for: usize,
 }
 
+/// The alarm sound: it owns the output while it plays, the stream keeps decoding underneath.
+struct Local {
+    format: OutputFormat,
+    samples: Arc<[i32]>,
+    pos: usize,
+    gain: [i64; 2],
+    target: [i64; 2],
+    ramp: [i64; 2],
+}
+
 /// Decodes the current stream into a bounded sample queue and feeds the output. Runs on the
 /// audio thread: stream reads never wait, the only blocking call is the output write, which
 /// paces it.
@@ -130,6 +140,7 @@ pub struct Engine<O: AudioOutput> {
     frames: u64,
     scratch: Vec<i32>,
     chunk: Vec<i32>,
+    local: Option<Local>,
 }
 
 impl<O: AudioOutput> Engine<O> {
@@ -168,6 +179,7 @@ impl<O: AudioOutput> Engine<O> {
             frames: 0,
             scratch: Vec::new(),
             chunk: Vec::new(),
+            local: None,
         }
     }
 
@@ -232,6 +244,8 @@ impl<O: AudioOutput> Engine<O> {
             }
             PlayerCommand::Flush => self.reset(),
             PlayerCommand::Volume(g) => self.volume(g),
+            PlayerCommand::PlayLocal(sound) => self.start_local(sound),
+            PlayerCommand::StopLocal => self.stop_local(),
             other => tracing::debug!("ignored {other:?}"),
         }
     }
@@ -252,9 +266,13 @@ impl<O: AudioOutput> Engine<O> {
         self.publish();
     }
 
-    // The gain is applied in one place: by the device mixer when it has one, else here.
+    // The gain is applied in one place: by the device mixer when it has one, else here. The
+    // alarm sound keeps the mixer at unity: the playback volume waits until it stops.
     fn volume(&mut self, g: Gain) {
         self.volume = g;
+        if self.local.is_some() {
+            return;
+        }
         let hw = self.out.set_hw_volume(g).unwrap_or_else(|e| {
             tracing::warn!("hardware volume: {e}");
             false
@@ -279,7 +297,11 @@ impl<O: AudioOutput> Engine<O> {
         self.status.beats.fetch_add(1, Relaxed);
         self.flush_held();
         let decoded = self.decode_some();
-        let wrote = self.play_some();
+        let wrote = if self.local.is_some() {
+            self.play_local()
+        } else {
+            self.play_some()
+        };
         self.publish();
         if wrote > 0 {
             return Step::Wrote(wrote);
@@ -288,7 +310,9 @@ impl<O: AudioOutput> Engine<O> {
         if !self.held.is_empty() {
             wait = wait.min(WAITING);
         }
-        if self.state == Out::Playing && self.fmt.is_none() && !self.queue.is_empty() {
+        let waits_output = self.local.is_some()
+            || (self.state == Out::Playing && self.fmt.is_none() && !self.queue.is_empty());
+        if waits_output {
             let now = Instant::now();
             wait = wait.min(match self.reopen_at {
                 Some(t) if t > now => t - now,
@@ -383,15 +407,18 @@ impl<O: AudioOutput> Engine<O> {
             if !self.queue.is_empty() {
                 return Act::Idle;
             }
-            if self.fmt.take().is_some() {
-                self.out.close();
-            }
             self.requested = Some(format);
-            match self.open_output(format) {
-                Open::Ready | Open::Later => {}
-                Open::Device(e) | Open::Format(e) => {
-                    self.output_failed(e);
-                    return Act::Busy;
+            // Under the alarm sound the output is reopened for the stream once it stops.
+            if self.local.is_none() {
+                if self.fmt.take().is_some() {
+                    self.out.close();
+                }
+                match self.open_output(format) {
+                    Open::Ready | Open::Later => {}
+                    Open::Device(e) | Open::Format(e) => {
+                        self.output_failed(e);
+                        return Act::Busy;
+                    }
                 }
             }
         }
@@ -596,25 +623,130 @@ impl<O: AudioOutput> Engine<O> {
     }
 
     fn apply_gain(&mut self, samples: &mut [i32], ch: usize) {
-        for frame in samples.chunks_mut(ch) {
-            for i in 0..2 {
-                if self.gain[i] != self.target[i] {
-                    let next = self.gain[i] + self.ramp[i];
-                    let past = (self.ramp[i] > 0 && next > self.target[i])
-                        || (self.ramp[i] < 0 && next < self.target[i]);
-                    self.gain[i] = if past { self.target[i] } else { next };
+        apply_gain(samples, ch, &mut self.gain, self.target, self.ramp);
+    }
+
+    fn start_local(&mut self, sound: LocalSound) {
+        let ch = usize::from(sound.channels);
+        if sound.rate == 0
+            || ch == 0
+            || sound.samples.is_empty()
+            || !sound.samples.len().is_multiple_of(ch)
+        {
+            tracing::warn!(
+                rate = sound.rate,
+                channels = ch,
+                samples = sound.samples.len(),
+                "alarm sound unusable"
+            );
+            return;
+        }
+        let target = [i64::from(sound.gain.left), i64::from(sound.gain.right)];
+        let frames = i64::try_from(u128::from(sound.rate) * sound.ramp.as_millis() / 1000)
+            .unwrap_or(i64::MAX)
+            .max(1);
+        // A new sound over a ringing one starts from the level already reached.
+        let gain = self.local.as_ref().map_or([0; 2], |l| l.gain);
+        // Rounded up, so the gain is reached within the ramp and never stalls short of it.
+        let ramp = [0, 1].map(|i| {
+            let d = target[i] - gain[i];
+            d.signum() * (d.abs() + frames - 1) / frames
+        });
+        self.local = Some(Local {
+            format: OutputFormat {
+                rate: sound.rate,
+                channels: sound.channels,
+            },
+            samples: sound.samples,
+            pos: 0,
+            gain,
+            target,
+            ramp,
+        });
+        self.local_mixer();
+        self.failures = 0;
+        self.reopen_at = None;
+    }
+
+    fn local_mixer(&mut self) {
+        if let Err(e) = self.out.set_hw_volume(Gain::UNITY) {
+            tracing::warn!("hardware volume for the alarm sound: {e}");
+        }
+    }
+
+    fn stop_local(&mut self) {
+        if self.local.take().is_none() {
+            return;
+        }
+        if self.fmt.is_some() && self.fmt != self.requested {
+            self.out.close();
+            self.fmt = None;
+        }
+        self.failures = 0;
+        self.reopen_at = None;
+        self.volume(self.volume);
+    }
+
+    // Loops the sound; a failing output is reopened after the same backoff as the stream's,
+    // the alarm sound is never given up.
+    fn play_local(&mut self) -> usize {
+        let Some(want) = self.local.as_ref().map(|l| l.format) else {
+            return 0;
+        };
+        if self.fmt != Some(want) {
+            if self.fmt.take().is_some() {
+                self.out.close();
+            }
+            match self.open_output(want) {
+                Open::Ready => self.local_mixer(),
+                Open::Later => return 0,
+                Open::Device(e) | Open::Format(e) => {
+                    if self.failures == 0 {
+                        tracing::warn!("alarm sound output: {e}");
+                    }
+                    self.retry_later();
+                    return 0;
                 }
             }
-            for (i, s) in frame.iter_mut().enumerate() {
-                let g = self.gain[i.min(1)];
-                let v = (i64::from(*s) * g) >> 16;
-                *s = i32::try_from(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);
+        }
+        let ch = usize::from(want.channels);
+        let n = self.cfg.chunk_frames.max(1) * ch;
+        let mut chunk = std::mem::take(&mut self.chunk);
+        chunk.clear();
+        if let Some(l) = self.local.as_mut() {
+            while chunk.len() < n {
+                let take = (n - chunk.len()).min(l.samples.len() - l.pos);
+                chunk.extend_from_slice(&l.samples[l.pos..l.pos + take]);
+                l.pos = (l.pos + take) % l.samples.len();
+            }
+            apply_gain(&mut chunk, ch, &mut l.gain, l.target, l.ramp);
+        }
+        let written = self.out.write(&chunk);
+        self.chunk = chunk;
+        match written {
+            Ok(frames) => {
+                self.failures = 0;
+                self.xruns();
+                frames
+            }
+            Err(e) => {
+                if self.failures == 0 {
+                    tracing::warn!("alarm sound output: {e}");
+                }
+                self.out.close();
+                self.fmt = None;
+                self.retry_later();
+                0
             }
         }
     }
 
     fn publish(&self) {
         let s = &self.status;
+        s.stream_playing.store(
+            self.state == Out::Playing && !self.queue.is_empty() && !self.starved,
+            Relaxed,
+        );
         s.output_fill
             .store(clamp_u32(self.queue.len() * 4), Relaxed);
         let fill = self.track.as_ref().map_or(0, |t| t.ring.available());
@@ -623,6 +755,30 @@ impl<O: AudioOutput> Engine<O> {
 
     pub fn output(&self) -> &O {
         &self.out
+    }
+}
+
+/// Per-frame 16.16 gain, moving by `ramp` towards `target` without passing it.
+fn apply_gain(
+    samples: &mut [i32],
+    ch: usize,
+    gain: &mut [i64; 2],
+    target: [i64; 2],
+    ramp: [i64; 2],
+) {
+    for frame in samples.chunks_mut(ch) {
+        for i in 0..2 {
+            if gain[i] != target[i] {
+                let next = gain[i] + ramp[i];
+                let past = (ramp[i] > 0 && next > target[i]) || (ramp[i] < 0 && next < target[i]);
+                gain[i] = if past { target[i] } else { next };
+            }
+        }
+        for (i, s) in frame.iter_mut().enumerate() {
+            let g = gain[i.min(1)];
+            let v = (i64::from(*s) * g) >> 16;
+            *s = i32::try_from(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);
+        }
     }
 }
 

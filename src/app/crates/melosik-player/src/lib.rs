@@ -4,11 +4,13 @@
 mod decode;
 mod engine;
 mod session;
+mod sound;
 mod source;
 mod status;
 
 pub use engine::{Engine, EngineCommand, EngineConfig, Step};
 pub use session::{Action, Dsco, PlayerInfo, Session, StreamEvent};
+pub use sound::decode_sound;
 pub use source::{RingView, StreamConsumer, StreamProducer, stream_ring};
 pub use status::EngineStatus;
 

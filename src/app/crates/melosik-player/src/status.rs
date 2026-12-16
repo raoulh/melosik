@@ -18,6 +18,8 @@ pub struct EngineStatus {
     /// STAT so that LMS resyncs.
     pub events_lost: AtomicBool,
     pub events_dropped: AtomicU32,
+    /// A server stream is playing, or would be without the alarm sound over it.
+    pub stream_playing: AtomicBool,
     /// Bumped on every engine loop: the watchdog checks that it moves.
     pub beats: AtomicU64,
 }

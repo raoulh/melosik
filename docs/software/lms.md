@@ -49,8 +49,8 @@ not answer with a JSON error: LMS closes the socket with an empty reply.
   must not change between Ethernet and Wi-Fi. Both routes are kept: set by the config or
   `-m`, otherwise drawn at the first start and kept in `identity.toml`
   ([architecture.md](architecture.md#persistent-data)).
-- The player name comes from the config or `-n`, and a rename from LMS persists in
-  `identity.toml`.
+- The player name: `-n` > a rename from LMS, saved in `identity.toml` at once > `player.name`
+  > the host name > `Melosik`.
 - The controller uses this same identifier in every command: it always targets the local
   player.
 

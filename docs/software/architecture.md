@@ -400,12 +400,17 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, cache | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
-| watchdog | sleeps, then checks the heartbeat of the three others | normal |
+| watchdog | wakes every 500 ms and checks the heartbeat of the others (audio, io, and UI when a screen is shown) | normal |
 
-- The tokio blocking pool runs file reads and writes and sysfs reads (`spawn_blocking`), at
-  most 2 threads. No long-lived loop runs in it, so neither thread is ever held for good.
+- The tokio blocking pool runs file reads and writes and sysfs reads (`spawn_blocking`). It
+  has one thread per configured sensor (`[light_sensor]`, `[battery]`, `[rtc]`) plus two, one
+  for the server name lookup and one for file writes: a driver hung in a read holds only its
+  own thread, so the save of a name set by LMS still goes through. No long-lived loop runs in
+  it.
+- Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io
+  runs on a `melosik-io` thread and the main thread runs the Slint loop.
 - Audio events go through a dedicated `audio-events` thread rather than a `spawn_blocking`
-  loop, which would hold one of the 2 pool threads forever. It costs one blocked thread with a
+  loop, which would hold a pool thread forever. It costs one blocked thread with a
   small stack, and the audio thread keeps a single lock-free `try_send`.
 - Failure to get `SCHED_FIFO` (no right) logs a warning and the app goes on.
 - The audio thread blocks in one place only: the ALSA write, or the wait on the command
@@ -450,8 +455,12 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   tokio `interval` on io, both every 2 s; the audio thread on each period or on its ≤ 1 s
   idle wait timeout. An idle Slint loop or runtime does not tick by itself, so without them
   the app would restart every night.
-- The watchdog checks every 5 s that the UI, io and audio counters move. If one stops for more
-  than `system.watchdog_s` (default 10 s), it logs the thread and exits with code 70. The
+- The watchdog checks every 500 ms that the UI, io and audio counters move. If one stops for
+  more than `system.watchdog_s` (default 10 s), it logs the thread at `ERROR` and exits with
+  code 70. An io task that panics, or the io runtime that returns, also exits with code 70.
+- The audio output is built on its own thread: a missing or busy device logs a `WARN` naming
+  `audio.output` and is retried every 5 s, never an exit. Until it opens, a track fails to
+  open (STMn) and the volume stays in software. The
   supervisor restarts the app, which catches up the missed alarm (option A).
 - The app is "alive" for SQ-9 when, within 30 s of the start: the first frame is rendered (or
   headless), the audio output has opened, and the io runtime answers.
@@ -503,7 +512,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - **Identity**: the MAC comes from `player.mac` or `-m`; otherwise from `identity.toml`;
   otherwise a random locally administered unicast MAC is drawn at the first start and saved.
   The name: `-n` > the name set by LMS (saved in `identity.toml`) > `player.name` > the host
-  name. This replaces squeezelite's `-N`.
+  name > `Melosik`. A corrupt `identity.toml` is logged and replaced, never fatal. This replaces squeezelite's `-N`.
 - **Cover art cache**: limited by `paths.cover_cache_mb` (default 32 MB), oldest files removed
   first. In memory, at most the previous, current and next covers, already decoded and at
   screen size (about 2 MB each at 720×720), plus their blurred backgrounds in RGB (about
@@ -517,7 +526,9 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   `log.filter` or `MELOSIK_LOG`.
 - **Boot time**: one `INFO` line per milestone with the time since the process start and the
   system uptime (`/proc/uptime`): `config_loaded`, `first_frame`, `audio_open`,
-  `lms_connected`, `player_ready`. SQ-3 and SQ-9 read them.
+  `lms_connected`, `player_ready`. SQ-3 and SQ-9 read them. `player_ready` is logged once both
+  `audio_open` and `lms_connected` are reached. `first_frame` is taken from a single-shot
+  Slint timer armed before the loop starts, so it is close to, not exactly, the first render.
 - **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
   10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The
   Slint hook used to count frames is chosen by SQ-7 (to be checked).

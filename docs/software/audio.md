@@ -39,6 +39,11 @@ Expected parity with squeezelite, in priority order:
 
 `melosik-linux` holds the three outputs of the `AudioOutput` trait (config: `[audio] output`).
 
+- The binary builds the output off the audio thread. An output that cannot be built (no such
+  ALSA device, a `file:` path that cannot be created) logs a `WARN` naming `audio.output` and
+  is retried every 5 s; the player connects to LMS meanwhile and refuses each track (STMn)
+  until the output exists. It never exits for it.
+
 - ALSA: the PCM is opened at the first track, not at start, so a device that appears later
   is picked up. It is opened non-blocking, so a device held by another program fails at open
   instead of hanging the audio thread; writes then wait for room with `snd_pcm_wait` (poll,

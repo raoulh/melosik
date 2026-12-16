@@ -97,14 +97,14 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `output` | string | `"default"` | ALSA PCM name (`hw:…`, `plughw:…`, a name from `asound.conf`); `plughw:` and `default` convert and resample in alsa-lib on the audio thread, so on the board use `hw:` with `rates`; `"file:<path>"` writes what is played at real-time pace, WAV if the path ends in `.wav`, raw S32 little-endian otherwise, rewritten at each track open, size unbounded, a test tool to point at the data partition; `"null"` discards it at real-time pace. The file is created when the output is built, so a bad path shows at start ([audio.md](audio.md#outputs)) |
+| `output` | string | `"default"` | ALSA PCM name (`hw:…`, `plughw:…`, a name from `asound.conf`); `plughw:` and `default` convert and resample in alsa-lib on the audio thread, so on the board use `hw:` with `rates`; `"file:<path>"` writes what is played at real-time pace, WAV if the path ends in `.wav`, raw S32 little-endian otherwise, rewritten at each track open, size unbounded, a test tool to point at the data partition; `"null"` discards it at real-time pace. The file is created when the output is built, so a bad path shows at start; an output that cannot be built is logged as a `WARN` naming `audio.output` and retried every 5 s, the app keeps running ([audio.md](audio.md#outputs)) |
 | `alsa_buffer_ms` | int | 40 | ALSA buffer time (squeezelite `ALSA_BUFFER_TIME`), asked as a nearest value; also the virtual buffer of `file:` and `null` |
 | `alsa_periods` | int | 4 | ALSA period count (squeezelite `ALSA_PERIOD_COUNT`), asked as a nearest value |
 | `stream_buffer_kb` | int ≥ 64 | 2048 | compressed stream buffer (squeezelite `STREAMBUF_SIZE`, 2 MiB); below 64 KiB a full buffer drains before the stream reader rechecks it (100 ms) and FLAC underruns |
 | `output_buffer_kb` | int | 3445 | decoded audio buffer (squeezelite `OUTPUTBUF_SIZE`, 3 528 000 bytes, 10 s at 44.1 kHz) |
 | `rates` | list of int | probed | sample rates the output accepts; a stream at another rate is refused by `open`; absent: the rate ALSA applies |
 | `mixer` | string | absent | ALSA simple control for the volume, `name` or `name,index`, on the card of `output`; absent: software volume. A missing control is logged once per track opening and the volume falls back to software |
-| `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority |
+| `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority; refused (no right): a warning, normal priority |
 | `close_idle_s` | int | absent | close the output after this idle time; absent: keep it open |
 
 ### `[alarm]`
@@ -208,7 +208,7 @@ Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary enco
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `healthy_command` | list of string | absent | command run once when the app is alive (board: `["rauc", "status", "mark-good"]`) |
-| `watchdog_s` | int | 10 | internal watchdog: a thread stuck longer stops the app with code 70 |
+| `watchdog_s` | int | 10 | internal watchdog: a thread (audio, io, UI) stuck longer stops the app with code 70 |
 
 ## Command-line options
 

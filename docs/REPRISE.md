@@ -27,14 +27,17 @@ State as of 2026-12-16.
 - SQ-14: order, from [hardware/bom.md](hardware/bom.md).
 - SQ-2: on-board protocol in `scratch/SQ-2/notes.md` (glibc of the image, then the armv7
   binary on the screen). Merged before the test with the human's approval.
+- SQ-3: Slint benchmark merged; board protocol in [software/ui.md](software/ui.md),
+  "Measurements" (fps, CPU and memory, with and without FLAC load). Its results decide the
+  SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- SQ-3: Slint benchmark.
-- SQ-6: LMS client and LMS test bench.
+- SQ-6: LMS client, in review; the LMS bench and the integration tests were split off into
+  SQ-26.
 - SQ-22: config and portable hardware layer.
 
 ## Next launchable tasks
-- Code: SQ-4 and SQ-23; SQ-20 once SQ-6 and SQ-22 are merged.
+- Code: SQ-4 and SQ-23; SQ-26 once SQ-6 is merged; SQ-20 once SQ-22 and SQ-26 are merged.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

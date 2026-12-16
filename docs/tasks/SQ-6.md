@@ -24,9 +24,9 @@ controller side, it drives its own player through LMS. The client has three part
 - menus, provided by the server (SlimBrowse). Qobuz, Spotify or radio plugins thus appear
   without specific code.
 
-This task delivers the client alone, without UI: the `melosik-lms` crate, its sockets in
-`melosik-net`, testable on the host against a real LMS in a container. The built-in player comes with SQ-20. Until then, the
-benchmark uses a reference squeezelite, for tests only.
+This task delivers the client alone, without UI: the `melosik-lms` crate and its sockets in
+`melosik-net`, tested on recorded responses. The bench against a real LMS in a container and
+the integration tests were split off into SQ-26. The built-in player comes with SQ-20.
 
 ## Contract
 - Protocols, requests used, menu format: `../software/lms.md`.
@@ -42,8 +42,9 @@ In brief:
 - Player identifier: the MAC address announced by the built-in player. It is read from the
   config (D-15). The client receives it at construction and does not compute it.
 - Files: the crate skeletons and module split come from SQ-25
-  (`../archive/tasks/SQ-25.md`). This task edits `melosik-lms`, `core/src/lms.rs`, its own modules of `melosik-net` and `melosik-testkit`,
-  the Dockerfile and `bin/lib` for the bench; not `melosik-config` nor the binary (SQ-22).
+  (`../archive/tasks/SQ-25.md`). This task edits `melosik-lms`, `core/src/lms.rs` and its
+  own modules of `melosik-net`; not `melosik-config` nor the binary (SQ-22), nor the bench
+  (SQ-26).
 
 ## Work
 1. Find the server by UDP discovery on port 3483 (SqueezePlay format), or by the address given
@@ -67,23 +68,15 @@ In brief:
 6. Make the whole public API asynchronous (messages or callbacks): no method blocks the
    caller.
 7. Add the public API of `melosik-testkit` (LMS bench, reference squeezelite, `FakeClock`)
-   to `../software/architecture.md`, section "Public API".
-8. Set up the test bench, whose containers carry a task label. Its integration tests are
-   `#[ignore]` and run by `bin/verify` with `--ignored` (`../software/tests.md`); SQ-20 reuses
-   it:
-   - LMS in a container (image `lmscommunity/lyrionmusicserver`);
-   - a reference squeezelite with null output, MAC set by the test, until SQ-20 provides the
-     built-in player; it never goes into the image;
-   - a small library of generated and tagged FLAC files.
+   to `../software/architecture.md`, section "Public API"; SQ-26 implements the bench.
 
 ## Out of scope
 - The SlimProto player (SQ-20), the UI (SQ-7) and the local alarm (SQ-8).
+- The LMS bench and the integration tests (SQ-26).
 - Several players, group synchronization, mysqueezebox accounts.
 
 ## Done criteria
-- Two series of tests: unit tests on recorded responses, run by `bin/test`, and integration
-  tests against the LMS in a container, run by `bin/verify`. The containers are then cleaned
-  up by label.
+- Unit tests on recorded responses, run by `bin/test`.
 - Each invariant below is covered by at least one named test.
 - The crate's coverage reaches the threshold fixed by SQ-1; `bin/verify` passes the mutants.
 - `bin/build` compiles the client for the host, aarch64 and armv7 hard-float.
@@ -96,12 +89,6 @@ In brief:
   - computation of reconnection delays;
   - player identifier received at construction and sent with every command (MAC parsing is
     tested by SQ-25).
-- Integration:
-  - connection;
-  - playing a file;
-  - volume change received by Cometd;
-  - LMS restarted with `docker restart`, then recovery;
-  - non-empty root menu.
 - Commands: `bin/test .wt/SQ-6-melosik`, or
   `bin/test .wt/SQ-6-melosik <test>` for a single test.
 

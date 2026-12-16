@@ -22,7 +22,7 @@ fn at(y: i16, mo: i8, d: i8, h: i8, mi: i8) -> SystemTime {
         .to_ambiguous_timestamp(date(y, mo, d).at(h, mi, 0, 0))
         .compatible()
         .unwrap();
-    SystemTime::try_from(ts).unwrap()
+    SystemTime::from(ts)
 }
 
 fn utc(y: i16, mo: i8, d: i8, h: i8, mi: i8) -> SystemTime {
@@ -30,7 +30,7 @@ fn utc(y: i16, mo: i8, d: i8, h: i8, mi: i8) -> SystemTime {
         .to_ambiguous_timestamp(date(y, mo, d).at(h, mi, 0, 0))
         .unambiguous()
         .unwrap();
-    SystemTime::try_from(ts).unwrap()
+    SystemTime::from(ts)
 }
 
 fn cfg() -> AlarmConfig {

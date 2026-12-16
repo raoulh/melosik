@@ -393,7 +393,7 @@ impl Scheduler {
                     .to_ambiguous_timestamp(date.to_datetime(time))
                     .compatible()
                     .ok()?;
-                let at = SystemTime::try_from(at).ok()?;
+                let at = SystemTime::from(at);
                 if at > after {
                     return Some(at);
                 }

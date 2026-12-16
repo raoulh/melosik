@@ -28,6 +28,11 @@ case $1 in
         echo c1 >"$FAKE_DIR/ps"
         ;;
     exec)
+        if [ -f "$FAKE_DIR/flood" ]; then
+            rm -f "$FAKE_DIR/flood"
+            head -c 3000000 /dev/zero || touch "$FAKE_DIR/cut"
+            exit 0
+        fi
         players=$(sed 's/.*/{"playerid":"&","connected":1}/' "$FAKE_DIR/players" 2>/dev/null |
             paste -s -d ,)
         printf '{"result":{"info total songs":3,"rescan":0,"players_loop":[%s]}}' "$players"
@@ -93,7 +98,10 @@ else
 fi
 rm -f "$FX/no-lms-image"
 
+touch "$FX/flood"
 if bash "$BENCH_SH" "$WT" up >"$FX/up.log" 2>&1; then ok "up"; else fail "up: $(tail -5 "$FX/up.log")"; fi
+[ -f "$FX/cut" ]
+check "an LMS answer is cut on the host side at 1 MiB"
 pid=$(cat "$FX/bench/loop.pid" 2>/dev/null)
 if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then ok "loop running"; else fail "loop not running"; fi
 grep -q -- "--internal --label melosik.task=" "$FX/calls"
@@ -209,6 +217,15 @@ tail -n +"$((n + 1))" "$FX/calls" | grep -q "^network ls -q --filter label=melos
     [ ! -e "$CTL" ] && [ ! -e "$FX/bench/loop.pid" ]
 check "TTL expiry cleans the bench up"
 bash "$BENCH_SH" "$WT" down >/dev/null 2>&1
+
+mkdir -p "$FX/ctx1" "$FX/ctx2" "$FX/ctx3"
+printf 12 >"$FX/ctx1/a" && printf 3 >"$FX/ctx1/b"
+printf 1 >"$FX/ctx2/a" && printf 23 >"$FX/ctx2/b"
+cp -r "$FX/ctx1/." "$FX/ctx3/" && touch -d @1 "$FX/ctx3/a"
+t1=$(bash "$BENCH_SH" "$WT" _tag "$FX/ctx1")
+[[ $t1 =~ ^melosik-bench:[0-9a-f]{12}$ ]] && [ "$t1" != "$(bash "$BENCH_SH" "$WT" _tag "$FX/ctx2")" ] &&
+    [ "$t1" = "$(bash "$BENCH_SH" "$WT" _tag "$FX/ctx3")" ]
+check "the image tag hashes file names and boundaries, not dates"
 
 echo "summary: lms bench control: $failed failed"
 [ $failed -eq 0 ]

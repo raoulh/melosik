@@ -63,8 +63,8 @@ step as its "LMS bench" row.
 
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
   `flac`, `sox` and `pv`, pinned by version from a dated `snapshot.debian.org`, base pinned
-  by digest), generates a three-track
-  FLAC library with non-ASCII tags, starts `lmscommunity/lyrionmusicserver` pinned by digest
+  by digest; tagged with the hash of a canonical archive of the folder), generates a
+  three-track FLAC library with non-ASCII tags, starts `lmscommunity/lyrionmusicserver` pinned by digest
   on an `--internal` network (no way out), waits until the library is scanned, then starts the
   control loop. Names and the `melosik.bench.run` label carry the worktree name and a hash of
   the checkout's `scratch/`, so two clones never share a bench. `down` stops the loop (TERM,

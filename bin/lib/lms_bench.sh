@@ -39,10 +39,14 @@ export LC_ALL=C
 
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 
+# The whole folder is the build context. A canonical archive hashes names, boundaries and
+# subfolders too, so two different contexts never share a tag.
 bench_tag() {
-    local dir=$WT/src/container/bench
-    # The whole folder is the build context: any file in it changes the image.
-    echo "melosik-bench:$(cat "$dir"/* | sha256sum | cut -c1-12)"
+    local dir=${1:-$WT/src/container/bench} sum
+    [ -d "$dir" ] || die "no bench image context: $dir"
+    sum=$(tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C "$dir" . |
+        sha256sum)
+    echo "melosik-bench:${sum:0:12}"
 }
 
 bench_image() {
@@ -69,9 +73,10 @@ cleanup() {
     [ -z "$ids" ] || "$DOCKER" network rm $ids >/dev/null
 }
 
+# curl in the LMS image predates 8.4 and does not bound a chunked answer with --max-filesize.
 rpc() {
     "$DOCKER" exec "$LMS" curl -s -m 3 --max-filesize 1M -H 'Content-Type: application/json' \
-        --data-binary "$1" http://127.0.0.1:9000/jsonrpc.js
+        --data-binary "$1" http://127.0.0.1:9000/jsonrpc.js | head -c 1048576
 }
 
 # Prints "<songs> <scanning> <connected player ids…>" from serverstatus, nothing if LMS is down.
@@ -314,6 +319,7 @@ case ${2:-} in
     down) down ;;
     paths) echo "$NET $CTL" ;;
     loop) ctl_loop ;;
+    _tag) bench_tag "${3:?}" ;;
     _restart-lms) act_restart_lms ;;
     _start-player | _stop-player)
         [[ ${3:-} =~ $MAC_RE ]] || die "bad MAC"

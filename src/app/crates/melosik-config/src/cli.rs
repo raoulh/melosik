@@ -176,6 +176,10 @@ fn apply(cli: &mut Cli, opt: &str, v: String) -> Result<(), ConfigError> {
         "-b" => {
             let (stream, output) = v.split_once(':').unwrap_or((&v, ""));
             s.stream_buffer_kb = optional(opt, stream)?;
+            if let Some(kb) = s.stream_buffer_kb {
+                crate::at_least(kb, crate::MIN_STREAM_BUFFER_KB)
+                    .map_err(|e| ConfigError::option(opt, e))?;
+            }
             s.output_buffer_kb = optional(opt, output)?;
         }
         "-r" => s.rates = Some(rates(opt, &v)?),
@@ -406,9 +410,9 @@ mod tests {
         let s = set(&["-a", ":3", "-b", ":100"]);
         assert_eq!((s.alsa_buffer_ms, s.alsa_periods), (None, Some(3)));
         assert_eq!((s.stream_buffer_kb, s.output_buffer_kb), (None, Some(100)));
-        let s = set(&["-a", "60", "-b", "10"]);
+        let s = set(&["-a", "60", "-b", "64"]);
         assert_eq!((s.alsa_buffer_ms, s.alsa_periods), (Some(60), None));
-        assert_eq!((s.stream_buffer_kb, s.output_buffer_kb), (Some(10), None));
+        assert_eq!((s.stream_buffer_kb, s.output_buffer_kb), (Some(64), None));
     }
 
     #[test]
@@ -493,6 +497,7 @@ mod tests {
         assert!(err(&["-a", "80:2:16:1"]).contains("-a: only <ms>:<periods>"));
         assert!(err(&["-a", "4096:2"]).contains("size in bytes"));
         assert!(err(&["-p", "0"]).ends_with("-p: 0 is outside [1, 99]"));
+        assert!(err(&["-b", "63"]).ends_with("-b: 63 must be at least 64"));
         assert!(err(&["-p", "100"]).ends_with("-p: 100 is outside [1, 99]"));
         assert!(err(&["-m", "zz"]).contains("-m: "));
         assert!(err(&["-s", ":3483"]).ends_with("-s: empty host"));

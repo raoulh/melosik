@@ -249,6 +249,7 @@ fn values_out_of_range_are_refused() {
     let cases = [
         ("[player]\nmac = \"nope\"", "player.mac"),
         ("[audio]\nrealtime_priority = 0", "audio.realtime_priority"),
+        ("[audio]\nstream_buffer_kb = 63", "audio.stream_buffer_kb"),
         ("[alarm]\nvolume = 101", "alarm.volume"),
         ("[alarm]\nsound = \"rel.wav\"", "alarm.sound"),
         ("[backlight]\npath = \"rel\"", "backlight.path"),
@@ -302,8 +303,10 @@ fn values_out_of_range_are_refused() {
         ok("version = 1\n[player]\nmac = \"AB:CD:EF:12:34:56\"\n[audio]\nrealtime_priority = 99\n");
     assert_eq!(c.player.mac.as_deref(), Some("AB:CD:EF:12:34:56"));
     let floors = "version = 1\n[light_sensor]\npath = \"/l\"\npoll_ms = 100\n\
-                  [battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\npoll_s = 1\n";
+                  [battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\npoll_s = 1\n\
+                  [audio]\nstream_buffer_kb = 64\n";
     let c = ok(floors);
+    assert_eq!(c.audio.stream_buffer_kb, 64);
     assert_eq!(c.light_sensor.unwrap().poll_ms, 100);
 }
 
@@ -689,7 +692,7 @@ slimproto_port = 1
 output = "file-out"
 alsa_buffer_ms = 1
 alsa_periods = 1
-stream_buffer_kb = 1
+stream_buffer_kb = 64
 output_buffer_kb = 1
 rates = [1]
 mixer = "file-mixer"
@@ -732,7 +735,7 @@ format = "text"
                 "-a",
                 "2:2",
                 "-b",
-                "2:2",
+                "65:2",
                 "-r",
                 "2,3",
                 "-V",
@@ -779,7 +782,7 @@ format = "text"
                 a.stream_buffer_kb,
                 a.output_buffer_kb
             ),
-            (2, 2, 2, 2)
+            (2, 2, 65, 2)
         );
         assert_eq!(a.rates, Some(vec![2, 3]));
         assert_eq!(

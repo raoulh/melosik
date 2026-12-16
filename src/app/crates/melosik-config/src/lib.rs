@@ -256,6 +256,8 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
     if let Some(p) = raw.audio.realtime_priority {
         in_range(u32::from(p), 1, 99).map_err(|e| err("audio.realtime_priority", e))?;
     }
+    at_least(raw.audio.stream_buffer_kb, MIN_STREAM_BUFFER_KB)
+        .map_err(|e| err("audio.stream_buffer_kb", e))?;
     in_range(u32::from(raw.alarm.volume), 0, 100).map_err(|e| err("alarm.volume", e))?;
     if let Some(sound) = &raw.alarm.sound {
         must_be_absolute(sound).map_err(|e| err("alarm.sound", e))?;
@@ -497,7 +499,11 @@ fn in_range(v: u32, min: u32, max: u32) -> Result<(), String> {
     }
 }
 
-fn at_least(v: u32, min: u32) -> Result<(), String> {
+/// A smaller stream buffer underruns: a full ring must outlast the stream's 100 ms
+/// recheck, and 8 KiB of FLAC hold only about 80 ms. 64 KiB hold over 200 ms at 24/96.
+pub const MIN_STREAM_BUFFER_KB: u32 = 64;
+
+pub(crate) fn at_least(v: u32, min: u32) -> Result<(), String> {
     if v >= min {
         Ok(())
     } else {

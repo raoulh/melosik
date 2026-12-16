@@ -9,6 +9,13 @@ use melosik_linux::keyboard::WindowInput;
 
 use super::*;
 
+/// Waits for sources that must end on their own, so that one that never ends fails the test.
+async fn bounded<F: Future>(run: F) -> F::Output {
+    tokio::time::timeout(Duration::from_secs(5), run)
+        .await
+        .expect("still running after 5 s")
+}
+
 const DESKTOP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/desktop.toml");
 
 fn env() -> Env {
@@ -191,7 +198,7 @@ code = "KEY_ENTER"
                 "rtc"
             ]
         );
-        serve(hw).await;
+        bounded(serve(hw)).await;
     }
 
     #[tokio::test]
@@ -258,9 +265,9 @@ code = "KEY_NOT_A_KEY"
         drop(sink);
         let events = Arc::new(Mutex::new(Vec::new()));
         let seen = events.clone();
-        watch(std::mem::take(&mut hw.inputs), move |e| {
+        bounded(watch(std::mem::take(&mut hw.inputs), move |e| {
             seen.lock().unwrap().push(e)
-        })
+        }))
         .await;
         assert_eq!(
             *events.lock().unwrap(),
@@ -437,7 +444,10 @@ mod running {
         });
         drop(sink);
         let mut events = Vec::new();
-        watch(vec![Box::new(Lost), Box::new(input)], |e| events.push(e)).await;
+        bounded(watch(vec![Box::new(Lost), Box::new(input)], |e| {
+            events.push(e)
+        }))
+        .await;
         assert_eq!(
             events,
             [HalEvent::Button {

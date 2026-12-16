@@ -113,11 +113,12 @@ cat >"$FX/docs/tasks/FX.mut.json" <<'EOF'
 {"task": "FX", "repo": "melosik", "mutants": [
   {"id": "M01", "file": "src/app/src/lib.rs", "old": "x * 2", "new": "x + 2", "why": "killed", "expect": ["doubles"]},
   {"id": "M02", "file": "src/app/src/lib.rs", "old": "x * 2", "new": "2 * x", "why": "equivalent", "expect": ["doubles"]},
-  {"id": "M03", "file": "src/app/src/lib.rs", "old": "x * 3", "new": "x", "why": "absent", "expect": ["doubles"]}
+  {"id": "M03", "file": "src/app/src/lib.rs", "old": "x * 3", "new": "x", "why": "absent", "expect": ["doubles"]},
+  {"id": "M04", "file": "src/app/src/lib.rs", "old": "x * 2", "new": "loop { std::thread::park() }", "why": "hangs", "expect": ["doubles"]}
 ]}
 EOF
-expect 1 '1/3 killed, 1 survived, 1 in error' "verify: mut.json runner" \
-    python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")"
+expect 1 '2/4 killed \(1 by timeout\), 1 survived, 1 in error' "verify: mut.json runner" \
+    env SQ_MUT_TIMEOUT=5 python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")"
 
 # cargo-mutants on the diff: a fresh repo whose branch adds a tested and an untested function
 # to main; only the changed lines are mutated, the untested ones survive (rc 2).

@@ -257,8 +257,11 @@ fn not_found(message: String) -> io::Error {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::RecvTimeoutError;
+
     use futures_util::StreamExt;
     use tokio::sync::mpsc;
+    use tokio::time::timeout;
 
     use super::*;
 
@@ -291,6 +294,34 @@ mod tests {
         }
     }
 
+    /// Runs a test on paused time, bounded in real time: a stream that spins on a past
+    /// deadline wakes itself forever, so the paused clock never moves and no tokio timeout fires.
+    fn paused<F: Future<Output = ()>>(test: impl FnOnce() -> F + Send + 'static) {
+        let (done, finished) = std::sync::mpsc::channel();
+        let run = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .start_paused(true)
+                .build()
+                .unwrap()
+                .block_on(test());
+            let _ = done.send(());
+        });
+        if let Err(RecvTimeoutError::Timeout) = finished.recv_timeout(Duration::from_secs(10)) {
+            panic!("still running after 10 s: the stream spins");
+        }
+        if let Err(failure) = run.join() {
+            std::panic::resume_unwind(failure);
+        }
+    }
+
+    /// Next item of a stream that must come at once.
+    async fn next(events: &mut EventStream) -> Option<io::Result<HalEvent>> {
+        timeout(Duration::from_secs(1), events.next())
+            .await
+            .expect("the stream yields nothing")
+    }
+
     /// Collects what the stream yields within the given time, without real waits.
     async fn within(events: &mut EventStream, ms: u64) -> Vec<HalEvent> {
         let mut out = Vec::new();
@@ -301,69 +332,75 @@ mod tests {
         out
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_bounce_never_gives_two_presses() {
-        let (tx, src) = fake();
-        let mut events = Box::new(GpioButton::new(
-            src,
-            ButtonId::Snooze,
-            false,
-            Duration::from_millis(20),
-        ))
-        .events();
-        for i in 0..10 {
-            level(&tx, 0, i % 2 == 0);
-            assert_eq!(within(&mut events, 3).await, vec![], "bouncing on press");
-        }
-        level(&tx, 0, true);
-        assert_eq!(within(&mut events, 30).await, vec![press(true)]);
-        for i in 0..11 {
-            level(&tx, 0, i % 2 == 1);
-            assert_eq!(within(&mut events, 1).await, vec![], "bouncing on release");
-        }
-        assert_eq!(within(&mut events, 30).await, vec![press(false)]);
+    #[test]
+    fn a_bounce_never_gives_two_presses() {
+        paused(|| async {
+            let (tx, src) = fake();
+            let mut events = Box::new(GpioButton::new(
+                src,
+                ButtonId::Snooze,
+                false,
+                Duration::from_millis(20),
+            ))
+            .events();
+            for i in 0..10 {
+                level(&tx, 0, i % 2 == 0);
+                assert_eq!(within(&mut events, 3).await, vec![], "bouncing on press");
+            }
+            level(&tx, 0, true);
+            assert_eq!(within(&mut events, 30).await, vec![press(true)]);
+            for i in 0..11 {
+                level(&tx, 0, i % 2 == 1);
+                assert_eq!(within(&mut events, 1).await, vec![], "bouncing on release");
+            }
+            assert_eq!(within(&mut events, 30).await, vec![press(false)]);
+        })
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_long_press_gives_one_press_and_one_release() {
-        let (tx, src) = fake();
-        let mut events = Box::new(GpioButton::new(
-            src,
-            ButtonId::Snooze,
-            false,
-            Duration::from_millis(20),
-        ))
-        .events();
-        level(&tx, 0, true);
-        assert_eq!(within(&mut events, 3000).await, vec![press(true)]);
-        level(&tx, 0, false);
-        assert_eq!(within(&mut events, 19).await, vec![]);
-        assert_eq!(within(&mut events, 2).await, vec![press(false)]);
+    #[test]
+    fn a_long_press_gives_one_press_and_one_release() {
+        paused(|| async {
+            let (tx, src) = fake();
+            let mut events = Box::new(GpioButton::new(
+                src,
+                ButtonId::Snooze,
+                false,
+                Duration::from_millis(20),
+            ))
+            .events();
+            level(&tx, 0, true);
+            assert_eq!(within(&mut events, 3000).await, vec![press(true)]);
+            level(&tx, 0, false);
+            assert_eq!(within(&mut events, 19).await, vec![]);
+            assert_eq!(within(&mut events, 2).await, vec![press(false)]);
+        })
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn edges_read_late_are_debounced_at_their_kernel_time() {
-        let (tx, src) = fake();
-        let mut events = Box::new(GpioButton::new(
-            src,
-            ButtonId::Snooze,
-            false,
-            Duration::from_millis(20),
-        ))
-        .events();
-        let t0 = Instant::now();
-        let edge = |active, ms| Edge {
-            offset: 0,
-            active,
-            at: t0 + Duration::from_millis(ms),
-        };
-        assert_eq!(within(&mut events, 200).await, vec![]);
-        tx.send(edge(true, 0)).unwrap();
-        tx.send(edge(false, 100)).unwrap();
-        assert_eq!(
-            within(&mut events, 1).await,
-            vec![press(true), press(false)]
-        );
+    #[test]
+    fn edges_read_late_are_debounced_at_their_kernel_time() {
+        paused(|| async {
+            let (tx, src) = fake();
+            let mut events = Box::new(GpioButton::new(
+                src,
+                ButtonId::Snooze,
+                false,
+                Duration::from_millis(20),
+            ))
+            .events();
+            let t0 = Instant::now();
+            let edge = |active, ms| Edge {
+                offset: 0,
+                active,
+                at: t0 + Duration::from_millis(ms),
+            };
+            assert_eq!(within(&mut events, 200).await, vec![]);
+            tx.send(edge(true, 0)).unwrap();
+            tx.send(edge(false, 100)).unwrap();
+            assert_eq!(
+                within(&mut events, 1).await,
+                vec![press(true), press(false)]
+            );
+        })
     }
 
     #[test]
@@ -385,99 +422,109 @@ mod tests {
         assert!(kernel_time(u64::MAX) >= before);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_glitch_shorter_than_the_period_is_ignored() {
-        let (tx, src) = fake();
-        let mut events = Box::new(GpioButton::new(
-            src,
-            ButtonId::Snooze,
-            true,
-            Duration::from_millis(20),
-        ))
-        .events();
-        level(&tx, 0, false);
-        assert_eq!(within(&mut events, 19).await, vec![]);
-        level(&tx, 0, true);
-        assert_eq!(within(&mut events, 100).await, vec![]);
+    #[test]
+    fn a_glitch_shorter_than_the_period_is_ignored() {
+        paused(|| async {
+            let (tx, src) = fake();
+            let mut events = Box::new(GpioButton::new(
+                src,
+                ButtonId::Snooze,
+                true,
+                Duration::from_millis(20),
+            ))
+            .events();
+            level(&tx, 0, false);
+            assert_eq!(within(&mut events, 19).await, vec![]);
+            level(&tx, 0, true);
+            assert_eq!(within(&mut events, 100).await, vec![]);
+        })
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_lost_line_ends_the_stream_after_one_error() {
-        let (tx, src) = fake();
-        let mut events = Box::new(GpioButton::new(
-            src,
-            ButtonId::Snooze,
-            false,
-            Duration::from_millis(20),
-        ))
-        .events();
-        level(&tx, 0, true);
-        drop(tx);
-        assert_eq!(
-            events.next().await.unwrap().unwrap_err().kind(),
-            io::ErrorKind::BrokenPipe
-        );
-        assert!(events.next().await.is_none());
-        let (tx, src) = fake();
-        let mut knob = Box::new(GpioKnob::new(src, 1, (false, false), 4)).events();
-        drop(tx);
-        assert!(knob.next().await.unwrap().is_err());
-        assert!(knob.next().await.is_none());
+    #[test]
+    fn a_lost_line_ends_the_stream_after_one_error() {
+        paused(|| async {
+            let (tx, src) = fake();
+            let mut events = Box::new(GpioButton::new(
+                src,
+                ButtonId::Snooze,
+                false,
+                Duration::from_millis(20),
+            ))
+            .events();
+            level(&tx, 0, true);
+            drop(tx);
+            assert_eq!(
+                next(&mut events).await.unwrap().unwrap_err().kind(),
+                io::ErrorKind::BrokenPipe
+            );
+            assert!(next(&mut events).await.is_none());
+            let (tx, src) = fake();
+            let mut knob = Box::new(GpioKnob::new(src, 1, (false, false), 4)).events();
+            drop(tx);
+            assert!(next(&mut knob).await.unwrap().is_err());
+            assert!(next(&mut knob).await.is_none());
+        })
     }
 
     /// Gray code sequence of one detent from rest that counts up: B changes first.
     const CW: [(u32, bool); 4] = [(2, true), (1, true), (2, false), (1, false)];
 
-    #[tokio::test(start_paused = true)]
-    async fn one_detent_gives_exactly_one_step() {
-        let (tx, src) = fake();
-        let mut events = Box::new(GpioKnob::new(src, 1, (false, false), 4)).events();
-        for (offset, active) in CW {
-            level(&tx, offset, active);
-        }
-        assert_eq!(
-            within(&mut events, 1).await,
-            vec![HalEvent::Knob { delta: 1 }]
-        );
-        for (offset, active) in CW.iter().rev() {
-            level(&tx, *offset, !active);
-        }
-        assert_eq!(
-            within(&mut events, 1).await,
-            vec![HalEvent::Knob { delta: -1 }]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn contact_bounce_on_the_knob_adds_no_step() {
-        let (tx, src) = fake();
-        let mut events = Box::new(GpioKnob::new(src, 1, (false, false), 4)).events();
-        for (offset, active) in CW {
-            for _ in 0..3 {
-                level(&tx, offset, active);
-                level(&tx, offset, !active);
-            }
-            level(&tx, offset, active);
-        }
-        assert_eq!(
-            within(&mut events, 1).await,
-            vec![HalEvent::Knob { delta: 1 }]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_fast_turn_gives_one_step_per_detent() {
-        let (tx, src) = fake();
-        let mut events = Box::new(GpioKnob::new(src, 1, (false, false), 4)).events();
-        for _ in 0..5 {
+    #[test]
+    fn one_detent_gives_exactly_one_step() {
+        paused(|| async {
+            let (tx, src) = fake();
+            let mut events = Box::new(GpioKnob::new(src, 1, (false, false), 4)).events();
             for (offset, active) in CW {
                 level(&tx, offset, active);
             }
-        }
-        assert_eq!(
-            within(&mut events, 1).await,
-            vec![HalEvent::Knob { delta: 1 }; 5]
-        );
+            assert_eq!(
+                within(&mut events, 1).await,
+                vec![HalEvent::Knob { delta: 1 }]
+            );
+            for (offset, active) in CW.iter().rev() {
+                level(&tx, *offset, !active);
+            }
+            assert_eq!(
+                within(&mut events, 1).await,
+                vec![HalEvent::Knob { delta: -1 }]
+            );
+        })
+    }
+
+    #[test]
+    fn contact_bounce_on_the_knob_adds_no_step() {
+        paused(|| async {
+            let (tx, src) = fake();
+            let mut events = Box::new(GpioKnob::new(src, 1, (false, false), 4)).events();
+            for (offset, active) in CW {
+                for _ in 0..3 {
+                    level(&tx, offset, active);
+                    level(&tx, offset, !active);
+                }
+                level(&tx, offset, active);
+            }
+            assert_eq!(
+                within(&mut events, 1).await,
+                vec![HalEvent::Knob { delta: 1 }]
+            );
+        })
+    }
+
+    #[test]
+    fn a_fast_turn_gives_one_step_per_detent() {
+        paused(|| async {
+            let (tx, src) = fake();
+            let mut events = Box::new(GpioKnob::new(src, 1, (false, false), 4)).events();
+            for _ in 0..5 {
+                for (offset, active) in CW {
+                    level(&tx, offset, active);
+                }
+            }
+            assert_eq!(
+                within(&mut events, 1).await,
+                vec![HalEvent::Knob { delta: 1 }; 5]
+            );
+        })
     }
 
     #[test]

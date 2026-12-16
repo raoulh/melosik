@@ -41,7 +41,7 @@ Binaries: `scratch/cache/target/<worktree>/<triple>/release/melosik`.
 | `rust_licenses` | `cargo deny check licenses bans sources` with `src/app/deny.toml`: licenses compatible with GPL-3.0-or-later, crates.io only, no wildcard version |
 | `rust_deps` | `bin/lib/check_deps.py` on `cargo metadata --no-deps`: workspace edges inside the allowed graph, tokio as a normal dependency only in net, linux and the binary, Slint only in ui, the binary and `tools/`, testkit as a dev-dependency only, the `fake` feature of melosik-hal enabled by every testkit and `tools/` edge and by no normal or build edge of a product crate; its own tests (`bin/lib/test_check_deps.py`, one rejected case per rule) run first |
 | `app_config` | the host release binary (same build as `bin/build --target host`), run in the container: `--check-config` on `src/system/melosik/enclosure-a.toml` and `src/app/config/desktop.toml`; the `--print-default-config` output is one of the toml blocks of `docs/software/config.md`, verbatim; `--check-config` on each other block of that doc (`bin/lib/config_blocks.py`). Red, never skipped, when a file, the defaults block or the examples are missing. The crates' own tests read nothing outside `src/app` |
-| `bin_contract` | exit codes of `bin/build`, `bin/test` and the mut.json runner on a small crate in `scratch/tmp/bin-contract-<worktree>/`: bad option, clean crate, syntax error, armv7 glibc above the limit, lint warning, coverage under the threshold, exclusion without reason, killed, surviving and missing mutants of mut.json, cargo-mutants `--in-diff` on a fixture repo with a surviving mutant |
+| `bin_contract` | exit codes of `bin/build`, `bin/test` and the mut.json runner on a small crate in `scratch/tmp/bin-contract-<worktree>/`: bad option, clean crate, syntax error, armv7 glibc above the limit, lint warning, coverage under the threshold, exclusion without reason, killed, surviving, missing and hanging (timeout) mutants of mut.json, cargo-mutants `--in-diff` on a fixture repo with a surviving mutant |
 
 Coverage exclusions: `src/app/coverage-exclude.txt`, one regex per line on the source path,
 each right under a comment that gives its reason. The same files are excluded from cargo-mutants in
@@ -57,7 +57,10 @@ not. Duplicate crate versions are reported as warnings (`multiple-versions = "wa
   name `.wt/<ID>-melosik`: each mutant is applied to a mirror of `src/app` in
   `scratch/tmp/mutants-<worktree>/`, never to the worktree, then its `expect` tests run.
   Killed if one of them fails; a survivor, a missing `old` or a mutant that does not compile
-  turns verify red.
+  turns verify red. The build is not bounded; the tests then run under `timeout` inside the
+  container: 180 s per mutant (`SQ_MUT_TIMEOUT`), 900 s for the run without a mutant. A mutant
+  past its bound is reported `killed (timeout)` and counted as killed, as cargo-mutants does;
+  the run without a mutant past its bound is an error.
 - cargo-mutants on the lines of `src/app` changed since the merge base with `SQ_BASE`
   (default `main`) (`--in-diff`), four workers.
   Its survivors are listed in summary.md and judged by the review (`docs/rules/review.md`);

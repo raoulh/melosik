@@ -47,6 +47,8 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(5);
 /// A save that takes longer is reported; the next one still waits for it, so that two writes
 /// never race on the file.
 pub const SAVE_TIMEOUT: Duration = Duration::from_secs(5);
+/// A save still running after this is reported as an error: no alarm change is saved behind it.
+pub const SAVE_STUCK: Duration = Duration::from_secs(50);
 /// Snooze and Stop told to the server give up after this; the local stop never waits for it.
 const TELL_TIMEOUT: Duration = Duration::from_secs(3);
 /// From silence to the alarm volume.
@@ -105,20 +107,27 @@ pub fn spawn(
     }
     let (missing, zone_missing) = watch::channel(tz.is_none());
     tasks.spawn(zones(system_zone, tz.clone(), inputs.clone(), missing));
+    let path = config.paths.data_dir.join(FILE);
+    let (saves, wanted) = watch::channel(None);
+    tasks.spawn(writer(
+        wanted,
+        path.clone(),
+        Arc::new(|path, saved| Box::pin(save_file(path, saved))),
+    ));
     let setup = Setup {
-        path: config.paths.data_dir.join(FILE),
+        path,
         sound: config.alarm.sound.clone(),
         cfg: alarm_config(&config.alarm),
         rtc,
         wake: config.rtc.as_ref().is_some_and(|r| r.wake),
         tz: tz.unwrap_or(TimeZone::UTC),
-        save: Arc::new(|path, saved| Box::pin(save_file(path, saved))),
+        saves,
         tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port, mac, snooze))),
         start_timeout: START_TIMEOUT,
     };
     let beat = beats.clone();
     tasks.spawn(async move {
-        let alarm = Alarm::start(setup, link.engine, ringing).await;
+        let alarm = beating(&beat, Alarm::start(setup, link.engine, ringing)).await;
         alarm
             .run(received, link.server, link.status, beat, SystemTime::now)
             .await;
@@ -393,11 +402,35 @@ pub async fn writer(mut wanted: watch::Receiver<Option<Saved>>, path: PathBuf, s
                     "alarm: saving {} takes over {SAVE_TIMEOUT:?}",
                     path.display()
                 );
-                write.await
+                match tokio::time::timeout(SAVE_STUCK - SAVE_TIMEOUT, &mut write).await {
+                    Ok(written) => written,
+                    Err(_) => {
+                        tracing::error!(
+                            "alarm: saving {} is stuck; alarm changes are not saved",
+                            path.display()
+                        );
+                        write.await
+                    }
+                }
             }
         };
         if let Err(e) = written {
             tracing::error!("alarm: cannot save {}: {e}", path.display());
+        }
+    }
+}
+
+/// Beats while `start` runs: the start-up reads are bounded, but together they may outlast
+/// the smallest watchdog period.
+pub async fn beating<T>(beats: &AtomicU64, start: impl Future<Output = T>) -> T {
+    let mut start = std::pin::pin!(start);
+    let mut ticks = tokio::time::interval(TICK);
+    loop {
+        tokio::select! {
+            done = &mut start => return done,
+            _ = ticks.tick() => {
+                beats.fetch_add(1, Relaxed);
+            }
         }
     }
 }
@@ -429,7 +462,8 @@ pub struct Setup {
     /// The config asks to arm the RTC.
     pub wake: bool,
     pub tz: TimeZone,
-    pub save: Saver,
+    /// To the [`writer`].
+    pub saves: watch::Sender<Option<Saved>>,
     pub tell: Teller,
     /// See [`START_TIMEOUT`].
     pub start_timeout: Duration,
@@ -472,8 +506,6 @@ impl Alarm {
         })
         .await
         .unwrap_or_else(built_in_sound);
-        let (saves, wanted) = watch::channel(None);
-        tokio::spawn(writer(wanted, setup.path, setup.save));
         let rtc = match setup.rtc {
             None => {
                 tracing::warn!("alarm: no rtc, alarms ring only while the app runs");
@@ -500,7 +532,7 @@ impl Alarm {
             sound,
             rtc,
             ringing,
-            saves,
+            saves: setup.saves,
             writable,
             tell: setup.tell,
             server: None,
@@ -519,6 +551,7 @@ impl Alarm {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut playing = false;
+        let mut stops = status.server_stops.load(Relaxed);
         let mut server_open = true;
         loop {
             tokio::select! {
@@ -527,6 +560,13 @@ impl Alarm {
                     let now = clock();
                     if let Some(cmd) = self.unsent.take() {
                         self.send(cmd);
+                    }
+                    // Before the stream state: the stop must be seen while the stream still
+                    // counts as playing.
+                    let now_stops = status.server_stops.load(Relaxed);
+                    if now_stops != stops {
+                        stops = now_stops;
+                        self.feed(AlarmInput::ServerStop, now).await;
                     }
                     let now_playing = status.stream_audible.load(Relaxed);
                     if now_playing != playing {

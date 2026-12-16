@@ -22,6 +22,9 @@ pub struct EngineStatus {
     pub stream_playing: AtomicBool,
     /// `stream_playing`, at a volume above zero.
     pub stream_audible: AtomicBool,
+    /// Stops and pauses the server commanded while its stream played. A stream that ends or
+    /// starves first is not counted: LMS also sends a stop after the last track.
+    pub server_stops: AtomicU32,
     /// Bumped on every engine loop: the watchdog checks that it moves.
     pub beats: AtomicU64,
 }

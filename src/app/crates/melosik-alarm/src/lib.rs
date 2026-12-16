@@ -94,6 +94,9 @@ pub enum AlarmInput {
     Player {
         playing: bool,
     },
+    /// The server stopped or paused a stream that was playing: someone answered there. A
+    /// stream that ends or starves is not this.
+    ServerStop,
     /// Whether the server answers: without it, nothing will play and the local sound starts
     /// at once.
     Server {
@@ -132,8 +135,8 @@ struct Ring {
     started: SystemTime,
     /// Last time the server stream was seen playing during this ring.
     heard: Option<SystemTime>,
-    /// The stream heard started with this ring, so it is the server's alarm: when it stops,
-    /// it was answered on the server.
+    /// The stream heard started with this ring, so it is the server's alarm: a stop the server
+    /// commands while it plays answers the ring.
     server_alarm: bool,
     local: bool,
 }
@@ -224,6 +227,11 @@ impl Scheduler {
                     self.stream_since = Some(now);
                 }
                 self.playing = playing;
+            }
+            AlarmInput::ServerStop => {
+                if self.playing && self.ring.as_ref().is_some_and(|r| r.server_alarm) {
+                    self.end_ring(&mut out);
+                }
             }
             AlarmInput::Server { connected } => self.connected = connected,
             AlarmInput::Synced(alarms) => self.sync(alarms, &mut out),
@@ -356,9 +364,8 @@ impl Scheduler {
         self.start_ring(id, volume, now, out);
     }
 
-    /// The server rings its own alarm; the local sound covers only while the stream is
-    /// silent, gives way as soon as the server plays, and stays off once the server's alarm
-    /// was stopped there (docs/software/alarm.md).
+    /// The server rings its own alarm; the local sound covers while the stream is silent, for
+    /// whatever reason, and gives way as soon as the server plays (docs/software/alarm.md).
     fn cover(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
         let Some(r) = self.ring.as_mut() else { return };
         if now.duration_since(r.started).unwrap_or_default() >= self.cfg.ring_max {
@@ -379,9 +386,6 @@ impl Scheduler {
                 out.push(AlarmAction::StopLocal);
             }
             return;
-        }
-        if r.server_alarm && self.connected {
-            return self.end_ring(out);
         }
         let quiet_since = r.heard.unwrap_or(r.started).max(r.started);
         let quiet = now.duration_since(quiet_since).unwrap_or_default();

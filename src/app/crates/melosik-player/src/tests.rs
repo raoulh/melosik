@@ -497,6 +497,39 @@ fn memory_stays_bounded_by_the_output_buffer() {
 }
 
 #[test]
+fn only_a_stop_or_pause_of_a_playing_stream_counts_as_a_server_stop() {
+    let stops = |r: &Rig| EngineStatus::get(&r.status.server_stops);
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let _p = r.stream(start(raw_le(), true), &long(4), true);
+    r.until(&PlayerEvent::TrackStarted);
+    r.cmd(PlayerCommand::Flush);
+    assert_eq!(stops(&r), 0, "a flush comes before the next track");
+    let _p = r.stream(start(raw_le(), true), &long(4), true);
+    r.until(&PlayerEvent::TrackStarted);
+    r.cmd(PlayerCommand::Pause);
+    assert_eq!(stops(&r), 1);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Stop);
+    assert_eq!(stops(&r), 2);
+
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let _p = r.stream(start(raw_le(), true), &RAW[..RAW.len() / 2], true);
+    r.until(&PlayerEvent::StreamStarved);
+    r.cmd(PlayerCommand::Stop);
+    assert_eq!(stops(&r), 0, "a starved stream was already silent");
+
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.stream(start(raw_le(), true), RAW, false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    r.cmd(PlayerCommand::Stop);
+    assert_eq!(
+        stops(&r),
+        0,
+        "LMS stops the player after the last track too"
+    );
+}
+
+#[test]
 fn stop_and_flush_free_the_buffer_and_close_the_stream() {
     for (cmd, closes) in [(PlayerCommand::Stop, 1), (PlayerCommand::Flush, 0)] {
         let mut r = rig(EngineConfig::default(), MemoryOutput::new());

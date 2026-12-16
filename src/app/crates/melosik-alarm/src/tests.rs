@@ -281,8 +281,9 @@ fn server_alarm_stopped_on_the_server_ends_the_ring_without_the_local_sound() {
     let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
     s.on_input(Tick, due);
     s.on_input(Player { playing: true }, due + Duration::from_secs(2));
-    let out = s.on_input(Player { playing: false }, due + 5 * MIN);
+    let out = s.on_input(ServerStop, due + 5 * MIN);
     assert_eq!(out, vec![Ringing(false)]);
+    s.on_input(Player { playing: false }, due + 5 * MIN);
     let out = run(
         &mut s,
         due + 5 * MIN,
@@ -298,8 +299,72 @@ fn server_alarm_started_just_before_ours_still_counts_as_the_server_alarm() {
     let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
     s.on_input(Player { playing: true }, due - DELAY);
     s.on_input(Tick, due);
-    let out = s.on_input(Player { playing: false }, due + MIN);
+    let out = s.on_input(ServerStop, due + MIN);
     assert_eq!(out, vec![Ringing(false)]);
+}
+
+#[test]
+fn server_alarm_that_goes_silent_gets_the_local_sound_until_it_comes_back() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(Tick, due);
+    s.on_input(Player { playing: true }, due + Duration::from_secs(2));
+    let silent = due + 5 * MIN;
+    assert_eq!(s.on_input(Player { playing: false }, silent), vec![]);
+    assert!(!plays(&run(
+        &mut s,
+        silent,
+        silent + DELAY - Duration::from_secs(1),
+        Duration::from_secs(1),
+    )));
+    assert_eq!(
+        s.on_input(Tick, silent + DELAY),
+        vec![PlayLocal { volume: 70 }]
+    );
+    let back = silent + 2 * MIN;
+    assert_eq!(s.on_input(Player { playing: true }, back), vec![StopLocal]);
+    assert!(s.is_ringing());
+}
+
+#[test]
+fn server_stop_of_a_silent_stream_is_not_an_answer() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(Tick, due);
+    s.on_input(Player { playing: true }, due + Duration::from_secs(2));
+    let silent = due + 5 * MIN;
+    s.on_input(Player { playing: false }, silent);
+    assert_eq!(
+        s.on_input(ServerStop, silent + Duration::from_secs(1)),
+        vec![]
+    );
+    assert_eq!(
+        s.on_input(Tick, silent + DELAY),
+        vec![PlayLocal { volume: 70 }]
+    );
+}
+
+#[test]
+fn server_stop_of_a_radio_playing_before_the_ring_is_not_an_answer() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(
+        Player { playing: true },
+        due - DELAY - Duration::from_secs(1),
+    );
+    s.on_input(Tick, due);
+    assert_eq!(s.on_input(ServerStop, due + MIN), vec![]);
+    assert!(s.is_ringing());
+}
+
+#[test]
+fn server_stop_without_a_ring_changes_nothing() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(Player { playing: true }, due - 2 * MIN);
+    assert_eq!(s.on_input(ServerStop, due - MIN), vec![]);
+    s.on_input(Player { playing: false }, due - MIN);
+    assert_eq!(rings(&s.on_input(Tick, due)), 1);
 }
 
 #[test]

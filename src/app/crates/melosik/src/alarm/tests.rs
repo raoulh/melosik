@@ -88,7 +88,13 @@ impl Rig {
 }
 
 async fn rig(file: Option<&str>, rtc: Option<(FakeRtc, bool)>, queue: usize) -> Rig {
-    rig_with(file, rtc, queue, |_| {}).await
+    rig_with(
+        file,
+        rtc,
+        queue,
+        Arc::new(|path, saved| Box::pin(save_file(path, saved))),
+    )
+    .await
 }
 
 /// `file`: written as the alarm file before the start. `rtc`: `(fake, rtc.wake)`. The server is
@@ -97,7 +103,7 @@ async fn rig_with(
     file: Option<&str>,
     rtc: Option<(FakeRtc, bool)>,
     queue: usize,
-    tweak: impl FnOnce(&mut Setup),
+    save: Saver,
 ) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("data").join(FILE);
@@ -115,21 +121,22 @@ async fn rig_with(
         .map_or_else(FakeRtc::default, |(r, _)| r.clone());
     let tells = Arc::new(Mutex::new(Vec::new()));
     let told = tells.clone();
-    let mut setup = Setup {
+    let (saves, wanted) = watch::channel(None);
+    tokio::spawn(writer(wanted, path.clone(), save));
+    let setup = Setup {
         path,
         sound: None,
         cfg: cfg(),
         wake: rtc.as_ref().is_some_and(|(_, w)| *w),
         rtc: rtc.map(|(r, _)| Box::new(r) as Box<dyn Rtc>),
         tz: TimeZone::UTC,
-        save: Arc::new(|path, saved| Box::pin(save_file(path, saved))),
+        saves,
         tell: Arc::new(move |ip, snooze| {
             told.lock().unwrap().push((ip, snooze));
             Box::pin(std::future::pending())
         }),
         start_timeout: START_TIMEOUT,
     };
-    tweak(&mut setup);
     let start = tokio::time::Instant::now();
     let st = status.clone();
     let beats = Arc::new(AtomicU64::new(0));
@@ -700,9 +707,12 @@ async fn the_latest_command_wins_over_one_the_full_queue_refused() {
 
 #[tokio::test(start_paused = true)]
 async fn a_save_that_never_returns_holds_neither_the_sound_nor_the_buttons() {
-    let r = rig_with(Some(&toml_of(&saved(vec![seven(None)]))), None, 8, |s| {
-        s.save = Arc::new(|_, _| Box::pin(std::future::pending()))
-    })
+    let r = rig_with(
+        Some(&toml_of(&saved(vec![seven(None)]))),
+        None,
+        8,
+        Arc::new(|_, _| Box::pin(std::future::pending())),
+    )
     .await;
     r.until("ringing", |r| *r.ringing.borrow()).await;
     assert!(is_play(&r.commands()[0]));
@@ -847,33 +857,82 @@ async fn stuck_sound_file_gives_the_built_in_sound_and_keeps_the_saved_alarms() 
     let path = dir.path().join(FILE);
     std::fs::write(&path, toml_of(&saved(vec![seven(None)]))).unwrap();
     // Opening a FIFO for reading blocks until a writer comes: a disk that never answers.
-    let fifo = dir.path().join("sound.wav");
+    let fifo = fifo(&dir, "sound.wav");
+    let (setup, _wanted) = stuck_setup(path, Some(fifo.clone()));
+    let (engine, queue) = sync_channel(4);
+    let (ringing, _rung) = watch::channel(false);
+    let mut alarm =
+        tokio::time::timeout(Duration::from_secs(5), Alarm::start(setup, engine, ringing))
+            .await
+            .expect("the start does not wait for the sound");
+    assert_eq!(alarm.scheduler.alarms(), [seven(None)]);
+    assert!(alarm.writable);
+    alarm.feed(AlarmInput::Boot, base()).await;
+    alarm.feed(AlarmInput::Tick, base() + TICK * 10).await;
+    let Ok(EngineCommand::Player(PlayerCommand::PlayLocal(sound))) = queue.try_recv() else {
+        panic!("the known alarm rings locally");
+    };
+    assert_eq!(sound.samples, built_in_sound().samples);
+    // Lets the blocked read end, or the runtime would wait for it.
+    drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
+}
+
+fn fifo(dir: &TempDir, name: &str) -> PathBuf {
+    let path = dir.path().join(name);
     let made = std::process::Command::new("mkfifo")
-        .arg(&fifo)
+        .arg(&path)
         .status()
         .unwrap();
     assert!(made.success());
-    let (engine, _queue) = sync_channel(1);
-    let (ringing, _rung) = watch::channel(false);
+    path
+}
+
+fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver<Option<Saved>>) {
+    let (saves, wanted) = watch::channel(None);
     let setup = Setup {
         path,
-        sound: Some(fifo.clone()),
+        sound,
         cfg: cfg(),
         rtc: None,
         wake: false,
         tz: TimeZone::UTC,
-        save: Arc::new(|_, _| Box::pin(async { Ok(()) })),
+        saves,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
         start_timeout: Duration::from_millis(200),
     };
-    let alarm = tokio::time::timeout(Duration::from_secs(5), Alarm::start(setup, engine, ringing))
-        .await
-        .expect("the start does not wait for the sound");
-    assert_eq!(alarm.sound.samples, built_in_sound().samples);
+    (setup, wanted)
+}
+
+#[tokio::test]
+async fn stuck_alarm_file_gives_the_defaults_and_is_never_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fifo(&dir, FILE);
+    let (setup, wanted) = stuck_setup(path.clone(), None);
+    let (engine, _queue) = sync_channel(4);
+    let (ringing, _rung) = watch::channel(false);
+    let mut alarm =
+        tokio::time::timeout(Duration::from_secs(5), Alarm::start(setup, engine, ringing))
+            .await
+            .expect("the start does not wait for the alarm file");
+    assert_eq!(alarm.scheduler.alarms(), []);
+    alarm.feed(AlarmInput::Boot, base()).await;
+    alarm
+        .feed(AlarmInput::Synced(vec![seven(None)]), base())
+        .await;
     assert_eq!(alarm.scheduler.alarms(), [seven(None)]);
-    assert!(alarm.writable);
-    // Lets the blocked read end, or the runtime would wait for it.
-    drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
+    assert!(!wanted.has_changed().unwrap(), "nothing goes to the writer");
+    // A newer version ends the read at its first open; an empty write would leave it blocked
+    // in a second one, and the runtime waits for it at shutdown.
+    std::fs::write(&path, format!("version = {}\n", u32::MAX)).unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn start_up_beats_while_its_reads_hang() {
+    let beats = AtomicU64::new(0);
+    let hung = beating(&beats, std::future::pending::<()>());
+    assert!(tokio::time::timeout(TICK * 10, hung).await.is_err());
+    assert!(beats.load(Relaxed) >= 10, "{}", beats.load(Relaxed));
+    assert_eq!(beating(&beats, async { 7 }).await, 7);
 }
 
 #[tokio::test(start_paused = true)]
@@ -884,10 +943,35 @@ async fn server_alarm_answered_on_the_server_rings_nothing_locally() {
     r.status.stream_playing.store(true, Relaxed);
     r.status.stream_audible.store(true, Relaxed);
     tokio::time::advance(TICK * 3).await;
+    r.status.server_stops.fetch_add(1, Relaxed);
     r.status.stream_playing.store(false, Relaxed);
     r.status.stream_audible.store(false, Relaxed);
     r.until("answered", |r| !*r.ringing.borrow()).await;
     assert_eq!(r.commands(), vec![]);
     assert_eq!(r.tells(), vec![]);
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn server_alarm_that_goes_silent_while_connected_gets_the_local_sound() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.status.stream_playing.store(true, Relaxed);
+    r.status.stream_audible.store(true, Relaxed);
+    tokio::time::advance(TICK * 3).await;
+    r.status.stream_playing.store(false, Relaxed);
+    r.status.stream_audible.store(false, Relaxed);
+    tokio::time::advance(TICK * 3).await;
+    assert!(*r.ringing.borrow(), "a starved stream is no answer");
+    assert_eq!(r.commands(), vec![]);
+    tokio::time::sleep(cfg().fallback_delay + TICK * 5).await;
+    let played = r.commands();
+    assert_eq!(played.len(), 1);
+    assert!(is_play(&played[0]));
+    r.status.stream_playing.store(true, Relaxed);
+    r.status.stream_audible.store(true, Relaxed);
+    tokio::time::sleep(TICK * 2).await;
+    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
     r.task.abort();
 }

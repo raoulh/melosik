@@ -248,6 +248,9 @@ impl<O: AudioOutput> Engine<O> {
     }
 
     fn command(&mut self, cmd: PlayerCommand) {
+        if matches!(cmd, PlayerCommand::Stop | PlayerCommand::Pause) && self.stream_playing() {
+            self.status.server_stops.fetch_add(1, Relaxed);
+        }
         match cmd {
             PlayerCommand::Pause if self.state == Out::Playing => self.state = Out::Paused,
             PlayerCommand::Unpause { .. } => self.state = Out::Playing,
@@ -797,9 +800,13 @@ impl<O: AudioOutput> Engine<O> {
         self.play_local()
     }
 
+    fn stream_playing(&self) -> bool {
+        self.state == Out::Playing && !self.queue.is_empty() && !self.starved
+    }
+
     fn publish(&self) {
         let s = &self.status;
-        let playing = self.state == Out::Playing && !self.queue.is_empty() && !self.starved;
+        let playing = self.stream_playing();
         s.stream_playing.store(playing, Relaxed);
         s.stream_audible.store(
             playing && (self.volume.left | self.volume.right) != 0,

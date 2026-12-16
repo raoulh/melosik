@@ -1,9 +1,18 @@
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
-use melosik::{Hardware, Roots, Start, keys};
+use melosik::milestones::{self, Milestones};
+use melosik::output::{self, OutputSpec};
+use melosik::player::{self, Fault};
+use melosik::watchdog::{self, Watchdog};
+use melosik::{Hardware, Launch, Roots, Start, identity, keys};
 use melosik_config::{Backend, Config, Display, Env, LogFormat};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
+use melosik_linux::system;
 use slint::ComponentHandle;
+use tokio::task::JoinSet;
 use tracing_subscriber::EnvFilter;
 
 slint::slint! {
@@ -34,7 +43,8 @@ slint::slint! {
 }
 
 fn main() -> ExitCode {
-    let config = match melosik::start(std::env::args().skip(1), &Env::from_process()) {
+    let started = Instant::now();
+    let launch = match melosik::start(std::env::args().skip(1), &Env::from_process()) {
         Start::Print(text) => {
             // The default config is a file's text: redirected, it must stay verbatim.
             if text.ends_with('\n') {
@@ -48,10 +58,12 @@ fn main() -> ExitCode {
             eprintln!("{text}");
             return ExitCode::from(2);
         }
-        Start::Run(config) => config,
+        Start::Run(launch) => launch,
     };
-    init_logs(&config);
-    match run(&config) {
+    init_logs(&launch.config);
+    let milestones = Arc::new(Milestones::new(started, system::uptime));
+    milestones.reach(milestones::CONFIG_LOADED);
+    match run(*launch, milestones, started) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("melosik: {err}");
@@ -73,21 +85,84 @@ fn init_logs(config: &Config) {
     }
 }
 
-fn run(config: &Config) -> Result<(), Box<dyn std::error::Error>> {
-    // A single core: the UI loop owns the main thread, everything else shares one async thread.
-    // Sensor reads run on blocking threads, one in flight per device: two cover light and battery.
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .max_blocking_threads(2)
-        .build()?;
+fn stop(code: u8) -> ! {
+    std::process::exit(i32::from(code))
+}
+
+fn run(
+    launch: Launch,
+    milestones: Arc<Milestones>,
+    started: Instant,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Launch { config, cli_name } = launch;
+    let fault = Fault::parse(std::env::var(player::FAULT_VAR).ok().as_deref());
+    let rt = melosik::io_runtime(melosik::blocking_threads(&config))?;
     let mut hw: Hardware = {
         let _io = rt.enter();
-        melosik::hardware::open(config, &Roots::default())
+        melosik::hardware::open(&config, &Roots::default())
     };
+    let sources = identity::Sources {
+        config_mac: config.player.mac.clone(),
+        cli_name,
+        config_name: config.player.name.clone(),
+        hostname: system::hostname(),
+    };
+    let (who, stored) = identity::load(&config.paths.data_dir, &sources);
+    tracing::info!(mac = %who.mac, name = who.name, "player");
+
+    let spec = OutputSpec::parse(&config.audio.output);
+    let audio = config.audio.clone();
+    let opened = milestones.clone();
+    let out = output::start(
+        &config.audio.output,
+        move || output::build(&spec, &audio),
+        std::thread::sleep,
+        move || opened.reach(milestones::AUDIO_OPEN),
+    )?;
+    let engine = player::start_engine(out, &config.audio, fault)?;
+    let audio_beats = engine.status.clone();
+
+    let mut tasks = JoinSet::new();
+    let io_beats = {
+        let _io = rt.enter();
+        if fault == Fault::PanicIo {
+            tasks.spawn(async { panic!("injected io fault") });
+        }
+        player::spawn_io(
+            &mut tasks,
+            &config,
+            &who,
+            stored,
+            engine,
+            milestones.clone(),
+            started,
+        )
+    };
+
+    let now = Instant::now();
+    let limit = Duration::from_secs(u64::from(config.system.watchdog_s));
+    let mut dog = Watchdog::new(limit);
+    dog.watch("audio", move || audio_beats.beats.load(Relaxed), now);
+    dog.watch("io", move || io_beats.load(Relaxed), now);
+    let ui_beats = Arc::new(AtomicU64::new(0));
+    if config.display.is_some() {
+        let ui = ui_beats.clone();
+        dog.watch("ui", move || ui.load(Relaxed), now);
+    }
+    std::thread::Builder::new()
+        .name("melosik-watchdog".into())
+        .spawn(move || {
+            watchdog::supervise(dog, || {
+                std::thread::sleep(watchdog::PERIOD);
+                Instant::now()
+            });
+            stop(watchdog::EXIT_STALLED)
+        })?;
+
     let Some(display) = &config.display else {
         rt.block_on(async {
             tokio::select! {
-                () = melosik::serve(hw) => {}
+                _ = melosik::serve(hw, tasks) => stop(watchdog::EXIT_STALLED),
                 _ = tokio::signal::ctrl_c() => {}
             }
         });
@@ -97,16 +172,19 @@ fn run(config: &Config) -> Result<(), Box<dyn std::error::Error>> {
     std::thread::Builder::new()
         .name("melosik-io".into())
         .spawn(move || {
-            rt.block_on(async {
-                melosik::serve(hw).await;
-                std::future::pending::<()>().await
-            })
+            rt.block_on(melosik::serve(hw, tasks));
+            stop(watchdog::EXIT_STALLED)
         })?;
-    show(display, keyboard)?;
+    show(display, keyboard, &ui_beats, &milestones)?;
     Ok(())
 }
 
-fn show(display: &Display, keyboard: Option<KeyboardSink>) -> Result<(), slint::PlatformError> {
+fn show(
+    display: &Display,
+    keyboard: Option<KeyboardSink>,
+    beats: &Arc<AtomicU64>,
+    milestones: &Arc<Milestones>,
+) -> Result<(), slint::PlatformError> {
     let mut selector = slint::BackendSelector::new().renderer_name("software".into());
     match display.backend {
         Backend::Auto => {}
@@ -136,5 +214,14 @@ fn show(display: &Display, keyboard: Option<KeyboardSink>) -> Result<(), slint::
             }
         });
     }
+    let beats = beats.clone();
+    let beat = slint::Timer::default();
+    beat.start(slint::TimerMode::Repeated, watchdog::PERIOD, move || {
+        beats.fetch_add(1, Relaxed);
+    });
+    // Fires on the first turn of the event loop, right after the first frame is drawn; close
+    // enough for a start-up figure, not a vsync timestamp.
+    let shown = milestones.clone();
+    slint::Timer::single_shot(Duration::ZERO, move || shown.reach(milestones::FIRST_FRAME));
     window.run()
 }

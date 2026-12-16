@@ -7,6 +7,8 @@ use melosik_core::{ButtonId, HalEvent};
 use melosik_hal::EventStream;
 use melosik_linux::keyboard::WindowInput;
 
+use tokio::task::JoinSet;
+
 use super::*;
 
 /// Waits for sources that must end on their own, so that one that never ends fails the test.
@@ -57,7 +59,7 @@ impl std::io::Write for ThreadLog {
 }
 
 /// Runs `f` with its thread's log captured as plain text.
-fn logged<T>(f: impl FnOnce() -> T) -> (T, String) {
+pub(crate) fn logged<T>(f: impl FnOnce() -> T) -> (T, String) {
     // One global subscriber: a scoped one misses events when parallel tests hit the same
     // callsites first and cache them as uninteresting.
     static INIT: std::sync::Once = std::sync::Once::new();
@@ -92,7 +94,12 @@ mod start_up {
         assert_eq!(printed(&["--help", "--config", "/nonexistent"]), USAGE);
         assert_eq!(printed(&["--version"]), version());
         assert_eq!(printed(&["--print-default-config"]), DEFAULT_CONFIG);
-        assert!(printed(&["-l"]).contains("no audio output"));
+        let outputs = printed(&["-l"]);
+        assert!(
+            outputs.contains("\nnull - ") || outputs.starts_with("null - "),
+            "{outputs}"
+        );
+        assert!(outputs.contains("file:<path> - "), "{outputs}");
         assert!(printed(&["--check-config", "--config", DESKTOP]).contains("Melosik desktop"));
     }
 
@@ -110,11 +117,16 @@ mod start_up {
 
     #[test]
     fn the_desktop_config_runs() {
-        let Start::Run(config) = run(&["--config", DESKTOP, "-n", "cli"]) else {
+        let Start::Run(launch) = run(&["--config", DESKTOP, "-n", "cli"]) else {
             panic!("expected a run");
         };
-        assert_eq!(config.player.name.as_deref(), Some("cli"));
-        assert!(config.display.is_some());
+        assert_eq!(launch.config.player.name.as_deref(), Some("cli"));
+        assert_eq!(launch.cli_name.as_deref(), Some("cli"));
+        assert!(launch.config.display.is_some());
+        let Start::Run(launch) = run(&["--config", DESKTOP]) else {
+            panic!("expected a run");
+        };
+        assert_eq!(launch.cli_name, None);
     }
 
     #[test]
@@ -198,7 +210,11 @@ code = "KEY_ENTER"
                 "rtc"
             ]
         );
-        bounded(serve(hw)).await;
+        let served = tokio::time::timeout(Duration::from_millis(50), serve(hw, JoinSet::new()));
+        assert!(
+            served.await.is_err(),
+            "nothing to serve still runs until the app stops"
+        );
     }
 
     #[tokio::test]
@@ -266,9 +282,10 @@ code = "KEY_NOT_A_KEY"
 
     #[tokio::test]
     async fn the_desktop_runs_without_hardware_on_the_keyboard() {
-        let Start::Run(config) = run(&["--config", DESKTOP]) else {
+        let Start::Run(launch) = run(&["--config", DESKTOP]) else {
             panic!("expected a run");
         };
+        let config = launch.config;
         let dir = tempfile::tempdir().unwrap();
         let (mut hw, log) = logged(|| hardware::open(&config, &roots(dir.path())));
         for function in ["backlight", "light_sensor", "battery", "rtc"] {
@@ -383,7 +400,8 @@ device = "/dev/rtc0"
         assert_eq!(reading.source, melosik_core::PowerSource::Mains);
         assert_eq!(*period, Duration::from_secs(1));
         assert!(hw.rtc.is_some());
-        let served = tokio::time::timeout(Duration::from_millis(50), serve(hw)).await;
+        let served =
+            tokio::time::timeout(Duration::from_millis(50), serve(hw, JoinSet::new())).await;
         assert!(
             served.is_err(),
             "the sensors are polled until the app stops"
@@ -591,5 +609,79 @@ mod running {
         assert!(first.contains("panic"), "{first}");
         let then = sensor.read().await.unwrap_err().to_string();
         assert!(then.contains("lost"), "{then}");
+    }
+
+    #[test]
+    fn a_panicking_io_task_ends_serve_with_an_error() {
+        let rt = io_runtime(2).unwrap();
+        let mut tasks = JoinSet::new();
+        {
+            let _io = rt.enter();
+            tasks.spawn(std::future::pending::<()>());
+            tasks.spawn(async {});
+            tasks.spawn(async { panic!("io bug") });
+        }
+        let (panicked, log) = logged(|| rt.block_on(serve(Hardware::default(), tasks)));
+        assert!(panicked.0.contains("panicked"), "{panicked:?}");
+        assert!(
+            log.contains("ERROR") && log.contains("exiting with 70"),
+            "{log}"
+        );
+    }
+
+    const SENSORS: &str = "version = 1\n[light_sensor]\npath = \"/none/iio\"\n\
+        [battery]\nhwmon_name = \"ina219\"\nempty_mv = 9000\nfull_mv = 12600\n";
+
+    #[test]
+    fn the_blocking_pool_has_a_thread_per_sensor_plus_lookup_and_writes() {
+        assert_eq!(blocking_threads(&config("version = 1\n")), 2);
+        assert_eq!(blocking_threads(&config(SENSORS)), 4);
+    }
+
+    /// Two sensor reads hung in their driver and a hung name lookup: does a file write still
+    /// get a blocking thread within `wait`?
+    fn write_through_hung_drivers(pool: usize, wait: Option<Duration>) -> bool {
+        let rt = io_runtime(pool).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (release, hung) = std::sync::mpsc::channel::<()>();
+        let hang = |rx: &mut std::sync::mpsc::Receiver<()>| rx.recv().map_err(io::Error::other);
+        let (light_tx, light_rx) = std::sync::mpsc::channel();
+        let (gauge_tx, gauge_rx) = std::sync::mpsc::channel();
+        let wrote = rt.block_on(async {
+            let mut light = Blocking::new(light_rx, Duration::from_millis(20), hang);
+            let mut gauge = Blocking::new(gauge_rx, Duration::from_millis(20), hang);
+            let lookup = tokio::task::spawn_blocking(move || hung.recv());
+            for _ in 0..3 {
+                assert!(light.read().await.is_err());
+                assert!(gauge.read().await.is_err());
+            }
+            let path = dir.path().to_owned();
+            let stored = identity::Stored {
+                name: Some("Kitchen".into()),
+                ..identity::Stored::default()
+            };
+            let write = tokio::task::spawn_blocking(move || identity::save(&path, &stored));
+            let wrote = match wait {
+                Some(wait) => tokio::time::timeout(wait, write).await.is_ok(),
+                None => write.await.unwrap().is_ok(),
+            };
+            for tx in [light_tx, gauge_tx, release] {
+                tx.send(()).unwrap();
+            }
+            let _ = lookup.await;
+            wrote
+        });
+        wrote && dir.path().join(identity::FILE).exists()
+    }
+
+    #[test]
+    fn a_hung_sensor_driver_does_not_hold_the_file_writes() {
+        let pool = blocking_threads(&config(SENSORS));
+        assert!(write_through_hung_drivers(pool, None));
+        // Without the thread kept for writes, the same write waits behind the hung reads.
+        assert!(!write_through_hung_drivers(
+            pool - 1,
+            Some(Duration::from_millis(100))
+        ));
     }
 }

@@ -1,7 +1,12 @@
 //! Start-up of the melosik binary, kept out of main.rs so that it is tested on the host.
 
 pub mod hardware;
+pub mod identity;
 pub mod keys;
+pub mod milestones;
+pub mod output;
+pub mod player;
+pub mod watchdog;
 
 use std::fmt::Debug;
 use std::io;
@@ -22,7 +27,15 @@ pub enum Start {
     Print(String),
     /// Print on stderr and exit 2: a command-line or config error.
     Fail(String),
-    Run(Box<Config>),
+    Run(Box<Launch>),
+}
+
+#[derive(Debug)]
+pub struct Launch {
+    pub config: Config,
+    /// `-n`, kept apart: it is already merged into `config.player.name`, but it alone wins over
+    /// a name set from LMS.
+    pub cli_name: Option<String>,
 }
 
 pub fn start<I: IntoIterator<Item = String>>(args: I, env: &Env) -> Start {
@@ -34,7 +47,9 @@ pub fn start<I: IntoIterator<Item = String>>(args: I, env: &Env) -> Start {
         Action::Help => return Start::Print(USAGE.into()),
         Action::Version => return Start::Print(version()),
         Action::PrintDefaultConfig => return Start::Print(DEFAULT_CONFIG.into()),
-        Action::ListOutputs => return Start::Print("no audio output in this build".into()),
+        Action::ListOutputs => {
+            return Start::Print(output::listing(melosik_linux::alsa::list_alsa_outputs()));
+        }
         Action::CheckConfig | Action::Run => match load_with(&cli, env) {
             Ok(config) => config,
             Err(e) => return Start::Fail(e.to_string()),
@@ -43,7 +58,10 @@ pub fn start<I: IntoIterator<Item = String>>(args: I, env: &Env) -> Start {
     if cli.action == Action::CheckConfig {
         return Start::Print(format!("{config:#?}"));
     }
-    Start::Run(Box::new(config))
+    Start::Run(Box::new(Launch {
+        config,
+        cli_name: cli.set.name,
+    }))
 }
 
 /// Version line; the commit comes from bin/build, which knows the SHA-256 object ids.
@@ -58,9 +76,33 @@ fn format_version(version: &str, commit: Option<&str>) -> String {
     }
 }
 
-/// Runs the opened hardware until every source is gone; the polled sensors never go.
-pub async fn serve(mut hw: Hardware) {
-    let mut tasks = tokio::task::JoinSet::new();
+/// Threads of the io runtime's blocking pool: one per sensor read in flight, one for the
+/// server name lookup and one for file writes, so that a driver hung in a read never delays
+/// the save of the player name.
+pub fn blocking_threads(config: &Config) -> usize {
+    let sensors = [
+        config.light_sensor.is_some(),
+        config.battery.is_some(),
+        config.rtc.is_some(),
+    ];
+    sensors.iter().filter(|s| **s).count() + 2
+}
+
+/// A single core: the UI loop owns the main thread, everything else shares one async thread.
+pub fn io_runtime(blocking: usize) -> io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(blocking)
+        .build()
+}
+
+/// An io task panicked: the process stops so that the service manager restarts it.
+#[derive(Debug)]
+pub struct Panicked(pub String);
+
+/// Runs the opened hardware next to `tasks`. Returns only when a task panics; a task that ends
+/// normally, or no task at all, leaves the rest running.
+pub async fn serve(mut hw: Hardware, mut tasks: tokio::task::JoinSet<()>) -> Panicked {
     if let Some(rtc) = hw.rtc.take() {
         let mut rtc = Blocking::new(rtc, READ_TIMEOUT, |rtc| rtc.read_time());
         tasks.spawn(async move {
@@ -87,9 +129,14 @@ pub async fn serve(mut hw: Hardware) {
     }));
     while let Some(done) = tasks.join_next().await {
         if let Err(e) = done {
-            tracing::error!("io task ended: {e}");
+            tracing::error!(
+                "io task ended: {e}; exiting with {}",
+                watchdog::EXIT_STALLED
+            );
+            return Panicked(e.to_string());
         }
     }
+    std::future::pending().await
 }
 
 /// Merges the input sources; a source that fails is logged and dropped, the others go on.

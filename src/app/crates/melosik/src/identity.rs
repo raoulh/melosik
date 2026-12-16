@@ -1,0 +1,312 @@
+//! Player identity kept across launches, so that LMS sees the same player after a restart.
+
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use melosik_config::store;
+use melosik_core::{Mac, PlayerIdentity};
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+
+pub const FILE: &str = "identity.toml";
+
+/// Last resort when neither the config nor the host gives a name.
+pub const FALLBACK_NAME: &str = "Melosik";
+
+/// What `identity.toml` holds. The name is only the one set from LMS.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stored {
+    pub mac: Option<String>,
+    pub name: Option<String>,
+}
+
+/// Identity inputs other than the stored file, highest precedence first within each field.
+#[derive(Debug, Default, Clone)]
+pub struct Sources {
+    pub config_mac: Option<String>,
+    pub cli_name: Option<String>,
+    pub config_name: Option<String>,
+    pub hostname: Option<String>,
+}
+
+/// MAC: config > stored > drawn. Name: command line > set from LMS > config > host name.
+/// Returns whether `stored` changed and must be saved.
+pub fn resolve(
+    stored: &mut Stored,
+    sources: &Sources,
+    draw: impl FnOnce() -> Mac,
+) -> (PlayerIdentity, bool) {
+    let mut dirty = false;
+    let configured = sources.config_mac.as_deref().and_then(|m| m.parse().ok());
+    let kept = stored.mac.as_deref().map(str::parse::<Mac>);
+    let mac = match (configured, kept) {
+        (Some(mac), _) => mac,
+        (None, Some(Ok(mac))) => mac,
+        (None, kept) => {
+            if kept.is_some() {
+                tracing::error!(
+                    "{FILE}: {:?} is not a MAC address, a new one is drawn",
+                    stored.mac
+                );
+            }
+            let mac = draw();
+            stored.mac = Some(mac.to_string());
+            dirty = true;
+            mac
+        }
+    };
+    let name = [
+        &sources.cli_name,
+        &stored.name,
+        &sources.config_name,
+        &sources.hostname,
+    ]
+    .into_iter()
+    .flatten()
+    .find(|name| !name.trim().is_empty())
+    .cloned()
+    .unwrap_or_else(|| FALLBACK_NAME.into());
+    (PlayerIdentity { mac, name }, dirty)
+}
+
+/// Reads, completes and saves the identity. A corrupt file is replaced, never fatal: the player
+/// then shows up in LMS as a new one, which the ERROR line explains.
+pub fn load(data_dir: &Path, sources: &Sources) -> (PlayerIdentity, Stored) {
+    let path = data_dir.join(FILE);
+    let loaded = store::load::<Stored>(&path);
+    if let Some(problem) = &loaded.problem {
+        tracing::error!("{problem}");
+    }
+    let mut stored = loaded.value;
+    let (identity, dirty) = resolve(&mut stored, sources, random_mac);
+    if (dirty || loaded.problem.is_some())
+        && let Err(e) = save(data_dir, &stored)
+    {
+        tracing::error!("{}: not saved: {e}", path.display());
+    }
+    (identity, stored)
+}
+
+pub fn save(data_dir: &Path, stored: &Stored) -> io::Result<()> {
+    std::fs::create_dir_all(data_dir)?;
+    store::save(&data_dir.join(FILE), stored)
+}
+
+/// A locally administered unicast address, so that it cannot clash with a vendor's.
+pub fn random_mac() -> Mac {
+    let mut hasher = RandomState::new().build_hasher();
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    hasher.write_u128(now.as_nanos());
+    let [a, b, c, d, e, f, ..] = hasher.finish().to_le_bytes();
+    Mac([(a & 0xfc) | 0x02, b, c, d, e, f])
+}
+
+/// Saves every name LMS sets, so that a rename made in the server survives a restart.
+pub async fn keep_name(
+    data_dir: PathBuf,
+    mut stored: Stored,
+    current: String,
+    mut names: watch::Receiver<String>,
+) {
+    let mut current = current;
+    while names.changed().await.is_ok() {
+        let name = names.borrow_and_update().clone();
+        if name.trim().is_empty() || name == current {
+            continue;
+        }
+        current.clone_from(&name);
+        stored.name = Some(name.clone());
+        let (dir, copy) = (data_dir.clone(), stored.clone());
+        match tokio::task::spawn_blocking(move || save(&dir, &copy)).await {
+            Ok(Ok(())) => tracing::info!(name, "player renamed from the server"),
+            Ok(Err(e)) => tracing::error!("player name {name:?} not saved: {e}"),
+            Err(e) => tracing::error!("player name {name:?} not saved: {e}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DRAWN: Mac = Mac([0x02, 1, 2, 3, 4, 5]);
+
+    fn sources() -> Sources {
+        Sources {
+            hostname: Some("host".into()),
+            ..Sources::default()
+        }
+    }
+
+    fn data_dir() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        (dir, data)
+    }
+
+    #[test]
+    fn the_first_start_draws_a_mac_and_saves_it() {
+        let (_dir, data) = data_dir();
+        let (first, stored) = load(&data, &sources());
+        assert_eq!(stored.mac, Some(first.mac.to_string()));
+        assert_eq!(stored.name, None, "only a name set from LMS is kept");
+        let on_disk: Stored = store::load(&data.join(FILE)).value;
+        assert_eq!(on_disk, stored);
+        let (second, _) = load(&data, &sources());
+        assert_eq!(second, first, "same MAC and name on the next launch");
+    }
+
+    #[test]
+    fn a_drawn_mac_is_unicast_and_locally_administered() {
+        let macs: Vec<Mac> = (0..16).map(|_| random_mac()).collect();
+        for mac in &macs {
+            assert_eq!(mac.0[0] & 0x03, 0x02, "{mac}");
+        }
+        assert!(macs.windows(2).any(|w| w[0] != w[1]), "{macs:?}");
+    }
+
+    #[test]
+    fn the_config_mac_wins_and_is_not_stored() {
+        let mut stored = Stored {
+            mac: Some("02:aa:aa:aa:aa:aa".into()),
+            name: None,
+        };
+        let src = Sources {
+            config_mac: Some("02:bb:bb:bb:bb:bb".into()),
+            ..sources()
+        };
+        let (id, dirty) = resolve(&mut stored, &src, || DRAWN);
+        assert_eq!(id.mac.to_string(), "02:bb:bb:bb:bb:bb");
+        assert!(!dirty);
+        assert_eq!(stored.mac.as_deref(), Some("02:aa:aa:aa:aa:aa"));
+    }
+
+    #[test]
+    fn a_stored_mac_is_kept_and_a_bad_one_is_replaced() {
+        let mut stored = Stored {
+            mac: Some("02:aa:aa:aa:aa:aa".into()),
+            name: None,
+        };
+        let (id, dirty) = resolve(&mut stored, &sources(), || DRAWN);
+        assert_eq!(
+            (id.mac.to_string().as_str(), dirty),
+            ("02:aa:aa:aa:aa:aa", false)
+        );
+        stored.mac = Some("not a mac".into());
+        let (id, dirty) = resolve(&mut stored, &sources(), || DRAWN);
+        assert_eq!((id.mac, dirty), (DRAWN, true));
+        assert_eq!(stored.mac, Some(DRAWN.to_string()));
+    }
+
+    #[test]
+    fn the_name_follows_its_precedence() {
+        let mut stored = Stored {
+            mac: Some(DRAWN.to_string()),
+            name: Some("from lms".into()),
+        };
+        let all = Sources {
+            config_mac: None,
+            cli_name: Some("from cli".into()),
+            config_name: Some("from config".into()),
+            hostname: Some("host".into()),
+        };
+        let name = |stored: &mut Stored, src: &Sources| resolve(stored, src, || DRAWN).0.name;
+        assert_eq!(name(&mut stored, &all), "from cli");
+        let src = Sources {
+            cli_name: None,
+            ..all.clone()
+        };
+        assert_eq!(name(&mut stored, &src), "from lms");
+        stored.name = Some("  ".into());
+        assert_eq!(
+            name(&mut stored, &src),
+            "from config",
+            "a blank name is skipped"
+        );
+        let src = Sources {
+            config_name: None,
+            ..src
+        };
+        assert_eq!(name(&mut stored, &src), "host");
+        assert_eq!(name(&mut stored, &Sources::default()), FALLBACK_NAME);
+    }
+
+    #[test]
+    fn a_corrupt_file_is_set_aside_and_replaced() {
+        let (_dir, data) = data_dir();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join(FILE), "mac = [").unwrap();
+        let (id, stored) = load(&data, &sources());
+        assert_eq!(stored.mac, Some(id.mac.to_string()));
+        assert!(data.join("identity.toml.bad").exists());
+        let on_disk: Stored = store::load(&data.join(FILE)).value;
+        assert_eq!(on_disk, stored);
+    }
+
+    #[test]
+    fn an_unwritable_data_dir_still_gives_an_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let (id, _) = load(&file.join("data"), &sources());
+        assert_eq!(id.name, "host");
+    }
+
+    #[tokio::test]
+    async fn a_name_set_from_lms_survives_a_restart() {
+        let (_dir, data) = data_dir();
+        let (id, stored) = load(&data, &sources());
+        let (tx, rx) = watch::channel(id.name.clone());
+        let keeper = tokio::spawn(keep_name(data.clone(), stored, id.name.clone(), rx));
+        tx.send_replace(String::new());
+        tx.send_replace("Kitchen".into());
+        drop(tx);
+        keeper.await.unwrap();
+        let (again, stored) = load(&data, &sources());
+        assert_eq!(again.name, "Kitchen");
+        assert_eq!(
+            (again.mac, stored.name.as_deref()),
+            (id.mac, Some("Kitchen"))
+        );
+        let cli = Sources {
+            cli_name: Some("Bedroom".into()),
+            ..sources()
+        };
+        assert_eq!(load(&data, &cli).0.name, "Bedroom", "-n still wins");
+    }
+
+    #[tokio::test]
+    async fn the_current_name_echoed_by_lms_is_not_stored() {
+        let (_dir, data) = data_dir();
+        let (id, stored) = load(&data, &sources());
+        let (tx, rx) = watch::channel(id.name.clone());
+        let keeper = tokio::spawn(keep_name(data.clone(), stored, id.name.clone(), rx));
+        tx.send_replace("host".into());
+        drop(tx);
+        keeper.await.unwrap();
+        assert_eq!(load(&data, &sources()).1.name, None);
+    }
+
+    #[tokio::test]
+    async fn a_name_that_cannot_be_saved_is_logged_and_kept_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let (tx, rx) = watch::channel("a".to_owned());
+        let keeper = tokio::spawn(keep_name(
+            file.join("data"),
+            Stored::default(),
+            "a".into(),
+            rx,
+        ));
+        tx.send_replace("b".into());
+        drop(tx);
+        keeper.await.unwrap();
+    }
+}

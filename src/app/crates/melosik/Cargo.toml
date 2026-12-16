@@ -12,6 +12,9 @@ melosik-config.workspace = true
 melosik-core.workspace = true
 melosik-hal.workspace = true
 melosik-linux.workspace = true
+melosik-net.workspace = true
+melosik-player.workspace = true
+serde.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "signal", "macros"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -30,6 +33,8 @@ slint = { version = "=1.19.1", default-features = false, features = [
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
 
 [dev-dependencies]
+melosik-lms.workspace = true
+melosik-testkit.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }
 

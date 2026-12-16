@@ -13,6 +13,7 @@ evdev.workspace = true
 futures-core.workspace = true
 futures-util.workspace = true
 gpiocdev.workspace = true
+libc.workspace = true
 melosik-core.workspace = true
 melosik-hal.workspace = true
 rustix.workspace = true

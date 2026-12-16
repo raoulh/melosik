@@ -1,32 +1,124 @@
 //! Reference squeezelite player of the LMS bench, started by the host script.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use melosik_core::Mac;
 
 use crate::lms::{BenchError, LmsBench};
+use crate::pcm::{self, Capture, PcmError, RawFormat, Width};
 
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// A squeezelite with null output, connected to the bench LMS; stopped on drop.
+/// Output sample width of the reference player's capture (squeezelite `-a`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bits {
+    S16,
+    S32,
+}
+
+impl Bits {
+    pub fn width(self) -> Width {
+        match self {
+            Bits::S16 => Width::S16,
+            Bits::S32 => Width::S32,
+        }
+    }
+}
+
+/// Per-test options of the reference player. Each one reaches squeezelite's command line; the
+/// bench host refuses any value it does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PlayerOptions {
+    /// `-a`: sample width of the capture; 16 bits when unset.
+    pub bits: Option<Bits>,
+    /// `-r`: the rate LMS must send, 44100 Hz material when unset.
+    pub rate: Option<u32>,
+}
+
+impl PlayerOptions {
+    /// The request line of `start-player`; the options come after the MAC, in this order.
+    fn request(&self, mac: Mac) -> String {
+        let mut line = format!("start-player {mac}");
+        match self.bits {
+            Some(Bits::S16) => line.push_str(" -a 16"),
+            Some(Bits::S32) => line.push_str(" -a 32"),
+            None => {}
+        }
+        if let Some(rate) = self.rate {
+            line.push_str(&format!(" -r {rate}"));
+        }
+        line
+    }
+
+    /// Rate of the capture.
+    pub fn capture_rate(&self) -> u32 {
+        self.rate.unwrap_or(44100)
+    }
+
+    /// Format of the capture file.
+    pub fn capture_format(&self) -> RawFormat {
+        RawFormat {
+            width: self.bits.unwrap_or(Bits::S16).width(),
+            rate: self.capture_rate(),
+            channels: 2,
+        }
+    }
+}
+
+/// A squeezelite connected to the bench LMS, writing its output, paced in real time, to a
+/// capture file; stopped, and its capture removed, on drop.
 #[derive(Debug)]
 pub struct ReferencePlayer {
     bench: LmsBench,
     mac: Mac,
+    options: PlayerOptions,
 }
 
 impl ReferencePlayer {
     /// Returns once LMS lists the player as connected.
     pub fn start(bench: &LmsBench, mac: Mac, timeout: Duration) -> Result<Self, BenchError> {
-        bench.request(&format!("start-player {mac}"), timeout)?;
-        Ok(Self {
+        Self::start_with(bench, mac, PlayerOptions::default(), timeout)
+    }
+
+    pub fn start_with(
+        bench: &LmsBench,
+        mac: Mac,
+        options: PlayerOptions,
+        timeout: Duration,
+    ) -> Result<Self, BenchError> {
+        let player = Self {
             bench: bench.clone(),
             mac,
-        })
+            options,
+        };
+        if let Err(e) = bench.request(&options.request(mac), timeout) {
+            // The host may have created the capture before failing; no stop is needed.
+            let _ = std::fs::remove_file(player.capture());
+            std::mem::forget(player);
+            return Err(e);
+        }
+        Ok(player)
     }
 
     pub fn mac(&self) -> Mac {
         self.mac
+    }
+
+    pub fn options(&self) -> PlayerOptions {
+        self.options
+    }
+
+    /// The capture file: raw stereo PCM, `options().capture_format()`. It grows while the
+    /// player plays and is empty until then.
+    pub fn capture(&self) -> PathBuf {
+        let name: String = self.mac.to_string().chars().filter(|c| *c != ':').collect();
+        self.bench.ctl().join("cap").join(format!("{name}.pcm"))
+    }
+
+    /// Reads what has been captured so far.
+    pub fn read_capture(&self) -> Result<Capture, PcmError> {
+        pcm::read_file(&self.capture(), self.options.capture_format())
     }
 }
 
@@ -39,6 +131,7 @@ impl Drop for ReferencePlayer {
         {
             eprintln!("reference player {}: {e}", self.mac);
         }
+        let _ = std::fs::remove_file(self.capture());
     }
 }
 
@@ -63,6 +156,83 @@ mod tests {
                 "stop-player 02:00:00:00:00:ab"
             ]
         );
+    }
+
+    #[test]
+    fn options_are_sent_on_the_request_line_in_a_fixed_order() {
+        let ctl = temp_dir("options");
+        let host = Host::start(&ctl, |_| Some(("ok", "ok".into())));
+        let all = PlayerOptions {
+            bits: Some(Bits::S32),
+            rate: Some(48000),
+        };
+        drop(ReferencePlayer::start_with(&bench(&ctl), MAC, all, Duration::from_secs(10)).unwrap());
+        let s16 = PlayerOptions {
+            bits: Some(Bits::S16),
+            rate: None,
+        };
+        drop(ReferencePlayer::start_with(&bench(&ctl), MAC, s16, Duration::from_secs(10)).unwrap());
+        let rate = PlayerOptions {
+            bits: None,
+            rate: Some(22050),
+        };
+        drop(
+            ReferencePlayer::start_with(&bench(&ctl), MAC, rate, Duration::from_secs(10)).unwrap(),
+        );
+        let lines: Vec<String> = host
+            .lines()
+            .into_iter()
+            .filter(|l| l.starts_with("start"))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "start-player 02:00:00:00:00:ab -a 32 -r 48000",
+                "start-player 02:00:00:00:00:ab -a 16",
+                "start-player 02:00:00:00:00:ab -r 22050",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_capture_format_follows_the_options() {
+        let d = PlayerOptions::default();
+        assert_eq!(
+            (d.capture_rate(), d.capture_format().width),
+            (44100, Width::S16)
+        );
+        let o = PlayerOptions {
+            bits: Some(Bits::S32),
+            rate: Some(48000),
+        };
+        let f = o.capture_format();
+        assert_eq!((f.width, f.rate, f.channels), (Width::S32, 48000, 2));
+    }
+
+    #[test]
+    fn the_capture_is_read_from_the_cap_folder_and_removed_on_drop() {
+        let ctl = temp_dir("capture");
+        let _host = Host::start(&ctl, |_| Some(("ok", "ok".into())));
+        std::fs::create_dir(ctl.join("cap")).unwrap();
+        let player = ReferencePlayer::start(&bench(&ctl), MAC, Duration::from_secs(10)).unwrap();
+        let path = ctl.join("cap/020000000 0ab.pcm".replace(' ', ""));
+        assert_eq!(player.capture(), path);
+        std::fs::write(&path, [1, 0, 2, 0, 3, 0, 4, 0]).unwrap();
+        let cap = player.read_capture().unwrap();
+        assert_eq!((cap.rate, cap.frames()), (44100, 2));
+        drop(player);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_capture_left_by_a_failed_start_is_removed_too() {
+        let ctl = temp_dir("failed-capture");
+        let _host = Host::start(&ctl, |_| Some(("err", "failed (rc=1)".into())));
+        std::fs::create_dir(ctl.join("cap")).unwrap();
+        let path = ctl.join("cap/02000000 00ab.pcm".replace(' ', ""));
+        std::fs::write(&path, [0; 4]).unwrap();
+        assert!(ReferencePlayer::start(&bench(&ctl), MAC, Duration::from_secs(10)).is_err());
+        assert!(!path.exists());
     }
 
     #[test]

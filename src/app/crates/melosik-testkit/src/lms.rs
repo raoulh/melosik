@@ -106,6 +106,11 @@ impl LmsBench {
         self.port
     }
 
+    /// The control folder shared with the bench host; the captures are in its `cap` folder.
+    pub fn ctl(&self) -> &Path {
+        &self.ctl
+    }
+
     /// Restarts the LMS container; returns once LMS answers and has its library again.
     pub fn restart_lms(&self, timeout: Duration) -> Result<(), BenchError> {
         self.request("restart-lms", timeout)

@@ -241,7 +241,8 @@ async fn the_ring_fills_to_the_brim(cap: usize, first: usize) {
     sock.write_all(HEADERS).await.unwrap();
     assert_eq!(r.event().await, StreamEvent::Connected);
     assert!(matches!(r.event().await, StreamEvent::Headers(_)));
-    let data = body(cap + cap / 2);
+    // Only a little beyond the ring, so the second write never depends on socket buffers.
+    let data = body(cap + 100);
     sock.write_all(&data[..first]).await.unwrap();
     r.received(first as u64).await;
     sock.write_all(&data[first..]).await.unwrap();
@@ -251,9 +252,7 @@ async fn the_ring_fills_to_the_brim(cap: usize, first: usize) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(5), full)
-        .await
-        .expect("the ring stopped short of full");
+    within(full).await;
     let mut got = r.take(cap);
     within(async {
         while got.len() < data.len() {
@@ -292,10 +291,10 @@ async fn after_a_full_ring_reads_wait_for_a_good_share_to_be_free() {
     sock.write_all(HEADERS).await.unwrap();
     assert_eq!(r.event().await, StreamEvent::Connected);
     assert!(matches!(r.event().await, StreamEvent::Headers(_)));
-    tokio::time::pause();
-    paused_clock();
     sock.write_all(&body(4 * CAP)).await.unwrap();
     r.received(CAP as u64).await;
+    tokio::time::pause();
+    paused_clock();
 
     r.take(CAP / 8);
     tokio::time::sleep(Duration::from_secs(5)).await;

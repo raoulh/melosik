@@ -51,5 +51,7 @@ explicit.
   (`git diff <sha_review>..<branch>`); it checks each point without rereading all the work.
 
 ## Code comments
-The reviewer applies the comment rules of CLAUDE.md: only the why and pitfalls, 1 to 3 lines,
-no task identifier, no history.
+The reviewer applies the "Comments" section of CLAUDE.md to every file of the diff (code,
+configs, scripts, build files and their READMEs). A task ID, a review reference, a note to an
+agent or a description of what the code does is a point to fix before the merge, never left
+as a nit.

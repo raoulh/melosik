@@ -47,7 +47,8 @@ crates, config, threads, tests; contract after SQ-1), [DECISIONS.md](../../../do
   network error leads to a reconnection, not a stop.
 - **Structured logs**, levels respected, bounded rate: nothing per frame or per audio frame.
   On the board, they go to RAM or to the data partition, never to the rootfs.
-- Comments in English, the why and the pitfalls only; decisions in `docs/`.
+- Comments in English, the why and the pitfalls only; decisions in `docs/`; no task ID or
+  note to an agent (CLAUDE.md, "Comments").
 
 ## Tests
 

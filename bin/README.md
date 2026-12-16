@@ -69,10 +69,6 @@ not. Duplicate crate versions are reported as warnings (`multiple-versions = "wa
   they do not change the exit code by themselves. Output in
   `scratch/cache/target/<worktree>/mutants.out/`.
 
-## To come
-
-- `src/system/` build with the Luckfox SDK in its own container (SQ-4).
-
 Containers: `-u $(id -u):$(id -g)`, HOME and caches shared in `scratch/cache/`, label
 `melosik.task=<worktree>`, name `melosik-<worktree>-<pid>-<random>`. Cleanup by label, never
 by image. The image carries `melosik.image=rust`.

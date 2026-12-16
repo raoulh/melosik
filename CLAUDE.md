@@ -56,8 +56,7 @@ Authoritative contracts:
 - Everything is written in English: docs, task files, code, comments and commit messages
   (D-20). Until SQ-24, `docs/concept/index.html`, the HTML mockups of `docs/design/ui/` and
   the text written by the `hw/` generators stay in French. The human is addressed in French.
-- Comments: only the why and pitfalls, 1 to 3 lines; no ticket, no history.
-- Architecture decisions go in `docs/`, not in the code.
+- Comments: see "Comments" below.
 - Hardware: every dimension and every price carries its source (datasheet, 3D model, dated
   vendor page). An unpublished dimension is never guessed: it is marked "to be measured".
 - Enclosure: at least 1 mm clearance between two parts; `bin/test` checks it with
@@ -82,6 +81,23 @@ App (`src/app/`, decisions D-14 to D-18):
 - All code is tested in CI, with blocking coverage. Hardware goes through thin adapters
   behind traits, with a fake for tests.
 
+## Comments
+
+They apply to code, configs, scripts and build files (`src/`, `bin/`, `hw/`, Dockerfiles) and
+to the READMEs next to them.
+- Comment only on the why and on pitfalls that cannot be inferred from the code.
+- Do not: describe what the code does, task IDs (SQ-12…), phases, milestones, emojis, debug
+  history, or "we found that".
+- At most about 8 lines for a block that is truly not obvious. Otherwise: 1 to 3 lines.
+- Architecture decisions belong in `docs/`, not in the source files.
+- Do not "document for the next LLM". Write for a human who will review the diff.
+- Match the style of files that are already clean; do not amplify an existing verbose style.
+- No reference to the project's working notes: tasks, the board, review findings (B1, N3…),
+  review rounds, agents, what was done or remains to be done. They go in the task file, the
+  board or the commit message. A value not yet confirmed is stated as a pitfall ("not yet
+  checked on the board"). A comment may point to a section of `docs/` when the reason is too
+  long to state. `bin/` scripts that handle tasks and `scratch/` by function are not concerned.
+
 ## Review checklists
 
 Hardware (hw-reviewer):
@@ -96,6 +112,7 @@ Embedded software (embedded-reviewer, reviewer):
 - nothing board-specific hardcoded: does the diff work on a desktop with the example config?
 - every new screen or component has its screenshots at several sizes;
 - new code is covered; every coverage exclusion has its reason;
+- comments follow "Comments": no task ID, review reference or note to an agent;
 - 256 MB of RAM: cover art resized and cached, no full-frame copy per frame;
 - read-only rootfs: writes only in the data partition;
 - the local alarm rings even without network, without LMS and on battery;

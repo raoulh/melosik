@@ -1,65 +1,67 @@
 # Enclosure A board, installed as /etc/melosik/melosik.toml.
-# Every value marked SQ-17 is to be read off on the board by SQ-17 before the app ships.
+# The audio output and mixer, the rotation, device names and paths, the gauge current sign and
+# the GPIO lines are expected values, not yet checked on the board. The EQ is a plain high-pass
+# until the speaker is measured.
 version = 1
 
 [player]
 name = "Melosik"
 
 [audio]
-output = "default"              # SQ-17: ALSA name of the amp output
-mixer = "Digital"               # SQ-17: mixer control of the amp, or remove for software volume
+output = "default"
+mixer = "Digital"
 realtime_priority = 45          # squeezelite default
 
 [eq]
 preamp_db = -6.0
 filters = [
-  { type = "highpass", freq_hz = 70.0, q = 0.707, gain_db = 0.0 },   # SQ-11 and SQ-18 set the curve
+  { type = "highpass", freq_hz = 70.0, q = 0.707, gain_db = 0.0 },
 ]
 limiter.threshold_db = -1.0
 
 [display]
 backend = "linuxkms"
-diagonal_mm = 101.6             # 4-inch 720x720 panel
-rotation = 0                    # SQ-17: mounting orientation
+diagonal_mm = 101.6             # 4-inch panel
+rotation = 0
 
 [backlight]
-path = "/sys/class/backlight/backlight"          # SQ-17
+path = "/sys/class/backlight/backlight"
 
 [light_sensor]
-path = "/sys/bus/iio/devices/iio:device0"        # SQ-17
+path = "/sys/bus/iio/devices/iio:device0"
 
 [battery]
-hwmon_name = "ina219"           # SQ-17: gauge driver name
+hwmon_name = "ina219"
 voltage = "in1_input"
 current = "curr1_input"
-current_sign = "charge-positive"                 # SQ-17
+current_sign = "charge-positive"
 empty_mv = 9000                 # 3S pack, 3.0 V per cell
 full_mv = 12600                 # 3S pack, 4.2 V per cell
 
 [rtc]
-device = "/dev/rtc0"            # SQ-17
+device = "/dev/rtc0"
 
 [inputs.snooze]
 source = "gpio"
-chip = "gpiochip1"              # SQ-17
-line = 0                        # SQ-17
+chip = "gpiochip1"
+line = 0
 active_low = true
 
 [inputs.standby]
 source = "gpio"
-chip = "gpiochip1"              # SQ-17
-line = 1                        # SQ-17
+chip = "gpiochip1"
+line = 1
 active_low = true
 
 [inputs.knob]
 source = "evdev"
-device_name = "rotary@0"        # SQ-17: name of the rotary-encoder device
+device_name = "rotary@0"
 axis = "REL_X"
 
 [inputs.knob_button]
 source = "gpio"
-chip = "gpiochip1"              # SQ-17
-line = 2                        # SQ-17
+chip = "gpiochip1"
+line = 2
 active_low = true
 
 [paths]

@@ -93,6 +93,12 @@ Reference screens: Clock and Now Playing sections of `../design/ui/current.html`
       same module: remove the `.part` file on a failed write, do not report a cached cover
       as an error when only the folder fsync fails, and drop the redundant removal of an
       empty entry, which can race with another fetch.
+11. Finish the hardware inputs of SQ-22 now that they drive the UI:
+    - an evdev or GPIO source that ends (unplugged, `ENODEV`) is reopened with a backoff,
+      from 1 s up to 30 s; today it is dropped until restart;
+    - the battery percent is smoothed (moving average, updated only while the current is
+      stable), because amp peaks drop the 3S voltage by several hundred mV;
+    - `display.rotation`, `scale` and `diagonal_mm` are applied; SQ-22 only validates them.
 
 ## Out of scope
 - Menu, Browse, Queue, Alarms, Settings.

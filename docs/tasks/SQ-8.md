@@ -62,7 +62,15 @@ to a running app.
      `melosik-hal`;
    - with no RTC in the config, the alarm only rings if the app is running; the app logs this
      at startup;
-   - at restart, catch up a missed due time according to `catch_up_max_min`.
+   - at restart, catch up a missed due time according to `catch_up_max_min`;
+   - `set_wake` (SQ-22) clears the old alarm before it writes the new one, as the kernel
+     requires. Re-arm the RTC at every start and after any `set_wake` error, and treat an
+     error as "nothing armed".
+7. First caller of the state store of SQ-22 (`melosik-config`, `store`), under `data_dir`:
+   - a file set aside as `.bad` is logged at `ERROR`;
+   - a file whose `version` is newer than the app's is kept, not set aside: the defaults are
+     used and an `ERROR` is logged (`../software/architecture.md`, "Safe writing"). SQ-22
+     does not check the version yet.
 
 ## Out of scope
 - The alarm editing screens. Their mockup is partly still to be done (SQ-16) and their

@@ -1,0 +1,323 @@
+{
+  "task": "SQ-30",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "s16-scaled-to-half",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": ".map(|b| i32::from(i16::from_le_bytes(*b)) << 16)",
+      "new": ".map(|b| i32::from(i16::from_le_bytes(*b)) << 15)",
+      "why": "16-bit samples are no longer scaled to the 32-bit full scale, so an S16 and an S32 capture of one signal differ in level.",
+      "expect": [
+        "raw_pcm_is_scaled_to_full_scale_and_an_odd_tail_is_dropped",
+        "a_sixteen_bit_and_a_thirty_two_bit_file_of_one_signal_read_the_same_scale"
+      ]
+    },
+    {
+      "id": "short-capture-passes-one-frame-under",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "if x.len() < need {",
+      "new": "if x.len() + 1 < need {",
+      "why": "A capture one frame shorter than the search window is accepted instead of being an error.",
+      "expect": [
+        "a_capture_shorter_than_the_search_window_is_an_error_whatever_the_side",
+        "a_capture_shorter_than_the_window_is_an_error_not_zero"
+      ]
+    },
+    {
+      "id": "search-window-ignores-one-margin",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "let need = window + 2 * max_shift;",
+      "new": "let need = window + max_shift;",
+      "why": "The length needed for the search forgets the margin on one side; a short capture is accepted and the correlation reads off its end.",
+      "expect": [
+        "a_capture_shorter_than_the_search_window_is_an_error_whatever_the_side",
+        "a_capture_shorter_than_the_window_is_an_error_not_zero"
+      ]
+    },
+    {
+      "id": "silent-reference-undetected",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": ".all(|s| *s == 0.0)",
+      "new": ".any(|s| *s == 0.0)",
+      "why": "A reference without signal in its window is no longer reported as silent, or a reference with a single zero sample is.",
+      "expect": [
+        "a_reference_without_signal_in_its_window_is_silent_not_zero",
+        "a_silent_reference_and_an_empty_window_are_errors"
+      ]
+    },
+    {
+      "id": "offset-score-not-normalized",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "score: dot / a_norm,",
+      "new": "score: dot,",
+      "why": "The score is the raw correlation instead of the normalized one: an identical pair no longer scores 1.",
+      "expect": [
+        "an_identical_pair_gives_zero_with_a_full_score",
+        "the_score_falls_for_unrelated_signals_and_stays_high_for_a_shifted_copy"
+      ]
+    },
+    {
+      "id": "zero-run-min-len-inclusive-lost",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "if len >= min_len.max(1) {",
+      "new": "if len > min_len.max(1) {",
+      "why": "A run of exactly N zero frames is no longer reported.",
+      "expect": [
+        "a_zero_run_of_exactly_n_frames_is_reported_and_n_minus_one_is_not",
+        "a_run_of_exactly_n_zero_frames_is_found_at_the_start_the_middle_and_the_end"
+      ]
+    },
+    {
+      "id": "zero-run-min-len-off-by-one-low",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "if len >= min_len.max(1) {",
+      "new": "if len + 1 >= min_len.max(1) {",
+      "why": "A run of N-1 zero frames is reported as a gap.",
+      "expect": [
+        "a_zero_run_of_exactly_n_frames_is_reported_and_n_minus_one_is_not",
+        "a_run_one_frame_short_is_not_reported_in_any_position"
+      ]
+    },
+    {
+      "id": "zero-run-min-len-decremented",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "let mut close = |start: usize, len: usize| {",
+      "new": "let mut close = |start: usize, len: usize| {\n        let min_len = min_len.saturating_sub(min_len.min(1));",
+      "why": "The minimum length is off by one for every N: runs of N-1 frames are reported.",
+      "expect": [
+        "a_run_one_frame_short_is_not_reported_in_any_position",
+        "zero_runs_match_the_obvious_implementation_on_random_captures"
+      ]
+    },
+    {
+      "id": "zero-run-at-the-end-dropped",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "for (i, f) in cap.samples.chunks_exact(n).enumerate() {",
+      "new": "for (i, f) in cap.samples.chunks_exact(n).enumerate().take(cap.frames().saturating_sub(1)) {",
+      "why": "The last frame is not scanned: a run that ends the capture is one frame short.",
+      "expect": [
+        "a_run_of_exactly_n_zero_frames_is_found_at_the_start_the_middle_and_the_end",
+        "zero_runs_match_the_obvious_implementation_on_random_captures"
+      ]
+    },
+    {
+      "id": "zero-run-start-moves",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "start = i;",
+      "new": "start = i.saturating_sub(1);",
+      "why": "A run is reported starting one frame early.",
+      "expect": [
+        "several_runs_are_reported_in_order_with_their_own_lengths",
+        "a_run_of_exactly_n_zero_frames_is_found_at_the_start_the_middle_and_the_end"
+      ]
+    },
+    {
+      "id": "rms-window-may-run-past-the-end",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": ".filter(|e| *e <= cap.frames())",
+      "new": ".filter(|e| *e <= cap.frames() + 1)",
+      "why": "An RMS window that ends one frame after the capture is accepted and the slice panics.",
+      "expect": [
+        "the_rms_window_must_lie_inside_the_capture"
+      ]
+    },
+    {
+      "id": "rms-window-end-exclusive",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": ".filter(|e| *e <= cap.frames())",
+      "new": ".filter(|e| *e < cap.frames())",
+      "why": "A window ending exactly at the last frame is refused.",
+      "expect": [
+        "the_rms_window_must_lie_inside_the_capture"
+      ]
+    },
+    {
+      "id": "rms-ignores-channel-count",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "(sum / (len * n) as f64).sqrt()",
+      "new": "(sum / len as f64).sqrt()",
+      "why": "The mean divides by the frames only, so a stereo capture reads louder than it is.",
+      "expect": [
+        "the_rms_averages_over_frames_and_channels_and_only_the_window"
+      ]
+    },
+    {
+      "id": "mono-sums-instead-of-averaging",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "i32::try_from(sum / n as i64).unwrap_or(0)",
+      "new": "i32::try_from(sum).unwrap_or(0)",
+      "why": "The mono mix is the sum of the channels, not their mean.",
+      "expect": [
+        "a_mono_mix_truncates_toward_zero_and_cannot_overflow"
+      ]
+    },
+    {
+      "id": "onset-threshold-exclusive",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "mono.iter().position(|s| s.saturating_abs() >= threshold)",
+      "new": "mono.iter().position(|s| s.saturating_abs() > threshold)",
+      "why": "A sample exactly at the threshold is not an onset.",
+      "expect": [
+        "onsets_and_markers_use_an_inclusive_threshold_on_the_absolute_value"
+      ]
+    },
+    {
+      "id": "marker-quiet-gap-inclusive",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "last_loud.is_none_or(|l| i - l > quiet)",
+      "new": "last_loud.is_none_or(|l| i - l >= quiet)",
+      "why": "A sample after exactly `quiet` frames is taken for a new marker instead of the tail of the previous one.",
+      "expect": [
+        "onsets_and_markers_use_an_inclusive_threshold_on_the_absolute_value"
+      ]
+    },
+    {
+      "id": "wav-chunk-overrun-not-clamped",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "let end = body.saturating_add(size).min(bytes.len());",
+      "new": "let end = body.saturating_add(size);",
+      "why": "A chunk declared larger than the file indexes past its end; a truncated or hostile capture panics instead of reading what is there.",
+      "expect": [
+        "a_data_chunk_is_cut_to_whole_frames_and_to_the_bytes_present",
+        "a_chunk_larger_than_the_file_ends_the_walk_without_a_panic"
+      ]
+    },
+    {
+      "id": "wav-odd-chunk-pad-byte-ignored",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "at = body.saturating_add(size).saturating_add(size & 1);",
+      "new": "at = body.saturating_add(size);",
+      "why": "The pad byte after an odd-sized chunk is not skipped, so the data chunk is read one byte off.",
+      "expect": [
+        "an_odd_sized_chunk_before_the_data_is_skipped_with_its_pad_byte"
+      ]
+    },
+    {
+      "id": "wav-float-format-accepted",
+      "file": "src/app/crates/melosik-testkit/src/pcm.rs",
+      "old": "if format != 1 {",
+      "new": "if format != 1 && format != 3 {",
+      "why": "A float WAV is read as integer PCM instead of being refused.",
+      "expect": [
+        "hostile_fmt_and_data_chunks_are_errors_not_panics"
+      ]
+    },
+    {
+      "id": "player-bits-32-sent-as-16",
+      "file": "src/app/crates/melosik-testkit/src/squeezelite.rs",
+      "old": "Some(Bits::S32) => line.push_str(\" -a 32\"),",
+      "new": "Some(Bits::S32) => line.push_str(\" -a 16\"),",
+      "why": "The sample size asked for does not reach the reference player's command line.",
+      "expect": [
+        "options_are_sent_on_the_request_line_in_a_fixed_order"
+      ]
+    },
+    {
+      "id": "player-rate-not-sent",
+      "file": "src/app/crates/melosik-testkit/src/squeezelite.rs",
+      "old": "line.push_str(&format!(\" -r {rate}\"));",
+      "new": "let _ = rate;",
+      "why": "The rate asked for does not reach the reference player's command line.",
+      "expect": [
+        "options_are_sent_on_the_request_line_in_a_fixed_order"
+      ]
+    },
+    {
+      "id": "capture-default-rate-changed",
+      "file": "src/app/crates/melosik-testkit/src/squeezelite.rs",
+      "old": "self.rate.unwrap_or(44100)",
+      "new": "self.rate.unwrap_or(48000)",
+      "why": "Without an option the capture is read at a rate the player did not use.",
+      "expect": [
+        "the_capture_format_follows_the_options",
+        "the_capture_is_read_from_the_cap_folder_and_removed_on_drop"
+      ]
+    },
+    {
+      "id": "capture-default-width-changed",
+      "file": "src/app/crates/melosik-testkit/src/squeezelite.rs",
+      "old": "self.bits.unwrap_or(Bits::S16).width()",
+      "new": "self.bits.unwrap_or(Bits::S32).width()",
+      "why": "Without an option the capture is parsed at a sample size the player did not write.",
+      "expect": [
+        "the_capture_format_follows_the_options",
+        "the_capture_is_read_from_the_cap_folder_and_removed_on_drop"
+      ]
+    },
+    {
+      "id": "capture-kept-after-the-player",
+      "file": "src/app/crates/melosik-testkit/src/squeezelite.rs",
+      "old": "let _ = std::fs::remove_file(self.capture());",
+      "new": "let _ = self.capture();",
+      "why": "The capture of a finished player stays in the control folder and is read by the next run.",
+      "expect": [
+        "the_capture_is_read_from_the_cap_folder_and_removed_on_drop",
+        "a_capture_left_by_a_failed_start_is_removed_too"
+      ]
+    },
+    {
+      "id": "click-burst-one-frame-longer",
+      "file": "src/app/crates/melosik-testkit/src/fixtures.rs",
+      "old": "if n % period.max(1) < burst {",
+      "new": "if n % period.max(1) <= burst {",
+      "why": "Each click lasts one frame longer than asked.",
+      "expect": [
+        "a_click_track_has_the_burst_at_the_start_of_every_period_and_silence_between",
+        "the_bench_clicks_keep_their_period_and_burst_at_every_rate"
+      ]
+    },
+    {
+      "id": "bench-click-period-changed",
+      "file": "src/app/crates/melosik-testkit/src/fixtures.rs",
+      "old": "per_ms(500),",
+      "new": "per_ms(250),",
+      "why": "The bench clicks are no longer 500 ms apart.",
+      "expect": [
+        "the_bench_clicks_keep_their_period_and_burst_at_every_rate",
+        "the_bench_clicks_are_500_ms_apart_and_3_ms_long"
+      ]
+    },
+    {
+      "id": "wav-writer-s16-shift",
+      "file": "src/app/crates/melosik-testkit/src/fixtures.rs",
+      "old": "Width::S16 => out.extend_from_slice(&((s >> 16) as i16).to_le_bytes()),",
+      "new": "Width::S16 => out.extend_from_slice(&((s >> 17) as i16).to_le_bytes()),",
+      "why": "A 16-bit WAV written by the fixture is half the level of its source.",
+      "expect": [
+        "a_wav_reads_back_at_both_widths",
+        "a_sixteen_bit_and_a_thirty_two_bit_file_of_one_signal_read_the_same_scale"
+      ]
+    },
+    {
+      "id": "radio-metaint-header-wrong",
+      "file": "src/app/crates/melosik-testkit/src/radio.rs",
+      "old": "icy-metaint: {metaint}",
+      "new": "icy-metaint: 1{metaint}",
+      "why": "The announced audio block length differs from the one served, so a player reads audio as metadata.",
+      "expect": [
+        "it_answers_200_with_icy_metaint_then_audio_and_empty_metadata"
+      ]
+    },
+    {
+      "id": "radio-audio-block-too-long",
+      "file": "src/app/crates/melosik-testkit/src/radio.rs",
+      "old": "let block = vec![0u8; metaint];",
+      "new": "let block = vec![0u8; metaint + 1];",
+      "why": "The metadata byte comes one audio byte late.",
+      "expect": [
+        "it_answers_200_with_icy_metaint_then_audio_and_empty_metadata"
+      ]
+    },
+    {
+      "id": "radio-keeps-listening-after-drop",
+      "file": "src/app/crates/melosik-testkit/src/radio.rs",
+      "old": "self.stop.store(true, Ordering::Relaxed);",
+      "new": "self.stop.store(false, Ordering::Relaxed);",
+      "why": "Dropping the radio leaves the listener and its streams running.",
+      "expect": [
+        "dropping_it_stops_the_listener_and_the_streams"
+      ]
+    }
+  ]
+}

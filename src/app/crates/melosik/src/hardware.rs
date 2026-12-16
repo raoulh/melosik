@@ -225,7 +225,7 @@ fn button_setting(f: &str, input: &ButtonInput) -> String {
 
 fn knob_setting(f: &str, input: &KnobInput) -> String {
     match input {
-        KnobInput::Keyboard { up, down } => format!("{f}.up = {up:?}, {f}.down = {down:?}"),
+        KnobInput::Keyboard { up, down } => format!("{f}.keys = [{up:?}, {down:?}]"),
         KnobInput::Evdev { device: d, axis } => {
             format!("{}, {f}.axis = {axis:?}", device_setting(f, d))
         }

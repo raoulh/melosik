@@ -60,14 +60,16 @@ fn format_version(version: &str, commit: Option<&str>) -> String {
 
 /// Runs the opened hardware until every source is gone; the polled sensors never go.
 pub async fn serve(mut hw: Hardware) {
+    let mut tasks = tokio::task::JoinSet::new();
     if let Some(rtc) = hw.rtc.take() {
         let mut rtc = Blocking::new(rtc, READ_TIMEOUT, |rtc| rtc.read_time());
-        match rtc.read().await {
-            Ok(time) => tracing::info!(?time, "rtc: running"),
-            Err(e) => tracing::warn!("rtc: unreadable: {e}"),
-        }
+        tasks.spawn(async move {
+            match rtc.read().await {
+                Ok(time) => tracing::info!(?time, "rtc: running"),
+                Err(e) => tracing::warn!("rtc: unreadable: {e}"),
+            }
+        });
     }
-    let mut tasks = tokio::task::JoinSet::new();
     if let Some((sensor, period)) = hw.light.take() {
         let sensor = Blocking::new(sensor, READ_TIMEOUT, |s| s.read_lux());
         tasks.spawn(poll("light_sensor", period, sensor, |lux| {

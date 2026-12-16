@@ -289,7 +289,11 @@ keys = ["Up", "F13"]
         let hw = hardware::open(&config(text), &roots(dir.path()));
         assert!(hw.keyboard.is_none() && hw.inputs.is_empty());
         assert!(hw.disabled[0].contains("\"Hyper\""), "{:?}", hw.disabled);
-        assert!(hw.disabled[3].contains("\"F13\""), "{:?}", hw.disabled);
+        assert!(
+            hw.disabled[3].contains("inputs.knob.keys = [\"Up\", \"F13\"]"),
+            "{:?}",
+            hw.disabled
+        );
     }
 
     #[tokio::test]
@@ -483,8 +487,18 @@ mod running {
         Ok(n)
     }
 
-    #[tokio::test]
-    async fn a_hung_sensor_does_not_delay_another_source() {
+    #[test]
+    fn a_hung_sensor_does_not_delay_another_source() {
+        // The pool of the real io runtime: one thread held by the hung read leaves one.
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(2)
+            .build()
+            .unwrap()
+            .block_on(hung_sensor_on_the_io_runtime());
+    }
+
+    async fn hung_sensor_on_the_io_runtime() {
         let (release, wait) = std::sync::mpsc::channel();
         let reads = Arc::new(Mutex::new(0));
         let stuck = Stuck {

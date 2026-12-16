@@ -60,8 +60,9 @@ t_app_config() {
         sq_rust "$wt" "$bin" --config "/work/$f" --check-config || { echo "FAILED: $f"; return 1; }
     done
     for f in "$out"/example-*.toml; do
+        n=${f##*example-}; n=${n%.toml}
         sq_rust "$wt" "$bin" --config "/cache/target/$name/config-check/$(basename "$f")" --check-config ||
-            { echo "FAILED: docs/software/config.md block at line ${f//[!0-9]/}"; return 1; }
+            { echo "FAILED: docs/software/config.md block at line $n"; return 1; }
     done
 }
 

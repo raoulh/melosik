@@ -35,7 +35,7 @@ case $1 in
         fi
         players=$(sed 's/.*/{"playerid":"&","connected":1}/' "$FAKE_DIR/players" 2>/dev/null |
             paste -s -d ,)
-        printf '{"result":{"info total songs":3,"rescan":0,"players_loop":[%s]}}' "$players"
+        printf '{"result":{"info total songs":4,"rescan":0,"players_loop":[%s]}}' "$players"
         ;;
     ps) cat "$FAKE_DIR/ps" 2>/dev/null ;;
     rm) rm -f "$FAKE_DIR/ps" ;;
@@ -133,6 +133,19 @@ mac=0a:1b:2c:3d:4e:5f
 expect "start-player" "ok*" "$(ask p1 "start-player $mac")"
 grep -q -- "--label melosik.bench.mac=$mac .*bench-player $mac bench-${mac//:/}" "$FX/calls"
 check "start-player runs the reference player with that MAC"
+grep -q -- "-v $CTL/cap:/cap .*bench-player $mac bench-${mac//:/} /cap/${mac//:/}.pcm\$" "$FX/calls"
+check "the capture folder is mounted and the capture file named after the MAC"
+[ -d "$CTL/cap" ]
+check "up creates the capture folder"
+touch "$CTL/cap/${mac//:/}.pcm"
+expect "start-player with options" "ok*" "$(ask p3 "start-player $mac -a 32 -r 48000")"
+grep -q -- "bench-player $mac bench-${mac//:/} /cap/${mac//:/}.pcm -a 32 -r 48000\$" "$FX/calls"
+check "options reach the player's argv, one word each"
+[ ! -e "$CTL/cap/${mac//:/}.pcm" ]
+check "start-player removes the previous capture"
+expect "start-player with one option" "ok*" "$(ask p4 "start-player $mac -r 22050")"
+grep -q -- "/cap/${mac//:/}.pcm -r 22050\$" "$FX/calls"
+check "a single option is passed alone"
 expect "stop-player" "ok*" "$(ask p2 "stop-player $mac")"
 grep -q -E -- "^ps -aq --filter label=melosik.task=.* --filter label=melosik.bench.run=$run --filter label=melosik.bench.mac=$mac" "$FX/calls"
 check "stop-player selects this run's player only"
@@ -143,7 +156,10 @@ rm -f "$FX/fail"
 n=$(calls)
 for req in "rm -rf /" "restart-lms;id" "restart-lms; touch $FX/pwned" "\$(touch $FX/pwned)" "start-player" \
     "start-player 0A:1B:2C:3D:4E:5F" "start-player 0a:1b:2c:3d:4e" "stop-player $mac x" \
-    "start-player $mac;touch $FX/pwned" "restart-lms
+    "start-player $mac;touch $FX/pwned" "start-player $mac -a 24" "start-player $mac -a 16 -a 32" \
+    "start-player $mac -r 48000 -a 32" "start-player $mac -r 12" "start-player $mac -r 1234567" \
+    "start-player $mac -o /tmp/x" "start-player $mac -a 16;touch $FX/pwned" "start-player $mac -a" \
+    "start-player $mac -a 16 -r \$(id)" "start-player $mac  -a 16" "stop-player $mac -a 16" "restart-lms
 start-player $mac" "pause" "start-player ../../$mac" "stop-player $mac/../.."; do
     expect "refused: ${req//$'\n'/\\n}" "err refused: *" "$(ask u1 "$req")"
 done

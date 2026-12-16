@@ -32,9 +32,15 @@ LMS_IMAGE=lmscommunity/lyrionmusicserver:9.1.2@sha256:260891cfdd507d67eff7da38bb
 TTL=${SQ_BENCH_TTL:-3600}
 REQ_TIMEOUT=${SQ_BENCH_REQ_TIMEOUT:-120}
 READY_TIMEOUT=${SQ_BENCH_READY_TIMEOUT:-90}
-SONGS=3
+SONGS=4
 ACTION=
 MAC_RE='^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'
+# Options of the reference squeezelite after the MAC, in this order: output sample width and
+# supported rate. Nothing else reaches its command line.
+OPTS_RE='^( -a (16|32))?( -r [0-9]{4,6})?$'
+MAX_REQ=128
+# PCM of each reference player, written in the bench and read by the tests through ctl.
+CAP=$CTL/cap
 export LC_ALL=C
 
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
@@ -124,14 +130,17 @@ act_stop_player() {
     [ -z "$ids" ] || "$DOCKER" rm -f $ids >/dev/null
 }
 
-# Ready when LMS lists the player as connected.
+# Ready when LMS lists the player as connected. The other arguments are its options.
 act_start_player() {
-    local mac=$1 end=$((SECONDS + READY_TIMEOUT)) st
+    local mac=$1 end=$((SECONDS + READY_TIMEOUT)) st pcm=${1//:/}.pcm
+    shift
+    [ -d "$CAP" ] && [ ! -L "$CAP" ] || { echo "no capture folder $CAP" >&2; return 1; }
     act_stop_player "$mac" || return 1
+    rm -f -- "${CAP:?}/$pcm"
     "$DOCKER" run -d -u "$(id -u):$(id -g)" --name "$(player_name "$mac")" \
         --label "$LABEL" --label "$RUN_LABEL" --label melosik.bench=player \
-        --label "melosik.bench.mac=$mac" --network "$NET" "$(bench_tag)" \
-        bench-player "$mac" "bench-${mac//:/}" >/dev/null || return 1
+        --label "melosik.bench.mac=$mac" --network "$NET" -v "$CAP:/cap" "$(bench_tag)" \
+        bench-player "$mac" "bench-${mac//:/}" "/cap/$pcm" "$@" >/dev/null || return 1
     while [ $SECONDS -lt $end ]; do
         read -r -a st <<<"$(lms_status)"
         for id in "${st[@]:2}"; do [ "$id" = "$mac" ] && return 0; done
@@ -153,10 +162,11 @@ reply() {
 
 refuse() { reply "$1" err "refused: $2"; log "$1 refused: $2"; }
 
-# A request is one line: "restart-lms", "start-player <mac>" or "stop-player <mac>". Anything
+# A request is one line: "restart-lms", "start-player <mac> [-a 16|32] [-r <rate>]" or
+# "stop-player <mac>". Anything
 # else is refused; the text is never passed to a shell nor to docker, only matched.
 handle() {
-    local id=${1##*/} req in body verb mac rc
+    local id=${1##*/} req in body verb mac rest opts rc
     id=${id%.req}
     if ! [[ $id =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
         rm -rf -- "$1"
@@ -174,9 +184,9 @@ handle() {
         return
     fi
     # One bounded read: the writer may still hold the file open and keep appending.
-    head -c 65 -- "$req" >"$in"
+    head -c $((MAX_REQ + 1)) -- "$req" >"$in"
     rm -f -- "$req"
-    if [ "$(stat -c %s -- "$in")" -gt 64 ] || [ "$(tr -d -c '\000' <"$in" | wc -c)" -ne 0 ]; then
+    if [ "$(stat -c %s -- "$in")" -gt "$MAX_REQ" ] || [ "$(tr -d -c '\000' <"$in" | wc -c)" -ne 0 ]; then
         rm -f -- "$in"
         refuse "$id" "malformed request"
         return
@@ -187,16 +197,21 @@ handle() {
     if [ "$body" = restart-lms ]; then
         verb=restart-lms
     elif [[ $body =~ ^(start|stop)-player\ (.*)$ ]]; then
-        mac=${BASH_REMATCH[2]}
-        [[ $mac =~ $MAC_RE ]] && verb=${body%% *}
+        rest=${BASH_REMATCH[2]}
+        mac=${rest%% *}
+        opts=${rest#"$mac"}
+        [[ $mac =~ $MAC_RE ]] && [[ $opts =~ $OPTS_RE ]] && verb=${body%% *}
+        [ "$verb" != stop-player ] || [ -z "$opts" ] || verb=
     fi
     if [ -z "$verb" ]; then
         refuse "$id" "unknown request"
         return
     fi
-    log "$id $verb ${mac:-}"
+    log "$id $verb ${mac:-}${opts:-}"
+    # shellcheck disable=SC2206
+    opts=(${opts:-})
     # Each action runs in its own process under a deadline; its argv is fixed or a valid MAC.
-    timeout -k 5 "$REQ_TIMEOUT" bash "$COPY" "$WT" "_$verb" ${mac:+"$mac"} >>"$BENCH/actions.log" 2>&1 &
+    timeout -k 5 "$REQ_TIMEOUT" bash "$COPY" "$WT" "_$verb" ${mac:+"$mac"} "${opts[@]}" >>"$BENCH/actions.log" 2>&1 &
     ACTION=$!
     echo "$ACTION" >"$BENCH/action.pid"
     wait "$ACTION"
@@ -274,7 +289,7 @@ up() {
     mkdir -p -- "$BENCH" && chmod 700 -- "$BENCH" || return 2
     # rm -rf removes a planted link itself, never its target.
     rm -rf -- "$CTL" "$WORK" "$BENCH/config" "$BENCH/music" "${BENCH:?}/bin" "$BENCH/actions.log"
-    mkdir -- "$CTL" "$WORK" "$BENCH/config" "$BENCH/config/prefs" "$BENCH/music" "$BENCH/bin" &&
+    mkdir -- "$CTL" "$CAP" "$WORK" "$BENCH/config" "$BENCH/config/prefs" "$BENCH/music" "$BENCH/bin" &&
         cp -- "$SELF" "$(dirname "$SELF")/common.sh" "$BENCH/bin/" || return 2
     printf -- '---\nmediadirs:\n- /music\nwizardDone: 1\n' >"$BENCH/config/prefs/server.prefs"
     "$DOCKER" network create --internal --label "$LABEL" --label "$RUN_LABEL" \
@@ -323,7 +338,8 @@ case ${2:-} in
     _restart-lms) act_restart_lms ;;
     _start-player | _stop-player)
         [[ ${3:-} =~ $MAC_RE ]] || die "bad MAC"
-        if [ "$2" = _start-player ]; then act_start_player "$3"; else act_stop_player "$3"; fi
+        [ -z "${*:4}" ] || [[ " ${*:4}" =~ $OPTS_RE ]] || die "bad options"
+        if [ "$2" = _start-player ]; then act_start_player "${@:3}"; else act_stop_player "$3"; fi
         ;;
     *) die "usage: $(basename "$0") <worktree> up|down|paths" ;;
 esac

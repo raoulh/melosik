@@ -1,0 +1,326 @@
+{
+  "task": "SQ-29",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "stall-exit-code-changed",
+      "file": "src/app/crates/melosik/src/watchdog.rs",
+      "old": "pub const EXIT_STALLED: u8 = 70;",
+      "new": "pub const EXIT_STALLED: u8 = 1;",
+      "why": "A stalled or panicked process no longer ends with the code 70 that supervision expects.",
+      "expect": [
+        "a_stalled_audio_thread_exits_with_70_naming_it",
+        "a_panicking_io_task_exits_with_70",
+        "a_stall_is_logged_as_an_error_naming_the_thread",
+        "a_panicking_io_task_ends_serve_with_an_error"
+      ]
+    },
+    {
+      "id": "stall-limit-inclusive",
+      "file": "src/app/crates/melosik/src/watchdog.rs",
+      "old": "if still > self.limit {",
+      "new": "if still >= self.limit {",
+      "why": "A thread that has been still for exactly the limit is declared stalled.",
+      "expect": [
+        "a_counter_still_past_the_limit_names_its_thread"
+      ]
+    },
+    {
+      "id": "serve-end-is-not-fatal",
+      "file": "src/app/crates/melosik/src/main.rs",
+      "old": "_ = melosik::serve(hw, tasks) => stop(watchdog::EXIT_STALLED),",
+      "new": "_ = melosik::serve(hw, tasks) => {}",
+      "why": "A panicking io task ends the headless run with a clean exit instead of code 70.",
+      "expect": [
+        "a_panicking_io_task_exits_with_70"
+      ]
+    },
+    {
+      "id": "serve-ignores-a-panicked-task",
+      "file": "src/app/crates/melosik/src/lib.rs",
+      "old": "return Panicked(e.to_string());",
+      "new": "continue;",
+      "why": "A panicking io task is logged but the app keeps running with a dead task, a silent hang.",
+      "expect": [
+        "a_panicking_task_is_reported_by_serve",
+        "a_panicking_io_task_ends_serve_with_an_error"
+      ]
+    },
+    {
+      "id": "serve-watches-one-task-only",
+      "file": "src/app/crates/melosik/src/lib.rs",
+      "old": "while let Some(done) = tasks.join_next().await {",
+      "new": "if let Some(done) = tasks.join_next().await {",
+      "why": "Only the first task to end is looked at: a later panic goes unnoticed.",
+      "expect": [
+        "a_panic_after_quiet_tasks_still_ends_serve"
+      ]
+    },
+    {
+      "id": "blocking-pool-without-lookup-and-writes",
+      "file": "src/app/crates/melosik/src/lib.rs",
+      "old": ".count() + 2",
+      "new": ".count()",
+      "why": "A hung sensor driver takes every blocking thread: the state writes and lookups stall.",
+      "expect": [
+        "the_blocking_pool_has_a_thread_per_sensor_plus_lookup_and_writes",
+        "a_hung_sensor_driver_does_not_hold_the_file_writes"
+      ]
+    },
+    {
+      "id": "config-mac-ignored",
+      "file": "src/app/crates/melosik/src/identity.rs",
+      "old": "let configured = sources.config_mac.as_deref().and_then(|m| m.parse().ok());",
+      "new": "let configured: Option<Mac> = None;",
+      "why": "The MAC of the config no longer wins over the stored or drawn one.",
+      "expect": [
+        "the_config_mac_wins_and_is_not_stored",
+        "the_mac_follows_its_precedence_for_every_combination"
+      ]
+    },
+    {
+      "id": "stored-mac-not-kept",
+      "file": "src/app/crates/melosik/src/identity.rs",
+      "old": "(None, Some(Ok(mac))) => mac,",
+      "new": "(None, Some(Ok(_))) => draw(),",
+      "why": "A new MAC is drawn at every launch: the player is a different one for LMS each time.",
+      "expect": [
+        "a_stored_mac_is_kept_and_a_bad_one_is_replaced",
+        "the_identity_follows_the_model_over_seeded_restarts"
+      ]
+    },
+    {
+      "id": "drawn-mac-is-multicast",
+      "file": "src/app/crates/melosik/src/identity.rs",
+      "old": "(a & 0xfc) | 0x02",
+      "new": "(a & 0xfc) | 0x03",
+      "why": "The drawn MAC has the multicast bit set.",
+      "expect": [
+        "a_drawn_mac_is_unicast_and_locally_administered",
+        "a_drawn_mac_is_always_unicast_and_locally_administered"
+      ]
+    },
+    {
+      "id": "drawn-mac-not-locally-administered",
+      "file": "src/app/crates/melosik/src/identity.rs",
+      "old": "(a & 0xfc) | 0x02",
+      "new": "a & 0xfc",
+      "why": "The drawn MAC may collide with a vendor-assigned address.",
+      "expect": [
+        "a_drawn_mac_is_unicast_and_locally_administered",
+        "a_drawn_mac_is_always_unicast_and_locally_administered"
+      ]
+    },
+    {
+      "id": "command-line-name-ignored",
+      "file": "src/app/crates/melosik/src/identity.rs",
+      "old": "&sources.cli_name,",
+      "new": "&sources.config_name,",
+      "why": "The -n name no longer comes first.",
+      "expect": [
+        "the_name_follows_its_precedence",
+        "the_name_follows_its_precedence_for_every_combination_of_sources"
+      ]
+    },
+    {
+      "id": "lms-name-ignored",
+      "file": "src/app/crates/melosik/src/identity.rs",
+      "old": "&stored.name,",
+      "new": "&sources.hostname,",
+      "why": "A name set from LMS is not used at the next start.",
+      "expect": [
+        "a_name_set_from_lms_survives_a_restart",
+        "the_name_follows_its_precedence_for_every_combination_of_sources"
+      ]
+    },
+    {
+      "id": "blank-name-accepted",
+      "file": "src/app/crates/melosik/src/identity.rs",
+      "old": ".find(|name| !name.trim().is_empty())",
+      "new": ".find(|name| !name.is_empty())",
+      "why": "A whitespace-only name wins over the next source.",
+      "expect": [
+        "the_name_follows_its_precedence",
+        "the_name_follows_its_precedence_for_every_combination_of_sources"
+      ]
+    },
+    {
+      "id": "echoed-name-is-stored",
+      "file": "src/app/crates/melosik/src/identity.rs",
+      "old": "if name.trim().is_empty() || name == current {",
+      "new": "if name.trim().is_empty() {",
+      "why": "The name LMS echoes back is rewritten to disk on every announcement.",
+      "expect": [
+        "the_current_name_echoed_by_lms_is_not_stored"
+      ]
+    },
+    {
+      "id": "lms-name-not-stored",
+      "file": "src/app/crates/melosik/src/identity.rs",
+      "old": "stored.name = Some(name.clone());",
+      "new": "stored.name = None;",
+      "why": "A name set from LMS is lost at the next restart.",
+      "expect": [
+        "a_name_set_from_lms_survives_a_restart",
+        "the_identity_follows_the_model_over_seeded_restarts"
+      ]
+    },
+    {
+      "id": "command-line-name-not-wired",
+      "file": "src/app/crates/melosik/src/main.rs",
+      "old": "        cli_name,",
+      "new": "        cli_name: None,",
+      "why": "The binary does not pass -n to the identity.",
+      "expect": [
+        "the_name_comes_from_the_command_line_then_lms_then_the_config"
+      ]
+    },
+    {
+      "id": "config-name-not-wired",
+      "file": "src/app/crates/melosik/src/main.rs",
+      "old": "        config_name: config.player.name.clone(),",
+      "new": "        config_name: None,",
+      "why": "The binary does not pass player.name to the identity.",
+      "expect": [
+        "the_name_comes_from_the_command_line_then_lms_then_the_config"
+      ]
+    },
+    {
+      "id": "config-mac-not-wired",
+      "file": "src/app/crates/melosik/src/main.rs",
+      "old": "        config_mac: config.player.mac.clone(),",
+      "new": "        config_mac: None,",
+      "why": "The binary does not pass player.mac to the identity.",
+      "expect": [
+        "a_configured_mac_is_announced_and_never_stored"
+      ]
+    },
+    {
+      "id": "host-name-not-wired",
+      "file": "src/app/crates/melosik/src/main.rs",
+      "old": "        hostname: system::hostname(),",
+      "new": "        hostname: None,",
+      "why": "The host name is no longer the default name of the player.",
+      "expect": [
+        "without_any_name_the_player_takes_the_kernel_host_name"
+      ]
+    },
+    {
+      "id": "output-retry-too-fast",
+      "file": "src/app/crates/melosik/src/output.rs",
+      "old": "pub const RETRY: Duration = Duration::from_secs(5);",
+      "new": "pub const RETRY: Duration = Duration::from_secs(1);",
+      "why": "A missing output is retried every second instead of every 5 s.",
+      "expect": [
+        "the_retry_waits_five_seconds_between_attempts",
+        "a_missing_output_warns_and_is_picked_up_once_it_appears"
+      ]
+    },
+    {
+      "id": "missing-output-not-warned",
+      "file": "src/app/crates/melosik/src/output.rs",
+      "old": "tracing::warn!(\"audio.output",
+      "new": "tracing::debug!(\"audio.output",
+      "why": "A missing output is not visible in the default log.",
+      "expect": [
+        "a_missing_output_warns_and_is_retried_while_the_player_lives",
+        "a_missing_output_warns_and_is_picked_up_once_it_appears"
+      ]
+    },
+    {
+      "id": "refused-realtime-not-warned",
+      "file": "src/app/crates/melosik/src/player.rs",
+      "old": "Err(e) => tracing::warn!(",
+      "new": "Err(e) => tracing::debug!(",
+      "why": "A refused SCHED_FIFO priority is silent.",
+      "expect": [
+        "a_refused_realtime_priority_is_a_warning"
+      ]
+    },
+    {
+      "id": "nap-not-capped-by-the-buffer",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": ".min(frames_time(buffer_frames / 2, rate))",
+      "new": ".min(frames_time(buffer_frames, rate))",
+      "why": "With a single period the nap is the whole buffer: the device underruns while asleep.",
+      "expect": [
+        "a_single_period_naps_at_most_half_the_buffer"
+      ]
+    },
+    {
+      "id": "wav-size-not-saturated",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": ".min(u32::MAX - 36)",
+      "new": ".min(u32::MAX)",
+      "why": "A WAV past 4 GiB overflows the RIFF size field.",
+      "expect": [
+        "a_wav_header_carries_the_sample_width"
+      ]
+    },
+    {
+      "id": "stream-buffer-floor-lowered",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "pub const MIN_STREAM_BUFFER_KB: u32 = 64;",
+      "new": "pub const MIN_STREAM_BUFFER_KB: u32 = 32;",
+      "why": "A stream buffer that underruns is accepted.",
+      "expect": [
+        "values_out_of_range_are_refused",
+        "errors_name_the_option"
+      ]
+    },
+    {
+      "id": "stream-buffer-floor-exclusive",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "if v >= min {",
+      "new": "if v > min {",
+      "why": "The minimum stream buffer itself is refused.",
+      "expect": [
+        "buffers_keep_empty_fields_at_their_default",
+        "a_command_line_option_always_wins_over_the_file",
+        "sysfs_devices_open_on_a_simulated_tree",
+        "the_current_sign_setting_decides_what_a_negative_current_means"
+      ]
+    },
+    {
+      "id": "command-line-buffer-floor-dropped",
+      "file": "src/app/crates/melosik-config/src/cli.rs",
+      "old": "crate::at_least(kb, crate::MIN_STREAM_BUFFER_KB)",
+      "new": "Ok::<(), String>(())",
+      "why": "-b accepts a stream buffer below the floor of the config.",
+      "expect": [
+        "errors_name_the_option"
+      ]
+    },
+    {
+      "id": "connected-never-cleared",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": ".send_if_modified(|c| std::mem::replace(c, false));",
+      "new": ".send_if_modified(|_| false);",
+      "why": "The link stays reported as connected after the connection ended.",
+      "expect": [
+        "connected_is_set_once_the_server_speaks_and_cleared_when_it_goes"
+      ]
+    },
+    {
+      "id": "connected-never-set",
+      "file": "src/app/crates/melosik-net/src/slimproto.rs",
+      "old": ".send_if_modified(|c| !std::mem::replace(c, true));",
+      "new": ".send_if_modified(|_| false);",
+      "why": "The link is never reported as connected once the server speaks.",
+      "expect": [
+        "connected_is_set_once_the_server_speaks_and_cleared_when_it_goes",
+        "the_io_tasks_say_helo_and_reach_lms_connected"
+      ]
+    },
+    {
+      "id": "dropped-events-not-counted",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.status.events_dropped.fetch_add(1, Relaxed);",
+      "new": "let _ = 1;",
+      "why": "Events lost on a full queue are not counted.",
+      "expect": [
+        "a_full_event_queue_never_blocks_the_engine"
+      ]
+    }
+  ]
+}

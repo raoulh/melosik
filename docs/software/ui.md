@@ -104,8 +104,8 @@ listed above, for ui-reviewer. Smoothness is measured on the board (SQ-3).
 ## Measurements
 
 `melosik-bench` (`src/app/tools/bench/`) measures the Slint software renderer on the board
-before the screens are written. It ships as two binaries that embed the same Cantarell file
-and differ only in how its glyphs are drawn:
+before the screens are written. It ships as two binaries that draw the same Cantarell font
+in two ways:
 
 - `melosik-bench` uses glyphs pre-rendered at build time (`EmbedForSoftwareRenderer`), at
   the sizes 28, 32, 36, 80 and 200 px times the scales 480/720, 1 and 1080/720
@@ -190,7 +190,7 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
 
    Stop if glibc is lower.
 2. Find the display: `ssh pico@172.32.0.70 ls -l /dev/dri/card0 /dev/fb0`.
-   - With `card0`, use the commands of step 5 as written.
+   - With `card0`, use the commands of step 6 as written.
    - Without it, write `SLINT_BACKEND_LINUXFB=1` right after `sudo` in every `linuxkms`
      command, e.g. `sudo SLINT_BACKEND_LINUXFB=1 ./melosik-bench …`. Before `sudo`, the
      variable would be dropped. Note "fbdev" in the results.
@@ -202,27 +202,42 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
 4. Build and copy, from the host. `bin/build . --target armv7` builds into the target
    directory named after the checkout. Then:
    `scp scratch/cache/target/calaos-squeeze/armv7-unknown-linux-gnueabihf/release/melosik-bench{,-sysfonts} pico@172.32.0.70:`
-5. On the board, idle system, 20 s per scene, about 1 min 30 per command. Every command runs
-   under `sudo`, so that all three can append to the same root-owned `bench.csv`:
+5. Install the packages for step 7 before the runs:
+   - With network on the board: `ssh -t pico@172.32.0.70 sudo apt install -y flac alsa-utils pv`.
+   - Without network: on the host, download the Ubuntu 22.04 (jammy) `armhf` packages from
+     packages.ubuntu.com: `flac`, `libflac8`, `libogg0` and `pv`. Copy them with
+     `adb push *.deb /home/pico/` and install them on the board with `sudo dpkg -i *.deb`;
+     fetch any other dependency that `dpkg` reports missing the same way. `aplay`
+     (`alsa-utils`) is then optional: step 7 has a path without it.
+6. Open a shell on the board, `ssh -t pico@172.32.0.70`. `scp` copied the binaries to the
+   home folder, where the shell starts; run everything from there. Idle system, 20 s per
+   scene, about 1 min 30 per command. Every command runs under `sudo`, so that all three
+   can append to the same root-owned `bench.csv`:
    ```
    sudo ./melosik-bench --backend linuxkms --seconds 20 --csv bench.csv --label idle
    sudo ./melosik-bench-sysfonts --backend linuxkms --seconds 20 --csv bench.csv --label idle
    sudo ./melosik-bench --backend offscreen --frames 300 --csv bench.csv --label offscreen
    ```
    Watch the screen: note any tearing, missing accent, clipped text or frozen frame.
-6. Run the same two `linuxkms` commands under audio load, with `--label flac-load`.
-   - In a second shell, play a 44.1 kHz, 16-bit stereo FLAC of a few minutes for the whole
-     run. Any CD track encoded to FLAC will do; copy it with `scp`. Packages: `flac`,
-     `alsa-utils`, `pv`.
+7. Run the same two `linuxkms` commands under audio load, with `--label flac-load`, in the
+   same shell and folder as step 6.
+   - Use a 44.1 kHz, 16-bit stereo FLAC of a few minutes. Any CD track encoded to FLAC will
+     do. Copy it to the board home folder as `file.flac`, with `scp` or `adb push`.
+   - Open a second shell on the board, `ssh -t pico@172.32.0.70`. It starts in the home
+     folder, next to `file.flac`. Start one of the loops below there, before the two runs.
    - The decode must be paced at real time. `aplay -D null` drops samples as fast as it gets
      them, so `flac` would run flat out and overstate the load.
-   - If `aplay -l` lists a sound card, play to it; its clock paces the decode, like the
-     future player: `while true; do flac -d -c -s file.flac | aplay -q -D plughw:<card>,0; done`.
-   - Otherwise, pace with `pv` at the CD byte rate (44100 × 2 channels × 2 bytes):
-     `while true; do flac -d -c -s file.flac | pv -qL 176400 | aplay -q -D null; done`.
+   - If `aplay -l` lists a sound card, play to it. Its clock paces the decode, like the
+     future player:
+     `while true; do flac -d -c -s file.flac | aplay -q -D plughw:<card>,0; done`.
+   - Otherwise, pace with `pv` at the CD byte rate (44100 × 2 channels × 2 bytes). This
+     needs no `aplay`:
+     `while true; do flac -d -c -s file.flac | pv -qL 176400 > /dev/null; done`.
    - Check in `top` that `flac` stays under about 5 % CPU, and note which of the two was
      used.
-7. Send the results to the orchestrator, which stores them in `scratch/SQ-3/board/`:
+   - After the two runs, stop the loop with Ctrl-C in the second shell. If it is still
+     running, run `pkill -x flac` there and press Ctrl-C again.
+8. Send the results to the orchestrator, which stores them in `scratch/SQ-3/board/`:
    - `bench.csv`;
    - `free -m` before the runs, and `uname -a`;
    - the backend used (DRM or fbdev) and the audio pacing used (card or `pv`);
@@ -230,7 +245,8 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
 
 Reading the results: the smoothness threshold is about 40 fps (concept page), on `slide`
 and `list`, both idle and under `flac-load`. p95 shows jank that the mean hides. The CSV
-fills the table below. Then propose in `DECISIONS.md`:
+fills the table below. Peak RSS (`max_rss_kib`) grows over the scenes of one command, so
+for each command take its last, largest row. Then propose in `DECISIONS.md`:
 
 - the SoC: RV1106 kept, or RK3566;
 - the font strategy: pre-rendered glyphs if the 14 MB fit and run-time rasterization is

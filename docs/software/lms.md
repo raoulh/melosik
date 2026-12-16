@@ -29,8 +29,9 @@ not answer with a JSON error: LMS closes the socket with an empty reply.
   `successful: false` with `advice.reconnect: handshake`; the subscriptions are then lost and
   must be sent again. A `status … subscribe:0` subscription answers with the full state at
   once and on every change; `serverstatus … subscribe:60` gives the server version.
-- No maintained Cometd library is picked: a minimal client (handshake, connect, subscribe,
-  reconnect) is to be written and tested against the container.
+- No maintained Cometd library is picked: `melosik-lms` has a minimal client (handshake,
+  connect, subscribe, reconnect). The [LMS bench](tests.md#lms-bench) proves it against LMS
+  9.1.2: connection, state and volume events, and reconnection after an LMS restart.
 
 ## Server discovery
 

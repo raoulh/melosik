@@ -14,8 +14,9 @@ green in CI.
 | Integration | LMS in a container: the player plays generated files to `FileOutput`, the output is compared with a reference; sync with a reference squeezelite; the controller follows the state through Cometd | binary, `melosik-net` | `bin/verify` |
 | Board | protocols run by the human (boot time, fps, underruns, buttons, alarm on battery) | — | outside CI |
 
-- Integration tests are `#[ignore]` and run by `bin/verify` with `--ignored`. When the LMS
-  container does not start, they fail; they are never skipped silently.
+- Integration tests are `#[ignore]` and run by `bin/verify` with `--ignored`, on the
+  [LMS bench](#lms-bench). When the LMS container does not start, they fail; they are never
+  skipped silently.
 - Tests use a fake `Clock` (`melosik-testkit`): no test sleeps to wait for a timer.
 - Audio fixtures are generated at test time in the container (sine waves and noise, encoded
   with `flac`, `lame` and `sox`), so no large binary sits in git. Small captured frames
@@ -47,10 +48,43 @@ Its exit code is red if any step is red.
 - `cargo deny check advisories`: it needs the network and its result changes without any
   commit, so it runs here only
 - the mutants of the task (see [Mutants](#mutants))
-- integration tests with the LMS container and the reference squeezelite, once SQ-20 and
-  SQ-21 add them
+- the integration tests on the [LMS bench](#lms-bench): `bin/test <worktree> lms_bench`,
+  a step outside the default list. The controller tests are in
+  `src/app/crates/melosik-net/tests/lms_bench.rs`; the player and sync tests join them with
+  SQ-20 and SQ-21
 
 The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its own container.
+
+## LMS bench
+
+A real LMS and reference players in containers, for the `#[ignore]` integration tests.
+`bin/test` never starts it; `bin/test <worktree> lms_bench` does, and `bin/verify` runs that
+step as its "LMS bench" row.
+
+- `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
+  `flac`, `sox` and `pv`, pinned by version, base pinned by digest), generates a three-track
+  FLAC library with non-ASCII tags, starts `lmscommunity/lyrionmusicserver` pinned by digest
+  on an `--internal` network (no way out), waits until the library is scanned, then starts the
+  control loop. `down` stops the loop and removes every container and network carrying the
+  label `melosik.task=<worktree>`, never by image. The step runs `down` even when the tests
+  fail; `up` runs it when it fails half way.
+- The tests run in the Rust container on that network, with `MELOSIK_BENCH_LMS=lms:9000` and
+  `MELOSIK_BENCH_CTL` pointing at the control folder, mounted from
+  `scratch/cache/bench/<worktree>/ctl`. `LmsBench::from_env` fails with a `BenchError` when a
+  variable is missing or LMS does not answer: the test fails, it does not skip.
+- No container gets the Docker socket. A test that needs a container started or stopped writes
+  `<id>.req` in the control folder; the loop, on the host, answers `<id>.ok` or `<id>.err`.
+  It accepts only `restart-lms`, `start-player <mac>` and `stop-player <mac>` (lowercase MAC),
+  at most 64 bytes, a regular file, and runs each action in its own process with fixed
+  arguments, under `SQ_BENCH_REQ_TIMEOUT` (120 s). The loop stops on `down`, or by itself
+  after `SQ_BENCH_TTL` (3600 s). `bin/lib/test_lms_bench.sh` (step `lms_ctl` of `bin/test`)
+  checks these rules offline, with a fake `docker`.
+- The reference player is squeezelite writing raw PCM to stdout, paced to real time by `pv`:
+  ALSA's `null` device has no clock, so a track would end in a fraction of a second and LMS
+  would stop on the underrun.
+- Proven by the five controller tests: JSON-RPC and Cometd connection, playback of a library
+  file with its UTF-8 tags, a volume change seen through Cometd, recovery after an LMS
+  restart, a non-empty root menu.
 
 ## Coverage
 

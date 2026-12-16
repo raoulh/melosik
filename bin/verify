@@ -41,6 +41,10 @@ bins=$(grep -E 'release/melosik:|float arguments|needs glibc' "$OUT/build.txt" |
 if [ -f "$WT/src/app/Cargo.toml" ]; then
     cov=$(grep -m1 -o -E 'coverage [0-9.]+% of lines.*' "$OUT/test.txt")
     grep -q '^FAILED rust_test' "$OUT/test.txt" && cov="FAILED: ${cov:-not measured}"
+    # Outside the default bin/test list: Docker images and minutes of run. Never skipped.
+    "$SQ_BIN/test" "$WT" lms_bench >"$OUT/bench.txt" 2>&1
+    lrc=$?
+    [ $lrc -eq 0 ] && bench="ok" || bench="FAILED (rc=$lrc), log: $OUT/bench.txt"
     # The fetch is the only network step: its failure says nothing about this SHA.
     if ! sq_rust "$WT" cargo deny fetch db >"$OUT/advisories.log" 2>&1; then
         arc=3
@@ -54,7 +58,9 @@ if [ -f "$WT/src/app/Cargo.toml" ]; then
 else
     cov="nothing to measure: no src/app"
     adv="nothing to check: no src/app"
+    bench="nothing to run: no src/app"
     arc=0
+    lrc=0
 fi
 
 mrc=0
@@ -81,7 +87,7 @@ case $(sq_task_mutation "$WT") in
 esac
 
 if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2
-elif [ $trc -ne 0 ] || { [ $arc -ne 0 ] && [ $arc -ne 3 ]; } || [ $mrc -ne 0 ]; then rc=1
+elif [ $trc -ne 0 ] || [ $lrc -ne 0 ] || { [ $arc -ne 0 ] && [ $arc -ne 3 ]; } || [ $mrc -ne 0 ]; then rc=1
 elif [ $arc -eq 3 ]; then rc=3
 else rc=0; fi
 case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;; esac
@@ -97,6 +103,7 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
     echo "| binaries | $bins |"
     echo "| tests | $t |"
     echo "| coverage | $cov |"
+    echo "| LMS bench | $bench |"
     echo "| advisories | $adv |"
     echo "| mutants | $mut |"
     echo "| cargo-mutants on the diff | $cm |"
@@ -109,6 +116,12 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
         echo "## Build"
         echo '```'
         tail -60 "$OUT/build.txt"
+        echo '```'
+    fi
+    if [ $lrc -ne 0 ]; then
+        echo "## LMS bench"
+        echo '```'
+        tail -60 "$OUT/bench.txt"
         echo '```'
     fi
     if [ -f "$OUT/mutants.txt" ]; then

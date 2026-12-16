@@ -1,0 +1,222 @@
+//! The controller against a real LMS and a reference squeezelite. Ignored by default: run by
+//! `bin/test <worktree> lms_bench`, which starts the bench, and fails when the bench is missing.
+
+// The helpers outside #[test] functions are not covered by clippy.toml.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::time::Duration;
+
+use melosik_core::{ConnectionState, LmsAction, Mac, PlayMode};
+use melosik_lms::client::Reply;
+use melosik_lms::{Backoff, Client};
+use melosik_net::{HyperTransport, LmsState, run_cometd};
+use melosik_testkit::{LmsBench, ReferencePlayer};
+use tokio::sync::watch;
+use tokio::task::LocalSet;
+
+const LMS_VERSION: &str = "9.1.2";
+const RPC_TIMEOUT: Duration = Duration::from_secs(10);
+// Above the server's 60 s long-poll hold.
+const COMETD_TIMEOUT: Duration = Duration::from_secs(90);
+const PLAYER_TIMEOUT: Duration = Duration::from_secs(60);
+const RESTART_TIMEOUT: Duration = Duration::from_secs(120);
+const EVENT_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn bench() -> LmsBench {
+    LmsBench::from_env().unwrap_or_else(|e| panic!("LMS bench: {e}"))
+}
+
+fn player(bench: &LmsBench, last: u8) -> ReferencePlayer {
+    let mac = Mac([0x02, 0x00, 0x00, 0x00, 0x26, last]);
+    ReferencePlayer::start(bench, mac, PLAYER_TIMEOUT).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn client(bench: &LmsBench, mac: Mac) -> Client<HyperTransport> {
+    Client::new(
+        HyperTransport::new(bench.host(), bench.http_port(), RPC_TIMEOUT),
+        mac,
+    )
+}
+
+/// Starts the Cometd loop on the current `LocalSet`; it stops when the receiver is dropped.
+fn cometd(bench: &LmsBench, mac: Mac) -> watch::Receiver<LmsState> {
+    let (tx, rx) = watch::channel(LmsState::default());
+    let transport = HyperTransport::new(bench.host(), bench.http_port(), COMETD_TIMEOUT);
+    let backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(5));
+    tokio::task::spawn_local(run_cometd(transport, mac, backoff, tx));
+    rx
+}
+
+async fn wait_for(
+    rx: &mut watch::Receiver<LmsState>,
+    what: &str,
+    pred: impl FnMut(&LmsState) -> bool,
+) -> LmsState {
+    let waited = tokio::time::timeout(EVENT_TIMEOUT, rx.wait_for(pred))
+        .await
+        .map(|r| r.map(|state| state.clone()));
+    match waited {
+        Ok(Ok(state)) => state,
+        Ok(Err(_)) => panic!("Cometd loop stopped while waiting for {what}"),
+        Err(_) => panic!(
+            "no {what} after {EVENT_TIMEOUT:?}; last state: {:?}",
+            *rx.borrow()
+        ),
+    }
+}
+
+/// Polls `serverstatus` until LMS lists the client's player as connected.
+async fn player_connected(c: &Client<HyperTransport>) {
+    let id = c.player().to_string();
+    let deadline = tokio::time::Instant::now() + PLAYER_TIMEOUT;
+    loop {
+        let args = ["serverstatus", "0", "50"].map(String::from).to_vec();
+        if let Ok(r) = c.server_request(args).await {
+            let players = r["players_loop"].as_array().cloned().unwrap_or_default();
+            if players
+                .iter()
+                .any(|p| p["playerid"] == id.as_str() && p["connected"] == 1)
+            {
+                return;
+            }
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "player {id} not back"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+fn connected(s: &LmsState) -> bool {
+    matches!(s.connection, ConnectionState::Connected { .. })
+}
+
+fn volume_is(v: u8) -> impl FnMut(&LmsState) -> bool {
+    move |s| s.now_playing.as_ref().is_some_and(|np| np.volume == v)
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn connects_by_json_rpc_and_cometd() {
+    let bench = bench();
+    let player = player(&bench, 1);
+    assert_eq!(
+        client(&bench, player.mac()).version().await.unwrap(),
+        LMS_VERSION
+    );
+    LocalSet::new()
+        .run_until(async {
+            let mut rx = cometd(&bench, player.mac());
+            let s = wait_for(&mut rx, "connection", connected).await;
+            assert_eq!(
+                s.connection,
+                ConnectionState::Connected {
+                    version: LMS_VERSION.into()
+                }
+            );
+            let np = wait_for(&mut rx, "player status", |s| s.now_playing.is_some()).await;
+            assert!(np.now_playing.unwrap().player_connected);
+        })
+        .await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn plays_a_library_file_on_the_reference_player() {
+    let bench = bench();
+    let player = player(&bench, 2);
+    let c = client(&bench, player.mac());
+    let args = ["playlist", "play", "/music/album/01.flac"];
+    c.player_request(args.map(String::from).to_vec())
+        .await
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    let np = loop {
+        let np = c.now_playing().await.unwrap();
+        if np.mode == PlayMode::Play && np.elapsed > Duration::ZERO {
+            break np;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "not playing: {np:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    let track = np.track.expect("no current track");
+    assert_eq!(track.title, "Première lueur");
+    assert_eq!(track.album, "Été à Zürich");
+    assert_eq!(track.artist, "Ørjan Núñez");
+    assert_eq!(np.tracks, 1);
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn volume_change_arrives_through_cometd() {
+    let bench = bench();
+    let player = player(&bench, 3);
+    let c = client(&bench, player.mac());
+    LocalSet::new()
+        .run_until(async {
+            let mut rx = cometd(&bench, player.mac());
+            wait_for(&mut rx, "player status", |s| {
+                connected(s) && s.now_playing.is_some()
+            })
+            .await;
+            c.perform(&LmsAction::SetVolume(37)).await.unwrap();
+            wait_for(&mut rx, "volume 37", volume_is(37)).await;
+            c.perform(&LmsAction::SetVolume(64)).await.unwrap();
+            wait_for(&mut rx, "volume 64", volume_is(64)).await;
+        })
+        .await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn recovers_after_lms_restart() {
+    let bench = bench();
+    let player = player(&bench, 4);
+    let c = client(&bench, player.mac());
+    LocalSet::new()
+        .run_until(async {
+            let mut rx = cometd(&bench, player.mac());
+            wait_for(&mut rx, "player status", |s| {
+                connected(s) && s.now_playing.is_some()
+            })
+            .await;
+
+            // In a blocking thread, so that the Cometd loop sees the server go away.
+            let b = bench.clone();
+            let restart = tokio::task::spawn_blocking(move || b.restart_lms(RESTART_TIMEOUT));
+            wait_for(&mut rx, "lost connection", |s| !connected(s)).await;
+            restart.await.unwrap().unwrap_or_else(|e| panic!("{e}"));
+
+            wait_for(&mut rx, "reconnection", connected).await;
+            // squeezelite finds the restarted server by itself, on its own schedule.
+            player_connected(&c).await;
+            c.perform(&LmsAction::SetVolume(21)).await.unwrap();
+            wait_for(&mut rx, "volume 21 after restart", volume_is(21)).await;
+        })
+        .await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn root_menu_is_not_empty() {
+    let bench = bench();
+    let player = player(&bench, 5);
+    let c = client(&bench, player.mac());
+    let Reply::Menu(page) = c
+        .perform(&LmsAction::RootMenu {
+            start: 0,
+            count: 50,
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("not a menu");
+    };
+    assert!(!page.items.is_empty(), "{page:?}");
+    assert!(page.total as usize >= page.items.len());
+    assert!(page.items.iter().all(|i| !i.text.is_empty()), "{page:?}");
+}

@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_licenses rust_deps app_config bin_contract"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_licenses rust_deps app_config bin_contract lms_ctl"
 
 t_hw_plan()    { python3 -I "$1/hw/boitier-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
@@ -67,3 +67,21 @@ t_app_config() {
 }
 
 t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }
+
+# The bench control loop against a fake docker: offline.
+t_lms_ctl() { bash "$SQ_LIB/test_lms_bench.sh" "$1"; }
+
+# Not in SQ_TESTS: needs Docker images and runs for minutes; bin/verify runs it. The tests are
+# built first on the default network, the bench network has no way out.
+SQ_BENCH_TESTS=(-p melosik-net --test lms_bench)
+t_lms_bench() {
+    local wt=$1 name rc
+    name=$(basename "$wt")
+    sq_rust "$wt" cargo test "${SQ_BENCH_TESTS[@]}" --locked --no-run || return 1
+    bash "$SQ_LIB/lms_bench.sh" "$wt" up || return 1
+    SQ_BENCH_NET=melosik-$name-bench SQ_BENCH_CTL=$SCRATCH/cache/bench/$name/ctl \
+        sq_rust "$wt" cargo test "${SQ_BENCH_TESTS[@]}" --frozen -- --ignored --test-threads=1
+    rc=$?
+    bash "$SQ_LIB/lms_bench.sh" "$wt" down || rc=1
+    [ $rc -eq 0 ] || { echo "FAILED: LMS bench tests (rc=$rc)"; return 1; }
+}

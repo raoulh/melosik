@@ -19,7 +19,7 @@ container name.
 | `src/app/` (application) | Rust container built from `src/container/Dockerfile` (SQ-2): pinned Rust, cross linkers for aarch64 and armv7 hard-float, coverage, mutant and license tools |
 | `src/system/` (Buildroot, kernel) | Luckfox SDK container, to be created by SQ-4 |
 | CAD, acoustic simulation | container, to be created by the task that needs it |
-| Test LMS | container, to be created by SQ-6 |
+| Test LMS | LMS bench: `lmscommunity/lyrionmusicserver` pinned by digest, and `src/container/bench/` (squeezelite, library tools), started by `bin/lib/lms_bench.sh` ([tests.md](../software/tests.md#lms-bench)) |
 
 Nothing is installed on the host without the human. Exception: `python3` and `shellcheck`,
 already present.

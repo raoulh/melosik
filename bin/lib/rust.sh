@@ -27,14 +27,18 @@ sq_image() {  # sq_image <worktree>
 sq_sha() { git -C "$1" rev-parse --short=12 HEAD 2>/dev/null || true; }
 
 # sq_rust <worktree> <cmd…>: runs in <worktree>/src/app, caches in scratch/cache/.
+# With SQ_BENCH_NET and SQ_BENCH_CTL set, joins the LMS bench network and mounts only its ctl
+# folder (bin/lib/lms_bench.sh).
 sq_rust() {
-    local wt=$1 tag name
+    local wt=$1 tag name bench=()
     shift
     tag=$(sq_image "$wt") || return 2
     name=$(basename "$wt")
     mkdir -p "$SCRATCH/cache/home" "$SCRATCH/cache/cargo" "$SCRATCH/cache/target/$name"
+    [ -z "${SQ_BENCH_NET:-}" ] || bench=(--network "$SQ_BENCH_NET" -v "$SQ_BENCH_CTL:/bench/ctl"
+        -e MELOSIK_BENCH_CTL=/bench/ctl -e MELOSIK_BENCH_LMS=lms:9000)
     docker run --rm -u "$(id -u):$(id -g)" --label "melosik.task=$name" \
-        --name "melosik-$name-$$-${SRANDOM:-$RANDOM}" \
+        --name "melosik-$name-$$-${SRANDOM:-$RANDOM}" "${bench[@]}" \
         -v "$wt:/work" -w /work/src/app -v "$SCRATCH/cache:/cache" \
         -e HOME=/cache/home -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR="/cache/target/$name" \
         -e CARGO_BUILD_JOBS="$SQ_JOBS" -e CARGO_TERM_COLOR=never -e MELOSIK_GIT_SHA="$(sq_sha "$wt")" \

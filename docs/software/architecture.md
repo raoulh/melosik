@@ -335,15 +335,24 @@ impl LmsBench {
     pub fn http_port(&self) -> u16;
     pub fn restart_lms(&self, timeout: Duration) -> Result<(), BenchError>;
 }
-pub struct ReferencePlayer { … }         // squeezelite, null output, MAC chosen by the test
+pub struct ReferencePlayer { … }         // squeezelite of the bench, MAC chosen by the test
 impl ReferencePlayer {
     pub fn start(bench: &LmsBench, mac: Mac, timeout: Duration) -> Result<Self, BenchError>;
+    pub fn mac(&self) -> Mac;
 }                                        // stopped on drop
+pub enum BenchError {
+    MissingEnv(&'static str),            // MELOSIK_BENCH_LMS (host:port) or MELOSIK_BENCH_CTL
+    BadEnv { var: &'static str, value: String, reason: &'static str },
+    Unreachable { addr: String, source: io::Error },
+    Io(io::Error),
+    Request { request: String, reason: String },   // the host refused or failed it
+    Timeout { request: String, after: Duration },
+}
 ```
 
 The bench containers are started and stopped by `bin/lib` on the host, never from a
 container: the test asks for a restart or a player through a control file of the bench
-folder, and the host side answers in it.
+folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 
 ## Threads
 

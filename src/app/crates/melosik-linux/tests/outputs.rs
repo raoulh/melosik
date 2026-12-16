@@ -170,13 +170,28 @@ fn a_new_track_starts_with_an_empty_buffer() {
 fn a_write_counts_whole_frames_only() {
     let mut n = NullOutput::with_clock(100, FakeClock::default());
     n.open(fmt(1000, 3)).unwrap();
+    let partial = |samples| {
+        Err(AudioError::PartialFrame {
+            samples,
+            channels: 3,
+        })
+    };
     assert_eq!(n.write(&[]), Ok(0));
-    assert_eq!(n.write(&[0; 7]), Ok(2));
+    assert_eq!(n.write(&[0; 7]), partial(7));
+    assert_eq!(n.write(&[0; 6]), Ok(2));
+    assert_eq!(n.delay_frames(), Ok(2));
     let dir = tempfile::tempdir().unwrap();
     let (mut f, _) = file(dir.path(), "a.pcm", SampleFormat::S16);
     f.open(fmt(1000, 3)).unwrap();
     assert_eq!(f.write(&[]), Ok(0));
-    assert_eq!(f.write(&[0; 5]), Ok(1));
+    assert_eq!(f.write(&[0; 5]), partial(5));
+    assert_eq!(f.write(&[0; 3]), Ok(1));
+    f.close();
+    // The refused slice left nothing in the file.
+    assert_eq!(
+        std::fs::read(dir.path().join("a.pcm")).unwrap().len(),
+        3 * 2
+    );
 }
 
 #[test]
@@ -184,12 +199,19 @@ fn extreme_formats_do_not_panic() {
     let dir = tempfile::tempdir().unwrap();
     let huge = fmt(u32::MAX, u16::MAX);
     let mut n = NullOutput::with_clock(u32::MAX, FakeClock::default());
+    let partial = Err(AudioError::PartialFrame {
+        samples: 100,
+        channels: u16::MAX,
+    });
+    let frame = vec![0; usize::from(u16::MAX)];
     assert_eq!(n.open(huge), Ok(huge));
-    assert_eq!(n.write(&[0; 100]), Ok(0));
+    assert_eq!(n.write(&[0; 100]), partial);
+    assert_eq!(n.write(&frame), Ok(1));
     assert!(n.delay_frames().is_ok());
     let (mut f, _) = file(dir.path(), "x.wav", SampleFormat::S32);
     assert_eq!(f.open(huge), Ok(huge));
-    assert_eq!(f.write(&[0; 100]), Ok(0));
+    assert_eq!(f.write(&[0; 100]), partial);
+    assert_eq!(f.write(&frame), Ok(1));
     f.close();
     let tiny = fmt(1, 1);
     assert_eq!(n.open(tiny), Ok(tiny));

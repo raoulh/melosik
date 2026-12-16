@@ -15,11 +15,12 @@
     {
       "id": "write-count-in-samples",
       "file": "src/app/crates/melosik-linux/src/alsa.rs",
-      "old": "Ok(samples.len() / o.channels)",
+      "old": "Ok(samples.len() / ch)",
       "new": "Ok(samples.len())",
       "why": "The frames reported as written are counted in samples.",
       "expect": [
-        "the_null_device_opens_takes_every_frame_and_closes"
+        "the_null_device_opens_takes_every_frame_and_closes",
+        "a_slice_that_ends_inside_a_frame_is_refused"
       ]
     },
     {
@@ -36,8 +37,8 @@
     {
       "id": "progress-keeps-recovery-count",
       "file": "src/app/crates/melosik-linux/src/alsa.rs",
-      "old": "(stalls, waited) = (0, 0);",
-      "new": "waited = 0;",
+      "old": "(stalls, since) = (0, now());",
+      "new": "(stalls, since) = (stalls, now());",
       "why": "Progress no longer resets the recovery count: a long healthy stream ends in a false failure.",
       "expect": [
         "a_device_that_never_progresses_is_given_up_without_hanging"
@@ -98,19 +99,31 @@
     {
       "id": "stall-budget-doubled",
       "file": "src/app/crates/melosik-linux/src/alsa.rs",
-      "old": "if waited >= STALL_MS {",
-      "new": "if waited >= STALL_MS * 2 {",
+      "old": "const STALL: Duration = Duration::from_secs(1);",
+      "new": "const STALL: Duration = Duration::from_secs(2);",
       "why": "The stall limit is no longer one second.",
       "expect": [
-        "a_stalled_device_fails_the_write_after_a_second_of_waiting"
+        "a_stalled_device_fails_the_write_after_a_second_of_waiting",
+        "a_device_that_keeps_waking_without_taking_frames_fails_after_a_second"
       ]
     },
     {
-      "id": "stall-wait-not-counted",
+      "id": "stall-budget-never-ends",
       "file": "src/app/crates/melosik-linux/src/alsa.rs",
-      "old": "waited += timeout;",
-      "new": "waited += 1;",
-      "why": "A timed out wait counts one millisecond whatever its length.",
+      "old": "if left.is_zero() {",
+      "new": "if false {",
+      "why": "A device that wakes the poll without taking frames is waited on forever.",
+      "expect": [
+        "a_stalled_device_fails_the_write_after_a_second_of_waiting",
+        "a_device_that_keeps_waking_without_taking_frames_fails_after_a_second"
+      ]
+    },
+    {
+      "id": "progress-keeps-stall-start",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "(stalls, since) = (0, now());",
+      "new": "stalls = 0;",
+      "why": "Progress no longer restarts the one second budget: a device that takes frames slowly fails.",
       "expect": [
         "a_stalled_device_fails_the_write_after_a_second_of_waiting"
       ]
@@ -118,7 +131,7 @@
     {
       "id": "wait-not-clipped-to-budget",
       "file": "src/app/crates/melosik-linux/src/alsa.rs",
-      "old": "let timeout = wait_ms.min(STALL_MS - waited);",
+      "old": "let timeout = wait_ms.min(left_ms).max(1);",
       "new": "let timeout = wait_ms;",
       "why": "The last wait overshoots the one second limit.",
       "expect": [
@@ -258,7 +271,8 @@
       "why": "The null output does not restart its pacer at open.",
       "expect": [
         "a_new_track_starts_with_an_empty_buffer",
-        "a_44100_hz_stream_is_paced_to_within_a_frame"
+        "a_44100_hz_stream_is_paced_to_within_a_frame",
+        "the_real_clock_holds_writes_to_the_sample_rate"
       ]
     },
     {
@@ -317,8 +331,8 @@
     {
       "id": "file-write-count-in-samples",
       "file": "src/app/crates/melosik-linux/src/file_output.rs",
-      "old": "let frames = samples.len() / usize::from(o.got.channels);",
-      "new": "let frames = samples.len();",
+      "old": "whole_frames(samples, usize::from(o.got.channels))?",
+      "new": "whole_frames(samples, 1)?",
       "why": "The file output reports and paces samples instead of frames.",
       "expect": [
         "a_write_counts_whole_frames_only",
@@ -355,6 +369,49 @@
       "why": "A closed null output still takes writes.",
       "expect": [
         "the_null_output_takes_any_format_and_refuses_writes_when_closed"
+      ]
+    },
+    {
+      "id": "partial-frame-accepted",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "if !samples.len().is_multiple_of(ch) {",
+      "new": "if false {",
+      "why": "A slice that ends inside a frame is accepted and its tail is dropped without a word.",
+      "expect": [
+        "a_slice_that_ends_inside_a_frame_is_refused",
+        "a_write_counts_whole_frames_only",
+        "a_partial_frame_is_refused_and_a_short_stream_closes_without_hanging"
+      ]
+    },
+    {
+      "id": "gap-not-dropped",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "self.pcm.drop_pending().map_err(failed)?;",
+      "new": "",
+      "why": "After a write gap the device is prepared while it still runs, which the kernel refuses with EBUSY.",
+      "expect": [
+        "a_gap_while_the_device_still_plays_stops_it_before_preparing",
+        "a_write_after_the_device_drained_prepares_it_without_counting_an_xrun"
+      ]
+    },
+    {
+      "id": "take-xruns-not-reset",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "std::mem::take(&mut self.xruns)",
+      "new": "self.xruns",
+      "why": "The same xrun is reported again at every read.",
+      "expect": [
+        "take_xruns_hands_each_xrun_over_once"
+      ]
+    },
+    {
+      "id": "unity-not-restored",
+      "file": "src/app/crates/melosik-linux/src/alsa.rs",
+      "old": "let _ = v.set(Gain::UNITY);",
+      "new": "",
+      "why": "A volume control left half set after a failure stacks with the software volume.",
+      "expect": [
+        "a_failed_volume_set_puts_the_control_back_to_unity"
       ]
     }
   ]

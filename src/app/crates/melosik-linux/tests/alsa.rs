@@ -66,6 +66,28 @@ fn the_null_device_opens_takes_every_frame_and_closes() {
 }
 
 #[test]
+fn a_partial_frame_is_refused_and_a_short_stream_closes_without_hanging() {
+    sandboxed(
+        "a_partial_frame_is_refused_and_a_short_stream_closes_without_hanging",
+        || {
+            let mut out = null(None, None);
+            assert_eq!(out.open(CD), Ok(CD));
+            assert_eq!(
+                out.write(&[0; 5]),
+                Err(AudioError::PartialFrame {
+                    samples: 5,
+                    channels: 2
+                })
+            );
+            // Less than the buffer: playback never starts, and close must not wait for it.
+            assert_eq!(out.write(&[0; 2 * 10]), Ok(10));
+            out.close();
+            assert_eq!(out.open(CD), Ok(CD));
+        },
+    );
+}
+
+#[test]
 fn the_file_plugin_receives_every_sample_in_the_negotiated_format() {
     sandboxed(
         "the_file_plugin_receives_every_sample_in_the_negotiated_format",

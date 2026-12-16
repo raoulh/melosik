@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use melosik_core::Gain;
 use melosik_hal::{AudioError, AudioOutput, OutputFormat};
 
-use crate::alsa::SampleFormat;
+use crate::alsa::{SampleFormat, whole_frames};
 
 /// The time base that paces the outputs without a sound card.
 pub trait Monotonic: Send {
@@ -117,6 +117,7 @@ pub struct FileOutput<C: Monotonic = RealTime> {
     format: SampleFormat,
     pacer: Pacer<C>,
     open: Option<OpenFile>,
+    buf: Vec<u8>,
 }
 
 struct OpenFile {
@@ -160,6 +161,7 @@ impl<C: Monotonic> FileOutput<C> {
             format,
             pacer: Pacer::new(clock, buffer_ms),
             open: None,
+            buf: Vec::new(),
         })
     }
 
@@ -230,15 +232,13 @@ impl<C: Monotonic> AudioOutput for FileOutput<C> {
 
     fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError> {
         let o = self.open.as_mut().ok_or(AudioError::NotOpen)?;
-        let mut b = [0u8; 4];
-        for s in samples {
-            let n = self.format.pack(std::slice::from_ref(s), &mut b);
-            if let Err(e) = o.out.write_all(b.get(..n).unwrap_or_default()) {
-                return Err(AudioError::Device(format!("{}: {e}", self.path.display())));
-            }
+        let frames = whole_frames(samples, usize::from(o.got.channels))?;
+        self.buf.resize(samples.len() * self.format.bytes(), 0);
+        let len = self.format.pack(samples, &mut self.buf);
+        if let Err(e) = o.out.write_all(self.buf.get(..len).unwrap_or_default()) {
+            return Err(AudioError::Device(format!("{}: {e}", self.path.display())));
         }
         o.data_bytes += (samples.len() * self.format.bytes()) as u64;
-        let frames = samples.len() / usize::from(o.got.channels);
         self.pacer.push(frames as u64);
         Ok(frames)
     }
@@ -302,7 +302,7 @@ impl<C: Monotonic> AudioOutput for NullOutput<C> {
 
     fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError> {
         let ch = self.channels.ok_or(AudioError::NotOpen)?;
-        let frames = samples.len() / usize::from(ch);
+        let frames = whole_frames(samples, usize::from(ch))?;
         self.pacer.push(frames as u64);
         Ok(frames)
     }
@@ -593,17 +593,24 @@ mod tests {
 
     #[test]
     fn the_real_clock_holds_writes_to_the_sample_rate() {
-        let mut out = NullOutput::new(10);
-        out.open(OutputFormat {
-            rate: 48_000,
-            channels: 2,
-        })
-        .unwrap();
-        let start = Instant::now();
-        out.write(&[0; 9600]).unwrap();
-        out.write(&[0; 9600]).unwrap();
+        // On a thread so that a pacer gone wrong fails the test instead of sleeping for hours.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut out = NullOutput::new(10);
+            out.open(OutputFormat {
+                rate: 48_000,
+                channels: 2,
+            })
+            .unwrap();
+            let start = Instant::now();
+            out.write(&[0; 9600]).unwrap();
+            out.write(&[0; 9600]).unwrap();
+            let _ = tx.send(start.elapsed());
+        });
+        let elapsed = rx.recv_timeout(Duration::from_secs(5));
+        assert!(elapsed.is_ok(), "two 0.1 s writes still blocked after 5 s");
         // 0.2 s of audio less the 10 ms buffer; only a lower bound, which load cannot break.
-        assert!(start.elapsed() >= ms(150), "{:?}", start.elapsed());
+        assert!(elapsed.unwrap() >= ms(150), "{elapsed:?}");
         RealTime::default().wait_until(Duration::ZERO);
     }
 }

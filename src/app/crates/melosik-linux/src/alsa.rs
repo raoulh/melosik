@@ -55,8 +55,8 @@ impl SampleFormat {
 ///
 /// `take_xruns` counts only the xruns met while writes keep up with the device. When the
 /// caller stops writing for longer than the buffer (pause, starved stream), the drained device
-/// is prepared again before the next write and that xrun is not counted: the caller already
-/// knows it stopped. A `write` that makes no progress for about a second fails.
+/// is dropped and prepared again before the next write and that xrun is not counted: the
+/// caller already knows it stopped. A `write` that makes no progress for about a second fails.
 pub struct AlsaOutput {
     device: CString,
     buffer_us: u32,
@@ -89,18 +89,34 @@ impl<P: Pcm> Open<P> {
             .last_write
             .is_some_and(|t| now().saturating_duration_since(t) > self.buffer)
         {
-            self.pcm.prepare().map_err(io::Error::from_raw_os_error)?;
+            // The gap is measured here, so the device may still be playing its last period:
+            // prepare alone would then fail with EBUSY.
+            let failed = io::Error::from_raw_os_error;
+            self.pcm.drop_pending().map_err(failed)?;
+            self.pcm.prepare().map_err(failed)?;
         }
         let frame_bytes = self.channels * self.format.bytes();
         let wait_ms = wait_ms(self.buffer);
         for chunk in samples.chunks(self.period_frames * self.channels) {
             let len = self.format.pack(chunk, &mut self.buf);
-            let bytes = self.buf.get(..len - len % frame_bytes).unwrap_or_default();
-            write_all(&mut self.pcm, bytes, frame_bytes, wait_ms, xruns)?;
+            let bytes = self.buf.get(..len).unwrap_or_default();
+            write_all(&mut self.pcm, bytes, frame_bytes, wait_ms, &mut now, xruns)?;
         }
         self.last_write = Some(now());
         Ok(())
     }
+}
+
+/// `samples.len()` in frames, or an error for a slice that ends inside a frame.
+pub(crate) fn whole_frames(samples: &[i32], channels: usize) -> Result<usize, AudioError> {
+    let ch = channels.max(1);
+    if !samples.len().is_multiple_of(ch) {
+        return Err(AudioError::PartialFrame {
+            samples: samples.len(),
+            channels: u16::try_from(ch).unwrap_or(u16::MAX),
+        });
+    }
+    Ok(samples.len() / ch)
 }
 
 /// A few buffer times, capped so the engine thread keeps running its commands and beats.
@@ -185,13 +201,14 @@ impl AudioOutput for AlsaOutput {
 
     fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError> {
         let o = self.open.as_mut().ok_or(AudioError::NotOpen)?;
+        let frames = whole_frames(samples, o.channels)?;
         if let Err(e) = o.write(samples, Instant::now, &mut self.xruns) {
             return Err(AudioError::Device(format!(
                 "{}: {e}",
                 self.device.to_string_lossy()
             )));
         }
-        Ok(samples.len() / o.channels)
+        Ok(frames)
     }
 
     fn delay_frames(&mut self) -> Result<u64, AudioError> {
@@ -227,6 +244,8 @@ trait Pcm {
     fn writei(&mut self, bytes: &[u8]) -> Result<usize, i32>;
     fn prepare(&mut self) -> Result<(), i32>;
     fn resume(&mut self) -> Result<(), i32>;
+    /// Stops the device and discards what it still holds.
+    fn drop_pending(&mut self) -> Result<(), i32>;
     /// Blocks until the device has room, without polling; `ETIMEDOUT` after `timeout_ms`.
     fn wait(&mut self, timeout_ms: u32) -> Result<(), i32>;
 }
@@ -241,8 +260,8 @@ const ETIMEDOUT: i32 = Errno::TIMEDOUT.raw_os_error();
 
 /// Recoveries in a row without a frame written before the device is given up.
 const MAX_RECOVERIES: u32 = 8;
-/// Time spent waiting for room without a frame written before the device is given up.
-const STALL_MS: u32 = 1000;
+/// Time without a frame written before the device is given up.
+const STALL: Duration = Duration::from_secs(1);
 
 /// `snd_pcm_recover` is not used: on a suspend it polls `resume` with one-second waits.
 /// Here a failed resume goes straight to `prepare`, and a device that keeps failing is an
@@ -252,32 +271,33 @@ fn write_all(
     mut bytes: &[u8],
     frame_bytes: usize,
     wait_ms: u32,
+    now: &mut impl FnMut() -> Instant,
     xruns: &mut u32,
 ) -> io::Result<()> {
     let mut stalls = 0;
-    let mut waited = 0;
+    let mut since = now();
     while !bytes.is_empty() {
         match pcm.writei(bytes) {
             Ok(n) if n > 0 => {
                 bytes = bytes.get(n * frame_bytes..).unwrap_or_default();
-                (stalls, waited) = (0, 0);
+                (stalls, since) = (0, now());
                 continue;
             }
             Ok(_) | Err(EINTR) => {}
-            // A full buffer is the normal pace, not a stall.
+            // A full buffer is the normal pace, not a stall. The time bound holds however the
+            // wait ends: a device can keep waking the poll without ever taking a frame.
             Err(EAGAIN) => {
-                let timeout = wait_ms.min(STALL_MS - waited);
+                let left = STALL.saturating_sub(now().saturating_duration_since(since));
+                if left.is_zero() {
+                    return Err(io::Error::other(format!(
+                        "no frame taken for {} ms",
+                        STALL.as_millis()
+                    )));
+                }
+                let left_ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
+                let timeout = wait_ms.min(left_ms).max(1);
                 match pcm.wait(timeout) {
-                    Ok(()) | Err(EINTR) => continue,
-                    Err(ETIMEDOUT) => {
-                        waited += timeout;
-                        if waited >= STALL_MS {
-                            return Err(io::Error::other(format!(
-                                "no room in the buffer for {STALL_MS} ms"
-                            )));
-                        }
-                        continue;
-                    }
+                    Ok(()) | Err(EINTR | ETIMEDOUT) => continue,
                     Err(e) => recover(pcm, e, xruns)?,
                 }
             }
@@ -394,7 +414,12 @@ impl MixerSlot {
         match &mut self.state {
             MixerState::Ready(v) => match v.set(gain) {
                 Ok(()) => Ok(true),
-                Err(e) => Err(self.fail(e)),
+                Err(e) => {
+                    // A stereo set can fail after one channel: back to 0 dB, or the software
+                    // gain would stack on a half-applied hardware one.
+                    let _ = v.set(Gain::UNITY);
+                    Err(self.fail(e))
+                }
             },
             _ => Ok(false),
         }
@@ -408,7 +433,10 @@ impl MixerSlot {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::collections::VecDeque;
+    use std::rc::Rc;
+    use std::sync::{Arc, Mutex};
 
     use super::*;
 
@@ -427,6 +455,11 @@ mod tests {
         timeouts: Vec<u32>,
         calls: Vec<&'static str>,
         written: usize,
+        /// Milliseconds of fake time: a timed-out wait lasts its timeout, a wake `wake_ms`.
+        clock: Rc<Cell<u64>>,
+        wake_ms: u64,
+        /// Like the kernel, a running device refuses `prepare` with EBUSY.
+        running: bool,
     }
 
     impl FakePcm {
@@ -441,13 +474,28 @@ mod tests {
     impl Pcm for FakePcm {
         fn writei(&mut self, bytes: &[u8]) -> Result<usize, i32> {
             self.calls.push("write");
-            let n = self.writes.pop_front().unwrap_or(Ok(bytes.len() / 8))?;
+            let n = self.writes.pop_front().unwrap_or(Ok(bytes.len() / 8));
+            match n {
+                Ok(n) if n > 0 => self.running = true,
+                Err(EAGAIN | EINTR) | Ok(_) => {}
+                Err(_) => self.running = false,
+            }
+            let n = n?;
             self.written += n;
             Ok(n)
         }
         fn prepare(&mut self) -> Result<(), i32> {
             self.calls.push("prepare");
-            self.prepare.map_or(Ok(()), Err)
+            match self.prepare {
+                Some(e) => Err(e),
+                None if self.running => Err(EBUSY),
+                None => Ok(()),
+            }
+        }
+        fn drop_pending(&mut self) -> Result<(), i32> {
+            self.calls.push("drop");
+            self.running = false;
+            Ok(())
         }
         fn resume(&mut self) -> Result<(), i32> {
             self.calls.push("resume");
@@ -456,15 +504,38 @@ mod tests {
         fn wait(&mut self, timeout_ms: u32) -> Result<(), i32> {
             self.calls.push("wait");
             self.timeouts.push(timeout_ms);
-            self.waits.pop_front().map_or(Ok(()), Err)
+            let r = self.waits.pop_front().map_or(Ok(()), Err);
+            let spent = match r {
+                Err(ETIMEDOUT) => u64::from(timeout_ms),
+                Ok(()) | Err(EINTR) => self.wake_ms,
+                Err(_) => {
+                    self.running = false;
+                    self.wake_ms
+                }
+            };
+            self.clock.set(self.clock.get() + spent);
+            r
         }
     }
 
     const FRAME: usize = 8;
 
+    fn clock_of(pcm: &FakePcm) -> impl FnMut() -> Instant + use<> {
+        let (clock, start) = (pcm.clock.clone(), Instant::now());
+        move || start + Duration::from_millis(clock.get())
+    }
+
     fn run(pcm: &mut FakePcm, frames: usize) -> (io::Result<()>, u32) {
         let mut xruns = 0;
-        let r = write_all(pcm, &vec![0; frames * FRAME], FRAME, 300, &mut xruns);
+        let mut now = clock_of(pcm);
+        let r = write_all(
+            pcm,
+            &vec![0; frames * FRAME],
+            FRAME,
+            300,
+            &mut now,
+            &mut xruns,
+        );
         (r, xruns)
     }
 
@@ -556,10 +627,10 @@ mod tests {
         let mut pcm = FakePcm::answering(&[Err(EAGAIN); 50]);
         pcm.waits = [ETIMEDOUT; 50].into();
         let (r, xruns) = run(&mut pcm, 4);
-        assert!(r.unwrap_err().to_string().contains("no room"));
+        assert!(r.unwrap_err().to_string().contains("no frame taken"));
         assert_eq!((pcm.written, xruns), (0, 0));
         assert_eq!(pcm.timeouts, [300, 300, 300, 100]);
-        assert_eq!(pcm.timeouts.iter().sum::<u32>(), STALL_MS);
+        assert_eq!(pcm.clock.get(), 1000);
 
         // Progress gives the device a full second again.
         let mut answers = vec![Err(EAGAIN); 3];
@@ -569,6 +640,21 @@ mod tests {
         pcm.waits = [ETIMEDOUT; 6].into();
         run(&mut pcm, 4).0.unwrap();
         assert_eq!(pcm.written, 4);
+    }
+
+    #[test]
+    fn a_device_that_keeps_waking_without_taking_frames_fails_after_a_second() {
+        for wake in [0, EINTR] {
+            let mut pcm = FakePcm::answering(&[Err(EAGAIN); 2000]);
+            if wake != 0 {
+                pcm.waits = [wake; 2000].into();
+            }
+            pcm.wake_ms = 1;
+            let (r, xruns) = run(&mut pcm, 4);
+            assert!(r.unwrap_err().to_string().contains("no frame taken"));
+            assert_eq!((pcm.written, xruns), (0, 0));
+            assert_eq!(pcm.clock.get(), 1000);
+        }
     }
 
     #[test]
@@ -593,21 +679,59 @@ mod tests {
     #[test]
     fn a_write_after_the_device_drained_prepares_it_without_counting_an_xrun() {
         let mut o = open_fake();
-        let now = std::cell::Cell::new(Instant::now());
+        let now = Cell::new(Instant::now());
         let mut xruns = 0;
         o.write(&[1; 8], || now.get(), &mut xruns).unwrap();
         assert_eq!(o.pcm.calls, ["write"]);
 
         now.set(now.get() + Duration::from_millis(150));
+        o.pcm.running = false;
         o.write(&[1; 8], || now.get(), &mut xruns).unwrap();
-        assert_eq!(o.pcm.calls, ["write", "prepare", "write"]);
+        assert_eq!(o.pcm.calls, ["write", "drop", "prepare", "write"]);
         assert_eq!((o.pcm.written, xruns), (8, 0));
+    }
+
+    #[test]
+    fn a_gap_while_the_device_still_plays_stops_it_before_preparing() {
+        let mut o = open_fake();
+        let now = Cell::new(Instant::now());
+        let mut xruns = 0;
+        o.write(&[1; 8], || now.get(), &mut xruns).unwrap();
+        assert!(o.pcm.running);
+
+        now.set(now.get() + Duration::from_millis(150));
+        o.write(&[1; 8], || now.get(), &mut xruns).unwrap();
+        assert_eq!(o.pcm.calls, ["write", "drop", "prepare", "write"]);
+        assert_eq!((o.pcm.written, xruns), (8, 0));
+    }
+
+    #[test]
+    fn take_xruns_hands_each_xrun_over_once() {
+        let mut out = output(None);
+        let mut o = open_fake();
+        o.pcm.writes = [Err(EPIPE)].into();
+        o.write(&[1; 8], Instant::now, &mut out.xruns).unwrap();
+        assert_eq!(out.take_xruns(), 1);
+        assert_eq!(out.take_xruns(), 0);
+    }
+
+    #[test]
+    fn a_slice_that_ends_inside_a_frame_is_refused() {
+        assert_eq!(whole_frames(&[0; 6], 2), Ok(3));
+        assert_eq!(whole_frames(&[0; 3], 0), Ok(3));
+        assert_eq!(
+            whole_frames(&[0; 7], 2),
+            Err(AudioError::PartialFrame {
+                samples: 7,
+                channels: 2
+            })
+        );
     }
 
     #[test]
     fn an_xrun_while_writes_keep_up_is_counted() {
         let mut o = open_fake();
-        let now = std::cell::Cell::new(Instant::now());
+        let now = Cell::new(Instant::now());
         let mut xruns = 0;
         o.write(&[1; 8], || now.get(), &mut xruns).unwrap();
 
@@ -738,6 +862,34 @@ mod tests {
         assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
         out.mixer.as_mut().unwrap().retry();
         assert!(out.set_hw_volume(Gain::UNITY).is_err());
+    }
+
+    /// Fails every gain but unity, and records each one it is given.
+    struct HalfVolume(Arc<Mutex<Vec<Gain>>>);
+
+    impl Volume for HalfVolume {
+        fn set(&mut self, gain: Gain) -> Result<(), String> {
+            self.0.lock().unwrap().push(gain);
+            if gain == Gain::UNITY {
+                Ok(())
+            } else {
+                Err("right channel failed".into())
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_volume_set_puts_the_control_back_to_unity() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut slot = MixerSlot::new("hw:0".into(), "PCM".into(), 0);
+        slot.state = MixerState::Ready(Box::new(HalfVolume(log.clone())));
+        let half = Gain {
+            left: 1 << 15,
+            right: 1 << 15,
+        };
+        assert!(slot.set(half).is_err());
+        assert_eq!(*log.lock().unwrap(), [half, Gain::UNITY]);
+        assert_eq!(slot.set(half), Ok(false));
     }
 
     #[test]

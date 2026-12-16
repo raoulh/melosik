@@ -14,14 +14,16 @@ pub enum AudioError {
     Unsupported(OutputFormat),
     #[error("audio device: {0}")]
     Device(String),
+    #[error("{samples} samples is not a whole number of {channels}-channel frames")]
+    PartialFrame { samples: usize, channels: u16 },
 }
 
 /// Samples are interleaved `i32` at full scale: a 16-bit source is shifted left by 16.
 pub trait AudioOutput: Send {
     /// Returns the negotiated format.
     fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError>;
-    /// Interleaved samples; blocks until there is room. Writes every frame or returns an
-    /// error: the return value is always `samples.len() / channels`.
+    /// Interleaved samples, a whole number of frames; blocks until there is room. Writes
+    /// every frame or returns an error: the return value is always `samples.len() / channels`.
     fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError>;
     /// Frames written but not heard yet.
     fn delay_frames(&mut self) -> Result<u64, AudioError>;

@@ -2,7 +2,7 @@ use std::ffi::CStr;
 use std::io;
 
 use alsa::device_name::HintIter;
-use alsa::pcm::{Access, Format, HwParams, PCM};
+use alsa::pcm::{Access, Format, Frames, HwParams, PCM};
 use alsa::{Direction, ValueOr};
 use melosik_hal::OutputFormat;
 use rustix::io::Errno;
@@ -56,6 +56,7 @@ pub(super) fn open(
         hw.set_format(alsa_format(format))?;
         hw.set_channels_near(u32::from(want.channels))?;
         hw.set_rate_near(want.rate, ValueOr::Nearest)?;
+        // Periods before buffer time, the order of squeezelite's alsa_open (output_alsa.c).
         hw.set_periods_near(periods, ValueOr::Nearest)?;
         hw.set_buffer_time_near(buffer_us, ValueOr::Nearest)?;
         pcm.hw_params(&hw)?;
@@ -65,6 +66,15 @@ pub(super) fn open(
         (format, OutputFormat { rate, channels })
     };
     let (buffer, period) = pcm.get_params()?;
+    // Playback starts once the buffer is full, as squeezelite holds its output until two
+    // buffers are queued (`start_frames` in alsa_open): the first period cannot underrun.
+    // Audio shorter than the buffer stays queued until more comes; `close` drops it.
+    {
+        let sw = pcm.sw_params_current()?;
+        sw.set_start_threshold(Frames::try_from(buffer).unwrap_or(Frames::MAX))?;
+        sw.set_avail_min(Frames::try_from(period).unwrap_or(Frames::MAX))?;
+        pcm.sw_params(&sw)?;
+    }
     Ok(Opened {
         pcm,
         got,
@@ -85,6 +95,10 @@ impl Pcm for PCM {
 
     fn resume(&mut self) -> Result<(), i32> {
         PCM::resume(self).map_err(|e| e.errno())
+    }
+
+    fn drop_pending(&mut self) -> Result<(), i32> {
+        PCM::drop(self).map_err(|e| e.errno())
     }
 
     fn wait(&mut self, timeout_ms: u32) -> Result<(), i32> {

@@ -23,16 +23,16 @@ pub(super) fn attach(ctl: &str, name: &str, index: u32) -> Result<Box<dyn Volume
 
 impl Volume for HwMixer {
     fn set(&mut self, gain: Gain) -> Result<(), String> {
+        // Takes in the changes made by others (amixer, a replugged card) since the last set.
+        self.mixer.handle_events().map_err(|e| e.to_string())?;
         let s = self.mixer.find_selem(&self.id).ok_or("control is gone")?;
-        let channels = if s.is_playback_mono() {
-            vec![(SelemChannelId::mono(), gain.left.max(gain.right))]
-        } else {
-            vec![
-                (SelemChannelId::FrontLeft, gain.left),
-                (SelemChannelId::FrontRight, gain.right),
-            ]
-        };
-        for (ch, g) in channels {
+        let mono = [(SelemChannelId::mono(), gain.left.max(gain.right))];
+        let stereo = [
+            (SelemChannelId::FrontLeft, gain.left),
+            (SelemChannelId::FrontRight, gain.right),
+        ];
+        let channels: &[_] = if s.is_playback_mono() { &mono } else { &stereo };
+        for &(ch, g) in channels {
             set_channel(&s, ch, g).map_err(|e| e.to_string())?;
         }
         if s.has_playback_switch() {

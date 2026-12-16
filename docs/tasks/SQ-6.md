@@ -64,7 +64,8 @@ In brief:
    - pagination and search by input;
    - a neutral data model, exposed to the UI.
 5. Download cover art at the size requested from the server, off the calling thread, with a
-   cache in the data folder (`/data` on the board, `$XDG_DATA_HOME` on a desktop).
+   cache in a folder given by the caller (`paths.cache_dir`, `../software/config.md`). Size
+   limit and eviction come with SQ-7.
 6. Make the whole public API asynchronous (messages or callbacks): no method blocks the
    caller.
 7. Add the public API of `melosik-testkit` (LMS bench, reference squeezelite, `FakeClock`)

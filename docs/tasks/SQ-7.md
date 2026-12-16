@@ -81,6 +81,15 @@ Reference screens: Clock and Now Playing sections of `../design/ui/current.html`
 9. Capture mode: render a given state to PNG, at a given size, off-screen, with simulated
    data, for ui-reviewer and CI. If the `bin/` contract does not say where to put these
    captures, raise it as `[outillage]`, with a proposal in `docs/PROPOSALS.md`.
+10. Wire the LMS controller of SQ-6 into the binary and the screens:
+    - the Cometd transport gets a timeout above the server's 60 s long-poll hold; commands
+      keep a short one (`HyperTransport`, `../software/architecture.md`);
+    - each screen holds its own `Latest` guard: a page that arrives after the user moved on
+      is dropped, and a `now_playing()` read older than the last Cometd event does not
+      overwrite it;
+    - covers go to `paths.cache_dir`, resolved by the config (SQ-22). The cache stays under
+      `paths.cover_cache_mb`, oldest first; `.part` leftovers are removed at start, and an
+      undecodable entry is removed and fetched again (`melosik-net` cover module).
 
 ## Out of scope
 - Menu, Browse, Queue, Alarms, Settings.

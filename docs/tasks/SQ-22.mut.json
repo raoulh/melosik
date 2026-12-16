@@ -1,0 +1,359 @@
+{
+  "task": "SQ-22",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "absent-warn-silent",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "tracing::warn!(\"{function}: disabled ({setting}): {error}\");",
+      "new": "tracing::debug!(\"{function}: disabled ({setting}): {error}\");",
+      "why": "A device that fails to open is no longer reported in the log.",
+      "expect": [
+        "no_absent_device_crashes_the_app"
+      ]
+    },
+    {
+      "id": "absent-info-silent",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "tracing::info!(\"{function}: disabled, not configured\");",
+      "new": "tracing::debug!(\"{function}: disabled, not configured\");",
+      "why": "A function that is not configured is no longer reported in the log.",
+      "expect": [
+        "the_desktop_runs_without_hardware_on_the_keyboard"
+      ]
+    },
+    {
+      "id": "absent-not-listed",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "self.disabled.push(format!(\"{function}: not configured\"));",
+      "new": "self.disabled.push(String::new());",
+      "why": "A function that is not configured is no longer listed as disabled.",
+      "expect": [
+        "the_desktop_runs_without_hardware_on_the_keyboard"
+      ]
+    },
+    {
+      "id": "failed-not-listed",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": ".push(format!(\"{function}: {setting}: {error}\"));",
+      "new": ".push(String::new());",
+      "why": "A device that fails to open is no longer listed as disabled with its setting.",
+      "expect": [
+        "no_absent_device_crashes_the_app",
+        "unknown_keyboard_keys_are_disabled"
+      ]
+    },
+    {
+      "id": "failed-swallowed",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "opened.map_err(|e| self.failed(function, setting, e)).ok()",
+      "new": "opened.ok()",
+      "why": "An open error is dropped without being logged or listed.",
+      "expect": [
+        "no_absent_device_crashes_the_app",
+        "the_desktop_runs_without_hardware_on_the_keyboard"
+      ]
+    },
+    {
+      "id": "knob-absent-unlisted",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "None => hw.absent(\"inputs.knob\"),",
+      "new": "None => {}",
+      "why": "An unconfigured knob is neither logged nor listed.",
+      "expect": [
+        "the_desktop_runs_without_hardware_on_the_keyboard",
+        "no_absent_device_crashes_the_app"
+      ]
+    },
+    {
+      "id": "button-absent-unlisted",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "None => hw.absent(function),",
+      "new": "None => {}",
+      "why": "An unconfigured button is neither logged nor listed.",
+      "expect": [
+        "the_desktop_runs_without_hardware_on_the_keyboard",
+        "no_absent_device_crashes_the_app"
+      ]
+    },
+    {
+      "id": "backlight-absent-unlisted",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "None => hw.absent(\"backlight\"),",
+      "new": "None => {}",
+      "why": "An unconfigured backlight is neither logged nor listed.",
+      "expect": [
+        "the_desktop_runs_without_hardware_on_the_keyboard"
+      ]
+    },
+    {
+      "id": "battery-absent-unlisted",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "None => hw.absent(\"battery\"),",
+      "new": "None => {}",
+      "why": "An unconfigured battery is neither logged nor listed.",
+      "expect": [
+        "the_desktop_runs_without_hardware_on_the_keyboard"
+      ]
+    },
+    {
+      "id": "rtc-absent-unlisted",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "None => hw.absent(\"rtc\"),",
+      "new": "None => {}",
+      "why": "An unconfigured RTC is neither logged nor listed.",
+      "expect": [
+        "the_desktop_runs_without_hardware_on_the_keyboard"
+      ]
+    },
+    {
+      "id": "keymap-inverted",
+      "file": "src/app/crates/melosik/src/hardware.rs",
+      "old": "if !keymap.is_empty() {",
+      "new": "if keymap.is_empty() {",
+      "why": "The keyboard is opened only when it has no keys.",
+      "expect": [
+        "the_desktop_runs_without_hardware_on_the_keyboard",
+        "unknown_keyboard_keys_are_disabled"
+      ]
+    },
+    {
+      "id": "sensor-failure-repeats",
+      "file": "src/app/crates/melosik/src/lib.rs",
+      "old": "Err(e) if !failing => {",
+      "new": "Err(e) => {",
+      "why": "A failing sensor is logged on every poll instead of once per streak.",
+      "expect": [
+        "a_failing_sensor_is_logged_once_per_failure_streak"
+      ]
+    },
+    {
+      "id": "debounce-edge-ignored",
+      "file": "src/app/crates/melosik-hal/src/debounce.rs",
+      "old": "if level != self.raw {",
+      "new": "if level == self.raw {",
+      "why": "A level change no longer restarts the debounce period.",
+      "expect": [
+        "a_bounce_never_gives_two_presses",
+        "a_burst_shorter_than_the_period_is_ignored",
+        "a_long_press_gives_one_press_and_one_release",
+        "each_edge_restarts_the_period",
+        "a_return_to_the_stable_level_cancels_the_change"
+      ]
+    },
+    {
+      "id": "debounce-late",
+      "file": "src/app/crates/melosik-hal/src/debounce.rs",
+      "old": "now.saturating_duration_since(self.raw_since) >= self.period",
+      "new": "now.saturating_duration_since(self.raw_since) > self.period",
+      "why": "The press is reported one tick late, at exactly the period.",
+      "expect": [
+        "a_bounce_never_gives_two_presses",
+        "a_burst_shorter_than_the_period_is_ignored",
+        "a_long_press_gives_one_press_and_one_release",
+        "each_edge_restarts_the_period",
+        "a_return_to_the_stable_level_cancels_the_change"
+      ]
+    },
+    {
+      "id": "debounce-immediate",
+      "file": "src/app/crates/melosik-hal/src/debounce.rs",
+      "old": "now.saturating_duration_since(self.raw_since) >= self.period",
+      "new": "now.saturating_duration_since(self.raw_since) <= self.period",
+      "why": "Any edge inside the period is reported at once: a bounce gives several presses.",
+      "expect": [
+        "a_bounce_never_gives_two_presses",
+        "a_burst_shorter_than_the_period_is_ignored",
+        "a_long_press_gives_one_press_and_one_release",
+        "each_edge_restarts_the_period",
+        "a_return_to_the_stable_level_cancels_the_change"
+      ]
+    },
+    {
+      "id": "debounce-no-restart",
+      "file": "src/app/crates/melosik-hal/src/debounce.rs",
+      "old": "self.raw_since = now;",
+      "new": "",
+      "why": "The period is counted from the first edge of a bounce, not the last.",
+      "expect": [
+        "a_bounce_never_gives_two_presses",
+        "a_burst_shorter_than_the_period_is_ignored",
+        "a_long_press_gives_one_press_and_one_release",
+        "each_edge_restarts_the_period",
+        "a_return_to_the_stable_level_cancels_the_change"
+      ]
+    },
+    {
+      "id": "detent-late",
+      "file": "src/app/crates/melosik-hal/src/quadrature.rs",
+      "old": "if self.acc >= self.steps_per_notch {",
+      "new": "if self.acc > self.steps_per_notch {",
+      "why": "A clockwise detent needs one more step than configured.",
+      "expect": [
+        "one_detent_gives_exactly_one_step",
+        "steps_per_notch_sets_the_detent_size"
+      ]
+    },
+    {
+      "id": "detent-remainder-kept",
+      "file": "src/app/crates/melosik-hal/src/quadrature.rs",
+      "old": "self.acc -= self.steps_per_notch;",
+      "new": "self.acc -= 0;",
+      "why": "The accumulator is not reduced after a clockwise detent: it fires again.",
+      "expect": [
+        "steps_per_notch_sets_the_detent_size",
+        "a_fast_turn_counts_every_detent"
+      ]
+    },
+    {
+      "id": "detent-ccw-remainder",
+      "file": "src/app/crates/melosik-hal/src/quadrature.rs",
+      "old": "self.acc += self.steps_per_notch;",
+      "new": "self.acc -= self.steps_per_notch;",
+      "why": "The counter-clockwise remainder is wrong: later detents fire early or twice.",
+      "expect": [
+        "a_counter_clockwise_detent_before_the_rest_position_keeps_the_count"
+      ]
+    },
+    {
+      "id": "detent-no-rest-reset",
+      "file": "src/app/crates/melosik-hal/src/quadrature.rs",
+      "old": "self.acc = 0;",
+      "new": "",
+      "why": "A half turn that came back shifts the next detents.",
+      "expect": [
+        "a_half_turn_that_comes_back_counts_nothing",
+        "a_missed_step_does_not_shift_the_next_detents"
+      ]
+    },
+    {
+      "id": "detent-direction",
+      "file": "src/app/crates/melosik-hal/src/quadrature.rs",
+      "old": "self.acc += i32::from(STEPS[",
+      "new": "self.acc -= i32::from(STEPS[",
+      "why": "The direction of turn is inverted.",
+      "expect": [
+        "direction_is_given_by_the_leading_line",
+        "one_detent_gives_exactly_one_step"
+      ]
+    },
+    {
+      "id": "write-in-place",
+      "file": "src/app/crates/melosik-config/src/store.rs",
+      "old": "fs::rename(&tmp, path)?;",
+      "new": "fs::write(path, bytes)?;",
+      "why": "The file is written in place instead of being renamed: a cut leaves it truncated.",
+      "expect": [
+        "a_power_cut_during_the_write_leaves_the_old_or_the_new_file",
+        "a_truncated_temporary_file_never_replaces_the_old_one",
+        "save_then_load_round_trips"
+      ]
+    },
+    {
+      "id": "write-no-truncate",
+      "file": "src/app/crates/melosik-config/src/store.rs",
+      "old": ".truncate(true)",
+      "new": ".truncate(false)",
+      "why": "A stale temporary file longer than the new content leaves trailing bytes.",
+      "expect": [
+        "a_stale_temporary_file_is_overwritten_not_appended"
+      ]
+    },
+    {
+      "id": "load-keeps-leftover",
+      "file": "src/app/crates/melosik-config/src/store.rs",
+      "old": "let _ = fs::remove_file(tmp_path(path));",
+      "new": "",
+      "why": "A leftover temporary file from a cut write is not cleaned at load.",
+      "expect": [
+        "a_power_cut_during_the_write_leaves_the_old_or_the_new_file"
+      ]
+    },
+    {
+      "id": "corrupt-not-set-aside",
+      "file": "src/app/crates/melosik-config/src/store.rs",
+      "old": "let problem = match fs::rename(path, &bad) {",
+      "new": "let problem = match fs::rename(&bad, path) {",
+      "why": "A corrupt file is not set aside; the next save erases it.",
+      "expect": [
+        "a_corrupt_file_is_set_aside_and_the_defaults_used"
+      ]
+    },
+    {
+      "id": "cli-ignored",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "*target = v.clone();",
+      "new": "let _ = v;",
+      "why": "A command-line value is dropped for every plain option.",
+      "expect": [
+        "a_command_line_option_always_wins_over_the_file",
+        "the_environment_wins_over_the_file_and_loses_to_the_command_line"
+      ]
+    },
+    {
+      "id": "cli-opt-inverted",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "if value.is_some() {",
+      "new": "if value.is_none() {",
+      "why": "A command-line value is dropped for every optional option.",
+      "expect": [
+        "a_command_line_option_always_wins_over_the_file",
+        "the_environment_wins_over_the_file_and_loses_to_the_command_line"
+      ]
+    },
+    {
+      "id": "cli-output-dropped",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "set(&mut c.audio.output, &o.output);",
+      "new": "",
+      "why": "The audio output option no longer overrides the file.",
+      "expect": [
+        "a_command_line_option_always_wins_over_the_file",
+        "the_environment_wins_over_the_file_and_loses_to_the_command_line"
+      ]
+    },
+    {
+      "id": "cli-name-dropped",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "set_opt(&mut c.player.name, &o.name);",
+      "new": "",
+      "why": "The player name option no longer overrides the file.",
+      "expect": [
+        "a_command_line_option_always_wins_over_the_file",
+        "the_environment_wins_over_the_file_and_loses_to_the_command_line"
+      ]
+    },
+    {
+      "id": "cli-metrics-and",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "c.log.metrics |= o.metrics;",
+      "new": "c.log.metrics &= o.metrics;",
+      "why": "The metrics flag cannot switch metrics on when the file has them off.",
+      "expect": [
+        "a_command_line_option_always_wins_over_the_file",
+        "the_environment_wins_over_the_file_and_loses_to_the_command_line"
+      ]
+    },
+    {
+      "id": "cli-headless-inverted",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "if o.headless {",
+      "new": "if !o.headless {",
+      "why": "--headless keeps the display, and a run without it drops it.",
+      "expect": [
+        "headless_drops_the_display_and_display_options_add_one"
+      ]
+    },
+    {
+      "id": "cli-display-option-ignored",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "set_opt(&mut d.size, &o.size);",
+      "new": "",
+      "why": "The size option no longer reaches the display.",
+      "expect": [
+        "headless_drops_the_display_and_display_options_add_one",
+        "a_command_line_option_always_wins_over_the_file"
+      ]
+    }
+  ]
+}

@@ -231,7 +231,13 @@ code = "KEY_NOT_A_KEY"
             panic!("expected a run");
         };
         let dir = tempfile::tempdir().unwrap();
-        let mut hw = hardware::open(&config, &roots(dir.path()));
+        let (mut hw, log) = logged(|| hardware::open(&config, &roots(dir.path())));
+        for function in ["backlight", "light_sensor", "battery", "rtc"] {
+            assert!(
+                log.contains(&format!("{function}: disabled, not configured")),
+                "{log}"
+            );
+        }
         assert_eq!(
             hw.disabled,
             [

@@ -158,4 +158,14 @@ mod tests {
         let mut d = QuadratureDecoder::new(0, true, true);
         assert_eq!(d.update(true, false), 1);
     }
+
+    #[test]
+    fn a_counter_clockwise_detent_before_the_rest_position_keeps_the_count() {
+        // The detent fires away from rest, so the remainder carries into the next one.
+        let mut d = QuadratureDecoder::new(2, false, false);
+        assert_eq!(feed(&mut d, &ccw()), vec![0, -1, 0, -1]);
+        let mut d = QuadratureDecoder::new(3, false, false);
+        let seq = [ccw(), ccw()].concat();
+        assert_eq!(feed(&mut d, &seq), vec![0, 0, -1, 0, 0, 0, -1, 0]);
+    }
 }

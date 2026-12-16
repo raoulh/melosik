@@ -195,6 +195,17 @@ mod tests {
     }
 
     #[test]
+    fn a_stale_temporary_file_is_overwritten_not_appended() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        fs::write(tmp_path(&path), "garbage ".repeat(500)).unwrap();
+        save(&path, &new()).unwrap();
+        let loaded = load::<Settings>(&path);
+        assert_eq!(loaded.problem, None);
+        assert_eq!(loaded.value, new());
+    }
+
+    #[test]
     fn a_truncated_temporary_file_never_replaces_the_old_one() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");

@@ -172,3 +172,22 @@ fn dropping_the_radio_ends_every_stream_and_closes_the_port() {
         }
     }
 }
+
+#[test]
+fn the_peer_of_every_request_is_recorded_in_order() {
+    let radio = start(8);
+    for _ in 0..2 {
+        head(&mut get(radio.port()));
+    }
+    let local = std::net::IpAddr::from(std::net::Ipv4Addr::LOCALHOST);
+    assert_eq!(radio.peers(), [local, local]);
+}
+
+#[test]
+fn a_client_that_closes_its_side_after_the_request_line_still_gets_the_stream() {
+    let radio = start(8);
+    let mut c = request(radio.port(), b"GET /stream HTTP/1.0\r\n");
+    c.shutdown(std::net::Shutdown::Write)
+        .unwrap_or_else(|e| panic!("shutdown: {e}"));
+    assert!(head(&mut c).starts_with("HTTP/1.0 200 OK\r\n"));
+}

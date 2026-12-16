@@ -735,3 +735,33 @@ fn the_bench_clicks_keep_their_period_and_burst_at_every_rate() {
         );
     }
 }
+
+#[test]
+fn a_data_chunk_declared_larger_than_the_file_reads_what_is_there() {
+    let body = [1, 0, 2, 0, 3, 0, 4, 0];
+    for declared in [body.len() as u32 + 2, u32::MAX] {
+        let data = chunk(b"data", &body, Some(declared));
+        let c = parse_wav(&riff(&[pcm_fmt(), data])).unwrap();
+        assert_eq!(
+            c.samples,
+            [1 << 16, 2 << 16, 3 << 16, 4 << 16],
+            "{declared}"
+        );
+    }
+}
+
+#[test]
+fn a_fmt_chunk_that_ends_the_file_is_complete() {
+    assert_eq!(
+        parse_wav(&riff(&[pcm_fmt()])),
+        Err(PcmError::Wav("no data chunk"))
+    );
+}
+
+#[test]
+fn the_high_byte_of_the_channel_count_is_read() {
+    let fmt = chunk(b"fmt ", &fmt_body(1, 258, 8000, 16), None);
+    let data = chunk(b"data", &[0; 516], None);
+    let c = parse_wav(&riff(&[fmt, data])).unwrap();
+    assert_eq!((c.channels, c.frames()), (258, 1));
+}

@@ -179,8 +179,7 @@
       "new": "let end = body.saturating_add(size);",
       "why": "A chunk declared larger than the file indexes past its end; a truncated or hostile capture panics instead of reading what is there.",
       "expect": [
-        "a_data_chunk_is_cut_to_whole_frames_and_to_the_bytes_present",
-        "a_chunk_larger_than_the_file_ends_the_walk_without_a_panic"
+        "a_data_chunk_declared_larger_than_the_file_reads_what_is_there"
       ]
     },
     {

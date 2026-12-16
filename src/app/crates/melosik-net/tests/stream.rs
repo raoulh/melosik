@@ -196,12 +196,12 @@ async fn a_full_ring_stops_reading_until_it_drains() {
     sock.write_all(HEADERS).await.unwrap();
     assert_eq!(r.event().await, StreamEvent::Connected);
     assert!(matches!(r.event().await, StreamEvent::Headers(_)));
-    tokio::time::pause();
-    paused_clock();
     let data = body(8 * CAP);
     sock.write_all(&data).await.unwrap();
 
     r.received(CAP as u64).await;
+    tokio::time::pause();
+    paused_clock();
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(
         r.status.bytes_received.load(Relaxed),

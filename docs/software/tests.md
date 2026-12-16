@@ -18,9 +18,12 @@ green in CI.
   [LMS bench](#lms-bench). When the LMS container does not start, they fail; they are never
   skipped silently.
 - Tests use a fake `Clock` (`melosik-testkit`): no test sleeps to wait for a timer.
-- Audio fixtures are generated at test time in the container (sine waves and noise, encoded
-  with `flac`, `lame` and `sox`), so no large binary sits in git. Small captured frames
-  (SlimProto, Cometd, SlimBrowse JSON) are committed under `tests/fixtures/` of their crate.
+- Large audio, such as the LMS bench library, is generated at test time in the bench image,
+  so no large binary sits in git. Decoder fixtures are a quarter second of sine wave, under
+  50 KB each: encoded once in the bench image (`sox`, `flac`, `lame`) and committed under
+  `tests/fixtures/` of `melosik-player`, with the command that regenerates them, so the unit
+  tests need no container. Small captured frames (SlimProto, Cometd, SlimBrowse JSON) are
+  committed under `tests/fixtures/` of their crate.
 
 ## What CI runs, in order
 

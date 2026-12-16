@@ -1,0 +1,356 @@
+use std::net::Ipv4Addr;
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant};
+
+use melosik_core::{Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat};
+use melosik_slimproto::{Audg, ClientMessage, ServerMessage, Strm, StrmCommand};
+
+use crate::{Action, Dsco, EngineStatus, PlayerInfo, Session, StreamEvent};
+
+const LMS: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 2);
+
+fn session() -> (Session, Arc<EngineStatus>, Instant) {
+    let status = Arc::new(EngineStatus::default());
+    let epoch = Instant::now();
+    let info = PlayerInfo {
+        mac: Mac([0x02, 0x20, 0, 0, 0, 1]),
+        name: "Kitchen".into(),
+        max_rate: 192_000,
+    };
+    let mut s = Session::new(info, status.clone(), epoch);
+    let _ = s.connected(LMS, false);
+    (s, status, epoch)
+}
+
+fn events(actions: &[Action]) -> Vec<[u8; 4]> {
+    actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::Send(ClientMessage::Stat(s)) => Some(s.event),
+            _ => None,
+        })
+        .collect()
+}
+
+fn strm_start(format: u8, pcm: [u8; 4]) -> Strm {
+    Strm {
+        autostart: b'1',
+        format,
+        pcm_sample_size: pcm[0],
+        pcm_sample_rate: pcm[1],
+        pcm_channels: pcm[2],
+        pcm_endianness: pcm[3],
+        threshold_kb: 2,
+        server_port: 9000,
+        header: b"GET /stream.mp3?player=x HTTP/1.0\r\n\r\n".to_vec(),
+        ..Strm::command(StrmCommand::Start, 0)
+    }
+}
+
+#[test]
+fn helo_carries_the_identity_and_the_bytes_received() {
+    let (mut s, status, _) = session();
+    status.bytes_received.store(1234, Relaxed);
+    let ClientMessage::Helo(h) = s.connected(LMS, true) else {
+        panic!()
+    };
+    assert_eq!(h.mac, Mac([0x02, 0x20, 0, 0, 0, 1]));
+    assert!(h.reconnect);
+    assert_eq!(h.bytes_received, 1234);
+    assert_eq!(
+        h.capabilities,
+        "Model=squeezelite,ModelName=Melosik,MaxSampleRate=192000,flc,mp3,pcm"
+    );
+    assert_eq!(s.name(), "Kitchen");
+}
+
+#[test]
+fn strm_start_opens_the_stream_between_stmf_and_stmc() {
+    let (mut s, status, epoch) = session();
+    status.elapsed_ms.store(2500, Relaxed);
+    let now = epoch + Duration::from_millis(1500);
+    let a = s.on_server(ServerMessage::Strm(strm_start(b'p', *b"1321")), now);
+    assert_eq!(events(&a), [*b"STMf", *b"STMc"]);
+    let Action::OpenStream {
+        ip,
+        port,
+        request,
+        start,
+    } = &a[1]
+    else {
+        panic!("{a:?}")
+    };
+    assert_eq!((*ip, *port), (LMS, 9000));
+    assert!(request.starts_with(b"GET /stream"));
+    assert!(start.autostart);
+    assert_eq!(start.threshold, 2048);
+    let want = PcmParams {
+        bits: Some(16),
+        rate: Some(44_100),
+        channels: Some(2),
+        big_endian: false,
+    };
+    assert_eq!(start.format, StreamFormat::Pcm(want));
+    let Action::Send(ClientMessage::Stat(st)) = &a[0] else {
+        panic!()
+    };
+    assert_eq!(
+        (st.jiffies, st.elapsed_seconds, st.elapsed_ms),
+        (1500, 2, 2500)
+    );
+}
+
+#[test]
+fn stream_formats_follow_the_strm_codes() {
+    let (mut s, _, now) = session();
+    let open = |s: &mut Session, strm: Strm| {
+        s.on_server(ServerMessage::Strm(strm), now)
+            .into_iter()
+            .find_map(|a| match a {
+                Action::OpenStream { ip, start, .. } => Some((ip, start)),
+                _ => None,
+            })
+    };
+    let (_, f) = open(&mut s, strm_start(b'f', *b"????")).unwrap();
+    assert_eq!(f.format, StreamFormat::Flac);
+    let mut mp3 = strm_start(b'm', *b"????");
+    mp3.server_ip = Ipv4Addr::new(10, 0, 0, 9);
+    mp3.autostart = b'0';
+    let (ip, m) = open(&mut s, mp3).unwrap();
+    assert_eq!(
+        (ip, m.format, m.autostart),
+        (Ipv4Addr::new(10, 0, 0, 9), StreamFormat::Mp3, false)
+    );
+    let mut direct = strm_start(b'f', *b"????");
+    direct.autostart = b'3';
+    assert!(open(&mut s, direct).unwrap().1.autostart);
+    let (_, p) = open(&mut s, strm_start(b'p', *b"2?10")).unwrap();
+    let want = PcmParams {
+        bits: Some(24),
+        rate: None,
+        channels: Some(1),
+        big_endian: true,
+    };
+    assert_eq!(p.format, StreamFormat::Pcm(want));
+    let (_, wide) = open(&mut s, strm_start(b'p', *b"9e21")).unwrap();
+    assert_eq!(
+        wide.format,
+        StreamFormat::Pcm(PcmParams {
+            bits: Some(80),
+            rate: None,
+            channels: Some(2),
+            big_endian: false
+        })
+    );
+    let ogg = s.on_server(ServerMessage::Strm(strm_start(b'o', *b"????")), now);
+    assert_eq!(events(&ogg), [*b"STMf", *b"STMn"]);
+}
+
+#[test]
+fn stop_and_flush_close_the_stream() {
+    let (mut s, _, now) = session();
+    for (cmd, want) in [
+        (StrmCommand::Stop, PlayerCommand::Stop),
+        (StrmCommand::Flush, PlayerCommand::Flush),
+    ] {
+        s.on_server(ServerMessage::Strm(strm_start(b'f', *b"????")), now);
+        let a = s.on_server(ServerMessage::Strm(Strm::command(cmd, 0)), now);
+        assert_eq!(a[0], Action::Player(want));
+        assert_eq!(a[1], Action::CloseStream);
+        assert_eq!(events(&a), [*b"STMf"]);
+        assert!(
+            s.on_tick(now + Duration::from_secs(5)).is_empty(),
+            "no status once stopped"
+        );
+    }
+}
+
+#[test]
+fn pause_unpause_and_status_answer_with_their_codes() {
+    let (mut s, _, now) = session();
+    let p = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Pause, 0)),
+        now,
+    );
+    assert_eq!(p[0], Action::Player(PlayerCommand::Pause));
+    assert_eq!(events(&p), [*b"STMp"]);
+    let timed = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Pause, 500)),
+        now,
+    );
+    assert!(timed.is_empty());
+    let u = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Unpause, 0)),
+        now,
+    );
+    assert_eq!(u[0], Action::Player(PlayerCommand::Unpause { at: None }));
+    assert_eq!(events(&u), [*b"STMr"]);
+    let timed = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Unpause, 1234)),
+        now,
+    );
+    assert_eq!(
+        timed[0],
+        Action::Player(PlayerCommand::Unpause { at: None })
+    );
+    let t = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Status, 77)),
+        now,
+    );
+    let [Action::Send(ClientMessage::Stat(st))] = t.as_slice() else {
+        panic!("{t:?}")
+    };
+    assert_eq!((st.event, st.server_timestamp), (*b"STMt", 77));
+    let skip = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Skip, 0)),
+        now,
+    );
+    assert!(skip.is_empty());
+}
+
+#[test]
+fn volume_follows_audg_and_unity_when_not_adjusted() {
+    let (mut s, _, now) = session();
+    let audg = |adjust| {
+        ServerMessage::Audg(Audg {
+            old_gain: [0; 2],
+            adjust,
+            preamp: 255,
+            gain: [0x100, 0x200],
+        })
+    };
+    let want = Gain {
+        left: 0x100,
+        right: 0x200,
+    };
+    assert_eq!(
+        s.on_server(audg(true), now),
+        [Action::Player(PlayerCommand::Volume(want))]
+    );
+    assert_eq!(
+        s.on_server(audg(false), now),
+        [Action::Player(PlayerCommand::Volume(Gain::UNITY))]
+    );
+}
+
+#[test]
+fn setd_reports_and_stores_the_name() {
+    let (mut s, _, now) = session();
+    let reply = |n: &str| {
+        Action::Send(ClientMessage::Setd {
+            id: 0,
+            data: [n.as_bytes(), &[0]].concat(),
+        })
+    };
+    assert_eq!(
+        s.on_server(
+            ServerMessage::Setd {
+                id: 0,
+                data: Vec::new()
+            },
+            now
+        ),
+        [reply("Kitchen")]
+    );
+    let a = s.on_server(
+        ServerMessage::Setd {
+            id: 0,
+            data: b"Bedroom\0junk".to_vec(),
+        },
+        now,
+    );
+    assert_eq!(a, [Action::Rename("Bedroom".into()), reply("Bedroom")]);
+    assert_eq!(s.name(), "Bedroom");
+    assert!(
+        s.on_server(
+            ServerMessage::Setd {
+                id: 4,
+                data: vec![1]
+            },
+            now
+        )
+        .is_empty()
+    );
+    let serv = ServerMessage::Serv {
+        ip: Ipv4Addr::new(10, 0, 0, 7),
+        sync_group: Vec::new(),
+    };
+    assert_eq!(
+        s.on_server(serv, now),
+        [Action::Reconnect(Ipv4Addr::new(10, 0, 0, 7))]
+    );
+    assert!(
+        s.on_server(ServerMessage::Vers("9.0".into()), now)
+            .is_empty()
+    );
+}
+
+#[test]
+fn player_events_map_to_stat_codes() {
+    let (mut s, _, now) = session();
+    let cases = [
+        (PlayerEvent::DecoderReady, *b"STMl"),
+        (PlayerEvent::TrackStarted, *b"STMs"),
+        (PlayerEvent::DecodeComplete, *b"STMd"),
+        (PlayerEvent::DecodeError("x".into()), *b"STMn"),
+        (PlayerEvent::StreamStarved, *b"STMo"),
+        (PlayerEvent::OutputError("gone".into()), *b"STMn"),
+        (PlayerEvent::PlaybackEnded, *b"STMu"),
+    ];
+    for (ev, code) in cases {
+        assert_eq!(events(&s.on_player(&ev, now)), [code]);
+    }
+    assert!(s.on_player(&PlayerEvent::OutputUnderrun, now).is_empty());
+    assert!(s.on_player(&PlayerEvent::LocalSoundEnded, now).is_empty());
+}
+
+#[test]
+fn status_ticks_every_second_while_a_track_plays() {
+    let (mut s, _, t0) = session();
+    assert!(s.on_tick(t0).is_empty(), "idle: no status");
+    s.on_server(ServerMessage::Strm(strm_start(b'f', *b"????")), t0);
+    assert_eq!(events(&s.on_tick(t0)), [*b"STMt"]);
+    assert!(s.on_tick(t0 + Duration::from_millis(999)).is_empty());
+    assert_eq!(events(&s.on_tick(t0 + Duration::from_secs(1))), [*b"STMt"]);
+    s.on_player(&PlayerEvent::PlaybackEnded, t0);
+    assert!(
+        s.on_tick(t0 + Duration::from_secs(5)).is_empty(),
+        "track over: no status"
+    );
+}
+
+#[test]
+fn a_lost_player_event_sends_a_status_at_once() {
+    let (mut s, status, t0) = session();
+    status.events_lost.store(true, Relaxed);
+    assert_eq!(events(&s.on_tick(t0)), [*b"STMt"]);
+    assert!(!status.events_lost.load(Relaxed));
+    assert!(s.on_tick(t0 + Duration::from_secs(5)).is_empty());
+}
+
+#[test]
+fn stream_events_are_reported() {
+    let (mut s, _, now) = session();
+    assert_eq!(
+        events(&s.on_stream(StreamEvent::Connected, now)),
+        [*b"STMe"]
+    );
+    assert_eq!(
+        s.on_stream(
+            StreamEvent::Headers(b"HTTP/1.0 200 OK\r\n\r\n".to_vec()),
+            now
+        ),
+        [Action::Send(ClientMessage::Resp(
+            b"HTTP/1.0 200 OK\r\n\r\n".to_vec()
+        ))]
+    );
+    assert_eq!(
+        s.on_stream(StreamEvent::Closed(Dsco::Timeout), now),
+        [Action::Send(ClientMessage::Dsco(4))]
+    );
+    assert_eq!(
+        s.on_stream(StreamEvent::Closed(Dsco::Ok), now),
+        [Action::Send(ClientMessage::Dsco(0))]
+    );
+}

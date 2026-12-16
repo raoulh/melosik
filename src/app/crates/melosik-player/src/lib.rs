@@ -1,1 +1,16 @@
+//! Audio engine and SlimProto session of the player. Nothing here touches a socket: the net
+//! crate feeds the session and the stream rings, the binary runs the engine on its own thread.
 
+mod decode;
+mod engine;
+mod session;
+mod source;
+mod status;
+
+pub use engine::{Engine, EngineCommand, EngineConfig, Step};
+pub use session::{Action, Dsco, PlayerInfo, Session, StreamEvent};
+pub use source::{RingView, StreamConsumer, StreamProducer, stream_ring};
+pub use status::EngineStatus;
+
+#[cfg(test)]
+mod tests;

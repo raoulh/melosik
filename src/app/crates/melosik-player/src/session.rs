@@ -1,0 +1,284 @@
+use std::net::Ipv4Addr;
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant};
+
+use melosik_core::{Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, StreamStart};
+use melosik_slimproto::{
+    Audg, ClientMessage, DEVICE_SQUEEZEPLAY, Helo, ServerMessage, Stat, Strm, StrmCommand,
+};
+
+use crate::status::EngineStatus;
+
+const STAT_EVERY: Duration = Duration::from_secs(1);
+
+/// Disconnect reasons of DSCO, as squeezelite numbers them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Dsco {
+    Ok = 0,
+    LocalReset = 1,
+    RemoteReset = 2,
+    Unreachable = 3,
+    Timeout = 4,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerInfo {
+    pub mac: Mac,
+    pub name: String,
+    pub max_rate: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamEvent {
+    Connected,
+    Headers(Vec<u8>),
+    Closed(Dsco),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Action {
+    Send(ClientMessage),
+    Player(PlayerCommand),
+    OpenStream {
+        ip: Ipv4Addr,
+        port: u16,
+        request: Vec<u8>,
+        start: StreamStart,
+    },
+    CloseStream,
+    Rename(String),
+    Reconnect(Ipv4Addr),
+}
+
+/// SlimProto state of the player: turns server messages, engine events and stream events into
+/// replies and commands. Holds no socket, so every transition is tested without one.
+pub struct Session {
+    info: PlayerInfo,
+    status: Arc<EngineStatus>,
+    epoch: Instant,
+    server: Ipv4Addr,
+    active: bool,
+    last_stat: Option<Instant>,
+}
+
+impl Session {
+    pub fn new(info: PlayerInfo, status: Arc<EngineStatus>, epoch: Instant) -> Self {
+        Self {
+            info,
+            status,
+            epoch,
+            server: Ipv4Addr::UNSPECIFIED,
+            active: false,
+            last_stat: None,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.info.name
+    }
+
+    /// The HELO that opens a connection to `server`.
+    pub fn connected(&mut self, server: Ipv4Addr, reconnect: bool) -> ClientMessage {
+        self.server = server;
+        ClientMessage::Helo(Helo {
+            device_id: DEVICE_SQUEEZEPLAY,
+            revision: 0,
+            mac: self.info.mac,
+            reconnect,
+            bytes_received: self.status.bytes_received.load(Relaxed),
+            capabilities: format!(
+                "Model=squeezelite,ModelName=Melosik,MaxSampleRate={},flc,mp3,pcm",
+                self.info.max_rate
+            ),
+        })
+    }
+
+    fn stat(&self, event: &[u8; 4], now: Instant, server_timestamp: u32) -> Action {
+        let s = &self.status;
+        let elapsed_ms = EngineStatus::get(&s.elapsed_ms);
+        let jiffies = now.saturating_duration_since(self.epoch).as_millis();
+        Action::Send(ClientMessage::Stat(Stat {
+            event: *event,
+            stream_buffer_size: EngineStatus::get(&s.stream_size),
+            stream_buffer_fullness: EngineStatus::get(&s.stream_fill),
+            bytes_received: s.bytes_received.load(Relaxed),
+            jiffies: u32::try_from(jiffies % (1 << 32)).unwrap_or(0),
+            output_buffer_size: EngineStatus::get(&s.output_size),
+            output_buffer_fullness: EngineStatus::get(&s.output_fill),
+            elapsed_seconds: elapsed_ms / 1000,
+            elapsed_ms,
+            server_timestamp,
+            ..Stat::default()
+        }))
+    }
+
+    pub fn on_server(&mut self, msg: ServerMessage, now: Instant) -> Vec<Action> {
+        match msg {
+            ServerMessage::Strm(s) => self.on_strm(s, now),
+            ServerMessage::Audg(a) => vec![Action::Player(PlayerCommand::Volume(gain(&a)))],
+            ServerMessage::Setd { id: 0, data } if data.is_empty() => {
+                vec![Action::Send(self.name_reply())]
+            }
+            ServerMessage::Setd { id: 0, data } => {
+                let end = data.iter().position(|b| *b == 0).unwrap_or(data.len());
+                self.info.name = String::from_utf8_lossy(&data[..end]).into_owned();
+                vec![
+                    Action::Rename(self.info.name.clone()),
+                    Action::Send(self.name_reply()),
+                ]
+            }
+            ServerMessage::Serv { ip, .. } => vec![Action::Reconnect(ip)],
+            _ => Vec::new(),
+        }
+    }
+
+    fn name_reply(&self) -> ClientMessage {
+        let mut data = self.info.name.as_bytes().to_vec();
+        data.push(0);
+        ClientMessage::Setd { id: 0, data }
+    }
+
+    fn on_strm(&mut self, s: Strm, now: Instant) -> Vec<Action> {
+        match s.command {
+            StrmCommand::Status => vec![self.stat(b"STMt", now, s.replay_gain)],
+            StrmCommand::Start => {
+                let mut out = vec![self.stat(b"STMf", now, 0)];
+                let Some(format) = stream_format(&s) else {
+                    tracing::warn!("unsupported stream format {:?}", char::from(s.format));
+                    out.push(self.stat(b"STMn", now, 0));
+                    return out;
+                };
+                let ip = if s.server_ip.is_unspecified() {
+                    self.server
+                } else {
+                    s.server_ip
+                };
+                self.active = true;
+                out.push(Action::OpenStream {
+                    ip,
+                    port: s.server_port,
+                    request: s.header,
+                    start: StreamStart {
+                        format,
+                        // 2 and 3 ask for a direct stream, which this player handles like 0 and 1.
+                        autostart: s.autostart.wrapping_sub(b'0') & 1 == 1,
+                        threshold: usize::from(s.threshold_kb) * 1024,
+                    },
+                });
+                out.push(self.stat(b"STMc", now, 0));
+                out
+            }
+            StrmCommand::Stop | StrmCommand::Flush => {
+                self.active = false;
+                let cmd = if s.command == StrmCommand::Stop {
+                    PlayerCommand::Stop
+                } else {
+                    PlayerCommand::Flush
+                };
+                vec![
+                    Action::Player(cmd),
+                    Action::CloseStream,
+                    self.stat(b"STMf", now, 0),
+                ]
+            }
+            // Both timed forms resync the members of a sync group, which this player never
+            // joins: a short pause is skipped and a timed unpause plays at once.
+            StrmCommand::Pause if s.replay_gain != 0 => {
+                tracing::debug!("pause of {} ms ignored", s.replay_gain);
+                Vec::new()
+            }
+            StrmCommand::Pause => vec![
+                Action::Player(PlayerCommand::Pause),
+                self.stat(b"STMp", now, 0),
+            ],
+            StrmCommand::Unpause => {
+                if s.replay_gain != 0 {
+                    tracing::debug!("unpause at jiffies {} played at once", s.replay_gain);
+                }
+                vec![
+                    Action::Player(PlayerCommand::Unpause { at: None }),
+                    self.stat(b"STMr", now, 0),
+                ]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn on_player(&mut self, ev: &PlayerEvent, now: Instant) -> Vec<Action> {
+        let code = match ev {
+            PlayerEvent::DecoderReady => b"STMl",
+            PlayerEvent::TrackStarted => b"STMs",
+            PlayerEvent::DecodeComplete => b"STMd",
+            PlayerEvent::DecodeError(_) => b"STMn",
+            PlayerEvent::StreamStarved => b"STMo",
+            PlayerEvent::PlaybackEnded => {
+                self.active = false;
+                b"STMu"
+            }
+            // The track is dropped or a chunk lost: STMn makes LMS move on or resync.
+            PlayerEvent::OutputError(e) => {
+                tracing::error!("audio output: {e}");
+                b"STMn"
+            }
+            // Squeezelite does not report xruns either; the engine logs them.
+            PlayerEvent::OutputUnderrun | PlayerEvent::LocalSoundEnded => return Vec::new(),
+        };
+        vec![self.stat(code, now, 0)]
+    }
+
+    pub fn on_stream(&mut self, ev: StreamEvent, now: Instant) -> Vec<Action> {
+        match ev {
+            StreamEvent::Connected => vec![self.stat(b"STMe", now, 0)],
+            StreamEvent::Headers(h) => vec![Action::Send(ClientMessage::Resp(h))],
+            StreamEvent::Closed(r) => vec![Action::Send(ClientMessage::Dsco(r as u8))],
+        }
+    }
+
+    /// The periodic STMt LMS uses to follow the play position.
+    /// A lost player event also triggers one at once, so that LMS sees the current state.
+    pub fn on_tick(&mut self, now: Instant) -> Vec<Action> {
+        let lost = self.status.events_lost.swap(false, Relaxed);
+        let due = self
+            .last_stat
+            .is_none_or(|t| now.saturating_duration_since(t) >= STAT_EVERY);
+        if !lost && (!self.active || !due) {
+            return Vec::new();
+        }
+        self.last_stat = Some(now);
+        vec![self.stat(b"STMt", now, 0)]
+    }
+}
+
+fn gain(a: &Audg) -> Gain {
+    if a.adjust {
+        Gain {
+            left: a.gain[0],
+            right: a.gain[1],
+        }
+    } else {
+        Gain::UNITY
+    }
+}
+
+// Codes as squeezelite pcm.c reads them.
+const PCM_RATES: [u32; 15] = [
+    11_025, 22_050, 32_000, 44_100, 48_000, 8_000, 12_000, 16_000, 24_000, 96_000, 88_200, 176_400,
+    192_000, 352_800, 384_000,
+];
+
+fn stream_format(s: &Strm) -> Option<StreamFormat> {
+    let code = |c: u8| (c != b'?').then(|| c.wrapping_sub(b'0'));
+    match s.format {
+        b'f' => Some(StreamFormat::Flac),
+        b'm' => Some(StreamFormat::Mp3),
+        b'p' => Some(StreamFormat::Pcm(PcmParams {
+            bits: code(s.pcm_sample_size).and_then(|c| c.checked_add(1)?.checked_mul(8)),
+            rate: code(s.pcm_sample_rate).and_then(|c| PCM_RATES.get(usize::from(c)).copied()),
+            channels: code(s.pcm_channels),
+            big_endian: s.pcm_endianness == b'0',
+        })),
+        _ => None,
+    }
+}

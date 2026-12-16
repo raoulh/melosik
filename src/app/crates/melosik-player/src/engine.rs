@@ -1,0 +1,593 @@
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
+use std::time::{Duration, Instant};
+
+use melosik_core::{Gain, PlayerCommand, PlayerEvent, StreamStart};
+use melosik_hal::{AudioOutput, OutputFormat};
+
+use crate::decode::{Decoder, Progress, Shared};
+use crate::source::{RingView, StreamConsumer};
+use crate::status::EngineStatus;
+
+/// Bytes a ring must hold before a packet is decoded, so that the decoder never runs dry
+/// inside a packet.
+const DECODE_GATE: usize = 64 * 1024;
+const WAITING: Duration = Duration::from_millis(5);
+const IDLE: Duration = Duration::from_millis(500);
+/// Events that must reach the session even late, held while the channel is full.
+const HELD_EVENTS: usize = 16;
+const MAX_BOUNDARIES: usize = 8;
+
+pub enum EngineCommand {
+    Player(PlayerCommand),
+    Stream(StreamStart, StreamConsumer),
+}
+
+#[derive(Clone, Debug)]
+pub struct EngineConfig {
+    /// Decoded samples kept ahead of the output, in bytes of 32-bit samples.
+    pub output_buffer_bytes: usize,
+    pub ramp_ms: u32,
+    pub chunk_frames: usize,
+    /// Audio queued again before the output resumes after the stream starved.
+    pub restart_ms: u32,
+    /// First wait before reopening an output that failed; it doubles up to 16 times.
+    pub reopen_ms: u32,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            output_buffer_bytes: 3445 * 1024,
+            ramp_ms: 20,
+            chunk_frames: 1024,
+            restart_ms: 1000,
+            reopen_ms: 200,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Step {
+    Wrote(usize),
+    Idle(Duration),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Out {
+    Waiting,
+    Playing,
+    Paused,
+}
+
+/// How soon the engine has work again, least urgent first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Act {
+    Idle,
+    Waiting,
+    Busy,
+}
+
+impl Act {
+    fn wait(self) -> Duration {
+        match self {
+            Self::Idle => IDLE,
+            Self::Waiting => WAITING,
+            Self::Busy => Duration::ZERO,
+        }
+    }
+}
+
+struct Track {
+    start: StreamStart,
+    ring: RingView,
+    src: Shared,
+    dec: Option<Decoder>,
+    /// Ring bytes needed before the next attempt to recognise the stream.
+    wait_for: usize,
+}
+
+/// Decodes the current stream into a bounded sample queue and feeds the output. Runs on the
+/// audio thread: stream reads never wait, the only blocking call is the output write, which
+/// paces it.
+pub struct Engine<O: AudioOutput> {
+    out: O,
+    cfg: EngineConfig,
+    status: Arc<EngineStatus>,
+    events: SyncSender<PlayerEvent>,
+    held: VecDeque<PlayerEvent>,
+    disconnected: bool,
+    track: Option<Track>,
+    queue: VecDeque<i32>,
+    /// Queue positions where a new track begins, oldest first.
+    boundaries: VecDeque<usize>,
+    /// Format of the queued audio.
+    requested: Option<OutputFormat>,
+    /// Format the output is open with.
+    fmt: Option<OutputFormat>,
+    reopen_at: Option<Instant>,
+    /// Output failures since the last good write.
+    failures: u32,
+    state: Out,
+    starved: bool,
+    end_reported: bool,
+    volume: Gain,
+    gain: [i64; 2],
+    target: [i64; 2],
+    ramp: [i64; 2],
+    frames: u64,
+    scratch: Vec<i32>,
+    chunk: Vec<i32>,
+}
+
+impl<O: AudioOutput> Engine<O> {
+    pub fn new(
+        out: O,
+        cfg: EngineConfig,
+        status: Arc<EngineStatus>,
+        events: SyncSender<PlayerEvent>,
+    ) -> Self {
+        let unity = i64::from(Gain::UNITY.left);
+        status
+            .output_size
+            .store(clamp_u32(cfg.output_buffer_bytes), Relaxed);
+        Self {
+            out,
+            cfg,
+            status,
+            events,
+            held: VecDeque::new(),
+            disconnected: false,
+            track: None,
+            queue: VecDeque::new(),
+            boundaries: VecDeque::new(),
+            requested: None,
+            fmt: None,
+            reopen_at: None,
+            failures: 0,
+            state: Out::Waiting,
+            starved: false,
+            end_reported: true,
+            volume: Gain::UNITY,
+            gain: [unity; 2],
+            target: [unity; 2],
+            ramp: [0; 2],
+            frames: 0,
+            scratch: Vec::new(),
+            chunk: Vec::new(),
+        }
+    }
+
+    /// Runs until the command channel closes.
+    pub fn run(mut self, rx: &Receiver<EngineCommand>) {
+        loop {
+            loop {
+                match rx.try_recv() {
+                    Ok(c) => self.handle(c),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return self.out.close(),
+                }
+            }
+            if let Step::Idle(d) = self.step() {
+                match rx.recv_timeout(d) {
+                    Ok(c) => self.handle(c),
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return self.out.close(),
+                }
+            }
+        }
+    }
+
+    pub fn handle(&mut self, cmd: EngineCommand) {
+        match cmd {
+            EngineCommand::Stream(start, src) => {
+                if self.boundaries.len() == MAX_BOUNDARIES {
+                    tracing::warn!(
+                        "{MAX_BOUNDARIES} streams queued unplayed, the oldest is merged"
+                    );
+                    self.boundaries.pop_front();
+                }
+                self.boundaries.push_back(self.queue.len());
+                self.end_reported = false;
+                let ring = src.view();
+                self.status
+                    .stream_size
+                    .store(clamp_u32(ring.capacity()), Relaxed);
+                self.track = Some(Track {
+                    wait_for: start.threshold.min(ring.capacity()),
+                    start,
+                    ring,
+                    src: Shared::new(src),
+                    dec: None,
+                });
+            }
+            EngineCommand::Player(cmd) => self.command(cmd),
+        }
+    }
+
+    fn command(&mut self, cmd: PlayerCommand) {
+        match cmd {
+            PlayerCommand::Pause if self.state == Out::Playing => self.state = Out::Paused,
+            PlayerCommand::Unpause { .. } => self.state = Out::Playing,
+            PlayerCommand::Stop => {
+                self.reset();
+                self.out.close();
+                self.fmt = None;
+                self.requested = None;
+                self.reopen_at = None;
+                self.failures = 0;
+            }
+            PlayerCommand::Flush => self.reset(),
+            PlayerCommand::Volume(g) => self.volume(g),
+            other => tracing::debug!("ignored {other:?}"),
+        }
+    }
+
+    // A new queue rather than clear(): clear keeps the allocation of a full buffer. Held events
+    // describe the stream LMS just dropped.
+    fn reset(&mut self) {
+        self.track = None;
+        self.queue = VecDeque::new();
+        self.boundaries.clear();
+        self.held.clear();
+        self.state = Out::Waiting;
+        self.starved = false;
+        self.end_reported = true;
+        self.frames = 0;
+        self.status.elapsed_ms.store(0, Relaxed);
+        self.publish();
+    }
+
+    // The gain is applied in one place: by the device mixer when it has one, else here.
+    fn volume(&mut self, g: Gain) {
+        self.volume = g;
+        let hw = self.out.set_hw_volume(g).unwrap_or_else(|e| {
+            tracing::warn!("hardware volume: {e}");
+            false
+        });
+        let g = if hw { Gain::UNITY } else { g };
+        self.target = [i64::from(g.left), i64::from(g.right)];
+        if self.state != Out::Playing {
+            self.gain = self.target;
+            return;
+        }
+        let rate = self.requested.map_or(44_100, |f| f.rate);
+        let frames = (i64::from(rate) * i64::from(self.cfg.ramp_ms) / 1000).max(1);
+        for i in 0..2 {
+            self.ramp[i] = (self.target[i] - self.gain[i]) / frames;
+            if self.ramp[i] == 0 {
+                self.ramp[i] = (self.target[i] - self.gain[i]).signum();
+            }
+        }
+    }
+
+    pub fn step(&mut self) -> Step {
+        self.status.beats.fetch_add(1, Relaxed);
+        self.flush_held();
+        let decoded = self.decode_some();
+        let wrote = self.play_some();
+        self.publish();
+        if wrote > 0 {
+            return Step::Wrote(wrote);
+        }
+        let reopening = self.state == Out::Playing && self.fmt.is_none() && !self.queue.is_empty();
+        let mut act = decoded;
+        if reopening || !self.held.is_empty() {
+            act = act.max(Act::Waiting);
+        }
+        Step::Idle(act.wait())
+    }
+
+    // The io side may be reconnecting: the engine never waits for it. The end of a stream and
+    // of playback are held and sent late rather than lost, LMS waits for them.
+    fn emit(&mut self, ev: PlayerEvent) {
+        let must = matches!(ev, PlayerEvent::DecodeComplete | PlayerEvent::PlaybackEnded);
+        let ev = if self.held.is_empty() {
+            match self.events.try_send(ev) {
+                Ok(()) => return,
+                Err(TrySendError::Full(ev)) => ev,
+                Err(TrySendError::Disconnected(_)) => {
+                    if !self.disconnected {
+                        self.disconnected = true;
+                        tracing::warn!("player events: the session is gone");
+                    }
+                    return;
+                }
+            }
+        } else {
+            ev
+        };
+        if must && self.held.len() < HELD_EVENTS {
+            self.held.push_back(ev);
+            return;
+        }
+        self.status.events_dropped.fetch_add(1, Relaxed);
+        if !self.status.events_lost.swap(true, Relaxed) {
+            tracing::warn!("player event queue full, dropped {ev:?}");
+        }
+    }
+
+    fn flush_held(&mut self) {
+        while let Some(ev) = self.held.pop_front() {
+            match self.events.try_send(ev) {
+                Ok(()) => {}
+                Err(TrySendError::Full(ev)) => return self.held.push_front(ev),
+                Err(TrySendError::Disconnected(_)) => return self.held.clear(),
+            }
+        }
+    }
+
+    fn cap_samples(&self) -> usize {
+        self.cfg.output_buffer_bytes / 4
+    }
+
+    fn decode_some(&mut self) -> Act {
+        let cap = self.cap_samples();
+        let Some(t) = self.track.as_mut() else {
+            return Act::Idle;
+        };
+        let gate = DECODE_GATE.min(t.ring.capacity() / 2);
+        if t.dec.is_none() {
+            if t.ring.available() < t.wait_for && !t.ring.ended() {
+                return Act::Waiting;
+            }
+            match Decoder::open(t.start.format, &t.src) {
+                Ok(Some(d)) => t.dec = Some(d),
+                Ok(None) => {
+                    t.wait_for = gate;
+                    return Act::Waiting;
+                }
+                Err(e) => {
+                    self.decode_failed(e);
+                    return Act::Busy;
+                }
+            }
+            if !t.start.autostart {
+                self.emit(PlayerEvent::DecoderReady);
+            } else if self.state == Out::Waiting {
+                self.state = Out::Playing;
+            }
+        }
+        let Some(format) = self
+            .track
+            .as_ref()
+            .and_then(|t| t.dec.as_ref())
+            .map(Decoder::format)
+        else {
+            return Act::Idle;
+        };
+        if self.requested != Some(format) {
+            // The output follows the format of the queued audio: it changes once that is played.
+            if !self.queue.is_empty() {
+                return Act::Idle;
+            }
+            if self.fmt.take().is_some() {
+                self.out.close();
+            }
+            self.requested = Some(format);
+            if let Err(e) = self.open_output(format) {
+                self.output_failed(e);
+                return Act::Busy;
+            }
+        }
+        let Some(t) = self.track.as_mut() else {
+            return Act::Idle;
+        };
+        let Some(dec) = t.dec.as_mut() else {
+            return Act::Idle;
+        };
+        // Bounded so that one step never decodes much more than it writes.
+        let mut budget = 4 * self.cfg.chunk_frames * usize::from(format.channels);
+        let mut act = Act::Idle;
+        while budget > 0 && self.queue.len() + self.scratch.len().max(8192) <= cap {
+            if t.ring.available() < gate && !t.ring.ended() {
+                return act.max(Act::Waiting);
+            }
+            match dec.decode(&mut self.scratch) {
+                Ok(Progress::Samples) => {
+                    budget = budget.saturating_sub(self.scratch.len());
+                    self.queue.extend(self.scratch.drain(..));
+                    act = Act::Busy;
+                }
+                Ok(Progress::Wait) => return act.max(Act::Waiting),
+                Ok(Progress::End) => {
+                    self.track = None;
+                    self.emit(PlayerEvent::DecodeComplete);
+                    return Act::Busy;
+                }
+                Err(e) => {
+                    self.decode_failed(e);
+                    return Act::Busy;
+                }
+            }
+        }
+        act
+    }
+
+    fn decode_failed(&mut self, e: String) {
+        tracing::warn!("decode: {e}");
+        self.track = None;
+        self.emit(PlayerEvent::DecodeError(e));
+    }
+
+    /// Opens the output with exactly `want`: a device that picks another format would play
+    /// the queue at the wrong speed or channel layout.
+    fn open_output(&mut self, want: OutputFormat) -> Result<(), String> {
+        match self.out.open(want) {
+            Ok(got) if got == want => {
+                self.fmt = Some(got);
+                // A reopened mixer may come back at its default level.
+                self.volume(self.volume);
+                Ok(())
+            }
+            Ok(got) => {
+                self.out.close();
+                Err(format!("output opened as {got:?} instead of {want:?}"))
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    // The track cannot be played at all: it is dropped, and LMS moves on.
+    fn output_failed(&mut self, e: String) {
+        tracing::warn!("audio output: {e}");
+        self.track = None;
+        self.queue.clear();
+        self.boundaries.clear();
+        self.requested = None;
+        self.state = Out::Waiting;
+        self.end_reported = true;
+        self.emit(PlayerEvent::OutputError(e));
+    }
+
+    fn retry_later(&mut self) {
+        let ms = u64::from(self.cfg.reopen_ms) << self.failures.min(4);
+        self.failures = self.failures.saturating_add(1);
+        self.reopen_at = Some(Instant::now() + Duration::from_millis(ms));
+    }
+
+    fn play_some(&mut self) -> usize {
+        let Some(want) = self.requested else { return 0 };
+        if self.state != Out::Playing {
+            return 0;
+        }
+        if self.queue.is_empty() {
+            if self.track.is_some() {
+                if !self.starved {
+                    self.starved = true;
+                    self.status.starvations.fetch_add(1, Relaxed);
+                    tracing::warn!(
+                        stream_fill = self.track.as_ref().map_or(0, |t| t.ring.available()),
+                        output_fill = 0,
+                        "stream starved"
+                    );
+                    self.emit(PlayerEvent::StreamStarved);
+                }
+            } else if !self.end_reported {
+                self.end_reported = true;
+                self.state = Out::Waiting;
+                self.emit(PlayerEvent::PlaybackEnded);
+            }
+            return 0;
+        }
+        let ch = usize::from(want.channels);
+        if self.starved {
+            let ms = u64::from(want.rate) * ch as u64 * u64::from(self.cfg.restart_ms) / 1000;
+            let level = usize::try_from(ms)
+                .unwrap_or(usize::MAX)
+                .min(self.cap_samples() / 2);
+            if self.queue.len() < level && self.track.is_some() {
+                return 0;
+            }
+            self.starved = false;
+        }
+        if self.fmt.is_none() {
+            if self.reopen_at.is_some_and(|t| Instant::now() < t) {
+                return 0;
+            }
+            if let Err(e) = self.open_output(want) {
+                tracing::warn!("audio output reopen: {e}");
+                self.retry_later();
+                return 0;
+            }
+        }
+        while self.boundaries.front() == Some(&0) {
+            self.boundaries.pop_front();
+            self.frames = 0;
+            self.emit(PlayerEvent::TrackStarted);
+        }
+        let mut n = self.queue.len().min(self.cfg.chunk_frames * ch);
+        if let Some(b) = self.boundaries.front() {
+            n = n.min(*b);
+        }
+        n -= n % ch;
+        let mut chunk = std::mem::take(&mut self.chunk);
+        chunk.clear();
+        chunk.extend(self.queue.drain(..n));
+        self.apply_gain(&mut chunk, ch);
+        let written = match self.out.write(&chunk) {
+            Ok(f) if f * ch == n => Ok(f),
+            Ok(f) => Err(format!("short write, {f} of {} frames", n / ch)),
+            Err(e) => Err(e.to_string()),
+        };
+        self.chunk = chunk;
+        for b in &mut self.boundaries {
+            *b -= n;
+        }
+        match written {
+            Ok(frames) => {
+                self.failures = 0;
+                self.frames += frames as u64;
+                let delay = self.out.delay_frames().unwrap_or(0);
+                let ms = self.frames.saturating_sub(delay) * 1000 / u64::from(want.rate);
+                self.status
+                    .elapsed_ms
+                    .store(u32::try_from(ms).unwrap_or(u32::MAX), Relaxed);
+                self.xruns();
+                frames
+            }
+            // The chunk is lost; the output reopens and plays on from the queue.
+            Err(e) => {
+                tracing::warn!("audio output: {e}");
+                self.out.close();
+                self.fmt = None;
+                if self.failures == 0 {
+                    self.emit(PlayerEvent::OutputError(e));
+                }
+                self.retry_later();
+                0
+            }
+        }
+    }
+
+    fn xruns(&mut self) {
+        let n = self.out.take_xruns();
+        if n == 0 {
+            return;
+        }
+        self.status.underruns.fetch_add(n, Relaxed);
+        tracing::warn!(
+            xruns = n,
+            stream_fill = self.track.as_ref().map_or(0, |t| t.ring.available()),
+            output_fill = self.queue.len() * 4,
+            "output underrun"
+        );
+        self.emit(PlayerEvent::OutputUnderrun);
+    }
+
+    fn apply_gain(&mut self, samples: &mut [i32], ch: usize) {
+        for frame in samples.chunks_mut(ch) {
+            for i in 0..2 {
+                if self.gain[i] != self.target[i] {
+                    let next = self.gain[i] + self.ramp[i];
+                    let past = (self.ramp[i] > 0 && next > self.target[i])
+                        || (self.ramp[i] < 0 && next < self.target[i]);
+                    self.gain[i] = if past { self.target[i] } else { next };
+                }
+            }
+            for (i, s) in frame.iter_mut().enumerate() {
+                let g = self.gain[i.min(1)];
+                let v = (i64::from(*s) * g) >> 16;
+                *s = i32::try_from(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);
+            }
+        }
+    }
+
+    fn publish(&self) {
+        let s = &self.status;
+        s.output_fill
+            .store(clamp_u32(self.queue.len() * 4), Relaxed);
+        let fill = self.track.as_ref().map_or(0, |t| t.ring.available());
+        s.stream_fill.store(clamp_u32(fill), Relaxed);
+    }
+
+    pub fn output(&self) -> &O {
+        &self.out
+    }
+}
+
+fn clamp_u32(v: usize) -> u32 {
+    u32::try_from(v).unwrap_or(u32::MAX)
+}

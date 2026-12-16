@@ -128,13 +128,13 @@ pub trait Clock: Send + Sync {
 }
 
 pub enum PlayerCommand {          // io thread → audio thread
-    Stream(StreamStart), Pause, Unpause { at: Option<Instant> }, Stop, Flush,
+    Pause, Unpause { at: Option<Instant> }, Stop, Flush,
     Skip(Duration), Volume(Gain), SetEq(EqSettings),
     PlayLocal(LocalSound), StopLocal, …
 }
 pub enum PlayerEvent {            // audio thread → io thread
-    StreamStarted, TrackStarted, DecoderReady, OutputUnderrun, StreamStarved,
-    LocalSoundEnded, OutputError(String), …
+    DecoderReady, TrackStarted, DecodeComplete, DecodeError(String), PlaybackEnded,
+    OutputUnderrun, StreamStarved, LocalSoundEnded, OutputError(String),
 }
 pub enum UiCommand {              // UI thread → io thread
     Lms(LmsAction), Alarm(AlarmEdit), Setting(SettingChange),
@@ -158,13 +158,19 @@ numbers and image handles.
 **`melosik-slimproto`**
 
 ```rust
-pub enum ServerMessage { Strm(Strm), Audg(Audg), Aude(Aude), Setd(Setd), Serv(Serv), … }
-pub enum ClientMessage { Helo(Helo), Stat(Stat), Resp(Vec<u8>), Meta(Vec<u8>), Setd(Setd), Dsco(u8), … }
+pub enum ServerMessage {
+    Strm(Strm), Audg(Audg), Aude { spdif: bool, dac: bool }, Setd { id: u8, data: Vec<u8> },
+    Serv { ip: Ipv4Addr, sync_group: Vec<u8> }, Cont { metaint: u32, loop_count: u8 },
+    Vers(String), Unknown { opcode: [u8; 4], … },
+}
+pub enum ClientMessage {
+    Helo(Helo), Stat(Stat), Resp(Vec<u8>), Meta(Vec<u8>), Setd { id: u8, data: Vec<u8> }, Dsco(u8),
+}
 pub fn encode(msg: &ClientMessage, out: &mut Vec<u8>);
 pub struct Decoder;                              // reassembles frames from a byte stream
 impl Decoder {
     pub fn push(&mut self, bytes: &[u8]);
-    pub fn next(&mut self) -> Result<Option<ServerMessage>, ProtocolError>;
+    pub fn next_message(&mut self) -> Result<Option<ServerMessage>, ProtocolError>;
 }
 ```
 
@@ -183,7 +189,9 @@ pub trait Rtc: Send {
 }
 pub trait AudioOutput: Send {
     fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError>; // negotiated
-    fn write(&mut self, frames: &[i32]) -> Result<usize, AudioError>; // interleaved, blocks for room
+    fn write(&mut self, frames: &[i32]) -> Result<usize, AudioError>; // interleaved, blocks for room;
+                                      // writes every frame or fails: a short count is an error
+    fn take_xruns(&mut self) -> u32;  // xruns recovered since the last call
     fn delay_frames(&mut self) -> Result<u64, AudioError>;
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError>; // false: no mixer
     fn close(&mut self);
@@ -196,26 +204,36 @@ pub struct QuadratureDecoder;   // pure: (a, b) → steps, steps_per_notch → d
 **`melosik-player`**
 
 ```rust
-pub fn stream_buffer(bytes: usize) -> (StreamProducer, StreamConsumer); // SPSC byte ring
-pub struct EngineStatus;        // atomics: elapsed, buffer fill, underruns; snapshot() → Status
+pub fn stream_ring(bytes: usize) -> (StreamProducer, StreamConsumer); // SPSC byte ring
+pub struct EngineStatus;        // atomics: elapsed, buffer fills, bytes received, underruns
+                                // (xruns), starvations, events_lost, events_dropped, beats
+pub struct EngineConfig {       // output_buffer_bytes, ramp_ms, chunk_frames,
+    …                           // restart_ms: queued audio before a restart after starvation,
+}                               // reopen_ms: first retry delay of a failed output, doubled up to 16×
+pub enum EngineCommand {        // each stream brings its own ring, so a new track can be
+    Player(PlayerCommand),      // decoded while the previous one is still playing
+    Stream(StreamStart, StreamConsumer),
+}
 pub struct Engine<O: AudioOutput> { … }
 impl<O: AudioOutput> Engine<O> {
-    pub fn new(cfg: EngineConfig, output: O, input: StreamConsumer,
-               status: Arc<EngineStatus>, events: EventSender) -> Self;
-    pub fn handle(&mut self, cmd: PlayerCommand);
+    pub fn new(output: O, cfg: EngineConfig, status: Arc<EngineStatus>,
+               events: SyncSender<PlayerEvent>) -> Self;
+    pub fn run(self, commands: &Receiver<EngineCommand>); // the audio thread's loop
+    pub fn handle(&mut self, cmd: EngineCommand);
     pub fn step(&mut self) -> Step;   // Step::Wrote(frames) | Step::Idle(Duration)
 }
 pub struct Session { … }          // SlimProto player session, without input/output
 impl Session {
-    pub fn new(identity: PlayerIdentity, caps: Capabilities) -> Self;
-    pub fn on_connected(&mut self, now: Instant) -> Vec<SessionAction>;
-    pub fn on_server(&mut self, msg: ServerMessage, now: Instant) -> Vec<SessionAction>;
-    pub fn on_player(&mut self, ev: PlayerEvent, status: Status, now: Instant) -> Vec<SessionAction>;
-    pub fn on_tick(&mut self, status: Status, now: Instant) -> Vec<SessionAction>;
+    pub fn new(info: PlayerInfo, status: Arc<EngineStatus>, epoch: Instant) -> Self;
+    pub fn connected(&mut self, server: Ipv4Addr, reconnect: bool) -> ClientMessage; // HELO
+    pub fn on_server(&mut self, msg: ServerMessage, now: Instant) -> Vec<Action>;
+    pub fn on_player(&mut self, ev: &PlayerEvent, now: Instant) -> Vec<Action>;
+    pub fn on_stream(&mut self, ev: StreamEvent, now: Instant) -> Vec<Action>;
+    pub fn on_tick(&mut self, now: Instant) -> Vec<Action>;
 }
-pub enum SessionAction {
-    Send(ClientMessage), Player(PlayerCommand), OpenStream(StreamRequest),
-    CloseStream, Rename(String), Reconnect(ServerAddr), …
+pub enum Action {
+    Send(ClientMessage), Player(PlayerCommand),
+    OpenStream { ip, port, request, start }, CloseStream, Rename(String), Reconnect(Ipv4Addr),
 }
 ```
 
@@ -372,9 +390,13 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   small stack, and the audio thread keeps a single lock-free `try_send`.
 - Failure to get `SCHED_FIFO` (no right) logs a warning and the app goes on.
 - The audio thread blocks in one place only: the ALSA write, or the wait on the command
-  channel when it is idle (timeout ≤ 1 s, for the heartbeat). No busy wait anywhere.
-- One audio thread does decoding and output. If SQ-3 or SQ-20 measure that this is not enough,
-  SQ-20 may split decoding and output into two threads; the channels below do not change.
+  channel between steps (500 ms when idle, 5 ms while it waits for stream bytes, for the
+  heartbeat and so a command is handled within about 100 ms). No busy wait anywhere.
+- One audio thread does decoding and output. Reads of the stream ring never wait: a decoder
+  that runs short of bytes gives up the step and replays its input on the next one, so a slow
+  network can never hold the output or a command. Each step decodes a bounded batch (four
+  output chunks), so decoding cannot starve the output either. A second thread would add a
+  queue and a lock for no measured gain on a single core.
 
 ### Channels
 
@@ -382,10 +404,10 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 |---|---|---|
 | UI → io | tokio `mpsc` bounded at 64, `try_send` | the UI drops the command and logs it; no wait on the UI thread |
 | io → UI | `slint::invoke_from_event_loop` | updates are coalesced on the io side: one pending update per kind |
-| io → audio, bytes | SPSC byte ring (`stream_buffer`, crate `rtrb`) | the stream reader stops reading the socket |
+| io → audio, bytes | SPSC byte ring (`stream_ring`, crate `rtrb`) | the stream reader stops reading the socket |
 | io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
-| audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns), read on each STAT | — |
-| audio → io, events | `sync_channel(64)`, `try_send`; the `audio-events` thread reads it with `recv` and forwards to io over a tokio `mpsc` | an overflow flag is set and logged; the audio thread never waits |
+| audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns, starvations), read on each STAT | — |
+| audio → io, events | `sync_channel(64)`, `try_send`; the `audio-events` thread reads it with `recv` and forwards to io over a tokio `mpsc` | `DecodeComplete` and `PlaybackEnded` are held (up to 16) and sent again on the next steps; any other event is dropped, counted in `events_dropped`, and `events_lost` makes the session send a STAT at once; the audio thread never waits |
 | io → art | one-slot mailbox (`Mutex<Option<ArtRequest>>` + `Condvar`): each send overwrites the slot and notifies | a pending request is replaced, the latest track wins; io never waits (the lock is only held to swap the slot) |
 | art → UI | `slint::invoke_from_event_loop` with the ready images | — |
 | any → watchdog | one heartbeat counter per thread (atomic) | — |
@@ -467,10 +489,14 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
   10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The
   Slint hook used to count frames is chosen by SQ-7 (to be checked).
-- **Audio underruns**: two separate counters, ALSA underruns (`OutputUnderrun`) and stream
-  starvation (`StreamStarved`, the buffer emptied while playing). Each one is logged at
-  `WARN` with the buffer fill, counted in `EngineStatus`, and reported to LMS in the STAT
-  message as squeezelite does (SQ-20).
+- **Audio underruns**: two separate counters, device xruns (`OutputUnderrun`, `underruns`)
+  and stream starvation (`StreamStarved`, `starvations`: the buffer emptied while playing).
+  Each one is logged at `WARN` with the buffer fill and counted in `EngineStatus`. As in
+  squeezelite, only starvation reaches LMS (STMo); an xrun is recovered by the output and
+  stays local. The end of playback is a separate event, `PlaybackEnded` (STMu).
+- **Output failures**: a failed or short write closes the output and the engine retries the
+  open after `reopen_ms`, doubling up to 16×; the first failure of a series emits
+  `OutputError` (logged, STMn to LMS), the retries only log.
 - With metrics on: CPU time and RSS of the process from `/proc/self`, at the same interval.
 - Metrics never write to `/data`: they go to the log only.
 

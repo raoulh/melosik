@@ -1,5 +1,5 @@
 # LMS test bench helper: the reference squeezelite and the tools that generate the tagged FLAC
-# library. Never part of the Rust image nor of the board image.
+# library and the decoder fixtures. Never part of the Rust image nor of the board image.
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 # A dated snapshot, just after the base image: the pinned versions stay installable once
@@ -11,11 +11,12 @@ RUN rm -f /etc/apt/sources.list.d/debian.sources \
       >/etc/apt/sources.list.d/snapshot.list
 
 # squeezelite is the reference the controller and player tests compare against: pinned, like
-# the tools whose output the library fixture depends on. Snapshot Release files are expired.
+# the tools whose output the library and decoder fixtures depend on. Snapshot Release files
+# are expired.
 RUN apt-get -o Acquire::Check-Valid-Until=false update \
  && apt-get install -y --no-install-recommends \
       squeezelite=1.9.9-1414+git20221121.dbe69eb-1 flac=1.4.2+ds-2 sox=14.4.2+git20190427-3.5 \
-      pv=1.6.20-1 \
+      pv=1.6.20-1 lame=3.100-6 \
  && rm -rf /var/lib/apt/lists/*
 
 COPY make-library.sh /usr/local/bin/make-library

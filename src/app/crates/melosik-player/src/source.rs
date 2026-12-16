@@ -1,0 +1,123 @@
+use std::io::{self, Read};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use rtrb::{Consumer, Producer, RingBuffer};
+
+pub type StreamProducer = Producer<u8>;
+
+/// Read side of a stream ring. `Read` never waits: an empty ring is `WouldBlock` while the
+/// producer lives, EOF once it is gone.
+pub struct StreamConsumer {
+    ring: RingView,
+    /// Bytes already taken from the ring that a rewind serves again.
+    kept: Vec<u8>,
+    pos: usize,
+    keep: bool,
+    blocked: bool,
+}
+
+/// Fill level of a ring, shared with the decoder that owns the consumer.
+#[derive(Clone)]
+pub struct RingView(Arc<Mutex<Consumer<u8>>>);
+
+pub fn stream_ring(capacity: usize) -> (StreamProducer, StreamConsumer) {
+    let (p, c) = RingBuffer::new(capacity);
+    let consumer = StreamConsumer {
+        ring: RingView(Arc::new(Mutex::new(c))),
+        kept: Vec::new(),
+        pos: 0,
+        keep: false,
+        blocked: false,
+    };
+    (p, consumer)
+}
+
+impl RingView {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Consumer<u8>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn available(&self) -> usize {
+        self.lock().slots()
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.lock().buffer().capacity()
+    }
+
+    /// The producer is gone: what is in the ring is all there will be.
+    pub fn ended(&self) -> bool {
+        self.lock().is_abandoned()
+    }
+}
+
+impl StreamConsumer {
+    pub fn view(&self) -> RingView {
+        self.ring.clone()
+    }
+
+    /// While on, every byte read can be served again by [`rewind`](Self::rewind); turning it
+    /// off forgets the bytes already read.
+    pub(crate) fn keep(&mut self, on: bool) {
+        self.keep = on;
+        if !on {
+            self.kept.drain(..self.pos);
+            self.pos = 0;
+        }
+    }
+
+    pub(crate) fn rewind(&mut self) {
+        self.pos = 0;
+        self.blocked = false;
+    }
+
+    pub(crate) fn kept(&self) -> usize {
+        self.kept.len()
+    }
+
+    /// A read found the ring empty since the last rewind. This tells an empty ring from the end
+    /// of the stream behind readers that take any failed read as the end, as the symphonia
+    /// probe does.
+    pub(crate) fn take_blocked(&mut self) -> bool {
+        std::mem::take(&mut self.blocked)
+    }
+
+    fn read_ring(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut c = self.ring.lock();
+        // Checked before the read, so that every byte pushed before the producer left is read.
+        let ended = c.is_abandoned();
+        match c.read(buf) {
+            Ok(n) => Ok(n),
+            Err(e) if e.kind() != io::ErrorKind::WouldBlock => Err(e),
+            Err(_) if ended => Ok(0),
+            Err(e) => {
+                self.blocked = true;
+                Err(e)
+            }
+        }
+    }
+}
+
+impl Read for StreamConsumer {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.pos < self.kept.len() {
+            let n = buf.len().min(self.kept.len() - self.pos);
+            buf[..n].copy_from_slice(&self.kept[self.pos..self.pos + n]);
+            self.pos += n;
+            if !self.keep && self.pos == self.kept.len() {
+                self.kept = Vec::new();
+                self.pos = 0;
+            }
+            return Ok(n);
+        }
+        let n = self.read_ring(buf)?;
+        if self.keep {
+            self.kept.extend_from_slice(&buf[..n]);
+            self.pos = self.kept.len();
+        }
+        Ok(n)
+    }
+}

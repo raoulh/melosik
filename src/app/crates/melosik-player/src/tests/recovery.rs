@@ -1,0 +1,256 @@
+use super::*;
+use melosik_hal::OutputFormat;
+
+fn count(ev: &[PlayerEvent], want: &PlayerEvent) -> usize {
+    ev.iter().filter(|e| *e == want).count()
+}
+
+fn is_output_error(e: &PlayerEvent) -> bool {
+    matches!(e, PlayerEvent::OutputError(_))
+}
+
+#[test]
+fn a_stalled_header_never_holds_the_queued_audio() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.stream(start(raw_le(), true), RAW, false);
+    let mut ev = r.until(&PlayerEvent::DecodeComplete);
+    let head = StreamStart {
+        threshold: 16,
+        ..start(StreamFormat::Flac, true)
+    };
+    let mut p = r.stream(head, &FLAC[..64], true).unwrap();
+    let mut longest = Duration::ZERO;
+    for _ in 0..50 {
+        let t = Instant::now();
+        r.engine.step();
+        longest = longest.max(t.elapsed());
+    }
+    assert!(
+        longest < Duration::from_millis(100),
+        "a step took {longest:?}"
+    );
+    assert_eq!(
+        r.out.samples().len(),
+        RAW.len() / 2,
+        "the first track plays out"
+    );
+    p.write_all(&FLAC[64..]).unwrap();
+    drop(p);
+    ev.extend(r.until(&PlayerEvent::PlaybackEnded));
+    assert_eq!(count(&ev, &PlayerEvent::TrackStarted), 2, "{ev:?}");
+    assert_eq!(r.out.samples(), [pcm::s16le(RAW), pcm::s16le(RAW)].concat());
+}
+
+#[test]
+fn the_audio_thread_takes_commands_while_the_stream_stalls() {
+    let mut out = MemoryOutput::new();
+    out.hw_volume = true;
+    let (tx, _events) = sync_channel(64);
+    let engine = Engine::new(out.clone(), EngineConfig::default(), Arc::default(), tx);
+    let (cmd_tx, cmd_rx) = sync_channel(4);
+    let (done_tx, done) = channel();
+    std::thread::spawn(move || {
+        engine.run(&cmd_rx);
+        let _ = done_tx.send(());
+    });
+    let (mut p, c) = stream_ring(256 * 1024);
+    p.write_all(&long(2)).unwrap();
+    cmd_tx
+        .send(EngineCommand::Stream(start(raw_le(), true), c))
+        .unwrap();
+    let mut deadline = Instant::now() + Duration::from_secs(10);
+    while out.samples().len() < 4000 {
+        assert!(Instant::now() < deadline, "the queued audio never played");
+        std::thread::park_timeout(Duration::from_millis(1));
+    }
+    // The stream stays open below the decode gate: the engine waits on it.
+    let sent = Instant::now();
+    cmd_tx
+        .send(EngineCommand::Player(PlayerCommand::Volume(Gain::UNITY)))
+        .unwrap();
+    deadline = sent + Duration::from_secs(10);
+    while out.with(|o| o.volumes.len()) < 2 {
+        assert!(Instant::now() < deadline, "the command was never handled");
+        std::thread::park_timeout(Duration::from_millis(1));
+    }
+    let took = sent.elapsed();
+    assert!(took < Duration::from_millis(100), "handled after {took:?}");
+    drop(cmd_tx);
+    drop(p);
+    done.recv_timeout(Duration::from_secs(10)).unwrap();
+}
+
+#[test]
+fn an_output_that_opens_with_another_format_drops_the_track() {
+    let mut out = MemoryOutput::new();
+    out.negotiate = Some(OutputFormat {
+        rate: 48_000,
+        channels: 2,
+    });
+    let mut r = rig(EngineConfig::default(), out);
+    r.stream(start(raw_le(), true), RAW, false);
+    let ev = r.until_match(is_output_error);
+    assert!(!ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
+    for _ in 0..20 {
+        assert_eq!(r.engine.step(), Step::Idle(Duration::from_millis(500)));
+    }
+    assert!(r.out.samples().is_empty());
+    assert_eq!(r.out.with(|o| (o.opens, o.closes)), (1, 1));
+    assert_eq!(EngineStatus::get(&r.status.output_fill), 0);
+    assert!(r.events.try_iter().all(|e| e != PlayerEvent::PlaybackEnded));
+}
+
+#[test]
+fn a_short_write_is_an_output_error() {
+    let mut out = MemoryOutput::new();
+    out.max_frames = Some(100);
+    let cfg = EngineConfig {
+        reopen_ms: 0,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, out);
+    r.stream(start(raw_le(), true), RAW, false);
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    // Reported once, not for every chunk of the failing device.
+    assert_eq!(
+        ev.iter().filter(|e| is_output_error(e)).count(),
+        1,
+        "{ev:?}"
+    );
+    let chunks = (RAW.len() / 4).div_ceil(1024);
+    assert_eq!(r.out.with(|o| o.opens), chunks);
+}
+
+#[test]
+fn a_failed_write_reopens_the_output_and_plays_on() {
+    let mut out = MemoryOutput::new();
+    out.hw_volume = true;
+    let cfg = EngineConfig {
+        reopen_ms: 0,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, out);
+    let half = Gain {
+        left: 0x8000,
+        right: 0x8000,
+    };
+    r.cmd(PlayerCommand::Volume(half));
+    r.out.with(|o| o.failing_writes = 1);
+    r.stream(start(raw_le(), true), RAW, false);
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(ev.iter().filter(|e| is_output_error(e)).count(), 1);
+    assert_eq!(count(&ev, &PlayerEvent::TrackStarted), 1);
+    assert_eq!(r.out.samples(), pcm::s16le(RAW)[2048..]);
+    assert_eq!(r.out.with(|o| (o.opens, o.closes)), (2, 1));
+    // A reopened mixer may come back at its default level.
+    assert_eq!(r.out.with(|o| o.volumes.clone()), [half; 3]);
+}
+
+#[test]
+fn a_failing_output_is_reopened_after_a_backoff() {
+    let cfg = EngineConfig {
+        reopen_ms: 60_000,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, MemoryOutput::new());
+    r.out.with(|o| o.failing_writes = 1);
+    r.stream(start(raw_le(), true), RAW, false);
+    r.until_match(is_output_error);
+    for _ in 0..10 {
+        r.engine.step();
+    }
+    for _ in 0..20 {
+        assert_eq!(r.engine.step(), Step::Idle(Duration::from_millis(5)));
+    }
+    assert_eq!(r.out.with(|o| (o.opens, o.closes)), (1, 1));
+    assert!(r.out.samples().is_empty());
+}
+
+#[test]
+fn xruns_are_counted_and_reported() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.out.with(|o| o.xruns = 2);
+    r.stream(start(raw_le(), true), RAW, false);
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(count(&ev, &PlayerEvent::OutputUnderrun), 1, "{ev:?}");
+    assert!(!ev.contains(&PlayerEvent::StreamStarved));
+    assert_eq!(EngineStatus::get(&r.status.underruns), 2);
+    assert_eq!(EngineStatus::get(&r.status.starvations), 0);
+    assert_eq!(r.out.samples(), pcm::s16le(RAW));
+}
+
+#[test]
+fn impossible_pcm_layouts_are_refused() {
+    for (rate, channels) in [(None, Some(0)), (None, Some(b'z' - b'0')), (Some(0), None)] {
+        let fmt = StreamFormat::Pcm(PcmParams {
+            bits: Some(16),
+            rate,
+            channels,
+            big_endian: false,
+        });
+        let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+        r.stream(start(fmt, true), RAW, false);
+        r.until_match(|e| matches!(e, PlayerEvent::DecodeError(_)));
+        assert_eq!(r.out.with(|o| o.opens), 0);
+    }
+}
+
+#[test]
+fn a_starved_output_resumes_once_restart_ms_is_queued() {
+    let cfg = EngineConfig {
+        restart_ms: 100,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, MemoryOutput::new());
+    let data = long(2);
+    // The decoder keeps half the ring, 32 KB, unread while the stream is open.
+    let (mut p, c) = stream_ring(64 * 1024);
+    r.engine
+        .handle(EngineCommand::Stream(start(raw_le(), true), c));
+    p.write_all(&data[..40_000]).unwrap();
+    r.until(&PlayerEvent::StreamStarved);
+    let before = r.out.samples().len();
+    // 100 ms at 44.1 kHz stereo is 8820 samples, 17 640 bytes.
+    p.write_all(&data[40_000..50_000]).unwrap();
+    for _ in 0..50 {
+        r.engine.step();
+    }
+    assert_eq!(r.out.samples().len(), before, "resumed below restart_ms");
+    p.write_all(&data[50_000..70_000]).unwrap();
+    for _ in 0..50 {
+        r.engine.step();
+    }
+    assert!(r.out.samples().len() > before, "never resumed");
+    drop(p);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&data[..70_000]));
+}
+
+#[test]
+fn unplayed_track_starts_are_capped() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    for _ in 0..9 {
+        r.stream(start(raw_le(), false), &RAW[..400], false);
+        r.until(&PlayerEvent::DecodeComplete);
+    }
+    r.cmd(PlayerCommand::Unpause { at: None });
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(count(&ev, &PlayerEvent::TrackStarted), 8, "{ev:?}");
+    assert_eq!(r.out.samples().len(), 9 * 200);
+}
+
+#[test]
+fn a_header_larger_than_the_ring_is_a_decode_error() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let (mut p, c) = stream_ring(32);
+    p.write_all(&FLAC[..32]).unwrap();
+    let s = StreamStart {
+        threshold: 16,
+        ..start(StreamFormat::Flac, true)
+    };
+    r.engine.handle(EngineCommand::Stream(s, c));
+    let ev = r.until_match(|e| matches!(e, PlayerEvent::DecodeError(_)));
+    assert!(!ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
+    assert_eq!(r.out.with(|o| o.opens), 0);
+    drop(p);
+}

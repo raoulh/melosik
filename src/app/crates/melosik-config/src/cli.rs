@@ -506,4 +506,29 @@ mod tests {
         assert!(err(&["--scale", "big"]).contains("not a valid number"));
         assert!(err(&["x"]).ends_with("x: unknown option"));
     }
+
+    #[test]
+    fn a_word_without_a_dash_is_never_split_into_option_and_value() {
+        assert!(err(&["flac"]).ends_with("flac: unknown option"));
+        assert!(err(&["abc=1"]).ends_with("abc=1: unknown option"));
+        assert_eq!(split_option("flac"), ("flac".to_owned(), None));
+        assert_eq!(
+            split_option("-nfoo"),
+            ("-n".to_owned(), Some("foo".to_owned()))
+        );
+    }
+
+    #[test]
+    fn the_alsa_buffer_limit_is_500_ms_inclusive() {
+        assert_eq!(set(&["-a", "500"]).alsa_buffer_ms, Some(500));
+        assert!(err(&["-a", "501"]).contains("size in bytes"));
+    }
+
+    #[test]
+    fn every_log_level_is_understood() {
+        for name in ["error", "warn", "info", "debug", "trace"] {
+            let level = set(&["--log-level", name]).log_level.unwrap();
+            assert_eq!(level.as_str(), name);
+        }
+    }
 }

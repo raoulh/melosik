@@ -327,7 +327,11 @@ device = "/dev/rtc0"
             (12.5, Duration::from_millis(100))
         );
         let (gauge, period) = hw.gauge.as_mut().unwrap();
-        assert_eq!(gauge.read().unwrap().voltage_mv, 11000);
+        let reading = gauge.read().unwrap();
+        assert_eq!(reading.voltage_mv, 11000);
+        // The board reports discharge as positive: -200 raw is 200 mA into the battery.
+        assert_eq!(reading.current_ma, Some(200));
+        assert_eq!(reading.source, melosik_core::PowerSource::Mains);
         assert_eq!(*period, Duration::from_secs(1));
         assert!(hw.rtc.is_some());
         let served = tokio::time::timeout(Duration::from_millis(50), serve(hw)).await;
@@ -340,6 +344,64 @@ device = "/dev/rtc0"
 
 mod running {
     use super::*;
+
+    fn gauge_with_sign(sign: &str) -> melosik_core::BatteryReading {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(&d.join("hwmon/hwmon3/name"), "ina219\n");
+        write(&d.join("hwmon/hwmon3/in1_input"), "11000\n");
+        write(&d.join("hwmon/hwmon3/curr1_input"), "-200\n");
+        let text = format!(
+            "version = 1\n[battery]\nhwmon_name = \"ina219\"\ncurrent = \"curr1_input\"\n\
+             current_sign = \"{sign}\"\nempty_mv = 9000\nfull_mv = 12600\npoll_s = 1\n"
+        );
+        let (mut hw, _) = logged(|| hardware::open(&config(&text), &roots(d)));
+        hw.gauge.as_mut().unwrap().0.read().unwrap()
+    }
+
+    #[test]
+    fn the_current_sign_setting_decides_what_a_negative_current_means() {
+        let charge = gauge_with_sign("charge-positive");
+        assert_eq!(charge.current_ma, Some(-200));
+        assert_eq!(charge.source, melosik_core::PowerSource::Battery);
+        let discharge = gauge_with_sign("discharge-positive");
+        assert_eq!(discharge.current_ma, Some(200));
+        assert_eq!(discharge.source, melosik_core::PowerSource::Mains);
+    }
+
+    #[test]
+    fn a_failing_sensor_is_logged_once_per_failure_streak() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        let (values, log) = logged(|| {
+            rt.block_on(async {
+                let values = Arc::new(Mutex::new(Vec::new()));
+                let v = values.clone();
+                let sensor = Blocking::new(Arc::new(Mutex::new(0)), Duration::from_secs(1), |r| {
+                    let mut n = r.lock().unwrap();
+                    *n += 1;
+                    match *n {
+                        2 | 3 | 5 => Err(io::Error::other("unreadable")),
+                        n => Ok(n),
+                    }
+                });
+                let polling =
+                    tokio::spawn(poll("probe", Duration::from_secs(1), sensor, move |n| {
+                        v.lock().unwrap().push(n)
+                    }));
+                tokio::time::sleep(Duration::from_millis(5500)).await;
+                polling.abort();
+                let _ = polling.await;
+                Arc::try_unwrap(values).unwrap().into_inner().unwrap()
+            })
+        });
+        assert_eq!(values, [1, 4, 6]);
+        assert_eq!(log.matches("probe: unreadable").count(), 2, "{log}");
+        assert_eq!(log.matches("probe: readable again").count(), 2, "{log}");
+    }
 
     struct Lost;
 

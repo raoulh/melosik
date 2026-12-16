@@ -253,4 +253,20 @@ mod tests {
             PathBuf::from("/d/s.toml.bad")
         );
     }
+
+    #[test]
+    fn a_bare_file_name_is_written_in_the_current_directory() {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+                let _ = fs::remove_file(tmp_path(&self.0));
+            }
+        }
+        let name = PathBuf::from(format!("store-test-bare-{}.toml", std::process::id()));
+        let _cleanup = Cleanup(name.clone());
+        save(&name, &new()).unwrap();
+        assert_eq!(load::<Settings>(&name).value, new());
+        assert!(!tmp_path(&name).exists());
+    }
 }

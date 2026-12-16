@@ -287,6 +287,7 @@ fn values_out_of_range_are_refused() {
         ("[display]\nrotation = 45", "display.rotation"),
         ("[display]\nsize = \"720\"", "display.size"),
         ("[display]\nsize = \"0x720\"", "display.size"),
+        ("[display]\nsize = \"720x0\"", "display.size"),
         ("[display]\nscale = 0.1", "display.scale"),
         ("[paths]\ndata_dir = \"data\"", "paths.data_dir"),
         ("[paths]\ncache_dir = \"cache\"", "paths.cache_dir"),
@@ -304,6 +305,23 @@ fn values_out_of_range_are_refused() {
                   [battery]\nhwmon_name = \"x\"\nempty_mv = 9\nfull_mv = 10\npoll_s = 1\n";
     let c = ok(floors);
     assert_eq!(c.light_sensor.unwrap().poll_ms, 100);
+}
+
+#[test]
+fn a_mac_address_is_six_pairs_of_hex_digits() {
+    for mac in [
+        "ab:cd:ef:12:34",
+        "ab:cd:ef:12:34:56:78",
+        "zz:cd:ef:12:34:56",
+        "abc:cd:ef:12:34:56",
+        "a:cd:ef:12:34:56",
+        "ab:cd:ef:12:34:5g",
+    ] {
+        let e = fail(&format!("version = 1\n[player]\nmac = \"{mac}\"\n"));
+        assert_eq!(e.key, "player.mac", "{mac}");
+    }
+    let c = ok("version = 1\n[player]\nmac = \"00:1a:2B:3c:4D:5e\"\n");
+    assert_eq!(c.player.mac.as_deref(), Some("00:1a:2B:3c:4D:5e"));
 }
 
 #[test]

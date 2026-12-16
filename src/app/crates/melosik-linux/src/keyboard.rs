@@ -103,6 +103,8 @@ impl InputSource for KeyboardInput {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use futures_util::StreamExt;
 
     use super::*;
@@ -167,22 +169,28 @@ mod tests {
         assert_eq!(m.translate(&key("Up", true)), None);
     }
 
-    #[tokio::test]
+    // Paused time: a stream that never yields fails after a virtual second instead of hanging.
+    #[tokio::test(start_paused = true)]
     async fn the_sink_feeds_the_stream_and_never_blocks() {
         let (sink, input) = keyboard(map(), 2);
         let mut events = Box::new(input).events();
         assert!(sink.post(key("x", true)));
         assert!(sink.post(key("Space", true)));
         assert!(!sink.post(key("Space", false)), "queue full: dropped");
+        let next = tokio::time::timeout(Duration::from_secs(1), events.next());
         assert_eq!(
-            events.next().await.unwrap().unwrap(),
+            next.await
+                .expect("an event within a second")
+                .unwrap()
+                .unwrap(),
             HalEvent::Button {
                 id: ButtonId::KnobButton,
                 pressed: true
             }
         );
         drop(sink);
-        assert!(events.next().await.is_none());
+        let end = tokio::time::timeout(Duration::from_secs(1), events.next());
+        assert!(end.await.expect("the stream ends").is_none());
         let (_, zero) = keyboard(KeyMap::default(), 0);
         drop(zero);
     }

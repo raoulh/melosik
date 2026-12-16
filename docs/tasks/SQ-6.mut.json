@@ -1,0 +1,146 @@
+{
+  "task": "SQ-6",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "resubscribe-after-cut",
+      "file": "src/app/crates/melosik-lms/src/cometd.rs",
+      "old": "self.subscribed = false;",
+      "new": "let _ = self.subscribed;",
+      "why": "After a cut the session must subscribe again, or the state never follows the server.",
+      "expect": [
+        "state_follows_the_server_after_a_cut"
+      ]
+    },
+    {
+      "id": "session-never-connected-before-poll",
+      "file": "src/app/crates/melosik-net/src/cometd.rs",
+      "old": "if rounds >= 2 {",
+      "new": "if rounds >= 1 {",
+      "why": "Connected is published only once the session answers polls.",
+      "expect": [
+        "connected_only_once_the_session_has_been_polled"
+      ]
+    },
+    {
+      "id": "player-command-without-player",
+      "file": "src/app/crates/melosik-lms/src/client.rs",
+      "old": "Target::Player => self.player.to_string(),",
+      "new": "Target::Player => String::new(),",
+      "why": "A player command without the MAC would hit no player or the wrong one.",
+      "expect": [
+        "every_command_targets_the_configured_player"
+      ]
+    },
+    {
+      "id": "server-command-with-player",
+      "file": "src/app/crates/melosik-lms/src/client.rs",
+      "old": "Target::Server => String::new(),",
+      "new": "Target::Server => self.player.to_string(),",
+      "why": "Server commands are not tied to a player.",
+      "expect": [
+        "server_commands_carry_no_player"
+      ]
+    },
+    {
+      "id": "subscription-without-player",
+      "file": "src/app/crates/melosik-lms/src/cometd.rs",
+      "old": "let mac = self.player.to_string();",
+      "new": "let mac = String::from(\"00:00:00:00:00:00\");",
+      "why": "The subscriptions must name the configured player.",
+      "expect": [
+        "subscriptions_target_the_local_player"
+      ]
+    },
+    {
+      "id": "call-without-deadline",
+      "file": "src/app/crates/melosik-net/src/transport.rs",
+      "old": ".unwrap_or(Err(TransportError::Timeout))",
+      "new": ".unwrap_or(Err(TransportError::Empty))",
+      "why": "A silent server must end in a timeout error, not hang or look like another failure.",
+      "expect": [
+        "silent_server_times_out"
+      ]
+    },
+    {
+      "id": "blocking-io-call",
+      "file": "src/app/crates/melosik-net/src/transport.rs",
+      "old": "let res = sender.send_request(req).await.map_err(http_error)?;",
+      "new": "if !self.authority.is_empty() {\n            loop {\n                std::thread::yield_now();\n            }\n        }\n        let res = sender.send_request(req).await.map_err(http_error)?;",
+      "why": "A call that blocks its thread freezes the UI and audio threads.",
+      "expect": [
+        "a_pending_call_leaves_the_runtime_free_to_run_other_work"
+      ]
+    },
+    {
+      "id": "stale-response-accepted",
+      "file": "src/app/crates/melosik-lms/src/stale.rs",
+      "old": "ticket.0 == self.current",
+      "new": "true",
+      "why": "A replaced request must not be accepted.",
+      "expect": [
+        "response_after_replacement_does_not_change_state"
+      ]
+    },
+    {
+      "id": "cancel-does-nothing",
+      "file": "src/app/crates/melosik-lms/src/stale.rs",
+      "old": "pub fn cancel(&mut self) {\n        self.current = self.current.wrapping_add(1);\n    }",
+      "new": "pub fn cancel(&mut self) {}",
+      "why": "A cancelled request must not be accepted.",
+      "expect": [
+        "response_after_cancel_does_not_change_state"
+      ]
+    },
+    {
+      "id": "malformed-entry-stops-the-client",
+      "file": "src/app/crates/melosik-lms/src/slimbrowse.rs",
+      "old": "tracing::warn!(index = i, offset, why, \"SlimBrowse entry ignored\");\n                None",
+      "new": "tracing::warn!(index = i, offset, why, \"SlimBrowse entry ignored\");\n                panic!(\"malformed entry\")",
+      "why": "A malformed entry is skipped, the rest of the page is kept.",
+      "expect": [
+        "malformed_entries_are_ignored_and_the_rest_is_kept"
+      ]
+    },
+    {
+      "id": "backoff-never-reset-in-state",
+      "file": "src/app/crates/melosik-lms/src/backoff.rs",
+      "old": "self.failures = 0;",
+      "new": "let _ = self.failures;",
+      "why": "After a success the delays restart from the base.",
+      "expect": [
+        "reconnect_delays_restart_from_zero_after_success"
+      ]
+    },
+    {
+      "id": "backoff-without-ceiling",
+      "file": "src/app/crates/melosik-lms/src/backoff.rs",
+      "old": ".min(self.cap)",
+      "new": "",
+      "why": "The delays stop growing at the ceiling.",
+      "expect": [
+        "reconnect_delays_grow_to_a_ceiling"
+      ]
+    },
+    {
+      "id": "loop-never-reports-success",
+      "file": "src/app/crates/melosik-net/src/cometd.rs",
+      "old": "backoff.success();",
+      "new": "let _ = &backoff;",
+      "why": "A working session resets the reconnection delays.",
+      "expect": [
+        "a_polled_session_resets_the_retry_delays"
+      ]
+    },
+    {
+      "id": "handshake-counts-as-success",
+      "file": "src/app/crates/melosik-net/src/cometd.rs",
+      "old": "if rounds >= 2 {",
+      "new": "if true {",
+      "why": "A bare handshake is not a success; the delays keep growing.",
+      "expect": [
+        "a_handshake_alone_does_not_reset_the_retry_delays"
+      ]
+    }
+  ]
+}

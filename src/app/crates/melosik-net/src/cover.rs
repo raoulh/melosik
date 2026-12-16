@@ -130,6 +130,10 @@ mod tests {
         };
         let r = fetch_cover(&t, &file, &CoverRef::Server("a.png".into()), 32).await;
         assert!(matches!(r, Err(CoverError::Cache(_))));
+        assert!(
+            t.asked.borrow().is_empty(),
+            "a cache read error must not fall through to the server"
+        );
         std::fs::remove_file(&file).unwrap();
     }
 }

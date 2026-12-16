@@ -524,6 +524,106 @@
       "expect": [
         "boxed_outputs_forward_every_call"
       ]
+    },
+    {
+      "id": "played-guard-ignored",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.played && !self.starved {",
+      "new": "if !self.starved {",
+      "why": "A stream that never delivered audio is reported as starved while it is still filling.",
+      "expect": [
+        "a_stream_still_filling_is_not_starved"
+      ]
+    },
+    {
+      "id": "reopen-format-retried",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                // Not retried: the device would keep picking the same format.\n                Open::Format(e) => {\n                    self.output_failed(e);\n                    return 0;\n                }",
+      "new": "                Open::Format(_) => {\n                    self.retry_later();\n                    return 0;\n                }",
+      "why": "A reopen that negotiates another format is retried forever instead of dropping the track.",
+      "expect": [
+        "a_reopen_with_another_format_drops_the_track"
+      ]
+    },
+    {
+      "id": "skip-loops-without-gate",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "                        // No samples, but the next packet must wait for its bound like any\n                        // other: a burst of corrupt ones would otherwise run the ring dry.\n                        return Ok(Progress::Samples);",
+      "new": "                        continue;",
+      "why": "After a skipped corrupt packet the next one is read without waiting for its bound.",
+      "expect": [
+        "a_burst_of_corrupt_packets_on_a_slow_stream_keeps_playing"
+      ]
+    },
+    {
+      "id": "ramp-unit-step-wrong-sign",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.ramp[i] = (self.target[i] - self.gain[i]).signum();",
+      "new": "self.ramp[i] = (self.target[i] + self.gain[i]).signum();",
+      "why": "A volume change shorter than the ramp length moves by the wrong amount.",
+      "expect": [
+        "inv_volume_change_smaller_than_the_ramp_length_still_arrives"
+      ]
+    },
+    {
+      "id": "reopen-wait-shrinks",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "<< self.failures.min(4);",
+      "new": ">> self.failures.min(4);",
+      "why": "The reopen wait shrinks after each failure instead of doubling.",
+      "expect": [
+        "the_reopen_wait_doubles_after_each_failure"
+      ]
+    },
+    {
+      "id": "restart-level-above-queue",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": ".min(self.cap_samples() / 2);",
+      "new": ".min(self.cap_samples() * 2);",
+      "why": "The restart level can exceed what the queue holds, so a starved output never resumes.",
+      "expect": [
+        "playback_resumes_after_a_starvation_when_the_restart_level_exceeds_the_queue"
+      ]
+    },
+    {
+      "id": "packet-bound-above-ring",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "t.ring.capacity() / 2",
+      "new": "t.ring.capacity() * 2",
+      "why": "The packet bound can exceed the stream buffer, so decoding waits for bytes that cannot fit.",
+      "expect": [
+        "a_stream_buffer_smaller_than_the_packet_bound_still_plays"
+      ]
+    },
+    {
+      "id": "probe-step-remainder",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "PROBE_STEP.max(t.src.kept() / 8)",
+      "new": "PROBE_STEP.max(t.src.kept() % 8)",
+      "why": "The next probe does not scale with the bytes already parsed.",
+      "expect": [
+        "a_header_longer_than_the_probe_step_is_not_parsed_again_for_every_few_bytes"
+      ]
+    },
+    {
+      "id": "probe-step-multiplied",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "PROBE_STEP.max(t.src.kept() / 8)",
+      "new": "PROBE_STEP.max(t.src.kept() * 8)",
+      "why": "The next probe waits for far more bytes than were parsed.",
+      "expect": [
+        "a_header_longer_than_the_probe_step_is_not_parsed_again_for_every_few_bytes"
+      ]
+    },
+    {
+      "id": "kept-always-zero",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "self.with(|s| s.kept())",
+      "new": "self.with(|_| 0)",
+      "why": "The probe does not know how many bytes it parsed.",
+      "expect": [
+        "a_header_longer_than_the_probe_step_is_not_parsed_again_for_every_few_bytes"
+      ]
     }
   ]
 }

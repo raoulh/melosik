@@ -119,6 +119,8 @@ fn elapsed_time_counts_every_frame_when_the_delay_is_unknown() {
 
 #[test]
 fn boxed_outputs_forward_every_call() {
+    let mut direct: Box<dyn AudioOutput> = Box::new(Probe(boxed(Some(7)).log));
+    assert_eq!(direct.delay_frames().unwrap(), 7);
     let mut b = boxed(Some(0));
     b.log.lock().unwrap().hw = true;
     let half = Gain {

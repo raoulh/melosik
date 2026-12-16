@@ -13,6 +13,7 @@ mod gaps;
 mod invariants;
 mod recovery;
 mod session;
+mod third;
 
 const FLAC: &[u8] = include_bytes!("../tests/fixtures/sine.flac");
 const WAV: &[u8] = include_bytes!("../tests/fixtures/sine.wav");
@@ -193,6 +194,14 @@ fn stalled_stream_reports_an_underrun_then_recovers() {
     assert!(!ev.contains(&PlayerEvent::PlaybackEnded));
     assert_eq!(EngineStatus::get(&r.status.starvations), 1);
     assert_eq!(EngineStatus::get(&r.status.underruns), 0);
+    // Still dry: the episode is reported once, not at every step.
+    let mut more: Vec<_> = r.events.try_iter().collect();
+    for _ in 0..50 {
+        r.engine.step();
+    }
+    more.extend(r.events.try_iter());
+    assert!(!more.contains(&PlayerEvent::StreamStarved), "{more:?}");
+    assert_eq!(EngineStatus::get(&r.status.starvations), 1);
     p.write_all(&RAW[half..]).unwrap();
     drop(p);
     let ev = r.until(&PlayerEvent::PlaybackEnded);

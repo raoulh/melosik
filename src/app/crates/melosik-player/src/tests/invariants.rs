@@ -62,6 +62,13 @@ fn inv_volume_change_smaller_than_the_ramp_length_still_arrives() {
     let down = dc_run(EngineConfig::default(), Gain::UNITY, gain(0xFF9C));
     assert_eq!(*down.last().unwrap(), scaled(0xFF9C));
     assert!(left(&down).windows(2).all(|w| w[1] <= w[0]));
+    // A 100 unit change moves one unit (0x4000 here) per frame, not all at once.
+    let ramp: Vec<i32> = left(&down)
+        .into_iter()
+        .filter(|&v| v < FULL as i32 && v > scaled(0xFF9C))
+        .collect();
+    assert!(ramp.len() >= 90, "ramp of {} frames", ramp.len());
+    assert!(ramp.windows(2).all(|w| w[0] - w[1] <= 0x4000));
     let up = dc_run(EngineConfig::default(), gain(0xFF9C), Gain::UNITY);
     assert_eq!(up[0], scaled(0xFF9C));
     assert_eq!(*up.last().unwrap(), FULL as i32);

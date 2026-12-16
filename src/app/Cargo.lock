@@ -2475,6 +2475,8 @@ version = "0.1.0"
 dependencies = [
  "fontique",
  "futures-util",
+ "jiff",
+ "melosik-alarm",
  "melosik-config",
  "melosik-core",
  "melosik-hal",
@@ -2488,6 +2490,7 @@ dependencies = [
  "slint",
  "tempfile",
  "tokio",
+ "toml",
  "tracing",
  "tracing-subscriber",
 ]

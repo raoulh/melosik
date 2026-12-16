@@ -2,6 +2,7 @@
 //! runtime.
 
 use std::io;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -149,7 +150,7 @@ pub fn spawn_io(
     engine: EngineLink,
     milestones: Arc<Milestones>,
     started: Instant,
-) -> Arc<AtomicU64> {
+) -> (Arc<AtomicU64>, watch::Receiver<Option<Ipv4Addr>>) {
     let ring = config.audio.stream_buffer_kb as usize * 1024;
     let slimproto = SlimprotoConfig::new(
         config.server.host.clone(),
@@ -164,6 +165,7 @@ pub fn spawn_io(
     let session = Session::new(info, engine.status.clone(), started);
     let (name, names) = watch::channel(identity.name.clone());
     let (connected, mut is_connected) = watch::channel(None);
+    let server = is_connected.clone();
     let link = PlayerLink {
         engine: engine.commands,
         events: engine.events,
@@ -186,7 +188,7 @@ pub fn spawn_io(
     });
     let beats = Arc::new(AtomicU64::new(0));
     tasks.spawn(beat(beats.clone()));
-    beats
+    (beats, server)
 }
 
 /// Bumped by the io thread for the watchdog: it stops when a task blocks the thread.
@@ -200,7 +202,6 @@ pub async fn beat(beats: Arc<AtomicU64>) {
 
 #[cfg(test)]
 mod tests {
-    use std::net::Ipv4Addr;
     use std::time::Duration;
 
     use melosik_core::Mac;
@@ -311,7 +312,7 @@ mod tests {
         };
         let milestones = Arc::new(Milestones::new(Instant::now(), || None));
         let mut tasks = JoinSet::new();
-        let beats = spawn_io(
+        let (beats, server) = spawn_io(
             &mut tasks,
             &config,
             &identity,
@@ -329,6 +330,7 @@ mod tests {
         sock.read_exact(&mut head).await.unwrap();
         assert_eq!(&head, b"HELO");
         assert!(!milestones.reached(LMS_CONNECTED));
+        assert_eq!(*server.borrow(), None);
         let vers = b"vers9.1.2";
         let mut frame = u16::try_from(vers.len()).unwrap().to_be_bytes().to_vec();
         frame.extend_from_slice(vers);
@@ -338,6 +340,7 @@ mod tests {
             assert!(Instant::now() < deadline, "LMS connected never reached");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        assert_eq!(*server.borrow(), Some(Ipv4Addr::LOCALHOST));
         tasks.abort_all();
     }
 }

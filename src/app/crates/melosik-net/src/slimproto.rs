@@ -271,9 +271,7 @@ impl Runner {
                 Some(ip) => self.connect(ip).await,
                 None => End::Failed,
             };
-            self.link
-                .connected
-                .send_if_modified(|c| c.take().is_some());
+            self.link.connected.send_if_modified(|c| c.take().is_some());
             let delay = match end {
                 End::Shutdown => return,
                 End::Failed => self.plan.failed(),

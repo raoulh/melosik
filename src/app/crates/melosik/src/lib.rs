@@ -1,5 +1,6 @@
 //! Start-up of the melosik binary, kept out of main.rs so that it is tested on the host.
 
+pub mod alarm;
 pub mod hardware;
 pub mod identity;
 pub mod keys;
@@ -101,17 +102,9 @@ pub fn io_runtime(blocking: usize) -> io::Result<tokio::runtime::Runtime> {
 pub struct Panicked(pub String);
 
 /// Runs the opened hardware next to `tasks`. Returns only when a task panics; a task that ends
-/// normally, or no task at all, leaves the rest running.
+/// normally, or no task at all, leaves the rest running. The RTC and the inputs are the alarm's:
+/// see [`alarm::spawn`] and [`alarm::buttons`].
 pub async fn serve(mut hw: Hardware, mut tasks: tokio::task::JoinSet<()>) -> Panicked {
-    if let Some(rtc) = hw.rtc.take() {
-        let mut rtc = Blocking::new(rtc, READ_TIMEOUT, |rtc| rtc.read_time());
-        tasks.spawn(async move {
-            match rtc.read().await {
-                Ok(time) => tracing::info!(?time, "rtc: running"),
-                Err(e) => tracing::warn!("rtc: unreadable: {e}"),
-            }
-        });
-    }
     if let Some((sensor, period)) = hw.light.take() {
         let sensor = Blocking::new(sensor, READ_TIMEOUT, |s| s.read_lux());
         tasks.spawn(poll("light_sensor", period, sensor, |lux| {
@@ -174,6 +167,14 @@ impl<D: Send + 'static, T: Send + 'static> Blocking<D, T> {
     }
 
     pub async fn read(&mut self) -> io::Result<T> {
+        self.run(self.read).await
+    }
+
+    /// Any other call on the device, under the same rules as [`Blocking::read`].
+    pub async fn run(
+        &mut self,
+        op: impl FnOnce(&mut D) -> io::Result<T> + Send + 'static,
+    ) -> io::Result<T> {
         if let Some(late) = self.pending.take_if(|p| p.is_finished()) {
             self.device = late.await.ok().map(|(device, _)| device);
         }
@@ -186,9 +187,8 @@ impl<D: Send + 'static, T: Send + 'static> Blocking<D, T> {
         let Some(mut device) = self.device.take() else {
             return Err(io::Error::other("lost after a panic in its driver"));
         };
-        let read = self.read;
         let mut task = tokio::task::spawn_blocking(move || {
-            let value = read(&mut device);
+            let value = op(&mut device);
             (device, value)
         });
         match tokio::time::timeout(self.timeout, &mut task).await {

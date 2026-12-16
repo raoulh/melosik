@@ -1,7 +1,7 @@
 //! JSON-RPC (`POST /jsonrpc.js`, method `slim.request`). The player id is the MAC given at
 //! construction; no public method takes another one, so no command can reach another player.
 
-use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use melosik_core::{AlarmSpec, LmsAction, LmsAlarm, Mac, MenuPage, NowPlaying, QueuePage};
 use serde_json::{Value, json};
@@ -49,7 +49,7 @@ enum Target {
 pub struct Client<T: Transport> {
     transport: T,
     player: Mac,
-    next_id: Cell<u64>,
+    next_id: AtomicU64,
 }
 
 impl<T: Transport> Client<T> {
@@ -57,7 +57,7 @@ impl<T: Transport> Client<T> {
         Self {
             transport,
             player,
-            next_id: Cell::new(1),
+            next_id: AtomicU64::new(1),
         }
     }
 
@@ -70,8 +70,7 @@ impl<T: Transport> Client<T> {
     }
 
     async fn call(&self, target: Target, args: Vec<String>) -> Result<Value, RpcError> {
-        let id = self.next_id.get();
-        self.next_id.set(id.wrapping_add(1));
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let player = match target {
             Target::Player => self.player.to_string(),
             Target::Server => String::new(),

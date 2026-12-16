@@ -36,6 +36,8 @@ pub enum UiUpdate {
     Battery(Option<BatteryView>),
     Ambient(AmbientView),
     Cover(CoverImages),
+    /// An alarm is ringing: the screen offers Snooze and Stop.
+    AlarmRinging(bool),
 }
 
 /// The command queue is full: the UI drops the command rather than block.

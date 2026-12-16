@@ -7,7 +7,7 @@ use melosik::milestones::{self, Milestones};
 use melosik::output::{self, OutputSpec};
 use melosik::player::{self, Fault};
 use melosik::watchdog::{self, Watchdog};
-use melosik::{Hardware, Launch, Roots, Start, identity, keys};
+use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Backend, Config, Display, Env, LogFormat};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system;
@@ -121,6 +121,7 @@ fn run(
     )?;
     let engine = player::start_engine(out, &config.audio, fault)?;
     let audio_beats = engine.status.clone();
+    let alarm_engine = engine.commands.clone();
 
     let mut tasks = JoinSet::new();
     let io_beats = {
@@ -128,7 +129,8 @@ fn run(
         if fault == Fault::PanicIo {
             tasks.spawn(async { panic!("injected io fault") });
         }
-        player::spawn_io(
+        let status = engine.status.clone();
+        let (beats, server) = player::spawn_io(
             &mut tasks,
             &config,
             &who,
@@ -136,7 +138,18 @@ fn run(
             engine,
             milestones.clone(),
             started,
-        )
+        );
+        let link = alarm::AlarmLink {
+            engine: alarm_engine,
+            status,
+            server,
+        };
+        let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        tasks.spawn(alarm::buttons(
+            std::mem::take(&mut hw.inputs),
+            handle.inputs,
+        ));
+        beats
     };
 
     let now = Instant::now();

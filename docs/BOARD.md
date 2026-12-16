@@ -6,7 +6,7 @@ task file goes to `archive/tasks/`.
 | ID | Task | Branch / PR | Depends on | Agent (model) | Review | State | Next action |
 |---|---|---|---|---|---|---|---|
 | [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | merged (`c3c47d4`) | — | implementer | reviewer | ⏸ | human: on-board protocol in `scratch/SQ-2/notes.md` |
-| [SQ-22](tasks/SQ-22.md) | Portable config and hardware layer | sq-22-hardware-config | — | implementer | reviewer, embedded-reviewer | 🔨 | review; then fixes (mutation baseline, commit squash) and mut.json |
+| [SQ-22](tasks/SQ-22.md) | Portable config and hardware layer | sq-22-hardware-config | — | implementer | reviewer, embedded-reviewer | 🔨 | fix round after both reviews (`scratch/SQ-22/review*.md`); then verify, mut.json, re-review |
 | [SQ-20](tasks/SQ-20.md) | Basic SlimProto player | sq-20-player | SQ-6, SQ-22, SQ-26 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-22 and SQ-26 |
 | [SQ-21](tasks/SQ-21.md) | Player: squeezelite parity, to be split | to be split | SQ-20 | implementer | reviewer, embedded-reviewer | 📋 | split when SQ-20 is merged |
 | [SQ-26](tasks/SQ-26.md) | LMS test bench and controller integration tests | sq-26-lms-bench | SQ-6 | implementer | reviewer, security-auditor | 🔨 | implementation |

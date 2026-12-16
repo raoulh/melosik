@@ -181,6 +181,15 @@ impl AlsaOutput {
         })
     }
 
+    /// Tells whether the device can be opened now, so that a missing one shows at start
+    /// rather than at the first track. A device busy with another program fails too.
+    pub fn probe(&self) -> Result<(), AudioError> {
+        if self.open.is_some() {
+            return Ok(());
+        }
+        pcm::probe(&self.device).map_err(|e| self.device_error(e))
+    }
+
     fn device_error(&self, e: impl std::fmt::Display) -> AudioError {
         AudioError::Device(format!("{}: {e}", self.device.to_string_lossy()))
     }

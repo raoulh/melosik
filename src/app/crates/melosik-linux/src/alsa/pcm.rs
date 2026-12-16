@@ -38,6 +38,11 @@ fn alsa_format(f: SampleFormat) -> Format {
     }
 }
 
+/// Opens and closes the device, without setting it up.
+pub(super) fn probe(device: &CStr) -> Result<(), alsa::Error> {
+    PCM::open(device, Direction::Playback, true).map(drop)
+}
+
 /// Non-blocking open: a device held by another program fails here instead of hanging the
 /// audio thread in the kernel. Writes then wait for room with `snd_pcm_wait`.
 pub(super) fn open(

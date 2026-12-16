@@ -142,6 +142,7 @@ pub struct Player {
     pub events: mpsc::Sender<PlayerEvent>,
     pub status: Arc<EngineStatus>,
     pub name: watch::Receiver<String>,
+    pub connected: watch::Receiver<bool>,
 }
 
 pub fn config(host: Option<&str>, port: u16) -> SlimprotoConfig {
@@ -154,6 +155,7 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
     let (engine_tx, engine) = sync_channel(ENGINE_QUEUE);
     let (events, events_rx) = mpsc::channel(16);
     let (name_tx, name) = watch::channel(String::new());
+    let (connected_tx, connected) = watch::channel(false);
     let status = Arc::new(EngineStatus::default());
     let info = PlayerInfo {
         mac: MAC,
@@ -166,6 +168,7 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
         events: events_rx,
         status: Arc::clone(&status),
         name: name_tx,
+        connected: connected_tx,
     };
     let task = tokio::spawn(run_slimproto(cfg, session, link));
     Player {
@@ -174,6 +177,7 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
         events,
         status,
         name,
+        connected,
     }
 }
 

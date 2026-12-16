@@ -141,6 +141,29 @@ async fn a_name_set_by_lms_is_passed_on() {
 }
 
 #[tokio::test]
+async fn connected_is_set_once_the_server_speaks_and_cleared_when_it_goes() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let mut p = start(config(Some("127.0.0.1"), port(&lms)));
+
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    assert!(
+        !*p.connected.borrow(),
+        "a HELO alone does not show the server serves us"
+    );
+    conn.send(b"setd", b"\x00Bedroom\x00").await;
+    within(p.connected.wait_for(|c| *c)).await.unwrap();
+
+    drop(conn);
+    within(p.connected.wait_for(|c| !*c)).await.unwrap();
+    let mut again = Conn::accept(&lms).await;
+    again.expect(b"HELO").await;
+    again.send(b"setd", b"\x00Bedroom\x00").await;
+    within(p.connected.wait_for(|c| *c)).await.unwrap();
+    p.task.abort();
+}
+
+#[tokio::test]
 async fn commands_reach_the_engine_and_its_events_reach_lms() {
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
     let p = start(config(Some("127.0.0.1"), port(&lms)));

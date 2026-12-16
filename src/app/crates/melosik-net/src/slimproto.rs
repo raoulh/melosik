@@ -79,13 +79,15 @@ impl SlimprotoConfig {
     }
 }
 
-/// The ends of the channels that tie the connection to the audio engine.
+/// The ends of the channels that tie the connection to the audio engine and to the app.
 pub struct PlayerLink {
     pub engine: SyncSender<EngineCommand>,
     pub events: mpsc::Receiver<PlayerEvent>,
     pub status: Arc<EngineStatus>,
     /// Player name set from LMS, to be kept by the caller.
     pub name: watch::Sender<String>,
+    /// True once the server has spoken on the current connection, false when it ends.
+    pub connected: watch::Sender<bool>,
 }
 
 /// Runs until `link.events` closes. `session` must share `link.status`.
@@ -255,6 +257,9 @@ impl Runner {
                 Some(ip) => self.connect(ip).await,
                 None => End::Failed,
             };
+            self.link
+                .connected
+                .send_if_modified(|c| std::mem::replace(c, false));
             let delay = match end {
                 End::Shutdown => return,
                 End::Failed => self.plan.failed(),
@@ -367,6 +372,9 @@ impl Runner {
                     let (actions, heard) = self.decode(&mut decoder);
                     if heard {
                         self.plan.heard();
+                        self.link
+                            .connected
+                            .send_if_modified(|c| !std::mem::replace(c, true));
                     }
                     actions
                 }

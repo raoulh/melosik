@@ -66,6 +66,26 @@ fn the_null_device_opens_takes_every_frame_and_closes() {
 }
 
 #[test]
+fn a_probe_finds_a_present_device_and_names_a_missing_one() {
+    sandboxed(
+        "a_probe_finds_a_present_device_and_names_a_missing_one",
+        || {
+            let mut out = null(None, None);
+            assert_eq!(out.probe(), Ok(()));
+            assert_eq!(out.open(CD), Ok(CD));
+            assert_eq!(out.probe(), Ok(()), "an open output is present");
+            let missing = AlsaOutput::new("melosik_absent", 40, 4, None, None).unwrap();
+            match missing.probe() {
+                Err(AudioError::Device(text)) => {
+                    assert!(text.starts_with("melosik_absent: "), "{text}")
+                }
+                other => panic!("{other:?}"),
+            }
+        },
+    );
+}
+
+#[test]
 fn a_partial_frame_is_refused_and_a_short_stream_closes_without_hanging() {
     sandboxed(
         "a_partial_frame_is_refused_and_a_short_stream_closes_without_hanging",

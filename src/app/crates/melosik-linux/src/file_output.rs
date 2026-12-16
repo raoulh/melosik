@@ -172,7 +172,9 @@ impl<C: Monotonic> FileOutput<C> {
     fn header(&self, got: OutputFormat, data_bytes: u64) -> [u8; WAV_HEADER] {
         let bytes = u16::try_from(self.format.bytes()).unwrap_or(4);
         let align = got.channels.saturating_mul(bytes);
-        let data = u32::try_from(data_bytes).unwrap_or(u32::MAX).min(u32::MAX - 36);
+        let data = u32::try_from(data_bytes)
+            .unwrap_or(u32::MAX)
+            .min(u32::MAX - 36);
         let mut h = [0u8; WAV_HEADER];
         let fields: [&[u8]; 13] = [
             b"RIFF",

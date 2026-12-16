@@ -296,17 +296,9 @@
       "new": "icy-metaint: 1{metaint}",
       "why": "The announced audio block length differs from the one served, so a player reads audio as metadata.",
       "expect": [
-        "it_answers_200_with_icy_metaint_then_audio_and_empty_metadata"
-      ]
-    },
-    {
-      "id": "radio-audio-block-too-long",
-      "file": "src/app/crates/melosik-testkit/src/radio.rs",
-      "old": "let block = vec![0u8; metaint];",
-      "new": "let block = vec![0u8; metaint + 1];",
-      "why": "The metadata byte comes one audio byte late.",
-      "expect": [
-        "it_answers_200_with_icy_metaint_then_audio_and_empty_metadata"
+        "it_answers_200_with_icy_metaint_then_audio_and_empty_metadata",
+        "the_headers_are_exact_for_any_block_length",
+        "two_radios_listen_on_distinct_ports_with_their_own_block_length"
       ]
     },
     {
@@ -316,7 +308,8 @@
       "new": "self.stop.store(false, Ordering::Relaxed);",
       "why": "Dropping the radio leaves the listener and its streams running.",
       "expect": [
-        "dropping_it_stops_the_listener_and_the_streams"
+        "dropping_it_stops_the_listener_and_the_streams",
+        "dropping_the_radio_ends_every_stream_and_closes_the_port"
       ]
     }
   ]

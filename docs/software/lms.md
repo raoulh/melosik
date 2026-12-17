@@ -117,8 +117,9 @@ measured on the bench.
   HTTP request LMS hands the player asks for `Icy-MetaData: 1`; the player parses the
   response headers itself. LMS then sends `cont` with the metaint it found in the `RESP`
   headers, or 0.
-  Melosik takes `icy-metaint` from the response headers when present, otherwise waits for
-  `cont`; without either the body passes through untouched. In a proxied stream (autostart
+  A direct stream reads no body before `cont`, as in squeezelite. Melosik then takes
+  `icy-metaint` from the response headers when present, otherwise the value of `cont`;
+  without either the body passes through untouched. In a proxied stream (autostart
   `'0'`/`'1'`) LMS takes the metadata out itself.
 - De-interleaving: after every `metaint` audio bytes come a length byte `L` and `16·L`
   bytes (at most 4080). `L = 0` means "unchanged". Only audio bytes reach the buffer and
@@ -133,16 +134,17 @@ measured on the bench.
   reconnects on its own. Melosik does the same: the bench cuts the radio after about 16 s,
   and both players are asked for the stream again within the bench's timing precision
   (15.7 to 15.9 s for both, from the `playlist play`) and play on.
-- Missing `cont`: a direct stream does not start playing before `cont`, even when the
-  response headers already gave the metaint. squeezelite waits for it forever; Melosik waits
-  at most 10 s (`CONT_TIMEOUT`), then closes with `DSCO 4` (timeout). Nothing is playing yet,
+- Missing `cont`: a direct stream reads no body and does not start playing before `cont`,
+  even when the response headers already gave the metaint, so a radio queued behind a
+  playing track is not heard before it. squeezelite waits for it forever; Melosik waits at
+  most 10 s (`CONT_TIMEOUT`) on both paths, then closes with `DSCO 4` (timeout). Nothing is playing yet,
   so LMS failing the stream is the honest outcome.
 - Silent connection: a radio that stops sending while keeping its connection open starves the
   player, which sends `STMo`; LMS (`Player.pm`, `rebuffer`) then shows the player as
   rebuffering and, after 30 s without recovery, restarts the stream itself with a new GET.
   squeezelite has no read limit and relies on that. Melosik also gives up a body read that
   gets no byte for 30 s (`BODY_SILENCE`) and closes with `DSCO 0`, as if the server had
-  closed: by then LMS is in its buffering state, where `DSCO 4` makes it stop
+  closed: by then LMS is usually in its buffering state, where `DSCO 4` makes it stop
   (`failedDirectStream`) but `DSCO 0` leads it to request the radio again. A full ring is not
   read, so a long pause never counts as silence. On the bench the radio goes quiet about 16 s
   after the play and closes 60 s later: LMS asks Melosik for it again at 45.7 s and the

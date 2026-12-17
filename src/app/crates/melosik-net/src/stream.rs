@@ -8,15 +8,16 @@
 //! One difference: sending the request and reading the headers must end within
 //! `HEADER_TIMEOUT`, or the stream ends with `Dsco::Timeout`. squeezelite waits for ever, and
 //! a server that accepts but never answers leaves LMS and the alarm without any signal. In the
-//! same way, a direct stream waits at most `CONT_TIMEOUT` for `cont`. A body read that gets no
-//! byte for `BODY_SILENCE` ends the stream as if the server had closed it: by then the player
-//! has run dry and LMS is rebuffering, where only a normal close leads it to stream the radio
-//! again; an error reason makes it stop. A full ring is not read, so a pause may still leave
-//! the body idle for hours.
+//! same way, a direct stream reads no body before `cont` and waits for it at most
+//! `CONT_TIMEOUT`, whether the headers carry the interval or not. A body read that gets no byte
+//! for `BODY_SILENCE` ends the stream as if the server had closed it: by then the player has
+//! usually run dry and LMS is usually rebuffering, where only a normal close leads it to stream
+//! the radio again; an error reason makes it stop. A full ring is not read, so a pause may still
+//! leave the body idle for hours.
 //!
 //! Shoutcast metadata is taken out of the body before the ring (see `icy`). The interval
-//! comes from the response headers; failing that, a direct stream waits for the one of
-//! `cont`, as squeezelite does, and a stream proxied by LMS has none.
+//! comes from the response headers; failing that, from `cont` for a direct stream, as
+//! squeezelite does, and a stream proxied by LMS has none.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -111,18 +112,23 @@ async fn stream(
     if events.send(StreamEvent::Headers(headers)).await.is_err() {
         return Dsco::LocalReset;
     }
-    // The header wins over `cont`, which carries what LMS parsed from the same header.
-    let metaint = match (metaint, req.cont.take()) {
-        (Some(m), _) => m,
-        // The body is not read meanwhile: TCP flow control holds the server back.
-        (None, Some(cont)) => match time::timeout(CONT_TIMEOUT, cont).await {
-            Ok(Ok(m)) => m,
+    // A direct stream reads no body before `cont`, even with the interval in the headers, as
+    // squeezelite does: TCP flow control holds the server back meanwhile.
+    let cont = match req.cont.take() {
+        Some(cont) => match time::timeout(CONT_TIMEOUT, cont).await {
+            Ok(Ok(m)) => Some(m),
             Ok(Err(_)) => return Dsco::LocalReset,
             Err(_) => {
                 tracing::warn!(addr = %req.addr, "no cont in time");
                 return Dsco::Timeout;
             }
         },
+        None => None,
+    };
+    // The header wins over `cont`, which carries what LMS parsed from the same header.
+    let metaint = match (metaint, cont) {
+        (Some(m), _) => m,
+        (None, Some(m)) => m,
         (None, None) => 0,
     };
     let mut icy = Icy::new(metaint);

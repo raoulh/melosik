@@ -494,22 +494,27 @@ async fn a_direct_stream_reads_its_body_with_the_interval_of_cont() {
     assert_eq!(r.take(300), audio);
 }
 
+/// The interval in the headers does not spare a direct stream its wait for `cont`: not a
+/// body byte reaches the ring before it, and it is given up at the same limit.
 #[tokio::test]
-async fn an_interval_in_the_headers_needs_no_cont() {
+async fn an_interval_in_the_headers_still_waits_for_cont() {
     let http = Http::new().await;
-    let (_cont, wait) = oneshot::channel();
+    let (_cont, wait) = oneshot::channel::<u32>();
+    let start = tokio::time::Instant::now();
     let mut r = read_direct(&http, RING, Some(wait));
     let (mut sock, _) = http.accept().await;
-    let audio = body(20);
     let mut reply = b"HTTP/1.0 200 OK\r\nicy-metaint: 16\r\n\r\n".to_vec();
-    reply.extend_from_slice(&icy_body(16, &audio, &[TITLE_B]));
+    reply.extend_from_slice(&icy_body(16, &body(20), &[TITLE_B]));
     sock.write_all(&reply).await.unwrap();
-    drop(sock);
     assert_eq!(r.event().await, StreamEvent::Connected);
     assert!(matches!(r.event().await, StreamEvent::Headers(_)));
-    assert_eq!(r.event().await, StreamEvent::Meta(padded(TITLE_B)));
-    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Ok));
-    assert_eq!(r.take(20), audio);
+    tokio::time::pause();
+    paused_clock();
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Timeout));
+    assert!(start.elapsed() >= CONT_TIMEOUT);
+    assert_eq!(r.status.bytes_received.load(Relaxed), 0);
+    assert_eq!(r.ring.view().available(), 0);
+    wait_eof(&mut sock).await;
 }
 
 #[tokio::test]

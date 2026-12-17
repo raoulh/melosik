@@ -128,8 +128,7 @@ async fn the_header_interval_wins_over_cont() {
     let mut reply = b"HTTP/1.0 200 OK\r\nicy-metaint: 16\r\n\r\n".to_vec();
     reply.extend_from_slice(&body);
     sock.write_all(&reply).await.unwrap();
-    // The stream never takes it: the receiver stays unread, so the send may or may not fail.
-    let _ = cont.send(5);
+    cont.send(5).unwrap();
     drop(sock);
 
     let (metas, end) = r.until_closed().await;

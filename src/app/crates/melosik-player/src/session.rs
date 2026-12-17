@@ -75,7 +75,8 @@ pub struct Session {
 }
 
 /// A direct stream does not start before `cont`, as in squeezelite: LMS sends it once it has
-/// read the RESP, so a `cont` before that answers an earlier stream.
+/// read the RESP, so a `cont` before that answers an earlier stream. One that comes after
+/// the next stream's RESP is not told apart; LMS sends `cont` right after the RESP it answers.
 #[derive(Clone, Copy, Debug)]
 struct Hold {
     autostart: bool,

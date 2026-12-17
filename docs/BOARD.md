@@ -7,7 +7,8 @@ task file goes to `archive/tasks/`.
 |---|---|---|---|---|---|---|---|
 | [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | merged (`c3c47d4`) | — | implementer | reviewer | ⏸ | human: on-board protocol in `scratch/SQ-2/notes.md` |
 | [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | merged (`7194f57`) | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-29/notes.md` (55 steps, includes those of SQ-27 and SQ-28), after SQ-4 and SQ-5 |
-| [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | sq-31-gapless-rg | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-8 |
+| [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | merged (`cc62fda`) | SQ-6, SQ-22, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-8/notes.md` (21 cases), after SQ-4, SQ-5 and SQ-17 |
+| [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | sq-31-gapless-rg | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-34](tasks/SQ-34.md) | Player: ICY metadata and endless streams | sq-34-icy-radio | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-31 |
 | [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | sq-35-codecs | SQ-34 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-34 |
 | [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | sq-32-transitions | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-35 (same files) |
@@ -16,7 +17,6 @@ task file goes to `archive/tasks/`.
 | [SQ-37](tasks/SQ-37.md) | Player: group sync | sq-37-group-sync | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-36 (same files) |
 | [SQ-3](tasks/SQ-3.md) | Slint 720×720 benchmark on Pico Ultra W | merged (`1da5fb8`) | SQ-2 | implementer | reviewer | ⏸ | human: board protocol in `software/ui.md`, "Measurements", after step 1 of the SQ-2 protocol; results in `scratch/SQ-3/board/` |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | wait for the SQ-3 board results |
-| [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | sq-8-local-alarm | SQ-6, SQ-22, SQ-29 | implementer | reviewer, embedded-reviewer | 🔨 | reviews APPROVE; last small round (`scratch/SQ-8/fix-3.md`), then verify |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | launch |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
@@ -42,7 +42,8 @@ SQ-10 or SQ-15.
 
 SQ-25 (merged) created every crate and split the shared ones into one module file per owner.
 The basic player (SQ-20, SQ-27, SQ-28, SQ-29) is merged and host-tested; its on-board protocol
-waits for the board image and the amp.
+waits for the board image and the amp. The local alarm (SQ-8) is merged and host-tested;
+its on-board protocol also waits for the controls (SQ-17).
 
 Parity with squeezelite (SQ-30 to SQ-37) is split by feature, but most tasks edit
 `engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, radio
@@ -96,6 +97,29 @@ radio.
 - SQ-30 bench: `cargo-mutants` reaches neither what only `lms_bench` exercises
   (`ReferencePlayer::options`) nor the write-retry paths of `FakeRadio::serve` (all-zero
   body).
+- Local alarm, left out of SQ-8 (limits in `software/alarm.md`):
+  - alarms are polled every 60 s and at each connection: subscribe to the Cometd alarm
+    notification, which also fixes the stop sent to a sync group not counting as an answer;
+  - the server snooze pref is not read: after a snooze the server re-rings on its own
+    duration, with no local cover for that second ring;
+  - the knob does not change the volume during a local ring; the UI ring screen
+    (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) and the next due time are not wired
+    (SQ-7, SQ-19); `zone_missing` has no reader until the UI;
+  - no fade on the local stop;
+  - a one-shot alarm caught up locally stays enabled on the server;
+  - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
+    5 min (time zone cache of `jiff`): the settings screen should tell the alarm directly;
+  - the fallback beeps are computed on the audio thread: measure the cost on the board;
+  - no `lms_bench` test of `jivealarm`: checking the server's own ring needs the bench player
+    to play it for over a minute (covered by cases 4 and 7 of the on-board protocol);
+  - the fixtures `alarms_enabled_*.json` and `jivealarm_stop.json` are written by hand:
+    record them from the test LMS;
+  - `cargo-mutants` misses: the format dispatch and header arithmetic of `decode_sound` and
+    the waveform of `beeps` (`melosik-player/src/sound.rs`, 23), `Scheduler::is_snoozed` and
+    the `next_deadline` boundary (`melosik-alarm`), the `failing` guard of `sync`
+    (`melosik/src/alarm.rs`).
+- The `lms_ctl` cache lifetime tests failed once while another task's `lms_bench` ran: they
+  depend on timing under load.
 - Player binary, left out of SQ-29:
   - `audio.close_idle_s` and `-C` are not applied yet (SQ-33), `system.healthy_command` is
     not run yet (SQ-9);

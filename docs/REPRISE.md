@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-16.
+State as of 2026-12-17.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -28,6 +28,9 @@ State as of 2026-12-16.
   The basic player is merged (SQ-20, SQ-27, SQ-28, SQ-29): the binary is an LMS player
   (SlimProto, HTTP stream, decoding, ALSA, file and null outputs) with a persistent identity
   and a watchdog, tested on the host and against a real LMS (`lms_bench`).
+  The local alarm is merged (SQ-8): it keeps a copy of the LMS alarms, arms the RTC wake,
+  and plays a local sound when the server stream does not answer, without network or LMS:
+  [software/alarm.md](software/alarm.md).
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
@@ -39,20 +42,21 @@ State as of 2026-12-16.
   binary on the screen). Merged before the test with the human's approval.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
+- SQ-8: local alarm merged; on-board protocol in `scratch/SQ-8/notes.md` (21 cases), once
+  the board image (SQ-4), the amp (SQ-5) and the controls (SQ-17) exist. Merged before the
+  test with the human's approval.
 - SQ-3: Slint benchmark merged; board protocol in [software/ui.md](software/ui.md),
   "Measurements" (fps, CPU and memory, with and without FLAC load). Its results decide the
   SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- SQ-8: local alarm logic; both reviews approve, last small round then verify. Merged before
-  its on-board protocol only with the human's approval (merge rule 3).
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37. SQ-30 is merged: the bench
   captures the reference squeezelite at a forced rate, finds the PCM offset between two
   captures, and serves a fake radio (LMS probes the URL, then Melosik streams it itself).
-  SQ-31 starts after SQ-8; the order is on the board.
+  SQ-31 is next; the order is on the board.
 
 ## Next launchable tasks
-- Code: SQ-4 and SQ-23.
+- Code: SQ-31, SQ-4 and SQ-23.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

@@ -55,10 +55,10 @@
       "file": "src/app/crates/melosik-player/src/source.rs",
       "old": "Err(_) if ended => Ok(0),",
       "new": "Err(_) => Ok(0),",
-      "why": "An empty ring reads as the end of the stream while the network side still feeds it: a radio that stalls for a moment completes and sends STMd.",
+      "why": "An empty ring reads as the end of the stream while the network side still feeds it. The decode loop never meets it, since it waits for a packet's worth of bytes first; the probe reads past what has come, so a radio whose first bytes trickle in is taken for a finished or broken stream.",
       "expect": [
-        "an_endless_stream_never_completes",
-        "a_stalled_radio_waits_and_resumes_without_completing"
+        "a_radio_whose_first_bytes_trickle_in_starts_without_completing",
+        "an_unrecognised_stream_is_not_parsed_again_until_it_grows"
       ]
     },
     {
@@ -110,7 +110,7 @@
       "id": "cont-wins-over-the-header-interval",
       "file": "src/app/crates/melosik-net/src/stream.rs",
       "old": "(Some(m), _) => m,",
-      "new": "(Some(_), Some(c)) => match c.await {\n            Ok(m) => m,\n            Err(_) => return Dsco::LocalReset,\n        },\n        (Some(m), None) => m,",
+      "new": "(Some(_), Some(c)) => c,\n        (Some(m), None) => m,",
       "why": "LMS's cont overrides the interval the server announced, as squeezelite does.",
       "expect": [
         "the_header_interval_wins_over_cont"
@@ -149,6 +149,38 @@
         "autostart_2_and_3_ask_for_a_direct_stream",
         "a_direct_stream_starts_or_reports_ready_only_after_cont",
         "a_direct_radio_plays_only_once_cont_came"
+      ]
+    },
+    {
+      "id": "header-spares-the-cont-wait",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "let cont = match req.cont.take() {",
+      "new": "let cont = match req.cont.take().filter(|_| metaint.is_none()) {",
+      "why": "A direct stream with icy-metaint in its headers reads its body before cont: a radio queued behind a playing track is heard before LMS confirmed it, and a stream LMS never answers is not given up.",
+      "expect": [
+        "a_direct_radio_queued_behind_a_playing_track_is_not_heard_before_its_cont",
+        "an_interval_in_the_headers_still_waits_for_cont"
+      ]
+    },
+    {
+      "id": "cont-wait-never-times-out",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "Some(cont) => match time::timeout(CONT_TIMEOUT, cont).await {",
+      "new": "Some(cont) => match Ok::<_, time::error::Elapsed>(cont.await) {",
+      "why": "A direct stream LMS never answers with cont holds the connection and the player forever instead of closing with DSCO 4.",
+      "expect": [
+        "a_direct_stream_with_no_cont_in_time_is_left_on_timeout",
+        "an_interval_in_the_headers_still_waits_for_cont"
+      ]
+    },
+    {
+      "id": "cont-taken-before-the-resp",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "let Some(hold) = self.hold.filter(|h| h.resp_sent) else {",
+      "new": "let Some(hold) = self.hold else {",
+      "why": "A cont that answers the previous stream is taken by the next one before its RESP: it starts early or gets the old stream's interval.",
+      "expect": [
+        "a_cont_is_taken_only_after_the_resp_of_its_stream"
       ]
     },
     {

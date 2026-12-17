@@ -64,6 +64,30 @@ fn a_radio_that_never_sends_a_byte_stays_open() {
     drop(p);
 }
 
+/// The decoder waits for a packet's worth of bytes, but the probe reads past what has come: an
+/// empty ring there must mean "later", not the end of the stream.
+#[test]
+fn a_radio_whose_first_bytes_trickle_in_starts_without_completing() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let mut p = radio(&mut r);
+    let mut ev = Vec::new();
+    for piece in frames().chunks(64) {
+        feed(&mut r, &mut p, piece, &mut ev);
+    }
+    for _ in 0..4 {
+        feed(&mut r, &mut p, frames(), &mut ev);
+    }
+    assert!(ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
+    assert!(
+        !ev.iter().any(|e| matches!(
+            e,
+            PlayerEvent::DecodeComplete | PlayerEvent::PlaybackEnded | PlayerEvent::DecodeError(_)
+        )),
+        "{ev:?}"
+    );
+    drop(p);
+}
+
 fn session() -> Session {
     let info = PlayerInfo {
         mac: Mac([0x02, 0x20, 0, 0, 0, 1]),

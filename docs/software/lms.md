@@ -132,7 +132,21 @@ measured on the bench.
   again if it has played for more than 10 s, with growing delays up to 300 s. The player never
   reconnects on its own. Melosik does the same: the bench cuts the radio after about 16 s,
   and both players are asked for the stream again within the bench's timing precision
-  (15.7 s for Melosik, 15.8 s for the reference, from the `playlist play`) and play on.
+  (15.7 to 15.9 s for both, from the `playlist play`) and play on.
+- Missing `cont`: a direct stream does not start playing before `cont`, even when the
+  response headers already gave the metaint. squeezelite waits for it forever; Melosik waits
+  at most 10 s (`CONT_TIMEOUT`), then closes with `DSCO 4` (timeout). Nothing is playing yet,
+  so LMS failing the stream is the honest outcome.
+- Silent connection: a radio that stops sending while keeping its connection open starves the
+  player, which sends `STMo`; LMS (`Player.pm`, `rebuffer`) then shows the player as
+  rebuffering and, after 30 s without recovery, restarts the stream itself with a new GET.
+  squeezelite has no read limit and relies on that. Melosik also gives up a body read that
+  gets no byte for 30 s (`BODY_SILENCE`) and closes with `DSCO 0`, as if the server had
+  closed: by then LMS is in its buffering state, where `DSCO 4` makes it stop
+  (`failedDirectStream`) but `DSCO 0` leads it to request the radio again. A full ring is not
+  read, so a long pause never counts as silence. On the bench the radio goes quiet about 16 s
+  after the play and closes 60 s later: LMS asks Melosik for it again at 45.7 s and the
+  reference at 52.2 s, and both play on. With `DSCO 4` Melosik got no new GET in 150 s.
 - An endless stream sends no `STMd` while it is alive ([audio.md](audio.md#endless-streams)).
 - Bench: `bin/test <wt> lms_bench` plays a paced MP3 radio with titles and a cut to both
   players. LMS shows the title for both within 0.3 s; Melosik's capture repeats the source

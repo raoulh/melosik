@@ -139,6 +139,8 @@ Expected parity with squeezelite, in priority order:
   ([lms.md](lms.md#radios-icy-metadata-and-dropped-streams)).
 - A lost or corrupt byte costs the MP3 decoder a few frames while it resyncs, not the stream:
   the host test removes one byte in 110 frames and loses at most 3 of them.
+- The elapsed time sent to LMS is a 32-bit count of milliseconds: it stops at about 49.7
+  days of one stream and stays there instead of wrapping to 0.
 
 ## Amp and driver
 

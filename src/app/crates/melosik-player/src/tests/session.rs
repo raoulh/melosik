@@ -381,3 +381,33 @@ fn stat_carries_every_engine_figure() {
     assert_eq!(st.elapsed_ms, 65_432);
     assert_eq!(st.elapsed_seconds, 65);
 }
+
+#[test]
+fn the_strm_replay_gain_reaches_the_engine_unchanged() {
+    for gain in [0, 1, 0x1_0000, 0x8000, 0x2_0000, u32::MAX] {
+        let (mut s, _, now) = session();
+        let strm = Strm {
+            replay_gain: gain,
+            ..strm_start(b'p', *b"1321")
+        };
+        let start = s
+            .on_server(ServerMessage::Strm(strm), now)
+            .into_iter()
+            .find_map(|a| match a {
+                Action::OpenStream { start, .. } => Some(start),
+                _ => None,
+            })
+            .expect("the stream is opened");
+        assert_eq!(start.replay_gain, gain);
+    }
+}
+
+#[test]
+fn a_stream_without_replay_gain_carries_zero() {
+    let (mut s, _, now) = session();
+    let a = s.on_server(ServerMessage::Strm(strm_start(b'p', *b"1321")), now);
+    let Some(Action::OpenStream { start, .. }) = a.get(1) else {
+        panic!("{a:?}")
+    };
+    assert_eq!(start.replay_gain, 0);
+}

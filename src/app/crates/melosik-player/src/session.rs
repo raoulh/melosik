@@ -34,6 +34,8 @@ pub struct PlayerInfo {
 pub enum StreamEvent {
     Connected,
     Headers(Vec<u8>),
+    /// A non-empty ICY metadata block, as read between two audio blocks.
+    Meta(Vec<u8>),
     Closed(Dsco),
 }
 
@@ -46,7 +48,12 @@ pub enum Action {
         port: u16,
         request: Vec<u8>,
         start: StreamStart,
+        /// A direct stream: unless its response headers give the metadata interval, the body
+        /// waits for the one of `cont`.
+        direct: bool,
     },
+    /// The metadata interval from `cont`, for the open stream.
+    Metaint(u32),
     CloseStream,
     Rename(String),
     Reconnect(Ipv4Addr),
@@ -61,6 +68,7 @@ pub struct Session {
     server: Ipv4Addr,
     active: bool,
     last_stat: Option<Instant>,
+    last_meta: Option<Vec<u8>>,
 }
 
 impl Session {
@@ -72,6 +80,7 @@ impl Session {
             server: Ipv4Addr::UNSPECIFIED,
             active: false,
             last_stat: None,
+            last_meta: None,
         }
     }
 
@@ -130,6 +139,7 @@ impl Session {
                 ]
             }
             ServerMessage::Serv { ip, .. } => vec![Action::Reconnect(ip)],
+            ServerMessage::Cont { metaint, .. } => vec![Action::Metaint(metaint)],
             _ => Vec::new(),
         }
     }
@@ -156,17 +166,19 @@ impl Session {
                     s.server_ip
                 };
                 self.active = true;
+                self.last_meta = None;
                 out.push(Action::OpenStream {
                     ip,
                     port: s.server_port,
                     request: s.header,
                     start: StreamStart {
                         format,
-                        // 2 and 3 ask for a direct stream, which this player handles like 0 and 1.
+                        // 2 and 3 are 0 and 1 for a direct stream.
                         autostart: s.autostart.wrapping_sub(b'0') & 1 == 1,
                         threshold: usize::from(s.threshold_kb) * 1024,
                         replay_gain: s.replay_gain,
                     },
+                    direct: s.autostart >= b'2',
                 });
                 out.push(self.stat(b"STMc", now, 0));
                 out
@@ -233,6 +245,13 @@ impl Session {
         match ev {
             StreamEvent::Connected => vec![self.stat(b"STMe", now, 0)],
             StreamEvent::Headers(h) => vec![Action::Send(ClientMessage::Resp(h))],
+            // Radios repeat the current title in every block; squeezelite forwards each one,
+            // this player only a change.
+            StreamEvent::Meta(m) if self.last_meta.as_ref() == Some(&m) => Vec::new(),
+            StreamEvent::Meta(m) => {
+                self.last_meta = Some(m.clone());
+                vec![Action::Send(ClientMessage::Meta(m))]
+            }
             StreamEvent::Closed(r) => vec![Action::Send(ClientMessage::Dsco(r as u8))],
         }
     }

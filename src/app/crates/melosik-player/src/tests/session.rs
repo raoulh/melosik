@@ -77,6 +77,7 @@ fn strm_start_opens_the_stream_between_stmf_and_stmc() {
         port,
         request,
         start,
+        direct,
     } = &a[1]
     else {
         panic!("{a:?}")
@@ -84,6 +85,7 @@ fn strm_start_opens_the_stream_between_stmf_and_stmc() {
     assert_eq!((*ip, *port), (LMS, 9000));
     assert!(request.starts_with(b"GET /stream"));
     assert!(start.autostart);
+    assert!(!direct);
     assert_eq!(start.threshold, 2048);
     let want = PcmParams {
         bits: Some(16),
@@ -353,6 +355,59 @@ fn stream_events_are_reported() {
         s.on_stream(StreamEvent::Closed(Dsco::Ok), now),
         [Action::Send(ClientMessage::Dsco(0))]
     );
+}
+
+#[test]
+fn autostart_2_and_3_ask_for_a_direct_stream() {
+    let (mut s, _, now) = session();
+    for (code, autostart, direct) in [
+        (b'0', false, false),
+        (b'1', true, false),
+        (b'2', false, true),
+        (b'3', true, true),
+    ] {
+        let mut strm = strm_start(b'm', *b"????");
+        strm.autostart = code;
+        let a = s.on_server(ServerMessage::Strm(strm), now);
+        let Some(Action::OpenStream {
+            start, direct: d, ..
+        }) = a.get(1)
+        else {
+            panic!("{a:?}")
+        };
+        assert_eq!(
+            (start.autostart, *d),
+            (autostart, direct),
+            "{}",
+            code as char
+        );
+    }
+}
+
+#[test]
+fn cont_hands_its_interval_to_the_stream() {
+    let (mut s, _, now) = session();
+    let cont = ServerMessage::Cont {
+        metaint: 8192,
+        loop_count: 0,
+    };
+    assert_eq!(s.on_server(cont, now), [Action::Metaint(8192)]);
+}
+
+/// Radios repeat the title in every block: LMS hears of it once per change, and again for
+/// the first title of every new stream.
+#[test]
+fn metadata_goes_to_lms_only_when_it_changes() {
+    let (mut s, _, now) = session();
+    let meta = |s: &mut Session, m: &[u8]| s.on_stream(StreamEvent::Meta(m.to_vec()), now);
+    let sent = |m: &[u8]| vec![Action::Send(ClientMessage::Meta(m.to_vec()))];
+    assert_eq!(meta(&mut s, b"StreamTitle='A';"), sent(b"StreamTitle='A';"));
+    assert!(meta(&mut s, b"StreamTitle='A';").is_empty());
+    assert_eq!(meta(&mut s, b"StreamTitle='B';"), sent(b"StreamTitle='B';"));
+    assert_eq!(meta(&mut s, b"StreamTitle='A';"), sent(b"StreamTitle='A';"));
+    let _ = s.on_server(ServerMessage::Strm(strm_start(b'm', *b"????")), now);
+    assert_eq!(meta(&mut s, b"StreamTitle='A';"), sent(b"StreamTitle='A';"));
+    assert!(meta(&mut s, b"StreamTitle='A';").is_empty());
 }
 
 #[test]

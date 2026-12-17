@@ -27,7 +27,7 @@ use melosik_slimproto::{ClientMessage, Decoder, ServerMessage, encode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::net::tcp::OwnedWriteHalf;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{self, Instant};
 
@@ -226,6 +226,7 @@ enum Input {
 struct ActiveStream {
     task: JoinHandle<()>,
     events: mpsc::Receiver<StreamEvent>,
+    cont: Option<oneshot::Sender<u32>>,
 }
 
 impl Drop for ActiveStream {
@@ -464,25 +465,43 @@ impl Runner {
                     port,
                     request,
                     start,
+                    direct,
                 } => {
                     self.stream = None;
                     let (producer, consumer) = stream_ring(self.cfg.stream_ring_bytes);
                     self.link.status.bytes_received.store(0, Relaxed);
                     if self.to_engine(EngineCommand::Stream(start, consumer)) {
                         let (tx, rx) = mpsc::channel(4);
+                        let (cont, wait) = if direct {
+                            let (s, r) = oneshot::channel();
+                            (Some(s), Some(r))
+                        } else {
+                            (None, None)
+                        };
                         let req = StreamRequest {
                             addr: SocketAddrV4::new(ip, port).into(),
                             request,
+                            cont: wait,
                         };
                         let status = Arc::clone(&self.link.status);
                         let task = tokio::spawn(run_stream(req, producer, status, tx));
-                        self.stream = Some(ActiveStream { task, events: rx });
+                        self.stream = Some(ActiveStream {
+                            task,
+                            events: rx,
+                            cont,
+                        });
                     } else {
                         // As squeezelite does when it gives up a stream itself (stream.c,
                         // LOCAL_DISCONNECT): without a DSCO, LMS would wait for this track.
                         tracing::warn!("stream not started, reported to LMS");
                         let closed = StreamEvent::Closed(Dsco::LocalReset);
                         queue.extend(self.session.on_stream(closed, now()));
+                    }
+                }
+                Action::Metaint(m) => {
+                    // A stream that already has its interval from its headers no longer waits.
+                    if let Some(cont) = self.stream.as_mut().and_then(|s| s.cont.take()) {
+                        let _ = cont.send(m);
                     }
                 }
                 Action::CloseStream => self.stream = None,

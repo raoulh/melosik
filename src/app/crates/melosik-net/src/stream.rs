@@ -9,6 +9,10 @@
 //! `HEADER_TIMEOUT`, or the stream ends with `Dsco::Timeout`. squeezelite waits for ever, and
 //! a server that accepts but never answers leaves LMS and the alarm without any signal. The
 //! body has no such bound, as in squeezelite: a pause may leave it idle for hours.
+//!
+//! Shoutcast metadata is taken out of the body before the ring (see `icy`). The interval
+//! comes from the response headers; failing that, a direct stream waits for the one of
+//! `cont`, as squeezelite does, and a stream proxied by LMS has none.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -18,8 +22,10 @@ use std::time::Duration;
 use melosik_player::{Dsco, EngineStatus, StreamEvent, StreamProducer};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time;
+
+use crate::icy::{self, Icy, Piece};
 
 /// Longest response header block, terminator included, as in squeezelite.
 pub const MAX_HEADER: usize = 4096;
@@ -29,31 +35,34 @@ pub const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
 pub const FULL_RECHECK: Duration = Duration::from_millis(100);
 const READ_CHUNK: usize = 16 * 1024;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct StreamRequest {
     pub addr: SocketAddr,
     /// HTTP request from `strm`, sent unchanged.
     pub request: Vec<u8>,
+    /// For a direct stream, the metadata interval of `cont`. Dropping the sender before it
+    /// sends ends the stream.
+    pub cont: Option<oneshot::Receiver<u32>>,
 }
 
 /// Streams one track into `ring` and reports its progress on `events`, ending with
 /// `StreamEvent::Closed`. Dropping the future closes the socket; the producer is dropped on
-/// return, which tells the engine that no more bytes will come. Body bytes are added to
-/// `status.bytes_received`.
+/// return, which tells the engine that no more bytes will come. Audio bytes are added to
+/// `status.bytes_received`, metadata bytes are not, as in squeezelite.
 pub async fn run_stream(
-    req: StreamRequest,
+    mut req: StreamRequest,
     mut ring: StreamProducer,
     status: Arc<EngineStatus>,
     events: mpsc::Sender<StreamEvent>,
 ) {
-    let reason = stream(&req, &mut ring, &status, &events).await;
+    let reason = stream(&mut req, &mut ring, &status, &events).await;
     tracing::debug!(addr = %req.addr, ?reason, "stream closed");
     // Nobody listens any more when the stream was replaced: nothing to report.
     let _ = events.send(StreamEvent::Closed(reason)).await;
 }
 
 async fn stream(
-    req: &StreamRequest,
+    req: &mut StreamRequest,
     ring: &mut StreamProducer,
     status: &EngineStatus,
     events: &mpsc::Sender<StreamEvent>,
@@ -90,14 +99,24 @@ async fn stream(
             return Dsco::Timeout;
         }
     };
+    let metaint = icy::header_metaint(&headers);
     if events.send(StreamEvent::Headers(headers)).await.is_err() {
         return Dsco::LocalReset;
     }
-    status.bytes_received.fetch_add(body.len() as u64, Relaxed);
-    if !push_all(ring, &body).await {
+    let metaint = match (metaint, req.cont.take()) {
+        (Some(m), _) => m,
+        // The body is not read meanwhile: TCP flow control holds the server back.
+        (None, Some(cont)) => match cont.await {
+            Ok(m) => m,
+            Err(_) => return Dsco::LocalReset,
+        },
+        (None, None) => 0,
+    };
+    let mut icy = Icy::new(metaint);
+    if !feed(&mut icy, &body, ring, status, events).await {
         return Dsco::LocalReset;
     }
-    read_body(&mut sock, ring, status).await
+    read_body(&mut sock, &mut icy, ring, status, events).await
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -140,7 +159,15 @@ async fn read_headers<R: AsyncRead + Unpin>(
 
 /// Copies the body into the ring. The socket is only read for as many bytes as the ring has
 /// room for; when it is full, nothing is read and TCP flow control holds the server back.
-async fn read_body(sock: &mut TcpStream, ring: &mut StreamProducer, status: &EngineStatus) -> Dsco {
+/// An end of the body inside a metadata block is an end like any other: squeezelite stops
+/// there without a DSCO, which leaves LMS waiting for the track.
+async fn read_body(
+    sock: &mut TcpStream,
+    icy: &mut Icy,
+    ring: &mut StreamProducer,
+    status: &EngineStatus,
+    events: &mpsc::Sender<StreamEvent>,
+) -> Dsco {
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
         let Some(room) = wait_room(ring).await else {
@@ -150,9 +177,9 @@ async fn read_body(sock: &mut TcpStream, ring: &mut StreamProducer, status: &Eng
         match sock.read(&mut buf[..want]).await {
             Ok(0) => return Dsco::Ok,
             Ok(n) => {
-                status.bytes_received.fetch_add(n as u64, Relaxed);
-                // Cannot fall short: n is within the room and this is the only producer.
-                let _ = ring.push_partial_slice(&buf[..n]);
+                if !feed(icy, &buf[..n], ring, status, events).await {
+                    return Dsco::LocalReset;
+                }
             }
             Err(e) => {
                 tracing::warn!(error = %e, "stream read failed");
@@ -181,6 +208,29 @@ async fn wait_room(ring: &mut StreamProducer) -> Option<usize> {
         full = true;
         time::sleep(FULL_RECHECK).await;
     }
+}
+
+/// Audio goes to the ring, metadata to `events`; false once either is gone.
+async fn feed(
+    icy: &mut Icy,
+    mut data: &[u8],
+    ring: &mut StreamProducer,
+    status: &EngineStatus,
+    events: &mpsc::Sender<StreamEvent>,
+) -> bool {
+    while let Some(piece) = icy.next(&mut data) {
+        let alive = match piece {
+            Piece::Audio(a) => {
+                status.bytes_received.fetch_add(a.len() as u64, Relaxed);
+                push_all(ring, a).await
+            }
+            Piece::Meta(m) => events.send(StreamEvent::Meta(m)).await.is_ok(),
+        };
+        if !alive {
+            return false;
+        }
+    }
+    true
 }
 
 async fn push_all(ring: &mut StreamProducer, mut data: &[u8]) -> bool {

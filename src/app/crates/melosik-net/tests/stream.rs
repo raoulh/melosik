@@ -16,7 +16,7 @@ use melosik_net::stream::HEADER_TIMEOUT;
 use melosik_net::{StreamRequest, run_stream};
 use melosik_player::{Dsco, EngineCommand, EngineStatus, StreamConsumer, StreamEvent, stream_ring};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 const HEADERS: &[u8] = b"HTTP/1.0 200 OK\r\nContent-Type: audio/x-wav\r\n\r\n";
@@ -29,12 +29,17 @@ struct Reader {
 }
 
 fn read_from(http: &Http, ring_bytes: usize) -> Reader {
+    read_direct(http, ring_bytes, None)
+}
+
+fn read_direct(http: &Http, ring_bytes: usize, cont: Option<oneshot::Receiver<u32>>) -> Reader {
     let (producer, ring) = stream_ring(ring_bytes);
     let (tx, events) = mpsc::channel(4);
     let status = Arc::new(EngineStatus::default());
     let req = StreamRequest {
         addr: http.addr(),
         request: http_get("/track.wav"),
+        cont,
     };
     let task = tokio::spawn(run_stream(req, producer, Arc::clone(&status), tx));
     Reader {
@@ -72,6 +77,31 @@ impl Reader {
 fn body(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i % 251) as u8).collect()
 }
+
+/// `audio` cut every `metaint` bytes, each cut followed by the next of `blocks` padded to 16.
+fn icy_body(metaint: usize, audio: &[u8], blocks: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, chunk) in audio.chunks(metaint).enumerate() {
+        out.extend_from_slice(chunk);
+        if chunk.len() == metaint {
+            let block = blocks[i % blocks.len()];
+            let units = block.len().div_ceil(16);
+            out.push(u8::try_from(units).unwrap());
+            out.extend_from_slice(block);
+            out.resize(out.len() + units * 16 - block.len(), 0);
+        }
+    }
+    out
+}
+
+fn padded(block: &[u8]) -> Vec<u8> {
+    let mut b = block.to_vec();
+    b.resize(block.len().div_ceil(16) * 16, 0);
+    b
+}
+
+const TITLE_A: &[u8] = b"StreamTitle='Alpha';";
+const TITLE_B: &[u8] = b"StreamTitle='Beta - \xc3\xa9t\xc3\xa9';";
 
 #[tokio::test]
 async fn resp_carries_the_headers_and_the_body_follows() {
@@ -163,6 +193,7 @@ async fn an_unreachable_server_is_reported() {
     let req = StreamRequest {
         addr: http.addr(),
         request: http_get("/"),
+        cont: None,
     };
     drop(http);
     run_stream(req, producer, Arc::default(), tx).await;
@@ -398,5 +429,184 @@ async fn a_new_stream_replaces_the_previous_one() {
     drop(second);
     assert_eq!(conn.expect(b"RESP").await, HEADERS);
     assert_eq!(conn.expect(b"DSCO").await, [Dsco::Ok as u8]);
+    p.task.abort();
+}
+
+/// The metadata blocks never reach the ring nor the byte count, wherever the reads cut them,
+/// and every non-empty block is reported in order.
+#[tokio::test]
+async fn icy_metadata_is_taken_out_of_the_body() {
+    let http = Http::new().await;
+    let mut r = read_from(&http, RING);
+    let (mut sock, _) = http.accept().await;
+    let headers = b"ICY 200 OK\r\nicy-name: Test\r\nIcy-MetaInt: 100\r\n\r\n";
+    let audio = body(1050);
+    let data = icy_body(100, &audio, &[TITLE_A, b"", TITLE_B, TITLE_B]);
+    let mut first = headers.to_vec();
+    first.extend_from_slice(&data[..150]);
+    sock.write_all(&first).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert_eq!(r.event().await, StreamEvent::Headers(headers.to_vec()));
+    for piece in data[150..].chunks(7) {
+        sock.write_all(piece).await.unwrap();
+    }
+    drop(sock);
+
+    let mut metas = Vec::new();
+    loop {
+        match r.event().await {
+            StreamEvent::Meta(m) => metas.push(m),
+            ev => {
+                assert_eq!(ev, StreamEvent::Closed(Dsco::Ok));
+                break;
+            }
+        }
+    }
+    let (a, b) = (padded(TITLE_A), padded(TITLE_B));
+    let want = [&a, &b, &b, &a, &b, &b, &a];
+    assert_eq!(metas.iter().collect::<Vec<_>>(), want);
+    assert_eq!(r.status.bytes_received.load(Relaxed), 1050);
+    assert_eq!(r.take(1050), audio);
+    assert!(r.ring.view().ended());
+}
+
+/// squeezelite reads the interval of a direct stream from `cont` only, so the body must not
+/// be read before it comes: with no interval yet, the first block would be taken for audio.
+#[tokio::test]
+async fn a_direct_stream_reads_its_body_with_the_interval_of_cont() {
+    let http = Http::new().await;
+    let (cont, wait) = oneshot::channel();
+    let mut r = read_direct(&http, RING, Some(wait));
+    let (mut sock, _) = http.accept().await;
+    let audio = body(300);
+    let mut reply = HEADERS.to_vec();
+    reply.extend_from_slice(&icy_body(64, &audio, &[TITLE_A]));
+    sock.write_all(&reply).await.unwrap();
+    drop(sock);
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    assert_eq!(r.status.bytes_received.load(Relaxed), 0);
+    cont.send(64).unwrap();
+    for _ in 0..4 {
+        assert_eq!(r.event().await, StreamEvent::Meta(padded(TITLE_A)));
+    }
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Ok));
+    assert_eq!(r.take(300), audio);
+}
+
+#[tokio::test]
+async fn an_interval_in_the_headers_needs_no_cont() {
+    let http = Http::new().await;
+    let (_cont, wait) = oneshot::channel();
+    let mut r = read_direct(&http, RING, Some(wait));
+    let (mut sock, _) = http.accept().await;
+    let audio = body(20);
+    let mut reply = b"HTTP/1.0 200 OK\r\nicy-metaint: 16\r\n\r\n".to_vec();
+    reply.extend_from_slice(&icy_body(16, &audio, &[TITLE_B]));
+    sock.write_all(&reply).await.unwrap();
+    drop(sock);
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    assert_eq!(r.event().await, StreamEvent::Meta(padded(TITLE_B)));
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Ok));
+    assert_eq!(r.take(20), audio);
+}
+
+#[tokio::test]
+async fn a_direct_stream_without_cont_is_given_up() {
+    let http = Http::new().await;
+    let (cont, wait) = oneshot::channel::<u32>();
+    let mut r = read_direct(&http, RING, Some(wait));
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(HEADERS).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    drop(cont);
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::LocalReset));
+    wait_eof(&mut sock).await;
+}
+
+#[tokio::test]
+async fn a_ring_dropped_while_waiting_for_cont_ends_the_stream() {
+    let http = Http::new().await;
+    let (cont, wait) = oneshot::channel();
+    let mut r = read_direct(&http, RING, Some(wait));
+    let (mut sock, _) = http.accept().await;
+    let mut reply = HEADERS.to_vec();
+    reply.extend_from_slice(&body(100));
+    sock.write_all(&reply).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    drop(r.ring);
+    cont.send(0).unwrap();
+    assert_eq!(
+        within(r.events.recv()).await,
+        Some(StreamEvent::Closed(Dsco::LocalReset))
+    );
+    wait_eof(&mut sock).await;
+}
+
+/// Metadata waits for room in the event queue: a stream whose session is gone stops.
+#[tokio::test]
+async fn metadata_without_a_listener_ends_the_stream() {
+    let http = Http::new().await;
+    let mut r = read_from(&http, RING);
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(b"HTTP/1.0 200 OK\r\nicy-metaint: 4\r\n\r\n")
+        .await
+        .unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    r.events.close();
+    sock.write_all(&icy_body(4, &body(8), &[TITLE_A]))
+        .await
+        .unwrap();
+    within(r.task).await.unwrap();
+    wait_eof(&mut sock).await;
+}
+
+/// LMS sends `cont` once it read RESP; titles go back in META, each one once.
+#[tokio::test]
+async fn a_direct_radio_sends_its_titles_to_lms() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let http = Http::new().await;
+    let p = start(config(Some("127.0.0.1"), port(&lms)));
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+
+    let mut s = strm(
+        b's',
+        http.port(),
+        Ipv4Addr::UNSPECIFIED,
+        &http_get("/radio"),
+    );
+    s[1] = b'3';
+    conn.send(b"strm", &s).await;
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(HEADERS).await.unwrap();
+    let audio = body(500);
+    sock.write_all(&icy_body(32, &audio, &[TITLE_A, TITLE_A, b"", TITLE_B]))
+        .await
+        .unwrap();
+    assert_eq!(conn.expect(b"RESP").await, HEADERS);
+    let mut cont = 32u32.to_be_bytes().to_vec();
+    cont.push(0);
+    conn.send(b"cont", &cont).await;
+    drop(sock);
+
+    let mut metas = Vec::new();
+    loop {
+        match within(conn.frame()).await.unwrap() {
+            (op, m) if &op == b"META" => metas.push(m),
+            (op, d) if &op == b"DSCO" => {
+                assert_eq!(d, [Dsco::Ok as u8]);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let (a, b) = (padded(TITLE_A), padded(TITLE_B));
+    assert_eq!(metas, [&a, &b, &a, &b, &a, &b, &a].map(Vec::clone));
+    assert_eq!(p.status.bytes_received.load(Relaxed), 500);
     p.task.abort();
 }

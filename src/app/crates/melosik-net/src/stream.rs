@@ -159,8 +159,8 @@ async fn read_headers<R: AsyncRead + Unpin>(
 
 /// Copies the body into the ring. The socket is only read for as many bytes as the ring has
 /// room for; when it is full, nothing is read and TCP flow control holds the server back.
-/// An end of the body inside a metadata block is an end like any other: squeezelite stops
-/// there without a DSCO, which leaves LMS waiting for the track.
+/// An end of the body, even inside a metadata block, is reported as a normal end (DSCO 0),
+/// where squeezelite stops without a DSCO and leaves LMS waiting for the track.
 async fn read_body(
     sock: &mut TcpStream,
     icy: &mut Icy,

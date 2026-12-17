@@ -131,12 +131,44 @@
     {
       "id": "autostart-1-taken-as-direct",
       "file": "src/app/crates/melosik-player/src/session.rs",
-      "old": "direct: s.autostart >= b'2',",
-      "new": "direct: s.autostart >= b'1',",
+      "old": "let direct = s.autostart >= b'2';",
+      "new": "let direct = s.autostart >= b'1';",
       "why": "A stream LMS did not mark direct waits for a cont that never comes and plays nothing.",
       "expect": [
         "autostart_2_and_3_ask_for_a_direct_stream",
-        "a_stream_that_lms_does_not_mark_direct_ignores_cont"
+        "a_stream_lms_did_not_mark_direct_ignores_cont"
+      ]
+    },
+    {
+      "id": "direct-stream-plays-before-cont",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "autostart: autostart && !direct,",
+      "new": "autostart,",
+      "why": "A direct radio starts playing on its own instead of waiting for LMS's cont, as squeezelite does for autostart 2 and 3.",
+      "expect": [
+        "autostart_2_and_3_ask_for_a_direct_stream",
+        "a_direct_stream_starts_or_reports_ready_only_after_cont",
+        "a_direct_radio_plays_only_once_cont_came"
+      ]
+    },
+    {
+      "id": "silent-body-waited-forever",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "time::timeout(BODY_SILENCE, sock.read(&mut buf[..want])).await",
+      "new": "Ok::<_, time::error::Elapsed>(sock.read(&mut buf[..want]).await)",
+      "why": "A radio that goes quiet with its connection open is waited for forever: the player stays starved until LMS restarts it.",
+      "expect": [
+        "a_body_silent_while_the_ring_has_room_is_closed_as_a_cut"
+      ]
+    },
+    {
+      "id": "silent-body-closed-as-a-timeout",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "tracing::warn!(\"stream silent, given up\");\n            return Dsco::Ok;",
+      "new": "tracing::warn!(\"stream silent, given up\");\n            return Dsco::Timeout;",
+      "why": "LMS is rebuffering when the silence limit falls: an error reason makes it stop the radio, where a normal close makes it stream it again.",
+      "expect": [
+        "a_body_silent_while_the_ring_has_room_is_closed_as_a_cut"
       ]
     },
     {

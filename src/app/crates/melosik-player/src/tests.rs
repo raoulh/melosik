@@ -14,6 +14,7 @@ mod gapless;
 mod gaps;
 mod invariants;
 mod local;
+mod radio;
 mod recovery;
 mod session;
 mod third;

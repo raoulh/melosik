@@ -585,10 +585,10 @@ async fn a_late_cont_within_the_limit_is_taken() {
     assert_eq!(r.take(10), body(10));
 }
 
-/// A radio that goes quiet with its connection open is given up like a dropped one, and every
+/// A radio that goes quiet with its connection open is given up as if it had closed, and every
 /// byte that comes restarts the count.
 #[tokio::test]
-async fn a_body_silent_while_the_ring_has_room_is_left_on_timeout() {
+async fn a_body_silent_while_the_ring_has_room_is_closed_as_a_cut() {
     let http = Http::new().await;
     let mut r = read_from(&http, RING);
     let (mut sock, _) = http.accept().await;
@@ -612,7 +612,7 @@ async fn a_body_silent_while_the_ring_has_room_is_left_on_timeout() {
         r.events.try_recv().is_err(),
         "the byte did not restart the count"
     );
-    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Timeout));
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Ok));
     assert!(last.elapsed() + Duration::from_millis(100) >= BODY_SILENCE);
     wait_eof(&mut sock).await;
 }

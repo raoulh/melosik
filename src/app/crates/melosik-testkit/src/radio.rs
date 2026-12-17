@@ -25,6 +25,8 @@ pub struct Program {
     pub burst: usize,
     /// Closes the connection once this many audio bytes are sent.
     pub cut_after: Option<u64>,
+    /// At the cut, keeps the connection open this long without a byte before closing it.
+    pub stall: Option<Duration>,
 }
 
 impl Program {
@@ -172,7 +174,12 @@ fn serve(
             let left = usize::try_from(cut.saturating_sub(sent)).unwrap_or(usize::MAX);
             if left < chunk.len() {
                 chunk.truncate(left);
-                return send(&mut out, &chunk, stop);
+                send(&mut out, &chunk, stop)?;
+                let until = Instant::now() + program.stall.unwrap_or_default();
+                while !stop.load(Ordering::Relaxed) && Instant::now() < until {
+                    thread::sleep(POLL.min(until.saturating_duration_since(Instant::now())));
+                }
+                return Ok(());
             }
         }
         if let Some(rate) = program.rate {
@@ -266,6 +273,22 @@ mod tests {
         let got = body(&mut get(radio.port()));
         let want = [&b"abca"[..], &meta_block(Some("A")), b"bcab", &[0], b"ca"].concat();
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn a_stalled_radio_holds_the_connection_open_after_its_cut() {
+        let stall = Duration::from_millis(200);
+        let radio = FakeRadio::serve(Program {
+            metaint: 4,
+            cut_after: Some(6),
+            stall: Some(stall),
+            ..Program::default()
+        })
+        .unwrap();
+        let t = Instant::now();
+        let got = body(&mut get(radio.port()));
+        assert_eq!(got, [&[0u8; 4][..], &[0], &[0, 0]].concat());
+        assert!(t.elapsed() >= stall, "{:?}", t.elapsed());
     }
 
     #[test]

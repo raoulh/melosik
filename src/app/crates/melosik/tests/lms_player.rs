@@ -496,22 +496,60 @@ async fn lms_probes_a_radio_url_and_melosik_then_streams_it_itself() {
 const SINE_MP3: &[u8] = include_bytes!("../../melosik-player/tests/fixtures/sine.mp3");
 const SINE_LOOP: usize = 11 * 1152;
 const RADIO_TITLE: &str = "Bench artist - Bench song";
+/// From block 36 on, about 9 s after the burst: past the 128 KiB LMS reads when it probes an
+/// MP3 URL, so only the player can have passed it on.
+const RADIO_NEXT_TITLE: &str = "Bench artist - Next song";
+const RADIO_METAINT: usize = 8192;
 /// 20 s of the 24 000 bytes a second the player drains.
 const RADIO_CUT: u64 = 20 * 24_000;
+/// A little faster than the player drains, so that its buffer fills and TCP holds the radio
+/// back, as a real one sending its burst then the bitrate.
+const RADIO_RATE: u32 = 26_000;
+const RADIO_BURST: usize = 64 * 1024;
 const RADIO_TIMEOUT: Duration = Duration::from_secs(90);
+/// Twice the player's silence limit and LMS's rebuffering limit, so that either is told apart
+/// from the radio closing.
+const RADIO_STALL: Duration = Duration::from_secs(60);
+
+fn radio_program() -> Program {
+    // Every other block, as LMS did not show the reference's title when it came only in the
+    // first block; the list runs past the cut, so that the first title does not come back.
+    let titles = (0..96)
+        .map(|i| match (i % 2, i < 36) {
+            (1, _) => None,
+            (_, true) => Some(RADIO_TITLE.to_owned()),
+            (_, false) => Some(RADIO_NEXT_TITLE.to_owned()),
+        })
+        .collect();
+    Program {
+        metaint: RADIO_METAINT,
+        audio: SINE_MP3[626..].to_vec(),
+        titles,
+        rate: Some(RADIO_RATE),
+        burst: RADIO_BURST,
+        cut_after: Some(RADIO_CUT),
+        stall: None,
+    }
+}
 
 fn radio() -> FakeRadio {
+    FakeRadio::serve(radio_program()).unwrap()
+}
+
+/// The radio goes silent at the cut with its connection open, then closes it `RADIO_STALL`
+/// later.
+fn stalled_radio() -> FakeRadio {
     FakeRadio::serve(Program {
-        metaint: 8192,
-        audio: SINE_MP3[626..].to_vec(),
-        titles: vec![Some(RADIO_TITLE.into()), None],
-        // A little faster than the player drains, so that its buffer fills and TCP holds the
-        // radio back, as a real one sending its burst then the bitrate.
-        rate: Some(26_000),
-        burst: 64 * 1024,
-        cut_after: Some(RADIO_CUT),
+        stall: Some(RADIO_STALL),
+        ..radio_program()
     })
     .unwrap()
+}
+
+/// When the radio sends its last byte, counted from its first GET.
+fn radio_cut_at() -> Duration {
+    let paced = RADIO_CUT - RADIO_BURST as u64;
+    Duration::from_secs_f64(paced as f64 / f64::from(RADIO_RATE))
 }
 
 /// The radio's URL as LMS and the players see it, and the addresses of this container.
@@ -603,6 +641,14 @@ async fn the_reference_sends_the_radio_titles_and_streams_again_after_a_cut() {
     })
     .await;
     record(&format!("reference: title shown after {:?}", t.elapsed()));
+    poll_until("next stream title in LMS", RADIO_TIMEOUT, || {
+        status_shows(&c, RADIO_NEXT_TITLE)
+    })
+    .await;
+    record(&format!(
+        "reference: next title shown after {:?}",
+        t.elapsed()
+    ));
     poll_until("second GET from the reference", RADIO_TIMEOUT, || async {
         gets() >= 2
     })
@@ -636,6 +682,14 @@ async fn melosik_plays_a_radio_without_its_metadata_and_streams_again_after_a_cu
     })
     .await;
     record(&format!("melosik: title shown after {:?}", t.elapsed()));
+    poll_until("next stream title in LMS", RADIO_TIMEOUT, || {
+        status_shows(&c, RADIO_NEXT_TITLE)
+    })
+    .await;
+    record(&format!(
+        "melosik: next title shown after {:?}",
+        t.elapsed()
+    ));
 
     // The first loop primes the decoder; from the second on, the sound repeats exactly, and a
     // metadata byte reaching the decoder would break that.
@@ -661,6 +715,73 @@ async fn melosik_plays_a_radio_without_its_metadata_and_streams_again_after_a_cu
         radio.peers()
     ));
     until(&c, "play after the cut", EVENT_TIMEOUT, playing).await;
+    assert!(grows(&player).await, "{:?} does not grow", player.out());
+    request(&c, &["stop"]).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_reference_waits_for_a_stalled_radio_to_close() {
+    let bench = bench();
+    let reference = ReferencePlayer::start(&bench, reference_mac(11), PLAYER_TIMEOUT).unwrap();
+    let c = client(&bench, reference.mac());
+    seen(&c).await;
+    let radio = stalled_radio();
+    let (url, _) = radio_url(&radio);
+    let lms = lms_addresses(&bench);
+    let gets = || radio.peers().iter().filter(|p| !lms.contains(p)).count();
+    let t = Instant::now();
+    request(&c, &["playlist", "play", &url]).await;
+    poll_until(
+        "second GET from the reference",
+        RADIO_TIMEOUT + RADIO_STALL,
+        || async { gets() >= 2 },
+    )
+    .await;
+    record(&format!(
+        "reference, stalled radio: GET again {:?} after the play, radio silent from about \
+         {:?} and closed at about {:?}",
+        t.elapsed(),
+        radio_cut_at(),
+        radio_cut_at() + RADIO_STALL
+    ));
+    let np = until(&c, "play after the stall", EVENT_TIMEOUT, playing).await;
+    record(&format!("reference, stalled radio: after the stall {np:?}"));
+    request(&c, &["stop"]).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn melosik_gives_up_a_silent_radio_and_lms_streams_it_again() {
+    let bench = bench();
+    let player = Player::start(&bench, 10);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    full_volume(&c).await;
+    let radio = stalled_radio();
+    let (url, mine) = radio_url(&radio);
+    let gets = || radio.peers().iter().filter(|p| mine.contains(p)).count();
+    let t = Instant::now();
+    request(&c, &["playlist", "play", &url]).await;
+    poll_until(
+        "second GET from melosik",
+        RADIO_TIMEOUT + RADIO_STALL,
+        || async { gets() >= 2 },
+    )
+    .await;
+    let again = t.elapsed();
+    record(&format!(
+        "melosik, stalled radio: GET again {again:?} after the play, radio silent from about \
+         {:?} and closed at about {:?}",
+        radio_cut_at(),
+        radio_cut_at() + RADIO_STALL
+    ));
+    assert!(
+        again < radio_cut_at() + RADIO_STALL,
+        "{again:?}: melosik waited for the radio to close"
+    );
+    let np = until(&c, "play after the stall", EVENT_TIMEOUT, playing).await;
+    record(&format!("melosik, stalled radio: after the stall {np:?}"));
     assert!(grows(&player).await, "{:?} does not grow", player.out());
     request(&c, &["stop"]).await;
 }

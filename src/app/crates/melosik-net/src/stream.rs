@@ -8,9 +8,11 @@
 //! One difference: sending the request and reading the headers must end within
 //! `HEADER_TIMEOUT`, or the stream ends with `Dsco::Timeout`. squeezelite waits for ever, and
 //! a server that accepts but never answers leaves LMS and the alarm without any signal. In the
-//! same way, a direct stream waits at most `CONT_TIMEOUT` for `cont`, and a body read that
-//! gets no byte for `BODY_SILENCE` ends the stream with `Dsco::Timeout`, which LMS retries like
-//! a cut radio. A full ring is not read, so a pause may still leave the body idle for hours.
+//! same way, a direct stream waits at most `CONT_TIMEOUT` for `cont`. A body read that gets no
+//! byte for `BODY_SILENCE` ends the stream as if the server had closed it: by then the player
+//! has run dry and LMS is rebuffering, where only a normal close leads it to stream the radio
+//! again; an error reason makes it stop. A full ring is not read, so a pause may still leave
+//! the body idle for hours.
 //!
 //! Shoutcast metadata is taken out of the body before the ring (see `icy`). The interval
 //! comes from the response headers; failing that, a direct stream waits for the one of
@@ -187,7 +189,7 @@ async fn read_body(
         let want = room.min(buf.len());
         let Ok(read) = time::timeout(BODY_SILENCE, sock.read(&mut buf[..want])).await else {
             tracing::warn!("stream silent, given up");
-            return Dsco::Timeout;
+            return Dsco::Ok;
         };
         match read {
             Ok(0) => return Dsco::Ok,

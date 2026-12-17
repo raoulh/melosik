@@ -54,6 +54,9 @@ playing a stream that had not run dry at that moment. Pitfalls:
 - the player state is sampled once a second, so a stream shorter than that may be missed;
 - the server also sends a stop after the last track: it is not an answer, because the player
   has already drained its queue when it arrives;
+- a stop that arrives while the output drains before a format change (at most the device
+  buffer plus 100 ms, [audio.md](audio.md#track-boundaries-and-replay-gain)) is not counted
+  as an answer either, since the queue is empty then: the local sound may still ring;
 - a radio already playing before that window is not the server's alarm: when it stops, the
   local sound starts after the delay. One started inside the window and stopped from the
   server during the ring ends it, like the server alarm;

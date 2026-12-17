@@ -7,10 +7,19 @@
       "file": "src/app/crates/melosik-player/src/engine.rs",
       "old": "                self.drain_until = None;\n                self.played = true;",
       "new": "                self.played = true;",
-      "why": "A drain cut short by a replacing track or the alarm sound leaves an expired deadline: the next format change reopens at once and cuts the end of the track.",
+      "why": "A drain cut short by a replacing track leaves an expired deadline: the next format change reopens at once and cuts the end of the track.",
       "expect": [
-        "a_drain_cut_by_a_replacing_stream_leaves_no_deadline_to_the_next_one",
-        "a_drain_cut_by_the_alarm_sound_leaves_no_deadline_to_the_next_one"
+        "a_drain_cut_by_a_replacing_stream_leaves_no_deadline_to_the_next_one"
+      ]
+    },
+    {
+      "id": "alarm-keeps-the-drain-deadline",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "            self.drain_until = None;\n            return true;",
+      "new": "            return true;",
+      "why": "An alarm sound in the target format, followed by no stream write, leaves the cut drain's deadline: the next format change reopens at once and cuts the end of the track.",
+      "expect": [
+        "a_drain_cut_by_an_alarm_sound_in_the_target_format_leaves_no_deadline"
       ]
     },
     {

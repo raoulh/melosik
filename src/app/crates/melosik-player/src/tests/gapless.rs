@@ -164,27 +164,44 @@ fn an_output_whose_delay_never_falls_is_reopened_after_its_length() {
     assert_eq!(r.out.samples().len(), 2000 + 2000);
 }
 
-/// Starts a drain towards mono and lets its deadline expire after `between`, then checks that
-/// the next format change, to `next`, waits for the output again.
-fn a_later_drain_waits_again(between: impl FnOnce(&mut Rig), next: StreamFormat) {
+const CUT_DRAIN_MS: u32 = 1000;
+
+fn alarm_sound(rate: u32) -> PlayerCommand {
+    PlayerCommand::PlayLocal(LocalSound {
+        rate,
+        channels: 1,
+        samples: vec![1 << 20; 1000].into(),
+        gain: Gain::UNITY,
+        ramp: Duration::ZERO,
+    })
+}
+
+/// Starts a drain towards a mono track holding `heard`, lets `between` cut it and its deadline
+/// pass, then checks that the next format change, to `next`, waits for the output again.
+/// Margins hold under a loaded host: a few steps stay far below the cut drain's second, and
+/// the later drain is given an hour of output delay.
+fn a_later_drain_waits_again(heard: &[u8], between: impl FnOnce(&mut Rig), next: StreamFormat) {
     let cfg = EngineConfig {
-        drain_ms: 100,
+        drain_ms: CUT_DRAIN_MS,
         ..EngineConfig::default()
     };
     let mut r = rig(cfg, MemoryOutput::new());
     r.out.with(|o| o.delay = 1);
     r.stream(start(raw_le(), false), &RAW[..4000], false);
     r.until(&PlayerEvent::DecodeComplete);
-    r.stream(start(mono(), true), &RAW[..4000], false);
+    r.stream(start(mono(), true), heard, false);
     r.cmd(PlayerCommand::Unpause { at: None });
     for _ in 0..20 {
         r.engine.step();
     }
     assert_eq!(r.out.with(|o| o.closes), 0);
     between(&mut r);
-    std::thread::sleep(Duration::from_millis(150));
-    r.until(&PlayerEvent::PlaybackEnded);
+    std::thread::sleep(Duration::from_millis(u64::from(CUT_DRAIN_MS) + 100));
+    if !heard.is_empty() {
+        r.until(&PlayerEvent::PlaybackEnded);
+    }
     let opens = r.out.with(|o| o.opens);
+    r.out.with(|o| o.delay = 3600 * 44_100);
     r.stream(start(next, true), &RAW[..4000], false);
     let mut ev = Vec::new();
     for _ in 0..50 {
@@ -200,14 +217,9 @@ fn a_later_drain_waits_again(between: impl FnOnce(&mut Rig), next: StreamFormat)
 #[test]
 fn a_drain_cut_by_the_alarm_sound_leaves_no_deadline_to_the_next_one() {
     a_later_drain_waits_again(
+        &RAW[..4000],
         |r| {
-            r.cmd(PlayerCommand::PlayLocal(LocalSound {
-                rate: 22_050,
-                channels: 1,
-                samples: vec![1 << 20; 1000].into(),
-                gain: Gain::UNITY,
-                ramp: Duration::ZERO,
-            }));
+            r.cmd(alarm_sound(22_050));
             for _ in 0..3 {
                 r.engine.step();
             }
@@ -217,9 +229,30 @@ fn a_drain_cut_by_the_alarm_sound_leaves_no_deadline_to_the_next_one() {
     );
 }
 
+// The output stays open in the format of the sound for the empty track: no stream write
+// follows the alarm.
+#[test]
+fn a_drain_cut_by_an_alarm_sound_in_the_target_format_leaves_no_deadline() {
+    a_later_drain_waits_again(
+        &[],
+        |r| {
+            r.cmd(alarm_sound(44_100));
+            for _ in 0..3 {
+                r.engine.step();
+            }
+            r.cmd(PlayerCommand::StopLocal);
+            for _ in 0..3 {
+                r.engine.step();
+            }
+        },
+        raw_le(),
+    );
+}
+
 #[test]
 fn a_drain_cut_by_a_replacing_stream_leaves_no_deadline_to_the_next_one() {
     a_later_drain_waits_again(
+        &RAW[..4000],
         |r| {
             r.stream(start(raw_le(), true), &RAW[..4000], false);
         },

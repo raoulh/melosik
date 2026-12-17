@@ -31,6 +31,8 @@ State as of 2026-12-17.
   The local alarm is merged (SQ-8): it keeps a copy of the LMS alarms, arms the RTC wake,
   and plays a local sound when the server stream does not answer, without network or LMS:
   [software/alarm.md](software/alarm.md).
+  Gapless playback and per-track replay gain are merged (SQ-31), measured against the
+  reference squeezelite: [software/audio.md](software/audio.md).
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
@@ -45,18 +47,22 @@ State as of 2026-12-17.
 - SQ-8: local alarm merged; on-board protocol in `scratch/SQ-8/notes.md` (21 cases), once
   the board image (SQ-4), the amp (SQ-5) and the controls (SQ-17) exist. Merged before the
   test with the human's approval.
+- SQ-31: gapless and replay gain merged; on-board protocol in `scratch/SQ-31/notes.md`
+  (13 steps), once the board image (SQ-4) and the amp (SQ-5) exist. Merged before the test
+  with the human's approval.
 - SQ-3: Slint benchmark merged; board protocol in [software/ui.md](software/ui.md),
   "Measurements" (fps, CPU and memory, with and without FLAC load). Its results decide the
   SoC (RV1106 or RK3566) and the font strategy before SQ-7.
 
 ## In progress
-- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37. SQ-30 is merged: the bench
-  captures the reference squeezelite at a forced rate, finds the PCM offset between two
-  captures, and serves a fake radio (LMS probes the URL, then Melosik streams it itself).
-  SQ-31 is next; the order is on the board.
+- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37. SQ-30 and SQ-31 are merged: the
+  bench captures the reference squeezelite at a forced rate, finds the PCM offset between two
+  captures, and serves a fake radio (LMS probes the URL, then Melosik streams it itself);
+  tracks play without a gap and with their replay gain. SQ-34 is next; the order is on the
+  board.
 
 ## Next launchable tasks
-- Code: SQ-31, SQ-4 and SQ-23.
+- Code: SQ-34, SQ-4 and SQ-23.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

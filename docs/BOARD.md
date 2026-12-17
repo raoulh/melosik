@@ -8,8 +8,8 @@ task file goes to `archive/tasks/`.
 | [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | merged (`c3c47d4`) | — | implementer | reviewer | ⏸ | human: on-board protocol in `scratch/SQ-2/notes.md` |
 | [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | merged (`7194f57`) | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-29/notes.md` (55 steps, includes those of SQ-27 and SQ-28), after SQ-4 and SQ-5 |
 | [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | merged (`cc62fda`) | SQ-6, SQ-22, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-8/notes.md` (21 cases), after SQ-4, SQ-5 and SQ-17 |
-| [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | sq-31-gapless-rg | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-34](tasks/SQ-34.md) | Player: ICY metadata and endless streams | sq-34-icy-radio | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-31 |
+| [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | merged (`023b8a4`) | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-31/notes.md` (13 steps), after SQ-4 and SQ-5 |
+| [SQ-34](tasks/SQ-34.md) | Player: ICY metadata and endless streams | sq-34-icy-radio | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | sq-35-codecs | SQ-34 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-34 |
 | [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | sq-32-transitions | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-35 (same files) |
 | [SQ-33](tasks/SQ-33.md) | Player: resampling, `-u`/`-R`, `-C`, option audit | sq-33-resampling | SQ-32 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-32 |
@@ -47,9 +47,10 @@ its on-board protocol also waits for the controls (SQ-17).
 
 Parity with squeezelite (SQ-30 to SQ-37) is split by feature, but most tasks edit
 `engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, radio
-first, in this order: SQ-31, SQ-34, SQ-35, SQ-32, SQ-33, SQ-36, SQ-37. SQ-30 (merged) gave
+first, in this order: SQ-34, SQ-35, SQ-32, SQ-33, SQ-36, SQ-37. SQ-30 (merged) gave
 them the bench tools: reference capture at a forced rate, exact PCM offset search, fake
-radio.
+radio. SQ-31 (merged) added the per-track replay gain and the output drain before a format
+change; gapless play of one format already matched the reference.
 
 ## Noted follow-ups
 
@@ -68,7 +69,8 @@ radio.
   stay missed (24 on SQ-22, 31 on SQ-20): set `test_workspace` or the features in
   `src/app/.cargo/mutants.toml`. The same setting would let the `Box<dyn AudioOutput>`
   forwarders of `melosik-hal`, tested from `melosik-player`, count as caught (9 on SQ-20).
-  SQ-28 adds 3 such misses on the `MemoryOutput` partial-frame check.
+  SQ-28 adds 3 such misses on the `MemoryOutput` partial-frame check, SQ-31 two on
+  `MemoryOutput::delay_frames`.
 - `melosik-player` tests with wall-clock bounds (`the_reopen_wait_doubles_after_each_failure`,
   `a_stalled_header_never_holds_the_queued_audio`) can fail under load: move them to step or
   event counts if they flake.
@@ -120,6 +122,16 @@ radio.
     (`melosik/src/alarm.rs`).
 - The `lms_ctl` cache lifetime tests failed once while another task's `lms_bench` ran: they
   depend on timing under load.
+- Player, left out of SQ-31:
+  - a `Stream` that replaces a track still decoding truncates it and leaves a boundary for a
+    track never played; not reached with LMS, which sends the next `strm s` after STMd;
+  - `cargo-mutants` misses the deadline arithmetic of `Engine::drained` (`delay * 1000`, the
+    `<` boundary);
+  - the replay-gain CPU cost and the drain on the board's `default` PCM (dmix or not) are
+    measured by the on-board protocol only.
+- `bin/test <wt> rust_test` has no test filter and stops at the first failing crate: proving
+  a mutant by hand can be masked by an earlier crate's failure. A filter or
+  `--no-fail-fast` option would make hand checks of mutants reliable.
 - Player binary, left out of SQ-29:
   - `audio.close_idle_s` and `-C` are not applied yet (SQ-33), `system.healthy_command` is
     not run yet (SQ-9);

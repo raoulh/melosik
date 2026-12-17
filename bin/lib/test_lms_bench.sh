@@ -35,7 +35,7 @@ case $1 in
         fi
         players=$(sed 's/.*/{"playerid":"&","connected":1}/' "$FAKE_DIR/players" 2>/dev/null |
             paste -s -d ,)
-        printf '{"result":{"info total songs":4,"rescan":0,"players_loop":[%s]}}' "$players"
+        printf '{"result":{"info total songs":7,"rescan":0,"players_loop":[%s]}}' "$players"
         ;;
     ps) cat "$FAKE_DIR/ps" 2>/dev/null ;;
     rm) rm -f "$FAKE_DIR/ps" ;;

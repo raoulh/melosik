@@ -71,6 +71,25 @@ impl Player {
         self.dir.path().join("out.raw")
     }
 
+    /// Same place as the reference capture: `<cargo target>/bench-captures/<mac>/`, mounted
+    /// from the host.
+    fn keep_capture(&self) {
+        // <target>/<profile>/deps/<test binary>
+        let Some(target) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.ancestors().nth(3).map(PathBuf::from))
+        else {
+            return;
+        };
+        let dir = target
+            .join("bench-captures")
+            .join(self.mac.to_string().replace(':', ""));
+        let dest = dir.join("melosik.pcm");
+        if std::fs::create_dir_all(&dir).is_ok() && std::fs::copy(self.out(), &dest).is_ok() {
+            eprintln!("melosik capture kept: {}", dest.display());
+        }
+    }
+
     fn log(&self) -> String {
         std::fs::read_to_string(self.dir.path().join("melosik.log")).unwrap_or_default()
     }
@@ -85,6 +104,7 @@ impl Drop for Player {
         let _ = self.child.kill();
         let _ = self.child.wait();
         if std::thread::panicking() {
+            self.keep_capture();
             eprintln!("--- melosik log ---\n{}", self.log());
         }
     }
@@ -473,4 +493,168 @@ async fn lms_probes_a_radio_url_and_melosik_then_streams_it_itself() {
         peers.iter().any(|p| !mine.contains(p)),
         "LMS never asked the radio itself: {peers:?}"
     );
+}
+
+const SIGNAL_1: &str = "/music/signals/01.flac";
+const SIGNAL_2: &str = "/music/signals/02.flac";
+const BOOSTED: &str = "/music/signals/03.flac";
+/// Frames of the first half of the cut tone, and of the whole tone.
+const CUT_AT: usize = 132_301;
+const TONE_FRAMES: usize = 264_600;
+const BOOSTED_FRAMES: usize = 132_300;
+const TONE_HZ: f64 = 440.0;
+/// One period of the 440 Hz tone, rounded up.
+const TONE_PERIOD: usize = 101;
+/// Above the codec noise, far below the tone's first sample after its start.
+const QUIET: i32 = 1 << 20;
+/// The +6.00 dB track gain as LMS sends it, 16.16 fixed point (`dBToFixed`).
+const BOOST: f64 = 130_766.0 / 65_536.0;
+
+/// The tone from its first frame (a sine starting at phase 0, so its first sample is 0) to the
+/// end of the capture.
+fn tone(cap: &Capture) -> Vec<i32> {
+    let mono = cap.mono();
+    match pcm::onset(&mono, QUIET) {
+        Some(at) => mono[at.saturating_sub(1)..].to_vec(),
+        None => Vec::new(),
+    }
+}
+
+/// Frames from the start of the tone to its last loud frame.
+fn tone_len(mono: &[i32]) -> usize {
+    mono.iter()
+        .rposition(|s| s.saturating_abs() >= QUIET)
+        .map_or(0, |i| i + 1)
+}
+
+async fn tone_captured(what: &str, frames: usize, cap: impl Fn() -> Option<Capture>) -> Vec<i32> {
+    let deadline = Instant::now() + CAPTURE_TIMEOUT;
+    loop {
+        let mono = cap().map(|c| tone(&c)).unwrap_or_default();
+        if tone_len(&mono) + 2 * TONE_PERIOD >= frames {
+            return mono;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what}: {} of {frames} tone frames",
+            tone_len(&mono)
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+fn peak(s: &[i32]) -> f64 {
+    s.iter()
+        .map(|v| f64::from(v.saturating_abs()))
+        .fold(0.0, f64::max)
+}
+
+fn level(s: &[i32]) -> f64 {
+    (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / s.len() as f64).sqrt()
+}
+
+/// The cut tone plays as the whole one: same length, no silent run, and no step between two
+/// frames larger than the sine's own steepest step.
+fn assert_seamless(what: &str, mono: &[i32]) {
+    let len = tone_len(mono);
+    let around = &mono[CUT_AT - 4410..CUT_AT + 4410];
+    let steepest = peak(around) * 2.0 * (std::f64::consts::PI * TONE_HZ / f64::from(RATE)).sin();
+    let step = around
+        .windows(2)
+        .map(|w| (f64::from(w[1]) - f64::from(w[0])).abs())
+        .fold(0.0, f64::max);
+    let cap = Capture {
+        rate: RATE,
+        channels: 1,
+        samples: mono[..len].to_vec(),
+    };
+    let silent = pcm::zero_runs(&cap, 2);
+    eprintln!(
+        "{what}: tone {len} frames (file {TONE_FRAMES}), largest step {step:.0} at the cut \
+         (sine {steepest:.0}), silent runs {silent:?}"
+    );
+    assert!(
+        silent.is_empty(),
+        "{what}: silence inside the tone: {silent:?}"
+    );
+    assert!(
+        len.abs_diff(TONE_FRAMES) <= 2,
+        "{what}: {len} tone frames, the files hold {TONE_FRAMES}"
+    );
+    // 2^16: one step of a 16-bit capture.
+    assert!(
+        step <= steepest * 1.02 + 65_536.0,
+        "{what}: a jump of {step:.0} at the cut, the sine moves by {steepest:.0} at most"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn two_tracks_of_one_format_play_without_a_gap_like_the_reference() {
+    let bench = bench();
+    let own = Player::start(&bench, 7);
+    let reference = ReferencePlayer::start(&bench, reference_mac(8), PLAYER_TIMEOUT).unwrap();
+    let c_own = client(&bench, own.mac);
+    let c_ref = client(&bench, reference.mac());
+    for c in [&c_own, &c_ref] {
+        seen(c).await;
+        full_volume(c).await;
+        request(c, &["playlist", "play", SIGNAL_1]).await;
+        request(c, &["playlist", "add", SIGNAL_2]).await;
+    }
+    let a = tone_captured("melosik", TONE_FRAMES, || Some(own_capture(&own))).await;
+    let b = tone_captured("reference", TONE_FRAMES, || reference.read_capture().ok()).await;
+    assert_seamless("reference", &b);
+    assert_seamless("melosik", &a);
+    assert_eq!(tone_len(&a), tone_len(&b), "melosik and reference lengths");
+}
+
+/// The gained track measured against the next one, the same tone without gain.
+fn assert_track_gain(what: &str, mono: &[i32]) {
+    let at = BOOSTED_FRAMES;
+    let gained = level(&mono[TONE_PERIOD..at - 3]);
+    let plain = level(&mono[at + 3..at + 3 + RATE as usize]);
+    let db = 20.0 * (gained / plain).log10();
+    let want = 20.0 * BOOST.log10();
+    let unity = peak(&mono[at + 1000..at + 5000]);
+    let last = peak(&mono[at - 3 - TONE_PERIOD..at - 3]);
+    let first = peak(&mono[at + 3..at + 3 + TONE_PERIOD]);
+    eprintln!(
+        "{what}: gain {db:.3} dB (LMS {want:.3} dB); peaks: last period {last:.0}, first \
+         period after {first:.0}, unity {unity:.0}"
+    );
+    assert!(
+        (db - want).abs() <= 0.1,
+        "{what}: {db:.3} dB, want {want:.3}"
+    );
+    assert!(
+        last >= unity * BOOST * 0.99,
+        "{what}: gain gone before the boundary"
+    );
+    assert!(
+        first <= unity * 1.01,
+        "{what}: gain still applied after the boundary"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_track_gain_covers_its_track_only_like_the_reference() {
+    let bench = bench();
+    let own = Player::start(&bench, 8);
+    let reference = ReferencePlayer::start(&bench, reference_mac(9), PLAYER_TIMEOUT).unwrap();
+    let c_own = client(&bench, own.mac);
+    let c_ref = client(&bench, reference.mac());
+    for c in [&c_own, &c_ref] {
+        seen(c).await;
+        full_volume(c).await;
+        request(c, &["playerpref", "replayGainMode", "1"]).await;
+        request(c, &["playlist", "play", BOOSTED]).await;
+        request(c, &["playlist", "add", SIGNAL_2]).await;
+    }
+    let frames = BOOSTED_FRAMES + TONE_FRAMES - CUT_AT;
+    let a = tone_captured("melosik", frames, || Some(own_capture(&own))).await;
+    let b = tone_captured("reference", frames, || reference.read_capture().ok()).await;
+    assert_track_gain("reference", &b);
+    assert_track_gain("melosik", &a);
 }

@@ -237,7 +237,10 @@ impl<C: Monotonic> AudioOutput for FileOutput<C> {
         let frames = whole_frames(samples, usize::from(o.got.channels))?;
         self.buf.resize(samples.len() * self.format.bytes(), 0);
         let len = self.format.pack(samples, &mut self.buf);
-        if let Err(e) = o.out.write_all(self.buf.get(..len).unwrap_or_default()) {
+        // Flushed at each write: tests read the file while it is open, and the end of a track
+        // would otherwise stay in the buffer until the next track or the close.
+        let data = self.buf.get(..len).unwrap_or_default();
+        if let Err(e) = o.out.write_all(data).and_then(|()| o.out.flush()) {
             return Err(AudioError::Device(format!("{}: {e}", self.path.display())));
         }
         o.data_bytes += (samples.len() * self.format.bytes()) as u64;
@@ -439,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn raw_files_hold_the_packed_samples_and_are_rewritten_at_each_open() {
+    fn raw_files_hold_the_packed_samples_at_each_write_and_are_rewritten_at_each_open() {
         let path = tmp("raw.pcm");
         let clock = FakeClock::default();
         let mut out =
@@ -451,6 +454,11 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), [0x34, 0x12, 0x00, 0xf0]);
         out.open(FMT).unwrap();
         out.write(&[0; 4]).unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap().len(),
+            8,
+            "visible before the close"
+        );
         assert_eq!(out.delay_frames().unwrap(), 2);
         assert_eq!(out.set_hw_volume(Gain::UNITY), Ok(false));
         assert_eq!(out.take_xruns(), 0);

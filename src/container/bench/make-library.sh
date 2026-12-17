@@ -27,3 +27,20 @@ sox -n -r 44100 -c 2 -b 16 "$wav" synth 0.003 sine 2000 pad 0 0.497 repeat 59 vo
 flac -s -f --best --no-utf8-convert -o "$out/album/04.flac" \
     -T "TITLE=Clicks" -T "ARTIST=$artist" -T "ALBUM=$album" -T "TRACKNUMBER=4" "$wav"
 rm -f "$wav"
+# A second album for the track boundary: one 440 Hz tone cut in two files at a frame that is
+# not on a period, so a lost or added frame breaks the waveform, then the same tone with a
+# +6 dB track gain. TRACK_PEAK keeps LMS's clipping guard from lowering the gain.
+signals="Bench signals"
+mkdir -p "$out/signals"
+whole=$out/signals/whole.wav
+sox -n -r 44100 -c 2 -b 16 "$whole" synth 6 sine 440 vol 0.2
+sox "$whole" "$out/signals/1.wav" trim 0 132301s
+sox "$whole" "$out/signals/2.wav" trim 132301s
+sox -n -r 44100 -c 2 -b 16 "$out/signals/3.wav" synth 3 sine 440 vol 0.2
+for n in 1 2 3; do
+    set -- -T "TITLE=Signal $n" -T "ARTIST=$artist" -T "ALBUM=$signals" -T "TRACKNUMBER=$n"
+    [ $n -ne 3 ] || set -- "$@" -T "REPLAYGAIN_TRACK_GAIN=+6.00 dB" -T "REPLAYGAIN_TRACK_PEAK=0.200000"
+    flac -s -f --best --no-utf8-convert -o "$out/signals/0$n.flac" "$@" "$out/signals/$n.wav"
+    rm -f "$out/signals/$n.wav"
+done
+rm -f "$whole"

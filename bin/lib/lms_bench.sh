@@ -32,7 +32,7 @@ LMS_IMAGE=lmscommunity/lyrionmusicserver:9.1.2@sha256:260891cfdd507d67eff7da38bb
 TTL=${SQ_BENCH_TTL:-3600}
 REQ_TIMEOUT=${SQ_BENCH_REQ_TIMEOUT:-120}
 READY_TIMEOUT=${SQ_BENCH_READY_TIMEOUT:-90}
-SONGS=4
+SONGS=7
 ACTION=
 MAC_RE='^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'
 # Options of the reference squeezelite after the MAC, in this order: output sample width and
@@ -112,7 +112,8 @@ wait_ready() {
         fi
         sleep 0.5
     done
-    echo "LMS not ready after ${READY_TIMEOUT}s (logs: $BENCH/config/logs)" >&2
+    echo "LMS not ready after ${READY_TIMEOUT}s, songs/rescan: ${st[*]:0:2}, want $SONGS/0" \
+        "(logs: $BENCH/config/logs)" >&2
     return 1
 }
 

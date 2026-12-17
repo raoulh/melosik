@@ -8,5 +8,5 @@ pub mod squeezelite;
 pub use clock::FakeClock;
 pub use lms::{BenchError, LmsBench};
 pub use melosik_hal::fake;
-pub use radio::FakeRadio;
+pub use radio::{FakeRadio, Program};
 pub use squeezelite::ReferencePlayer;

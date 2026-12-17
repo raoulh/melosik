@@ -5,6 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs::File;
+use std::io::Write;
+use std::net::{IpAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -14,7 +16,7 @@ use melosik_lms::Client;
 use melosik_net::HyperTransport;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
-use melosik_testkit::{FakeRadio, LmsBench, ReferencePlayer};
+use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
 use serde_json::Value;
 use tempfile::TempDir;
 use tokio::time::Instant;
@@ -468,13 +470,7 @@ async fn lms_probes_a_radio_url_and_melosik_then_streams_it_itself() {
     let c = client(&bench, player.mac);
     seen(&c).await;
     let radio = FakeRadio::start(8192).unwrap();
-    // Docker's embedded DNS resolves a container by its id, which is its hostname.
-    let me = std::fs::read_to_string("/etc/hostname").unwrap();
-    let url = format!("http://{}:{}/stream", me.trim(), radio.port());
-    let mine: Vec<_> = std::net::ToSocketAddrs::to_socket_addrs(&(me.trim(), radio.port()))
-        .unwrap()
-        .map(|a| a.ip())
-        .collect();
+    let (url, mine) = radio_url(&radio);
     request(&c, &["playlist", "play", &url]).await;
     // Melosik announces itself as squeezelite, so LMS hands it the URL (direct streaming): the
     // audio GET comes from this container, after a request from LMS.
@@ -493,6 +489,177 @@ async fn lms_probes_a_radio_url_and_melosik_then_streams_it_itself() {
         peers.iter().any(|p| !mine.contains(p)),
         "LMS never asked the radio itself: {peers:?}"
     );
+}
+
+/// `sine.mp3` after its Info frame: 11 whole frames of 1152 samples at 192 kbit/s, looped by
+/// the radio.
+const SINE_MP3: &[u8] = include_bytes!("../../melosik-player/tests/fixtures/sine.mp3");
+const SINE_LOOP: usize = 11 * 1152;
+const RADIO_TITLE: &str = "Bench artist - Bench song";
+/// 20 s of the 24 000 bytes a second the player drains.
+const RADIO_CUT: u64 = 20 * 24_000;
+const RADIO_TIMEOUT: Duration = Duration::from_secs(90);
+
+fn radio() -> FakeRadio {
+    FakeRadio::serve(Program {
+        metaint: 8192,
+        audio: SINE_MP3[626..].to_vec(),
+        titles: vec![Some(RADIO_TITLE.into()), None],
+        // A little faster than the player drains, so that its buffer fills and TCP holds the
+        // radio back, as a real one sending its burst then the bitrate.
+        rate: Some(26_000),
+        burst: 64 * 1024,
+        cut_after: Some(RADIO_CUT),
+    })
+    .unwrap()
+}
+
+/// The radio's URL as LMS and the players see it, and the addresses of this container.
+fn radio_url(radio: &FakeRadio) -> (String, Vec<IpAddr>) {
+    // Docker's embedded DNS resolves a container by its id, which is its hostname.
+    let me = std::fs::read_to_string("/etc/hostname").unwrap();
+    let url = format!("http://{}:{}/stream", me.trim(), radio.port());
+    let mine = (me.trim(), radio.port())
+        .to_socket_addrs()
+        .unwrap()
+        .map(|a| a.ip())
+        .collect();
+    (url, mine)
+}
+
+fn lms_addresses(bench: &LmsBench) -> Vec<IpAddr> {
+    (bench.host(), bench.http_port())
+        .to_socket_addrs()
+        .unwrap()
+        .map(|a| a.ip())
+        .collect()
+}
+
+async fn status_shows(c: &Client<HyperTransport>, text: &str) -> bool {
+    let args = ["status", "-", "1", "tags:aAlKcdj"]
+        .map(String::from)
+        .to_vec();
+    c.player_request(args)
+        .await
+        .is_ok_and(|r| r.to_string().contains(text))
+}
+
+async fn poll_until<F: Future<Output = bool>>(
+    what: &str,
+    timeout: Duration,
+    mut done: impl FnMut() -> F,
+) {
+    let deadline = Instant::now() + timeout;
+    while !done().await {
+        assert!(Instant::now() < deadline, "no {what} after {timeout:?}");
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// Keeps a bench measurement next to the captures, in `<cargo target>/bench-captures/`.
+fn record(line: &str) {
+    eprintln!("{line}");
+    let Some(target) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.ancestors().nth(3).map(PathBuf::from))
+    else {
+        return;
+    };
+    let dir = target.join("bench-captures");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("radio.txt"))
+    {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+/// The capture from its first audible frame.
+fn sound(cap: &Capture) -> Vec<i32> {
+    let mono = cap.mono();
+    match mono.iter().position(|s| s.saturating_abs() >= QUIET) {
+        Some(at) => mono[at..].to_vec(),
+        None => Vec::new(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_reference_sends_the_radio_titles_and_streams_again_after_a_cut() {
+    let bench = bench();
+    let reference = ReferencePlayer::start(&bench, reference_mac(8), PLAYER_TIMEOUT).unwrap();
+    let c = client(&bench, reference.mac());
+    seen(&c).await;
+    let radio = radio();
+    let (url, _) = radio_url(&radio);
+    let lms = lms_addresses(&bench);
+    let gets = || radio.peers().iter().filter(|p| !lms.contains(p)).count();
+    let t = Instant::now();
+    request(&c, &["playlist", "play", &url]).await;
+    poll_until("stream title in LMS", RADIO_TIMEOUT, || {
+        status_shows(&c, RADIO_TITLE)
+    })
+    .await;
+    record(&format!("reference: title shown after {:?}", t.elapsed()));
+    poll_until("second GET from the reference", RADIO_TIMEOUT, || async {
+        gets() >= 2
+    })
+    .await;
+    record(&format!(
+        "reference: GET again {:?} after the play, requests from {:?}, LMS at {lms:?}",
+        t.elapsed(),
+        radio.peers()
+    ));
+    let np = until(&c, "play after the cut", EVENT_TIMEOUT, playing).await;
+    record(&format!("reference: after the cut {np:?}"));
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn melosik_plays_a_radio_without_its_metadata_and_streams_again_after_a_cut() {
+    let bench = bench();
+    let player = Player::start(&bench, 8);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    full_volume(&c).await;
+    let radio = radio();
+    let (url, mine) = radio_url(&radio);
+    let gets = || radio.peers().iter().filter(|p| mine.contains(p)).count();
+    let t = Instant::now();
+    request(&c, &["playlist", "play", &url]).await;
+    poll_until("stream title in LMS", RADIO_TIMEOUT, || {
+        status_shows(&c, RADIO_TITLE)
+    })
+    .await;
+    record(&format!("melosik: title shown after {:?}", t.elapsed()));
+
+    // The first loop primes the decoder; from the second on, the sound repeats exactly, and a
+    // metadata byte reaching the decoder would break that.
+    let need = 10 * RATE as usize + 2 * SINE_LOOP;
+    poll_until("10 s of radio", RADIO_TIMEOUT, || async {
+        sound(&own_capture(&player)).len() >= need
+    })
+    .await;
+    assert_eq!(gets(), 1, "{:?}", radio.peers());
+    let mono = sound(&own_capture(&player));
+    let off = (SINE_LOOP..mono.len() - SINE_LOOP)
+        .filter(|&i| (i64::from(mono[i]) - i64::from(mono[i + SINE_LOOP])).abs() > 1 << 8)
+        .count();
+    assert_eq!(off, 0, "{off} frames differ from the loop before");
+
+    poll_until("second GET from melosik", RADIO_TIMEOUT, || async {
+        gets() >= 2
+    })
+    .await;
+    record(&format!(
+        "melosik: GET again {:?} after the play, requests from {:?}",
+        t.elapsed(),
+        radio.peers()
+    ));
+    until(&c, "play after the cut", EVENT_TIMEOUT, playing).await;
+    assert!(grows(&player).await, "{:?} does not grow", player.out());
 }
 
 const SIGNAL_1: &str = "/music/signals/01.flac";

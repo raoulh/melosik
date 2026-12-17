@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use common::*;
-use melosik_net::stream::HEADER_TIMEOUT;
+use melosik_net::stream::{BODY_SILENCE, CONT_TIMEOUT, HEADER_TIMEOUT};
 use melosik_net::{StreamRequest, run_stream};
 use melosik_player::{Dsco, EngineCommand, EngineStatus, StreamConsumer, StreamEvent, stream_ring};
 use tokio::io::AsyncWriteExt;
@@ -544,6 +544,105 @@ async fn a_ring_dropped_while_waiting_for_cont_ends_the_stream() {
         Some(StreamEvent::Closed(Dsco::LocalReset))
     );
     wait_eof(&mut sock).await;
+}
+
+/// LMS sends `cont` once it has read the RESP: a stream it never answers is given up, with
+/// an error so that LMS does not take it for a track that ended.
+#[tokio::test]
+async fn a_direct_stream_with_no_cont_in_time_is_left_on_timeout() {
+    let http = Http::new().await;
+    let (_cont, wait) = oneshot::channel::<u32>();
+    let start = tokio::time::Instant::now();
+    let mut r = read_direct(&http, RING, Some(wait));
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(HEADERS).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    tokio::time::pause();
+    paused_clock();
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Timeout));
+    assert!(start.elapsed() >= CONT_TIMEOUT);
+    wait_eof(&mut sock).await;
+}
+
+#[tokio::test]
+async fn a_late_cont_within_the_limit_is_taken() {
+    let http = Http::new().await;
+    let (cont, wait) = oneshot::channel();
+    let mut r = read_direct(&http, RING, Some(wait));
+    let (mut sock, _) = http.accept().await;
+    let mut reply = HEADERS.to_vec();
+    reply.extend_from_slice(&body(10));
+    sock.write_all(&reply).await.unwrap();
+    drop(sock);
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    tokio::time::pause();
+    paused_clock();
+    tokio::time::sleep(CONT_TIMEOUT - Duration::from_secs(1)).await;
+    cont.send(0).unwrap();
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Ok));
+    assert_eq!(r.take(10), body(10));
+}
+
+/// A radio that goes quiet with its connection open is given up like a dropped one, and every
+/// byte that comes restarts the count.
+#[tokio::test]
+async fn a_body_silent_while_the_ring_has_room_is_left_on_timeout() {
+    let http = Http::new().await;
+    let mut r = read_from(&http, RING);
+    let (mut sock, _) = http.accept().await;
+    let mut reply = HEADERS.to_vec();
+    reply.extend_from_slice(&body(100));
+    sock.write_all(&reply).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    r.received(100).await;
+    tokio::time::pause();
+    paused_clock();
+    // Two thirds twice: the limit falls in the second wait unless the byte restarted it.
+    let part = BODY_SILENCE * 2 / 3;
+    tokio::time::sleep(part).await;
+    assert!(r.events.try_recv().is_err(), "closed before the limit");
+    sock.write_all(&[7]).await.unwrap();
+    r.received(101).await;
+    let last = tokio::time::Instant::now();
+    tokio::time::sleep(part).await;
+    assert!(
+        r.events.try_recv().is_err(),
+        "the byte did not restart the count"
+    );
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Timeout));
+    assert!(last.elapsed() + Duration::from_millis(100) >= BODY_SILENCE);
+    wait_eof(&mut sock).await;
+}
+
+/// A paused player leaves the ring full for as long as it likes: that is not a silent radio.
+#[tokio::test]
+async fn a_full_ring_is_never_taken_for_a_silent_body() {
+    const CAP: usize = 1024;
+    let http = Http::new().await;
+    let mut r = read_from(&http, CAP);
+    let (mut sock, _) = http.accept().await;
+    sock.write_all(HEADERS).await.unwrap();
+    assert_eq!(r.event().await, StreamEvent::Connected);
+    assert!(matches!(r.event().await, StreamEvent::Headers(_)));
+    sock.write_all(&body(2 * CAP)).await.unwrap();
+    r.received(CAP as u64).await;
+    tokio::time::pause();
+    paused_clock();
+    tokio::time::sleep(3 * BODY_SILENCE).await;
+    assert!(
+        r.events.try_recv().is_err(),
+        "the stream ended while the ring was full"
+    );
+    let mut got = r.take(CAP);
+    r.received(2 * CAP as u64).await;
+    got.extend(r.take(CAP));
+    assert_eq!(got, body(2 * CAP));
+    tokio::time::resume();
+    drop(sock);
+    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Ok));
 }
 
 /// Metadata waits for room in the event queue: a stream whose session is gone stops.

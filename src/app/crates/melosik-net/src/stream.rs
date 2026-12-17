@@ -7,8 +7,10 @@
 //!
 //! One difference: sending the request and reading the headers must end within
 //! `HEADER_TIMEOUT`, or the stream ends with `Dsco::Timeout`. squeezelite waits for ever, and
-//! a server that accepts but never answers leaves LMS and the alarm without any signal. The
-//! body has no such bound, as in squeezelite: a pause may leave it idle for hours.
+//! a server that accepts but never answers leaves LMS and the alarm without any signal. In the
+//! same way, a direct stream waits at most `CONT_TIMEOUT` for `cont`, and a body read that
+//! gets no byte for `BODY_SILENCE` ends the stream with `Dsco::Timeout`, which LMS retries like
+//! a cut radio. A full ring is not read, so a pause may still leave the body idle for hours.
 //!
 //! Shoutcast metadata is taken out of the body before the ring (see `icy`). The interval
 //! comes from the response headers; failing that, a direct stream waits for the one of
@@ -31,6 +33,10 @@ use crate::icy::{self, Icy, Piece};
 pub const MAX_HEADER: usize = 4096;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
+/// LMS sends `cont` as soon as it has read the RESP; nothing has played meanwhile.
+pub const CONT_TIMEOUT: Duration = Duration::from_secs(10);
+/// A radio that goes silent with its connection open would otherwise never end.
+pub const BODY_SILENCE: Duration = Duration::from_secs(30);
 /// How often a full ring is checked for room: the consumer has no way to wake the producer.
 pub const FULL_RECHECK: Duration = Duration::from_millis(100);
 const READ_CHUNK: usize = 16 * 1024;
@@ -103,12 +109,17 @@ async fn stream(
     if events.send(StreamEvent::Headers(headers)).await.is_err() {
         return Dsco::LocalReset;
     }
+    // The header wins over `cont`, which carries what LMS parsed from the same header.
     let metaint = match (metaint, req.cont.take()) {
         (Some(m), _) => m,
         // The body is not read meanwhile: TCP flow control holds the server back.
-        (None, Some(cont)) => match cont.await {
-            Ok(m) => m,
-            Err(_) => return Dsco::LocalReset,
+        (None, Some(cont)) => match time::timeout(CONT_TIMEOUT, cont).await {
+            Ok(Ok(m)) => m,
+            Ok(Err(_)) => return Dsco::LocalReset,
+            Err(_) => {
+                tracing::warn!(addr = %req.addr, "no cont in time");
+                return Dsco::Timeout;
+            }
         },
         (None, None) => 0,
     };
@@ -174,7 +185,11 @@ async fn read_body(
             return Dsco::LocalReset;
         };
         let want = room.min(buf.len());
-        match sock.read(&mut buf[..want]).await {
+        let Ok(read) = time::timeout(BODY_SILENCE, sock.read(&mut buf[..want])).await else {
+            tracing::warn!("stream silent, given up");
+            return Dsco::Timeout;
+        };
+        match read {
             Ok(0) => return Dsco::Ok,
             Ok(n) => {
                 if !feed(icy, &buf[..n], ring, status, events).await {

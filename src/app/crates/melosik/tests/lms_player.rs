@@ -589,7 +589,7 @@ fn sound(cap: &Capture) -> Vec<i32> {
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn the_reference_sends_the_radio_titles_and_streams_again_after_a_cut() {
     let bench = bench();
-    let reference = ReferencePlayer::start(&bench, reference_mac(8), PLAYER_TIMEOUT).unwrap();
+    let reference = ReferencePlayer::start(&bench, reference_mac(10), PLAYER_TIMEOUT).unwrap();
     let c = client(&bench, reference.mac());
     seen(&c).await;
     let radio = radio();
@@ -614,13 +614,15 @@ async fn the_reference_sends_the_radio_titles_and_streams_again_after_a_cut() {
     ));
     let np = until(&c, "play after the cut", EVENT_TIMEOUT, playing).await;
     record(&format!("reference: after the cut {np:?}"));
+    // LMS would otherwise keep retrying the dropped radio while the next tests run.
+    request(&c, &["stop"]).await;
 }
 
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn melosik_plays_a_radio_without_its_metadata_and_streams_again_after_a_cut() {
     let bench = bench();
-    let player = Player::start(&bench, 8);
+    let player = Player::start(&bench, 9);
     let c = client(&bench, player.mac);
     seen(&c).await;
     full_volume(&c).await;
@@ -660,6 +662,7 @@ async fn melosik_plays_a_radio_without_its_metadata_and_streams_again_after_a_cu
     ));
     until(&c, "play after the cut", EVENT_TIMEOUT, playing).await;
     assert!(grows(&player).await, "{:?} does not grow", player.out());
+    request(&c, &["stop"]).await;
 }
 
 const SIGNAL_1: &str = "/music/signals/01.flac";

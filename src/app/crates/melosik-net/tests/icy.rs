@@ -279,7 +279,8 @@ fn headers_with_the_interval_in_any_form() {
     );
     assert_eq!(h("icy-metaint: 0\r\n"), Some(0));
     assert_eq!(h("icy-metaint: 4294967295\r\n"), Some(u32::MAX));
-    assert_eq!(h("a: b\r\nicy-metaint: 1\r\nicy-metaint: 2\r\n"), Some(1));
+    assert_eq!(h("a: b\r\nicy-metaint: 1\r\nicy-metaint: 2\r\n"), Some(2));
+    assert_eq!(h("icy-metaint: 9\r\nicy-metaint: nope\r\n"), Some(9));
 }
 
 #[test]

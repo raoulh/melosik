@@ -61,7 +61,7 @@ impl Icy {
                     let len = usize::from(input[0]) * 16;
                     *input = &input[1..];
                     self.state = State::Block { left: len };
-                    self.block.clear();
+                    self.block = Vec::with_capacity(len);
                 }
                 State::Block { left: 0 } => {
                     self.state = State::Audio { left: self.metaint };
@@ -91,15 +91,18 @@ impl Icy {
     }
 }
 
-/// The `icy-metaint` value of a response header block, if any and valid.
+/// The `icy-metaint` value of a response header block, if any and valid. Of several, the last
+/// valid one wins, as in LMS, whose `cont` carries the interval it parsed.
 pub fn header_metaint(headers: &[u8]) -> Option<u32> {
     let text = String::from_utf8_lossy(headers);
-    text.split("\r\n").find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.trim()
-            .eq_ignore_ascii_case("icy-metaint")
-            .then(|| value.trim().parse().ok())?
-    })
+    text.split("\r\n")
+        .filter_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("icy-metaint")
+                .then(|| value.trim().parse().ok())?
+        })
+        .last()
 }
 
 #[cfg(test)]

@@ -516,3 +516,38 @@ fn real_flac_tracks_play_back_to_back_without_a_gap() {
     want.extend(halved(RAW));
     assert_eq!(r.out.samples(), want);
 }
+
+#[test]
+fn a_channel_change_is_a_format_change() {
+    let (a, b) = (&RAW[..4000], &RAW[4000..8000]);
+    let (r, lines) = logged(|| {
+        let mut r = rig(chunked(100), MemoryOutput::new());
+        let ev = play_queued(
+            &mut r,
+            &[(pcm_at(44_100, 2), 0, a), (pcm_at(44_100, 1), HALF, b)],
+        );
+        assert_eq!(started(&ev), 2, "{ev:?}");
+        r
+    });
+    let change = about(&lines, CHANGE);
+    assert_eq!(change.len(), 1, "{lines:?}");
+    assert_eq!(change[0].field("from"), Some(format_of(44_100, 2).as_str()));
+    assert_eq!(change[0].field("to"), Some(format_of(44_100, 1).as_str()));
+    assert_eq!(r.out.with(|o| (o.opens, o.closes)), (2, 1));
+}
+
+#[test]
+fn the_first_open_and_same_format_tracks_log_no_format_change() {
+    let (a, b) = (&RAW[..4000], &RAW[4000..8000]);
+    let (r, lines) = logged(|| {
+        let mut r = rig(chunked(100), MemoryOutput::new());
+        let ev = play_queued(
+            &mut r,
+            &[(pcm_at(44_100, 2), 0, a), (pcm_at(44_100, 2), HALF, b)],
+        );
+        assert_eq!(started(&ev), 2, "{ev:?}");
+        r
+    });
+    assert!(about(&lines, CHANGE).is_empty(), "{lines:?}");
+    assert_eq!(r.out.with(|o| (o.opens, o.closes)), (1, 0));
+}

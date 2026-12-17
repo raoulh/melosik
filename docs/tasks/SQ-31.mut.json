@@ -111,6 +111,68 @@
       "expect": [
         "a_format_change_lets_the_output_play_out_before_reopening"
       ]
+    },
+    {
+      "id": "format-change-not-logged",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "tracing::info!(from = ?old, to = ?format, \"output format change\");",
+      "new": "let _ = (old, format);",
+      "why": "A reopen for a new format leaves no trace of the two formats involved.",
+      "expect": [
+        "a_rate_change_logs_both_formats_once_and_nothing_else",
+        "a_channel_change_is_a_format_change"
+      ]
+    },
+    {
+      "id": "first-open-logged-as-a-format-change",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if let Some(old) = self.requested {",
+      "new": "if let Some(old) = self.requested.or(Some(format)) {",
+      "why": "The first open, or a same-format track, is reported as a format change.",
+      "expect": [
+        "the_first_open_and_same_format_tracks_log_no_format_change"
+      ]
+    },
+    {
+      "id": "chunk-crosses-the-boundary",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "n = n.min(b.at);",
+      "new": "n = n.min(usize::MAX);",
+      "why": "A chunk spanning two tracks is processed under one gain.",
+      "expect": [
+        "a_boundary_inside_a_long_queue_splits_the_chunk_in_two_gains",
+        "tracks_shorter_than_a_chunk_and_the_threshold_each_keep_their_gain"
+      ]
+    },
+    {
+      "id": "elapsed-delay-wraps",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.frames.saturating_sub(delay)",
+      "new": "self.frames.wrapping_sub(delay)",
+      "why": "Right after a boundary the output delay exceeds the frames played and the elapsed time jumps to a huge value.",
+      "expect": [
+        "elapsed_time_subtracts_the_output_delay_without_going_negative"
+      ]
+    },
+    {
+      "id": "boundary-limit-never-merges",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.boundaries.len() == MAX_BOUNDARIES {",
+      "new": "if self.boundaries.len() > MAX_BOUNDARIES {",
+      "why": "The list of pending boundaries grows without bound when LMS queues many unplayed streams.",
+      "expect": [
+        "queuing_more_streams_than_the_engine_remembers_merges_the_oldest_and_warns"
+      ]
+    },
+    {
+      "id": "strm-replay-gain-dropped",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "replay_gain: s.replay_gain,",
+      "new": "replay_gain: 0,",
+      "why": "The replay gain of the strm command never reaches the engine.",
+      "expect": [
+        "the_strm_replay_gain_reaches_the_engine_unchanged"
+      ]
     }
   ]
 }

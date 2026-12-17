@@ -1,5 +1,6 @@
 /scratch/
 /.wt/
+/src/app/target/
 /.happier/
 /.playwright-mcp/
 /.claude/settings.local.json

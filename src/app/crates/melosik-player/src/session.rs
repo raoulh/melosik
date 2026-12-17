@@ -91,6 +91,8 @@ impl Session {
     /// The HELO that opens a connection to `server`.
     pub fn connected(&mut self, server: Ipv4Addr, reconnect: bool) -> ClientMessage {
         self.server = server;
+        // A new connection may be a restarted LMS, which has forgotten the title.
+        self.last_meta.take();
         ClientMessage::Helo(Helo {
             device_id: DEVICE_SQUEEZEPLAY,
             revision: 0,

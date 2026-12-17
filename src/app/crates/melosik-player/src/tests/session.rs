@@ -411,6 +411,21 @@ fn metadata_goes_to_lms_only_when_it_changes() {
 }
 
 #[test]
+fn the_title_is_sent_again_after_a_reconnection() {
+    let (mut s, _, now) = session();
+    let meta = |s: &mut Session| s.on_stream(StreamEvent::Meta(b"StreamTitle='A';".to_vec()), now);
+    assert_eq!(meta(&mut s).len(), 1);
+    assert!(meta(&mut s).is_empty());
+    let _ = s.connected(LMS, true);
+    assert_eq!(
+        meta(&mut s),
+        [Action::Send(ClientMessage::Meta(
+            b"StreamTitle='A';".to_vec()
+        ))]
+    );
+}
+
+#[test]
 fn stat_carries_every_engine_figure() {
     let (mut s, status, t0) = session();
     status.stream_size.store(1_000_001, Relaxed);

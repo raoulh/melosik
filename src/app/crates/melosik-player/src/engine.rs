@@ -244,7 +244,9 @@ impl<O: AudioOutput> Engine<O> {
             EngineCommand::Stream(start, src) => {
                 if self.boundaries.len() == MAX_BOUNDARIES {
                     tracing::warn!(
-                        "{MAX_BOUNDARIES} streams queued unplayed, the oldest is merged"
+                        "{MAX_BOUNDARIES} streams queued unplayed, the oldest is merged into the \
+                         track before it: it plays with that track's replay gain and reports no \
+                         track start"
                     );
                     self.boundaries.pop_front();
                 }

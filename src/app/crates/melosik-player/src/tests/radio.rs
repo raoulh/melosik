@@ -1,10 +1,10 @@
 use super::*;
 
 /// One MP3 frame of `sine.mp3` is 1152 stereo frames.
-const FRAME: usize = 1152 * 2;
+pub(super) const FRAME: usize = 1152 * 2;
 
 /// The audio frames of `sine.mp3`, after its Info frame: they loop into an endless stream.
-fn frames() -> &'static [u8] {
+pub(super) fn frames() -> &'static [u8] {
     assert_eq!(MP3[626..628], [0xff, 0xfb]);
     &MP3[626..]
 }
@@ -14,7 +14,7 @@ fn failed(ev: &[PlayerEvent]) -> bool {
         .any(|e| matches!(e, PlayerEvent::DecodeError(_) | PlayerEvent::OutputError(_)))
 }
 
-fn radio(r: &mut Rig) -> StreamProducer {
+pub(super) fn radio(r: &mut Rig) -> StreamProducer {
     let (p, c) = stream_ring(64 * 1024);
     let head = StreamStart {
         threshold: 16,
@@ -24,7 +24,7 @@ fn radio(r: &mut Rig) -> StreamProducer {
     p
 }
 
-fn feed(r: &mut Rig, p: &mut StreamProducer, bytes: &[u8], ev: &mut Vec<PlayerEvent>) {
+pub(super) fn feed(r: &mut Rig, p: &mut StreamProducer, bytes: &[u8], ev: &mut Vec<PlayerEvent>) {
     p.write_all(bytes).unwrap();
     for _ in 0..40 {
         r.engine.step();

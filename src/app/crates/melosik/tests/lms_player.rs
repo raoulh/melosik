@@ -14,6 +14,7 @@ use std::time::Duration;
 use melosik_core::{Mac, NowPlaying, PlayMode};
 use melosik_lms::Client;
 use melosik_net::HyperTransport;
+use melosik_net::stream::BODY_SILENCE;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
 use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
@@ -510,6 +511,10 @@ const RADIO_TIMEOUT: Duration = Duration::from_secs(90);
 /// Twice the player's silence limit and LMS's rebuffering limit, so that either is told apart
 /// from the radio closing.
 const RADIO_STALL: Duration = Duration::from_secs(60);
+/// LMS restarts a radio stuck in rebuffering this long after the player ran dry (Player.pm).
+const LMS_REBUFFER: Duration = Duration::from_secs(30);
+/// Slack for the player's silence limit, counted from the radio's last byte.
+const SILENCE_MARGIN: Duration = Duration::from_secs(5);
 
 fn radio_program() -> Program {
     // Every other block, as LMS did not show the reference's title when it came only in the
@@ -770,15 +775,28 @@ async fn melosik_gives_up_a_silent_radio_and_lms_streams_it_again() {
     )
     .await;
     let again = t.elapsed();
+    let given_up = player.log().contains("stream silent, given up");
     record(&format!(
-        "melosik, stalled radio: GET again {again:?} after the play, radio silent from about \
-         {:?} and closed at about {:?}",
+        "melosik, stalled radio: GET {} at {again:?} after the play, radio silent from about \
+         {:?} and closed at about {:?}, silence limit hit: {given_up}",
+        gets(),
         radio_cut_at(),
         radio_cut_at() + RADIO_STALL
     ));
     assert!(
-        again < radio_cut_at() + RADIO_STALL,
-        "{again:?}: melosik waited for the radio to close"
+        given_up,
+        "the second GET did not follow melosik's silence limit"
+    );
+    assert!(
+        again < radio_cut_at() + BODY_SILENCE + SILENCE_MARGIN,
+        "{again:?}: later than the silence limit"
+    );
+    // The burst keeps the player ahead of the radio, so it runs dry that much after the cut at
+    // the earliest, and LMS cannot have restarted the stream before.
+    let burst_ahead = Duration::from_secs_f64(RADIO_BURST as f64 / f64::from(RADIO_RATE));
+    assert!(
+        again < radio_cut_at() + burst_ahead + LMS_REBUFFER,
+        "{again:?}: LMS's rebuffering may have restarted the stream"
     );
     let np = until(&c, "play after the stall", EVENT_TIMEOUT, playing).await;
     record(&format!("melosik, stalled radio: after the stall {np:?}"));

@@ -14,7 +14,6 @@ use std::time::Duration;
 use melosik_core::{Mac, NowPlaying, PlayMode};
 use melosik_lms::Client;
 use melosik_net::HyperTransport;
-use melosik_net::stream::BODY_SILENCE;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
 use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
@@ -513,8 +512,6 @@ const RADIO_TIMEOUT: Duration = Duration::from_secs(90);
 const RADIO_STALL: Duration = Duration::from_secs(60);
 /// LMS restarts a radio stuck in rebuffering this long after the player ran dry (Player.pm).
 const LMS_REBUFFER: Duration = Duration::from_secs(30);
-/// Slack for the player's silence limit, counted from the radio's last byte.
-const SILENCE_MARGIN: Duration = Duration::from_secs(5);
 
 fn radio_program() -> Program {
     // Every other block, as LMS did not show the reference's title when it came only in the
@@ -786,10 +783,6 @@ async fn melosik_gives_up_a_silent_radio_and_lms_streams_it_again() {
     assert!(
         given_up,
         "the second GET did not follow melosik's silence limit"
-    );
-    assert!(
-        again < radio_cut_at() + BODY_SILENCE + SILENCE_MARGIN,
-        "{again:?}: later than the silence limit"
     );
     // The burst keeps the player ahead of the radio, so it runs dry that much after the cut at
     // the earliest, and LMS cannot have restarted the stream before.

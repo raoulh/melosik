@@ -32,6 +32,14 @@ fn read_from(http: &Http, ring_bytes: usize) -> Reader {
     read_direct(http, ring_bytes, None)
 }
 
+/// The close that should follow a `cont` that never comes, failing at once if the stream
+/// waits past its limit.
+async fn cont_timeout(r: &mut Reader) -> StreamEvent {
+    tokio::time::timeout(CONT_TIMEOUT * 2, r.event())
+        .await
+        .expect("the stream outlived its wait for cont")
+}
+
 fn read_direct(http: &Http, ring_bytes: usize, cont: Option<oneshot::Receiver<u32>>) -> Reader {
     let (producer, ring) = stream_ring(ring_bytes);
     let (tx, events) = mpsc::channel(4);
@@ -510,7 +518,10 @@ async fn an_interval_in_the_headers_still_waits_for_cont() {
     assert!(matches!(r.event().await, StreamEvent::Headers(_)));
     tokio::time::pause();
     paused_clock();
-    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Timeout));
+    assert_eq!(
+        cont_timeout(&mut r).await,
+        StreamEvent::Closed(Dsco::Timeout)
+    );
     assert!(start.elapsed() >= CONT_TIMEOUT);
     assert_eq!(r.status.bytes_received.load(Relaxed), 0);
     assert_eq!(r.ring.view().available(), 0);
@@ -565,7 +576,10 @@ async fn a_direct_stream_with_no_cont_in_time_is_left_on_timeout() {
     assert!(matches!(r.event().await, StreamEvent::Headers(_)));
     tokio::time::pause();
     paused_clock();
-    assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Timeout));
+    assert_eq!(
+        cont_timeout(&mut r).await,
+        StreamEvent::Closed(Dsco::Timeout)
+    );
     assert!(start.elapsed() >= CONT_TIMEOUT);
     wait_eof(&mut sock).await;
 }

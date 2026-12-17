@@ -137,8 +137,8 @@ measured on the bench.
 - Missing `cont`: a direct stream reads no body and does not start playing before `cont`,
   even when the response headers already gave the metaint, so a radio queued behind a
   playing track is not heard before it. squeezelite waits for it forever; Melosik waits at
-  most 10 s (`CONT_TIMEOUT`) on both paths, then closes with `DSCO 4` (timeout). Nothing is playing yet,
-  so LMS failing the stream is the honest outcome.
+  most 10 s (`CONT_TIMEOUT`) on both paths, then closes with `DSCO 4` (timeout). Nothing of
+  the radio is playing yet, so LMS failing the stream is the honest outcome.
 - Silent connection: a radio that stops sending while keeping its connection open starves the
   player, which sends `STMo`; LMS (`Player.pm`, `rebuffer`) then shows the player as
   rebuffering and, after 30 s without recovery, restarts the stream itself with a new GET.

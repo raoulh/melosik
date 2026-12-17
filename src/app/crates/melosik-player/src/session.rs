@@ -48,8 +48,8 @@ pub enum Action {
         port: u16,
         request: Vec<u8>,
         start: StreamStart,
-        /// A direct stream: unless its response headers give the metadata interval, the body
-        /// waits for the one of `cont`.
+        /// A direct stream: its body waits for `cont`, which may carry the metadata interval
+        /// (the one of the response headers wins).
         direct: bool,
     },
     /// The metadata interval from `cont`, for the open stream.

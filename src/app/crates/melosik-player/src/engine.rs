@@ -30,6 +30,9 @@ const COMMON_FORMATS: [OutputFormat; 2] = [
     },
 ];
 const MAX_BOUNDARIES: usize = 8;
+const UNITY: i64 = 0x1_0000;
+/// Bound of the 16.16 product of two gains, as in squeezelite: the result stays below 2^31.
+const GAIN_MAX: i64 = 0x7fff_ffff_ffff;
 
 pub enum EngineCommand {
     Player(PlayerCommand),
@@ -46,6 +49,8 @@ pub struct EngineConfig {
     pub restart_ms: u32,
     /// First wait before reopening an output that failed; it doubles up to 16 times.
     pub reopen_ms: u32,
+    /// Margin over the output delay before a format change stops waiting for it to drain.
+    pub drain_ms: u32,
 }
 
 impl Default for EngineConfig {
@@ -56,6 +61,7 @@ impl Default for EngineConfig {
             chunk_frames: 1024,
             restart_ms: 1000,
             reopen_ms: 200,
+            drain_ms: 100,
         }
     }
 }
@@ -111,6 +117,13 @@ struct Track {
     wait_for: usize,
 }
 
+/// Queue position where a track begins, with the replay gain that applies from there.
+#[derive(Clone, Copy, Debug)]
+struct Boundary {
+    at: usize,
+    replay: i64,
+}
+
 /// The alarm sound: it owns the output while it plays, the stream keeps decoding underneath.
 struct Local {
     format: OutputFormat,
@@ -136,7 +149,11 @@ pub struct Engine<O: AudioOutput> {
     track: Option<Track>,
     queue: VecDeque<i32>,
     /// Queue positions where a new track begins, oldest first.
-    boundaries: VecDeque<usize>,
+    boundaries: VecDeque<Boundary>,
+    /// Replay gain of the track being played, on top of the volume, even with a hardware mixer.
+    replay: i64,
+    /// Time after which the output is reopened even if its delay has not reached zero.
+    drain_until: Option<Instant>,
     /// Format of the queued audio.
     requested: Option<OutputFormat>,
     /// Format the output is open with.
@@ -181,6 +198,8 @@ impl<O: AudioOutput> Engine<O> {
             track: None,
             queue: VecDeque::new(),
             boundaries: VecDeque::new(),
+            replay: UNITY,
+            drain_until: None,
             requested: None,
             fmt: None,
             reopen_at: None,
@@ -229,7 +248,10 @@ impl<O: AudioOutput> Engine<O> {
                     );
                     self.boundaries.pop_front();
                 }
-                self.boundaries.push_back(self.queue.len());
+                self.boundaries.push_back(Boundary {
+                    at: self.queue.len(),
+                    replay: replay_gain(start.replay_gain),
+                });
                 self.end_reported = false;
                 let ring = src.view();
                 self.status
@@ -276,6 +298,7 @@ impl<O: AudioOutput> Engine<O> {
         self.track = None;
         self.queue = VecDeque::new();
         self.boundaries.clear();
+        self.drain_until = None;
         self.held.clear();
         self.state = Out::Waiting;
         self.played = false;
@@ -427,6 +450,12 @@ impl<O: AudioOutput> Engine<O> {
             if !self.queue.is_empty() {
                 return Act::Idle;
             }
+            if !self.drained() {
+                return Act::Waiting;
+            }
+            if let Some(old) = self.requested {
+                tracing::info!(from = ?old, to = ?format, "output format change");
+            }
             self.requested = Some(format);
             // Under the alarm sound the output is reopened for the stream once it stops.
             if self.local.is_none() {
@@ -477,6 +506,28 @@ impl<O: AudioOutput> Engine<O> {
         act
     }
 
+    // ALSA drops what the device still holds when it closes: the end of the previous track
+    // plays out first. A device whose delay never falls is reopened after its nominal length.
+    fn drained(&mut self) -> bool {
+        let Some(fmt) = self.fmt.filter(|_| self.local.is_none()) else {
+            return true;
+        };
+        let delay = self.out.delay_frames().unwrap_or(0);
+        let now = Instant::now();
+        let ms = delay * 1000 / u64::from(fmt.rate.max(1)) + u64::from(self.cfg.drain_ms);
+        let until = *self
+            .drain_until
+            .get_or_insert_with(|| now + Duration::from_millis(ms));
+        if delay > 0 && now < until {
+            return false;
+        }
+        if delay > 0 {
+            tracing::warn!(delay, "output still not drained, reopened anyway");
+        }
+        self.drain_until = None;
+        true
+    }
+
     fn decode_failed(&mut self, e: String) {
         tracing::warn!("decode: {e}");
         self.track = None;
@@ -513,6 +564,7 @@ impl<O: AudioOutput> Engine<O> {
         self.track = None;
         self.queue = VecDeque::new();
         self.boundaries.clear();
+        self.drain_until = None;
         self.requested = None;
         self.state = Out::Waiting;
         self.played = false;
@@ -533,7 +585,7 @@ impl<O: AudioOutput> Engine<O> {
         }
         if self.queue.is_empty() {
             if self.track.is_some() {
-                if self.played && !self.starved {
+                if self.played && !self.starved && !self.switching() {
                     self.starved = true;
                     self.status.starvations.fetch_add(1, Relaxed);
                     tracing::warn!(
@@ -578,14 +630,15 @@ impl<O: AudioOutput> Engine<O> {
                 }
             }
         }
-        while self.boundaries.front() == Some(&0) {
+        while let Some(b) = self.boundaries.front().filter(|b| b.at == 0) {
+            self.replay = b.replay;
             self.boundaries.pop_front();
             self.frames = 0;
             self.emit(PlayerEvent::TrackStarted);
         }
         let mut n = self.queue.len().min(self.cfg.chunk_frames * ch);
         if let Some(b) = self.boundaries.front() {
-            n = n.min(*b);
+            n = n.min(b.at);
         }
         n -= n % ch;
         let mut chunk = std::mem::take(&mut self.chunk);
@@ -599,7 +652,7 @@ impl<O: AudioOutput> Engine<O> {
         };
         self.chunk = chunk;
         for b in &mut self.boundaries {
-            *b -= n;
+            b.at -= n;
         }
         match written {
             Ok(frames) => {
@@ -644,7 +697,20 @@ impl<O: AudioOutput> Engine<O> {
     }
 
     fn apply_gain(&mut self, samples: &mut [i32], ch: usize) {
-        apply_gain(samples, ch, &mut self.gain, self.target, self.ramp);
+        apply_gain(
+            samples,
+            ch,
+            &mut self.gain,
+            self.target,
+            self.ramp,
+            self.replay,
+        );
+    }
+
+    /// The queue ran dry because the next track waits for the output to change format.
+    fn switching(&self) -> bool {
+        let next = self.track.as_ref().and_then(|t| t.dec.as_ref());
+        next.is_some_and(|d| Some(d.format()) != self.requested)
     }
 
     fn start_local(&mut self, sound: LocalSound) {
@@ -744,7 +810,7 @@ impl<O: AudioOutput> Engine<O> {
                 chunk.extend_from_slice(&l.samples[pos..pos + take]);
                 pos = (pos + take) % l.samples.len();
             }
-            apply_gain(&mut chunk, ch, &mut l.gain, l.target, l.ramp);
+            apply_gain(&mut chunk, ch, &mut l.gain, l.target, l.ramp, UNITY);
         }
         let written = self.out.write(&chunk);
         self.chunk = chunk;
@@ -823,13 +889,15 @@ impl<O: AudioOutput> Engine<O> {
     }
 }
 
-/// Per-frame 16.16 gain, moving by `ramp` towards `target` without passing it.
+/// Per-frame 16.16 gain, moving by `ramp` towards `target` without passing it, times the
+/// 16.16 `replay` gain. A sample pushed past full scale is clipped.
 fn apply_gain(
     samples: &mut [i32],
     ch: usize,
     gain: &mut [i64; 2],
     target: [i64; 2],
     ramp: [i64; 2],
+    replay: i64,
 ) {
     for frame in samples.chunks_mut(ch) {
         for i in 0..2 {
@@ -839,12 +907,21 @@ fn apply_gain(
                 gain[i] = if past { target[i] } else { next };
             }
         }
+        let total = if replay == UNITY {
+            *gain
+        } else {
+            gain.map(|g| g.saturating_mul(replay).min(GAIN_MAX) >> 16)
+        };
         for (i, s) in frame.iter_mut().enumerate() {
-            let g = gain[i.min(1)];
+            let g = total[i.min(1)];
             let v = (i64::from(*s) * g) >> 16;
             *s = i32::try_from(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);
         }
     }
+}
+
+fn replay_gain(g: u32) -> i64 {
+    if g == 0 { UNITY } else { i64::from(g) }
 }
 
 fn clamp_u32(v: usize) -> u32 {

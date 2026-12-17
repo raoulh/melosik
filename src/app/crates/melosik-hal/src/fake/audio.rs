@@ -19,6 +19,8 @@ pub struct Recorded {
     pub failing_writes: usize,
     /// Format `open` reports instead of the one asked for.
     pub negotiate: Option<OutputFormat>,
+    /// Frames `delay_frames` reports as still to be played.
+    pub delay: u64,
 }
 
 /// Unpaced output that keeps every sample, for tests.
@@ -84,7 +86,7 @@ impl AudioOutput for MemoryOutput {
     }
 
     fn delay_frames(&mut self) -> Result<u64, AudioError> {
-        Ok(0)
+        Ok(self.with(|r| r.delay))
     }
 
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError> {

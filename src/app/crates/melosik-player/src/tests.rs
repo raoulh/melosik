@@ -9,6 +9,7 @@ use melosik_testkit::pcm;
 
 use crate::{Engine, EngineCommand, EngineConfig, EngineStatus, Step, StreamProducer, stream_ring};
 
+mod gapless;
 mod gaps;
 mod invariants;
 mod local;
@@ -47,6 +48,7 @@ fn start(format: StreamFormat, autostart: bool) -> StreamStart {
         format,
         autostart,
         threshold: 4096,
+        replay_gain: 0,
     }
 }
 

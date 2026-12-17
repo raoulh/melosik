@@ -26,6 +26,8 @@ pub struct StreamStart {
     pub autostart: bool,
     /// Bytes to buffer before decoding starts.
     pub threshold: usize,
+    /// Replay gain of this track, 16.16 fixed point; 0 means unity, as in squeezelite.
+    pub replay_gain: u32,
 }
 
 /// Linear gain per channel, 16.16 fixed point as in `audg`.

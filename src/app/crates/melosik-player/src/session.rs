@@ -165,6 +165,7 @@ impl Session {
                         // 2 and 3 ask for a direct stream, which this player handles like 0 and 1.
                         autostart: s.autostart.wrapping_sub(b'0') & 1 == 1,
                         threshold: usize::from(s.threshold_kb) * 1024,
+                        replay_gain: s.replay_gain,
                     },
                 });
                 out.push(self.stat(b"STMc", now, 0));

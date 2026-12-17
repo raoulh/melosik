@@ -126,7 +126,8 @@ fn stream_formats_follow_the_strm_codes() {
     );
     let mut direct = strm_start(b'f', *b"????");
     direct.autostart = b'3';
-    assert!(open(&mut s, direct).unwrap().1.autostart);
+    // A direct stream waits for `cont` before it starts.
+    assert!(!open(&mut s, direct).unwrap().1.autostart);
     let (_, p) = open(&mut s, strm_start(b'p', *b"2?10")).unwrap();
     let want = PcmParams {
         bits: Some(24),
@@ -364,7 +365,8 @@ fn autostart_2_and_3_ask_for_a_direct_stream() {
         (b'0', false, false),
         (b'1', true, false),
         (b'2', false, true),
-        (b'3', true, true),
+        // A direct stream starts once `cont` came, not on its own.
+        (b'3', false, true),
     ] {
         let mut strm = strm_start(b'm', *b"????");
         strm.autostart = code;
@@ -384,14 +386,119 @@ fn autostart_2_and_3_ask_for_a_direct_stream() {
     }
 }
 
+fn cont(metaint: u32) -> ServerMessage {
+    ServerMessage::Cont {
+        metaint,
+        loop_count: 0,
+    }
+}
+
+fn direct(s: &mut Session, autostart: u8, now: Instant) {
+    let mut strm = strm_start(b'm', *b"????");
+    strm.autostart = autostart;
+    let _ = s.on_server(ServerMessage::Strm(strm), now);
+}
+
+fn headers(s: &mut Session, now: Instant) {
+    let _ = s.on_stream(
+        StreamEvent::Headers(b"HTTP/1.0 200 OK\r\n\r\n".to_vec()),
+        now,
+    );
+}
+
+fn unpause() -> Action {
+    Action::Player(PlayerCommand::Unpause { at: None })
+}
+
 #[test]
 fn cont_hands_its_interval_to_the_stream() {
     let (mut s, _, now) = session();
-    let cont = ServerMessage::Cont {
-        metaint: 8192,
-        loop_count: 0,
-    };
-    assert_eq!(s.on_server(cont, now), [Action::Metaint(8192)]);
+    direct(&mut s, b'3', now);
+    headers(&mut s, now);
+    assert_eq!(s.on_server(cont(8192), now), [Action::Metaint(8192)]);
+    assert!(
+        s.on_server(cont(16), now).is_empty(),
+        "only the first cont counts"
+    );
+}
+
+/// LMS answers the RESP of a stream with `cont`: one that comes before the RESP of the
+/// current stream was meant for the stream before it.
+#[test]
+fn a_cont_is_taken_only_after_the_resp_of_its_stream() {
+    let (mut s, _, now) = session();
+    assert!(s.on_server(cont(8), now).is_empty(), "no stream");
+    direct(&mut s, b'3', now);
+    headers(&mut s, now);
+    let _ = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Stop, 0)),
+        now,
+    );
+    direct(&mut s, b'3', now);
+    assert!(s.on_server(cont(8), now).is_empty());
+    assert!(s.on_player(&PlayerEvent::DecoderReady, now).is_empty());
+    headers(&mut s, now);
+    assert_eq!(s.on_server(cont(16), now), [Action::Metaint(16), unpause()]);
+}
+
+#[test]
+fn a_stream_lms_did_not_mark_direct_ignores_cont() {
+    let (mut s, _, now) = session();
+    direct(&mut s, b'1', now);
+    headers(&mut s, now);
+    assert!(s.on_server(cont(8), now).is_empty());
+    assert_eq!(
+        events(&s.on_player(&PlayerEvent::DecoderReady, now)),
+        [*b"STMl"]
+    );
+}
+
+/// squeezelite turns autostart 2 and 3 into 0 and 1 once `cont` came: the readiness of the
+/// decoder then gives STMl or the start, whichever came first.
+#[test]
+fn a_direct_stream_starts_or_reports_ready_only_after_cont() {
+    let (mut s, _, now) = session();
+    let ready = |s: &mut Session| s.on_player(&PlayerEvent::DecoderReady, now);
+
+    direct(&mut s, b'3', now);
+    headers(&mut s, now);
+    assert!(ready(&mut s).is_empty());
+    assert_eq!(s.on_server(cont(0), now), [Action::Metaint(0), unpause()]);
+
+    direct(&mut s, b'3', now);
+    headers(&mut s, now);
+    assert_eq!(s.on_server(cont(0), now), [Action::Metaint(0)]);
+    assert_eq!(ready(&mut s), [unpause()]);
+    assert_eq!(
+        events(&ready(&mut s)),
+        [*b"STMl"],
+        "a later readiness is a plain one"
+    );
+
+    direct(&mut s, b'2', now);
+    headers(&mut s, now);
+    assert!(ready(&mut s).is_empty());
+    let a = s.on_server(cont(0), now);
+    assert_eq!(a[0], Action::Metaint(0));
+    assert_eq!(events(&a), [*b"STMl"]);
+
+    direct(&mut s, b'2', now);
+    headers(&mut s, now);
+    assert_eq!(s.on_server(cont(0), now), [Action::Metaint(0)]);
+    assert_eq!(events(&ready(&mut s)), [*b"STMl"]);
+
+    direct(&mut s, b'3', now);
+    headers(&mut s, now);
+    let _ = s.on_server(cont(0), now);
+    let _ = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Flush, 0)),
+        now,
+    );
+    assert_eq!(
+        events(&ready(&mut s)),
+        [*b"STMl"],
+        "a flush forgets the pending start"
+    );
 }
 
 /// Radios repeat the title in every block: LMS hears of it once per change, and again for

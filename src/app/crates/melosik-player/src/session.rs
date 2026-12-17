@@ -69,6 +69,18 @@ pub struct Session {
     active: bool,
     last_stat: Option<Instant>,
     last_meta: Option<Vec<u8>>,
+    hold: Option<Hold>,
+    /// `cont` came before the decoder was ready: readiness starts the playback.
+    start_when_ready: bool,
+}
+
+/// A direct stream does not start before `cont`, as in squeezelite: LMS sends it once it has
+/// read the RESP, so a `cont` before that answers an earlier stream.
+#[derive(Clone, Copy, Debug)]
+struct Hold {
+    autostart: bool,
+    resp_sent: bool,
+    ready: bool,
 }
 
 impl Session {
@@ -81,6 +93,8 @@ impl Session {
             active: false,
             last_stat: None,
             last_meta: None,
+            hold: None,
+            start_when_ready: false,
         }
     }
 
@@ -141,9 +155,23 @@ impl Session {
                 ]
             }
             ServerMessage::Serv { ip, .. } => vec![Action::Reconnect(ip)],
-            ServerMessage::Cont { metaint, .. } => vec![Action::Metaint(metaint)],
+            ServerMessage::Cont { metaint, .. } => self.on_cont(metaint, now),
             _ => Vec::new(),
         }
+    }
+
+    fn on_cont(&mut self, metaint: u32, now: Instant) -> Vec<Action> {
+        let Some(hold) = self.hold.filter(|h| h.resp_sent) else {
+            return Vec::new();
+        };
+        self.hold = None;
+        let mut out = vec![Action::Metaint(metaint)];
+        match (hold.ready, hold.autostart) {
+            (true, true) => out.push(Action::Player(PlayerCommand::Unpause { at: None })),
+            (true, false) => out.push(self.stat(b"STMl", now, 0)),
+            (false, autostart) => self.start_when_ready = autostart,
+        }
+        out
     }
 
     fn name_reply(&self) -> ClientMessage {
@@ -169,24 +197,34 @@ impl Session {
                 };
                 self.active = true;
                 self.last_meta = None;
+                // 2 and 3 are 0 and 1 for a direct stream.
+                let autostart = s.autostart.wrapping_sub(b'0') & 1 == 1;
+                let direct = s.autostart >= b'2';
+                self.hold = direct.then_some(Hold {
+                    autostart,
+                    resp_sent: false,
+                    ready: false,
+                });
+                self.start_when_ready = false;
                 out.push(Action::OpenStream {
                     ip,
                     port: s.server_port,
                     request: s.header,
                     start: StreamStart {
                         format,
-                        // 2 and 3 are 0 and 1 for a direct stream.
-                        autostart: s.autostart.wrapping_sub(b'0') & 1 == 1,
+                        autostart: autostart && !direct,
                         threshold: usize::from(s.threshold_kb) * 1024,
                         replay_gain: s.replay_gain,
                     },
-                    direct: s.autostart >= b'2',
+                    direct,
                 });
                 out.push(self.stat(b"STMc", now, 0));
                 out
             }
             StrmCommand::Stop | StrmCommand::Flush => {
                 self.active = false;
+                self.hold = None;
+                self.start_when_ready = false;
                 let cmd = if s.command == StrmCommand::Stop {
                     PlayerCommand::Stop
                 } else {
@@ -222,6 +260,15 @@ impl Session {
     }
 
     pub fn on_player(&mut self, ev: &PlayerEvent, now: Instant) -> Vec<Action> {
+        if *ev == PlayerEvent::DecoderReady {
+            if let Some(hold) = self.hold.as_mut() {
+                hold.ready = true;
+                return Vec::new();
+            }
+            if std::mem::take(&mut self.start_when_ready) {
+                return vec![Action::Player(PlayerCommand::Unpause { at: None })];
+            }
+        }
         let code = match ev {
             PlayerEvent::DecoderReady => b"STMl",
             PlayerEvent::TrackStarted => b"STMs",
@@ -246,7 +293,12 @@ impl Session {
     pub fn on_stream(&mut self, ev: StreamEvent, now: Instant) -> Vec<Action> {
         match ev {
             StreamEvent::Connected => vec![self.stat(b"STMe", now, 0)],
-            StreamEvent::Headers(h) => vec![Action::Send(ClientMessage::Resp(h))],
+            StreamEvent::Headers(h) => {
+                if let Some(hold) = self.hold.as_mut() {
+                    hold.resp_sent = true;
+                }
+                vec![Action::Send(ClientMessage::Resp(h))]
+            }
             // Radios repeat the current title in every block; squeezelite forwards each one,
             // this player only a change.
             StreamEvent::Meta(m) if self.last_meta.as_ref() == Some(&m) => Vec::new(),

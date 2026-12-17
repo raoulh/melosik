@@ -193,20 +193,93 @@ fn a_closed_stream_reports_the_end_and_nothing_else() {
     }
 }
 
-/// The interval is the stream's business: the session passes it on even before any stream, and
-/// never turns it into LMS traffic.
+fn cont(metaint: u32) -> ServerMessage {
+    ServerMessage::Cont {
+        metaint,
+        loop_count: 0,
+    }
+}
+
+fn headers(s: &mut Session, now: Instant) -> Vec<Action> {
+    s.on_stream(
+        StreamEvent::Headers(b"HTTP/1.0 200 OK\r\n\r\n".to_vec()),
+        now,
+    )
+}
+
+/// The interval is the stream's business: the session hands it to the stream whose RESP LMS
+/// answered, and never turns it into LMS traffic.
 #[test]
 fn cont_is_never_sent_back_to_lms() {
     let mut s = session();
     let now = Instant::now();
     for metaint in [0, 1, 8192, u32::MAX] {
-        let a = s.on_server(
-            ServerMessage::Cont {
-                metaint,
-                loop_count: 0,
-            },
-            now,
-        );
-        assert_eq!(a, [Action::Metaint(metaint)]);
+        assert!(s.on_server(cont(metaint), now).is_empty(), "no stream");
+        start(&mut s, now);
+        let _ = headers(&mut s, now);
+        let a = s.on_server(cont(metaint), now);
+        assert_eq!(a[0], Action::Metaint(metaint));
+        assert!(!a.iter().any(|a| matches!(a, Action::Send(_))), "{a:?}");
     }
+}
+
+/// A direct stream with an ICY header has its interval before `cont`, but it does not play
+/// before LMS sent `cont`: the audio waits in the ring, then plays.
+#[test]
+fn a_direct_radio_plays_only_once_cont_came() {
+    let mut s = session();
+    let now = Instant::now();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    assert!(s.on_server(cont(0), now).is_empty(), "no stream yet");
+    let strm = Strm {
+        autostart: b'3',
+        format: b'm',
+        server_port: 9000,
+        ..Strm::command(StrmCommand::Start, 0)
+    };
+    let a = s.on_server(ServerMessage::Strm(strm), now);
+    let start = a
+        .iter()
+        .find_map(|a| match a {
+            Action::OpenStream { start, direct, .. } => {
+                assert!(*direct);
+                Some(start.clone())
+            }
+            _ => None,
+        })
+        .expect("a stream is opened");
+    assert!(!start.autostart);
+    let (mut p, c) = stream_ring(64 * 1024);
+    r.engine.handle(EngineCommand::Stream(
+        StreamStart {
+            threshold: 16,
+            ..start
+        },
+        c,
+    ));
+    let _ = headers(&mut s, now);
+    let mut ev = Vec::new();
+    for _ in 0..4 {
+        feed(&mut r, &mut p, frames(), &mut ev);
+    }
+    assert!(ev.contains(&PlayerEvent::DecoderReady), "{ev:?}");
+    assert!(!ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
+    for e in &ev {
+        assert!(s.on_player(e, now).is_empty(), "{e:?}");
+    }
+    assert!(r.out.samples().is_empty());
+
+    for a in s.on_server(cont(8192), now) {
+        match a {
+            Action::Metaint(m) => assert_eq!(m, 8192),
+            Action::Player(c) => r.cmd(c),
+            a => panic!("{a:?}"),
+        }
+    }
+    ev.clear();
+    for _ in 0..4 {
+        feed(&mut r, &mut p, frames(), &mut ev);
+    }
+    assert!(ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
+    assert!(!r.out.samples().is_empty());
 }

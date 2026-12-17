@@ -2,7 +2,9 @@
 
 The app plays both roles of SqueezePlay on the Squeezebox Radio (D-17):
 
-- **player**, which speaks SlimProto to the server and plays the stream ([audio.md](audio.md));
+- **player**, which speaks SlimProto to the server and plays the stream ([audio.md](audio.md);
+  the `replay_gain` field of `strm 's'` and the fields of `audg` are described in
+  [Track boundaries and replay gain](audio.md#track-boundaries-and-replay-gain));
 - **controller**, which drives that player through Lyrion Music Server (LMS, formerly Logitech
   Media Server) over JSON-RPC and Cometd. This document describes that role.
 

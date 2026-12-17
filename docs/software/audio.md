@@ -123,6 +123,9 @@ Expected parity with squeezelite, in priority order:
   - it is applied in software even when the volume goes to a hardware mixer, since the
     mixer carries only the volume;
   - the local alarm sound ignores it ([alarm.md](alarm.md)).
+- Volume (`audg`): its `gain` pair, 16.16, is the volume only when `adjust` is set;
+  `adjust` 0 means unity and the pair is ignored. `old_gain` and `preamp` are ignored. This is
+  what squeezelite 1.9.9 does (`slimproto.c`, `process_audg`).
 - Bench: `bin/test <wt> lms_bench` plays the "Bench signals" album to Melosik and to the
   reference squeezelite: no gap at a same-format boundary, and a track tagged +6 dB (peak
   0.2) is 6.0 dB louder than the reference unity, on its own track only.

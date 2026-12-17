@@ -107,6 +107,37 @@ JSON decoding.
 - The fixtures `alarms_enabled_*.json` and `jivealarm_stop.json` are shaped from the LMS
   source, not recorded from the bench server yet.
 
+## Radios: ICY metadata and dropped streams
+
+Read off LMS 9.1.2 (`Slim/Player/Squeezebox2.pm`, `Slim/Player/Protocols/HTTP.pm`,
+`Slim/Player/StreamingController.pm`) and squeezelite 1.9.x (`stream.c`, `slimproto.c`), then
+measured on the bench.
+
+- Who asks for metadata: on `strm 's'` with autostart `'2'` or `'3'` (direct stream), the
+  HTTP request LMS hands the player asks for `Icy-MetaData: 1`; the player parses the
+  response headers itself. LMS then sends `cont` with the metaint it found in the `RESP`
+  headers, or 0.
+  Melosik takes `icy-metaint` from the response headers when present, otherwise waits for
+  `cont`; without either the body passes through untouched. In a proxied stream (autostart
+  `'0'`/`'1'`) LMS takes the metadata out itself.
+- De-interleaving: after every `metaint` audio bytes come a length byte `L` and `16·L`
+  bytes (at most 4080). `L = 0` means "unchanged". Only audio bytes reach the buffer and
+  count in `STAT` bytes received; a block may be split anywhere across reads.
+- `META`: each non-empty block is sent to LMS as is (NUL padding included); LMS reads
+  `StreamTitle='…';` and shows it as artist and title in `status`. squeezelite sends every
+  non-empty block, even a repeated one; Melosik sends a title once until it changes or a new
+  stream starts, which LMS shows the same way.
+- Dropped connection: squeezelite sends `DSCO 0` at body EOF, plays out its buffer and sends
+  `STMd` when the decoder runs dry. LMS (`_RetryOrNext`) then requests the same remote stream
+  again if it has played for more than 10 s, with growing delays up to 300 s. The player never
+  reconnects on its own. Melosik does the same: the bench cuts the radio after about 16 s,
+  and both players are asked for the stream again within the bench's timing precision
+  (15.7 s for Melosik, 15.8 s for the reference, from the `playlist play`) and play on.
+- An endless stream sends no `STMd` while it is alive ([audio.md](audio.md#endless-streams)).
+- Bench: `bin/test <wt> lms_bench` plays a paced MP3 radio with titles and a cut to both
+  players. LMS shows the title for both within 0.3 s; Melosik's capture repeats the source
+  loop exactly over 10 s, so no metadata byte reached its decoder.
+
 ## Tests
 
 - On the host, without a board: LMS in a container

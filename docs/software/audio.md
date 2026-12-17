@@ -130,6 +130,16 @@ Expected parity with squeezelite, in priority order:
   reference squeezelite: no gap at a same-format boundary, and a track tagged +6 dB (peak
   0.2) is 6.0 dB louder than the reference unity, on its own track only.
 
+### Endless streams
+
+- A radio never ends: the decoder only completes when the stream body ends, so no
+  `DecodeComplete` (hence no `STMd`) is sent while the connection is alive. The alarm still
+  sees the stream as playing (`TrackStarted`) and keeps the server stop as an answer.
+- ICY metadata never reaches the decoder: the network side takes it out
+  ([lms.md](lms.md#radios-icy-metadata-and-dropped-streams)).
+- A lost or corrupt byte costs the MP3 decoder a few frames while it resyncs, not the stream:
+  the host test removes one byte in 110 frames and loses at most 3 of them.
+
 ## Amp and driver
 
 | Board | Chip | Linux driver | Notes |

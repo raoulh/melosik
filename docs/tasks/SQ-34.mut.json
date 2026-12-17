@@ -12,7 +12,8 @@
         "exactly_metaint_audio_bytes_come_between_two_blocks",
         "audio_and_metadata_are_split_whatever_the_cuts",
         "the_largest_block_is_read_whole",
-        "a_block_that_ends_with_the_input_is_reported_at_once"
+        "every_chunking_gives_the_same_audio_and_titles",
+        "a_length_byte_of_ff_gives_the_largest_block"
       ]
     },
     {
@@ -22,7 +23,8 @@
       "new": "                    if true {",
       "why": "A zero-length block (L = 0) yields an empty metadata piece, which would become a META per block.",
       "expect": [
-        "an_empty_block_yields_nothing"
+        "an_empty_block_yields_nothing",
+        "hostile_bodies_never_panic_and_follow_the_model"
       ]
     },
     {
@@ -33,7 +35,8 @@
       "why": "A title repeated in every block is sent to LMS each time instead of once.",
       "expect": [
         "a_direct_radio_sends_its_titles_to_lms",
-        "metadata_goes_to_lms_only_when_it_changes"
+        "metadata_goes_to_lms_only_when_it_changes",
+        "every_new_title_is_sent_once_whatever_the_order"
       ]
     },
     {
@@ -43,6 +46,7 @@
       "new": "(None, None) => 1,",
       "why": "A stream with no icy-metaint header and no cont interval is de-interleaved anyway, so its bytes are mangled.",
       "expect": [
+        "a_stream_with_no_interval_anywhere_is_passed_through",
         "a_track_streamed_from_lms_plays_whole_and_is_reported"
       ]
     },
@@ -53,8 +57,97 @@
       "new": "Err(_) => Ok(0),",
       "why": "An empty ring reads as the end of the stream while the network side still feeds it: a radio that stalls for a moment completes and sends STMd.",
       "expect": [
-        "a_track_streamed_from_lms_plays_whole_and_is_reported",
-        "an_endless_stream_never_completes"
+        "an_endless_stream_never_completes",
+        "a_stalled_radio_waits_and_resumes_without_completing"
+      ]
+    },
+    {
+      "id": "icy-length-byte-scaled-wrong",
+      "file": "src/app/crates/melosik-net/src/icy.rs",
+      "old": "usize::from(input[0]) * 16;",
+      "new": "usize::from(input[0]) * 15;",
+      "why": "The length byte counts 16-byte units: a block is read 1/16 short and its tail is taken as audio.",
+      "expect": [
+        "every_chunking_gives_the_same_audio_and_titles",
+        "a_length_byte_of_ff_gives_the_largest_block",
+        "titles_are_forwarded_byte_for_byte"
+      ]
+    },
+    {
+      "id": "icy-zero-interval-demuxed",
+      "file": "src/app/crates/melosik-net/src/icy.rs",
+      "old": "State::Audio { .. } if self.metaint == 0 => {",
+      "new": "State::Audio { .. } if false => {",
+      "why": "An interval of 0 is no longer a pass-through: every byte is read as a length byte and the audio is eaten.",
+      "expect": [
+        "no_interval_passes_every_byte_whatever_it_looks_like",
+        "a_zero_interval_in_the_headers_is_passed_through",
+        "a_cont_of_zero_leaves_a_direct_stream_untouched"
+      ]
+    },
+    {
+      "id": "icy-block-at-end-of-input-held-back",
+      "file": "src/app/crates/melosik-net/src/icy.rs",
+      "old": "if self.state == (State::Block { left: 0 }) {",
+      "new": "if false {",
+      "why": "A title that ends exactly with the last read is held for a read that never comes (end of the stream).",
+      "expect": [
+        "a_block_that_ends_with_the_input_is_reported_at_once"
+      ]
+    },
+    {
+      "id": "icy-header-name-matched-loosely",
+      "file": "src/app/crates/melosik-net/src/icy.rs",
+      "old": ".eq_ignore_ascii_case(\"icy-metaint\")",
+      "new": ".ends_with(\"icy-metaint\")",
+      "why": "A header such as x-icy-metaint is taken for the interval and an ordinary stream is cut into blocks.",
+      "expect": [
+        "headers_with_a_bad_interval_give_none_or_the_next_good_one",
+        "a_missing_or_bad_metaint_header_is_none"
+      ]
+    },
+    {
+      "id": "cont-wins-over-the-header-interval",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "(Some(m), _) => m,",
+      "new": "(Some(_), Some(c)) => match c.await {\n            Ok(m) => m,\n            Err(_) => return Dsco::LocalReset,\n        },\n        (Some(m), None) => m,",
+      "why": "LMS's cont overrides the interval the server announced, as squeezelite does.",
+      "expect": [
+        "the_header_interval_wins_over_cont"
+      ]
+    },
+    {
+      "id": "metadata-counted-as-received-bytes",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "Piece::Meta(m) => events.send(StreamEvent::Meta(m)).await.is_ok(),",
+      "new": "Piece::Meta(m) => {\n                status.bytes_received.fetch_add(m.len() as u64, Relaxed);\n                events.send(StreamEvent::Meta(m)).await.is_ok()\n            }",
+      "why": "The bytes-received figure of STAT includes the titles, so LMS's fullness and elapsed-bytes arithmetic drifts.",
+      "expect": [
+        "a_hostile_body_ends_cleanly_and_matches_the_demuxer",
+        "a_server_cut_inside_a_block_reports_no_partial_title",
+        "a_direct_radio_sends_its_titles_to_lms"
+      ]
+    },
+    {
+      "id": "autostart-1-taken-as-direct",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "direct: s.autostart >= b'2',",
+      "new": "direct: s.autostart >= b'1',",
+      "why": "A stream LMS did not mark direct waits for a cont that never comes and plays nothing.",
+      "expect": [
+        "autostart_2_and_3_ask_for_a_direct_stream",
+        "a_stream_that_lms_does_not_mark_direct_ignores_cont"
+      ]
+    },
+    {
+      "id": "last-title-kept-across-streams",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "self.last_meta = None;",
+      "new": "self.last_meta = self.last_meta.take();",
+      "why": "The first title of a new stream equal to the last one of the previous stream is never sent to LMS.",
+      "expect": [
+        "metadata_goes_to_lms_only_when_it_changes",
+        "a_new_stream_forgets_the_last_title_even_if_none_came_between"
       ]
     }
   ]

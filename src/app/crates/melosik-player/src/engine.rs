@@ -901,7 +901,11 @@ fn apply_gain(
     ramp: [i64; 2],
     replay: i64,
 ) {
-    for frame in samples.chunks_mut(ch) {
+    let mut frames = samples.chunks_mut(ch);
+    while *gain != target {
+        let Some(frame) = frames.next() else {
+            return;
+        };
         for i in 0..2 {
             if gain[i] != target[i] {
                 let next = gain[i] + ramp[i];
@@ -909,16 +913,27 @@ fn apply_gain(
                 gain[i] = if past { target[i] } else { next };
             }
         }
-        let total = if replay == UNITY {
-            *gain
-        } else {
-            gain.map(|g| g.saturating_mul(replay).min(GAIN_MAX) >> 16)
-        };
-        for (i, s) in frame.iter_mut().enumerate() {
-            let g = total[i.min(1)];
-            let v = (i64::from(*s) * g) >> 16;
-            *s = i32::try_from(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);
-        }
+        scale(frame, combined(*gain, replay));
+    }
+    let total = combined(*gain, replay);
+    for frame in frames {
+        scale(frame, total);
+    }
+}
+
+fn combined(gain: [i64; 2], replay: i64) -> [i64; 2] {
+    if replay == UNITY {
+        gain
+    } else {
+        gain.map(|g| g.saturating_mul(replay).min(GAIN_MAX) >> 16)
+    }
+}
+
+fn scale(frame: &mut [i32], total: [i64; 2]) {
+    for (i, s) in frame.iter_mut().enumerate() {
+        let g = total[i.min(1)];
+        let v = (i64::from(*s) * g) >> 16;
+        *s = i32::try_from(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);
     }
 }
 

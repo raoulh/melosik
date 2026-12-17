@@ -252,12 +252,32 @@ for each command take its last, largest row. Then propose in `DECISIONS.md`:
 - the font strategy: pre-rendered glyphs if the 14 MB fit and run-time rasterization is
   slower or wrong, run-time rasterization otherwise.
 
+### Board results
+
+Measured on 2026-12-17 on the Pico Ultra W, binaries built from `e1ce3e9`. Two deviations from
+the protocol above:
+
+- The board ran the stock Luckfox Buildroot image (uClibc), not Ubuntu. The binaries ran
+  through the glibc 2.36 loader and libraries of the build image, copied next to them.
+- The audio load was `melosik --headless -o null` playing a FLAC from LMS: decoding paced at
+  real time by the null output, as with `pv`, plus the network stream. The image has neither
+  `flac` nor `pv`. The player cost about 10 % CPU, twice what the protocol assumed for `flac`.
+
+Backend DRM, mode 720×720 at 48.9 Hz (30 MHz pixel clock, 812 × 756 total), so fps cannot
+exceed about 49. `clock` draws no frame in 20 s, since its text changes once a minute.
+Off-screen, a frame costs 14.7 ms on `slide`, 15.6 to 15.9 ms on `list` and 9.7 ms on
+`grid`.
+
 | Board | Backend | Font | Label | slide fps | slide p95 ms | list fps | list p95 ms | grid fps | clock CPU % | Peak RSS |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Pico Ultra W | to be measured | pre-rendered | idle | | | | | | | |
-| Pico Ultra W | to be measured | run time | idle | | | | | | | |
-| Pico Ultra W | to be measured | pre-rendered | flac-load | | | | | | | |
-| Pico Ultra W | to be measured | run time | flac-load | | | | | | | |
+| Pico Ultra W | DRM | pre-rendered | idle | 49.3 | 20.50 | 48.5 | 26.64 | 50.2 | 0.0 | 16.5 MB |
+| Pico Ultra W | DRM | run time | idle | 49.3 | 21.27 | 48.3 | 27.09 | 50.0 | 0.1 | 18.0 MB |
+| Pico Ultra W | DRM | pre-rendered | flac-load | 48.5 | 26.48 | 44.9 | 31.17 | 49.5 | 0.0 | 16.4 MB |
+| Pico Ultra W | DRM | run time | flac-load | 48.4 | 28.41 | 40.6 | 34.82 | 49.6 | 0.1 | 17.9 MB |
+
+On screen: no tearing; small hitches while scrolling, idle and under load alike. `list`
+saturates the core under load (system CPU 100 %). Decisions: RV1106 kept (D-26),
+pre-rendered glyphs (D-27).
 
 ## To do
 

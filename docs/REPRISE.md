@@ -33,6 +33,13 @@ State as of 2026-12-17.
   [software/alarm.md](software/alarm.md).
   Gapless playback and per-track replay gain are merged (SQ-31), measured against the
   reference squeezelite: [software/audio.md](software/audio.md).
+  Radios are merged (SQ-34): ICY titles sent to LMS, endless streams, a direct stream held
+  until LMS confirms it, a silent stream given up:
+  [software/lms.md](software/lms.md#radios-icy-metadata-and-dropped-streams).
+  First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
+  shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
+  playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
+  [software/ui.md](software/ui.md#board-results).
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
@@ -40,8 +47,6 @@ State as of 2026-12-17.
 ## Waiting on the human
 - SQ-13: amp choice (Amp4 proposed; AMP Pro from 9 V; Louder cheaper).
 - SQ-14: order, from [hardware/bom.md](hardware/bom.md).
-- SQ-2: on-board protocol in `scratch/SQ-2/notes.md` (glibc of the image, then the armv7
-  binary on the screen). Merged before the test with the human's approval.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-8: local alarm merged; on-board protocol in `scratch/SQ-8/notes.md` (21 cases), once
@@ -50,19 +55,18 @@ State as of 2026-12-17.
 - SQ-31: gapless and replay gain merged; on-board protocol in `scratch/SQ-31/notes.md`
   (13 steps), once the board image (SQ-4) and the amp (SQ-5) exist. Merged before the test
   with the human's approval.
-- SQ-3: Slint benchmark merged; board protocol in [software/ui.md](software/ui.md),
-  "Measurements" (fps, CPU and memory, with and without FLAC load). Its results decide the
-  SoC (RV1106 or RK3566) and the font strategy before SQ-7.
+- SQ-34: radios merged; on-board checks in `scratch/SQ-34/notes.md` (8 checks), once the
+  board image (SQ-4) exists.
 
 ## In progress
-- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37. SQ-30 and SQ-31 are merged: the
-  bench captures the reference squeezelite at a forced rate, finds the PCM offset between two
-  captures, and serves a fake radio (LMS probes the URL, then Melosik streams it itself);
-  tracks play without a gap and with their replay gain. SQ-34 is next; the order is on the
-  board.
+- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37. SQ-30, SQ-31 and SQ-34 are
+  merged: the bench captures the reference squeezelite at a forced rate, finds the PCM offset
+  between two captures, and serves a fake radio (LMS probes the URL, then Melosik streams it
+  itself); tracks play without a gap and with their replay gain; radios send their titles.
+  SQ-35 is next; the order is on the board.
 
 ## Next launchable tasks
-- Code: SQ-34, SQ-4 and SQ-23.
+- Code: SQ-35, SQ-7, SQ-4 and SQ-23.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

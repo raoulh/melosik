@@ -5,18 +5,15 @@ task file goes to `archive/tasks/`.
 
 | ID | Task | Branch / PR | Depends on | Agent (model) | Review | State | Next action |
 |---|---|---|---|---|---|---|---|
-| [SQ-2](tasks/SQ-2.md) | Portable Rust toolchain: container, workspace, bin/, coverage | merged (`c3c47d4`) | — | implementer | reviewer | ⏸ | human: on-board protocol in `scratch/SQ-2/notes.md` |
 | [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | merged (`7194f57`) | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-29/notes.md` (55 steps, includes those of SQ-27 and SQ-28), after SQ-4 and SQ-5 |
 | [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | merged (`cc62fda`) | SQ-6, SQ-22, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-8/notes.md` (21 cases), after SQ-4, SQ-5 and SQ-17 |
 | [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | merged (`023b8a4`) | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-31/notes.md` (13 steps), after SQ-4 and SQ-5 |
-| [SQ-34](tasks/SQ-34.md) | Player: ICY metadata and endless streams | sq-34-icy-radio | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | sq-35-codecs | SQ-34 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-34 |
+| [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | sq-35-codecs | SQ-34 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | sq-32-transitions | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-35 (same files) |
 | [SQ-33](tasks/SQ-33.md) | Player: resampling, `-u`/`-R`, `-C`, option audit | sq-33-resampling | SQ-32 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-32 |
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | sq-36-opus | SQ-35 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-33 (same files) |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync | sq-37-group-sync | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-36 (same files) |
-| [SQ-3](tasks/SQ-3.md) | Slint 720×720 benchmark on Pico Ultra W | merged (`1da5fb8`) | SQ-2 | implementer | reviewer | ⏸ | human: board protocol in `software/ui.md`, "Measurements", after step 1 of the SQ-2 protocol; results in `scratch/SQ-3/board/` |
-| [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | wait for the SQ-3 board results |
+| [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | launch |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
@@ -46,25 +43,27 @@ waits for the board image and the amp. The local alarm (SQ-8) is merged and host
 its on-board protocol also waits for the controls (SQ-17).
 
 Parity with squeezelite (SQ-30 to SQ-37) is split by feature, but most tasks edit
-`engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, radio
-first, in this order: SQ-34, SQ-35, SQ-32, SQ-33, SQ-36, SQ-37. SQ-30 (merged) gave
+`engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, in this
+order: SQ-35, SQ-32, SQ-33, SQ-36, SQ-37. SQ-30 (merged) gave
 them the bench tools: reference capture at a forced rate, exact PCM offset search, fake
 radio. SQ-31 (merged) added the per-track replay gain and the output drain before a format
-change; gapless play of one format already matched the reference.
+change; gapless play of one format already matched the reference. SQ-34 (merged) reads the
+ICY metadata of radios and plays endless streams; its on-board checks wait for the image.
 
 ## Noted follow-ups
 
 - Release binary of about 23 MB, not stripped: strip, LTO and `opt-level` to set before the
   board image (SQ-4) or in a tooling task.
-- The armv7 binary needs glibc 2.35, the assumed glibc of the board image, with no margin:
-  confirmed or not by step 1 of the SQ-2 protocol.
+- The armv7 binary needs glibc 2.35. The stock Luckfox Buildroot image has none (uClibc):
+  the board run of 2026-12-17 used a glibc 2.36 bundle (`scratch/board-glibc/`). The image of
+  SQ-4 must bring glibc 2.35 or newer.
 - `bin/build` checks the glibc ceiling only on `melosik`, not on the bench binaries (checked
   by hand at 2.35 for SQ-3).
 - `bin/lib`: when sourced from zsh, the `SCRATCH` fallback resolves to `~/scratch` instead of
   the repository's `scratch/`.
 - For SQ-7: the `linuxkms-noseat` Slint backend is deprecated; the Cantarell font moves from
-  the bench into the UI crate; embedded glyphs add about 14 MB to the armv7 binary (31.8 vs
-  17.7 MB), to weigh in the font strategy after the board run.
+  the bench into the UI crate; pre-rendered glyphs are decided (D-27), list the sizes and
+  scales of the layouts in `SLINT_FONT_SIZES`.
 - `cargo-mutants` mutates `melosik-hal` without its `fake` feature, so the mutants of the fakes
   stay missed (24 on SQ-22, 31 on SQ-20): set `test_workspace` or the features in
   `src/app/.cargo/mutants.toml`. The same setting would let the `Box<dyn AudioOutput>`
@@ -96,6 +95,12 @@ change; gapless play of one format already matched the reference.
   narrow the pattern of the hook.
 - `cargo-mutants` cannot reach the `Pcm for PCM` wrappers of `melosik-linux` (prepare, resume,
   drop_pending, wait, nap): they need a real device and are covered by the on-board protocol.
+- SQ-34 radios: `CONT_TIMEOUT` (10 s) is not measured against a real LMS, and the silent-body
+  limit (`BODY_SILENCE`, 30 s) overlaps LMS's own rebuffer restart; the bench tells them apart
+  only by the "given up" log line. Both are in the on-board checks (`scratch/SQ-34/notes.md`).
+  A `DSCO 4` raised while SlimProto is offline is dropped (documented; the alarm covers it).
+- `bin/test` runs `rust_test` with no test filter and stops at the first failure: isolating a
+  mutant needs a temporary `#[ignore]`.
 - SQ-30 bench: `cargo-mutants` reaches neither what only `lms_bench` exercises
   (`ReferencePlayer::options`) nor the write-retry paths of `FakeRadio::serve` (all-zero
   body).

@@ -4,6 +4,24 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-27 — Pre-rendered glyphs (2026-12-17): decided
+The UI draws its text from glyphs pre-rendered at build time (`EmbedForSoftwareRenderer`,
+sizes in `SLINT_FONT_SIZES`), not rasterized at run time. Reason: on the board, under audio
+load, `list` runs at 44.9 fps against 40.6, p95 31 ms against 35; the 14 MB they add to the
+binary fit in the 8 GB of eMMC, and peak RSS is 1.6 MB lower. Consequence: every size and
+scale is listed at build time; a scale that is not listed (another screen, `--diagonal-mm`)
+uses the nearest size, with slightly fuzzy text. Results:
+[software/ui.md](software/ui.md#board-results).
+
+## D-26 — RV1106 kept, Slint software rendering confirmed (2026-12-17): decided
+The Pico Ultra W (RV1106G3) stays the prototype board: no fallback to RK3566 (D-2), and D-3
+is confirmed. Reason: the SQ-3 bench, 720×720 over DRM, stays above the 40 fps threshold
+idle and while the app plays a FLAC: 48.4 to 50.2 fps on `slide` and `grid`, 40.6 to 48.5
+on `list`; the panel refreshes at 48.9 Hz. Limit: scrolling saturates the single core under
+audio load and shows small hitches (p95 up to 35 ms). The real screens must redraw less
+than the bench; the RK3506 of the probable target (D-2) has three cores. Results:
+[software/ui.md](software/ui.md#board-results).
+
 ## D-25 — squeezelite options carried over (2026-12-15): decided
 The app accepts the squeezelite options `-n -m -s -o -a -b -r -p -V -C -l` where they mean the
 same thing (`-a` only as `<ms>:<periods>`, `-r` without its `:<delay>` part); the others are
@@ -142,16 +160,16 @@ mode, rendering rules without GPU. Details: [design/ui/SPEC.md](design/ui/SPEC.m
 Luckfox LF40-720720-ARK, 4″ IPS 720×720 on parallel RGB, GT911 touch. The Lyra Ultra W has
 only DSI: a DSI screen has to be found (SQ-12).
 
-## D-3 — UI in Slint (2026-12): proposed
+## D-3 — UI in Slint (2026-12): decided
 Slint on LinuxKMS in software rendering, without a compositor. Reason: same UI in software
 rendering on RV1106 and RK3506, and on GPU on RK3566 if needed. To be confirmed by the SQ-3
 benchmark; GPLv3 license chosen by D-21. Since D-15, the Slint backend is chosen at launch:
-linuxkms on the board, winit on a desktop.
+linuxkms on the board, winit on a desktop. Confirmed on the board on 2026-12-17 (D-26).
 
 ## D-2 — Luckfox boards (2026-12): decided for the prototype
 Prototype on Luckfox Pico Ultra W (RV1106G3, 256 MB), probable target Lyra Ultra W (RK3506B,
 512 MB), same form factor. Fallback to an RK3566 module if the benchmark gives less than about
-40 fps.
+40 fps: not needed, the benchmark gives 40.6 fps or more (D-26).
 
 ## D-1 — Linux on Cortex-A7 rather than ESP32-P4 (2026-12): decided
 Reason: upstream squeezelite runs as is (codecs, sync, gapless); RAM integrated in the chip;

@@ -1,0 +1,116 @@
+{
+  "task": "SQ-31",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "same-format-boundary-waits-for-the-output",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.requested != Some(format) {",
+      "new": "if self.requested != Some(format) || !self.boundaries.is_empty() {",
+      "why": "The next track of the same format is decoded only once the queue and the device have drained, leaving silence between the two tracks.",
+      "expect": [
+        "tracks_of_one_format_share_the_open_output_without_waiting_for_it"
+      ]
+    },
+    {
+      "id": "replay-gain-not-taken-at-the-boundary",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.replay = b.replay;",
+      "new": "let _ = b.replay;",
+      "why": "A track plays with the replay gain of the previous one instead of its own.",
+      "expect": [
+        "replay_gain_covers_its_own_track_from_its_first_frame_to_its_last"
+      ]
+    },
+    {
+      "id": "zero-replay-gain-is-not-unity",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if g == 0 { UNITY } else { i64::from(g) }",
+      "new": "i64::from(g)",
+      "why": "A track without replay gain is muted instead of played at unity.",
+      "expect": [
+        "replay_gain_covers_its_own_track_from_its_first_frame_to_its_last"
+      ]
+    },
+    {
+      "id": "boundary-one-sample-late",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "at: self.queue.len(),",
+      "new": "at: self.queue.len() + 1,",
+      "why": "TrackStarted and the gain of the new track come one sample after its first frame.",
+      "expect": [
+        "replay_gain_covers_its_own_track_from_its_first_frame_to_its_last"
+      ]
+    },
+    {
+      "id": "elapsed-sums-both-tracks",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.frames = 0;\n            self.emit(PlayerEvent::TrackStarted);",
+      "new": "self.emit(PlayerEvent::TrackStarted);",
+      "why": "The elapsed time of the new track goes on from the end of the previous one.",
+      "expect": [
+        "elapsed_time_restarts_from_zero_at_the_boundary"
+      ]
+    },
+    {
+      "id": "combined-gain-not-bounded",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": ".min(GAIN_MAX) >> 16",
+      "new": " >> 16",
+      "why": "The product of the largest volume and replay gain is not bounded, and the sample product overflows.",
+      "expect": [
+        "the_largest_volume_and_replay_gain_saturate_without_overflow"
+      ]
+    },
+    {
+      "id": "boosted-sample-wraps",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "*s = i32::try_from(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);",
+      "new": "*s = v as i32;",
+      "why": "A sample boosted past full scale wraps to the opposite sign instead of clipping.",
+      "expect": [
+        "a_boost_clips_at_full_scale_instead_of_wrapping"
+      ]
+    },
+    {
+      "id": "alarm-sound-takes-the-replay-gain",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "l.ramp, UNITY);",
+      "new": "l.ramp, self.replay);",
+      "why": "The local alarm sound is scaled by the replay gain of the last stream.",
+      "expect": [
+        "the_alarm_sound_ignores_the_replay_gain_of_the_stream"
+      ]
+    },
+    {
+      "id": "format-change-closes-without-draining",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if !self.drained() {",
+      "new": "if false && !self.drained() {",
+      "why": "The output closes for a format change while the device still holds the end of the previous track.",
+      "expect": [
+        "a_format_change_lets_the_output_play_out_before_reopening"
+      ]
+    },
+    {
+      "id": "drain-never-gives-up",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if delay > 0 && now < until {",
+      "new": "if delay > 0 {",
+      "why": "An output whose delay never falls blocks the next track forever.",
+      "expect": [
+        "an_output_whose_delay_never_falls_is_reopened_after_its_length"
+      ]
+    },
+    {
+      "id": "drain-reported-as-starvation",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "!self.starved && !self.switching()",
+      "new": "!self.starved",
+      "why": "Waiting for the output to drain before a format change is reported to LMS as an underrun.",
+      "expect": [
+        "a_format_change_lets_the_output_play_out_before_reopening"
+      ]
+    }
+  ]
+}

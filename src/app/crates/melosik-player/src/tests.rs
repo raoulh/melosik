@@ -9,6 +9,7 @@ use melosik_testkit::pcm;
 
 use crate::{Engine, EngineCommand, EngineConfig, EngineStatus, Step, StreamProducer, stream_ring};
 
+mod boundaries;
 mod gapless;
 mod gaps;
 mod invariants;

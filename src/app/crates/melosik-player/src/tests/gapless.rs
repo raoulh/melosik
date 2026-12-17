@@ -2,32 +2,32 @@ use super::*;
 
 use melosik_core::LocalSound;
 
-const HALF: u32 = 0x8000;
-const DOUBLE: u32 = 0x2_0000;
+pub(super) const HALF: u32 = 0x8000;
+pub(super) const DOUBLE: u32 = 0x2_0000;
 
-fn with_gain(format: StreamFormat, autostart: bool, replay_gain: u32) -> StreamStart {
+pub(super) fn with_gain(format: StreamFormat, autostart: bool, replay_gain: u32) -> StreamStart {
     StreamStart {
         replay_gain,
         ..start(format, autostart)
     }
 }
 
-fn mono() -> StreamFormat {
+pub(super) fn mono() -> StreamFormat {
     StreamFormat::Pcm(PcmParams {
         channels: Some(1),
         ..PcmParams::default()
     })
 }
 
-fn s16(frames: &[i16]) -> Vec<u8> {
+pub(super) fn s16(frames: &[i16]) -> Vec<u8> {
     frames.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-fn halved(bytes: &[u8]) -> Vec<i32> {
+pub(super) fn halved(bytes: &[u8]) -> Vec<i32> {
     pcm::s16le(bytes).iter().map(|v| v >> 1).collect()
 }
 
-fn started(ev: &[PlayerEvent]) -> usize {
+pub(super) fn started(ev: &[PlayerEvent]) -> usize {
     ev.iter()
         .filter(|e| **e == PlayerEvent::TrackStarted)
         .count()

@@ -1,0 +1,61 @@
+{
+  "task": "SQ-34",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "icy-block-one-byte-short",
+      "file": "src/app/crates/melosik-net/src/icy.rs",
+      "old": "self.state = State::Block { left: len };",
+      "new": "self.state = State::Block { left: len.saturating_sub(1) };",
+      "why": "The last metadata byte of each block is taken as audio: metadata reaches the decoder and the next audio run is no longer exactly metaint bytes.",
+      "expect": [
+        "exactly_metaint_audio_bytes_come_between_two_blocks",
+        "audio_and_metadata_are_split_whatever_the_cuts",
+        "the_largest_block_is_read_whole",
+        "a_block_that_ends_with_the_input_is_reported_at_once"
+      ]
+    },
+    {
+      "id": "empty-block-emits-meta",
+      "file": "src/app/crates/melosik-net/src/icy.rs",
+      "old": "                    if !self.block.is_empty() {",
+      "new": "                    if true {",
+      "why": "A zero-length block (L = 0) yields an empty metadata piece, which would become a META per block.",
+      "expect": [
+        "an_empty_block_yields_nothing"
+      ]
+    },
+    {
+      "id": "same-title-sent-again",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "StreamEvent::Meta(m) if self.last_meta.as_ref() == Some(&m) => Vec::new(),",
+      "new": "StreamEvent::Meta(m) if self.last_meta.as_ref() == Some(&m) && false => Vec::new(),",
+      "why": "A title repeated in every block is sent to LMS each time instead of once.",
+      "expect": [
+        "a_direct_radio_sends_its_titles_to_lms",
+        "metadata_goes_to_lms_only_when_it_changes"
+      ]
+    },
+    {
+      "id": "plain-stream-parsed-as-icy",
+      "file": "src/app/crates/melosik-net/src/stream.rs",
+      "old": "(None, None) => 0,",
+      "new": "(None, None) => 1,",
+      "why": "A stream with no icy-metaint header and no cont interval is de-interleaved anyway, so its bytes are mangled.",
+      "expect": [
+        "a_track_streamed_from_lms_plays_whole_and_is_reported"
+      ]
+    },
+    {
+      "id": "empty-ring-taken-as-end",
+      "file": "src/app/crates/melosik-player/src/source.rs",
+      "old": "Err(_) if ended => Ok(0),",
+      "new": "Err(_) => Ok(0),",
+      "why": "An empty ring reads as the end of the stream while the network side still feeds it: a radio that stalls for a moment completes and sends STMd.",
+      "expect": [
+        "a_track_streamed_from_lms_plays_whole_and_is_reported",
+        "an_endless_stream_never_completes"
+      ]
+    }
+  ]
+}

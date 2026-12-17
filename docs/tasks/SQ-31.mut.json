@@ -3,6 +3,17 @@
   "repo": "melosik",
   "mutants": [
     {
+      "id": "drain-deadline-outlives-its-drain",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                self.drain_until = None;\n                self.played = true;",
+      "new": "                self.played = true;",
+      "why": "A drain cut short by a replacing track or the alarm sound leaves an expired deadline: the next format change reopens at once and cuts the end of the track.",
+      "expect": [
+        "a_drain_cut_by_a_replacing_stream_leaves_no_deadline_to_the_next_one",
+        "a_drain_cut_by_the_alarm_sound_leaves_no_deadline_to_the_next_one"
+      ]
+    },
+    {
       "id": "same-format-boundary-waits-for-the-output",
       "file": "src/app/crates/melosik-player/src/engine.rs",
       "old": "if self.requested != Some(format) {",

@@ -164,6 +164,69 @@ fn an_output_whose_delay_never_falls_is_reopened_after_its_length() {
     assert_eq!(r.out.samples().len(), 2000 + 2000);
 }
 
+/// Starts a drain towards mono and lets its deadline expire after `between`, then checks that
+/// the next format change, to `next`, waits for the output again.
+fn a_later_drain_waits_again(between: impl FnOnce(&mut Rig), next: StreamFormat) {
+    let cfg = EngineConfig {
+        drain_ms: 100,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, MemoryOutput::new());
+    r.out.with(|o| o.delay = 1);
+    r.stream(start(raw_le(), false), &RAW[..4000], false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.stream(start(mono(), true), &RAW[..4000], false);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    for _ in 0..20 {
+        r.engine.step();
+    }
+    assert_eq!(r.out.with(|o| o.closes), 0);
+    between(&mut r);
+    std::thread::sleep(Duration::from_millis(150));
+    r.until(&PlayerEvent::PlaybackEnded);
+    let opens = r.out.with(|o| o.opens);
+    r.stream(start(next, true), &RAW[..4000], false);
+    let mut ev = Vec::new();
+    for _ in 0..50 {
+        r.engine.step();
+        ev.extend(r.events.try_iter());
+    }
+    assert_eq!(r.out.with(|o| o.opens), opens, "{ev:?}");
+    r.out.with(|o| o.delay = 0);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.with(|o| o.opens), opens + 1);
+}
+
+#[test]
+fn a_drain_cut_by_the_alarm_sound_leaves_no_deadline_to_the_next_one() {
+    a_later_drain_waits_again(
+        |r| {
+            r.cmd(PlayerCommand::PlayLocal(LocalSound {
+                rate: 22_050,
+                channels: 1,
+                samples: vec![1 << 20; 1000].into(),
+                gain: Gain::UNITY,
+                ramp: Duration::ZERO,
+            }));
+            for _ in 0..3 {
+                r.engine.step();
+            }
+            r.cmd(PlayerCommand::StopLocal);
+        },
+        raw_le(),
+    );
+}
+
+#[test]
+fn a_drain_cut_by_a_replacing_stream_leaves_no_deadline_to_the_next_one() {
+    a_later_drain_waits_again(
+        |r| {
+            r.stream(start(raw_le(), true), &RAW[..4000], false);
+        },
+        mono(),
+    );
+}
+
 #[test]
 fn tracks_of_one_format_share_the_open_output_without_waiting_for_it() {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());

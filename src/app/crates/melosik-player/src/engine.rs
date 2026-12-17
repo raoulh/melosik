@@ -508,6 +508,7 @@ impl<O: AudioOutput> Engine<O> {
 
     // ALSA drops what the device still holds when it closes: the end of the previous track
     // plays out first. A device whose delay never falls is reopened after its nominal length.
+    // The deadline belongs to what the device holds: each stream write cancels it.
     fn drained(&mut self) -> bool {
         let Some(fmt) = self.fmt.filter(|_| self.local.is_none()) else {
             return true;
@@ -657,6 +658,7 @@ impl<O: AudioOutput> Engine<O> {
         match written {
             Ok(frames) => {
                 self.failures = 0;
+                self.drain_until = None;
                 self.played = true;
                 self.frames += frames as u64;
                 let delay = self.out.delay_frames().unwrap_or(0);

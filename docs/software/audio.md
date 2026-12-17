@@ -75,7 +75,9 @@ Expected parity with squeezelite, in priority order:
   stopped writing. `take_xruns` counts only the xruns met while writes keep up, and hands
   each one over once.
 - `close` drops the pending frames instead of draining them, as squeezelite does: a close is
-  a stop or a format change, and a drain would hold the audio thread for a whole buffer.
+  a stop or a format change, and a drain would hold the audio thread for a whole buffer. The
+  engine waits for the end of the previous track before the close of a format change
+  ("Track boundaries" below).
 - Mixer: the simple control named by `mixer` on the card of the output (`hw:1` for
   `plughw:1,0`; other names are used as the control device). Set in dB when the control has
   a dB scale, in raw steps otherwise; its switch mutes at gain 0. Pending mixer events are
@@ -90,8 +92,40 @@ Expected parity with squeezelite, in priority order:
   reopen of a format change in the middle of a track, so it holds only the last stretch
   played. WAV when the path ends in `.wav`, with its sizes fixed only at close (a file read
   while it is written, or left by a power cut, has a zero-length header); raw S32
-  little-endian otherwise. Its size is not bounded (about 21 MB per minute in S32 at
+  little-endian otherwise. Each write is flushed, so a test can read the file while it is
+  open. Its size is not bounded (about 21 MB per minute in S32 at
   44.1 kHz stereo): point it at the data partition, never at the read-only rootfs.
+
+### Track boundaries and replay gain
+
+- Gapless: the next track is decoded into the same queue as soon as the current one is fully
+  decoded; a boundary is a position in that queue. Two tracks of one format share the open
+  output: no frame of silence between them, and no reopen. `TrackStarted` fires once per
+  track when the output reaches its first frame; the elapsed time restarts from 0 there.
+- Format change at a boundary (rate, channels or sample size): the next track is decoded
+  only once the queue is empty, then the engine waits for the output delay to fall before it
+  closes and reopens the device, since ALSA drops what the device still holds. That wait is
+  not reported to LMS as an underrun. A device whose delay never falls is reopened after its
+  nominal delay plus `drain_ms` (100 ms), with a warning. The change is logged at INFO with
+  both formats. squeezelite switches the rate at the track start (`output.c`) and can add a
+  silence of `-D` milliseconds around it, off by default; Melosik has no such option. The
+  drain is not yet checked on the board.
+- Replay gain: LMS sends it in the `replay_gain` field of `strm 's'`, 16.16 fixed point,
+  already computed from the player's `replayGainMode` (off by default; track, album or
+  smart) and limited by its `preventClipping` preference to `-20·log10(peak)`. As in
+  squeezelite 1.9.9 (`slimproto.c` keeps it as the next gain, `output.c` makes it current at
+  the track start):
+  - 0 means unity, not silence;
+  - it takes effect at the first frame of its track and ends with it: a track queued
+    behind keeps its own gain;
+  - it multiplies the volume gain (`audg`): the 16.16 product is bounded below 2^31 as
+    squeezelite's `gain()`, then each sample is clipped at full scale instead of wrapping;
+  - it is applied in software even when the volume goes to a hardware mixer, since the
+    mixer carries only the volume;
+  - the local alarm sound ignores it ([alarm.md](alarm.md)).
+- Bench: `bin/test <wt> lms_bench` plays the "Bench signals" album to Melosik and to the
+  reference squeezelite: no gap at a same-format boundary, and a track tagged +6 dB (peak
+  0.2) is 6.0 dB louder than the reference unity, on its own track only.
 
 ## Amp and driver
 

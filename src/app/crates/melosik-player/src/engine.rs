@@ -151,7 +151,8 @@ impl Mix {
     }
 }
 
-// Fades in the newly decoded samples, `faded` frames into a rise of `len`.
+// `faded` carries over from one decoded block to the next: a rise spans as many blocks as it
+// needs.
 fn rise(samples: &mut [i32], ch: usize, faded: &mut usize, len: usize) {
     if *faded < len {
         let first = *faded;
@@ -160,7 +161,6 @@ fn rise(samples: &mut [i32], ch: usize, faded: &mut usize, len: usize) {
     }
 }
 
-// Mixes the newly decoded samples into the crossfade, then queues what is left of them.
 fn feed(queue: &mut VecDeque<i32>, mix_of: &mut Option<Mix>, new: &mut Vec<i32>) {
     let mut mixed = 0;
     if let Some(m) = mix_of.as_mut() {
@@ -668,9 +668,10 @@ impl<O: AudioOutput> Engine<O> {
     // The crossfade covers at most the end of the outgoing track still queued, after its own
     // boundary: the replay gain is the same all along. The mixed audio carries both replay
     // gains; the incoming one applies after it.
-    // While the output plays, the audio ahead of the frontier is what it has left while the
-    // incoming track decodes: the overlap leaves it at least the restart level, or a tenth of
-    // the buffer, so that a decoder slow to start does not starve it at once.
+    // Once the output has started, paused or not, the audio ahead of the frontier is what it
+    // has left while the incoming track decodes: the overlap leaves it at least the restart
+    // level, or a tenth of the buffer, so that a decoder slow to start does not starve it at
+    // once, even on a resume right after the decision.
     fn crossfade(&mut self, period: usize, format: OutputFormat) {
         let ch = usize::from(format.channels);
         let n = self.boundaries.len();
@@ -684,21 +685,21 @@ impl<O: AudioOutput> Engine<O> {
             Some(b) => (b.at, b.replay),
             None => (0, self.replay),
         };
-        let lead = if self.state == Out::Playing {
+        let lead = if self.state == Out::Waiting {
+            0
+        } else {
             self.restart_level(format.rate, ch)
                 .max(self.cap_samples() / 10)
-        } else {
-            0
         };
         let len = period.min(self.queue.len().saturating_sub(from.max(lead)) / ch);
-        if len < period {
-            tracing::debug!(asked = period, frames = len, "crossfade shortened");
-        }
         if len == 0 {
             if period > 0 {
                 tracing::info!("no queued audio left to crossfade over");
             }
             return;
+        }
+        if len < period {
+            tracing::debug!(asked = period, frames = len, "crossfade shortened");
         }
         let at = self.queue.len() - len * ch;
         if let Some(b) = self.boundaries.back_mut() {

@@ -362,6 +362,46 @@ fn a_crossfade_with_no_room_ahead_of_the_output_is_a_plain_boundary() {
 }
 
 #[test]
+fn a_crossfade_decided_while_paused_leaves_the_output_its_lead() {
+    let mut r = rig(late_cfg(), MemoryOutput::new());
+    r.stream(
+        StreamStart {
+            autostart: true,
+            ..tr(Transition::None, 0, 0)
+        },
+        &tone(A, 6000),
+        false,
+    );
+    r.until(&PlayerEvent::DecodeComplete);
+    r.cmd(PlayerCommand::Pause);
+    let paused = r.out.samples().len();
+    // The crossfade is decided on the first bytes of the incoming track, then it stalls.
+    let b = tone(B, 5000);
+    let mut p = r
+        .stream(tr(Transition::Crossfade, 10, 0), &b[..200], true)
+        .unwrap();
+    for _ in 0..20 {
+        r.engine.step();
+    }
+    assert_eq!(r.out.samples().len(), paused);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    let ev = r.until(&PlayerEvent::StreamStarved);
+    assert_eq!(
+        r.out.samples().len(),
+        paused + LEAD + 100,
+        "the lead plays before the incoming track is needed: {ev:?}"
+    );
+    p.write_all(&b[200..]).unwrap();
+    drop(p);
+    r.until(&PlayerEvent::PlaybackEnded);
+    let len = 6000 - paused - LEAD;
+    let mut want = vec![times(A, U); paused + LEAD];
+    want.extend((0..len).map(|i| crossed((A, 0), (B, 0), i, len)));
+    want.extend(vec![times(B, U); 5000 - len]);
+    assert_eq!(r.out.samples(), want);
+}
+
+#[test]
 fn a_stream_that_never_ends_is_not_faded_out() {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let _p = r.stream(

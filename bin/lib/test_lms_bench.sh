@@ -35,7 +35,7 @@ case $1 in
         fi
         players=$(sed 's/.*/{"playerid":"&","connected":1}/' "$FAKE_DIR/players" 2>/dev/null |
             paste -s -d ,)
-        printf '{"result":{"info total songs":14,"rescan":0,"players_loop":[%s]}}' "$players"
+        printf '{"result":{"info total songs":%s,"rescan":0,"players_loop":[%s]}}' "$FAKE_SONGS" "$players"
         ;;
     ps) cat "$FAKE_DIR/ps" 2>/dev/null ;;
     rm) rm -f "$FAKE_DIR/ps" ;;
@@ -47,7 +47,11 @@ esac
 exit 0
 EOF
 chmod +x "$FX/docker"
-export FAKE_DIR=$FX SQ_BENCH_DOCKER=$FX/docker SQ_BENCH_DIR=$FX/bench SQ_BENCH_READY_TIMEOUT=5
+# The fake LMS reports the library size the bench waits for, so the count lives in one place.
+FAKE_SONGS=$(sed -n 's/^SONGS=//p' "$BENCH_SH")
+: "${FAKE_SONGS:?no SONGS= line in $BENCH_SH}"
+export FAKE_DIR=$FX FAKE_SONGS SQ_BENCH_DOCKER=$FX/docker SQ_BENCH_DIR=$FX/bench
+export SQ_BENCH_READY_TIMEOUT=5
 export SQ_BENCH_REQ_TIMEOUT=3 SQ_BENCH_TTL=60
 CTL=$FX/bench/ctl
 COPY=$FX/bench/bin/lms_bench.sh

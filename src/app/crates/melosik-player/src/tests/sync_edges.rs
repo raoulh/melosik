@@ -551,6 +551,53 @@ fn a_skip_left_over_when_the_playback_ended_is_dropped_before_the_next_stream() 
 }
 
 #[test]
+fn a_skip_still_running_when_the_next_track_arrives_carries_into_it() {
+    let (mut r, _) = clocked(0);
+    let (a, b) = (ramp(0, 5_000), ramp(10_000, 5_000));
+    r.stream(start(raw_le(), false), &a, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Skip(MS(200)));
+    // The first track is decoded but not yet played when the second one comes.
+    r.stream(start(raw_le(), false), &b, false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&b[3_820 * 4..]));
+}
+
+#[test]
+fn the_alarm_sound_leaves_a_pending_skip_to_the_stream() {
+    let (mut r, _) = clocked(0);
+    let a = ramp(10_000, 5_000);
+    r.stream(start(raw_le(), false), &a, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.cmd(PlayerCommand::PlayLocal(LocalSound {
+        rate: 44_100,
+        channels: 2,
+        samples: vec![1 << 16; 2_000].into(),
+        gain: Gain::UNITY,
+        ramp: Duration::ZERO,
+    }));
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Skip(MS(50)));
+    for _ in 0..8 {
+        r.engine.step();
+    }
+    r.cmd(PlayerCommand::StopLocal);
+    r.until(&PlayerEvent::PlaybackEnded);
+    let out = r.out.samples();
+    // 50 ms is 2 205 frames, all of them from the stream.
+    let want = pcm::s16le(&a[2_205 * 4..]);
+    assert!(out.ends_with(&want));
+    let alarm = &out[..out.len() - want.len()];
+    assert!(!alarm.is_empty());
+    assert!(
+        alarm.iter().all(|&v| v == alarm[0]),
+        "{:?}",
+        &alarm[alarm.len() - 4..]
+    );
+}
+
+#[test]
 fn a_skip_sent_once_the_playback_ended_is_dropped_by_the_next_stream() {
     let (mut r, _) = clocked(0);
     r.stream(start(raw_le(), true), &ramp(0, 2_000), false);

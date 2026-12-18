@@ -312,6 +312,56 @@
       "expect": [
         "a_pause_and_a_skip_pass_their_interval_through_unscaled"
       ]
+    },
+    {
+      "id": "elapsed-not-extrapolated",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "let elapsed_ms = s.elapsed_now(now);",
+      "new": "let elapsed_ms = EngineStatus::get(&s.elapsed_ms);",
+      "why": "STAT elapsed runs on from the last chunk written to the time of the STAT, as in squeezelite: frozen, it lags the group by up to a chunk.",
+      "expect": [
+        "stat_elapsed_runs_on_with_the_clock_only_while_stream_audio_is_written"
+      ]
+    },
+    {
+      "id": "silence-runs-elapsed",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.timeline.silence(frames as u64);\n        self.update_elapsed(want.rate, false);",
+      "new": "        self.timeline.silence(frames as u64);\n        self.update_elapsed(want.rate, true);",
+      "why": "Silence for a timed start or pause is not track time: STAT elapsed stands still over it.",
+      "expect": [
+        "stat_elapsed_runs_on_with_the_clock_only_while_stream_audio_is_written"
+      ]
+    },
+    {
+      "id": "skip-runs-elapsed",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "            self.timeline.skip(frames as u64);\n            self.update_elapsed(want.rate, false);",
+      "new": "            self.timeline.skip(frames as u64);\n            self.update_elapsed(want.rate, true);",
+      "why": "A skip writes nothing: the elapsed it sets is not moved on by the clock.",
+      "expect": [
+        "stat_elapsed_runs_on_with_the_clock_only_while_stream_audio_is_written"
+      ]
+    },
+    {
+      "id": "idle-runs-elapsed",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        if wrote == 0 || self.local.is_some() {",
+      "new": "        if self.local.is_some() {",
+      "why": "A paused, starved or closed output plays nothing: STAT elapsed stands still.",
+      "expect": [
+        "stat_elapsed_runs_on_with_the_clock_only_while_stream_audio_is_written"
+      ]
+    },
+    {
+      "id": "alarm-runs-elapsed",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        if wrote == 0 || self.local.is_some() {",
+      "new": "        if wrote == 0 {",
+      "why": "Under the local alarm sound the stream is not heard: its elapsed stands still.",
+      "expect": [
+        "stat_elapsed_runs_on_with_the_clock_only_while_stream_audio_is_written"
+      ]
     }
   ]
 }

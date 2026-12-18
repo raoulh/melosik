@@ -1,13 +1,13 @@
 use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use melosik_core::{Clock, PlayerCommand, PlayerEvent};
-use melosik_slimproto::{ServerMessage, Strm, StrmCommand};
+use melosik_core::{Clock, Gain, LocalSound, PlayerCommand, PlayerEvent};
+use melosik_slimproto::{ClientMessage, ServerMessage, Strm, StrmCommand};
 use melosik_testkit::fake::MemoryOutput;
 use melosik_testkit::{FakeClock, pcm};
 
-use super::sync::{RATE, clocked, elapsed, session_at, silence, unpause_at};
+use super::sync::{RATE, clocked, elapsed, session_at, session_on, silence, unpause_at};
 use super::{Rig, raw_le, start};
 use crate::{Action, Engine, EngineConfig, EngineStatus, Session};
 
@@ -641,4 +641,70 @@ fn a_pause_and_a_skip_count_frames_of_the_output_rate_not_of_the_stream() {
         skipped_ms.abs_diff(base_ms) <= 1,
         "a skip counts as played: {skipped_ms} against {base_ms}"
     );
+}
+
+/// STAT elapsed as the session sends it at `now`.
+fn stat_elapsed(s: &mut Session, now: Instant) -> u32 {
+    let a = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Status, 0)),
+        now,
+    );
+    let [Action::Send(ClientMessage::Stat(st))] = a.as_slice() else {
+        panic!("{a:?}")
+    };
+    st.elapsed_ms
+}
+
+#[test]
+fn stat_elapsed_runs_on_with_the_clock_only_while_stream_audio_is_written() {
+    let (mut r, clock) = clocked(0);
+    let mut s = session_on(r.status.clone(), clock.monotonic());
+    r.stream(start(raw_le(), true), &ramp(0, 11_025 * 2), false);
+    r.until(&PlayerEvent::TrackStarted);
+    r.engine.step();
+    let e = elapsed(&r);
+    let t = clock.monotonic();
+    assert_eq!(stat_elapsed(&mut s, t), e);
+    clock.advance(MS(7));
+    assert_eq!(
+        stat_elapsed(&mut s, t + MS(7)),
+        e + 7,
+        "between two chunks the output plays on"
+    );
+
+    for (c, what) in [
+        (PlayerCommand::Pause, "a pause"),
+        (PlayerCommand::PauseFor(MS(200)), "silence"),
+        (PlayerCommand::Skip(MS(50)), "a skip"),
+    ] {
+        r.cmd(PlayerCommand::Unpause { at: None });
+        r.engine.step();
+        r.cmd(c);
+        r.engine.step();
+        let t = clock.monotonic();
+        clock.advance(MS(30));
+        assert_eq!(stat_elapsed(&mut s, t + MS(30)), elapsed(&r), "{what}");
+    }
+
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.engine.step();
+    r.cmd(PlayerCommand::PlayLocal(LocalSound {
+        rate: 44_100,
+        channels: 2,
+        samples: vec![1 << 16; 20_000].into(),
+        gain: Gain::UNITY,
+        ramp: Duration::ZERO,
+    }));
+    r.engine.step();
+    let t = clock.monotonic();
+    clock.advance(MS(30));
+    assert_eq!(
+        stat_elapsed(&mut s, t + MS(30)),
+        elapsed(&r),
+        "the alarm sound over the stream"
+    );
+
+    r.cmd(PlayerCommand::Flush);
+    clock.advance(MS(30));
+    assert_eq!(stat_elapsed(&mut s, clock.monotonic()), 0, "a flush");
 }

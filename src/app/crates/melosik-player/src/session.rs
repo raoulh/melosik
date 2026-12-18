@@ -175,7 +175,7 @@ impl Session {
 
     fn stat(&self, event: &[u8; 4], now: Instant, server_timestamp: u32) -> Action {
         let s = &self.status;
-        let elapsed_ms = EngineStatus::get(&s.elapsed_ms);
+        let elapsed_ms = s.elapsed_now(now);
         Action::Send(ClientMessage::Stat(Stat {
             event: *event,
             stream_buffer_size: EngineStatus::get(&s.stream_size),

@@ -253,13 +253,17 @@ fn timeline_restarts_at_a_track_and_keeps_its_marks_bounded() {
 
 pub(super) fn session_at(jiffies: u64) -> (Session, Instant) {
     let epoch = Instant::now();
+    let s = session_on(Arc::new(EngineStatus::default()), epoch);
+    (s, epoch + Duration::from_millis(jiffies))
+}
+
+pub(super) fn session_on(status: Arc<EngineStatus>, epoch: Instant) -> Session {
     let info = PlayerInfo {
         mac: Mac([0x02, 0x20, 0, 0, 0, 1]),
         name: "Kitchen".into(),
         max_rate: 48_000,
     };
-    let s = Session::new(info, Arc::new(EngineStatus::default()), epoch);
-    (s, epoch + Duration::from_millis(jiffies))
+    Session::new(info, status, epoch)
 }
 
 pub(super) fn unpause_at(jiffies: u64, target: u32) -> (Option<Instant>, Instant) {

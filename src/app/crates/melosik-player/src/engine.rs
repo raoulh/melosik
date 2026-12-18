@@ -232,6 +232,8 @@ struct Local {
     pos: usize,
     /// Built-in sounds tried after the output refused the format.
     fallbacks: usize,
+    /// Next of `audio.rates` then the common formats to try.
+    listed: usize,
     gain: [i64; 2],
     target: [i64; 2],
     ramp: [i64; 2],
@@ -1122,6 +1124,7 @@ impl<O: AudioOutput> Engine<O> {
             samples: sound.samples,
             pos: 0,
             fallbacks: 0,
+            listed: 0,
             gain,
             target,
             ramp,
@@ -1219,13 +1222,20 @@ impl<O: AudioOutput> Engine<O> {
             return 0;
         };
         let rates = &self.cfg.rates;
-        let mut listed = rates
-            .iter()
-            .map(|&rate| OutputFormat { rate, channels: 2 })
-            .chain(COMMON_FORMATS);
-        let Some(format) = offered
-            .or_else(|| listed.nth(l.fallbacks))
-            .filter(|_| l.fallbacks <= rates.len() + COMMON_FORMATS.len())
+        let next = offered.or_else(|| {
+            let (at, f) = rates
+                .iter()
+                .map(|&rate| OutputFormat { rate, channels: 2 })
+                .chain(COMMON_FORMATS)
+                .enumerate()
+                .skip(l.listed)
+                .find(|(_, f)| *f != l.format)?;
+            l.listed = at + 1;
+            Some(f)
+        });
+        // Offered formats take tries too: an output that offers a new one at each open is
+        // still given up on.
+        let Some(format) = next.filter(|_| l.fallbacks <= rates.len() + COMMON_FORMATS.len())
         else {
             if self.failures == 0 {
                 tracing::warn!("alarm sound output: {e}");

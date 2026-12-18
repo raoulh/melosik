@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use melosik_core::Gain;
@@ -19,6 +20,10 @@ pub struct Recorded {
     pub failing_writes: usize,
     /// Format `open` reports instead of the one asked for.
     pub negotiate: Option<OutputFormat>,
+    /// Formats the next opens report, one each, before `negotiate`.
+    pub offers: VecDeque<OutputFormat>,
+    /// Every format asked of `open`, refused ones included.
+    pub asked: Vec<OutputFormat>,
     /// Frames `delay_frames` reports as still to be played.
     pub delay: u64,
 }
@@ -52,11 +57,12 @@ impl MemoryOutput {
 
 impl AudioOutput for MemoryOutput {
     fn open(&mut self, wanted: OutputFormat) -> Result<OutputFormat, AudioError> {
+        self.with(|r| r.asked.push(wanted));
         if !self.rates.is_empty() && !self.rates.contains(&wanted.rate) {
             return Err(AudioError::Unsupported(wanted));
         }
         Ok(self.with(|r| {
-            let got = r.negotiate.unwrap_or(wanted);
+            let got = r.offers.pop_front().or(r.negotiate).unwrap_or(wanted);
             r.format = Some(got);
             r.opens += 1;
             got
@@ -152,7 +158,10 @@ mod tests {
             ..MemoryOutput::new()
         };
         odd.with(|r| r.negotiate = Some(other));
+        odd.with(|r| r.offers.push_back(fmt));
+        assert_eq!(odd.open(other), Ok(fmt), "an offer goes first");
         assert_eq!(odd.open(fmt), Ok(other));
+        assert_eq!(odd.with(|r| r.asked.clone()), vec![other, fmt]);
         assert_eq!(odd.write(&[7, 8, 9]), Ok(1));
         assert_eq!(odd.samples(), vec![7]);
         odd.with(|r| r.xruns = 3);

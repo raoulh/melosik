@@ -5,6 +5,8 @@ use melosik_core::LocalSound;
 use melosik_hal::OutputFormat;
 
 use crate::decode_sound;
+use melosik_testkit::clock::FakeClock;
+use std::time::SystemTime;
 
 const HALF: Gain = Gain {
     left: 0x8000,
@@ -375,6 +377,53 @@ fn alarm_sound_without_conversion_falls_back_to_beeps_at_a_listed_rate() {
     let s = r.out.samples();
     assert!(!s.is_empty());
     assert_eq!(s[..], crate::beeps(at)[..s.len()]);
+}
+
+fn stereo(rate: u32) -> OutputFormat {
+    OutputFormat { rate, channels: 2 }
+}
+
+#[test]
+fn beeps_after_an_offered_format_is_refused_go_on_from_the_first_listed_rate() {
+    // Not 48 kHz: the common formats would find it whatever the walk through the rates.
+    for rates in [vec![96_000], vec![44_100, 96_000]] {
+        let mut out = MemoryOutput::new();
+        out.rates = vec![22_050, 96_000];
+        out.with(|o| o.offers.push_back(stereo(44_100)));
+        let cfg = EngineConfig {
+            rates: rates.clone(),
+            ..EngineConfig::default()
+        };
+        let mut r = rig(cfg, out);
+        let file = sound(22_050, 2, vec![LEVEL; 1000], Gain::UNITY, Duration::ZERO);
+        r.cmd(PlayerCommand::PlayLocal(file));
+        until_heard(&mut r);
+        assert_eq!(r.out.with(|o| o.format), Some(stereo(96_000)), "{rates:?}");
+        let asked = r.out.with(|o| o.asked.clone());
+        let want = [stereo(22_050), stereo(44_100), stereo(96_000)];
+        assert_eq!(asked, want, "each format asked once, {rates:?}");
+    }
+}
+
+#[test]
+fn an_output_offering_a_new_format_at_each_open_is_tried_a_bounded_number_of_times() {
+    let out = MemoryOutput::new();
+    let offers = [11_025, 12_000, 16_000, 24_000, 32_000, 88_200].map(stereo);
+    out.with(|o| o.offers.extend(offers));
+    let cfg = EngineConfig {
+        rates: vec![96_000],
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, out);
+    r.engine = r
+        .engine
+        .with_clock(Arc::new(FakeClock::new(SystemTime::UNIX_EPOCH)));
+    let file = sound(22_050, 2, vec![LEVEL; 1000], Gain::UNITY, Duration::ZERO);
+    r.cmd(PlayerCommand::PlayLocal(file));
+    steps(&mut r, 3);
+    // The sound, then one try per listed rate and per common format, plus the first offer.
+    assert_eq!(r.out.with(|o| o.asked.len()), 5);
+    assert!(r.out.samples().is_empty());
 }
 
 #[test]

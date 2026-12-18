@@ -61,10 +61,71 @@
       "file": "src/app/crates/melosik-player/src/decode.rs",
       "old": "Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {\n                        return Ok(Progress::End);",
       "new": "Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {\n                        return Ok(Progress::Samples);",
-      "why": "A stream cut short never ends: the decoder reports progress without samples forever and the track hangs. The tests hang with it: killed by the time bound.",
+      "why": "A stream cut short never ends: the decoder reports progress without samples forever and the track hangs. The cut sweep fails it at once, by counting decode calls; the engine tests only reach the time bound.",
       "expect": [
+        "a_stream_cut_anywhere_ends_after_at_most_one_call_per_byte",
         "a_stream_cut_in_the_audio_plays_what_came",
         "a_flac_stream_cut_mid_frame_ends_the_track_with_the_audio_before_it"
+      ]
+    },
+    {
+      "id": "container-end-never-reported",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "Ok(None) => return Ok(Progress::End),\n                    Err(SymError",
+      "new": "Ok(None) => return Ok(Progress::Samples),\n                    Err(SymError",
+      "why": "A container that announces its own end (a complete Ogg or MP4 stream) never ends the track: the decoder spins on empty progress.",
+      "expect": [
+        "a_stream_cut_anywhere_ends_after_at_most_one_call_per_byte"
+      ]
+    },
+    {
+      "id": "corrupt-packet-ends-the-track",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "run the ring dry.\n                        return Ok(Progress::Samples);",
+      "new": "run the ring dry.\n                        return Ok(Progress::End);",
+      "why": "One damaged ADTS packet cuts the track short and reports a clean end: the rest of the file is lost without any status.",
+      "expect": [
+        "corrupt_audio_ends_the_track_with_the_status_its_codec_gives"
+      ]
+    },
+    {
+      "id": "corrupt-packet-fails-the-track",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "                        return Ok(Progress::Samples);\n                    }\n                    Err(e) => return Err(e.to_string()),\n                }\n            },\n            Self::Raw",
+      "new": "                        return Err(e.to_string());\n                    }\n                    Err(e) => return Err(e.to_string()),\n                }\n            },\n            Self::Raw",
+      "why": "A damaged packet is no longer skipped: a few milliseconds of damage in an ADTS radio stream drop the whole track with a DecodeError.",
+      "expect": [
+        "corrupt_audio_ends_the_track_with_the_status_its_codec_gives"
+      ]
+    },
+    {
+      "id": "decoded-samples-halved",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "buf.copy_to_vec_interleaved(out);",
+      "new": "buf.copy_to_vec_interleaved(out); out.truncate(out.len() / 2);",
+      "why": "Half of every decoded packet is dropped: the sample count no longer matches the fixture length.",
+      "expect": [
+        "every_announced_format_decodes_its_fixture_at_the_source_rate"
+      ]
+    },
+    {
+      "id": "alac-capability-says-aac",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "(b'l', \"alc\"),",
+      "new": "(b'l', \"aac\"),",
+      "why": "The capability string names AAC twice and never ALAC while the letter still opens the ALAC decoder: LMS transcodes every ALAC file.",
+      "expect": [
+        "letter_capability_and_format_are_one_to_one_and_agree"
+      ]
+    },
+    {
+      "id": "unknown-packet-bound-too-small",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "const UNKNOWN_PACKET: usize = 64 * 1024;",
+      "new": "const UNKNOWN_PACKET: usize = 256;",
+      "why": "A codec that gives no maximum packet size gets a bound under its real packets: the engine decodes before the packet is whole and the stream ends 'ran dry inside a packet'.",
+      "expect": [
+        "the_packet_bound_of_each_new_codec_holds_its_largest_packet"
       ]
     }
   ]

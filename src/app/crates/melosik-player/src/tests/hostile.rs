@@ -229,3 +229,61 @@ fn letter_capability_and_format_are_one_to_one_and_agree() {
     letters.dedup();
     assert_eq!(letters.len(), FORMATS.len(), "a letter listed twice");
 }
+
+/// Largest packet the container holds, read apart from the decoder under test.
+fn largest_packet(ext: &str, bytes: &[u8]) -> usize {
+    use std::io::Cursor;
+
+    use symphonia::core::codecs::CodecParameters;
+    use symphonia::core::formats::probe::Hint;
+    use symphonia::core::formats::{FormatOptions, TrackType};
+    use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
+    use symphonia::core::meta::MetadataOptions;
+
+    let mss = MediaSourceStream::new(
+        Box::new(Cursor::new(bytes.to_vec())),
+        MediaSourceStreamOptions::default(),
+    );
+    let mut hint = Hint::new();
+    hint.with_extension(ext);
+    let mut reader = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            mss,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .unwrap();
+    let track = reader.default_track(TrackType::Audio).unwrap();
+    assert!(matches!(
+        track.codec_params,
+        Some(CodecParameters::Audio(_))
+    ));
+    let mut most = 0;
+    while let Ok(Some(p)) = reader.next_packet() {
+        most = most.max(p.data.len());
+    }
+    most
+}
+
+#[test]
+fn the_packet_bound_of_each_new_codec_holds_its_largest_packet() {
+    for (what, format, bytes) in added() {
+        let ext = match what {
+            "adts" => "aac",
+            "vorbis" => "ogg",
+            _ => "m4a",
+        };
+        let (mut p, c) = stream_ring(256 * 1024);
+        p.write_all(bytes).unwrap();
+        drop(p);
+        let d = Decoder::open(format, &Shared::new(c)).unwrap().unwrap();
+        let most = largest_packet(ext, bytes);
+        assert!(most > 0, "{what}: no packet read");
+        assert!(
+            d.packet_bound() >= most,
+            "{what}: {} < {most}",
+            d.packet_bound()
+        );
+    }
+}

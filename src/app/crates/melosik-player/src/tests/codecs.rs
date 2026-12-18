@@ -238,6 +238,11 @@ fn corrupt_audio_ends_the_track_with_the_status_its_codec_gives() {
             "adts" => {
                 assert!(ended && !error, "{what}: {ev:?}");
                 assert!(out.len() < whole.len(), "{what}: nothing skipped");
+                // The damage sits mid-stream: the packets after it still play.
+                assert!(
+                    out.len() > whole.len() * 3 / 4,
+                    "{what}: stopped at the damage"
+                );
             }
             _ => {
                 assert!(error && !ended, "{what}: {ev:?}");

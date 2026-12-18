@@ -150,8 +150,8 @@
     {
       "id": "adts-short-frame-not-lost",
       "file": "src/app/crates/melosik-player/src/adts.rs",
-      "old": "|| len < header {",
-      "new": "|| len < HEAD {",
+      "old": "            || len < header\n",
+      "new": "            || len < HEAD\n",
       "why": "A frame length shorter than its header is trusted: the walk desynchronizes from the frames symphonia reads.",
       "expect": [
         "bytes_that_are_not_adts_frames_give_no_bound"
@@ -226,7 +226,8 @@
       "why": "Packets of a multiplexed stream the reader discards are counted as Vorbis ones: the walk runs ahead and the decoder waits on a packet the ring does not hold yet.",
       "expect": [
         "only_packets_the_reader_returns_are_counted",
-        "a_skeleton_stream_multiplexed_in_plays_the_vorbis_one"
+        "a_skeleton_stream_multiplexed_in_plays_the_vorbis_one",
+        "pages_the_reader_skips_mid_stream_do_not_starve_it"
       ]
     },
     {
@@ -248,7 +249,8 @@
       "why": "A radio joined mid-packet counts the tail the reader drops: the walk stays one packet ahead and the decoder reads into a page still in flight.",
       "expect": [
         "only_packets_the_reader_returns_are_counted",
-        "a_continued_page_with_no_packet_begun_drops_its_first_packet"
+        "a_continued_page_with_no_packet_begun_drops_its_first_packet",
+        "pages_the_reader_skips_mid_stream_do_not_starve_it"
       ]
     },
     {
@@ -295,7 +297,7 @@
     {
       "id": "adts-bad-rate-taken-for-a-frame",
       "file": "src/app/crates/melosik-player/src/adts.rs",
-      "old": "|| (h[2] >> 2) & 0x0F > 12 ",
+      "old": "            || (h[2] >> 2) & 0x0F > 12\n",
       "new": "",
       "why": "A false syncword the reader rejects is walked as a frame: the walk then counts bytes the reader resyncs past.",
       "expect": [
@@ -303,13 +305,33 @@
       ]
     },
     {
+      "id": "adts-several-blocks-taken-for-a-frame",
+      "file": "src/app/crates/melosik-player/src/adts.rs",
+      "old": "            || h[6] & 0x03 != 0\n",
+      "new": "",
+      "why": "A false syncword announcing several raw data blocks, which the reader refuses, is walked as a frame.",
+      "expect": [
+        "a_false_adts_header_with_several_blocks_skips_to_the_next_frame"
+      ]
+    },
+    {
       "id": "adts-read-error-fails-the-track",
       "file": "src/app/crates/melosik-player/src/decode.rs",
-      "old": "if reader.format_info().short_name == \"aac\" =>",
+      "old": "if walk.as_ref().is_some_and(|w| lock(w).adts()) =>",
       "new": "if false =>",
       "why": "A false syncword in an ADTS radio ends the track with a DecodeError instead of skipping to the next frame.",
       "expect": [
         "a_false_adts_header_skips_to_the_next_frame"
+      ]
+    },
+    {
+      "id": "adts-unsupported-header-fails-the-track",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "Err(SymError::DecodeError(e) | SymError::Unsupported(e))",
+      "new": "Err(SymError::DecodeError(e))",
+      "why": "A false syncword announcing several raw data blocks ends the track with Unsupported instead of skipping to the next frame.",
+      "expect": [
+        "a_false_adts_header_with_several_blocks_skips_to_the_next_frame"
       ]
     },
     {

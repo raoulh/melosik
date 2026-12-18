@@ -352,6 +352,16 @@ fn a_plain_pause_drops_the_silence_still_due() {
     );
 }
 
+#[test]
+fn a_plain_pause_before_an_autostart_drops_the_skip_sent_before_it() {
+    let (mut r, _) = clocked(0);
+    r.stream(start(raw_le(), true), &ramp(0, 5_000), false);
+    r.cmd(PlayerCommand::Skip(MS(50)));
+    r.cmd(PlayerCommand::Pause);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 5_000)));
+}
+
 // Engine: two timed starts
 
 #[test]

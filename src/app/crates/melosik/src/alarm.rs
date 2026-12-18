@@ -322,11 +322,10 @@ fn fit_sound(sound: LocalSound, rates: &[u32], resample: bool) -> LocalSound {
     match converted {
         Ok(samples) => {
             tracing::info!(from = sound.rate, to, "alarm sound converted");
-            // Freed before the copy into the shared buffer: two sounds in RAM at the peak.
-            let sound = LocalSound {
-                samples: Arc::from([]),
-                ..sound
-            };
+            // Freed before the copy into the shared buffer: two sounds in RAM at the peak. A
+            // struct update would only shadow `sound` and keep its buffer alive.
+            let mut sound = sound;
+            sound.samples = Arc::from([]);
             LocalSound {
                 rate: to,
                 samples: samples.into(),

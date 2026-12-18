@@ -191,8 +191,12 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   silence, a skip or the alarm sound, so the `STMp` of a pause, built before the engine
   stops, is never ahead of the `STAT`s after it; it stands still once silence, a skip, the
   alarm sound or the end of the previous track is heard, or while a growing output delay
-  holds the position at its floor. An output that cannot tell its delay moves it at each
-  chunk only. The position and the time it was taken are stored as one word, so a `STAT`
+  holds the position at its floor. A chunk that lands below what a `STAT` already sent,
+  because the output drained slower than the clock (a delay read by period, alarm frames
+  written behind the stream), holds it there until the audio catches up. An alarm sound in
+  another format than the stream closes the output: the stream audio still buffered there is
+  lost although elapsed already counted it, and elapsed goes on from there without going
+  back. An output that cannot tell its delay moves it at each chunk only. The position and the time it was taken are stored as one word, so a `STAT`
   never pairs the position of one chunk with the time of another.
 - `serv`: after the 4-byte address, a payload of exactly 10 ASCII letters or digits is the
   sync group id; the player gives it back in the capabilities of the one `HELO` that follows,

@@ -160,6 +160,37 @@
       ]
     },
     {
+      "id": "ogg-one-packet-behind",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "if self.ready > 0 {\n            return Some(0);",
+      "new": "if self.ready > 1 {\n            return Some(0);",
+      "why": "The walk asks for one packet more than the reader holds: the last packet of a file stays unplayed while the server keeps the stream open.",
+      "expect": [
+        "the_last_ogg_packets_play_before_the_stream_closes"
+      ]
+    },
+    {
+      "id": "ogg-packets-never-taken",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "self.ready = self.ready.saturating_sub(1);",
+      "new": "self.ready = self.ready.saturating_sub(0);",
+      "why": "Packets the reader returned still count as ready: the decoder is called with no packet in the buffer and runs dry inside one.",
+      "expect": [
+        "the_last_ogg_packets_play_before_the_stream_closes",
+        "a_low_bitrate_chained_ogg_radio_sounds_once_its_first_audio_page_is_in"
+      ]
+    },
+    {
+      "id": "adts-read-past-the-header",
+      "file": "src/app/crates/melosik-player/src/adts.rs",
+      "old": "None => Some(HEAD - self.head.len()),",
+      "new": "None => None,",
+      "why": "A read crosses the next frame header: symphonia may hold a whole frame the walk has not seen, and the bound stops matching its buffer.",
+      "expect": [
+        "an_adts_frame_is_awaited_to_its_own_end"
+      ]
+    },
+    {
       "id": "ogg-pages-not-walked",
       "file": "src/app/crates/melosik-player/src/decode.rs",
       "old": "StreamFormat::Vorbis => Some(Walk::Pages(Pages::default())),",

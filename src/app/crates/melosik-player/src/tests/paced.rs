@@ -167,24 +167,40 @@ fn bytes_that_are_not_ogg_pages_give_no_bound() {
     assert_eq!(fed.needed([&page(false, &[10]), &[], &[]]), None);
 }
 
-#[test]
-fn the_last_adts_frames_play_before_the_stream_closes() {
+/// Every sample played while the stream is held open after its last byte.
+fn open_tail(format: StreamFormat, stream: &[u8]) -> (Vec<i32>, Vec<PlayerEvent>) {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let (mut p, c) = stream_ring(256 * 1024);
     let head = StreamStart {
         threshold: 16,
-        ..start(StreamFormat::Aac, true)
+        ..start(format, true)
     };
     r.engine.handle(EngineCommand::Stream(head, c));
     let mut ev = Vec::new();
     // The server may hold a file's stream open a while after its last byte. Sent at once, as
     // a file is: a paced feed starves the output, which then waits for more than this file.
-    for chunk in [ADTS].into_iter().chain([&[][..]; 4]) {
+    for chunk in [stream].into_iter().chain([&[][..]; 4]) {
         feed(&mut r, &mut p, chunk, &mut ev);
     }
-    assert_clean("adts", &ev);
-    assert_eq!(r.out.samples(), play_whole(StreamFormat::Aac, ADTS).0);
+    let out = r.out.samples();
     drop(p);
+    (out, ev)
+}
+
+#[test]
+fn the_last_adts_frames_play_before_the_stream_closes() {
+    let (out, ev) = open_tail(StreamFormat::Aac, ADTS);
+    assert_clean("adts", &ev);
+    assert_eq!(out, play_whole(StreamFormat::Aac, ADTS).0);
+}
+
+#[test]
+fn the_last_ogg_packets_play_before_the_stream_closes() {
+    let (out, ev) = open_tail(StreamFormat::Vorbis, OGG);
+    assert_clean("ogg", &ev);
+    // The last page of the file ends several packets at once.
+    assert_eq!(out.len(), 11_025 * 2);
+    assert_eq!(out, play_whole(StreamFormat::Vorbis, OGG).0);
 }
 
 fn adts(len: usize, crc: bool) -> Vec<u8> {

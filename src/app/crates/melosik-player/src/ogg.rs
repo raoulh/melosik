@@ -13,8 +13,10 @@ pub(crate) struct Pages {
     body: Option<usize>,
     /// Packets that end on the page being read.
     ends: usize,
-    /// Packet ends the reader goes through before it returns a packet.
+    /// Header packet ends the reader goes through before it returns a packet.
     owed: usize,
+    /// Packets whole in the pages fed and not yet returned by the reader.
+    ready: usize,
     lost: bool,
 }
 
@@ -31,8 +33,12 @@ impl Pages {
         if self.lost {
             return None;
         }
+        // The last page of a file often ends several packets: the reader holds them while the
+        // server may keep the stream open.
+        if self.ready > 0 {
+            return Some(0);
+        }
         let mut p = self.clone();
-        p.owed += 1;
         let mut at = 0;
         for part in ahead {
             if let Some(n) = p.take(part) {
@@ -46,7 +52,31 @@ impl Pages {
         Some(at + 1)
     }
 
-    /// Takes bytes up to the end of the page that leaves no packet owed, and says how many.
+    /// Bytes the reader may be handed now. Ending each read on a page end keeps no whole page
+    /// in symphonia's buffer behind the walk.
+    pub fn room(&self) -> Option<usize> {
+        if self.lost {
+            return None;
+        }
+        Some(match self.body {
+            Some(left) => left,
+            None => self.need() - self.head.len(),
+        })
+    }
+
+    /// The reader returned a packet.
+    pub fn took(&mut self) {
+        self.ready = self.ready.saturating_sub(1);
+    }
+
+    fn need(&self) -> usize {
+        match self.head.get(26) {
+            Some(&segments) => HEADER + usize::from(segments),
+            None => HEADER,
+        }
+    }
+
+    /// Takes bytes up to the end of a page that leaves a packet ready, and says how many.
     fn take(&mut self, data: &[u8]) -> Option<usize> {
         let mut i = 0;
         while i < data.len() && !self.lost {
@@ -57,10 +87,7 @@ impl Pages {
                     self.body = Some(left - n);
                 }
                 None => {
-                    let need = match self.head.get(26) {
-                        Some(&segments) => HEADER + usize::from(segments),
-                        None => HEADER,
-                    };
+                    let need = self.need();
                     let n = (need - self.head.len()).min(data.len() - i);
                     self.head.extend_from_slice(&data[i..i + n]);
                     i += n;
@@ -79,9 +106,10 @@ impl Pages {
             }
             if self.body == Some(0) {
                 self.body = None;
-                let owed = self.owed;
-                self.owed = owed.saturating_sub(self.ends);
-                if owed > 0 && self.owed == 0 {
+                let headers = self.owed.min(self.ends);
+                self.owed -= headers;
+                self.ready += self.ends - headers;
+                if self.ready > 0 {
                     return Some(i);
                 }
             }

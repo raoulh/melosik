@@ -77,8 +77,14 @@ impl Walk {
     }
     fn room(&self) -> Option<usize> {
         match self {
-            Self::Pages(_) => None,
+            Self::Pages(p) => p.room(),
             Self::Frames(f) => f.room(),
+        }
+    }
+
+    fn took(&mut self) {
+        if let Self::Pages(p) = self {
+            p.took();
         }
     }
 }
@@ -291,6 +297,7 @@ impl Decoder {
                 track,
                 format,
                 skipped,
+                walk,
                 ..
             } => loop {
                 let next = reader.next_packet();
@@ -300,7 +307,12 @@ impl Decoder {
                     return Err("stream ran dry inside a packet".into());
                 }
                 let packet = match next {
-                    Ok(Some(p)) => p,
+                    Ok(Some(p)) => {
+                        if let Some(walk) = walk {
+                            lock(walk).took();
+                        }
+                        p
+                    }
                     Ok(None) => return Ok(Progress::End),
                     Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
                         return Ok(Progress::End);

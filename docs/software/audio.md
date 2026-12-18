@@ -78,8 +78,9 @@ formats LMS may send.
   reader that runs dry inside a packet cannot resume: for ADTS the bytes up to the end of the
   next frame, read from its header (symphonia is handed one frame at a time, so none sits
   unseen in its buffer); for AAC in MP4, 768 bytes per channel; the largest frame from the
-  magic cookie for ALAC; and for Vorbis the bytes up to the end of the Ogg page that completes
-  the next packet. A worst-case bound would hold the last frames of a file while the server
+  magic cookie for ALAC; and for Vorbis nothing while the reader holds a whole packet, else the
+  bytes up to the end of the Ogg page that completes the next one (symphonia is handed one page
+  at a time). A worst-case bound would hold the last frames of a file while the server
   keeps the stream open, and the output starves. MP4 keeps a 64 KiB floor, as
   its reader may read the samples of other tracks. A 32 kb/s AAC radio thus sounds within a
   second; a Vorbis one also waits for its setup header (about 5.5 KB on the test fixture).

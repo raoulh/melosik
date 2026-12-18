@@ -210,7 +210,62 @@ formats LMS may send.
   what squeezelite 1.9.9 does (`slimproto.c`, `process_audg`).
 - Bench: `bin/test <wt> lms_bench` plays the "Bench signals" album to Melosik and to the
   reference squeezelite: no gap at a same-format boundary, and a track tagged +6 dB (peak
-  0.2) is 6.0 dB louder than the reference unity, on its own track only.
+  0.2) is 6.0 dB louder than the reference unity, on its own track only. It also measures
+  each transition below against the reference.
+
+### Transitions
+
+What LMS sends, read in `Slim/Player/Squeezebox.pm` of LMS 9.1.2 (`stream_s`) and checked on
+the bench:
+- `strm 's'` carries `transition_type` as an ASCII digit and `transition_period` as one byte
+  of whole seconds (`pack 'aaaaaaaCCCaCCCNnN'`). Types: `'0'` none, `'1'` crossfade, `'2'`
+  fade in, `'3'` fade out, `'4'` fade in and out, `'5'` immediate crossfade (lines 36-41).
+- Type and period come from the player preferences `transitionType` and
+  `transitionDuration`, 0 and 10 s by default (`Squeezebox2.pm` lines 44-46); the period is
+  capped at `maxTransitionDuration`, 10 s (`Squeezebox2.pm` line 85). `'5'` is sent only
+  for a `crossFade` request parameter (line 936); squeezelite does not implement it and
+  Melosik logs it at INFO and plays no transition.
+- LMS sends no transition when `transitionSmart` (on by default) sees two tracks of one
+  album, when a sleep ends with the track, or, under `transitionSampleRestriction`, for a
+  crossfade between two rates (lines 943-998). With nothing playing, a fade in becomes none
+  and a fade in and out becomes a fade out (lines 1003-1009): the bench sees the first track
+  of a play sent with `'3'` and a one-second period, like the next one.
+- A track shorter than twice the period gets a third of its length (line 1011), whose whole
+  seconds go in the byte: a track under 3 s gets a period of 0, so no transition.
+
+What the player does with it, as squeezelite 1.9.9 (`slimproto.c` lines 380-381 keep type and
+period at `strm 's'`, `decode.c` line 103 and `output.c` `_checkfade` apply them):
+- The period is `transition_period × rate` frames of the incoming track. Type `'4'` uses half
+  of it for each fade.
+- Fade in (`'2'`, and `'4'`): the first frames of the track are scaled up from 0 as they are
+  decoded.
+- Fade out (`'3'`, and `'4'`): when the track is fully decoded, its last frames still queued
+  are scaled down to 0. A track that ends in a decode error is not faded.
+- Crossfade (`'1'`): when the incoming track starts decoding, its first frames are mixed in
+  place into the end of the outgoing track still queued: `out × (1 − k) + in × k`, each side
+  with its own replay gain, then clipped. The overlap is the period or what is queued of the
+  outgoing track, the shorter. The output does not play past the mixed part until it is
+  complete: a wait there is reported as starvation, as any empty queue. An incoming track
+  that ends or is replaced before the end of the overlap leaves the outgoing one to fade out
+  alone. Two formats (rate, channels or sample size) are never crossfaded: the INFO log says
+  so and the tracks follow as without a transition.
+- No buffer is allocated for a transition: fades and the mix work on the decoded block and
+  on the queue, and the envelopes are computed per frame.
+
+Deviations from squeezelite 1.9.9:
+- The gain is linear per frame; squeezelite steps it once per output chunk (`to_gain`).
+- squeezelite holds a single pending fade, which the next track replaces as soon as it is
+  decoded. With tracks shorter than its output buffer, the fade out of the first track is
+  lost: on the bench the reference plays it at full level while Melosik fades it. Melosik
+  fades each track.
+- `'4'` fades each track in at its start; squeezelite fades in only when its buffer is empty,
+  and fades down then up otherwise.
+- The crossfade is not limited to 90 % of a buffer, and the mix saturates where squeezelite
+  wraps.
+- Bench (`bin/test <wt> lms_bench`, two tracks of a 440 Hz tone, one-second period): the
+  crossfade stays within 1 % of the tone level (reference: 5 %, its chunk steps) and keeps
+  the length of the reference; fade in and fade out follow the linear ramp within 1 %
+  (reference: 5 %).
 
 ### Endless streams
 

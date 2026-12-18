@@ -56,8 +56,7 @@ impl EngineStatus {
         self.elapsed_ms.store(ms, Relaxed);
         let at = at.map_or(0, |t| {
             let origin = *self.origin.get_or_init(|| t);
-            u64::try_from(t.saturating_duration_since(origin).as_micros())
-                .unwrap_or(u64::MAX - 1)
+            u64::try_from(t.saturating_duration_since(origin).as_micros()).unwrap_or(u64::MAX - 1)
                 + 1
         });
         self.elapsed_at.store(at, Relaxed);

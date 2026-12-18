@@ -9,6 +9,7 @@ mod session;
 mod sound;
 mod source;
 mod status;
+mod transition;
 
 pub use engine::{Engine, EngineCommand, EngineConfig, Step};
 pub use session::{Action, Dsco, PlayerInfo, Session, StreamEvent};

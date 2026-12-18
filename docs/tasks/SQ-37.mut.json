@@ -227,6 +227,26 @@
       "expect": [
         "a_skip_ending_inside_the_first_track_leaves_the_second_whole"
       ]
+    },
+    {
+      "id": "restart-keeps-last",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "        self.last = 0;\n",
+      "new": "",
+      "why": "The floor of STAT elapsed belongs to one track: kept, the next track reports the end of the previous one.",
+      "expect": [
+        "the_timeline_never_goes_back_and_ends_on_audio_plus_skipped_for_any_history"
+      ]
+    },
+    {
+      "id": "restart-keeps-marks",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "        self.marks.clear();\n",
+      "new": "",
+      "why": "Silence and skips of the previous track must not be subtracted from the next one.",
+      "expect": [
+        "the_timeline_never_goes_back_and_ends_on_audio_plus_skipped_for_any_history"
+      ]
     }
   ]
 }

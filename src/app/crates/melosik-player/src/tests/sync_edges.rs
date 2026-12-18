@@ -1,13 +1,15 @@
 use std::sync::Arc;
+use std::sync::mpsc::sync_channel;
 use std::time::Duration;
 
 use melosik_core::{Clock, PlayerCommand, PlayerEvent};
 use melosik_slimproto::{ServerMessage, Strm, StrmCommand};
+use melosik_testkit::fake::MemoryOutput;
 use melosik_testkit::{FakeClock, pcm};
 
 use super::sync::{RATE, clocked, elapsed, session_at, silence, unpause_at};
 use super::{Rig, raw_le, start};
-use crate::{Action, Session};
+use crate::{Action, Engine, EngineConfig, EngineStatus, Session};
 
 const MS: fn(u64) -> Duration = Duration::from_millis;
 
@@ -444,5 +446,97 @@ fn a_skip_left_over_when_the_playback_ended_eats_the_start_of_the_next_stream() 
         r.out.samples(),
         pcm::s16le(&ramp(0, 30_000))[20_050 * 2..],
         "the remainder is carried over to a stream started later"
+    );
+}
+
+/// Frames of a track counted as played, whatever the delay: its audio plus what a skip dropped.
+#[test]
+fn the_timeline_never_goes_back_and_ends_on_audio_plus_skipped_for_any_history() {
+    use crate::timeline::Timeline;
+
+    let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = move |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x % n
+    };
+    for _ in 0..300 {
+        let mut t = Timeline::new();
+        let (mut played, mut last) = (0u64, 0u64);
+        // Long histories overflow the marks kept, which must fold without losing a frame.
+        for _ in 0..next(400) + 1 {
+            let n = next(50) + 1;
+            match next(40) {
+                0 => {
+                    t.restart();
+                    (played, last) = (0, 0);
+                }
+                1..=14 => {
+                    t.audio(n);
+                    played += n;
+                }
+                15..=29 => t.silence(n),
+                _ => {
+                    t.skip(n);
+                    played += n;
+                }
+            }
+            let e = t.elapsed(next(300));
+            assert!(e >= last, "elapsed went back from {last} to {e}");
+            assert!(
+                e <= played,
+                "elapsed {e} is past the {played} frames played"
+            );
+            last = e;
+        }
+        assert_eq!(
+            t.elapsed(0),
+            played,
+            "once all is heard, silence is the only difference"
+        );
+    }
+}
+
+/// Plays the whole fixture through a 48 kHz output holding 480 frames, after `before`.
+fn at_48k(before: Option<PlayerCommand>) -> (Vec<i32>, u32) {
+    let mut out = MemoryOutput::new();
+    out.rates = vec![48_000];
+    out.with(|r| r.delay = 480);
+    let cfg = EngineConfig {
+        rates: vec![48_000],
+        ..EngineConfig::default()
+    };
+    let (tx, events) = sync_channel(64);
+    let status = Arc::new(EngineStatus::default());
+    let engine = Engine::new(out.clone(), cfg, status.clone(), tx);
+    let mut r = Rig {
+        engine,
+        out,
+        events,
+        status,
+    };
+    r.stream(start(raw_le(), false), &ramp(0, 11_025 * 2), false);
+    r.until(&PlayerEvent::DecoderReady);
+    if let Some(c) = before {
+        r.cmd(c);
+    }
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    (r.out.samples(), elapsed(&r))
+}
+
+#[test]
+fn a_pause_and_a_skip_count_frames_of_the_output_rate_not_of_the_stream() {
+    let (base, base_ms) = at_48k(None);
+    let (paused, paused_ms) = at_48k(Some(PlayerCommand::PauseFor(MS(100))));
+    let (skipped, skipped_ms) = at_48k(Some(PlayerCommand::Skip(MS(100))));
+    // 100 ms at 48 kHz, two channels.
+    assert_eq!(paused.len(), base.len() + 9_600);
+    assert_eq!(skipped.len(), base.len() - 9_600);
+    assert_eq!(paused_ms, base_ms, "silence is not played time");
+    assert!(
+        skipped_ms.abs_diff(base_ms) <= 1,
+        "a skip counts as played: {skipped_ms} against {base_ms}"
     );
 }

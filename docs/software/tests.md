@@ -20,7 +20,8 @@ green in CI.
 - Tests use a fake `Clock` (`melosik-testkit`): no test sleeps to wait for a timer.
 - Large audio, such as the LMS bench library, is generated at test time in the bench image,
   so no large binary sits in git. Decoder fixtures are a quarter second of sine wave, under
-  50 KB each: encoded once in the bench image (`sox`, `flac`, `lame`) and committed under
+  50 KB each: encoded once in the bench image (`sox`, `flac`, `lame`), or with ffmpeg from a
+  dated snapshot in its base image for AAC, ALAC and Vorbis, and committed under
   `tests/fixtures/` of `melosik-player`, with the command that regenerates them, so the unit
   tests need no container. Small captured frames (SlimProto, Cometd, SlimBrowse JSON) are
   committed under `tests/fixtures/` of their crate.
@@ -70,7 +71,8 @@ step as its "LMS bench" row.
   by digest; tagged with the hash of a canonical archive of the folder), generates a
   seven-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms;
   a "Bench signals" album with one 6 s 440 Hz tone cut in two tracks for the gapless test,
-  and a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2), starts `lmscommunity/lyrionmusicserver` pinned by digest
+  and a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2), adds the AAC (MP4 and
+  ADTS), ALAC and Vorbis decoder fixtures under `codecs/` (11 tracks in all), starts `lmscommunity/lyrionmusicserver` pinned by digest
   on an `--internal` network (no way out), waits until the library is scanned, then starts the
   control loop. Names and the `melosik.bench.run` label carry the worktree name and a hash of
   the checkout's `scratch/`, so two clones never share a bench. `down` stops the loop (TERM,

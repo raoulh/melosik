@@ -173,6 +173,13 @@ impl Decoder {
         let dec = symphonia::default::get_codecs()
             .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(|e| e.to_string())?;
+        // Tells a stream sent as is from one transcoded by the server.
+        tracing::info!(
+            container = reader.format_info().short_name,
+            codec = dec.codec_info().short_name,
+            rate,
+            "decoding"
+        );
         Ok(Self::Sym {
             src: src.clone(),
             reader,

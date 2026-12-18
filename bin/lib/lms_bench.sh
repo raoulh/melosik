@@ -32,7 +32,8 @@ LMS_IMAGE=lmscommunity/lyrionmusicserver:9.1.2@sha256:260891cfdd507d67eff7da38bb
 TTL=${SQ_BENCH_TTL:-3600}
 REQ_TIMEOUT=${SQ_BENCH_REQ_TIMEOUT:-120}
 READY_TIMEOUT=${SQ_BENCH_READY_TIMEOUT:-90}
-SONGS=7
+# The generated library and the decoder fixtures copied by `up`.
+SONGS=11
 ACTION=
 MAC_RE='^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'
 # Options of the reference squeezelite after the MAC, in this order: output sample width and
@@ -300,6 +301,13 @@ up() {
     "$DOCKER" run --rm -u "$(id -u):$(id -g)" --label "$LABEL" --label "$RUN_LABEL" \
         --label melosik.bench=library --network none -v "$BENCH/music:/out" "$tag" \
         make-library /out || { echo "FAILED: library generation" >&2; return 2; }
+    # The bench image has no AAC or Vorbis encoder: these formats come from the committed
+    # decoder fixtures.
+    mkdir -- "$BENCH/music/codecs" || return 2
+    for f in sine-aac.m4a sine.aac sine-alac.m4a sine.ogg; do
+        cp -- "$WT/src/app/crates/melosik-player/tests/fixtures/$f" "$BENCH/music/codecs/" ||
+            return 2
+    done
     "$DOCKER" run -d -u "$(id -u):$(id -g)" --name "$LMS" \
         --label "$LABEL" --label "$RUN_LABEL" --label melosik.bench=lms \
         --network "$NET" --network-alias lms \

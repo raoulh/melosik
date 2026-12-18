@@ -154,6 +154,20 @@ measured on the bench.
   players. LMS shows the title for both within 0.3 s; Melosik's capture repeats the source
   loop exactly over 10 s, so no metadata byte reached its decoder.
 
+## Stream formats
+
+The player's HELO lists `flc,mp3,pcm,aac,alc,ogg` after `Model`, `ModelName` and
+`MaxSampleRate`, and `strm` names the format of each stream with one letter: `f`, `m`, `p`,
+`a` (AAC, in MP4 or ADTS), `l` (ALAC in MP4) and `o` (Vorbis in Ogg). Any other letter
+answers `STMf` then `STMn`, and no stream is opened. LMS sends a file as is when its format
+is listed and transcodes it otherwise, so a file in a format missing from the list still
+plays if the server has a converter for it. What each format decodes, and the MP4 files LMS
+transcodes anyway: [audio.md](audio.md#formats).
+
+- Bench: `bin/test <wt> lms_bench` plays a playlist of the AAC (MP4 and ADTS), ALAC and
+  Vorbis fixtures. The player's log shows each one opened as sent, in its own container, and
+  the capture holds each track's 440 Hz / 660 Hz sine at its level, without a gap.
+
 ## Tests
 
 - On the host, without a board: LMS in a container

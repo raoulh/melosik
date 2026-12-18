@@ -960,3 +960,136 @@ async fn the_track_gain_covers_its_track_only_like_the_reference() {
     assert_track_gain("reference", &b);
     assert_track_gain("melosik", &a);
 }
+
+/// The decoder fixtures of `melosik-player`, copied into the bench library: 0.25 s of a
+/// 440 Hz / 660 Hz stereo sine at half scale. Path, container and codec the player must
+/// report, and the frames it decodes: AAC keeps its 1024 priming frames and the padding of
+/// its last frame.
+const CODECS: [(&str, &str, &str, usize); 4] = [
+    ("/music/codecs/sine-aac.m4a", "isomp4", "aac", 12 * 1024),
+    ("/music/codecs/sine.aac", "aac", "aac", 12 * 1024),
+    ("/music/codecs/sine-alac.m4a", "isomp4", "alac", SINE_FRAMES),
+    ("/music/codecs/sine.ogg", "ogg", "vorbis", SINE_FRAMES),
+];
+const SINE_FRAMES: usize = 11_025;
+const AAC_PRIMING: usize = 1024;
+const SINE_PEAK: i32 = 1 << 30;
+
+/// `(container, codec)` of every stream the player opened, from its log.
+fn decoded(log: &str) -> Vec<(String, String)> {
+    let mut plain = String::with_capacity(log.len());
+    let mut chars = log.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            chars.by_ref().find(char::is_ascii_alphabetic);
+        } else {
+            plain.push(c);
+        }
+    }
+    let field = |line: &str, name: &str| {
+        line.split_whitespace()
+            .find_map(|w| w.strip_prefix(name))
+            .map(|v| v.trim_matches('"').to_owned())
+            .unwrap_or_default()
+    };
+    plain
+        .lines()
+        .filter(|l| l.contains(" decoding"))
+        .map(|l| (field(l, "container="), field(l, "codec=")))
+        .collect()
+}
+
+/// Rising crossings of a channel through ± a quarter of the sine's peak: the priming of AAC
+/// and the noise of a lossy codec stay below it.
+fn cycles(cap: &Capture, channel: usize, from: usize, to: usize) -> usize {
+    let n = usize::from(cap.channels);
+    let quarter = SINE_PEAK / 4;
+    let mut low = false;
+    let mut count = 0;
+    for f in from..to {
+        let s = cap.samples[f * n + channel];
+        if s < -quarter {
+            low = true;
+        } else if low && s > quarter {
+            low = false;
+            count += 1;
+        }
+    }
+    count
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_playlist_of_aac_alac_and_vorbis_plays_each_file_as_sent() {
+    let bench = bench();
+    let player = Player::start(&bench, 11);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    full_volume(&c).await;
+    request(&c, &["playlist", "play", CODECS[0].0]).await;
+    for (path, ..) in &CODECS[1..] {
+        request(&c, &["playlist", "add", path]).await;
+    }
+    let total: usize = CODECS.iter().map(|(.., frames)| frames).sum();
+    // Gapless: the tracks follow each other in the capture, the first one starting with the
+    // AAC priming, which stays below the onset threshold.
+    let deadline = Instant::now() + CAPTURE_TIMEOUT;
+    let (cap, start) = loop {
+        let cap = own_capture(&player);
+        let mono = cap.mono();
+        if let Some(at) = pcm::onset(&mono, SINE_PEAK / 2) {
+            let start = at.saturating_sub(AAC_PRIMING);
+            if cap.frames() >= start + total {
+                break (cap, start);
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{} frames captured, {total} expected",
+            cap.frames()
+        );
+        tokio::time::sleep(POLL).await;
+    };
+
+    let want: Vec<(String, String)> = CODECS
+        .iter()
+        .map(|(_, container, codec, _)| ((*container).to_owned(), (*codec).to_owned()))
+        .collect();
+    assert_eq!(decoded(&player.log()), want, "streams sent as is, in order");
+
+    let mono = cap.mono();
+    let last = mono
+        .iter()
+        .rposition(|s| s.saturating_abs() >= SINE_PEAK / 2)
+        .unwrap();
+    assert!(
+        (start + total).abs_diff(last) <= 600,
+        "the sine ends at {last}, the tracks at {}",
+        start + total
+    );
+    let mut at = start;
+    for (path, _, _, frames) in CODECS {
+        // Away from the onset, the priming and the joins.
+        let (from, to) = (at + 2048, at + frames - 2048);
+        let secs = (to - from) as f64 / f64::from(RATE);
+        for (channel, freq) in [(0, 440.0), (1, 660.0)] {
+            let got = cycles(&cap, channel, from, to) as f64;
+            assert!(
+                (got - freq * secs).abs() <= 2.0,
+                "{path}, channel {channel}: {got} cycles in {secs:.3} s, want {freq} Hz"
+            );
+        }
+        let window = Capture {
+            rate: RATE,
+            channels: 2,
+            samples: cap.samples[from * 2..to * 2].to_vec(),
+        };
+        let rms = pcm::rms(&window, 0, to - from).unwrap();
+        let want = f64::from(SINE_PEAK) / 2_147_483_648.0 / 2f64.sqrt();
+        assert!(
+            (rms - want).abs() <= want * 0.05,
+            "{path}: level {rms:.4}, want {want:.4}"
+        );
+        at += frames;
+    }
+}

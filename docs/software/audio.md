@@ -22,7 +22,7 @@ Expected parity with squeezelite, in priority order:
 | 2 | gapless, transitions and fades requested by the server | SQ-31, SQ-32 |
 | 2 | group sync with other players | SQ-37 |
 | 2 | replay gain, ICY metadata of radios | SQ-31, SQ-34 |
-| 2 | other codecs (AAC, Vorbis, Opus, ALAC…) | SQ-35, SQ-36 |
+| 2 | AAC, ALAC and Vorbis; Opus | SQ-35; SQ-36 |
 | 3 | resampling to the rates accepted by the output | SQ-33 |
 
 - squeezelite is no longer in the image. It remains only the reference player for tests:
@@ -34,6 +34,48 @@ Expected parity with squeezelite, in priority order:
 - Buffers and priority: the RV1106 has only one core, shared with the UI. The audio thread
   never blocks on the network or on the UI. Buffer sizes and its priority are to be tuned on
   the board so that UI scrolling does not make the sound crackle.
+
+### Formats
+
+The player announces in its HELO the formats it decodes, and LMS streams a file as is only
+when its format is announced (`convert.conf`, `- ` rules); otherwise it transcodes it, to
+FLAC when it can. Every letter of `strm` maps to one format, and every format announced has
+its letter (`FORMATS` in `melosik-player`, checked by the host tests in both directions).
+
+| `strm` letter | HELO capability | Container and codec | symphonia 0.6.1 feature | Encoder delay |
+|---|---|---|---|---|
+| `f` | `flc` | FLAC | `flac` | none |
+| `m` | `mp3` | MP3 (MPEG layers I to III) | `mp3` | trimmed from the LAME tag |
+| `p` | `pcm` | raw PCM, WAV, AIFF | `pcm`, `wav`, `aiff` | none |
+| `a` | `aac` | AAC-LC in MP4 (`mp4`, `m4a`) or as ADTS frames (`aac`) | `aac`, `isomp4` | not trimmed: 1024 frames of priming and the padding of the last frame play |
+| `l` | `alc` | ALAC in MP4 | `alac`, `isomp4` | none |
+| `o` | `ogg` | Vorbis in Ogg | `vorbis`, `ogg` | trimmed from the granule positions |
+
+Every decoder comes from symphonia (MPL-2.0, compatible with GPL-3.0-or-later). symphonia
+0.6.1 recognises a stream by its content, not by the letter: the letter only says which
+formats LMS may send.
+
+- HE-AAC (SBR, PS) is not decoded by symphonia 0.6.1. When the header signals it (object
+  type 5 or 29), the decoder refuses the stream (`aac: aac too complex`) and the track ends
+  in error. When it is only signalled inside the frames (implicit SBR, common in ADTS
+  radios), the SBR data is skipped and the AAC-LC core plays at its own rate, half the
+  nominal one, without its high band. LMS still sends such a file as is: the capability is
+  `aac` and its rules do not tell AAC-LC from HE-AAC.
+- AAC is not gapless: the 1024 priming frames make a short silence at each track change
+  (about 23 ms at 44.1 kHz), and the iTunes gapless tags of MP4 are ignored.
+- MP4 on a stream: the reader needs the `moov` atom (the index) before the audio. LMS knows
+  it: a file whose `mdat` comes first is typed `mp4x` or `alcx` by `Slim/Formats.pm` and only
+  has transcoding rules (to FLAC with faad), so it never reaches the player as `a` or `l`. If
+  one does, the decoder fails with `isomp4: missing moov atom` and the track ends in error.
+  On a seek, LMS sends a rebuilt `moov` before the audio (`Slim/Formats/Movie.pm`).
+- The whole `moov`, cover art included, must fit in the stream buffer
+  (`audio.stream_buffer_kb`, 2 MiB by default): a larger header ends the track with
+  `stream header larger than the stream buffer`.
+- The host tests decode a 0.25 s sine encoded by ffmpeg in each format
+  (`melosik-player/tests/fixtures/`): ALAC gives back the source bit for bit; AAC and Vorbis
+  keep their rate, channels and frequencies, and their length is checked to the frame. A cut
+  or corrupt file ends the track (a decode error or the end of the stream), never in a panic
+  or a loop. The LMS bench plays each fixture through the server.
 
 ### Outputs
 

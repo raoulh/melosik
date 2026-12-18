@@ -154,17 +154,24 @@ fn an_mp4_with_its_index_after_the_audio_is_a_decode_error() {
     assert!(r.out.samples().is_empty());
 }
 
-/// Plays `bytes` until `PlaybackEnded` or a `DecodeError`; the step bound of `until_match`
-/// fails a decoder that loops.
-fn ends(format: StreamFormat, bytes: &[u8]) -> (Vec<i32>, Vec<PlayerEvent>) {
-    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
-    r.stream(start(format, true), bytes, false);
-    let ev =
-        r.until_match(|e| matches!(e, PlayerEvent::PlaybackEnded | PlayerEvent::DecodeError(_)));
-    (r.out.samples(), ev)
+/// Plays `bytes` until `PlaybackEnded` or a `DecodeError`. A decoder that loops inside one
+/// `step` never reaches the step bound of `until_match`, so it runs on a thread that has
+/// ten seconds to finish.
+pub(super) fn ends(format: StreamFormat, bytes: &[u8]) -> (Vec<i32>, Vec<PlayerEvent>) {
+    let bytes = bytes.to_vec();
+    let (tx, done) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+        r.stream(start(format, true), &bytes, false);
+        let ev = r
+            .until_match(|e| matches!(e, PlayerEvent::PlaybackEnded | PlayerEvent::DecodeError(_)));
+        let _ = tx.send((r.out.samples(), ev));
+    });
+    done.recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the stream never ended")
 }
 
-fn added() -> [(&'static str, StreamFormat, &'static [u8]); 4] {
+pub(super) fn added() -> [(&'static str, StreamFormat, &'static [u8]); 4] {
     [
         ("aac", StreamFormat::Aac, AAC_M4A),
         ("adts", StreamFormat::Aac, AAC_ADTS),
@@ -212,8 +219,11 @@ fn a_stream_cut_in_the_audio_plays_what_came() {
     }
 }
 
+/// What the engine reports for 512 scrambled bytes in the middle of the audio. A reader that
+/// loses the packet framing or meets an unsupported feature fails the track; ADTS resyncs on
+/// the next header and skips the packets in between.
 #[test]
-fn corrupt_audio_ends_the_track_without_hanging() {
+fn corrupt_audio_ends_the_track_with_the_status_its_codec_gives() {
     for (what, format, bytes) in added() {
         let mut bad = bytes.to_vec();
         let n = bad.len();
@@ -222,6 +232,18 @@ fn corrupt_audio_ends_the_track_without_hanging() {
         }
         let (whole, _) = play_whole(format, bytes);
         let (out, ev) = ends(format, &bad);
+        let error = ev.iter().any(|e| matches!(e, PlayerEvent::DecodeError(_)));
+        let ended = ev.contains(&PlayerEvent::PlaybackEnded);
+        match what {
+            "adts" => {
+                assert!(ended && !error, "{what}: {ev:?}");
+                assert!(out.len() < whole.len(), "{what}: nothing skipped");
+            }
+            _ => {
+                assert!(error && !ended, "{what}: {ev:?}");
+                assert!(out.len() < whole.len(), "{what}");
+            }
+        }
         assert!(out.len() <= whole.len() + 2 * 4096, "{what}: {ev:?}");
     }
 }

@@ -14,6 +14,7 @@ mod codecs;
 mod endless;
 mod gapless;
 mod gaps;
+mod hostile;
 mod invariants;
 mod local;
 mod radio;

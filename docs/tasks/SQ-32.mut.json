@@ -158,6 +158,47 @@
       "expect": [
         "the_strm_transition_reaches_the_engine_with_its_period"
       ]
+    },
+    {
+      "id": "late-crossfade-ignores-the-outgoing-replay-gain",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "            None => (0, self.replay),",
+      "new": "            None => (0, UNITY),",
+      "why": "A crossfade over a track already playing, with no boundary behind it, still mixes the outgoing side at its own replay gain.",
+      "expect": [
+        "a_late_crossfade_over_a_track_already_playing_keeps_both_replay_gains"
+      ]
+    },
+    {
+      "id": "crossfade-boundary-reports-no-start",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "            starts: false,",
+      "new": "            starts: true,",
+      "why": "The boundary closing a mix is not a track start: reporting it adds a TrackStarted per crossfade.",
+      "expect": [
+        "five_crossfaded_tracks_each_report_their_start_and_keep_their_replay_gain",
+        "a_crossfade_longer_than_the_output_buffer_still_ends_in_the_incoming_track"
+      ]
+    },
+    {
+      "id": "crossfade-of-nothing-is-not-skipped",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        if len == 0 {",
+      "new": "        if false {",
+      "why": "A zero-length overlap (period of zero, or nothing queued) must stay a plain gapless boundary, not an empty mix.",
+      "expect": [
+        "a_crossfade_with_a_period_of_zero_is_a_gapless_boundary"
+      ]
+    },
+    {
+      "id": "crossfade-between-formats-is-not-guarded",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                    .filter(|t| t.start.transition == Transition::Crossfade)",
+      "new": "                    .filter(|t| t.start.transition != Transition::None)",
+      "why": "Only a lost crossfade is reported and reset when the formats differ: a fade between two formats is a fade.",
+      "expect": [
+        "other_transitions_between_formats_are_not_reported_as_a_lost_crossfade"
+      ]
     }
   ]
 }

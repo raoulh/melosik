@@ -53,11 +53,13 @@ pub const SAVE_STUCK: Duration = Duration::from_secs(50);
 const TELL_TIMEOUT: Duration = Duration::from_secs(3);
 /// From silence to the alarm volume.
 pub const RAMP: Duration = Duration::from_secs(20);
-/// The sound stays in RAM for the whole run, looped: 10 s of 48 kHz stereo, 3.84 MB.
+/// Samples at the rate the sound is played at, kept in RAM for the whole run and looped:
+/// 3.84 MB, 10 s of 48 kHz stereo or 5 s at 96 kHz. A converted sound holds twice that while
+/// it loads.
 pub const MAX_SOUND_SAMPLES: usize = 10 * 48_000 * 2;
 /// Enough for `MAX_SOUND_SAMPLES` of 24-bit WAV; a longer file is cut.
 const MAX_SOUND_BYTES: u64 = 4 << 20;
-/// The rate most outputs take without resampling, which the engine does not do.
+/// The rate of the beeps, unless `audio.rates` asks a track at this rate to be converted.
 pub const BUILT_IN_RATE: u32 = 44_100;
 
 pub type Pending<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -114,11 +116,12 @@ pub fn spawn(
         path.clone(),
         Arc::new(|path, saved| Box::pin(save_file(path, saved))),
     ));
+    let (rates, resample) = sound_rates(&config.audio);
     let setup = Setup {
         path,
         sound: config.alarm.sound.clone(),
-        rates: config.audio.rates.clone().unwrap_or_default(),
-        resample: config.audio.resample == Resample::Auto,
+        rates,
+        resample,
         cfg: alarm_config(&config.alarm),
         rtc,
         wake: config.rtc.as_ref().is_some_and(|r| r.wake),
@@ -242,24 +245,31 @@ pub fn alarm_gain(volume: u8) -> Gain {
     Gain { left: g, right: g }
 }
 
-/// The beeps of [`beeps`], which need no file.
-pub fn built_in_sound() -> LocalSound {
+/// The rates the engine converts tracks to, so that the local sound is converted the same way.
+fn sound_rates(audio: &melosik_config::Audio) -> (Vec<u32>, bool) {
+    (
+        audio.rates.clone().unwrap_or_default(),
+        audio.resample == Resample::Auto,
+    )
+}
+
+/// The beeps of [`beeps`], which need no file, made at the rate the output plays them.
+pub fn built_in_sound(rates: &[u32], resample: bool) -> LocalSound {
+    let rate = sound_rate(rates, resample, BUILT_IN_RATE);
     LocalSound {
-        rate: BUILT_IN_RATE,
+        rate,
         channels: 2,
-        samples: beeps(OutputFormat {
-            rate: BUILT_IN_RATE,
-            channels: 2,
-        }),
+        samples: beeps(OutputFormat { rate, channels: 2 }),
         gain: Gain::UNITY,
         ramp: RAMP,
     }
 }
 
-/// The configured sound, or the built-in one when there is none or it cannot be used.
-pub fn load_sound(path: Option<&Path>) -> LocalSound {
+/// The configured sound at the rate the output plays it, or the built-in one when there is
+/// none or it cannot be used.
+pub fn load_sound(path: Option<&Path>, rates: &[u32], resample: bool) -> LocalSound {
     let Some(path) = path else {
-        return built_in_sound();
+        return built_in_sound(rates, resample);
     };
     let open = || -> io::Result<(std::fs::File, usize)> {
         let file = std::fs::File::open(path)?;
@@ -270,23 +280,27 @@ pub fn load_sound(path: Option<&Path>) -> LocalSound {
         .map_err(|e| e.to_string())
         .and_then(|(file, len)| decode_sound(file, len, MAX_SOUND_SAMPLES));
     match decoded {
-        Ok((format, samples)) => LocalSound {
-            rate: format.rate,
-            channels: format.channels,
-            samples,
-            gain: Gain::UNITY,
-            ramp: RAMP,
-        },
+        Ok((format, samples)) => fit_sound(
+            LocalSound {
+                rate: format.rate,
+                channels: format.channels,
+                samples,
+                gain: Gain::UNITY,
+                ramp: RAMP,
+            },
+            rates,
+            resample,
+        ),
         Err(e) => {
             tracing::error!("alarm.sound {}: {e}; built-in sound used", path.display());
-            built_in_sound()
+            built_in_sound(rates, resample)
         }
     }
 }
 
 /// The sound at the rate the output plays it, converted here rather than on the audio
 /// thread: played as is, a rate missing from `audio.rates` would leave only the fallback beeps.
-pub fn fit_sound(sound: LocalSound, rates: &[u32], resample: bool) -> LocalSound {
+fn fit_sound(sound: LocalSound, rates: &[u32], resample: bool) -> LocalSound {
     let to = sound_rate(rates, resample, sound.rate);
     if to == sound.rate {
         if !rates.is_empty() && !rates.contains(&to) {
@@ -298,12 +312,24 @@ pub fn fit_sound(sound: LocalSound, rates: &[u32], resample: bool) -> LocalSound
         }
         return sound;
     }
-    match convert_sound(sound.rate, to, sound.channels, &sound.samples) {
+    let converted = convert_sound(
+        sound.rate,
+        to,
+        sound.channels,
+        &sound.samples,
+        MAX_SOUND_SAMPLES,
+    );
+    match converted {
         Ok(samples) => {
             tracing::info!(from = sound.rate, to, "alarm sound converted");
+            // Freed before the copy into the shared buffer: two sounds in RAM at the peak.
+            let sound = LocalSound {
+                samples: Arc::from([]),
+                ..sound
+            };
             LocalSound {
                 rate: to,
-                samples,
+                samples: samples.into(),
                 ..sound
             }
         }
@@ -539,10 +565,10 @@ impl Alarm {
         let sound_path = setup.sound.clone();
         let (rates, resample) = (setup.rates.clone(), setup.resample);
         let sound = bounded(limit, "alarm sound", move || {
-            fit_sound(load_sound(sound_path.as_deref()), &rates, resample)
+            load_sound(sound_path.as_deref(), &rates, resample)
         })
         .await
-        .unwrap_or_else(built_in_sound);
+        .unwrap_or_else(|| built_in_sound(&setup.rates, setup.resample));
         let rtc = match setup.rtc {
             None => {
                 tracing::warn!("alarm: no rtc, alarms ring only while the app runs");

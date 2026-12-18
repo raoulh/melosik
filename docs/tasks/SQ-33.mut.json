@@ -246,6 +246,56 @@
       "expect": [
         "an_output_that_opens_with_another_format_drops_the_track"
       ]
+    },
+    {
+      "id": "alarm-sound-input-not-cut",
+      "file": "src/app/crates/melosik-player/src/sound.rs",
+      "old": "let input = &samples[..samples.len().min(keep)];",
+      "new": "let input = samples;",
+      "why": "Converted up in rate, a sound decoded at its bound grows by to/from: it must be cut before the filter to stay within MAX_SOUND_SAMPLES at the output rate.",
+      "expect": [
+        "sound_converted_up_in_rate_stays_within_its_bound"
+      ]
+    },
+    {
+      "id": "alarm-sound-cut-at-the-wrong-ratio",
+      "file": "src/app/crates/melosik-player/src/sound.rs",
+      "old": "let keep = frames * u128::from(from) / u128::from(to.max(1));",
+      "new": "let keep = frames * u128::from(to) / u128::from(from.max(1));",
+      "why": "The input kept is the bound at the output rate brought back to the input rate (from/to), not the other way round.",
+      "expect": [
+        "sound_converted_up_in_rate_stays_within_its_bound"
+      ]
+    },
+    {
+      "id": "built-in-beeps-ignore-rates",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "let rate = sound_rate(rates, resample, BUILT_IN_RATE);",
+      "new": "let rate = BUILT_IN_RATE;",
+      "why": "The built-in beeps are made at the rate a track would be converted to, or an output that takes only the listed rates falls back to the engine beeps.",
+      "expect": [
+        "built_in_sound_is_made_at_the_rate_a_track_is_converted_to"
+      ]
+    },
+    {
+      "id": "sound-timeout-beeps-ignore-rates",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": ".unwrap_or_else(|| built_in_sound(&setup.rates, setup.resample));",
+      "new": ".unwrap_or_else(|| built_in_sound(&[], true));",
+      "why": "A sound file that does not load in time leaves the beeps, at the rate audio.rates asks for like any other built-in sound.",
+      "expect": [
+        "stuck_sound_file_gives_the_built_in_sound_and_keeps_the_saved_alarms"
+      ]
+    },
+    {
+      "id": "alarm-resample-inverted",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "audio.resample == Resample::Auto,",
+      "new": "audio.resample != Resample::Auto,",
+      "why": "The alarm sound is converted when the tracks are, as audio.resample says.",
+      "expect": [
+        "local_sound_follows_the_audio_rates_and_resampling"
+      ]
     }
   ]
 }

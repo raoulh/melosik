@@ -192,7 +192,7 @@ fn alarm_gain_is_unity_at_full_volume_and_mute_at_zero() {
 
 #[test]
 fn built_in_sound_is_two_audible_beeps_then_silence() {
-    let s = built_in_sound();
+    let s = built_in_sound(&[], true);
     assert_eq!((s.rate, s.channels), (BUILT_IN_RATE, 2));
     assert_eq!(s.samples.len(), BUILT_IN_RATE as usize * 2);
     assert_eq!((s.gain, s.ramp), (Gain::UNITY, RAMP));
@@ -240,7 +240,7 @@ fn configured_sound_is_decoded_with_the_alarm_ramp() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bell.wav");
     std::fs::write(&path, wav(22_050, 1000)).unwrap();
-    let s = load_sound(Some(&path));
+    let s = load_sound(Some(&path), &[], true);
     assert_eq!((s.rate, s.channels), (22_050, 2));
     assert_eq!(s.samples.len(), 2000);
     assert_eq!((s.gain, s.ramp), (Gain::UNITY, RAMP));
@@ -252,7 +252,7 @@ fn sound_at_a_rate_missing_from_rates_is_converted_to_a_listed_one() {
     let path = dir.path().join("bell.wav");
     std::fs::write(&path, wav(44_100, 44_100)).unwrap();
     for (rates, rate) in [([48_000], 48_000), ([96_000], 96_000)] {
-        let s = fit_sound(load_sound(Some(&path)), &rates, true);
+        let s = load_sound(Some(&path), &rates, true);
         assert_eq!((s.rate, s.channels), (rate, 2));
         assert_eq!(
             s.samples.len(),
@@ -270,7 +270,7 @@ fn sound_at_a_listed_rate_or_without_conversion_is_kept_as_decoded() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bell.wav");
     std::fs::write(&path, wav(44_100, 4410)).unwrap();
-    let decoded = load_sound(Some(&path));
+    let decoded = load_sound(Some(&path), &[], true);
     for (rates, resample) in [
         (&[44_100, 48_000][..], true),
         (&[96_000], false),
@@ -283,17 +283,74 @@ fn sound_at_a_listed_rate_or_without_conversion_is_kept_as_decoded() {
 }
 
 #[test]
+fn sound_converted_up_in_rate_stays_within_its_bound() {
+    // 120 s of 8 kHz mono: six times the bound once at 48 kHz, if it were not cut first.
+    let sound = LocalSound {
+        rate: 8_000,
+        channels: 1,
+        samples: (0..MAX_SOUND_SAMPLES)
+            .map(|i| i32::try_from(i % 1000).unwrap() << 16)
+            .collect(),
+        gain: Gain::UNITY,
+        ramp: RAMP,
+    };
+    let s = fit_sound(sound, &[48_000], true);
+    let chunk = melosik_player::EngineConfig::default().chunk_frames;
+    assert_eq!((s.rate, s.channels), (48_000, 1));
+    assert!(s.samples.len() <= MAX_SOUND_SAMPLES, "{}", s.samples.len());
+    assert!(s.samples.len() >= MAX_SOUND_SAMPLES - 2 * chunk);
+}
+
+#[test]
+fn sound_the_filter_cannot_convert_is_left_as_decoded() {
+    let sound = LocalSound {
+        rate: 0,
+        ..built_in_sound(&[], true)
+    };
+    let s = fit_sound(sound.clone(), &[48_000], true);
+    assert_eq!(s.rate, 0);
+    assert_eq!(s.samples, sound.samples);
+}
+
+#[test]
+fn built_in_sound_is_made_at_the_rate_a_track_is_converted_to() {
+    for (rates, resample, rate) in [
+        (&[48_000][..], true, 48_000),
+        (&[48_000], false, BUILT_IN_RATE),
+        (&[], true, BUILT_IN_RATE),
+    ] {
+        let s = built_in_sound(rates, resample);
+        assert_eq!((s.rate, s.channels), (rate, 2));
+        assert_eq!(s.samples, beeps(OutputFormat { rate, channels: 2 }));
+        let dir = tempfile::tempdir().unwrap();
+        let junk = dir.path().join("junk.wav");
+        std::fs::write(&junk, b"not a sound file").unwrap();
+        assert_eq!(load_sound(None, rates, resample).rate, rate);
+        assert_eq!(load_sound(Some(&junk), rates, resample).rate, rate);
+    }
+}
+
+#[test]
+fn local_sound_follows_the_audio_rates_and_resampling() {
+    let mut audio = melosik_config::Audio::default();
+    assert_eq!(sound_rates(&audio), (Vec::new(), true));
+    audio.rates = Some(vec![48_000, 96_000]);
+    audio.resample = Resample::Off;
+    assert_eq!(sound_rates(&audio), (vec![48_000, 96_000], false));
+}
+
+#[test]
 fn missing_or_broken_sound_falls_back_to_the_built_in_one() {
     let dir = tempfile::tempdir().unwrap();
-    let built_in = built_in_sound().samples;
-    assert_eq!(load_sound(None).samples, built_in);
+    let built_in = built_in_sound(&[], true).samples;
+    assert_eq!(load_sound(None, &[], true).samples, built_in);
     assert_eq!(
-        load_sound(Some(&dir.path().join("none.wav"))).samples,
+        load_sound(Some(&dir.path().join("none.wav")), &[], true).samples,
         built_in
     );
     let junk = dir.path().join("junk.wav");
     std::fs::write(&junk, b"not a sound file").unwrap();
-    assert_eq!(load_sound(Some(&junk)).samples, built_in);
+    assert_eq!(load_sound(Some(&junk), &[], true).samples, built_in);
 }
 
 #[test]
@@ -373,7 +430,7 @@ async fn alarm_rings_locally_at_its_volume_without_a_server() {
         panic!("expected one local sound, got {played:?}");
     };
     assert_eq!(sound.gain, alarm_gain(40));
-    assert_eq!(sound.samples, built_in_sound().samples);
+    assert_eq!(sound.samples, built_in_sound(&[], true).samples);
     // The occurrence that rang is saved: a restart does not ring it again.
     r.until("saved", |r| load_saved(&r.path()).0.last_fired.is_some())
         .await;
@@ -896,7 +953,8 @@ async fn stuck_sound_file_gives_the_built_in_sound_and_keeps_the_saved_alarms() 
     std::fs::write(&path, toml_of(&saved(vec![seven(None)]))).unwrap();
     // Opening a FIFO for reading blocks until a writer comes: a disk that never answers.
     let fifo = fifo(&dir, "sound.wav");
-    let (setup, _wanted) = stuck_setup(path, Some(fifo.clone()));
+    let (mut setup, _wanted) = stuck_setup(path, Some(fifo.clone()));
+    setup.rates = vec![48_000];
     let (engine, queue) = sync_channel(4);
     let (ringing, _rung) = watch::channel(false);
     let mut alarm =
@@ -910,7 +968,11 @@ async fn stuck_sound_file_gives_the_built_in_sound_and_keeps_the_saved_alarms() 
     let Ok(EngineCommand::Player(PlayerCommand::PlayLocal(sound))) = queue.try_recv() else {
         panic!("the known alarm rings locally");
     };
-    assert_eq!(sound.samples, built_in_sound().samples);
+    assert_eq!(
+        sound.rate, 48_000,
+        "at the rate a track would be converted to"
+    );
+    assert_eq!(sound.samples, built_in_sound(&[48_000], true).samples);
     // Lets the blocked read end, or the runtime would wait for it.
     drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
 }

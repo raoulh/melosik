@@ -74,20 +74,30 @@ pub fn sound_rate(rates: &[u32], resample: bool, rate: u32) -> u32 {
     target_rate(&cfg, rate)
 }
 
-/// Converts a whole sound from `from` to `to` Hz with the filter the tracks go through. Meant
-/// for the blocking pool, never the audio thread.
+/// Converts a whole sound from `from` to `to` Hz with the filter the tracks go through, to at
+/// most `max_samples` at `to`: the input is cut first, so going up in rate does not grow the
+/// sound past its bound. Meant for the blocking pool, never the audio thread.
 pub fn convert_sound(
     from: u32,
     to: u32,
     channels: u16,
     samples: &[i32],
-) -> Result<Arc<[i32]>, String> {
+    max_samples: usize,
+) -> Result<Vec<i32>, String> {
     let chunk = EngineConfig::default().chunk_frames;
-    let mut s = Resampler::new(from, to, usize::from(channels), chunk)?;
-    let mut out = Vec::with_capacity(s.bound(samples.len()));
-    s.push(samples, &mut out)?;
+    let ch = usize::from(channels);
+    let mut s = Resampler::new(from, to, ch, chunk)?;
+    // `finish` gives round(keep · to / from) frames, never more than `max_samples` holds.
+    let frames = (max_samples / ch.max(1)) as u128;
+    let keep = frames * u128::from(from) / u128::from(to.max(1));
+    let keep = usize::try_from(keep)
+        .unwrap_or(usize::MAX)
+        .saturating_mul(ch);
+    let input = &samples[..samples.len().min(keep)];
+    let mut out = Vec::with_capacity(s.bound(input.len()));
+    s.push(input, &mut out)?;
     s.finish(&mut out)?;
-    Ok(out.into())
+    Ok(out)
 }
 
 /// Two short 880 Hz beeps then a pause, one second looped: needs no file, so it plays even

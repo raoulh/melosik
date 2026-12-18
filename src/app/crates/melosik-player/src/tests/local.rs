@@ -333,7 +333,9 @@ fn alarm_sound_converted_to_a_listed_rate_plays_itself_not_the_beeps() {
         let file = tone_44100();
         let to = crate::sound_rate(&[rate], true, file.rate);
         assert_eq!(to, rate);
-        let samples = crate::convert_sound(file.rate, to, 2, &file.samples).unwrap();
+        let samples: Arc<[i32]> = crate::convert_sound(file.rate, to, 2, &file.samples, usize::MAX)
+            .unwrap()
+            .into();
         let converted = sound(to, 2, samples.to_vec(), Gain::UNITY, Duration::ZERO);
         let mut out = MemoryOutput::new();
         out.rates = vec![rate];

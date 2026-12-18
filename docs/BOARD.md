@@ -10,8 +10,8 @@ task file goes to `archive/tasks/`.
 | [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | merged (`023b8a4`) | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-31/notes.md` (13 steps), after SQ-4 and SQ-5 |
 | [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | merged (`d77f585`) | SQ-34 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-35/notes.md` (A1 to A11 and N3, B1 to B7, cases 8 to 18), after SQ-4 and SQ-5 |
 | [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | merged (`73442d9`) | SQ-31 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-32/notes.md` (26 cases), after SQ-4 and SQ-5 |
-| [SQ-33](tasks/SQ-33.md) | Player: resampling, `-u`/`-R`, `-C`, option audit | sq-33-resampling | SQ-32 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-36](tasks/SQ-36.md) | Player: Opus | sq-36-opus | SQ-35 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-33 (same files) |
+| [SQ-33](tasks/SQ-33.md) | Player: resampling, `-u`/`-R`, `-C`, option audit | merged (`f7dc275`) | SQ-32 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-33/notes.md` (A1 to A6, B1 to B6, C1 to C4, D1 to D3, E1 to E14, F1 to F6), after SQ-4 and SQ-5 |
+| [SQ-36](tasks/SQ-36.md) | Player: Opus | sq-36-opus | SQ-35 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync | sq-37-group-sync | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-36 (same files) |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
@@ -44,7 +44,7 @@ its on-board protocol also waits for the controls (SQ-17).
 
 Parity with squeezelite (SQ-30 to SQ-37) is split by feature, but most tasks edit
 `engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, in this
-order: SQ-33, SQ-36, SQ-37. SQ-30 (merged) gave
+order: SQ-36, SQ-37. SQ-30 (merged) gave
 them the bench tools: reference capture at a forced rate, exact PCM offset search, fake
 radio. SQ-31 (merged) added the per-track replay gain and the output drain before a format
 change; gapless play of one format already matched the reference. SQ-34 (merged) reads the
@@ -54,6 +54,10 @@ ADTS frame walk and an Ogg page walk; its on-board protocol waits for the image 
 SQ-32 (merged) plays the fades and crossfades LMS asks for, mixed in place into the queued
 tail of the outgoing track, with about 1 s of unmixed audio kept ahead of the output; its
 on-board protocol waits for the image and the amp.
+SQ-33 (merged) converts the rates missing from `audio.rates` between the decoder and the
+queue, with one converter kept across a boundary at the same rates; `-u` and `-R` turn it
+on (D-25, amended), `-C` closes an idle output; its on-board protocol waits for the image
+and the amp.
 
 ## Noted follow-ups
 
@@ -168,12 +172,27 @@ on-board protocol waits for the image and the amp.
     after frame 4000 (`tests/transitions.rs`);
   - `cargo-mutants` on the diff: 10 missed (log-only conditions, equivalent bounds, decode
     budget) and 1 timeout (`scratch/cache/target/SQ-32-melosik/mutants.out`).
+- Rate conversion, left out of SQ-33 (deviations in `software/audio.md`):
+  - a boundary where the conversion changes dips the level by up to 59 % for a few
+    milliseconds; boundaries at the same rates are exact;
+  - without `audio.rates` nothing is converted: a refused rate is reported with a hint to
+    list the rates;
+  - one fixed quality: squeezelite's recipes (quality, convert everything to the highest
+    rate) are refused;
+  - measured on the board only: the conversion CPU on the A7 (cases A), the load time and
+    RAM peak of a converted alarm sound, about 7.7 MB (F1, F2), the converter set up on the
+    audio thread at a rate change or for a converted crossfade (F3), `-C` with the card
+    held by another program (E10);
+  - the armv7 binary grows by about 432 KB (13 crates, MIT, Apache, 0BSD or Zlib);
+  - once the alarm beeps have walked `audio.rates` and the common formats, only the last
+    format is retried;
+  - `cargo-mutants` on the diff: 18 missed (equivalent bounds and capacities, a log-only condition, the alarm-sound cut tested from the alarm crate) and 7 timeouts
+    (`scratch/cache/target/SQ-33-melosik/mutants.out`).
 - `bin/test <wt> rust_test` has no test filter and stops at the first failing crate: proving
   a mutant by hand can be masked by an earlier crate's failure. A filter or
   `--no-fail-fast` option would make hand checks of mutants reliable.
 - Player binary, left out of SQ-29:
-  - `audio.close_idle_s` and `-C` are not applied yet (SQ-33), `system.healthy_command` is
-    not run yet (SQ-9);
+  - `system.healthy_command` is not run yet (SQ-9);
   - the start-up (identity load with its fsync, output probe) runs before the watchdog is
     armed: arm it first, or let the service manager time the start-up (SQ-4);
   - a missing output is retried every 5 s with no end: back off, or retry when a stream

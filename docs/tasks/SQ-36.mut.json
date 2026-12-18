@@ -5,8 +5,8 @@
     {
       "id": "opus-owes-three-headers",
       "file": "src/app/crates/melosik-player/src/ogg.rs",
-      "old": "    headers: 2,",
-      "new": "    headers: 3,",
+      "old": "        headers: 2,",
+      "new": "        headers: 3,",
       "why": "An Ogg Opus stream has two header packets the reader keeps: owing a third makes the walk wait on the first audio packet, which the reader has already handed out.",
       "expect": [
         "an_opus_chain_owes_its_two_header_packets_first"
@@ -48,9 +48,9 @@
     {
       "id": "corrupt-opus-packet-skipped",
       "file": "src/app/crates/melosik-player/src/decode.rs",
-      "old": "Err(SymError::DecodeError(e)) if pre_skip.is_none() => {",
-      "new": "Err(SymError::DecodeError(e)) => {",
-      "why": "A corrupt or truncated Opus packet ends the track with an error, as in squeezelite, instead of being skipped.",
+      "old": "let fatal = dec.codec_params().codec == CODEC_ID_OPUS;",
+      "new": "let fatal = false;",
+      "why": "A corrupt or truncated Opus packet ends the track with an error, as squeezelite does, instead of being skipped; the rule follows the codec, not the pre-skip.",
       "expect": [
         "a_corrupt_or_truncated_packet_ends_the_track_after_the_audio_before_it"
       ]
@@ -113,11 +113,54 @@
       "file": "src/app/crates/melosik-player/src/decode.rs",
       "old": "(params.codec == CODEC_ID_OPUS).then(|| u64::from(track.delay.unwrap_or(0)))",
       "new": "(params.codec != CODEC_ID_OPUS).then(|| u64::from(track.delay.unwrap_or(0)))",
-      "why": "Only Opus is trimmed by hand and ends on a decode error: the other codecs must keep skipping a bad packet and Opus must lose its warm-up.",
+      "why": "Only Opus is trimmed by hand: Opus must lose its warm-up and the other codecs must keep their first frames.",
       "expect": [
         "the_pre_skip_and_the_end_padding_are_trimmed",
         "the_pre_skip_comes_off_the_front",
         "a_pre_skip_shorter_than_the_stream_leaves_exactly_the_rest"
+      ]
+    },
+    {
+      "id": "crc-ignored",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "if self.crc == self.expected && self.end() {",
+      "new": "if self.end() {",
+      "why": "The reader drops a page whose CRC fails: if the walk counts its packets, it waits on packets the reader never hands out, or takes a header for audio.",
+      "expect": [
+        "a_page_whose_crc_fails_is_not_counted",
+        "a_page_whose_crc_fails_costs_its_packets_not_the_radio"
+      ]
+    },
+    {
+      "id": "vorbis-magic-only",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "CODECS.iter().find(",
+      "new": "CODECS[..1].iter().find(",
+      "why": "The codec of an Ogg stream is told by its first packet, whatever the letter LMS sent: an Opus stream sent under the Vorbis letter must still be walked as Opus.",
+      "expect": [
+        "an_opus_chain_owes_its_two_header_packets_first",
+        "the_first_stream_of_a_chain_in_a_known_codec_is_followed",
+        "an_ogg_opus_radio_announced_as_vorbis_plays_as_opus"
+      ]
+    },
+    {
+      "id": "sequence-gap-ignored",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "is_some_and(|gap| gap <= 1)",
+      "new": "is_some_and(|_| true)",
+      "why": "After a lost page the reader drops the packet that continues across it: the walk must not count it either.",
+      "expect": [
+        "a_page_whose_crc_fails_is_not_counted"
+      ]
+    },
+    {
+      "id": "second-bos-followed",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "if self.picked {",
+      "new": "if false {",
+      "why": "The reader plays the first stream of a chain in a known codec: the walk must follow that one, not a later stream of the same chain.",
+      "expect": [
+        "the_first_stream_of_a_chain_in_a_known_codec_is_followed"
       ]
     }
   ]

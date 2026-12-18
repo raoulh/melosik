@@ -75,15 +75,20 @@ pub struct EngineLink {
     pub status: Arc<EngineStatus>,
 }
 
+fn engine_config(audio: &Audio) -> EngineConfig {
+    EngineConfig {
+        output_buffer_bytes: audio.output_buffer_kb as usize * 1024,
+        rates: audio.rates.clone().unwrap_or_default(),
+        ..EngineConfig::default()
+    }
+}
+
 /// Starts the engine thread and the thread that moves its events to the io runtime.
 pub fn start_engine(out: Output, audio: &Audio, fault: Fault) -> io::Result<EngineLink> {
     let status = Arc::new(EngineStatus::default());
     let (commands, rx) = sync_channel(COMMANDS);
     let (events_tx, events_rx) = sync_channel(EVENTS);
-    let cfg = EngineConfig {
-        output_buffer_bytes: audio.output_buffer_kb as usize * 1024,
-        ..EngineConfig::default()
-    };
+    let cfg = engine_config(audio);
     let priority = audio.realtime_priority;
     let beats = status.clone();
     let engine = Engine::new(out, cfg, status.clone(), events_tx);
@@ -240,6 +245,20 @@ mod tests {
         assert!(log.contains("audio.realtime_priority 0"), "{log}");
         let ((), log) = logged(|| realtime(50, |_| Ok(())));
         assert!(log.contains("INFO") && log.contains("SCHED_FIFO"), "{log}");
+    }
+
+    #[test]
+    fn the_engine_takes_the_audio_settings() {
+        let cfg = engine_config(&Audio::default());
+        assert!(cfg.rates.is_empty());
+        let audio = Audio {
+            rates: Some(vec![48_000, 96_000]),
+            output_buffer_kb: 64,
+            ..Audio::default()
+        };
+        let cfg = engine_config(&audio);
+        assert_eq!(cfg.rates, [48_000, 96_000]);
+        assert_eq!(cfg.output_buffer_bytes, 64 * 1024);
     }
 
     #[test]

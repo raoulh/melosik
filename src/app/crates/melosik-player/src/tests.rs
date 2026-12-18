@@ -22,6 +22,7 @@ mod local;
 mod paced;
 mod radio;
 mod recovery;
+mod resampling;
 mod session;
 mod third;
 mod transitions;

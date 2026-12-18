@@ -31,6 +31,7 @@ melosik-player = { path = "crates/melosik-player" }
 melosik-net = { path = "crates/melosik-net" }
 symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "pcm", "wav", "aiff", "aac", "alac", "isomp4", "vorbis", "ogg"] }
 rtrb = "0.4.1"
+rubato = "5.1.1"
 toml = "1.2.3"
 serde_path_to_error = "0.1.20"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

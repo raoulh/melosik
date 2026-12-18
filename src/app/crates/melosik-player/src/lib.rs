@@ -5,6 +5,7 @@ mod adts;
 mod decode;
 mod engine;
 mod ogg;
+mod resample;
 mod session;
 mod sound;
 mod source;

@@ -12,6 +12,7 @@ melosik-core.workspace = true
 melosik-hal.workspace = true
 melosik-slimproto.workspace = true
 rtrb.workspace = true
+rubato.workspace = true
 symphonia.workspace = true
 tracing.workspace = true
 

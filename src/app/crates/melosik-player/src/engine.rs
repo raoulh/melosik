@@ -8,6 +8,7 @@ use melosik_core::{Gain, LocalSound, PlayerCommand, PlayerEvent, StreamStart, Tr
 use melosik_hal::{AudioError, AudioOutput, OutputFormat};
 
 use crate::decode::{Decoder, Progress, Shared};
+use crate::resample::Resampler;
 use crate::sound::beeps;
 use crate::source::{RingView, StreamConsumer};
 use crate::status::EngineStatus;
@@ -31,6 +32,8 @@ const COMMON_FORMATS: [OutputFormat; 2] = [
     },
 ];
 const MAX_BOUNDARIES: usize = 8;
+/// Room kept in the queue for one more decoded packet.
+const PACKET: usize = 8192;
 pub(crate) const UNITY: i64 = 0x1_0000;
 /// Bound of the 16.16 product of two gains, as in squeezelite: the result stays below 2^31.
 pub(crate) const GAIN_MAX: i64 = 0x7fff_ffff_ffff;
@@ -52,6 +55,12 @@ pub struct EngineConfig {
     pub reopen_ms: u32,
     /// Margin over the output delay before a format change stops waiting for it to drain.
     pub drain_ms: u32,
+    /// Rates the output takes, none meaning any. A track at another rate is converted.
+    pub rates: Vec<u32>,
+    /// Off, a track at a rate the output refuses is dropped: the server must convert it.
+    pub resample: bool,
+    /// Idle time after which the output is closed and the device given back.
+    pub close_idle: Option<Duration>,
 }
 
 impl Default for EngineConfig {
@@ -63,6 +72,9 @@ impl Default for EngineConfig {
             restart_ms: 1000,
             reopen_ms: 200,
             drain_ms: 100,
+            rates: Vec::new(),
+            resample: true,
+            close_idle: None,
         }
     }
 }
@@ -121,6 +133,19 @@ struct Track {
     /// Frames of the fade-in, and those already decoded through it.
     fade_in: usize,
     faded: usize,
+    /// Rate conversion, when the output does not take the track's rate.
+    stage: Option<Resampler>,
+}
+
+impl Track {
+    /// Format of the audio the track queues.
+    fn format(&self) -> Option<OutputFormat> {
+        let f = self.dec.as_ref()?.format();
+        Some(self.stage.as_ref().map_or(f, |s| OutputFormat {
+            rate: s.rate(),
+            ..f
+        }))
+    }
 }
 
 /// Queue position where a track begins, with the replay gain that applies from there.
@@ -234,6 +259,8 @@ pub struct Engine<O: AudioOutput> {
     ramp: [i64; 2],
     frames: u64,
     scratch: Vec<i32>,
+    /// Output of the rate conversion, swapped with `scratch`: both keep their allocation.
+    converted: Vec<i32>,
     chunk: Vec<i32>,
     local: Option<Local>,
 }
@@ -276,6 +303,7 @@ impl<O: AudioOutput> Engine<O> {
             ramp: [0; 2],
             frames: 0,
             scratch: Vec::new(),
+            converted: Vec::new(),
             chunk: Vec::new(),
             local: None,
         }
@@ -334,6 +362,7 @@ impl<O: AudioOutput> Engine<O> {
                     began: false,
                     fade_in: 0,
                     faded: 0,
+                    stage: None,
                 });
             }
             EngineCommand::Player(cmd) => self.command(cmd),
@@ -508,7 +537,24 @@ impl<O: AudioOutput> Engine<O> {
                 return Act::Waiting;
             }
             match Decoder::open(t.start.format, &t.src) {
-                Ok(Some(d)) => t.dec = Some(d),
+                Ok(Some(d)) => {
+                    let f = d.format();
+                    let to = target_rate(&self.cfg, f.rate);
+                    if to != f.rate {
+                        let ch = usize::from(f.channels);
+                        match Resampler::new(f.rate, to, ch, self.cfg.chunk_frames) {
+                            Ok(s) => {
+                                tracing::info!(from = f.rate, to, "rate conversion");
+                                t.stage = Some(s);
+                            }
+                            Err(e) => {
+                                self.decode_failed(e);
+                                return Act::Busy;
+                            }
+                        }
+                    }
+                    t.dec = Some(d);
+                }
                 // Every attempt parses all the bytes kept so far again: the next one waits for
                 // the stream to grow by a share of them.
                 Ok(None) => {
@@ -527,12 +573,7 @@ impl<O: AudioOutput> Engine<O> {
                 self.state = Out::Playing;
             }
         }
-        let Some(format) = self
-            .track
-            .as_ref()
-            .and_then(|t| t.dec.as_ref())
-            .map(Decoder::format)
-        else {
+        let Some(format) = self.track.as_ref().and_then(Track::format) else {
             return Act::Idle;
         };
         if self.requested != Some(format) {
@@ -585,13 +626,22 @@ impl<O: AudioOutput> Engine<O> {
         // Samples mixed into a crossfade take no room in the queue.
         let queued =
             |q: &VecDeque<i32>, m: &Option<Mix>| q.len() - m.as_ref().map_or(0, Mix::pending);
-        while budget > 0 && queued(&self.queue, &self.mix) + self.scratch.len().max(8192) <= cap {
+        let room = t.stage.as_ref().map_or(PACKET, |s| s.bound(PACKET));
+        while budget > 0 && queued(&self.queue, &self.mix) + self.scratch.len().max(room) <= cap {
             let bound = dec.packet_bound().min(t.ring.capacity() / 2);
             if t.ring.available() < bound && !t.ring.ended() {
                 return act.max(Act::Waiting);
             }
             match dec.decode(&mut self.scratch) {
                 Ok(Progress::Samples) => {
+                    if let Some(s) = t.stage.as_mut() {
+                        if let Err(e) = s.push(&self.scratch, &mut self.converted) {
+                            self.decode_failed(e);
+                            return Act::Busy;
+                        }
+                        self.scratch.clear();
+                        std::mem::swap(&mut self.scratch, &mut self.converted);
+                    }
                     budget = budget.saturating_sub(self.scratch.len());
                     rise(&mut self.scratch, ch, &mut t.faded, t.fade_in);
                     feed(&mut self.queue, &mut self.mix, &mut self.scratch);
@@ -599,6 +649,14 @@ impl<O: AudioOutput> Engine<O> {
                 }
                 Ok(Progress::Wait) => return act.max(Act::Waiting),
                 Ok(Progress::End) => {
+                    if let Some(s) = t.stage.as_mut() {
+                        if let Err(e) = s.finish(&mut self.scratch) {
+                            self.decode_failed(e);
+                            return Act::Busy;
+                        }
+                        rise(&mut self.scratch, ch, &mut t.faded, t.fade_in);
+                        feed(&mut self.queue, &mut self.mix, &mut self.scratch);
+                    }
                     let fade_out = match t.start.transition {
                         Transition::FadeOut => period(&t.start, format),
                         Transition::FadeInOut => period(&t.start, format) / 2,
@@ -918,8 +976,8 @@ impl<O: AudioOutput> Engine<O> {
 
     /// The queue ran dry because the next track waits for the output to change format.
     fn switching(&self) -> bool {
-        let next = self.track.as_ref().and_then(|t| t.dec.as_ref());
-        next.is_some_and(|d| Some(d.format()) != self.requested)
+        let next = self.track.as_ref().and_then(Track::format);
+        next.is_some_and(|f| Some(f) != self.requested)
     }
 
     fn start_local(&mut self, sound: LocalSound) {
@@ -1141,6 +1199,19 @@ fn scale(frame: &mut [i32], total: [i64; 2]) {
         let v = (i64::from(*s) * g) >> 16;
         *s = i32::try_from(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);
     }
+}
+
+/// The track's own rate when the output takes it; else the lowest accepted rate above it, so
+/// that nothing is lost, else the highest.
+pub(crate) fn target_rate(cfg: &EngineConfig, rate: u32) -> u32 {
+    let rates = &cfg.rates;
+    if !cfg.resample || rates.is_empty() || rates.contains(&rate) {
+        return rate;
+    }
+    let above = rates.iter().copied().filter(|r| *r > rate).min();
+    above
+        .or_else(|| rates.iter().copied().max())
+        .unwrap_or(rate)
 }
 
 fn period(start: &StreamStart, format: OutputFormat) -> usize {

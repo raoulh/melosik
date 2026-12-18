@@ -943,6 +943,49 @@ fn a_flush_stops_stat_elapsed_at_zero() {
     assert_eq!(stat_elapsed(&mut s, clock.monotonic() + MS(30)), 0);
 }
 
+#[test]
+fn a_flush_lets_the_next_stream_start_stat_elapsed_from_zero() {
+    let (mut r, clock, mut s) = heard(4_410);
+    clock.advance(MS(30));
+    let sent = stat_elapsed(&mut s, clock.monotonic());
+    assert!(sent > 30);
+    r.cmd(PlayerCommand::Flush);
+    r.stream(start(raw_le(), true), &ramp(0, 44_100), false);
+    while elapsed(&r) == 0 {
+        r.engine.step();
+    }
+    let again = stat_elapsed(&mut s, clock.monotonic());
+    assert!(again > 0 && again < sent, "{sent} then {again}");
+}
+
+#[test]
+fn stat_elapsed_never_runs_on_nor_back_around_a_pause_silence_or_skip_with_no_delay() {
+    for (c, what) in [
+        (PlayerCommand::Pause, "a pause"),
+        (PlayerCommand::PauseFor(MS(200)), "silence"),
+        (PlayerCommand::Skip(MS(50)), "a skip"),
+    ] {
+        let (mut r, clock, mut s) = heard(0);
+        let e = stat_elapsed(&mut s, clock.monotonic());
+        r.cmd(c);
+        let mut prev = e;
+        for _ in 0..4 {
+            clock.advance(MS(5));
+            r.engine.step();
+            let t = clock.monotonic();
+            let now = stat_elapsed(&mut s, t);
+            assert!(now >= prev, "{what}: {prev} then {now}");
+            assert_eq!(stat_elapsed(&mut s, t + MS(7)), now, "{what}: between writes");
+            prev = now;
+        }
+        if what == "a skip" {
+            assert!(prev >= e + 50, "{what}: {e} then {prev}");
+        } else {
+            assert_eq!(prev, e, "{what}");
+        }
+    }
+}
+
 /// Plays `a`, then `b` gapless in `format`, on an output holding `delay` frames; stops once the
 /// first chunk of `b` is written and returns the frames of `a`.
 fn into_second(

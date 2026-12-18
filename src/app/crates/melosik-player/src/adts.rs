@@ -1,5 +1,5 @@
-/// Bytes of an ADTS header that hold the frame length.
-const HEAD: usize = 6;
+/// Bytes of an ADTS header without its CRC.
+const HEAD: usize = 7;
 /// Bytes of an ID3v2 header.
 const TAG: usize = 10;
 
@@ -21,6 +21,11 @@ pub(crate) struct Frames {
 }
 
 impl Frames {
+    /// The stream is ADTS: an AAC stream in MP4 never gets this far.
+    pub fn framed(&self) -> bool {
+        self.framed
+    }
+
     pub fn feed(&mut self, mut data: &[u8]) {
         while let Some(n) = self.take(data) {
             data = &data[n..];
@@ -118,8 +123,14 @@ impl Frames {
         let h = &self.head;
         let header = if h[1] & 0x01 == 0 { 9 } else { 7 };
         let len = usize::from(h[3] & 0x03) << 11 | usize::from(h[4]) << 3 | usize::from(h[5] >> 5);
-        // The syncword, layer 0 and a sample rate in the table, as symphonia requires.
-        if h[0] != 0xFF || h[1] & 0xF6 != 0xF0 || (h[2] >> 2) & 0x0F > 12 || len < header {
+        // The syncword, layer 0, a sample rate in the table and one raw data block, as
+        // symphonia requires.
+        if h[0] != 0xFF
+            || h[1] & 0xF6 != 0xF0
+            || (h[2] >> 2) & 0x0F > 12
+            || h[6] & 0x03 != 0
+            || len < header
+        {
             self.lost = true;
         } else {
             self.body = Some(len - HEAD);

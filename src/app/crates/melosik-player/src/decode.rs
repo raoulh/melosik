@@ -83,6 +83,10 @@ impl Walk {
         }
     }
 
+    fn adts(&self) -> bool {
+        matches!(self, Self::Frames(f) if f.framed())
+    }
+
     fn took(&mut self) {
         if let Self::Pages(p) = self {
             p.took();
@@ -320,7 +324,9 @@ impl Decoder {
                     }
                     // The ADTS reader takes a false syncword for a frame header and fails on
                     // it, past the bytes it read: the next call scans on from there.
-                    Err(SymError::DecodeError(e)) if reader.format_info().short_name == "aac" => {
+                    Err(SymError::DecodeError(e) | SymError::Unsupported(e))
+                        if walk.as_ref().is_some_and(|w| lock(w).adts()) =>
+                    {
                         return Ok(skip(skipped, e));
                     }
                     Err(e) => return Err(e.to_string()),

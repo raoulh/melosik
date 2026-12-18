@@ -10,6 +10,13 @@ const STEP: usize = 500;
 
 /// Bytes sent when the first sample reached the output, and every sample played.
 fn paced(format: StreamFormat, stream: &[u8]) -> (Option<usize>, Vec<i32>, Vec<PlayerEvent>) {
+    paced_by(format, stream.chunks(STEP))
+}
+
+fn paced_by<'a>(
+    format: StreamFormat,
+    chunks: impl Iterator<Item = &'a [u8]>,
+) -> (Option<usize>, Vec<i32>, Vec<PlayerEvent>) {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let (mut p, c) = stream_ring(256 * 1024);
     let head = StreamStart {
@@ -20,7 +27,7 @@ fn paced(format: StreamFormat, stream: &[u8]) -> (Option<usize>, Vec<i32>, Vec<P
     let mut ev = Vec::new();
     let mut first = None;
     let mut sent = 0;
-    for chunk in stream.chunks(STEP) {
+    for chunk in chunks {
         feed(&mut r, &mut p, chunk, &mut ev);
         sent += chunk.len();
         if first.is_none() && !r.out.samples().is_empty() {
@@ -298,6 +305,29 @@ fn a_skeleton_stream_multiplexed_in_plays_the_vorbis_one() {
 }
 
 #[test]
+fn pages_the_reader_skips_mid_stream_do_not_starve_it() {
+    let mut pages = ogg_pages();
+    pages[3][5] |= CONTINUED;
+    pages[3] = seal(pages[3].clone());
+    pages.insert(4, seal(serial(page(0, &[30]), 7)));
+    // Two whole chains first, so that the output plays and the ring runs low.
+    let head = OGG.repeat(2);
+    let stream = [head.clone(), pages.concat()].concat();
+    // One page per step: the next one is never in the ring before the reader needs it.
+    let chunks = head.chunks(STEP).chain(pages.iter().map(Vec::as_slice));
+    let (first, out, ev) = paced_by(StreamFormat::Vorbis, chunks);
+    assert_clean("ogg", &ev);
+    assert!(
+        first.is_some_and(|f| f < head.len()),
+        "no sound before {first:?}"
+    );
+    let whole = play_whole(StreamFormat::Vorbis, &stream).0;
+    let full = play_whole(StreamFormat::Vorbis, &OGG.repeat(3)).0;
+    assert!(whole.len() < full.len());
+    assert_eq!(out, whole);
+}
+
+#[test]
 fn a_packet_of_zero_length_is_not_awaited() {
     let mut pages = ogg_pages();
     let mut last = pages.pop().unwrap();
@@ -379,10 +409,10 @@ fn an_adts_frame_is_awaited_to_its_own_end() {
     assert_eq!(fed.needed([&stream[10..], &[], &[]]), Some(290));
     assert_eq!(fed.room(), Some(290));
     fed.feed(&stream[10..300]);
-    assert_eq!(fed.room(), Some(6));
+    assert_eq!(fed.room(), Some(7));
     assert_eq!(fed.needed([&b, &[], &[]]), Some(200));
     fed.feed(&b[..2]);
-    assert_eq!(fed.room(), Some(4));
+    assert_eq!(fed.room(), Some(5));
 }
 
 #[test]
@@ -439,6 +469,22 @@ fn a_false_adts_header_skips_to_the_next_frame() {
     );
     let stream = [&ADTS.repeat(2)[..], &FALSE_HEADER, &ADTS.repeat(2)].concat();
     // Paced: once the walk is lost, the codec's worst case holds the next packet whole.
+    let (_, out, ev) = paced(StreamFormat::Aac, &stream);
+    assert_clean("adts", &ev);
+    assert_eq!(out, play_whole(StreamFormat::Aac, &ADTS.repeat(4)).0);
+}
+
+#[test]
+fn a_false_adts_header_with_several_blocks_skips_to_the_next_frame() {
+    // A valid rate, but two raw data blocks: symphonia answers Unsupported, not DecodeError.
+    let mut false_header = FALSE_HEADER;
+    false_header[2] = 0x40 | 4 << 2;
+    false_header[6] = 0xFD;
+    assert_eq!(
+        Frames::default().needed([&false_header, &adts(300, false), &[]]),
+        None
+    );
+    let stream = [&ADTS.repeat(2)[..], &false_header, &ADTS.repeat(2)].concat();
     let (_, out, ev) = paced(StreamFormat::Aac, &stream);
     assert_clean("adts", &ev);
     assert_eq!(out, play_whole(StreamFormat::Aac, &ADTS.repeat(4)).0);

@@ -45,8 +45,8 @@
     {
       "id": "any-group",
       "file": "src/app/crates/melosik-player/src/session.rs",
-      "old": "(sync_group.len() == SYNC_GROUP_LEN)",
-      "new": "(!sync_group.is_empty())",
+      "old": "raw.len() == SYNC_GROUP_LEN && ",
+      "new": "",
       "why": "Only a 10-byte sync group id is given back in HELO; a short one is not a group.",
       "expect": [
         "the_sync_group_is_given_back_in_the_next_helo"
@@ -281,6 +281,26 @@
       "why": "A skip replaces the silence still due: kept, the member plays behind the group by that silence.",
       "expect": [
         "a_skip_during_a_timed_pause_replaces_the_silence_still_due"
+      ]
+    },
+    {
+      "id": "group-kept",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "                    .take()\n                    .map_or",
+      "new": "                    .clone()\n                    .map_or",
+      "why": "The sync group goes in the one HELO after serv, as in squeezelite: kept, a player ungrouped meanwhile rejoins the group at its next reconnect.",
+      "expect": [
+        "the_sync_group_is_given_back_in_the_next_helo"
+      ]
+    },
+    {
+      "id": "group-unchecked",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": " && raw.iter().all(u8::is_ascii_alphanumeric)",
+      "new": "",
+      "why": "The group id is copied into the HELO capabilities: a comma or an equals sign in it would forge a capability.",
+      "expect": [
+        "the_sync_group_is_given_back_in_the_next_helo"
       ]
     }
   ]

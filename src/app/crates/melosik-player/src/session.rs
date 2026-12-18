@@ -18,6 +18,18 @@ const START_AHEAD_MS: i32 = 10_000;
 /// Length of the sync group id LMS sends in `serv`; anything else leaves the group.
 const SYNC_GROUP_LEN: usize = 10;
 
+/// The id goes into the HELO capabilities as is: a comma or an equals sign would forge one.
+fn group_id(raw: &[u8]) -> Option<String> {
+    if raw.is_empty() {
+        return None;
+    }
+    if raw.len() == SYNC_GROUP_LEN && raw.iter().all(u8::is_ascii_alphanumeric) {
+        return Some(raw.iter().map(|&b| char::from(b)).collect());
+    }
+    tracing::warn!("sync group id {raw:?} ignored");
+    None
+}
+
 /// Disconnect reasons of DSCO, as squeezelite numbers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -132,7 +144,7 @@ impl Session {
                     .collect::<Vec<_>>()
                     .join(","),
                 self.sync_group
-                    .as_ref()
+                    .take()
                     .map_or(String::new(), |g| format!(",SyncgroupID={g}"))
             ),
         })
@@ -185,8 +197,7 @@ impl Session {
                 ]
             }
             ServerMessage::Serv { ip, sync_group } => {
-                self.sync_group = (sync_group.len() == SYNC_GROUP_LEN)
-                    .then(|| String::from_utf8_lossy(&sync_group).into_owned());
+                self.sync_group = group_id(&sync_group);
                 vec![Action::Reconnect(ip)]
             }
             ServerMessage::Cont { metaint, .. } => self.on_cont(metaint, now),

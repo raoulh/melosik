@@ -314,12 +314,21 @@ fn the_sync_group_is_given_back_in_the_next_helo() {
     );
     assert!(caps(&mut s).ends_with(",SyncgroupID=0123456789"));
     assert!(
-        caps(&mut s).contains(",SyncgroupID="),
-        "kept over reconnects"
+        !caps(&mut s).contains("Syncgroup"),
+        "only the HELO right after serv carries it"
     );
-    s.on_server(serv(b"012345678"), now);
-    assert!(!caps(&mut s).contains("Syncgroup"));
+    for bad in [
+        &b"012345678"[..],
+        b"01234567890",
+        b"0123,Model",
+        b"01234=6789",
+    ] {
+        s.on_server(serv(bad), now);
+        assert!(!caps(&mut s).contains("Syncgroup"), "{bad:?}");
+    }
     s.on_server(serv(b"9876543210"), now);
     s.on_server(serv(b""), now);
     assert!(!caps(&mut s).contains("Syncgroup"));
+    s.on_server(serv(b"A1b2C3d4E5"), now);
+    assert!(caps(&mut s).ends_with(",SyncgroupID=A1b2C3d4E5"));
 }

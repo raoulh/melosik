@@ -177,11 +177,31 @@
     {
       "id": "lost-walk-unbounded",
       "file": "src/app/crates/melosik-player/src/ogg.rs",
-      "old": "if (p.lost || p.astray) && at > self.limit {",
+      "old": "if (p.lost || p.astray) && at > cap {",
       "new": "if false {",
       "why": "A walk that lost its stream may never find it again: past the codec's worst case it must stop, or it walks and checks the whole ring under its lock for every packet.",
       "expect": [
         "a_walk_that_lost_its_stream_stops_past_its_limit"
+      ]
+    },
+    {
+      "id": "dropped-page-capped-by-codec",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "                    self.limit.max(2 * MAX_PAGE)\n",
+      "new": "                    self.limit\n",
+      "why": "Past a dropped page the packet end lies up to two pages on, beyond a codec bound smaller than one page: stopping at that bound lets the engine decode too early and the reader run dry inside a packet.",
+      "expect": [
+        "a_walk_past_a_dropped_page_larger_than_its_limit_finds_its_stream_again"
+      ]
+    },
+    {
+      "id": "decoder-limit-unset",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "        if let Self::Pages(p) = self {\n            p.limit(bytes);\n        }",
+      "new": "        let _ = bytes;",
+      "why": "Without the codec bound as its limit, a walk among pages of another stream rewalks the whole ring for every packet.",
+      "expect": [
+        "the_decoder_stops_a_walk_among_other_pages_at_its_codec_bound"
       ]
     },
     {

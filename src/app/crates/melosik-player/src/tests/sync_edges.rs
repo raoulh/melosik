@@ -862,17 +862,20 @@ fn stat_elapsed_runs_on_through_the_audio_still_heard_and_never_goes_back() {
 
 #[test]
 fn a_delay_that_grows_faster_than_the_writes_holds_stat_elapsed_where_it_was_sent() {
-    let (mut r, clock, mut s) = heard(4_410);
-    let e = elapsed(&r);
-    clock.advance(MS(30));
-    let sent = stat_elapsed(&mut s, clock.monotonic());
-    assert_eq!(sent, e + 30);
-    // One chunk written while the delay grows by ten: the update lands behind what was sent.
-    r.out.with(|o| o.delay = 14_410);
-    r.engine.step();
-    let t = clock.monotonic();
-    assert_eq!(stat_elapsed(&mut s, t), sent);
-    assert_eq!(stat_elapsed(&mut s, t + MS(50)), sent, "held, not run on");
+    // One chunk of 1024 frames written while the delay grows: the update lands behind what
+    // was sent, below the last update or between it and the reading.
+    for grow in [10_000, 441] {
+        let (mut r, clock, mut s) = heard(4_410);
+        let e = elapsed(&r);
+        clock.advance(MS(30));
+        let sent = stat_elapsed(&mut s, clock.monotonic());
+        assert_eq!(sent, e + 30);
+        r.out.with(|o| o.delay = 4_410 + grow);
+        r.engine.step();
+        let t = clock.monotonic();
+        assert_eq!(stat_elapsed(&mut s, t), sent, "{grow}");
+        assert_eq!(stat_elapsed(&mut s, t + MS(50)), sent, "{grow}: held, not run on");
+    }
 }
 
 #[test]

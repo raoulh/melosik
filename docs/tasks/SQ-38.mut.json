@@ -105,6 +105,50 @@
       "expect": [
         "a_skip_still_running_when_the_next_track_arrives_carries_into_it"
       ]
+    },
+    {
+      "id": "floor-shown",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.status.mark_elapsed(pos.max(shown), running);",
+      "new": "self.status.mark_elapsed(pos, running);",
+      "why": "An update behind what the clock already ran elapsed on to must not take a STAT back: a delay that drains slower than the clock, or alarm frames written behind the stream.",
+      "expect": [
+        "a_delay_that_grows_faster_than_the_writes_holds_stat_elapsed_where_it_was_sent",
+        "the_stream_resumed_after_the_alarm_sound_never_takes_stat_elapsed_back",
+        "a_reading_never_steps_back_after_a_stall_a_timed_pause_and_a_skip",
+        "elapsed_stays_under_the_audio_written_and_heard_whatever_the_moves"
+      ]
+    },
+    {
+      "id": "hold",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "(self.timeline.running() && pos >= shown)",
+      "new": "(self.timeline.running())",
+      "why": "Elapsed held above the position it was updated to stands still until the audio catches up, rather than running on further ahead.",
+      "expect": [
+        "a_delay_that_grows_faster_than_the_writes_holds_stat_elapsed_where_it_was_sent"
+      ]
+    },
+    {
+      "id": "written",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "        self.running = delay <= self.written\n            && heard",
+      "new": "        self.running = heard",
+      "why": "A delay past all the track audio written is audio from before it: nothing of the track is heard, so elapsed does not run.",
+      "expect": [
+        "a_delay_past_all_that_was_written_is_not_running"
+      ]
+    },
+    {
+      "id": "restart",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                self.timeline.restart();\n                self.status.mark_elapsed(0, None);",
+      "new": "                self.timeline.restart();",
+      "why": "At a track start the reading held from the previous track must not floor the new one's elapsed.",
+      "expect": [
+        "elapsed_time_restarts_from_zero_at_the_boundary",
+        "stat_elapsed_across_a_gapless_boundary_waits_for_the_new_track_to_be_heard"
+      ]
     }
   ]
 }

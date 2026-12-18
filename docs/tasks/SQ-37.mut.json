@@ -403,6 +403,46 @@
       "expect": [
         "a_skip_left_over_at_a_rate_change_is_dropped_before_the_new_rate"
       ]
+    },
+    {
+      "id": "unheard-audio-runs-elapsed",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "(audio && self.timeline.running())",
+      "new": "(audio)",
+      "why": "Audio written is not yet heard: past a gapless boundary STAT elapsed must not run on while the end of the previous track still plays.",
+      "expect": [
+        "stat_elapsed_across_a_gapless_boundary_waits_for_the_new_track_to_be_heard"
+      ]
+    },
+    {
+      "id": "previous-track-runs-elapsed",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "self.running = heard >= self.origin\n            && self.marks",
+      "new": "self.running = self.marks",
+      "why": "While the previous track is still heard, the new one has not started: its STAT elapsed stays at zero.",
+      "expect": [
+        "stat_elapsed_across_a_gapless_boundary_waits_for_the_new_track_to_be_heard"
+      ]
+    },
+    {
+      "id": "heard-silence-runs-elapsed",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "            && self.marks.front().is_none_or(|m| heard < m.at)\n",
+      "new": "",
+      "why": "Silence of a timed pause still heard behind fresh audio must hold STAT elapsed, or LMS sees the player ahead of the group.",
+      "expect": [
+        "stat_elapsed_holds_while_the_silence_of_a_timed_pause_is_still_heard"
+      ]
+    },
+    {
+      "id": "floored-position-runs-elapsed",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "\n            && pos >= self.last;",
+      "new": ";",
+      "why": "Held at its floor by a growing output delay, the position must not run on with the clock either.",
+      "expect": [
+        "stat_elapsed_holds_when_the_output_delay_grows_past_what_was_written"
+      ]
     }
   ]
 }

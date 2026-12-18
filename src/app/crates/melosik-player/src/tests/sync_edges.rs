@@ -2,7 +2,9 @@ use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
-use melosik_core::{Clock, Gain, LocalSound, PlayerCommand, PlayerEvent};
+use melosik_core::{
+    Clock, Gain, LocalSound, PlayerCommand, PlayerEvent, StreamFormat, StreamStart, Transition,
+};
 use melosik_hal::OutputFormat;
 use melosik_slimproto::{ClientMessage, ServerMessage, Strm, StrmCommand};
 use melosik_testkit::fake::MemoryOutput;
@@ -782,4 +784,148 @@ fn stat_elapsed_runs_on_with_the_clock_only_while_stream_audio_is_written() {
     r.cmd(PlayerCommand::Flush);
     clock.advance(MS(30));
     assert_eq!(stat_elapsed(&mut s, clock.monotonic()), 0, "a flush");
+}
+
+/// Plays `a`, then `b` gapless in `format`, on an output holding `delay` frames; stops once the
+/// first chunk of `b` is written and returns the frames of `a`.
+fn into_second(
+    delay: u64,
+    format: StreamFormat,
+    b: &[u8],
+) -> (Rig, Arc<FakeClock>, Session, usize) {
+    let (mut r, clock) = clocked(delay);
+    let s = session_on(r.status.clone(), clock.monotonic());
+    let a = ramp(0, 5_000);
+    r.stream(start(raw_le(), false), &a, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.stream(start(format, false), b, false);
+    r.until(&PlayerEvent::DecoderReady);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::TrackStarted);
+    r.until(&PlayerEvent::TrackStarted);
+    (r, clock, s, a.len() / 4)
+}
+
+/// STAT elapsed `ahead` after the last chunk, and what it must be: the frames of the second
+/// track heard at `rate`, plus `ahead` once they are past the output delay.
+fn net_of_delay(
+    r: &Rig,
+    s: &mut Session,
+    clock: &FakeClock,
+    before: usize,
+    delay: u64,
+    rate: u64,
+) -> (u32, u32) {
+    let ahead = 7;
+    let b = (r.out.samples().len() / 2 - before) as u64;
+    let want = if b > delay {
+        (b - delay) * 1000 / rate + ahead
+    } else {
+        0
+    };
+    let got = stat_elapsed(s, clock.monotonic() + MS(ahead));
+    (got, u32::try_from(want).unwrap())
+}
+
+#[test]
+fn stat_elapsed_across_a_gapless_boundary_waits_for_the_new_track_to_be_heard() {
+    let (mut r, clock, mut s, a) = into_second(2_205, raw_le(), &ramp(10_000, 20_000));
+    let (got, want) = net_of_delay(&r, &mut s, &clock, a, 2_205, RATE);
+    assert_eq!(
+        (got, want),
+        (0, 0),
+        "the end of the first track is still heard"
+    );
+    for _ in 0..3 {
+        r.engine.step();
+    }
+    let (got, want) = net_of_delay(&r, &mut s, &clock, a, 2_205, RATE);
+    assert!(want > 7);
+    assert_eq!(got, want);
+}
+
+#[test]
+fn stat_elapsed_after_a_reopen_at_another_rate_follows_the_new_delay() {
+    let (mut r, clock) = clocked(2_205);
+    let mut s = session_on(r.status.clone(), clock.monotonic());
+    r.stream(start(raw_le(), false), &ramp(0, 5_000), false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.stream(
+        start(pcm_at(48_000, 2), false),
+        &ramp(10_000, 20_000),
+        false,
+    );
+    r.until(&PlayerEvent::DecoderReady);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::TrackStarted);
+    r.out.with(|o| o.delay = 480);
+    let mut before = 0;
+    while r.out.with(|o| o.opens) < 2 {
+        before = r.out.samples().len() / 2;
+        clock.advance(MS(20));
+        r.engine.step();
+    }
+    for _ in 0..3 {
+        r.engine.step();
+    }
+    let (got, want) = net_of_delay(&r, &mut s, &clock, before, 480, 48_000);
+    assert!(want > 7);
+    assert_eq!(got, want);
+}
+
+#[test]
+fn stat_elapsed_runs_on_during_a_fade_in_as_over_any_audio() {
+    let (mut r, clock) = clocked(2_205);
+    let mut s = session_on(r.status.clone(), clock.monotonic());
+    let faded = StreamStart {
+        transition: Transition::FadeIn,
+        transition_secs: 2,
+        ..start(raw_le(), true)
+    };
+    r.stream(faded, &ramp(0, 11_025 * 4), false);
+    r.until(&PlayerEvent::TrackStarted);
+    for _ in 0..4 {
+        r.engine.step();
+    }
+    let (got, want) = net_of_delay(&r, &mut s, &clock, 0, 2_205, RATE);
+    assert!(want > 7);
+    assert_eq!(got, want);
+}
+
+#[test]
+fn stat_elapsed_holds_while_the_silence_of_a_timed_pause_is_still_heard() {
+    let (mut r, clock) = clocked(2_205);
+    let mut s = session_on(r.status.clone(), clock.monotonic());
+    r.stream(start(raw_le(), true), &ramp(0, 11_025 * 4), false);
+    r.until(&PlayerEvent::TrackStarted);
+    r.engine.step();
+    let k = r.out.samples().len() / 2;
+    r.cmd(PlayerCommand::PauseFor(MS(100)));
+    for _ in 0..1_000 {
+        if r.out.samples().len() / 2 > k + 4_410 {
+            break;
+        }
+        clock.advance(MS(5));
+        r.engine.step();
+    }
+    let after = r.out.samples().len() / 2 - k - 4_410;
+    assert!(after > 0 && after < 2_205, "{after}");
+    let now = clock.monotonic();
+    assert_eq!(stat_elapsed(&mut s, now + MS(7)), stat_elapsed(&mut s, now));
+}
+
+#[test]
+fn stat_elapsed_holds_when_the_output_delay_grows_past_what_was_written() {
+    let (mut r, clock) = clocked(2_205);
+    let mut s = session_on(r.status.clone(), clock.monotonic());
+    r.stream(start(raw_le(), true), &ramp(0, 11_025 * 4), false);
+    r.until(&PlayerEvent::TrackStarted);
+    for _ in 0..3 {
+        r.engine.step();
+    }
+    let now = clock.monotonic();
+    assert!(stat_elapsed(&mut s, now + MS(7)) > stat_elapsed(&mut s, now));
+    r.out.with(|o| o.delay = 40_000);
+    r.engine.step();
+    assert_eq!(stat_elapsed(&mut s, now + MS(7)), stat_elapsed(&mut s, now));
 }

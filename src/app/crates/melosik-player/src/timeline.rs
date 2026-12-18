@@ -30,6 +30,7 @@ pub(crate) struct Timeline {
     skipped: u64,
     marks: VecDeque<Mark>,
     last: u64,
+    running: bool,
 }
 
 impl Timeline {
@@ -40,6 +41,7 @@ impl Timeline {
             silence: 0,
             skipped: 0,
             marks: VecDeque::with_capacity(MARKS),
+            running: false,
             last: 0,
         }
     }
@@ -90,8 +92,17 @@ impl Timeline {
         let partial = self.marks.front().map_or(0, |m| heard.saturating_sub(m.at));
         let pos = (heard.saturating_sub(self.origin) + self.skipped)
             .saturating_sub(self.silence + partial);
+        self.running = heard >= self.origin
+            && self.marks.front().is_none_or(|m| heard < m.at)
+            && pos >= self.last;
         self.last = self.last.max(pos);
         self.last
+    }
+
+    /// Whether the frame heard at the last `elapsed` is audio of this track past the floor, so
+    /// that the position moves on with the clock until the next one.
+    pub(crate) fn running(&self) -> bool {
+        self.running
     }
 
     fn push(&mut self, mark: Mark) {

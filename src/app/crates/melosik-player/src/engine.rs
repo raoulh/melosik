@@ -1170,7 +1170,7 @@ impl<O: AudioOutput> Engine<O> {
     fn update_elapsed(&mut self, rate: u32, audio: bool) {
         let delay = self.out.delay_frames().unwrap_or(0);
         let ms = self.timeline.elapsed(delay) * 1000 / u64::from(rate);
-        let at = audio.then(|| self.clock.monotonic());
+        let at = (audio && self.timeline.running()).then(|| self.clock.monotonic());
         self.status
             .mark_elapsed(u32::try_from(ms).unwrap_or(u32::MAX), at);
     }

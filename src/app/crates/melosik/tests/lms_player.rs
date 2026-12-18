@@ -1323,3 +1323,64 @@ async fn play_sine(
         "{path}: level {rms:.4}, want {want:.4}"
     );
 }
+
+/// The members LMS lists in the sync group of `c`'s player, empty when it is in none.
+async fn sync_members(c: &Client<HyperTransport>) -> String {
+    let r = c
+        .player_request(vec!["sync".into(), "?".into()])
+        .await
+        .unwrap();
+    let members = r["_sync"].as_str().unwrap_or("-").to_owned();
+    if members == "-" {
+        String::new()
+    } else {
+        members
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn melosik_and_the_reference_play_together_in_one_sync_group() {
+    let bench = bench();
+    let own = Player::start(&bench, 18);
+    let reference = ReferencePlayer::start(&bench, reference_mac(18), PLAYER_TIMEOUT).unwrap();
+    let c_own = client(&bench, own.mac);
+    let c_ref = client(&bench, reference.mac());
+    seen(&c_own).await;
+    seen(&c_ref).await;
+    full_volume(&c_own).await;
+    full_volume(&c_ref).await;
+    request(&c_own, &["sync", &reference.mac().to_string()]).await;
+    let members = sync_members(&c_own).await;
+    assert!(
+        members.contains(&reference.mac().to_string()),
+        "melosik is not synced with the reference: {members:?}"
+    );
+
+    // LMS starts a group with a timed unpause once every member has buffered.
+    request(&c_ref, &["playlist", "play", CLICKS]).await;
+    until(&c_own, "melosik playback", EVENT_TIMEOUT, playing).await;
+    until(&c_ref, "reference playback", EVENT_TIMEOUT, playing).await;
+    captured("melosik", 3, || clicks_in(Some(own_capture(&own)))).await;
+    captured("reference", 3, || clicks_in(reference.read_capture().ok())).await;
+
+    request(&c_ref, &["pause", "1"]).await;
+    until(&c_own, "melosik pause", EVENT_TIMEOUT, |np| {
+        np.mode == PlayMode::Pause
+    })
+    .await;
+    request(&c_ref, &["pause", "0"]).await;
+    until(&c_own, "melosik resume", EVENT_TIMEOUT, playing).await;
+    until(&c_ref, "reference resume", EVENT_TIMEOUT, playing).await;
+    let own_before = clicks_in(Some(own_capture(&own)));
+    let ref_before = clicks_in(reference.read_capture().ok());
+    captured("melosik after the resume", own_before + 2, || {
+        clicks_in(Some(own_capture(&own)))
+    })
+    .await;
+    captured("reference after the resume", ref_before + 2, || {
+        clicks_in(reference.read_capture().ok())
+    })
+    .await;
+    request(&c_own, &["sync", "-"]).await;
+}

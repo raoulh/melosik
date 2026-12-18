@@ -874,7 +874,11 @@ fn a_delay_that_grows_faster_than_the_writes_holds_stat_elapsed_where_it_was_sen
         r.engine.step();
         let t = clock.monotonic();
         assert_eq!(stat_elapsed(&mut s, t), sent, "{grow}");
-        assert_eq!(stat_elapsed(&mut s, t + MS(50)), sent, "{grow}: held, not run on");
+        assert_eq!(
+            stat_elapsed(&mut s, t + MS(50)),
+            sent,
+            "{grow}: held, not run on"
+        );
     }
 }
 
@@ -894,7 +898,11 @@ fn the_stream_resumed_after_the_alarm_sound_never_takes_stat_elapsed_back() {
     }
     clock.advance(MS(200));
     let sent = stat_elapsed(&mut s, clock.monotonic());
-    assert_eq!(sent, e + 100, "the stream audio queued before the alarm sound");
+    assert_eq!(
+        sent,
+        e + 100,
+        "the stream audio queued before the alarm sound"
+    );
     // The output still holds alarm frames, which the delay counts as if they were the stream.
     r.cmd(PlayerCommand::StopLocal);
     r.engine.step();

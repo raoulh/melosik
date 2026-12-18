@@ -176,7 +176,11 @@ fn a_delay_past_all_that_was_written_is_not_running() {
     let mut t = Timeline::new();
     t.audio(1_024);
     assert_eq!(t.elapsed(4_410), 0);
-    assert_eq!(dbg(&t), (false, 0), "the output still plays what came before");
+    assert_eq!(
+        dbg(&t),
+        (false, 0),
+        "the output still plays what came before"
+    );
     assert_eq!(t.elapsed(1_024), 0);
     assert_eq!(dbg(&t), (true, 1_024), "the first frame");
 }
@@ -394,7 +398,11 @@ fn a_reading_never_steps_back_after_a_stall_a_timed_pause_and_a_skip() {
     for (seed, upto) in [(12, 14), (2, 216), (22, 7)] {
         run(seed, |b, n, prev, _| {
             if n <= upto {
-                assert!(b.last() >= prev, "seed {seed} move {n}: {prev} -> {}", b.last());
+                assert!(
+                    b.last() >= prev,
+                    "seed {seed} move {n}: {prev} -> {}",
+                    b.last()
+                );
             }
         });
     }

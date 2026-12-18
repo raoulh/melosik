@@ -102,9 +102,10 @@ formats LMS may send.
   header with a reserved sample rate. A tag or a false syncword met later loses the walk, and
   the player falls back to the worst-case AAC packet (768 bytes per channel) for the rest of
   the stream: up to about half a second more latency at 32 kb/s, not a stop. The walk also
-  rejects a header announcing several raw data blocks, which the reader refuses. A header the
-  reader rejects (`DecodeError` or `Unsupported` from the ADTS reader) skips to the next frame
-  instead of ending the track.
+  rejects a header announcing several raw data blocks, which the reader refuses, and an empty
+  frame, which would leave the reader no room and read as the end of the stream. A header the
+  ADTS reader rejects (`DecodeError` or `Unsupported`) skips to the next frame instead of
+  ending the track, lost walk or not; an MP4 reader error still ends it.
 - An Ogg radio starts a new chain, with its own headers, at each title: the decoder is
   rebuilt for it. A chain in another rate or channel count ends the track, since the output
   is opened for the first one.

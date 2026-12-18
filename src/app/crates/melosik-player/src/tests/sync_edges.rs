@@ -1,0 +1,448 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use melosik_core::{Clock, PlayerCommand, PlayerEvent};
+use melosik_slimproto::{ServerMessage, Strm, StrmCommand};
+use melosik_testkit::{FakeClock, pcm};
+
+use super::sync::{RATE, clocked, elapsed, session_at, silence, unpause_at};
+use super::{Rig, raw_le, start};
+use crate::{Action, Session};
+
+const MS: fn(u64) -> Duration = Duration::from_millis;
+
+/// Stereo frames whose two samples both count up from `from`, so a dropped or repeated frame
+/// shows in the output.
+fn ramp(from: i16, frames: usize) -> Vec<u8> {
+    (0..frames)
+        .flat_map(|i| {
+            let v = from.wrapping_add(i as i16).to_le_bytes();
+            [v[0], v[1], v[0], v[1]]
+        })
+        .collect()
+}
+
+fn strm(s: &mut Session, c: StrmCommand, value: u32) -> Vec<Action> {
+    let (_, now) = session_at(0);
+    s.on_server(ServerMessage::Strm(Strm::command(c, value)), now)
+}
+
+/// A paused stream of `bytes` waiting for its start, on a fake clock that never moves.
+fn held(delay: u64, bytes: &[u8]) -> (Rig, Arc<FakeClock>) {
+    let (mut r, clock) = clocked(delay);
+    r.stream(start(raw_le(), false), bytes, false);
+    r.until(&PlayerEvent::DecoderReady);
+    (r, clock)
+}
+
+/// Steps until at least `frames` stereo frames reached the output.
+fn until_frames(r: &mut Rig, frames: usize) {
+    for _ in 0..10_000 {
+        if r.out.samples().len() >= frames * 2 {
+            return;
+        }
+        r.engine.step();
+    }
+    panic!("only {} samples written", r.out.samples().len());
+}
+
+// Session: the jiffies of the commands
+
+#[test]
+fn the_start_window_is_exact_at_its_bounds() {
+    let (at, now) = unpause_at(1_000, 1_001);
+    assert_eq!(at, Some(now + MS(1)));
+    let (at, now) = unpause_at(1_000, 11_000);
+    assert_eq!(
+        at,
+        Some(now + MS(10_000)),
+        "the window includes its far end"
+    );
+    assert_eq!(
+        unpause_at(1_000, 11_001).0,
+        None,
+        "one past it starts at once"
+    );
+    assert_eq!(unpause_at(1_000, 1_000).0, None);
+    assert_eq!(unpause_at(1_000, 999).0, None);
+}
+
+#[test]
+fn a_start_time_very_far_ahead_or_a_whole_wrap_behind_never_waits() {
+    let now = 123_456;
+    let now32 = u32::try_from(now).unwrap();
+    for ahead in [
+        10_001,
+        60_000,
+        i32::MAX as u32 - 1,
+        i32::MAX as u32,
+        i32::MAX as u32 + 1,
+        u32::MAX / 2 + 5_000,
+        u32::MAX - 10_000,
+        u32::MAX,
+    ] {
+        let target = now32.wrapping_add(ahead);
+        assert_ne!(target, 0, "{ahead}");
+        assert_eq!(unpause_at(now, target).0, None, "{ahead} ms ahead");
+    }
+}
+
+#[test]
+fn a_zero_target_is_never_timed_even_where_the_wrap_would_make_it_near() {
+    let near = u64::from(u32::MAX) - 5;
+    for jiffies in [0, 1, near, u64::from(u32::MAX), u64::from(u32::MAX) + 1] {
+        assert_eq!(unpause_at(jiffies, 0).0, None, "{jiffies}");
+    }
+    // The first jiffy after the wrap is a target like another.
+    let (at, now) = unpause_at(u64::from(u32::MAX), 1);
+    assert_eq!(at, Some(now + MS(2)));
+    let (at, now) = unpause_at(u64::from(u32::MAX), u32::MAX);
+    assert_eq!(at, None, "now is not ahead");
+    let (at, now2) = unpause_at(u64::from(u32::MAX) - 1, u32::MAX);
+    assert_eq!(at, Some(now2 + MS(1)), "{now:?}");
+}
+
+#[test]
+fn a_timed_unpause_follows_the_signed_distance_for_any_clock() {
+    // A fixed-seed generator: the same clocks every run, from the first wrap to the third.
+    let mut x: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    for _ in 0..2_000 {
+        let now = next() % (3 * (1u64 << 32));
+        let delta = i64::try_from(next() % 40_001).unwrap() - 20_000;
+        let target =
+            u32::try_from((i64::try_from(now).unwrap() + delta).rem_euclid(1 << 32)).unwrap();
+        if target == 0 {
+            continue;
+        }
+        let (at, base) = unpause_at(now, target);
+        let want = (1..=10_000)
+            .contains(&delta)
+            .then(|| base + MS(delta.unsigned_abs()));
+        assert_eq!(at, want, "now {now} delta {delta}");
+    }
+}
+
+#[test]
+fn a_pause_and_a_skip_pass_their_interval_through_unscaled() {
+    let (mut s, _) = session_at(0);
+    for ms in [1, 999, u32::MAX] {
+        let p = strm(&mut s, StrmCommand::Pause, ms);
+        assert_eq!(
+            p,
+            [Action::Player(PlayerCommand::PauseFor(MS(u64::from(ms))))],
+            "a timed pause is silence and gets no STMp"
+        );
+        let k = strm(&mut s, StrmCommand::Skip, ms);
+        assert_eq!(
+            k,
+            [Action::Player(PlayerCommand::Skip(MS(u64::from(ms))))],
+            "{ms}"
+        );
+    }
+    let k = strm(&mut s, StrmCommand::Skip, 0);
+    assert_eq!(k, [Action::Player(PlayerCommand::Skip(Duration::ZERO))]);
+    let p = strm(&mut s, StrmCommand::Pause, 0);
+    assert_eq!(
+        p[0],
+        Action::Player(PlayerCommand::Pause),
+        "0 is the plain pause"
+    );
+    assert_eq!(p.len(), 2);
+}
+
+#[test]
+fn two_unpauses_in_a_row_each_take_their_own_time_and_answer() {
+    let (mut s, now) = session_at(2_000);
+    let mut send = |target| {
+        s.on_server(
+            ServerMessage::Strm(Strm::command(StrmCommand::Unpause, target)),
+            now,
+        )
+    };
+    let first = send(2_500);
+    let second = send(2_100);
+    let third = send(0);
+    for (a, want) in [
+        (&first, Some(now + MS(500))),
+        (&second, Some(now + MS(100))),
+        (&third, None),
+    ] {
+        assert_eq!(a.len(), 2, "{a:?}");
+        assert_eq!(a[0], Action::Player(PlayerCommand::Unpause { at: want }));
+        let Action::Send(_) = a[1] else {
+            panic!("{a:?}")
+        };
+    }
+}
+
+// Engine: pause
+
+#[test]
+fn a_timed_pause_of_nothing_adds_nothing_and_a_millisecond_adds_its_frames() {
+    let (r, k) = midway_pause(Duration::ZERO);
+    assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 11_025 * 2))[..]);
+    let _ = k;
+
+    // 1 ms is 44.1 frames, taken down to 44.
+    let (r, k) = midway_pause(MS(1));
+    let src = pcm::s16le(&ramp(0, 11_025 * 2));
+    assert_eq!(
+        r.out.samples(),
+        [&src[..k], &silence(44), &src[k..]].concat()
+    );
+}
+
+/// Plays 22 050 ramp frames, pausing for `d` after its first chunk.
+fn midway_pause(d: Duration) -> (Rig, usize) {
+    let (mut r, _) = clocked(0);
+    r.stream(start(raw_le(), true), &ramp(0, 11_025 * 2), false);
+    r.until(&PlayerEvent::TrackStarted);
+    r.engine.step();
+    let k = r.out.samples().len();
+    r.cmd(PlayerCommand::PauseFor(d));
+    r.until(&PlayerEvent::PlaybackEnded);
+    (r, k)
+}
+
+#[test]
+fn a_huge_timed_pause_is_silence_in_chunks_until_a_flush_ends_it() {
+    let (mut r, _) = clocked(0);
+    r.stream(start(raw_le(), true), &ramp(0, 11_025 * 2), false);
+    r.until(&PlayerEvent::TrackStarted);
+    r.engine.step();
+    let k = r.out.samples().len();
+    let before = elapsed(&r);
+    r.cmd(PlayerCommand::PauseFor(MS(u64::from(u32::MAX))));
+    r.cmd(PlayerCommand::PauseFor(MS(u64::from(u32::MAX))));
+    for _ in 0..40 {
+        r.engine.step();
+    }
+    let done = r.out.samples();
+    assert!(done.len() > k + 2 * 1024 * 39, "{} samples", done.len());
+    assert!(done[k..].iter().all(|&v| v == 0), "only silence");
+    assert!(
+        done.len() - k <= 2 * 1024 * 41,
+        "a chunk of at most 1024 frames per step"
+    );
+    assert_eq!(elapsed(&r), before, "silence is not track time");
+
+    r.cmd(PlayerCommand::Flush);
+    let end = r.out.samples().len();
+    r.stream(start(raw_le(), true), &ramp(0, 3_000), false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples()[end..], pcm::s16le(&ramp(0, 3_000))[..]);
+}
+
+#[test]
+fn a_pause_during_a_timed_start_wait_adds_its_silence_to_the_wait() {
+    let (mut r, clock) = held(0, &ramp(0, 5_000));
+    r.cmd(PlayerCommand::Unpause {
+        at: Some(clock.monotonic() + MS(200)),
+    });
+    r.cmd(PlayerCommand::PauseFor(MS(100)));
+    r.until(&PlayerEvent::PlaybackEnded);
+    // 200 ms and 100 ms at 44.1 kHz.
+    let want = [silence(8_820 + 4_410), pcm::s16le(&ramp(0, 5_000))].concat();
+    assert_eq!(r.out.samples(), want);
+}
+
+#[test]
+fn a_pause_sent_before_the_wait_ends_is_added_to_the_silence_already_written() {
+    let (mut r, clock) = held(0, &ramp(0, 5_000));
+    r.cmd(PlayerCommand::Unpause {
+        at: Some(clock.monotonic() + MS(200)),
+    });
+    until_frames(&mut r, 3_000);
+    r.cmd(PlayerCommand::PauseFor(MS(100)));
+    r.until(&PlayerEvent::PlaybackEnded);
+    let want = [silence(8_820 + 4_410), pcm::s16le(&ramp(0, 5_000))].concat();
+    assert_eq!(r.out.samples(), want);
+}
+
+// Engine: two timed starts
+
+#[test]
+fn of_two_timed_starts_before_the_wait_begins_the_last_one_counts() {
+    let (mut r, clock) = held(0, &ramp(0, 5_000));
+    let now = clock.monotonic();
+    r.cmd(PlayerCommand::Unpause {
+        at: Some(now + MS(500)),
+    });
+    r.cmd(PlayerCommand::Unpause {
+        at: Some(now + MS(100)),
+    });
+    r.until(&PlayerEvent::PlaybackEnded);
+    let want = [silence(4_410), pcm::s16le(&ramp(0, 5_000))].concat();
+    assert_eq!(r.out.samples(), want);
+
+    // An untimed one after a timed one cancels the wait.
+    let (mut r, clock) = held(0, &ramp(0, 5_000));
+    r.cmd(PlayerCommand::Unpause {
+        at: Some(clock.monotonic() + MS(500)),
+    });
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 5_000)));
+}
+
+#[test]
+fn an_untimed_unpause_after_the_wait_became_silence_does_not_cancel_it() {
+    let (mut r, clock) = held(0, &ramp(0, 5_000));
+    r.cmd(PlayerCommand::Unpause {
+        at: Some(clock.monotonic() + MS(500)),
+    });
+    until_frames(&mut r, 1);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    let want = [silence(22_050), pcm::s16le(&ramp(0, 5_000))].concat();
+    assert_eq!(r.out.samples(), want);
+}
+
+// Engine: stop and flush during a wait
+
+#[test]
+fn a_stop_during_a_wait_drops_it_before_and_after_it_became_silence() {
+    for written in [false, true] {
+        let (mut r, clock) = held(0, &ramp(0, 5_000));
+        r.cmd(PlayerCommand::PauseFor(MS(300)));
+        r.cmd(PlayerCommand::Skip(MS(300)));
+        r.cmd(PlayerCommand::Unpause {
+            at: Some(clock.monotonic() + MS(500)),
+        });
+        if written {
+            until_frames(&mut r, 1);
+        }
+        r.cmd(PlayerCommand::Stop);
+        assert_eq!(elapsed(&r), 0);
+        let k = r.out.samples().len();
+        r.stream(start(raw_le(), true), &ramp(0, 5_000), false);
+        r.until(&PlayerEvent::PlaybackEnded);
+        assert_eq!(
+            r.out.samples()[k..],
+            pcm::s16le(&ramp(0, 5_000))[..],
+            "written: {written}"
+        );
+    }
+}
+
+#[test]
+fn a_flush_in_the_middle_of_the_silence_leaves_the_next_stream_untouched() {
+    let (mut r, clock) = held(0, &ramp(0, 5_000));
+    r.cmd(PlayerCommand::Unpause {
+        at: Some(clock.monotonic() + MS(500)),
+    });
+    until_frames(&mut r, 1);
+    r.cmd(PlayerCommand::Flush);
+    assert_eq!(elapsed(&r), 0);
+    let k = r.out.samples().len();
+    r.stream(start(raw_le(), true), &ramp(0, 5_000), false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples()[k..], pcm::s16le(&ramp(0, 5_000))[..]);
+    assert_eq!(u64::from(elapsed(&r)), 5_000 * 1000 / RATE);
+}
+
+// Engine: skip
+
+#[test]
+fn a_skip_longer_than_the_buffered_audio_holds_until_more_arrives() {
+    let (mut r, _) = clocked(0);
+    let all = ramp(0, 8_000);
+    // 136 ms is 5 997 frames, of which 3 000 are in.
+    let mut tx = r
+        .stream(start(raw_le(), false), &all[..3_000 * 4], true)
+        .unwrap();
+    r.until(&PlayerEvent::DecoderReady);
+    r.cmd(PlayerCommand::Skip(MS(136)));
+    r.cmd(PlayerCommand::Unpause { at: None });
+    for _ in 0..50 {
+        r.engine.step();
+    }
+    assert!(
+        r.out.samples().is_empty(),
+        "everything buffered was dropped"
+    );
+    use std::io::Write;
+    tx.write_all(&all[3_000 * 4..]).unwrap();
+    drop(tx);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&all[5_997 * 4..]));
+    assert_eq!(u64::from(elapsed(&r)), 8_000 * 1000 / RATE);
+}
+
+#[test]
+fn a_skip_of_nothing_drops_nothing() {
+    let (mut r, _) = clocked(0);
+    r.stream(start(raw_le(), true), &ramp(0, 4_000), false);
+    r.cmd(PlayerCommand::Skip(Duration::ZERO));
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 4_000)));
+}
+
+#[test]
+fn a_skip_runs_on_into_the_next_track_and_counts_as_played_there() {
+    let (mut r, _) = clocked(0);
+    let (a, b) = (ramp(0, 5_000), ramp(10_000, 5_000));
+    r.stream(start(raw_le(), false), &a, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.stream(start(raw_le(), false), &b, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    // 200 ms is 8 820 frames: the whole first track and 3 820 of the second.
+    r.cmd(PlayerCommand::Skip(MS(200)));
+    r.cmd(PlayerCommand::Unpause { at: None });
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    let starts = ev
+        .iter()
+        .filter(|e| **e == PlayerEvent::TrackStarted)
+        .count();
+    assert_eq!(starts, 2, "{ev:?}");
+    assert_eq!(r.out.samples(), pcm::s16le(&b[3_820 * 4..]));
+    assert_eq!(u64::from(elapsed(&r)), 5_000 * 1000 / RATE);
+}
+
+#[test]
+fn a_skip_ending_inside_the_first_track_leaves_the_second_whole() {
+    let (mut r, _) = clocked(0);
+    let (a, b) = (ramp(0, 5_000), ramp(10_000, 5_000));
+    r.stream(start(raw_le(), false), &a, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.stream(start(raw_le(), false), &b, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    // 90 ms is 3 969 frames.
+    r.cmd(PlayerCommand::Skip(MS(90)));
+    r.cmd(PlayerCommand::Unpause { at: None });
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    let starts = ev
+        .iter()
+        .filter(|e| **e == PlayerEvent::TrackStarted)
+        .count();
+    assert_eq!(starts, 2, "{ev:?}");
+    let want = [&pcm::s16le(&a)[3_969 * 2..], &pcm::s16le(&b)[..]].concat();
+    assert_eq!(r.out.samples(), want);
+}
+
+#[test]
+fn a_skip_left_over_when_the_playback_ended_eats_the_start_of_the_next_stream() {
+    let (mut r, _) = clocked(0);
+    r.stream(start(raw_le(), false), &ramp(0, 2_000), false);
+    r.until(&PlayerEvent::DecodeComplete);
+    // Ten times what is left.
+    r.cmd(PlayerCommand::Skip(MS(500)));
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert!(r.out.samples().is_empty());
+    r.stream(start(raw_le(), true), &ramp(0, 30_000), false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    // 500 ms is 22 050 frames, 2 000 gone with the first track: 20 050 more from the next
+    // stream, which LMS never asked to skip.
+    assert_eq!(
+        r.out.samples(),
+        pcm::s16le(&ramp(0, 30_000))[20_050 * 2..],
+        "the remainder is carried over to a stream started later"
+    );
+}

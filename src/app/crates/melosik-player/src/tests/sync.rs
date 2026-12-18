@@ -14,9 +14,9 @@ use super::{RAW, Rig, long, raw_le, start};
 use crate::timeline::Timeline;
 use crate::{Action, Engine, EngineConfig, EngineStatus, PlayerInfo, Session};
 
-const RATE: u64 = 44_100;
+pub(super) const RATE: u64 = 44_100;
 
-fn clocked(delay: u64) -> (Rig, Arc<FakeClock>) {
+pub(super) fn clocked(delay: u64) -> (Rig, Arc<FakeClock>) {
     let out = MemoryOutput::new();
     out.with(|r| r.delay = delay);
     let (tx, events) = sync_channel(64);
@@ -33,11 +33,11 @@ fn clocked(delay: u64) -> (Rig, Arc<FakeClock>) {
     (rig, clock)
 }
 
-fn silence(frames: u64) -> Vec<i32> {
+pub(super) fn silence(frames: u64) -> Vec<i32> {
     vec![0; usize::try_from(frames).unwrap() * 2]
 }
 
-fn elapsed(r: &Rig) -> u32 {
+pub(super) fn elapsed(r: &Rig) -> u32 {
     r.status.elapsed_ms.load(Relaxed)
 }
 
@@ -257,7 +257,7 @@ fn timeline_restarts_at_a_track_and_keeps_its_marks_bounded() {
     assert_eq!(t.elapsed(0), 200);
 }
 
-fn session_at(jiffies: u64) -> (Session, Instant) {
+pub(super) fn session_at(jiffies: u64) -> (Session, Instant) {
     let epoch = Instant::now();
     let info = PlayerInfo {
         mac: Mac([0x02, 0x20, 0, 0, 0, 1]),
@@ -268,7 +268,7 @@ fn session_at(jiffies: u64) -> (Session, Instant) {
     (s, epoch + Duration::from_millis(jiffies))
 }
 
-fn unpause_at(jiffies: u64, target: u32) -> (Option<Instant>, Instant) {
+pub(super) fn unpause_at(jiffies: u64, target: u32) -> (Option<Instant>, Instant) {
     let (mut s, now) = session_at(jiffies);
     let a = s.on_server(
         ServerMessage::Strm(Strm::command(StrmCommand::Unpause, target)),

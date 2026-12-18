@@ -26,3 +26,30 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/out" -w /out --entrypoint s
   sox -r 44100 -c 2 -b 16 -e signed-integer -L /tmp/s.raw /tmp/s.wav &&
   lame --quiet --cbr -b 32 /tmp/s.wav sine32.mp3'
 ```
+
+`sine-alac.m4a` is lossless (ALAC in MP4). `sine-aac.m4a` (AAC-LC in MP4, moov first),
+`sine.aac` (the same as ADTS frames) and `sine.ogg` (Vorbis) are lossy: they are checked by
+their length, rate, channels and the frequency of each channel. `sine-moov-end.m4a` is
+`sine-aac.m4a` with its moov atom after the audio, which a stream cannot decode.
+
+Generated with ffmpeg in the base image of the bench (which has no AAC or Vorbis encoder),
+from this directory:
+
+```
+docker run --rm -e OWNER="$(id -u):$(id -g)" -v "$PWD:/out" -w /out \
+  debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e \
+  sh -c '
+  rm -f /etc/apt/sources.list.d/debian.sources &&
+  echo "deb http://snapshot.debian.org/archive/debian/20261201T000000Z bookworm main" \
+    >/etc/apt/sources.list.d/snapshot.list &&
+  apt-get -o Acquire::Check-Valid-Until=false update -qq &&
+  apt-get install -y -qq --no-install-recommends ffmpeg=7:5.1.9-0+deb12u1 &&
+  ff() { ffmpeg -nostdin -loglevel error -y -f s16le -ar 44100 -ac 2 -i sine.raw \
+    -map_metadata -1 -fflags +bitexact -flags:a +bitexact "$@"; } &&
+  ff -c:a aac -b:a 128k -movflags +faststart sine-aac.m4a &&
+  ff -c:a aac -b:a 128k -f adts sine.aac &&
+  ff -c:a alac -movflags +faststart sine-alac.m4a &&
+  ff -c:a libvorbis -q:a 4 -page_duration 50000 sine.ogg &&
+  ff -c:a aac -b:a 128k sine-moov-end.m4a &&
+  chown "$OWNER" sine-aac.m4a sine.aac sine-alac.m4a sine.ogg sine-moov-end.m4a'
+```

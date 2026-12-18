@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+use std::mem::discriminant;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -6,6 +8,7 @@ use std::time::{Duration, Instant};
 use melosik_core::{Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat};
 use melosik_slimproto::{Audg, ClientMessage, ServerMessage, Strm, StrmCommand};
 
+use crate::session::FORMATS;
 use crate::{Action, Dsco, EngineStatus, PlayerInfo, Session, StreamEvent};
 
 const LMS: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 2);
@@ -60,7 +63,7 @@ fn helo_carries_the_identity_and_the_bytes_received() {
     assert_eq!(h.bytes_received, 1234);
     assert_eq!(
         h.capabilities,
-        "Model=squeezelite,ModelName=Melosik,MaxSampleRate=192000,flc,mp3,pcm"
+        "Model=squeezelite,ModelName=Melosik,MaxSampleRate=192000,flc,mp3,pcm,aac,alc,ogg"
     );
     assert_eq!(s.name(), "Kitchen");
 }
@@ -146,8 +149,43 @@ fn stream_formats_follow_the_strm_codes() {
             big_endian: false
         })
     );
-    let ogg = s.on_server(ServerMessage::Strm(strm_start(b'o', *b"????")), now);
-    assert_eq!(events(&ogg), [*b"STMf", *b"STMn"]);
+    for (letter, want) in [
+        (b'a', StreamFormat::Aac),
+        (b'l', StreamFormat::Alac),
+        (b'o', StreamFormat::Vorbis),
+    ] {
+        let (_, f) = open(&mut s, strm_start(letter, *b"????")).unwrap();
+        assert_eq!(f.format, want);
+    }
+    let opus = s.on_server(ServerMessage::Strm(strm_start(b'u', *b"????")), now);
+    assert_eq!(events(&opus), [*b"STMf", *b"STMn"]);
+}
+
+#[test]
+fn every_capability_has_its_letter_and_no_other_letter_opens_a_stream() {
+    let (mut s, _, now) = session();
+    let ClientMessage::Helo(h) = s.connected(LMS, false) else {
+        panic!()
+    };
+    let caps: Vec<&str> = h.capabilities.split(',').skip(3).collect();
+    assert_eq!(caps, FORMATS.map(|(_, cap)| cap));
+    let mut seen = Vec::new();
+    for letter in 0..=u8::MAX {
+        let a = s.on_server(ServerMessage::Strm(strm_start(letter, *b"????")), now);
+        match a.iter().find_map(|a| match a {
+            Action::OpenStream { start, .. } => Some(start.format),
+            _ => None,
+        }) {
+            Some(f) => seen.push((letter, f)),
+            None => assert_eq!(events(&a), [*b"STMf", *b"STMn"], "{}", letter as char),
+        }
+    }
+    let letters: Vec<u8> = seen.iter().map(|(l, _)| *l).collect();
+    let mut want: Vec<u8> = FORMATS.map(|(l, _)| l).to_vec();
+    want.sort_unstable();
+    assert_eq!(letters, want);
+    let formats: HashSet<_> = seen.iter().map(|(_, f)| discriminant(f)).collect();
+    assert_eq!(formats.len(), FORMATS.len(), "two letters give one format");
 }
 
 #[test]

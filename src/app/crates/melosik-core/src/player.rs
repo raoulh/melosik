@@ -6,6 +6,12 @@ use std::time::{Duration, Instant};
 pub enum StreamFormat {
     Flac,
     Mp3,
+    /// AAC in an MP4 container or as ADTS frames: the server uses one letter for both.
+    Aac,
+    /// ALAC in an MP4 container.
+    Alac,
+    /// Vorbis in Ogg.
+    Vorbis,
     /// WAV or AIFF when the stream starts with their header, raw samples otherwise.
     Pcm(PcmParams),
 }

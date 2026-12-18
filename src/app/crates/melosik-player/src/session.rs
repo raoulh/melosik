@@ -115,8 +115,9 @@ impl Session {
             reconnect,
             bytes_received: self.status.bytes_received.load(Relaxed),
             capabilities: format!(
-                "Model=squeezelite,ModelName=Melosik,MaxSampleRate={},flc,mp3,pcm",
-                self.info.max_rate
+                "Model=squeezelite,ModelName=Melosik,MaxSampleRate={},{}",
+                self.info.max_rate,
+                FORMATS.map(|(_, cap)| cap).join(",")
             ),
         })
     }
@@ -343,11 +344,25 @@ const PCM_RATES: [u32; 15] = [
     192_000, 352_800, 384_000,
 ];
 
-fn stream_format(s: &Strm) -> Option<StreamFormat> {
+/// `strm` letter and HELO capability of each format the decoder is built with. LMS only
+/// streams a format, or transcodes to it, when the capability is listed.
+pub(crate) const FORMATS: [(u8, &str); 6] = [
+    (b'f', "flc"),
+    (b'm', "mp3"),
+    (b'p', "pcm"),
+    (b'a', "aac"),
+    (b'l', "alc"),
+    (b'o', "ogg"),
+];
+
+pub(crate) fn stream_format(s: &Strm) -> Option<StreamFormat> {
     let code = |c: u8| (c != b'?').then(|| c.wrapping_sub(b'0'));
     match s.format {
         b'f' => Some(StreamFormat::Flac),
         b'm' => Some(StreamFormat::Mp3),
+        b'a' => Some(StreamFormat::Aac),
+        b'l' => Some(StreamFormat::Alac),
+        b'o' => Some(StreamFormat::Vorbis),
         b'p' => Some(StreamFormat::Pcm(PcmParams {
             bits: code(s.pcm_sample_size).and_then(|c| c.checked_add(1)?.checked_mul(8)),
             rate: code(s.pcm_sample_rate).and_then(|c| PCM_RATES.get(usize::from(c)).copied()),

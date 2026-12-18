@@ -116,6 +116,9 @@ impl Decoder {
         let ext = match format {
             StreamFormat::Flac => "flac",
             StreamFormat::Mp3 => "mp3",
+            StreamFormat::Aac => "aac",
+            StreamFormat::Alac => "m4a",
+            StreamFormat::Vorbis => "ogg",
             StreamFormat::Pcm(p) => {
                 let mut head = [0; 4];
                 let mut got = 0;

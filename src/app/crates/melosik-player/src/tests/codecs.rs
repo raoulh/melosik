@@ -1,0 +1,227 @@
+use std::io::Write;
+
+use melosik_core::{PlayerEvent, StreamFormat};
+use melosik_hal::OutputFormat;
+use melosik_slimproto::{Strm, StrmCommand};
+use melosik_testkit::fake::MemoryOutput;
+use melosik_testkit::pcm;
+
+use super::{AIFF, FLAC, MP3, RAW, WAV, play_whole, rig, start};
+use crate::decode::{Decoder, Shared};
+use crate::session::{FORMATS, stream_format};
+use crate::{EngineConfig, stream_ring};
+
+const AAC_M4A: &[u8] = include_bytes!("../../tests/fixtures/sine-aac.m4a");
+const AAC_ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
+const ALAC: &[u8] = include_bytes!("../../tests/fixtures/sine-alac.m4a");
+const VORBIS: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
+const MOOV_AT_END: &[u8] = include_bytes!("../../tests/fixtures/sine-moov-end.m4a");
+
+/// Frames of the source sine.
+const FRAMES: usize = 11_025;
+/// AAC frames are 1024 samples, after 1024 samples of encoder priming that symphonia does not
+/// trim from an MP4 or ADTS stream.
+const AAC_FRAME: usize = 1024;
+
+/// Fixtures for every `strm` letter the player answers.
+fn fixtures(letter: u8) -> &'static [&'static [u8]] {
+    match letter {
+        b'f' => &[FLAC],
+        b'm' => &[MP3],
+        b'p' => &[WAV, AIFF],
+        b'a' => &[AAC_M4A, AAC_ADTS],
+        b'l' => &[ALAC],
+        b'o' => &[VORBIS],
+        _ => &[],
+    }
+}
+
+fn format_of(letter: u8) -> StreamFormat {
+    let s = Strm {
+        format: letter,
+        pcm_sample_size: b'?',
+        pcm_sample_rate: b'?',
+        pcm_channels: b'?',
+        pcm_endianness: b'?',
+        ..Strm::command(StrmCommand::Start, 0)
+    };
+    stream_format(&s).unwrap_or_else(|| panic!("no format for {}", letter as char))
+}
+
+fn opened(format: StreamFormat, bytes: &[u8]) -> Result<OutputFormat, String> {
+    let (mut p, c) = stream_ring(256 * 1024);
+    p.write_all(bytes).unwrap();
+    drop(p);
+    Ok(Decoder::open(format, &Shared::new(c))?
+        .ok_or("not recognised")?
+        .format())
+}
+
+/// Rising zero crossings of one channel of interleaved stereo, edges excluded.
+fn crossings(samples: &[i32], channel: usize, skip: usize) -> usize {
+    let ch: Vec<i32> = samples.iter().skip(channel).step_by(2).copied().collect();
+    let mid = &ch[skip..ch.len() - skip];
+    mid.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count()
+}
+
+fn assert_sine(what: &str, out: &[i32]) {
+    let frames = out.len() / 2;
+    let skip = 2 * AAC_FRAME;
+    let span = frames - 2 * skip;
+    for (channel, hz) in [(0, 440), (1, 660)] {
+        let want = hz * span / 44_100;
+        let got = crossings(out, channel, skip);
+        assert!(
+            got.abs_diff(want) <= 1,
+            "{what}: channel {channel} crosses {got} times, a {hz} Hz sine {want}"
+        );
+    }
+    // Half scale, in the top 16 bits; a lossy codec overshoots at the onset.
+    let peak = out[2 * skip..out.len() - 2 * skip]
+        .iter()
+        .map(|s| s.unsigned_abs())
+        .max()
+        .unwrap_or(0);
+    let half = 1u32 << 30;
+    assert!(
+        peak.abs_diff(half) < half / 10,
+        "{what}: peak {peak:#x}, not half scale"
+    );
+}
+
+#[test]
+fn every_announced_format_decodes_its_fixture_at_the_source_rate() {
+    for (letter, cap) in FORMATS {
+        let files = fixtures(letter);
+        assert!(!files.is_empty(), "{cap} announced without a fixture");
+        for bytes in files {
+            let format = format_of(letter);
+            assert_eq!(
+                opened(format, bytes),
+                Ok(OutputFormat {
+                    rate: 44_100,
+                    channels: 2
+                }),
+                "{cap}"
+            );
+            let (out, ev) = play_whole(format, bytes);
+            assert_eq!(
+                ev,
+                [
+                    PlayerEvent::TrackStarted,
+                    PlayerEvent::DecodeComplete,
+                    PlayerEvent::PlaybackEnded
+                ],
+                "{cap}"
+            );
+            assert_sine(cap, &out);
+        }
+    }
+}
+
+#[test]
+fn alac_is_bit_identical_to_the_source() {
+    let (out, _) = play_whole(StreamFormat::Alac, ALAC);
+    assert_eq!(out, pcm::s16le(RAW));
+}
+
+#[test]
+fn aac_keeps_its_priming_and_padding_and_nothing_more() {
+    // ffmpeg writes ceil((1024 + 11025) / 1024) = 12 AAC frames.
+    let whole = (AAC_FRAME + FRAMES).div_ceil(AAC_FRAME) * AAC_FRAME;
+    for bytes in [AAC_M4A, AAC_ADTS] {
+        let (out, _) = play_whole(StreamFormat::Aac, bytes);
+        assert_eq!(out.len(), whole * 2);
+    }
+}
+
+#[test]
+fn vorbis_is_trimmed_to_the_source_length() {
+    let (out, _) = play_whole(StreamFormat::Vorbis, VORBIS);
+    assert_eq!(out.len(), FRAMES * 2);
+}
+
+#[test]
+fn an_mp4_with_its_index_after_the_audio_is_a_decode_error() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.stream(start(StreamFormat::Aac, true), MOOV_AT_END, false);
+    let ev = r.until_match(|e| matches!(e, PlayerEvent::DecodeError(_)));
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, PlayerEvent::DecodeError(m) if m.contains("moov"))),
+        "{ev:?}"
+    );
+    assert!(r.out.samples().is_empty());
+}
+
+/// Plays `bytes` until `PlaybackEnded` or a `DecodeError`; the step bound of `until_match`
+/// fails a decoder that loops.
+fn ends(format: StreamFormat, bytes: &[u8]) -> (Vec<i32>, Vec<PlayerEvent>) {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.stream(start(format, true), bytes, false);
+    let ev =
+        r.until_match(|e| matches!(e, PlayerEvent::PlaybackEnded | PlayerEvent::DecodeError(_)));
+    (r.out.samples(), ev)
+}
+
+fn added() -> [(&'static str, StreamFormat, &'static [u8]); 4] {
+    [
+        ("aac", StreamFormat::Aac, AAC_M4A),
+        ("adts", StreamFormat::Aac, AAC_ADTS),
+        ("alac", StreamFormat::Alac, ALAC),
+        ("vorbis", StreamFormat::Vorbis, VORBIS),
+    ]
+}
+
+#[test]
+fn garbage_under_a_new_letter_is_a_decode_error() {
+    for (what, format, _) in added() {
+        let (out, ev) = ends(format, &[0x55; 9000]);
+        assert!(
+            matches!(ev.last(), Some(PlayerEvent::DecodeError(_))),
+            "{what}: {ev:?}"
+        );
+        assert!(out.is_empty(), "{what}");
+    }
+}
+
+#[test]
+fn a_header_cut_short_is_a_decode_error() {
+    for (what, format, bytes) in added() {
+        let (out, ev) = ends(format, &bytes[..40]);
+        assert!(
+            matches!(ev.last(), Some(PlayerEvent::DecodeError(_))),
+            "{what}: {ev:?}"
+        );
+        assert!(out.is_empty(), "{what}");
+    }
+}
+
+#[test]
+fn a_stream_cut_in_the_audio_plays_what_came() {
+    for (what, format, bytes) in added() {
+        let (whole, _) = play_whole(format, bytes);
+        // The last 300 bytes: inside the last Ogg page, after the Vorbis setup header.
+        let (out, ev) = ends(format, &bytes[..bytes.len() - 300]);
+        assert!(!out.is_empty(), "{what}: {ev:?}");
+        assert!(out.len() < whole.len(), "{what}");
+        assert!(
+            !ev.iter().any(|e| matches!(e, PlayerEvent::OutputError(_))),
+            "{what}: {ev:?}"
+        );
+    }
+}
+
+#[test]
+fn corrupt_audio_ends_the_track_without_hanging() {
+    for (what, format, bytes) in added() {
+        let mut bad = bytes.to_vec();
+        let n = bad.len();
+        for (i, b) in bad[n / 2..n / 2 + 512].iter_mut().enumerate() {
+            *b ^= 0xa5 ^ (i as u8);
+        }
+        let (whole, _) = play_whole(format, bytes);
+        let (out, ev) = ends(format, &bad);
+        assert!(out.len() <= whole.len() + 2 * 4096, "{what}: {ev:?}");
+    }
+}

@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_licenses rust_deps app_config bin_contract lms_ctl"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config bin_contract lms_ctl"
 
 t_hw_plan()    { python3 -I "$1/hw/boitier-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
@@ -29,6 +29,9 @@ t_rust_test() {
     [ -f "$json" ] && python3 -I "$SQ_LIB/coverage_summary.py" "$json" "$SQ_COVERAGE_MIN"
     [ $rc -eq 0 ] || { echo "FAILED: coverage below ${SQ_COVERAGE_MIN}% of lines (rc=$rc)"; return 1; }
 }
+
+# The default build has Opus: this runs the player's side with the feature off.
+t_rust_noopus() { sq_rust "$1" cargo test -p melosik-player --no-default-features --locked; }
 
 # Advisories need the network and change without any commit: bin/verify checks them.
 t_rust_licenses() { sq_rust "$1" cargo deny --locked check licenses bans sources; }

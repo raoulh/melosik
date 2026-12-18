@@ -193,8 +193,8 @@
     {
       "id": "timed-pause-scaled",
       "file": "src/app/crates/melosik-player/src/session.rs",
-      "old": "PlayerCommand::PauseFor(Duration::from_millis(u64::from(s.replay_gain))),",
-      "new": "PlayerCommand::PauseFor(Duration::from_millis(u64::from(s.replay_gain) / 2)),",
+      "old": "PlayerCommand::PauseFor(interval(\"timed pause\", s.replay_gain)),",
+      "new": "PlayerCommand::PauseFor(interval(\"timed pause\", s.replay_gain / 2)),",
       "why": "A timed pause of T ms removes exactly T ms, not a rounded or scaled share of it.",
       "expect": [
         "a_pause_and_a_skip_pass_their_interval_through_unscaled"
@@ -259,7 +259,7 @@
       "expect": [
         "a_resume_during_a_timed_pause_ends_the_silence",
         "an_untimed_unpause_after_the_wait_became_silence_ends_it",
-        "a_resume_after_a_huge_timed_pause_plays_on_at_once"
+        "a_resume_after_the_longest_timed_pause_plays_on_at_once"
       ]
     },
     {
@@ -301,6 +301,16 @@
       "why": "The group id is copied into the HELO capabilities: a comma or an equals sign in it would forge a capability.",
       "expect": [
         "the_sync_group_is_given_back_in_the_next_helo"
+      ]
+    },
+    {
+      "id": "interval-unbounded",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "u64::from(ms.min(MAX_INTERVAL_MS))",
+      "new": "u64::from(ms)",
+      "why": "A timed pause or skip from a bad command is bounded to ten seconds: unbounded, it silences the player or drains its stream for days.",
+      "expect": [
+        "a_pause_and_a_skip_pass_their_interval_through_unscaled"
       ]
     }
   ]

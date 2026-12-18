@@ -15,8 +15,18 @@ use crate::status::EngineStatus;
 const STAT_EVERY: Duration = Duration::from_secs(1);
 /// A timed unpause further ahead than this is taken as already late, as squeezelite does.
 const START_AHEAD_MS: i32 = 10_000;
+/// LMS corrects a member by a fraction of a second; a longer timed pause or skip is a bad
+/// command, bounded so that it cannot silence the player or drain its stream for days.
+const MAX_INTERVAL_MS: u32 = START_AHEAD_MS.unsigned_abs();
 /// Length of the sync group id LMS sends in `serv`; anything else leaves the group.
 const SYNC_GROUP_LEN: usize = 10;
+
+fn interval(what: &str, ms: u32) -> Duration {
+    if ms > MAX_INTERVAL_MS {
+        tracing::warn!("{what} of {ms} ms bounded to {MAX_INTERVAL_MS} ms");
+    }
+    Duration::from_millis(u64::from(ms.min(MAX_INTERVAL_MS)))
+}
 
 /// The id goes into the HELO capabilities as is: a comma or an equals sign would forge one.
 fn group_id(raw: &[u8]) -> Option<String> {
@@ -290,7 +300,7 @@ impl Session {
             // LMS times these to resync the members of a sync group; a timed pause is
             // silence, not a pause, and LMS awaits no STMp for it.
             StrmCommand::Pause if s.replay_gain != 0 => vec![Action::Player(
-                PlayerCommand::PauseFor(Duration::from_millis(u64::from(s.replay_gain))),
+                PlayerCommand::PauseFor(interval("timed pause", s.replay_gain)),
             )],
             StrmCommand::Pause => vec![
                 Action::Player(PlayerCommand::Pause),
@@ -305,8 +315,9 @@ impl Session {
                     self.stat(b"STMr", now, 0),
                 ]
             }
-            StrmCommand::Skip => vec![Action::Player(PlayerCommand::Skip(Duration::from_millis(
-                u64::from(s.replay_gain),
+            StrmCommand::Skip => vec![Action::Player(PlayerCommand::Skip(interval(
+                "skip",
+                s.replay_gain,
             )))],
             _ => Vec::new(),
         }

@@ -133,19 +133,22 @@ fn a_timed_unpause_follows_the_signed_distance_for_any_clock() {
 #[test]
 fn a_pause_and_a_skip_pass_their_interval_through_unscaled() {
     let (mut s, _) = session_at(0);
-    for ms in [1, 999, u32::MAX] {
+    // Past ten seconds the interval is bounded.
+    for (ms, want) in [
+        (1, 1),
+        (999, 999),
+        (10_000, 10_000),
+        (10_001, 10_000),
+        (u32::MAX, 10_000),
+    ] {
         let p = strm(&mut s, StrmCommand::Pause, ms);
         assert_eq!(
             p,
-            [Action::Player(PlayerCommand::PauseFor(MS(u64::from(ms))))],
+            [Action::Player(PlayerCommand::PauseFor(MS(want)))],
             "a timed pause is silence and gets no STMp"
         );
         let k = strm(&mut s, StrmCommand::Skip, ms);
-        assert_eq!(
-            k,
-            [Action::Player(PlayerCommand::Skip(MS(u64::from(ms))))],
-            "{ms}"
-        );
+        assert_eq!(k, [Action::Player(PlayerCommand::Skip(MS(want)))], "{ms}");
     }
     let k = strm(&mut s, StrmCommand::Skip, 0);
     assert_eq!(k, [Action::Player(PlayerCommand::Skip(Duration::ZERO))]);
@@ -220,15 +223,14 @@ fn midway_pause(d: Duration) -> (Rig, usize) {
 }
 
 #[test]
-fn a_huge_timed_pause_is_silence_in_chunks_until_a_flush_ends_it() {
+fn the_longest_timed_pause_is_silence_in_chunks_until_a_flush_ends_it() {
     let (mut r, _) = clocked(0);
     r.stream(start(raw_le(), true), &ramp(0, 11_025 * 2), false);
     r.until(&PlayerEvent::TrackStarted);
     r.engine.step();
     let k = r.out.samples().len();
     let before = elapsed(&r);
-    r.cmd(PlayerCommand::PauseFor(MS(u64::from(u32::MAX))));
-    r.cmd(PlayerCommand::PauseFor(MS(u64::from(u32::MAX))));
+    r.cmd(PlayerCommand::PauseFor(MS(10_000)));
     for _ in 0..40 {
         r.engine.step();
     }
@@ -306,8 +308,8 @@ fn of_two_timed_pauses_in_a_row_the_last_one_counts() {
 }
 
 #[test]
-fn a_resume_after_a_huge_timed_pause_plays_on_at_once() {
-    let (mut r, _) = midway(PlayerCommand::PauseFor(MS(u64::from(u32::MAX))));
+fn a_resume_after_the_longest_timed_pause_plays_on_at_once() {
+    let (mut r, _) = midway(PlayerCommand::PauseFor(MS(10_000)));
     r.cmd(PlayerCommand::Unpause { at: None });
     r.until(&PlayerEvent::PlaybackEnded);
     assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 11_025 * 2)));

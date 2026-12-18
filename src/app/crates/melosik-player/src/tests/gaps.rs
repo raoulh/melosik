@@ -96,7 +96,7 @@ fn elapsed_time_excludes_the_frames_still_in_the_device() {
     let mut b = boxed(Some(d));
     b.play_raw();
     let want = (raw_frames() - d) * 1000 / 44_100;
-    assert_eq!(u64::from(b.status.elapsed_ms.load(Relaxed)), want);
+    assert_eq!(u64::from(b.status.elapsed_ms()), want);
     assert_eq!(b.log.lock().unwrap().samples, pcm::s16le(RAW));
 }
 
@@ -104,7 +104,7 @@ fn elapsed_time_excludes_the_frames_still_in_the_device() {
 fn elapsed_time_never_goes_below_zero() {
     let mut b = boxed(Some(raw_frames() + 5000));
     b.play_raw();
-    assert_eq!(b.status.elapsed_ms.load(Relaxed), 0);
+    assert_eq!(b.status.elapsed_ms(), 0);
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn elapsed_time_counts_every_frame_when_the_delay_is_unknown() {
     let mut b = boxed(None);
     b.play_raw();
     assert_eq!(
-        u64::from(b.status.elapsed_ms.load(Relaxed)),
+        u64::from(b.status.elapsed_ms()),
         raw_frames() * 1000 / 44_100
     );
 }

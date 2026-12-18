@@ -282,8 +282,5 @@ fn elapsed_time_restarts_from_zero_at_the_boundary() {
     r.stream(start(raw_le(), true), &RAW[8000..12000], false);
     r.cmd(PlayerCommand::Unpause { at: None });
     r.until(&PlayerEvent::PlaybackEnded);
-    assert_eq!(
-        EngineStatus::get(&r.status.elapsed_ms),
-        1000 * 1000 / 44_100
-    );
+    assert_eq!(r.status.elapsed_ms(), 1000 * 1000 / 44_100);
 }

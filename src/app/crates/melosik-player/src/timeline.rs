@@ -31,6 +31,7 @@ pub(crate) struct Timeline {
     marks: VecDeque<Mark>,
     last: u64,
     running: bool,
+    ahead: u64,
 }
 
 impl Timeline {
@@ -43,6 +44,7 @@ impl Timeline {
             marks: VecDeque::with_capacity(MARKS),
             running: false,
             last: 0,
+            ahead: 0,
         }
     }
 
@@ -96,6 +98,11 @@ impl Timeline {
             && self.marks.front().is_none_or(|m| heard < m.at)
             && pos >= self.last;
         self.last = self.last.max(pos);
+        self.ahead = if self.running {
+            self.marks.front().map_or(self.written, |m| m.at) - heard
+        } else {
+            0
+        };
         self.last
     }
 
@@ -103,6 +110,12 @@ impl Timeline {
     /// that the position moves on with the clock until the next one.
     pub(crate) fn running(&self) -> bool {
         self.running
+    }
+
+    /// Frames of this track audio written after the frame heard at the last `elapsed`, before
+    /// any silence or skip: how far the position can move on without another write.
+    pub(crate) fn ahead(&self) -> u64 {
+        self.ahead
     }
 
     fn push(&mut self, mark: Mark) {

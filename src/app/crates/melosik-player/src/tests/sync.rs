@@ -1,6 +1,5 @@
 use std::net::Ipv4Addr;
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -38,7 +37,7 @@ pub(super) fn silence(frames: u64) -> Vec<i32> {
 }
 
 pub(super) fn elapsed(r: &Rig) -> u32 {
-    r.status.elapsed_ms.load(Relaxed)
+    r.status.elapsed_ms()
 }
 
 /// Plays `bytes` held until a timed unpause `ahead` of the fake clock, which never moves.

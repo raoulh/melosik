@@ -326,7 +326,7 @@ fn elapsed_at_the_second_track(delay: u64) -> u32 {
     }
     r.cmd(PlayerCommand::Unpause { at: None });
     started_at(&mut r, 2);
-    EngineStatus::get(&r.status.elapsed_ms)
+    r.status.elapsed_ms()
 }
 
 #[test]

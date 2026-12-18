@@ -732,58 +732,102 @@ fn stat_elapsed(s: &mut Session, now: Instant) -> u32 {
     st.elapsed_ms
 }
 
+/// A track playing on an output holding `delay` frames, stepped until its audio is heard.
+fn heard(delay: u64) -> (Rig, Arc<FakeClock>, Session) {
+    let (mut r, clock) = clocked(delay);
+    let s = session_on(r.status.clone(), clock.monotonic());
+    r.stream(start(raw_le(), true), &ramp(0, 44_100), false);
+    while elapsed(&r) == 0 {
+        r.engine.step();
+    }
+    (r, clock, s)
+}
+
 #[test]
-fn stat_elapsed_runs_on_with_the_clock_only_while_stream_audio_is_written() {
-    let (mut r, clock) = clocked(0);
-    let mut s = session_on(r.status.clone(), clock.monotonic());
-    r.stream(start(raw_le(), true), &ramp(0, 11_025 * 2), false);
-    r.until(&PlayerEvent::TrackStarted);
-    r.engine.step();
+fn stat_elapsed_runs_on_with_the_clock_up_to_the_end_of_the_audio_in_the_output() {
+    // 100 ms in the output.
+    let (mut r, clock, mut s) = heard(4_410);
     let e = elapsed(&r);
     let t = clock.monotonic();
     assert_eq!(stat_elapsed(&mut s, t), e);
-    clock.advance(MS(7));
+    assert_eq!(stat_elapsed(&mut s, t + MS(7)), e + 7, "between two chunks");
+    assert_eq!(stat_elapsed(&mut s, t + MS(100)), e + 100);
     assert_eq!(
-        stat_elapsed(&mut s, t + MS(7)),
-        e + 7,
-        "between two chunks the output plays on"
+        stat_elapsed(&mut s, t + MS(5_000)),
+        e + 100,
+        "a stalled engine has nothing more to play"
     );
-
-    for (c, what) in [
-        (PlayerCommand::Pause, "a pause"),
-        (PlayerCommand::PauseFor(MS(200)), "silence"),
-        (PlayerCommand::Skip(MS(50)), "a skip"),
-    ] {
-        r.cmd(PlayerCommand::Unpause { at: None });
-        r.engine.step();
-        r.cmd(c);
-        r.engine.step();
-        let t = clock.monotonic();
-        clock.advance(MS(30));
-        assert_eq!(stat_elapsed(&mut s, t + MS(30)), elapsed(&r), "{what}");
-    }
-
-    r.cmd(PlayerCommand::Unpause { at: None });
+    assert_eq!(
+        stat_elapsed(&mut s, t - MS(5)),
+        e,
+        "a time before the update"
+    );
     r.engine.step();
-    r.cmd(PlayerCommand::PlayLocal(LocalSound {
-        rate: 44_100,
-        channels: 2,
-        samples: vec![1 << 16; 20_000].into(),
-        gain: Gain::UNITY,
-        ramp: Duration::ZERO,
-    }));
-    r.engine.step();
+    assert!(stat_elapsed(&mut s, clock.monotonic()) >= e);
+}
+
+#[test]
+fn stat_elapsed_stands_still_between_writes_on_an_output_that_cannot_tell_its_delay() {
+    let (_r, clock, mut s) = heard(0);
     let t = clock.monotonic();
-    clock.advance(MS(30));
-    assert_eq!(
-        stat_elapsed(&mut s, t + MS(30)),
-        elapsed(&r),
-        "the alarm sound over the stream"
-    );
+    assert_eq!(stat_elapsed(&mut s, t + MS(7)), stat_elapsed(&mut s, t));
+}
 
+#[test]
+fn stat_elapsed_runs_on_through_the_audio_still_heard_and_never_goes_back() {
+    for (c, what) in [
+        (Some(PlayerCommand::Pause), "a pause"),
+        (Some(PlayerCommand::PauseFor(MS(200))), "silence"),
+        (Some(PlayerCommand::Skip(MS(50))), "a skip"),
+        (None, "the alarm sound over the stream"),
+    ] {
+        let (mut r, clock, mut s) = heard(4_410);
+        match c {
+            Some(c) => r.cmd(c),
+            None => r.cmd(PlayerCommand::PlayLocal(LocalSound {
+                rate: 44_100,
+                channels: 2,
+                samples: vec![1 << 16; 20_000].into(),
+                gain: Gain::UNITY,
+                ramp: Duration::ZERO,
+            })),
+        }
+        r.engine.step();
+        let e = elapsed(&r);
+        let t = clock.monotonic();
+        assert_eq!(stat_elapsed(&mut s, t + MS(30)), e + 30, "{what}");
+        let end = stat_elapsed(&mut s, t + MS(1_000));
+        assert!(end > e + 30 && end <= e + 100, "{what}: {e} then {end}");
+        assert_eq!(stat_elapsed(&mut s, t + MS(9_000)), end, "{what}");
+    }
+}
+
+#[test]
+fn the_stmp_of_a_pause_is_not_ahead_of_the_stats_after_it() {
+    let (mut r, clock, mut s) = heard(4_410);
+    let now = clock.monotonic() + MS(7);
+    let a = s.on_server(
+        ServerMessage::Strm(Strm::command(StrmCommand::Pause, 0)),
+        now,
+    );
+    let [
+        Action::Player(PlayerCommand::Pause),
+        Action::Send(ClientMessage::Stat(st)),
+    ] = a.as_slice()
+    else {
+        panic!("{a:?}")
+    };
+    r.cmd(PlayerCommand::Pause);
+    r.engine.step();
+    assert_eq!(&st.event, b"STMp");
+    assert!(stat_elapsed(&mut s, now) >= st.elapsed_ms);
+}
+
+#[test]
+fn a_flush_stops_stat_elapsed_at_zero() {
+    let (mut r, clock, mut s) = heard(4_410);
     r.cmd(PlayerCommand::Flush);
-    clock.advance(MS(30));
-    assert_eq!(stat_elapsed(&mut s, clock.monotonic()), 0, "a flush");
+    assert_eq!(stat_elapsed(&mut s, clock.monotonic() + MS(30)), 0);
 }
 
 /// Plays `a`, then `b` gapless in `format`, on an output holding `delay` frames; stops once the
@@ -928,4 +972,37 @@ fn stat_elapsed_holds_when_the_output_delay_grows_past_what_was_written() {
     r.out.with(|o| o.delay = 40_000);
     r.engine.step();
     assert_eq!(stat_elapsed(&mut s, now + MS(7)), stat_elapsed(&mut s, now));
+}
+
+#[test]
+fn elapsed_runs_on_from_the_update_it_is_read_with() {
+    let s = EngineStatus::default();
+    let t = Instant::now();
+    s.mark_elapsed(1_000, Some((t, 9_000)));
+    s.mark_elapsed(2_000, Some((t + MS(500), 9_000)));
+    assert_eq!(s.elapsed_now(t + MS(510)), 2_010);
+    assert_eq!(s.elapsed_now(t), 2_000, "a time before the update");
+    s.mark_elapsed(3_000, None);
+    assert_eq!(s.elapsed_now(t + MS(900)), 3_000, "stopped");
+    assert_eq!(s.elapsed_ms(), 3_000);
+    s.mark_elapsed(4_000, Some((t, 3_500)));
+    assert_eq!(
+        s.elapsed_now(t + MS(50)),
+        4_000,
+        "a bound behind never takes it back"
+    );
+}
+
+#[test]
+fn elapsed_reads_through_its_clock_wrapping() {
+    let s = EngineStatus::default();
+    let t = Instant::now();
+    s.mark_elapsed(0, Some((t, 0)));
+    let late = t + MS(1 << 32) + MS(3);
+    s.mark_elapsed(1_000, Some((late, 9_000)));
+    assert_eq!(s.elapsed_now(late + MS(5)), 1_005);
+    // The one time whose stamp wraps onto zero, which means stopped.
+    let zero = t + MS((1 << 32) - 1);
+    s.mark_elapsed(2_000, Some((zero, 9_000)));
+    assert_eq!(s.elapsed_now(zero + MS(5)), 2_004);
 }

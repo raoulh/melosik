@@ -74,7 +74,7 @@ fn helo_carries_the_identity_and_the_bytes_received() {
 #[test]
 fn strm_start_opens_the_stream_between_stmf_and_stmc() {
     let (mut s, status, epoch) = session();
-    status.elapsed_ms.store(2500, Relaxed);
+    status.mark_elapsed(2500, None);
     let now = epoch + Duration::from_millis(1500);
     let a = s.on_server(ServerMessage::Strm(strm_start(b'p', *b"1321")), now);
     assert_eq!(events(&a), [*b"STMf", *b"STMc"]);
@@ -605,7 +605,7 @@ fn stat_carries_every_engine_figure() {
     status.output_fill.store(4_000_004, Relaxed);
     // Above 2^32: the counter is 64-bit on the wire.
     status.bytes_received.store(0x1_0000_0005, Relaxed);
-    status.elapsed_ms.store(65_432, Relaxed);
+    status.mark_elapsed(65_432, None);
     s.on_server(ServerMessage::Strm(strm_start(b'f', *b"????")), t0);
     s.on_tick(t0);
     let a = s.on_tick(t0 + Duration::from_millis(1500));

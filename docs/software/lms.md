@@ -185,9 +185,15 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   silence written for a timed start or pause, and with the skipped frames once the point where
   they were dropped is heard. It never goes back within a track, so a delay that grows does
   not move it backwards. While the frame heard is audio of this track, the time since the
-  last chunk is added, as squeezelite does; it stands still while silence, a skip, a pause,
-  the alarm sound or the end of the previous track is heard, or while a growing output delay
-  holds the position at its floor.
+  last chunk is added, as squeezelite does, up to the end of this track's audio already in
+  the output: a stalled engine or a stuck write stops it there instead of running it on and
+  sending it back at the next chunk. It goes on over the audio still heard after a pause,
+  silence, a skip or the alarm sound, so the `STMp` of a pause, built before the engine
+  stops, is never ahead of the `STAT`s after it; it stands still once silence, a skip, the
+  alarm sound or the end of the previous track is heard, or while a growing output delay
+  holds the position at its floor. An output that cannot tell its delay moves it at each
+  chunk only. The position and the time it was taken are stored as one word, so a `STAT`
+  never pairs the position of one chunk with the time of another.
 - `serv`: after the 4-byte address, a payload of exactly 10 ASCII letters or digits is the
   sync group id; the player gives it back in the capabilities of the one `HELO` that follows,
   as `,SyncgroupID=<id>`, so that the new server puts it back in its group, then forgets it

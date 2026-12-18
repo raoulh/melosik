@@ -480,7 +480,7 @@ fn next_stream_starts_at_its_boundary() {
         .count();
     assert_eq!(starts, 2, "{ev:?}");
     assert_eq!(r.out.samples(), pcm::s16le(&RAW[..8000]));
-    assert!(EngineStatus::get(&r.status.elapsed_ms) > 0);
+    assert!(r.status.elapsed_ms() > 0);
 }
 
 #[test]

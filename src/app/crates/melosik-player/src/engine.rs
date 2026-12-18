@@ -542,9 +542,6 @@ impl<O: AudioOutput> Engine<O> {
         } else {
             self.play_some()
         };
-        if wrote == 0 || self.local.is_some() {
-            self.status.elapsed_at.store(0, Relaxed);
-        }
         self.publish();
         let closes_in = self.close_when_idle();
         if wrote > 0 {
@@ -1084,7 +1081,7 @@ impl<O: AudioOutput> Engine<O> {
             let frames = n / ch;
             self.skip_frames -= frames as u64;
             self.timeline.skip(frames as u64);
-            self.update_elapsed(want.rate, false);
+            self.update_elapsed(want.rate);
             return frames;
         }
         let mut chunk = std::mem::take(&mut self.chunk);
@@ -1097,7 +1094,7 @@ impl<O: AudioOutput> Engine<O> {
         let Some(frames) = written else { return 0 };
         self.played = true;
         self.timeline.audio(frames as u64);
-        self.update_elapsed(want.rate, true);
+        self.update_elapsed(want.rate);
         frames
     }
 
@@ -1124,7 +1121,7 @@ impl<O: AudioOutput> Engine<O> {
         let Some(frames) = written else { return 0 };
         self.pad -= frames as u64;
         self.timeline.silence(frames as u64);
-        self.update_elapsed(want.rate, false);
+        self.update_elapsed(want.rate);
         frames
     }
 
@@ -1165,14 +1162,19 @@ impl<O: AudioOutput> Engine<O> {
         }
     }
 
-    /// `audio`: stream audio was just written, so elapsed moves on with the clock until the
-    /// next update; it stands still over silence, a skip, or nothing written.
-    fn update_elapsed(&mut self, rate: u32, audio: bool) {
+    /// Elapsed moves on with the clock while track audio is heard, up to the end of what the
+    /// output holds of it: over silence or a skip written after it, while paused, or while the
+    /// engine is stalled, until that audio has been heard. An output that cannot tell its
+    /// delay gives no such bound, so its elapsed only moves at each write.
+    fn update_elapsed(&mut self, rate: u32) {
         let delay = self.out.delay_frames().unwrap_or(0);
-        let ms = self.timeline.elapsed(delay) * 1000 / u64::from(rate);
-        let at = (audio && self.timeline.running()).then(|| self.clock.monotonic());
-        self.status
-            .mark_elapsed(u32::try_from(ms).unwrap_or(u32::MAX), at);
+        let ms = |frames: u64| u32::try_from(frames * 1000 / u64::from(rate)).unwrap_or(u32::MAX);
+        let pos = self.timeline.elapsed(delay);
+        let running = self
+            .timeline
+            .running()
+            .then(|| (self.clock.monotonic(), ms(pos + self.timeline.ahead())));
+        self.status.mark_elapsed(ms(pos), running);
     }
 
     fn xruns(&mut self) {

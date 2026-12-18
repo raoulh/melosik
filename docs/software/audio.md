@@ -50,10 +50,14 @@ its letter (`FORMATS` in `melosik-player`, checked by the host tests in both dir
 | `a` | `aac` | AAC-LC in MP4 (`mp4`, `m4a`) or as ADTS frames (`aac`) | `aac`, `isomp4` | not trimmed: 1024 frames of priming and the padding of the last frame play |
 | `l` | `alc` | ALAC in MP4 | `alac`, `isomp4` | none |
 | `o` | `ogg` | Vorbis in Ogg | `vorbis`, `ogg` | trimmed from the granule positions |
+| `u` | `ops` | Opus in Ogg | `ogg`; decoder from the `symphonia-opus` 0.1.3 crate | pre-skip and end padding trimmed by the player |
 
-Every decoder comes from symphonia (MPL-2.0, compatible with GPL-3.0-or-later). symphonia
-0.6.1 recognises a stream by its content, not by the letter: the letter only says which
-formats LMS may send.
+Every decoder comes from symphonia (MPL-2.0, compatible with GPL-3.0-or-later), except Opus:
+symphonia 0.6.1 has none, and `symphonia-opus` (same license, pure Rust, built on
+`symphonia-core`) is registered next to its codecs. It sits behind the default `opus` feature
+of `melosik-player`; without it, `ops` is not announced and LMS transcodes Opus files. symphonia
+recognises a stream by its content, not by the letter: the letter only says which formats LMS
+may send.
 
 - HE-AAC (SBR, PS) is not decoded by symphonia 0.6.1. When the header signals it (object
   type 5 or 29), the decoder refuses the stream (`aac: aac too complex`) and the track ends
@@ -79,7 +83,9 @@ formats LMS may send.
   next frame, read from its header (symphonia is handed one frame at a time, so none sits
   unseen in its buffer); for AAC in MP4, 768 bytes per channel; for ALAC the larger of the
   cookie's largest frame and a verbatim frame (frame length × channels × sample bytes), since
-  an encoder may leave the former at zero; and for Vorbis nothing while the reader holds a
+  an encoder may leave the former at zero; for Opus 48 frames of 1275 bytes with their
+  lengths per stream (RFC 6716 caps a packet at 120 ms, so about 60 KiB per stream); and for
+  Vorbis nothing while the reader holds a
   whole packet, else the bytes up to the end of the Ogg page that completes the next one
   (symphonia is handed one page at a time). A worst-case bound would hold the last frames of
   a file while the server keeps the stream open, and the output starves. MP4 keeps a 64 KiB
@@ -87,8 +93,9 @@ formats LMS may send.
   within a second; a Vorbis one also waits for its setup header (about 5.5 KB on the test
   fixture).
 - The Ogg walk counts only the packets symphonia returns, or the decoder would wait on a packet
-  it has not been handed: it follows the serial whose BOS page starts with `\x01vorbis`
-  (Skeleton and other multiplexed streams are discarded by the reader), skips zero-length
+  it has not been handed: it follows the serial whose BOS page starts with `\x01vorbis` or
+  `OpusHead`, whose first three or two packets are headers the reader keeps (Skeleton and
+  other multiplexed streams are discarded by the reader), skips zero-length
   packets, and drops the first packet end of a continuation page when no packet is in progress
   (a radio joined mid-packet). Bytes that are not a page are skipped up to the next `OggS`.
   Pages the reader drops for a bad CRC or a sequence gap are still counted: the count of whole
@@ -109,9 +116,19 @@ formats LMS may send.
 - An Ogg radio starts a new chain, with its own headers, at each title: the decoder is
   rebuilt for it. A chain in another rate or channel count ends the track, since the output
   is opened for the first one.
+- Opus always decodes at 48 kHz, whatever input rate its header names (RFC 7845, section
+  5.1): an output without 48 kHz in `audio.rates` goes through the [rate
+  conversion](#rate-conversion). symphonia's Ogg reader gives the pre-skip of the header as
+  the track delay and the padding of the last page as the packet's end trim, but
+  `symphonia-opus` trims neither: the player drops both, so a track holds exactly its granule
+  length (12000 frames for the fixture, after a pre-skip of 312).
+- An Opus packet the decoder rejects ends the track with a decode error, as in squeezelite
+  (libopus through opusfile), where the other decoders skip such a packet. A page whose CRC fails is still
+  dropped by the Ogg reader before the decoder, and playback goes on after it.
 - The host tests decode a 0.25 s sine encoded by ffmpeg in each format
   (`melosik-player/tests/fixtures/`): ALAC gives back the source bit for bit; AAC and Vorbis
-  keep their rate, channels and frequencies, and their length is checked to the frame. A cut
+  keep their rate, channels and frequencies, and their length is checked to the frame; Opus
+also its 48 kHz output, its pre-skip and a corrupt or truncated packet. A cut
   or corrupt file never panics or loops: MP4, Ogg and ALAC end the track with a decode
   error, while ADTS skips the corrupt frames and resynchronizes, so one damaged frame does
   not stop a radio (squeezelite with faad does the same). The LMS bench plays each fixture

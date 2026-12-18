@@ -63,6 +63,19 @@ pub(super) fn play(r: &mut Rig, tracks: &[(StreamStart, Vec<u8>)]) -> Vec<usize>
     at
 }
 
+/// A small output buffer, so that the lead a crossfade leaves the output while it plays is
+/// a tenth of it, 2000 frames; and short output chunks, so that most of a track decoded
+/// while playing is still queued when the next one arrives.
+pub(super) fn late_cfg() -> EngineConfig {
+    EngineConfig {
+        output_buffer_bytes: 4 * 20_000,
+        chunk_frames: 100,
+        ..EngineConfig::default()
+    }
+}
+
+pub(super) const LEAD: usize = 2000;
+
 pub(super) fn played(tracks: &[(StreamStart, Vec<u8>)]) -> (Vec<i32>, Vec<usize>) {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let at = play(&mut r, tracks);
@@ -264,7 +277,7 @@ fn a_crossfade_between_two_formats_plays_them_one_after_the_other() {
 
 #[test]
 fn a_late_incoming_track_holds_the_output_at_what_is_mixed() {
-    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let mut r = rig(late_cfg(), MemoryOutput::new());
     // Long enough that the output is still far from its end when the next track arrives.
     let a = tone(A, 6000);
     r.stream(
@@ -294,6 +307,53 @@ fn a_late_incoming_track_holds_the_output_at_what_is_mixed() {
     want.extend((0..1000).map(|i| crossed((A, 0), (B, 0), i, 1000)));
     want.extend(vec![times(B, U); 500]);
     assert_eq!(r.out.samples(), want);
+}
+
+/// Plays A from its start, then queues B with a crossfade of `secs` once A is decoded;
+/// returns the output, the events and what was played when B was sent.
+fn crossfaded_while_playing(a: usize, b: usize, secs: u8) -> (Vec<i32>, Vec<PlayerEvent>, usize) {
+    let mut r = rig(late_cfg(), MemoryOutput::new());
+    r.stream(
+        StreamStart {
+            autostart: true,
+            ..tr(Transition::None, 0, 0)
+        },
+        &tone(A, a),
+        false,
+    );
+    r.until(&PlayerEvent::DecodeComplete);
+    let sent = r.out.samples().len();
+    r.stream(tr(Transition::Crossfade, secs, 0), &tone(B, b), false);
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    (r.out.samples(), ev, sent)
+}
+
+#[test]
+fn a_crossfade_while_playing_leaves_the_output_its_lead_and_never_starves() {
+    let (out, ev, sent) = crossfaded_while_playing(6000, 6000, 10);
+    assert!(!ev.contains(&PlayerEvent::StreamStarved), "{ev:?}");
+    let len = 12_000 - out.len();
+    let frontier = 6000 - len;
+    assert!(len > 0, "the crossfade overlaps the queued end of A");
+    assert!(
+        (sent + LEAD..sent + LEAD + 1000).contains(&frontier),
+        "the frontier {frontier} stays {LEAD} frames ahead of the output, which had played \
+         {sent} when B was sent"
+    );
+    let mut want = vec![times(A, U); frontier];
+    want.extend((0..len).map(|i| crossed((A, 0), (B, 0), i, len)));
+    want.extend(vec![times(B, U); 6000 - len]);
+    assert_eq!(out, want);
+}
+
+#[test]
+fn a_crossfade_with_no_room_ahead_of_the_output_is_a_plain_boundary() {
+    let ((out, ev, _), lines) = logged(|| crossfaded_while_playing(1500, 500, 10));
+    assert_eq!(started(&ev), 1, "{ev:?}");
+    let mut want = vec![times(A, U); 1500];
+    want.extend(vec![times(B, U); 500]);
+    assert_eq!(out, want);
+    assert_eq!(about(&lines, "no queued audio left").len(), 1, "{lines:?}");
 }
 
 #[test]

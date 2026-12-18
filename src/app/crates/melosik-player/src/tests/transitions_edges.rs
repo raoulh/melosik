@@ -1,8 +1,10 @@
 //! Transitions against exact models: grids of lengths and periods, other formats, endless
 //! streams, and what interrupts a crossfade.
-use super::boundaries::{about, logged, pcm_at, started_at};
+use super::boundaries::{Line, about, logged, pcm_at, started_at};
 use super::gapless::{DOUBLE, HALF, s16, started};
-use super::transitions::{A, B, C, RATE, U, crossed, gain_of, played, times, tone, tr, up};
+use super::transitions::{
+    A, B, C, RATE, U, crossed, gain_of, late_cfg, played, times, tone, tr, up,
+};
 use super::*;
 use melosik_core::LocalSound;
 
@@ -343,7 +345,7 @@ fn a_period_of_255_seconds_at_a_real_rate_does_not_overflow() {
 
 #[test]
 fn a_late_crossfade_over_a_track_already_playing_keeps_both_replay_gains() {
-    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let mut r = rig(late_cfg(), MemoryOutput::new());
     r.stream(
         StreamStart {
             autostart: true,
@@ -429,7 +431,7 @@ fn a_radio_given_a_fade_in_and_out_only_fades_in() {
 
 /// A is playing, its successor is mid-crossfade and starved: the engine holds at the frontier.
 fn held_in_a_crossfade() -> (Rig, StreamProducer, Vec<u8>) {
-    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let mut r = rig(late_cfg(), MemoryOutput::new());
     r.stream(
         StreamStart {
             autostart: true,
@@ -631,31 +633,64 @@ fn a_crossfade_longer_than_the_output_buffer_still_ends_in_the_incoming_track() 
     }
 }
 
-#[test]
-fn five_crossfaded_tracks_each_report_their_start_and_keep_their_replay_gain() {
-    let gains = [HALF, DOUBLE, 0, HALF, DOUBLE];
-    let values = [A, B, C, A, B];
-    let list: Vec<_> = (0..5)
-        .map(|i| {
+/// Crossfades of one second between tracks of 3000 frames, queued unplayed: the middle
+/// 1000 frames of each track are its own alone.
+fn crossfaded_gains(gains: &[u32]) -> (Vec<i32>, Vec<usize>, Vec<i16>, Vec<Line>) {
+    let values: Vec<i16> = (0..gains.len()).map(|i| [A, B, C][i % 3]).collect();
+    let list: Vec<_> = gains
+        .iter()
+        .zip(&values)
+        .enumerate()
+        .map(|(i, (&g, &v))| {
             let kind = if i == 0 {
                 Transition::None
             } else {
                 Transition::Crossfade
             };
-            (tr(kind, 1, gains[i]), tone(values[i], 1500))
+            (tr(kind, 1, g), tone(v, 3000))
         })
         .collect();
-    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
-    for (s, bytes) in &list {
-        r.stream(s.clone(), bytes, false);
-        r.until(&PlayerEvent::DecodeComplete);
+    let ((out, at), lines) = logged(|| {
+        let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+        for (s, bytes) in &list {
+            r.stream(s.clone(), bytes, false);
+            r.until(&PlayerEvent::DecodeComplete);
+        }
+        r.cmd(PlayerCommand::Unpause { at: None });
+        let at = started_at(&mut r, gains.len());
+        r.until(&PlayerEvent::PlaybackEnded);
+        (r.out.samples(), at)
+    });
+    (out, at, values, lines)
+}
+
+fn assert_own_gains(out: &[i32], at: &[usize], values: &[i16], gains: &[u32]) {
+    assert_eq!(out.len(), 3000 + 2000 * (gains.len() - 1));
+    for (i, (&v, &g)) in values.iter().zip(gains).enumerate() {
+        assert_eq!(at[i], 2000 * i, "start of track {i}");
+        let own = if i == 0 {
+            0..2000
+        } else {
+            2000 * i + 1000..2000 * i + 2000
+        };
+        assert!(
+            out[own].iter().all(|&x| x == times(v, gain_of(g))),
+            "track {i} plays alone with its replay gain"
+        );
     }
-    r.cmd(PlayerCommand::Unpause { at: None });
-    let at = started_at(&mut r, 5);
-    r.until(&PlayerEvent::PlaybackEnded);
-    assert_eq!(at.len(), 5);
-    let out = r.out.samples();
-    let last = out.len() - 1;
-    assert_eq!(out[last], times(B, gain_of(DOUBLE)));
-    assert_eq!(out[0], times(A, gain_of(HALF)));
+}
+
+#[test]
+fn five_crossfaded_tracks_each_report_their_start_and_keep_their_replay_gain() {
+    let gains = [HALF, DOUBLE, 0, HALF, DOUBLE];
+    let (out, at, values, _) = crossfaded_gains(&gains);
+    assert_own_gains(&out, &at, &values, &gains);
+}
+
+#[test]
+fn eight_crossfaded_tracks_queued_unplayed_are_all_remembered() {
+    let gains = [HALF, DOUBLE, 0, HALF, DOUBLE, 0, HALF, DOUBLE];
+    let (out, at, values, lines) = crossfaded_gains(&gains);
+    assert_own_gains(&out, &at, &values, &gains);
+    assert!(about(&lines, "oldest is merged").is_empty(), "{lines:?}");
 }

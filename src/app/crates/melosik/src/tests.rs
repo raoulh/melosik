@@ -3,6 +3,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use futures_util::stream;
+use melosik_config::Resample;
 use melosik_core::{ButtonId, HalEvent};
 use melosik_hal::EventStream;
 use melosik_linux::keyboard::WindowInput;
@@ -113,6 +114,63 @@ mod start_up {
             panic!("expected a failure");
         };
         assert!(text.contains("/nonexistent/melosik.toml"), "{text}");
+    }
+
+    #[test]
+    fn every_kept_squeezelite_option_reaches_the_config() {
+        type Check = fn(&Config) -> bool;
+        let cases: &[(&[&str], Check)] = &[
+            (&["-n", "Kitchen"], |c| {
+                c.player.name.as_deref() == Some("Kitchen")
+            }),
+            (&["-m", "ab:cd:ef:01:02:03"], |c| {
+                c.player.mac.as_deref() == Some("ab:cd:ef:01:02:03")
+            }),
+            (&["-s", "lms:3500"], |c| {
+                c.server.host.as_deref() == Some("lms") && c.server.slimproto_port == 3500
+            }),
+            (&["-o", "hw:1,0"], |c| c.audio.output == "hw:1,0"),
+            (&["-a", "80:3"], |c| {
+                (c.audio.alsa_buffer_ms, c.audio.alsa_periods) == (80, 3)
+            }),
+            (&["-b", "512:1024"], |c| {
+                (c.audio.stream_buffer_kb, c.audio.output_buffer_kb) == (512, 1024)
+            }),
+            (&["-r", "48000,96000"], |c| {
+                c.audio.rates == Some(vec![48000, 96000])
+            }),
+            (&["-p", "45"], |c| c.audio.realtime_priority == Some(45)),
+            (&["-V", "Digital"], |c| {
+                c.audio.mixer.as_deref() == Some("Digital")
+            }),
+            (&["-C", "30"], |c| c.audio.close_idle_s == Some(30)),
+        ];
+        for (args, check) in cases {
+            let mut all = vec!["--config", DESKTOP];
+            all.extend_from_slice(args);
+            let Start::Run(launch) = run(&all) else {
+                panic!("{args:?} does not run");
+            };
+            assert!(check(&launch.config), "{args:?} not in the config");
+        }
+        let Start::Run(launch) = run(&["--config", DESKTOP, "-u"]) else {
+            panic!("-u does not run");
+        };
+        assert_eq!(launch.config.audio.resample, Resample::Auto);
+        assert!(matches!(run(&["-l"]), Start::Print(_)));
+    }
+
+    #[test]
+    fn every_refused_squeezelite_option_stops_with_its_name() {
+        let refused = [
+            "-c", "-e", "-d", "-f", "-N", "-M", "-z", "-P", "-D", "-v", "-L", "-U", "-X", "-t",
+        ];
+        for opt in refused {
+            let Start::Fail(text) = run(&["--config", DESKTOP, opt]) else {
+                panic!("{opt} is accepted");
+            };
+            assert!(text.contains(&format!("{opt}: unknown option")), "{text}");
+        }
     }
 
     #[test]

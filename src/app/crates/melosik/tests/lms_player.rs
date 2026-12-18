@@ -963,8 +963,8 @@ async fn the_track_gain_covers_its_track_only_like_the_reference() {
 
 /// One second, the shortest transition LMS offers.
 const FADE: usize = 44_100;
-/// Gain error allowed to Melosik, whose envelope is linear per frame, and to the reference,
-/// whose gain steps once per output chunk.
+/// Error allowed on the flat sum of a crossfade: Melosik's envelope is linear per frame, the
+/// reference's gain steps once per output chunk.
 const OWN_SLACK: f64 = 0.01;
 const REF_SLACK: f64 = 0.05;
 
@@ -985,25 +985,33 @@ fn gain_at(mono: &[i32], at: usize) -> f64 {
     level(&mono[at - 200..at + 201]) / full
 }
 
-/// A one-second linear ramp from `start`, checked at its quarters and before it; a rising one
-/// also after it.
-fn assert_ramp(what: &str, mono: &[i32], start: usize, rising: bool, slack: f64) {
-    let quarters = (1..4).map(|q| {
-        let want = q as f64 / 4.0;
-        (start + q * FADE / 4, if rising { want } else { 1.0 - want })
+/// Error allowed on a fade: Melosik's is the done criterion of the transitions. The reference
+/// holds the gain of a chunk's first frame over the whole output chunk, which lifts the tail of
+/// a fade-out by about 1.6 dB on the bench.
+const OWN_RAMP_DB: f64 = 1.0;
+const REF_RAMP_DB: f64 = 2.0;
+
+/// A one-second linear ramp from `start`, checked at 10, 50 and 90 % of its length and before
+/// it; a rising one also after it.
+fn assert_ramp(what: &str, mono: &[i32], start: usize, rising: bool, slack_db: f64) {
+    let inside = [1, 5, 9].map(|tenth| {
+        let want = tenth as f64 / 10.0;
+        (
+            start + tenth * FADE / 10,
+            if rising { want } else { 1.0 - want },
+        )
     });
-    let mut points: Vec<_> = std::iter::once((start - 1000, 1.0))
-        .chain(quarters)
-        .collect();
+    let mut points: Vec<_> = std::iter::once((start - 1000, 1.0)).chain(inside).collect();
     if rising {
         points.push((start + FADE + 1000, 1.0));
     }
     for (at, want) in points {
         let got = gain_at(mono, at);
-        eprintln!("{what}: gain {got:.4} at {at} (linear {want:.4})");
+        let db = 20.0 * (got / want).log10();
+        eprintln!("{what}: gain {got:.4} at {at}, {db:+.2} dB from linear {want:.4}");
         assert!(
-            (got - want).abs() <= slack,
-            "{what}: gain {got:.4} at frame {at}, want {want:.4}"
+            db.abs() <= slack_db,
+            "{what}: gain {got:.4} at frame {at} is {db:+.2} dB from {want:.4}"
         );
     }
 }
@@ -1047,8 +1055,8 @@ async fn a_fade_in_starts_the_next_track_like_the_reference() {
     let a = tone_captured("melosik", TONE_FRAMES, || Some(own_capture(&own))).await;
     let b = tone_captured("reference", TONE_FRAMES, || reference.read_capture().ok()).await;
     // LMS fades nothing in when nothing plays: the first track starts at full level.
-    assert_ramp("reference", &b, CUT_AT, true, REF_SLACK);
-    assert_ramp("melosik", &a, CUT_AT, true, OWN_SLACK);
+    assert_ramp("reference", &b, CUT_AT, true, REF_RAMP_DB);
+    assert_ramp("melosik", &a, CUT_AT, true, OWN_RAMP_DB);
     assert_eq!(tone_len(&a), tone_len(&b), "melosik and reference lengths");
 }
 
@@ -1065,7 +1073,7 @@ async fn a_fade_out_ends_the_next_track_like_the_reference() {
     let frames = TONE_FRAMES - 2000;
     let a = tone_captured("melosik", frames, || Some(own_capture(&own))).await;
     let b = tone_captured("reference", frames, || reference.read_capture().ok()).await;
-    for (what, mono, slack) in [("reference", &b, REF_SLACK), ("melosik", &a, OWN_SLACK)] {
+    for (what, mono, slack) in [("reference", &b, REF_RAMP_DB), ("melosik", &a, OWN_RAMP_DB)] {
         assert_ramp(what, mono, TONE_FRAMES - FADE, false, slack);
         assert!(
             tone_len(mono) <= TONE_FRAMES,
@@ -1075,10 +1083,18 @@ async fn a_fade_out_ends_the_next_track_like_the_reference() {
     // LMS asks for the fade-out of the first track too. squeezelite keeps a single pending
     // fade, which the second track replaces when it is decoded before the first one's end
     // plays: with tracks shorter than its buffer, the reference never fades the first track.
-    assert_ramp("melosik, first track", &a, CUT_AT - FADE, false, OWN_SLACK);
-    eprintln!(
-        "reference: first track ends at gain {:.4}",
-        gain_at(&b, CUT_AT - 300)
+    assert_ramp(
+        "melosik, first track",
+        &a,
+        CUT_AT - FADE,
+        false,
+        OWN_RAMP_DB,
+    );
+    let kept = gain_at(&b, CUT_AT - 300);
+    eprintln!("reference: first track ends at gain {kept:.4}");
+    assert!(
+        kept > 0.9,
+        "reference: the first track faded out ({kept:.4})"
     );
 }
 

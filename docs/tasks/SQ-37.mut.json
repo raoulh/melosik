@@ -1,0 +1,162 @@
+{
+  "task": "SQ-37",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "elapsed-floor",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "self.last = self.last.max(pos);",
+      "new": "self.last = pos;",
+      "why": "A growing output delay must not move STAT elapsed back within a track, or LMS resyncs the group for nothing.",
+      "expect": [
+        "elapsed_never_goes_back_when_the_delay_grows"
+      ]
+    },
+    {
+      "id": "now-waits",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "ahead > 0 && ahead <= START_AHEAD_MS",
+      "new": "ahead >= 0 && ahead <= START_AHEAD_MS",
+      "why": "A start time already reached plays at once, as squeezelite does.",
+      "expect": [
+        "a_timed_unpause_ahead_waits_and_a_late_one_never_waits_a_wrap"
+      ]
+    },
+    {
+      "id": "far-ahead-waits",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "ahead > 0 && ahead <= START_AHEAD_MS",
+      "new": "ahead > 0",
+      "why": "A start time more than ten seconds ahead is a stale clock, not a wait: it plays at once.",
+      "expect": [
+        "a_timed_unpause_ahead_waits_and_a_late_one_never_waits_a_wrap"
+      ]
+    },
+    {
+      "id": "unwrapped",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "target.wrapping_sub(self.jiffies(now)).cast_signed()",
+      "new": "i32::try_from(i64::from(target) - i64::from(self.jiffies(now))).unwrap_or(i32::MAX)",
+      "why": "Jiffies wrap at 2^32 ms: a late start just past the wrap must not look 49 days ahead.",
+      "expect": [
+        "a_timed_unpause_ahead_waits_and_a_late_one_never_waits_a_wrap"
+      ]
+    },
+    {
+      "id": "any-group",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "(sync_group.len() == SYNC_GROUP_LEN)",
+      "new": "(!sync_group.is_empty())",
+      "why": "Only a 10-byte sync group id is given back in HELO; a short one is not a group.",
+      "expect": [
+        "the_sync_group_is_given_back_in_the_next_helo"
+      ]
+    },
+    {
+      "id": "delay-ignored",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.pad += ahead.saturating_sub(self.out.delay_frames().unwrap_or(0));",
+      "new": "self.pad += ahead;",
+      "why": "The first frame is heard at its time only if the silence before it is net of what the output already holds.",
+      "expect": [
+        "a_timed_start_is_heard_at_its_time_net_of_the_output_delay",
+        "a_late_or_immediate_start_plays_at_once"
+      ]
+    },
+    {
+      "id": "start-ignored",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.start_at = at;",
+      "new": "self.start_at = None;",
+      "why": "A timed unpause waits for its time instead of starting at once.",
+      "expect": [
+        "a_timed_start_is_heard_at_its_time_net_of_the_output_delay",
+        "the_silence_before_a_timed_start_is_not_elapsed_time"
+      ]
+    },
+    {
+      "id": "silence-played",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.timeline.silence(frames as u64);",
+      "new": "self.timeline.audio(frames as u64);",
+      "why": "Inserted silence is not track time: counting it puts STAT elapsed ahead of the group.",
+      "expect": [
+        "the_silence_before_a_timed_start_is_not_elapsed_time",
+        "a_timed_pause_inserts_exactly_its_silence"
+      ]
+    },
+    {
+      "id": "skip-not-counted",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "(heard.saturating_sub(self.origin) + self.skipped)",
+      "new": "(heard.saturating_sub(self.origin))",
+      "why": "Skipped frames count as played once the point where they were dropped is heard.",
+      "expect": [
+        "timeline_restarts_at_a_track_and_keeps_its_marks_bounded",
+        "timeline_takes_silence_out_and_skips_in_only_once_heard",
+        "a_skip_drops_exactly_its_frames_and_counts_them_as_played"
+      ]
+    },
+    {
+      "id": "pause-half",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.pause), rate);",
+      "new": "self.pause), rate) / 2;",
+      "why": "A timed pause inserts exactly its duration of silence, no less.",
+      "expect": [
+        "a_timed_pause_inserts_exactly_its_silence",
+        "a_timed_pause_resumes_a_paused_player_but_does_not_start_one"
+      ]
+    },
+    {
+      "id": "skip-samples",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let n = n.min(left.saturating_mul(ch));",
+      "new": "let n = n.min(left);",
+      "why": "A skip is counted in frames: on stereo it drops twice as many samples.",
+      "expect": [
+        "a_skip_drops_exactly_its_frames_and_counts_them_as_played"
+      ]
+    },
+    {
+      "id": "pause-leaves-paused",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                if self.state == Out::Paused {\n                    self.state = Out::Playing;\n                }\n",
+      "new": "",
+      "why": "A timed pause on a paused member resumes it after the silence, as squeezelite does.",
+      "expect": [
+        "a_timed_pause_resumes_a_paused_player_but_does_not_start_one"
+      ]
+    },
+    {
+      "id": "marks-unbounded",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "if self.marks.len() == MARKS",
+      "new": "if self.marks.len() == usize::MAX",
+      "why": "The marks stay bounded on the audio thread: past the bound the oldest are folded in.",
+      "expect": [
+        "timeline_restarts_at_a_track_and_keeps_its_marks_bounded"
+      ]
+    },
+    {
+      "id": "flush-keeps-pad",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.pad = 0;\n",
+      "new": "",
+      "why": "A flush drops the silence still owed, or the next stream starts late.",
+      "expect": [
+        "a_flush_drops_what_is_pending"
+      ]
+    },
+    {
+      "id": "flush-keeps-skip",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.skip_frames = 0;\n",
+      "new": "",
+      "why": "A flush drops the frames still to skip, or the next stream loses its start.",
+      "expect": [
+        "a_flush_drops_what_is_pending"
+      ]
+    }
+  ]
+}

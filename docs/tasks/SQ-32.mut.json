@@ -59,7 +59,7 @@
     {
       "id": "mix-frontier-stays",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "                        m.next += mixed;",
+      "old": "        m.next += mixed;",
       "new": "",
       "why": "Each decoded block of the incoming track must be mixed after the previous one, not over it.",
       "expect": [
@@ -130,8 +130,8 @@
     {
       "id": "crossfade-reaches-two-tracks-back",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "        let len = period.min((self.queue.len() - from) / ch);\n        if len == 0 {",
-      "new": "        let len = period.min(self.queue.len() / ch);\n        if len == 0 {",
+      "old": "self.queue.len().saturating_sub(from.max(lead))",
+      "new": "self.queue.len().saturating_sub(lead)",
       "why": "A crossfade overlaps only the track before: reaching further mixes over a track already crossfaded, with the wrong replay gain.",
       "expect": [
         "chained_crossfades_each_overlap_only_the_track_before",
@@ -187,7 +187,9 @@
       "new": "        if false {",
       "why": "A zero-length overlap (period of zero, or nothing queued) must stay a plain gapless boundary, not an empty mix.",
       "expect": [
-        "a_crossfade_with_a_period_of_zero_is_a_gapless_boundary"
+        "a_crossfade_with_a_period_of_zero_is_a_gapless_boundary",
+        "a_crossfade_of_nothing_merged_by_the_start_cap_is_merged_like_a_plain_boundary",
+        "a_crossfade_with_no_room_ahead_of_the_output_is_a_plain_boundary"
       ]
     },
     {
@@ -203,8 +205,8 @@
     {
       "id": "crossfade-leaves-no-lead",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "        let lead = if self.state == Out::Playing {",
-      "new": "        let lead = if false {",
+      "old": "        let lead = if self.state == Out::Waiting {",
+      "new": "        let lead = if true {",
       "why": "A crossfade begun while playing must leave the output a lead of queued audio: mixing up to the read position starves the output until the incoming track catches up.",
       "expect": [
         "a_crossfade_while_playing_leaves_the_output_its_lead_and_never_starves",
@@ -249,6 +251,46 @@
       "why": "An incoming track that fails mid-crossfade must release the mix: the outgoing one then fades alone instead of holding the output forever.",
       "expect": [
         "a_decode_error_mid_crossfade_lets_the_previous_track_fade_alone"
+      ]
+    },
+    {
+      "id": "paused-crossfade-leaves-no-lead",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        let lead = if self.state == Out::Waiting {",
+      "new": "        let lead = if self.state != Out::Playing {",
+      "why": "A crossfade decided while paused must leave the lead too: on resume, a slow incoming track would starve the output at once.",
+      "expect": [
+        "a_crossfade_decided_while_paused_leaves_the_output_its_lead"
+      ]
+    },
+    {
+      "id": "mixed-samples-take-room",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "q.len() - m.as_ref().map_or(0, Mix::pending)",
+      "new": "q.len() + m.as_ref().map_or(0, Mix::pending)",
+      "why": "Samples mixed into a crossfade replace queued ones: counting them against the cap stalls the incoming track when the queue is nearly full.",
+      "expect": [
+        "samples_mixed_into_a_crossfade_take_no_room_in_a_nearly_full_buffer"
+      ]
+    },
+    {
+      "id": "stereo-rise-counts-samples",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "first + samples.len() / ch",
+      "new": "first + samples.len() * ch",
+      "why": "A fade-in advances by frames: counting samples skips part of the rise from the second decoded block on.",
+      "expect": [
+        "a_stereo_fade_follows_its_model_across_many_decoded_blocks"
+      ]
+    },
+    {
+      "id": "stereo-fade-out-counts-samples",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        let at = self.queue.len() - len * ch;\n            fade(",
+      "new": "        let at = self.queue.len() - len / ch;\n            fade(",
+      "why": "A fade-out starts its period of frames before the end: a sample count puts it in the wrong place on more than one channel.",
+      "expect": [
+        "a_stereo_fade_follows_its_model_across_many_decoded_blocks"
       ]
     }
   ]

@@ -30,7 +30,7 @@ melosik-slimproto = { path = "crates/melosik-slimproto" }
 melosik-player = { path = "crates/melosik-player" }
 melosik-net = { path = "crates/melosik-net" }
 symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "pcm", "wav", "aiff", "aac", "alac", "isomp4", "vorbis", "ogg"] }
-symphonia-opus = "0.1.3"
+symphonia-opus = "=0.1.3"
 rtrb = "0.4.1"
 rubato = "5.1.1"
 toml = "1.2.3"

@@ -61,11 +61,9 @@
       "file": "src/app/crates/melosik-player/src/decode.rs",
       "old": "Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {\n                        return Ok(Progress::End);",
       "new": "Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {\n                        return Ok(Progress::Samples);",
-      "why": "A stream cut short never ends: the decoder reports progress without samples forever and the track hangs. The cut sweep fails it at once, by counting decode calls; the engine tests only reach the time bound.",
+      "why": "A stream cut short never ends: the decoder reports progress without samples forever and the track hangs. The cut sweep fails it at once, by counting decode calls; the engine tests hang until the time bound, and holding them in the run would hold the whole run there.",
       "expect": [
-        "a_stream_cut_anywhere_ends_after_at_most_one_call_per_byte",
-        "a_stream_cut_in_the_audio_plays_what_came",
-        "a_flac_stream_cut_mid_frame_ends_the_track_with_the_audio_before_it"
+        "a_stream_cut_anywhere_ends_after_at_most_one_call_per_byte"
       ]
     },
     {

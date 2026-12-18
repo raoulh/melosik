@@ -126,6 +126,8 @@ async fn rig_with(
     let setup = Setup {
         path,
         sound: None,
+        rates: Vec::new(),
+        resample: true,
         cfg: cfg(),
         wake: rtc.as_ref().is_some_and(|(_, w)| *w),
         rtc: rtc.map(|(r, _)| Box::new(r) as Box<dyn Rtc>),
@@ -242,6 +244,42 @@ fn configured_sound_is_decoded_with_the_alarm_ramp() {
     assert_eq!((s.rate, s.channels), (22_050, 2));
     assert_eq!(s.samples.len(), 2000);
     assert_eq!((s.gain, s.ramp), (Gain::UNITY, RAMP));
+}
+
+#[test]
+fn sound_at_a_rate_missing_from_rates_is_converted_to_a_listed_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bell.wav");
+    std::fs::write(&path, wav(44_100, 44_100)).unwrap();
+    for (rates, rate) in [([48_000], 48_000), ([96_000], 96_000)] {
+        let s = fit_sound(load_sound(Some(&path)), &rates, true);
+        assert_eq!((s.rate, s.channels), (rate, 2));
+        assert_eq!(
+            s.samples.len(),
+            rate as usize * 2,
+            "one second at {rate} Hz"
+        );
+        let beeps = beeps(OutputFormat { rate, channels: 2 });
+        assert_ne!(s.samples[..], beeps[..], "the file, not the beeps");
+        assert_eq!((s.gain, s.ramp), (Gain::UNITY, RAMP));
+    }
+}
+
+#[test]
+fn sound_at_a_listed_rate_or_without_conversion_is_kept_as_decoded() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bell.wav");
+    std::fs::write(&path, wav(44_100, 4410)).unwrap();
+    let decoded = load_sound(Some(&path));
+    for (rates, resample) in [
+        (&[44_100, 48_000][..], true),
+        (&[96_000], false),
+        (&[], true),
+    ] {
+        let s = fit_sound(decoded.clone(), rates, resample);
+        assert_eq!(s.rate, 44_100);
+        assert_eq!(s.samples, decoded.samples);
+    }
 }
 
 #[test]
@@ -892,6 +930,8 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
     let setup = Setup {
         path,
         sound,
+        rates: Vec::new(),
+        resample: true,
         cfg: cfg(),
         rtc: None,
         wake: false,

@@ -196,6 +196,26 @@
         "a_boundary_where_the_conversion_changes_dips_by_less_than_two_thirds_of_the_tone",
         "tracks_converted_to_two_different_rates_reopen_the_output_between_them"
       ]
+    },
+    {
+      "id": "alarm-sound-left-unconverted",
+      "file": "src/app/crates/melosik/src/alarm.rs",
+      "old": "if to == sound.rate {",
+      "new": "if true {",
+      "why": "An alarm sound at a rate the output refuses must be converted at load: left as is, only the fallback beeps ring.",
+      "expect": [
+        "sound_at_a_rate_missing_from_rates_is_converted_to_a_listed_one"
+      ]
+    },
+    {
+      "id": "fallback-beeps-ignore-rates",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": ".map(|&rate| OutputFormat { rate, channels: 2 })",
+      "new": ".map(|&rate| OutputFormat { rate: 48_000, channels: 2 })",
+      "why": "The fallback beeps must try the rates of the config: an output that takes only 96 kHz would otherwise stay silent.",
+      "expect": [
+        "alarm_sound_without_conversion_falls_back_to_beeps_at_a_listed_rate"
+      ]
     }
   ]
 }

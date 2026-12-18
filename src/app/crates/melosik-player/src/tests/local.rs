@@ -315,6 +315,66 @@ fn alarm_sound_the_output_refuses_in_every_format_is_not_retried_without_a_delay
     assert!(r.events.try_iter().next().is_none());
 }
 
+/// A 44.1 kHz stereo tone, as an alarm sound file would decode.
+fn tone_44100() -> LocalSound {
+    let samples = (0..44_100 / 4)
+        .flat_map(|i| {
+            let v = (f64::from(i) * std::f64::consts::TAU * 440.0 / 44_100.0).sin();
+            let v = (v * f64::from(LEVEL)) as i32;
+            [v, v]
+        })
+        .collect();
+    sound(44_100, 2, samples, Gain::UNITY, Duration::ZERO)
+}
+
+#[test]
+fn alarm_sound_converted_to_a_listed_rate_plays_itself_not_the_beeps() {
+    for rate in [48_000, 96_000] {
+        let file = tone_44100();
+        let to = crate::sound_rate(&[rate], true, file.rate);
+        assert_eq!(to, rate);
+        let samples = crate::convert_sound(file.rate, to, 2, &file.samples).unwrap();
+        let converted = sound(to, 2, samples.to_vec(), Gain::UNITY, Duration::ZERO);
+        let mut out = MemoryOutput::new();
+        out.rates = vec![rate];
+        let cfg = EngineConfig {
+            rates: vec![rate],
+            ..EngineConfig::default()
+        };
+        let mut r = rig(cfg, out);
+        r.cmd(PlayerCommand::PlayLocal(converted));
+        until_heard(&mut r);
+        let s = r.out.samples();
+        assert_eq!(r.out.with(|o| o.format.map(|f| f.rate)), Some(rate));
+        assert!(!s.is_empty());
+        assert_eq!(s[..], samples[..s.len()], "{rate}: the sound itself");
+    }
+}
+
+#[test]
+fn alarm_sound_without_conversion_falls_back_to_beeps_at_a_listed_rate() {
+    let mut out = MemoryOutput::new();
+    out.rates = vec![96_000];
+    let cfg = EngineConfig {
+        rates: vec![96_000],
+        resample: false,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, out);
+    let file = tone_44100();
+    assert_eq!(crate::sound_rate(&[96_000], false, file.rate), 44_100);
+    r.cmd(PlayerCommand::PlayLocal(file));
+    until_heard(&mut r);
+    let at = OutputFormat {
+        rate: 96_000,
+        channels: 2,
+    };
+    assert_eq!(r.out.with(|o| o.format), Some(at));
+    let s = r.out.samples();
+    assert!(!s.is_empty());
+    assert_eq!(s[..], crate::beeps(at)[..s.len()]);
+}
+
 #[test]
 fn alarm_sound_written_in_part_goes_on_from_the_last_frame_written() {
     let mut out = MemoryOutput::new();

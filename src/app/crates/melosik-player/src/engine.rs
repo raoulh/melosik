@@ -1206,14 +1206,20 @@ impl<O: AudioOutput> Engine<O> {
     }
 
     /// A sound the output will not play would leave the alarm silent: the built-in beeps
-    /// take its place, in the format the output offers, or in a common one when it names none.
+    /// take its place, in the format the output offers, else at each rate of `rates` in turn,
+    /// then in a common format.
     fn local_fallback(&mut self, offered: Option<OutputFormat>, e: &str) -> usize {
         let Some(l) = self.local.as_mut() else {
             return 0;
         };
+        let rates = &self.cfg.rates;
+        let mut listed = rates
+            .iter()
+            .map(|&rate| OutputFormat { rate, channels: 2 })
+            .chain(COMMON_FORMATS);
         let Some(format) = offered
-            .or_else(|| COMMON_FORMATS.into_iter().find(|f| *f != l.format))
-            .filter(|_| l.fallbacks < COMMON_FORMATS.len() + 1)
+            .or_else(|| listed.nth(l.fallbacks))
+            .filter(|_| l.fallbacks <= rates.len() + COMMON_FORMATS.len())
         else {
             if self.failures == 0 {
                 tracing::warn!("alarm sound output: {e}");

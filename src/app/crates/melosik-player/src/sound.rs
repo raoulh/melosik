@@ -6,6 +6,8 @@ use melosik_core::{PcmParams, StreamFormat};
 use melosik_hal::OutputFormat;
 
 use crate::decode::{Decoder, Progress, Shared};
+use crate::engine::{EngineConfig, target_rate};
+use crate::resample::Resampler;
 use crate::source::stream_ring;
 
 /// Decodes a whole sound file (FLAC, WAV, AIFF or MP3) of `len` bytes read from `src`,
@@ -60,6 +62,32 @@ pub(crate) fn room(frames: Option<u64>, channels: usize, max_samples: usize) -> 
         .and_then(|f| usize::try_from(f).ok())
         .map_or(max_samples, |f| f.saturating_mul(channels))
         .min(max_samples)
+}
+
+/// The rate a sound at `rate` Hz is played at: the one a track at that rate is converted to.
+pub fn sound_rate(rates: &[u32], resample: bool, rate: u32) -> u32 {
+    let cfg = EngineConfig {
+        rates: rates.to_vec(),
+        resample,
+        ..EngineConfig::default()
+    };
+    target_rate(&cfg, rate)
+}
+
+/// Converts a whole sound from `from` to `to` Hz with the filter the tracks go through. Meant
+/// for the blocking pool, never the audio thread.
+pub fn convert_sound(
+    from: u32,
+    to: u32,
+    channels: u16,
+    samples: &[i32],
+) -> Result<Arc<[i32]>, String> {
+    let chunk = EngineConfig::default().chunk_frames;
+    let mut s = Resampler::new(from, to, usize::from(channels), chunk)?;
+    let mut out = Vec::with_capacity(s.bound(samples.len()));
+    s.push(samples, &mut out)?;
+    s.finish(&mut out)?;
+    Ok(out.into())
 }
 
 /// Two short 880 Hz beeps then a pause, one second looped: needs no file, so it plays even

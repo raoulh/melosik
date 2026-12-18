@@ -17,7 +17,7 @@ use jiff::tz::TimeZone;
 use melosik_alarm::{
     AlarmAction, AlarmConfig, AlarmInput, FILE_VERSION, LocalAlarm, Saved, Scheduler,
 };
-use melosik_config::{Config, store};
+use melosik_config::{Config, Resample, store};
 use melosik_core::{
     ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayerCommand, UiCommand,
 };
@@ -25,7 +25,7 @@ use melosik_hal::{InputSource, OutputFormat, Rtc};
 use melosik_lms::Client;
 use melosik_lms::client::Reply;
 use melosik_net::HyperTransport;
-use melosik_player::{EngineCommand, EngineStatus, beeps, decode_sound};
+use melosik_player::{EngineCommand, EngineStatus, beeps, convert_sound, decode_sound, sound_rate};
 use serde::Deserialize;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -117,6 +117,8 @@ pub fn spawn(
     let setup = Setup {
         path,
         sound: config.alarm.sound.clone(),
+        rates: config.audio.rates.clone().unwrap_or_default(),
+        resample: config.audio.resample == Resample::Auto,
         cfg: alarm_config(&config.alarm),
         rtc,
         wake: config.rtc.as_ref().is_some_and(|r| r.wake),
@@ -278,6 +280,37 @@ pub fn load_sound(path: Option<&Path>) -> LocalSound {
         Err(e) => {
             tracing::error!("alarm.sound {}: {e}; built-in sound used", path.display());
             built_in_sound()
+        }
+    }
+}
+
+/// The sound at the rate the output plays it, converted here rather than on the audio
+/// thread: played as is, a rate missing from `audio.rates` would leave only the fallback beeps.
+pub fn fit_sound(sound: LocalSound, rates: &[u32], resample: bool) -> LocalSound {
+    let to = sound_rate(rates, resample, sound.rate);
+    if to == sound.rate {
+        if !rates.is_empty() && !rates.contains(&to) {
+            tracing::warn!(
+                rate = to,
+                "alarm sound at a rate missing from audio.rates, with audio.resample = \"off\": \
+                 an output that refuses it plays the built-in beeps"
+            );
+        }
+        return sound;
+    }
+    match convert_sound(sound.rate, to, sound.channels, &sound.samples) {
+        Ok(samples) => {
+            tracing::info!(from = sound.rate, to, "alarm sound converted");
+            LocalSound {
+                rate: to,
+                samples,
+                ..sound
+            }
+        }
+        // The engine then plays its beeps in a format the output accepts.
+        Err(e) => {
+            tracing::error!("alarm sound left at {} Hz: {e}", sound.rate);
+            sound
         }
     }
 }
@@ -457,6 +490,9 @@ async fn bounded<T: Send + 'static>(
 pub struct Setup {
     pub path: PathBuf,
     pub sound: Option<PathBuf>,
+    /// `audio.rates` and `audio.resample`, which the sound is converted for.
+    pub rates: Vec<u32>,
+    pub resample: bool,
     pub cfg: AlarmConfig,
     pub rtc: Option<Box<dyn Rtc>>,
     /// The config asks to arm the RTC.
@@ -501,8 +537,9 @@ impl Alarm {
             .await
             .unwrap_or_else(|| (Saved::default(), false));
         let sound_path = setup.sound.clone();
+        let (rates, resample) = (setup.rates.clone(), setup.resample);
         let sound = bounded(limit, "alarm sound", move || {
-            load_sound(sound_path.as_deref())
+            fit_sound(load_sound(sound_path.as_deref()), &rates, resample)
         })
         .await
         .unwrap_or_else(built_in_sound);

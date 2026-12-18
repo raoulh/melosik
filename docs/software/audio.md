@@ -329,8 +329,10 @@ A track whose rate is missing from `audio.rates` is converted by the player
   carries the filter's ringing: on a peak of a 1 kHz tone it dips the tone by 59 % of its
   amplitude at the boundary, against 0.004 % at the same rates (host test). No frame is
   lost or silent; the bench checks the step between two frames at such a boundary.
-- The local alarm sound is not converted: its file must be at a rate the output takes
-  ([alarm.md](alarm.md)).
+- The local alarm sound is converted once, at load and off the audio thread, to the rate a
+  track at its rate would get; with `resample = "off"` a rate missing from `rates` is logged at
+  start-up. The beeps that replace a sound the output refuses try each rate of `rates`, then
+  the common formats ([alarm.md](alarm.md)).
 - `-u` and `-R` set `resample = "auto"` and take no recipe; squeezelite's conversion of every
   track to the highest rate is not offered ([config.md](config.md)).
 - Measured on the host (unit tests): a 44.1 kHz tone converted to 48 kHz keeps its frequency

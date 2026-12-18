@@ -14,7 +14,7 @@ mod transition;
 
 pub use engine::{Engine, EngineCommand, EngineConfig, Step};
 pub use session::{Action, Dsco, PlayerInfo, Session, StreamEvent};
-pub use sound::{beeps, decode_sound};
+pub use sound::{beeps, convert_sound, decode_sound, sound_rate};
 pub use source::{RingView, StreamConsumer, StreamProducer, stream_ring};
 pub use status::EngineStatus;
 

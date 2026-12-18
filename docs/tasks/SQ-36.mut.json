@@ -75,6 +75,50 @@
       "expect": [
         "packet_bounds_cover_the_largest_packet_of_each_codec"
       ]
+    },
+    {
+      "id": "pre-skip-never-spent",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "    *pre_skip -= front as u64;",
+      "new": "    *pre_skip -= 0;",
+      "why": "The pre-skip is a count of frames to drop across packets: if what was dropped is not subtracted, every packet loses its front again.",
+      "expect": [
+        "a_pre_skip_longer_than_a_packet_spans_packets",
+        "a_pre_skip_shorter_than_the_stream_leaves_exactly_the_rest"
+      ]
+    },
+    {
+      "id": "pre-skip-not-capped-by-the-stream",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": ".min(kept);",
+      "new": ";",
+      "why": "A pre-skip longer than the audio must drop what there is and carry the rest, not drain past the end of the packet.",
+      "expect": [
+        "a_pre_skip_longer_than_the_stream_plays_nothing_and_ends"
+      ]
+    },
+    {
+      "id": "chain-keeps-the-old-pre-skip",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "(*dec, *track, *pre_skip) = restart(reader.as_ref(), *format)?;",
+      "new": "(*dec, *track, _) = restart(reader.as_ref(), *format)?;",
+      "why": "An Opus chain starting at a radio title change has its own pre-skip: keeping the spent one of the previous chain plays its warm-up.",
+      "expect": [
+        "two_opus_chains_each_lose_their_own_pre_skip_and_padding",
+        "a_second_chain_with_its_own_pre_skip_uses_it"
+      ]
+    },
+    {
+      "id": "pre-skip-for-no-codec",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "(params.codec == CODEC_ID_OPUS).then(|| u64::from(track.delay.unwrap_or(0)))",
+      "new": "(params.codec != CODEC_ID_OPUS).then(|| u64::from(track.delay.unwrap_or(0)))",
+      "why": "Only Opus is trimmed by hand and ends on a decode error: the other codecs must keep skipping a bad packet and Opus must lose its warm-up.",
+      "expect": [
+        "the_pre_skip_and_the_end_padding_are_trimmed",
+        "the_pre_skip_comes_off_the_front",
+        "a_pre_skip_shorter_than_the_stream_leaves_exactly_the_rest"
+      ]
     }
   ]
 }

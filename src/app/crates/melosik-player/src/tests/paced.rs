@@ -17,8 +17,18 @@ fn paced_by<'a>(
     format: StreamFormat,
     chunks: impl Iterator<Item = &'a [u8]>,
 ) -> (Option<usize>, Vec<i32>, Vec<PlayerEvent>) {
+    paced_in(256 * 1024, 0, format, chunks)
+}
+
+/// As `paced_by`, through a ring of `ring` bytes, sound counted once past `after` samples.
+fn paced_in<'a>(
+    ring: usize,
+    after: usize,
+    format: StreamFormat,
+    chunks: impl Iterator<Item = &'a [u8]>,
+) -> (Option<usize>, Vec<i32>, Vec<PlayerEvent>) {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
-    let (mut p, c) = stream_ring(256 * 1024);
+    let (mut p, c) = stream_ring(ring);
     let head = StreamStart {
         threshold: 16,
         ..start(format, true)
@@ -30,7 +40,7 @@ fn paced_by<'a>(
     for chunk in chunks {
         feed(&mut r, &mut p, chunk, &mut ev);
         sent += chunk.len();
-        if first.is_none() && !r.out.samples().is_empty() {
+        if first.is_none() && r.out.samples().len() > after {
             first = Some(sent);
         }
     }
@@ -329,6 +339,39 @@ fn the_walk_finds_the_next_page_past_bytes_that_are_not_one() {
     fed.feed(&a);
     fed.took();
     assert_eq!(fed.needed([&b, &[], &[]]), Some(b.len()));
+}
+
+#[test]
+fn a_dropped_page_then_another_stream_gives_no_bound_until_one_is_found() {
+    // A page cut short whose declared length swallows most of the next chain's first page.
+    let mut cut = page(0, &[60]);
+    cut.truncate(cut.len() - 40);
+    let other = |p| serial(p, 9);
+    let lost = [
+        cut,
+        other(page(BOS, &[30])),
+        other(page(0, &[40, 50])),
+        other(page(0, &[30])),
+    ]
+    .concat();
+    assert_eq!(past_headers().needed([&lost, &[], &[]]), None);
+    let mut fed = past_headers();
+    fed.feed(&lost);
+    assert_eq!(fed.needed([&[], &[], &[]]), None);
+    // A page of the followed stream, or a new chain, gives the bound back.
+    let own = sequence(page(0, &[30]), 1);
+    assert_eq!(fed.needed([&own, &[], &[]]), Some(own.len()));
+    let next = [
+        serial(page(BOS, &[30]), 10),
+        serial(page(0, &[40, 50]), 10),
+        serial(page(0, &[30]), 10),
+    ]
+    .concat();
+    assert_eq!(fed.needed([&next, &[], &[]]), Some(next.len()));
+    // Without a dropped page, another stream is only skipped.
+    let mut fed = past_headers();
+    fed.feed(&other(page(0, &[40])));
+    assert_eq!(fed.needed([&[], &[], &[]]), Some(1));
 }
 
 /// The pages of `OGG`.
@@ -636,6 +679,72 @@ mod opus {
             first.is_some_and(|f| f <= OPUS.len() + STEP),
             "no sound before {first:?}"
         );
+    }
+
+    /// The Opus fixture under serial 9, its audio pages repeated until it holds `len` bytes,
+    /// with no last page.
+    fn long_chain(len: usize) -> Vec<u8> {
+        let pages = pages(OPUS);
+        let (head, audio) = pages[..pages.len() - 1].split_at(2);
+        let mut chain = head.to_vec();
+        let mut size = 0;
+        for (n, p) in audio.iter().cycle().enumerate() {
+            if size >= len {
+                break;
+            }
+            let mut p = p.clone();
+            p[6..14].copy_from_slice(&(2880 * u64::try_from(n + 1).unwrap()).to_le_bytes());
+            p[18..22].copy_from_slice(&u32::try_from(n + 2).unwrap().to_le_bytes());
+            chain.push(p);
+            size += chain.last().map_or(0, Vec::len);
+        }
+        chain.into_iter().flat_map(|p| serial(p, 9)).collect()
+    }
+
+    #[test]
+    fn a_chain_whose_first_page_a_cut_page_swallowed_still_sounds() {
+        // The last page of the first chain loses 100 bytes and covers the next first page.
+        let whole = pages(OPUS);
+        let before = whole[..whole.len() - 1].concat();
+        let cut = &OPUS[..OPUS.len() - 100];
+        let next = long_chain(200 * 1024);
+        let stream = [cut, &next].concat();
+        let played = play_whole(StreamFormat::Opus, &before).0.len();
+        let (first, out, ev) =
+            paced_in(512 * 1024, played, StreamFormat::Opus, stream.chunks(STEP));
+        assert_clean("opus", &ev);
+        assert_eq!(
+            out,
+            play_whole(StreamFormat::Opus, &[&before[..], &next].concat()).0
+        );
+        // Lost, the walk leaves the wait to the stereo Opus packet bound, well below the
+        // ring's half that would otherwise hold the second chain to the end of the stream.
+        // The output, starved meanwhile, then waits for restart_ms (1 s) of it.
+        let bound = 2 * (48 * 1275 + 2 + 47 * 2 + 2);
+        let last = pages(&next).pop().unwrap();
+        let frames = usize::try_from(u64::from_le_bytes(last[6..14].try_into().unwrap())).unwrap();
+        let second = next.len() * 48_000 / frames;
+        assert!(
+            first.is_some_and(|f| f <= cut.len() + bound + second + STEP),
+            "second chain silent until {first:?}"
+        );
+    }
+
+    #[test]
+    fn a_page_whose_lacing_is_damaged_costs_its_packets_not_the_radio() {
+        let mut pages = radio();
+        let at = pages.len() - 3;
+        let body = 27 + usize::from(pages[at][26]);
+        // Longer by 40 bytes: the walk takes the start of the next page with it.
+        let l = (27..body).rev().find(|&i| pages[at][i] < 200).unwrap();
+        pages[at][l] += 40;
+        let stream = pages.concat();
+        let (_, out, ev) = paced_by(StreamFormat::Opus, pages.iter().map(Vec::as_slice));
+        assert_clean("opus", &ev);
+        assert_eq!(out, play_whole(StreamFormat::Opus, &stream).0);
+        let packets = pages[at][27..body].iter().filter(|&&l| l < 255).count();
+        let full = play_whole(StreamFormat::Opus, &radio().concat()).0;
+        assert_eq!(full.len() - out.len(), packets * 960 * 2);
     }
 
     #[test]

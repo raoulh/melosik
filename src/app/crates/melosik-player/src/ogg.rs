@@ -55,8 +55,10 @@ fn crc(state: u32, bytes: &[u8]) -> u32 {
 /// saw or whose page before was dropped.
 ///
 /// The reader looks for the next capture pattern inside a page whose CRC fails; the walk takes
-/// the length that page declares. A corrupt segment table can thus make it skip real pages: it
-/// then waits for more bytes than needed, up to the engine's cap, and never fewer.
+/// the length that page declares. A corrupt segment table can thus make it skip real pages and
+/// wait for more bytes than needed; fewer only for a valid page nested in another's body. When
+/// the skipped bytes held the first page of a chain, the walk gives no bound until it finds its
+/// stream or a new chain again.
 #[derive(Clone)]
 pub(crate) struct Pages {
     head: [u8; MAX_HEADER],
@@ -89,6 +91,11 @@ pub(crate) struct Pages {
     ready: usize,
     /// Bytes that are not a page were met: the walk looks for the next one.
     searching: bool,
+    /// A page was dropped for its CRC since the last one of the followed stream.
+    lost: bool,
+    /// Pages of another stream came past a dropped page, which may have held the start of
+    /// their chain: the walk no longer knows what the reader returns.
+    astray: bool,
 }
 
 impl Default for Pages {
@@ -113,6 +120,8 @@ impl Default for Pages {
             owed: 0,
             ready: 0,
             searching: false,
+            lost: false,
+            astray: false,
         }
     }
 }
@@ -130,7 +139,8 @@ impl Pages {
     }
 
     /// Bytes after those already fed that hold the next packet whole, out of `ahead`: one past
-    /// them when they do not. `None` while the walk looks for a page among bytes that are not.
+    /// them when they do not. `None` while the walk looks for a page among bytes that are not,
+    /// or has lost track of its stream.
     pub fn needed(&self, ahead: [&[u8]; 3]) -> Option<usize> {
         if self.searching {
             return None;
@@ -151,7 +161,7 @@ impl Pages {
             }
             at += part.len();
         }
-        Some(at + 1)
+        (!p.astray).then_some(at + 1)
     }
 
     /// Bytes the reader may be handed now. Ending each read on a page end keeps no whole page
@@ -208,7 +218,9 @@ impl Pages {
             if self.body == Some(0) {
                 self.body = None;
                 // The reader drops a page whose CRC fails as if it had never come.
-                if self.crc == self.expected && self.end() {
+                if self.crc != self.expected {
+                    self.lost = true;
+                } else if self.end() {
                     return Some(i);
                 }
             }
@@ -285,13 +297,18 @@ impl Pages {
             // A new chain: the reader starts over with its header packets.
             self.picked = true;
             self.followed = Some(self.serial);
+            self.lost = false;
+            self.astray = false;
             self.owed = codec.headers;
             self.ready = 0;
         } else {
             self.picked = false;
             if self.followed != Some(self.serial) {
+                self.astray = self.lost;
                 return false;
             }
+            self.lost = false;
+            self.astray = false;
         }
         self.last_seq = self.seq;
         self.open = self.open_after;

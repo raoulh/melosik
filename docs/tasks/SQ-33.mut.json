@@ -1,0 +1,109 @@
+{
+  "task": "SQ-33",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "target-takes-the-highest-rate-above",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "filter(|r| *r > rate).min()",
+      "new": "filter(|r| *r > rate).max()",
+      "why": "A track converts to the nearest rate above its own: jumping to the highest one costs CPU for nothing.",
+      "expect": [
+        "the_target_is_the_nearest_rate_above_else_the_highest"
+      ]
+    },
+    {
+      "id": "listed-rate-is-converted",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if !cfg.resample || rates.is_empty() || rates.contains(&rate) {",
+      "new": "if !cfg.resample || rates.is_empty() {",
+      "why": "A track at a rate the output takes must stay bit-exact, never go through the filter.",
+      "expect": [
+        "the_target_is_the_nearest_rate_above_else_the_highest",
+        "a_track_at_a_rate_the_output_takes_is_played_bit_exact"
+      ]
+    },
+    {
+      "id": "tail-left-in-the-filter",
+      "file": "src/app/crates/melosik-player/src/resample.rs",
+      "old": "while self.given < total {",
+      "new": "while self.given + 2048 < total {",
+      "why": "The frames still held by the filter at the end of a track must be flushed, else the track ends short.",
+      "expect": [
+        "the_output_holds_the_input_frames_times_the_ratio",
+        "a_track_at_another_rate_is_converted_to_the_length_the_ratio_gives"
+      ]
+    },
+    {
+      "id": "filter-delay-kept",
+      "file": "src/app/crates/melosik-player/src/resample.rs",
+      "old": "let skip = self.delay.min(n);",
+      "new": "let skip = 0;",
+      "why": "The filter delay must be dropped, else every converted track starts late and loses its end.",
+      "expect": [
+        "a_click_comes_out_at_its_own_time"
+      ]
+    },
+    {
+      "id": "idle-output-closes-at-once",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if !left.is_zero() {",
+      "new": "if false {",
+      "why": "An idle output closes only once the idle time has passed.",
+      "expect": [
+        "the_output_closes_after_the_idle_time_once_playback_ends_and_reopens_for_the_next",
+        "playing_resets_the_idle_time"
+      ]
+    },
+    {
+      "id": "playing-counts-as-idle",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.local.is_none() && self.state != Out::Playing;",
+      "new": "self.local.is_none() && true;",
+      "why": "An output that is playing is never idle: closing it cuts the sound.",
+      "expect": [
+        "playing_resets_the_idle_time"
+      ]
+    },
+    {
+      "id": "zero-idle-time-closes",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let limit = self.cfg.close_idle.filter(|d| !d.is_zero());",
+      "new": "let limit = self.cfg.close_idle;",
+      "why": "Like squeezelite, an idle time of zero keeps the output open.",
+      "expect": [
+        "without_an_idle_time_or_with_zero_the_output_stays_open"
+      ]
+    },
+    {
+      "id": "inline-recipe-accepted",
+      "file": "src/app/crates/melosik-config/src/cli.rs",
+      "old": "&& (inline.is_some() || it.peek()",
+      "new": "&& (it.peek()",
+      "why": "A resampler recipe glued to -u or -R is refused by name rather than read as other options.",
+      "expect": [
+        "resampling_takes_no_squeezelite_recipe"
+      ]
+    },
+    {
+      "id": "resample-off-converts",
+      "file": "src/app/crates/melosik/src/player.rs",
+      "old": "resample: audio.resample == Resample::Auto,",
+      "new": "resample: audio.resample != Resample::Auto,",
+      "why": "resample = \"off\" in the config turns conversion off, and the default converts.",
+      "expect": [
+        "the_engine_takes_the_audio_settings"
+      ]
+    },
+    {
+      "id": "zero-idle-seconds-kept",
+      "file": "src/app/crates/melosik/src/player.rs",
+      "old": ".filter(|s| *s > 0)",
+      "new": ".filter(|_| true)",
+      "why": "close_idle_s = 0 means never close, not close at once.",
+      "expect": [
+        "the_engine_takes_the_audio_settings"
+      ]
+    }
+  ]
+}

@@ -173,20 +173,33 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   sent to a paused player resumes it after the silence.
 - `strm 'a'` (skip ahead) with `replay_gain` = N ms: the next N ms of the track are dropped
   and counted as played. Nothing is sent back.
+- A timed pause or skip longer than 10 s is bounded to 10 s, with a warning: LMS corrects a
+  member by a fraction of a second, so a longer one is a bad command, and unbounded it would
+  silence the player or drain its stream for as long as it says.
+- Each `strm` `u`, `p` or `a` replaces the wait, silence or skip still pending, as in
+  squeezelite: a resume ends a timed pause, a skip ends it too, and two timed pauses in a row
+  do not add up.
 - `STAT` elapsed (`elapsed_seconds`, `elapsed_milliseconds`): the frames of the track heard,
   that is written minus the output delay (`delay_frames` of the output adapter), without the
   silence written for a timed start or pause, and with the skipped frames once the point where
   they were dropped is heard. It never goes back within a track, so a delay that grows does
-  not move it backwards.
-- `serv`: after the 4-byte address, a payload of exactly 10 bytes is the sync group id; the
-  player gives it back in the capabilities of its next `HELO` as `,SyncgroupID=<10 bytes>`,
-  so that the new server puts it back in its group. Any other length leaves the group.
+  not move it backwards. While the frame heard is audio of this track, the time since the
+  last chunk is added, as squeezelite does; it stands still while silence, a skip, a pause,
+  the alarm sound or the end of the previous track is heard, or while a growing output delay
+  holds the position at its floor.
+- `serv`: after the 4-byte address, a payload of exactly 10 ASCII letters or digits is the
+  sync group id; the player gives it back in the capabilities of the one `HELO` that follows,
+  as `,SyncgroupID=<id>`, so that the new server puts it back in its group, then forgets it
+  as squeezelite does: a later reconnect does not rejoin a group left meanwhile. An empty
+  payload leaves the group; any other is ignored with a warning, since it is copied into the
+  capabilities.
 - The timed commands are turned into frames on the audio thread once the output is open, at
   its rate and net of its delay; nothing waits there.
 - Not measured yet: the offset between two members and its drift over minutes need captures
   stamped on one clock. Bench: `bin/test <wt> lms_bench` puts Melosik in the reference
-  player's group; LMS starts both with a timed unpause, pauses and resumes them, and both play
-  the clicks.
+  player's group; LMS starts both with a timed unpause, which Melosik's log shows aimed ahead
+  of its clock, pauses and resumes them, and both play the clicks. The group is undone even
+  when the test fails.
 
 ## Stream formats
 

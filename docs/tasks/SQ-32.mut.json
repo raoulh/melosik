@@ -1,0 +1,163 @@
+{
+  "task": "SQ-32",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "rise-reaches-unity-early",
+      "file": "src/app/crates/melosik-player/src/transition.rs",
+      "old": "    if len == 0 || i >= len {\n        return UNITY;\n    }\n    i as i64 * UNITY / len as i64",
+      "new": "    if len == 0 || i >= len {\n        return UNITY;\n    }\n    (i as i64 + 1) * UNITY / len as i64",
+      "why": "A fade in must start at silence and a fade out end one step above it: a shifted ramp clicks at both ends.",
+      "expect": [
+        "a_rise_starts_at_silence_and_ends_one_step_short_of_unity",
+        "a_fade_in_rises_from_silence_over_its_period_then_stays_at_unity",
+        "a_fade_out_falls_to_one_step_above_silence_at_the_last_frame"
+      ]
+    },
+    {
+      "id": "fade-out-rises",
+      "file": "src/app/crates/melosik-player/src/transition.rs",
+      "old": "if rising { g } else { UNITY - g }",
+      "new": "if rising { g } else { g }",
+      "why": "A fade out is the complement of the fade in: rising at the end of a track cuts it at full level.",
+      "expect": [
+        "a_fade_out_mirrors_the_fade_in",
+        "a_fade_out_falls_to_one_step_above_silence_at_the_last_frame"
+      ]
+    },
+    {
+      "id": "crossfade-outgoing-never-falls",
+      "file": "src/app/crates/melosik-player/src/transition.rs",
+      "old": "with_replay(UNITY - up, replay[0]),",
+      "new": "with_replay(UNITY, replay[0]),",
+      "why": "The two gains of a crossfade add up to unity: an outgoing side kept at full level makes the overlap louder than either track.",
+      "expect": [
+        "a_crossfade_keeps_a_constant_signal_at_full_level",
+        "a_crossfade_between_identical_signals_keeps_their_level"
+      ]
+    },
+    {
+      "id": "crossfade-sum-wraps",
+      "file": "src/app/crates/melosik-player/src/transition.rs",
+      "old": "        *o = clip(v);",
+      "new": "        *o = v as i32;",
+      "why": "Two loud tracks overlapping can exceed full scale: a wrapped sum is a loud click, a clipped one is not.",
+      "expect": [
+        "a_crossfade_sum_is_clipped_not_wrapped"
+      ]
+    },
+    {
+      "id": "output-plays-past-the-mix",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "map_or(self.queue.len(), |m| m.next)",
+      "new": "map_or(self.queue.len(), |_| self.queue.len())",
+      "why": "An incoming stream slower than the output would let the outgoing track play unmixed, then mix into audio already played.",
+      "expect": [
+        "a_late_incoming_track_holds_the_output_at_what_is_mixed"
+      ]
+    },
+    {
+      "id": "mix-frontier-stays",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                        m.next += mixed;",
+      "new": "",
+      "why": "Each decoded block of the incoming track must be mixed after the previous one, not over it.",
+      "expect": [
+        "a_crossfade_overlaps_the_end_of_the_previous_track",
+        "a_crossfade_between_identical_signals_keeps_their_level"
+      ]
+    },
+    {
+      "id": "mix-frontier-ignores-output",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "            m.next -= n;",
+      "new": "",
+      "why": "The mix frontier is a queue position: once the output pops frames, a stale frontier mixes past the outgoing track's tail.",
+      "expect": [
+        "a_late_incoming_track_holds_the_output_at_what_is_mixed"
+      ]
+    },
+    {
+      "id": "fade-in-and-out-fade-in-whole-period",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "Transition::FadeInOut => t.fade_in = period / 2,",
+      "new": "Transition::FadeInOut => t.fade_in = period,",
+      "why": "squeezelite gives each fade of type 4 half the period.",
+      "expect": [
+        "a_fade_in_and_out_each_take_half_the_period"
+      ]
+    },
+    {
+      "id": "fade-in-and-out-fade-out-whole-period",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "Transition::FadeInOut => period(&t.start, format) / 2,",
+      "new": "Transition::FadeInOut => period(&t.start, format),",
+      "why": "squeezelite gives each fade of type 4 half the period.",
+      "expect": [
+        "a_fade_in_and_out_each_take_half_the_period"
+      ]
+    },
+    {
+      "id": "short-incoming-leaves-the-mix-open",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                    self.track = None;\n                    self.finish_mix();\n                    self.fade_out(fade_out, ch);",
+      "new": "                    self.track = None;\n                    self.fade_out(fade_out, ch);",
+      "why": "An incoming track shorter than the overlap must leave the outgoing one to fade out alone, not to stop at full level.",
+      "expect": [
+        "an_incoming_track_shorter_than_the_crossfade_lets_the_previous_one_fade_alone"
+      ]
+    },
+    {
+      "id": "new-stream-leaves-the-mix-open",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "            EngineCommand::Stream(start, src) => {\n                self.finish_mix();",
+      "new": "            EngineCommand::Stream(start, src) => {",
+      "why": "A stream replacing the incoming track during a crossfade would be mixed into the outgoing one with the old envelope.",
+      "expect": [
+        "a_new_stream_during_a_crossfade_ends_it_and_fades_the_previous_track_alone"
+      ]
+    },
+    {
+      "id": "fade-out-reaches-the-previous-track",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        let from = self.boundaries.back().map_or(0, |b| b.at);",
+      "new": "        let from = 0;",
+      "why": "A fade out longer than its track must stop at the track start, not darken the end of the track before it.",
+      "expect": [
+        "a_fade_out_longer_than_its_track_leaves_the_previous_track_alone"
+      ]
+    },
+    {
+      "id": "crossfade-reaches-two-tracks-back",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        let len = period.min((self.queue.len() - from) / ch);\n        if len == 0 {",
+      "new": "        let len = period.min(self.queue.len() / ch);\n        if len == 0 {",
+      "why": "A crossfade overlaps only the track before: reaching further mixes over a track already crossfaded, with the wrong replay gain.",
+      "expect": [
+        "chained_crossfades_each_overlap_only_the_track_before",
+        "a_crossfade_longer_than_the_previous_track_covers_all_of_it"
+      ]
+    },
+    {
+      "id": "mixed-audio-gets-a-replay-gain-again",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "            b.replay = UNITY;",
+      "new": "",
+      "why": "The mixed region already carries both replay gains: the incoming gain applied on top of it changes the overlap level.",
+      "expect": [
+        "each_side_of_a_crossfade_keeps_its_replay_gain",
+        "the_replay_gain_after_a_crossfade_is_the_incoming_one_up_to_the_end"
+      ]
+    },
+    {
+      "id": "strm-fade-out-code-read-as-fade-in",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "        b'3' => Transition::FadeOut,",
+      "new": "        b'3' => Transition::FadeIn,",
+      "why": "The type codes are those of Squeezebox.pm: a wrong mapping plays another transition than the one chosen in LMS.",
+      "expect": [
+        "the_strm_transition_reaches_the_engine_with_its_period"
+      ]
+    }
+  ]
+}

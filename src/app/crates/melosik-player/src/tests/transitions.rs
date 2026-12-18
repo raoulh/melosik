@@ -122,6 +122,17 @@ fn a_fade_out_carries_the_replay_gain_of_its_track() {
 }
 
 #[test]
+fn a_fade_out_longer_than_its_track_leaves_the_previous_track_alone() {
+    let (out, _) = played(&[
+        (tr(Transition::None, 0, 0), tone(A, 300)),
+        (tr(Transition::FadeOut, 10, 0), tone(B, 300)),
+    ]);
+    let mut want = vec![times(A, U); 300];
+    want.extend((0..300).map(|i| times(B, U - up(i, 300))));
+    assert_eq!(out, want);
+}
+
+#[test]
 fn a_crossfade_overlaps_the_end_of_the_previous_track() {
     let (out, at) = played(&[
         (tr(Transition::None, 0, 0), tone(A, 1500)),

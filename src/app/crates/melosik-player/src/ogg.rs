@@ -3,6 +3,8 @@ use symphonia::core::io::Monitor;
 
 const HEADER: usize = 27;
 const MAX_HEADER: usize = HEADER + 255;
+/// Bytes walked between two checks of the limit.
+const STRIDE: usize = 4096;
 
 /// A codec the walk follows: the first bytes of its stream and the header packets it starts
 /// with, which symphonia's reader goes through without returning them.
@@ -96,6 +98,9 @@ pub(crate) struct Pages {
     /// Pages of another stream came past a dropped page, which may have held the start of
     /// their chain: the walk no longer knows what the reader returns.
     astray: bool,
+    /// Bytes ahead past which a walk that lost its stream stops: rewalking the whole ring for
+    /// every packet would cost more than the codec's worst case the engine then falls back on.
+    limit: usize,
 }
 
 impl Default for Pages {
@@ -122,6 +127,7 @@ impl Default for Pages {
             searching: false,
             lost: false,
             astray: false,
+            limit: usize::MAX,
         }
     }
 }
@@ -153,15 +159,24 @@ impl Pages {
         let mut p = self.clone();
         let mut at = 0;
         for part in ahead {
-            if let Some(n) = p.take(part) {
-                return Some(at + n);
+            for chunk in part.chunks(STRIDE) {
+                if let Some(n) = p.take(chunk) {
+                    return Some(at + n);
+                }
+                at += chunk.len();
+                if (p.lost || p.astray) && at > self.limit {
+                    return None;
+                }
             }
             if p.searching {
                 return None;
             }
-            at += part.len();
         }
         (!p.astray).then_some(at + 1)
+    }
+
+    pub fn limit(&mut self, bytes: usize) {
+        self.limit = bytes;
     }
 
     /// Bytes the reader may be handed now. Ending each read on a page end keeps no whole page
@@ -305,6 +320,12 @@ impl Pages {
             self.picked = false;
             if self.followed != Some(self.serial) {
                 self.astray = self.lost;
+                return false;
+            }
+            // A chain that reuses its serial starts its sequence over: its first page may be the
+            // one dropped, and its other header packets would be counted as audio.
+            if self.lost && self.seq <= self.last_seq {
+                self.astray = true;
                 return false;
             }
             self.lost = false;

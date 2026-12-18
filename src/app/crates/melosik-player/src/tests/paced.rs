@@ -289,9 +289,9 @@ fn the_first_stream_of_a_chain_in_a_known_codec_is_followed() {
 
 #[test]
 fn a_page_whose_crc_fails_is_not_counted() {
-    let mut bad = page(0, &[10]);
+    let mut bad = sequence(page(0, &[10]), 1);
     bad[27 + 1] = 1;
-    let audio = page(0, &[30]);
+    let audio = sequence(page(0, &[30]), 2);
     let stream = [&bad[..], &audio].concat();
     assert_eq!(
         past_headers().needed([&stream, &[], &[]]),
@@ -391,6 +391,9 @@ fn a_dropped_page_then_another_stream_gives_no_bound_until_one_is_found() {
     // A page of the followed stream, or a new chain, gives the bound back.
     let own = sequence(page(0, &[30]), 1);
     assert_eq!(fed.needed([&own, &[], &[]]), Some(own.len()));
+    let mut back = fed.clone();
+    back.feed(&sequence(page(0, &[255]), 1));
+    assert_eq!(back.needed([&[], &[], &[]]), Some(1));
     let next = [
         serial(page(BOS, &[30]), 10),
         serial(page(0, &[40, 50]), 10),
@@ -402,6 +405,48 @@ fn a_dropped_page_then_another_stream_gives_no_bound_until_one_is_found() {
     let mut fed = past_headers();
     fed.feed(&other(page(0, &[40])));
     assert_eq!(fed.needed([&[], &[], &[]]), Some(1));
+}
+
+#[test]
+fn a_walk_that_lost_its_stream_stops_past_its_limit() {
+    let mut bad = sequence(page(0, &[10]), 1);
+    bad[27 + 1] = 1;
+    let next = [
+        serial(page(BOS, &[30]), 10),
+        serial(page(0, &[40, 50]), 10),
+        serial(page(0, &[30]), 10),
+    ]
+    .concat();
+    let mut fed = past_headers();
+    fed.limit(1000);
+    fed.feed(&[&bad[..], &serial(page(0, &[40]), 9)].concat());
+    assert_eq!(fed.needed([&next, &[], &[]]), Some(next.len()));
+    // However much is buffered before the next chain, the walk stops a stride past its limit.
+    let far = [&serial(page(0, &[200]), 9).repeat(40)[..], &next].concat();
+    assert_eq!(fed.needed([&far, &[], &[]]), None);
+    // Lost only: a run of dropped pages.
+    let mut fed = past_headers();
+    fed.limit(1000);
+    let own = sequence(page(0, &[30]), 2);
+    let near = [&bad[..], &own].concat();
+    assert_eq!(fed.needed([&near, &[], &[]]), Some(near.len()));
+    let far = [&bad.repeat(400)[..], &own].concat();
+    assert_eq!(fed.needed([&far, &[], &[]]), None);
+}
+
+#[test]
+fn a_chain_that_reuses_its_serial_past_a_dropped_page_gives_no_bound() {
+    let mut fed = Pages::default();
+    fed.feed(&opus_head(&[19]));
+    fed.feed(&sequence(page(0, &[40]), 1));
+    fed.feed(&sequence(page(0, &[50]), 2));
+    // The next chain's first page, dropped: its tags would pass for audio.
+    let mut head = opus_head(&[19]);
+    head[27 + 1 + 10] ^= 1;
+    fed.feed(&head);
+    let tags = sequence(page(0, &[40]), 1);
+    let audio = sequence(page(0, &[50]), 2);
+    assert_eq!(fed.needed([&tags, &audio, &[]]), None);
 }
 
 /// The pages of `OGG`.
@@ -686,6 +731,9 @@ fn a_false_adts_header_with_several_blocks_skips_to_the_next_frame() {
 
 #[cfg(feature = "opus")]
 mod opus {
+    use symphonia::core::codecs::audio::AudioCodecParameters;
+    use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
+
     use super::*;
     use crate::tests::codecs::OPUS;
     use crate::tests::opus::pages;
@@ -749,13 +797,16 @@ mod opus {
         );
         // Lost, the walk leaves the wait to the stereo Opus packet bound, well below the
         // ring's half that would otherwise hold the second chain to the end of the stream.
-        // The output, starved meanwhile, then waits for restart_ms (1 s) of it.
-        let bound = 2 * (48 * 1275 + 2 + 47 * 2 + 2);
+        // The output, starved meanwhile, then waits for restart_ms of it.
+        let mut params = AudioCodecParameters::new();
+        params.for_codec(CODEC_ID_OPUS);
+        let bound = crate::decode::packet_bound(&params, 2, 48_000);
         let last = pages(&next).pop().unwrap();
         let frames = usize::try_from(u64::from_le_bytes(last[6..14].try_into().unwrap())).unwrap();
-        let second = next.len() * 48_000 / frames;
+        let restart = usize::try_from(EngineConfig::default().restart_ms).unwrap();
+        let restart = next.len() * 48 * restart / frames;
         assert!(
-            first.is_some_and(|f| f <= cut.len() + bound + second + STEP),
+            first.is_some_and(|f| f <= cut.len() + bound + restart + STEP),
             "second chain silent until {first:?}"
         );
     }

@@ -91,6 +91,12 @@ impl Walk {
             p.took();
         }
     }
+
+    fn limit(&mut self, bytes: usize) {
+        if let Self::Pages(p) = self {
+            p.limit(bytes);
+        }
+    }
 }
 
 impl Read for Capped {
@@ -214,6 +220,9 @@ impl Decoder {
         // whole file is on the server, so a large bound costs no delay.
         if reader.format_info().short_name == "isomp4" {
             bound = bound.max(UNKNOWN_PACKET);
+        }
+        if let Some(walk) = &walk {
+            lock(walk).limit(bound);
         }
         let id = track.id;
         let frames = track.num_frames;

@@ -165,7 +165,8 @@ plays if the server has a converter for it. The order matters: LMS prefers the c
 named like the file type, and otherwise takes the first listed format it has a rule for. An
 AAC file in MP4 has type `mp4`, which matches no capability, so `aac` comes before `flc`;
 with `flc` first, LMS 9.1.2 transcodes it to FLAC. Its `convert.conf` has no rule from
-another type to `alc`, `aac` or `ogg`, so the other types still go to `flc` first. What each
+another type to `alc`, `aac` or `ogg`, except `sls aac`: an `sls` file is now sent as `aac`
+instead of `flc`. The other types still go to `flc` first. What each
 format decodes, and the MP4 files LMS transcodes anyway: [audio.md](audio.md#formats).
 
 - Bench: `bin/test <wt> lms_bench` plays the AAC (MP4 and ADTS), ALAC and Vorbis fixtures
@@ -173,7 +174,8 @@ format decodes, and the MP4 files LMS transcodes anyway: [audio.md](audio.md#for
   container, and the capture holds each track's 440 Hz / 660 Hz sine, at its level and
   length. Queued in one playlist, these quarter-second tracks are too short for LMS to send
   the next stream before the output drains: the player starves between them and LMS fades
-  the volume back in, so gapless playback is checked on longer tracks only.
+  the volume back in, so gapless playback is checked on longer tracks only. This starvation
+  is not measured against the reference squeezelite.
 
 ## Tests
 

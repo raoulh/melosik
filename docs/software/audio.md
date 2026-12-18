@@ -60,7 +60,8 @@ formats LMS may send.
   in error. When it is only signalled inside the frames (implicit SBR, common in ADTS
   radios), the SBR data is skipped and the AAC-LC core plays at its own rate, half the
   nominal one, without its high band. LMS still sends such a file as is: the capability is
-  `aac` and its rules do not tell AAC-LC from HE-AAC.
+  `aac` and its rules do not tell AAC-LC from HE-AAC. Neither case is tested on the host,
+  since ffmpeg has no HE-AAC encoder; the on-board protocol plays an HE-AAC radio.
 - AAC is not gapless: the 1024 priming frames make a short silence at each track change
   (about 23 ms at 44.1 kHz), and the iTunes gapless tags of MP4 are ignored.
 - MP4 on a stream: the reader needs the `moov` atom (the index) before the audio. LMS knows
@@ -70,12 +71,25 @@ formats LMS may send.
   On a seek, LMS sends a rebuilt `moov` before the audio (`Slim/Formats/Movie.pm`).
 - The whole `moov`, cover art included, must fit in the stream buffer
   (`audio.stream_buffer_kb`, 2 MiB by default): a larger header ends the track with
-  `stream header larger than the stream buffer`.
+  `stream header larger than the stream buffer` and the track is skipped. Such files (large
+  cover art, long audiobooks) were transcoded to FLAC by LMS before AAC and ALAC were
+  announced; they are now skipped.
+- Before each decode, the player waits for as many bytes as the next packet may hold, since a
+  reader that runs dry inside a packet cannot resume: 768 bytes per channel plus the ADTS
+  header for AAC, the largest frame from the magic cookie for ALAC, and for Vorbis the bytes
+  up to the end of the Ogg page that completes the next packet. MP4 keeps a 64 KiB floor, as
+  its reader may read the samples of other tracks. A 32 kb/s AAC radio thus sounds within a
+  second; a Vorbis one also waits for its setup header (about 5.5 KB on the test fixture).
+- An Ogg radio starts a new chain, with its own headers, at each title: the decoder is
+  rebuilt for it. A chain in another rate or channel count ends the track, since the output
+  is opened for the first one.
 - The host tests decode a 0.25 s sine encoded by ffmpeg in each format
   (`melosik-player/tests/fixtures/`): ALAC gives back the source bit for bit; AAC and Vorbis
   keep their rate, channels and frequencies, and their length is checked to the frame. A cut
-  or corrupt file ends the track (a decode error or the end of the stream), never in a panic
-  or a loop. The LMS bench plays each fixture through the server.
+  or corrupt file never panics or loops: MP4, Ogg and ALAC end the track with a decode
+  error, while ADTS skips the corrupt frames and resynchronizes, so one damaged frame does
+  not stop a radio (squeezelite with faad does the same). The LMS bench plays each fixture
+  through the server.
 
 ### Outputs
 

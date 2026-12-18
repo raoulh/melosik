@@ -32,8 +32,8 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/out" -w /out --entrypoint s
 their length, rate, channels and the frequency of each channel. `sine-moov-end.m4a` is
 `sine-aac.m4a` with its moov atom after the audio, which a stream cannot decode.
 
-Generated with ffmpeg in the base image of the bench (which has no AAC or Vorbis encoder),
-from this directory:
+The bench image has no AAC or Vorbis encoder: these fixtures come from the pinned image
+below, with ffmpeg, from this directory:
 
 ```
 docker run --rm -e OWNER="$(id -u):$(id -g)" -v "$PWD:/out" -w /out \

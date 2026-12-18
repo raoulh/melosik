@@ -171,6 +171,19 @@ fn a_flush_drops_what_is_pending() {
     r.stream(start(raw_le(), true), RAW, false);
     r.until(&PlayerEvent::PlaybackEnded);
     assert_eq!(r.out.samples(), pcm::s16le(RAW));
+
+    // Already turned into frames and partly written.
+    let (mut r, _) = clocked(0);
+    r.stream(start(raw_le(), true), &long(4), false);
+    r.until(&PlayerEvent::TrackStarted);
+    r.cmd(PlayerCommand::PauseFor(Duration::from_secs(5)));
+    r.cmd(PlayerCommand::Skip(Duration::from_secs(5)));
+    r.engine.step();
+    let k = r.out.samples().len();
+    r.cmd(PlayerCommand::Flush);
+    r.stream(start(raw_le(), true), RAW, false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples()[k..], pcm::s16le(RAW));
 }
 
 #[test]
@@ -233,6 +246,15 @@ fn timeline_restarts_at_a_track_and_keeps_its_marks_bounded() {
         t.skip(1);
     }
     assert_eq!(t.elapsed(0), 400);
+
+    let mut t = Timeline::new();
+    for _ in 0..100 {
+        t.audio(1);
+        t.skip(1);
+    }
+    // Past 64 marks, the 36 oldest skips count before they are heard.
+    assert_eq!(t.elapsed(100), 36);
+    assert_eq!(t.elapsed(0), 200);
 }
 
 fn session_at(jiffies: u64) -> (Session, Instant) {

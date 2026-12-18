@@ -1,0 +1,110 @@
+{
+  "task": "SQ-38",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "uncapped",
+      "file": "src/app/crates/melosik-player/src/status.rs",
+      "old": "ms.saturating_add(since)\n            .min(self.elapsed_limit.load(Relaxed))",
+      "new": "ms.saturating_add(since)",
+      "why": "Elapsed runs on with the clock only up to the end of the track audio already in the output: a stall must not report audio never heard.",
+      "expect": [
+        "stat_elapsed_runs_on_with_the_clock_up_to_the_end_of_the_audio_in_the_output",
+        "stat_elapsed_stands_still_between_writes_on_an_output_that_cannot_tell_its_delay",
+        "elapsed_runs_on_from_the_update_it_is_read_with",
+        "stat_elapsed_runs_on_through_the_audio_still_heard_and_never_goes_back"
+      ]
+    },
+    {
+      "id": "floor",
+      "file": "src/app/crates/melosik-player/src/status.rs",
+      "old": ".min(self.elapsed_limit.load(Relaxed))\n            .max(ms)",
+      "new": ".min(self.elapsed_limit.load(Relaxed))",
+      "why": "A bound behind the last update never takes elapsed back, or LMS resyncs the group for nothing.",
+      "expect": [
+        "elapsed_runs_on_from_the_update_it_is_read_with"
+      ]
+    },
+    {
+      "id": "before-update",
+      "file": "src/app/crates/melosik-player/src/status.rs",
+      "old": "let since = (stamp(*origin, now).wrapping_sub(at) as i32).max(0) as u32;",
+      "new": "let since = stamp(*origin, now).wrapping_sub(at);",
+      "why": "A read taken just before the update it sees must not wrap into 49 days ahead.",
+      "expect": [
+        "elapsed_runs_on_from_the_update_it_is_read_with"
+      ]
+    },
+    {
+      "id": "zero-stamp",
+      "file": "src/app/crates/melosik-player/src/status.rs",
+      "old": "stamp(*self.origin.get_or_init(|| t), t).max(1)",
+      "new": "stamp(*self.origin.get_or_init(|| t), t)",
+      "why": "A stamp of zero means stopped: the update that wraps onto it must still report a running elapsed.",
+      "expect": [
+        "elapsed_reads_through_its_clock_wrapping"
+      ]
+    },
+    {
+      "id": "unshifted-stamp",
+      "file": "src/app/crates/melosik-player/src/status.rs",
+      "old": "(t.saturating_duration_since(origin).as_millis() as u32).wrapping_add(1)",
+      "new": "t.saturating_duration_since(origin).as_millis() as u32",
+      "why": "The first update, taken at the clock origin, must not read as stopped.",
+      "expect": [
+        "stat_elapsed_runs_on_with_the_clock_up_to_the_end_of_the_audio_in_the_output"
+      ]
+    },
+    {
+      "id": "no-ahead",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "self.marks.front().map_or(self.written, |m| m.at) - heard",
+      "new": "0",
+      "why": "Without the track audio still in the output as bound, elapsed cannot run on between writes.",
+      "expect": [
+        "stat_elapsed_runs_on_with_the_clock_up_to_the_end_of_the_audio_in_the_output",
+        "stat_elapsed_runs_on_through_the_audio_still_heard_and_never_goes_back"
+      ]
+    },
+    {
+      "id": "ahead-past-mark",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "self.marks.front().map_or(self.written, |m| m.at) - heard",
+      "new": "self.written - heard",
+      "why": "Silence or the next track written after the audio is not this track: elapsed stops at the first mark.",
+      "expect": [
+        "stat_elapsed_runs_on_through_the_audio_still_heard_and_never_goes_back"
+      ]
+    },
+    {
+      "id": "pause-arm",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "            PlayerCommand::Pause\n                | PlayerCommand::Unpause { .. }",
+      "new": "            PlayerCommand::Unpause { .. }",
+      "why": "A plain pause drops a pending timed skip, as squeezelite does.",
+      "expect": [
+        "a_plain_pause_before_an_autostart_drops_the_skip_sent_before_it"
+      ]
+    },
+    {
+      "id": "skip-arm",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                | PlayerCommand::PauseFor(_)\n                | PlayerCommand::Skip(_)",
+      "new": "                | PlayerCommand::PauseFor(_)",
+      "why": "A skip during a timed pause replaces the silence still due.",
+      "expect": [
+        "a_skip_during_a_timed_pause_replaces_the_silence_still_due"
+      ]
+    },
+    {
+      "id": "skip-or",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.track.is_none() && self.queue.is_empty() {",
+      "new": "if self.track.is_none() || self.queue.is_empty() {",
+      "why": "A new stream drops a pending skip only when nothing of the previous track is left to play; a skip still running carries into the next track.",
+      "expect": [
+        "a_skip_still_running_when_the_next_track_arrives_carries_into_it"
+      ]
+    }
+  ]
+}

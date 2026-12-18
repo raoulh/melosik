@@ -10,6 +10,7 @@ use symphonia::core::codecs::audio::well_known::{
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::well_known::FORMAT_ID_ADTS;
 use symphonia::core::formats::{FormatOptions, FormatReader, Track, TrackType};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
@@ -83,10 +84,6 @@ impl Walk {
         }
     }
 
-    fn adts(&self) -> bool {
-        matches!(self, Self::Frames(f) if f.framed())
-    }
-
     fn took(&mut self) {
         if let Self::Pages(p) = self {
             p.took();
@@ -128,6 +125,8 @@ pub(crate) enum Decoder {
         bound: usize,
         /// Set for Ogg and AAC, whose packets are bounded by their pages or ADTS frames.
         walk: Option<Arc<Mutex<Walk>>>,
+        /// The ADTS reader fails on a false syncword and scans on at the next call.
+        adts: bool,
         skipped: u64,
         frames: Option<u64>,
     },
@@ -213,6 +212,7 @@ impl Decoder {
         }
         let id = track.id;
         let frames = track.num_frames;
+        let adts = reader.format_info().format == FORMAT_ID_ADTS;
         let dec = new_decoder(params)?;
         // Tells a stream sent as is from one transcoded by the server.
         tracing::info!(
@@ -229,6 +229,7 @@ impl Decoder {
             format,
             bound,
             walk,
+            adts,
             skipped: 0,
             frames,
         })
@@ -303,6 +304,7 @@ impl Decoder {
                 format,
                 skipped,
                 walk,
+                adts,
                 ..
             } => loop {
                 let next = reader.next_packet();
@@ -324,9 +326,7 @@ impl Decoder {
                     }
                     // The ADTS reader takes a false syncword for a frame header and fails on
                     // it, past the bytes it read: the next call scans on from there.
-                    Err(SymError::DecodeError(e) | SymError::Unsupported(e))
-                        if walk.as_ref().is_some_and(|w| lock(w).adts()) =>
-                    {
+                    Err(SymError::DecodeError(e) | SymError::Unsupported(e)) if *adts => {
                         return Ok(skip(skipped, e));
                     }
                     Err(e) => return Err(e.to_string()),

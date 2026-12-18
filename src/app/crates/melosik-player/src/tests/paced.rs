@@ -475,6 +475,39 @@ fn a_false_adts_header_skips_to_the_next_frame() {
 }
 
 #[test]
+fn a_radio_joined_inside_a_frame_still_skips_a_false_header() {
+    // The tail of a frame: the walk is lost from the first byte.
+    let first =
+        usize::from(ADTS[3] & 3) << 11 | usize::from(ADTS[4]) << 3 | usize::from(ADTS[5] >> 5);
+    let stream = [
+        &ADTS[first / 2..first],
+        &ADTS[first..],
+        ADTS,
+        &FALSE_HEADER,
+        &ADTS.repeat(2),
+    ]
+    .concat();
+    let (_, out, ev) = paced(StreamFormat::Aac, &stream);
+    assert_clean("adts", &ev);
+    assert!(out.len() > play_whole(StreamFormat::Aac, &ADTS.repeat(2)).0.len());
+    assert_eq!(out, play_whole(StreamFormat::Aac, &stream).0);
+}
+
+#[test]
+fn a_false_adts_header_with_no_payload_does_not_end_the_stream() {
+    let mut empty = adts(7, false);
+    empty[2] = 0x40 | 4 << 2;
+    let mut fed = Frames::default();
+    fed.feed(&empty);
+    assert_eq!(fed.room(), None);
+    let stream = [&ADTS.repeat(2)[..], &empty, &ADTS.repeat(2)].concat();
+    let (_, out, ev) = paced(StreamFormat::Aac, &stream);
+    assert_clean("adts", &ev);
+    assert!(out.len() >= play_whole(StreamFormat::Aac, &ADTS.repeat(4)).0.len());
+    assert_eq!(out, play_whole(StreamFormat::Aac, &stream).0);
+}
+
+#[test]
 fn a_false_adts_header_with_several_blocks_skips_to_the_next_frame() {
     // A valid rate, but two raw data blocks: symphonia answers Unsupported, not DecodeError.
     let mut false_header = FALSE_HEADER;

@@ -21,11 +21,6 @@ pub(crate) struct Frames {
 }
 
 impl Frames {
-    /// The stream is ADTS: an AAC stream in MP4 never gets this far.
-    pub fn framed(&self) -> bool {
-        self.framed
-    }
-
     pub fn feed(&mut self, mut data: &[u8]) {
         while let Some(n) = self.take(data) {
             data = &data[n..];
@@ -124,12 +119,12 @@ impl Frames {
         let header = if h[1] & 0x01 == 0 { 9 } else { 7 };
         let len = usize::from(h[3] & 0x03) << 11 | usize::from(h[4]) << 3 | usize::from(h[5] >> 5);
         // The syncword, layer 0, a sample rate in the table and one raw data block, as
-        // symphonia requires.
+        // symphonia requires. An empty frame would leave no room to read, taken for the end.
         if h[0] != 0xFF
             || h[1] & 0xF6 != 0xF0
             || (h[2] >> 2) & 0x0F > 12
             || h[6] & 0x03 != 0
-            || len < header
+            || len <= header
         {
             self.lost = true;
         } else {

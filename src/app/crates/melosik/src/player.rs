@@ -79,6 +79,10 @@ fn engine_config(audio: &Audio) -> EngineConfig {
     EngineConfig {
         output_buffer_bytes: audio.output_buffer_kb as usize * 1024,
         rates: audio.rates.clone().unwrap_or_default(),
+        close_idle: audio
+            .close_idle_s
+            .filter(|s| *s > 0)
+            .map(|s| Duration::from_secs(s.into())),
         ..EngineConfig::default()
     }
 }
@@ -251,14 +255,22 @@ mod tests {
     fn the_engine_takes_the_audio_settings() {
         let cfg = engine_config(&Audio::default());
         assert!(cfg.rates.is_empty());
+        assert_eq!(cfg.close_idle, None);
         let audio = Audio {
             rates: Some(vec![48_000, 96_000]),
             output_buffer_kb: 64,
+            close_idle_s: Some(30),
             ..Audio::default()
         };
         let cfg = engine_config(&audio);
         assert_eq!(cfg.rates, [48_000, 96_000]);
         assert_eq!(cfg.output_buffer_bytes, 64 * 1024);
+        assert_eq!(cfg.close_idle, Some(Duration::from_secs(30)));
+        let zero = Audio {
+            close_idle_s: Some(0),
+            ..Audio::default()
+        };
+        assert_eq!(engine_config(&zero).close_idle, None);
     }
 
     #[test]

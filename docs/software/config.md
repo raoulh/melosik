@@ -105,7 +105,7 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 | `rates` | list of int | probed | sample rates the output accepts; a stream at another rate is refused by `open`; absent: the rate ALSA applies |
 | `mixer` | string | absent | ALSA simple control for the volume, `name` or `name,index`, on the card of `output`; absent: software volume. A missing control is logged once per track opening and the volume falls back to software |
 | `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority; refused (no right): a warning, normal priority |
-| `close_idle_s` | int | absent | close the output after this idle time; absent: keep it open. Not applied yet: the output stays open |
+| `close_idle_s` | int | absent | close the output after this many seconds stopped or paused, reopen it at the next sound; absent or 0: keep it open |
 
 ### `[alarm]`
 
@@ -227,7 +227,7 @@ long only.
 | `-r <rates>` | `audio.rates` | list or range, same as squeezelite; the `:<delay>` part is refused |
 | `-p <priority>` | `audio.realtime_priority` | same as squeezelite |
 | `-V <control>` | `audio.mixer` | same as squeezelite |
-| `-C <timeout>` | `audio.close_idle_s` | same as squeezelite; not applied yet |
+| `-C <timeout>` | `audio.close_idle_s` | same as squeezelite |
 | `-l` | — | lists the ALSA outputs and exits |
 | `--config <file>` | — | no short form: `-c` means codecs in squeezelite |
 | `--data-dir <dir>`, `--cache-dir <dir>` | `paths.data_dir`, `paths.cache_dir` | |

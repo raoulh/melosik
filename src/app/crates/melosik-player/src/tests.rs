@@ -17,6 +17,7 @@ mod endless;
 mod gapless;
 mod gaps;
 mod hostile;
+mod idle;
 mod invariants;
 mod local;
 mod paced;

@@ -4,7 +4,9 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
 use std::time::{Duration, Instant};
 
-use melosik_core::{Gain, LocalSound, PlayerCommand, PlayerEvent, StreamStart, Transition};
+use melosik_core::{
+    Clock, Gain, LocalSound, PlayerCommand, PlayerEvent, StreamStart, SystemClock, Transition,
+};
 use melosik_hal::{AudioError, AudioOutput, OutputFormat};
 
 use crate::decode::{Decoder, Progress, Shared};
@@ -245,6 +247,9 @@ pub struct Engine<O: AudioOutput> {
     /// Format the output is open with.
     fmt: Option<OutputFormat>,
     reopen_at: Option<Instant>,
+    /// Since when the output is open without playing.
+    idle_since: Option<Instant>,
+    clock: Arc<dyn Clock>,
     /// Output failures since the last good write.
     failures: u32,
     state: Out,
@@ -292,6 +297,8 @@ impl<O: AudioOutput> Engine<O> {
             requested: None,
             fmt: None,
             reopen_at: None,
+            idle_since: None,
+            clock: Arc::new(SystemClock),
             failures: 0,
             state: Out::Waiting,
             played: false,
@@ -307,6 +314,11 @@ impl<O: AudioOutput> Engine<O> {
             chunk: Vec::new(),
             local: None,
         }
+    }
+
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Runs until the command channel closes.
@@ -447,23 +459,49 @@ impl<O: AudioOutput> Engine<O> {
             self.play_some()
         };
         self.publish();
+        let closes_in = self.close_when_idle();
         if wrote > 0 {
             return Step::Wrote(wrote);
         }
         let mut wait = decoded.wait();
+        if let Some(left) = closes_in {
+            wait = wait.min(left);
+        }
         if !self.held.is_empty() {
             wait = wait.min(WAITING);
         }
         let waits_output = self.local.is_some()
             || (self.state == Out::Playing && self.fmt.is_none() && !self.queue.is_empty());
         if waits_output {
-            let now = Instant::now();
+            let now = self.clock.monotonic();
             wait = wait.min(match self.reopen_at {
                 Some(t) if t > now => t - now,
                 _ => WAITING,
             });
         }
         Step::Idle(wait)
+    }
+
+    /// Gives the device back once the output has been open `close_idle` without playing;
+    /// `play_some` reopens it. Returns how long until then.
+    fn close_when_idle(&mut self) -> Option<Duration> {
+        let limit = self.cfg.close_idle.filter(|d| !d.is_zero());
+        let idle = self.fmt.is_some() && self.local.is_none() && self.state != Out::Playing;
+        let Some(limit) = limit.filter(|_| idle) else {
+            self.idle_since = None;
+            return None;
+        };
+        let now = self.clock.monotonic();
+        let since = *self.idle_since.get_or_insert(now);
+        let left = limit.saturating_sub(now.saturating_duration_since(since));
+        if !left.is_zero() {
+            return Some(left);
+        }
+        tracing::info!(secs = limit.as_secs(), "output idle, closed");
+        self.out.close();
+        self.fmt = None;
+        self.idle_since = None;
+        None
     }
 
     // The io side may be reconnecting: the engine never waits for it. The end of a stream and
@@ -687,7 +725,7 @@ impl<O: AudioOutput> Engine<O> {
             return true;
         };
         let delay = self.out.delay_frames().unwrap_or(0);
-        let now = Instant::now();
+        let now = self.clock.monotonic();
         let ms = delay * 1000 / u64::from(fmt.rate.max(1)) + u64::from(self.cfg.drain_ms);
         let until = *self
             .drain_until
@@ -801,7 +839,7 @@ impl<O: AudioOutput> Engine<O> {
     /// device that picks another format would play the queue at the wrong speed or channel
     /// layout.
     fn open_output(&mut self, want: OutputFormat) -> Open {
-        if self.reopen_at.is_some_and(|t| Instant::now() < t) {
+        if self.reopen_at.is_some_and(|t| self.clock.monotonic() < t) {
             return Open::Later;
         }
         match self.out.open(want) {
@@ -839,7 +877,7 @@ impl<O: AudioOutput> Engine<O> {
     fn retry_later(&mut self) {
         let ms = u64::from(self.cfg.reopen_ms) << self.failures.min(4);
         self.failures = self.failures.saturating_add(1);
-        self.reopen_at = Some(Instant::now() + Duration::from_millis(ms));
+        self.reopen_at = Some(self.clock.monotonic() + Duration::from_millis(ms));
     }
 
     fn play_some(&mut self) -> usize {

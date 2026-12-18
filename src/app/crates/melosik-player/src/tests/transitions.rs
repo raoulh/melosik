@@ -296,6 +296,11 @@ fn a_late_incoming_track_holds_the_output_at_what_is_mixed() {
     let ev = r.until(&PlayerEvent::StreamStarved);
     let held = r.out.samples().len();
     assert_eq!(held, 5000 + 200, "{ev:?}");
+    assert_eq!(
+        EngineStatus::get(&r.status.output_fill),
+        0,
+        "the end of A past the frontier is not playable yet"
+    );
     for _ in 0..50 {
         r.engine.step();
     }

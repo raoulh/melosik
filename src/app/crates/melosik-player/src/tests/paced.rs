@@ -4,7 +4,7 @@ use crate::adts::Frames;
 use crate::ogg::Pages;
 
 const ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
-const OGG: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
+pub(super) const OGG: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
 /// An eighth of a second of a 32 kb/s radio.
 const STEP: usize = 500;
 
@@ -86,8 +86,8 @@ fn ogg_crc(page: &[u8]) -> u32 {
     })
 }
 
-#[test]
-fn a_chain_in_another_format_ends_the_track() {
+/// The Vorbis fixture, announced at 22050 Hz.
+pub(super) fn ogg_at_22050() -> Vec<u8> {
     // The identification packet fills the first page; its rate follows "\x01vorbis",
     // the version and the channel count.
     let mut other = OGG.to_vec();
@@ -97,6 +97,12 @@ fn a_chain_in_another_format_ends_the_track() {
     other[22..26].fill(0);
     let crc = ogg_crc(&other[..len]);
     other[22..26].copy_from_slice(&crc.to_le_bytes());
+    other
+}
+
+#[test]
+fn a_chain_in_another_format_ends_the_track() {
+    let other = ogg_at_22050();
     let (_, ev) = play_whole(StreamFormat::Vorbis, &[OGG, &other].concat());
     assert!(
         ev.iter()

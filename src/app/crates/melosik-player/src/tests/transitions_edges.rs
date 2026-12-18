@@ -2,6 +2,7 @@
 //! streams, and what interrupts a crossfade.
 use super::boundaries::{Line, about, logged, pcm_at, started_at};
 use super::gapless::{DOUBLE, HALF, s16, started};
+use super::paced::{OGG, ogg_at_22050};
 use super::transitions::{
     A, B, C, RATE, U, crossed, gain_of, late_cfg, played, times, tone, tr, up,
 };
@@ -693,4 +694,43 @@ fn eight_crossfaded_tracks_queued_unplayed_are_all_remembered() {
     let (out, at, values, lines) = crossfaded_gains(&gains);
     assert_own_gains(&out, &at, &values, &gains);
     assert!(about(&lines, "oldest is merged").is_empty(), "{lines:?}");
+}
+
+fn vorbis(transition: Transition, secs: u8) -> StreamStart {
+    StreamStart {
+        transition,
+        transition_secs: secs,
+        ..start(StreamFormat::Vorbis, false)
+    }
+}
+
+#[test]
+fn a_decode_error_mid_crossfade_lets_the_previous_track_fade_alone() {
+    let outgoing = [OGG, OGG].concat();
+    let alone = play_whole(StreamFormat::Vorbis, &outgoing).0;
+    let mixed = play_whole(StreamFormat::Vorbis, OGG).0;
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.stream(vorbis(Transition::None, 0), &outgoing, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    // The first chain of the incoming track mixes in, the second one fails on its format.
+    let incoming = [OGG, &ogg_at_22050()].concat();
+    r.stream(vorbis(Transition::Crossfade, 1), &incoming, false);
+    r.until_match(|e| matches!(e, PlayerEvent::DecodeError(_)));
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    // Queued unplayed: the crossfade covers the whole outgoing track.
+    let len = alone.len() / 2;
+    let want: Vec<i32> = alone
+        .iter()
+        .enumerate()
+        .map(|(k, &a)| {
+            let g = up(k / 2, len);
+            let b = mixed.get(k).map_or(0, |&b| (i64::from(b) * g) >> 16);
+            (((i64::from(a) * (U - g)) >> 16) + b) as i32
+        })
+        .collect();
+    assert!(mixed.len() < alone.len());
+    let out = r.out.samples();
+    assert!(out != alone, "the incoming track was mixed in");
+    assert_eq!(out, want);
 }

@@ -233,7 +233,12 @@ fn pause_unpause_and_status_answer_with_their_codes() {
         ServerMessage::Strm(Strm::command(StrmCommand::Pause, 500)),
         now,
     );
-    assert!(timed.is_empty());
+    assert_eq!(
+        timed,
+        [Action::Player(PlayerCommand::PauseFor(
+            Duration::from_millis(500)
+        ))]
+    );
     let u = s.on_server(
         ServerMessage::Strm(Strm::command(StrmCommand::Unpause, 0)),
         now,
@@ -246,8 +251,11 @@ fn pause_unpause_and_status_answer_with_their_codes() {
     );
     assert_eq!(
         timed[0],
-        Action::Player(PlayerCommand::Unpause { at: None })
+        Action::Player(PlayerCommand::Unpause {
+            at: Some(now + Duration::from_millis(1234))
+        })
     );
+    assert_eq!(events(&timed), [*b"STMr"]);
     let t = s.on_server(
         ServerMessage::Strm(Strm::command(StrmCommand::Status, 77)),
         now,
@@ -257,10 +265,15 @@ fn pause_unpause_and_status_answer_with_their_codes() {
     };
     assert_eq!((st.event, st.server_timestamp), (*b"STMt", 77));
     let skip = s.on_server(
-        ServerMessage::Strm(Strm::command(StrmCommand::Skip, 0)),
+        ServerMessage::Strm(Strm::command(StrmCommand::Skip, 250)),
         now,
     );
-    assert!(skip.is_empty());
+    assert_eq!(
+        skip,
+        [Action::Player(PlayerCommand::Skip(Duration::from_millis(
+            250
+        )))]
+    );
 }
 
 #[test]

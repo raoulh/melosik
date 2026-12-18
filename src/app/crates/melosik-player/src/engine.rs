@@ -14,6 +14,7 @@ use crate::resample::Resampler;
 use crate::sound::beeps;
 use crate::source::{RingView, StreamConsumer};
 use crate::status::EngineStatus;
+use crate::timeline::Timeline;
 use crate::transition::{fade, mix};
 
 /// Least growth of the ring before a stream that could not be recognised is parsed again.
@@ -278,7 +279,14 @@ pub struct Engine<O: AudioOutput> {
     gain: [i64; 2],
     target: [i64; 2],
     ramp: [i64; 2],
-    frames: u64,
+    timeline: Timeline,
+    /// Asked by the server, turned into frames once the output is open.
+    start_at: Option<Instant>,
+    pause: Duration,
+    skip: Duration,
+    /// Frames of silence still to write before the queue plays on.
+    pad: u64,
+    skip_frames: u64,
     scratch: Vec<i32>,
     /// Output of the rate conversion, swapped with `scratch`: both keep their allocation.
     converted: Vec<i32>,
@@ -327,7 +335,12 @@ impl<O: AudioOutput> Engine<O> {
             gain: [unity; 2],
             target: [unity; 2],
             ramp: [0; 2],
-            frames: 0,
+            timeline: Timeline::new(),
+            start_at: None,
+            pause: Duration::ZERO,
+            skip: Duration::ZERO,
+            pad: 0,
+            skip_frames: 0,
             scratch: Vec::new(),
             converted: Vec::new(),
             tail: None,
@@ -417,7 +430,17 @@ impl<O: AudioOutput> Engine<O> {
         }
         match cmd {
             PlayerCommand::Pause if self.state == Out::Playing => self.state = Out::Paused,
-            PlayerCommand::Unpause { .. } => self.state = Out::Playing,
+            PlayerCommand::Unpause { at } => {
+                self.state = Out::Playing;
+                self.start_at = at;
+            }
+            PlayerCommand::PauseFor(d) => {
+                self.pause += d;
+                if self.state == Out::Paused {
+                    self.state = Out::Playing;
+                }
+            }
+            PlayerCommand::Skip(d) => self.skip += d,
             PlayerCommand::Stop => {
                 self.reset();
                 self.out.close();
@@ -448,7 +471,12 @@ impl<O: AudioOutput> Engine<O> {
         self.played = false;
         self.starved = false;
         self.end_reported = true;
-        self.frames = 0;
+        self.timeline.restart();
+        self.start_at = None;
+        self.pause = Duration::ZERO;
+        self.skip = Duration::ZERO;
+        self.pad = 0;
+        self.skip_frames = 0;
         self.status.elapsed_ms.store(0, Relaxed);
         self.publish();
     }
@@ -1001,11 +1029,15 @@ impl<O: AudioOutput> Engine<O> {
                 }
             }
         }
+        self.convert_pending(want.rate);
+        if self.pad > 0 {
+            return self.write_silence(want, ch);
+        }
         while let Some(b) = self.boundaries.front().copied().filter(|b| b.at == 0) {
             self.replay = b.replay;
             self.boundaries.pop_front();
             if b.starts {
-                self.frames = 0;
+                self.timeline.restart();
                 self.emit(PlayerEvent::TrackStarted);
             }
         }
@@ -1014,37 +1046,82 @@ impl<O: AudioOutput> Engine<O> {
             n = n.min(b.at);
         }
         n -= n % ch;
+        if self.skip_frames > 0 {
+            let left = usize::try_from(self.skip_frames).unwrap_or(usize::MAX);
+            let n = n.min(left.saturating_mul(ch));
+            self.queue.drain(..n);
+            self.advance(n);
+            let frames = n / ch;
+            self.skip_frames -= frames as u64;
+            self.timeline.skip(frames as u64);
+            self.update_elapsed(want.rate);
+            return frames;
+        }
         let mut chunk = std::mem::take(&mut self.chunk);
         chunk.clear();
         chunk.extend(self.queue.drain(..n));
         self.apply_gain(&mut chunk, ch);
-        let written = match self.out.write(&chunk) {
-            Ok(f) if f * ch == n => Ok(f),
-            Ok(f) => Err(format!("short write, {f} of {} frames", n / ch)),
-            Err(e) => Err(e.to_string()),
-        };
+        let written = self.write_chunk(&chunk, ch);
         self.chunk = chunk;
+        self.advance(n);
+        let Some(frames) = written else { return 0 };
+        self.played = true;
+        self.timeline.audio(frames as u64);
+        self.update_elapsed(want.rate);
+        frames
+    }
+
+    // Converted once the output is open, at its rate and net of its delay, so that the first
+    // frame queued behind the silence is heard at the asked time.
+    fn convert_pending(&mut self, rate: u32) {
+        if let Some(at) = self.start_at.take() {
+            let ahead = frames_in(at.saturating_duration_since(self.clock.monotonic()), rate);
+            self.pad += ahead.saturating_sub(self.out.delay_frames().unwrap_or(0));
+        }
+        self.pad += frames_in(std::mem::take(&mut self.pause), rate);
+        self.skip_frames += frames_in(std::mem::take(&mut self.skip), rate);
+    }
+
+    fn write_silence(&mut self, want: OutputFormat, ch: usize) -> usize {
+        let frames = usize::try_from(self.pad)
+            .unwrap_or(usize::MAX)
+            .min(self.cfg.chunk_frames);
+        let mut chunk = std::mem::take(&mut self.chunk);
+        chunk.clear();
+        chunk.resize(frames * ch, 0);
+        let written = self.write_chunk(&chunk, ch);
+        self.chunk = chunk;
+        let Some(frames) = written else { return 0 };
+        self.pad -= frames as u64;
+        self.timeline.silence(frames as u64);
+        self.update_elapsed(want.rate);
+        frames
+    }
+
+    fn advance(&mut self, n: usize) {
         for b in &mut self.boundaries {
             b.at -= n;
         }
         if let Some(m) = self.mix.as_mut() {
             m.next -= n;
         }
+    }
+
+    // The chunk is lost on an error; the output reopens and plays on from the queue.
+    fn write_chunk(&mut self, chunk: &[i32], ch: usize) -> Option<usize> {
+        let n = chunk.len();
+        let written = match self.out.write(chunk) {
+            Ok(f) if f * ch == n => Ok(f),
+            Ok(f) => Err(format!("short write, {f} of {} frames", n / ch)),
+            Err(e) => Err(e.to_string()),
+        };
         match written {
             Ok(frames) => {
                 self.failures = 0;
                 self.drain_until = None;
-                self.played = true;
-                self.frames += frames as u64;
-                let delay = self.out.delay_frames().unwrap_or(0);
-                let ms = self.frames.saturating_sub(delay) * 1000 / u64::from(want.rate);
-                self.status
-                    .elapsed_ms
-                    .store(u32::try_from(ms).unwrap_or(u32::MAX), Relaxed);
                 self.xruns();
-                frames
+                Some(frames)
             }
-            // The chunk is lost; the output reopens and plays on from the queue.
             Err(e) => {
                 tracing::warn!("audio output: {e}");
                 self.out.close();
@@ -1053,9 +1130,17 @@ impl<O: AudioOutput> Engine<O> {
                     self.emit(PlayerEvent::OutputError(e));
                 }
                 self.retry_later();
-                0
+                None
             }
         }
+    }
+
+    fn update_elapsed(&mut self, rate: u32) {
+        let delay = self.out.delay_frames().unwrap_or(0);
+        let ms = self.timeline.elapsed(delay) * 1000 / u64::from(rate);
+        self.status
+            .elapsed_ms
+            .store(u32::try_from(ms).unwrap_or(u32::MAX), Relaxed);
     }
 
     fn xruns(&mut self) {
@@ -1348,4 +1433,8 @@ fn replay_gain(g: u32) -> i64 {
 
 fn clamp_u32(v: usize) -> u32 {
     u32::try_from(v).unwrap_or(u32::MAX)
+}
+
+fn frames_in(d: Duration, rate: u32) -> u64 {
+    u64::try_from(d.as_nanos() * u128::from(rate) / 1_000_000_000).unwrap_or(u64::MAX)
 }

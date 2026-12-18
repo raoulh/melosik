@@ -89,9 +89,15 @@ pub struct LocalSound {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PlayerCommand {
     Pause,
-    Unpause { at: Option<Instant> },
+    /// Silence for this long, then play on: a member of a sync group that runs ahead waits.
+    PauseFor(Duration),
+    /// `at` is when the first frame must be heard.
+    Unpause {
+        at: Option<Instant>,
+    },
     Stop,
     Flush,
+    /// Drops this much of the track: a member of a sync group that runs behind catches up.
     Skip(Duration),
     Volume(Gain),
     SetEq(EqSettings),

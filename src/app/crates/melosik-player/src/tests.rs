@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, channel, sync_channel};
 use std::time::{Duration, Instant};
 
 use melosik_core::{
-    Gain, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, StreamStart, Transition,
+    EqSettings, Gain, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, StreamStart, Transition,
 };
 use melosik_testkit::fake::MemoryOutput;
 use melosik_testkit::pcm;
@@ -32,6 +32,7 @@ mod resampling;
 mod resampling_edges;
 mod resampling_seams;
 mod session;
+mod sync;
 mod third;
 mod transitions;
 mod transitions_edges;
@@ -644,7 +645,7 @@ fn software_volume_ramps_without_a_jump() {
     assert!(biggest > 0);
     assert_eq!(*left.last().unwrap(), full);
     assert_eq!(*s.last().unwrap(), full);
-    r.cmd(PlayerCommand::Skip(Duration::ZERO));
+    r.cmd(PlayerCommand::SetEq(EqSettings));
 }
 
 #[test]

@@ -13,6 +13,10 @@ use melosik_slimproto::{
 use crate::status::EngineStatus;
 
 const STAT_EVERY: Duration = Duration::from_secs(1);
+/// A timed unpause further ahead than this is taken as already late, as squeezelite does.
+const START_AHEAD_MS: i32 = 10_000;
+/// Length of the sync group id LMS sends in `serv`; anything else leaves the group.
+const SYNC_GROUP_LEN: usize = 10;
 
 /// Disconnect reasons of DSCO, as squeezelite numbers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +78,8 @@ pub struct Session {
     hold: Option<Hold>,
     /// `cont` came before the decoder was ready: readiness starts the playback.
     start_when_ready: bool,
+    /// Given back in the next HELO, so that LMS puts the player back in its group.
+    sync_group: Option<String>,
 }
 
 /// A direct stream does not start before `cont`, as in squeezelite: LMS sends it once it has
@@ -98,6 +104,7 @@ impl Session {
             last_meta: None,
             hold: None,
             start_when_ready: false,
+            sync_group: None,
         }
     }
 
@@ -117,27 +124,42 @@ impl Session {
             reconnect,
             bytes_received: self.status.bytes_received.load(Relaxed),
             capabilities: format!(
-                "Model=squeezelite,ModelName=Melosik,MaxSampleRate={},{}",
+                "Model=squeezelite,ModelName=Melosik,MaxSampleRate={},{}{}",
                 self.info.max_rate,
                 FORMATS
                     .iter()
                     .map(|(_, cap)| *cap)
                     .collect::<Vec<_>>()
-                    .join(",")
+                    .join(","),
+                self.sync_group
+                    .as_ref()
+                    .map_or(String::new(), |g| format!(",SyncgroupID={g}"))
             ),
         })
+    }
+
+    fn jiffies(&self, now: Instant) -> u32 {
+        let ms = now.saturating_duration_since(self.epoch).as_millis();
+        u32::try_from(ms % (1 << 32)).unwrap_or(0)
+    }
+
+    /// When a timed unpause wants its first frame heard; `None` is at once. Jiffies wrap, so
+    /// the target is compared as a signed distance: one behind is late, never 49 days ahead.
+    fn start_time(&self, target: u32, now: Instant) -> Option<Instant> {
+        let ahead = target.wrapping_sub(self.jiffies(now)).cast_signed();
+        (ahead > 0 && ahead <= START_AHEAD_MS)
+            .then(|| now + Duration::from_millis(u64::from(ahead.unsigned_abs())))
     }
 
     fn stat(&self, event: &[u8; 4], now: Instant, server_timestamp: u32) -> Action {
         let s = &self.status;
         let elapsed_ms = EngineStatus::get(&s.elapsed_ms);
-        let jiffies = now.saturating_duration_since(self.epoch).as_millis();
         Action::Send(ClientMessage::Stat(Stat {
             event: *event,
             stream_buffer_size: EngineStatus::get(&s.stream_size),
             stream_buffer_fullness: EngineStatus::get(&s.stream_fill),
             bytes_received: s.bytes_received.load(Relaxed),
-            jiffies: u32::try_from(jiffies % (1 << 32)).unwrap_or(0),
+            jiffies: self.jiffies(now),
             output_buffer_size: EngineStatus::get(&s.output_size),
             output_buffer_fullness: EngineStatus::get(&s.output_fill),
             elapsed_seconds: elapsed_ms / 1000,
@@ -162,7 +184,11 @@ impl Session {
                     Action::Send(self.name_reply()),
                 ]
             }
-            ServerMessage::Serv { ip, .. } => vec![Action::Reconnect(ip)],
+            ServerMessage::Serv { ip, sync_group } => {
+                self.sync_group = (sync_group.len() == SYNC_GROUP_LEN)
+                    .then(|| String::from_utf8_lossy(&sync_group).into_owned());
+                vec![Action::Reconnect(ip)]
+            }
             ServerMessage::Cont { metaint, .. } => self.on_cont(metaint, now),
             _ => Vec::new(),
         }
@@ -250,25 +276,27 @@ impl Session {
                     self.stat(b"STMf", now, 0),
                 ]
             }
-            // Both timed forms resync the members of a sync group, which this player never
-            // joins: a short pause is skipped and a timed unpause plays at once.
-            StrmCommand::Pause if s.replay_gain != 0 => {
-                tracing::debug!("pause of {} ms ignored", s.replay_gain);
-                Vec::new()
-            }
+            // LMS times these to resync the members of a sync group; a timed pause is
+            // silence, not a pause, and LMS awaits no STMp for it.
+            StrmCommand::Pause if s.replay_gain != 0 => vec![Action::Player(
+                PlayerCommand::PauseFor(Duration::from_millis(u64::from(s.replay_gain))),
+            )],
             StrmCommand::Pause => vec![
                 Action::Player(PlayerCommand::Pause),
                 self.stat(b"STMp", now, 0),
             ],
             StrmCommand::Unpause => {
-                if s.replay_gain != 0 {
-                    tracing::debug!("unpause at jiffies {} played at once", s.replay_gain);
-                }
+                let at = (s.replay_gain != 0)
+                    .then(|| self.start_time(s.replay_gain, now))
+                    .flatten();
                 vec![
-                    Action::Player(PlayerCommand::Unpause { at: None }),
+                    Action::Player(PlayerCommand::Unpause { at }),
                     self.stat(b"STMr", now, 0),
                 ]
             }
+            StrmCommand::Skip => vec![Action::Player(PlayerCommand::Skip(Duration::from_millis(
+                u64::from(s.replay_gain),
+            )))],
             _ => Vec::new(),
         }
     }

@@ -10,6 +10,7 @@ mod session;
 mod sound;
 mod source;
 mod status;
+mod timeline;
 mod transition;
 
 pub use engine::{Engine, EngineCommand, EngineConfig, Step};

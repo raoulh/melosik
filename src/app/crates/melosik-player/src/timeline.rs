@@ -1,0 +1,111 @@
+//! Position in the track of the frame being heard: the silence written to hold a sync group
+//! does not count, the frames skipped to catch it up do, and neither before it is heard.
+
+use std::collections::VecDeque;
+
+/// Preallocated so that the audio thread never grows it. Past it, the oldest marks count as
+/// heard early, which the floor on the position hides.
+const MARKS: usize = 64;
+
+/// Silence written from `at` on, then `skip` frames of the track dropped after it.
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    at: u64,
+    silence: u64,
+    skip: u64,
+}
+
+impl Mark {
+    fn end(&self) -> u64 {
+        self.at + self.silence
+    }
+}
+
+/// Positions count the frames written to the output since the engine started.
+#[derive(Debug)]
+pub(crate) struct Timeline {
+    written: u64,
+    origin: u64,
+    silence: u64,
+    skipped: u64,
+    marks: VecDeque<Mark>,
+    last: u64,
+}
+
+impl Timeline {
+    pub(crate) fn new() -> Self {
+        Self {
+            written: 0,
+            origin: 0,
+            silence: 0,
+            skipped: 0,
+            marks: VecDeque::with_capacity(MARKS),
+            last: 0,
+        }
+    }
+
+    pub(crate) fn audio(&mut self, frames: u64) {
+        self.written += frames;
+    }
+
+    pub(crate) fn silence(&mut self, frames: u64) {
+        match self.marks.back_mut() {
+            Some(m) if m.skip == 0 && m.end() == self.written => m.silence += frames,
+            _ => self.push(Mark {
+                at: self.written,
+                silence: frames,
+                skip: 0,
+            }),
+        }
+        self.written += frames;
+    }
+
+    pub(crate) fn skip(&mut self, frames: u64) {
+        match self.marks.back_mut() {
+            Some(m) if m.end() == self.written => m.skip += frames,
+            _ => self.push(Mark {
+                at: self.written,
+                silence: 0,
+                skip: frames,
+            }),
+        }
+    }
+
+    /// The next frame written starts a track.
+    pub(crate) fn restart(&mut self) {
+        self.origin = self.written;
+        self.silence = 0;
+        self.skipped = 0;
+        self.marks.clear();
+        self.last = 0;
+    }
+
+    /// Frames of the track heard, with `delay` frames written but not yet heard. Never goes
+    /// back within a track.
+    pub(crate) fn elapsed(&mut self, delay: u64) -> u64 {
+        let heard = self.written.saturating_sub(delay);
+        while let Some(m) = self.marks.front().copied().filter(|m| m.end() <= heard) {
+            self.fold(m);
+        }
+        let partial = self.marks.front().map_or(0, |m| heard.saturating_sub(m.at));
+        let pos = (heard.saturating_sub(self.origin) + self.skipped)
+            .saturating_sub(self.silence + partial);
+        self.last = self.last.max(pos);
+        self.last
+    }
+
+    fn push(&mut self, mark: Mark) {
+        if self.marks.len() == MARKS
+            && let Some(old) = self.marks.front().copied()
+        {
+            self.fold(old);
+        }
+        self.marks.push_back(mark);
+    }
+
+    fn fold(&mut self, m: Mark) {
+        self.marks.pop_front();
+        self.silence += m.silence;
+        self.skipped += m.skip;
+    }
+}

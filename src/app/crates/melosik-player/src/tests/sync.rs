@@ -146,14 +146,8 @@ fn a_timed_pause_resumes_a_paused_player_but_does_not_start_one() {
     r.cmd(PlayerCommand::PauseFor(Duration::from_millis(10)));
     r.until(&PlayerEvent::PlaybackEnded);
     let src = pcm::s16le(RAW);
-    // The first timed pause, sent before the start, is played too.
-    let want = [
-        &silence(441),
-        &src[..k - 882],
-        &silence(441),
-        &src[k - 882..],
-    ]
-    .concat();
+    // The unpause drops the timed pause sent before the start, as squeezelite does.
+    let want = [&src[..k], &silence(441), &src[k..]].concat();
     assert_eq!(r.out.samples(), want);
 }
 

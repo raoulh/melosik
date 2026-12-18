@@ -143,9 +143,11 @@
       "file": "src/app/crates/melosik-player/src/engine.rs",
       "old": "        self.pad = 0;\n",
       "new": "",
-      "why": "A flush drops the silence still owed, or the next stream starts late.",
+      "why": "A flush, a stop or a new timing command drops the silence still owed, or the next audio starts late.",
       "expect": [
-        "a_flush_drops_what_is_pending"
+        "a_flush_in_the_middle_of_the_silence_leaves_the_next_stream_untouched",
+        "an_untimed_unpause_after_the_wait_became_silence_ends_it",
+        "a_plain_pause_drops_the_silence_still_due"
       ]
     },
     {
@@ -246,6 +248,39 @@
       "why": "Silence and skips of the previous track must not be subtracted from the next one.",
       "expect": [
         "the_timeline_never_goes_back_and_ends_on_audio_plus_skipped_for_any_history"
+      ]
+    },
+    {
+      "id": "unpause-keeps-pending",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                | PlayerCommand::Unpause { .. }\n",
+      "new": "",
+      "why": "A resume ends the wait, pause or skip still pending, as in squeezelite: kept, the member restarts late against the group.",
+      "expect": [
+        "a_resume_during_a_timed_pause_ends_the_silence",
+        "an_untimed_unpause_after_the_wait_became_silence_ends_it",
+        "a_resume_after_a_huge_timed_pause_plays_on_at_once"
+      ]
+    },
+    {
+      "id": "pause-for-adds",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                | PlayerCommand::PauseFor(_)\n",
+      "new": "",
+      "why": "LMS sends the whole correction in each timed pause: it replaces the silence still due instead of adding to it.",
+      "expect": [
+        "of_two_timed_pauses_in_a_row_the_last_one_counts",
+        "a_pause_during_a_timed_start_wait_replaces_the_wait"
+      ]
+    },
+    {
+      "id": "skip-keeps-pause",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                | PlayerCommand::Skip(_)\n",
+      "new": "",
+      "why": "A skip replaces the silence still due: kept, the member plays behind the group by that silence.",
+      "expect": [
+        "a_skip_during_a_timed_pause_replaces_the_silence_still_due"
       ]
     }
   ]

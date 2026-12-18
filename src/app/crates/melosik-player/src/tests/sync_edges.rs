@@ -200,14 +200,21 @@ fn a_timed_pause_of_nothing_adds_nothing_and_a_millisecond_adds_its_frames() {
     );
 }
 
-/// Plays 22 050 ramp frames, pausing for `d` after its first chunk.
-fn midway_pause(d: Duration) -> (Rig, usize) {
+/// Starts 22 050 ramp frames and sends `c` after their first chunk, whose length is returned in
+/// samples.
+fn midway(c: PlayerCommand) -> (Rig, usize) {
     let (mut r, _) = clocked(0);
     r.stream(start(raw_le(), true), &ramp(0, 11_025 * 2), false);
     r.until(&PlayerEvent::TrackStarted);
     r.engine.step();
     let k = r.out.samples().len();
-    r.cmd(PlayerCommand::PauseFor(d));
+    r.cmd(c);
+    (r, k)
+}
+
+/// Plays 22 050 ramp frames, pausing for `d` after their first chunk.
+fn midway_pause(d: Duration) -> (Rig, usize) {
+    let (mut r, k) = midway(PlayerCommand::PauseFor(d));
     r.until(&PlayerEvent::PlaybackEnded);
     (r, k)
 }
@@ -242,29 +249,101 @@ fn a_huge_timed_pause_is_silence_in_chunks_until_a_flush_ends_it() {
 }
 
 #[test]
-fn a_pause_during_a_timed_start_wait_adds_its_silence_to_the_wait() {
+fn a_pause_during_a_timed_start_wait_replaces_the_wait() {
     let (mut r, clock) = held(0, &ramp(0, 5_000));
     r.cmd(PlayerCommand::Unpause {
         at: Some(clock.monotonic() + MS(200)),
     });
     r.cmd(PlayerCommand::PauseFor(MS(100)));
     r.until(&PlayerEvent::PlaybackEnded);
-    // 200 ms and 100 ms at 44.1 kHz.
-    let want = [silence(8_820 + 4_410), pcm::s16le(&ramp(0, 5_000))].concat();
+    // 100 ms at 44.1 kHz.
+    let want = [silence(4_410), pcm::s16le(&ramp(0, 5_000))].concat();
     assert_eq!(r.out.samples(), want);
 }
 
 #[test]
-fn a_pause_sent_before_the_wait_ends_is_added_to_the_silence_already_written() {
+fn a_pause_sent_before_the_wait_ends_replaces_what_is_left_of_it() {
     let (mut r, clock) = held(0, &ramp(0, 5_000));
     r.cmd(PlayerCommand::Unpause {
         at: Some(clock.monotonic() + MS(200)),
     });
     until_frames(&mut r, 3_000);
+    let k = r.out.samples().len() / 2;
+    assert!(k < 8_820);
     r.cmd(PlayerCommand::PauseFor(MS(100)));
     r.until(&PlayerEvent::PlaybackEnded);
-    let want = [silence(8_820 + 4_410), pcm::s16le(&ramp(0, 5_000))].concat();
+    let want = [silence(k as u64 + 4_410), pcm::s16le(&ramp(0, 5_000))].concat();
     assert_eq!(r.out.samples(), want);
+}
+
+#[test]
+fn a_resume_during_a_timed_pause_ends_the_silence() {
+    let (mut r, k) = midway(PlayerCommand::PauseFor(MS(1_000)));
+    until_frames(&mut r, k / 2 + 1);
+    let paused = r.out.samples().len() / 2 - k / 2;
+    assert!(paused < 44_100);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    let src = pcm::s16le(&ramp(0, 11_025 * 2));
+    assert_eq!(
+        r.out.samples(),
+        [&src[..k], &silence(paused as u64), &src[k..]].concat()
+    );
+}
+
+#[test]
+fn of_two_timed_pauses_in_a_row_the_last_one_counts() {
+    let (mut r, k) = midway(PlayerCommand::PauseFor(MS(300)));
+    until_frames(&mut r, k / 2 + 1);
+    let paused = r.out.samples().len() / 2 - k / 2;
+    r.cmd(PlayerCommand::PauseFor(MS(100)));
+    r.until(&PlayerEvent::PlaybackEnded);
+    let src = pcm::s16le(&ramp(0, 11_025 * 2));
+    assert_eq!(
+        r.out.samples(),
+        [&src[..k], &silence(paused as u64 + 4_410), &src[k..]].concat()
+    );
+}
+
+#[test]
+fn a_resume_after_a_huge_timed_pause_plays_on_at_once() {
+    let (mut r, _) = midway(PlayerCommand::PauseFor(MS(u64::from(u32::MAX))));
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 11_025 * 2)));
+}
+
+#[test]
+fn a_skip_during_a_timed_pause_replaces_the_silence_still_due() {
+    let (mut r, k) = midway(PlayerCommand::PauseFor(MS(1_000)));
+    until_frames(&mut r, k / 2 + 1);
+    let paused = r.out.samples().len() / 2 - k / 2;
+    r.cmd(PlayerCommand::Skip(MS(10)));
+    r.until(&PlayerEvent::PlaybackEnded);
+    let src = pcm::s16le(&ramp(0, 11_025 * 2));
+    assert_eq!(
+        r.out.samples(),
+        [&src[..k], &silence(paused as u64), &src[k + 441 * 2..]].concat()
+    );
+}
+
+#[test]
+fn a_plain_pause_drops_the_silence_still_due() {
+    let (mut r, k) = midway(PlayerCommand::PauseFor(MS(1_000)));
+    until_frames(&mut r, k / 2 + 1);
+    let paused = r.out.samples().len() / 2 - k / 2;
+    r.cmd(PlayerCommand::Pause);
+    for _ in 0..20 {
+        r.engine.step();
+    }
+    assert_eq!(r.out.samples().len() / 2, k / 2 + paused, "paused");
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    let src = pcm::s16le(&ramp(0, 11_025 * 2));
+    assert_eq!(
+        r.out.samples(),
+        [&src[..k], &silence(paused as u64), &src[k..]].concat()
+    );
 }
 
 // Engine: two timed starts
@@ -291,18 +370,35 @@ fn of_two_timed_starts_before_the_wait_begins_the_last_one_counts() {
     r.cmd(PlayerCommand::Unpause { at: None });
     r.until(&PlayerEvent::PlaybackEnded);
     assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 5_000)));
+
+    // Once the wait became silence, the second one replaces what is left of it.
+    let (mut r, clock) = held(0, &ramp(0, 5_000));
+    let now = clock.monotonic();
+    r.cmd(PlayerCommand::Unpause {
+        at: Some(now + MS(500)),
+    });
+    until_frames(&mut r, 1);
+    let k = r.out.samples().len() / 2;
+    r.cmd(PlayerCommand::Unpause {
+        at: Some(now + MS(100)),
+    });
+    r.until(&PlayerEvent::PlaybackEnded);
+    let want = [silence(k as u64 + 4_410), pcm::s16le(&ramp(0, 5_000))].concat();
+    assert_eq!(r.out.samples(), want);
 }
 
 #[test]
-fn an_untimed_unpause_after_the_wait_became_silence_does_not_cancel_it() {
+fn an_untimed_unpause_after_the_wait_became_silence_ends_it() {
     let (mut r, clock) = held(0, &ramp(0, 5_000));
     r.cmd(PlayerCommand::Unpause {
         at: Some(clock.monotonic() + MS(500)),
     });
     until_frames(&mut r, 1);
+    let k = r.out.samples().len() / 2;
+    assert!(k < 22_050);
     r.cmd(PlayerCommand::Unpause { at: None });
     r.until(&PlayerEvent::PlaybackEnded);
-    let want = [silence(22_050), pcm::s16le(&ramp(0, 5_000))].concat();
+    let want = [silence(k as u64), pcm::s16le(&ramp(0, 5_000))].concat();
     assert_eq!(r.out.samples(), want);
 }
 
@@ -310,12 +406,15 @@ fn an_untimed_unpause_after_the_wait_became_silence_does_not_cancel_it() {
 
 #[test]
 fn a_stop_during_a_wait_drops_it_before_and_after_it_became_silence() {
-    for written in [false, true] {
+    for (pending, written) in [(0, false), (0, true), (1, false), (1, true), (2, false)] {
         let (mut r, clock) = held(0, &ramp(0, 5_000));
-        r.cmd(PlayerCommand::PauseFor(MS(300)));
-        r.cmd(PlayerCommand::Skip(MS(300)));
-        r.cmd(PlayerCommand::Unpause {
-            at: Some(clock.monotonic() + MS(500)),
+        r.cmd(PlayerCommand::Unpause { at: None });
+        r.cmd(match pending {
+            0 => PlayerCommand::Unpause {
+                at: Some(clock.monotonic() + MS(500)),
+            },
+            1 => PlayerCommand::PauseFor(MS(300)),
+            _ => PlayerCommand::Skip(MS(300)),
         });
         if written {
             until_frames(&mut r, 1);
@@ -328,7 +427,7 @@ fn a_stop_during_a_wait_drops_it_before_and_after_it_became_silence() {
         assert_eq!(
             r.out.samples()[k..],
             pcm::s16le(&ramp(0, 5_000))[..],
-            "written: {written}"
+            "pending {pending}, written: {written}"
         );
     }
 }
@@ -360,8 +459,8 @@ fn a_skip_longer_than_the_buffered_audio_holds_until_more_arrives() {
         .stream(start(raw_le(), false), &all[..3_000 * 4], true)
         .unwrap();
     r.until(&PlayerEvent::DecoderReady);
-    r.cmd(PlayerCommand::Skip(MS(136)));
     r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Skip(MS(136)));
     for _ in 0..50 {
         r.engine.step();
     }
@@ -395,8 +494,8 @@ fn a_skip_runs_on_into_the_next_track_and_counts_as_played_there() {
     r.stream(start(raw_le(), false), &b, false);
     r.until(&PlayerEvent::DecodeComplete);
     // 200 ms is 8 820 frames: the whole first track and 3 820 of the second.
-    r.cmd(PlayerCommand::Skip(MS(200)));
     r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Skip(MS(200)));
     let ev = r.until(&PlayerEvent::PlaybackEnded);
     let starts = ev
         .iter()
@@ -416,8 +515,8 @@ fn a_skip_ending_inside_the_first_track_leaves_the_second_whole() {
     r.stream(start(raw_le(), false), &b, false);
     r.until(&PlayerEvent::DecodeComplete);
     // 90 ms is 3 969 frames.
-    r.cmd(PlayerCommand::Skip(MS(90)));
     r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Skip(MS(90)));
     let ev = r.until(&PlayerEvent::PlaybackEnded);
     let starts = ev
         .iter()
@@ -434,8 +533,8 @@ fn a_skip_left_over_when_the_playback_ended_eats_the_start_of_the_next_stream() 
     r.stream(start(raw_le(), false), &ramp(0, 2_000), false);
     r.until(&PlayerEvent::DecodeComplete);
     // Ten times what is left.
-    r.cmd(PlayerCommand::Skip(MS(500)));
     r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Skip(MS(500)));
     r.until(&PlayerEvent::PlaybackEnded);
     assert!(r.out.samples().is_empty());
     r.stream(start(raw_le(), true), &ramp(0, 30_000), false);
@@ -498,8 +597,9 @@ fn the_timeline_never_goes_back_and_ends_on_audio_plus_skipped_for_any_history()
     }
 }
 
-/// Plays the whole fixture through a 48 kHz output holding 480 frames, after `before`.
-fn at_48k(before: Option<PlayerCommand>) -> (Vec<i32>, u32) {
+/// Plays the whole fixture through a 48 kHz output holding 480 frames, `then` sent right after
+/// the start.
+fn at_48k(then: Option<PlayerCommand>) -> (Vec<i32>, u32) {
     let mut out = MemoryOutput::new();
     out.rates = vec![48_000];
     out.with(|r| r.delay = 480);
@@ -518,10 +618,10 @@ fn at_48k(before: Option<PlayerCommand>) -> (Vec<i32>, u32) {
     };
     r.stream(start(raw_le(), false), &ramp(0, 11_025 * 2), false);
     r.until(&PlayerEvent::DecoderReady);
-    if let Some(c) = before {
+    r.cmd(PlayerCommand::Unpause { at: None });
+    if let Some(c) = then {
         r.cmd(c);
     }
-    r.cmd(PlayerCommand::Unpause { at: None });
     r.until(&PlayerEvent::PlaybackEnded);
     (r.out.samples(), elapsed(&r))
 }

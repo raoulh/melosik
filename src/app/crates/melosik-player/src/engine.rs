@@ -428,6 +428,17 @@ impl<O: AudioOutput> Engine<O> {
         if matches!(cmd, PlayerCommand::Stop | PlayerCommand::Pause) && self.stream_playing() {
             self.status.server_stops.fetch_add(1, Relaxed);
         }
+        // As in squeezelite, each timing command replaces whatever wait, pause or skip is still
+        // pending: LMS sends the full correction each time, never a delta.
+        if matches!(
+            cmd,
+            PlayerCommand::Pause
+                | PlayerCommand::Unpause { .. }
+                | PlayerCommand::PauseFor(_)
+                | PlayerCommand::Skip(_)
+        ) {
+            self.drop_pending();
+        }
         match cmd {
             PlayerCommand::Pause if self.state == Out::Playing => self.state = Out::Paused,
             PlayerCommand::Unpause { at } => {
@@ -435,12 +446,12 @@ impl<O: AudioOutput> Engine<O> {
                 self.start_at = at;
             }
             PlayerCommand::PauseFor(d) => {
-                self.pause += d;
+                self.pause = d;
                 if self.state == Out::Paused {
                     self.state = Out::Playing;
                 }
             }
-            PlayerCommand::Skip(d) => self.skip += d,
+            PlayerCommand::Skip(d) => self.skip = d,
             PlayerCommand::Stop => {
                 self.reset();
                 self.out.close();
@@ -472,13 +483,17 @@ impl<O: AudioOutput> Engine<O> {
         self.starved = false;
         self.end_reported = true;
         self.timeline.restart();
+        self.drop_pending();
+        self.status.elapsed_ms.store(0, Relaxed);
+        self.publish();
+    }
+
+    fn drop_pending(&mut self) {
         self.start_at = None;
         self.pause = Duration::ZERO;
         self.skip = Duration::ZERO;
         self.pad = 0;
         self.skip_frames = 0;
-        self.status.elapsed_ms.store(0, Relaxed);
-        self.publish();
     }
 
     // The gain is applied in one place: by the device mixer when it has one, else here. The

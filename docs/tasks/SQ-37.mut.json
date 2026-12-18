@@ -362,6 +362,47 @@
       "expect": [
         "stat_elapsed_runs_on_with_the_clock_only_while_stream_audio_is_written"
       ]
+    },
+    {
+      "id": "failure-keeps-pending",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.end_reported = true;\n        self.drop_pending();\n",
+      "new": "        self.end_reported = true;\n",
+      "why": "A track dropped on an output failure takes its pending silence and skip with it: kept, the next stream starts late or cut.",
+      "expect": [
+        "an_output_failure_during_a_timed_pause_leaves_the_next_stream_whole"
+      ]
+    },
+    {
+      "id": "reopen-keeps-pad",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "Open::Ready => self.pad = 0,",
+      "new": "Open::Ready => {}",
+      "why": "Silence still owed was timed against the output that failed: after a reopen the member plays on and LMS resyncs it.",
+      "expect": [
+        "a_reopen_during_a_timed_pause_drops_the_silence_still_due"
+      ]
+    },
+    {
+      "id": "new-stream-keeps-skip",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                if self.track.is_none() && self.queue.is_empty() {\n                    self.drop_skip();\n                }\n",
+      "new": "",
+      "why": "A skip left from a stream that ended does not eat the start of an unrelated stream; only a gapless next track takes it.",
+      "expect": [
+        "a_skip_sent_once_the_playback_ended_is_dropped_by_the_next_stream",
+        "a_skip_left_over_when_the_playback_ended_is_dropped_before_the_next_stream"
+      ]
+    },
+    {
+      "id": "rate-change-keeps-skip",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "output format change\");\n                self.drop_skip();",
+      "new": "output format change\");",
+      "why": "Frames to skip are counted at the old rate: carried over a reopen at another rate, they cut the new track by a wrong amount.",
+      "expect": [
+        "a_skip_left_over_at_a_rate_change_is_dropped_before_the_new_rate"
+      ]
     }
   ]
 }

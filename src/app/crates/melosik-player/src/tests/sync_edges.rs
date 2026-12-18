@@ -3,10 +3,12 @@ use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
 use melosik_core::{Clock, Gain, LocalSound, PlayerCommand, PlayerEvent};
+use melosik_hal::OutputFormat;
 use melosik_slimproto::{ClientMessage, ServerMessage, Strm, StrmCommand};
 use melosik_testkit::fake::MemoryOutput;
 use melosik_testkit::{FakeClock, pcm};
 
+use super::boundaries::pcm_at;
 use super::sync::{RATE, clocked, elapsed, session_at, session_on, silence, unpause_at};
 use super::{Rig, raw_le, start};
 use crate::{Action, Engine, EngineConfig, EngineStatus, Session};
@@ -530,7 +532,7 @@ fn a_skip_ending_inside_the_first_track_leaves_the_second_whole() {
 }
 
 #[test]
-fn a_skip_left_over_when_the_playback_ended_eats_the_start_of_the_next_stream() {
+fn a_skip_left_over_when_the_playback_ended_is_dropped_before_the_next_stream() {
     let (mut r, _) = clocked(0);
     r.stream(start(raw_le(), false), &ramp(0, 2_000), false);
     r.until(&PlayerEvent::DecodeComplete);
@@ -541,13 +543,86 @@ fn a_skip_left_over_when_the_playback_ended_eats_the_start_of_the_next_stream() 
     assert!(r.out.samples().is_empty());
     r.stream(start(raw_le(), true), &ramp(0, 30_000), false);
     r.until(&PlayerEvent::PlaybackEnded);
-    // 500 ms is 22 050 frames, 2 000 gone with the first track: 20 050 more from the next
-    // stream, which LMS never asked to skip.
+    // 500 ms is 22 050 frames, 2 000 gone with the first track: LMS never asked to skip the
+    // rest from the next stream.
+    assert_eq!(r.out.samples(), pcm::s16le(&ramp(0, 30_000)));
+}
+
+#[test]
+fn a_skip_sent_once_the_playback_ended_is_dropped_by_the_next_stream() {
+    let (mut r, _) = clocked(0);
+    r.stream(start(raw_le(), true), &ramp(0, 2_000), false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    let k = r.out.samples().len();
+    r.cmd(PlayerCommand::Skip(MS(50)));
+    r.stream(start(raw_le(), true), &ramp(0, 5_000), false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples()[k..], pcm::s16le(&ramp(0, 5_000))[..]);
+}
+
+#[test]
+fn a_skip_left_over_at_a_rate_change_is_dropped_before_the_new_rate() {
+    let (mut r, _) = clocked(0);
+    let b = ramp(10_000, 5_000);
+    r.stream(start(raw_le(), false), &ramp(0, 2_000), false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.stream(start(pcm_at(48_000, 2), false), &b, false);
+    r.until(&PlayerEvent::DecoderReady);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Skip(MS(500)));
+    let ev = r.until(&PlayerEvent::PlaybackEnded);
+    assert!(ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
     assert_eq!(
         r.out.samples(),
-        pcm::s16le(&ramp(0, 30_000))[20_050 * 2..],
-        "the remainder is carried over to a stream started later"
+        pcm::s16le(&b),
+        "frames of 44.1 kHz are not 48 kHz ones"
     );
+}
+
+// Engine: output failures
+
+#[test]
+fn a_reopen_during_a_timed_pause_drops_the_silence_still_due() {
+    let (mut r, clock) = clocked(0);
+    r.stream(start(raw_le(), true), &ramp(0, 11_025 * 2), false);
+    r.until(&PlayerEvent::TrackStarted);
+    r.engine.step();
+    let k = r.out.samples().len();
+    r.cmd(PlayerCommand::PauseFor(MS(1_000)));
+    r.engine.step();
+    let m = r.out.samples().len();
+    assert!(m > k);
+    r.out.with(|o| o.failing_writes = 1);
+    r.engine.step();
+    clock.advance(MS(10_000));
+    r.until(&PlayerEvent::PlaybackEnded);
+    let src = pcm::s16le(&ramp(0, 11_025 * 2));
+    let pad = silence(((m - k) / 2) as u64);
+    assert_eq!(r.out.samples(), [&src[..k], &pad, &src[k..]].concat());
+}
+
+#[test]
+fn an_output_failure_during_a_timed_pause_leaves_the_next_stream_whole() {
+    let (mut r, clock) = clocked(0);
+    r.stream(start(raw_le(), true), &ramp(0, 11_025 * 2), false);
+    r.until(&PlayerEvent::TrackStarted);
+    r.cmd(PlayerCommand::PauseFor(MS(1_000)));
+    r.engine.step();
+    r.out.with(|o| {
+        o.failing_writes = 1;
+        o.negotiate = Some(OutputFormat {
+            rate: 48_000,
+            channels: 2,
+        });
+    });
+    r.engine.step();
+    clock.advance(MS(10_000));
+    r.until_match(|e| matches!(e, PlayerEvent::OutputError(m) if m.contains("instead of")));
+    r.out.with(|o| o.negotiate = None);
+    let k = r.out.samples().len();
+    r.stream(start(raw_le(), true), &ramp(0, 5_000), false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples()[k..], pcm::s16le(&ramp(0, 5_000))[..]);
 }
 
 /// Frames of a track counted as played, whatever the delay: its audio plus what a skip dropped.

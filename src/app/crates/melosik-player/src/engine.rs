@@ -377,6 +377,9 @@ impl<O: AudioOutput> Engine<O> {
     pub fn handle(&mut self, cmd: EngineCommand) {
         match cmd {
             EngineCommand::Stream(start, src) => {
+                if self.track.is_none() && self.queue.is_empty() {
+                    self.drop_skip();
+                }
                 self.finish_mix();
                 // A fade or a crossfade shapes the start of the incoming track on its own.
                 if !matches!(start.transition, Transition::None | Transition::FadeOut) {
@@ -491,8 +494,14 @@ impl<O: AudioOutput> Engine<O> {
     fn drop_pending(&mut self) {
         self.start_at = None;
         self.pause = Duration::ZERO;
-        self.skip = Duration::ZERO;
         self.pad = 0;
+        self.drop_skip();
+    }
+
+    // A skip is counted in frames of the stream playing: it does not carry over into an
+    // unrelated stream or another rate.
+    fn drop_skip(&mut self) {
+        self.skip = Duration::ZERO;
         self.skip_frames = 0;
     }
 
@@ -738,6 +747,7 @@ impl<O: AudioOutput> Engine<O> {
             }
             if let Some(old) = self.requested {
                 tracing::info!(from = ?old, to = ?format, "output format change");
+                self.drop_skip();
             }
             self.requested = Some(format);
             // Under the alarm sound the output is reopened for the stream once it stops.
@@ -989,6 +999,7 @@ impl<O: AudioOutput> Engine<O> {
         self.state = Out::Waiting;
         self.played = false;
         self.end_reported = true;
+        self.drop_pending();
         self.emit(PlayerEvent::OutputError(e));
     }
 
@@ -1033,7 +1044,8 @@ impl<O: AudioOutput> Engine<O> {
         }
         if self.fmt.is_none() {
             match self.open_output(want) {
-                Open::Ready => {}
+                // Silence still owed was timed against the output that failed: LMS resyncs.
+                Open::Ready => self.pad = 0,
                 Open::Later => return 0,
                 Open::Device(e) | Open::Refused(e) => {
                     tracing::warn!("audio output reopen: {e}");

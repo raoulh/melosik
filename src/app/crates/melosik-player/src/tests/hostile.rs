@@ -268,19 +268,17 @@ fn largest_packet(ext: &str, bytes: &[u8]) -> usize {
 
 #[test]
 fn the_packet_bound_of_each_new_codec_holds_its_largest_packet() {
-    // An Ogg bound is the distance to the page that ends the next packet, not a size: the
-    // paced tests hold it.
-    for (what, format, bytes) in added().into_iter().filter(|(w, ..)| *w != "vorbis") {
-        let ext = match what {
-            "adts" => "aac",
-            "vorbis" => "ogg",
-            _ => "m4a",
-        };
+    // Ogg and ADTS bounds are the distance to the end of the next packet, not a size: the paced
+    // tests hold them. What remains is in MP4.
+    for (what, format, bytes) in added()
+        .into_iter()
+        .filter(|(w, ..)| *w != "vorbis" && *w != "adts")
+    {
         let (mut p, c) = stream_ring(256 * 1024);
         p.write_all(bytes).unwrap();
         drop(p);
         let d = Decoder::open(format, &Shared::new(c)).unwrap().unwrap();
-        let most = largest_packet(ext, bytes);
+        let most = largest_packet("m4a", bytes);
         assert!(most > 0, "{what}: no packet read");
         assert!(
             d.packet_bound() >= most,

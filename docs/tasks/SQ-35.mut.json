@@ -134,17 +134,36 @@
       "file": "src/app/crates/melosik-player/src/decode.rs",
       "old": "768 * channels + 9",
       "new": "UNKNOWN_PACKET",
-      "why": "AAC waits for 64 KiB like a codec of unknown packet size: a 32 kb/s radio stays silent for about 16 s, long enough to start the local alarm sound by mistake.",
+      "why": "AAC waits for 64 KiB like a codec of unknown packet size wherever its ADTS frames cannot be followed: a 32 kb/s radio stays silent for about 16 s, long enough to start the local alarm sound by mistake.",
       "expect": [
-        "a_low_bitrate_adts_radio_sounds_within_a_second",
         "packet_bounds_cover_the_largest_packet_of_each_codec"
+      ]
+    },
+    {
+      "id": "adts-frames-not-walked",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "StreamFormat::Aac => Some(Walk::Frames(Frames::default())),",
+      "new": "StreamFormat::Aac => None,",
+      "why": "The last frames of an ADTS file wait for the server to close the stream while the output runs dry: the server sees an underrun and fades the volume back in.",
+      "expect": [
+        "the_last_adts_frames_play_before_the_stream_closes"
+      ]
+    },
+    {
+      "id": "adts-short-frame-not-lost",
+      "file": "src/app/crates/melosik-player/src/adts.rs",
+      "old": "|| len < header {",
+      "new": "|| len < HEAD {",
+      "why": "A frame length shorter than its header is trusted: the walk desynchronizes from the frames symphonia reads.",
+      "expect": [
+        "bytes_that_are_not_adts_frames_give_no_bound"
       ]
     },
     {
       "id": "ogg-pages-not-walked",
       "file": "src/app/crates/melosik-player/src/decode.rs",
-      "old": "let pages = matches!(format, StreamFormat::Vorbis).then(Arc::default);",
-      "new": "let pages: Option<Arc<Mutex<Pages>>> = None;",
+      "old": "StreamFormat::Vorbis => Some(Walk::Pages(Pages::default())),",
+      "new": "StreamFormat::Vorbis => None,",
       "why": "Vorbis falls back to the 64 KiB bound: a 64 kb/s Ogg radio stays silent for about 8 s.",
       "expect": [
         "a_low_bitrate_chained_ogg_radio_sounds_once_its_first_audio_page_is_in"

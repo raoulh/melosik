@@ -14,6 +14,7 @@ use symphonia::core::formats::{FormatOptions, FormatReader, Track, TrackType};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
 
+use crate::adts::Frames;
 use crate::ogg::Pages;
 use crate::source::StreamConsumer;
 
@@ -52,21 +53,50 @@ impl Read for Shared {
 
 // symphonia refills its own buffer up to 32 KiB at a time. Bytes it holds are out of the ring
 // the engine paces decoding on, so a low-bitrate stream would sit there for seconds.
-struct Capped(Shared, Option<Arc<Mutex<Pages>>>);
+struct Capped(Shared, Option<Arc<Mutex<Walk>>>);
+
+/// Follows the packets handed to symphonia, where their size in the stream can be read.
+pub(crate) enum Walk {
+    Pages(Pages),
+    Frames(Frames),
+}
+
+impl Walk {
+    fn feed(&mut self, data: &[u8]) {
+        match self {
+            Self::Pages(p) => p.feed(data),
+            Self::Frames(f) => f.feed(data),
+        }
+    }
+
+    fn needed(&self, ahead: [&[u8]; 3]) -> Option<usize> {
+        match self {
+            Self::Pages(p) => p.needed(ahead),
+            Self::Frames(f) => f.needed(ahead),
+        }
+    }
+    fn room(&self) -> Option<usize> {
+        match self {
+            Self::Pages(_) => None,
+            Self::Frames(f) => f.room(),
+        }
+    }
+}
 
 impl Read for Capped {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = buf.len().min(READ_CAP);
+        let room = self.1.as_ref().and_then(|w| lock(w).room());
+        let n = buf.len().min(READ_CAP).min(room.unwrap_or(READ_CAP));
         let n = self.0.read(&mut buf[..n])?;
-        if let Some(pages) = &self.1 {
-            lock(pages).feed(&buf[..n]);
+        if let Some(walk) = &self.1 {
+            lock(walk).feed(&buf[..n]);
         }
         Ok(n)
     }
 }
 
-fn lock(pages: &Mutex<Pages>) -> std::sync::MutexGuard<'_, Pages> {
-    pages.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(walk: &Mutex<Walk>) -> std::sync::MutexGuard<'_, Walk> {
+    walk.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(crate) enum Progress {
@@ -85,8 +115,8 @@ pub(crate) enum Decoder {
         track: u32,
         format: OutputFormat,
         bound: usize,
-        /// Set for an Ogg stream, whose packets are bounded by its pages.
-        pages: Option<Arc<Mutex<Pages>>>,
+        /// Set for Ogg and AAC, whose packets are bounded by their pages or ADTS frames.
+        walk: Option<Arc<Mutex<Walk>>>,
         skipped: u64,
         frames: Option<u64>,
     },
@@ -143,9 +173,15 @@ impl Decoder {
             }
         }
         src.with(StreamConsumer::rewind);
-        let pages = matches!(format, StreamFormat::Vorbis).then(Arc::default);
+        // An AAC stream in MP4 is no ADTS: its walk gets lost and the bound holds.
+        let walk = match format {
+            StreamFormat::Vorbis => Some(Walk::Pages(Pages::default())),
+            StreamFormat::Aac => Some(Walk::Frames(Frames::default())),
+            _ => None,
+        }
+        .map(|w| Arc::new(Mutex::new(w)));
         let mss = MediaSourceStream::new(
-            Box::new(ReadOnlySource::new(Capped(src.clone(), pages.clone()))),
+            Box::new(ReadOnlySource::new(Capped(src.clone(), walk.clone()))),
             MediaSourceStreamOptions::default(),
         );
         // Every container is told by its first bytes: an extension hint changes nothing.
@@ -181,7 +217,7 @@ impl Decoder {
             track: id,
             format,
             bound,
-            pages,
+            walk,
             skipped: 0,
             frames,
         })
@@ -228,12 +264,12 @@ impl Decoder {
             Self::Sym {
                 src,
                 bound,
-                pages: Some(pages),
+                walk: Some(walk),
                 ..
             } => src
                 .with(|s| {
                     s.peek(|ahead| {
-                        lock(pages)
+                        lock(walk)
                             .needed(ahead)
                             .map(|n| n.saturating_sub(ahead[0].len()))
                     })

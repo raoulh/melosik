@@ -1,6 +1,7 @@
 //! Audio engine and SlimProto session of the player. Nothing here touches a socket: the net
 //! crate feeds the session and the stream rings, the binary runs the engine on its own thread.
 
+mod adts;
 mod decode;
 mod engine;
 mod ogg;

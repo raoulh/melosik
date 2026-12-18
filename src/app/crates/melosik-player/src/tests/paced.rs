@@ -1,5 +1,6 @@
 use super::radio::feed;
 use super::*;
+use crate::adts::Frames;
 use crate::ogg::Pages;
 
 const ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
@@ -43,7 +44,7 @@ fn a_low_bitrate_adts_radio_sounds_within_a_second() {
     let stream = ADTS.repeat(8);
     let (first, out, ev) = paced(StreamFormat::Aac, &stream);
     assert_clean("adts", &ev);
-    // One stereo packet bound is 2.6 KB; the probe reads two frames ahead.
+    // The probe reads two frames ahead; then each frame is awaited to its own end.
     let first = first.expect("no sound before the stream ended");
     assert!(first <= 4000, "first sample after {first} bytes");
     let whole = play_whole(StreamFormat::Aac, &stream).0;
@@ -164,4 +165,82 @@ fn bytes_that_are_not_ogg_pages_give_no_bound() {
     let mut fed = Pages::default();
     fed.feed(&junk);
     assert_eq!(fed.needed([&page(false, &[10]), &[], &[]]), None);
+}
+
+#[test]
+fn the_last_adts_frames_play_before_the_stream_closes() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let (mut p, c) = stream_ring(256 * 1024);
+    let head = StreamStart {
+        threshold: 16,
+        ..start(StreamFormat::Aac, true)
+    };
+    r.engine.handle(EngineCommand::Stream(head, c));
+    let mut ev = Vec::new();
+    // The server may hold a file's stream open a while after its last byte. Sent at once, as
+    // a file is: a paced feed starves the output, which then waits for more than this file.
+    for chunk in [ADTS].into_iter().chain([&[][..]; 4]) {
+        feed(&mut r, &mut p, chunk, &mut ev);
+    }
+    assert_clean("adts", &ev);
+    assert_eq!(r.out.samples(), play_whole(StreamFormat::Aac, ADTS).0);
+    drop(p);
+}
+
+fn adts(len: usize, crc: bool) -> Vec<u8> {
+    let mut f = vec![
+        0xFF,
+        if crc { 0xF0 } else { 0xF1 },
+        0x50,
+        0x80 | (len >> 11) as u8,
+        (len >> 3) as u8,
+        ((len & 7) << 5) as u8 | 0x1F,
+        0xFC,
+    ];
+    f.resize(len, 0);
+    f
+}
+
+#[test]
+fn an_adts_frame_is_awaited_to_its_own_end() {
+    let (a, b) = (adts(300, false), adts(200, true));
+    let stream = [&a[..], &b].concat();
+    assert_eq!(Frames::default().needed([&stream, &[], &[]]), Some(300));
+    for cut in [1, 5, 6, 7, 299] {
+        let (x, y) = stream.split_at(cut);
+        assert_eq!(
+            Frames::default().needed([&[], x, y]),
+            Some(300),
+            "cut at {cut}"
+        );
+    }
+    assert_eq!(Frames::default().needed([&a[..5], &[], &[]]), Some(6));
+    assert_eq!(Frames::default().needed([&a[..299], &[], &[]]), Some(300));
+    let mut fed = Frames::default();
+    fed.feed(&stream[..10]);
+    assert_eq!(fed.needed([&stream[10..], &[], &[]]), Some(290));
+    assert_eq!(fed.room(), Some(290));
+    fed.feed(&stream[10..300]);
+    assert_eq!(fed.room(), Some(6));
+    assert_eq!(fed.needed([&b, &[], &[]]), Some(200));
+    fed.feed(&b[..2]);
+    assert_eq!(fed.room(), Some(4));
+}
+
+#[test]
+fn bytes_that_are_not_adts_frames_give_no_bound() {
+    let mp4 = b"\0\0\0\x20ftypM4A \0\0\0\0";
+    assert_eq!(Frames::default().needed([mp4, &[], &[]]), None);
+    let mut fed = Frames::default();
+    fed.feed(mp4);
+    assert_eq!(fed.needed([&adts(300, false), &[], &[]]), None);
+    assert_eq!(fed.room(), None);
+    // A frame shorter than its own header.
+    for (len, crc) in [(6, false), (8, true)] {
+        let short = adts(len.max(7), crc);
+        let mut head = short[..7].to_vec();
+        head[4] = (len >> 3) as u8;
+        head[5] = ((len & 7) << 5) as u8 | 0x1F;
+        assert_eq!(Frames::default().needed([&head, &[], &[]]), None, "{len}");
+    }
 }

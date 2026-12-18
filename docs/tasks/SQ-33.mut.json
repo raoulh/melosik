@@ -326,6 +326,66 @@
       "expect": [
         "an_output_offering_a_new_format_at_each_open_is_tried_a_bounded_number_of_times"
       ]
+    },
+    {
+      "id": "boundary-ignores-the-held-frames",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "at: self.queue.len() + held,",
+      "new": "at: self.queue.len(),",
+      "why": "The next track starts after the frames the filter of the previous one still holds.",
+      "expect": [
+        "two_tracks_at_the_same_rates_are_converted_as_one_whatever_the_block_sizes"
+      ]
+    },
+    {
+      "id": "fade-in-keeps-the-held-stage",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if !matches!(start.transition, Transition::None | Transition::FadeOut) {",
+      "new": "if false {",
+      "why": "A track fading in does not go on through the filter of the previous one: its fade would shape that track's last frames.",
+      "expect": [
+        "a_fade_in_at_the_same_rates_leaves_the_end_of_the_track_before_whole"
+      ]
+    },
+    {
+      "id": "held-frames-never-released",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.release_when_low();",
+      "new": "",
+      "why": "A last converted track plays the frames its filter holds, whether or not a next track comes.",
+      "expect": [
+        "a_last_converted_track_plays_the_frames_its_filter_holds"
+      ]
+    },
+    {
+      "id": "fade-out-keeps-the-held-stage",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if fade_out == 0 && t.faded >= t.fade_in && self.mix.is_none() {",
+      "new": "if true && t.faded >= t.fade_in && self.mix.is_none() {",
+      "why": "A track fading out flushes its filter before the fade: the held frames end faded too.",
+      "expect": [
+        "a_converted_track_fading_out_fades_the_frames_its_filter_holds_too"
+      ]
+    },
+    {
+      "id": "end-guard-either-holds",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if fade_out == 0 && t.faded >= t.fade_in && self.mix.is_none() {",
+      "new": "if fade_out == 0 || t.faded >= t.fade_in && self.mix.is_none() {",
+      "why": "The filter is held at the end of a track only while nothing more shapes that end.",
+      "expect": [
+        "a_converted_track_fading_out_fades_the_frames_its_filter_holds_too"
+      ]
+    },
+    {
+      "id": "converted-length-truncated",
+      "file": "src/app/crates/melosik-player/src/resample.rs",
+      "old": "* to + from / 2) / from",
+      "new": "* to + from % 2) / from",
+      "why": "A converted track lasts its input length times the ratio, rounded to the nearest frame.",
+      "expect": [
+        "the_output_length_is_rounded_to_the_nearest_frame"
+      ]
     }
   ]
 }

@@ -262,6 +262,15 @@ mod tests {
     }
 
     #[test]
+    fn the_output_length_is_rounded_to_the_nearest_frame() {
+        // 1001 frames at 44.1 kHz are 1089.52 at 48 kHz, 1002 are 1090.61, 999 are 1087.35.
+        for (frames, want) in [(1001, 1090), (1002, 1091), (999, 1087)] {
+            let out = convert(44_100, 48_000, 2, &vec![7; 2 * frames], 37);
+            assert_eq!(out.len(), 2 * want, "{frames} frames");
+        }
+    }
+
+    #[test]
     fn a_click_comes_out_at_its_own_time() {
         let mut input = vec![0; 44_100];
         input[10_000] = AMP;

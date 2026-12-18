@@ -171,3 +171,79 @@ fn a_boundary_at_the_same_rates_does_not_dip() {
     let seam = worst(&left(&got), frames, frames - 2_000..frames + 2_000);
     assert!(seam < 0.001, "{seam}");
 }
+
+/// The largest gap between `got` and `want` over the samples both hold.
+fn off(got: &[i32], want: &[i32]) -> Option<u32> {
+    got.iter().zip(want).map(|(g, w)| g.abs_diff(*w)).max()
+}
+
+#[test]
+fn a_fade_in_at_the_same_rates_leaves_the_end_of_the_track_before_whole() {
+    let a = cosine(44_100, 0, 30_025, 0.0);
+    let b = cosine(44_100, 30_025, 20_000, 0.0);
+    let (cfg, out) = cfg_at(&[48_000], 1024);
+    let mut r = rig(cfg, out);
+    r.stream(start(pcm_at(44_100, 2), false), &a, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    let fade_in = StreamStart {
+        transition: Transition::FadeIn,
+        transition_secs: 1,
+        ..start(pcm_at(44_100, 2), false)
+    };
+    r.stream(fade_in, &b, false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    let at = started_at(&mut r, 2);
+    r.until(&PlayerEvent::PlaybackEnded);
+    let want = converted(44_100, 48_000, 1024, &a);
+    assert_eq!(at[1], want.len());
+    assert!(off(&r.out.samples()[..want.len()], &want) <= Some(1));
+}
+
+/// The track and the frames its filter holds once all of it is in.
+fn held_track(chunk: usize) -> (Vec<u8>, usize) {
+    let a = cosine(44_100, 0, 30_025, 0.0);
+    let mut s = Resampler::new(44_100, 48_000, 2, chunk).unwrap();
+    s.push(&pcm::s16le(&a), &mut Vec::new()).unwrap();
+    let held = s.pending();
+    assert!(held > 100, "{held}");
+    (a, held)
+}
+
+#[test]
+fn a_last_converted_track_plays_the_frames_its_filter_holds() {
+    for chunk in [1024, 333] {
+        let (a, _) = held_track(chunk);
+        let (cfg, out) = cfg_at(&[48_000], chunk);
+        let mut r = rig(cfg, out);
+        r.stream(start(pcm_at(44_100, 2), true), &a, false);
+        let ev = r.until(&PlayerEvent::PlaybackEnded);
+        assert!(!ev.contains(&PlayerEvent::StreamStarved), "{ev:?}");
+        let want = converted(44_100, 48_000, chunk, &a);
+        // 30_025 frames at 44.1 kHz are 32_680.3 at 48 kHz.
+        assert_eq!(want.len(), 2 * 32_680);
+        let got = r.out.samples();
+        assert_eq!(got.len(), want.len(), "chunk {chunk}");
+        assert!(off(&got, &want) <= Some(1), "chunk {chunk}");
+    }
+}
+
+#[test]
+fn a_converted_track_fading_out_fades_the_frames_its_filter_holds_too() {
+    let (a, held) = held_track(1024);
+    let (cfg, out) = cfg_at(&[48_000], 1024);
+    let mut r = rig(cfg, out);
+    let fade_out = StreamStart {
+        transition: Transition::FadeOut,
+        transition_secs: 1,
+        ..start(pcm_at(44_100, 2), true)
+    };
+    r.stream(fade_out, &a, false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    let got = r.out.samples();
+    assert_eq!(got.len(), 2 * 32_680);
+    // The fade spans the whole track: the frames its filter held end it at a few per cent.
+    let end = left(&got[got.len() - 2 * held..]);
+    let loudest = end.iter().fold(0.0, |m: f64, x| m.max(x.abs()));
+    assert!(loudest < 0.05, "{loudest}");
+}

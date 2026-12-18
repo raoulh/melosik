@@ -34,6 +34,7 @@ mod resampling_seams;
 mod session;
 mod sync;
 mod sync_edges;
+mod sync_elapsed;
 mod third;
 mod transitions;
 mod transitions_edges;

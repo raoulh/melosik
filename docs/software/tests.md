@@ -73,7 +73,7 @@ step as its "LMS bench" row.
   a "Bench signals" album with one 6 s 440 Hz tone cut in two tracks for the gapless test,
   a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, and the tone for one second
   at 44.1 kHz then one second at 48 kHz for the rate conversion test), adds the AAC (MP4 and
-  ADTS), ALAC and Vorbis decoder fixtures under `codecs/` (13 tracks in all), starts `lmscommunity/lyrionmusicserver` pinned by digest
+  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/` (14 tracks in all), starts `lmscommunity/lyrionmusicserver` pinned by digest
   on an `--internal` network (no way out), waits until the library is scanned, then starts the
   control loop. Names and the `melosik.bench.run` label carry the worktree name and a hash of
   the checkout's `scratch/`, so two clones never share a bench. `down` stops the loop (TERM,

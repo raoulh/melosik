@@ -1234,65 +1234,92 @@ async fn aac_alac_and_vorbis_files_play_as_sent() {
     // LMS stops the player first, and the file output is created again when it reopens: the
     // file is removed so that a poll never reads the previous track.
     for (n, (path, container, codec, frames)) in CODECS.into_iter().enumerate() {
-        let _ = std::fs::remove_file(player.out());
-        request(&c, &["playlist", "play", path]).await;
-        let deadline = Instant::now() + CAPTURE_TIMEOUT;
-        let cap = loop {
-            let cap = own_capture(&player);
-            if cap.frames() >= frames && decoded(&player.log()).len() > n {
-                break cap;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{path}: {} frames captured, {} expected",
-                cap.frames(),
-                frames
-            );
-            tokio::time::sleep(POLL).await;
-        };
-        assert_eq!(
-            decoded(&player.log())[n],
-            (container.to_owned(), codec.to_owned()),
-            "{path}: not sent as is"
-        );
-        // The file output writes decoded frames only.
-        assert_eq!(cap.frames(), frames, "{path}: frames decoded");
-        let mono = cap.mono();
-        let onset = pcm::onset(&mono, SINE_PEAK / 2).unwrap();
-        let priming = if codec == "aac" { AAC_PRIMING } else { 0 };
-        assert!(
-            (priming..priming + 64).contains(&onset),
-            "{path}: the sine starts at {onset}, after {priming} priming frames"
-        );
-        let last = mono
-            .iter()
-            .rposition(|s| s.saturating_abs() >= SINE_PEAK / 2)
-            .unwrap();
-        assert!(
-            frames - last <= 600,
-            "{path}: the sine ends at {last} of {frames} frames"
-        );
+        play_sine(&c, &player, n, (path, container, codec), frames, RATE).await;
+    }
+}
 
-        // Away from the onset, the priming and the end.
-        let (from, to) = (2048, frames - 2048);
-        let secs = (to - from) as f64 / f64::from(RATE);
-        for (channel, freq) in [(0, 440.0), (1, 660.0)] {
-            let got = cycles(&cap, channel, from, to) as f64;
-            assert!(
-                (got - freq * secs).abs() <= 2.0,
-                "{path}, channel {channel}: {got} cycles in {secs:.3} s, want {freq} Hz"
-            );
+/// Opus decodes at 48 kHz (RFC 7845, section 5.1), which this output takes as is. The
+/// encoder delay is trimmed: the file holds 12000 frames after its pre-skip.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn opus_files_play_as_sent_at_48_khz() {
+    let bench = bench();
+    let player = Player::start_with(&bench, 17, "rates = [48000]");
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    full_volume(&c).await;
+    let sent = ("/music/codecs/sine.opus", "ogg", "opus");
+    play_sine(&c, &player, 0, sent, 12_000, 48_000).await;
+}
+
+/// Plays `path`, the `n`-th stream the player opens, and checks that it was sent as is and
+/// decoded to the fixture's sine: its length, onset, end, frequencies and level.
+async fn play_sine(
+    c: &Client<HyperTransport>,
+    player: &Player,
+    n: usize,
+    (path, container, codec): (&str, &str, &str),
+    frames: usize,
+    rate: u32,
+) {
+    let _ = std::fs::remove_file(player.out());
+    request(c, &["playlist", "play", path]).await;
+    let deadline = Instant::now() + CAPTURE_TIMEOUT;
+    let cap = loop {
+        let cap = own_capture_at(player, rate);
+        if cap.frames() >= frames && decoded(&player.log()).len() > n {
+            break cap;
         }
-        let window = Capture {
-            rate: RATE,
-            channels: 2,
-            samples: cap.samples[from * 2..to * 2].to_vec(),
-        };
-        let rms = pcm::rms(&window, 0, to - from).unwrap();
-        let want = f64::from(SINE_PEAK) / 2_147_483_648.0 / 2f64.sqrt();
         assert!(
-            (rms - want).abs() <= want * 0.05,
-            "{path}: level {rms:.4}, want {want:.4}"
+            Instant::now() < deadline,
+            "{path}: {} frames captured, {} expected",
+            cap.frames(),
+            frames
+        );
+        tokio::time::sleep(POLL).await;
+    };
+    assert_eq!(
+        decoded(&player.log())[n],
+        (container.to_owned(), codec.to_owned()),
+        "{path}: not sent as is"
+    );
+    // The file output writes decoded frames only.
+    assert_eq!(cap.frames(), frames, "{path}: frames decoded");
+    let mono = cap.mono();
+    let onset = pcm::onset(&mono, SINE_PEAK / 2).unwrap();
+    let priming = if codec == "aac" { AAC_PRIMING } else { 0 };
+    assert!(
+        (priming..priming + 64).contains(&onset),
+        "{path}: the sine starts at {onset}, after {priming} priming frames"
+    );
+    let last = mono
+        .iter()
+        .rposition(|s| s.saturating_abs() >= SINE_PEAK / 2)
+        .unwrap();
+    assert!(
+        frames - last <= 600,
+        "{path}: the sine ends at {last} of {frames} frames"
+    );
+
+    // Away from the onset, the priming and the end.
+    let (from, to) = (2048, frames - 2048);
+    let secs = (to - from) as f64 / f64::from(rate);
+    for (channel, freq) in [(0, 440.0), (1, 660.0)] {
+        let got = cycles(&cap, channel, from, to) as f64;
+        assert!(
+            (got - freq * secs).abs() <= 2.0,
+            "{path}, channel {channel}: {got} cycles in {secs:.3} s, want {freq} Hz"
         );
     }
+    let window = Capture {
+        rate,
+        channels: 2,
+        samples: cap.samples[from * 2..to * 2].to_vec(),
+    };
+    let rms = pcm::rms(&window, 0, to - from).unwrap();
+    let want = f64::from(SINE_PEAK) / 2_147_483_648.0 / 2f64.sqrt();
+    assert!(
+        (rms - want).abs() <= want * 0.05,
+        "{path}: level {rms:.4}, want {want:.4}"
+    );
 }

@@ -244,11 +244,20 @@ period at `strm 's'`, `decode.c` line 103 and `output.c` `_checkfade` apply them
 - Crossfade (`'1'`): when the incoming track starts decoding, its first frames are mixed in
   place into the end of the outgoing track still queued: `out × (1 − k) + in × k`, each side
   with its own replay gain, then clipped. The overlap is the period or what is queued of the
-  outgoing track, the shorter. The output does not play past the mixed part until it is
-  complete: a wait there is reported as starvation, as any empty queue. An incoming track
-  that ends or is replaced before the end of the overlap leaves the outgoing one to fade out
-  alone. Two formats (rate, channels or sample size) are never crossfaded: the INFO log says
+  outgoing track, the shorter. While the output plays, the mix leaves it a lead of queued
+  audio, the larger of the restart level (`restart_ms`) and a tenth of the output buffer: the
+  overlap shrinks by that much, and a track with less queued than the lead gets a plain
+  boundary, logged at INFO ("no queued audio left to crossfade over"). Paused or not yet
+  started, nothing is consumed and the whole queue is open to the mix. A shortened overlap
+  is logged at DEBUG with the period asked and the frames kept. The output does not play
+  past the mixed part until it is complete: a wait there is reported as starvation, as any
+  empty queue, and the published output fill counts only the part that can play. An
+  incoming track that ends, fails to decode or is replaced before the end of the overlap
+  leaves the outgoing one to fade out alone. Two formats (rate, channels or sample size) are never crossfaded: the INFO log says
   so and the tracks follow as without a transition.
+- Eight track starts can be queued unplayed, as without transitions; the second boundary a
+  crossfade adds to a track does not count, so each crossfaded track keeps its
+  `TrackStarted` and its replay gain.
 - No buffer is allocated for a transition: fades and the mix work on the decoded block and
   on the queue, and the envelopes are computed per frame.
 
@@ -260,12 +269,21 @@ Deviations from squeezelite 1.9.9:
   fades each track.
 - `'4'` fades each track in at its start; squeezelite fades in only when its buffer is empty,
   and fades down then up otherwise.
-- The crossfade is not limited to 90 % of a buffer, and the mix saturates where squeezelite
-  wraps.
+- squeezelite caps the overlap at 90 % of its output buffer; Melosik leaves the output the
+  lead above instead. Both are bound by the buffer at high rates: the default 3445 KiB holds
+  about 10 s of 16-bit 44.1 kHz stereo but about 2.3 s at 24/192, so a crossfade begun while
+  playing overlaps about 1.3 s there.
+- A mix that stalls because the incoming stream is late keeps the output waiting at the end
+  of the mixed part, reported as starvation, until the stream catches up or ends;
+  squeezelite aborts the crossfade when too few samples are buffered and plays on.
+- A fade in longer than its track never reaches unity: the track ends on the way up.
+- The mix saturates where squeezelite wraps.
 - Bench (`bin/test <wt> lms_bench`, two tracks of a 440 Hz tone, one-second period): the
   crossfade stays within 1 % of the tone level (reference: 5 %, its chunk steps) and keeps
-  the length of the reference; fade in and fade out follow the linear ramp within 1 %
-  (reference: 5 %).
+  the length of the reference; fade in and fade out are measured at 10, 50 and 90 % of the
+  period and stay within 1 dB of the linear ramp (reference: 2 dB, its chunk steps lift the
+  tail of its fade-out by about 1.6 dB). The reference's first track keeps its level in the
+  fade-out test, as stated above.
 
 ### Endless streams
 

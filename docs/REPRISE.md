@@ -39,6 +39,8 @@ State as of 2026-12-18.
   AAC (MP4 and ADTS), ALAC and Ogg Vorbis are merged (SQ-35): played natively, an ADTS radio
   skips a corrupt frame, an Ogg radio follows its title changes:
   [software/audio.md](software/audio.md).
+  Fades and crossfades asked by LMS are merged (SQ-32), measured against the reference
+  squeezelite: [software/audio.md](software/audio.md#transitions).
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
@@ -63,16 +65,19 @@ State as of 2026-12-18.
 - SQ-35: AAC, ALAC and Ogg Vorbis merged; on-board protocol in `scratch/SQ-35/notes.md`
   (A1 to A11 and N3, B1 to B7, cases 8 to 18), once the board image (SQ-4) and the amp (SQ-5)
   exist.
+- SQ-32: fades and crossfade merged; on-board protocol in `scratch/SQ-32/notes.md`
+  (26 cases), once the board image (SQ-4) and the amp (SQ-5) exist.
 
 ## In progress
-- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37. SQ-30, SQ-31, SQ-34 and SQ-35
-  are merged: the bench captures the reference squeezelite at a forced rate, finds the PCM
-  offset between two captures, and serves a fake radio (LMS probes the URL, then Melosik
+- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-37. SQ-30, SQ-31, SQ-32, SQ-34 and
+  SQ-35 are merged: the bench captures the reference squeezelite at a forced rate, finds the
+  PCM offset between two captures, and serves a fake radio (LMS probes the URL, then Melosik
   streams it itself); tracks play without a gap and with their replay gain; radios send their
-  titles; AAC, ALAC and Vorbis play natively. SQ-32 is next; the order is on the board.
+  titles; AAC, ALAC and Vorbis play natively; LMS fades and crossfades are played. SQ-33 is
+  next; the order is on the board.
 
 ## Next launchable tasks
-- Code: SQ-32, SQ-7, SQ-4 and SQ-23.
+- Code: SQ-33, SQ-7, SQ-4 and SQ-23.
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

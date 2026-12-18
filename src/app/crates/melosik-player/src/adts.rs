@@ -6,7 +6,7 @@ const TAG: usize = 10;
 /// Follows the ADTS frames handed to symphonia, so that the next packet is awaited up to the
 /// end of its own frame: a worst-case bound held back the last frames of a file until the
 /// server closed the stream, while the output ran dry.
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Frames {
     head: [u8; TAG],
     len: usize,
@@ -34,7 +34,7 @@ impl Frames {
         if self.lost {
             return None;
         }
-        let mut f = self.clone();
+        let mut f = *self;
         let mut at = 0;
         for part in ahead {
             if let Some(n) = f.take(part) {

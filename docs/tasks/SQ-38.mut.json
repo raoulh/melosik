@@ -10,7 +10,7 @@
       "why": "Elapsed runs on with the clock only up to the end of the track audio already in the output: a stall must not report audio never heard.",
       "expect": [
         "stat_elapsed_runs_on_with_the_clock_up_to_the_end_of_the_audio_in_the_output",
-        "stat_elapsed_stands_still_between_writes_on_an_output_that_cannot_tell_its_delay",
+        "stat_elapsed_stands_still_between_writes_on_an_output_with_no_delay",
         "elapsed_runs_on_from_the_update_it_is_read_with",
         "stat_elapsed_runs_on_through_the_audio_still_heard_and_never_goes_back"
       ]

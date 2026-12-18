@@ -824,7 +824,7 @@ fn stat_elapsed_runs_on_with_the_clock_up_to_the_end_of_the_audio_in_the_output(
 }
 
 #[test]
-fn stat_elapsed_stands_still_between_writes_on_an_output_that_cannot_tell_its_delay() {
+fn stat_elapsed_stands_still_between_writes_on_an_output_with_no_delay() {
     let (_r, clock, mut s) = heard(0);
     let t = clock.monotonic();
     assert_eq!(stat_elapsed(&mut s, t + MS(7)), stat_elapsed(&mut s, t));

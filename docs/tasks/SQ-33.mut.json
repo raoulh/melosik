@@ -104,6 +104,76 @@
       "expect": [
         "the_engine_takes_the_audio_settings"
       ]
+    },
+    {
+      "id": "overshoot-kept",
+      "file": "src/app/crates/melosik-player/src/resample.rs",
+      "old": "out.truncate(out.len().saturating_sub(over));",
+      "new": "let _ = over; out.truncate(out.len());",
+      "why": "The filter flush can give more frames than input times ratio; the surplus is cut so the track keeps its length.",
+      "expect": [
+        "the_output_holds_the_input_frames_times_the_ratio_at_any_chunk_and_write_size"
+      ]
+    },
+    {
+      "id": "idle-clock-restarts-at-each-check",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let since = *self.idle_since.get_or_insert(now);",
+      "new": "let since = now;",
+      "why": "The idle time runs from the first idle moment, not from the last look at it.",
+      "expect": [
+        "the_output_stays_open_a_millisecond_short_of_the_idle_time_and_closes_on_it"
+      ]
+    },
+    {
+      "id": "local-sound-counts-as-idle",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.fmt.is_some() && self.local.is_none() &&",
+      "new": "self.fmt.is_some() &&",
+      "why": "The alarm's local sound ringing on an output that is not Playing must not be closed under it.",
+      "expect": [
+        "a_closed_output_reopens_for_the_alarm_sound_and_stays_open_while_it_rings"
+      ]
+    },
+    {
+      "id": "local-sound-end-keeps-its-format",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.fmt.is_some() && self.fmt != self.requested {",
+      "new": "if false {",
+      "why": "When the alarm sound stops, its format is dropped so the next track reopens at its own rate.",
+      "expect": [
+        "a_closed_output_reopens_for_the_alarm_sound_and_stays_open_while_it_rings"
+      ]
+    },
+    {
+      "id": "only-one-resample-flag",
+      "file": "src/app/crates/melosik-config/src/cli.rs",
+      "old": "\"-u\" | \"-R\" => s.resample = Some(Resample::Auto),",
+      "new": "\"-u\" => s.resample = Some(Resample::Auto),",
+      "why": "-R is squeezelite's other spelling of -u and must turn conversion on too.",
+      "expect": [
+        "both_resampling_flags_in_any_order_and_repeated_give_auto"
+      ]
+    },
+    {
+      "id": "file-resample-overwritten",
+      "file": "src/app/crates/melosik-config/src/lib.rs",
+      "old": "set(&mut c.audio.resample, &o.resample);",
+      "new": "c.audio.resample = o.resample.unwrap_or_default();",
+      "why": "An option left out must not undo what the config file says.",
+      "expect": [
+        "the_file_settings_hold_until_an_option_overrides_them"
+      ]
+    },
+    {
+      "id": "idle-seconds-narrowed",
+      "file": "src/app/crates/melosik-config/src/cli.rs",
+      "old": "\"-C\" => s.close_idle_s = Some(number(opt, &v)?),",
+      "new": "\"-C\" => s.close_idle_s = Some(number::<u16>(opt, &v)?.into()),",
+      "why": "-C takes every u32 number of seconds, not a narrower range.",
+      "expect": [
+        "the_largest_idle_time_a_number_holds_is_kept"
+      ]
     }
   ]
 }

@@ -169,6 +169,7 @@ impl Session {
     /// the target is compared as a signed distance: one behind is late, never 49 days ahead.
     fn start_time(&self, target: u32, now: Instant) -> Option<Instant> {
         let ahead = target.wrapping_sub(self.jiffies(now)).cast_signed();
+        tracing::info!(ahead_ms = ahead, "timed unpause");
         (ahead > 0 && ahead <= START_AHEAD_MS)
             .then(|| now + Duration::from_millis(u64::from(ahead.unsigned_abs())))
     }

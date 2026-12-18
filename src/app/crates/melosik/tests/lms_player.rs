@@ -1179,7 +1179,8 @@ const AAC_PRIMING: usize = 1024;
 const SINE_PEAK: i32 = 1 << 30;
 
 /// `(container, codec)` of every stream the player opened, from its log.
-fn decoded(log: &str) -> Vec<(String, String)> {
+/// The log without its colour escapes.
+fn plain(log: &str) -> String {
     let mut plain = String::with_capacity(log.len());
     let mut chars = log.chars();
     while let Some(c) = chars.next() {
@@ -1189,13 +1190,18 @@ fn decoded(log: &str) -> Vec<(String, String)> {
             plain.push(c);
         }
     }
-    let field = |line: &str, name: &str| {
-        line.split_whitespace()
-            .find_map(|w| w.strip_prefix(name))
-            .map(|v| v.trim_matches('"').to_owned())
-            .unwrap_or_default()
-    };
     plain
+}
+
+fn field(line: &str, name: &str) -> String {
+    line.split_whitespace()
+        .find_map(|w| w.strip_prefix(name))
+        .map(|v| v.trim_matches('"').to_owned())
+        .unwrap_or_default()
+}
+
+fn decoded(log: &str) -> Vec<(String, String)> {
+    plain(log)
         .lines()
         .filter(|l| l.contains(" decoding"))
         .map(|l| (field(l, "container="), field(l, "codec=")))
@@ -1324,6 +1330,41 @@ async fn play_sine(
     );
 }
 
+/// How far ahead of the player's clock each timed unpause wanted its first frame heard.
+fn timed_unpauses(log: &str) -> Vec<i64> {
+    plain(log)
+        .lines()
+        .filter(|l| l.contains("timed unpause"))
+        .filter_map(|l| field(l, "ahead_ms=").parse().ok())
+        .collect()
+}
+
+/// Ungroups a player even when the test fails, so that a later test does not start grouped.
+struct Unsync {
+    host: String,
+    port: u16,
+    mac: Mac,
+}
+
+impl Drop for Unsync {
+    fn drop(&mut self) {
+        let (host, port, mac) = (self.host.clone(), self.port, self.mac);
+        // Drop cannot await, and no runtime may block inside the test's own: ungroup from
+        // another thread.
+        let ungroup = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let c = Client::new(HyperTransport::new(&host, port, RPC_TIMEOUT), mac);
+            rt.block_on(c.player_request(vec!["sync".into(), "-".into()]))
+        });
+        if let Ok(Err(e)) = ungroup.join() {
+            eprintln!("sync -: {e}");
+        }
+    }
+}
+
 /// The members LMS lists in the sync group of `c`'s player, empty when it is in none.
 async fn sync_members(c: &Client<HyperTransport>) -> String {
     let r = c
@@ -1351,6 +1392,11 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
     full_volume(&c_own).await;
     full_volume(&c_ref).await;
     request(&c_own, &["sync", &reference.mac().to_string()]).await;
+    let _unsync = Unsync {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+        mac: own.mac,
+    };
     let members = sync_members(&c_own).await;
     assert!(
         members.contains(&reference.mac().to_string()),
@@ -1363,6 +1409,11 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
     until(&c_ref, "reference playback", EVENT_TIMEOUT, playing).await;
     captured("melosik", 3, || clicks_in(Some(own_capture(&own)))).await;
     captured("reference", 3, || clicks_in(reference.read_capture().ok())).await;
+    let ahead = timed_unpauses(&own.log());
+    assert!(
+        ahead.iter().any(|&ms| ms > 0),
+        "no timed unpause ahead of the player's clock: {ahead:?}"
+    );
 
     request(&c_ref, &["pause", "1"]).await;
     until(&c_own, "melosik pause", EVENT_TIMEOUT, |np| {
@@ -1382,5 +1433,4 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
         clicks_in(reference.read_capture().ok())
     })
     .await;
-    request(&c_own, &["sync", "-"]).await;
 }

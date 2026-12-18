@@ -159,6 +159,20 @@ struct Boundary {
     starts: bool,
 }
 
+/// Flushes the filter of the track that ended behind what is queued.
+fn release(
+    tail: &mut Option<Resampler>,
+    scratch: &mut Vec<i32>,
+    queue: &mut VecDeque<i32>,
+    mix_of: &mut Option<Mix>,
+) {
+    let Some(mut s) = tail.take() else { return };
+    if let Err(e) = s.finish(scratch) {
+        tracing::warn!("rate conversion of the track end: {e}");
+    }
+    feed(queue, mix_of, scratch);
+}
+
 /// A crossfade being mixed into the end of the queue as the incoming track decodes.
 struct Mix {
     /// Queue position of the first sample not mixed yet: the output may already have played
@@ -266,6 +280,9 @@ pub struct Engine<O: AudioOutput> {
     scratch: Vec<i32>,
     /// Output of the rate conversion, swapped with `scratch`: both keep their allocation.
     converted: Vec<i32>,
+    /// Rate conversion of the track that ended, its last frames still in the filter: the next
+    /// track at the same rates goes on through it, without a seam at the boundary.
+    tail: Option<Resampler>,
     chunk: Vec<i32>,
     local: Option<Local>,
 }
@@ -311,6 +328,7 @@ impl<O: AudioOutput> Engine<O> {
             frames: 0,
             scratch: Vec::new(),
             converted: Vec::new(),
+            tail: None,
             chunk: Vec::new(),
             local: None,
         }
@@ -345,6 +363,15 @@ impl<O: AudioOutput> Engine<O> {
         match cmd {
             EngineCommand::Stream(start, src) => {
                 self.finish_mix();
+                // A fade or a crossfade shapes the start of the incoming track on its own.
+                if !matches!(start.transition, Transition::None | Transition::FadeOut) {
+                    release(
+                        &mut self.tail,
+                        &mut self.scratch,
+                        &mut self.queue,
+                        &mut self.mix,
+                    );
+                }
                 if self.starts() >= MAX_BOUNDARIES {
                     tracing::warn!(
                         "{MAX_BOUNDARIES} streams queued unplayed, the oldest is merged into the \
@@ -355,8 +382,9 @@ impl<O: AudioOutput> Engine<O> {
                 while self.starts() >= MAX_BOUNDARIES {
                     self.boundaries.pop_front();
                 }
+                let held = self.tail.as_ref().map_or(0, |s| s.pending() * s.channels());
                 self.boundaries.push_back(Boundary {
-                    at: self.queue.len(),
+                    at: self.queue.len() + held,
                     replay: replay_gain(start.replay_gain),
                     starts: true,
                 });
@@ -408,6 +436,7 @@ impl<O: AudioOutput> Engine<O> {
     // describe the stream LMS just dropped.
     fn reset(&mut self) {
         self.track = None;
+        self.tail = None;
         self.queue = VecDeque::new();
         self.boundaries.clear();
         self.mix = None;
@@ -453,6 +482,7 @@ impl<O: AudioOutput> Engine<O> {
         self.status.beats.fetch_add(1, Relaxed);
         self.flush_held();
         let decoded = self.decode_some();
+        self.release_when_low();
         let wrote = if self.local.is_some() {
             self.play_local()
         } else {
@@ -565,6 +595,24 @@ impl<O: AudioOutput> Engine<O> {
             .min(self.cap_samples() / 2)
     }
 
+    // The output writes at most a chunk per step: the held frames are queued before it runs
+    // dry, whether or not a next track comes.
+    fn release_when_low(&mut self) {
+        let low = 2 * self.cfg.chunk_frames;
+        if self
+            .tail
+            .as_ref()
+            .is_some_and(|s| self.queue.len() <= low * s.channels())
+        {
+            release(
+                &mut self.tail,
+                &mut self.scratch,
+                &mut self.queue,
+                &mut self.mix,
+            );
+        }
+    }
+
     fn decode_some(&mut self) -> Act {
         let cap = self.cap_samples();
         let Some(t) = self.track.as_mut() else {
@@ -578,8 +626,18 @@ impl<O: AudioOutput> Engine<O> {
                 Ok(Some(d)) => {
                     let f = d.format();
                     let to = target_rate(&self.cfg, f.rate);
-                    if to != f.rate {
-                        let ch = usize::from(f.channels);
+                    let ch = usize::from(f.channels);
+                    if to != f.rate && self.tail.as_ref().is_some_and(|s| s.takes(f.rate, to, ch)) {
+                        t.stage = self.tail.take();
+                    } else {
+                        release(
+                            &mut self.tail,
+                            &mut self.scratch,
+                            &mut self.queue,
+                            &mut self.mix,
+                        );
+                    }
+                    if to != f.rate && t.stage.is_none() {
                         match Resampler::new(f.rate, to, ch, self.cfg.chunk_frames) {
                             Ok(s) => {
                                 tracing::info!(from = f.rate, to, "rate conversion");
@@ -672,6 +730,7 @@ impl<O: AudioOutput> Engine<O> {
             }
             match dec.decode(&mut self.scratch) {
                 Ok(Progress::Samples) => {
+                    let decoded = self.scratch.len();
                     if let Some(s) = t.stage.as_mut() {
                         if let Err(e) = s.push(&self.scratch, &mut self.converted) {
                             self.decode_failed(e);
@@ -680,14 +739,23 @@ impl<O: AudioOutput> Engine<O> {
                         self.scratch.clear();
                         std::mem::swap(&mut self.scratch, &mut self.converted);
                     }
-                    budget = budget.saturating_sub(self.scratch.len());
+                    budget = budget.saturating_sub(decoded);
                     rise(&mut self.scratch, ch, &mut t.faded, t.fade_in);
                     feed(&mut self.queue, &mut self.mix, &mut self.scratch);
                     act = Act::Busy;
                 }
                 Ok(Progress::Wait) => return act.max(Act::Waiting),
                 Ok(Progress::End) => {
-                    if let Some(s) = t.stage.as_mut() {
+                    let fade_out = match t.start.transition {
+                        Transition::FadeOut => period(&t.start, format),
+                        Transition::FadeInOut => period(&t.start, format) / 2,
+                        _ => 0,
+                    };
+                    // Held back while nothing more shapes the end of the track: a fade-out or
+                    // an unfinished crossfade needs all of it queued.
+                    if fade_out == 0 && t.faded >= t.fade_in && self.mix.is_none() {
+                        self.tail = t.stage.take();
+                    } else if let Some(s) = t.stage.as_mut() {
                         if let Err(e) = s.finish(&mut self.scratch) {
                             self.decode_failed(e);
                             return Act::Busy;
@@ -695,11 +763,6 @@ impl<O: AudioOutput> Engine<O> {
                         rise(&mut self.scratch, ch, &mut t.faded, t.fade_in);
                         feed(&mut self.queue, &mut self.mix, &mut self.scratch);
                     }
-                    let fade_out = match t.start.transition {
-                        Transition::FadeOut => period(&t.start, format),
-                        Transition::FadeInOut => period(&t.start, format) / 2,
-                        _ => 0,
-                    };
                     self.track = None;
                     self.finish_mix();
                     self.fade_out(fade_out, ch);
@@ -828,7 +891,7 @@ impl<O: AudioOutput> Engine<O> {
     // At the end of the track, over what is still queued of it.
     fn fade_out(&mut self, period: usize, ch: usize) {
         let from = self.boundaries.back().map_or(0, |b| b.at);
-        let len = period.min((self.queue.len() - from) / ch);
+        let len = period.min(self.queue.len().saturating_sub(from) / ch);
         if len > 0 {
             let at = self.queue.len() - len * ch;
             fade(self.queue.range_mut(at..), ch, 0, len, false);
@@ -863,6 +926,7 @@ impl<O: AudioOutput> Engine<O> {
     fn output_failed(&mut self, e: String) {
         tracing::warn!("audio output: {e}");
         self.track = None;
+        self.tail = None;
         self.queue = VecDeque::new();
         self.boundaries.clear();
         self.mix = None;

@@ -317,12 +317,18 @@ A track whose rate is missing from `audio.rates` is converted by the player
 - The stage sits between the decoder and the queue, on the audio thread. Fades, crossfades,
   track boundaries and replay gain all work at the output rate, so a converted track and one
   at the output rate share one open output, without the drain and reopen of a format change.
-- A track gets its own converter, flushed at its end: its output holds its frames times the
-  ratio, within one frame, and starts at its first frame (the filter delay is dropped). The
-  flush sees silence after the last frame, so a boundary between two converted tracks, or
-  between a converted one and one at the output rate, carries the filter's ringing: the bench
-  measures a step at most 2 % of the peak above the sine's own, per converted edge, and no
-  silent frame. squeezelite with soxr flushes per track as well.
+- Tracks at the same rate and channel count go on through one converter: a boundary between
+  them is seamless, its output equal within 1 LSB to the conversion of both tracks joined,
+  whatever the decoded block sizes, and the boundary stays at its frame (host tests).
+  The converter is flushed, and its output closed, only at a real end, at a change of rate
+  or channels, at a stop or a flush, and before a fade-in or a crossfade, whose incoming
+  track gets its own converter. squeezelite with soxr flushes at every track instead.
+- A flushed converter holds its frames times the ratio, within one frame, and starts at its
+  first frame (the filter delay is dropped). The flush sees silence after the last frame, so
+  a boundary where the conversion changes (44.1 kHz then 48 kHz or 96 kHz, into 48 kHz)
+  carries the filter's ringing: on a peak of a 1 kHz tone it dips the tone by 59 % of its
+  amplitude at the boundary, against 0.004 % at the same rates (host test). No frame is
+  lost or silent; the bench checks the step between two frames at such a boundary.
 - The local alarm sound is not converted: its file must be at a rate the output takes
   ([alarm.md](alarm.md)).
 - `-u` and `-R` set `resample = "auto"` and take no recipe; squeezelite's conversion of every

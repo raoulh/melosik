@@ -26,6 +26,7 @@ mod radio;
 mod recovery;
 mod resampling;
 mod resampling_edges;
+mod resampling_seams;
 mod session;
 mod third;
 mod transitions;

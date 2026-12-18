@@ -174,6 +174,28 @@
       "expect": [
         "the_largest_idle_time_a_number_holds_is_kept"
       ]
+    },
+    {
+      "id": "same-rates-flush-at-the-boundary",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.tail.as_ref().is_some_and(|s| s.takes(f.rate, to, ch))",
+      "new": "self.tail.as_ref().is_some_and(|_| false)",
+      "why": "Two tracks at the same rates go on through one converter: flushing it at the boundary dips the tone there.",
+      "expect": [
+        "two_tracks_at_the_same_rates_are_converted_as_one_whatever_the_block_sizes",
+        "a_boundary_at_the_same_rates_does_not_dip"
+      ]
+    },
+    {
+      "id": "other-rates-keep-the-converter",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "s.takes(f.rate, to, ch)",
+      "new": "s.channels() == ch",
+      "why": "A track at another rate needs its own converter: the one of the track before converts from the wrong rate.",
+      "expect": [
+        "a_boundary_where_the_conversion_changes_dips_by_less_than_two_thirds_of_the_tone",
+        "tracks_converted_to_two_different_rates_reopen_the_output_between_them"
+      ]
     }
   ]
 }

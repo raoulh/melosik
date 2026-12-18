@@ -870,8 +870,9 @@ fn assert_seamless(what: &str, mono: &[i32]) {
 
 /// The tone cut at `cut` plays as a whole of `frames`: same length, no silent run, and no step
 /// between two frames larger than the sine's own steepest step. Each converted track edge at
-/// the cut adds the ringing of the resampler's filter, at most 2 % of the peak: the converter
-/// of a track sees silence after its last frame.
+/// the cut where the conversion changes adds the ringing of the resampler's filter, flushed
+/// on silence: it dips the tone by up to 59 % on a peak (host test), so each such edge is
+/// allowed 2 % of the peak more than the sine between two frames.
 fn assert_joined(what: &str, mono: &[i32], rate: u32, cut: usize, frames: usize, edges: u32) {
     let len = tone_len(mono);
     let span = rate as usize / 10;
@@ -954,7 +955,7 @@ async fn a_converted_track_then_one_at_the_output_rate_play_without_a_gap() {
     );
 }
 
-/// Both halves of the cut tone converted, each by its own resampler.
+/// Both halves of the cut tone converted, through one resampler: no edge at the cut.
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn two_converted_tracks_play_without_a_gap() {
@@ -972,7 +973,7 @@ async fn two_converted_tracks_play_without_a_gap() {
         48_000,
         144_001,
         288_000,
-        2,
+        0,
     );
 }
 

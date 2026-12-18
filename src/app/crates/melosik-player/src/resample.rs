@@ -47,6 +47,26 @@ impl Resampler {
         self.to
     }
 
+    pub(crate) fn channels(&self) -> usize {
+        self.ch
+    }
+
+    /// Whether a track at `from` Hz with `ch` channels can go on through this filter.
+    pub(crate) fn takes(&self, from: u32, to: u32, ch: usize) -> bool {
+        (self.from, self.to, self.ch) == (from, to, ch)
+    }
+
+    /// Frames still held in the filter, out once `finish` flushes it.
+    pub(crate) fn pending(&self) -> usize {
+        usize::try_from(self.total().saturating_sub(self.given)).unwrap_or(0)
+    }
+
+    /// Output frames of all the input taken so far.
+    fn total(&self) -> u64 {
+        let (from, to) = (u128::from(self.from), u128::from(self.to));
+        u64::try_from((u128::from(self.taken) * to + from / 2) / from).unwrap_or(0)
+    }
+
     /// Most samples that `n` input samples can add to the output.
     pub(crate) fn bound(&self, n: usize) -> usize {
         (n * self.to as usize).div_ceil(self.from as usize) + self.output.len()
@@ -74,8 +94,7 @@ impl Resampler {
 
     /// Flushes the filter: the track ends with as many frames as it had, at the new rate.
     pub(crate) fn finish(&mut self, out: &mut Vec<i32>) -> Result<(), String> {
-        let (from, to) = (u128::from(self.from), u128::from(self.to));
-        let total = u64::try_from((u128::from(self.taken) * to + from / 2) / from).unwrap_or(0);
+        let total = self.total();
         while self.given < total {
             self.input[self.filled * self.ch..].fill(0.0);
             self.run(out)?;

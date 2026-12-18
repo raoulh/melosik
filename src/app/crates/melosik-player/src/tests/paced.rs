@@ -238,6 +238,36 @@ fn an_opus_chain_owes_its_two_header_packets_first() {
 }
 
 #[test]
+fn a_first_page_split_inside_its_magic_is_still_recognised() {
+    let head = opus_head(&[19]);
+    let stream = [&head[..], &page(0, &[40]), &page(0, &[50])].concat();
+    for cut in [28, 29, 32, 35] {
+        let (x, y) = stream.split_at(cut);
+        assert_eq!(
+            Pages::default().needed([x, y, &[]]),
+            Some(stream.len()),
+            "cut at {cut}"
+        );
+        let mut fed = Pages::default();
+        fed.feed(x);
+        fed.feed(y);
+        assert_eq!(fed.needed([&[], &[], &[]]), Some(0), "fed, cut at {cut}");
+    }
+}
+
+#[test]
+fn a_continued_page_ends_the_packet_begun_before_it() {
+    let mut fed = past_headers();
+    fed.feed(&page(0, &[255]));
+    fed.feed(&page(CONTINUED, &[10, 20]));
+    for _ in 0..2 {
+        assert_eq!(fed.needed([&[], &[], &[]]), Some(0));
+        fed.took();
+    }
+    assert_eq!(fed.needed([&[], &[], &[]]), Some(1));
+}
+
+#[test]
 fn the_first_stream_of_a_chain_in_a_known_codec_is_followed() {
     let audio = page(0, &[50]);
     // An Opus stream then a Vorbis one, as the reader's default track is the first.

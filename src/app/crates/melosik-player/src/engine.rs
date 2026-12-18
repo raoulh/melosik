@@ -482,8 +482,8 @@ impl<O: AudioOutput> Engine<O> {
         // Bounded so that one step never decodes much more than it writes.
         let mut budget = 4 * self.cfg.chunk_frames * usize::from(format.channels);
         let mut act = Act::Idle;
-        let bound = dec.packet_bound().min(t.ring.capacity() / 2);
         while budget > 0 && self.queue.len() + self.scratch.len().max(8192) <= cap {
+            let bound = dec.packet_bound().min(t.ring.capacity() / 2);
             if t.ring.available() < bound && !t.ring.ended() {
                 return act.max(Act::Waiting);
             }

@@ -125,7 +125,49 @@
       "new": "const UNKNOWN_PACKET: usize = 256;",
       "why": "A codec that gives no maximum packet size gets a bound under its real packets: the engine decodes before the packet is whole and the stream ends 'ran dry inside a packet'.",
       "expect": [
-        "the_packet_bound_of_each_new_codec_holds_its_largest_packet"
+        "packet_bounds_cover_the_largest_packet_of_each_codec",
+        "a_stream_buffer_smaller_than_the_packet_bound_still_plays"
+      ]
+    },
+    {
+      "id": "aac-packet-bound-back-to-64k",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "768 * channels + 9",
+      "new": "UNKNOWN_PACKET",
+      "why": "AAC waits for 64 KiB like a codec of unknown packet size: a 32 kb/s radio stays silent for about 16 s, long enough to start the local alarm sound by mistake.",
+      "expect": [
+        "a_low_bitrate_adts_radio_sounds_within_a_second",
+        "packet_bounds_cover_the_largest_packet_of_each_codec"
+      ]
+    },
+    {
+      "id": "ogg-pages-not-walked",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "let pages = matches!(format, StreamFormat::Vorbis).then(Arc::default);",
+      "new": "let pages: Option<Arc<Mutex<Pages>>> = None;",
+      "why": "Vorbis falls back to the 64 KiB bound: a 64 kb/s Ogg radio stays silent for about 8 s.",
+      "expect": [
+        "a_low_bitrate_chained_ogg_radio_sounds_once_its_first_audio_page_is_in"
+      ]
+    },
+    {
+      "id": "new-ogg-chain-ends-the-track",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "(*dec, *track) = restart(reader.as_ref(), *format)?;",
+      "new": "return Err(\"chained stream\".into());",
+      "why": "An Ogg radio stops at the first title change, where the server starts a new chain.",
+      "expect": [
+        "a_low_bitrate_chained_ogg_radio_sounds_once_its_first_audio_page_is_in"
+      ]
+    },
+    {
+      "id": "chain-format-change-ignored",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "if next != format {",
+      "new": "if false {",
+      "why": "A chain at another rate is played into the output opened for the first one: wrong pitch and speed.",
+      "expect": [
+        "a_chain_in_another_format_ends_the_track"
       ]
     }
   ]

@@ -3,6 +3,7 @@
 
 mod decode;
 mod engine;
+mod ogg;
 mod session;
 mod sound;
 mod source;

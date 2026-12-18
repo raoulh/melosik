@@ -17,6 +17,7 @@ mod gaps;
 mod hostile;
 mod invariants;
 mod local;
+mod paced;
 mod radio;
 mod recovery;
 mod session;
@@ -221,7 +222,8 @@ fn stalled_stream_reports_an_underrun_then_recovers() {
 fn packet_bounds_cover_the_largest_packet_of_each_codec() {
     use symphonia::core::codecs::audio::AudioCodecParameters;
     use symphonia::core::codecs::audio::well_known::{
-        CODEC_ID_FLAC, CODEC_ID_MP2, CODEC_ID_PCM_F64LE, CODEC_ID_PCM_S16LE,
+        CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP2, CODEC_ID_PCM_F64LE,
+        CODEC_ID_PCM_S16LE,
     };
 
     use crate::decode::packet_bound;
@@ -250,6 +252,27 @@ fn packet_bounds_cover_the_largest_packet_of_each_codec() {
     p.for_codec(CODEC_ID_PCM_F64LE);
     p.with_max_frames_per_packet(1152).with_bits_per_sample(64);
     assert_eq!(packet_bound(&p, 1, 44_100), 1152 * 8 + 1024);
+    let mut p = AudioCodecParameters::new();
+    p.for_codec(CODEC_ID_AAC);
+    assert_eq!(packet_bound(&p, 2, 44_100), 768 * 2 + 9 + 1024);
+    let mut p = AudioCodecParameters::new();
+    p.for_codec(CODEC_ID_ALAC);
+    assert_eq!(packet_bound(&p, 2, 44_100), 64 * 1024 + 1024);
+    // 4096 frames of 24 bits in 2 channels, the encoder saw at most 0x5000 bytes.
+    let mut cookie = vec![0, 0, 0x10, 0, 0, 24, 0, 0, 0, 2, 0, 0, 0, 0, 0x50, 0];
+    p.with_extra_data(cookie.clone().into());
+    assert_eq!(packet_bound(&p, 2, 44_100), 4096 * 2 * 3 + 64 + 1024);
+    cookie[12..16].copy_from_slice(&0x10_0000u32.to_be_bytes());
+    let atoms = [
+        &b"\0\0\0\x0cfrmaalac"[..],
+        b"\0\0\0\x24alac\0\0\0\0",
+        &cookie,
+    ]
+    .concat();
+    p.with_extra_data(atoms.into());
+    assert_eq!(packet_bound(&p, 2, 44_100), 0x10_0000 + 1024);
+    p.with_extra_data(cookie[..10].into());
+    assert_eq!(packet_bound(&p, 2, 44_100), 64 * 1024 + 1024);
 }
 
 #[test]

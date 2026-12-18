@@ -82,6 +82,17 @@ impl StreamConsumer {
         std::mem::take(&mut self.blocked)
     }
 
+    /// Calls `f` with the bytes the next reads return, in order, without taking them.
+    pub(crate) fn peek<T>(&self, f: impl FnOnce([&[u8]; 3]) -> T) -> T {
+        let mut c = self.ring.lock();
+        let n = c.slots();
+        let chunk = c.read_chunk(n);
+        let (a, b) = chunk
+            .as_ref()
+            .map_or((&[][..], &[][..]), |ch| ch.as_slices());
+        f([&self.kept[self.pos..], a, b])
+    }
+
     fn read_ring(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let mut c = self.ring.lock();
         // Checked before the read, so that every byte pushed before the producer left is read.

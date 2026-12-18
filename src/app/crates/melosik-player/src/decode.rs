@@ -5,15 +5,16 @@ use melosik_core::{PcmParams, StreamFormat};
 use melosik_hal::OutputFormat;
 use symphonia::core::codecs::CodecParameters;
 use symphonia::core::codecs::audio::well_known::{
-    CODEC_ID_FLAC, CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3,
+    CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3,
 };
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, Track, TrackType};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
 
+use crate::ogg::Pages;
 use crate::source::StreamConsumer;
 
 const RAW_CHUNK_FRAMES: usize = 4096;
@@ -51,13 +52,21 @@ impl Read for Shared {
 
 // symphonia refills its own buffer up to 32 KiB at a time. Bytes it holds are out of the ring
 // the engine paces decoding on, so a low-bitrate stream would sit there for seconds.
-struct Capped(Shared);
+struct Capped(Shared, Option<Arc<Mutex<Pages>>>);
 
 impl Read for Capped {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = buf.len().min(READ_CAP);
-        self.0.read(&mut buf[..n])
+        let n = self.0.read(&mut buf[..n])?;
+        if let Some(pages) = &self.1 {
+            lock(pages).feed(&buf[..n]);
+        }
+        Ok(n)
     }
+}
+
+fn lock(pages: &Mutex<Pages>) -> std::sync::MutexGuard<'_, Pages> {
+    pages.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(crate) enum Progress {
@@ -76,6 +85,8 @@ pub(crate) enum Decoder {
         track: u32,
         format: OutputFormat,
         bound: usize,
+        /// Set for an Ogg stream, whose packets are bounded by its pages.
+        pages: Option<Arc<Mutex<Pages>>>,
         skipped: u64,
         frames: Option<u64>,
     },
@@ -113,71 +124,54 @@ impl Decoder {
     }
 
     fn probe(format: StreamFormat, src: &Shared) -> Result<Self, String> {
-        let ext = match format {
-            StreamFormat::Flac => "flac",
-            StreamFormat::Mp3 => "mp3",
-            StreamFormat::Aac => "aac",
-            StreamFormat::Alac => "m4a",
-            StreamFormat::Vorbis => "ogg",
-            StreamFormat::Pcm(p) => {
-                let mut head = [0; 4];
-                let mut got = 0;
-                while got < head.len() {
-                    match src
-                        .clone()
-                        .read(&mut head[got..])
-                        .map_err(|e| e.to_string())?
-                    {
-                        0 => break,
-                        n => got += n,
-                    }
-                }
-                match &head[..got] {
-                    b"RIFF" => "wav",
-                    b"FORM" => "aiff",
-                    _ => {
-                        src.with(StreamConsumer::rewind);
-                        return Self::raw(p, src.clone());
-                    }
+        if let StreamFormat::Pcm(p) = format {
+            let mut head = [0; 4];
+            let mut got = 0;
+            while got < head.len() {
+                match src
+                    .clone()
+                    .read(&mut head[got..])
+                    .map_err(|e| e.to_string())?
+                {
+                    0 => break,
+                    n => got += n,
                 }
             }
-        };
+            if !matches!(&head[..got], b"RIFF" | b"FORM") {
+                src.with(StreamConsumer::rewind);
+                return Self::raw(p, src.clone());
+            }
+        }
         src.with(StreamConsumer::rewind);
+        let pages = matches!(format, StreamFormat::Vorbis).then(Arc::default);
         let mss = MediaSourceStream::new(
-            Box::new(ReadOnlySource::new(Capped(src.clone()))),
+            Box::new(ReadOnlySource::new(Capped(src.clone(), pages.clone()))),
             MediaSourceStreamOptions::default(),
         );
-        let mut hint = Hint::new();
-        hint.with_extension(ext);
+        // Every container is told by its first bytes: an extension hint changes nothing.
         let reader = symphonia::default::get_probe()
             .probe(
-                &hint,
+                &Hint::new(),
                 mss,
                 FormatOptions::default(),
                 MetadataOptions::default(),
             )
             .map_err(|e| e.to_string())?;
-        let track = reader
-            .default_track(TrackType::Audio)
-            .ok_or("no audio track")?;
-        let Some(CodecParameters::Audio(params)) = &track.codec_params else {
-            return Err("no audio track".into());
-        };
-        let (Some(rate), Some(ch)) = (params.sample_rate, params.channels.as_ref()) else {
-            return Err("sample rate or channels unknown".into());
-        };
-        let format = checked(rate, ch.count())?;
-        let bound = packet_bound(params, usize::from(format.channels), rate);
+        let (track, params, format) = audio_track(reader.as_ref())?;
+        let mut bound = packet_bound(params, usize::from(format.channels), format.rate);
+        // The MP4 reader also reads the samples of the other tracks, whatever their size; the
+        // whole file is on the server, so a large bound costs no delay.
+        if reader.format_info().short_name == "isomp4" {
+            bound = bound.max(UNKNOWN_PACKET);
+        }
         let id = track.id;
         let frames = track.num_frames;
-        let dec = symphonia::default::get_codecs()
-            .make_audio_decoder(params, &AudioDecoderOptions::default())
-            .map_err(|e| e.to_string())?;
+        let dec = new_decoder(params)?;
         // Tells a stream sent as is from one transcoded by the server.
         tracing::info!(
             container = reader.format_info().short_name,
             codec = dec.codec_info().short_name,
-            rate,
+            rate = format.rate,
             "decoding"
         );
         Ok(Self::Sym {
@@ -187,6 +181,7 @@ impl Decoder {
             track: id,
             format,
             bound,
+            pages,
             skipped: 0,
             frames,
         })
@@ -230,6 +225,20 @@ impl Decoder {
     /// Stream bytes that always hold the next packet whole.
     pub fn packet_bound(&self) -> usize {
         match self {
+            Self::Sym {
+                src,
+                bound,
+                pages: Some(pages),
+                ..
+            } => src
+                .with(|s| {
+                    s.peek(|ahead| {
+                        lock(pages)
+                            .needed(ahead)
+                            .map(|n| n.saturating_sub(ahead[0].len()))
+                    })
+                })
+                .unwrap_or(*bound),
             Self::Sym { bound, .. } => *bound,
             Self::Raw { bytes, format, .. } => bytes * usize::from(format.channels),
         }
@@ -244,6 +253,7 @@ impl Decoder {
                 reader,
                 dec,
                 track,
+                format,
                 skipped,
                 ..
             } => loop {
@@ -258,6 +268,11 @@ impl Decoder {
                     Ok(None) => return Ok(Progress::End),
                     Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
                         return Ok(Progress::End);
+                    }
+                    // An Ogg radio starts a new chain, with its own headers, at each title.
+                    Err(SymError::ResetRequired) => {
+                        (*dec, *track) = restart(reader.as_ref(), *format)?;
+                        continue;
                     }
                     Err(e) => return Err(e.to_string()),
                 };
@@ -342,6 +357,14 @@ pub(crate) fn packet_bound(p: &AudioCodecParameters, channels: usize, rate: u32)
         } else {
             max_frames.map_or(UNKNOWN_PACKET, |n| n * channels * 4)
         }
+    } else if p.codec == CODEC_ID_AAC {
+        // 6144 bits per channel in a raw data block, plus an ADTS header with its CRC.
+        768 * channels + 9
+    } else if p.codec == CODEC_ID_ALAC {
+        p.extra_data
+            .as_deref()
+            .and_then(alac_frame)
+            .unwrap_or(UNKNOWN_PACKET)
     } else if let Some(n) = max_frames {
         let sample = if p.bits_per_sample.is_some_and(|b| b > 32) {
             8
@@ -355,7 +378,68 @@ pub(crate) fn packet_bound(p: &AudioCodecParameters, channels: usize, rate: u32)
     bytes.saturating_add(SLACK)
 }
 
+// The magic cookie as symphonia reads it: optional 'frma' and 'alac' atom headers, then the
+// frame length, bit depth, channels and the largest frame the encoder wrote.
+fn alac_frame(cookie: &[u8]) -> Option<usize> {
+    let mut c = cookie;
+    for atom in [b"frma", b"alac"] {
+        if c.get(4..8) == Some(atom) {
+            c = c.get(12..)?;
+        }
+    }
+    let be = |at: usize| {
+        c.get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let frame = usize::try_from(be(0)?).ok()?;
+    let depth = usize::from(*c.get(5)?).div_ceil(8);
+    let channels = usize::from(*c.get(9)?);
+    let largest = usize::try_from(be(12)?).ok()?;
+    // An escaped frame stores its samples verbatim, the worst case when the cookie has no size.
+    let verbatim = frame
+        .checked_mul(channels)?
+        .checked_mul(depth)?
+        .checked_add(64)?;
+    Some(verbatim.max(largest))
+}
+
 // Checked before any buffer is sized from them: LMS sends whatever its scanner found.
+fn audio_track(
+    reader: &dyn FormatReader,
+) -> Result<(&Track, &AudioCodecParameters, OutputFormat), String> {
+    let track = reader
+        .default_track(TrackType::Audio)
+        .ok_or("no audio track")?;
+    let Some(CodecParameters::Audio(params)) = &track.codec_params else {
+        return Err("no audio track".into());
+    };
+    let (Some(rate), Some(ch)) = (params.sample_rate, params.channels.as_ref()) else {
+        return Err("sample rate or channels unknown".into());
+    };
+    Ok((track, params, checked(rate, ch.count())?))
+}
+
+fn new_decoder(params: &AudioCodecParameters) -> Result<Box<dyn AudioDecoder>, String> {
+    symphonia::default::get_codecs()
+        .make_audio_decoder(params, &AudioDecoderOptions::default())
+        .map_err(|e| e.to_string())
+}
+
+// The output is opened for the first chain: a chain in another format ends the track.
+fn restart(
+    reader: &dyn FormatReader,
+    format: OutputFormat,
+) -> Result<(Box<dyn AudioDecoder>, u32), String> {
+    let (track, params, next) = audio_track(reader)?;
+    if next != format {
+        return Err(format!(
+            "stream changed to {} Hz, {} channels",
+            next.rate, next.channels
+        ));
+    }
+    Ok((new_decoder(params)?, track.id))
+}
+
 fn checked(rate: u32, channels: usize) -> Result<OutputFormat, String> {
     match u16::try_from(channels) {
         Ok(channels @ 1..=MAX_CHANNELS) if rate > 0 => Ok(OutputFormat { rate, channels }),

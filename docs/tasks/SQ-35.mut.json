@@ -79,8 +79,8 @@
     {
       "id": "corrupt-packet-ends-the-track",
       "file": "src/app/crates/melosik-player/src/decode.rs",
-      "old": "run the ring dry.\n                        return Ok(Progress::Samples);",
-      "new": "run the ring dry.\n                        return Ok(Progress::End);",
+      "old": "tracing::warn!(\"skipped packet ({skipped} so far): {e}\");\n    }\n    Progress::Samples",
+      "new": "tracing::warn!(\"skipped packet ({skipped} so far): {e}\");\n    }\n    Progress::End",
       "why": "One damaged ADTS packet cuts the track short and reports a clean end: the rest of the file is lost without any status.",
       "expect": [
         "corrupt_audio_ends_the_track_with_the_status_its_codec_gives"
@@ -89,8 +89,8 @@
     {
       "id": "corrupt-packet-fails-the-track",
       "file": "src/app/crates/melosik-player/src/decode.rs",
-      "old": "                        return Ok(Progress::Samples);\n                    }\n                    Err(e) => return Err(e.to_string()),\n                }\n            },\n            Self::Raw",
-      "new": "                        return Err(e.to_string());\n                    }\n                    Err(e) => return Err(e.to_string()),\n                }\n            },\n            Self::Raw",
+      "old": "Err(SymError::DecodeError(e)) => return Ok(skip(skipped, e)),",
+      "new": "Err(SymError::DecodeError(e)) => return Err(e.to_string()),",
       "why": "A damaged packet is no longer skipped: a few milliseconds of damage in an ADTS radio stream drop the whole track with a DecodeError.",
       "expect": [
         "corrupt_audio_ends_the_track_with_the_status_its_codec_gives"
@@ -181,7 +181,7 @@
     {
       "id": "adts-read-past-the-header",
       "file": "src/app/crates/melosik-player/src/adts.rs",
-      "old": "None => Some(HEAD - self.head.len()),",
+      "old": "None => Some(self.need() - self.len),",
       "new": "None => None,",
       "why": "A read crosses the next frame header: symphonia may hold a whole frame the walk has not seen, and the bound stops matching its buffer.",
       "expect": [
@@ -191,7 +191,7 @@
     {
       "id": "ogg-pages-not-walked",
       "file": "src/app/crates/melosik-player/src/decode.rs",
-      "old": "StreamFormat::Vorbis => Some(Walk::Pages(Pages::default())),",
+      "old": "StreamFormat::Vorbis => Some(Walk::Pages(Box::default())),",
       "new": "StreamFormat::Vorbis => None,",
       "why": "Vorbis falls back to the 64 KiB bound: a 64 kb/s Ogg radio stays silent for about 8 s.",
       "expect": [
@@ -216,6 +216,130 @@
       "why": "A chain at another rate is played into the output opened for the first one: wrong pitch and speed.",
       "expect": [
         "a_chain_in_another_format_ends_the_track"
+      ]
+    },
+    {
+      "id": "ogg-other-serial-counted",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "} else if self.vorbis != Some(self.serial) {",
+      "new": "} else if false {",
+      "why": "Packets of a multiplexed stream the reader discards are counted as Vorbis ones: the walk runs ahead and the decoder waits on a packet the ring does not hold yet.",
+      "expect": [
+        "only_packets_the_reader_returns_are_counted",
+        "a_skeleton_stream_multiplexed_in_plays_the_vorbis_one"
+      ]
+    },
+    {
+      "id": "ogg-any-bos-is-vorbis",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "if self.magic[..self.magic_len] != VORBIS_MAGIC {",
+      "new": "if false {",
+      "why": "A Skeleton or Theora BOS page is taken for the Vorbis stream: its packets are counted and the Vorbis ones are not.",
+      "expect": [
+        "only_packets_the_reader_returns_are_counted",
+        "a_skeleton_stream_multiplexed_in_plays_the_vorbis_one"
+      ]
+    },
+    {
+      "id": "ogg-orphan-continuation-counted",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "let mut orphan = continued && !self.open;",
+      "new": "let mut orphan = false;",
+      "why": "A radio joined mid-packet counts the tail the reader drops: the walk stays one packet ahead and the decoder reads into a page still in flight.",
+      "expect": [
+        "only_packets_the_reader_returns_are_counted",
+        "a_continued_page_with_no_packet_begun_drops_its_first_packet"
+      ]
+    },
+    {
+      "id": "ogg-empty-packet-counted",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "} else if l > 0 || open {",
+      "new": "} else {",
+      "why": "A zero-length packet, which the reader skips, is counted as one: the walk runs one packet ahead.",
+      "expect": [
+        "only_packets_the_reader_returns_are_counted",
+        "a_packet_of_zero_length_is_not_awaited"
+      ]
+    },
+    {
+      "id": "ogg-ready-kept-past-its-page",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "if self.body.is_none() && self.len == 0 && !data.is_empty() {",
+      "new": "if false {",
+      "why": "A packet the reader drops for a reason the walk does not see keeps the walk ahead for the rest of the stream.",
+      "expect": [
+        "a_packet_the_reader_never_returns_does_not_hold_the_walk_past_its_page"
+      ]
+    },
+    {
+      "id": "ogg-walk-never-resyncs",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "if self.len == HEADER && !self.head.starts_with(b\"OggS\\0\") {",
+      "new": "if false {",
+      "why": "Bytes that are not a page send the walk on a garbage length and it never finds the next page.",
+      "expect": [
+        "the_walk_finds_the_next_page_past_bytes_that_are_not_one"
+      ]
+    },
+    {
+      "id": "adts-id3-tag-not-skipped",
+      "file": "src/app/crates/melosik-player/src/adts.rs",
+      "old": "_ if self.head.starts_with(b\"ID3\") => TAG,",
+      "new": "_ if false => TAG,",
+      "why": "An ADTS radio with a leading ID3 tag loses the walk at once and waits on the 64 KiB bound: several seconds of silence at low bitrate.",
+      "expect": [
+        "an_id3_tag_before_the_first_adts_frame_is_skipped"
+      ]
+    },
+    {
+      "id": "adts-bad-rate-taken-for-a-frame",
+      "file": "src/app/crates/melosik-player/src/adts.rs",
+      "old": "|| (h[2] >> 2) & 0x0F > 12 ",
+      "new": "",
+      "why": "A false syncword the reader rejects is walked as a frame: the walk then counts bytes the reader resyncs past.",
+      "expect": [
+        "a_false_adts_header_skips_to_the_next_frame"
+      ]
+    },
+    {
+      "id": "adts-read-error-fails-the-track",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "if reader.format_info().short_name == \"aac\" =>",
+      "new": "if false =>",
+      "why": "A false syncword in an ADTS radio ends the track with a DecodeError instead of skipping to the next frame.",
+      "expect": [
+        "a_false_adts_header_skips_to_the_next_frame"
+      ]
+    },
+    {
+      "id": "lost-walk-bound-zero",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": ".unwrap_or(*bound),",
+      "new": ".unwrap_or(0),",
+      "why": "Once the walk is lost the decoder no longer waits for a whole packet and reads into a frame still in flight.",
+      "expect": [
+        "a_false_adts_header_skips_to_the_next_frame"
+      ]
+    },
+    {
+      "id": "alac-bound-ignores-the-cookie",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "Some(verbatim.max(largest))",
+      "new": "Some(verbatim)",
+      "why": "A file whose cookie announces a packet larger than a verbatim frame is read short: the decoder fails on a cut packet.",
+      "expect": [
+        "packet_bounds_cover_the_largest_packet_of_each_codec"
+      ]
+    },
+    {
+      "id": "alac-bound-ignores-the-frame",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "Some(verbatim.max(largest))",
+      "new": "Some(largest)",
+      "why": "A cookie with no max frame size gives a zero bound: a verbatim ALAC frame is read short.",
+      "expect": [
+        "packet_bounds_cover_the_largest_packet_of_each_codec"
       ]
     }
   ]

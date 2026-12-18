@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-use melosik_core::{Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat};
+use melosik_core::{Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, Transition};
 use melosik_slimproto::{Audg, ClientMessage, ServerMessage, Strm, StrmCommand};
 
 use crate::session::FORMATS;
@@ -625,4 +625,35 @@ fn a_stream_without_replay_gain_carries_zero() {
         panic!("{a:?}")
     };
     assert_eq!(start.replay_gain, 0);
+}
+
+#[test]
+fn the_strm_transition_reaches_the_engine_with_its_period() {
+    let cases = [
+        (b'0', Transition::None),
+        (b'1', Transition::Crossfade),
+        (b'2', Transition::FadeIn),
+        (b'3', Transition::FadeOut),
+        (b'4', Transition::FadeInOut),
+        (b'5', Transition::None),
+        (b'x', Transition::None),
+    ];
+    for (code, want) in cases {
+        let (mut s, _, now) = session();
+        let strm = Strm {
+            transition_type: code,
+            transition_period: 7,
+            ..strm_start(b'p', *b"1321")
+        };
+        let start = s
+            .on_server(ServerMessage::Strm(strm), now)
+            .into_iter()
+            .find_map(|a| match a {
+                Action::OpenStream { start, .. } => Some(start),
+                _ => None,
+            })
+            .expect("the stream is opened");
+        assert_eq!(start.transition, want, "type {:?}", char::from(code));
+        assert_eq!(start.transition_secs, 7);
+    }
 }

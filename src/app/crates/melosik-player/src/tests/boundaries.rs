@@ -9,9 +9,9 @@ use super::gapless::{DOUBLE, HALF, halved, mono, s16, started, with_gain};
 use super::*;
 
 #[derive(Debug)]
-struct Line {
-    level: Level,
-    message: String,
+pub(super) struct Line {
+    pub(super) level: Level,
+    pub(super) message: String,
     fields: Vec<(String, String)>,
 }
 
@@ -68,21 +68,21 @@ impl Subscriber for Capture {
 }
 
 /// Runs `f` with a subscriber local to this thread, so parallel tests do not see each other.
-fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<Line>) {
+pub(super) fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<Line>) {
     let cap = Capture::default();
     let out = tracing::subscriber::with_default(cap.clone(), f);
     let lines = std::mem::take(&mut *cap.0.lock().unwrap());
     (out, lines)
 }
 
-fn about<'a>(lines: &'a [Line], what: &str) -> Vec<&'a Line> {
+pub(super) fn about<'a>(lines: &'a [Line], what: &str) -> Vec<&'a Line> {
     lines.iter().filter(|l| l.message.contains(what)).collect()
 }
 
 const CHANGE: &str = "output format change";
 const NOT_DRAINED: &str = "output still not drained";
 
-fn pcm_at(rate: u32, channels: u8) -> StreamFormat {
+pub(super) fn pcm_at(rate: u32, channels: u8) -> StreamFormat {
     StreamFormat::Pcm(PcmParams {
         bits: Some(16),
         rate: Some(rate),
@@ -233,7 +233,7 @@ fn an_output_that_drains_in_time_is_reopened_without_a_warning() {
 
 /// Steps once at a time and returns, for each `TrackStarted`, how many samples the output held
 /// before the step that reported it.
-fn started_at(r: &mut Rig, tracks: usize) -> Vec<usize> {
+pub(super) fn started_at(r: &mut Rig, tracks: usize) -> Vec<usize> {
     let mut at = Vec::new();
     for _ in 0..10_000 {
         let before = r.out.samples().len();
@@ -307,7 +307,7 @@ fn a_boundary_inside_a_long_queue_splits_the_chunk_in_two_gains() {
     assert_eq!(r.out.samples(), want);
 }
 
-fn chunked(chunk_frames: usize) -> EngineConfig {
+pub(super) fn chunked(chunk_frames: usize) -> EngineConfig {
     EngineConfig {
         chunk_frames,
         ..EngineConfig::default()

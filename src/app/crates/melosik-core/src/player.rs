@@ -34,6 +34,23 @@ pub struct StreamStart {
     pub threshold: usize,
     /// Replay gain of this track, 16.16 fixed point; 0 means unity, as in squeezelite.
     pub replay_gain: u32,
+    pub transition: Transition,
+    /// Length of the transition; 0 means none.
+    pub transition_secs: u8,
+}
+
+/// Transition the server asks for at the edges of a stream.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Transition {
+    #[default]
+    None,
+    /// Mixed into the end of the stream before it.
+    Crossfade,
+    FadeIn,
+    /// At the end of the stream, which an endless one never reaches.
+    FadeOut,
+    /// Each over half the length.
+    FadeInOut,
 }
 
 /// Linear gain per channel, 16.16 fixed point as in `audg`.

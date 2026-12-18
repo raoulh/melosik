@@ -4,13 +4,14 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
 use std::time::{Duration, Instant};
 
-use melosik_core::{Gain, LocalSound, PlayerCommand, PlayerEvent, StreamStart};
+use melosik_core::{Gain, LocalSound, PlayerCommand, PlayerEvent, StreamStart, Transition};
 use melosik_hal::{AudioError, AudioOutput, OutputFormat};
 
 use crate::decode::{Decoder, Progress, Shared};
 use crate::sound::beeps;
 use crate::source::{RingView, StreamConsumer};
 use crate::status::EngineStatus;
+use crate::transition::{fade, mix};
 
 /// Least growth of the ring before a stream that could not be recognised is parsed again.
 const PROBE_STEP: usize = 2048;
@@ -30,9 +31,9 @@ const COMMON_FORMATS: [OutputFormat; 2] = [
     },
 ];
 const MAX_BOUNDARIES: usize = 8;
-const UNITY: i64 = 0x1_0000;
+pub(crate) const UNITY: i64 = 0x1_0000;
 /// Bound of the 16.16 product of two gains, as in squeezelite: the result stays below 2^31.
-const GAIN_MAX: i64 = 0x7fff_ffff_ffff;
+pub(crate) const GAIN_MAX: i64 = 0x7fff_ffff_ffff;
 
 pub enum EngineCommand {
     Player(PlayerCommand),
@@ -115,6 +116,11 @@ struct Track {
     dec: Option<Decoder>,
     /// Ring bytes needed before the next attempt to recognise the stream.
     wait_for: usize,
+    /// Its transition is set up, once the output takes its format.
+    began: bool,
+    /// Frames of the fade-in, and those already decoded through it.
+    fade_in: usize,
+    faded: usize,
 }
 
 /// Queue position where a track begins, with the replay gain that applies from there.
@@ -122,6 +128,27 @@ struct Track {
 struct Boundary {
     at: usize,
     replay: i64,
+    /// `false` where only the replay gain changes: at the end of a crossfade.
+    starts: bool,
+}
+
+/// A crossfade being mixed into the end of the queue as the incoming track decodes.
+struct Mix {
+    /// Queue position of the first sample not mixed yet: the output may already have played
+    /// the start of the region.
+    next: usize,
+    /// Frames, and those already mixed.
+    len: usize,
+    done: usize,
+    ch: usize,
+    /// Replay gains of the outgoing and incoming tracks.
+    replay: [i64; 2],
+}
+
+impl Mix {
+    fn pending(&self) -> usize {
+        (self.len - self.done) * self.ch
+    }
 }
 
 /// The alarm sound: it owns the output while it plays, the stream keeps decoding underneath.
@@ -150,6 +177,7 @@ pub struct Engine<O: AudioOutput> {
     queue: VecDeque<i32>,
     /// Queue positions where a new track begins, oldest first.
     boundaries: VecDeque<Boundary>,
+    mix: Option<Mix>,
     /// Replay gain of the track being played, on top of the volume, even with a hardware mixer.
     replay: i64,
     /// Time after which the output is reopened even if its delay has not reached zero.
@@ -198,6 +226,7 @@ impl<O: AudioOutput> Engine<O> {
             track: None,
             queue: VecDeque::new(),
             boundaries: VecDeque::new(),
+            mix: None,
             replay: UNITY,
             drain_until: None,
             requested: None,
@@ -242,17 +271,22 @@ impl<O: AudioOutput> Engine<O> {
     pub fn handle(&mut self, cmd: EngineCommand) {
         match cmd {
             EngineCommand::Stream(start, src) => {
-                if self.boundaries.len() == MAX_BOUNDARIES {
+                self.finish_mix();
+                if self.boundaries.len() >= MAX_BOUNDARIES {
                     tracing::warn!(
                         "{MAX_BOUNDARIES} streams queued unplayed, the oldest is merged into the \
                          track before it: it plays with that track's replay gain and reports no \
                          track start"
                     );
+                }
+                // A crossfade adds a second boundary per stream.
+                while self.boundaries.len() >= MAX_BOUNDARIES {
                     self.boundaries.pop_front();
                 }
                 self.boundaries.push_back(Boundary {
                     at: self.queue.len(),
                     replay: replay_gain(start.replay_gain),
+                    starts: true,
                 });
                 self.end_reported = false;
                 let ring = src.view();
@@ -265,6 +299,9 @@ impl<O: AudioOutput> Engine<O> {
                     ring,
                     src: Shared::new(src),
                     dec: None,
+                    began: false,
+                    fade_in: 0,
+                    faded: 0,
                 });
             }
             EngineCommand::Player(cmd) => self.command(cmd),
@@ -300,6 +337,7 @@ impl<O: AudioOutput> Engine<O> {
         self.track = None;
         self.queue = VecDeque::new();
         self.boundaries.clear();
+        self.mix = None;
         self.drain_until = None;
         self.held.clear();
         self.state = Out::Waiting;
@@ -450,6 +488,14 @@ impl<O: AudioOutput> Engine<O> {
         if self.requested != Some(format) {
             // The output follows the format of the queued audio: it changes once that is played.
             if !self.queue.is_empty() {
+                if let Some(t) = self
+                    .track
+                    .as_mut()
+                    .filter(|t| t.start.transition == Transition::Crossfade)
+                {
+                    tracing::info!(from = ?self.requested, to = ?format, "no crossfade between formats");
+                    t.start.transition = Transition::None;
+                }
                 return Act::Idle;
             }
             if !self.drained() {
@@ -473,6 +519,10 @@ impl<O: AudioOutput> Engine<O> {
                 }
             }
         }
+        let ch = usize::from(format.channels);
+        if self.track.as_ref().is_some_and(|t| !t.began) {
+            self.begin(format);
+        }
         let Some(t) = self.track.as_mut() else {
             return Act::Idle;
         };
@@ -480,9 +530,12 @@ impl<O: AudioOutput> Engine<O> {
             return Act::Idle;
         };
         // Bounded so that one step never decodes much more than it writes.
-        let mut budget = 4 * self.cfg.chunk_frames * usize::from(format.channels);
+        let mut budget = 4 * self.cfg.chunk_frames * ch;
         let mut act = Act::Idle;
-        while budget > 0 && self.queue.len() + self.scratch.len().max(8192) <= cap {
+        // Samples mixed into a crossfade take no room in the queue.
+        let queued =
+            |q: &VecDeque<i32>, m: &Option<Mix>| q.len() - m.as_ref().map_or(0, Mix::pending);
+        while budget > 0 && queued(&self.queue, &self.mix) + self.scratch.len().max(8192) <= cap {
             let bound = dec.packet_bound().min(t.ring.capacity() / 2);
             if t.ring.available() < bound && !t.ring.ended() {
                 return act.max(Act::Waiting);
@@ -490,12 +543,43 @@ impl<O: AudioOutput> Engine<O> {
             match dec.decode(&mut self.scratch) {
                 Ok(Progress::Samples) => {
                     budget = budget.saturating_sub(self.scratch.len());
-                    self.queue.extend(self.scratch.drain(..));
+                    if t.faded < t.fade_in {
+                        fade(&mut self.scratch, ch, t.faded, t.fade_in, true);
+                        t.faded = t.fade_in.min(t.faded + self.scratch.len() / ch);
+                    }
+                    let mut mixed = 0;
+                    if let Some(m) = self.mix.as_mut() {
+                        mixed = self.scratch.len().min(m.pending());
+                        let at = m.next;
+                        let new = self.scratch[..mixed].iter().copied();
+                        mix(
+                            self.queue.range_mut(at..at + mixed),
+                            new,
+                            ch,
+                            m.done,
+                            m.len,
+                            m.replay,
+                        );
+                        m.done += mixed / ch;
+                        m.next += mixed;
+                        if m.done == m.len {
+                            self.mix = None;
+                        }
+                    }
+                    self.queue.extend(self.scratch.drain(mixed..));
+                    self.scratch.clear();
                     act = Act::Busy;
                 }
                 Ok(Progress::Wait) => return act.max(Act::Waiting),
                 Ok(Progress::End) => {
+                    let fade_out = match t.start.transition {
+                        Transition::FadeOut => period(&t.start, format),
+                        Transition::FadeInOut => period(&t.start, format) / 2,
+                        _ => 0,
+                    };
                     self.track = None;
+                    self.finish_mix();
+                    self.fade_out(fade_out, ch);
                     self.emit(PlayerEvent::DecodeComplete);
                     return Act::Busy;
                 }
@@ -536,7 +620,79 @@ impl<O: AudioOutput> Engine<O> {
     fn decode_failed(&mut self, e: String) {
         tracing::warn!("decode: {e}");
         self.track = None;
+        self.finish_mix();
         self.emit(PlayerEvent::DecodeError(e));
+    }
+
+    // The transition is set up once the output plays this track's format: a crossfade mixes
+    // into the queued audio, which is in that format.
+    fn begin(&mut self, format: OutputFormat) {
+        let Some(t) = self.track.as_mut() else { return };
+        t.began = true;
+        let period = period(&t.start, format);
+        match t.start.transition {
+            Transition::FadeIn => t.fade_in = period,
+            Transition::FadeInOut => t.fade_in = period / 2,
+            Transition::Crossfade => self.crossfade(period, usize::from(format.channels)),
+            Transition::None | Transition::FadeOut => {}
+        }
+    }
+
+    // The crossfade covers at most the end of the outgoing track still queued, after its own
+    // boundary: the replay gain is the same all along. The mixed audio carries both replay
+    // gains; the incoming one applies after it.
+    fn crossfade(&mut self, period: usize, ch: usize) {
+        let n = self.boundaries.len();
+        let Some(&incoming) = self.boundaries.back() else {
+            return;
+        };
+        if incoming.at != self.queue.len() {
+            return;
+        }
+        let (from, out_replay) = match n.checked_sub(2).map(|i| self.boundaries[i]) {
+            Some(b) => (b.at, b.replay),
+            None => (0, self.replay),
+        };
+        let len = period.min((self.queue.len() - from) / ch);
+        if len == 0 {
+            return;
+        }
+        let at = self.queue.len() - len * ch;
+        if let Some(b) = self.boundaries.back_mut() {
+            b.at = at;
+            b.replay = UNITY;
+        }
+        self.boundaries.push_back(Boundary {
+            at: self.queue.len(),
+            replay: incoming.replay,
+            starts: false,
+        });
+        self.mix = Some(Mix {
+            next: at,
+            len,
+            done: 0,
+            ch,
+            replay: [out_replay, incoming.replay],
+        });
+    }
+
+    // The incoming track ended or was replaced before the end of the crossfade: the outgoing
+    // one fades out alone.
+    fn finish_mix(&mut self) {
+        let Some(m) = self.mix.take() else { return };
+        let at = m.next;
+        let rest = self.queue.range_mut(at..at + m.pending());
+        mix(rest, std::iter::repeat(0), m.ch, m.done, m.len, m.replay);
+    }
+
+    // At the end of the track, over what is still queued of it.
+    fn fade_out(&mut self, period: usize, ch: usize) {
+        let from = self.boundaries.back().map_or(0, |b| b.at);
+        let len = period.min((self.queue.len() - from) / ch);
+        if len > 0 {
+            let at = self.queue.len() - len * ch;
+            fade(self.queue.range_mut(at..), ch, 0, len, false);
+        }
     }
 
     /// Opens the output with exactly `want`, once the backoff after a failure is over. A
@@ -569,6 +725,7 @@ impl<O: AudioOutput> Engine<O> {
         self.track = None;
         self.queue = VecDeque::new();
         self.boundaries.clear();
+        self.mix = None;
         self.drain_until = None;
         self.requested = None;
         self.state = Out::Waiting;
@@ -588,7 +745,9 @@ impl<O: AudioOutput> Engine<O> {
         if self.state != Out::Playing {
             return 0;
         }
-        if self.queue.is_empty() {
+        // What lies past the frontier of a crossfade still waits for the incoming track.
+        let playable = self.mix.as_ref().map_or(self.queue.len(), |m| m.next);
+        if playable == 0 {
             if self.track.is_some() {
                 if self.played && !self.starved && !self.switching() {
                     self.starved = true;
@@ -614,7 +773,7 @@ impl<O: AudioOutput> Engine<O> {
             let level = usize::try_from(ms)
                 .unwrap_or(usize::MAX)
                 .min(self.cap_samples() / 2);
-            if self.queue.len() < level && self.track.is_some() {
+            if playable < level && self.track.is_some() {
                 return 0;
             }
             self.starved = false;
@@ -635,13 +794,15 @@ impl<O: AudioOutput> Engine<O> {
                 }
             }
         }
-        while let Some(b) = self.boundaries.front().filter(|b| b.at == 0) {
+        while let Some(b) = self.boundaries.front().copied().filter(|b| b.at == 0) {
             self.replay = b.replay;
             self.boundaries.pop_front();
-            self.frames = 0;
-            self.emit(PlayerEvent::TrackStarted);
+            if b.starts {
+                self.frames = 0;
+                self.emit(PlayerEvent::TrackStarted);
+            }
         }
-        let mut n = self.queue.len().min(self.cfg.chunk_frames * ch);
+        let mut n = playable.min(self.cfg.chunk_frames * ch);
         if let Some(b) = self.boundaries.front() {
             n = n.min(b.at);
         }
@@ -658,6 +819,9 @@ impl<O: AudioOutput> Engine<O> {
         self.chunk = chunk;
         for b in &mut self.boundaries {
             b.at -= n;
+        }
+        if let Some(m) = self.mix.as_mut() {
+            m.next -= n;
         }
         match written {
             Ok(frames) => {
@@ -939,6 +1103,10 @@ fn scale(frame: &mut [i32], total: [i64; 2]) {
         let v = (i64::from(*s) * g) >> 16;
         *s = i32::try_from(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);
     }
+}
+
+fn period(start: &StreamStart, format: OutputFormat) -> usize {
+    usize::from(start.transition_secs) * format.rate as usize
 }
 
 fn replay_gain(g: u32) -> i64 {

@@ -3,7 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-use melosik_core::{Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, StreamStart};
+use melosik_core::{
+    Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, StreamStart, Transition,
+};
 use melosik_slimproto::{
     Audg, ClientMessage, DEVICE_SQUEEZEPLAY, Helo, ServerMessage, Stat, Strm, StrmCommand,
 };
@@ -217,6 +219,8 @@ impl Session {
                         autostart: autostart && !direct,
                         threshold: usize::from(s.threshold_kb) * 1024,
                         replay_gain: s.replay_gain,
+                        transition: transition(s.transition_type),
+                        transition_secs: s.transition_period,
                     },
                     direct,
                 });
@@ -358,6 +362,21 @@ pub(crate) const FORMATS: [(u8, &str); 6] = [
     (b'm', "mp3"),
     (b'p', "pcm"),
 ];
+
+// '5', an immediate crossfade, is not implemented by squeezelite either.
+fn transition(code: u8) -> Transition {
+    match code {
+        b'0' => Transition::None,
+        b'1' => Transition::Crossfade,
+        b'2' => Transition::FadeIn,
+        b'3' => Transition::FadeOut,
+        b'4' => Transition::FadeInOut,
+        other => {
+            tracing::info!("transition type {:?} ignored", char::from(other));
+            Transition::None
+        }
+    }
+}
 
 pub(crate) fn stream_format(s: &Strm) -> Option<StreamFormat> {
     let code = |c: u8| (c != b'?').then(|| c.wrapping_sub(b'0'));

@@ -3,7 +3,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel, sync_channel};
 use std::time::{Duration, Instant};
 
-use melosik_core::{Gain, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, StreamStart};
+use melosik_core::{
+    Gain, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, StreamStart, Transition,
+};
 use melosik_testkit::fake::MemoryOutput;
 use melosik_testkit::pcm;
 
@@ -22,6 +24,7 @@ mod radio;
 mod recovery;
 mod session;
 mod third;
+mod transitions;
 
 const FLAC: &[u8] = include_bytes!("../tests/fixtures/sine.flac");
 const WAV: &[u8] = include_bytes!("../tests/fixtures/sine.wav");
@@ -55,6 +58,8 @@ fn start(format: StreamFormat, autostart: bool) -> StreamStart {
         autostart,
         threshold: 4096,
         replay_gain: 0,
+        transition: Transition::None,
+        transition_secs: 0,
     }
 }
 

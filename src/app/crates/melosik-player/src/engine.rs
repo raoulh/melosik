@@ -1180,6 +1180,7 @@ impl<O: AudioOutput> Engine<O> {
         let shown = self.status.elapsed_now(now);
         let running = (self.timeline.running() && pos >= shown)
             .then(|| (now, ms(frames + self.timeline.ahead())));
+        tracing::trace!(delay, pos, shown, "elapsed");
         self.status.mark_elapsed(pos.max(shown), running);
     }
 

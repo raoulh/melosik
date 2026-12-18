@@ -975,7 +975,11 @@ fn stat_elapsed_never_runs_on_nor_back_around_a_pause_silence_or_skip_with_no_de
             let t = clock.monotonic();
             let now = stat_elapsed(&mut s, t);
             assert!(now >= prev, "{what}: {prev} then {now}");
-            assert_eq!(stat_elapsed(&mut s, t + MS(7)), now, "{what}: between writes");
+            assert_eq!(
+                stat_elapsed(&mut s, t + MS(7)),
+                now,
+                "{what}: between writes"
+            );
             prev = now;
         }
         if what == "a skip" {

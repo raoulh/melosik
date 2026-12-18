@@ -149,6 +149,49 @@
         "elapsed_time_restarts_from_zero_at_the_boundary",
         "stat_elapsed_across_a_gapless_boundary_waits_for_the_new_track_to_be_heard"
       ]
+    },
+    {
+      "id": "behind-last",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "\n            && pos >= self.last;",
+      "new": ";",
+      "why": "A reading behind the last one is not running: the clock must not run elapsed on from a position already passed.",
+      "expect": [
+        "a_reading_that_goes_back_is_not_running_and_leaves_no_room",
+        "elapsed_stays_under_the_audio_written_and_heard_whatever_the_moves"
+      ]
+    },
+    {
+      "id": "before-origin",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": "\n            && heard >= self.origin",
+      "new": "",
+      "why": "A new track is not running until its first frame is heard, after the end of the previous one still in the output.",
+      "expect": [
+        "a_new_track_is_not_running_until_its_first_frame_is_heard",
+        "stat_elapsed_across_a_gapless_boundary_waits_for_the_new_track_to_be_heard"
+      ]
+    },
+    {
+      "id": "wrapping-add",
+      "file": "src/app/crates/melosik-player/src/status.rs",
+      "old": "ms.saturating_add(since)",
+      "new": "(ms + since)",
+      "why": "Elapsed near the top of its word saturates rather than wrapping to zero or panicking.",
+      "expect": [
+        "elapsed_saturates_at_the_top_of_the_word_without_wrapping"
+      ]
+    },
+    {
+      "id": "flush-reset",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.drop_pending();\n        self.status.mark_elapsed(0, None);",
+      "new": "        self.drop_pending();",
+      "why": "A flush resets elapsed, or the reading held from the flushed stream floors the next one.",
+      "expect": [
+        "a_flush_stops_stat_elapsed_at_zero",
+        "a_flush_lets_the_next_stream_start_stat_elapsed_from_zero"
+      ]
     }
   ]
 }

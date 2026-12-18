@@ -252,3 +252,18 @@ fn corrupt_audio_ends_the_track_with_the_status_its_codec_gives() {
         assert!(out.len() <= whole.len() + 2 * 4096, "{what}: {ev:?}");
     }
 }
+
+#[test]
+fn only_the_adts_reader_skips_its_read_errors() {
+    // An AAC track in MP4 must still end on a reader error.
+    for (what, format, bytes) in added() {
+        let (mut p, c) = stream_ring(256 * 1024);
+        p.write_all(bytes).unwrap();
+        drop(p);
+        let d = Decoder::open(format, &Shared::new(c)).unwrap().unwrap();
+        assert!(
+            matches!(d, Decoder::Sym { adts, .. } if adts == (what == "adts")),
+            "{what}"
+        );
+    }
+}

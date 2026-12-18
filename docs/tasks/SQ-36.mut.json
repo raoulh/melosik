@@ -1,0 +1,80 @@
+{
+  "task": "SQ-36",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "opus-owes-three-headers",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "    headers: 2,",
+      "new": "    headers: 3,",
+      "why": "An Ogg Opus stream has two header packets the reader keeps: owing a third makes the walk wait on the first audio packet, which the reader has already handed out.",
+      "expect": [
+        "an_opus_chain_owes_its_two_header_packets_first"
+      ]
+    },
+    {
+      "id": "pre-skip-ignored",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "u64::from(track.delay.unwrap_or(0))",
+      "new": "0",
+      "why": "The pre-skip samples are the encoder's warm-up, not audio: they must not be output.",
+      "expect": [
+        "the_pre_skip_and_the_end_padding_are_trimmed",
+        "the_pre_skip_comes_off_the_front",
+        "a_pre_skip_longer_than_a_packet_spans_packets"
+      ]
+    },
+    {
+      "id": "pre-skip-taken-off-the-end",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "    out.drain(..front * channels);",
+      "new": "    out.truncate(out.len() - front * channels);",
+      "why": "The pre-skip lies at the start of the stream: dropping as many frames from the end keeps the length right and the warm-up in the output.",
+      "expect": [
+        "the_pre_skip_comes_off_the_front",
+        "a_pre_skip_longer_than_a_packet_spans_packets"
+      ]
+    },
+    {
+      "id": "end-padding-kept",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "packet.trim_end.get(),",
+      "new": "0,",
+      "why": "The last page's granule position says where the audio ends: the padding after it must not be output.",
+      "expect": [
+        "the_pre_skip_and_the_end_padding_are_trimmed"
+      ]
+    },
+    {
+      "id": "corrupt-opus-packet-skipped",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "Err(SymError::DecodeError(e)) if pre_skip.is_none() => {",
+      "new": "Err(SymError::DecodeError(e)) => {",
+      "why": "A corrupt or truncated Opus packet ends the track with an error, as in squeezelite, instead of being skipped.",
+      "expect": [
+        "a_corrupt_or_truncated_packet_ends_the_track_after_the_audio_before_it"
+      ]
+    },
+    {
+      "id": "ops-not-announced",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "    #[cfg(feature = \"opus\")]\n    (b'u', \"ops\"),",
+      "new": "    #[cfg(not(feature = \"opus\"))]\n    (b'u', \"ops\"),",
+      "why": "The capabilities list Opus if and only if the decoder is built in: otherwise LMS sends files the player cannot decode, or transcodes those it can.",
+      "expect": [
+        "helo_carries_the_identity_and_the_bytes_received",
+        "every_capability_has_its_letter_and_no_other_letter_opens_a_stream"
+      ]
+    },
+    {
+      "id": "opus-bound-without-lengths",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "channels * (48 * 1275 + 2 + 47 * 2 + 2)",
+      "new": "channels * (48 * 1275)",
+      "why": "The largest Opus packet holds its TOC, frame count and length bytes on top of 48 frames: a smaller bound lets the reader run dry inside a packet.",
+      "expect": [
+        "packet_bounds_cover_the_largest_packet_of_each_codec"
+      ]
+    }
+  ]
+}

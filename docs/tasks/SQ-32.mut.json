@@ -199,6 +199,57 @@
       "expect": [
         "other_transitions_between_formats_are_not_reported_as_a_lost_crossfade"
       ]
+    },
+    {
+      "id": "crossfade-leaves-no-lead",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        let lead = if self.state == Out::Playing {",
+      "new": "        let lead = if false {",
+      "why": "A crossfade begun while playing must leave the output a lead of queued audio: mixing up to the read position starves the output until the incoming track catches up.",
+      "expect": [
+        "a_crossfade_while_playing_leaves_the_output_its_lead_and_never_starves",
+        "a_crossfade_with_no_room_ahead_of_the_output_is_a_plain_boundary"
+      ]
+    },
+    {
+      "id": "crossfade-lead-ignores-the-buffer",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "                .max(self.cap_samples() / 10)",
+      "new": "",
+      "why": "The lead is at least a tenth of the output buffer: the restart level alone is too thin when the restart delay is short.",
+      "expect": [
+        "a_crossfade_while_playing_leaves_the_output_its_lead_and_never_starves"
+      ]
+    },
+    {
+      "id": "boundary-cap-counts-crossfade-halves",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.boundaries.iter().filter(|b| b.starts).count()",
+      "new": "        self.boundaries.len()",
+      "why": "A crossfaded track holds two boundaries: counting both against the cap merges queued tracks early, losing their start and their replay gain.",
+      "expect": [
+        "eight_crossfaded_tracks_queued_unplayed_are_all_remembered"
+      ]
+    },
+    {
+      "id": "output-fill-counts-the-held-tail",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        s.output_fill.store(clamp_u32(self.playable() * 4), Relaxed);",
+      "new": "        s.output_fill.store(clamp_u32(self.queue.len() * 4), Relaxed);",
+      "why": "The audio past the crossfade frontier cannot play yet: counting it hides a starving output.",
+      "expect": [
+        "a_late_incoming_track_holds_the_output_at_what_is_mixed"
+      ]
+    },
+    {
+      "id": "decode-error-keeps-the-mix",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.track = None;\n        self.finish_mix();\n        self.emit(PlayerEvent::DecodeError(e));",
+      "new": "        self.track = None;\n        self.emit(PlayerEvent::DecodeError(e));",
+      "why": "An incoming track that fails mid-crossfade must release the mix: the outgoing one then fades alone instead of holding the output forever.",
+      "expect": [
+        "a_decode_error_mid_crossfade_lets_the_previous_track_fade_alone"
+      ]
     }
   ]
 }

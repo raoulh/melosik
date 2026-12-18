@@ -157,6 +157,76 @@
       "expect": [
         "a_flush_drops_what_is_pending"
       ]
+    },
+    {
+      "id": "window-end-open",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "ahead <= START_AHEAD_MS",
+      "new": "ahead < START_AHEAD_MS",
+      "why": "A start exactly ten seconds ahead is still a wait; one more millisecond is a stale clock.",
+      "expect": [
+        "the_start_window_is_exact_at_its_bounds"
+      ]
+    },
+    {
+      "id": "zero-target-timed",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "let at = (s.replay_gain != 0)",
+      "new": "let at = (s.replay_gain != 0 || true)",
+      "why": "A zero start time means unpause now, even where the wrapped distance to zero is a few milliseconds.",
+      "expect": [
+        "a_zero_target_is_never_timed_even_where_the_wrap_would_make_it_near"
+      ]
+    },
+    {
+      "id": "timed-pause-plain",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "StrmCommand::Pause if s.replay_gain != 0 =>",
+      "new": "StrmCommand::Pause if false =>",
+      "why": "A timed pause is silence of its interval, not a pause that LMS would have to unpause and that answers STMp.",
+      "expect": [
+        "a_pause_and_a_skip_pass_their_interval_through_unscaled"
+      ]
+    },
+    {
+      "id": "timed-pause-scaled",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "PlayerCommand::PauseFor(Duration::from_millis(u64::from(s.replay_gain))),",
+      "new": "PlayerCommand::PauseFor(Duration::from_millis(u64::from(s.replay_gain) / 2)),",
+      "why": "A timed pause of T ms removes exactly T ms, not a rounded or scaled share of it.",
+      "expect": [
+        "a_pause_and_a_skip_pass_their_interval_through_unscaled"
+      ]
+    },
+    {
+      "id": "pause-unconverted",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.pad += frames_in(std::mem::take(&mut self.pause), rate);",
+      "new": "let _ = std::mem::take(&mut self.pause);",
+      "why": "The interval of a timed pause becomes silence once the output rate is known, or the group member keeps playing while the others wait.",
+      "expect": [
+        "a_timed_pause_of_nothing_adds_nothing_and_a_millisecond_adds_its_frames"
+      ]
+    },
+    {
+      "id": "skip-unconverted",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.skip_frames += frames_in(std::mem::take(&mut self.skip), rate);",
+      "new": "let _ = std::mem::take(&mut self.skip);",
+      "why": "A skip of T ms removes exactly T ms of decoded audio; lost, the member never catches up with the group.",
+      "expect": [
+        "a_skip_ending_inside_the_first_track_leaves_the_second_whole"
+      ]
+    },
+    {
+      "id": "skip-overshoots",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let n = n.min(left.saturating_mul(ch));",
+      "new": "let n = n.min(left.saturating_mul(ch) + ch);",
+      "why": "A skip stops at its frame count: one frame more is audio the group heard and this member did not.",
+      "expect": [
+        "a_skip_ending_inside_the_first_track_leaves_the_second_whole"
+      ]
     }
   ]
 }

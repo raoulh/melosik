@@ -57,7 +57,7 @@ struct Capped(Shared, Option<Arc<Mutex<Walk>>>);
 
 /// Follows the packets handed to symphonia, where their size in the stream can be read.
 pub(crate) enum Walk {
-    Pages(Pages),
+    Pages(Box<Pages>),
     Frames(Frames),
 }
 
@@ -75,9 +75,10 @@ impl Walk {
             Self::Frames(f) => f.needed(ahead),
         }
     }
+
     fn room(&self) -> Option<usize> {
         match self {
-            Self::Pages(p) => p.room(),
+            Self::Pages(p) => Some(p.room()),
             Self::Frames(f) => f.room(),
         }
     }
@@ -181,7 +182,7 @@ impl Decoder {
         src.with(StreamConsumer::rewind);
         // An AAC stream in MP4 is no ADTS: its walk gets lost and the bound holds.
         let walk = match format {
-            StreamFormat::Vorbis => Some(Walk::Pages(Pages::default())),
+            StreamFormat::Vorbis => Some(Walk::Pages(Box::default())),
             StreamFormat::Aac => Some(Walk::Frames(Frames::default())),
             _ => None,
         }
@@ -307,12 +308,7 @@ impl Decoder {
                     return Err("stream ran dry inside a packet".into());
                 }
                 let packet = match next {
-                    Ok(Some(p)) => {
-                        if let Some(walk) = walk {
-                            lock(walk).took();
-                        }
-                        p
-                    }
+                    Ok(Some(p)) => p,
                     Ok(None) => return Ok(Progress::End),
                     Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
                         return Ok(Progress::End);
@@ -322,10 +318,18 @@ impl Decoder {
                         (*dec, *track) = restart(reader.as_ref(), *format)?;
                         continue;
                     }
+                    // The ADTS reader takes a false syncword for a frame header and fails on
+                    // it, past the bytes it read: the next call scans on from there.
+                    Err(SymError::DecodeError(e)) if reader.format_info().short_name == "aac" => {
+                        return Ok(skip(skipped, e));
+                    }
                     Err(e) => return Err(e.to_string()),
                 };
                 if packet.track_id != *track {
                     continue;
+                }
+                if let Some(walk) = walk {
+                    lock(walk).took();
                 }
                 match dec.decode(&packet) {
                     Ok(buf) => {
@@ -333,15 +337,7 @@ impl Decoder {
                         return Ok(Progress::Samples);
                     }
                     // One corrupt packet costs its few milliseconds, not the track.
-                    Err(SymError::DecodeError(e)) => {
-                        *skipped += 1;
-                        if *skipped % 100 == 1 {
-                            tracing::warn!("skipped packet ({skipped} so far): {e}");
-                        }
-                        // No samples, but the next packet must wait for its bound like any
-                        // other: a burst of corrupt ones would otherwise run the ring dry.
-                        return Ok(Progress::Samples);
-                    }
+                    Err(SymError::DecodeError(e)) => return Ok(skip(skipped, e)),
                     Err(e) => return Err(e.to_string()),
                 }
             },
@@ -376,6 +372,16 @@ impl Decoder {
             }
         }
     }
+}
+
+// No samples, but the next packet must wait for its bound like any other: a burst of corrupt
+// ones would otherwise run the ring dry.
+fn skip(skipped: &mut u64, e: &str) -> Progress {
+    *skipped += 1;
+    if *skipped % 100 == 1 {
+        tracing::warn!("skipped packet ({skipped} so far): {e}");
+    }
+    Progress::Samples
 }
 
 // Sizes are the worst case the codec allows, plus room for the next frame header that some

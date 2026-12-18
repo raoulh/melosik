@@ -100,26 +100,54 @@ fn a_chain_in_another_format_ends_the_track() {
     assert!(!out.is_empty(), "the edited chain alone no longer decodes");
 }
 
-/// A page header with these lacing values; the walker reads no CRC.
-fn page(first: bool, lacing: &[u8]) -> Vec<u8> {
+const BOS: u8 = 0x02;
+const CONTINUED: u8 = 0x01;
+
+/// A page with these lacing values, of serial 0; the walker reads no CRC. A first page carries
+/// the Vorbis magic.
+fn page(flags: u8, lacing: &[u8]) -> Vec<u8> {
     let mut p = b"OggS\0".to_vec();
-    p.push(if first { 0x02 } else { 0 });
+    p.push(flags);
     p.extend([0; 20]);
     p.push(u8::try_from(lacing.len()).unwrap());
     p.extend_from_slice(lacing);
+    let body = p.len();
     p.extend(lacing.iter().flat_map(|&l| vec![0; usize::from(l)]));
+    if flags & BOS != 0 {
+        p[body..body + 7].copy_from_slice(b"\x01vorbis");
+    }
+    p
+}
+
+fn serial(mut p: Vec<u8>, serial: u32) -> Vec<u8> {
+    p[14..18].copy_from_slice(&serial.to_le_bytes());
+    p
+}
+
+/// The first page of a Skeleton stream, multiplexed with Vorbis by some servers.
+fn skeleton() -> Vec<u8> {
+    let mut p = serial(page(BOS, &[64]), 7);
+    p[28..36].copy_from_slice(b"fishead\0");
+    p
+}
+
+/// A walk past the three header packets of a Vorbis stream.
+fn past_headers() -> Pages {
+    let mut p = Pages::default();
+    p.feed(&page(BOS, &[30]));
+    p.feed(&page(0, &[40, 50]));
     p
 }
 
 #[test]
 fn a_packet_spanning_pages_is_whole_at_the_end_of_its_last_page() {
-    let a = page(false, &[255, 255]);
-    let b = page(false, &[]);
-    let c = page(false, &[255, 10, 20]);
-    let d = page(false, &[30]);
+    let a = page(0, &[255, 255]);
+    let b = page(CONTINUED, &[]);
+    let c = page(CONTINUED, &[255, 10, 20]);
+    let d = page(0, &[30]);
     let stream = [&a[..], &b, &c, &d].concat();
     let ends_c = a.len() + b.len() + c.len();
-    let pages = Pages::default();
+    let pages = past_headers();
     assert_eq!(pages.needed([&stream, &[], &[]]), Some(ends_c));
     // The same bytes split anywhere, even inside a header.
     for cut in [1, 20, a.len(), a.len() + 28, ends_c - 1] {
@@ -131,7 +159,7 @@ fn a_packet_spanning_pages_is_whole_at_the_end_of_its_last_page() {
         Some(ends_c)
     );
     // Once the first packet is read, the next ends with the same page.
-    let mut fed = Pages::default();
+    let mut fed = past_headers();
     fed.feed(&stream[..a.len() + 30]);
     assert_eq!(
         fed.needed([&stream[a.len() + 30..], &[], &[]]),
@@ -141,9 +169,9 @@ fn a_packet_spanning_pages_is_whole_at_the_end_of_its_last_page() {
 
 #[test]
 fn a_new_chain_owes_its_three_header_packets_first() {
-    let ident = page(true, &[30]);
-    let setup = page(false, &[40, 255, 1]);
-    let audio = page(false, &[50]);
+    let ident = page(BOS, &[30]);
+    let setup = page(0, &[40, 255, 1]);
+    let audio = page(0, &[50]);
     let stream = [&ident[..], &setup, &audio].concat();
     assert_eq!(
         Pages::default().needed([&stream, &[], &[]]),
@@ -158,13 +186,127 @@ fn a_new_chain_owes_its_three_header_packets_first() {
 }
 
 #[test]
-fn bytes_that_are_not_ogg_pages_give_no_bound() {
-    let mut junk = page(false, &[10]);
+fn only_packets_the_reader_returns_are_counted() {
+    let audio = page(0, &[30]);
+    let skipped = [
+        // The tail of a packet whose start the reader never saw.
+        page(CONTINUED, &[10]),
+        // Nor its middle: the reader ignores the whole page.
+        [page(CONTINUED, &[255]), page(CONTINUED, &[10])].concat(),
+        page(0, &[0]),
+        serial(page(0, &[10]), 7),
+        skeleton(),
+    ];
+    for (i, s) in skipped.iter().enumerate() {
+        let stream = [&s[..], &audio].concat();
+        assert_eq!(
+            past_headers().needed([&stream, &[], &[]]),
+            Some(stream.len()),
+            "case {i}"
+        );
+    }
+    // A Skeleton stream leaves the Vorbis stream its own.
+    let mut fed = past_headers();
+    fed.feed(&skeleton());
+    assert_eq!(fed.needed([&audio, &[], &[]]), Some(audio.len()));
+}
+
+#[test]
+fn a_packet_the_reader_never_returns_does_not_hold_the_walk_past_its_page() {
+    let mut fed = past_headers();
+    fed.feed(&page(0, &[10, 20]));
+    fed.took();
+    assert_eq!(fed.needed([&[], &[], &[]]), Some(0));
+    let next = page(0, &[30]);
+    fed.feed(&next[..1]);
+    assert_eq!(fed.needed([&next[1..], &[], &[]]), Some(next.len() - 1));
+}
+
+#[test]
+fn the_walk_finds_the_next_page_past_bytes_that_are_not_one() {
+    let mut junk = page(0, &[10]);
     junk[0] = b'X';
-    assert_eq!(Pages::default().needed([&junk, &[], &[]]), None);
-    let mut fed = Pages::default();
+    let (a, b) = (page(0, &[10]), page(0, &[20]));
+    // No bound while it searches: the engine falls back to the codec's worst case.
+    assert_eq!(past_headers().needed([&junk, &a, &[]]), None);
+    let mut fed = past_headers();
     fed.feed(&junk);
-    assert_eq!(fed.needed([&page(false, &[10]), &[], &[]]), None);
+    assert_eq!(fed.needed([&a, &[], &[]]), None);
+    fed.feed(&a);
+    fed.took();
+    assert_eq!(fed.needed([&b, &[], &[]]), Some(b.len()));
+}
+
+/// The pages of `OGG`.
+fn ogg_pages() -> Vec<Vec<u8>> {
+    let mut pages = Vec::new();
+    let mut at = 0;
+    while at < OGG.len() {
+        let n = usize::from(OGG[at + 26]);
+        let lacing = &OGG[at + 27..at + 27 + n];
+        let len = 27 + n + lacing.iter().map(|&l| usize::from(l)).sum::<usize>();
+        pages.push(OGG[at..at + len].to_vec());
+        at += len;
+    }
+    pages
+}
+
+fn seal(mut p: Vec<u8>) -> Vec<u8> {
+    p[22..26].fill(0);
+    let crc = ogg_crc(&p);
+    p[22..26].copy_from_slice(&crc.to_le_bytes());
+    p
+}
+
+/// Plays `stream` held open, as a radio does: the walk awaits no packet the reader never
+/// returns, so every packet plays before more bytes come.
+fn assert_plays_open(stream: &[u8]) -> Vec<i32> {
+    let (out, ev) = open_tail(StreamFormat::Vorbis, stream);
+    assert_clean("ogg", &ev);
+    let (whole, ev) = play_whole(StreamFormat::Vorbis, stream);
+    assert_clean("ogg", &ev);
+    assert_eq!(out, whole);
+    out
+}
+
+#[test]
+fn a_continued_page_with_no_packet_begun_drops_its_first_packet() {
+    let mut pages = ogg_pages();
+    let last = pages.pop().unwrap();
+    let mut orphan = last.clone();
+    orphan[5] |= CONTINUED;
+    pages.push(seal(orphan));
+    let out = assert_plays_open(&pages.concat());
+    assert!(out.len() < play_whole(StreamFormat::Vorbis, OGG).0.len());
+}
+
+#[test]
+fn a_skeleton_stream_multiplexed_in_plays_the_vorbis_one() {
+    let data = |seq| {
+        let mut p = serial(page(0, &[30]), 7);
+        p[18] = seq;
+        seal(p)
+    };
+    let mut pages = ogg_pages();
+    pages.insert(1, seal(skeleton()));
+    // The reader reads ahead of the first audio page to a page of each stream, then back:
+    // further on, the walk would count packets the reader read again from its buffer.
+    pages.insert(4, data(1));
+    pages.push(data(2));
+    let out = assert_plays_open(&pages.concat());
+    assert_eq!(out, play_whole(StreamFormat::Vorbis, OGG).0);
+}
+
+#[test]
+fn a_packet_of_zero_length_is_not_awaited() {
+    let mut pages = ogg_pages();
+    let mut last = pages.pop().unwrap();
+    let n = usize::from(last[26]);
+    last[26] += 1;
+    last.insert(27 + n, 0);
+    pages.push(seal(last));
+    let out = assert_plays_open(&pages.concat());
+    assert_eq!(out, play_whole(StreamFormat::Vorbis, OGG).0);
 }
 
 /// Every sample played while the stream is held open after its last byte.
@@ -259,4 +401,45 @@ fn bytes_that_are_not_adts_frames_give_no_bound() {
         head[5] = ((len & 7) << 5) as u8 | 0x1F;
         assert_eq!(Frames::default().needed([&head, &[], &[]]), None, "{len}");
     }
+}
+
+/// An ID3v2 tag of `size` bytes after its header, with a footer when `footer`.
+fn id3(size: u8, footer: bool) -> Vec<u8> {
+    let mut t = b"ID3\x04\0".to_vec();
+    t.push(if footer { 0x10 } else { 0 });
+    t.extend([0, 0, 0, size]);
+    t.resize(10 + usize::from(size) + if footer { 10 } else { 0 }, 0);
+    t
+}
+
+#[test]
+fn an_id3_tag_before_the_first_adts_frame_is_skipped() {
+    let frame = adts(300, false);
+    for tag in [id3(20, false), id3(20, true)] {
+        let stream = [&tag[..], &frame].concat();
+        assert_eq!(
+            Frames::default().needed([&stream, &[], &[]]),
+            Some(stream.len())
+        );
+    }
+    let stream = [&id3(100, false)[..], ADTS].concat();
+    let (out, ev) = open_tail(StreamFormat::Aac, &stream);
+    assert_clean("adts", &ev);
+    assert_eq!(out, play_whole(StreamFormat::Aac, ADTS).0);
+}
+
+/// A syncword followed by a sample rate out of the table: the reader fails on it.
+const FALSE_HEADER: [u8; 7] = [0xFF, 0xF1, 0x40 | 13 << 2, 0x80, 0x25, 0x9F, 0xFC];
+
+#[test]
+fn a_false_adts_header_skips_to_the_next_frame() {
+    assert_eq!(
+        Frames::default().needed([&FALSE_HEADER, &adts(300, false), &[]]),
+        None
+    );
+    let stream = [&ADTS.repeat(2)[..], &FALSE_HEADER, &ADTS.repeat(2)].concat();
+    // Paced: once the walk is lost, the codec's worst case holds the next packet whole.
+    let (_, out, ev) = paced(StreamFormat::Aac, &stream);
+    assert_clean("adts", &ev);
+    assert_eq!(out, play_whole(StreamFormat::Aac, &ADTS.repeat(4)).0);
 }

@@ -1,36 +1,80 @@
 const HEADER: usize = 27;
+const MAX_HEADER: usize = HEADER + 255;
 /// Packets a Vorbis stream starts with, all read by symphonia on the first page of a stream.
 const VORBIS_HEADERS: usize = 3;
+const VORBIS_MAGIC: [u8; 7] = *b"\x01vorbis";
 
 /// Follows the Ogg pages handed to symphonia. Its reader takes a whole page per read and a
 /// packet may span pages, so the next packet is whole once the page that ends it is: a bound in
 /// bytes would be either a full worst-case page (64 KiB, seconds of a low-bitrate radio) or
 /// too short for a packet that spans pages.
-#[derive(Clone, Default)]
+///
+/// Packets are counted as symphonia's reader queues them, or the walk would await a packet it
+/// never returns: only those of the Vorbis stream, none of zero length, and not the tail of a
+/// packet whose start it never saw.
+#[derive(Clone)]
 pub(crate) struct Pages {
-    head: Vec<u8>,
+    head: [u8; MAX_HEADER],
+    len: usize,
     /// Body bytes left in the page being read, once its header is whole.
     body: Option<usize>,
-    /// Packets that end on the page being read.
+    /// Serial of the page being read, and whether it starts a stream.
+    serial: u32,
+    bos: bool,
+    /// First body bytes of a page that starts a stream, which tell its codec.
+    magic: [u8; 7],
+    magic_len: usize,
+    /// Packets that end on the page being read, and whether one runs on past it.
     ends: usize,
+    open_after: bool,
+    /// The Vorbis stream decoded, and whether one of its packets runs on past its last page.
+    vorbis: Option<u32>,
+    open: bool,
     /// Header packet ends the reader goes through before it returns a packet.
     owed: usize,
     /// Packets whole in the pages fed and not yet returned by the reader.
     ready: usize,
-    lost: bool,
+    /// Bytes that are not a page were met: the walk looks for the next one.
+    searching: bool,
+}
+
+impl Default for Pages {
+    fn default() -> Self {
+        Self {
+            head: [0; MAX_HEADER],
+            len: 0,
+            body: None,
+            serial: 0,
+            bos: false,
+            magic: [0; 7],
+            magic_len: 0,
+            ends: 0,
+            open_after: false,
+            vorbis: None,
+            open: false,
+            owed: 0,
+            ready: 0,
+            searching: false,
+        }
+    }
 }
 
 impl Pages {
     pub fn feed(&mut self, mut data: &[u8]) {
+        // The reader starts a page only once it has returned every packet of the pages before:
+        // a packet counted and never returned does not hold the walk back past it.
+        if self.body.is_none() && self.len == 0 && !data.is_empty() {
+            self.ready = 0;
+        }
         while let Some(n) = self.take(data) {
             data = &data[n..];
         }
     }
 
     /// Bytes after those already fed that hold the next packet whole, out of `ahead`: one past
-    /// them when they do not. `None` when the stream is not a sequence of Ogg pages.
+    /// them when they do not. `None` while the walk looks for a page among bytes that are not.
     pub fn needed(&self, ahead: [&[u8]; 3]) -> Option<usize> {
-        if self.lost {
+        if self.searching {
             return None;
         }
         // The last page of a file often ends several packets: the reader holds them while the
@@ -44,7 +88,7 @@ impl Pages {
             if let Some(n) = p.take(part) {
                 return Some(at + n);
             }
-            if p.lost {
+            if p.searching {
                 return None;
             }
             at += part.len();
@@ -54,62 +98,57 @@ impl Pages {
 
     /// Bytes the reader may be handed now. Ending each read on a page end keeps no whole page
     /// in symphonia's buffer behind the walk.
-    pub fn room(&self) -> Option<usize> {
-        if self.lost {
-            return None;
-        }
-        Some(match self.body {
+    pub fn room(&self) -> usize {
+        match self.body {
             Some(left) => left,
-            None => self.need() - self.head.len(),
-        })
+            None => self.need() - self.len,
+        }
     }
 
-    /// The reader returned a packet.
+    /// The reader returned a packet of the Vorbis stream.
     pub fn took(&mut self) {
         self.ready = self.ready.saturating_sub(1);
     }
 
     fn need(&self) -> usize {
-        match self.head.get(26) {
-            Some(&segments) => HEADER + usize::from(segments),
-            None => HEADER,
+        if self.len < HEADER {
+            HEADER
+        } else {
+            HEADER + usize::from(self.head[26])
         }
     }
 
     /// Takes bytes up to the end of a page that leaves a packet ready, and says how many.
     fn take(&mut self, data: &[u8]) -> Option<usize> {
         let mut i = 0;
-        while i < data.len() && !self.lost {
+        while i < data.len() {
             match self.body {
                 Some(left) => {
                     let n = left.min(data.len() - i);
+                    if self.bos {
+                        let m = (VORBIS_MAGIC.len() - self.magic_len).min(n);
+                        self.magic[self.magic_len..self.magic_len + m]
+                            .copy_from_slice(&data[i..i + m]);
+                        self.magic_len += m;
+                    }
                     i += n;
                     self.body = Some(left - n);
                 }
                 None => {
-                    let need = self.need();
-                    let n = (need - self.head.len()).min(data.len() - i);
-                    self.head.extend_from_slice(&data[i..i + n]);
+                    let n = (self.need() - self.len).min(data.len() - i);
+                    self.head[self.len..self.len + n].copy_from_slice(&data[i..i + n]);
+                    self.len += n;
                     i += n;
-                    if self.head.len() < HEADER || self.head.len() < need {
-                        continue;
+                    if self.len == HEADER && !self.head.starts_with(b"OggS\0") {
+                        self.resync();
+                    } else if self.len == self.need() {
+                        self.page();
                     }
-                    if !self.head.starts_with(b"OggS") {
-                        self.lost = true;
-                        break;
-                    }
-                    if self.head.len() == HEADER && self.head[26] > 0 {
-                        continue;
-                    }
-                    self.page();
                 }
             }
             if self.body == Some(0) {
                 self.body = None;
-                let headers = self.owed.min(self.ends);
-                self.owed -= headers;
-                self.ready += self.ends - headers;
-                if self.ready > 0 {
+                if self.end() {
                     return Some(i);
                 }
             }
@@ -117,15 +156,67 @@ impl Pages {
         None
     }
 
+    /// Drops the bytes before the next capture pattern, as the reader does: the logical
+    /// stream's state is left as the last page set it.
+    fn resync(&mut self) {
+        self.searching = true;
+        let from = self.head[1..HEADER]
+            .windows(4)
+            .position(|w| w == b"OggS")
+            .map_or(HEADER - 3, |p| p + 1);
+        self.head.copy_within(from..HEADER, 0);
+        self.len = HEADER - from;
+    }
+
     fn page(&mut self) {
-        let lacing = &self.head[HEADER..];
-        // A lacing value under 255 ends a packet; 255 runs on into the next segment.
-        self.ends = lacing.iter().filter(|&&l| l < 255).count();
-        self.body = Some(lacing.iter().map(|&l| usize::from(l)).sum());
-        // First page of a stream: the reader takes the header packets before any audio.
-        if self.head[5] & 0x02 != 0 {
-            self.owed += VORBIS_HEADERS;
+        let h = &self.head[..self.len];
+        let continued = h[5] & 0x01 != 0;
+        self.bos = h[5] & 0x02 != 0;
+        self.serial = u32::from_le_bytes([h[14], h[15], h[16], h[17]]);
+        // A lacing value under 255 ends a packet; 255 runs on into the next segment. The reader
+        // drops the first packet of a continued page when it holds no start for it, and keeps
+        // no packet of zero length.
+        let mut open = self.open && continued;
+        let mut orphan = continued && !self.open;
+        let mut ends = 0;
+        for &l in &h[HEADER..] {
+            if l < 255 {
+                if orphan {
+                    orphan = false;
+                } else if l > 0 || open {
+                    ends += 1;
+                }
+                open = false;
+            } else if !orphan {
+                open = true;
+            }
         }
-        self.head.clear();
+        self.ends = ends;
+        self.open_after = open;
+        self.body = Some(h[HEADER..].iter().map(|&l| usize::from(l)).sum());
+        self.magic_len = 0;
+        self.len = 0;
+        self.searching = false;
+    }
+
+    /// A page was read through: says whether a packet is ready.
+    fn end(&mut self) -> bool {
+        if self.bos {
+            // Another codec multiplexed in, Skeleton for one: the reader returns none of it.
+            if self.magic[..self.magic_len] != VORBIS_MAGIC {
+                return false;
+            }
+            // A new chain: the reader starts over with its header packets.
+            self.vorbis = Some(self.serial);
+            self.owed = VORBIS_HEADERS;
+            self.ready = 0;
+        } else if self.vorbis != Some(self.serial) {
+            return false;
+        }
+        self.open = self.open_after;
+        let headers = self.owed.min(self.ends);
+        self.owed -= headers;
+        self.ready += self.ends - headers;
+        self.ready > 0
     }
 }

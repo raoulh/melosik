@@ -1,14 +1,22 @@
 /// Bytes of an ADTS header that hold the frame length.
 const HEAD: usize = 6;
+/// Bytes of an ID3v2 header.
+const TAG: usize = 10;
 
 /// Follows the ADTS frames handed to symphonia, so that the next packet is awaited up to the
 /// end of its own frame: a worst-case bound held back the last frames of a file until the
 /// server closed the stream, while the output ran dry.
 #[derive(Clone, Default)]
 pub(crate) struct Frames {
-    head: Vec<u8>,
+    head: [u8; TAG],
+    len: usize,
     /// Bytes left in the frame being read, once its length is known.
     body: Option<usize>,
+    /// Bytes left in a leading ID3 tag.
+    tag: usize,
+    /// A frame was read. The probe skips a tag that leads the stream whole; further on the
+    /// reader scans a tag byte by byte for a syncword, which the walk cannot follow.
+    framed: bool,
     lost: bool,
 }
 
@@ -45,8 +53,18 @@ impl Frames {
     pub fn room(&self) -> Option<usize> {
         match self.body {
             _ if self.lost => None,
+            _ if self.tag > 0 => Some(self.tag),
             Some(left) => Some(left),
-            None => Some(HEAD - self.head.len()),
+            None => Some(self.need() - self.len),
+        }
+    }
+
+    fn need(&self) -> usize {
+        match self.len {
+            _ if self.framed => HEAD,
+            n if n < 3 => 3,
+            _ if self.head.starts_with(b"ID3") => TAG,
+            _ => HEAD,
         }
     }
 
@@ -54,6 +72,12 @@ impl Frames {
     fn take(&mut self, data: &[u8]) -> Option<usize> {
         let mut i = 0;
         while i < data.len() && !self.lost {
+            if self.tag > 0 {
+                let n = self.tag.min(data.len() - i);
+                i += n;
+                self.tag -= n;
+                continue;
+            }
             match self.body {
                 Some(left) => {
                     let n = left.min(data.len() - i);
@@ -65,10 +89,13 @@ impl Frames {
                     self.body = Some(left - n);
                 }
                 None => {
-                    let n = (HEAD - self.head.len()).min(data.len() - i);
-                    self.head.extend_from_slice(&data[i..i + n]);
+                    let n = (self.need() - self.len).min(data.len() - i);
+                    self.head[self.len..self.len + n].copy_from_slice(&data[i..i + n]);
+                    self.len += n;
                     i += n;
-                    if self.head.len() == HEAD {
+                    if self.len == TAG {
+                        self.skip_tag();
+                    } else if self.len == HEAD && self.need() == HEAD {
                         self.frame();
                     }
                 }
@@ -77,16 +104,27 @@ impl Frames {
         None
     }
 
+    fn skip_tag(&mut self) {
+        let h = &self.head;
+        let size = h[6..TAG]
+            .iter()
+            .fold(0, |s, &b| s << 7 | usize::from(b & 0x7F));
+        let footer = if h[5] & 0x10 != 0 { TAG } else { 0 };
+        self.tag = size + footer;
+        self.len = 0;
+    }
+
     fn frame(&mut self) {
         let h = &self.head;
         let header = if h[1] & 0x01 == 0 { 9 } else { 7 };
         let len = usize::from(h[3] & 0x03) << 11 | usize::from(h[4]) << 3 | usize::from(h[5] >> 5);
-        // The syncword, and layer 0 as symphonia requires.
-        if h[0] != 0xFF || h[1] & 0xF6 != 0xF0 || len < header {
+        // The syncword, layer 0 and a sample rate in the table, as symphonia requires.
+        if h[0] != 0xFF || h[1] & 0xF6 != 0xF0 || (h[2] >> 2) & 0x0F > 12 || len < header {
             self.lost = true;
         } else {
             self.body = Some(len - HEAD);
+            self.framed = true;
         }
-        self.head.clear();
+        self.len = 0;
     }
 }

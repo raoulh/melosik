@@ -346,6 +346,9 @@ impl Decoder {
                 if let Some(walk) = walk {
                     lock(walk).took();
                 }
+                // One corrupt packet costs its few milliseconds, not the track. An Opus
+                // track ends on it, as squeezelite does.
+                let fatal = dec.codec_params().codec == CODEC_ID_OPUS;
                 match dec.decode(&packet) {
                     Ok(buf) => {
                         buf.copy_to_vec_interleaved(out);
@@ -359,9 +362,7 @@ impl Decoder {
                         }
                         return Ok(Progress::Samples);
                     }
-                    // One corrupt packet costs its few milliseconds, not the track. An Opus
-                    // track ends on it, as in squeezelite and libopusfile.
-                    Err(SymError::DecodeError(e)) if pre_skip.is_none() => {
+                    Err(SymError::DecodeError(e)) if !fatal => {
                         return Ok(skip(skipped, e));
                     }
                     Err(e) => return Err(e.to_string()),

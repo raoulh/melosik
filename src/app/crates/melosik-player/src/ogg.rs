@@ -3,6 +3,7 @@ use symphonia::core::io::Monitor;
 
 const HEADER: usize = 27;
 const MAX_HEADER: usize = HEADER + 255;
+const MAX_PAGE: usize = MAX_HEADER + 255 * 255;
 /// Bytes walked between two checks of the limit.
 const STRIDE: usize = 4096;
 
@@ -98,8 +99,10 @@ pub(crate) struct Pages {
     /// Pages of another stream came past a dropped page, which may have held the start of
     /// their chain: the walk no longer knows what the reader returns.
     astray: bool,
-    /// Bytes ahead past which a walk that lost its stream stops: rewalking the whole ring for
-    /// every packet would cost more than the codec's worst case the engine then falls back on.
+    /// Bytes ahead past which a walk among pages of another stream stops: rewalking the whole
+    /// ring for every packet would cost more than the codec's worst case the engine then falls
+    /// back on. A walk past dropped pages only stops beyond two whole pages, at least: the
+    /// packet end it finds may lie past a codec bound smaller than one page.
     limit: usize,
 }
 
@@ -164,7 +167,12 @@ impl Pages {
                     return Some(at + n);
                 }
                 at += chunk.len();
-                if (p.lost || p.astray) && at > self.limit {
+                let cap = if p.astray {
+                    self.limit
+                } else {
+                    self.limit.max(2 * MAX_PAGE)
+                };
+                if (p.lost || p.astray) && at > cap {
                     return None;
                 }
             }

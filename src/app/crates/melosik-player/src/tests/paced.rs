@@ -424,14 +424,45 @@ fn a_walk_that_lost_its_stream_stops_past_its_limit() {
     // However much is buffered before the next chain, the walk stops a stride past its limit.
     let far = [&serial(page(0, &[200]), 9).repeat(40)[..], &next].concat();
     assert_eq!(fed.needed([&far, &[], &[]]), None);
+    // Right at its limit, the walk goes on.
+    fed.limit(10);
+    assert_eq!(
+        fed.needed([&next[..10], &next[10..], &[]]),
+        Some(next.len())
+    );
     // Lost only: a run of dropped pages.
     let mut fed = past_headers();
     fed.limit(1000);
     let own = sequence(page(0, &[30]), 2);
     let near = [&bad[..], &own].concat();
     assert_eq!(fed.needed([&near, &[], &[]]), Some(near.len()));
-    let far = [&bad.repeat(400)[..], &own].concat();
+    let far = [&bad.repeat(4000)[..], &own].concat();
     assert_eq!(fed.needed([&far, &[], &[]]), None);
+}
+
+#[test]
+fn a_walk_past_a_dropped_page_larger_than_its_limit_finds_its_stream_again() {
+    let mut bad = sequence(page(0, &[255; 160]), 1);
+    bad[27 + 160 + 5] ^= 1;
+    // The CRC fails only at the end of the dropped page: the packet end must lie a stride on.
+    let mut lacing = [255; 21];
+    lacing[20] = 30;
+    let own = sequence(page(0, &lacing), 2);
+    let mut fed = past_headers();
+    fed.limit(1000);
+    let ahead = [&bad[..], &own].concat();
+    assert_eq!(fed.needed([&ahead, &[], &[]]), Some(ahead.len()));
+}
+
+#[test]
+fn a_walk_that_follows_its_stream_ignores_its_limit() {
+    let full = page(0, &[255; 255]);
+    let more = page(CONTINUED, &[255; 255]);
+    let end = page(CONTINUED, &[10]);
+    let ahead = [&full[..], &more, &more, &end].concat();
+    let mut fed = past_headers();
+    fed.limit(1000);
+    assert_eq!(fed.needed([&ahead, &[], &[]]), Some(ahead.len()));
 }
 
 #[test]
@@ -809,6 +840,40 @@ mod opus {
             first.is_some_and(|f| f <= cut.len() + bound + restart + STEP),
             "second chain silent until {first:?}"
         );
+    }
+
+    #[test]
+    fn the_decoder_stops_a_walk_among_other_pages_at_its_codec_bound() {
+        use std::io::Write;
+
+        use crate::decode::{Decoder, Progress, Shared};
+
+        let whole = pages(OPUS);
+        let (mut p, c) = stream_ring(512 * 1024);
+        p.write_all(&whole[..whole.len() - 1].concat()).unwrap();
+        let ring = c.view();
+        let mut d = Decoder::open(StreamFormat::Opus, &Shared::new(c))
+            .unwrap()
+            .unwrap();
+        let mut out = Vec::new();
+        for _ in 0..whole.len() * 8 {
+            if ring.available() < d.packet_bound() {
+                break;
+            }
+            assert!(matches!(d.decode(&mut out), Ok(Progress::Samples)));
+        }
+        assert_eq!(ring.available(), 0);
+        let mut bad = page(0, &[30]);
+        bad[27 + 1 + 5] ^= 1;
+        let mut params = AudioCodecParameters::new();
+        params.for_codec(CODEC_ID_OPUS);
+        let bound = crate::decode::packet_bound(&params, 2, 48_000);
+        // The next chain past more than the bound of pages of another stream.
+        let other = serial(page(0, &[200]), 9);
+        let far = other.repeat(bound / other.len() + 100);
+        let tail = [&bad[..], &far, &whole.concat()].concat();
+        p.write_all(&tail).unwrap();
+        assert_eq!(d.packet_bound(), bound);
     }
 
     #[test]

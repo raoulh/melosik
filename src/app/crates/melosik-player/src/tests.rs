@@ -25,6 +25,7 @@ mod recovery;
 mod session;
 mod third;
 mod transitions;
+mod transitions_edges;
 
 const FLAC: &[u8] = include_bytes!("../tests/fixtures/sine.flac");
 const WAV: &[u8] = include_bytes!("../tests/fixtures/sine.wav");

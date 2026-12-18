@@ -3,13 +3,13 @@ use super::gapless::{DOUBLE, HALF, s16, started, with_gain};
 use super::*;
 
 /// One frame per millisecond: a period of one second is 1000 frames.
-const RATE: u32 = 1000;
-const U: i64 = 0x1_0000;
-const A: i16 = 0x2000;
-const B: i16 = -0x3000;
-const C: i16 = 0x1800;
+pub(super) const RATE: u32 = 1000;
+pub(super) const U: i64 = 0x1_0000;
+pub(super) const A: i16 = 0x2000;
+pub(super) const B: i16 = -0x3000;
+pub(super) const C: i16 = 0x1800;
 
-fn tr(transition: Transition, secs: u8, gain: u32) -> StreamStart {
+pub(super) fn tr(transition: Transition, secs: u8, gain: u32) -> StreamStart {
     StreamStart {
         transition,
         transition_secs: secs,
@@ -19,21 +19,21 @@ fn tr(transition: Transition, secs: u8, gain: u32) -> StreamStart {
     }
 }
 
-fn tone(v: i16, frames: usize) -> Vec<u8> {
+pub(super) fn tone(v: i16, frames: usize) -> Vec<u8> {
     s16(&vec![v; frames])
 }
 
 /// Gain of frame `i` of a rise over `len` frames.
-fn up(i: usize, len: usize) -> i64 {
+pub(super) fn up(i: usize, len: usize) -> i64 {
     i as i64 * U / len as i64
 }
 
-fn times(v: i16, g: i64) -> i32 {
+pub(super) fn times(v: i16, g: i64) -> i32 {
     (((i64::from(v) << 16) * g) >> 16) as i32
 }
 
 /// A transition gain under a replay gain, 0 meaning unity.
-fn replayed(g: i64, replay: u32) -> i64 {
+pub(super) fn replayed(g: i64, replay: u32) -> i64 {
     if replay == 0 {
         g
     } else {
@@ -41,18 +41,18 @@ fn replayed(g: i64, replay: u32) -> i64 {
     }
 }
 
-fn gain_of(replay: u32) -> i64 {
+pub(super) fn gain_of(replay: u32) -> i64 {
     if replay == 0 { U } else { i64::from(replay) }
 }
 
 /// Frame `i` of a crossfade of `len` frames from `a` to `b`.
-fn crossed(a: (i16, u32), b: (i16, u32), i: usize, len: usize) -> i32 {
+pub(super) fn crossed(a: (i16, u32), b: (i16, u32), i: usize, len: usize) -> i32 {
     let g = up(i, len);
     times(a.0, replayed(U - g, a.1)) + times(b.0, replayed(g, b.1))
 }
 
 /// Queues the tracks unplayed, then plays them; returns where each track started.
-fn play(r: &mut Rig, tracks: &[(StreamStart, Vec<u8>)]) -> Vec<usize> {
+pub(super) fn play(r: &mut Rig, tracks: &[(StreamStart, Vec<u8>)]) -> Vec<usize> {
     for (s, bytes) in tracks {
         r.stream(s.clone(), bytes, false);
         r.until(&PlayerEvent::DecodeComplete);
@@ -63,7 +63,7 @@ fn play(r: &mut Rig, tracks: &[(StreamStart, Vec<u8>)]) -> Vec<usize> {
     at
 }
 
-fn played(tracks: &[(StreamStart, Vec<u8>)]) -> (Vec<i32>, Vec<usize>) {
+pub(super) fn played(tracks: &[(StreamStart, Vec<u8>)]) -> (Vec<i32>, Vec<usize>) {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let at = play(&mut r, tracks);
     (r.out.samples(), at)

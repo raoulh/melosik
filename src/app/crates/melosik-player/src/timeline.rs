@@ -94,7 +94,10 @@ impl Timeline {
         let partial = self.marks.front().map_or(0, |m| heard.saturating_sub(m.at));
         let pos = (heard.saturating_sub(self.origin) + self.skipped)
             .saturating_sub(self.silence + partial);
-        self.running = heard >= self.origin
+        // A delay past all that was written is audio from before this timeline: nothing of
+        // the track is heard yet, whatever the saturated `heard` says.
+        self.running = delay <= self.written
+            && heard >= self.origin
             && self.marks.front().is_none_or(|m| heard < m.at)
             && pos >= self.last;
         self.last = self.last.max(pos);

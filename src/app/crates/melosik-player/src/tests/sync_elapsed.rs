@@ -172,6 +172,16 @@ fn a_reading_that_goes_back_is_not_running_and_leaves_no_room() {
 }
 
 #[test]
+fn a_delay_past_all_that_was_written_is_not_running() {
+    let mut t = Timeline::new();
+    t.audio(1_024);
+    assert_eq!(t.elapsed(4_410), 0);
+    assert_eq!(dbg(&t), (false, 0), "the output still plays what came before");
+    assert_eq!(t.elapsed(1_024), 0);
+    assert_eq!(dbg(&t), (true, 1_024), "the first frame");
+}
+
+#[test]
 fn a_new_track_is_not_running_until_its_first_frame_is_heard() {
     let build = || {
         let mut t = Timeline::new();
@@ -356,8 +366,7 @@ fn elapsed_stays_under_the_audio_written_and_heard_whatever_the_moves() {
                 "{at}: update {prev_update} -> {update}"
             );
             assert!(now >= update, "{at}: {now} below the last update {update}");
-            // The extrapolated reading may step back; see `a_reading_can_step_back_*`.
-            let _ = prev;
+            assert!(now >= prev, "{at}: reading {prev} -> {now}");
             let written = b.pos.last().copied().unwrap_or(0);
             assert!(
                 u64::from(now) <= track_ms(written + b.skipped) + 1,
@@ -377,17 +386,16 @@ fn elapsed_stays_under_the_audio_written_and_heard_whatever_the_moves() {
     assert!(progressed >= 40, "only {progressed} runs got anywhere");
 }
 
-/// The first step back of an extrapolated reading with no delay jump: a stall, a timed
-/// pause and a skip leave the clock running on past what the next update says.
+/// A stall drains the output while the clock runs the reading on to the end of what was
+/// written; a timed pause or a skip then writes no audio, and the delay read next still
+/// holds the frame the fake output reports beyond what it plays.
 #[test]
-fn a_reading_can_step_back_after_a_stall_a_timed_pause_and_a_skip() {
-    let mut first = None;
-    for seed in 1..=48u64 {
-        run(seed, |b, n, prev, jumped| {
-            if first.is_none() && !jumped && b.last() < prev {
-                first = Some((seed, n, prev, b.last()));
+fn a_reading_never_steps_back_after_a_stall_a_timed_pause_and_a_skip() {
+    for (seed, upto) in [(12, 14), (2, 216), (22, 7)] {
+        run(seed, |b, n, prev, _| {
+            if n <= upto {
+                assert!(b.last() >= prev, "seed {seed} move {n}: {prev} -> {}", b.last());
             }
         });
     }
-    assert_eq!(first, Some((12, 14, 36, 29)));
 }

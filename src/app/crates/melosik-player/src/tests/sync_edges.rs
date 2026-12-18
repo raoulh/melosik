@@ -861,6 +861,50 @@ fn stat_elapsed_runs_on_through_the_audio_still_heard_and_never_goes_back() {
 }
 
 #[test]
+fn a_delay_that_grows_faster_than_the_writes_holds_stat_elapsed_where_it_was_sent() {
+    let (mut r, clock, mut s) = heard(4_410);
+    let e = elapsed(&r);
+    clock.advance(MS(30));
+    let sent = stat_elapsed(&mut s, clock.monotonic());
+    assert_eq!(sent, e + 30);
+    // One chunk written while the delay grows by ten: the update lands behind what was sent.
+    r.out.with(|o| o.delay = 14_410);
+    r.engine.step();
+    let t = clock.monotonic();
+    assert_eq!(stat_elapsed(&mut s, t), sent);
+    assert_eq!(stat_elapsed(&mut s, t + MS(50)), sent, "held, not run on");
+}
+
+#[test]
+fn the_stream_resumed_after_the_alarm_sound_never_takes_stat_elapsed_back() {
+    let (mut r, clock, mut s) = heard(4_410);
+    let e = elapsed(&r);
+    r.cmd(PlayerCommand::PlayLocal(LocalSound {
+        rate: 44_100,
+        channels: 2,
+        samples: vec![1 << 16; 20_000].into(),
+        gain: Gain::UNITY,
+        ramp: Duration::ZERO,
+    }));
+    for _ in 0..3 {
+        r.engine.step();
+    }
+    clock.advance(MS(200));
+    let sent = stat_elapsed(&mut s, clock.monotonic());
+    assert_eq!(sent, e + 100, "the stream audio queued before the alarm sound");
+    // The output still holds alarm frames, which the delay counts as if they were the stream.
+    r.cmd(PlayerCommand::StopLocal);
+    r.engine.step();
+    let t = clock.monotonic();
+    assert_eq!(stat_elapsed(&mut s, t), sent);
+    for _ in 0..8 {
+        r.engine.step();
+        assert!(stat_elapsed(&mut s, clock.monotonic()) >= sent);
+    }
+    assert!(elapsed(&r) > sent, "the stream moves it on again");
+}
+
+#[test]
 fn the_stmp_of_a_pause_is_not_ahead_of_the_stats_after_it() {
     let (mut r, clock, mut s) = heard(4_410);
     let now = clock.monotonic() + MS(7);

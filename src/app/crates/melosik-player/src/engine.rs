@@ -1065,6 +1065,7 @@ impl<O: AudioOutput> Engine<O> {
             self.boundaries.pop_front();
             if b.starts {
                 self.timeline.restart();
+                self.status.mark_elapsed(0, None);
                 self.emit(PlayerEvent::TrackStarted);
             }
         }
@@ -1169,12 +1170,16 @@ impl<O: AudioOutput> Engine<O> {
     fn update_elapsed(&mut self, rate: u32) {
         let delay = self.out.delay_frames().unwrap_or(0);
         let ms = |frames: u64| u32::try_from(frames * 1000 / u64::from(rate)).unwrap_or(u32::MAX);
-        let pos = self.timeline.elapsed(delay);
-        let running = self
-            .timeline
-            .running()
-            .then(|| (self.clock.monotonic(), ms(pos + self.timeline.ahead())));
-        self.status.mark_elapsed(ms(pos), running);
+        let frames = self.timeline.elapsed(delay);
+        let pos = ms(frames);
+        let now = self.clock.monotonic();
+        // The clock may have run elapsed on further than this update says: a delay that
+        // drains slower than the clock (read by period, or holding alarm frames written
+        // behind the stream). What a STAT may already have sent is held until caught up.
+        let shown = self.status.elapsed_now(now);
+        let running = (self.timeline.running() && pos >= shown)
+            .then(|| (now, ms(frames + self.timeline.ahead())));
+        self.status.mark_elapsed(pos.max(shown), running);
     }
 
     fn xruns(&mut self) {

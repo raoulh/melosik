@@ -73,7 +73,10 @@ below 100, whatever the playback volume, with a 20 s ramp from silence. A sound 
 missing from `audio.rates` is converted when it is loaded, as a track would be
 ([audio.md](audio.md#rate-conversion)); the generated sound is made at the rate a 44.1 kHz
 track is converted to. When the output refuses the sound's format, the generated sound is
-played instead, at each rate of `audio.rates` in turn, then in a common format.
+played instead, at each rate of `audio.rates` in turn, then in a common format, skipping the
+format just refused. A format the output offers in place of the one asked is tried first and
+counts among these tries, so an output that offers a new one at each open is still given up
+on until the next retry.
 
 The sound stays in memory, kept as 32-bit samples: at most 960 000 samples at the rate it is
 played at, 3.84 MB, that is 10 s of 48 kHz stereo or 5 s of 96 kHz stereo; the generated one

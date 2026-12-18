@@ -331,8 +331,9 @@ A track whose rate is missing from `audio.rates` is converted by the player
   lost or silent; the bench checks the step between two frames at such a boundary.
 - The local alarm sound is converted once, at load and off the audio thread, to the rate a
   track at its rate would get; with `resample = "off"` a rate missing from `rates` is logged at
-  start-up. The beeps that replace a sound the output refuses try each rate of `rates`, then
-  the common formats ([alarm.md](alarm.md)).
+  start-up. The beeps are made at the rate a 44.1 kHz track is converted to; those that
+  replace a sound the output refuses try each rate of `rates`, then the common formats
+  ([alarm.md](alarm.md)).
 - Without `rates` nothing is converted and no rate is probed: on `hw:`, a track at a rate the
   device refuses is an output error, whose message asks to list the device's rates in
   `audio.rates`.

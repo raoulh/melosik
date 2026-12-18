@@ -162,6 +162,17 @@
       "expect": [
         "the_first_stream_of_a_chain_in_a_known_codec_is_followed"
       ]
+    },
+    {
+      "id": "lost-walk-keeps-bound",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "self.astray = self.lost;",
+      "new": "self.astray = false;",
+      "why": "A page dropped for its CRC may hold the first page of the next chain: past it, the walk must give no bound rather than wait for pages of its old stream that never come.",
+      "expect": [
+        "a_dropped_page_then_another_stream_gives_no_bound_until_one_is_found",
+        "a_chain_whose_first_page_a_cut_page_swallowed_still_sounds"
+      ]
     }
   ]
 }

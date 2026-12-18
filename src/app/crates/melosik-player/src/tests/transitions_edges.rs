@@ -218,7 +218,7 @@ fn other_transitions_between_formats_are_not_reported_as_a_lost_crossfade() {
     assert_eq!(about(&lines, MIXING).len(), 0, "{lines:?}");
 }
 
-fn faded(kind: Transition, secs: u8, v: &[i16]) -> Vec<i32> {
+fn faded(kind: Transition, secs: u8, v: &[i16], ch: usize) -> Vec<i32> {
     let p = period(secs);
     let (fin, fout) = match kind {
         Transition::FadeIn => (p, 0),
@@ -227,13 +227,13 @@ fn faded(kind: Transition, secs: u8, v: &[i16]) -> Vec<i32> {
         _ => (0, 0),
     };
     let mut out = full(v);
-    for (i, x) in out.iter_mut().enumerate().take(fin) {
-        *x = scale(*x, up(i, fin));
+    for (k, x) in out.iter_mut().enumerate().take(fin * ch) {
+        *x = scale(*x, up(k / ch, fin));
     }
-    let n = out.len();
+    let n = out.len() / ch;
     let l = fout.min(n);
-    for j in 0..l {
-        out[n - l + j] = scale(out[n - l + j], U - up(j, l));
+    for (k, x) in out.iter_mut().skip((n - l) * ch).enumerate() {
+        *x = scale(*x, U - up(k / ch, l));
     }
     out
 }
@@ -251,8 +251,26 @@ fn a_single_track_fade_follows_its_model_whatever_its_length_and_period() {
                 seed += 1;
                 let v = noise(seed, n);
                 let (out, _) = played(&[(tr(kind, secs, 0), s16(&v))]);
-                assert_eq!(out, faded(kind, secs, &v), "{kind:?} n {n} secs {secs}");
+                assert_eq!(out, faded(kind, secs, &v, 1), "{kind:?} n {n} secs {secs}");
             }
+        }
+    }
+}
+
+#[test]
+fn a_stereo_fade_follows_its_model_across_many_decoded_blocks() {
+    let mut seed = 200;
+    for kind in [
+        Transition::FadeIn,
+        Transition::FadeOut,
+        Transition::FadeInOut,
+    ] {
+        // 10 s is 20 000 samples, far more than one decoded block.
+        for (n, secs) in [(300, 10), (1500, 1), (12_000, 10)] {
+            seed += 1;
+            let v = noise(seed, n * 2);
+            let (out, _) = played(&[(tr_ch(kind, secs, 2), s16(&v))]);
+            assert_eq!(out, faded(kind, secs, &v, 2), "{kind:?} n {n} secs {secs}");
         }
     }
 }
@@ -270,7 +288,7 @@ fn a_fade_of_one_track_leaves_its_neighbours_untouched() {
             (tr(kind, 1, 0), s16(&b)),
             (tr(Transition::None, 0, 0), s16(&c)),
         ]);
-        let want = [full(&a), faded(kind, 1, &b), full(&c)].concat();
+        let want = [full(&a), faded(kind, 1, &b, 1), full(&c)].concat();
         assert_eq!(out, want, "{kind:?}");
     }
 }
@@ -547,6 +565,44 @@ fn more_queued_crossfades_than_the_boundary_table_holds_still_play_the_right_aud
     r.cmd(PlayerCommand::Unpause { at: None });
     r.until(&PlayerEvent::PlaybackEnded);
     assert_eq!(r.out.samples(), chain(&tracks, 1000, 1));
+}
+
+#[test]
+fn a_crossfade_of_nothing_merged_by_the_start_cap_is_merged_like_a_plain_boundary() {
+    let tracks: Vec<Vec<i16>> = (0..10).map(|i| vec![[A, B, C][i % 3]; 100]).collect();
+    let run = |second| {
+        let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+        for (i, t) in tracks.iter().enumerate() {
+            let kind = if i == 1 { second } else { Transition::None };
+            r.stream(tr(kind, 0, [HALF, DOUBLE][i % 2]), &s16(t), false);
+            r.until(&PlayerEvent::DecodeComplete);
+        }
+        r.cmd(PlayerCommand::Unpause { at: None });
+        r.until(&PlayerEvent::PlaybackEnded);
+        r.out.samples()
+    };
+    let plain = run(Transition::None);
+    assert!(
+        plain[100..200]
+            .iter()
+            .all(|&x| x != times(B, gain_of(DOUBLE))),
+        "the second track is merged into the first one"
+    );
+    assert_eq!(run(Transition::Crossfade), plain);
+}
+
+#[test]
+fn samples_mixed_into_a_crossfade_take_no_room_in_a_nearly_full_buffer() {
+    // The 20 000-sample buffer holds A, a decoded block and no more: only the mix fits.
+    let (a, b) = (noise(70, 11_300), noise(71, 600));
+    let mut r = rig(late_cfg(), MemoryOutput::new());
+    r.stream(tr(Transition::None, 0, 0), &s16(&a), false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.stream(tr(Transition::Crossfade, 1, 0), &s16(&b), false);
+    r.until(&PlayerEvent::DecodeComplete);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples(), chain(&[a, b], 1000, 1));
 }
 
 fn local_sound(frames: usize) -> LocalSound {

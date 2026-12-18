@@ -12,7 +12,8 @@ task file goes to `archive/tasks/`.
 | [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | merged (`73442d9`) | SQ-31 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-32/notes.md` (26 cases), after SQ-4 and SQ-5 |
 | [SQ-33](tasks/SQ-33.md) | Player: resampling, `-u`/`-R`, `-C`, option audit | merged (`f7dc275`) | SQ-32 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-33/notes.md` (A1 to A6, B1 to B6, C1 to C4, D1 to D3, E1 to E14, F1 to F6), after SQ-4 and SQ-5 |
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
-| [SQ-37](tasks/SQ-37.md) | Player: group sync | sq-37-group-sync | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
+| [SQ-38](tasks/SQ-38.md) | Player: group sync offset and drift | sq-38-sync-offset | SQ-37 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | launch |
@@ -44,7 +45,7 @@ its on-board protocol also waits for the controls (SQ-17).
 
 Parity with squeezelite (SQ-30 to SQ-37) is split by feature, but most tasks edit
 `engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, in this
-order: SQ-37 is the last. SQ-30 (merged) gave
+SQ-38 is the last one. SQ-30 (merged) gave
 them the bench tools: reference capture at a forced rate, exact PCM offset search, fake
 radio. SQ-31 (merged) added the per-track replay gain and the output drain before a format
 change; gapless play of one format already matched the reference. SQ-34 (merged) reads the
@@ -60,6 +61,10 @@ on (D-25, amended), `-C` closes an idle output; its on-board protocol waits for 
 and the amp.
 SQ-36 (merged) decodes Ogg Opus, and the Ogg page walk now checks the page CRC and
 sequence; its on-board protocol waits for the image and the amp.
+SQ-37 (merged) runs the timed commands of an LMS sync group (start at a time, timed pause,
+skip ahead, the last one winning as in squeezelite) and reports elapsed net of the output
+delay; measuring the offset between players is SQ-38's, which also takes the elapsed points
+left by the SQ-37 reviews.
 
 ## Noted follow-ups
 
@@ -159,6 +164,18 @@ sequence; its on-board protocol waits for the image and the amp.
   - m4b chapter tracks and the probe cost of a large moov are on-board cases (A7, N3);
   - `cargo-mutants` on the diff: 25 missed, 22 timeouts
     (`scratch/cache/target/SQ-35-melosik/mutants.out`).
+- Group sync, left out of SQ-37 (behaviour in `software/lms.md#group-sync`):
+  - past 64 pending marks the timeline folds the oldest into one, which blurs the elapsed
+    of a long run of tiny corrections;
+  - a skip ahead decodes and drops audio as fast as it can on the audio thread, bounded only
+    by the 10 s cap: the CPU burst and the UI response are measured on the board (P4);
+  - STMs is sent when the output starts, after the silence of a timed start, where
+    squeezelite sends it when the start is armed;
+  - a pause mid-track cuts the audio at once, as squeezelite does, with no short fade;
+  - `cargo-mutants` on the diff: 10 missed, of which the warning condition of the 10 s
+    bound, the `u64::MAX - 1` fallback of the elapsed stamp and the merge of adjacent
+    timeline marks are equivalent; the other two go to SQ-38; 3 timeouts
+    (`scratch/cache/target/SQ-37-melosik/mutants.out`).
 - Opus, left out of SQ-36 (limits in `software/audio.md`):
   - an Opus decode error ends the track, as squeezelite does: a bounded packet-loss
     concealment would keep a radio playing (human decision);

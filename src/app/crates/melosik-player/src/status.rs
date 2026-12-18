@@ -1,5 +1,7 @@
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU32, AtomicU64, Ordering::Acquire, Ordering::Relaxed, Ordering::Release,
+};
 use std::time::Instant;
 
 /// Engine figures read by the session for STAT, and by the watchdog.
@@ -54,7 +56,9 @@ impl EngineStatus {
     /// stops at the end of what the output holds, so that a stalled engine or a stuck write
     /// does not run it on and then send it back.
     pub fn elapsed_now(&self, now: Instant) -> u32 {
-        let v = self.elapsed.load(Relaxed);
+        // Acquire pairs with the Release store: the limit read below is at least the one
+        // stored with this update, never one older than its position.
+        let v = self.elapsed.load(Acquire);
         let (ms, at) = ((v >> 32) as u32, v as u32);
         let Some(origin) = self.origin.get().filter(|_| at != 0) else {
             return ms;
@@ -74,7 +78,7 @@ impl EngineStatus {
             stamp(*self.origin.get_or_init(|| t), t).max(1)
         });
         self.elapsed
-            .store((u64::from(ms) << 32) | u64::from(at), Relaxed);
+            .store((u64::from(ms) << 32) | u64::from(at), Release);
     }
 }
 

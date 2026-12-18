@@ -55,8 +55,8 @@ Its exit code is red if any step is red.
 - the integration tests on the [LMS bench](#lms-bench): `bin/test <worktree> lms_bench`,
   a step outside the default list. The controller tests are in
   `src/app/crates/melosik-net/tests/lms_bench.rs`; the player tests, which run the `melosik`
-  binary against the bench, are in `src/app/crates/melosik/tests/lms_player.rs`; the sync
-  tests join them with SQ-37
+  binary against the bench, are in `src/app/crates/melosik/tests/lms_player.rs`, the sync
+  group test included; the offset between two members is measured with SQ-38.
 
 The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its own container.
 

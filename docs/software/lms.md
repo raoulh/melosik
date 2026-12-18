@@ -154,6 +154,40 @@ measured on the bench.
   players. LMS shows the title for both within 0.3 s; Melosik's capture repeats the source
   loop exactly over 10 s, so no metadata byte reached its decoder.
 
+## Group sync
+
+LMS keeps the members of a sync group together by timing their commands; the player only
+executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimproto.c`,
+`output.c`) and `melosik-slimproto`; Melosik does the same unless stated.
+
+- Jiffies: a monotonic clock in ms since the player started, a `u32` that wraps after about
+  49.7 days. `STAT` carries it with every status, and `STMt` echoes the server timestamp of
+  `strm 't'`, so LMS can relate its clock to the player's.
+- `strm 'u'` (unpause): the 4-byte `replay_gain` field is the jiffies at which the first frame
+  must be heard; 0 is at once. The target is compared as a signed distance: a target behind
+  the clock, or more than 10 s ahead (`START_AHEAD_MS`, squeezelite's limit), starts at once,
+  so a late command never waits a wrap-around. `STMr` is sent as for an untimed unpause.
+  Melosik writes silence first, as many frames as the target is ahead minus the output delay.
+- `strm 'p'` (pause) with `replay_gain` = N ms, N > 0: N ms of silence, then play on. No
+  `STMp`, and LMS awaits none. N = 0 is the normal pause, answered with `STMp`. A timed pause
+  sent to a paused player resumes it after the silence.
+- `strm 'a'` (skip ahead) with `replay_gain` = N ms: the next N ms of the track are dropped
+  and counted as played. Nothing is sent back.
+- `STAT` elapsed (`elapsed_seconds`, `elapsed_milliseconds`): the frames of the track heard,
+  that is written minus the output delay (`delay_frames` of the output adapter), without the
+  silence written for a timed start or pause, and with the skipped frames once the point where
+  they were dropped is heard. It never goes back within a track, so a delay that grows does
+  not move it backwards.
+- `serv`: after the 4-byte address, a payload of exactly 10 bytes is the sync group id; the
+  player gives it back in the capabilities of its next `HELO` as `,SyncgroupID=<10 bytes>`,
+  so that the new server puts it back in its group. Any other length leaves the group.
+- The timed commands are turned into frames on the audio thread once the output is open, at
+  its rate and net of its delay; nothing waits there.
+- Not measured yet: the offset between two members and its drift over minutes need captures
+  stamped on one clock. Bench: `bin/test <wt> lms_bench` puts Melosik in the reference
+  player's group; LMS starts both with a timed unpause, pauses and resumes them, and both play
+  the clicks.
+
 ## Stream formats
 
 The player's HELO lists `alc,aac,ogg,flc,mp3,pcm` after `Model`, `ModelName` and

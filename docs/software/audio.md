@@ -20,7 +20,7 @@ Expected parity with squeezelite, in priority order:
 | 1 | HTTP stream, buffer, FLAC, MP3 and PCM (WAV, AIFF) decoding | SQ-20, SQ-27 |
 | 1 | ALSA output, recovery after a buffer underrun | SQ-20, SQ-28 |
 | 2 | gapless, transitions and fades requested by the server | SQ-31, SQ-32 |
-| 2 | group sync with other players | SQ-37 |
+| 2 | group sync with other players: timed commands ([lms.md](lms.md#group-sync)); offset and drift | SQ-37; SQ-38 |
 | 2 | replay gain, ICY metadata of radios | SQ-31, SQ-34 |
 | 2 | AAC, ALAC and Vorbis; Opus | SQ-35; SQ-36 |
 | 3 | resampling to the rates accepted by the output | SQ-33 |

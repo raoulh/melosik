@@ -244,17 +244,19 @@ period at `strm 's'`, `decode.c` line 103 and `output.c` `_checkfade` apply them
 - Crossfade (`'1'`): when the incoming track starts decoding, its first frames are mixed in
   place into the end of the outgoing track still queued: `out × (1 − k) + in × k`, each side
   with its own replay gain, then clipped. The overlap is the period or what is queued of the
-  outgoing track, the shorter. While the output plays, the mix leaves it a lead of queued
-  audio, the larger of the restart level (`restart_ms`) and a tenth of the output buffer: the
-  overlap shrinks by that much, and a track with less queued than the lead gets a plain
-  boundary, logged at INFO ("no queued audio left to crossfade over"). Paused or not yet
-  started, nothing is consumed and the whole queue is open to the mix. A shortened overlap
-  is logged at DEBUG with the period asked and the frames kept. The output does not play
-  past the mixed part until it is complete: a wait there is reported as starvation, as any
-  empty queue, and the published output fill counts only the part that can play. An
-  incoming track that ends, fails to decode or is replaced before the end of the overlap
-  leaves the outgoing one to fade out alone. Two formats (rate, channels or sample size) are never crossfaded: the INFO log says
-  so and the tracks follow as without a transition.
+  outgoing track, the shorter. Once the output has started, playing or paused, the mix leaves
+  it a lead of queued audio, the larger of the restart level (`restart_ms`) and a tenth of
+  the output buffer: the overlap shrinks by that much, and a track with less queued than the
+  lead gets a plain boundary, logged at INFO ("no queued audio left to crossfade over"). A
+  pause keeps the lead because a resume can follow the decision at once, before the incoming
+  track has decoded past the lead. Only an output not yet started leaves the whole queue
+  open to the mix. A shortened overlap is logged at DEBUG with the period asked and the
+  frames kept. The output does not play past the mixed part until it is complete: a wait
+  there is reported as starvation, as any empty queue, and the published output fill counts
+  only the part that can play. An incoming track that ends, fails to decode or is replaced
+  before the end of the overlap leaves the outgoing one to fade out alone. Two formats (rate,
+  channels or sample size) are never crossfaded: the INFO log says so and the tracks follow
+  as without a transition.
 - Eight track starts can be queued unplayed, as without transitions; the second boundary a
   crossfade adds to a track does not count, so each crossfaded track keeps its
   `TrackStarted` and its replay gain.

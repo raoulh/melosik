@@ -986,8 +986,8 @@ fn gain_at(mono: &[i32], at: usize) -> f64 {
 }
 
 /// Error allowed on a fade: Melosik's is the done criterion of the transitions. The reference
-/// holds the gain of a chunk's first frame over the whole output chunk, which lifts the tail of
-/// a fade-out by about 1.6 dB on the bench.
+/// holds the gain of a chunk's first frame over the whole chunk, so its error depends on where a
+/// point falls in a chunk: up to +1.63 dB at 90 % of a fade-out on the bench.
 const OWN_RAMP_DB: f64 = 1.0;
 const REF_RAMP_DB: f64 = 2.0;
 

@@ -174,8 +174,9 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
 - `strm 'a'` (skip ahead) with `replay_gain` = N ms: the next N ms of the track are dropped
   and counted as played. Nothing is sent back.
 - A timed pause or skip longer than 10 s is bounded to 10 s, with a warning: LMS corrects a
-  member by a fraction of a second, so a longer one is a bad command, and unbounded it would
-  silence the player or drain its stream for as long as it says.
+  member by at most 10 s (`MAX_DEVIATION_ADJUST` in `Slim/Player/StreamingController.pm`), so
+  a longer one is a bad command, and unbounded it would silence the player or drain its stream
+  for as long as it says.
 - Each `strm` `u`, `p` or `a` replaces the wait, silence or skip still pending, as in
   squeezelite: a resume ends a timed pause, a skip ends it too, and two timed pauses in a row
   do not add up.

@@ -15,8 +15,8 @@ use crate::status::EngineStatus;
 const STAT_EVERY: Duration = Duration::from_secs(1);
 /// A timed unpause further ahead than this is taken as already late, as squeezelite does.
 const START_AHEAD_MS: i32 = 10_000;
-/// LMS corrects a member by a fraction of a second; a longer timed pause or skip is a bad
-/// command, bounded so that it cannot silence the player or drain its stream for days.
+/// LMS corrects a member by at most 10 s; a longer timed pause or skip is a bad command,
+/// bounded so that it cannot silence the player or drain its stream for days.
 const MAX_INTERVAL_MS: u32 = START_AHEAD_MS.unsigned_abs();
 /// Length of the sync group id LMS sends in `serv`; anything else leaves the group.
 const SYNC_GROUP_LEN: usize = 10;

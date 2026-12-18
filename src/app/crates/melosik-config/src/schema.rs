@@ -70,6 +70,7 @@ pub struct Audio {
     pub mixer: Option<String>,
     pub realtime_priority: Option<u8>,
     pub close_idle_s: Option<u32>,
+    pub resample: Resample,
 }
 
 impl Default for Audio {
@@ -84,8 +85,18 @@ impl Default for Audio {
             mixer: None,
             realtime_priority: None,
             close_idle_s: None,
+            resample: Resample::Auto,
         }
     }
+}
+
+/// `auto` converts a track whose rate is not in `rates` to the nearest one; `off` refuses it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Resample {
+    #[default]
+    Auto,
+    Off,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

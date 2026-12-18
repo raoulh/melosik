@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
-use melosik_config::{Audio, Config};
+use melosik_config::{Audio, Config, Resample};
 use melosik_core::{PlayerEvent, PlayerIdentity};
 use melosik_net::{PlayerLink, SlimprotoConfig, run_slimproto};
 use melosik_player::{Engine, EngineCommand, EngineConfig, EngineStatus, PlayerInfo, Session};
@@ -83,6 +83,7 @@ fn engine_config(audio: &Audio) -> EngineConfig {
             .close_idle_s
             .filter(|s| *s > 0)
             .map(|s| Duration::from_secs(s.into())),
+        resample: audio.resample == Resample::Auto,
         ..EngineConfig::default()
     }
 }
@@ -256,6 +257,7 @@ mod tests {
         let cfg = engine_config(&Audio::default());
         assert!(cfg.rates.is_empty());
         assert_eq!(cfg.close_idle, None);
+        assert!(cfg.resample);
         let audio = Audio {
             rates: Some(vec![48_000, 96_000]),
             output_buffer_kb: 64,
@@ -268,9 +270,11 @@ mod tests {
         assert_eq!(cfg.close_idle, Some(Duration::from_secs(30)));
         let zero = Audio {
             close_idle_s: Some(0),
+            resample: Resample::Off,
             ..Audio::default()
         };
-        assert_eq!(engine_config(&zero).close_idle, None);
+        let zero = engine_config(&zero);
+        assert_eq!((zero.close_idle, zero.resample), (None, false));
     }
 
     #[test]

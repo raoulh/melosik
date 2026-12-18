@@ -14,7 +14,7 @@ pub use error::ConfigError;
 pub use inputs::{ButtonInput, DeviceRef, Inputs, KnobInput, LineRef};
 pub use schema::{
     Alarm, Audio, Backend, Backlight, Battery, CurrentSign, Equalizer, Filter, FilterKind, Level,
-    LightSensor, Limiter, Log, LogFormat, Player, Rtc, Server, System,
+    LightSensor, Limiter, Log, LogFormat, Player, Resample, Rtc, Server, System,
 };
 
 use schema::{RawConfig, RawDisplay, RawPaths};
@@ -445,6 +445,7 @@ fn apply_cli(c: &mut Config, o: &Overrides) {
     set_opt(&mut c.audio.realtime_priority, &o.realtime_priority);
     set_opt(&mut c.audio.mixer, &o.mixer);
     set_opt(&mut c.audio.close_idle_s, &o.close_idle_s);
+    set(&mut c.audio.resample, &o.resample);
     set(&mut c.paths.data_dir, &o.data_dir);
     set(&mut c.paths.cache_dir, &o.cache_dir);
     set(&mut c.log.level, &o.log_level);

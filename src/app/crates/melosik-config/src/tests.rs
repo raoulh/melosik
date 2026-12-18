@@ -703,6 +703,7 @@ rates = [1]
 mixer = "file-mixer"
 realtime_priority = 1
 close_idle_s = 1
+resample = "off"
 [display]
 backend = "linuxkms"
 size = "1x1"
@@ -749,6 +750,7 @@ format = "text"
                 "2",
                 "-C",
                 "2",
+                "-R",
                 "--backend",
                 "winit",
                 "--size",
@@ -794,6 +796,7 @@ format = "text"
             (a.mixer.as_deref(), a.realtime_priority, a.close_idle_s),
             (Some("cli-mixer"), Some(2), Some(2))
         );
+        assert_eq!(a.resample, Resample::Auto);
         let d = c.display.unwrap();
         assert_eq!(
             (d.backend, d.size, d.scale),
@@ -815,6 +818,7 @@ format = "text"
         assert_eq!(c.player.name.as_deref(), Some("file"));
         assert_eq!(c.server.slimproto_port, 1);
         assert_eq!(c.audio.rates, Some(vec![1]));
+        assert_eq!(c.audio.resample, Resample::Off);
         assert_eq!(c.display.unwrap().backend, Backend::Linuxkms);
         assert_eq!(
             (c.log.level, c.log.filter.as_deref(), c.log.metrics),

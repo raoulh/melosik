@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use crate::error::ConfigError;
-use crate::schema::{Backend, Level, LogFormat};
+use crate::schema::{Backend, Level, LogFormat, Resample};
 
 pub const USAGE: &str = "\
 usage: melosik [options]
@@ -14,7 +14,7 @@ usage: melosik [options]
   -a <ms>:<periods>     ALSA buffer                 -b <kb>:<kb> stream and output buffers
   -r <rates>            sample rates                -p <prio>    realtime priority, 1-99
   -V <control>          mixer control               -C <s>       close the output when idle
-  -l                    list the ALSA outputs
+  -l                    list the ALSA outputs       -u, -R       resample a rate not in -r
   --config <file>       config file                 --data-dir, --cache-dir <dir>
   --headless            no UI                       --backend auto|linuxkms|winit
   --size <WxH>          window size                 --scale <f>  UI scale, 0.5-3
@@ -57,6 +57,7 @@ pub struct Overrides {
     pub realtime_priority: Option<u8>,
     pub mixer: Option<String>,
     pub close_idle_s: Option<u32>,
+    pub resample: Option<Resample>,
     pub data_dir: Option<PathBuf>,
     pub cache_dir: Option<PathBuf>,
     pub headless: bool,
@@ -102,9 +103,18 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Cli, Config
         }
     }
     let mut cli = Cli::default();
-    let mut it = args.into_iter();
+    let mut it = args.into_iter().peekable();
     while let Some(arg) = it.next() {
         let (opt, inline) = split_option(&arg);
+        // squeezelite takes an optional recipe after -u and -R, glued or as the next word.
+        if (opt == "-u" || opt == "-R")
+            && (inline.is_some() || it.peek().is_some_and(|a| !a.starts_with('-')))
+        {
+            return Err(ConfigError::option(
+                &opt,
+                "resampler parameters are not supported: only a rate missing from audio.rates is converted",
+            ));
+        }
         let takes_value = VALUE_SHORT.contains(&opt.as_str()) || VALUE_LONG.contains(&opt.as_str());
         let value = match (takes_value, inline) {
             (true, Some(v)) => v,
@@ -192,6 +202,7 @@ fn apply(cli: &mut Cli, opt: &str, v: String) -> Result<(), ConfigError> {
         }
         "-V" => s.mixer = Some(v),
         "-C" => s.close_idle_s = Some(number(opt, &v)?),
+        "-u" | "-R" => s.resample = Some(Resample::Auto),
         "-l" => cli.action = Action::ListOutputs,
         "--config" => cli.config = Some(v.into()),
         "--data-dir" => s.data_dir = Some(absolute(opt, v)?),
@@ -397,6 +408,19 @@ mod tests {
         assert_eq!(s.realtime_priority, Some(45));
         let s = set(&["-s", "lms"]);
         assert_eq!((s.host.as_deref(), s.slimproto_port), (Some("lms"), None));
+    }
+
+    #[test]
+    fn resampling_takes_no_squeezelite_recipe() {
+        assert_eq!(set(&[]).resample, None);
+        assert_eq!(set(&["-u"]).resample, Some(Resample::Auto));
+        assert_eq!(set(&["-R", "-n", "x"]).resample, Some(Resample::Auto));
+        for args in [&["-uvhE"][..], &["-R", "vLX"], &["-u", "hE", "-n", "x"]] {
+            assert!(
+                err(args).contains(": resampler parameters are not supported"),
+                "{args:?}"
+            );
+        }
     }
 
     #[test]

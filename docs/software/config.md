@@ -102,10 +102,11 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 | `alsa_periods` | int | 4 | ALSA period count (squeezelite `ALSA_PERIOD_COUNT`), asked as a nearest value |
 | `stream_buffer_kb` | int ≥ 64 | 2048 | compressed stream buffer (squeezelite `STREAMBUF_SIZE`, 2 MiB); below 64 KiB a full buffer drains before the stream reader rechecks it (100 ms) and FLAC underruns |
 | `output_buffer_kb` | int | 3445 | decoded audio buffer (squeezelite `OUTPUTBUF_SIZE`, 3 528 000 bytes, 10 s at 44.1 kHz) |
-| `rates` | list of int | probed | sample rates the output accepts; a stream at another rate is refused by `open`; absent: the rate ALSA applies |
+| `rates` | list of int | probed | sample rates the output accepts; a track at another rate is converted (see `resample`); absent: the rate ALSA applies |
 | `mixer` | string | absent | ALSA simple control for the volume, `name` or `name,index`, on the card of `output`; absent: software volume. A missing control is logged once per track opening and the volume falls back to software |
 | `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority; refused (no right): a warning, normal priority |
 | `close_idle_s` | int | absent | close the output after this many seconds stopped or paused, reopen it at the next sound; absent or 0: keep it open |
+| `resample` | `"auto"`, `"off"` | `"auto"` | `auto`: a track at a rate missing from `rates` is converted to the nearest higher rate of `rates`, else the highest; a track at a listed rate is played bit for bit. `off`: such a track is refused by `open`, as before. Without `rates` nothing is converted ([audio.md](audio.md#rate-conversion)) |
 
 ### `[alarm]`
 
@@ -228,6 +229,7 @@ long only.
 | `-p <priority>` | `audio.realtime_priority` | same as squeezelite |
 | `-V <control>` | `audio.mixer` | same as squeezelite |
 | `-C <timeout>` | `audio.close_idle_s` | same as squeezelite |
+| `-u`, `-R` | `audio.resample` | set `auto`; squeezelite's recipe (`-u vLE`, `-RhX`…) is refused with a message: the filter is fixed and only a rate missing from `rates` is converted, as squeezelite's `E` flag; squeezelite's default of converting every track to the highest rate is not offered |
 | `-l` | — | lists the ALSA outputs and exits |
 | `--config <file>` | — | no short form: `-c` means codecs in squeezelite |
 | `--data-dir <dir>`, `--cache-dir <dir>` | `paths.data_dir`, `paths.cache_dir` | |
@@ -246,7 +248,6 @@ squeezelite options that are **not** kept (D-25):
 | `-N <file>` (name file) | replaced by `identity.toml` in `paths.data_dir` |
 | `-M <model>` | the model name is fixed by the app |
 | `-z` (daemon), `-P` (PID file) | the supervisor runs the app in the foreground |
-| `-u`, `-R` (resampling) | to be decided by SQ-33 with rubato |
 | `-D` (DSD), `-v` (visualizer), `-L`, `-U`, `-X`, `-t` | not needed by the radio alarm clock |
 
 ## Built-in defaults

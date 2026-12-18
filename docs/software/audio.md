@@ -86,22 +86,25 @@ formats LMS may send.
   floor, as its reader may read the samples of other tracks. A 32 kb/s AAC radio thus sounds
   within a second; a Vorbis one also waits for its setup header (about 5.5 KB on the test
   fixture).
-- The Ogg walk counts only the packets symphonia returns, or the decoder would wait on a
-  packet it has not been handed: it follows the serial whose BOS page starts with
-  `\x01vorbis` (Skeleton and other multiplexed streams are discarded by the reader), skips
-  zero-length packets, and drops the first packet end of a continuation page when no packet
-  is in progress (a radio joined mid-packet). Bytes that are not a page are skipped up to the
-  next `OggS`. Pages the reader drops for a bad CRC or a sequence gap are still counted, so
-  the count of whole packets is reset at each new page header: a miscount costs at most one
-  page of latency. Symphonia's probe reads ahead to a page of every logical stream and seeks
-  back in its own buffer; with a Skeleton stream whose next page lies past the first audio
-  page, the walk is fed ahead of the reader and an open stream may not start (not yet seen
-  on a real radio).
+- The Ogg walk counts only the packets symphonia returns, or the decoder would wait on a packet
+  it has not been handed: it follows the serial whose BOS page starts with `\x01vorbis`
+  (Skeleton and other multiplexed streams are discarded by the reader), skips zero-length
+  packets, and drops the first packet end of a continuation page when no packet is in progress
+  (a radio joined mid-packet). Bytes that are not a page are skipped up to the next `OggS`.
+  Pages the reader drops for a bad CRC or a sequence gap are still counted: the count of whole
+  packets is reset at each new page header, but when the ring runs low and the next page is not
+  buffered yet, the decoder reads into it and the track ends ("stream ran dry inside a
+  packet"). A CRC check in the walk would avoid it. Symphonia's probe reads ahead to a page of
+  every logical stream and seeks back in its own buffer; with a Skeleton stream whose next page
+  lies past the first audio page, the walk is fed ahead of the reader and an open stream may
+  not start (not yet seen on a real radio).
 - The ADTS walk skips an ID3v2 tag before the first frame, as the reader does, and rejects a
   header with a reserved sample rate. A tag or a false syncword met later loses the walk, and
   the player falls back to the worst-case AAC packet (768 bytes per channel) for the rest of
-  the stream: up to about half a second more latency at 32 kb/s, not a stop. A header the reader rejects on its own (`DecodeError` from the ADTS reader) skips to
-  the next frame instead of ending the track.
+  the stream: up to about half a second more latency at 32 kb/s, not a stop. The walk also
+  rejects a header announcing several raw data blocks, which the reader refuses. A header the
+  reader rejects (`DecodeError` or `Unsupported` from the ADTS reader) skips to the next frame
+  instead of ending the track.
 - An Ogg radio starts a new chain, with its own headers, at each title: the decoder is
   rebuilt for it. A chain in another rate or channel count ends the track, since the output
   is opened for the first one.

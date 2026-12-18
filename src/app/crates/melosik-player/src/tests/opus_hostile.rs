@@ -138,6 +138,42 @@ fn an_opus_head_that_cannot_be_decoded_ends_with_no_sound() {
     }
 }
 
+/// The fixture whose OpusHead declares these channels and family, with a mapping table.
+fn mapped(channels: u8, family: u8, streams: u8, coupled: u8, mapping: &[u8]) -> Vec<u8> {
+    let mut p = pages(OPUS);
+    assert_eq!(p[0][26..28], [1, 19]);
+    let mut body = p[0][28..].to_vec();
+    body[9] = channels;
+    body[18] = family;
+    body.extend([streams, coupled]);
+    body.extend_from_slice(mapping);
+    let mut head = p[0][..26].to_vec();
+    let mut lacing = vec![255; body.len() / 255];
+    lacing.push(u8::try_from(body.len() % 255).unwrap());
+    head.push(u8::try_from(lacing.len()).unwrap());
+    head.extend(lacing);
+    head.extend(body);
+    p[0] = seal(head);
+    p.concat()
+}
+
+#[test]
+fn a_mapping_table_the_packets_cannot_fill_ends_with_no_sound() {
+    let wide: Vec<u8> = (0..255).map(|c| c % 2).collect();
+    let cases = [
+        ("255 channels", mapped(255, 1, 1, 1, &wide)),
+        ("255 channels, family 255", mapped(255, 255, 1, 1, &wide)),
+        ("no stream", mapped(2, 1, 0, 0, &[0, 1])),
+        ("more coupled than streams", mapped(2, 1, 1, 2, &[0, 1])),
+        ("mapping out of range", mapped(2, 1, 1, 1, &[0, 5])),
+    ];
+    for (what, bytes) in cases {
+        assert_silent(what, &bytes);
+    }
+    // The same table, well formed, plays the fixture.
+    assert_eq!(run(&mapped(2, 1, 1, 1, &[0, 1])), (full(), End::Ended));
+}
+
 #[test]
 fn a_wrong_magic_is_not_an_opus_stream() {
     let bytes = with_page(0, |p| p[28..36].copy_from_slice(b"OpusHeaD"));

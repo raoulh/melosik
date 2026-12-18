@@ -520,7 +520,7 @@ fn audio_track(
     Ok((track, params, checked(rate, ch.count())?))
 }
 
-static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
+pub(crate) static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
     let mut codecs = CodecRegistry::new();
     symphonia::default::register_enabled_codecs(&mut codecs);
     #[cfg(feature = "opus")]

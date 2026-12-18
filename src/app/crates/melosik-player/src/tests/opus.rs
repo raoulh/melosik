@@ -151,3 +151,17 @@ fn a_corrupt_or_truncated_packet_ends_the_track_after_the_audio_before_it() {
         assert!(!ev.contains(&PlayerEvent::PlaybackEnded), "{ev:?}");
     }
 }
+
+#[test]
+fn opus_is_decoded_by_symphonia_opus() {
+    use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
+    use symphonia::core::codecs::registry::RegisterableAudioDecoder;
+
+    let ours = crate::decode::CODECS
+        .get_audio_decoder(CODEC_ID_OPUS)
+        .expect("no Opus decoder");
+    let theirs = &symphonia_opus::OpusDecoder::supported_codecs()[0];
+    assert_eq!(ours.codec.id, theirs.id);
+    assert_eq!(ours.codec.info.short_name, theirs.info.short_name);
+    assert_eq!(ours.codec.info.long_name, theirs.info.long_name);
+}

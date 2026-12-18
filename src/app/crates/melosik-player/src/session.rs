@@ -210,6 +210,10 @@ impl Session {
                     ready: false,
                 });
                 self.start_when_ready = false;
+                let transition = transition(s.transition_type);
+                if transition != Transition::None {
+                    tracing::info!(?transition, secs = s.transition_period, "stream transition");
+                }
                 out.push(Action::OpenStream {
                     ip,
                     port: s.server_port,
@@ -219,7 +223,7 @@ impl Session {
                         autostart: autostart && !direct,
                         threshold: usize::from(s.threshold_kb) * 1024,
                         replay_gain: s.replay_gain,
-                        transition: transition(s.transition_type),
+                        transition,
                         transition_secs: s.transition_period,
                     },
                     direct,

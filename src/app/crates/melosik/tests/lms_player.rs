@@ -961,6 +961,127 @@ async fn the_track_gain_covers_its_track_only_like_the_reference() {
     assert_track_gain("melosik", &a);
 }
 
+/// One second, the shortest transition LMS offers.
+const FADE: usize = 44_100;
+/// Gain error allowed to Melosik, whose envelope is linear per frame, and to the reference,
+/// whose gain steps once per output chunk.
+const OWN_SLACK: f64 = 0.01;
+const REF_SLACK: f64 = 0.05;
+
+async fn transition(c: &Client<HyperTransport>, kind: &str) {
+    seen(c).await;
+    full_volume(c).await;
+    request(c, &["playerpref", "transitionType", kind]).await;
+    request(c, &["playerpref", "transitionDuration", "1"]).await;
+    // Otherwise LMS skips the transition between two tracks of one album.
+    request(c, &["playerpref", "transitionSmart", "0"]).await;
+    request(c, &["playlist", "play", SIGNAL_1]).await;
+    request(c, &["playlist", "add", SIGNAL_2]).await;
+}
+
+/// Level around `at` relative to the first second of the tone, over four periods.
+fn gain_at(mono: &[i32], at: usize) -> f64 {
+    let full = level(&mono[TONE_PERIOD..TONE_PERIOD + FADE]);
+    level(&mono[at - 200..at + 201]) / full
+}
+
+/// A one-second linear ramp from `start`, checked at its quarters and before it; a rising one
+/// also after it.
+fn assert_ramp(what: &str, mono: &[i32], start: usize, rising: bool, slack: f64) {
+    let quarters = (1..4).map(|q| {
+        let want = q as f64 / 4.0;
+        (start + q * FADE / 4, if rising { want } else { 1.0 - want })
+    });
+    let mut points: Vec<_> = std::iter::once((start - 1000, 1.0))
+        .chain(quarters)
+        .collect();
+    if rising {
+        points.push((start + FADE + 1000, 1.0));
+    }
+    for (at, want) in points {
+        let got = gain_at(mono, at);
+        eprintln!("{what}: gain {got:.4} at {at} (linear {want:.4})");
+        assert!(
+            (got - want).abs() <= slack,
+            "{what}: gain {got:.4} at frame {at}, want {want:.4}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_crossfade_overlaps_the_tracks_like_the_reference() {
+    let bench = bench();
+    let own = Player::start(&bench, 12);
+    let reference = ReferencePlayer::start(&bench, reference_mac(12), PLAYER_TIMEOUT).unwrap();
+    for c in [&client(&bench, own.mac), &client(&bench, reference.mac())] {
+        transition(c, "1").await;
+    }
+    let frames = TONE_FRAMES - FADE;
+    let a = tone_captured("melosik", frames, || Some(own_capture(&own))).await;
+    let b = tone_captured("reference", frames, || reference.read_capture().ok()).await;
+    // A one-second overlap holds exactly 440 periods: both tracks are in phase and the sum of
+    // the two gains keeps the tone flat.
+    for (what, mono, slack) in [("reference", &b, REF_SLACK), ("melosik", &a, OWN_SLACK)] {
+        let len = tone_len(mono);
+        let worst = (CUT_AT - FADE..CUT_AT)
+            .step_by(401)
+            .map(|at| (gain_at(mono, at) - 1.0).abs())
+            .fold(0.0, f64::max);
+        eprintln!("{what}: tone {len} frames (want {frames}), worst gain error {worst:.4}");
+        assert!(len.abs_diff(frames) <= 2, "{what}: {len} tone frames");
+        assert!(worst <= slack, "{what}: the overlap is not flat");
+    }
+    assert_eq!(tone_len(&a), tone_len(&b), "melosik and reference lengths");
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_fade_in_starts_the_next_track_like_the_reference() {
+    let bench = bench();
+    let own = Player::start(&bench, 13);
+    let reference = ReferencePlayer::start(&bench, reference_mac(13), PLAYER_TIMEOUT).unwrap();
+    for c in [&client(&bench, own.mac), &client(&bench, reference.mac())] {
+        transition(c, "2").await;
+    }
+    let a = tone_captured("melosik", TONE_FRAMES, || Some(own_capture(&own))).await;
+    let b = tone_captured("reference", TONE_FRAMES, || reference.read_capture().ok()).await;
+    // LMS fades nothing in when nothing plays: the first track starts at full level.
+    assert_ramp("reference", &b, CUT_AT, true, REF_SLACK);
+    assert_ramp("melosik", &a, CUT_AT, true, OWN_SLACK);
+    assert_eq!(tone_len(&a), tone_len(&b), "melosik and reference lengths");
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_fade_out_ends_the_next_track_like_the_reference() {
+    let bench = bench();
+    let own = Player::start(&bench, 14);
+    let reference = ReferencePlayer::start(&bench, reference_mac(14), PLAYER_TIMEOUT).unwrap();
+    for c in [&client(&bench, own.mac), &client(&bench, reference.mac())] {
+        transition(c, "3").await;
+    }
+    // The faded end stays below the level `tone_len` counts.
+    let frames = TONE_FRAMES - 2000;
+    let a = tone_captured("melosik", frames, || Some(own_capture(&own))).await;
+    let b = tone_captured("reference", frames, || reference.read_capture().ok()).await;
+    for (what, mono, slack) in [("reference", &b, REF_SLACK), ("melosik", &a, OWN_SLACK)] {
+        assert_ramp(what, mono, TONE_FRAMES - FADE, false, slack);
+        assert!(
+            tone_len(mono) <= TONE_FRAMES,
+            "{what}: longer than the tracks"
+        );
+    }
+    // LMS asks for the fade-out of the first track too. squeezelite keeps a single pending
+    // fade, which the second track replaces when it is decoded before the first one's end
+    // plays: with tracks shorter than its buffer, the reference never fades the first track.
+    assert_ramp("melosik, first track", &a, CUT_AT - FADE, false, OWN_SLACK);
+    eprintln!(
+        "reference: first track ends at gain {:.4}",
+        gain_at(&b, CUT_AT - 300)
+    );
+}
+
 /// The decoder fixtures of `melosik-player`, copied into the bench library: 0.25 s of a
 /// 440 Hz / 660 Hz stereo sine at half scale. Path, container and codec the player must
 /// report, and the frames it decodes: AAC keeps its 1024 priming frames and the padding of

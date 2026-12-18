@@ -15,6 +15,7 @@ const AAC_M4A: &[u8] = include_bytes!("../../tests/fixtures/sine-aac.m4a");
 const AAC_ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
 const ALAC: &[u8] = include_bytes!("../../tests/fixtures/sine-alac.m4a");
 const VORBIS: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
+pub(super) const OPUS: &[u8] = include_bytes!("../../tests/fixtures/sine.opus");
 const MOOV_AT_END: &[u8] = include_bytes!("../../tests/fixtures/sine-moov-end.m4a");
 
 /// Frames of the source sine.
@@ -32,8 +33,14 @@ fn fixtures(letter: u8) -> &'static [&'static [u8]] {
         b'a' => &[AAC_M4A, AAC_ADTS],
         b'l' => &[ALAC],
         b'o' => &[VORBIS],
+        b'u' => &[OPUS],
         _ => &[],
     }
+}
+
+/// Opus decodes at 48 kHz whatever the source rate (RFC 7845, section 5.1).
+fn rate_of(letter: u8) -> u32 {
+    if letter == b'u' { 48_000 } else { 44_100 }
 }
 
 fn format_of(letter: u8) -> StreamFormat {
@@ -48,7 +55,7 @@ fn format_of(letter: u8) -> StreamFormat {
     stream_format(&s).unwrap_or_else(|| panic!("no format for {}", letter as char))
 }
 
-fn opened(format: StreamFormat, bytes: &[u8]) -> Result<OutputFormat, String> {
+pub(super) fn opened(format: StreamFormat, bytes: &[u8]) -> Result<OutputFormat, String> {
     let (mut p, c) = stream_ring(256 * 1024);
     p.write_all(bytes).unwrap();
     drop(p);
@@ -64,12 +71,12 @@ fn crossings(samples: &[i32], channel: usize, skip: usize) -> usize {
     mid.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count()
 }
 
-fn assert_sine(what: &str, out: &[i32]) {
+pub(super) fn assert_sine(what: &str, out: &[i32], rate: u32) {
     let frames = out.len() / 2;
     let skip = 2 * AAC_FRAME;
     let span = frames - 2 * skip;
     for (channel, hz) in [(0, 440), (1, 660)] {
-        let want = hz * span / 44_100;
+        let want = hz * span / rate as usize;
         let got = crossings(out, channel, skip);
         assert!(
             got.abs_diff(want) <= 1,
@@ -91,7 +98,7 @@ fn assert_sine(what: &str, out: &[i32]) {
 
 #[test]
 fn every_announced_format_decodes_its_fixture_at_the_source_rate() {
-    for (letter, cap) in FORMATS {
+    for &(letter, cap) in FORMATS {
         let files = fixtures(letter);
         assert!(!files.is_empty(), "{cap} announced without a fixture");
         for bytes in files {
@@ -99,7 +106,7 @@ fn every_announced_format_decodes_its_fixture_at_the_source_rate() {
             assert_eq!(
                 opened(format, bytes),
                 Ok(OutputFormat {
-                    rate: 44_100,
+                    rate: rate_of(letter),
                     channels: 2
                 }),
                 "{cap}"
@@ -114,7 +121,7 @@ fn every_announced_format_decodes_its_fixture_at_the_source_rate() {
                 ],
                 "{cap}"
             );
-            assert_sine(cap, &out);
+            assert_sine(cap, &out, rate_of(letter));
         }
     }
 }
@@ -171,12 +178,14 @@ pub(super) fn ends(format: StreamFormat, bytes: &[u8]) -> (Vec<i32>, Vec<PlayerE
         .expect("the stream never ended")
 }
 
-pub(super) fn added() -> [(&'static str, StreamFormat, &'static [u8]); 4] {
-    [
+pub(super) fn added() -> Vec<(&'static str, StreamFormat, &'static [u8])> {
+    vec![
         ("aac", StreamFormat::Aac, AAC_M4A),
         ("adts", StreamFormat::Aac, AAC_ADTS),
         ("alac", StreamFormat::Alac, ALAC),
         ("vorbis", StreamFormat::Vorbis, VORBIS),
+        #[cfg(feature = "opus")]
+        ("opus", StreamFormat::Opus, OPUS),
     ]
 }
 
@@ -208,7 +217,7 @@ fn a_header_cut_short_is_a_decode_error() {
 fn a_stream_cut_in_the_audio_plays_what_came() {
     for (what, format, bytes) in added() {
         let (whole, _) = play_whole(format, bytes);
-        // The last 300 bytes: inside the last Ogg page, after the Vorbis setup header.
+        // The last 300 bytes: inside the last Ogg page, after the header packets.
         let (out, ev) = ends(format, &bytes[..bytes.len() - 300]);
         assert!(!out.is_empty(), "{what}: {ev:?}");
         assert!(out.len() < whole.len(), "{what}");
@@ -221,7 +230,8 @@ fn a_stream_cut_in_the_audio_plays_what_came() {
 
 /// What the engine reports for 512 scrambled bytes in the middle of the audio. A reader that
 /// loses the packet framing or meets an unsupported feature fails the track; ADTS resyncs on
-/// the next header and skips the packets in between.
+/// the next header and skips the packets in between, and an Opus decoder, which keeps no state
+/// a lost packet breaks, plays on after the pages whose CRC fails.
 #[test]
 fn corrupt_audio_ends_the_track_with_the_status_its_codec_gives() {
     for (what, format, bytes) in added() {
@@ -235,7 +245,7 @@ fn corrupt_audio_ends_the_track_with_the_status_its_codec_gives() {
         let error = ev.iter().any(|e| matches!(e, PlayerEvent::DecodeError(_)));
         let ended = ev.contains(&PlayerEvent::PlaybackEnded);
         match what {
-            "adts" => {
+            "adts" | "opus" => {
                 assert!(ended && !error, "{what}: {ev:?}");
                 assert!(out.len() < whole.len(), "{what}: nothing skipped");
                 // The damage sits mid-stream: the packets after it still play.

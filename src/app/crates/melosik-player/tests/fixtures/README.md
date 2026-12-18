@@ -32,7 +32,11 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/out" -w /out --entrypoint s
 their length, rate, channels and the frequency of each channel. `sine-moov-end.m4a` is
 `sine-aac.m4a` with its moov atom after the audio, which a stream cannot decode.
 
-The bench image has no AAC or Vorbis encoder: these fixtures come from the pinned image
+`sine.opus` (Opus in Ogg) is lossy too. libopus only encodes at 48 kHz, so ffmpeg resamples
+the source first: the file holds 12000 frames at 48 kHz after a pre-skip of 312, and its
+OpusHead names 48 kHz as the input rate.
+
+The bench image has no AAC, Vorbis or Opus encoder: these fixtures come from the pinned image
 below, with ffmpeg, from this directory:
 
 ```
@@ -51,5 +55,6 @@ docker run --rm -e OWNER="$(id -u):$(id -g)" -v "$PWD:/out" -w /out \
   ff -c:a alac -movflags +faststart sine-alac.m4a &&
   ff -c:a libvorbis -q:a 4 -page_duration 50000 sine.ogg &&
   ff -c:a aac -b:a 128k sine-moov-end.m4a &&
-  chown "$OWNER" sine-aac.m4a sine.aac sine-alac.m4a sine.ogg sine-moov-end.m4a'
+  ff -c:a libopus -b:a 96k -page_duration 50000 sine.opus &&
+  chown "$OWNER" sine-aac.m4a sine.aac sine-alac.m4a sine.ogg sine-moov-end.m4a sine.opus'
 ```

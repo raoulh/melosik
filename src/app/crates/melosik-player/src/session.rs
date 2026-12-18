@@ -119,7 +119,11 @@ impl Session {
             capabilities: format!(
                 "Model=squeezelite,ModelName=Melosik,MaxSampleRate={},{}",
                 self.info.max_rate,
-                FORMATS.map(|(_, cap)| cap).join(",")
+                FORMATS
+                    .iter()
+                    .map(|(_, cap)| *cap)
+                    .collect::<Vec<_>>()
+                    .join(",")
             ),
         })
     }
@@ -358,10 +362,12 @@ const PCM_RATES: [u32; 15] = [
 /// Order matters: for an AAC file in MP4, which matches no capability by name, LMS takes the
 /// first listed format it has a rule for, so `aac` must come before `flc` or the file is
 /// transcoded to FLAC.
-pub(crate) const FORMATS: [(u8, &str); 6] = [
+pub(crate) const FORMATS: &[(u8, &str)] = &[
     (b'l', "alc"),
     (b'a', "aac"),
     (b'o', "ogg"),
+    #[cfg(feature = "opus")]
+    (b'u', "ops"),
     (b'f', "flc"),
     (b'm', "mp3"),
     (b'p', "pcm"),
@@ -390,6 +396,8 @@ pub(crate) fn stream_format(s: &Strm) -> Option<StreamFormat> {
         b'a' => Some(StreamFormat::Aac),
         b'l' => Some(StreamFormat::Alac),
         b'o' => Some(StreamFormat::Vorbis),
+        #[cfg(feature = "opus")]
+        b'u' => Some(StreamFormat::Opus),
         b'p' => Some(StreamFormat::Pcm(PcmParams {
             bits: code(s.pcm_sample_size).and_then(|c| c.checked_add(1)?.checked_mul(8)),
             rate: code(s.pcm_sample_rate).and_then(|c| PCM_RATES.get(usize::from(c)).copied()),

@@ -1,13 +1,15 @@
 use std::io::{self, ErrorKind, Read};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use melosik_core::{PcmParams, StreamFormat};
 use melosik_hal::OutputFormat;
 use symphonia::core::codecs::CodecParameters;
 use symphonia::core::codecs::audio::well_known::{
     CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3,
+    CODEC_ID_OPUS,
 };
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::well_known::FORMAT_ID_ADTS;
@@ -16,7 +18,7 @@ use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlyS
 use symphonia::core::meta::MetadataOptions;
 
 use crate::adts::Frames;
-use crate::ogg::Pages;
+use crate::ogg::{OPUS, Pages, VORBIS};
 use crate::source::StreamConsumer;
 
 const RAW_CHUNK_FRAMES: usize = 4096;
@@ -129,6 +131,9 @@ pub(crate) enum Decoder {
         adts: bool,
         skipped: u64,
         frames: Option<u64>,
+        /// Frames still to drop at the start of an Opus chain; `None` for a decoder that trims
+        /// its own output.
+        pre_skip: Option<u64>,
     },
     Raw {
         src: Shared,
@@ -185,7 +190,8 @@ impl Decoder {
         src.with(StreamConsumer::rewind);
         // An AAC stream in MP4 is no ADTS: its walk gets lost and the bound holds.
         let walk = match format {
-            StreamFormat::Vorbis => Some(Walk::Pages(Box::default())),
+            StreamFormat::Vorbis => Some(Walk::Pages(Box::new(Pages::new(VORBIS)))),
+            StreamFormat::Opus => Some(Walk::Pages(Box::new(Pages::new(OPUS)))),
             StreamFormat::Aac => Some(Walk::Frames(Frames::default())),
             _ => None,
         }
@@ -212,6 +218,7 @@ impl Decoder {
         }
         let id = track.id;
         let frames = track.num_frames;
+        let pre_skip = pre_skip(track, params);
         let adts = reader.format_info().format == FORMAT_ID_ADTS;
         let dec = new_decoder(params)?;
         // Tells a stream sent as is from one transcoded by the server.
@@ -232,6 +239,7 @@ impl Decoder {
             adts,
             skipped: 0,
             frames,
+            pre_skip,
         })
     }
 
@@ -305,6 +313,7 @@ impl Decoder {
                 skipped,
                 walk,
                 adts,
+                pre_skip,
                 ..
             } => loop {
                 let next = reader.next_packet();
@@ -321,7 +330,7 @@ impl Decoder {
                     }
                     // An Ogg radio starts a new chain, with its own headers, at each title.
                     Err(SymError::ResetRequired) => {
-                        (*dec, *track) = restart(reader.as_ref(), *format)?;
+                        (*dec, *track, *pre_skip) = restart(reader.as_ref(), *format)?;
                         continue;
                     }
                     // The ADTS reader takes a false syncword for a frame header and fails on
@@ -340,10 +349,21 @@ impl Decoder {
                 match dec.decode(&packet) {
                     Ok(buf) => {
                         buf.copy_to_vec_interleaved(out);
+                        if let Some(left) = pre_skip {
+                            trim(
+                                out,
+                                usize::from(format.channels),
+                                left,
+                                packet.trim_end.get(),
+                            );
+                        }
                         return Ok(Progress::Samples);
                     }
-                    // One corrupt packet costs its few milliseconds, not the track.
-                    Err(SymError::DecodeError(e)) => return Ok(skip(skipped, e)),
+                    // One corrupt packet costs its few milliseconds, not the track. An Opus
+                    // track ends on it, as in squeezelite and libopusfile.
+                    Err(SymError::DecodeError(e)) if pre_skip.is_none() => {
+                        return Ok(skip(skipped, e));
+                    }
                     Err(e) => return Err(e.to_string()),
                 }
             },
@@ -390,6 +410,21 @@ fn skip(skipped: &mut u64, e: &str) -> Progress {
     Progress::Samples
 }
 
+// symphonia's Opus decoder ignores both the stream's pre-skip and the end trim the Ogg reader
+// sets on the last packet from its granule position.
+fn pre_skip(track: &Track, params: &AudioCodecParameters) -> Option<u64> {
+    (params.codec == CODEC_ID_OPUS).then(|| u64::from(track.delay.unwrap_or(0)))
+}
+
+fn trim(out: &mut Vec<i32>, channels: usize, pre_skip: &mut u64, end: u64) {
+    let frames = out.len() / channels.max(1);
+    let kept = frames.saturating_sub(usize::try_from(end).unwrap_or(usize::MAX));
+    out.truncate(kept * channels);
+    let front = usize::try_from(*pre_skip).unwrap_or(usize::MAX).min(kept);
+    out.drain(..front * channels);
+    *pre_skip -= front as u64;
+}
+
 // Sizes are the worst case the codec allows, plus room for the next frame header that some
 // readers look at before returning a packet.
 pub(crate) fn packet_bound(p: &AudioCodecParameters, channels: usize, rate: u32) -> usize {
@@ -420,6 +455,12 @@ pub(crate) fn packet_bound(p: &AudioCodecParameters, channels: usize, rate: u32)
     } else if p.codec == CODEC_ID_AAC {
         // 6144 bits per channel in a raw data block, plus an ADTS header with its CRC.
         768 * channels + 9
+    } else if p.codec == CODEC_ID_OPUS {
+        // RFC 6716, 3.2.5: at most 48 frames of 1275 bytes, a TOC byte, a frame count byte and
+        // up to two length bytes per frame; one more length for each self-delimited stream of a
+        // multistream packet, of which there are never more than channels (RFC 7845, 5.1.1).
+        // Padding is unbounded: the page walk holds for it.
+        channels * (48 * 1275 + 2 + 47 * 2 + 2)
     } else if p.codec == CODEC_ID_ALAC {
         p.extra_data
             .as_deref()
@@ -479,17 +520,25 @@ fn audio_track(
     Ok((track, params, checked(rate, ch.count())?))
 }
 
+static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
+    let mut codecs = CodecRegistry::new();
+    symphonia::default::register_enabled_codecs(&mut codecs);
+    #[cfg(feature = "opus")]
+    codecs.register_audio_decoder::<symphonia_opus::OpusDecoder>();
+    codecs
+});
+
 fn new_decoder(params: &AudioCodecParameters) -> Result<Box<dyn AudioDecoder>, String> {
-    symphonia::default::get_codecs()
+    CODECS
         .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(|e| e.to_string())
 }
 
+/// A new chain's decoder, its track and its pre-skip.
+type Chain = (Box<dyn AudioDecoder>, u32, Option<u64>);
+
 // The output is opened for the first chain: a chain in another format ends the track.
-fn restart(
-    reader: &dyn FormatReader,
-    format: OutputFormat,
-) -> Result<(Box<dyn AudioDecoder>, u32), String> {
+fn restart(reader: &dyn FormatReader, format: OutputFormat) -> Result<Chain, String> {
     let (track, params, next) = audio_track(reader)?;
     if next != format {
         return Err(format!(
@@ -497,7 +546,7 @@ fn restart(
             next.rate, next.channels
         ));
     }
-    Ok((new_decoder(params)?, track.id))
+    Ok((new_decoder(params)?, track.id, pre_skip(track, params)))
 }
 
 fn checked(rate: u32, channels: usize) -> Result<OutputFormat, String> {

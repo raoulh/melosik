@@ -1,8 +1,23 @@
 const HEADER: usize = 27;
 const MAX_HEADER: usize = HEADER + 255;
-/// Packets a Vorbis stream starts with, all read by symphonia on the first page of a stream.
-const VORBIS_HEADERS: usize = 3;
-const VORBIS_MAGIC: [u8; 7] = *b"\x01vorbis";
+
+/// The codec a walk follows: the first bytes of its stream and the header packets it starts
+/// with, which symphonia's reader goes through without returning them.
+#[derive(Clone, Copy)]
+pub(crate) struct Codec {
+    magic: &'static [u8],
+    headers: usize,
+}
+
+pub(crate) const VORBIS: Codec = Codec {
+    magic: b"\x01vorbis",
+    headers: 3,
+};
+/// OpusHead then OpusTags (RFC 7845, section 3).
+pub(crate) const OPUS: Codec = Codec {
+    magic: b"OpusHead",
+    headers: 2,
+};
 
 /// Follows the Ogg pages handed to symphonia. Its reader takes a whole page per read and a
 /// packet may span pages, so the next packet is whole once the page that ends it is: a bound in
@@ -10,10 +25,11 @@ const VORBIS_MAGIC: [u8; 7] = *b"\x01vorbis";
 /// too short for a packet that spans pages.
 ///
 /// Packets are counted as symphonia's reader queues them, or the walk would await a packet it
-/// never returns: only those of the Vorbis stream, none of zero length, and not the tail of a
-/// packet whose start it never saw.
+/// never returns: only those of the stream in the followed codec, none of zero length, and not
+/// the tail of a packet whose start it never saw.
 #[derive(Clone)]
 pub(crate) struct Pages {
+    codec: Codec,
     head: [u8; MAX_HEADER],
     len: usize,
     /// Body bytes left in the page being read, once its header is whole.
@@ -22,13 +38,13 @@ pub(crate) struct Pages {
     serial: u32,
     bos: bool,
     /// First body bytes of a page that starts a stream, which tell its codec.
-    magic: [u8; 7],
+    magic: [u8; 8],
     magic_len: usize,
     /// Packets that end on the page being read, and whether one runs on past it.
     ends: usize,
     open_after: bool,
-    /// The Vorbis stream decoded, and whether one of its packets runs on past its last page.
-    vorbis: Option<u32>,
+    /// The stream decoded, and whether one of its packets runs on past its last page.
+    followed: Option<u32>,
     open: bool,
     /// Header packet ends the reader goes through before it returns a packet.
     owed: usize,
@@ -38,28 +54,27 @@ pub(crate) struct Pages {
     searching: bool,
 }
 
-impl Default for Pages {
-    fn default() -> Self {
+impl Pages {
+    pub fn new(codec: Codec) -> Self {
         Self {
+            codec,
             head: [0; MAX_HEADER],
             len: 0,
             body: None,
             serial: 0,
             bos: false,
-            magic: [0; 7],
+            magic: [0; 8],
             magic_len: 0,
             ends: 0,
             open_after: false,
-            vorbis: None,
+            followed: None,
             open: false,
             owed: 0,
             ready: 0,
             searching: false,
         }
     }
-}
 
-impl Pages {
     pub fn feed(&mut self, mut data: &[u8]) {
         // The reader starts a page only once it has returned every packet of the pages before:
         // a packet counted and never returned does not hold the walk back past it.
@@ -105,7 +120,7 @@ impl Pages {
         }
     }
 
-    /// The reader returned a packet of the Vorbis stream.
+    /// The reader returned a packet of the followed stream.
     pub fn took(&mut self) {
         self.ready = self.ready.saturating_sub(1);
     }
@@ -126,7 +141,7 @@ impl Pages {
                 Some(left) => {
                     let n = left.min(data.len() - i);
                     if self.bos {
-                        let m = (VORBIS_MAGIC.len() - self.magic_len).min(n);
+                        let m = (self.codec.magic.len() - self.magic_len).min(n);
                         self.magic[self.magic_len..self.magic_len + m]
                             .copy_from_slice(&data[i..i + m]);
                         self.magic_len += m;
@@ -203,14 +218,14 @@ impl Pages {
     fn end(&mut self) -> bool {
         if self.bos {
             // Another codec multiplexed in, Skeleton for one: the reader returns none of it.
-            if self.magic[..self.magic_len] != VORBIS_MAGIC {
+            if self.magic[..self.magic_len] != *self.codec.magic {
                 return false;
             }
             // A new chain: the reader starts over with its header packets.
-            self.vorbis = Some(self.serial);
-            self.owed = VORBIS_HEADERS;
+            self.followed = Some(self.serial);
+            self.owed = self.codec.headers;
             self.ready = 0;
-        } else if self.vorbis != Some(self.serial) {
+        } else if self.followed != Some(self.serial) {
             return false;
         }
         self.open = self.open_after;

@@ -1,7 +1,7 @@
 use super::radio::feed;
 use super::*;
 use crate::adts::Frames;
-use crate::ogg::Pages;
+use crate::ogg::{OPUS, Pages, VORBIS};
 
 const ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
 pub(super) const OGG: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
@@ -146,7 +146,7 @@ fn skeleton() -> Vec<u8> {
 
 /// A walk past the three header packets of a Vorbis stream.
 fn past_headers() -> Pages {
-    let mut p = Pages::default();
+    let mut p = Pages::new(VORBIS);
     p.feed(&page(BOS, &[30]));
     p.feed(&page(0, &[40, 50]));
     p
@@ -187,14 +187,48 @@ fn a_new_chain_owes_its_three_header_packets_first() {
     let audio = page(0, &[50]);
     let stream = [&ident[..], &setup, &audio].concat();
     assert_eq!(
-        Pages::default().needed([&stream, &[], &[]]),
+        Pages::new(VORBIS).needed([&stream, &[], &[]]),
         Some(stream.len())
     );
-    let mut fed = Pages::default();
+    let mut fed = Pages::new(VORBIS);
     fed.feed(&ident);
     assert_eq!(
         fed.needed([&stream[ident.len()..], &[], &[]]),
         Some(setup.len() + audio.len())
+    );
+}
+
+/// The first page of an Opus stream.
+fn opus_head(lacing: &[u8]) -> Vec<u8> {
+    let mut p = page(BOS, lacing);
+    let body = 27 + lacing.len();
+    p[body..body + 8].copy_from_slice(b"OpusHead");
+    p
+}
+
+#[test]
+fn an_opus_chain_owes_its_two_header_packets_first() {
+    let head = opus_head(&[19]);
+    let tags = page(0, &[40]);
+    let audio = page(0, &[50]);
+    let stream = [&head[..], &tags, &audio].concat();
+    assert_eq!(
+        Pages::new(OPUS).needed([&stream, &[], &[]]),
+        Some(stream.len())
+    );
+    let mut fed = Pages::new(OPUS);
+    fed.feed(&head);
+    fed.feed(&tags);
+    assert_eq!(fed.needed([&audio, &[], &[]]), Some(audio.len()));
+    // Each walk leaves the other codec's stream alone: no packet of it is ever ready.
+    assert_eq!(
+        Pages::new(VORBIS).needed([&stream, &[], &[]]),
+        Some(stream.len() + 1)
+    );
+    let vorbis = [page(BOS, &[30]), page(0, &[40, 50]), audio].concat();
+    assert_eq!(
+        Pages::new(OPUS).needed([&vorbis, &[], &[]]),
+        Some(vorbis.len() + 1)
     );
 }
 
@@ -264,7 +298,8 @@ fn ogg_pages() -> Vec<Vec<u8>> {
     pages
 }
 
-fn seal(mut p: Vec<u8>) -> Vec<u8> {
+/// Rewrites the CRC of a page whose bytes were changed.
+pub(super) fn seal(mut p: Vec<u8>) -> Vec<u8> {
     p[22..26].fill(0);
     let crc = ogg_crc(&p);
     p[22..26].copy_from_slice(&crc.to_le_bytes());

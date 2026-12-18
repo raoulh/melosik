@@ -14,7 +14,12 @@ melosik-slimproto.workspace = true
 rtrb.workspace = true
 rubato.workspace = true
 symphonia.workspace = true
+symphonia-opus = { workspace = true, optional = true }
 tracing.workspace = true
+
+[features]
+default = ["opus"]
+opus = ["dep:symphonia-opus"]
 
 [dev-dependencies]
 melosik-testkit.workspace = true

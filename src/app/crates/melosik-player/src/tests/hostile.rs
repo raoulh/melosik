@@ -151,7 +151,7 @@ fn seeded_bit_flips_never_panic_or_loop() {
 
 #[test]
 fn every_fixture_under_every_format_ends_in_a_status() {
-    let formats = FORMATS.map(|(letter, _)| {
+    let formats = FORMATS.iter().map(|&(letter, _)| {
         let s = Strm {
             format: letter,
             pcm_sample_size: b'1',
@@ -162,8 +162,9 @@ fn every_fixture_under_every_format_ends_in_a_status() {
         };
         stream_format(&s).unwrap()
     });
+    let formats: Vec<_> = formats.collect();
     for (_, _, bytes) in added() {
-        for format in formats {
+        for &format in &formats {
             drain(format, bytes);
             drain(format, &bytes[..bytes.len() / 2]);
         }
@@ -201,6 +202,7 @@ fn capability(f: StreamFormat) -> &'static str {
         StreamFormat::Aac => "aac",
         StreamFormat::Alac => "alc",
         StreamFormat::Vorbis => "ogg",
+        StreamFormat::Opus => "ops",
         StreamFormat::Pcm(_) => "pcm",
     }
 }
@@ -208,7 +210,7 @@ fn capability(f: StreamFormat) -> &'static str {
 #[test]
 fn letter_capability_and_format_are_one_to_one_and_agree() {
     let mut seen = Vec::new();
-    for (letter, cap) in FORMATS {
+    for &(letter, cap) in FORMATS {
         let s = Strm {
             format: letter,
             pcm_sample_size: b'1',
@@ -224,7 +226,7 @@ fn letter_capability_and_format_are_one_to_one_and_agree() {
     seen.sort_by_key(|d| format!("{d:?}"));
     seen.dedup();
     assert_eq!(seen.len(), FORMATS.len());
-    let mut letters = FORMATS.map(|(l, _)| l).to_vec();
+    let mut letters: Vec<u8> = FORMATS.iter().map(|(l, _)| *l).collect();
     letters.sort_unstable();
     letters.dedup();
     assert_eq!(letters.len(), FORMATS.len(), "a letter listed twice");
@@ -272,7 +274,7 @@ fn the_packet_bound_of_each_new_codec_holds_its_largest_packet() {
     // tests hold them. What remains is in MP4.
     for (what, format, bytes) in added()
         .into_iter()
-        .filter(|(w, ..)| *w != "vorbis" && *w != "adts")
+        .filter(|(w, ..)| !matches!(*w, "vorbis" | "opus" | "adts"))
     {
         let (mut p, c) = stream_ring(256 * 1024);
         p.write_all(bytes).unwrap();

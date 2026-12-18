@@ -12,6 +12,8 @@ pub enum StreamFormat {
     Alac,
     /// Vorbis in Ogg.
     Vorbis,
+    /// Opus in Ogg.
+    Opus,
     /// WAV or AIFF when the stream starts with their header, raw samples otherwise.
     Pcm(PcmParams),
 }

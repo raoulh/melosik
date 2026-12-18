@@ -21,6 +21,8 @@ mod idle;
 mod idle_edges;
 mod invariants;
 mod local;
+#[cfg(feature = "opus")]
+mod opus;
 mod paced;
 mod radio;
 mod recovery;
@@ -233,8 +235,8 @@ fn stalled_stream_reports_an_underrun_then_recovers() {
 fn packet_bounds_cover_the_largest_packet_of_each_codec() {
     use symphonia::core::codecs::audio::AudioCodecParameters;
     use symphonia::core::codecs::audio::well_known::{
-        CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP2, CODEC_ID_PCM_F64LE,
-        CODEC_ID_PCM_S16LE,
+        CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP2, CODEC_ID_OPUS,
+        CODEC_ID_PCM_F64LE, CODEC_ID_PCM_S16LE,
     };
 
     use crate::decode::packet_bound;
@@ -284,6 +286,11 @@ fn packet_bounds_cover_the_largest_packet_of_each_codec() {
     assert_eq!(packet_bound(&p, 2, 44_100), 0x10_0000 + 1024);
     p.with_extra_data(cookie[..10].into());
     assert_eq!(packet_bound(&p, 2, 44_100), 64 * 1024 + 1024);
+    let mut p = AudioCodecParameters::new();
+    p.for_codec(CODEC_ID_OPUS);
+    // 48 frames of 1275 bytes with their lengths, per stream.
+    assert_eq!(packet_bound(&p, 2, 48_000), 2 * 61_298 + 1024);
+    assert_eq!(packet_bound(&p, 1, 48_000), 61_298 + 1024);
 }
 
 #[test]

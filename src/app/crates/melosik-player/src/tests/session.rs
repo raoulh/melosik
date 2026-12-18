@@ -61,9 +61,12 @@ fn helo_carries_the_identity_and_the_bytes_received() {
     assert_eq!(h.mac, Mac([0x02, 0x20, 0, 0, 0, 1]));
     assert!(h.reconnect);
     assert_eq!(h.bytes_received, 1234);
+    let ops = if cfg!(feature = "opus") { "ops," } else { "" };
     assert_eq!(
         h.capabilities,
-        "Model=squeezelite,ModelName=Melosik,MaxSampleRate=192000,alc,aac,ogg,flc,mp3,pcm"
+        format!(
+            "Model=squeezelite,ModelName=Melosik,MaxSampleRate=192000,alc,aac,ogg,{ops}flc,mp3,pcm"
+        )
     );
     assert_eq!(s.name(), "Kitchen");
 }
@@ -158,7 +161,13 @@ fn stream_formats_follow_the_strm_codes() {
         assert_eq!(f.format, want);
     }
     let opus = s.on_server(ServerMessage::Strm(strm_start(b'u', *b"????")), now);
-    assert_eq!(events(&opus), [*b"STMf", *b"STMn"]);
+    let opened = opus.iter().any(
+        |a| matches!(a, Action::OpenStream { start, .. } if start.format == StreamFormat::Opus),
+    );
+    assert_eq!(opened, cfg!(feature = "opus"), "{opus:?}");
+    // DSD, which squeezelite may play and Melosik does not.
+    let dsd = s.on_server(ServerMessage::Strm(strm_start(b'd', *b"????")), now);
+    assert_eq!(events(&dsd), [*b"STMf", *b"STMn"]);
 }
 
 #[test]
@@ -168,7 +177,11 @@ fn every_capability_has_its_letter_and_no_other_letter_opens_a_stream() {
         panic!()
     };
     let caps: Vec<&str> = h.capabilities.split(',').skip(3).collect();
-    assert_eq!(caps, FORMATS.map(|(_, cap)| cap));
+    assert_eq!(
+        caps,
+        FORMATS.iter().map(|(_, cap)| *cap).collect::<Vec<_>>()
+    );
+    assert_eq!(caps.contains(&"ops"), cfg!(feature = "opus"));
     let mut seen = Vec::new();
     for letter in 0..=u8::MAX {
         let a = s.on_server(ServerMessage::Strm(strm_start(letter, *b"????")), now);
@@ -181,7 +194,7 @@ fn every_capability_has_its_letter_and_no_other_letter_opens_a_stream() {
         }
     }
     let letters: Vec<u8> = seen.iter().map(|(l, _)| *l).collect();
-    let mut want: Vec<u8> = FORMATS.map(|(l, _)| l).to_vec();
+    let mut want: Vec<u8> = FORMATS.iter().map(|(l, _)| *l).collect();
     want.sort_unstable();
     assert_eq!(letters, want);
     let formats: HashSet<_> = seen.iter().map(|(_, f)| discriminant(f)).collect();

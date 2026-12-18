@@ -8,8 +8,8 @@ task file goes to `archive/tasks/`.
 | [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | merged (`7194f57`) | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-29/notes.md` (55 steps, includes those of SQ-27 and SQ-28), after SQ-4 and SQ-5 |
 | [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | merged (`cc62fda`) | SQ-6, SQ-22, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-8/notes.md` (21 cases), after SQ-4, SQ-5 and SQ-17 |
 | [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | merged (`023b8a4`) | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-31/notes.md` (13 steps), after SQ-4 and SQ-5 |
-| [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | sq-35-codecs | SQ-34 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | sq-32-transitions | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-35 (same files) |
+| [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | merged (`d77f585`) | SQ-34 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-35/notes.md` (A1 to A11 and N3, B1 to B7, cases 8 to 18), after SQ-4 and SQ-5 |
+| [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | sq-32-transitions | SQ-31 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-33](tasks/SQ-33.md) | Player: resampling, `-u`/`-R`, `-C`, option audit | sq-33-resampling | SQ-32 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-32 |
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | sq-36-opus | SQ-35 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-33 (same files) |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync | sq-37-group-sync | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-36 (same files) |
@@ -44,11 +44,13 @@ its on-board protocol also waits for the controls (SQ-17).
 
 Parity with squeezelite (SQ-30 to SQ-37) is split by feature, but most tasks edit
 `engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, in this
-order: SQ-35, SQ-32, SQ-33, SQ-36, SQ-37. SQ-30 (merged) gave
+order: SQ-32, SQ-33, SQ-36, SQ-37. SQ-30 (merged) gave
 them the bench tools: reference capture at a forced rate, exact PCM offset search, fake
 radio. SQ-31 (merged) added the per-track replay gain and the output drain before a format
 change; gapless play of one format already matched the reference. SQ-34 (merged) reads the
 ICY metadata of radios and plays endless streams; its on-board checks wait for the image.
+SQ-35 (merged) decodes AAC (MP4 and ADTS), ALAC and Ogg Vorbis, with packets bounded by an
+ADTS frame walk and an Ogg page walk; its on-board protocol waits for the image and the amp.
 
 ## Noted follow-ups
 
@@ -134,6 +136,22 @@ ICY metadata of radios and plays endless streams; its on-board checks wait for t
     `<` boundary);
   - the replay-gain CPU cost and the drain on the board's `default` PCM (dmix or not) are
     measured by the on-board protocol only.
+- Codecs, left out of SQ-35 (limits in `software/audio.md`):
+  - a panic in a symphonia decoder takes down the audio thread, which the local alarm shares:
+    `catch_unwind` around decoding; a hostile Vorbis stream can also make each new chain
+    re-parse large codebooks;
+  - the Ogg page walk does not check the page CRC: a page the reader drops ends the track when
+    the ring is low;
+  - an Ogg Skeleton stream placed after the first audio page is not followed;
+  - a lost ADTS walk falls back to a fixed bound, about 0.5 s more latency on a 32 kb/s radio:
+    resynchronize the walk mid-stream;
+  - AAC (MP4 or ADTS) is not gapless in symphonia 0.6.1; HE-AAC (implicit SBR plays the LC
+    core at half rate) is checked on the board only;
+  - an M4A whose moov is larger than `audio.stream_buffer_kb` is skipped, where it was
+    transcoded by LMS before;
+  - m4b chapter tracks and the probe cost of a large moov are on-board cases (A7, N3);
+  - `cargo-mutants` on the diff: 25 missed, 22 timeouts
+    (`scratch/cache/target/SQ-35-melosik/mutants.out`).
 - `bin/test <wt> rust_test` has no test filter and stops at the first failing crate: proving
   a mutant by hand can be masked by an earlier crate's failure. A filter or
   `--no-fail-fast` option would make hand checks of mutants reliable.

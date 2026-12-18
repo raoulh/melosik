@@ -37,7 +37,11 @@ sox -n -r 44100 -c 2 -b 16 "$whole" synth 6 sine 440 vol 0.2
 sox "$whole" "$out/signals/1.wav" trim 0 132301s
 sox "$whole" "$out/signals/2.wav" trim 132301s
 sox -n -r 44100 -c 2 -b 16 "$out/signals/3.wav" synth 3 sine 440 vol 0.2
-for n in 1 2 3; do
+# The rate boundary: one second of the tone at 44.1 kHz, a whole number of periods, then one
+# second at 48 kHz, so the second file goes on where the first stops.
+sox -n -r 44100 -c 2 -b 16 "$out/signals/4.wav" synth 1 sine 440 vol 0.2
+sox -n -r 48000 -c 2 -b 16 "$out/signals/5.wav" synth 1 sine 440 vol 0.2
+for n in 1 2 3 4 5; do
     set -- -T "TITLE=Signal $n" -T "ARTIST=$artist" -T "ALBUM=$signals" -T "TRACKNUMBER=$n"
     [ $n -ne 3 ] || set -- "$@" -T "REPLAYGAIN_TRACK_GAIN=+6.00 dB" -T "REPLAYGAIN_TRACK_PEAK=0.200000"
     flac -s -f --best --no-utf8-convert -o "$out/signals/0$n.flac" "$@" "$out/signals/$n.wav"

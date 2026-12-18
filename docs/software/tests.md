@@ -69,10 +69,11 @@ step as its "LMS bench" row.
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
   `flac`, `sox` and `pv`, pinned by version from a dated `snapshot.debian.org`, base pinned
   by digest; tagged with the hash of a canonical archive of the folder), generates a
-  seven-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms;
+  nine-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms;
   a "Bench signals" album with one 6 s 440 Hz tone cut in two tracks for the gapless test,
-  and a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2), adds the AAC (MP4 and
-  ADTS), ALAC and Vorbis decoder fixtures under `codecs/` (11 tracks in all), starts `lmscommunity/lyrionmusicserver` pinned by digest
+  a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, and the tone for one second
+  at 44.1 kHz then one second at 48 kHz for the rate conversion test), adds the AAC (MP4 and
+  ADTS), ALAC and Vorbis decoder fixtures under `codecs/` (13 tracks in all), starts `lmscommunity/lyrionmusicserver` pinned by digest
   on an `--internal` network (no way out), waits until the library is scanned, then starts the
   control loop. Names and the `melosik.bench.run` label carry the worktree name and a hash of
   the checkout's `scratch/`, so two clones never share a bench. `down` stops the loop (TERM,

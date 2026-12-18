@@ -33,7 +33,7 @@ TTL=${SQ_BENCH_TTL:-3600}
 REQ_TIMEOUT=${SQ_BENCH_REQ_TIMEOUT:-120}
 READY_TIMEOUT=${SQ_BENCH_READY_TIMEOUT:-90}
 # The generated library and the decoder fixtures copied by `up`.
-SONGS=11
+SONGS=13
 ACTION=
 MAC_RE='^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'
 # Options of the reference squeezelite after the MAC, in this order: output sample width and

@@ -143,8 +143,10 @@ formats LMS may send.
   unplayed, its delay would never drain and the end of the track would never reach LMS.
 - Device names: `plughw:` and `default` go through alsa-lib's plug layer, which converts
   the format and resamples on the audio thread's CPU; `open` then reports the plug's format,
-  not the hardware's. On the board, use `hw:` and list what the card takes in `rates`, so
-  that LMS resamples instead.
+  not the hardware's. On the board, use `hw:` and list what the card takes in `rates`: the
+  player then converts a track the card does not take ([rate conversion](#rate-conversion)),
+  and LMS, told the highest of them as `MaxSampleRate`, transcodes a track above it when it
+  can.
 - A slice that ends inside a frame is refused (`AudioError::PartialFrame`) by every output,
   without writing any of it.
 - Underrun (`EPIPE`): `prepare` and the write goes on. Suspend (`ESTRPIPE`): `resume`, else
@@ -191,7 +193,8 @@ formats LMS may send.
   nominal delay plus `drain_ms` (100 ms), with a warning. The change is logged at INFO with
   both formats. squeezelite switches the rate at the track start (`output.c`) and can add a
   silence of `-D` milliseconds around it, off by default; Melosik has no such option. The
-  drain is not yet checked on the board.
+  drain is not yet checked on the board. A rate converted to one the output already plays is
+  no change: with `rates = [48000]`, 44.1 and 48 kHz tracks follow on one open output.
 - Replay gain: LMS sends it in the `replay_gain` field of `strm 's'`, 16.16 fixed point,
   already computed from the player's `replayGainMode` (off by default; track, album or
   smart) and limited by its `preventClipping` preference to `-20·log10(peak)`. As in
@@ -256,7 +259,9 @@ period at `strm 's'`, `decode.c` line 103 and `output.c` `_checkfade` apply them
   only the part that can play. An incoming track that ends, fails to decode or is replaced
   before the end of the overlap leaves the outgoing one to fade out alone. Two formats (rate,
   channels or sample size) are never crossfaded: the INFO log says so and the tracks follow
-  as without a transition.
+  as without a transition. The format compared is the one after rate conversion, so two
+  tracks converted to the output rate do crossfade (when LMS asks for it, see
+  `transitionSampleRestriction` above).
 - Eight track starts can be queued unplayed, as without transitions; the second boundary a
   crossfade adds to a track does not count, so each crossfaded track keeps its
   `TrackStarted` and its replay gain.
@@ -299,6 +304,48 @@ Deviations from squeezelite 1.9.9:
 - The elapsed time sent to LMS is a 32-bit count of milliseconds: it stops at about 49.7
   days of one stream and stays there instead of wrapping to 0.
 
+### Rate conversion
+
+A track whose rate is missing from `audio.rates` is converted by the player
+([config.md](config.md), keys `rates` and `resample`).
+
+- Target: the lowest listed rate above the track's, else the highest listed one. 44.1 kHz
+  on a 48 kHz only card goes to 48 kHz; 96 kHz on `[44100, 48000]` goes to 48 kHz.
+- A track at a listed rate is not touched: it reaches the output bit-exact (host test). With
+  `rates` unset nothing is converted, since the output does not report its rates; a rate the
+  device refuses is then an output error, as with `resample = "off"`.
+- The stage sits between the decoder and the queue, on the audio thread. Fades, crossfades,
+  track boundaries and replay gain all work at the output rate, so a converted track and one
+  at the output rate share one open output, without the drain and reopen of a format change.
+- A track gets its own converter, flushed at its end: its output holds its frames times the
+  ratio, within one frame, and starts at its first frame (the filter delay is dropped). The
+  flush sees silence after the last frame, so a boundary between two converted tracks, or
+  between a converted one and one at the output rate, carries the filter's ringing: the bench
+  measures a step at most 2 % of the peak above the sine's own, per converted edge, and no
+  silent frame. squeezelite with soxr flushes per track as well.
+- The local alarm sound is not converted: its file must be at a rate the output takes
+  ([alarm.md](alarm.md)).
+- `-u` and `-R` set `resample = "auto"` and take no recipe; squeezelite's conversion of every
+  track to the highest rate is not offered ([config.md](config.md)).
+- Measured on the host (unit tests): a 44.1 kHz tone converted to 48 kHz keeps its frequency
+  within 1 Hz and its level within 0.5 dB, with less than -60 dB beside it, at 1 and 15 kHz,
+  and from 96 kHz; a 96 kHz tone above 24 kHz is removed to below -60 dB. Once a track is
+  open the converter allocates nothing (counting allocator test).
+- The bench plays a 44.1 kHz second then a 48 kHz second through LMS to an output with
+  `rates = [48000]`, captured at 48 kHz: 96000 frames, as the files hold, no silent frame;
+  the cut tone converted in its two halves gives 288000 frames.
+- CPU on the RV1106: not yet measured on the board.
+
+Crate: rubato 5.1.1 (MIT OR Apache-2.0), its synchronous FFT resampler (`Fft`, 1024-frame
+chunks, both sides fixed). Compared:
+
+| Crate | Licence | armv7 and aarch64 | Allocation per block | Verdict |
+|---|---|---|---|---|
+| rubato 5.1.1 | MIT OR Apache-2.0 | pure Rust, builds like the workspace | none: buffers sized when the track opens | chosen |
+| dasp_interpolate | MIT OR Apache-2.0 | pure Rust | none | per-sample sinc, too slow for one Cortex-A7 core |
+| samplerate | BSD-2-Clause (libsamplerate) | builds the C library with cmake for each target | none | a C build in the cross chain |
+| soxr | LGPL-2.1 binding to libsoxr | needs libsoxr built for each target | none | a C library in the image, for no gain over rubato |
+
 ## Amp and driver
 
 | Board | Chip | Linux driver | Notes |
@@ -322,9 +369,10 @@ simple-audio-card sound card are described in [system.md](system.md).
 
 ## Resampling (AMP Pro only)
 
-The AMP Pro tops out at 48 kHz: 44.1 kHz music must be resampled. Proposed: in the player,
-just before the output, when the config declares limited rates (SQ-33). The CPU cost on an A7
-core is to be measured. The Amp4 does not have this constraint (exact rates to be checked).
+The AMP Pro tops out at 48 kHz: 44.1 kHz music must be resampled. Its config lists
+`rates = [48000]` and the player converts ([rate conversion](#rate-conversion)). The CPU cost
+on the A7 core is not yet measured. The Amp4 does not have this constraint (exact rates to be
+checked).
 
 ## Equalization
 

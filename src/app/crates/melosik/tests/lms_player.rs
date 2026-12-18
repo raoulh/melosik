@@ -38,12 +38,17 @@ struct Player {
 
 impl Player {
     fn start(bench: &LmsBench, last: u8) -> Self {
+        Self::start_with(bench, last, "")
+    }
+
+    /// `audio` is added to the `[audio]` table.
+    fn start_with(bench: &LmsBench, last: u8, audio: &str) -> Self {
         let mac = Mac([0x02, 0x00, 0x00, 0x00, 0x29, last]);
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("melosik.toml");
         let text = format!(
             "version = 1\n[player]\nname = {NAME:?}\nmac = \"{mac}\"\n\
-             [server]\nhost = {:?}\n[audio]\noutput = \"file:{}\"\n\
+             [server]\nhost = {:?}\n[audio]\noutput = \"file:{}\"\n{audio}\n\
              [paths]\ndata_dir = {:?}\ncache_dir = {:?}\n[log]\nlevel = \"info\"\n",
             bench.host(),
             dir.path().join("out.raw").display(),
@@ -323,16 +328,20 @@ fn clicks_in(cap: Option<Capture>) -> usize {
 }
 
 fn own_capture(player: &Player) -> Capture {
+    own_capture_at(player, RATE)
+}
+
+fn own_capture_at(player: &Player, rate: u32) -> Capture {
     pcm::read_file(
         &player.out(),
         RawFormat {
             width: Width::S32,
-            rate: RATE,
+            rate,
             channels: 2,
         },
     )
     .unwrap_or_else(|_| Capture {
-        rate: RATE,
+        rate,
         channels: 2,
         samples: Vec::new(),
     })
@@ -855,24 +864,31 @@ fn level(s: &[i32]) -> f64 {
     (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / s.len() as f64).sqrt()
 }
 
-/// The cut tone plays as the whole one: same length, no silent run, and no step between two
-/// frames larger than the sine's own steepest step.
 fn assert_seamless(what: &str, mono: &[i32]) {
+    assert_joined(what, mono, RATE, CUT_AT, TONE_FRAMES, 0);
+}
+
+/// The tone cut at `cut` plays as a whole of `frames`: same length, no silent run, and no step
+/// between two frames larger than the sine's own steepest step. Each converted track edge at
+/// the cut adds the ringing of the resampler's filter, at most 2 % of the peak: the converter
+/// of a track sees silence after its last frame.
+fn assert_joined(what: &str, mono: &[i32], rate: u32, cut: usize, frames: usize, edges: u32) {
     let len = tone_len(mono);
-    let around = &mono[CUT_AT - 4410..CUT_AT + 4410];
-    let steepest = peak(around) * 2.0 * (std::f64::consts::PI * TONE_HZ / f64::from(RATE)).sin();
+    let span = rate as usize / 10;
+    let around = &mono[cut - span..cut + span];
+    let steepest = peak(around) * 2.0 * (std::f64::consts::PI * TONE_HZ / f64::from(rate)).sin();
     let step = around
         .windows(2)
         .map(|w| (f64::from(w[1]) - f64::from(w[0])).abs())
         .fold(0.0, f64::max);
     let cap = Capture {
-        rate: RATE,
+        rate,
         channels: 1,
         samples: mono[..len].to_vec(),
     };
     let silent = pcm::zero_runs(&cap, 2);
     eprintln!(
-        "{what}: tone {len} frames (file {TONE_FRAMES}), largest step {step:.0} at the cut \
+        "{what}: tone {len} frames (files {frames}), largest step {step:.0} at the cut \
          (sine {steepest:.0}), silent runs {silent:?}"
     );
     assert!(
@@ -880,12 +896,13 @@ fn assert_seamless(what: &str, mono: &[i32]) {
         "{what}: silence inside the tone: {silent:?}"
     );
     assert!(
-        len.abs_diff(TONE_FRAMES) <= 2,
-        "{what}: {len} tone frames, the files hold {TONE_FRAMES}"
+        len.abs_diff(frames) <= 2,
+        "{what}: {len} tone frames, the files hold {frames}"
     );
+    let ringing = f64::from(edges) * 0.02 * peak(around);
     // 2^16: one step of a 16-bit capture.
     assert!(
-        step <= steepest * 1.02 + 65_536.0,
+        step <= steepest * 1.02 + 65_536.0 + ringing,
         "{what}: a jump of {step:.0} at the cut, the sine moves by {steepest:.0} at most"
     );
 }
@@ -909,6 +926,54 @@ async fn two_tracks_of_one_format_play_without_a_gap_like_the_reference() {
     assert_seamless("reference", &b);
     assert_seamless("melosik", &a);
     assert_eq!(tone_len(&a), tone_len(&b), "melosik and reference lengths");
+}
+
+const SECOND_44100: &str = "/music/signals/04.flac";
+const SECOND_48000: &str = "/music/signals/05.flac";
+
+/// An output that only takes 48 kHz: the 44.1 kHz second is converted and the 48 kHz one is
+/// not, and the tone goes on across the boundary at the output rate.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_converted_track_then_one_at_the_output_rate_play_without_a_gap() {
+    let bench = bench();
+    let own = Player::start_with(&bench, 15, "rates = [48000]");
+    let c = client(&bench, own.mac);
+    seen(&c).await;
+    full_volume(&c).await;
+    request(&c, &["playlist", "play", SECOND_44100]).await;
+    request(&c, &["playlist", "add", SECOND_48000]).await;
+    let mono = tone_captured("melosik", 96_000, || Some(own_capture_at(&own, 48_000))).await;
+    assert_joined(
+        "melosik 44.1 then 48 kHz at 48 kHz",
+        &mono,
+        48_000,
+        48_000,
+        96_000,
+        1,
+    );
+}
+
+/// Both halves of the cut tone converted, each by its own resampler.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn two_converted_tracks_play_without_a_gap() {
+    let bench = bench();
+    let own = Player::start_with(&bench, 16, "rates = [48000]");
+    let c = client(&bench, own.mac);
+    seen(&c).await;
+    full_volume(&c).await;
+    request(&c, &["playlist", "play", SIGNAL_1]).await;
+    request(&c, &["playlist", "add", SIGNAL_2]).await;
+    let mono = tone_captured("melosik", 288_000, || Some(own_capture_at(&own, 48_000))).await;
+    assert_joined(
+        "melosik 44.1 kHz at 48 kHz",
+        &mono,
+        48_000,
+        144_001,
+        288_000,
+        2,
+    );
 }
 
 /// The gained track measured against the next one, the same tone without gain.

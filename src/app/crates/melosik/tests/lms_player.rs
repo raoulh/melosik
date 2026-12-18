@@ -1020,57 +1020,58 @@ fn cycles(cap: &Capture, channel: usize, from: usize, to: usize) -> usize {
 
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
-async fn a_playlist_of_aac_alac_and_vorbis_plays_each_file_as_sent() {
+async fn aac_alac_and_vorbis_files_play_as_sent() {
     let bench = bench();
     let player = Player::start(&bench, 11);
     let c = client(&bench, player.mac);
     seen(&c).await;
     full_volume(&c).await;
-    request(&c, &["playlist", "play", CODECS[0].0]).await;
-    for (path, ..) in &CODECS[1..] {
-        request(&c, &["playlist", "add", path]).await;
-    }
-    let total: usize = CODECS.iter().map(|(.., frames)| frames).sum();
-    // Gapless: the tracks follow each other in the capture, the first one starting with the
-    // AAC priming, which stays below the onset threshold.
-    let deadline = Instant::now() + CAPTURE_TIMEOUT;
-    let (cap, start) = loop {
-        let cap = own_capture(&player);
-        let mono = cap.mono();
-        if let Some(at) = pcm::onset(&mono, SINE_PEAK / 2) {
-            let start = at.saturating_sub(AAC_PRIMING);
-            if cap.frames() >= start + total {
-                break (cap, start);
+    // One request per track: these fixtures are too short for LMS to send the next stream
+    // before the output drains, and LMS fades the volume back in after a starved output.
+    // LMS stops the player first, and the file output is created again when it reopens: the
+    // file is removed so that a poll never reads the previous track.
+    for (n, (path, container, codec, frames)) in CODECS.into_iter().enumerate() {
+        let _ = std::fs::remove_file(player.out());
+        request(&c, &["playlist", "play", path]).await;
+        let deadline = Instant::now() + CAPTURE_TIMEOUT;
+        let cap = loop {
+            let cap = own_capture(&player);
+            if cap.frames() >= frames && decoded(&player.log()).len() > n {
+                break cap;
             }
-        }
-        assert!(
-            Instant::now() < deadline,
-            "{} frames captured, {total} expected",
-            cap.frames()
+            assert!(
+                Instant::now() < deadline,
+                "{path}: {} frames captured, {} expected",
+                cap.frames(),
+                frames
+            );
+            tokio::time::sleep(POLL).await;
+        };
+        assert_eq!(
+            decoded(&player.log())[n],
+            (container.to_owned(), codec.to_owned()),
+            "{path}: not sent as is"
         );
-        tokio::time::sleep(POLL).await;
-    };
+        // The file output writes decoded frames only.
+        assert_eq!(cap.frames(), frames, "{path}: frames decoded");
+        let mono = cap.mono();
+        let onset = pcm::onset(&mono, SINE_PEAK / 2).unwrap();
+        let priming = if codec == "aac" { AAC_PRIMING } else { 0 };
+        assert!(
+            (priming..priming + 64).contains(&onset),
+            "{path}: the sine starts at {onset}, after {priming} priming frames"
+        );
+        let last = mono
+            .iter()
+            .rposition(|s| s.saturating_abs() >= SINE_PEAK / 2)
+            .unwrap();
+        assert!(
+            frames - last <= 600,
+            "{path}: the sine ends at {last} of {frames} frames"
+        );
 
-    let want: Vec<(String, String)> = CODECS
-        .iter()
-        .map(|(_, container, codec, _)| ((*container).to_owned(), (*codec).to_owned()))
-        .collect();
-    assert_eq!(decoded(&player.log()), want, "streams sent as is, in order");
-
-    let mono = cap.mono();
-    let last = mono
-        .iter()
-        .rposition(|s| s.saturating_abs() >= SINE_PEAK / 2)
-        .unwrap();
-    assert!(
-        (start + total).abs_diff(last) <= 600,
-        "the sine ends at {last}, the tracks at {}",
-        start + total
-    );
-    let mut at = start;
-    for (path, _, _, frames) in CODECS {
-        // Away from the onset, the priming and the joins.
-        let (from, to) = (at + 2048, at + frames - 2048);
+        // Away from the onset, the priming and the end.
+        let (from, to) = (2048, frames - 2048);
         let secs = (to - from) as f64 / f64::from(RATE);
         for (channel, freq) in [(0, 440.0), (1, 660.0)] {
             let got = cycles(&cap, channel, from, to) as f64;
@@ -1090,6 +1091,5 @@ async fn a_playlist_of_aac_alac_and_vorbis_plays_each_file_as_sent() {
             (rms - want).abs() <= want * 0.05,
             "{path}: level {rms:.4}, want {want:.4}"
         );
-        at += frames;
     }
 }

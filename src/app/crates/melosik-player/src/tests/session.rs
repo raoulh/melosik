@@ -63,7 +63,7 @@ fn helo_carries_the_identity_and_the_bytes_received() {
     assert_eq!(h.bytes_received, 1234);
     assert_eq!(
         h.capabilities,
-        "Model=squeezelite,ModelName=Melosik,MaxSampleRate=192000,flc,mp3,pcm,aac,alc,ogg"
+        "Model=squeezelite,ModelName=Melosik,MaxSampleRate=192000,alc,aac,ogg,flc,mp3,pcm"
     );
     assert_eq!(s.name(), "Kitchen");
 }

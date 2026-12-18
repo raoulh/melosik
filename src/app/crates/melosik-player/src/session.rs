@@ -346,13 +346,17 @@ const PCM_RATES: [u32; 15] = [
 
 /// `strm` letter and HELO capability of each format the decoder is built with. LMS only
 /// streams a format, or transcodes to it, when the capability is listed.
+///
+/// Order matters: for an AAC file in MP4, which matches no capability by name, LMS takes the
+/// first listed format it has a rule for, so `aac` must come before `flc` or the file is
+/// transcoded to FLAC.
 pub(crate) const FORMATS: [(u8, &str); 6] = [
+    (b'l', "alc"),
+    (b'a', "aac"),
+    (b'o', "ogg"),
     (b'f', "flc"),
     (b'm', "mp3"),
     (b'p', "pcm"),
-    (b'a', "aac"),
-    (b'l', "alc"),
-    (b'o', "ogg"),
 ];
 
 pub(crate) fn stream_format(s: &Strm) -> Option<StreamFormat> {

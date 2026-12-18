@@ -156,17 +156,24 @@ measured on the bench.
 
 ## Stream formats
 
-The player's HELO lists `flc,mp3,pcm,aac,alc,ogg` after `Model`, `ModelName` and
+The player's HELO lists `alc,aac,ogg,flc,mp3,pcm` after `Model`, `ModelName` and
 `MaxSampleRate`, and `strm` names the format of each stream with one letter: `f`, `m`, `p`,
 `a` (AAC, in MP4 or ADTS), `l` (ALAC in MP4) and `o` (Vorbis in Ogg). Any other letter
 answers `STMf` then `STMn`, and no stream is opened. LMS sends a file as is when its format
 is listed and transcodes it otherwise, so a file in a format missing from the list still
-plays if the server has a converter for it. What each format decodes, and the MP4 files LMS
-transcodes anyway: [audio.md](audio.md#formats).
+plays if the server has a converter for it. The order matters: LMS prefers the capability
+named like the file type, and otherwise takes the first listed format it has a rule for. An
+AAC file in MP4 has type `mp4`, which matches no capability, so `aac` comes before `flc`;
+with `flc` first, LMS 9.1.2 transcodes it to FLAC. Its `convert.conf` has no rule from
+another type to `alc`, `aac` or `ogg`, so the other types still go to `flc` first. What each
+format decodes, and the MP4 files LMS transcodes anyway: [audio.md](audio.md#formats).
 
-- Bench: `bin/test <wt> lms_bench` plays a playlist of the AAC (MP4 and ADTS), ALAC and
-  Vorbis fixtures. The player's log shows each one opened as sent, in its own container, and
-  the capture holds each track's 440 Hz / 660 Hz sine at its level, without a gap.
+- Bench: `bin/test <wt> lms_bench` plays the AAC (MP4 and ADTS), ALAC and Vorbis fixtures
+  through LMS, one request each. The player's log shows each one opened as sent, in its own
+  container, and the capture holds each track's 440 Hz / 660 Hz sine, at its level and
+  length. Queued in one playlist, these quarter-second tracks are too short for LMS to send
+  the next stream before the output drains: the player starves between them and LMS fades
+  the volume back in, so gapless playback is checked on longer tracks only.
 
 ## Tests
 

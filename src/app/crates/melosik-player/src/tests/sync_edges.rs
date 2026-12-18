@@ -832,11 +832,12 @@ fn stat_elapsed_stands_still_between_writes_on_an_output_that_cannot_tell_its_de
 
 #[test]
 fn stat_elapsed_runs_on_through_the_audio_still_heard_and_never_goes_back() {
-    for (c, what) in [
-        (Some(PlayerCommand::Pause), "a pause"),
-        (Some(PlayerCommand::PauseFor(MS(200))), "silence"),
-        (Some(PlayerCommand::Skip(MS(50))), "a skip"),
-        (None, "the alarm sound over the stream"),
+    // `most`: ms of track audio in the 100 ms output; one chunk of silence takes 23.2 ms.
+    for (c, what, most) in [
+        (Some(PlayerCommand::Pause), "a pause", 100),
+        (Some(PlayerCommand::PauseFor(MS(200))), "silence", 77),
+        (Some(PlayerCommand::Skip(MS(50))), "a skip", 100),
+        (None, "the alarm sound over the stream", 100),
     ] {
         let (mut r, clock, mut s) = heard(4_410);
         match c {
@@ -854,7 +855,7 @@ fn stat_elapsed_runs_on_through_the_audio_still_heard_and_never_goes_back() {
         let t = clock.monotonic();
         assert_eq!(stat_elapsed(&mut s, t + MS(30)), e + 30, "{what}");
         let end = stat_elapsed(&mut s, t + MS(1_000));
-        assert!(end > e + 30 && end <= e + 100, "{what}: {e} then {end}");
+        assert!(end > e + 30 && end <= e + most, "{what}: {e} then {end}");
         assert_eq!(stat_elapsed(&mut s, t + MS(9_000)), end, "{what}");
     }
 }

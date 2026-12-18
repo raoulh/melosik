@@ -1041,7 +1041,8 @@ impl<O: AudioOutput> Engine<O> {
         }
         if self.fmt.is_none() {
             match self.open_output(want) {
-                // Silence still owed was timed against the output that failed: LMS resyncs.
+                // A newly opened output owes no silence timed against a previous one; after a
+                // failure LMS resyncs.
                 Open::Ready => self.pad = 0,
                 Open::Later => return 0,
                 Open::Device(e) | Open::Refused(e) => {

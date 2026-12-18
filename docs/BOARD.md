@@ -11,8 +11,8 @@ task file goes to `archive/tasks/`.
 | [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | merged (`d77f585`) | SQ-34 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-35/notes.md` (A1 to A11 and N3, B1 to B7, cases 8 to 18), after SQ-4 and SQ-5 |
 | [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | merged (`73442d9`) | SQ-31 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-32/notes.md` (26 cases), after SQ-4 and SQ-5 |
 | [SQ-33](tasks/SQ-33.md) | Player: resampling, `-u`/`-R`, `-C`, option audit | merged (`f7dc275`) | SQ-32 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-33/notes.md` (A1 to A6, B1 to B6, C1 to C4, D1 to D3, E1 to E14, F1 to F6), after SQ-4 and SQ-5 |
-| [SQ-36](tasks/SQ-36.md) | Player: Opus | sq-36-opus | SQ-35 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-37](tasks/SQ-37.md) | Player: group sync | sq-37-group-sync | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-36 (same files) |
+| [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
+| [SQ-37](tasks/SQ-37.md) | Player: group sync | sq-37-group-sync | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | launch |
@@ -44,7 +44,7 @@ its on-board protocol also waits for the controls (SQ-17).
 
 Parity with squeezelite (SQ-30 to SQ-37) is split by feature, but most tasks edit
 `engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, in this
-order: SQ-36, SQ-37. SQ-30 (merged) gave
+order: SQ-37 is the last. SQ-30 (merged) gave
 them the bench tools: reference capture at a forced rate, exact PCM offset search, fake
 radio. SQ-31 (merged) added the per-track replay gain and the output drain before a format
 change; gapless play of one format already matched the reference. SQ-34 (merged) reads the
@@ -58,6 +58,8 @@ SQ-33 (merged) converts the rates missing from `audio.rates` between the decoder
 queue, with one converter kept across a boundary at the same rates; `-u` and `-R` turn it
 on (D-25, amended), `-C` closes an idle output; its on-board protocol waits for the image
 and the amp.
+SQ-36 (merged) decodes Ogg Opus, and the Ogg page walk now checks the page CRC and
+sequence; its on-board protocol waits for the image and the amp.
 
 ## Noted follow-ups
 
@@ -147,8 +149,6 @@ and the amp.
   - a panic in a symphonia decoder takes down the audio thread, which the local alarm shares:
     `catch_unwind` around decoding; a hostile Vorbis stream can also make each new chain
     re-parse large codebooks;
-  - the Ogg page walk does not check the page CRC: a page the reader drops ends the track when
-    the ring is low;
   - an Ogg Skeleton stream placed after the first audio page is not followed;
   - a lost ADTS walk falls back to a fixed bound, about 0.5 s more latency on a 32 kb/s radio:
     resynchronize the walk mid-stream;
@@ -159,6 +159,26 @@ and the amp.
   - m4b chapter tracks and the probe cost of a large moov are on-board cases (A7, N3);
   - `cargo-mutants` on the diff: 25 missed, 22 timeouts
     (`scratch/cache/target/SQ-35-melosik/mutants.out`).
+- Opus, left out of SQ-36 (limits in `software/audio.md`):
+  - an Opus decode error ends the track, as squeezelite does: a bounded packet-loss
+    concealment would keep a radio playing (human decision);
+  - symphonia logs through `log`, which is not bridged to `tracing`: its warnings, such as an
+    Ogg `crc mismatch`, never reach the logs;
+  - a page dropped for its CRC among pages of another stream sends the walk back to the codec
+    bound until the next known chain start: about 122 KB of extra latency for stereo Opus,
+    paid once;
+  - more than two dropped pages in a row also fall back on the codec bound, which for Vorbis
+    (about 17 KB) can end the track on a thin ring; tested with a unit test only, no Vorbis
+    fixture has pages above 17 KB;
+  - restart detection by `seq <= last_seq`: a chain that reuses its serial, whose start page
+    was dropped and whose header pages carry higher sequence numbers is counted as audio until
+    the next chain start; a duplicate page sends the walk astray; a walk that resumes keeps
+    the old chain's open-packet state, untested;
+  - `docs/tasks/SQ-35.mut.json` has stale `old` strings (`VORBIS_MAGIC`, `self.vorbis`,
+    `orphan = continued && !self.open`): its mutants no longer apply;
+  - `cargo-mutants` on the diff: 3 missed, two equivalent bounds and the
+    doubled page cap (`2 * MAX_PAGE` as `2 + MAX_PAGE`), which needs a dropped page above
+    64 KB to show (`scratch/cache/target/SQ-36-melosik/mutants.out`).
 - Transitions, left out of SQ-32 (deviations in `software/audio.md`):
   - a crossfade whose incoming track stalls waits at the mix frontier, signaled as a
     starvation, where squeezelite aborts the crossfade;
@@ -179,10 +199,14 @@ and the amp.
     list the rates;
   - one fixed quality: squeezelite's recipes (quality, convert everything to the highest
     rate) are refused;
-  - measured on the board only: the conversion CPU on the A7 (cases A), the load time and
-    RAM peak of a converted alarm sound, about 7.7 MB (F1, F2), the converter set up on the
-    audio thread at a rate change or for a converted crossfade (F3), `-C` with the card
-    held by another program (E10);
+  - first board run on 2026-12-18, stock image, null output
+    (`scratch/SQ-33/board/2026-12-18.md`): the conversion costs about 4 % of the A7 from
+    44.1 to 48 kHz, 9 % from 88.2 to 96 kHz and 16 % from 176.4 to 192 kHz (26.7 % for the
+    whole process); a 96 kHz cap in the board config (SQ-4) would leave LMS to downsample
+    above it (human decision); the converted alarm sound loads in 0.5 to 0.7 s with a peak
+    of 8.0 to 8.7 MB, not the 7.7 MB written in `software/audio.md`; still measured on the
+    board only: the converter set up on the audio thread (F3), `-C` with the card held by
+    another program (E10);
   - the armv7 binary grows by about 432 KB (13 crates, MIT, Apache, 0BSD or Zlib);
   - once the alarm beeps have walked `audio.rates` and the common formats, only the last
     format is retried;

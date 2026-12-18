@@ -123,8 +123,8 @@
     {
       "id": "crc-ignored",
       "file": "src/app/crates/melosik-player/src/ogg.rs",
-      "old": "if self.crc == self.expected && self.end() {",
-      "new": "if self.end() {",
+      "old": "if self.crc != self.expected {",
+      "new": "if false {",
       "why": "The reader drops a page whose CRC fails: if the walk counts its packets, it waits on packets the reader never hands out, or takes a header for audio.",
       "expect": [
         "a_page_whose_crc_fails_is_not_counted",
@@ -172,6 +172,36 @@
       "expect": [
         "a_dropped_page_then_another_stream_gives_no_bound_until_one_is_found",
         "a_chain_whose_first_page_a_cut_page_swallowed_still_sounds"
+      ]
+    },
+    {
+      "id": "lost-walk-unbounded",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "if (p.lost || p.astray) && at > self.limit {",
+      "new": "if false {",
+      "why": "A walk that lost its stream may never find it again: past the codec's worst case it must stop, or it walks and checks the whole ring under its lock for every packet.",
+      "expect": [
+        "a_walk_that_lost_its_stream_stops_past_its_limit"
+      ]
+    },
+    {
+      "id": "restarted-sequence-resumes",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "if self.lost && self.seq <= self.last_seq {",
+      "new": "if false {",
+      "why": "A chain that reuses its serial starts its sequence over: past a dropped page, its header packets must not be counted as audio.",
+      "expect": [
+        "a_chain_that_reuses_its_serial_past_a_dropped_page_gives_no_bound"
+      ]
+    },
+    {
+      "id": "astray-kept-by-own-page",
+      "file": "src/app/crates/melosik-player/src/ogg.rs",
+      "old": "            self.astray = false;\n        }\n        self.last_seq = self.seq;",
+      "new": "        }\n        self.last_seq = self.seq;",
+      "why": "A valid page of the followed stream proves the walk back on it, even when it ends no packet: it must give the bound back.",
+      "expect": [
+        "a_dropped_page_then_another_stream_gives_no_bound_until_one_is_found"
       ]
     }
   ]

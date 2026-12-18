@@ -150,11 +150,21 @@
     {
       "id": "adts-short-frame-not-lost",
       "file": "src/app/crates/melosik-player/src/adts.rs",
-      "old": "            || len < header\n",
+      "old": "            || len <= header\n",
       "new": "            || len < HEAD\n",
       "why": "A frame length shorter than its header is trusted: the walk desynchronizes from the frames symphonia reads.",
       "expect": [
         "bytes_that_are_not_adts_frames_give_no_bound"
+      ]
+    },
+    {
+      "id": "adts-empty-frame-ends-the-stream",
+      "file": "src/app/crates/melosik-player/src/adts.rs",
+      "old": "            || len <= header\n",
+      "new": "            || len < header\n",
+      "why": "A false header with a frame length of 7 leaves the reader no room to read, which symphonia takes for the end of the stream: the radio stops without an error.",
+      "expect": [
+        "a_false_adts_header_with_no_payload_does_not_end_the_stream"
       ]
     },
     {
@@ -317,11 +327,31 @@
     {
       "id": "adts-read-error-fails-the-track",
       "file": "src/app/crates/melosik-player/src/decode.rs",
-      "old": "if walk.as_ref().is_some_and(|w| lock(w).adts()) =>",
-      "new": "if false =>",
+      "old": "if *adts => {",
+      "new": "if false => {",
       "why": "A false syncword in an ADTS radio ends the track with a DecodeError instead of skipping to the next frame.",
       "expect": [
         "a_false_adts_header_skips_to_the_next_frame"
+      ]
+    },
+    {
+      "id": "adts-skip-needs-a-live-walk",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "if *adts => {",
+      "new": "if *adts && walk.as_ref().is_some_and(|w| lock(w).room().is_some()) => {",
+      "why": "The skip depends on the walk again: a radio joined inside a frame loses its walk first, and every later false syncword ends the track.",
+      "expect": [
+        "a_radio_joined_inside_a_frame_still_skips_a_false_header"
+      ]
+    },
+    {
+      "id": "mp4-read-errors-skipped",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "let adts = reader.format_info().format == FORMAT_ID_ADTS;",
+      "new": "let adts = true;",
+      "why": "Read errors of the MP4, Ogg or ALAC reader are skipped as ADTS ones: a broken file is read past instead of ending the track with a decode error.",
+      "expect": [
+        "only_the_adts_reader_skips_its_read_errors"
       ]
     },
     {

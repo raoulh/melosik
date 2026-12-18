@@ -10,15 +10,15 @@ use crate::decode::{Decoder, Progress, Shared};
 use crate::stream_ring;
 
 /// From the fixture's OpusHead and the granule position of its last page.
-const PRE_SKIP: usize = 312;
-const GRANULE: usize = 12_312;
+pub(super) const PRE_SKIP: usize = 312;
+pub(super) const GRANULE: usize = 12_312;
 /// Samples per channel of each packet of the fixture: 20 ms at 48 kHz.
 const PACKET: usize = 960;
 /// Byte offsets of the OpusHead fields in the file: the first page has one segment.
-const HEAD_PRE_SKIP: usize = 28 + 10;
-const HEAD_RATE: usize = 28 + 12;
+pub(super) const HEAD_PRE_SKIP: usize = 28 + 10;
+pub(super) const HEAD_RATE: usize = 28 + 12;
 
-fn pages(bytes: &[u8]) -> Vec<Vec<u8>> {
+pub(super) fn pages(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut pages = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
@@ -32,7 +32,7 @@ fn pages(bytes: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// The fixture with `edit` applied to one page, its CRC rewritten.
-fn with_page(index: usize, edit: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+pub(super) fn with_page(index: usize, edit: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
     let mut pages = pages(OPUS);
     edit(&mut pages[index]);
     pages[index] = seal(std::mem::take(&mut pages[index]));

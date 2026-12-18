@@ -23,6 +23,8 @@ mod invariants;
 mod local;
 #[cfg(feature = "opus")]
 mod opus;
+#[cfg(feature = "opus")]
+mod opus_hostile;
 mod paced;
 mod radio;
 mod recovery;

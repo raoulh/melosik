@@ -1,0 +1,71 @@
+{
+  "task": "SQ-35",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "vorbis-capability-misnamed",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "(b'o', \"ogg\"),",
+      "new": "(b'o', \"ogf\"),",
+      "why": "The HELO announces Ogg FLAC instead of Ogg Vorbis: LMS transcodes every Vorbis file although the decoder plays it.",
+      "expect": [
+        "helo_carries_the_identity_and_the_bytes_received"
+      ]
+    },
+    {
+      "id": "aac-listed-after-flc",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "    (b'a', \"aac\"),\n    (b'o', \"ogg\"),\n    (b'f', \"flc\"),\n",
+      "new": "    (b'o', \"ogg\"),\n    (b'f', \"flc\"),\n    (b'a', \"aac\"),\n",
+      "why": "With flc listed first, LMS transcodes an AAC file in MP4 to FLAC instead of sending it as is.",
+      "expect": [
+        "helo_carries_the_identity_and_the_bytes_received"
+      ]
+    },
+    {
+      "id": "vorbis-letter-dropped",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "b'o' => Some(StreamFormat::Vorbis),",
+      "new": "b'o' => None,",
+      "why": "Ogg is announced but its letter opens no stream: every Vorbis file LMS sends as is fails.",
+      "expect": [
+        "stream_formats_follow_the_strm_codes",
+        "every_capability_has_its_letter_and_no_other_letter_opens_a_stream",
+        "every_announced_format_decodes_its_fixture_at_the_source_rate"
+      ]
+    },
+    {
+      "id": "alac-letter-gives-aac",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "b'l' => Some(StreamFormat::Alac),",
+      "new": "b'l' => Some(StreamFormat::Aac),",
+      "why": "Two letters map to one format: the letter no longer says which decoder the stream needs.",
+      "expect": [
+        "stream_formats_follow_the_strm_codes",
+        "every_capability_has_its_letter_and_no_other_letter_opens_a_stream"
+      ]
+    },
+    {
+      "id": "unknown-letter-opens-a-stream",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "        _ => None,\n    }\n}",
+      "new": "        _ => Some(StreamFormat::Mp3),\n    }\n}",
+      "why": "A format the player does not decode, Opus for one, is opened as MP3 instead of answering STMf then STMn.",
+      "expect": [
+        "stream_formats_follow_the_strm_codes",
+        "every_capability_has_its_letter_and_no_other_letter_opens_a_stream"
+      ]
+    },
+    {
+      "id": "stream-end-never-reported",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {\n                        return Ok(Progress::End);",
+      "new": "Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {\n                        return Ok(Progress::Samples);",
+      "why": "A stream cut short never ends: the decoder reports progress without samples forever and the track hangs. The tests hang with it: killed by the time bound.",
+      "expect": [
+        "a_stream_cut_in_the_audio_plays_what_came",
+        "a_flac_stream_cut_mid_frame_ends_the_track_with_the_audio_before_it"
+      ]
+    }
+  ]
+}

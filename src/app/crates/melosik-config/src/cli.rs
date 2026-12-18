@@ -14,7 +14,8 @@ usage: melosik [options]
   -a <ms>:<periods>     ALSA buffer                 -b <kb>:<kb> stream and output buffers
   -r <rates>            sample rates                -p <prio>    realtime priority, 1-99
   -V <control>          mixer control               -C <s>       close the output when idle
-  -l                    list the ALSA outputs       -u, -R       resample a rate not in -r
+  -l                    list the ALSA outputs
+  -u, -R                convert a rate missing from -r; no squeezelite recipe
   --config <file>       config file                 --data-dir, --cache-dir <dir>
   --headless            no UI                       --backend auto|linuxkms|winit
   --size <WxH>          window size                 --scale <f>  UI scale, 0.5-3

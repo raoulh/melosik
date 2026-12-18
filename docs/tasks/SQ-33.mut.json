@@ -216,6 +216,36 @@
       "expect": [
         "alarm_sound_without_conversion_falls_back_to_beeps_at_a_listed_rate"
       ]
+    },
+    {
+      "id": "recipe-as-next-word-accepted",
+      "file": "src/app/crates/melosik-config/src/cli.rs",
+      "old": "it.peek().is_some_and(|a| !a.starts_with('-'))",
+      "new": "false",
+      "why": "A squeezelite recipe given as the next word (-R vLX) must be refused by name, not read as a stray argument.",
+      "expect": [
+        "a_resampler_recipe_stops_the_start_whatever_else_is_asked"
+      ]
+    },
+    {
+      "id": "next-option-taken-for-a-recipe",
+      "file": "src/app/crates/melosik-config/src/cli.rs",
+      "old": "!a.starts_with('-')",
+      "new": "true",
+      "why": "-u or -R followed by another option takes no recipe: the option after it must still be read.",
+      "expect": [
+        "both_resampling_flags_in_any_order_and_repeated_give_auto"
+      ]
+    },
+    {
+      "id": "format-error-without-rates-hint",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if self.cfg.rates.is_empty() {",
+      "new": "if false {",
+      "why": "Without rates nothing is converted: the format error must say that the device's rates belong in audio.rates.",
+      "expect": [
+        "an_output_that_opens_with_another_format_drops_the_track"
+      ]
     }
   ]
 }

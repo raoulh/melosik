@@ -84,6 +84,15 @@ fn the_audio_thread_takes_commands_while_the_stream_stalls() {
     done.recv_timeout(Duration::from_secs(10)).unwrap();
 }
 
+fn output_error(ev: &[PlayerEvent]) -> &str {
+    ev.iter()
+        .find_map(|e| match e {
+            PlayerEvent::OutputError(m) => Some(m.as_str()),
+            _ => None,
+        })
+        .unwrap()
+}
+
 #[test]
 fn an_output_that_opens_with_another_format_drops_the_track() {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
@@ -95,6 +104,7 @@ fn an_output_that_opens_with_another_format_drops_the_track() {
     });
     r.stream(start(raw_le(), true), RAW, false);
     let ev = r.until_match(is_output_error);
+    assert!(output_error(&ev).contains("in audio.rates"), "{ev:?}");
     assert!(!ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
     for _ in 0..20 {
         assert_eq!(r.engine.step(), Step::Idle(Duration::from_millis(500)));
@@ -103,6 +113,24 @@ fn an_output_that_opens_with_another_format_drops_the_track() {
     assert_eq!(r.out.with(|o| (o.opens, o.closes)), (1, 1));
     assert_eq!(EngineStatus::get(&r.status.output_fill), 0);
     assert!(r.events.try_iter().all(|e| e != PlayerEvent::PlaybackEnded));
+}
+
+#[test]
+fn a_format_refused_with_rates_listed_does_not_point_to_them() {
+    let cfg = EngineConfig {
+        rates: vec![44_100],
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, MemoryOutput::new());
+    r.out.with(|o| {
+        o.negotiate = Some(OutputFormat {
+            rate: 48_000,
+            channels: 2,
+        });
+    });
+    r.stream(start(raw_le(), true), RAW, false);
+    let ev = r.until_match(is_output_error);
+    assert!(!output_error(&ev).contains("audio.rates"), "{ev:?}");
 }
 
 #[test]

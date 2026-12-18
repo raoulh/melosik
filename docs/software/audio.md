@@ -333,6 +333,9 @@ A track whose rate is missing from `audio.rates` is converted by the player
   track at its rate would get; with `resample = "off"` a rate missing from `rates` is logged at
   start-up. The beeps that replace a sound the output refuses try each rate of `rates`, then
   the common formats ([alarm.md](alarm.md)).
+- Without `rates` nothing is converted and no rate is probed: on `hw:`, a track at a rate the
+  device refuses is an output error, whose message asks to list the device's rates in
+  `audio.rates`.
 - `-u` and `-R` set `resample = "auto"` and take no recipe; squeezelite's conversion of every
   track to the highest rate is not offered ([config.md](config.md)).
 - Measured on the host (unit tests): a 44.1 kHz tone converted to 48 kHz keeps its frequency

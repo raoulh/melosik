@@ -914,7 +914,13 @@ impl<O: AudioOutput> Engine<O> {
             }
             Ok(got) => {
                 self.out.close();
-                Open::Format(got, format!("output opened as {got:?} instead of {want:?}"))
+                let mut e = format!("output opened as {got:?} instead of {want:?}");
+                if self.cfg.rates.is_empty() {
+                    e.push_str(
+                        "; list the rates the output takes in audio.rates to convert the others",
+                    );
+                }
+                Open::Format(got, e)
             }
             Err(e @ AudioError::Unsupported(_)) => Open::Refused(e.to_string()),
             Err(e) => Open::Device(e.to_string()),

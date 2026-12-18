@@ -102,10 +102,10 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 | `alsa_periods` | int | 4 | ALSA period count (squeezelite `ALSA_PERIOD_COUNT`), asked as a nearest value |
 | `stream_buffer_kb` | int ≥ 64 | 2048 | compressed stream buffer (squeezelite `STREAMBUF_SIZE`, 2 MiB); below 64 KiB a full buffer drains before the stream reader rechecks it (100 ms) and FLAC underruns |
 | `output_buffer_kb` | int | 3445 | decoded audio buffer (squeezelite `OUTPUTBUF_SIZE`, 3 528 000 bytes, 10 s at 44.1 kHz) |
-| `rates` | list of int | probed | sample rates the output accepts; a track at another rate is converted (see `resample`); absent: the rate ALSA applies |
+| `rates` | list of int | absent | sample rates the output accepts; a track at another rate is converted (see `resample`); absent: nothing is converted, and a rate the device refuses is an output error (with `hw:`, list its rates) |
 | `mixer` | string | absent | ALSA simple control for the volume, `name` or `name,index`, on the card of `output`; absent: software volume. A missing control is logged once per track opening and the volume falls back to software |
 | `realtime_priority` | int 1–99 | absent | `SCHED_FIFO` priority of the audio thread; absent: normal priority; refused (no right): a warning, normal priority |
-| `close_idle_s` | int | absent | close the output after this many seconds stopped or paused, reopen it at the next sound; absent or 0: keep it open |
+| `close_idle_s` | int | absent | close the output after this many seconds stopped or paused, reopen it at the next sound; absent or 0: keep it open. While it is closed another ALSA client can take a `hw:` device, and the next sound, the local alarm included, waits until it is free (retried every 5 s) |
 | `resample` | `"auto"`, `"off"` | `"auto"` | `auto`: a track at a rate missing from `rates` is converted to the nearest higher rate of `rates`, else the highest; a track at a listed rate is played bit for bit. `off`: such a track is an output error when the device refuses its rate. Without `rates` nothing is converted ([audio.md](audio.md#rate-conversion)) |
 
 ### `[alarm]`

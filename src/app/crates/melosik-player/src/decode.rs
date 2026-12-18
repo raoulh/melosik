@@ -18,7 +18,7 @@ use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlyS
 use symphonia::core::meta::MetadataOptions;
 
 use crate::adts::Frames;
-use crate::ogg::{OPUS, Pages, VORBIS};
+use crate::ogg::Pages;
 use crate::source::StreamConsumer;
 
 const RAW_CHUNK_FRAMES: usize = 4096;
@@ -190,8 +190,7 @@ impl Decoder {
         src.with(StreamConsumer::rewind);
         // An AAC stream in MP4 is no ADTS: its walk gets lost and the bound holds.
         let walk = match format {
-            StreamFormat::Vorbis => Some(Walk::Pages(Box::new(Pages::new(VORBIS)))),
-            StreamFormat::Opus => Some(Walk::Pages(Box::new(Pages::new(OPUS)))),
+            StreamFormat::Vorbis | StreamFormat::Opus => Some(Walk::Pages(Box::default())),
             StreamFormat::Aac => Some(Walk::Frames(Frames::default())),
             _ => None,
         }

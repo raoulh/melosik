@@ -1,23 +1,48 @@
+use symphonia::core::checksum::Crc32;
+use symphonia::core::io::Monitor;
+
 const HEADER: usize = 27;
 const MAX_HEADER: usize = HEADER + 255;
 
-/// The codec a walk follows: the first bytes of its stream and the header packets it starts
+/// A codec the walk follows: the first bytes of its stream and the header packets it starts
 /// with, which symphonia's reader goes through without returning them.
-#[derive(Clone, Copy)]
-pub(crate) struct Codec {
+struct Codec {
     magic: &'static [u8],
     headers: usize,
 }
 
-pub(crate) const VORBIS: Codec = Codec {
-    magic: b"\x01vorbis",
-    headers: 3,
-};
-/// OpusHead then OpusTags (RFC 7845, section 3).
-pub(crate) const OPUS: Codec = Codec {
-    magic: b"OpusHead",
-    headers: 2,
-};
+// The stream is told by its content: LMS may announce an Ogg Opus radio as Vorbis.
+const CODECS: [Codec; 2] = [
+    Codec {
+        magic: b"\x01vorbis",
+        headers: 3,
+    },
+    // OpusHead then OpusTags (RFC 7845, section 3).
+    Codec {
+        magic: b"OpusHead",
+        headers: 2,
+    },
+];
+
+const MAGIC: usize = longest_magic();
+
+const fn longest_magic() -> usize {
+    let mut n = 0;
+    let mut i = 0;
+    while i < CODECS.len() {
+        if CODECS[i].magic.len() > n {
+            n = CODECS[i].magic.len();
+        }
+        i += 1;
+    }
+    n
+}
+
+fn crc(state: u32, bytes: &[u8]) -> u32 {
+    let mut c = Crc32::new(state);
+    c.process_buf_bytes(bytes);
+    c.crc()
+}
 
 /// Follows the Ogg pages handed to symphonia. Its reader takes a whole page per read and a
 /// packet may span pages, so the next packet is whole once the page that ends it is: a bound in
@@ -25,27 +50,39 @@ pub(crate) const OPUS: Codec = Codec {
 /// too short for a packet that spans pages.
 ///
 /// Packets are counted as symphonia's reader queues them, or the walk would await a packet it
-/// never returns: only those of the stream in the followed codec, none of zero length, and not
-/// the tail of a packet whose start it never saw.
+/// never returns: only those of the first stream of a chain in a known codec, none of zero
+/// length, none of a page whose CRC fails, and not the tail of a packet whose start it never
+/// saw or whose page before was dropped.
+///
+/// The reader looks for the next capture pattern inside a page whose CRC fails; the walk takes
+/// the length that page declares. A corrupt segment table can thus make it skip real pages: it
+/// then waits for more bytes than needed, up to the engine's cap, and never fewer.
 #[derive(Clone)]
 pub(crate) struct Pages {
-    codec: Codec,
     head: [u8; MAX_HEADER],
     len: usize,
     /// Body bytes left in the page being read, once its header is whole.
     body: Option<usize>,
-    /// Serial of the page being read, and whether it starts a stream.
+    /// Serial and sequence number of the page being read, and whether it starts a stream.
     serial: u32,
+    seq: u32,
     bos: bool,
+    /// CRC the page header gives, and the one of the bytes read so far.
+    expected: u32,
+    crc: u32,
     /// First body bytes of a page that starts a stream, which tell its codec.
-    magic: [u8; 8],
+    magic: [u8; MAGIC],
     magic_len: usize,
     /// Packets that end on the page being read, and whether one runs on past it.
     ends: usize,
     open_after: bool,
-    /// The stream decoded, and whether one of its packets runs on past its last page.
+    /// The stream decoded, the sequence number of its last page, and whether one of its
+    /// packets runs on past that page.
     followed: Option<u32>,
+    last_seq: u32,
     open: bool,
+    /// The stream of the chain whose first pages are being read is already picked.
+    picked: bool,
     /// Header packet ends the reader goes through before it returns a packet.
     owed: usize,
     /// Packets whole in the pages fed and not yet returned by the reader.
@@ -54,27 +91,33 @@ pub(crate) struct Pages {
     searching: bool,
 }
 
-impl Pages {
-    pub fn new(codec: Codec) -> Self {
+impl Default for Pages {
+    fn default() -> Self {
         Self {
-            codec,
             head: [0; MAX_HEADER],
             len: 0,
             body: None,
             serial: 0,
+            seq: 0,
             bos: false,
-            magic: [0; 8],
+            expected: 0,
+            crc: 0,
+            magic: [0; MAGIC],
             magic_len: 0,
             ends: 0,
             open_after: false,
             followed: None,
+            last_seq: 0,
             open: false,
+            picked: false,
             owed: 0,
             ready: 0,
             searching: false,
         }
     }
+}
 
+impl Pages {
     pub fn feed(&mut self, mut data: &[u8]) {
         // The reader starts a page only once it has returned every packet of the pages before:
         // a packet counted and never returned does not hold the walk back past it.
@@ -141,11 +184,12 @@ impl Pages {
                 Some(left) => {
                     let n = left.min(data.len() - i);
                     if self.bos {
-                        let m = (self.codec.magic.len() - self.magic_len).min(n);
+                        let m = (MAGIC - self.magic_len).min(n);
                         self.magic[self.magic_len..self.magic_len + m]
                             .copy_from_slice(&data[i..i + m]);
                         self.magic_len += m;
                     }
+                    self.crc = crc(self.crc, &data[i..i + n]);
                     i += n;
                     self.body = Some(left - n);
                 }
@@ -163,7 +207,8 @@ impl Pages {
             }
             if self.body == Some(0) {
                 self.body = None;
-                if self.end() {
+                // The reader drops a page whose CRC fails as if it had never come.
+                if self.crc == self.expected && self.end() {
                     return Some(i);
                 }
             }
@@ -188,11 +233,22 @@ impl Pages {
         let continued = h[5] & 0x01 != 0;
         self.bos = h[5] & 0x02 != 0;
         self.serial = u32::from_le_bytes([h[14], h[15], h[16], h[17]]);
+        self.seq = u32::from_le_bytes([h[18], h[19], h[20], h[21]]);
+        self.expected = u32::from_le_bytes([h[22], h[23], h[24], h[25]]);
+        self.crc = crc(crc(crc(0, &h[..22]), &[0; 4]), &h[26..]);
+        // The reader forgets a packet in progress across a gap in the sequence, which a page
+        // it dropped for its CRC leaves.
+        let held = self.open
+            && !self.bos
+            && self
+                .seq
+                .checked_sub(self.last_seq)
+                .is_some_and(|gap| gap <= 1);
         // A lacing value under 255 ends a packet; 255 runs on into the next segment. The reader
         // drops the first packet of a continued page when it holds no start for it, and keeps
         // no packet of zero length.
-        let mut open = self.open && continued;
-        let mut orphan = continued && !self.open;
+        let mut open = held && continued;
+        let mut orphan = continued && !held;
         let mut ends = 0;
         for &l in &h[HEADER..] {
             if l < 255 {
@@ -217,17 +273,27 @@ impl Pages {
     /// A page was read through: says whether a packet is ready.
     fn end(&mut self) -> bool {
         if self.bos {
-            // Another codec multiplexed in, Skeleton for one: the reader returns none of it.
-            if self.magic[..self.magic_len] != *self.codec.magic {
+            // Another codec multiplexed in, Skeleton for one, or a second stream of the chain:
+            // the reader returns none of it.
+            let magic = &self.magic[..self.magic_len];
+            let Some(codec) = CODECS.iter().find(|c| magic.starts_with(c.magic)) else {
+                return false;
+            };
+            if self.picked {
                 return false;
             }
             // A new chain: the reader starts over with its header packets.
+            self.picked = true;
             self.followed = Some(self.serial);
-            self.owed = self.codec.headers;
+            self.owed = codec.headers;
             self.ready = 0;
-        } else if self.followed != Some(self.serial) {
-            return false;
+        } else {
+            self.picked = false;
+            if self.followed != Some(self.serial) {
+                return false;
+            }
         }
+        self.last_seq = self.seq;
         self.open = self.open_after;
         let headers = self.owed.min(self.ends);
         self.owed -= headers;

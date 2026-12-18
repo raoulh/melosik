@@ -1,7 +1,7 @@
 use super::radio::feed;
 use super::*;
 use crate::adts::Frames;
-use crate::ogg::{OPUS, Pages, VORBIS};
+use crate::ogg::Pages;
 
 const ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
 pub(super) const OGG: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
@@ -116,8 +116,8 @@ fn a_chain_in_another_format_ends_the_track() {
 const BOS: u8 = 0x02;
 const CONTINUED: u8 = 0x01;
 
-/// A page with these lacing values, of serial 0; the walker reads no CRC. A first page carries
-/// the Vorbis magic.
+/// A page with these lacing values, of serial 0 and sequence 0. A first page carries the Vorbis
+/// magic.
 fn page(flags: u8, lacing: &[u8]) -> Vec<u8> {
     let mut p = b"OggS\0".to_vec();
     p.push(flags);
@@ -129,24 +129,29 @@ fn page(flags: u8, lacing: &[u8]) -> Vec<u8> {
     if flags & BOS != 0 {
         p[body..body + 7].copy_from_slice(b"\x01vorbis");
     }
-    p
+    seal(p)
 }
 
 fn serial(mut p: Vec<u8>, serial: u32) -> Vec<u8> {
     p[14..18].copy_from_slice(&serial.to_le_bytes());
-    p
+    seal(p)
+}
+
+fn sequence(mut p: Vec<u8>, seq: u32) -> Vec<u8> {
+    p[18..22].copy_from_slice(&seq.to_le_bytes());
+    seal(p)
 }
 
 /// The first page of a Skeleton stream, multiplexed with Vorbis by some servers.
 fn skeleton() -> Vec<u8> {
     let mut p = serial(page(BOS, &[64]), 7);
     p[28..36].copy_from_slice(b"fishead\0");
-    p
+    seal(p)
 }
 
 /// A walk past the three header packets of a Vorbis stream.
 fn past_headers() -> Pages {
-    let mut p = Pages::new(VORBIS);
+    let mut p = Pages::default();
     p.feed(&page(BOS, &[30]));
     p.feed(&page(0, &[40, 50]));
     p
@@ -187,10 +192,10 @@ fn a_new_chain_owes_its_three_header_packets_first() {
     let audio = page(0, &[50]);
     let stream = [&ident[..], &setup, &audio].concat();
     assert_eq!(
-        Pages::new(VORBIS).needed([&stream, &[], &[]]),
+        Pages::default().needed([&stream, &[], &[]]),
         Some(stream.len())
     );
-    let mut fed = Pages::new(VORBIS);
+    let mut fed = Pages::default();
     fed.feed(&ident);
     assert_eq!(
         fed.needed([&stream[ident.len()..], &[], &[]]),
@@ -203,7 +208,7 @@ fn opus_head(lacing: &[u8]) -> Vec<u8> {
     let mut p = page(BOS, lacing);
     let body = 27 + lacing.len();
     p[body..body + 8].copy_from_slice(b"OpusHead");
-    p
+    seal(p)
 }
 
 #[test]
@@ -213,22 +218,64 @@ fn an_opus_chain_owes_its_two_header_packets_first() {
     let audio = page(0, &[50]);
     let stream = [&head[..], &tags, &audio].concat();
     assert_eq!(
-        Pages::new(OPUS).needed([&stream, &[], &[]]),
+        Pages::default().needed([&stream, &[], &[]]),
         Some(stream.len())
     );
-    let mut fed = Pages::new(OPUS);
+    let mut fed = Pages::default();
     fed.feed(&head);
     fed.feed(&tags);
     assert_eq!(fed.needed([&audio, &[], &[]]), Some(audio.len()));
-    // Each walk leaves the other codec's stream alone: no packet of it is ever ready.
+}
+
+#[test]
+fn the_first_stream_of_a_chain_in_a_known_codec_is_followed() {
+    let audio = page(0, &[50]);
+    // An Opus stream then a Vorbis one, as the reader's default track is the first.
+    let vorbis = serial(page(BOS, &[30]), 7);
+    let stream = [opus_head(&[19]), vorbis, page(0, &[40]), audio.clone()].concat();
     assert_eq!(
-        Pages::new(VORBIS).needed([&stream, &[], &[]]),
-        Some(stream.len() + 1)
+        Pages::default().needed([&stream, &[], &[]]),
+        Some(stream.len())
     );
-    let vorbis = [page(BOS, &[30]), page(0, &[40, 50]), audio].concat();
+    // A Vorbis stream after a Skeleton one, and the same in the next chain.
+    let chain = [skeleton(), page(BOS, &[30]), page(0, &[40, 50, 60])].concat();
+    let mut fed = Pages::default();
+    fed.feed(&chain);
+    assert_eq!(fed.needed([&[], &[], &[]]), Some(0));
+    fed.took();
+    fed.feed(&chain);
+    assert_eq!(fed.needed([&[], &[], &[]]), Some(0));
+}
+
+#[test]
+fn a_page_whose_crc_fails_is_not_counted() {
+    let mut bad = page(0, &[10]);
+    bad[27 + 1] = 1;
+    let audio = page(0, &[30]);
+    let stream = [&bad[..], &audio].concat();
     assert_eq!(
-        Pages::new(OPUS).needed([&vorbis, &[], &[]]),
-        Some(vorbis.len() + 1)
+        past_headers().needed([&stream, &[], &[]]),
+        Some(stream.len())
+    );
+    // Nor the end of a packet begun before it: the reader sees a gap in the sequence.
+    let begun = sequence(page(0, &[255]), 1);
+    let mut lost = sequence(page(CONTINUED, &[255]), 2);
+    lost[27 + 1] = 1;
+    let tail = sequence(page(CONTINUED, &[10]), 3);
+    let next = sequence(page(0, &[30]), 4);
+    let stream = [begun, lost, tail, next].concat();
+    assert_eq!(
+        past_headers().needed([&stream, &[], &[]]),
+        Some(stream.len())
+    );
+    // A page that comes once more, or out of order, ends no packet either.
+    let begun = sequence(page(0, &[255]), 5);
+    let late = sequence(page(CONTINUED, &[10]), 3);
+    let next = sequence(page(0, &[30]), 6);
+    let stream = [begun, late, next].concat();
+    assert_eq!(
+        past_headers().needed([&stream, &[], &[]]),
+        Some(stream.len())
     );
 }
 
@@ -562,4 +609,51 @@ fn a_false_adts_header_with_several_blocks_skips_to_the_next_frame() {
     let (_, out, ev) = paced(StreamFormat::Aac, &stream);
     assert_clean("adts", &ev);
     assert_eq!(out, play_whole(StreamFormat::Aac, &ADTS.repeat(4)).0);
+}
+
+#[cfg(feature = "opus")]
+mod opus {
+    use super::*;
+    use crate::tests::codecs::OPUS;
+    use crate::tests::opus::pages;
+
+    /// Several chains, so that the output plays and the ring runs low before the end.
+    fn radio() -> Vec<Vec<u8>> {
+        (0..4).flat_map(|_| pages(OPUS)).collect()
+    }
+
+    #[test]
+    fn an_ogg_opus_radio_announced_as_vorbis_plays_as_opus() {
+        let stream = OPUS.repeat(4);
+        let (first, out, ev) = paced(StreamFormat::Vorbis, &stream);
+        assert_clean("opus as o", &ev);
+        assert_eq!((first, out), {
+            let (first, out, _) = paced(StreamFormat::Opus, &stream);
+            (first, out)
+        });
+        // The walk bounds the wait: sound comes with the first chain, not at the end.
+        assert!(
+            first.is_some_and(|f| f <= OPUS.len() + STEP),
+            "no sound before {first:?}"
+        );
+    }
+
+    #[test]
+    fn a_page_whose_crc_fails_costs_its_packets_not_the_radio() {
+        let mut pages = radio();
+        let at = pages.len() - 3;
+        let body = 27 + usize::from(pages[at][26]);
+        pages[at][body + 1] ^= 0x55;
+        let stream = pages.concat();
+        let chunks = pages.iter().map(Vec::as_slice);
+        let (_, out, ev) = paced_by(StreamFormat::Opus, chunks);
+        assert_clean("opus", &ev);
+        assert_eq!(out, play_whole(StreamFormat::Opus, &stream).0);
+        // The pages past it play: only the bad page's packets are missing, 20 ms of stereo
+        // each.
+        let packets = pages[at][27..body].iter().filter(|&&l| l < 255).count();
+        assert!(packets > 0);
+        let full = play_whole(StreamFormat::Opus, &radio().concat()).0;
+        assert_eq!(full.len() - out.len(), packets * 960 * 2);
+    }
 }

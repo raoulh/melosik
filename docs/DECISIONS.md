@@ -23,9 +23,10 @@ than the bench; the RK3506 of the probable target (D-2) has three cores. Results
 [software/ui.md](software/ui.md#board-results).
 
 ## D-25 — squeezelite options carried over (2026-12-15): decided
-The app accepts the squeezelite options `-n -m -s -o -a -b -r -p -V -C -l` where they mean the
-same thing (`-a` only as `<ms>:<periods>`, `-r` without its `:<delay>` part); the others are
+The app accepts the squeezelite options `-n -m -s -o -a -b -r -p -V -C -l -u -R` where they mean
+the same thing (`-a` only as `<ms>:<periods>`, `-r` without its `:<delay>` part); the others are
 refused, each with its reason in [software/config.md](software/config.md#command-line-options).
+Amended 2026-12-18: `-u` and `-R` are accepted without a recipe and mean `audio.resample = "auto"`: only the rates missing from `rates` are converted, with one fixed quality; a recipe is refused.
 Reason: squeezelite users keep their command lines for what the app does; the other options
 cover features it does not have or sets elsewhere.
 

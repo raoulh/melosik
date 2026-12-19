@@ -124,6 +124,8 @@ else
     cat "$FX/docker.log"
     failed=1
 fi
+# sq_sdk makes the image output directory before the fake docker runs; it stays empty.
+rmdir "$SCRATCH/cache/image/$(basename "$FX")" 2>/dev/null
 
 lib "$GOOD"
 mkdir -p "$FX/docs/tasks"

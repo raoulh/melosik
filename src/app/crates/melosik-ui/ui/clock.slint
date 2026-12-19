@@ -1,0 +1,187 @@
+import { Theme } from "theme.slint";
+import { Banner, Button, Cover, Lines, MenuButton, NoteIcon, Tap, WarnIcon } from "components.slint";
+
+export enum PlayCard { track, nothing, warn }
+
+export struct ClockData {
+    time: string,
+    date: string,
+    alarm-key: string,
+    has-alarm: bool,
+    alarm-time: string,
+    alarm-label: string,
+    no-alarm: string,
+    play-key: string,
+    play: PlayCard,
+    play-text: string,
+    has-cover: bool,
+    banner: bool,
+    banner-title: string,
+    banner-sub: string,
+}
+
+component Card inherits Tap {
+    in property <string> key;
+    y: Theme.card-top;
+    width: Theme.card-w;
+    height: Theme.card-h;
+    border-radius: Theme.radius;
+    background: Theme.card;
+    Text {
+        x: Theme.card-pad;
+        y: Theme.card-k-top;
+        width: parent.width - 2 * Theme.card-pad;
+        height: Theme.card-k-h;
+        text: root.key;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    @children
+}
+
+export component ClockPage inherits Rectangle {
+    in property <ClockData> data;
+    in property <image> cover;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    callback menu;
+    callback open-alarms;
+    callback add-alarm;
+    callback open-playing;
+
+    background: Theme.base;
+    clip: true;
+
+    if root.has-backdrop: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    MenuButton {
+        clicked => {
+            root.menu();
+        }
+    }
+    Text {
+        y: Theme.ck-time-top;
+        width: parent.width;
+        height: Theme.ck-time-h;
+        text: root.data.time;
+        color: Theme.fg;
+        font-size: Theme.fs-clock;
+        font-weight: 200;
+        letter-spacing: Theme.clock-spacing;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        y: Theme.ck-date-top;
+        width: parent.width;
+        height: Theme.ck-date-h;
+        text: root.data.date;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Card {
+        x: Theme.gap;
+        key: root.data.alarm-key;
+        clicked => {
+            root.open-alarms();
+        }
+        if root.data.has-alarm: Text {
+            y: Theme.card-big-top;
+            width: parent.width;
+            height: Theme.card-big-h;
+            text: root.data.alarm-time;
+            color: Theme.fg;
+            font-size: Theme.fs-big;
+            font-weight: 300;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.data.has-alarm: Lines {
+            x: Theme.card-text-pad;
+            y: Theme.card-v-top;
+            width: parent.width - 2 * Theme.card-text-pad;
+            height: Theme.card-v-h;
+            text: root.data.alarm-label;
+        }
+        if !root.data.has-alarm: Text {
+            x: Theme.card-pad;
+            y: Theme.card-none-top;
+            width: parent.width - 2 * Theme.card-pad;
+            height: Theme.lh-state;
+            text: root.data.no-alarm;
+            color: Theme.fg;
+            font-size: Theme.fs-title;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if !root.data.has-alarm: Button {
+            x: Theme.card-add-x;
+            y: Theme.card-add-top;
+            width: Theme.card-add-w;
+            icon-plus: true;
+            clicked => {
+                root.add-alarm();
+            }
+        }
+    }
+    Card {
+        x: Theme.card-r-x;
+        key: root.data.play-key;
+        clicked => {
+            root.open-playing();
+        }
+        if root.data.play == PlayCard.track: Cover {
+            x: Theme.card-cover-x;
+            y: Theme.card-cover-top;
+            width: Theme.card-cover;
+            height: Theme.card-cover;
+            source: root.cover;
+            present: root.data.has-cover;
+        }
+        if root.data.play == PlayCard.nothing: NoteIcon {
+            x: Theme.card-icon-x;
+            y: Theme.card-icon-top;
+            width: Theme.ic-l;
+            height: Theme.ic-l;
+            opacity: Theme.icon-cover-none;
+        }
+        if root.data.play == PlayCard.warn: WarnIcon {
+            x: Theme.card-icon-x;
+            y: Theme.card-icon-top;
+            width: Theme.ic-l;
+            height: Theme.ic-l;
+        }
+        Lines {
+            x: Theme.card-text-pad;
+            y: Theme.card-vt-top;
+            width: parent.width - 2 * Theme.card-text-pad;
+            height: Theme.card-vt-h;
+            text: root.data.play-text;
+            color: root.data.play == PlayCard.nothing ? Theme.fg-dim : Theme.fg;
+        }
+    }
+    if root.data.banner: Banner {
+        x: Theme.gap;
+        width: root.width - 2 * Theme.gap;
+        y: Theme.ck-banner-top;
+        height: Theme.ck-banner-h;
+        icon-y: Theme.ck-banner-icon-top;
+        text-y: Theme.ck-banner-text-top;
+        text-h: Theme.ck-banner-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+}

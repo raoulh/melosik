@@ -2,5 +2,6 @@
 exclude_globs = [
     "crates/melosik/src/main.rs",
     "tools/bench/**",
+    "tools/capture/**",
     "crates/melosik-linux/src/alsa/mixer.rs",
 ]

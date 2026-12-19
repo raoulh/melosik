@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 # A glob matching nothing is a Cargo error: each tool is added here with its task.
-members = ["crates/*", "tools/bench"]
+members = ["crates/*", "tools/bench", "tools/capture"]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,6 +28,7 @@ melosik-config = { path = "crates/melosik-config" }
 melosik-linux = { path = "crates/melosik-linux" }
 melosik-slimproto = { path = "crates/melosik-slimproto" }
 melosik-player = { path = "crates/melosik-player" }
+melosik-ui = { path = "crates/melosik-ui" }
 melosik-net = { path = "crates/melosik-net" }
 symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "pcm", "wav", "aiff", "aac", "alac", "isomp4", "vorbis", "ogg"] }
 symphonia-opus = "=0.1.3"

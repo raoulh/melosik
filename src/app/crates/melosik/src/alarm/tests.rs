@@ -826,6 +826,21 @@ async fn the_deadline_moves_to_the_next_day_after_a_ring() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_new_zone_moves_the_published_deadline() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    let ny = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    r.inputs.send(AlarmInput::Zone(ny.clone())).await.unwrap();
+    r.until("new zone", |r| {
+        r.upcoming.borrow().as_ref().map(|u| &u.zone) == Some(&ny)
+    })
+    .await;
+    // 07:00 at UTC-5 is 12:00 UTC, five hours after 07:00 UTC.
+    let at = base() + Duration::from_secs(10 + 5 * 3600);
+    assert_eq!(upcoming_at(&r), Some(at));
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_alarm_rings_with_nobody_reading_the_deadline() {
     let mut r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
     let (_, gone) = watch::channel(None);

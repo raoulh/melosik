@@ -536,7 +536,7 @@ pub struct Setup {
     pub tz: TimeZone,
     /// To the [`writer`].
     pub saves: watch::Sender<Option<Saved>>,
-    /// A watch: publishing never waits, and nobody has to be listening.
+    /// A watch: nobody has to be listening, and readers only borrow it briefly.
     pub upcoming: watch::Sender<Option<Upcoming>>,
     pub tell: Teller,
     /// See [`START_TIMEOUT`].

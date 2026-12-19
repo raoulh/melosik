@@ -274,7 +274,7 @@ fn the_card_names_the_day_relative_to_the_local_date() {
 
 #[test]
 fn the_card_uses_the_local_date_not_the_utc_one() {
-    let paris = TimeZone::get("Europe/Paris").unwrap();
+    let paris = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
     // 23:30 in Paris on the 16th; the ring is 00:30 on the 17th there, still the 16th in UTC.
     let now = instant("2026-12-16T22:30:00Z");
     let at = instant("2026-12-16T23:30:00Z");
@@ -286,9 +286,9 @@ fn the_card_uses_the_local_date_not_the_utc_one() {
 
 #[test]
 fn the_card_shows_local_time_across_a_dst_change() {
-    let ny = TimeZone::get("America/New_York").unwrap();
+    let ny = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
     // Clocks go forward on 2026-03-08: the same 08:00 is 13:00 UTC before and 12:00 after.
-    let now = instant("2026-03-07T17:00:00Z");
+    let now = instant("2026-03-07T10:00:00Z");
     assert_eq!(
         next_alarm(instant("2026-03-08T12:00:00Z"), now, &ny),
         Some(card(8, 0, AlarmDay::Tomorrow))
@@ -300,7 +300,7 @@ fn the_card_shows_local_time_across_a_dst_change() {
 }
 
 #[test]
-fn a_time_out_of_range_gives_no_card_and_the_epoch_is_midnight() {
+fn the_epoch_is_midnight_in_utc() {
     assert_eq!(
         next_alarm(
             SystemTime::UNIX_EPOCH,
@@ -309,6 +309,10 @@ fn a_time_out_of_range_gives_no_card_and_the_epoch_is_midnight() {
         ),
         Some(card(0, 0, AlarmDay::Today))
     );
+}
+
+#[test]
+fn a_time_out_of_range_gives_no_card() {
     let far = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000_000);
     assert_eq!(
         next_alarm(far, SystemTime::UNIX_EPOCH, &TimeZone::UTC),

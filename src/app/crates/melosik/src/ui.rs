@@ -221,7 +221,7 @@ pub async fn volume(
 
 /// The card for a ring at `at`, in the zone the deadline was computed in; its day is
 /// relative to the local date of `now`.
-pub fn next_alarm(at: SystemTime, now: SystemTime, zone: &TimeZone) -> Option<NextAlarm> {
+fn next_alarm(at: SystemTime, now: SystemTime, zone: &TimeZone) -> Option<NextAlarm> {
     let at = Timestamp::try_from(at).ok()?.to_zoned(zone.clone());
     let today = Timestamp::try_from(now).ok()?.to_zoned(zone.clone()).date();
     let day = match (at.date() - today).get_days() {
@@ -254,17 +254,18 @@ pub async fn next_alarm_card(
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut posted: Option<Option<NextAlarm>> = None;
     loop {
-        let card = upcoming
-            .borrow_and_update()
-            .as_ref()
-            .and_then(|u| next_alarm(u.at, clock(), &u.zone));
+        // Cloned so the alarm loop is never held up by the computation below.
+        let next = upcoming.borrow_and_update().clone();
+        let card = next.and_then(|u| next_alarm(u.at, clock(), &u.zone));
         if posted.as_ref() != Some(&card) {
             bridge.post(UiUpdate::NextAlarm(card.clone()));
             posted = Some(card);
         }
+        // Without a card there is no day to refresh: no wake-up.
+        let shown = matches!(posted, Some(Some(_)));
         tokio::select! {
             changed = upcoming.changed() => if changed.is_err() { return },
-            _ = tick.tick() => {}
+            _ = tick.tick(), if shown => {}
         }
     }
 }

@@ -1560,14 +1560,18 @@ async fn control_pass(bench: &LmsBench, macs: [u8; 2]) -> ControlPass {
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn two_grouped_references_read_in_sync_on_their_stamps() {
     let bench = bench();
-    let mut worst_late = 0i64;
+    let mut lateness = Vec::new();
     let mut restarts = 0;
     for pass in 0..CONTROL_PASSES {
         let p = control_pass(&bench, [19 + 2 * pass, 20 + 2 * pass]).await;
         let [wa, wb] = p.windows;
         eprintln!("control pass {pass}: window {wa:?} and {wb:?}");
         if !p.valid() {
-            worst_late = worst_late.max(wa.late_ns).max(wb.late_ns);
+            lateness.push(format!(
+                "{:.3}/{:.3}",
+                wa.late_ns as f64 / 1e6,
+                wb.late_ns as f64 / 1e6
+            ));
             restarts += usize::from(wa.restarted) + usize::from(wb.restarted);
             continue;
         }
@@ -1592,8 +1596,9 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
         return;
     }
     panic!(
-        "host too loaded, not a sync defect: max lateness {:.3} ms and {restarts} schedule \
-         restarts over {CONTROL_PASSES} passes",
-        worst_late as f64 / 1e6
+        "host too loaded, not a sync defect: window lateness above {:.3} ms or {restarts} \
+         schedule restarts over {CONTROL_PASSES} passes, lateness A/B per pass: {} ms",
+        LATE_MAX_NS as f64 / 1e6,
+        lateness.join(", ")
     );
 }

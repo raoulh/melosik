@@ -17,6 +17,7 @@ use melosik_linux::light::IioLight;
 use melosik_linux::rtc::RtcDevice;
 
 use crate::keys;
+use crate::reopen::Reopening;
 
 /// Window input waiting for the io thread; beyond that, input is dropped rather than blocking.
 const KEYBOARD_QUEUE: usize = 64;
@@ -88,7 +89,9 @@ pub fn open(config: &Config, roots: &Roots) -> Hardware {
                 let setting = button_setting(function, input);
                 let opened = open_button(input, id, &mut keymap);
                 if let Some(Some(source)) = hw.keep(function, &setting, opened) {
-                    hw.inputs.push(source);
+                    let input = input.clone();
+                    let again = move || open_button(&input, id, &mut KeyMap::default());
+                    hw.inputs.push(reopening(function, source, again));
                 }
             }
         }
@@ -99,7 +102,9 @@ pub fn open(config: &Config, roots: &Roots) -> Hardware {
             let setting = knob_setting("inputs.knob", input);
             let opened = open_knob(input, &mut keymap);
             if let Some(Some(source)) = hw.keep("inputs.knob", &setting, opened) {
-                hw.inputs.push(source);
+                let input = input.clone();
+                let again = move || open_knob(&input, &mut KeyMap::default());
+                hw.inputs.push(reopening("inputs.knob", source, again));
             }
         }
     }
@@ -250,6 +255,18 @@ fn key(name: &str) -> io::Result<String> {
 type Opened = io::Result<Option<Box<dyn InputSource>>>;
 
 /// `None` for a keyboard binding: the window is its source.
+/// Only device sources get here: a keyboard binding opens nothing, so it never ends.
+fn reopening(
+    function: &str,
+    source: Box<dyn InputSource>,
+    mut again: impl FnMut() -> Opened + Send + 'static,
+) -> Box<dyn InputSource> {
+    let open = move || {
+        again()?.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no device to open"))
+    };
+    Box::new(Reopening::new(function, source, Box::new(open)))
+}
+
 fn open_button(input: &ButtonInput, id: ButtonId, keymap: &mut KeyMap) -> Opened {
     match input {
         ButtonInput::Keyboard { key: name } => {

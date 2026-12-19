@@ -1,4 +1,7 @@
+use std::cell::RefCell;
+use std::path::Path;
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -7,38 +10,25 @@ use melosik::milestones::{self, Milestones};
 use melosik::output;
 use melosik::player::{self, Fault};
 use melosik::watchdog::{self, Watchdog};
+use melosik::ui::{self, Bridge, Fit};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
-use melosik_config::{Backend, Config, Display, Env, LogFormat};
+use melosik_config::{Config, Display, Env, LogFormat};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system;
+use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
+use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tracing_subscriber::EnvFilter;
 
-slint::slint! {
-    #[edition = "1.19"]
-    export component MainWindow inherits Window {
-        title: "Melosik";
-        // A colour no default style uses: the board test can tell the app from a blank screen.
-        background: #008080;
-        callback key(string, bool);
-        callback wheel(float);
-        TouchArea {
-            scroll-event(event) => {
-                root.wheel(event.delta-y / 1px);
-                return accept;
-            }
-        }
-        FocusScope {
-            key-pressed(event) => {
-                root.key(event.text, true);
-                return accept;
-            }
-            key-released(event) => {
-                root.key(event.text, false);
-                return accept;
-            }
-        }
+thread_local! {
+    /// Set once the window exists; the io thread reaches it through `invoke_from_event_loop`.
+    static REFRESH: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+fn refresh() {
+    if let Some(f) = REFRESH.with_borrow(Clone::clone) {
+        f();
     }
 }
 
@@ -95,6 +85,17 @@ fn run(
     started: Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Launch { config, cli_name } = launch;
+    if let Some(display) = &config.display {
+        let env = |name| std::env::var(name).ok();
+        ui::backend(display, env("SLINT_BACKEND").as_deref(), Path::new("/dev/dri"))?;
+        if let Some(rotation) = ui::kms_rotation(display, env("SLINT_KMS_ROTATION").as_deref()) {
+            // Slint reads the rotation only from the environment. No other thread runs yet.
+            #[allow(unsafe_code)]
+            unsafe {
+                std::env::set_var("SLINT_KMS_ROTATION", rotation);
+            }
+        }
+    }
     let fault = Fault::parse(std::env::var(player::FAULT_VAR).ok().as_deref());
     let rt = melosik::io_runtime(melosik::blocking_threads(&config))?;
     let mut hw: Hardware = {
@@ -123,6 +124,10 @@ fn run(
     let audio_beats = engine.status.clone();
     let alarm_engine = engine.commands.clone();
 
+    let bridge = Bridge::new(|| {
+        // Fails only before the event loop exists; the first refresh takes what came before.
+        let _ = slint::invoke_from_event_loop(refresh);
+    });
     let mut tasks = JoinSet::new();
     let (io_beats, alarm_beats) = {
         let _io = rt.enter();
@@ -130,7 +135,7 @@ fn run(
             tasks.spawn(async { panic!("injected io fault") });
         }
         let status = engine.status.clone();
-        let (beats, server) = player::spawn_io(
+        let (beats, server, lms_volume) = player::spawn_io(
             &mut tasks,
             &config,
             &who,
@@ -145,9 +150,12 @@ fn run(
             server,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let (turns, knob) = mpsc::channel(KNOB_QUEUE);
+        tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
+            ui::knob_to(turns),
         ));
         (beats, handle.beats)
     };
@@ -189,24 +197,32 @@ fn run(
             rt.block_on(melosik::serve(hw, tasks));
             stop(watchdog::EXIT_STALLED)
         })?;
-    show(display, keyboard, &ui_beats, &milestones)?;
+    let model = Model::new(Lang::default(), config.server.host.clone().unwrap_or_default());
+    show(display, keyboard, &ui_beats, &milestones, bridge, model)?;
     Ok(())
 }
+
+/// Knob turns waiting for the volume task; more is a stuck io thread, and turns are dropped.
+const KNOB_QUEUE: usize = 16;
+
+/// The clock minute and a resized window are picked up within this.
+const TICK: Duration = Duration::from_secs(1);
 
 fn show(
     display: &Display,
     keyboard: Option<KeyboardSink>,
     beats: &Arc<AtomicU64>,
     milestones: &Arc<Milestones>,
+    bridge: Arc<Bridge>,
+    model: Model,
 ) -> Result<(), slint::PlatformError> {
     let mut selector = slint::BackendSelector::new().renderer_name("software".into());
-    match display.backend {
-        Backend::Auto => {}
-        Backend::Linuxkms => selector = selector.backend_name("linuxkms".into()),
-        Backend::Winit => selector = selector.backend_name("winit".into()),
+    let env = std::env::var("SLINT_BACKEND").ok();
+    if let Ok(Some(name)) = ui::backend(display, env.as_deref(), Path::new("/dev/dri")) {
+        selector = selector.backend_name(name.into());
     }
     selector.select()?;
-    let window = MainWindow::new()?;
+    let window = AppWindow::new()?;
     if let Some((width, height)) = display.size {
         window
             .window()
@@ -214,7 +230,7 @@ fn show(
     }
     window.window().set_fullscreen(display.fullscreen);
     if let Some(sink) = keyboard {
-        let sink = std::rc::Rc::new(sink);
+        let sink = Rc::new(sink);
         let keys_sink = sink.clone();
         window.on_key(move |text: slint::SharedString, pressed| {
             if let Some(name) = keys::from_text(&text) {
@@ -228,6 +244,35 @@ fn show(
             }
         });
     }
+
+    let started = Instant::now();
+    let weak = window.as_weak();
+    let display = display.clone();
+    let state = RefCell::new((model, Fit::default()));
+    let hide = slint::Timer::default();
+    let update: Rc<dyn Fn()> = Rc::new(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let at = started.elapsed();
+        let (model, fit) = &mut *state.borrow_mut();
+        for u in bridge.take() {
+            model.apply(&u, at);
+        }
+        let size = ui.window().size();
+        if fit.changed(size.width, size.height) {
+            let (screen, forced) = ui::screen(&display, size.width, size.height);
+            let (layout, scale) = melosik_ui::set_screen(&ui, screen, forced);
+            tracing::info!(?layout, scale, size.width, size.height, "screen");
+        }
+        let wall = ui::wall_clock(&jiff::Zoned::now());
+        melosik_ui::present(&ui, model, &wall, at);
+        if let Some(when) = model.volume_hide_at().filter(|t| *t > at) {
+            hide.start(slint::TimerMode::SingleShot, when - at, refresh);
+        }
+    });
+    REFRESH.with_borrow_mut(|r| *r = Some(update));
+    let tick = slint::Timer::default();
+    tick.start(slint::TimerMode::Repeated, TICK, refresh);
+
     let beats = beats.clone();
     let beat = slint::Timer::default();
     beat.start(slint::TimerMode::Repeated, watchdog::PERIOD, move || {
@@ -236,6 +281,9 @@ fn show(
     // Fires on the first turn of the event loop, assumed to follow the first frame; not yet
     // checked on the board. A start-up figure, not a vsync timestamp.
     let shown = milestones.clone();
-    slint::Timer::single_shot(Duration::ZERO, move || shown.reach(milestones::FIRST_FRAME));
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        refresh();
+        shown.reach(milestones::FIRST_FRAME);
+    });
     window.run()
 }

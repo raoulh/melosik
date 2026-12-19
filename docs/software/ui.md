@@ -215,6 +215,23 @@ armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
 The pre-rendered glyphs cost about 14 MB at five sizes and three scales.
 
+Once `melosik` runs the `melosik-ui` screens (2026-12-19, armv7 release, measured with
+`size -A` and `nm -S` on the host):
+
+| Part | Size |
+|---|---|
+| `melosik` file (release, not stripped) | 77.0 MB |
+| sections (`size -A` total) | 64.4 MB |
+| `.rodata` | 45.0 MB |
+| embedded glyphs (`GLYPHS` symbols of the generated `AppWindow`) | 42.6 MB |
+| `.text` | 17.0 MB |
+
+The glyphs are embedded at the five SPEC font sizes times four screen sides (400, 480, 720
+and 1080 px), 20 sizes in all, up to 300 px for the clock digits at 1080 px. They are
+read-only pages of the binary, mapped on demand: only the sizes the current scale draws are
+paged in. Dropping the sides a product does not ship, or the 1080 px side, is the lever
+if the flash or the page cache gets tight; not yet measured on the board.
+
 ### Protocol on the board (human)
 
 Use the Luckfox Ubuntu 22.04 image. The official Buildroot image uses uClibc and cannot run

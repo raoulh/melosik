@@ -77,9 +77,17 @@ t_lms_ctl() { bash "$SQ_LIB/test_lms_bench.sh" "$1"; }
 # Not in SQ_TESTS: needs Docker images and runs for minutes; bin/verify runs it. The tests are
 # built first on the default network, the bench network has no way out.
 SQ_BENCH_TESTS=(-p melosik-net -p melosik --test lms_bench --test lms_player)
-t_lms_bench() {
-    local wt=$1 bench=$SQ_LIB/lms_bench.sh net ctl rc
-    sq_rust "$wt" cargo test "${SQ_BENCH_TESTS[@]}" --locked --no-run || return 1
+# The group offset held over minutes, left to t_lms_long.
+SQ_BENCH_LONG=melosik_holds_its_group_offset_over_minutes
+
+# sq_bench <worktree> <what> <cargo test args...> -- <test binary args...>
+sq_bench() {
+    local wt=$1 what=$2 bench=$SQ_LIB/lms_bench.sh net ctl rc args=() run=()
+    shift 2
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
+    [ $# -gt 0 ] && shift
+    run=("$@")
+    sq_rust "$wt" cargo test "${args[@]}" --locked --no-run || return 1
     (
         # Interrupted or not, the bench goes down: LMS must not outlive the run.
         trap 'bash "$bench" "$wt" down >/dev/null 2>&1' EXIT
@@ -87,10 +95,19 @@ t_lms_bench() {
         read -r net ctl <<<"$(bash "$bench" "$wt" paths)"
         bash "$bench" "$wt" up || exit 1
         SQ_BENCH_NET=$net SQ_BENCH_CTL=$ctl \
-            sq_rust "$wt" cargo test "${SQ_BENCH_TESTS[@]}" --frozen -- --ignored --test-threads=1
+            sq_rust "$wt" cargo test "${args[@]}" --frozen -- --ignored --test-threads=1 "${run[@]}"
         rc=$?
         trap - EXIT
         bash "$bench" "$wt" down || rc=1
-        [ $rc -eq 0 ] || { echo "FAILED: LMS bench tests (rc=$rc)"; exit 1; }
+        [ $rc -eq 0 ] || { echo "FAILED: $what (rc=$rc)"; exit 1; }
     )
+}
+
+t_lms_bench() {
+    sq_bench "$1" "LMS bench tests" "${SQ_BENCH_TESTS[@]}" -- --skip "$SQ_BENCH_LONG"
+}
+
+# Not in SQ_TESTS either: one sync group for about seven minutes; bin/verify runs it.
+t_lms_long() {
+    sq_bench "$1" "LMS long run" -p melosik --test lms_player -- --exact "$SQ_BENCH_LONG"
 }

@@ -42,7 +42,7 @@ if [ -f "$WT/src/app/Cargo.toml" ]; then
     cov=$(grep -m1 -o -E 'coverage [0-9.]+% of lines.*' "$OUT/test.txt")
     grep -q '^FAILED rust_test' "$OUT/test.txt" && cov="FAILED: ${cov:-not measured}"
     # Outside the default bin/test list: Docker images and minutes of run. Never skipped.
-    "$SQ_BIN/test" "$WT" lms_bench >"$OUT/bench.txt" 2>&1
+    "$SQ_BIN/test" "$WT" lms_bench lms_long >"$OUT/bench.txt" 2>&1
     lrc=$?
     [ $lrc -eq 0 ] && bench="ok" || bench="FAILED (rc=$lrc), log: $OUT/bench.txt"
     # The fetch is the only network step: its failure says nothing about this SHA.

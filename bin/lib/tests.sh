@@ -78,14 +78,19 @@ t_ui_slint() {
 # Every screen state at every size, rendered headless: a state that fails to render is red.
 # The PNGs stay in the task cache for ui-reviewer.
 t_ui_captures() {
-    local wt=$1 name triple out
+    local wt=$1 name triple out tool expected got
     name=$(basename "$wt")
     triple=$(uname -m)-unknown-linux-gnu
     out=$SCRATCH/cache/target/$name/captures
+    tool=/cache/target/$name/$triple/release/melosik-capture
     sq_rust "$wt" cargo build --release --locked --target="$triple" -p melosik-capture || return 2
     rm -rf "$out" && mkdir -p "$out" || return 2
-    sq_rust "$wt" "/cache/target/$name/$triple/release/melosik-capture" "/cache/target/$name/captures" || return 1
-    echo "captures: $out ($(find "$out" -name '*.png' | wc -l) files)"
+    expected=$(sq_rust "$wt" "$tool" --count | tr -d '[:space:]') || return 2
+    sq_rust "$wt" "$tool" "/cache/target/$name/captures" || return 1
+    # Two scenes with the same name would overwrite each other's PNGs.
+    got=$(find "$out" -name '*.png' | wc -l)
+    echo "captures: $out ($got files, $expected expected)"
+    [ "$got" -eq "$expected" ] && [ "$got" -gt 0 ]
 }
 
 t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }

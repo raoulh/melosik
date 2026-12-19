@@ -1,4 +1,5 @@
 //! Writes one PNG per simulated scene and screen size: `<out>/<scene>-<w>x<h>.png`.
+//! `--count` prints the number of PNGs a run writes, without rendering.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -46,9 +47,13 @@ fn run(out: &Path) -> Res<usize> {
 
 fn main() -> ExitCode {
     let Some(out) = std::env::args_os().nth(1).map(PathBuf::from) else {
-        eprintln!("usage: melosik-capture <output folder>");
+        eprintln!("usage: melosik-capture <output folder> | --count");
         return ExitCode::from(2);
     };
+    if out == Path::new("--count") {
+        println!("{}", scenes::all().len() * SIZES.len());
+        return ExitCode::SUCCESS;
+    }
     match run(&out) {
         Ok(n) => {
             println!("{n} screenshots in {}", out.display());

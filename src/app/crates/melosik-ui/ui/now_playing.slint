@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
     Banner, Cover, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, QueueIcon,
-    SeekBar, Skeleton, StatePanel, Tap, VolumeOverlay,
+    SeekBar, Skeleton, StatePanel, Tap,
 } from "components.slint";
 
 export enum NowState { playing, loading, nothing, unreachable }
@@ -181,10 +181,6 @@ export component NowPlayingPage inherits Rectangle {
                 width: Theme.ic;
                 height: Theme.ic;
             }
-        }
-        if root.data.volume-shown: VolumeOverlay {
-            volume: root.data.volume;
-            label: root.data.volume-text;
         }
     }
 

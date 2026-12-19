@@ -81,6 +81,10 @@ impl Model {
         true
     }
 
+    pub fn label(&self, label: Label) -> &'static str {
+        self.lang.label(label)
+    }
+
     /// The decoded cover of the current track is ready, or gone.
     pub fn set_has_cover(&mut self, has_cover: bool) {
         self.has_cover = has_cover;

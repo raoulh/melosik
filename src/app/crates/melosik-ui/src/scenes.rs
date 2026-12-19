@@ -69,6 +69,8 @@ pub struct Scene {
     pub wall: WallClock,
     pub at: Duration,
     pub art: Option<Art>,
+    /// The menu screen over the page.
+    pub menu: bool,
 }
 
 const HOST: &str = "lms.local";
@@ -137,6 +139,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         wall: wall(),
         at: T,
         art,
+        menu: false,
     }
 }
 
@@ -150,8 +153,11 @@ pub fn all() -> Vec<Scene> {
         ))
     };
     let playing = |lang| model(lang, &[alarm(), now(song(), 35)], true);
-    let mut volume = playing(Lang::En);
-    volume.apply(&UiUpdate::Volume(42), T);
+    let volume = || {
+        let mut m = playing(Lang::En);
+        m.apply(&UiUpdate::Volume(42), T);
+        m
+    };
     let mut error = playing(Lang::En);
     error.apply(&retrying(), T);
     use Page::{Clock, NowPlaying as Now};
@@ -176,8 +182,9 @@ pub fn all() -> Vec<Scene> {
             None,
         ),
         scene("clock-fr", Clock, playing(Lang::Fr), Some(Art::Warm)),
+        scene("clock-volume", Clock, volume(), Some(Art::Warm)),
         scene("now-playing", Now, playing(Lang::En), Some(Art::Warm)),
-        scene("now-playing-volume", Now, volume, Some(Art::Warm)),
+        scene("now-playing-volume", Now, volume(), Some(Art::Warm)),
         scene(
             "now-playing-light",
             Now,
@@ -236,5 +243,17 @@ pub fn all() -> Vec<Scene> {
         ),
         scene("now-error-banner", Now, error, Some(Art::Warm)),
         scene("now-playing-fr", Now, playing(Lang::Fr), Some(Art::Warm)),
+        Scene {
+            menu: true,
+            ..scene("menu", Now, playing(Lang::En), Some(Art::Warm))
+        },
+        Scene {
+            menu: true,
+            ..scene("menu-fr", Clock, playing(Lang::Fr), Some(Art::Warm))
+        },
+        Scene {
+            menu: true,
+            ..scene("menu-volume", Now, volume(), Some(Art::Warm))
+        },
     ]
 }

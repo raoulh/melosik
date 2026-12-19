@@ -1,6 +1,8 @@
 import { Theme } from "theme.slint";
 import { ClockData, ClockPage, PlayCard } from "clock.slint";
 import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
+import { MenuScreen } from "menu.slint";
+import { VolumeOverlay, WheelArea } from "components.slint";
 
 export { Theme, ClockData, PlayCard, NowData, NowState }
 
@@ -9,13 +11,16 @@ export enum Page { clock, now-playing }
 export component AppWindow inherits Window {
     // The square viewport: the whole window on a square screen, centered otherwise.
     in property <length> side: min(self.width, self.height);
-    in property <Page> page: Page.clock;
+    // Both also move from a swipe, a header tap or back, without the app.
+    in-out property <Page> page: Page.clock;
+    in-out property <bool> menu-open;
     in property <ClockData> clock;
     in property <NowData> now;
     in property <image> cover;
     in property <image> clock-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    in property <string> menu-title;
 
     // Glyphs are pre-rendered only for ASCII and the characters of the string literals of
     // the .slint files: runtime text (translations, track titles) outside this set is not
@@ -34,10 +39,30 @@ export component AppWindow inherits Window {
     callback seek(float);
     callback retry;
     callback browse;
+    // Keys and wheel of the window, for a desktop without the board's controls.
+    callback key(string, bool);
+    callback wheel(length);
 
     background: Theme.bands;
     default-font-family: "Cantarell";
     default-font-size: Theme.fs-body;
+    forward-focus: keys;
+
+    WheelArea {
+        wheel(delta) => {
+            root.wheel(delta);
+        }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            root.key(event.text, true);
+            return accept;
+        }
+        key-released(event) => {
+            root.key(event.text, false);
+            return accept;
+        }
+    }
 
     Rectangle {
         x: (root.width - root.side) / 2;
@@ -47,40 +72,73 @@ export component AppWindow inherits Window {
         clip: true;
 
         // Page slide: both pages are opaque, only whole pages move.
-        Rectangle {
-            x: root.page == Page.clock ? 0 : -parent.width;
-            width: 2 * parent.width;
-            animate x { duration: 250ms; easing: ease-out; }
-            ClockPage {
-                x: 0;
-                width: root.side;
-                height: root.side;
-                data: root.clock;
-                cover: root.clock-cover;
-                backdrop: root.backdrop;
-                has-backdrop: root.has-backdrop;
-                menu => { root.menu(); }
-                open-alarms => { root.open-alarms(); }
-                add-alarm => { root.add-alarm(); }
-                open-playing => { root.open-playing(); }
+        SwipeGestureHandler {
+            handle-swipe-left: root.page == Page.clock;
+            handle-swipe-right: root.page == Page.now-playing;
+            swiped => {
+                root.page = self.current-position.x < self.pressed-position.x
+                    ? Page.now-playing : Page.clock;
             }
-            NowPlayingPage {
-                x: root.side;
-                width: root.side;
-                height: root.side;
-                data: root.now;
-                cover: root.cover;
-                backdrop: root.backdrop;
-                has-backdrop: root.has-backdrop;
-                menu => { root.menu(); }
-                queue => { root.queue(); }
-                toggle => { root.toggle(); }
-                previous => { root.previous(); }
-                next => { root.next(); }
-                seek(f) => { root.seek(f); }
-                retry => { root.retry(); }
-                browse => { root.browse(); }
+            Rectangle {
+                x: root.page == Page.clock ? 0 : -parent.width;
+                width: 2 * parent.width;
+                animate x {
+                    duration: Theme.slide-time;
+                    easing: Theme.slide-easing;
+                }
+                ClockPage {
+                    x: 0;
+                    width: root.side;
+                    height: root.side;
+                    data: root.clock;
+                    cover: root.clock-cover;
+                    backdrop: root.backdrop;
+                    has-backdrop: root.has-backdrop;
+                    menu => { root.open-menu(); }
+                    open-alarms => { root.open-alarms(); }
+                    add-alarm => { root.add-alarm(); }
+                    open-playing => {
+                        root.page = Page.now-playing;
+                        root.open-playing();
+                    }
+                }
+                NowPlayingPage {
+                    x: root.side;
+                    width: root.side;
+                    height: root.side;
+                    data: root.now;
+                    cover: root.cover;
+                    backdrop: root.backdrop;
+                    has-backdrop: root.has-backdrop;
+                    menu => { root.open-menu(); }
+                    queue => {
+                        root.menu-open = true;
+                        root.queue();
+                    }
+                    toggle => { root.toggle(); }
+                    previous => { root.previous(); }
+                    next => { root.next(); }
+                    seek(f) => { root.seek(f); }
+                    retry => { root.retry(); }
+                    browse => { root.browse(); }
+                }
             }
         }
+        if root.menu-open: MenuScreen {
+            width: root.side;
+            height: root.side;
+            title: root.menu-title;
+            back => { root.menu-open = false; }
+        }
+        // Above every page and the menu: the knob turns the volume whatever is shown.
+        if root.now.volume-shown: VolumeOverlay {
+            volume: root.now.volume;
+            label: root.now.volume-text;
+        }
+    }
+
+    function open-menu() {
+        root.menu-open = true;
+        root.menu();
     }
 }

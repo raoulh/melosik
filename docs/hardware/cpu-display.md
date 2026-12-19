@@ -69,15 +69,26 @@ Dimensions read off the Luckfox STEP model (`luckfox-pico-ultra_w.stp`, see
 |---|---|---|
 | RTC | the RV1106's own, kernel `rtc-rockchip`, `/dev/rtc0` | SDK kernel config |
 | Clock | 32.768 kHz crystal on the board | Luckfox schematic |
-| Backup | `VCC3V3_RTC` through R14 (100 Ω), with a 2-pin SH1.0 connector marked RTC, probably for a coin cell | Luckfox schematic, pinout photo |
-| Holds without 5 V | **to be measured**: with a cell on the RTC connector, then without | |
-| Wake alarm | **to be checked**: `/sys/class/rtc/rtc0/wakealarm` present and firing | |
+| Backup | `VCC3V3_RTC` feeds `RTC_AVDD3V3` through R14 (100 Ω, 5 %), no diode found; a 2-pin SH1.0 connector marked RTC | Luckfox schematic, pinout photo |
+| Cell type | **not known**: no part or chemistry is given for the RTC connector | |
+| Holds without 5 V | **to be measured**, without a cell first | |
+| Wake alarm | **to be checked**: `/sys/class/rtc/rtc0/wakealarm` present, and which wake it gives (resume from suspend, or power-on); with the UPS the board keeps its 5 V, so resume from suspend is the likely need | |
 
-Boot sets the system time from the RTC before the network (`CONFIG_RTC_HCTOSYS`). ntpd then
-corrects it and, on every sync event, writes it back to the RTC (`hwclock -w`, from
-`/usr/libexec/melosik/ntp-rtc`): the kernel's own copy (`CONFIG_RTC_SYSTOHC`) waits for ntpd
-to clear the kernel's unsync flag, the hook does not. If the RTC does not hold without
-5 V even with a cell, the fallback is a backed-up I2C RTC module (DS3231) on I2C2.
+No cell goes on the RTC connector until its type is known and the charge through R14 is
+measured: if the connector sees the 3.3 V domain through 100 Ω, it charges whatever is fitted,
+at up to a few mA, and the cell feeds the board back once 5 V is off. **Never fit a
+non-rechargeable CR lithium cell (CR1220, CR2032…)** there: charging one is not allowed for
+that chemistry. Measure the voltage on the connector with nothing fitted first.
+
+Boot sets the system time from the RTC before the network (`CONFIG_RTC_HCTOSYS`). The kernel
+then copies the system time to the RTC every 11 minutes (`CONFIG_RTC_SYSTOHC`), but only once
+ntpd has cleared its unsync flag; ntpd's hook `/usr/libexec/melosik/ntp-rtc` writes it
+(`hwclock -w`) as soon as the first sync, on the `step` and `stratum` events.
+
+If the RTC does not hold without 5 V, a proposal only (nothing bought, no price checked): a
+DS3231 module on I2C2 at 0x68, free on that bus. The common ZS-042 module is reported to
+charge its cell through a resistor and a diode (**to be checked** on the module bought): with
+a CR2032 that charge path would have to be removed.
 
 ## Luckfox Lyra Ultra W (RK3506B)
 

@@ -67,7 +67,7 @@ The original Waveshare board costs $21.99 on the Waveshare site.
 | 12.6 V 2 A mains adapter, 5.5 × 2.1 plug | €10 (estimated) | model not chosen |
 | 40-pin 0.5 mm pitch FFC ribbon, 150 mm | estimated in the wiring line | contact direction to be checked |
 | Ambient light sensor: BH1750 on a GY-302 module (proposed, not bought) | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
-| 3.3 kΩ and 1.8 kΩ resistors, wires, Dupont connectors | estimated in the wiring line | [controls.md](controls.md#pins) |
+| 3.3 kΩ (×2) and 820 Ω resistors, wires, Dupont connectors | estimated in the wiring line | [controls.md](controls.md#pins) |
 | M3 screws for the DMA105-PR, M3 inserts | estimated | |
 | PETG or ASA filament, front panel fabric | €15 (estimated) | |
 

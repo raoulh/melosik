@@ -4,6 +4,40 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-31 — Task branches pushed by the session, merged locally (2026-12-19): decided
+Once the CI of SQ-23 is on `origin/main`, the session pushes the task branches
+`sq-<n>-<word>` and opens a draft PR for each without asking each time, so that the CI runs on
+every task. A task is merged locally with `--ff-only` once its CI is green and its review
+approves; the human pushes `main`, and GitHub marks the PR merged when `main` contains it.
+Every other push still needs the human's approval: `main`, a tag, a force push, a branch
+outside `sq-*`. Reason: the human's choice; the CI has to run on the branches while `main`
+stays in the human's hands.
+
+## D-30 — Audio through a USB to I2S bridge on an RP2040 (2026-12-19): decided
+The RGB screen of the Pico Ultra W takes the pins of its I2S0 bus, so the board cannot have
+the screen and I2S at the same time. This is the human's reading of the pinouts; the pin list
+is still to be cited in `hardware/cpu-display.md`. The audio therefore leaves the Luckfox
+over USB: an RP2040 board on its USB-A port shows up as a standard USB audio card and drives
+the amp in I2S, and sets it up over I2C. The board image needs only `snd-usb-audio`, and
+neither I2S in the device tree nor an amp driver. The app sees an ALSA card like any other
+(D-15). The human has the RP2040 boards in hand: a Raspberry Pi Pico for the bench, and for
+the enclosure an AYWHP RP2040-Zero, a clone of the Waveshare RP2040-Zero whose RGB LED has red
+and green swapped. The firmware is in Rust if embassy can carry a USB audio device with
+feedback, in C with TinyUSB otherwise; SQ-42 settles it in its first step. The bridge firmware
+is SQ-42, the board side SQ-5.
+
+## D-29 — On-screen language (2026-12-19): decided
+The device shows English by default, with a complete French translation. Every on-screen
+string goes through the translation catalogue, and a UI task ships both languages. The HTML
+mockups show the English labels.
+
+## D-28 — Amp (2026-12-19): decided
+Both boards are in hand for prototype A: the Innomaker AMP Pro already, the HiFiBerry Amp4
+ordered. The prototype starts with the AMP Pro (MA12070P), specified from 9 V; the Amp4
+(TAS5756M) is tried when it arrives, on the battery down to 9 V. The human chose this order
+on the same day, reversing a first draft that started with the Amp4. Both are driven by the
+RP2040 bridge (D-30), so no Linux driver is ported. The Louder is not bought. Replaces D-6.
+
 ## D-27 — Pre-rendered glyphs (2026-12-17): decided
 The UI draws its text from glyphs pre-rendered at build time (`EmbedForSoftwareRenderer`,
 sizes in `SLINT_FONT_SIZES`), not rasterized at run time. Reason: on the board, under audio
@@ -148,7 +182,7 @@ UPS Module 3S (Waveshare, or the same at LAFVIN) and three 18650 cells: regulate
 board and the screen, 9 to 12.6 V for the amp, seamless switchover, INA219 gauge. PoE only in a
 version without battery. Reason: an amp on 5 V tops out around 3 W into 4 Ω.
 
-## D-6 — Amp (2026-12): proposed, to be decided in SQ-13
+## D-6 — Amp (2026-12): proposed, replaced by D-28
 HiFiBerry Amp4 (TAS5756M, proven pcm512x driver). Alternatives: Innomaker AMP Pro (from 9 V,
 driver to port, 48 kHz max), Louder Raspberry HAT (TAS5805M, cheaper, outside France).
 See [hardware/audio.md](hardware/audio.md).

@@ -4,98 +4,72 @@ feature: prototype-a
 repos: [melosik]
 branch: sq-5-audio
 base: main
-depends: [SQ-4, SQ-13, SQ-17]
+depends: [SQ-4, SQ-42]
 agent: implementer
-complexity: high
+complexity: medium
 review: [reviewer, embedded-reviewer]
 skills: [luckfox-bsp, docker-builds]
 mutation: false
 status: todo
 ---
 
-# SQ-5 — Audio: I2S0, amplifier driver, ALSA
+# SQ-5 — Audio on the board: USB audio card, ALSA, board config
 
 ## Context
-The Luckfox sends I2S and I2C control to the amplifier. The amplifier is powered from the
-battery output of the UPS module, between 9 and 12.6 V.
-
-The amplifier is chosen in SQ-13 among three boards:
-
-- HiFiBerry Amp4: TAS5756M chip, pcm512x driver of the HiFiBerry DAC+;
-- Innomaker AMP Pro: MA12070P chip, ma120x0p driver found only in the Raspberry Pi kernel,
-  so it must be ported, and 48 kHz at most;
-- Louder Raspberry HAT: TAS5805M chip, tas5805m driver in the mainline kernel since 2022,
-  so absent from the SDK's 5.10 kernel, and to be backported.
-
-The I2S0 bus of the Pico Ultra W comes out on pins 64 to 71. SQ-4 read off whether it stays
-free when the RGB screen is wired.
+The RGB screen takes the I2S0 pins of the Pico Ultra W, so the audio leaves the board over USB
+(D-30). The RP2040 bridge of SQ-42 shows up as a standard USB audio card and drives the amp:
+the AMP Pro first, then the Amp4 (D-28). The board needs neither I2S in its device tree nor an
+amp driver.
 
 The LMS player is the app itself (D-17): there is no squeezelite in the image. This task
-delivers a working ALSA sound card, and tells the app, through the board config, which
-device and which controls to use (D-15).
+delivers a working ALSA card and tells the app, through the board config, which device and
+which controls to use (D-15).
 
 ## Contract
-- Wiring: `../hardware/audio.md`. It carries only I2S, I2C, 3.3 V and ground; the amplifier
-  is powered on its terminal block.
 - Software chain, ALSA and volume: `../software/audio.md`.
-- Board config keys (audio section): `../software/architecture.md`, section
-  "Hardware configuration", as fixed by SQ-1 and SQ-22.
-- Power rails: `../hardware/power.md`.
+- Board config keys (audio section): `../software/architecture.md`, section "Hardware
+  configuration", as fixed by SQ-1 and SQ-22.
+- Bridge: formats, fixed latency and controls as delivered by SQ-42.
 
 ## Work
-1. In the DT, enable I2S0, with clocks provided by the RV1106. Declare a sound card with the
-   codec of the chosen amplifier, at the I2C address read off from the manufacturer's
-   datasheet.
-2. Driver:
-   - Amp4: enable pcm512x in the SDK kernel;
-   - AMP Pro: port ma120x0p from the Raspberry Pi kernel to the SDK's 5.10, as a versioned
-     patch in the external tree, GPL license kept;
-   - Louder: backport tas5805m the same way.
-3. Configure ALSA: stable card name, and exposed hardware volume control. If the card is
-   limited to 48 kHz, note it: resampling is done in the player (SQ-33).
-4. Complete the board config in `/etc/melosik/`: ALSA device name, hardware volume control if
-   there is one, accepted sample rates, the amplifier's mute line if there is one.
-5. Avoid pops at start and stop, by driving the amplifier's mute if the board allows it.
-   Describe what the app must do between two tracks.
+1. Kernel of the SDK: USB host on the USB-A port, and `snd-usb-audio` (UAC1 and UAC2).
+2. ALSA: a stable card name whatever the USB enumeration order, and the bridge's volume
+   control exposed.
+3. Board config in `/etc/melosik/`: ALSA device, hardware volume control, accepted rates,
+   and the bridge's fixed latency measured in SQ-42.
+4. Start and stop without pop: say what the app must do between two tracks, given what the
+   bridge already mutes on its own.
 
 ## Out of scope
-- The LMS player (SQ-20, SQ-30 to SQ-37) and equalization (SQ-18).
-- Physical inputs, light sensor, battery gauge and RTC: SQ-17, already merged (same board DT).
-- The amplifier's built-in DSP.
+- The bridge firmware: SQ-42.
+- The LMS player (SQ-20, SQ-30 to SQ-41) and equalization (SQ-18).
 - The local alarm sound (SQ-8).
 - AirPlay, Spotify Connect, Bluetooth.
 
 ## Done criteria
-- `bin/build` produces the image with the driver. The DT compiles, and the driver patch
-  compiles if there is one.
-- Checks on the host: the ALSA configuration is present in the rootfs, and the board config
-  names the audio output and passes the app's validation.
-- On-board validation, by the human (state "waiting" on the board). The protocol, written in
-  the PR, checks:
-  - `aplay -l` lists the card, and `speaker-test` plays on both channels;
-  - a 44.1 kHz then 48 kHz FLAC, decoded to WAV on the host and played by `aplay` for
-    30 minutes, goes through without crackle;
+- `bin/build` produces the image with `snd-usb-audio`.
+- Checks on the host: the kernel config has the USB audio driver, the ALSA configuration is
+  in the rootfs, and the board config names the audio output and passes the app's validation.
+- On-board validation, by the human (state ⏸ on the board). The protocol, written in the PR,
+  checks:
+  - `aplay -l` lists the bridge with the RGB screen on, and `speaker-test` plays on both
+    channels;
+  - a 44.1 kHz then 48 kHz FLAC, decoded to WAV and played by `aplay` for 30 minutes each,
+    goes through without crackle;
   - the hardware volume control works (`amixer`);
-  - no pop at start or stop;
-  - I2S works with the RGB screen on;
-  - on a lab power supply at 9.0 V then 12.6 V, at maximum volume for 5 minutes, the
-    amplifier does not shut down. This is the question "L'Amp4 sous 12 V" of the concept
-    page.
+  - there is no pop at start or stop;
+  - the bridge unplugged then plugged back while playing: the card comes back under the same
+    name;
+  - on the battery at 9 V, at maximum volume for 5 minutes, the amp does not shut down.
 - The PR also contains a second protocol, to run once SQ-29 is merged: the app shows up as a
   player in LMS, plays an album, and the volume set in LMS takes effect.
 
 ## Expected tests
-- Check of the compiled DTB: decompiled with dtc, it contains the expected nodes (I2S0, codec,
-  sound card).
-- Presence of the ALSA configuration in the rootfs tree, and validation of the board config.
+- Kernel config and ALSA configuration present in the rootfs tree, board config validated.
 - Command: `bin/test .wt/SQ-5-melosik`.
 
 ## References
 - `../hardware/audio.md`, `../hardware/power.md`, `../software/audio.md`,
-  `../software/architecture.md`
-- Pico Ultra audio: https://wiki.luckfox.com/Luckfox-Pico-Ultra/Audio/
-- HiFiBerry Amp4: https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/
+  `../software/architecture.md`, D-28, D-30
 - Innomaker AMP Pro: https://github.com/INNO-MAKER/AMP-Hat-For-Raspberry-Pi
-- Raspberry Pi overlays (merus-amp):
-  https://github.com/raspberrypi/linux/blob/rpi-6.12.y/arch/arm/boot/dts/overlays/README
-- Louder Raspberry HAT: https://www.tindie.com/products/sonocotta/louder-raspberry-pi-hat
+- HiFiBerry Amp4: https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/

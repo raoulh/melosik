@@ -5,8 +5,8 @@ State as of 2026-12-19.
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
 - UI mocked up and validated on 60 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
-- Enclosure A dimensioned to scale by `hw/boitier-a/plan.py`; parts chosen, except the amp.
-- No parts ordered apart from the Luckfox Pico Ultra W, already in hand.
+- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen.
+- Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -55,13 +55,23 @@ State as of 2026-12-19.
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
   [software/ui.md](software/ui.md#board-results).
+- Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
+  the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
+  audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
+  the bench, an AYWHP RP2040-Zero in the enclosure; firmware in Rust if embassy carries it,
+  else C (SQ-42); board side in SQ-5.
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
-  translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
+  translated, and so are the concept page, the mockups and the drawing generator
+  (`hw/enclosure-a/`, SQ-24). On screen, English is the default with a complete French
+  translation (D-29); the on-screen labels of the mockups and the concept images stay in
+  French until SQ-43.
 
 ## Waiting on the human
-- SQ-13: amp choice (Amp4 proposed; AMP Pro from 9 V; Louder cheaper).
-- SQ-14: order, from [hardware/bom.md](hardware/bom.md).
+- SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
+  was bought and what is missing in `scratch/SQ-14/commande.md`.
+- SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
+  into `hw/enclosure-a/plan.py`.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-8: local alarm merged; on-board protocol in `scratch/SQ-8/notes.md` (21 cases), once
@@ -96,16 +106,20 @@ State as of 2026-12-19.
   converted; a sync group's timed commands are played and its reported elapsed never goes
   back. SQ-39 (capture timestamps on one clock) and SQ-41 (drift on the host) run together;
   SQ-40 (offset measured on the bench, 6 ms threshold) is last.
+- SQ-23: GitHub Actions CI running `bin/verify`, draft PR #1.
+- SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7, SQ-4 and SQ-23 (SQ-39 and SQ-41 in progress).
-- Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
-  SQ-10.
+- Code: SQ-7 and SQ-4 (SQ-39, SQ-41, SQ-23 and SQ-42 in progress).
+- Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-43 (not with SQ-16); SQ-10 and
+  SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).
-- Remote repository `origin` on GitHub, but every push needs the human's approval: local
-  branches, ff-only merge by the merger agent, until the CI of SQ-23.
+- Remote repository `origin` on GitHub. Until the CI of SQ-23 is on `origin/main`, every push
+  needs the human's approval (the pushes of SQ-23 itself are approved); then the session
+  pushes the `sq-*` branches with a draft PR, merges locally ff-only after a green CI and an
+  approving review, and the human pushes `main` (D-31).
 - `docs/concept/index.html`: generated `plan-a` blocks, page published only on request.
 - The repository uses SHA-256 object IDs: git in a container must support them, and tools
   reading git metadata through libgit2 may not.

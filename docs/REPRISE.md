@@ -59,9 +59,10 @@ State as of 2026-12-19.
   under LMS's 10 ms correction floor: [software/tests.md](software/tests.md#stamped-captures).
   The group offset on the bench is merged (SQ-40): grouped with the reference squeezelite,
   Melosik starts 0.2 to 2.2 ms ahead and holds within the threshold over a five-minute run
-  (`bin/test <wt> lms_long`, also run in CI); after a group pause and resume it restarts 22 to
-  48 ms ahead and LMS leaves it there, which SQ-46 takes up:
-  [software/lms.md](software/lms.md#group-sync).
+  (`bin/test <wt> lms_long`, also run in CI). Melosik announces accurate play points
+  (SQ-46): after a group pause and resume it restarts 22 to 48 ms ahead and LMS corrects it
+  at its first check, about 2 s later; why it restarts ahead waits for board measurements
+  (SQ-49): [software/lms.md](software/lms.md#group-sync).
   The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
   and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
   failed on its 2-core runner wait on a deadline or measure again (SQ-45):
@@ -70,6 +71,15 @@ State as of 2026-12-19.
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
   [software/ui.md](software/ui.md#board-results).
+  The Clock and Now Playing screens are merged in `melosik-ui` (SQ-7): theme, scale, layouts
+  per screen size, captures in English and French rendered by `bin/test`; the binary runs
+  them in SQ-47, the LMS controller and the covers follow in SQ-48:
+  [software/ui.md](software/ui.md).
+  The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
+  a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
+  when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
+  A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB. Built and
+  checked on the host only: [software/system.md](software/system.md#pico-ultra-w-image).
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
@@ -83,6 +93,9 @@ State as of 2026-12-19.
   screens that show the translation (SQ-43).
 
 ## Waiting on the human
+- SQ-4: board image merged; flash it, then the on-board protocol in `scratch/SQ-4/notes.md`
+  (flash, console, partitions, power cuts, damaged `/data`, network, app and touch, boot time,
+  image size). The player protocols below need it.
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
@@ -114,6 +127,9 @@ State as of 2026-12-19.
 - SQ-40: group offset merged; on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1,
   C1, D1, D1b, D2, D3). G4, C1, D2 and D3 run now with the board kit; the others once the
   board image (SQ-4) and the amp (SQ-5) exist.
+- SQ-46: accurate play points merged; on-board protocol in `scratch/SQ-46/notes.md` (R0 to
+  R11). R0, R3, R5 and R6 run with the board kit; the others once the board image (SQ-4)
+  and the amp (SQ-5) exist.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -123,11 +139,12 @@ State as of 2026-12-19.
   Opus play natively; LMS fades and crossfades are played; the rates the output lacks are
   converted; a sync group's timed commands are played, its reported elapsed never goes back
   and follows a drifting output; the bench captures are stamped on one clock and the group
-  offset is measured. SQ-46 follows: the offset after a group pause and resume.
+  offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
+  pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7, SQ-4 and SQ-46 (SQ-42 in progress).
+- Code: SQ-17 and SQ-9; SQ-47, SQ-50 and SQ-42 are in progress.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

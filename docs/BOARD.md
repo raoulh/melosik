@@ -14,16 +14,18 @@ task file goes to `archive/tasks/`.
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
-| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | merged (PR #7) | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1, C1, D1, D1b, D2, D3); G4, C1, D2 and D3 with the board kit now, the rest after SQ-4 and SQ-5 |
+| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | merged (PR #7) | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1, C1, D1, D1b, D2, D3); G4, C1, D2 and D3 with the board kit now, the rest after SQ-4 and SQ-5; the expected results of G3 and G4 are replaced by R2 to R5 of `scratch/SQ-46/notes.md` |
 | [SQ-50](tasks/SQ-50.md) | CI: the LMS bench on a loaded runner | sq-50-bench-load | — | implementer-light | reviewer | 🔨 | `main` red on host load (run 50515220687, rerun asked); retry load verdicts only |
-| [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | sq-46-group-resume | SQ-40 | implementer | reviewer, embedded-reviewer | 📋 | launchable |
-| [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
-| [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
-| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 |
-| [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 and SQ-42 (D-30) |
+| [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | merged (PR #10) | SQ-2 | implementer | reviewer | ⏸ | human: flash the image, then the on-board protocol in `scratch/SQ-4/notes.md` (sections 1 to 8, with 3b power cuts and 3c damaged `/data`) |
+| [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | merged (PR #11) | SQ-40 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-46/notes.md` (R0 to R11); R0, R3, R5 and R6 with the board kit, the others after SQ-4 and SQ-5 |
+| [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
+| [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | sq-47-ui-in-binary | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
+| [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-47 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
+| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
-| [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | wait for SQ-4 |
+| [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | launch |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | sq-11-acoustic-simulation | — | hw-designer | hw-reviewer | 📋 | launch |
@@ -37,6 +39,15 @@ page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
 `hw/acoustique/`; SQ-12 writes `cpu-display.md`.
 
 SQ-10 and SQ-15 both edit `hw/enclosure-a/plan.py`: never at the same time.
+
+SQ-7 (merged) wrote the Clock and Now Playing screens in `melosik-ui`, with the theme, the
+scale, the layouts and the captures; SQ-47 runs them in the binary, then SQ-48 wires the LMS
+controller and the covers.
+
+SQ-4 (merged) builds the board image with Buildroot: SDK kernel and U-Boot, glibc
+toolchain, squashfs rootfs, ext4 `/data` checked and repaired at boot, A/B eMMC layout (D-34).
+Flashing it and its on-board protocol come first: the player protocols wait for it and the
+amp (SQ-5). SQ-17 (controls) and SQ-9 (RAUC) build on it.
 
 SQ-25 (merged) created every crate and split the shared ones into one module file per owner.
 The basic player (SQ-20, SQ-27, SQ-28, SQ-29) is merged and host-tested; its on-board protocol
@@ -68,6 +79,8 @@ delay. SQ-38 (merged) bounds that elapsed by the audio already in the output and
 a STAT go back; its on-board protocol waits for the image and the amp. Measuring the offset
 between players on the bench is split in three: SQ-39 (merged) stamps both captures on one
 clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offset.
+SQ-46 (merged) announces accurate play points, so LMS corrects a group resume within about
+2 s; why Melosik resumes ahead is SQ-49.
 
 ## Noted follow-ups
 
@@ -89,18 +102,23 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
 - Group sync: after a silence or a skip already heard, elapsed moves past the mark only at the
   next write, so a STAT can lag by up to about 0.5 s when the queue just shrank (SQ-41);
   low priority, a task of its own.
-- Release binary of about 23 MB, not stripped: strip, LTO and `opt-level` to set before the
-  board image (SQ-4) or in a tooling task.
-- The armv7 binary needs glibc 2.35. The stock Luckfox Buildroot image has none (uClibc):
-  the board run of 2026-12-17 used a glibc 2.36 bundle (`scratch/board-glibc/`). The image of
-  SQ-4 must bring glibc 2.35 or newer.
+- Board image (SQ-4, D-34):
+  - the AIC8800DC Wi-Fi firmware comes without a license file in the Luckfox SDK, to settle
+    before any image is published;
+  - a release image (no dropbear, a root password) is still to define;
+  - the image is not built in CI (27 min cold), so `bin/test <wt> image` only runs locally;
+  - boot time not measured yet (step 7 of `scratch/SQ-4/notes.md`);
+  - the app reads neither `/run/data-unavailable` (settings lost at the next restart) nor
+    `/run/data-repaired` (some files may be in `lost+found`): tell the user, in the SQ-19
+    split;
+  - `S00data` formats a partition that holds another filesystem (FAT, f2fs): a blkid guard
+    before mkfs is one line, the human's choice;
+  - `e2fsck -fy` can move `/data/etc` files to `lost+found`; the e2fsck harness runs GNU
+    tools under dash, not BusyBox (the on-board 3c steps cover it).
 - `bin/build` checks the glibc ceiling only on `melosik`, not on the bench binaries (checked
   by hand at 2.35 for SQ-3).
 - `bin/lib`: when sourced from zsh, the `SCRATCH` fallback resolves to `~/scratch` instead of
   the repository's `scratch/`.
-- For SQ-7: the `linuxkms-noseat` Slint backend is deprecated; the Cantarell font moves from
-  the bench into the UI crate; pre-rendered glyphs are decided (D-27), list the sizes and
-  scales of the layouts in `SLINT_FONT_SIZES`.
 - `cargo-mutants` mutates `melosik-hal` without its `fake` feature, so the mutants of the fakes
   stay missed (24 on SQ-22, 31 on SQ-20): set `test_workspace` or the features in
   `src/app/.cargo/mutants.toml`. The same setting would let the `Box<dyn AudioOutput>`
@@ -150,7 +168,7 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
     duration, with no local cover for that second ring;
   - the knob does not change the volume during a local ring; the UI ring screen
     (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) and the next due time are not wired
-    (SQ-7, SQ-19); `zone_missing` has no reader until the UI;
+    (SQ-47, SQ-19); `zone_missing` has no reader until the UI;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
   - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
@@ -229,7 +247,9 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
     the next chain start; a duplicate page sends the walk astray; a walk that resumes keeps
     the old chain's open-packet state, untested;
   - `docs/tasks/SQ-35.mut.json` has stale `old` strings (`VORBIS_MAGIC`, `self.vorbis`,
-    `orphan = continued && !self.open`): its mutants no longer apply;
+    `orphan = continued && !self.open`): its mutants no longer apply; so has
+    `SQ-38.mut.json` (`update_elapsed(want.rate, false)`). The `mut.json` of merged tasks
+    could move to the archive with their task file;
   - `cargo-mutants` on the diff: 3 missed, two equivalent bounds and the
     doubled page cap (`2 * MAX_PAGE` as `2 + MAX_PAGE`), which needs a dropped page above
     64 KB to show (`scratch/cache/target/SQ-36-melosik/mutants.out`).
@@ -280,9 +300,9 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
   - the bench checks the volume on the server side only: add a sample-level check (RMS of
     the file output);
   - the "writes only in the data partition" invariant is proven for the state files only:
-    extend it to the cover cache when the binary uses it (SQ-7);
+    extend it to the cover cache when the binary uses it (SQ-48);
   - the controller's DNS lookup (`melosik-net/src/transport.rs`) has no timeout and no
-    single flight: fix it when the controller is wired into the binary (SQ-7);
+    single flight: fix it when the controller is wired into the binary (SQ-48);
   - the hard `RLIMIT_RTTIME` of 1 s is inherited by child processes: reset it in the child
     when `healthy_command` is run;
   - `MELOSIK_FAULT` is read by the release binary (with a WARN): move it behind a cargo
@@ -290,3 +310,9 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
   - `cargo-mutants` misses on SQ-29: the `Output` forwarders (`close`, `take_xruns`,
     `set_hw_volume`), the buffer sizes computed in `player.rs`, the values of `hostname` and
     `uptime` in `melosik-linux`, and `system_resolver`.
+- UI, left out of SQ-7:
+  - the "Playing" card of Now Playing wraps on two lines (cosmetic);
+  - the queue tap and the "+" have no accessible label: add them with an accessibility layer;
+  - what a character outside the embedded glyphs shows (D-27, `docs/software/ui.md`): more
+    embedded glyphs, a visible substitute, or runtime rendering; the human's choice;
+  - P-1 in `docs/PROPOSALS.md` (captures copied by `bin/verify`) waits for the human.

@@ -638,6 +638,8 @@ through LMS transcoding rules, to be checked by SQ-35 and SQ-36).
 - Stable Rust, pinned, in a container image: nothing is installed on the host (SQ-2).
 - CI builds x86_64 and cross-builds `aarch64-unknown-linux-gnu` and
   `armv7-unknown-linux-gnueabihf` (tier 2 with host tools).
-- Board image: Buildroot builds the app with a glibc toolchain it builds itself (proposed;
-  musl as an alternative, `armv7-unknown-linux-musleabihf` is tier 2). The uClibc toolchain of
-  the RV1106 SDK is rejected: `armv7-unknown-linux-uclibceabihf` is tier 3. SQ-4 confirms.
+- Board image: Buildroot builds a glibc toolchain for the rootfs; the app is cross-built by
+  the Rust container for `armv7-unknown-linux-gnueabihf` and installed as a binary. The uClibc
+  toolchain of the RV1106 SDK is kept for the kernel and U-Boot only:
+  `armv7-unknown-linux-uclibceabihf` is tier 3
+  ([system.md](system.md#pico-ultra-w-image)).

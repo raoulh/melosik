@@ -1,0 +1,20 @@
+#!/bin/sh
+# Wi-Fi in the background: loading the firmware takes seconds and must not delay the app.
+# Networks are added with wpa_cli, which saves them in /data/etc/wpa_supplicant.conf.
+up() {
+	for m in aic8800_bsp aic8800_fdrv aic8800_btlpm; do modprobe "$m"; done
+	i=0
+	while [ ! -d /sys/class/net/wlan0 ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+	[ -d /sys/class/net/wlan0 ] || { echo "S41wifi: no wlan0"; return 1; }
+	wpa_supplicant -B -i wlan0 -c /data/etc/wpa_supplicant.conf -P /run/wpa_supplicant.pid
+	start-stop-daemon -S -q -b -m -p /run/udhcpc.wlan0.pid -x /sbin/udhcpc -- -f -S -i wlan0
+}
+
+case "$1" in
+	start) up </dev/null >/dev/console 2>&1 & ;;
+	stop)
+		start-stop-daemon -K -q -p /run/udhcpc.wlan0.pid
+		start-stop-daemon -K -q -p /run/wpa_supplicant.pid
+		;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

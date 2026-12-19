@@ -93,6 +93,11 @@ step as its "LMS bench" row.
   which every Rust container mounts: the LMS config and library, recreated on every `up`, the
   loop's private work folder and logs, and a copy of `lms_bench.sh` and `common.sh` that the
   loop and its actions run, so a test cannot change the code the host executes.
+- LMS's own log: `SQ_BENCH_LMS_LOG` sets its categories and levels, as its `--logging` option
+  takes them (`player.sync=debug,player.source=info`); a value outside that form fails `up`.
+  `down` copies LMS's `server.log` to `SQ_BENCH_LOGS` (default `scratch/logs`) as
+  `<worktree>-lms-server-<date>.log` and prints the path, so the log of a run survives the next
+  `up`. Example: `SQ_BENCH_LMS_LOG=player.sync=debug bin/test <worktree> lms_bench`.
 - The tests run in the Rust container on that network, with `MELOSIK_BENCH_LMS=lms:9000` and
   `MELOSIK_BENCH_CTL` pointing at the control folder, mounted from
   `scratch/bench/<worktree>/ctl`, the only bench folder a test sees; the worktree is mounted
@@ -239,26 +244,30 @@ the real ALSA latency and crystal drift, which are measured on the board.
 `melosik_and_the_reference_play_together_in_one_sync_group` (in `lms_bench`) puts Melosik in
 the reference player's group on the click track and measures the corrected offset:
 
-- at the start, held to the 6 ms threshold;
-- with a play delay of 50 ms set on Melosik, then set back to 0: LMS should move the group by
-  it, with a skip or a timed pause on one side;
-- after a pause and a resume of the group, past LMS's first check (2 s after the resume).
+- at the start, within 6 ms of 0;
+- `DELAY_CHECK_NS` (3 s) after a play delay of 50 ms is set on Melosik, and 2 s after LMS's
+  last move: within 13 ms of -50 ms, Melosik ahead by the delay; set back to 0, within 13 ms
+  of 0;
+- after a pause and a resume of the group, `RESUME_CHECK_NS` (4 s) after the resume, past
+  LMS's first check, and 2 s after its last move: within 13 ms of 0.
 
-Only the start is asserted. On the bench (2026-12-19, LMS 9.1.2, four runs):
+13 ms is the bound once a side has moved (below). On the bench (2026-12-19, LMS 9.1.2,
+`player.sync` at debug):
 
 | Step | Corrected offset (Melosik minus the reference, negative when Melosik plays ahead) |
 |---|---|
 | start | -0.18 to -2.21 ms |
-| play delay 50 ms | LMS moved neither side within 30 s |
-| after the resume | -22.1, -22.9 and -48.5 ms, left so by LMS |
+| play delay 50 ms | -50.4 ms: LMS skipped Melosik 49 ms ahead, 1.6 s after the change |
+| play delay back to 0 | -1.2 ms: LMS skipped the reference 52 ms ahead |
+| after the resume | -0.68 ms from 4 s to 26 s: Melosik restarted about 45 ms ahead, LMS skipped the reference 45 ms ahead 2.3 s after the resume |
 
-After a group resume Melosik plays one or two output buffers ahead of the reference, and LMS
-does not correct it: both report positions that agree while the heard audio does not. The
-cause is not proven. A likely one: LMS's `_Resume` (`Slim/Player/StreamingController.pm`,
-lines 1620 to 1645) holds each member back by the audio it played past the pause, read from
-the play point a player sends with the `AccuratePlayPoints` capability; squeezelite announces
-it in its `HELO`, Melosik does not, so Melosik is not held back. Why LMS ignored the 50 ms
-play delay is not known either. The resume is not held to the threshold yet.
+Before Melosik announced `AccuratePlayPoints`, the same steps gave -22 to -48 ms after the
+resume and no move within 30 s for the play delay. The LMS log showed why: LMS published no
+play point for Melosik until 8 of its statuses agreed, 8 to 10 s after any change, and made
+no sync check meanwhile ("bailing as no playPoint"); it then corrected the resume 8.2 s late.
+`_Resume` gave both members the same start time in every run, so LMS does not hold Melosik
+back at a resume: it restarts ahead by itself, and LMS corrects it at the first check
+([group sync](lms.md#group-sync)).
 
 `melosik_holds_its_group_offset_over_minutes` is the long run: five minutes kept in one group.
 It is outside `lms_bench`, `bin/verify` runs it after it, and it prints its offsets even when it
@@ -277,31 +286,35 @@ taken out of each step before it is called a move. The reference's steps are mos
 restarts, 1.7 to 7 ms each, up to three a minute on an idle host; Melosik's schedule did not
 restart in any run.
 
-LMS sees such a step late. Its view of a player is the mean of its last 8 play points, one per
-status a second, published only when the latest is within 15 ms of the mean (`publishPlayPoint`
-in `Slim/Player/Player.pm`); a skip clears that list (`skipAhead` in
-`Slim/Player/SqueezePlay.pm`), and `_CheckSync` (`Slim/Player/StreamingController.pm`) checks
-about once a second and moves the lagging player only past 10 ms. A step therefore takes about
-8 s to show in full, then up to 2 s to be corrected. Measured 2 s after a step, the offset
-holds a deviation LMS has not seen yet: on the CI runner (run 50506938890) two restarts of the
-reference, 20.2 ms in all, were measured as -20.2 ms before LMS reacted.
+LMS sees such a step late, or not at all. Both players announce `AccuratePlayPoints`, so LMS
+takes each one's position from its last status (`playPoint` in `Slim/Player/Squeezebox2.pm`),
+one a second; `_CheckSync` (`Slim/Player/StreamingController.pm`) checks about once a second
+and moves the lagging player only past 10 ms. A restart of a stamping schedule is audio heard
+later than the player reports, which no status shows. Measured 2 s after a step, the offset
+holds a deviation LMS has not corrected: on the CI runner (run 50506938890) two restarts of
+the reference, 20.2 ms in all, were measured as -20.2 ms before LMS reacted, when Melosik
+still waited for 8 agreeing statuses (`publishPlayPoint` in `Slim/Player/Player.pm`).
 
 So each minute is measured once both sides have been quiet for `QUIET_NS` (10 s): no move and
 no restart. The bound is 6 ms until a side moves or restarts, then 13 ms (LMS's 10 ms floor
 plus the stamping budget): from then on the offset is where LMS's view leaves it, and LMS does
 not correct under 10 ms. A minute with no quiet window within 60 s is printed as host too
-loaded and not counted, and another minute is run; past three such minutes the run fails as
-host too loaded, not as a sync defect. A Melosik that underruns all the time ends the same
-way; the restart counts of each minute tell which side kept the group from settling.
+loaded and not counted, and another minute is run, so the run takes about six minutes and up
+to sixteen. Past three such minutes the run fails; its message names the side that moved or
+restarted last in each of them, and it is a loaded host unless that side is Melosik's.
+
+Melosik itself is held tighter than the reference: LMS may move it at most `OWN_MOVES_MAX`
+(1) time in the run beyond its own restarts, since LMS moves it only once it plays 10 ms
+behind; and its slide must stay within 6 ms.
 
 Runs on 2026-12-19 (LMS 9.1.2): two on an idle host, offsets from -8.4 to +1.0 ms, and one under
 32 busy loops on the 64-core host, offsets from -8.1 to -0.1 ms; no minute left out. Every
 offset past 6 ms came after restarts of the reference. Under 64 busy loops, as many as the
 cores, the start measurement itself gives up as host too loaded, as the stamped captures do.
 
-Melosik's slide of 0.000 ms holds by construction: the `file:` output stamps its audio on its
-own schedule, paced on `CLOCK_MONOTONIC`, so it only proves that no audio was added or lost and
-that the schedule did not restart; it says nothing of a real device clock.
+Its slide, 0.000 ms in every run, holds by construction: the `file:` output stamps its audio
+on its own schedule, paced on `CLOCK_MONOTONIC`, so it only proves that no audio was added or
+lost and that the schedule did not restart; it says nothing of a real device clock.
 
 ## Coverage
 

@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config bin_contract lms_ctl"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config image_check ui_slint ui_captures bin_contract lms_ctl"
 
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
@@ -67,6 +67,34 @@ t_app_config() {
         sq_rust "$wt" "$bin" --config "/cache/target/$name/config-check/$(basename "$f")" --check-config ||
             { echo "FAILED: docs/software/config.md block at line $n"; return 1; }
     done
+}
+
+# The board image checker, on a fixture rootfs built from the overlay and the post-build script.
+t_image_check() { python3 -I "$1/src/system/scripts/test_image.py"; }
+
+# Size rules of the .slint files: its own tests first, then melosik-ui.
+t_ui_slint() {
+    python3 -I "$SQ_LIB/test_check_slint.py" || return 1
+    python3 -I "$SQ_LIB/check_slint.py" "$1/src/app/crates/melosik-ui/ui"
+}
+
+# Every screen state at every size, rendered headless: a state that fails to render is red.
+# The PNGs stay in the task cache for ui-reviewer.
+t_ui_captures() {
+    local wt=$1 name triple out tool expected got
+    name=$(basename "$wt")
+    triple=$(uname -m)-unknown-linux-gnu
+    out=$SCRATCH/cache/target/$name/captures
+    tool=/cache/target/$name/$triple/release/melosik-capture
+    sq_rust "$wt" cargo build --release --locked --target="$triple" -p melosik-capture || return 2
+    rm -rf "$out" && mkdir -p "$out" || return 2
+    expected=$(sq_rust "$wt" "$tool" --count) || return 2
+    expected=${expected//[[:space:]]/}
+    sq_rust "$wt" "$tool" "/cache/target/$name/captures" || return 1
+    # Two scenes with the same name would overwrite each other's PNGs.
+    got=$(find "$out" -name '*.png' | wc -l)
+    echo "captures: $out ($got files, $expected expected)"
+    [ "$got" -eq "$expected" ] && [ "$got" -gt 0 ]
 }
 
 t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }
@@ -191,8 +219,9 @@ t_lms_bench() {
     sq_bench "$1" "LMS bench tests" "${SQ_BENCH_TESTS[@]}" -- --skip "$SQ_BENCH_LONG"
 }
 
-# Not in SQ_TESTS either: one sync group for about six minutes, up to ten on a loaded host;
-# bin/verify runs it. Its offsets per minute stay in the log even when it passes.
+# Not in SQ_TESTS either: one sync group for about six minutes, up to sixteen on a loaded host
+# (three minutes left out, each waiting a minute more to be quiet, and those waiting minutes
+# count too); bin/verify runs it. Its offsets per minute stay in the log even when it passes.
 t_lms_long() {
     local status
     # A renamed test matches nothing, and cargo passes a run of 0 tests.
@@ -202,4 +231,15 @@ t_lms_long() {
     status=("${PIPESTATUS[@]}")
     [ "${status[0]}" -eq 0 ] || return 1
     [ "${status[1]}" -eq 0 ] || { echo "FAILED: LMS long run ran no test"; return 1; }
+}
+
+# Not in SQ_TESTS: needs the image of bin/build --target image, 27 min of Buildroot cold
+# (measured on 2026-12-19).
+t_image() {
+    local out
+    out=$SCRATCH/cache/image/$(basename "$1")
+    [ -d "$out/rootfs-tree" ] || { echo "FAILED: no image in $out, run bin/build --target image"; return 1; }
+    python3 -I "$1/src/system/scripts/image.py" check --tree "$out/rootfs-tree" \
+        --listing "$out/rootfs.list" --env "$out/flash/env.img" --flash "$out/flash" \
+        --config-ref "$1/src/system/melosik/enclosure-a.toml"
 }

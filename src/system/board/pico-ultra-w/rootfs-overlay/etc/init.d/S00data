@@ -1,0 +1,113 @@
+#!/bin/sh
+# /data is the only writable eMMC partition: formatted on first boot, checked on every boot.
+DEV=/dev/mmcblk0p8
+# The first three backup superblocks with the 4 KiB blocks mkfs.ext4 makes here.
+BACKUPS="32768 98304 163840"
+
+# syslogd is not up yet: the kernel log keeps the message for dmesg and logread.
+log() {
+	echo "S00data: $*"
+	echo "S00data: $*" >/dev/kmsg
+}
+
+# Two bytes at a byte offset of $DEV, in hex; empty when the read fails.
+magic() {
+	dd if="$DEV" bs=2 skip=$(($1 / 2)) count=1 2>/dev/null | od -An -tx1 | tr -d ' \n'
+}
+
+# A chatty -fy on a damaged /data prints thousands of lines: at 115200 baud that would delay
+# S99melosik and the alarm, so only the first lines reach the console and the kernel log.
+FSCK_LOG=/run/data-fsck.log
+FSCK_LINES=20
+FSCK_TMP=/run/data-fsck.tmp
+
+check_fs() {
+	e2fsck "$@" "$DEV" >"$FSCK_TMP" 2>&1
+	rc=$?
+	cat "$FSCK_TMP" >>"$FSCK_LOG"
+	head -n "$FSCK_LINES" "$FSCK_TMP" | while IFS= read -r line; do [ -z "$line" ] || log "e2fsck: $line"; done
+	n=$(wc -l <"$FSCK_TMP")
+	[ "$n" -le "$FSCK_LINES" ] || log "e2fsck: $((n - FSCK_LINES)) more lines in $FSCK_LOG"
+	rm -f "$FSCK_TMP"
+	return $rc
+}
+
+# -p alone would leave a device without an administrator on a tmpfs forever: -y keeps more of
+# /data, and the marker lets the app say that some files may be in lost+found.
+repair() {
+	at="$DEV${1:+ with $*}"
+	check_fs -p "$@"
+	[ $? -ge 4 ] || return 0
+	log "e2fsck -p gave up on $at, running e2fsck -fy"
+	check_fs -fy "$@"
+	[ $? -ge 4 ] && return 1
+	log "$at repaired by e2fsck -fy"
+	echo "$at" >>/run/data-repaired
+}
+
+# BusyBox blkid only knows ext4 by its primary superblock, so the backups are read directly:
+# mkfs runs only when no superblock is left at all, never on an ext4 that e2fsck gave up on.
+prepare() {
+	case $(magic 1080) in
+		53ef) return 0 ;;
+		"") log "cannot read $DEV"; return 1 ;;
+	esac
+	seen=
+	for sb in $BACKUPS; do
+		case $(magic $((sb * 4096 + 56))) in
+			53ef) ;;
+			"") seen=1; log "cannot read the backup superblock at block $sb"; continue ;;
+			*) continue ;;
+		esac
+		seen=1
+		if repair -b "$sb" -B 4096; then
+			log "primary superblock of $DEV restored from the backup at block $sb"
+			return 0
+		fi
+	done
+	if [ -n "$seen" ]; then
+		log "$DEV holds an ext4 that no backup superblock repairs, not formatting it"
+		return 1
+	fi
+	log "no superblock on $DEV, formatting it"
+	mkfs.ext4 -q -L data "$DEV"
+}
+
+# The system and the alarm must still start: a tmpfs stands in for /data until the next boot,
+# and the marker tells the app that nothing it writes there will survive.
+unavailable() {
+	log "$*, /data is a tmpfs until the next boot"
+	echo "$*" >/run/data-unavailable
+	mount -t tmpfs -o size=16m,mode=755 tmpfs /data
+}
+
+populate() {
+	mkdir -p /data/etc/dropbear /data/etc/ssh-root /data/melosik /data/var/lib/seedrng
+	chmod 700 /data/etc/ssh-root /data/var/lib/seedrng
+	[ -e /data/etc/localtime ] || ln -s /usr/share/zoneinfo/Etc/UTC /data/etc/localtime
+	[ -e /data/etc/timezone ] || echo "Etc/UTC" >/data/etc/timezone
+	[ -e /data/etc/wpa_supplicant.conf ] ||
+		install -m 600 /etc/wpa_supplicant.conf.default /data/etc/wpa_supplicant.conf
+}
+
+start() {
+	if [ ! -b "$DEV" ]; then
+		unavailable "no $DEV"
+	elif ! prepare; then
+		unavailable "$DEV not usable"
+	elif ! repair; then
+		log "e2fsck could not repair $DEV, mounting it read-only"
+		echo "$DEV read-only" >/run/data-unavailable
+		mount -o ro /data && return 1
+		unavailable "$DEV cannot be mounted read-only"
+	elif ! mount /data; then
+		unavailable "$DEV cannot be mounted"
+	fi
+	populate
+}
+
+case "$1" in
+	start) start ;;
+	stop) sync; umount /data ;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

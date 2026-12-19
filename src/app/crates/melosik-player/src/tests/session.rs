@@ -65,7 +65,8 @@ fn helo_carries_the_identity_and_the_bytes_received() {
     assert_eq!(
         h.capabilities,
         format!(
-            "Model=squeezelite,ModelName=Melosik,MaxSampleRate=192000,alc,aac,ogg,{ops}flc,mp3,pcm"
+            "Model=squeezelite,ModelName=Melosik,AccuratePlayPoints=1,\
+             MaxSampleRate=192000,alc,aac,ogg,{ops}flc,mp3,pcm"
         )
     );
     assert_eq!(s.name(), "Kitchen");
@@ -176,7 +177,7 @@ fn every_capability_has_its_letter_and_no_other_letter_opens_a_stream() {
     let ClientMessage::Helo(h) = s.connected(LMS, false) else {
         panic!()
     };
-    let caps: Vec<&str> = h.capabilities.split(',').skip(3).collect();
+    let caps: Vec<&str> = h.capabilities.split(',').skip(4).collect();
     assert_eq!(
         caps,
         FORMATS.iter().map(|(_, cap)| *cap).collect::<Vec<_>>()

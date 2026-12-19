@@ -1,0 +1,153 @@
+import "../fonts/Cantarell-VF.otf";
+
+// The only file with pixel values: SPEC tokens, defined for 720×720 on 4", multiplied by the
+// scale computed at launch. Screens and components use these tokens only (checked by bin/test).
+export global Theme {
+    in property <float> scale: 1.0;
+
+    // Colors (kit.css).
+    out property <color> base: #1a1214;
+    // Bands around the square viewport on a non-square screen.
+    out property <color> bands: #000000;
+    out property <color> fg: #ffffff;
+    out property <color> fg-dim: #ffffffeb;
+    out property <color> card: #0000004d;
+    out property <color> card-solid: #1f1618;
+    out property <color> inset: #ffffff59;
+    out property <color> disc: #ffffff29;
+    out property <color> wave-off: #ffffff59;
+    out property <color> track-off: #ffffff4d;
+    out property <color> skeleton: #ffffff24;
+    out property <color> shadow: #0000008c;
+    out property <color> cover-none: #3b3033;
+    out property <brush> art-none: @linear-gradient(150deg, #3b3033 0%, #1a1214 100%);
+    // Icon opacity: the note of a missing cover, and the icons of the state panels.
+    out property <float> icon-cover-none: 0.6;
+    out property <float> icon-state: 0.85;
+
+    // Text.
+    out property <length> fs-body: 28px * scale;
+    out property <length> fs-artist: 32px * scale;
+    out property <length> fs-title: 36px * scale;
+    out property <length> fs-big: 80px * scale;
+    out property <length> fs-clock: 200px * scale;
+    out property <length> lh-body: 34px * scale;
+    out property <length> lh-artist: 38px * scale;
+    out property <length> lh-title: 42px * scale;
+    out property <length> lh-state: 44px * scale;
+    out property <length> clock-spacing: -2px * scale;
+
+    // Shared geometry.
+    out property <length> touch: 88px * scale;
+    out property <length> gap: 24px * scale;
+    out property <length> radius: 20px * scale;
+    out property <length> line: 2px * scale;
+    out property <length> ic: 48px * scale;
+    out property <length> ic-s: 40px * scale;
+    out property <length> ic-l: 56px * scale;
+    out property <length> ic-state: 96px * scale;
+    out property <length> hdr-side: 16px * scale;
+    out property <length> disc-size: 120px * scale;
+    out property <length> disc-icon: 64px * scale;
+    out property <length> cover-radius: 6px * scale;
+    out property <length> shadow-x: 8px * scale;
+    out property <length> shadow-y: 12px * scale;
+    out property <length> shadow-blur: 28px * scale;
+    out property <length> skeleton-radius: 10px * scale;
+    out property <length> spinner: 72px * scale;
+    out property <length> spinner-line: 8px * scale;
+    out property <length> state-side: 48px * scale;
+    out property <length> state-gap: 20px * scale;
+    out property <length> state-sub-gap: 10px * scale;
+    out property <length> state-btn-gap: 36px * scale;
+    out property <length> state-btn-w: 320px * scale;
+
+    // Clock (D3-B).
+    out property <length> ck-time-top: 56px * scale;
+    out property <length> ck-time-h: 200px * scale;
+    out property <length> ck-date-top: 264px * scale;
+    out property <length> ck-date-h: 48px * scale;
+    out property <length> card-top: 400px * scale;
+    out property <length> card-w: 324px * scale;
+    out property <length> card-h: 280px * scale;
+    out property <length> card-r-x: 372px * scale;
+    out property <length> card-pad: 12px * scale;
+    out property <length> card-text-pad: 16px * scale;
+    out property <length> card-k-top: 14px * scale;
+    out property <length> card-k-h: 36px * scale;
+    out property <length> card-big-top: 56px * scale;
+    out property <length> card-big-h: 96px * scale;
+    out property <length> card-v-top: 164px * scale;
+    out property <length> card-v-h: 68px * scale;
+    out property <length> card-cover-x: 102px * scale;
+    out property <length> card-cover-top: 60px * scale;
+    out property <length> card-cover: 120px * scale;
+    out property <length> card-vt-top: 192px * scale;
+    out property <length> card-vt-h: 72px * scale;
+    out property <length> card-vt-lh: 36px * scale;
+    out property <length> card-icon-x: 134px * scale;
+    out property <length> card-icon-top: 78px * scale;
+    out property <length> card-none-top: 64px * scale;
+    out property <length> card-add-x: 42px * scale;
+    out property <length> card-add-top: 150px * scale;
+    out property <length> card-add-w: 240px * scale;
+    out property <length> ck-banner-top: 316px * scale;
+    out property <length> ck-banner-h: 78px * scale;
+    out property <length> ck-banner-icon-top: 15px * scale;
+    out property <length> ck-banner-text-top: 6px * scale;
+    out property <length> ck-banner-text-h: 66px * scale;
+    out property <length> banner-text-x: 96px * scale;
+    out property <length> banner-text-w: 560px * scale;
+    out property <length> banner-sub-lh: 32px * scale;
+
+    // Now playing (D1, bar fallback D5-B).
+    out property <length> pl-cover-y: 104px * scale;
+    out property <length> pl-cover: 300px * scale;
+    out property <length> pl-text-x: 348px * scale;
+    out property <length> pl-text-w: 348px * scale;
+    out property <length> pl-title-h: 88px * scale;
+    out property <length> pl-artist-y: 196px * scale;
+    out property <length> pl-artist-h: 80px * scale;
+    out property <length> pl-album-y: 280px * scale;
+    out property <length> pl-album-h: 68px * scale;
+    out property <length> pl-time-y: 456px * scale;
+    out property <length> pl-time-w: 84px * scale;
+    out property <length> pl-time-h: 64px * scale;
+    out property <length> pl-time-r-x: 612px * scale;
+    out property <length> pl-bar-x: 112px * scale;
+    out property <length> pl-bar-y: 444px * scale;
+    out property <length> pl-bar-w: 496px * scale;
+    out property <length> pl-track-h: 8px * scale;
+    out property <length> pl-knob: 28px * scale;
+    out property <length> pl-prev-x: 168px * scale;
+    out property <length> pl-next-x: 464px * scale;
+    out property <length> pl-ctl-y: 576px * scale;
+    out property <length> pl-disc-x: 300px * scale;
+    out property <length> pl-disc-y: 560px * scale;
+    out property <length> ovl-y: 548px * scale;
+    out property <length> ovl-w: 672px * scale;
+    out property <length> vol-h: 148px * scale;
+    out property <length> vol-icon-x: 28px * scale;
+    out property <length> vol-icon-y: 46px * scale;
+    out property <length> vol-track-x: 112px * scale;
+    out property <length> vol-track-y: 70px * scale;
+    out property <length> vol-track-w: 440px * scale;
+    out property <length> vol-track-h: 10px * scale;
+    out property <length> vol-num-w: 80px * scale;
+    out property <length> err-h: 136px * scale;
+    out property <length> err-icon-y: 44px * scale;
+    out property <length> err-text-y: 16px * scale;
+    out property <length> err-text-h: 104px * scale;
+    out property <length> sk-title-y: 116px * scale;
+    out property <length> sk-title-w: 300px * scale;
+    out property <length> sk-title-h: 36px * scale;
+    out property <length> sk-artist-y: 208px * scale;
+    out property <length> sk-artist-w: 220px * scale;
+    out property <length> sk-artist-h: 28px * scale;
+    out property <length> sk-album-y: 292px * scale;
+    out property <length> sk-album-w: 260px * scale;
+    out property <length> sk-album-h: 24px * scale;
+    out property <length> pl-loading-top: 470px * scale;
+    out property <length> pl-state-top: 190px * scale;
+    out property <length> pl-state-h: 440px * scale;
+}

@@ -108,13 +108,10 @@ fn elapsed_time_never_goes_below_zero() {
 }
 
 #[test]
-fn elapsed_time_counts_every_frame_when_the_delay_is_unknown() {
+fn elapsed_time_claims_nothing_heard_when_the_delay_cannot_be_read() {
     let mut b = boxed(None);
     b.play_raw();
-    assert_eq!(
-        u64::from(b.status.elapsed_ms()),
-        raw_frames() * 1000 / 44_100
-    );
+    assert_eq!(b.status.elapsed_ms(), 0);
 }
 
 #[test]

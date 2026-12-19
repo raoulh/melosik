@@ -65,8 +65,9 @@ State as of 2026-12-19.
   (SQ-49): [software/lms.md](software/lms.md#group-sync).
   The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
   and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
-  failed on its 2-core runner wait on a deadline or measure again (SQ-45):
-  [software/tests.md](software/tests.md).
+  failed on its 2-core runner wait on a deadline or measure again (SQ-45); a bench test that
+  finds the host too loaded is run again alone, twice at most, and a sync defect stays red on
+  the first try (SQ-50): [software/tests.md](software/tests.md).
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
@@ -75,6 +76,11 @@ State as of 2026-12-19.
   per screen size, captures in English and French rendered by `bin/test`; the binary runs
   them in SQ-47, the LMS controller and the covers follow in SQ-48:
   [software/ui.md](software/ui.md).
+  The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
+  a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
+  when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
+  A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB. Built and
+  checked on the host only: [software/system.md](software/system.md#pico-ultra-w-image).
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
@@ -88,6 +94,9 @@ State as of 2026-12-19.
   screens that show the translation (SQ-43).
 
 ## Waiting on the human
+- SQ-4: board image merged; flash it, then the on-board protocol in `scratch/SQ-4/notes.md`
+  (flash, console, partitions, power cuts, damaged `/data`, network, app and touch, boot time,
+  image size). The player protocols below need it.
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
@@ -136,7 +145,7 @@ State as of 2026-12-19.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-47; SQ-4, SQ-50 and SQ-42 are in progress.
+- Code: SQ-47, SQ-17, SQ-9 and SQ-42 are in progress.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Development access: key login only (keys in /data/etc/ssh-root/authorized_keys), host keys
+# made on first boot in /data. Touch /data/etc/ssh-disabled to turn it off.
+case "$1" in
+	start)
+		[ -e /data/etc/ssh-disabled ] && exit 0
+		start-stop-daemon -S -q -p /run/dropbear.pid -x /usr/sbin/dropbear -- -R -s -P /run/dropbear.pid
+		;;
+	stop) start-stop-daemon -K -q -p /run/dropbear.pid ;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

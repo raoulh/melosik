@@ -5,14 +5,15 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, ToSocketAddrs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use melosik_core::{Mac, NowPlaying, PlayMode};
-use melosik_lms::Client;
+use melosik_linux::file_output::{Monotonic, RealTime};
+use melosik_lms::{Client, RpcError};
 use melosik_net::HyperTransport;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
@@ -46,8 +47,18 @@ impl Player {
 
     /// `audio` is added to the `[audio]` table.
     fn start_with(bench: &LmsBench, last: u8, audio: &str) -> Self {
-        let mac = Mac([0x02, 0x00, 0x00, 0x00, 0x29, last]);
+        Self::launch(bench, last, tempfile::tempdir().unwrap(), audio)
+    }
+
+    /// Also records when each write is heard, beside the capture.
+    fn start_stamped(bench: &LmsBench, last: u8) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        let audio = format!("file_stamps = {:?}", dir.path().join("out.rec"));
+        Self::launch(bench, last, dir, &audio)
+    }
+
+    fn launch(bench: &LmsBench, last: u8, dir: TempDir, audio: &str) -> Self {
+        let mac = Mac([0x02, 0x00, 0x00, 0x00, 0x29, last]);
         let config = dir.path().join("melosik.toml");
         let text = format!(
             "version = 1\n[player]\nname = {NAME:?}\nmac = \"{mac}\"\n\
@@ -81,6 +92,10 @@ impl Player {
         self.dir.path().join("out.raw")
     }
 
+    fn stamps(&self) -> PathBuf {
+        self.dir.path().join("out.rec")
+    }
+
     /// Same place as the reference capture: `<cargo target>/bench-captures/<mac>/`, mounted
     /// from the host.
     fn keep_capture(&self) {
@@ -97,6 +112,9 @@ impl Player {
         let dest = dir.join("melosik.pcm");
         if std::fs::create_dir_all(&dir).is_ok() && std::fs::copy(self.out(), &dest).is_ok() {
             eprintln!("melosik capture kept: {}", dest.display());
+        }
+        if self.stamps().exists() {
+            let _ = std::fs::copy(self.stamps(), dir.join("melosik.rec"));
         }
     }
 
@@ -1365,28 +1383,68 @@ fn timed_unpauses(log: &str) -> Vec<i64> {
         .collect()
 }
 
-/// Ungroups a player even when the test fails, so that a later test does not start grouped.
-struct Unsync {
+/// Sends a player request when dropped, even when the test fails: a later test must not start
+/// grouped, or with a pref left changed.
+struct Undo {
     host: String,
     port: u16,
     mac: Mac,
+    args: Vec<String>,
+    /// Asks LMS afterwards that the player is in no group.
+    check_unsynced: bool,
 }
 
-impl Drop for Unsync {
+impl Undo {
+    fn new(bench: &LmsBench, mac: Mac, args: &[&str]) -> Self {
+        Self {
+            host: bench.host().to_owned(),
+            port: bench.http_port(),
+            mac,
+            args: args.iter().map(|a| (*a).to_owned()).collect(),
+            check_unsynced: false,
+        }
+    }
+
+    fn unsync(bench: &LmsBench, mac: Mac) -> Self {
+        let mut undo = Self::new(bench, mac, &["sync", "-"]);
+        undo.check_unsynced = true;
+        undo
+    }
+}
+
+impl Drop for Undo {
     fn drop(&mut self) {
-        let (host, port, mac) = (self.host.clone(), self.port, self.mac);
-        // Drop cannot await, and no runtime may block inside the test's own: ungroup from
+        let (host, port, mac, args) = (self.host.clone(), self.port, self.mac, self.args.clone());
+        let check = self.check_unsynced;
+        // Drop cannot await, and no runtime may block inside the test's own: send it from
         // another thread.
-        let ungroup = std::thread::spawn(move || {
+        let undo = std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .unwrap();
             let c = Client::new(HyperTransport::new(&host, port, RPC_TIMEOUT), mac);
-            rt.block_on(c.player_request(vec!["sync".into(), "-".into()]))
+            rt.block_on(async {
+                c.player_request(args).await?;
+                if !check {
+                    return Ok::<_, RpcError>(String::new());
+                }
+                let r = c.player_request(vec!["sync".into(), "?".into()]).await?;
+                Ok(r["_sync"].as_str().unwrap_or("-").to_owned())
+            })
         });
-        if let Ok(Err(e)) = ungroup.join() {
-            eprintln!("sync -: {e}");
+        match undo.join() {
+            Ok(Err(e)) => eprintln!("{}: {e}", self.args.join(" ")),
+            Ok(Ok(members)) if check && members != "-" => {
+                let msg = format!("{} still grouped after sync -: {members}", self.mac);
+                // A second panic while unwinding would abort and hide the first failure.
+                if std::thread::panicking() {
+                    eprintln!("{msg}");
+                } else {
+                    panic!("{msg}");
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1405,60 +1463,637 @@ async fn sync_members(c: &Client<HyperTransport>) -> String {
     }
 }
 
-#[tokio::test]
-#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
-async fn melosik_and_the_reference_play_together_in_one_sync_group() {
-    let bench = bench();
-    let own = Player::start(&bench, 18);
-    let reference = ReferencePlayer::start(&bench, reference_mac(18), PLAYER_TIMEOUT).unwrap();
-    let c_own = client(&bench, own.mac);
-    let c_ref = client(&bench, reference.mac());
+/// A player pref as LMS reads it for that player, defaults included.
+async fn player_pref(c: &Client<HyperTransport>, name: &str) -> String {
+    let r = c
+        .player_request(vec!["playerpref".into(), name.into(), "?".into()])
+        .await
+        .unwrap();
+    match &r["_p2"] {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        other => panic!("playerpref {name} ?: {other} in {r}"),
+    }
+}
+
+/// Melosik's file output and the reference capture, grouped, with their records on one clock.
+struct Group {
+    // Fields drop in declaration order: the ungroup must reach LMS while both players are
+    // still connected.
+    _unsync: Undo,
+    own: Player,
+    reference: ReferencePlayer,
+    c_own: Client<HyperTransport>,
+    c_ref: Client<HyperTransport>,
+}
+
+/// Groups Melosik with a reference and plays the click track on repeat: it lasts 30 s, a
+/// whole number of periods, so the clicks stay one period apart across the repeats.
+async fn grouped(bench: &LmsBench, last: u8) -> Group {
+    let own = Player::start_stamped(bench, last);
+    let reference = ReferencePlayer::start(bench, reference_mac(last), PLAYER_TIMEOUT).unwrap();
+    let c_own = client(bench, own.mac);
+    let c_ref = client(bench, reference.mac());
     seen(&c_own).await;
     seen(&c_ref).await;
     full_volume(&c_own).await;
     full_volume(&c_ref).await;
     request(&c_own, &["sync", &reference.mac().to_string()]).await;
-    let _unsync = Unsync {
-        host: bench.host().to_owned(),
-        port: bench.http_port(),
-        mac: own.mac,
-    };
+    let _unsync = Undo::unsync(bench, own.mac);
     let members = sync_members(&c_own).await;
     assert!(
         members.contains(&reference.mac().to_string()),
         "melosik is not synced with the reference: {members:?}"
     );
+    // LMS leaves a member alone below this deviation: the offset threshold sits under it.
+    for c in [&c_own, &c_ref] {
+        assert_eq!(
+            player_pref(c, "minSyncAdjust").await,
+            "10",
+            "{}",
+            c.player()
+        );
+    }
 
+    request(&c_ref, &["playlist", "repeat", "1"]).await;
     // LMS starts a group with a timed unpause once every member has buffered.
     request(&c_ref, &["playlist", "play", CLICKS]).await;
     until(&c_own, "melosik playback", EVENT_TIMEOUT, playing).await;
     until(&c_ref, "reference playback", EVENT_TIMEOUT, playing).await;
-    captured("melosik", 3, || clicks_in(Some(own_capture(&own)))).await;
-    captured("reference", 3, || clicks_in(reference.read_capture().ok())).await;
-    let ahead = timed_unpauses(&own.log());
+    Group {
+        _unsync,
+        own,
+        reference,
+        c_own,
+        c_ref,
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn melosik_and_the_reference_play_together_in_one_sync_group() {
+    let bench = bench();
+    let g = grouped(&bench, 18).await;
+    let start = offsets_after(&g, 0, Tail::Whole).await;
+    in_sync("start", &start, 0, SYNC_THRESHOLD_NS);
+    let ahead = timed_unpauses(&g.own.log());
     assert!(
         ahead.iter().any(|&ms| ms > 0),
         "no timed unpause ahead of the player's clock: {ahead:?}"
     );
 
-    request(&c_ref, &["pause", "1"]).await;
-    until(&c_own, "melosik pause", EVENT_TIMEOUT, |np| {
+    // Only printed: LMS should move the group by a play delay, with a skip or a timed pause on
+    // one side, and does not on the bench, `docs/software/tests.md`, "Group offset". Declared
+    // after the ungroup, so dropped before it.
+    let _delay = Undo::new(&bench, g.own.mac, &["playerpref", "playDelay", "0"]);
+    let delay = PLAY_DELAY_MS.to_string();
+    let mark = now_ns();
+    request(&g.c_own, &["playerpref", "playDelay", &delay]).await;
+    let (moves, delayed) = settled_after(&g, mark, SETTLE_NS).await;
+    eprintln!("play delay {PLAY_DELAY_MS} ms, LMS moved: {moves:?}");
+    print_offsets("with the play delay", &delayed);
+
+    let mark = now_ns();
+    request(&g.c_own, &["playerpref", "playDelay", "0"]).await;
+    let (moves, back) = settled_after(&g, mark, SETTLE_NS).await;
+    eprintln!("play delay back to 0, LMS moved: {moves:?}");
+    print_offsets("after the play delay", &back);
+
+    request(&g.c_ref, &["pause", "1"]).await;
+    until(&g.c_own, "melosik pause", EVENT_TIMEOUT, |np| {
         np.mode == PlayMode::Pause
     })
     .await;
-    request(&c_ref, &["pause", "0"]).await;
-    until(&c_own, "melosik resume", EVENT_TIMEOUT, playing).await;
-    until(&c_ref, "reference resume", EVENT_TIMEOUT, playing).await;
-    let own_before = clicks_in(Some(own_capture(&own)));
-    let ref_before = clicks_in(reference.read_capture().ok());
-    captured("melosik after the resume", own_before + 2, || {
-        clicks_in(Some(own_capture(&own)))
-    })
-    .await;
-    captured("reference after the resume", ref_before + 2, || {
-        clicks_in(reference.read_capture().ok())
-    })
-    .await;
+    // Only printed: after a group resume Melosik plays 22 to 48 ms ahead of the reference and
+    // LMS leaves it there, `docs/software/tests.md`, "Group offset".
+    let mark = now_ns();
+    request(&g.c_ref, &["pause", "0"]).await;
+    until(&g.c_own, "melosik resume", EVENT_TIMEOUT, playing).await;
+    until(&g.c_ref, "reference resume", EVENT_TIMEOUT, playing).await;
+    let (moves, resumed) = settled_after(&g, mark, RESUME_CHECK_NS).await;
+    eprintln!("resume, LMS moved: {moves:?}");
+    print_offsets("after the resume", &resumed);
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench and minutes: bin/test <worktree> lms_long"]
+async fn melosik_holds_its_group_offset_over_minutes() {
+    let bench = bench();
+    let mut g = grouped(&bench, 25).await;
+    let start = offsets_after(&g, 0, Tail::Whole).await;
+    in_sync("start", &start, 0, SYNC_THRESHOLD_NS);
+    // Per side, the last click counted: the next minute starts right after it.
+    let mut since = [now_ns(); 2];
+    let mut disturbed = false;
+    let mut slide = [0; 2];
+    let (mut kept, mut loaded) = (0, 0);
+    for minute in 1.. {
+        if kept == LONG_RUN_MINUTES {
+            break;
+        }
+        assert!(
+            loaded <= LOADED_MINUTES_MAX,
+            "{loaded} minutes never quiet for {QUIET_NS} ns within {QUIET_TIMEOUT:?}: host too \
+             loaded, not a sync defect"
+        );
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert!(g.own.alive(), "melosik exited");
+        let first = since[0].min(since[1]);
+        let span = Duration::from_nanos((now_ns() - first) as u64) + TAIL_MARGIN;
+        let (own, reference) = g.sides(Tail::Frames(
+            (span.as_millis() as usize) * RATE as usize / 1000,
+        ));
+        let mut moved = [0; 2];
+        // Only printed: which side's audio slides on its own, and whether its stamping schedule
+        // restarted meanwhile.
+        let mut restarts = [(0, 0); 2];
+        for (i, side) in [&own, &reference].into_iter().enumerate() {
+            let steps: Vec<_> = side
+                .steps()
+                .into_iter()
+                .filter(|s| s.heard_ns > since[i])
+                .collect();
+            moved[i] = steps.iter().filter(|s| s.moved()).count();
+            slide[i] += steps
+                .iter()
+                .filter(|s| !s.moved())
+                .map(Step::content_ns)
+                .sum::<i64>();
+            restarts[i] = side.restarts_after(since[i]);
+            if let Some(last) = steps.last() {
+                since[i] = last.heard_ns;
+            }
+        }
+        eprintln!(
+            "minute {minute}: LMS moved melosik {} and the reference {} times",
+            moved[0], moved[1]
+        );
+        eprintln!(
+            "minute {minute}: slid on their own, melosik {:.3} ms, the reference {:.3} ms",
+            slide[0] as f64 / 1e6,
+            slide[1] as f64 / 1e6
+        );
+        eprintln!(
+            "minute {minute}: schedule restarts, melosik {} ({:.3} ms), the reference {} \
+             ({:.3} ms)",
+            restarts[0].0,
+            restarts[0].1 as f64 / 1e6,
+            restarts[1].0,
+            restarts[1].1 as f64 / 1e6
+        );
+        disturbed |= moved[0] + moved[1] + restarts[0].0 + restarts[1].0 > 0;
+        let (seen, o) = quiet_offsets(&g, first, now_ns()).await;
+        disturbed |= seen;
+        let Some(o) = o else {
+            loaded += 1;
+            eprintln!(
+                "minute {minute}: never quiet for {QUIET_NS} ns within {QUIET_TIMEOUT:?}: host \
+                 too loaded, not counted"
+            );
+            continue;
+        };
+        let bound = if disturbed {
+            CORRECTED_THRESHOLD_NS
+        } else {
+            SYNC_THRESHOLD_NS
+        };
+        in_sync(&format!("minute {minute}"), &o, 0, bound);
+        kept += 1;
+    }
+}
+
+/// `CLOCK_MONOTONIC`, the clock of both records.
+fn now_ns() -> i64 {
+    RealTime::default().origin().as_nanos() as i64
+}
+
+/// `docs/software/tests.md`, "Group offset": under LMS's 10 ms correction floor, above the
+/// stamping budget.
+const SYNC_THRESHOLD_NS: i64 = 6_000_000;
+/// Once a side's audio moved or its schedule restarted, the offset is where LMS's own view of
+/// the group puts it: within its 10 ms floor, plus the stamping budget (same section).
+const CORRECTED_THRESHOLD_NS: i64 = 13_000_000;
+/// Group resume: LMS starts the players 200 ms ahead and checks the sync 2 s later, then
+/// once a second.
+const RESUME_CHECK_NS: i64 = 4_000_000_000;
+const PERIOD_NS: i64 = PERIOD * 1_000_000_000 / RATE as i64;
+/// Above the stamping error, under the smallest correction LMS makes.
+const JUMP_NS: i64 = 5_000_000;
+const PLAY_DELAY_MS: i64 = 50;
+/// Clicks measured at each point; each needs a period after it.
+const MEASURED: usize = 3;
+const MEASURE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Each poll reads megabytes: not faster, on a two-core host that also runs both players.
+const MEASURE_POLL: Duration = Duration::from_secs(1);
+/// LMS may move the group again a check later: clicks this long after its last move.
+const SETTLE_NS: i64 = 2_000_000_000;
+const LONG_RUN_MINUTES: u32 = 5;
+/// LMS's view of a player is the mean of its last 8 play points, one per status a second, and a
+/// skip clears it: 8 s for a change to show in full, then a sync check within 2 s.
+const QUIET_NS: i64 = 10_000_000_000;
+const QUIET_TIMEOUT: Duration = Duration::from_secs(60);
+/// Minutes left out on a loaded host before the run gives up.
+const LOADED_MINUTES_MAX: u32 = 3;
+/// A move shows between two clicks: the margin keeps the click before the span's first one.
+const TAIL_MARGIN: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone, Copy)]
+enum Tail {
+    Whole,
+    /// Enough for the clicks after a mark taken just before the poll.
+    Last,
+    Frames(usize),
+}
+
+impl Tail {
+    fn frames(self) -> usize {
+        match self {
+            Self::Whole => usize::MAX,
+            Self::Last => 20 * RATE as usize,
+            Self::Frames(n) => n,
+        }
+    }
+}
+
+impl Group {
+    /// Melosik's side, then the reference's.
+    fn sides(&self, tail: Tail) -> (Side, Side) {
+        let own = Side::read(
+            &self.own.out(),
+            OWN_FORMAT,
+            &self.own.stamps(),
+            |b| stamps::lead_ns(b, frame_bytes(OWN_FORMAT), RATE),
+            tail.frames(),
+        );
+        let o = self.reference.options();
+        let reference = Side::read(
+            &self.reference.capture(),
+            o.capture_format(),
+            &self.reference.stamps(),
+            |b| o.lead_ns(b),
+            tail.frames(),
+        );
+        (own, reference)
+    }
+}
+
+const OWN_FORMAT: RawFormat = RawFormat {
+    width: Width::S32,
+    rate: RATE,
+    channels: 2,
+};
+
+fn frame_bytes(f: RawFormat) -> usize {
+    let sample = match f.width {
+        Width::S16 => 2,
+        Width::S32 => 4,
+    };
+    sample * usize::from(f.channels)
+}
+
+fn frames_ns(frames: usize) -> i64 {
+    frames as i64 * 1_000_000_000 / i64::from(RATE)
+}
+
+/// The last frames of a stamped capture, its stamps moved to start with them.
+struct Side {
+    mono: Vec<i32>,
+    blocks: Vec<Block>,
+    lead_ns: i64,
+    clicks: Vec<usize>,
+}
+
+impl Side {
+    fn read(
+        capture: &Path,
+        format: RawFormat,
+        record: &Path,
+        lead: impl Fn(&[Block]) -> i64,
+        tail: usize,
+    ) -> Self {
+        // The capture first: a block is written before its stamp line.
+        let (cap, start) = read_tail(capture, format, tail);
+        let all = read_stamps(record);
+        let lead_ns = lead(&all);
+        let blocks = all
+            .iter()
+            .filter(|b| b.first + b.frames > start)
+            .map(|b| {
+                let cut = start.saturating_sub(b.first);
+                Block {
+                    first: b.first + cut - start,
+                    frames: b.frames - cut,
+                    at_ns: b.at_ns + frames_ns(cut),
+                    ..*b
+                }
+            })
+            .collect();
+        let mono = cap.mono();
+        let clicks = pcm::markers(&mono, LOUD, 5000);
+        Self {
+            mono,
+            blocks,
+            lead_ns,
+            clicks,
+        }
+    }
+
+    /// When `frame` is heard, the lead taken out.
+    fn heard(&self, frame: usize) -> Option<i64> {
+        let t = stamps::frame_time(&self.blocks, frame, RATE).ok()?;
+        Some(t - self.lead_ns)
+    }
+
+    /// A period after the click, so the content search fits, on a schedule kept throughout.
+    fn measurable(&self, click: usize) -> bool {
+        let span = click.saturating_sub(1000)..click + PERIOD as usize;
+        click >= 1000
+            && span.end <= self.mono.len()
+            && stamps::window(&self.blocks, span, RATE, TICK_NS).is_ok_and(|w| w.valid(LATE_MAX_NS))
+    }
+
+    /// The block holding `click` was read within `LATE_MAX_NS` of its tick.
+    fn on_time(&self, click: usize) -> bool {
+        stamps::window(&self.blocks, click..click + 1, RATE, TICK_NS)
+            .is_ok_and(|w| w.valid(LATE_MAX_NS))
+    }
+
+    fn stamped(&self, from: usize) -> Stamped<'_> {
+        Stamped {
+            mono: &self.mono,
+            from,
+            blocks: &self.blocks,
+            rate: RATE,
+            lead_ns: self.lead_ns,
+        }
+    }
+
+    /// Each click read on time against the one before. A late click's stamp is left out rather
+    /// than counted twice, once each way; a move it carried shows on the next click.
+    fn steps(&self) -> Vec<Step> {
+        let heard: Vec<_> = self
+            .clicks
+            .iter()
+            .filter(|&&c| self.on_time(c))
+            .filter_map(|&c| Some((c, self.heard(c)?)))
+            .collect();
+        heard
+            .windows(2)
+            .map(|w| {
+                let ((c0, t0), (c1, t1)) = (w[0], w[1]);
+                Step {
+                    heard_ns: t1,
+                    off_ns: off_period(t1 - t0),
+                    schedule_ns: self
+                        .restarts()
+                        .filter(|r| r.frame > c0 && r.frame <= c1)
+                        .map(|r| r.off_ns)
+                        .sum(),
+                }
+            })
+            .collect()
+    }
+
+    /// Clicks more than `JUMP_NS` off: a skip, a timed pause, or an output that ran dry.
+    fn jumps(&self) -> Vec<(i64, i64)> {
+        self.steps()
+            .into_iter()
+            .filter(|s| s.off_ns.abs() > JUMP_NS)
+            .map(|s| (s.heard_ns, s.off_ns))
+            .collect()
+    }
+
+    /// Where the stamping schedule restarted: the audio after it is heard that much later.
+    fn restarts(&self) -> impl Iterator<Item = Restart> + '_ {
+        self.blocks
+            .windows(2)
+            .map(|w| Restart {
+                frame: w[1].first,
+                heard_ns: w[1].at_ns - self.lead_ns,
+                off_ns: w[1].at_ns - w[0].at_ns - frames_ns(w[1].first - w[0].first),
+            })
+            .filter(|r| r.off_ns.abs() > TICK_NS)
+    }
+
+    /// Schedule restarts heard after `since`, and how far they moved the stamps in all.
+    fn restarts_after(&self, since: i64) -> (usize, i64) {
+        self.restarts()
+            .filter(|r| r.heard_ns > since)
+            .fold((0, 0), |(n, sum), r| (n + 1, sum + r.off_ns))
+    }
+
+    /// When, after `since`, this side's audio moved or its schedule restarted.
+    fn disturbances(&self, since: i64) -> Vec<i64> {
+        let moves = self
+            .steps()
+            .into_iter()
+            .filter(Step::moved)
+            .map(|s| s.heard_ns);
+        moves
+            .chain(self.restarts().map(|r| r.heard_ns))
+            .filter(|&t| t > since)
+            .collect()
+    }
+}
+
+/// A click read on time against the one before it.
+struct Step {
+    heard_ns: i64,
+    /// Off a whole number of periods.
+    off_ns: i64,
+    /// What the schedule restarts between the two clicks add to `off_ns`.
+    schedule_ns: i64,
+}
+
+impl Step {
+    /// The audio itself moved: a skip, a timed pause, or audio added or lost.
+    fn content_ns(&self) -> i64 {
+        off_period(self.off_ns - self.schedule_ns)
+    }
+
+    fn moved(&self) -> bool {
+        self.content_ns().abs() > JUMP_NS
+    }
+}
+
+struct Restart {
+    /// The first frame stamped on the new schedule.
+    frame: usize,
+    heard_ns: i64,
+    off_ns: i64,
+}
+
+/// `ns` off the nearest whole number of periods.
+fn off_period(ns: i64) -> i64 {
+    (ns + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2
+}
+
+/// The writers are still appending: the last line may be cut, and is left for the next read.
+fn read_stamps(record: &Path) -> Vec<Block> {
+    let text = std::fs::read_to_string(record)
+        .unwrap_or_else(|e| panic!("stamp record {}: {e}", record.display()));
+    let whole = text.rfind('\n').map_or("", |end| &text[..=end]);
+    stamps::parse(whole).unwrap_or_else(|e| panic!("stamp record {}: {e}", record.display()))
+}
+
+/// The last `frames` frames of a raw capture that may be growing, and the first one's index.
+fn read_tail(path: &Path, format: RawFormat, frames: usize) -> (Capture, usize) {
+    let fb = frame_bytes(format);
+    let total = std::fs::metadata(path).map_or(0, |m| m.len() as usize) / fb;
+    let start = total.saturating_sub(frames);
+    let mut bytes = vec![0; (total - start) * fb];
+    let read = File::open(path).and_then(|mut f| {
+        f.seek(SeekFrom::Start((start * fb) as u64))?;
+        f.read_exact(&mut bytes)
+    });
+    if read.is_err() {
+        // Rewritten at a track open: the next poll reads the new file.
+        bytes.clear();
+    }
+    (pcm::parse_raw(&bytes, format), start)
+}
+
+/// Offsets of the reference's clicks heard after `after_ns`, each against the Melosik click
+/// heard nearest to it: positive when Melosik is late. Clicks outside a valid window on either
+/// side are left out, and counted.
+fn measure(own: &Side, reference: &Side, after_ns: i64) -> (Vec<StampedOffset>, usize) {
+    let search = Search {
+        window: PERIOD as usize,
+        max_shift: 240,
+    };
+    let mut offsets = Vec::new();
+    let mut invalid = 0;
+    for &cr in &reference.clicks {
+        let Some(tr) = reference.heard(cr).filter(|t| *t >= after_ns) else {
+            continue;
+        };
+        let nearest = own
+            .clicks
+            .iter()
+            .filter_map(|&c| Some((c, own.heard(c)? - tr)))
+            .min_by_key(|(_, d)| d.abs());
+        let Some((co, _)) = nearest.filter(|(_, d)| d.abs() < PERIOD_NS / 2) else {
+            continue;
+        };
+        if !(reference.measurable(cr) && own.measurable(co)) {
+            invalid += 1;
+            continue;
+        }
+        // Start the search before the click, so it sits inside the window.
+        let o = stamped_offset(
+            &reference.stamped(cr - 1000),
+            &own.stamped(co - 1000),
+            search,
+        )
+        .unwrap();
+        offsets.push(o);
+    }
+    (offsets, invalid)
+}
+
+/// Polls both captures until `MEASURED` clicks heard after `after_ns` are measured.
+async fn offsets_after(g: &Group, after_ns: i64, tail: Tail) -> Vec<StampedOffset> {
+    let deadline = Instant::now() + MEASURE_TIMEOUT;
+    loop {
+        let (own, reference) = g.sides(tail);
+        let (mut offsets, invalid) = measure(&own, &reference, after_ns);
+        if offsets.len() >= MEASURED {
+            offsets.truncate(MEASURED);
+            return offsets;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{} of {MEASURED} clicks measured after {MEASURE_TIMEOUT:?}, {invalid} in a window \
+             late by more than {LATE_MAX_NS} ns or restarted: host too loaded, not a sync defect",
+            offsets.len()
+        );
+        tokio::time::sleep(MEASURE_POLL).await;
+    }
+}
+
+/// Measures clicks heard `quiet_ns` after `mark` and `SETTLE_NS` after LMS's last move since
+/// `mark`. Returns the moves, Melosik's first, and the offsets.
+async fn settled_after(
+    g: &Group,
+    mark: i64,
+    quiet_ns: i64,
+) -> (Vec<(i64, i64)>, Vec<StampedOffset>) {
+    let deadline = Instant::now() + MEASURE_TIMEOUT;
+    loop {
+        let (own, reference) = g.sides(Tail::Last);
+        let after = |s: &Side| s.jumps().into_iter().filter(|j| j.0 > mark);
+        let moves: Vec<_> = after(&own).chain(after(&reference)).collect();
+        let from = moves
+            .iter()
+            .map(|j| j.0 + SETTLE_NS)
+            .fold(mark + quiet_ns, i64::max);
+        let (mut offsets, invalid) = measure(&own, &reference, from);
+        if offsets.len() >= MEASURED {
+            offsets.truncate(MEASURED);
+            return (moves, offsets);
+        }
+        assert!(
+            Instant::now() < deadline,
+            "group not settled after {MEASURE_TIMEOUT:?}: moves {moves:?}, {invalid} clicks in \
+             a window late by more than {LATE_MAX_NS} ns or restarted"
+        );
+        tokio::time::sleep(MEASURE_POLL).await;
+    }
+}
+
+/// Measures clicks heard after `from_ns` and `QUIET_NS` after the last move or schedule restart
+/// on either side since `mark`. Returns whether one was seen, and the offsets, if the group was
+/// quiet that long within `QUIET_TIMEOUT`.
+async fn quiet_offsets(g: &Group, mark: i64, from_ns: i64) -> (bool, Option<Vec<StampedOffset>>) {
+    let deadline = Instant::now() + QUIET_TIMEOUT;
+    let mut seen = false;
+    loop {
+        let (own, reference) = g.sides(Tail::Last);
+        let last = [&own, &reference]
+            .into_iter()
+            .flat_map(|s| s.disturbances(mark))
+            .max();
+        seen |= last.is_some();
+        let from = last.map_or(from_ns, |t| from_ns.max(t + QUIET_NS));
+        let (mut offsets, _) = measure(&own, &reference, from);
+        if offsets.len() >= MEASURED {
+            offsets.truncate(MEASURED);
+            return (seen, Some(offsets));
+        }
+        if Instant::now() >= deadline {
+            return (seen, None);
+        }
+        tokio::time::sleep(MEASURE_POLL).await;
+    }
+}
+
+fn print_offsets(what: &str, offsets: &[StampedOffset]) {
+    let ms: Vec<String> = offsets
+        .iter()
+        .map(|o| format!("{:.3}", o.corrected_ns as f64 / 1e6))
+        .collect();
+    eprintln!(
+        "{what}: melosik behind the reference by {} ms",
+        ms.join(", ")
+    );
+}
+
+fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {
+    let ms: Vec<String> = offsets
+        .iter()
+        .map(|o| format!("{:.3}", o.corrected_ns as f64 / 1e6))
+        .collect();
+    eprintln!(
+        "{what}: melosik behind the reference by {} ms",
+        ms.join(", ")
+    );
+    for o in offsets {
+        assert!(o.content.score > 0.9, "{what}: {o:?}");
+        assert!(
+            (o.corrected_ns - want_ns).abs() <= bound_ns,
+            "{what}: want {want_ns} ns within {bound_ns} ns, {o:?}"
+        );
+    }
 }
 
 /// Error budget of a stamped offset between two references and the bounds it assumes:
@@ -1508,11 +2143,7 @@ async fn control_pass(bench: &LmsBench, macs: [u8; 2]) -> ControlPass {
     full_volume(&ca).await;
     full_volume(&cb).await;
     request(&cb, &["sync", &a.mac().to_string()]).await;
-    let _unsync = Unsync {
-        host: bench.host().to_owned(),
-        port: bench.http_port(),
-        mac: b.mac(),
-    };
+    let _unsync = Undo::unsync(bench, b.mac());
     let members = sync_members(&cb).await;
     assert!(
         members.contains(&a.mac().to_string()),

@@ -57,6 +57,11 @@ State as of 2026-12-19.
   reference capture carry the host monotonic time of their audio, a control run measures the
   stamping error budget (about 3 ms), and the 6 ms threshold on the corrected offset is kept,
   under LMS's 10 ms correction floor: [software/tests.md](software/tests.md#stamped-captures).
+  The group offset on the bench is merged (SQ-40): grouped with the reference squeezelite,
+  Melosik starts 0.2 to 2.2 ms ahead and holds within the threshold over a five-minute run
+  (`bin/test <wt> lms_long`, also run in CI); after a group pause and resume it restarts 22 to
+  48 ms ahead and LMS leaves it there, which SQ-46 takes up:
+  [software/lms.md](software/lms.md#group-sync).
   The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
   and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
   failed on its 2-core runner wait on a deadline or measure again (SQ-45):
@@ -106,20 +111,23 @@ State as of 2026-12-19.
   P1 to P8), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-38: group sync elapsed fixes merged; on-board protocol in `scratch/SQ-38/notes.md` (E1,
   E1b, E2 to E6, B3), once the board image (SQ-4) and the amp (SQ-5) exist.
+- SQ-40: group offset merged; on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1,
+  C1, D1, D1b, D2, D3). G4, C1, D2 and D3 run now with the board kit; the others once the
+  board image (SQ-4) and the amp (SQ-5) exist.
 
 ## In progress
-- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41. SQ-30 to SQ-39 and SQ-41 are
-  merged: the bench captures the reference squeezelite at a forced rate, finds the PCM offset
-  between two captures, and serves a fake radio (LMS probes the URL, then Melosik streams it
-  itself); tracks play without a gap and with their replay gain; radios send their titles;
-  AAC, ALAC, Vorbis and Opus play natively; LMS fades and crossfades are played; the rates the
-  output lacks are converted; a sync group's timed commands are played, its reported elapsed
-  never goes back and follows a drifting output; the bench captures are stamped on one clock.
-  SQ-40 (offset measured on the bench, 6 ms threshold) is last, in progress.
+- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
+  reference squeezelite at a forced rate, finds the PCM offset between two captures, and
+  serves a fake radio (LMS probes the URL, then Melosik streams it itself); tracks play
+  without a gap and with their replay gain; radios send their titles; AAC, ALAC, Vorbis and
+  Opus play natively; LMS fades and crossfades are played; the rates the output lacks are
+  converted; a sync group's timed commands are played, its reported elapsed never goes back
+  and follows a drifting output; the bench captures are stamped on one clock and the group
+  offset is measured. SQ-46 follows: the offset after a group pause and resume.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7 and SQ-4 (SQ-40 and SQ-42 in progress).
+- Code: SQ-7, SQ-4 and SQ-46 (SQ-42 in progress).
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

@@ -216,11 +216,15 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   member off by at least max(10 ms, `minSyncAdjust`): its timed pauses and skips move it by the
   correction asked, once, and a pause with a timed resume keeps it on the frames played. The drift
   of a real output is not measured yet.
-- Not measured yet: the offset between two members and its drift over minutes need captures
-  stamped on one clock. Bench: `bin/test <wt> lms_bench` puts Melosik in the reference
-  player's group; LMS starts both with a timed unpause, which Melosik's log shows aimed ahead
-  of its clock, pauses and resumes them, and both play the clicks. The group is undone even
-  when the test fails.
+- Offset between two members, measured on stamped captures against the reference squeezelite ([group
+  offset](tests.md#group-offset)): Melosik plays 0.2 to 2.2 ms ahead at the start of a group, under
+  the 6 ms threshold. After a group pause and resume Melosik plays 22 to 48 ms ahead, and LMS leaves
+  it there. LMS corrects no offset under max(10 ms, `minSyncAdjust`), so that floor bounds what a
+  check can fix. `minSyncAdjust` defaults to 10 ms for Melosik and squeezelite in LMS 9.1.2:
+  `Slim/Player/Squeezebox2.pm:50` overrides the 30 ms of `Slim/Player/Player.pm:68`, and
+  `Slim/Player/SqueezePlay.pm` inherits from Squeezebox2. The pref ranges from 5 to 1000 ms
+  (`Slim/Utils/Prefs.pm:327`). Bench: `bin/test <wt> lms_bench`, long run `bin/test <wt> lms_long`;
+  the group is undone even when a test fails.
 
 ## Stream formats
 

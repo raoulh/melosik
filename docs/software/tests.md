@@ -224,7 +224,7 @@ the reference player's group on the click track and measures the corrected offse
 
 Only the start is asserted. On the bench (2026-12-19, LMS 9.1.2, four runs):
 
-| Step | Corrected offset (Melosik minus the reference) |
+| Step | Corrected offset (Melosik minus the reference, negative when Melosik plays ahead) |
 |---|---|
 | start | -0.18 to -2.21 ms |
 | play delay 50 ms | LMS moved neither side within 30 s |
@@ -232,8 +232,11 @@ Only the start is asserted. On the bench (2026-12-19, LMS 9.1.2, four runs):
 
 After a group resume Melosik plays one or two output buffers ahead of the reference, and LMS
 does not correct it: both report positions that agree while the heard audio does not. The
-audio still in the output at the pause plays out, and LMS resumes each side from the position
-it last reported. The resume is not held to the threshold yet.
+cause is not proven. A likely one: LMS's `_Resume` (`Slim/Player/StreamingController.pm`,
+lines 1620 to 1645) holds each member back by the audio it played past the pause, read from
+the play point a player sends with the `AccuratePlayPoints` capability; squeezelite announces
+it in its `HELO`, Melosik does not, so Melosik is not held back. Why LMS ignored the 50 ms
+play delay is not known either. The resume is not held to the threshold yet.
 
 `melosik_holds_its_group_offset_over_minutes` is the long run: five minutes in one group. Each
 minute it prints how many times LMS moved each side, then measures once the group has settled,

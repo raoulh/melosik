@@ -14,8 +14,9 @@ task file goes to `archive/tasks/`.
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
-| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | merged (PR #7) | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1, C1, D1, D1b, D2, D3); G4, C1, D2 and D3 with the board kit now, the rest after SQ-4 and SQ-5 |
-| [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | sq-46-group-resume | SQ-40 | implementer | reviewer, embedded-reviewer | 📋 | launchable |
+| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | merged (PR #7) | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1, C1, D1, D1b, D2, D3); G4, C1, D2 and D3 with the board kit now, the rest after SQ-4 and SQ-5; the expected results of G3 and G4 are replaced by R2 to R5 of `scratch/SQ-46/notes.md` |
+| [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | merged (PR #11) | SQ-40 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-46/notes.md` (R0 to R11); R0, R3, R5 and R6 with the board kit, the others after SQ-4 and SQ-5 |
+| [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | sq-47-ui-in-binary | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-47 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
@@ -72,6 +73,8 @@ delay. SQ-38 (merged) bounds that elapsed by the audio already in the output and
 a STAT go back; its on-board protocol waits for the image and the amp. Measuring the offset
 between players on the bench is split in three: SQ-39 (merged) stamps both captures on one
 clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offset.
+SQ-46 (merged) announces accurate play points, so LMS corrects a group resume within about
+2 s; why Melosik resumes ahead is SQ-49.
 
 ## Noted follow-ups
 
@@ -230,7 +233,9 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
     the next chain start; a duplicate page sends the walk astray; a walk that resumes keeps
     the old chain's open-packet state, untested;
   - `docs/tasks/SQ-35.mut.json` has stale `old` strings (`VORBIS_MAGIC`, `self.vorbis`,
-    `orphan = continued && !self.open`): its mutants no longer apply;
+    `orphan = continued && !self.open`): its mutants no longer apply; so has
+    `SQ-38.mut.json` (`update_elapsed(want.rate, false)`). The `mut.json` of merged tasks
+    could move to the archive with their task file;
   - `cargo-mutants` on the diff: 3 missed, two equivalent bounds and the
     doubled page cap (`2 * MAX_PAGE` as `2 + MAX_PAGE`), which needs a dropped page above
     64 KB to show (`scratch/cache/target/SQ-36-melosik/mutants.out`).

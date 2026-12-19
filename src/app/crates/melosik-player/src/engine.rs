@@ -286,6 +286,8 @@ pub struct Engine<O: AudioOutput> {
     skip: Duration,
     /// Frames of silence still to write before the queue plays on.
     pad: u64,
+    delay_read: bool,
+    delay_warned: bool,
     skip_frames: u64,
     scratch: Vec<i32>,
     /// Output of the rate conversion, swapped with `scratch`: both keep their allocation.
@@ -340,6 +342,8 @@ impl<O: AudioOutput> Engine<O> {
             pause: Duration::ZERO,
             skip: Duration::ZERO,
             pad: 0,
+            delay_read: true,
+            delay_warned: false,
             skip_frames: 0,
             scratch: Vec::new(),
             converted: Vec::new(),
@@ -842,7 +846,10 @@ impl<O: AudioOutput> Engine<O> {
             self.drain_until = None;
             return true;
         };
-        let delay = self.out.delay_frames().unwrap_or(0);
+        let delay = self.out.delay_frames().unwrap_or_else(|e| {
+            tracing::debug!("output delay unreadable, drain counted from zero: {e}");
+            0
+        });
         let now = self.clock.monotonic();
         let ms = delay * 1000 / u64::from(fmt.rate.max(1)) + u64::from(self.cfg.drain_ms);
         let until = *self
@@ -1105,7 +1112,11 @@ impl<O: AudioOutput> Engine<O> {
     fn convert_pending(&mut self, rate: u32) {
         if let Some(at) = self.start_at.take() {
             let ahead = frames_in(at.saturating_duration_since(self.clock.monotonic()), rate);
-            self.pad += ahead.saturating_sub(self.out.delay_frames().unwrap_or(0));
+            let delay = self.out.delay_frames().unwrap_or_else(|e| {
+                tracing::debug!("output delay unreadable, start padded in full: {e}");
+                0
+            });
+            self.pad += ahead.saturating_sub(delay);
         }
         self.pad += frames_in(std::mem::take(&mut self.pause), rate);
         self.skip_frames += frames_in(std::mem::take(&mut self.skip), rate);
@@ -1166,10 +1177,25 @@ impl<O: AudioOutput> Engine<O> {
 
     /// Elapsed moves on with the clock while track audio is heard, up to the end of what the
     /// output holds of it: over silence or a skip written after it, while paused, or while the
-    /// engine is stalled, until that audio has been heard. An output that cannot tell its
-    /// delay gives no such bound, so its elapsed only moves at each write.
+    /// engine is stalled, until that audio has been heard. A write whose delay cannot be read
+    /// leaves elapsed as it was: taking the delay as zero would claim the whole output heard,
+    /// and LMS acts on a single STAT.
     fn update_elapsed(&mut self, rate: u32) {
-        let delay = self.out.delay_frames().unwrap_or(0);
+        self.delay_read = false;
+        self.read_elapsed(rate);
+        if self.delay_read {
+            self.delay_warned = false;
+        } else if !self.delay_warned {
+            self.delay_warned = true;
+            tracing::warn!("output delay unreadable: elapsed is held");
+        }
+    }
+
+    fn read_elapsed(&mut self, rate: u32) {
+        let Ok(delay) = self.out.delay_frames() else {
+            return;
+        };
+        self.delay_read = true;
         let ms = |frames: u64| u32::try_from(frames * 1000 / u64::from(rate)).unwrap_or(u32::MAX);
         let frames = self.timeline.elapsed(delay);
         let pos = ms(frames);

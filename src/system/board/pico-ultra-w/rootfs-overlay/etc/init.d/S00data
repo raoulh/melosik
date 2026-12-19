@@ -22,6 +22,19 @@ check_fs() {
 	return $rc
 }
 
+# -p alone would leave a device without an administrator on a tmpfs forever: -y keeps more of
+# /data, and the marker lets the app say that some files may be in lost+found.
+repair() {
+	at="$DEV${1:+ with $*}"
+	check_fs -p "$@"
+	[ $? -ge 4 ] || return 0
+	log "e2fsck -p gave up on $at, running e2fsck -fy"
+	check_fs -fy "$@"
+	[ $? -ge 4 ] && return 1
+	log "$at repaired by e2fsck -fy"
+	echo "$at" >>/run/data-repaired
+}
+
 # BusyBox blkid only knows ext4 by its primary superblock, so the backups are read directly:
 # mkfs runs only when no superblock is left at all, never on an ext4 that e2fsck gave up on.
 prepare() {
@@ -37,8 +50,7 @@ prepare() {
 			*) continue ;;
 		esac
 		seen=1
-		check_fs -p -b "$sb" -B 4096
-		if [ $? -lt 4 ]; then
+		if repair -b "$sb" -B 4096; then
 			log "primary superblock of $DEV restored from the backup at block $sb"
 			return 0
 		fi
@@ -73,17 +85,13 @@ start() {
 		unavailable "no $DEV"
 	elif ! prepare; then
 		unavailable "$DEV not usable"
-	else
-		# Exit 1 means errors were fixed; 4 and above leave the filesystem unsafe to write.
-		check_fs -p
-		if [ $? -ge 4 ]; then
-			log "e2fsck could not repair $DEV, mounting it read-only"
-			echo "$DEV read-only" >/run/data-unavailable
-			mount -o ro /data && return 1
-			unavailable "$DEV cannot be mounted read-only"
-		elif ! mount /data; then
-			unavailable "$DEV cannot be mounted"
-		fi
+	elif ! repair; then
+		log "e2fsck could not repair $DEV, mounting it read-only"
+		echo "$DEV read-only" >/run/data-unavailable
+		mount -o ro /data && return 1
+		unavailable "$DEV cannot be mounted read-only"
+	elif ! mount /data; then
+		unavailable "$DEV cannot be mounted"
 	fi
 	populate
 }

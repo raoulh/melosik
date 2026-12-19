@@ -190,12 +190,16 @@ Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistak
 half the size, and RAUC writes a whole image per slot anyway. Writable state lives on `/data`:
 - `S00data` formats `/data` only when the partition holds no ext4 superblock at all, neither
   the primary nor the backups at blocks 32768, 98304 and 163840, read directly since BusyBox
-  `blkid` only knows the primary. A damaged primary is repaired by `e2fsck -p` from the first
-  backup that works. When a superblock exists but nothing repairs it, or the partition cannot
-  be read, the partition is left as is and a tmpfs takes `/data` until the next boot, so that
-  the system and the alarm still start. Then `S00data` runs `e2fsck -p`; when that cannot
-  repair, `/data` is mounted read-only. In both cases `/run/data-unavailable` says why, for
-  the app, and the e2fsck output and every decision go to the kernel log. Then it creates
+  `blkid` only knows the primary. Every check runs `e2fsck -p` first; when it gives up
+  (exit 4 or more), `e2fsck -fy` on the same superblock. The device has no administrator to
+  run that by hand, and `-y` keeps more of `/data` than a tmpfs at every boot; files it
+  detaches go to `lost+found`, and `/run/data-repaired` tells the app that a `-y` repair
+  happened. A damaged primary is restored from the first backup that one of the two repairs.
+  When a superblock exists but nothing repairs it, or the partition cannot be read, the
+  partition is left as is and a tmpfs takes `/data` until the next boot, so that the system
+  and the alarm still start. When even `-y` cannot repair from the primary, `/data` is mounted
+  read-only. In both cases `/run/data-unavailable` says why, for the app, and the e2fsck
+  output and every decision go to the kernel log. Then it creates
   `/data/etc` and `/data/var`. fstab mounts `/data` with `errors=remount-ro`;
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the

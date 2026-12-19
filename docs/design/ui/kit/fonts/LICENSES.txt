@@ -6,4 +6,4 @@ TitilliumWeb-*.ttf : Titillium Web, Accademia di Belle Arti di Urbino.
 RedHatDisplay-*.otf : Red Hat Display, Red Hat, Inc.
   Source: package redhat-display-fonts (/usr/share/fonts/redhat), license: /usr/share/licenses/redhat-display-fonts/LICENSE
 Cantarell-VF.otf : Cantarell (variable), The Cantarell Project Authors.
-  Source : paquet abattis-cantarell-vf-fonts, licence : /usr/share/licenses/abattis-cantarell-vf-fonts/COPYING
+  Source: package abattis-cantarell-vf-fonts, license: /usr/share/licenses/abattis-cantarell-vf-fonts/COPYING

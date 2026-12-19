@@ -106,7 +106,8 @@ RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
 
 - Signed bundles. The private key never goes in the repository; only the public key is in the
   rootfs.
-- Background download, installation in the inactive slot, switch at reboot.
+- Background download, installation in the inactive slot, switch at reboot. Mechanism, service
+  and signing: [A/B update](#ab-update).
 - Automatic rollback: U-Boot decrements a try counter; the new system marks itself "good" once
   the app has started and the network is seen. Otherwise, back to the previous slot.
 - The reboot of an update never happens during an alarm or in the hour before it.
@@ -180,7 +181,7 @@ Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
 | rootfs, rootfs_b | p6, p7 | 512 MiB each | squashfs |
 | data | p8 | rest of the 8 GB | ext4 |
 
-Only slot A is written; slot B and the U-Boot switch between slots come with RAUC (SQ-9).
+The flash set fills slot A; slot B is written by the first update: [A/B update](#ab-update).
 `post-image.sh` writes the flash set in `flash/`: `download.bin`, `env.img`, `idblock.img`,
 `uboot.img`, `boot.img`, `rootfs.img`, and `partitions.txt` (name, first sector, size in
 sectors, file) for the Luckfox flash tools.
@@ -231,3 +232,103 @@ license file for it. To be settled before an image is distributed.
 
 Boot time and image size: not measured yet; the build prints the size of `boot.img` and
 `rootfs.img`, the on-board protocol measures the boot.
+
+## A/B update
+
+RAUC 1.15 from Buildroot, without its D-Bus service: `rauc install` and `rauc status` run
+directly as root. Built and checked on the host only; the on-board protocol is in the task
+notes.
+
+### Slots and boot selection
+
+| RAUC slot | Partition | Boot name | Parent |
+|---|---|---|---|
+| `rootfs.0` | p6 `rootfs` | A | |
+| `rootfs.1` | p7 `rootfs_b` | B | |
+| `boot.0` | p4 `boot` | | `rootfs.0` |
+| `boot.1` | p5 `boot_b` | | `rootfs.1` |
+
+The SDK U-Boot has no `bootcount` and no `boot_fit` argument for the partition: it reads the
+FIT image from the partition named `boot`. Two changes make it A/B:
+- a one-line patch (`board/pico-ultra-w/uboot/0001-…`) reads the partition from the env
+  variable `boot_part` when it is set; recovery mode still uses `recovery`;
+- `bootcmd` lives in the env partition (`env.txt`) instead of the U-Boot binary, so that
+  RAUC's variables sit next to it. The SDK only reads and saves the variables listed in
+  `CONFIG_ENVF_LIST`; the fragment `uboot/melosik.config` adds `bootcmd`, `BOOT_ORDER`,
+  `BOOT_A_LEFT` and `BOOT_B_LEFT`, and `setexpr`.
+
+At each boot, the script takes the first slot of `BOOT_ORDER` with tries left, decrements its
+counter, saves the env, then boots that slot's FIT with `root=` and `rauc.slot=` set in
+`sys_bootargs`. The counter is saved before the kernel starts: a slot that hangs or is cut
+off during its boot has used its try. When no slot has tries left, both counters go back to
+3 and the board resets: a device with two slots that failed three times each keeps trying
+rather than stopping, since an alarm clock that stops booting is worse than one that loops.
+`rauc status mark-good` sets the booted slot's counter back to 3 (`boot-attempts`),
+`rauc install` puts the new slot first with 3 tries.
+
+Env layout, changed from the SDK default: two copies of 16 KiB in the 32 KiB env partition
+(`CONFIG_ENV_OFFSET_REDUND`). The script writes the env on every boot; a power cut during
+that write leaves the other copy, which U-Boot reads when the first fails its CRC. Linux
+writes the first copy only (`/etc/fw_env.config`): if that write is cut, U-Boot boots on the
+second copy, which has the previous counters.
+
+`build-image.sh` checks that every line of the U-Boot and kernel fragments reached the
+`.config`: a dropped line (unmet dependency) would change the env layout without an error.
+`image.py check` compares `system.conf`, the boot script and `fw_env.config` to the
+partition table, both env copies and their CRC, and fails on any private key in the rootfs.
+
+### Download and install
+
+RAUC streaming rather than a download to `/data`: the bundle never needs 25 MiB of free
+space on `/data`, the signature is checked before any byte is written to a slot, and the
+HTTP client runs as `nobody` (`[streaming] sandbox-user`) with certificates checked against
+`/etc/ssl/certs/ca-certificates.crt`. Bundles are `verity` only (`bundle-formats=-plain`):
+every block read during the install is checked against the signed hash tree. The kernel
+gets device mapper, verity, loop and NBD for that.
+
+`S95update` starts `/usr/libexec/melosik/update` under `nice -n 19`. Five minutes after the
+boot and then every `interval` seconds, it reads `url` from `/etc/melosik/update.conf`, then
+from `/data/melosik/update.conf`, line by line, never sourced. An empty URL disables updates;
+only `https://` is accepted. It runs `rauc info` on the URL, compares the bundle version to
+`/etc/melosik/version` (written at build time, `git describe`), and runs `rauc install` when
+they differ. URL and version go to `rauc` as arguments, never through a shell. It never
+reboots: the app chooses the moment, away from an alarm (not done yet). The service runs as
+root because RAUC without its D-Bus service needs root to write the slots; only the HTTP
+client, RAUC's helper, faces the network, as `nobody`.
+
+### Signing
+
+- Development: `bin/build <worktree> --target image` creates a key and a self-signed
+  certificate in `scratch/keys/rauc-dev/` on first use (never versioned, `scratch/` is
+  ignored), puts the certificate in the image as `/etc/rauc/keyring.pem`, and signs
+  `scratch/cache/image/<worktree>/melosik.raucb` with the key. A board flashed with a
+  development image accepts only bundles signed by that key.
+- Production: the key stays with the human, off the build host. The image is built with the
+  production certificate as keyring (the second argument of `build-image.sh`; `bin/build`
+  always passes the development one), then the development bundle is re-signed on the
+  machine that holds the key:
+  `rauc resign --cert=prod.cert.pem --key=prod.key.pem --keyring=prod.cert.pem in.raucb out.raucb`.
+  A board with the development keyring refuses production bundles and the reverse; moving a
+  board from one to the other means a reflash, or an intermediate bundle whose rootfs carries
+  the new keyring, signed with the old key.
+
+### `/data` across updates
+
+`/data` is never touched by an install. Its format is a number in `/data/.format`; at boot,
+`S00data` runs `/usr/libexec/melosik/migrate-data`, which runs
+`/usr/libexec/melosik/migrations/<n>` for each format above the recorded one and records each
+step (write, `sync`, rename). A power cut redoes at most the interrupted step, so a migration
+must be safe to run twice. After a fallback to the older slot, `/data` may hold a newer format:
+it is left as is, so a migration must keep what the previous format reads. Format 1 is the
+first one and has no migration.
+
+### Pitfalls
+
+- With both env copies lost, U-Boot uses its built-in env: no `blkdevparts`, no root, no
+  boot. Reflash `env.img`.
+- `rauc info` checks the signature of a bundle, not its payload: a payload altered after
+  signing is caught by verity during the install.
+- The partition layout and `system.conf` cannot change through an update: a new layout needs
+  a reflash.
+- Not yet checked on the board: the patch, the env layout, `fw_setenv` on the first copy,
+  streaming through NBD, and RAUC's handling of a FIT boot partition as a raw slot.

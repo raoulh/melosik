@@ -32,6 +32,10 @@ kmake INSTALL_MOD_PATH="$MELOSIK_OUT/kmod" INSTALL_MOD_STRIP=1 modules_install
 kver=$(cat kernel/include/config/kernel.release)
 
 rsync -a --delete "$sdk/source/uboot/" uboot-src/
+# rsync has just put back any file an earlier build patched.
+for p in "$here"/uboot/*.patch; do
+    patch -p1 -s --no-backup-if-mismatch -d uboot-src <"$p"
+done
 (
     cd uboot-src/u-boot
     make luckfox_rv1106_uboot_defconfig rk-emmc.config rv1106-luckfox-rgb-reset.config

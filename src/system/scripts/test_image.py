@@ -170,7 +170,7 @@ def main():
         broken("data-p7", "fstab: /data must be ext4 rw", sub("etc/fstab", "mmcblk0p8", "mmcblk0p7"))
         broken("tmpfs-unbounded", "fstab: tmpfs /tmp has no size", sub("etc/fstab", "mode=1777,size=32m", "mode=1777"))
         broken("init-writes-etc", "writes: /etc/init.d/S49ntp writes to /etc/ntp.drift",
-               sub("etc/init.d/S49ntp", "-n -p pool", "-n >/etc/ntp.drift -p pool"))
+               sub("etc/init.d/S49ntp", "-p pool", ">/etc/ntp.drift -p pool"))
         broken("supervise-var", "writes: /usr/libexec/melosik/supervise writes to /var/lib/melosik",
                sub("usr/libexec/melosik/supervise", "RUN=/run/melosik", "RUN=/var/lib/melosik"))
         broken("unresolved", "not resolved", sub("etc/init.d/S00data", ">/data/etc/timezone", ">$TZFILE"))

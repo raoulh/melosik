@@ -35,11 +35,11 @@ task file goes to `archive/tasks/`.
 | [SQ-24](tasks/SQ-24.md) | Concept page, mockups and drawing generator in English | sq-24-english-pages | — | implementer-light | reviewer, ui-reviewer | 👀 | review on `ba6db20`: ui-reviewer asks changes (3 blocking), reviewer running |
 | [SQ-43](tasks/SQ-43.md) | Mockup screens and concept images in English | sq-43-english-screens | SQ-24 | implementer-light | ui-reviewer | 📋 | after SQ-24; not with SQ-16 |
 
-SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept
+SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/boitier-a/`, the concept
 page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
 `hw/acoustique/`; SQ-12 writes `cpu-display.md`.
 
-SQ-24 rewrites `plan.py`, the concept page and `hw/enclosure-a/`: never at the same time as
+SQ-24 rewrites `plan.py`, the concept page and `hw/boitier-a/`: never at the same time as
 SQ-10 or SQ-15.
 
 SQ-25 (merged) created every crate and split the shared ones into one module file per owner.

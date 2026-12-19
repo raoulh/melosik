@@ -112,7 +112,8 @@ t_lms_bench() {
 t_lms_long() {
     local status
     # A renamed test matches nothing, and cargo passes a run of 0 tests.
-    sq_bench "$1" "LMS long run" -p melosik --test lms_player -- --exact "$SQ_BENCH_LONG" --nocapture |
+    sq_bench "$1" "LMS long run" -p melosik --test lms_player \
+        -- --exact "$SQ_BENCH_LONG" --nocapture |
         awk '{ print; fflush() } /^running 1 test$/ { ran = 1 } END { exit !ran }'
     status=("${PIPESTATUS[@]}")
     [ "${status[0]}" -eq 0 ] || return 1

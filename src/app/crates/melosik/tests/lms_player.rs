@@ -1815,6 +1815,17 @@ impl Side {
             && stamps::window(&self.blocks, span, RATE, TICK_NS).is_ok_and(|w| w.valid(LATE_MAX_NS))
     }
 
+    /// The capture holds the whole period after `click`, and a block there was read more than
+    /// `LATE_MAX_NS` after its tick. A click still being written, or a restarted schedule, is not
+    /// late: neither says the host is loaded.
+    fn late(&self, click: usize) -> bool {
+        let span = click.saturating_sub(1000)..click + PERIOD as usize;
+        click >= 1000
+            && span.end <= self.mono.len()
+            && stamps::window(&self.blocks, span, RATE, TICK_NS)
+                .is_ok_and(|w| w.blocks > 0 && w.late_ns > LATE_MAX_NS)
+    }
+
     /// The block holding `click` was read within `LATE_MAX_NS` of its tick.
     fn on_time(&self, click: usize) -> bool {
         stamps::window(&self.blocks, click..click + 1, RATE, TICK_NS)
@@ -1958,14 +1969,14 @@ fn read_tail(path: &Path, format: RawFormat, frames: usize) -> (Capture, usize) 
 
 /// Offsets of the reference's clicks heard after `after_ns`, each against the Melosik click
 /// heard nearest to it: positive when Melosik is late. Clicks outside a valid window on either
-/// side are left out, and counted.
+/// side are left out, and those whose window was read late are counted.
 fn measure(own: &Side, reference: &Side, after_ns: i64) -> (Vec<StampedOffset>, usize) {
     let search = Search {
         window: PERIOD as usize,
         max_shift: 240,
     };
     let mut offsets = Vec::new();
-    let mut invalid = 0;
+    let mut late = 0;
     for &cr in &reference.clicks {
         let Some(tr) = reference.heard(cr).filter(|t| *t >= after_ns) else {
             continue;
@@ -1979,7 +1990,7 @@ fn measure(own: &Side, reference: &Side, after_ns: i64) -> (Vec<StampedOffset>, 
             continue;
         };
         if !(reference.measurable(cr) && own.measurable(co)) {
-            invalid += 1;
+            late += usize::from(reference.late(cr) || own.late(co));
             continue;
         }
         // Start the search before the click, so it sits inside the window.
@@ -1991,7 +2002,7 @@ fn measure(own: &Side, reference: &Side, after_ns: i64) -> (Vec<StampedOffset>, 
         .unwrap();
         offsets.push(o);
     }
-    (offsets, invalid)
+    (offsets, late)
 }
 
 /// Polls both captures until `MEASURED` clicks heard after `after_ns` are measured.
@@ -1999,16 +2010,15 @@ async fn offsets_after(g: &Group, after_ns: i64, tail: Tail) -> Vec<StampedOffse
     let deadline = Instant::now() + MEASURE_TIMEOUT;
     loop {
         let (own, reference) = g.sides(tail);
-        let (mut offsets, invalid) = measure(&own, &reference, after_ns);
+        let (mut offsets, late) = measure(&own, &reference, after_ns);
         if offsets.len() >= MEASURED {
             offsets.truncate(MEASURED);
             return offsets;
         }
         assert!(
             Instant::now() < deadline,
-            "{LOAD_VERDICT} {} of {MEASURED} clicks measured after {MEASURE_TIMEOUT:?}, {invalid} \
-             in a window late by more than {LATE_MAX_NS} ns or restarted: host too loaded, not a \
-             sync defect",
+            "{LOAD_VERDICT} {} of {MEASURED} clicks measured after {MEASURE_TIMEOUT:?}, {late} \
+             in a window late by more than {LATE_MAX_NS} ns: host too loaded, not a sync defect",
             offsets.len()
         );
         tokio::time::sleep(MEASURE_POLL).await;
@@ -2031,50 +2041,89 @@ async fn settled_after(
             .iter()
             .map(|j| j.0 + SETTLE_NS)
             .fold(mark + quiet_ns, i64::max);
-        let (mut offsets, invalid) = measure(&own, &reference, from);
+        let (mut offsets, late) = measure(&own, &reference, from);
         if offsets.len() >= MEASURED {
             offsets.truncate(MEASURED);
             return (moves, offsets);
         }
-        let load = if settled_by_load(&moves, now_ns(), offsets.len(), invalid) {
+        let load = if settled_by_load(offsets.len(), late) {
             format!("{LOAD_VERDICT} ")
         } else {
             String::new()
         };
         assert!(
             Instant::now() < deadline,
-            "{load}group not settled after {MEASURE_TIMEOUT:?}: moves {moves:?}, {invalid} clicks \
-             in a window late by more than {LATE_MAX_NS} ns or restarted"
+            "{load}group not settled after {MEASURE_TIMEOUT:?}: moves {moves:?}, {late} clicks \
+             in a window late by more than {LATE_MAX_NS} ns"
         );
         tokio::time::sleep(MEASURE_POLL).await;
     }
 }
 
-/// Whether the clicks missing are the late or restarted windows alone (load), with LMS no
-/// longer moving the group for `SETTLE_NS`: a group LMS keeps moving also restarts schedules,
-/// and stays a failure.
-fn settled_by_load(moves: &[(i64, i64)], now_ns: i64, measured: usize, invalid: usize) -> bool {
-    invalid > 0 && measured + invalid >= MEASURED && moves.iter().all(|m| now_ns - m.0 >= SETTLE_NS)
+/// Whether the clicks still missing are late windows. A group LMS keeps moving breaks windows
+/// by restarts and unfinished clicks, which are not counted, and stays a failure.
+fn settled_by_load(measured: usize, late: usize) -> bool {
+    late > 0 && measured + late >= MEASURED
 }
 
-#[test]
-fn a_group_still_moving_is_not_a_load_verdict() {
-    let moves = [(10_000_000_000, 15_000_000)];
-    assert!(settled_by_load(
-        &moves,
-        10_000_000_000 + SETTLE_NS,
-        1,
-        MEASURED
-    ));
-    assert!(!settled_by_load(
-        &moves,
-        10_000_000_000 + SETTLE_NS - 1,
-        1,
-        MEASURED
-    ));
-    assert!(settled_by_load(&[], 0, 0, MEASURED));
-    assert!(!settled_by_load(&[], 0, 0, 0));
-    assert!(!settled_by_load(&[], 0, 0, MEASURED - 1));
+#[cfg(test)]
+mod load_verdict {
+    use super::*;
+
+    /// A capture of `frames` frames stamped in blocks of 1000, the blocks from `restart_at`
+    /// on stamped `restart_ns` later and every block read `late_ns` after its tick.
+    fn side(frames: usize, clicks: &[usize], late_ns: i64, restart: (usize, i64)) -> Side {
+        let blocks = (0..frames / 1000)
+            .map(|i| Block {
+                first: i * 1000,
+                frames: 1000,
+                at_ns: frames_ns(i * 1000) + if i * 1000 >= restart.0 { restart.1 } else { 0 },
+                late_ns,
+                pipe_bytes: 0,
+            })
+            .collect();
+        Side {
+            mono: vec![0; frames],
+            blocks,
+            lead_ns: 0,
+            clicks: clicks.to_vec(),
+        }
+    }
+
+    fn missing(s: &Side) -> (usize, usize) {
+        let (offsets, late) = measure(s, s, 0);
+        (offsets.len(), late)
+    }
+
+    const LONG: usize = 4 * PERIOD as usize;
+    const NEVER: (usize, i64) = (usize::MAX, 0);
+
+    #[test]
+    fn an_unfinished_last_click_is_not_load() {
+        let s = side(LONG, &[LONG - 5000], LATE_MAX_NS * 5, NEVER);
+        let (measured, late) = missing(&s);
+        assert_eq!((measured, late), (0, 0));
+        assert!(!settled_by_load(measured, late));
+    }
+
+    #[test]
+    fn a_restart_of_two_ms_is_not_load() {
+        let click = PERIOD as usize;
+        let s = side(LONG, &[click], 0, (click + 5000, 2_000_000));
+        let (measured, late) = missing(&s);
+        assert_eq!((measured, late), (0, 0));
+        assert!(!settled_by_load(measured, late));
+    }
+
+    #[test]
+    fn late_windows_are_load() {
+        let p = PERIOD as usize;
+        let s = side(6 * p, &[p, 2 * p, 3 * p], LATE_MAX_NS * 5, NEVER);
+        let (measured, late) = missing(&s);
+        assert_eq!((measured, late), (0, 3));
+        assert!(settled_by_load(measured, late));
+        assert!(!settled_by_load(0, 0));
+    }
 }
 
 /// Measures clicks heard after `from_ns` and `QUIET_NS` after the last move or schedule restart

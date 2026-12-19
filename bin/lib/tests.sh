@@ -87,11 +87,19 @@ SQ_LOAD_RETRIES=${SQ_LOAD_RETRIES:-2}
 # A try of the long run takes up to ten minutes: no retry starts past this many seconds.
 SQ_LOAD_WINDOW=${SQ_LOAD_WINDOW:-1500}
 
+# Test binaries a log must show, each from its "Running" line to its "test result:" line; 0 skips
+# the check. A binary that never ran or died without a result hides tests behind a green rerun.
+SQ_LOAD_BINARIES=0
+
 # sq_load_verdicts <log>: the tests that failed in a cargo test log, one per line, if every one
-# of them failed with a load verdict. Returns 1 (and prints nothing) otherwise, or when no test
-# is named as failed (a build error, a crash).
+# of them failed with a load verdict. Returns 1 (and prints nothing) otherwise, when no test
+# is named as failed (a build error, a crash), or when a binary did not finish.
 sq_load_verdicts() {
     local log=$1 names n
+    awk -v want="$SQ_LOAD_BINARIES" '
+        /^ *Running / { if (open) bad = 1; open = 1; run++ }
+        /^test result:/ { if (open) { open = 0; done++ } }
+        END { exit !(want == 0 || (!bad && !open && run == want && done == want)) }' "$log" || return 1
     names=$(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log")
     [ -n "$names" ] || return 1
     while IFS= read -r n; do
@@ -144,6 +152,9 @@ sq_bench() {
     while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
     [ $# -gt 0 ] && shift
     run=("$@")
+    # Each `--test` target is a binary the run must have finished.
+    local bins=0 a
+    for a in "${args[@]}"; do [ "$a" = --test ] && bins=$((bins + 1)); done
     # The long run's awk reads the per-minute lines only with --nocapture, retries included.
     [[ " ${run[*]} " == *" --nocapture "* ]] && extra=(--nocapture)
     sq_rust "$wt" cargo test "${args[@]}" --locked --no-run || return 1
@@ -153,6 +164,7 @@ sq_bench() {
         # Interrupted or not, the bench goes down: LMS must not outlive the run.
         trap 'bash "$bench" "$wt" down >/dev/null 2>&1; rm -f "$log" "$out"' EXIT
         trap 'exit 130' INT TERM
+        SQ_LOAD_BINARIES=$bins
         read -r net ctl <<<"$(bash "$bench" "$wt" paths)"
         bash "$bench" "$wt" up || exit 1
         # Without --no-fail-fast cargo skips the test binaries after the first red one, and a

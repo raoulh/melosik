@@ -190,6 +190,33 @@ thread 't_a' (73) panicked at lms_player.rs:1:1:
 thread 't_b' (73) panicked at lms_player.rs:2:2:
 [bench-load] host too loaded
 EOF
+# Two binaries expected: one that never ran (cargo stopped at the first red one), one that died
+# without a result line, and both finished.
+cat >"$LD/log-one-binary" <<'EOF'
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test t_load ... FAILED
+thread 't_load' (73) panicked at lms_bench.rs:1:1:
+[bench-load] host too loaded
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+EOF
+cat >"$LD/log-crash" <<'EOF'
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test t_load ... FAILED
+thread 't_load' (73) panicked at lms_bench.rs:1:1:
+[bench-load] host too loaded
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
+error: test failed, to rerun pass `--test lms_player` (signal: 11, SIGSEGV)
+EOF
+cat >"$LD/log-two-done" <<'EOF'
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test t_load ... FAILED
+thread 't_load' (73) panicked at lms_bench.rs:1:1:
+[bench-load] host too loaded
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+EOF
 # load_case <fails> <message> <log> <rc> <pattern> <runs> <label> [window]
 load_case() {
     local fails=$1 msg=$2 log=$3 rc=$4 pattern=$5 runs=$6 label=$7 window=${8:-1500}
@@ -197,6 +224,7 @@ load_case() {
     # shellcheck disable=SC2016
     expect "$rc" "$pattern" "load retry: $label" env SQ_LOAD_WINDOW="$window" bash -c '
         . "$1/tests.sh"
+        SQ_LOAD_BINARIES=${BINARIES:-0}
         sq_load_retry "$5" "$2/out" env STATE="$2/state" FAILS="$3" MSG="$4" "$2/shim"' \
         _ "$SQ_LIB" "$LD" "$fails" "$msg" "$LD/$log"
     [ "$(cat "$LD/state" 2>/dev/null || echo 0)" = "$runs" ] ||
@@ -215,4 +243,8 @@ load_case 0 '' log-two-binaries 1 '' 0 "a failure without the marker in a second
 load_case 0 '' log-two-loads 0 'summary: .*t_b too loaded, passed on retry 1 of 2' 2 \
     "two load verdicts in one log are each run again"
 load_case 0 '' log 1 'still too loaded after 0 retries' 0 "spent time window: no retry" 0
+BINARIES=2 load_case 0 '' log-one-binary 1 '' 0 "a binary that never ran: no retry"
+BINARIES=2 load_case 0 '' log-crash 1 '' 0 "a binary that died without a result: no retry"
+BINARIES=2 load_case 0 '' log-two-done 0 'summary: .*t_load too loaded, passed on retry 1 of 2' 1 \
+    "both binaries finished: the load verdict is run again"
 [ $failed -eq 0 ] || exit 1

@@ -361,8 +361,9 @@ RAUC checks the limit after it has mounted the bundle, so the host tests cover t
 refusal and `image.py` checks that the image's `min-bundle-version` equals its version; RAUC's
 own refusal is part of the on-board protocol.
 
-This adds a line to `system.conf`, which an error can make unbootable or un-updatable without a
-reflash: **it waits for the human's agreement** before the first board image that carries it.
+This adds a line to `system.conf`, which an error can make un-updatable without a reflash. The
+human agreed to it with the rest of the update config on 2026-12-19 (D-37): redundant env of
+2 × 16 KiB, 3 tries per slot reset to 3, older bundles refused, full reflash to install.
 
 Pitfalls of the commit count: it counts the commits reachable from the built head, so a build
 from a branch with more commits than `main` outranks the next `main` builds until `main`

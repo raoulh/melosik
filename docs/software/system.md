@@ -194,13 +194,14 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
   (exit 4 or more), `e2fsck -fy` on the same superblock. The device has no administrator to
   run that by hand, and `-y` keeps more of `/data` than a tmpfs at every boot; files it
   detaches go to `lost+found`, and `/run/data-repaired` tells the app that a `-y` repair
-  happened. A damaged primary is restored from the first backup that one of the two repairs.
+  happened. A damaged primary is restored from the first backup that `-p` or `-fy` can repair.
   When a superblock exists but nothing repairs it, or the partition cannot be read, the
   partition is left as is and a tmpfs takes `/data` until the next boot, so that the system
   and the alarm still start. When even `-y` cannot repair from the primary, `/data` is mounted
-  read-only. In both cases `/run/data-unavailable` says why, for the app, and the e2fsck
-  output and every decision go to the kernel log. Then it creates
-  `/data/etc` and `/data/var`. fstab mounts `/data` with `errors=remount-ro`;
+  read-only. In both cases `/run/data-unavailable` says why, for the app, and it wins over
+  `/run/data-repaired` when both exist. Every decision goes to the kernel log, with the first
+  20 lines of each e2fsck run; the full output is in `/run/data-fsck.log`. Then, unless
+  `/data` is read-only, it creates `/data/etc`, `/data/var` and `/data/melosik`. fstab mounts `/data` with `errors=remount-ro`;
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
   image;

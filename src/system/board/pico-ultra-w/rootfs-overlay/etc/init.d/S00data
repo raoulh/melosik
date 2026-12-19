@@ -15,10 +15,20 @@ magic() {
 	dd if="$DEV" bs=2 skip=$(($1 / 2)) count=1 2>/dev/null | od -An -tx1 | tr -d ' \n'
 }
 
+# A chatty -fy on a damaged /data prints thousands of lines: at 115200 baud that would delay
+# S99melosik and the alarm, so only the first lines reach the console and the kernel log.
+FSCK_LOG=/run/data-fsck.log
+FSCK_LINES=20
+FSCK_TMP=/run/data-fsck.tmp
+
 check_fs() {
-	out=$(e2fsck "$@" "$DEV" 2>&1)
+	e2fsck "$@" "$DEV" >"$FSCK_TMP" 2>&1
 	rc=$?
-	[ -z "$out" ] || echo "$out" | while IFS= read -r line; do [ -z "$line" ] || log "e2fsck: $line"; done
+	cat "$FSCK_TMP" >>"$FSCK_LOG"
+	head -n "$FSCK_LINES" "$FSCK_TMP" | while IFS= read -r line; do [ -z "$line" ] || log "e2fsck: $line"; done
+	n=$(wc -l <"$FSCK_TMP")
+	[ "$n" -le "$FSCK_LINES" ] || log "e2fsck: $((n - FSCK_LINES)) more lines in $FSCK_LOG"
+	rm -f "$FSCK_TMP"
 	return $rc
 }
 

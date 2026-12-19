@@ -249,8 +249,9 @@ bin/test <worktree> lms_long
 
 `bin/verify` runs it after `lms_bench`. LMS moves the reference squeezelite (`stdout`
 output) up to four times a minute, since its pipe fill varies by up to one page (23 ms) and
-makes its reported position noisy. Four runs in a row passed (2026-12-19), with offsets from
-+1.1 to -9.5 ms; the widest, -9.5 ms, came after the reference was moved.
+makes its reported position noisy. Four runs in a row passed on 2026-12-19, before late moves
+were counted, with offsets from +1.1 to -9.5 ms; the widest, -9.5 ms, came after the reference
+was moved. Once late moves were counted, the CI runner passed it the same day.
 
 Each minute the run also prints how far each side's clicks slid against its stamping schedule,
 moves left out, and how often that schedule restarted. In one run (2026-12-19) Melosik slid

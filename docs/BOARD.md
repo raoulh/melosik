@@ -30,7 +30,6 @@ task file goes to `archive/tasks/`.
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md` |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
-| [SQ-43](tasks/SQ-43.md) | Mockup screens and concept images in English | sq-43-english-screens | SQ-24 | implementer-light | ui-reviewer | 👀 | review closed on `28cf063`; closing commit, PR, CI, merge (D-32) |
 
 SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept
 page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
@@ -73,7 +72,9 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 measures the offset.
 
 - The concept page still shows the Amp4 driven in I2S by the Luckfox (audio chain, sections,
   dimensions): bring it in line with D-28 and D-30 once SQ-42 and SQ-15 give the RP2040 board
-  and its place; the "≈ 1.1 L net" label touches the magnet bar in the chamber section.
+  and its place; the "≈ 1.1 L net" label touches the magnet bar in the chamber section. The
+  published artifact still shows the French screen images: the English ones (SQ-43) appear
+  when the page is republished, on the human's request.
 - The bench control offset of SQ-39 fails with "host too loaded" when no pass of three keeps
   its window within 1 ms (seen at load 5 with other benches running): run `bin/verify` of
   bench tasks alone on the host; a green `lms_bench` does not print the per-pass lateness
@@ -84,8 +85,6 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 measures the offset.
 - Orchestrator guard: the root `git mv docs/tasks/SQ-<n>.md docs/archive/tasks/…` pattern does
   not tie the source number to the target, and the `-C .wt/SQ-<n>-melosik` forms do not tie
   the worktree number to the task paths (low risk).
-- Playwright times out on a full-page capture of `docs/design/ui/current.html` (over 5 s):
-  SQ-43 needs per-screen captures or a longer timeout.
 - Group sync: after a silence or a skip already heard, elapsed moves past the mark only at the
   next write, so a STAT can lag by up to about 0.5 s when the queue just shrank (SQ-41);
   low priority, a task of its own or SQ-40.

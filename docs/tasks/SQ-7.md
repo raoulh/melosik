@@ -17,7 +17,7 @@ status: todo
 
 ## Context
 This task writes the first real screens: the Clock and Now Playing, conforming to the SPEC,
-and the volume banner. They are wired to the LMS client (SQ-6). The 60 screens of the mockup
+and the volume banner. They are wired to the LMS client (SQ-6). The 58 screens of the mockup
 are in `current.html`. The SQ-3 benchmark showed what software rendering allows on the board,
 and which font strategy holds up with a computed scale.
 

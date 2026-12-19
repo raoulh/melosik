@@ -4,7 +4,7 @@ State as of 2026-12-19.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 60 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 58 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
@@ -72,8 +72,8 @@ State as of 2026-12-19.
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated, and so are the concept page, the mockups and the drawing generator
   (`hw/enclosure-a/`, SQ-24). On screen, English is the default with a complete French
-  translation (D-29); the on-screen labels of the mockups and the concept images stay in
-  French until SQ-43.
+  translation (D-29); the mockups and the concept images are in English, French on the
+  screens that show the translation (SQ-43).
 
 ## Waiting on the human
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
@@ -119,7 +119,7 @@ State as of 2026-12-19.
 
 ## Next launchable tasks
 - Code: SQ-7, SQ-4 and SQ-45 (SQ-40 in progress).
-- Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-43 (not with SQ-16); SQ-10 and
+- Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points

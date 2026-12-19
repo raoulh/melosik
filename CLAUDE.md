@@ -22,7 +22,7 @@ Docs index: [docs/README.md](docs/README.md). Presentation page:
 | `docs/design/ui/` | validated UI mockups, handoff SPEC |
 | `docs/concept/` | concept page (published as an artifact), screenshots |
 | `hw/` | hardware project: drawing generator, CAD, acoustics |
-| `src/` | code: `app/` (portable Rust workspace: player, controller, UI, alarm) and `system/` (Buildroot, DT, RAUC, board config) |
+| `src/` | code: `app/` (portable Rust workspace: player, controller, UI, alarm), `bridge/` (RP2040 USB to I2S bridge firmware, Rust + embassy) and `system/` (Buildroot, DT, RAUC, board config) |
 | `bin/` | `build`, `test`, `verify` (contract: `bin/README.md`) |
 | `logo/` | project logo (source SVG, PNG, favicon) |
 | `scratch/`, `.wt/` | ignored by git: task files, logs, verify; task worktrees |
@@ -42,7 +42,7 @@ Docs index: [docs/README.md](docs/README.md). Presentation page:
 
 | Repository | Role | Language | Build / test | Branch | Remote |
 |---|---|---|---|---|---|
-| melosik | whole project | Rust (`src/app/`), Python (`hw/`), Buildroot | `bin/build`, `bin/test` | `main` | `origin`: github.com/raoulh/melosik |
+| melosik | whole project | Rust (`src/app/`, `src/bridge/`), Python (`hw/`), Buildroot | `bin/build`, `bin/test` | `main` | `origin`: github.com/raoulh/melosik |
 
 Authoritative contracts:
 - UI: [docs/design/ui/SPEC.md](docs/design/ui/SPEC.md) and `docs/design/ui/current.html`.

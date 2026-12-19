@@ -1530,7 +1530,6 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
         highest = highest.max(o.corrected_ns);
     }
     eprintln!("control run: largest corrected offset {worst} ns");
-    // Display only: the bound over this whole window is not yet read off a bench run.
     let window = |blocks: &[Block], clicks: &[usize]| {
         let lo = clicks.first().map_or(0, |f| f.saturating_sub(1000));
         let hi = clicks
@@ -1545,10 +1544,11 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
             .max()
             .unwrap_or(0)
     };
+    // Display only: between the clicks a block can be read a few ms late on a loaded host, and
+    // only the blocks under a click carry the offset.
+    let (wa, wb) = (window(sa.blocks, &clicks_a), window(sb.blocks, &clicks_b));
     eprintln!(
-        "control run: largest block lateness from the first to the last click: {} ns and {} ns",
-        window(sa.blocks, &clicks_a),
-        window(sb.blocks, &clicks_b)
+        "control run: largest block lateness from the first to the last click: {wa} ns and {wb} ns"
     );
     eprintln!(
         "control run: largest lateness over the click windows {late} ns, offsets from {lowest} to {highest} ns (spread {} ns)",

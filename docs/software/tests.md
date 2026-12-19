@@ -196,9 +196,11 @@ The control run (`two_grouped_references_read_in_sync_on_their_stamps`: two refe
 squeezelites in one LMS sync group on the click track) proves the zero of the method between
 two references, LMS's own sync error included. It proves neither the sign of the lead, since
 both leads are the same, nor Melosik's stamp path: the sign is held by the host tests of
-`stamped_offset`, Melosik's path by the bench measurement of SQ-40. Measured on 2026-12-19:
-leads 23.220 and 23.197 ms (one page: 23.220 ms), lateness 0.055 ms at most, corrected offset
--0.46 ms on four clicks, inside the budget. The threshold of 6 ms on the corrected offset
+`stamped_offset`, Melosik's path by the bench measurement of SQ-40. Measured on 2026-12-19
+over six runs: both leads one full page (23.220 ms) each time, lateness at most 0.059 ms on
+the clicks, corrected offset from -3.24 to +0.73 ms, inside the budget. Between the first and
+the last click the lateness stayed under 0.42 ms in five runs and reached 3.71 ms in one: the
+test bounds it only on the clicks, and prints it over that window. The threshold of 6 ms on the corrected offset
 between two members is kept: with the budget it stays under LMS's 10 ms correction floor. Not
 covered on the bench: the real ALSA latency and crystal drift, which are measured on the
 board.

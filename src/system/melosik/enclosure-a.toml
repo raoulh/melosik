@@ -8,7 +8,8 @@ version = 1
 name = "Melosik"
 
 [audio]
-output = "default"
+# No sound card on the board until the USB audio bridge exists; the player still runs.
+output = "null"
 mixer = "Digital"
 realtime_priority = 45          # squeezelite default
 

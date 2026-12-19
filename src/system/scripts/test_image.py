@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""image.py on a fixture rootfs built from the real overlay, env.txt, post-build.sh and board
+config: the good tree passes, each broken copy fails on its own message."""
+import contextlib
+import io
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SYSTEM = os.path.dirname(HERE)
+BOARD = os.path.join(SYSTEM, "board/pico-ultra-w")
+CONFIG = os.path.join(SYSTEM, "melosik/enclosure-a.toml")
+sys.path.insert(0, HERE)
+import image  # noqa: E402
+
+LIBS = ["libasound.so.2", "libinput.so.10", "libxkbcommon.so.0", "libudev.so.1", "libgcc_s.so.1",
+        "libm.so.6", "libc.so.6", "ld-linux-armhf.so.3"]
+
+
+def fake_elf(needed, machine=40):
+    strtab = b"\0" + b"".join(n.encode() + b"\0" for n in needed)
+    offsets, pos = [], 1
+    for n in needed:
+        offsets.append(pos)
+        pos += len(n) + 1
+    base, phoff, dynoff = 0x10000, 52, 52 + 2 * 32
+    dyn_entries = [(1, o) for o in offsets]
+    strtab_off = dynoff + (len(dyn_entries) + 2) * 8
+    dyn_entries += [(5, base + strtab_off), (0, 0)]
+    dyn = b"".join(struct.pack("<iI", t, v) for t, v in dyn_entries)
+    size = strtab_off + len(strtab)
+    ident = b"\x7fELF\x01\x01\x01" + b"\0" * 9
+    header = ident + struct.pack("<HHIIIIIHHHHHH", 3, machine, 1, 0, phoff, 0, 0x5000400, 52, 32,
+                                 2, 40, 0, 0)
+    load = struct.pack("<IIIIIIII", 1, 0, base, base, size, size, 5, 0x1000)
+    dynamic = struct.pack("<IIIIIIII", 2, dynoff, base + dynoff, base + dynoff, len(dyn),
+                          len(dyn), 6, 4)
+    return header + load + dynamic + dyn + strtab
+
+
+def make_tree(root):
+    tree = os.path.join(root, "tree")
+    shutil.copytree(os.path.join(BOARD, "rootfs-overlay"), tree, symlinks=True)
+    for d in ("lib", "usr/lib", "usr/bin", "var/lib", "root", "tmp", "run", "data"):
+        os.makedirs(os.path.join(tree, d), exist_ok=True)
+    # The Buildroot skeleton's own links to the tmpfs mounts.
+    os.symlink("../tmp", os.path.join(tree, "var/log"))
+    os.symlink("../tmp", os.path.join(tree, "var/tmp"))
+    os.symlink("../run", os.path.join(tree, "var/run"))
+    os.symlink("../tmp/resolv.conf", os.path.join(tree, "etc/resolv.conf"))
+    for lib in LIBS:
+        open(os.path.join(tree, "lib", lib), "w").close()
+    with open(os.path.join(tree, "usr/bin/melosik"), "wb") as f:
+        f.write(fake_elf(LIBS[:-1]))
+    os.chmod(os.path.join(tree, "usr/bin/melosik"), 0o755)
+    os.makedirs(os.path.join(tree, "etc/melosik"))
+    shutil.copy(CONFIG, os.path.join(tree, "etc/melosik/melosik.toml"))
+    kout, fw = os.path.join(root, "kout"), os.path.join(root, "fw")
+    os.makedirs(os.path.join(kout, "kmod/lib/modules/5.10.160/extra"))
+    os.makedirs(fw)
+    open(os.path.join(fw, "fmacfw_8800dc.bin"), "w").close()
+    env = dict(os.environ, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw)
+    subprocess.run(["sh", os.path.join(BOARD, "post-build.sh"), tree], env=env, check=True)
+    return tree
+
+
+def listing_of(tree):
+    lines = []
+    for dirpath, dirs, files in os.walk(tree):
+        for name in [""] + dirs + files:
+            path = os.path.join(dirpath, name) if name else dirpath
+            if not name and dirpath != tree:
+                continue
+            rel = os.path.relpath(path, tree)
+            rel = "" if rel == "." else "/" + rel
+            if os.path.islink(path):
+                mode = "lrwxrwxrwx"
+            elif os.path.isdir(path):
+                mode = "drwxr-xr-x"
+            else:
+                mode = "-rwxr-xr-x" if os.access(path, os.X_OK) else "-rw-r--r--"
+            lines.append(f"{mode} 0/0 0 2026-12-19 00:00 squashfs-root{rel}")
+    return "\n".join(lines) + "\n"
+
+
+def make_flash(root, parts):
+    flash = os.path.join(root, "flash")
+    os.makedirs(flash, exist_ok=True)
+    for img in list(image.FLASH.values()) + ["download.bin"]:
+        if img != "env.img":
+            with open(os.path.join(flash, img), "wb") as f:
+                f.write(b"\0" * 4096)
+    return flash
+
+
+def run_check(root, tree, env_img, listing_text, flash):
+    listing = os.path.join(root, "rootfs.list")
+    with open(listing, "w") as f:
+        f.write(listing_text)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = image.main(["check", "--tree", tree, "--env", env_img, "--listing", listing,
+                         "--flash", flash, "--config-ref", CONFIG])
+    return rc, out.getvalue()
+
+
+def write(path, text, mode="w"):
+    with open(path, mode) as f:
+        f.write(text)
+
+
+def main():
+    failures = 0
+    with tempfile.TemporaryDirectory() as root:
+        envdir = os.path.join(root, "flash")
+        image.main(["env", os.path.join(BOARD, "env.txt"), envdir])
+        env_img = os.path.join(envdir, "env.img")
+        with open(env_img, "rb") as f:
+            env = image.read_env_image(f.read())
+        parts = image.parse_parts(env["blkdevparts"])
+        flash = make_flash(root, parts)
+        with open(os.path.join(envdir, "partitions.txt")) as f:
+            table = f.read()
+        if "rootfs 132672 1048576 rootfs.img" not in table or "data " not in table:
+            print(f"FAILED: partitions.txt:\n{table}")
+            failures += 1
+
+        good = make_tree(os.path.join(root, "good"))
+        rc, out = run_check(root, good, env_img, listing_of(good), flash)
+        if rc != 0 or "image check: ok" not in out or "healthy_command runs rauc" not in out:
+            print(f"FAILED: good fixture\n{out}")
+            failures += 1
+
+        def broken(name, expect, mutate, listing_edit=None, env_override=None):
+            nonlocal failures
+            base = os.path.join(root, name)
+            tree = make_tree(base)
+            mutate(tree)
+            text = listing_of(tree)
+            if listing_edit:
+                text = listing_edit(text)
+            e = env_img
+            if env_override:
+                e = os.path.join(base, "env.img")
+                write(e, env_override, "wb")
+            rc, out = run_check(base, tree, e, text, flash)
+            if rc == 0 or expect not in out:
+                print(f"FAILED: {name}: expected '{expect}'\n{out}")
+                failures += 1
+
+        def sub(path, old, new):
+            def f(tree):
+                p = os.path.join(tree, path)
+                with open(p) as fh:
+                    s = fh.read()
+                assert old in s, (path, old)
+                write(p, s.replace(old, new))
+            return f
+
+        def env_with(**changes):
+            e = dict(env)
+            e.update(changes)
+            return image.env_image(e)
+
+        broken("root-rw", "fstab: / must be squashfs ro", sub("etc/fstab", "squashfs\tro", "squashfs\trw"))
+        broken("data-p7", "fstab: /data must be ext4 rw", sub("etc/fstab", "mmcblk0p8", "mmcblk0p7"))
+        broken("tmpfs-unbounded", "fstab: tmpfs /tmp has no size", sub("etc/fstab", "mode=1777,size=32m", "mode=1777"))
+        broken("init-writes-etc", "writes: /etc/init.d/S49ntp writes to /etc/ntp.drift",
+               sub("etc/init.d/S49ntp", "-n -p pool", "-n >/etc/ntp.drift -p pool"))
+        broken("supervise-var", "writes: /usr/libexec/melosik/supervise writes to /var/lib/melosik",
+               sub("usr/libexec/melosik/supervise", "RUN=/run/melosik", "RUN=/var/lib/melosik"))
+        broken("unresolved", "not resolved", sub("etc/init.d/S00data", ">/data/etc/timezone", ">$TZFILE"))
+        broken("localtime-in-rootfs", "writes: /etc/localtime resolves",
+               lambda t: (os.remove(os.path.join(t, "etc/localtime")),
+                          os.symlink("../usr/share/zoneinfo/UTC", os.path.join(t, "etc/localtime"))))
+        broken("no-alsa", "app: libasound.so.2 not in /lib",
+               lambda t: os.remove(os.path.join(t, "lib/libasound.so.2")))
+        broken("not-arm", "not an ARM binary",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), fake_elf(LIBS[:-1], 62), "wb"))
+        broken("no-asound-link", "does not link libasound.so.2",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), fake_elf(LIBS[1:-1]), "wb"))
+        broken("no-config", "config: /etc/melosik/melosik.toml missing",
+               lambda t: os.remove(os.path.join(t, "etc/melosik/melosik.toml")))
+        broken("config-differs", "differs from", sub("etc/melosik/melosik.toml", 'output = "null"', 'output = "hw:0"'))
+        broken("cache-in-rootfs", "paths.cache_dir = /var/cache/melosik",
+               sub("etc/melosik/melosik.toml", '"/data/melosik/cache"', '"/var/cache/melosik"'))
+        broken("world-writable", "listing: /etc/fstab is world-writable", lambda t: None,
+               lambda s: s.replace("-rw-r--r-- 0/0 0 2026-12-19 00:00 squashfs-root/etc/fstab",
+                                   "-rw-rw-rw- 0/0 0 2026-12-19 00:00 squashfs-root/etc/fstab"))
+        broken("not-root", "owned by 1000/1000", lambda t: None,
+               lambda s: s.replace("0/0 0 2026-12-19 00:00 squashfs-root/usr/bin/melosik",
+                                   "1000/1000 0 2026-12-19 00:00 squashfs-root/usr/bin/melosik"))
+        broken("init-not-exec", "listing: /etc/init.d/S99melosik is not executable",
+               lambda t: os.chmod(os.path.join(t, "etc/init.d/S99melosik"), 0o644))
+        broken("env-crc", "env image CRC mismatch", lambda t: None,
+               env_override=env_with()[:-1] + b"\1")
+        broken("env-root", "sys_bootargs must have root=/dev/mmcblk0p6", lambda t: None,
+               env_override=env_with(sys_bootargs="root=/dev/mmcblk0p7 rootfstype=squashfs ro"))
+        broken("env-order", "env: partitions", lambda t: None,
+               env_override=env_with(blkdevparts=env["blkdevparts"].replace(
+                   "32M(boot),32M(boot_b)", "32M(boot_b),32M(boot)")))
+        broken("env-data-bounded", "must take the rest of the disk", lambda t: None,
+               env_override=env_with(blkdevparts=env["blkdevparts"].replace("-(data)", "1G(data)")))
+        big = os.path.join(root, "big-flash")
+        shutil.copytree(flash, big)
+        with open(os.path.join(big, "boot.img"), "wb") as f:
+            f.truncate(33 * 1024 * 1024)
+        rc, out = run_check(root, good, env_img, listing_of(good), big)
+        if rc == 0 or "flash: boot.img is larger than partition boot" not in out:
+            print(f"FAILED: oversized boot.img\n{out}")
+            failures += 1
+    print(f"image check fixtures: {'FAILED' if failures else 'ok'}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

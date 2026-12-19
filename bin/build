@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7]…
-# Release build of src/app in the Rust container; without --target, all three targets.
+# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|image]…
+# Release build of src/app in the Rust container; without --target, the three Rust targets.
+# image (never by default): the board image, Buildroot and the Luckfox SDK in their container.
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/rust.sh
@@ -16,11 +17,12 @@ while [ $# -gt 0 ]; do
         --target=host) triples+=("$(uname -m)-unknown-linux-gnu") ;;
         --target=aarch64) triples+=(aarch64-unknown-linux-gnu) ;;
         --target=armv7) triples+=(armv7-unknown-linux-gnueabihf) ;;
-        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7]…)" ;;
+        --target=image) image=1 ;;
+        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|image]…)" ;;
     esac
     shift
 done
-[ ${#triples[@]} -gt 0 ] || triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
+[ ${#triples[@]} -gt 0 ] || [ -n "${image:-}" ] || triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
 # On an aarch64 host, host and aarch64 are the same triple.
 mapfile -t triples < <(printf '%s\n' "${triples[@]}" | awk '!seen[$0]++')
 
@@ -32,6 +34,7 @@ fi
 wtname=$(basename "$WT")
 build() {
     local t bins=()
+    [ ${#triples[@]} -gt 0 ] || return 0
     sq_rust "$WT" cargo build --release --locked "${triples[@]/#/--target=}" || return 2
     for t in "${triples[@]}"; do
         bins+=("/cache/target/$wtname/$t/release/melosik")
@@ -55,6 +58,21 @@ build() {
     fi
 }
 
+# The image profile strips and links with LTO: the release one stays fast for tests.
+image() {
+    local arm=armv7-unknown-linux-gnueabihf
+    sq_rust "$WT" cargo build --profile image --locked --target=$arm || return 2
+    sq_sdk "$WT" bash board/pico-ultra-w/build-image.sh \
+        "/cache/target/$wtname/$arm/image/melosik" | sed "s#/cache/#$SCRATCH/cache/#"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || return 2
+}
+
 log=$(sq_log "$WT" build)
 run_step build "$log" build || exit 2
+if [ -n "${image:-}" ]; then
+    # shellcheck source=lib/image.sh
+    . "$SQ_LIB/image.sh"
+    ilog=$(sq_log "$WT" image)
+    run_step image "$ilog" image || exit 2
+fi
 echo "compiled: $(grep -c -E '^ +Compiling ' "$log") crates (log: $log)"

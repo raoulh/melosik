@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$1" in
+	start) start-stop-daemon -S -q -b -m -p /run/melosik-supervise.pid -x /usr/libexec/melosik/supervise ;;
+	stop) start-stop-daemon -K -q -s TERM -p /run/melosik-supervise.pid ;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

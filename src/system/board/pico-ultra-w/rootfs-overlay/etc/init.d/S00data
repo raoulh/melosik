@@ -1,0 +1,31 @@
+#!/bin/sh
+# /data is the only writable eMMC partition: formatted on first boot, checked on every boot.
+DEV=/dev/mmcblk0p8
+
+has_ext() {
+	[ "$(dd if="$DEV" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "53ef" ]
+}
+
+start() {
+	[ -b "$DEV" ] || { echo "S00data: no $DEV"; return 1; }
+	if ! has_ext; then
+		echo "S00data: formatting $DEV"
+		mkfs.ext4 -q -L data "$DEV" || return 1
+	fi
+	# Exit 1 means errors were fixed; only 4 and above leave the filesystem unsafe.
+	e2fsck -p "$DEV"
+	[ $? -lt 4 ] || echo "S00data: e2fsck could not repair $DEV"
+	mount /data || return 1
+	mkdir -p /data/etc/dropbear /data/etc/ssh-root /data/melosik /data/var/lib/seedrng
+	chmod 700 /data/etc/ssh-root /data/var/lib/seedrng
+	[ -e /data/etc/localtime ] || ln -s /usr/share/zoneinfo/Etc/UTC /data/etc/localtime
+	[ -e /data/etc/timezone ] || echo "Etc/UTC" >/data/etc/timezone
+	[ -e /data/etc/wpa_supplicant.conf ] ||
+		install -m 600 /etc/wpa_supplicant.conf.default /data/etc/wpa_supplicant.conf
+}
+
+case "$1" in
+	start) start ;;
+	stop) sync; umount /data ;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

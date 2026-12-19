@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# usage: build-image.sh <armv7 melosik binary>
+# Runs in the SDK container: kernel, U-Boot and Wi-Fi modules with the SDK toolchain, then the
+# Buildroot rootfs, then the flash set in $MELOSIK_OUT/flash.
+set -euo pipefail
+bin=$1
+: "${MELOSIK_OUT:?}" "${MELOSIK_SDK:?}" "${MELOSIK_BUILDROOT:?}"
+jobs=${MELOSIK_JOBS:-16}
+here=$(cd "$(dirname "$0")" && pwd)
+ext=$(cd "$here/../.." && pwd)
+sdk=$MELOSIK_SDK/sysdrv
+cross=$MELOSIK_SDK/tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf/bin/arm-rockchip830-linux-uclibcgnueabihf-
+dts=rv1106g-melosik-pico-ultra-w
+[ -f "$bin" ] || { echo "no binary: $bin" >&2; exit 2; }
+mkdir -p "$MELOSIK_OUT"
+cd "$MELOSIK_OUT"
+export CCACHE_DIR=${BR_CACHE_DIR:-$MELOSIK_OUT/ccache}
+
+# The SDK trees are read-only in the image and both builds write next to their sources.
+rsync -a --delete "$sdk/source/kernel/" kernel-src/
+cp "$here/$dts.dts" kernel-src/arch/arm/boot/dts/
+cp "$here/melosik.config" kernel-src/arch/arm/configs/
+kmake() { make -C kernel-src O="$MELOSIK_OUT/kernel" ARCH=arm CROSS_COMPILE="$cross" "$@"; }
+kmake luckfox_rv1106_linux_defconfig rv1106-bt.config melosik.config
+kmake -j"$jobs" "$dts.img" BOOT_ITS="$MELOSIK_OUT/kernel-src/boot.its"
+kmake -j"$jobs" modules
+rm -rf kmod
+kmake INSTALL_MOD_PATH="$MELOSIK_OUT/kmod" INSTALL_MOD_STRIP=1 modules_install
+kver=$(cat kernel/include/config/kernel.release)
+
+rsync -a --delete "$sdk/source/uboot/" uboot-src/
+(
+    cd uboot-src/u-boot
+    make luckfox_rv1106_uboot_defconfig rk-emmc.config rv1106-luckfox-rgb-reset.config
+    ./make.sh --spl-new CROSS_COMPILE="$cross"
+)
+
+# The driver Makefile asks for -j$(nproc); GNU nproc honours OMP_NUM_THREADS.
+rsync -a --delete "$sdk/drv_ko/wifi/aic8800dc/" wifi-src/
+OMP_NUM_THREADS=$jobs make -C kernel M="$MELOSIK_OUT/wifi-src" ARCH=arm CROSS_COMPILE="$cross" \
+    CONFIG_AIC_FW_PATH=/lib/firmware/aic8800dc modules
+mkdir -p "kmod/lib/modules/$kver/extra"
+for m in aic8800_bsp aic8800_fdrv aic8800_btlpm; do
+    "${cross}strip" --strip-debug -o "kmod/lib/modules/$kver/extra/$m.ko" "wifi-src/$m/$m.ko"
+done
+/sbin/depmod -b "$MELOSIK_OUT/kmod" "$kver"
+
+br() { make -C "$MELOSIK_BUILDROOT" O="$MELOSIK_OUT/buildroot" BR2_EXTERNAL="$ext" "$@"; }
+br melosik_pico_ultra_w_defconfig
+# The app is a prebuilt binary: Buildroot cannot see it change.
+br melosik-dirclean
+br BR2_JLEVEL="$jobs" MELOSIK_BINARY="$bin" MELOSIK_KERNEL_OUT="$MELOSIK_OUT" \
+    MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw"
+
+rm -rf rootfs-tree && unsquashfs -q -d rootfs-tree buildroot/images/rootfs.squashfs >/dev/null
+unsquashfs -lln buildroot/images/rootfs.squashfs >rootfs.list
+# MELOSIK_OUT is the container path; bin/build maps /cache back to scratch/cache.
+echo "summary: image $MELOSIK_OUT/flash"
+for f in boot.img rootfs.img; do
+    echo "summary: $f $(du -k --apparent-size "flash/$f" | cut -f1) KiB"
+done

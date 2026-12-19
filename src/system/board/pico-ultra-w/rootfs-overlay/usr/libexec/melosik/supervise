@@ -1,0 +1,50 @@
+#!/bin/sh
+# Keeps the app running: restarts it after any exit, its watchdog's included. The app's own
+# watchdog is armed only once it is up, so a start that hangs is cut here after START_BUDGET.
+APP=/usr/bin/melosik
+CONFIG=/etc/melosik/melosik.toml
+START_BUDGET=30
+RUN=/run/melosik
+export NO_COLOR=1
+
+mkdir -p "$RUN"
+child=0
+reader=0
+trap 'kill $child $reader 2>/dev/null; exit 0' TERM INT
+
+# Marks the app ready on its first milestone and forwards every line to syslog.
+read_log() {
+	while IFS= read -r line; do
+		case $line in
+			*milestone*first_frame* | *milestone*player_ready*) : >"$RUN/ready" ;;
+		esac
+		printf '%s\n' "$line"
+	done | logger -t melosik
+}
+
+delay=1
+while :; do
+	rm -f "$RUN/ready" "$RUN/log"
+	mkfifo "$RUN/log"
+	read_log <"$RUN/log" &
+	reader=$!
+	"$APP" --config "$CONFIG" >"$RUN/log" 2>&1 &
+	child=$!
+	started=$(cut -d. -f1 /proc/uptime)
+	while kill -0 $child 2>/dev/null && [ ! -e "$RUN/ready" ]; do
+		if [ $(($(cut -d. -f1 /proc/uptime) - started)) -ge $START_BUDGET ]; then
+			logger -t melosik-supervise "not ready after ${START_BUDGET}s, killing"
+			kill -9 $child
+			break
+		fi
+		sleep 1
+	done
+	wait $child
+	rc=$?
+	wait $reader
+	logger -t melosik-supervise "exited with $rc, restart in ${delay}s"
+	# A crash loop backs off to 30 s; a run longer than a minute resets the delay.
+	if [ $(($(cut -d. -f1 /proc/uptime) - started)) -gt 60 ]; then delay=1; fi
+	sleep $delay
+	[ $delay -lt 30 ] && delay=$((delay * 2))
+done

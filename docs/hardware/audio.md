@@ -117,7 +117,8 @@ evaluated after listening to the full-range alone.
 
 The board sends audio over USB to an RP2040 that drives the amp in I2S (D-30); firmware and
 bench protocol: [src/bridge/README.md](../../src/bridge/README.md). The same pins work on a
-Raspberry Pi Pico (bench) and on the Waveshare RP2040-Zero (enclosure): the Zero brings out
+Raspberry Pi Pico (bench) and on the AYWHP RP2040-Zero (enclosure, a clone of the Waveshare board whose schematic is cited
+below): the Zero brings out
 GPIO0-15 and GPIO26-29 on its edge, and its WS2812 LED is on GPIO16.
 
 | Signal | RP2040 | Pico pin | RP2040-Zero pin | AMP Pro header pin |
@@ -173,8 +174,13 @@ Wiring rules and open points:
   p.25: SDA and SCL rise time max 1 us).
 - /ENABLE, /MUTE and /ERROR are optional: the firmware mutes through the amp's I2C register
   when they are not wired. On an amp that brings them out, /ERROR needs its pull-up to 3.3 V.
-- The WS2812 of the RP2040-Zero runs at 3.3 V, below its rated supply; its colour order is
-  GRB (Worldsemi WS2812B datasheet p.5), with a `led-rgb` build for clones wired RGB.
+- The WS2812 of the RP2040-Zero runs at 3.3 V, below its rated supply; the standard WS2812B
+  order is GRB (Worldsemi datasheet p.5). The AYWHP RP2040-Zero shows the right colours with
+  the GRB image (measured on the board, 2026-12-19: "no amp found" blinks red with GRB, green
+  with the `led-rgb` image). The colour order of the Waveshare original is not verified: the
+  human reports it as RGB, while third-party examples found online use GRB; Waveshare's wiki
+  was unreachable on 2026-12-19. The `led-rgb` build is for a board wired that way. The
+  Pico has no WS2812 (LED on GP25), so both images behave the same there.
 
 ## Sources
 

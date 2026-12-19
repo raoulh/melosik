@@ -10,8 +10,9 @@ snd-usb-audio, no driver is needed.
 - `firmware/` (`melosik-bridge`): embassy firmware for `thumbv6m-none-eabi`. The I2S runs on
   PIO0, fed from core 1; USB, I2C and the LED run on core 0.
 
-Build: `bin/build <worktree> --target bridge` writes `melosik-bridge-grb.uf2` (Pico,
-Waveshare RP2040-Zero) and `melosik-bridge-rgb.uf2` (RP2040-Zero clones whose LED is RGB).
+Build: `bin/build <worktree> --target bridge` writes `melosik-bridge-grb.uf2` (standard WS2812B
+order: the AYWHP RP2040-Zero, measured 2026-12-19; the Pico has no WS2812, so both images
+behave the same there) and `melosik-bridge-rgb.uf2` (for a board whose LED is wired RGB).
 
 ## Device
 
@@ -205,7 +206,8 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
 19. Long run: 2 h of `long-48k.wav` in a loop. No underrun or overrun flash, no panic blink,
     `Momentary freq` within 200 ppm all along.
 20. RP2040-Zero: repeat steps 1, 2, 4, 8 and 14 with the RP2040-Zero wired the same way; the
-    LED colours follow the table. If blue shows red, flash `melosik-bridge-rgb.uf2` instead.
+    LED colours follow the table. If blue shows red, flash the other image
+    (`melosik-bridge-rgb.uf2`).
     If the board does not show up after the UF2 copy (no card in `aplay -l`, LED off), note
     the marking of its flash chip: the image starts with the W25Q080 boot stage, and the
     flash chip of this clone is not documented.

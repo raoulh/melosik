@@ -67,7 +67,7 @@ The audio leaves the Luckfox over USB to an RP2040 that drives the amp (D-30, se
 | Item | Price | Note |
 |---|---|---|
 | Raspberry Pi Pico | from $4 (raspberrypi.com, read 2026-12-19) | already in hand; bench only |
-| AYWHP RP2040-Zero | €9.90 for a pack of 3, i.e. €3.30 a board (price paid, Amazon.fr ASIN B0H3ZXGPP2, reported 2026-12-19) | already in hand; in the enclosure. 2 MB flash, no headers. Clone of the Waveshare RP2040-Zero ($3.99 to $4.99 on waveshare.com, read 2026-12-19), red and green of its LED swapped |
+| AYWHP RP2040-Zero | €9.90 for a pack of 3, i.e. €3.30 a board (price paid, Amazon.fr ASIN B0H3ZXGPP2, reported 2026-12-19) | already in hand; in the enclosure. 2 MB flash, no headers. Clone of the Waveshare RP2040-Zero ($3.99 to $4.99 on waveshare.com, read 2026-12-19), the human reports its LED red and green swapped compared with the Waveshare (not verified); measured 2026-12-19: it takes the standard GRB image |
 
 The WS2812 LED of the RP2040-Zero is powered at 3.3 V, below the 4.5 to 5.5 V of its
 datasheet: it is only a status light, and whether it lights correctly is **to be checked** on

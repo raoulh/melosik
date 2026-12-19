@@ -47,8 +47,8 @@ over USB: an RP2040 board on its USB-A port shows up as a standard USB audio car
 the amp in I2S, and sets it up over I2C. The board image needs only `snd-usb-audio`, and
 neither I2S in the device tree nor an amp driver. The app sees an ALSA card like any other
 (D-15). The human has the RP2040 boards in hand: a Raspberry Pi Pico for the bench, and for
-the enclosure an AYWHP RP2040-Zero, a clone of the Waveshare RP2040-Zero whose RGB LED has red
-and green swapped. The firmware is in Rust if embassy can carry a USB audio device with
+the enclosure an AYWHP RP2040-Zero, a clone of the Waveshare RP2040-Zero; its LED takes the
+standard GRB order (measured 2026-12-19). The firmware is in Rust if embassy can carry a USB audio device with
 feedback, in C with TinyUSB otherwise; SQ-42 settles it in its first step. The bridge firmware
 is SQ-42, the board side SQ-5.
 

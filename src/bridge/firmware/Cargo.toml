@@ -12,7 +12,7 @@ test = false
 bench = false
 
 [features]
-# WS2812 colour order: GRB on the Waveshare RP2040-Zero, RGB on the AYWHP clone.
+# WS2812 colour order RGB; the default is GRB, which the AYWHP RP2040-Zero needs.
 led-rgb = []
 
 [dependencies]

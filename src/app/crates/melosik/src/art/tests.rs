@@ -105,6 +105,43 @@ fn a_png_whose_colour_profile_is_over_the_decoder_budget_decodes_without_it() {
     assert_eq!((img.width, img.height), (8, 8));
 }
 
+/// `png_rgba` with a chunk placed before its first IDAT.
+fn with_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let crc = kind.iter().chain(data).fold(!0_u32, |mut crc, byte| {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+        }
+        crc
+    });
+    let mut png = png_rgba(8, 8);
+    let mut chunk = (data.len() as u32).to_be_bytes().to_vec();
+    chunk.extend(kind);
+    chunk.extend(data);
+    chunk.extend((!crc).to_be_bytes());
+    png.splice(8 + 25..8 + 25, chunk);
+    png
+}
+
+#[test]
+fn a_png_whose_text_or_exif_is_over_the_decoder_budget_is_refused() {
+    let text = |len: usize| {
+        let mut data = b"Comment\0".to_vec();
+        data.resize(len, b'a');
+        data
+    };
+    for kind in [b"tEXt", b"eXIf"] {
+        assert!(decode(&with_chunk(kind, &text(1000))).is_ok());
+        assert!(
+            matches!(
+                decode(&with_chunk(kind, &text((HEADER_ALLOC + 1) as usize))),
+                Err(ArtError::Unreadable(_))
+            ),
+            "{kind:?}"
+        );
+    }
+}
+
 #[test]
 fn a_cover_is_prepared_at_the_sides_asked() {
     let pixels = prepare(&jpeg(600, 500), SIDES).unwrap();
@@ -148,6 +185,11 @@ fn other_bytes_after_the_jpeg_end_count_as_cut() {
 
 /// A JPEG reduced to its markers: a comment, the frame header, a scan header and the end.
 fn header(marker: u8, side: u16, sampling: &[(u8, u8)]) -> Vec<u8> {
+    scanned(marker, side, sampling, sampling.len() as u8)
+}
+
+/// A frame header and a first scan header that carries the first `scanned` components.
+fn scanned(marker: u8, side: u16, sampling: &[(u8, u8)], scanned: u8) -> Vec<u8> {
     let mut bytes = vec![0xff, 0xd8, 0xff, 0xfe, 0, 4, b'h', b'i'];
     let length = 8 + 3 * sampling.len() as u16;
     bytes.extend([0xff, marker]);
@@ -159,7 +201,11 @@ fn header(marker: u8, side: u16, sampling: &[(u8, u8)]) -> Vec<u8> {
     for (id, (h, v)) in (1..).zip(sampling) {
         bytes.extend([id, h << 4 | v, 0]);
     }
-    bytes.extend([0xff, 0xda, 0, 2, 0xff, 0xd9]);
+    bytes.extend([0xff, 0xda, 0, 6 + 2 * scanned, scanned]);
+    for id in 1..=scanned {
+        bytes.extend([id, 0]);
+    }
+    bytes.extend([0, 63, 0, 0xff, 0xd9]);
     bytes
 }
 
@@ -243,21 +289,22 @@ fn a_segment_before_the_frame_cannot_hide_it_from_the_cost_check() {
 fn the_cost_counts_the_padded_blocks_of_each_component() {
     let frame = |side, sampling: &[(u8, u8)]| Frame {
         progressive: true,
+        partial_first_scan: false,
         width: side,
         height: side,
         sampling: sampling.to_vec(),
     };
     // 4 MCUs of 4 + 1 + 1 blocks, 128 bytes a block, and 3 output bytes per pixel.
     assert_eq!(
-        progressive_cost(&frame(32, &HALF)),
+        coefficient_cost(&frame(32, &HALF)),
         4 * 6 * 128 + 32 * 32 * 3
     );
     // 9 pixels pad to 2 blocks on a side; a zero factor counts as one.
     assert_eq!(
-        progressive_cost(&frame(9, &[(1, 1), (0, 0)])),
+        coefficient_cost(&frame(9, &[(1, 1), (0, 0)])),
         2 * 4 * 128 + 9 * 9 * 3
     );
-    assert_eq!(progressive_cost(&frame(8, &[])), 8 * 8 * 3);
+    assert_eq!(coefficient_cost(&frame(8, &[])), 8 * 8 * 3);
 }
 
 #[test]
@@ -265,6 +312,7 @@ fn the_frame_header_is_found_past_stray_bytes_and_fill_bytes() {
     let found = |bytes: &[u8]| jpeg_frame(bytes).unwrap();
     let frame = Frame {
         progressive: true,
+        partial_first_scan: false,
         width: 64,
         height: 64,
         sampling: HALF.to_vec(),
@@ -335,6 +383,110 @@ fn a_progressive_cover_too_costly_to_decode_is_refused_from_its_header() {
             components: 3
         })
     ));
+}
+
+#[test]
+fn a_baseline_jpeg_whose_first_scan_lacks_a_component_is_costed_as_progressive() {
+    let partial = |side, sampling: &[(u8, u8)]| check_jpeg(&scanned(BASELINE, side, sampling, 1));
+    assert!(matches!(
+        partial(2048, &CMYK),
+        Err(ArtError::TooCostly { width: 2048, .. })
+    ));
+    assert!(matches!(
+        partial(1904, &FULL),
+        Err(ArtError::TooCostly { width: 1904, .. })
+    ));
+    assert!(partial(1896, &FULL).is_ok());
+    assert!(partial(2048, &HALF).is_ok());
+    assert!(check_jpeg(&header(BASELINE, 2048, &CMYK)).is_ok());
+    assert!(
+        jpeg_frame(&scanned(BASELINE, 64, &HALF, 2))
+            .unwrap()
+            .partial_first_scan
+    );
+    assert!(
+        !jpeg_frame(&header(BASELINE, 64, &HALF))
+            .unwrap()
+            .partial_first_scan
+    );
+}
+
+#[test]
+fn a_second_frame_header_is_refused() {
+    let bytes = behind(&SMALL_FRAME, PROGRESSIVE, 2048, &CMYK);
+    assert!(matches!(jpeg_frame(&bytes), Err(ArtError::NoFrame)));
+    assert_eq!(decoder_frame(&bytes), None);
+}
+
+#[test]
+fn an_app0_segment_of_length_6_is_refused() {
+    // Read by the decoder, which runs a byte past its end: into the comment, where it finds a
+    // costly frame, then an APP15 that skips the small frame this walk would find.
+    let costly = header(PROGRESSIVE, 2048, &CMYK)[8..30].to_vec();
+    let mut comment = vec![0xff, 0xfe, 0, 30];
+    comment.extend(&costly);
+    comment.extend([0xff, 0xef, 0, 17, 0, 0]);
+    let mut bytes = vec![0xff, 0xd8, 0xff, 0xe0, 0, 6, b'J', b'F', b'I', b'F'];
+    bytes.extend(comment);
+    bytes.extend(SMALL_FRAME);
+    bytes.extend([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0xff, 0xd9]);
+    assert_eq!(decoder_frame(&bytes), Some((2048, 2048, 4, true, (1, 1))));
+    assert!(matches!(check_jpeg(&bytes), Err(ArtError::NoFrame)));
+    // Without the offset, both walks skip the comment.
+    bytes[5] = 5;
+    bytes.remove(9);
+    assert!(check_jpeg(&bytes).is_ok());
+    assert_eq!(jpeg_frame(&bytes).unwrap().width, 16);
+}
+
+#[test]
+fn headers_the_decoder_reads_otherwise_are_refused() {
+    // One component announced, three described: the decoder wants the exact length.
+    let mut longer = header(BASELINE, 16, &FULL);
+    longer[17] = 1;
+    longer.truncate(longer.len() - 16);
+    longer.extend([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0xff, 0xd9]);
+    assert!(jpeg_frame(&longer).is_ok());
+    assert!(matches!(check_jpeg(&longer), Err(ArtError::Mismatch)));
+    // A scan of no component.
+    let empty_scan = scanned(BASELINE, 16, &FULL, 0);
+    assert!(matches!(check_jpeg(&empty_scan), Err(ArtError::Mismatch)));
+}
+
+#[test]
+fn the_decoder_reads_the_frame_this_walk_finds() {
+    let mut files: Vec<Vec<u8>> = vec![
+        include_bytes!("../../tests/fixtures/progressive-420-2048.jpg").to_vec(),
+        include_bytes!("../../tests/fixtures/progressive-444-1896.jpg").to_vec(),
+        include_bytes!("../../tests/fixtures/progressive-444-2048.jpg").to_vec(),
+        include_bytes!("../../tests/fixtures/progressive-cmyk-1712.jpg").to_vec(),
+        jpeg(16, 16),
+        jpeg(33, 17),
+        header(PROGRESSIVE, 64, &HALF),
+        header(BASELINE, 2048, &CMYK),
+        header(0xc1, 100, &FULL),
+        header(PROGRESSIVE, 64, &[(2, 2)]),
+        header(BASELINE, 64, &[(2, 1), (1, 1), (1, 1)]),
+        header(BASELINE, 64, &[(1, 2), (1, 1), (1, 1)]),
+        header(BASELINE, 64, &[(4, 2), (1, 1), (2, 1)]),
+        scanned(BASELINE, 2048, &CMYK, 1),
+        behind(&[0x00, 0x12, 0xff, 0xff], PROGRESSIVE, 64, &HALF),
+    ];
+    for marker in [0xd0, 0xd7, 0x01] {
+        let mut segment = vec![0xff, marker, 0, 15];
+        segment.extend(SMALL_FRAME);
+        files.push(behind(&segment, PROGRESSIVE, 2048, &CMYK));
+    }
+    let mut stuffed = vec![0xff, 0x00];
+    stuffed.extend(&SMALL_FRAME[1..]);
+    files.push(behind(&stuffed, PROGRESSIVE, 64, &HALF));
+    let mut tail = vec![0xff, 0xfe, 0, 3, 0xff];
+    tail.extend(&SMALL_FRAME[1..]);
+    files.push(behind(&tail, PROGRESSIVE, 64, &HALF));
+    for (i, bytes) in files.iter().enumerate() {
+        let frame = jpeg_frame(bytes).unwrap();
+        assert_eq!(decoder_frame(bytes), Some(frame.summary()), "{i}");
+    }
 }
 
 fn pixels(side: u32) -> CoverPixels {
@@ -435,9 +587,11 @@ fn a_cover_replaced_while_prepared_is_dropped_and_the_waiting_one_skipped() {
     f.art.request(images("ccc"));
     f.open(1);
     assert_eq!(f.started.recv().unwrap().0, "ccc");
+    f.open(1);
+    assert_eq!(f.delivered.recv().unwrap().1, Some(3));
     let (started, delivered) = f.finish();
     assert!(started.is_empty());
-    assert_eq!(delivered, [Some(3)]);
+    assert!(delivered.is_empty());
 }
 
 #[test]
@@ -543,4 +697,20 @@ fn a_handle_works_from_another_thread_and_does_nothing_once_the_worker_is_gone()
         ..SIDES
     });
     assert!(art.shared.lock().current.is_none());
+}
+
+#[test]
+fn a_cover_in_progress_when_the_worker_stops_is_not_delivered() {
+    let f = fixture();
+    f.art.resize(SIDES);
+    f.art.request(images("ab"));
+    assert_eq!(f.started.recv().unwrap().0, "ab");
+    let art = f.art.clone();
+    let stopping = std::thread::spawn(move || drop(f.thread));
+    while !art.shared.lock().closed {
+        std::thread::yield_now();
+    }
+    f.gate.send(()).unwrap();
+    stopping.join().unwrap();
+    assert!(f.delivered.try_recv().is_err());
 }

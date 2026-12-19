@@ -11,6 +11,9 @@ use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Li
 use melosik_core::{CoverImages, CoverRef};
 use melosik_ui::art::{MAX_SOURCE_SIDE, RgbImage, derive_owned};
 use melosik_ui::{CoverPixels, CoverSides};
+use zune_jpeg::SampleRatios;
+use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::options::DecoderOptions;
 
 /// The decoder's own allocations for one cover: a 2048² RGBA image. A 16-bit PNG that large is
 /// refused rather than decoded at twice the size.
@@ -27,9 +30,9 @@ const HEADER_ALLOC: u64 = 2 * MIB;
 /// The peak heap of one cover, documented in ui.md and held by `tests/art_memory.rs`.
 const PEAK_BOUND: u64 = 32 * MIB;
 
-/// What a progressive JPEG decode may cost by `progressive_cost`; the rest of the bound covers
-/// the decoder's small buffers, measured at about 0.1 MiB.
-const PROGRESSIVE_BUDGET: u64 = PEAK_BOUND - MIB;
+/// What a JPEG decode that keeps whole-image coefficients may cost by `coefficient_cost`; the
+/// rest of the bound covers the decoder's small buffers, measured at about 0.1 MiB.
+const COEFFICIENT_BUDGET: u64 = PEAK_BOUND - MIB;
 
 /// Below the io and audio threads: a cover may wait, a sound gap or a stalled socket may not.
 const NICE: i32 = 10;
@@ -38,7 +41,7 @@ const NICE: i32 = 10;
 pub enum ArtError {
     #[error("{width}×{height} is over {MAX_SOURCE_SIDE} px on a side")]
     TooLarge { width: u32, height: u32 },
-    #[error("progressive {width}×{height}, {components} components: over the memory bound")]
+    #[error("{width}×{height}, {components} components: coefficients over the memory bound")]
     TooCostly {
         width: u32,
         height: u32,
@@ -52,6 +55,8 @@ pub enum ArtError {
     NoFrame,
     #[error("JPEG coding process 0xFF{0:02X} not supported")]
     Unsupported(u8),
+    #[error("JPEG headers read differently by the decoder")]
+    Mismatch,
     #[error("empty image")]
     Empty,
 }
@@ -104,10 +109,14 @@ fn check_jpeg(bytes: &[u8]) -> Result<(), ArtError> {
         return Err(ArtError::Truncated);
     }
     let frame = jpeg_frame(bytes)?;
+    if decoder_frame(bytes) != Some(frame.summary()) {
+        return Err(ArtError::Mismatch);
+    }
     // The decoder holds a copy of the input, and copies of its EXIF, XMP and ICC segments that
     // no allocation limit sees: up to the input size again.
     let input = 2 * bytes.len() as u64;
-    if frame.progressive && progressive_cost(&frame) + input > PROGRESSIVE_BUDGET {
+    let whole_image = frame.progressive || frame.partial_first_scan;
+    if whole_image && coefficient_cost(&frame) + input > COEFFICIENT_BUDGET {
         return Err(ArtError::TooCostly {
             width: frame.width,
             height: frame.height,
@@ -117,17 +126,69 @@ fn check_jpeg(bytes: &[u8]) -> Result<(), ArtError> {
     Ok(())
 }
 
-/// The start-of-frame header of a JPEG.
+/// The start-of-frame header of a JPEG, and what its first scan holds.
 #[derive(Debug, PartialEq)]
 struct Frame {
     progressive: bool,
+    /// The first scan lacks some components: a baseline decoder then keeps the coefficients
+    /// of the whole image, as for a progressive one, until the other scans come.
+    partial_first_scan: bool,
     width: u32,
     height: u32,
     /// Horizontal and vertical sampling factors, one pair per component.
     sampling: Vec<(u8, u8)>,
 }
 
-/// The frame header before the scan data, found by the same walk as the JPEG decoder: a
+/// Width, height, components, progressive and the largest sampling factors.
+type Summary = (u32, u32, usize, bool, (usize, usize));
+
+impl Frame {
+    fn summary(&self) -> Summary {
+        let largest = |factor: fn(&(u8, u8)) -> u8| {
+            self.sampling
+                .iter()
+                .map(|s| usize::from(factor(s).max(1)))
+                .max()
+                .unwrap_or(1)
+        };
+        (
+            self.width,
+            self.height,
+            self.sampling.len(),
+            self.progressive,
+            (largest(|s| s.0), largest(|s| s.1)),
+        )
+    }
+}
+
+/// The frame as the JPEG decoder reads it, with image's options. Its header walk and
+/// `jpeg_frame` must agree: a segment the two skip differently would show the cost check a
+/// dummy frame. It does not give the sampling factors of each component, only the largest.
+fn decoder_frame(bytes: &[u8]) -> Option<Summary> {
+    let options = DecoderOptions::default()
+        .set_strict_mode(false)
+        .set_max_width(usize::MAX)
+        .set_max_height(usize::MAX);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    decoder.decode_headers().ok()?;
+    let info = decoder.info()?;
+    let largest = match info.sample_ratio {
+        SampleRatios::None => (1, 1),
+        SampleRatios::H => (2, 1),
+        SampleRatios::V => (1, 2),
+        SampleRatios::HV => (2, 2),
+        SampleRatios::Generic(h, v) => (h, v),
+    };
+    Some((
+        u32::from(info.width),
+        u32::from(info.height),
+        usize::from(info.components),
+        info.sof.is_progressive(),
+        largest,
+    ))
+}
+
+/// The frame header and the first scan header, found by the same walk as the JPEG decoder: a
 /// marker is any byte but 0x00 and 0xFF that follows 0xFF, and every segment it does not
 /// stop on is skipped by its length, restart markers included. Two walks that disagree would
 /// let a dummy segment hide the real frame from the cost check.
@@ -135,6 +196,7 @@ fn jpeg_frame(bytes: &[u8]) -> Result<Frame, ArtError> {
     let byte = |at: usize| bytes.get(at).copied().ok_or(ArtError::NoFrame);
     let mut at = 2;
     let mut last = 0;
+    let mut frame: Option<Frame> = None;
     loop {
         let marker = byte(at)?;
         at += 1;
@@ -143,46 +205,61 @@ fn jpeg_frame(bytes: &[u8]) -> Result<Frame, ArtError> {
             continue;
         }
         match marker {
+            // The decoder refuses a second frame.
+            0xc0..=0xc2 if frame.is_some() => return Err(ArtError::NoFrame),
             0xc0..=0xc2 => {}
             // The other start-of-frame markers: coding processes the decoder does not have.
             0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => {
                 return Err(ArtError::Unsupported(marker));
             }
+            0xda if frame.is_some() => {}
             // Scan, end, DAC and DNL: the decoder stops or fails on them before any frame.
             0xcc | 0xd9 | 0xda | 0xdc => return Err(ArtError::NoFrame),
             _ => {}
         }
         let length = usize::from(u16::from_be_bytes([byte(at)?, byte(at + 1)?]));
-        if length < 2 {
+        // The decoder reads 5 bytes of any APP0 segment longer than 5: one of length 6 would
+        // leave its walk a byte past this one.
+        if length < 2 || (marker == 0xe0 && length == 6) {
             return Err(ArtError::NoFrame);
         }
         let segment = bytes.get(at + 2..at + length).ok_or(ArtError::NoFrame)?;
         at += length;
-        if matches!(marker, 0xc0..=0xc2) {
-            let [_, h1, h0, w1, w0, n, components @ ..] = segment else {
-                return Err(ArtError::NoFrame);
-            };
-            let sampling = components
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .take(usize::from(*n))
-                .map(|[_, factors, _]| (factors >> 4, factors & 0x0f))
-                .collect();
-            return Ok(Frame {
-                progressive: marker == 0xc2,
-                width: u32::from(u16::from_be_bytes([*w1, *w0])),
-                height: u32::from(u16::from_be_bytes([*h1, *h0])),
-                sampling,
-            });
+        match (marker, frame.take()) {
+            (0xc0..=0xc2, _) => {
+                let [_, h1, h0, w1, w0, n, components @ ..] = segment else {
+                    return Err(ArtError::NoFrame);
+                };
+                let sampling = components
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .take(usize::from(*n))
+                    .map(|[_, factors, _]| (factors >> 4, factors & 0x0f))
+                    .collect();
+                frame = Some(Frame {
+                    progressive: marker == 0xc2,
+                    partial_first_scan: false,
+                    width: u32::from(u16::from_be_bytes([*w1, *w0])),
+                    height: u32::from(u16::from_be_bytes([*h1, *h0])),
+                    sampling,
+                });
+            }
+            (0xda, Some(mut found)) => {
+                let scanned = *segment.first().ok_or(ArtError::NoFrame)?;
+                found.partial_first_scan = usize::from(scanned) != found.sampling.len();
+                return Ok(found);
+            }
+            (_, found) => frame = found,
         }
     }
 }
 
-/// Bytes a progressive decode holds at its peak: the decoder keeps the 16-bit coefficients of
-/// every component for the whole image until the last scan, then writes the RGB output while
-/// they are still alive. Same MCU padding as the decoder; a single component is not subsampled.
-fn progressive_cost(frame: &Frame) -> u64 {
+/// Bytes a progressive or partial-first-scan decode holds at its peak: the decoder keeps the
+/// 16-bit coefficients of every component for the whole image until the last scan, then writes
+/// the RGB output while they are still alive. Same MCU padding as the decoder; a single
+/// component is not subsampled.
+fn coefficient_cost(frame: &Frame) -> u64 {
     let factor = |f: u8| u64::from(f.max(1));
     let single = frame.sampling.len() == 1;
     let sampling = |&(h, v): &(u8, u8)| {
@@ -339,6 +416,8 @@ impl Drop for ArtThread {
     fn drop(&mut self) {
         let mut slot = self.shared.lock();
         slot.closed = true;
+        // Nothing is shown any more: a cover finishing now would stay parked in the UI.
+        slot.generation += 1;
         // Handles may outlive the worker: they must not keep the encoded bytes.
         slot.current = None;
         drop(slot);

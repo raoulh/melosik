@@ -84,7 +84,8 @@ fn peak_of(bytes: &[u8], viewport: u32) -> (usize, bool) {
 // writes the RGB output: Σ(MCUs × 64 × Hi × Vi × 2) + 3·w·h, plus the copied input. Measured
 // at 2048²: 36.2 MiB in 4:4:4, 44.2 MiB in CMYK, 24.3 MiB in 4:2:0, so `decode` refuses one
 // whose sum is over 31 MiB. The largest squares kept, 1896² in 4:4:4 and 1712² in CMYK,
-// peak at 31.0 and 30.9 MiB.
+// peak at 31.0 and 30.9 MiB. A baseline JPEG whose first scan lacks a component keeps them
+// the same way.
 const PROGRESSIVE: [(&str, &[u8]); 3] = [
     (
         "4:4:4 1896",
@@ -99,6 +100,34 @@ const PROGRESSIVE: [(&str, &[u8]); 3] = [
         include_bytes!("fixtures/progressive-420-2048.jpg"),
     ),
 ];
+
+/// A baseline JPEG of flat grey whose scans carry one component each, as `cjpeg -scans` writes
+/// them. Its one-code Huffman tables make every block two zero bits.
+fn one_component_per_scan(side: u16, components: u8) -> Vec<u8> {
+    let mut bytes = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
+    bytes.extend([1; 64]);
+    // A DC table, then an AC table, each with a single 1-bit code for symbol 0.
+    for class in [0x00, 0x10] {
+        bytes.extend([0xff, 0xc4, 0, 20, class, 1]);
+        bytes.extend([0; 16]);
+    }
+    bytes.extend([0xff, 0xc0]);
+    bytes.extend((8 + 3 * u16::from(components)).to_be_bytes());
+    bytes.push(8);
+    bytes.extend(side.to_be_bytes());
+    bytes.extend(side.to_be_bytes());
+    bytes.push(components);
+    for id in 1..=components {
+        bytes.extend([id, 0x11, 0]);
+    }
+    let blocks = usize::from(side.div_ceil(8)).pow(2);
+    for id in 1..=components {
+        bytes.extend([0xff, 0xda, 0, 8, 1, id, 0, 0, 63, 0]);
+        bytes.resize(bytes.len() + (2 * blocks).div_ceil(8), 0);
+    }
+    bytes.extend([0xff, 0xd9]);
+    bytes
+}
 
 #[test]
 fn a_cover_at_the_size_limit_stays_within_its_memory_bound() {
@@ -129,12 +158,19 @@ fn a_cover_at_the_size_limit_stays_within_its_memory_bound() {
         ("PNG 1080", peak_of(&png, 1080)),
         ("PNG, 1 MiB ICC", peak_of(&with_icc(MIB, SIDE), 1080)),
         ("1×1, 64 MiB ICC", peak_of(&with_icc(64 * MIB, 1), 720)),
+        // Keep this profile large: if image ever hands png the whole pixel budget, the
+        // profile is kept beside the pixels and this peak goes about 0.8 MiB over the bound.
         ("PNG, 15 MiB ICC", peak_of(&with_icc(15 * MIB, SIDE), 1080)),
     ];
     for (name, bytes) in PROGRESSIVE {
         peaks.push((name, peak_of(bytes, 1080)));
     }
+    peaks.push((
+        "baseline, a scan per component, 1896",
+        peak_of(&one_component_per_scan(1896, 3), 1080),
+    ));
     let refused = peak_of(include_bytes!("fixtures/progressive-444-2048.jpg"), 1080);
+    let refused_scans = peak_of(&one_component_per_scan(2048, 3), 1080);
     let mib: Vec<_> = peaks
         .iter()
         .map(|(name, (peak, _))| format!("{name}: {:.1}", *peak as f64 / MIB as f64))
@@ -149,4 +185,8 @@ fn a_cover_at_the_size_limit_stays_within_its_memory_bound() {
         .collect();
     assert!(shown.iter().all(|(_, shown)| *shown), "{shown:?}");
     assert!(!refused.1 && refused.0 < MIB, "{refused:?}");
+    assert!(
+        !refused_scans.1 && refused_scans.0 < MIB,
+        "{refused_scans:?}"
+    );
 }

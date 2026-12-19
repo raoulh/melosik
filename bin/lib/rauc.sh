@@ -4,7 +4,7 @@
 
 # Development signing key, shared by the worktrees and never versioned. The production key
 # stays with the human: docs/software/system.md, "Signing".
-SQ_RAUC_KEYS=$SCRATCH/keys/rauc-dev
+SQ_RAUC_KEYS=${SQ_RAUC_KEYS:-$SCRATCH/keys/rauc-dev}
 
 sq_rauc_image_tag() {  # sq_rauc_image_tag <worktree>
     local df=$1/src/system/container/rauc/Dockerfile
@@ -46,12 +46,12 @@ sq_rauc() {
 
 # The development key and certificate, created once; the certificate is copied where the
 # SDK container can read it, the key never leaves /keys.
-sq_rauc_keys() {  # sq_rauc_keys <worktree>
-    mkdir -p "$SCRATCH/cache/rauc-dev"
+sq_rauc_keys() {  # sq_rauc_keys <worktree> <keyring copy>
+    mkdir -p "$(dirname "$2")"
     if [ ! -f "$SQ_RAUC_KEYS/cert.pem" ]; then
         sq_rauc "$1" rw sh -c 'umask 077 && openssl req -x509 -newkey rsa:4096 -nodes \
             -keyout /keys/key.pem -out /keys/cert.pem -days 3650 \
             -subj "/O=Melosik/CN=Melosik development" 2>/dev/null' || return 2
     fi
-    cp "$SQ_RAUC_KEYS/cert.pem" "$SCRATCH/cache/rauc-dev/keyring.pem"
+    cp "$SQ_RAUC_KEYS/cert.pem" "$2"
 }

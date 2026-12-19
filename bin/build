@@ -66,9 +66,9 @@ image() {
     local arm=armv7-unknown-linux-gnueabihf version out=/cache/image/$wtname
     version=$(git -C "$WT" describe --always --dirty) || return 2
     sq_rust "$WT" cargo build --profile image --locked --target=$arm || return 2
-    sq_rauc_keys "$WT" || return 2
+    sq_rauc_keys "$WT" "$SCRATCH$out/keyring.pem" || return 2
     sq_sdk "$WT" bash board/pico-ultra-w/build-image.sh \
-        "/cache/target/$wtname/$arm/image/melosik" /cache/rauc-dev/keyring.pem "$version" |
+        "/cache/target/$wtname/$arm/image/melosik" "$out/keyring.pem" "$version" |
         sed "s#/cache/#$SCRATCH/cache/#"
     [ "${PIPESTATUS[0]}" -eq 0 ] || return 2
     sq_rauc "$WT" ro sh /work/src/system/scripts/bundle.sh "$out/flash" "$version" \

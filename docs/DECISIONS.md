@@ -4,6 +4,16 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-30 — Audio through a USB to I2S bridge on an RP2040 (2026-12-19): decided
+The RGB screen of the Pico Ultra W takes the pins of its I2S0 bus, so the board cannot have
+the screen and I2S at the same time. This is the human's reading of the pinouts; the pin list
+is still to be cited in `hardware/cpu-display.md`. The audio therefore leaves the Luckfox
+over USB: an RP2040 board on its USB-A port shows up as a standard USB audio card and drives
+the amp in I2S, and sets it up over I2C. The board image needs only `snd-usb-audio`, and
+neither I2S in the device tree nor an amp driver. The app sees an ALSA card like any other
+(D-15). The human has the RP2040 boards in hand. The bridge firmware is SQ-42, the board side
+SQ-5.
+
 ## D-29 — On-screen language (2026-12-19): decided
 The device shows English by default, with a complete French translation. Every on-screen
 string goes through the translation catalogue, and a UI task ships both languages. The HTML
@@ -11,9 +21,10 @@ mockups show the English labels.
 
 ## D-28 — Amp (2026-12-19): decided
 Both boards are in hand for prototype A: the Innomaker AMP Pro already, the HiFiBerry Amp4
-ordered. SQ-5 starts with the Amp4, whose pcm512x driver is proven, and tests it on the
-battery down to 9 V. If it drops out, SQ-5 ports the AMP Pro's ma120x0p driver, the AMP Pro
-being specified from 9 V. The Louder is not bought. Replaces D-6.
+ordered. The prototype starts with the AMP Pro (MA12070P), specified from 9 V; the Amp4
+(TAS5756M) is tried when it arrives, on the battery down to 9 V. The human chose this order
+on the same day, reversing a first draft that started with the Amp4. Both are driven by the
+RP2040 bridge (D-30), so no Linux driver is ported. The Louder is not bought. Replaces D-6.
 
 ## D-27 — Pre-rendered glyphs (2026-12-17): decided
 The UI draws its text from glyphs pre-rendered at build time (`EmbedForSoftwareRenderer`,

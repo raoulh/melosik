@@ -55,9 +55,10 @@ State as of 2026-12-19.
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
   [software/ui.md](software/ui.md#board-results).
-- Amp decided on 2026-12-19 (D-28): the Amp4 first, tested on the battery down to 9 V, the
-  AMP Pro as fallback; both are in hand or ordered, with RP2040 boards for a USB to I2S
-  bridge.
+- Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
+  the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
+  audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): firmware
+  in SQ-42, board side in SQ-5.
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
@@ -101,11 +102,14 @@ State as of 2026-12-19.
   converted; a sync group's timed commands are played and its reported elapsed never goes
   back. SQ-39 (capture timestamps on one clock) and SQ-41 (drift on the host) run together;
   SQ-40 (offset measured on the bench, 6 ms threshold) is last.
-- SQ-23 (GitHub Actions CI running `bin/verify`) and SQ-24 (concept page, mockups and drawing
-  generator in English; English on screen with a complete French translation, D-29).
+- SQ-23 (GitHub Actions CI running `bin/verify`, draft PR #1) and SQ-24 (concept page,
+  mockups and drawing generator in English; English on screen with a complete French
+  translation, D-29). The on-screen labels of the mockup and the concept images follow in
+  SQ-43.
 
 ## Next launchable tasks
-- Code: SQ-7 and SQ-4 (SQ-39, SQ-41 and SQ-23 in progress).
+- Code: SQ-7 and SQ-4 (SQ-39, SQ-41 and SQ-23 in progress); SQ-42 once the human has chosen
+  the firmware stack and the RP2040 board.
 - Hardware and design: SQ-11, SQ-12 and SQ-16; SQ-10 waits for SQ-24 (in progress), which
   rewrites `plan.py`.
 

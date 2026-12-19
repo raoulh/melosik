@@ -1,8 +1,10 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
 Visual reference: `current.html` (60 screens, openable via `file://`), `kit/kit.css` (tokens and components).
-Square 720×720 screen at scale 1, touch, no GPU. All on-screen labels are French, as in `current.html`;
-they are quoted as is below, with a gloss in parentheses on first use.
+Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
+French translation (D-29). `current.html` shows the English labels; the screens titled "French
+translation" show the French ones. Labels are quoted in English below, with the French label
+next to them; section 9 is the complete table.
 
 ## 1. Locked decisions
 | Point | Choice | Reason |
@@ -16,18 +18,18 @@ they are quoted as is below, with a gloss in parentheses on first use.
 | D5-A | Playback waveform (fallback D5-B simple bar) | Precomputed waveform; bar if unavailable or disabled |
 | D6-A | Volume: opaque banner at the bottom | No moving translucent panel |
 | D7-B | Alarm editing: ▲▼ hour/minute, long press = fast scroll, days as 88 px pills | No animated wheel |
-| D8-A | Ringing alarm: Répéter (Repeat, amber) above, Arrêter (Stop, white) below | Big stacked blocks, safe gesture when half awake |
+| D8-A | Ringing alarm: Snooze (amber; FR Répéter) above, Stop (white; FR Arrêter) below | Big stacked blocks, safe gesture when half awake |
 | D9 | Three night themes on #000: amber #b8741a, dimmed white #8a8a8a, dark red #a01818 | Chosen in settings, preview included |
 | D10-C | Cantarell font | Human's choice |
 | Q1-C | Nothing more on the home screen | See constraint below |
 
-Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Parcourir, Favoris, radio).
+Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Browse, Favorites, radio).
 
 ## 2. Screens (sections of current.html)
-Screen names are the French section names of the mockup.
-- Horloge (clock) (10): day, no alarm or playback, LMS unreachable, network down (banner), 3 nights, night without alarm, EN, +30%.
-- Lecture (now playing) (14): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner, EN.
-- Menu (3), File d'attente (queue) (5), Parcourir (browse) (11), Réveils (alarms) (9, including D7-B editing), Réveil qui sonne (ringing alarm) (3), Réglages (settings) (6, including night theme choice).
+Screen names are the section names of the mockup (the French name in parentheses).
+- Clock (Horloge) (10): day, no alarm or playback, LMS unreachable, network down (banner), 3 nights, night without alarm, French translation, +30%.
+- Now playing (Lecture) (14): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner, French translation.
+- Menu (3), Queue (File d'attente) (5), Browse (Parcourir) (11), Alarms (Réveils) (9, including D7-B editing), Ringing alarm (Réveil qui sonne) (3), Settings (Réglages) (6, including night theme choice).
 Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`).
 
 ## 3. Kit and tokens (`kit/kit.css`)
@@ -40,10 +42,10 @@ Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual a
 - Icons: solid SVG sprite `<use href="#i-...">`, including stop, moon, plus, warn.
 
 ## 4. States and behaviors
-- Loading: `.skel` skeletons + `.spin`, never an empty screen. Empty: icon, title, action ("Ajouter un réveil", Add an alarm). Server error: full-screen `.state` with "Réessayer" (Retry); on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
+- Loading: `.skel` skeletons + `.spin`, never an empty screen. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
 - Long texts: title 2 lines then ellipsis; never permanent automatic scrolling. Missing cover art: `.cover.none` square with a note.
 - Long press ▲▼: fast scroll (hint shown under the days).
-- Ringing alarm: black background, time 200 px, amber Répéter (duration and resume time), white Arrêter.
+- Ringing alarm: black background, time 200 px, amber Snooze (duration and resume time), white Stop.
 - Night: #000, time + date + next alarm only, color of the chosen theme.
 
 ## 5. Rendering rules without a GPU
@@ -65,13 +67,97 @@ Correction applied: `--shade` .5 to .6 and `--fg-dim` .86 to .92. Dim remeasured
 Not measured: text on the other screens (lists, grids: backgrounds darkened the same way), night themes (text on #000).
 
 ## 7. Checks
-Done: 60 screens at 720×720 with no overflow, no target under 88 px, no text under 28 px (headless DOM check); the only intended exception is the 2-line clamp of long texts; labels +30% and EN on the main screens; one capture looked at per section.
+Done: 60 screens at 720×720 with no overflow, no target under 88 px, no text under 28 px (headless DOM check); the only intended exception is the 2-line clamp of long texts; labels +30% and the French translation on the main screens; one capture looked at per section.
 Not done: rendering on the Cortex-A7 target, real Slint/LVGL fonts (Cantarell to be embedded), real LMS data, animation performance.
 
 ## 8. Open questions
-1. Amber Répéter #f0a030 on the dark red night theme: not decided, the rendering stays as mocked up (bright amber on the ringing screen whatever the theme). To be decided: keep it, or tint the button per theme.
+1. Amber Snooze #f0a030 on the dark red night theme: not decided, the rendering stays as mocked up (bright amber on the ringing screen whatever the theme). To be decided: keep it, or tint the button per theme.
 2. Alarm when LMS or the network is unreachable at the time: local fallback sound? Not mocked up.
 3. Deleting an alarm, choosing the sound or the station: not mocked up.
 4. Queue and Settings: built with the locked components, no variants.
 5. Full theme preview and language choice screens: not mocked up.
 6. Extra points listed in DECISIONS.md.
+
+## 9. On-screen strings (EN / FR)
+Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.
+`{n}`, `{host}`, `{time}` and `{station}` are placeholders. Dates follow the language
+(English `Monday, November 30`, French `Lundi 30 novembre`). Station, playlist, player and
+track names (Radio Nova, Morning playlist, Kitchen…) are sample data, not strings. The `+30%`
+screens are length stress tests, not extra strings. A string is identified by its screen and
+role, so equal English labels used for two roles are two entries.
+
+| Screen / role | English | French |
+|---|---|---|
+| Clock, card title | Next alarm | Prochain réveil |
+| Clock, card title | Playing | En lecture |
+| Clock, next alarm day | Tomorrow · {station} | Demain · {station} |
+| Clock, no alarm | No alarm | Aucun réveil |
+| Clock, nothing playing | Nothing playing | Rien en lecture |
+| Clock, server unreachable | Server unreachable | Serveur injoignable |
+| Clock, network banner title | No network | Pas de réseau |
+| Network banner text | Wi-Fi lost · the time stays displayed | Wi-Fi perdu · l’heure reste affichée |
+| Date | Monday, November 30 | Lundi 30 novembre |
+| Menu, title | Menu | Menu |
+| Menu, entry | Clock | Horloge |
+| Menu, entry | Now playing | Lecture en cours |
+| Menu, entry | Queue | File d'attente |
+| Menu, queue subtitle | {n} tracks | {n} titres |
+| Menu, entry | Browse | Parcourir |
+| Menu, entry | Alarms | Réveils |
+| Menu, alarms subtitle | Tomorrow 06:45 | Demain 06:45 |
+| Menu, entry | Settings | Réglages |
+| Now playing, loading | Loading… | Chargement… |
+| Now playing, empty title | Nothing playing | Rien en lecture |
+| Now playing, empty text | Choose music or a radio | Choisissez une musique ou une radio |
+| Empty-state button | Browse | Parcourir |
+| Error, title | Server unreachable | Serveur injoignable |
+| Error, detail | {host} · retrying in {n} s | {host} · nouvelle tentative dans {n} s |
+| Error, button | Retry | Réessayer |
+| Error banner, text | Retrying in {n} s | Nouvelle tentative dans {n} s |
+| Queue, title | Queue | File d'attente |
+| Queue, empty title | Queue is empty | File vide |
+| Queue, empty text | Add tracks from Browse | Ajoutez des titres depuis Parcourir |
+| Browse, title | Browse | Parcourir |
+| Browse, entry | Library | Bibliothèque |
+| Browse, library subtitle | Albums, artists, genres | Albums, artistes, genres |
+| Browse, entry | Radios | Radios |
+| Browse, radios subtitle | Internet radios | Radios Internet |
+| Browse, entry | Favorites | Favoris |
+| Browse, favorites subtitle | {n} items | {n} éléments |
+| Browse, entry | Services | Services |
+| Browse, services subtitle | Qobuz, Deezer… | Qobuz, Deezer… |
+| Browse, entry | Search | Rechercher |
+| Browse, search subtitle | Tracks, albums, artists | Titres, albums, artistes |
+| Albums, title | Albums | Albums |
+| Favorites, title | Favorites | Favoris |
+| Favorites, empty title | No favorites | Aucun favori |
+| Favorites, empty text | Add some from the server | Ajoutez-en depuis le serveur |
+| Alarms, title | Alarms | Réveils |
+| Alarms, repeat days | Mon–Fri · {station} | Lun–Ven · {station} |
+| Alarms, repeat days | Sat–Sun · {station} | Sam–Dim · {station} |
+| Alarms, one-shot | Once · {station} | Une fois · {station} |
+| Alarms, add button | Add an alarm | Ajouter un réveil |
+| Alarms, empty title | No alarm | Aucun réveil |
+| Alarms, empty text | Add one to wake up to | Ajoutez-en un pour être réveillé |
+| Alarm editing, title | Alarm | Réveil |
+| Alarm editing, confirm | OK | OK |
+| Alarm editing, section | Days | Jours |
+| Alarm editing, days | Mon Tue Wed Thu Fri Sat Sun | Lun Mar Mer Jeu Ven Sam Dim |
+| Alarm editing, hint | Long press: fast scroll | Appui long : défilement rapide |
+| Ringing, header | Alarm · {station} | Réveil · {station} |
+| Ringing, amber block | Snooze | Répéter |
+| Ringing, amber detail | {n} min · resumes at {time} | {n} min · reprend à {time} |
+| Ringing, white block | Stop | Arrêter |
+| Ringing, white detail | Turns this alarm off | Éteint ce réveil |
+| Settings, title | Settings | Réglages |
+| Settings, row | Night theme | Thème de nuit |
+| Settings, night theme values | Amber / Dimmed white / Dark red | Ambre / Blanc atténué / Rouge sombre |
+| Settings, row | Playback waveform | Onde de lecture |
+| Settings, waveform subtitle | Plain bar when off | Barre simple si désactivée |
+| Settings, row | LMS server | Serveur LMS |
+| Settings, row | Player | Lecteur |
+| Settings, row | Alarm volume | Volume du réveil |
+| Settings, row | Language | Langue |
+| Settings, language value | English | Français |
+| Night theme, title | Night theme | Thème de nuit |
+| Night theme, preview text | Preview: time, date and next alarm on black. | Aperçu : heure, date et prochain réveil sur fond noir. |

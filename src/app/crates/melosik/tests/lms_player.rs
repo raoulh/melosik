@@ -1726,7 +1726,7 @@ const QUIET_TIMEOUT: Duration = Duration::from_secs(60);
 /// Minutes left out on a loaded host before the run gives up.
 const LOADED_MINUTES_MAX: u32 = 3;
 /// LMS moves Melosik only once it plays 10 ms behind: once per run is a loaded host, more is a
-/// drift.
+/// drift. A second move means the first did not hold: Melosik fell behind again.
 const OWN_MOVES_MAX: usize = 1;
 /// A move shows between two clicks: the margin keeps the click before the span's first one.
 const TAIL_MARGIN: Duration = Duration::from_secs(3);

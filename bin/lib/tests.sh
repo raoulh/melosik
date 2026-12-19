@@ -108,7 +108,8 @@ t_lms_bench() {
 }
 
 # Not in SQ_TESTS either: one sync group for about six minutes, up to sixteen on a loaded host
-# (three minutes left out, each waiting a minute more to be quiet); bin/verify runs it. Its offsets per minute stay in the log even when it passes.
+# (three minutes left out, each waiting a minute more to be quiet, and those waiting minutes
+# count too); bin/verify runs it. Its offsets per minute stay in the log even when it passes.
 t_lms_long() {
     local status
     # A renamed test matches nothing, and cargo passes a run of 0 tests.

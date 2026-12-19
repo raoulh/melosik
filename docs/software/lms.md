@@ -247,12 +247,11 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   within 1 ms. Why it restarts ahead and squeezelite does not is not settled: the lead is how
   each counts the audio still in its output at the pause, not yet measured on the board. A play
   delay of 50 ms set on Melosik makes LMS skip it 50 ms ahead 1.6 s later; set back to 0, the
-  reference skips the same amount. LMS corrects no offset under max(10 ms,
-  `minSyncAdjust`), so that floor bounds what a
-  check can fix. `minSyncAdjust` defaults to 10 ms for Melosik and squeezelite in LMS 9.1.2:
-  `Slim/Player/Squeezebox2.pm:50` overrides the 30 ms of `Slim/Player/Player.pm:68`, and
-  `Slim/Player/SqueezePlay.pm` inherits from Squeezebox2. The pref ranges from 5 to 1000 ms
-  (`Slim/Utils/Prefs.pm:327`). Bench: `bin/test <wt> lms_bench`, long run `bin/test <wt> lms_long`;
+  reference skips the same amount. LMS corrects no offset under max(10 ms, `minSyncAdjust`),
+  so that floor bounds what a check can fix. `minSyncAdjust` defaults to 10 ms for Melosik and
+  squeezelite in LMS 9.1.2: `Slim/Player/Squeezebox2.pm:50` overrides the 30 ms of
+  `Slim/Player/Player.pm:68`, and `Slim/Player/SqueezePlay.pm` inherits from Squeezebox2. The
+  pref ranges from 5 to 1000 ms (`Slim/Utils/Prefs.pm:327`). Bench: `bin/test <wt> lms_bench`, long run `bin/test <wt> lms_long`;
   the group is undone even when a test fails.
 
 ## Stream formats

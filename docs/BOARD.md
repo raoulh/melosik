@@ -27,7 +27,7 @@ task file goes to `archive/tasks/`.
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | launch |
-| [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | sq-53-mark-good | SQ-47 | implementer-light | reviewer, embedded-reviewer | 🔨 | implementer-light |
+| [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), with the SQ-9 image |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | sq-11-acoustic-simulation | — | hw-designer | hw-reviewer | 📋 | launch |
@@ -306,7 +306,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   a mutant by hand can be masked by an earlier crate's failure. A filter or
   `--no-fail-fast` option would make hand checks of mutants reliable.
 - Player binary, left out of SQ-29:
-  - `system.healthy_command` is not run yet (SQ-9);
   - the start-up (identity load with its fsync, output probe) runs before the watchdog is
     armed: arm it first, or let the service manager time the start-up (SQ-4);
   - a missing output is retried every 5 s with no end: back off, or retry when a stream
@@ -319,13 +318,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     extend it to the cover cache when the binary uses it (SQ-48);
   - the controller's DNS lookup (`melosik-net/src/transport.rs`) has no timeout and no
     single flight: fix it when the controller is wired into the binary (SQ-48);
-  - the hard `RLIMIT_RTTIME` of 1 s is inherited by child processes: reset it in the child
-    when `healthy_command` is run;
+  - the hard `RLIMIT_RTTIME` of 1 s is inherited by child processes, `healthy_command`
+    included: reset it in the child;
   - `MELOSIK_FAULT` is read by the release binary (with a WARN): move it behind a cargo
     feature once the board image has a test variant;
   - `cargo-mutants` misses on SQ-29: the `Output` forwarders (`close`, `take_xruns`,
     `set_hw_volume`), the buffer sizes computed in `player.rs`, the values of `hostname` and
     `uptime` in `melosik-linux`, and `system_resolver`.
+- Slot confirmation, left out of SQ-53:
+  - the audio criterion is the sticky `audio_open` milestone: an output lost later is not
+    seen; an `audio_ok` flag held by the output thread would close it;
+  - no test covers the ready pattern of `supervise` (text and JSON log formats);
+  - a failing command whose pipes stay open loses its output at the deadline: keep what
+    was read before;
+  - once the hold is over, a stall goes unseen for up to `watchdog_s` (10 s) instead of 5 s;
+  - for SQ-9 (`scratch/SQ-53/notes.md`, "Notes for SQ-9"): a `mark-good` orphaned by a
+    killed instance can run alongside the next one's; `rauc` killed while it writes the
+    U-Boot env (redundant env, `fw_setenv` locking); `rauc` is found through the init
+    `PATH`, an absolute path in the board config is more robust.
 - UI, left out of SQ-7:
   - the "Playing" card of Now Playing wraps on two lines (cosmetic);
   - the queue tap and the "+" have no accessible label: add them with an accessibility layer;

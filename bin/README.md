@@ -90,4 +90,8 @@ by image. The image carries `melosik.image=rust`.
 - The mutants of a `mutation: true` task run on 4 vCPUs within the 90-minute job timeout.
 - Task id: a folder not named `SQ-<n>-melosik` takes it from `SQ_TASK_ID`, set from a branch
   `sq-<n>-…`. Without an id (push on `main`), the mutant rows say "not run".
-- `bin/verify` appends its summary to `$GITHUB_STEP_SUMMARY` when GitHub sets it.
+- `bin/verify` appends its summary to `$GITHUB_STEP_SUMMARY` and prints it on stdout (bounded)
+  under Actions; it carries the tail of each red step. A failed job uploads `scratch/verify`
+  as an artifact, kept 7 days.
+- Pushes: the session pushes `sq-*` branches and opens draft PRs; `main` is pushed by the
+  human (D-31, `docs/rules/merge.md`). A branch behind `main` is updated by a merge.

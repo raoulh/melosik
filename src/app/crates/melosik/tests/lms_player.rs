@@ -1562,32 +1562,60 @@ async fn melosik_holds_its_group_offset_over_minutes() {
     let mut g = grouped(&bench, 25).await;
     let start = offsets_after(&g, 0, Tail::Whole).await;
     in_sync("start", &start, 0, SYNC_THRESHOLD_NS);
-    let mut since = now_ns();
+    // Per side, the last click counted: the next minute starts right after it.
+    let mut since = [now_ns(); 2];
     let mut moved_once = false;
-    let (mut own_slide, mut ref_slide) = (0, 0);
+    let mut slide = [0; 2];
     for minute in 1..=LONG_RUN_MINUTES {
         tokio::time::sleep(Duration::from_secs(60)).await;
         assert!(g.own.alive(), "melosik exited");
         // Measured once the group has settled, past LMS's last move, as after a skip.
+        let first = since[0].min(since[1]);
         let mark = now_ns();
-        let (_, o) = settled_after(&g, since, mark - since).await;
-        let span = Duration::from_nanos((now_ns() - since) as u64) + TAIL_MARGIN;
+        let (_, o) = settled_after(&g, first, mark - first).await;
+        let span = Duration::from_nanos((now_ns() - first) as u64) + TAIL_MARGIN;
         let (own, reference) = g.sides(Tail::Frames(
             (span.as_millis() as usize) * RATE as usize / 1000,
         ));
-        let moved = |s: &Side| s.jumps().into_iter().filter(|j| j.0 > since).count();
-        let (m, r) = (moved(&own), moved(&reference));
-        eprintln!("minute {minute}: LMS moved melosik {m} and the reference {r} times");
-        // Only printed: tells which side's timeline slides when LMS keeps moving one of them.
-        own_slide += own.slide_after(since);
-        ref_slide += reference.slide_after(since);
+        let mut moved = [0; 2];
+        // Only printed: which side's audio slides on its own, and whether its stamping schedule
+        // restarted meanwhile.
+        let mut restarts = [(0, 0); 2];
+        for (i, side) in [&own, &reference].into_iter().enumerate() {
+            let steps: Vec<_> = side
+                .steps()
+                .into_iter()
+                .filter(|s| s.heard_ns > since[i])
+                .collect();
+            moved[i] = steps.iter().filter(|s| s.off_ns.abs() > JUMP_NS).count();
+            slide[i] += steps
+                .iter()
+                .filter(|s| s.on_time && s.off_ns.abs() <= JUMP_NS)
+                .map(|s| s.off_ns)
+                .sum::<i64>();
+            restarts[i] = side.restarts_after(since[i]);
+            if let Some(last) = steps.last() {
+                since[i] = last.heard_ns;
+            }
+        }
+        eprintln!(
+            "minute {minute}: LMS moved melosik {} and the reference {} times",
+            moved[0], moved[1]
+        );
         eprintln!(
             "minute {minute}: slid on their own, melosik {:.3} ms, the reference {:.3} ms",
-            own_slide as f64 / 1e6,
-            ref_slide as f64 / 1e6
+            slide[0] as f64 / 1e6,
+            slide[1] as f64 / 1e6
         );
-        moved_once |= m + r > 0;
-        since = now_ns();
+        eprintln!(
+            "minute {minute}: schedule restarts, melosik {} ({:.3} ms), the reference {} \
+             ({:.3} ms)",
+            restarts[0].0,
+            restarts[0].1 as f64 / 1e6,
+            restarts[1].0,
+            restarts[1].1 as f64 / 1e6
+        );
+        moved_once |= moved[0] + moved[1] > 0;
         let bound = if moved_once {
             CORRECTED_THRESHOLD_NS
         } else {
@@ -1757,43 +1785,51 @@ impl Side {
         }
     }
 
-    /// Each click against the click before, both on time: when it was heard, and how far off a
-    /// whole number of periods.
-    fn steps(&self) -> Vec<(i64, i64)> {
+    /// Each click against the click before.
+    fn steps(&self) -> Vec<Step> {
         self.clicks
             .windows(2)
             .filter_map(|w| {
-                if !(self.on_time(w[0]) && self.on_time(w[1])) {
-                    return None;
-                }
                 let (a, b) = (self.heard(w[0])?, self.heard(w[1])?);
-                Some((
-                    b,
-                    (b - a + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2,
-                ))
+                Some(Step {
+                    heard_ns: b,
+                    off_ns: (b - a + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2,
+                    on_time: self.on_time(w[0]) && self.on_time(w[1]),
+                })
             })
             .collect()
     }
 
-    /// Clicks more than `JUMP_NS` off: a skip, a timed pause, or an output that ran dry.
+    /// Clicks more than `JUMP_NS` off: a skip, a timed pause, or an output that ran dry. A late
+    /// stamp may count as one, which only loosens the bound.
     fn jumps(&self) -> Vec<(i64, i64)> {
         self.steps()
             .into_iter()
-            .filter(|s| s.1.abs() > JUMP_NS)
+            .filter(|s| s.off_ns.abs() > JUMP_NS)
+            .map(|s| (s.heard_ns, s.off_ns))
             .collect()
     }
 
-    /// How far the audio heard slid against `CLOCK_MONOTONIC` after `since`, moves left out.
-    fn slide_after(&self, since: i64) -> i64 {
-        self.steps()
-            .into_iter()
-            .filter(|s| s.0 > since && s.1.abs() <= JUMP_NS)
-            .map(|s| s.1)
-            .sum()
+    /// Schedule restarts heard after `since`, and how far they moved the stamps in all.
+    fn restarts_after(&self, since: i64) -> (usize, i64) {
+        self.blocks
+            .windows(2)
+            .filter(|w| w[1].at_ns - self.lead_ns > since)
+            .map(|w| w[1].at_ns - w[0].at_ns - frames_ns(w[1].first - w[0].first))
+            .filter(|off| off.abs() > TICK_NS)
+            .fold((0, 0), |(n, sum), off| (n + 1, sum + off))
     }
 }
 
-/// The last `frames` frames of a raw capture that may be growing, and the first one's index.
+/// A click against the click before it.
+struct Step {
+    heard_ns: i64,
+    /// Off a whole number of periods.
+    off_ns: i64,
+    /// Both clicks read within `LATE_MAX_NS` of their tick.
+    on_time: bool,
+}
+
 /// The writers are still appending: the last line may be cut, and is left for the next read.
 fn read_stamps(record: &Path) -> Vec<Block> {
     let text = std::fs::read_to_string(record)
@@ -1802,6 +1838,7 @@ fn read_stamps(record: &Path) -> Vec<Block> {
     stamps::parse(whole).unwrap_or_else(|e| panic!("stamp record {}: {e}", record.display()))
 }
 
+/// The last `frames` frames of a raw capture that may be growing, and the first one's index.
 fn read_tail(path: &Path, format: RawFormat, frames: usize) -> (Capture, usize) {
     let fb = frame_bytes(format);
     let total = std::fs::metadata(path).map_or(0, |m| m.len() as usize) / fb;

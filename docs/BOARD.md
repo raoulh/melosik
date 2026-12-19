@@ -18,7 +18,7 @@ task file goes to `archive/tasks/`.
 | [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | sq-46-group-resume | SQ-40 | implementer | reviewer, embedded-reviewer | 📋 | launchable |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
-| [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
+| [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | PR #10 | SQ-2 | implementer | reviewer | 👀 | image built and checked on the host (rootfs 16.7 MB); review and CI running; then the on-board protocol (PR body) by the human |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 and SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |

@@ -248,6 +248,7 @@ fn a_far_frame_does_not_overflow_the_time() {
 #[test]
 fn a_pipe_four_bytes_short_of_a_page_leads_by_the_same_page() {
     let page = parse("0 1 0 0 4096\n").unwrap();
+    // Any pipe a few bytes under the page; the exact figure the pacer sees is not the point.
     let short = parse("0 1 0 0 4092\n").unwrap();
     for (frame_bytes, full, cut) in [(4, 23_219_954, 23_197_278), (8, 11_609_977, 11_598_639)] {
         assert_eq!(lead_ns(&page, frame_bytes, 44100), full);
@@ -470,8 +471,8 @@ fn a_capture_without_signal_or_a_search_without_window_is_refused() {
 
 #[test]
 fn a_record_written_by_the_pacer_round_trips_into_an_offset() {
-    // Two references read in sync: same stamps up to the pacer's own 4096-byte pipes, one
-    // of them seen 4 bytes short.
+    // Two references read in sync: same stamps, pipes differing by a few bytes as two runs
+    // of the pacer may report them.
     let n = 3000;
     let a = noise(n, 91);
     let text = |at: i64, pipe: usize| -> String {

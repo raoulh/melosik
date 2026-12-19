@@ -16,7 +16,7 @@ use melosik_lms::Client;
 use melosik_net::HyperTransport;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
-use melosik_testkit::stamps::{Stamped, stamped_offset};
+use melosik_testkit::stamps::{Block, Stamped, stamped_offset};
 use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -1530,6 +1530,26 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
         highest = highest.max(o.corrected_ns);
     }
     eprintln!("control run: largest corrected offset {worst} ns");
+    // Display only: the bound over this whole window is not yet read off a bench run.
+    let window = |blocks: &[Block], clicks: &[usize]| {
+        let lo = clicks.first().map_or(0, |f| f.saturating_sub(1000));
+        let hi = clicks
+            .iter()
+            .take(4)
+            .max()
+            .map_or(0, |l| l + PERIOD as usize);
+        blocks
+            .iter()
+            .filter(|b| b.first < hi && b.first + b.frames > lo)
+            .map(|b| b.late_ns)
+            .max()
+            .unwrap_or(0)
+    };
+    eprintln!(
+        "control run: largest block lateness from the first to the last click: {} ns and {} ns",
+        window(sa.blocks, &clicks_a),
+        window(sb.blocks, &clicks_b)
+    );
     eprintln!(
         "control run: largest lateness over the click windows {late} ns, offsets from {lowest} to {highest} ns (spread {} ns)",
         highest - lowest

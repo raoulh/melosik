@@ -110,6 +110,50 @@ DSP.
 A tweeter remains possible: the amp's two channels allow a 2-way with active filtering. To be
 evaluated after listening to the full-range alone.
 
+## USB to I2S bridge
+
+The board sends audio over USB to an RP2040 that drives the amp in I2S (D-30); firmware and
+bench protocol: [src/bridge/README.md](../../src/bridge/README.md). The same pins work on a
+Raspberry Pi Pico (bench) and on the Waveshare RP2040-Zero (enclosure): the Zero brings out
+GPIO0-15 and GPIO26-29 on its edge, and its WS2812 LED is on GPIO16.
+
+| Signal | RP2040 | Pico pin | RP2040-Zero pin | AMP Pro header pin |
+|---|---|---|---|---|
+| I2S data | GP2 | 4 | 3 | 40 (GPIO21, IIS_DOUT) |
+| I2S bit clock | GP3 | 5 | 4 | 12 (GPIO18, IIS_BCLK) |
+| I2S word clock | GP4 | 6 | 5 | 35 (GPIO19, IIS_LRCLK) |
+| I2C SDA | GP6 | 9 | 7 | 3 (SDA1) |
+| I2C SCL | GP7 | 10 | 8 | 5 (SCL1) |
+| amp /ENABLE (optional) | GP8 | 11 | 9 | not brought out |
+| amp /MUTE (optional) | GP9 | 12 | 10 | not brought out |
+| amp /ERROR (optional, pull-up) | GP10 | 14 | 11 | not brought out |
+| GND | GND | 3 | 22 | 6 |
+| status LED | GP25 (Pico LED) | - | GP16 (WS2812, on board) | - |
+
+Sources: RP2040-Zero schematic, "Pin Out" and "RGB" (header pins 1-16 are GPIO0-15, pin 22
+is GND): https://files.waveshare.com/upload/4/4c/RP2040_Zero.pdf; Pico pinout, pinout figure of
+the Raspberry Pi Pico datasheet: https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf;
+AMP Pro header, "HIFI AMP PRO User Manual V1.2" p.4, section 3.2, in
+https://github.com/INNO-MAKER/AMP-Pro. Pin 6 as GND follows the Raspberry Pi 40-pin header;
+the AMP Pro manual does not list its ground pins: check by continuity.
+
+Wiring rules and open points:
+- No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
+  (datasheet p.5); how the AMP Pro feeds it is not published (oscillator or derived from
+  BCLK). If it does not lock on BCLK at 64 fs, the amp reports a PLL error: **to be measured**
+  on the bench.
+- Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
+  RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
+  has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
+  manual: **to be measured** at 9.0 V.
+- RP2040 pins are 3.3 V only. The MA12070P datasheet allows SDA/SCL pull-ups to 3.3 to 5 V
+  (p.23); the AMP Pro pull-up voltage is not published: **measure SDA and SCL idle voltage**
+  on the powered AMP Pro before wiring them. Above 3.3 V, the lines need a level shifter.
+- /ENABLE, /MUTE and /ERROR are optional: the firmware mutes through the amp's I2C register
+  when they are not wired. On an amp that brings them out, /ERROR needs its pull-up to 3.3 V.
+- The WS2812 of the RP2040-Zero runs at 3.3 V, below its rated supply; its colour order is
+  GRB (Worldsemi WS2812B datasheet p.5), with a `led-rgb` build for clones wired RGB.
+
 ## Sources
 
 - Amp4: https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/

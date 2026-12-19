@@ -1564,6 +1564,7 @@ async fn melosik_holds_its_group_offset_over_minutes() {
     in_sync("start", &start, 0, SYNC_THRESHOLD_NS);
     let mut since = now_ns();
     let mut moved_once = false;
+    let (mut own_slide, mut ref_slide) = (0, 0);
     for minute in 1..=LONG_RUN_MINUTES {
         tokio::time::sleep(Duration::from_secs(60)).await;
         assert!(g.own.alive(), "melosik exited");
@@ -1577,6 +1578,14 @@ async fn melosik_holds_its_group_offset_over_minutes() {
         let moved = |s: &Side| s.jumps().into_iter().filter(|j| j.0 > since).count();
         let (m, r) = (moved(&own), moved(&reference));
         eprintln!("minute {minute}: LMS moved melosik {m} and the reference {r} times");
+        // Only printed: tells which side's timeline slides when LMS keeps moving one of them.
+        own_slide += own.slide_after(since);
+        ref_slide += reference.slide_after(since);
+        eprintln!(
+            "minute {minute}: slid on their own, melosik {:.3} ms, the reference {:.3} ms",
+            own_slide as f64 / 1e6,
+            ref_slide as f64 / 1e6
+        );
         moved_once |= m + r > 0;
         since = now_ns();
         let bound = if moved_once {
@@ -1748,9 +1757,9 @@ impl Side {
         }
     }
 
-    /// Clicks heard more than `JUMP_NS` off a whole number of periods after the click before:
-    /// a skip, a timed pause, or an output that ran dry. When each was heard, and by how much.
-    fn jumps(&self) -> Vec<(i64, i64)> {
+    /// Each click against the click before, both on time: when it was heard, and how far off a
+    /// whole number of periods.
+    fn steps(&self) -> Vec<(i64, i64)> {
         self.clicks
             .windows(2)
             .filter_map(|w| {
@@ -1758,10 +1767,29 @@ impl Side {
                     return None;
                 }
                 let (a, b) = (self.heard(w[0])?, self.heard(w[1])?);
-                let off = (b - a + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2;
-                (off.abs() > JUMP_NS).then_some((b, off))
+                Some((
+                    b,
+                    (b - a + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2,
+                ))
             })
             .collect()
+    }
+
+    /// Clicks more than `JUMP_NS` off: a skip, a timed pause, or an output that ran dry.
+    fn jumps(&self) -> Vec<(i64, i64)> {
+        self.steps()
+            .into_iter()
+            .filter(|s| s.1.abs() > JUMP_NS)
+            .collect()
+    }
+
+    /// How far the audio heard slid against `CLOCK_MONOTONIC` after `since`, moves left out.
+    fn slide_after(&self, since: i64) -> i64 {
+        self.steps()
+            .into_iter()
+            .filter(|s| s.0 > since && s.1.abs() <= JUMP_NS)
+            .map(|s| s.1)
+            .sum()
     }
 }
 

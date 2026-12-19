@@ -251,6 +251,12 @@ bin/test <worktree> lms_long
 squeezelite (`stdout` output) up to twice a minute, since its pipe fill varies by up to one page
 (23 ms) and makes its reported position noisy. Four runs in a row passed (2026-12-19), with
 offsets from +1.1 to -9.5 ms; the widest, -9.5 ms, came after the reference was moved.
+The run also prints how far each side's clicks slid against `CLOCK_MONOTONIC`, moves left
+out: over five minutes Melosik slid 0.000 ms and the reference 7.0 ms, in two steps of 3.3
+and 3.7 ms, each matching the change of the offset in that minute (2026-12-19). The offset
+drifts on the reference's side, so LMS moves the reference, not Melosik. The steps are under
+`JUMP_NS`, so they are not counted as moves; a reference pipe that ran dry, which restarts
+the pacer's schedule, would give them, but that is not proven.
 
 ## Coverage
 

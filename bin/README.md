@@ -73,3 +73,17 @@ not. Duplicate crate versions are reported as warnings (`multiple-versions = "wa
 Containers: `-u $(id -u):$(id -g)`, HOME and caches shared in `scratch/cache/`, label
 `melosik.task=<worktree>`, name `melosik-<worktree>-<pid>-<random>`. Cleanup by label, never
 by image. The image carries `melosik.image=rust`.
+
+## CI (`.github/workflows/verify.yml`)
+
+- One job on `ubuntu-24.04` runs `bin/verify` on the checkout, nothing else: PRs to `main` and
+  pushes on `main`, `contents: read`, no secret, actions pinned by commit SHA.
+- Checkout by `git` in shell, not `actions/checkout`, which initialises a SHA-1 repository.
+  A PR is checked out at its head (`refs/pull/<n>/head`, checked against
+  `pull_request.head.sha`), not at its merge with `main`.
+- The runner builds the images from the Dockerfiles. `scratch/cache` (cargo registry, target
+  dirs) and the images labelled `melosik.image` (`docker save`) are cached between runs, saved
+  even when verify fails.
+- Task id: a folder not named `SQ-<n>-melosik` takes it from `SQ_TASK_ID`, set from a branch
+  `sq-<n>-…`. Without an id (push on `main`), the mutant rows say "not run".
+- `bin/verify` appends its summary to `$GITHUB_STEP_SUMMARY` when GitHub sets it.

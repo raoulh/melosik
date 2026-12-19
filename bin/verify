@@ -131,6 +131,8 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
         echo '```'
     fi
 } >"$OUT/summary.md"
+# GitHub Actions: the job page shows the summary.
+[ -z "${GITHUB_STEP_SUMMARY:-}" ] || cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
 # Not cached while advisories were unavailable: the next run retries the whole SHA.
 [ $arc -eq 3 ] || echo $rc >"$OUT/rc"
 echo "$verdict: $OUT/summary.md"

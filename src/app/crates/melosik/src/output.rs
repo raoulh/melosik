@@ -279,6 +279,25 @@ mod tests {
     }
 
     #[test]
+    fn no_record_is_written_when_the_stamp_option_is_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = audio();
+        assert_eq!(a.file_stamps, None);
+        let mut file = build(&OutputSpec::File(dir.path().join("out.raw")), &a).unwrap();
+        file.open(STEREO).unwrap();
+        for _ in 0..3 {
+            file.write(&[0; 64]).unwrap();
+        }
+        file.close();
+        drop(file);
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["out.raw"]);
+    }
+
+    #[test]
     fn a_missing_alsa_device_is_an_error_not_a_panic() {
         let e = build(&OutputSpec::Alsa("hw:CARD=NoSuchCard".into()), &audio());
         assert!(e.is_err());

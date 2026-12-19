@@ -25,7 +25,8 @@ pub trait AudioOutput: Send {
     /// Interleaved samples, a whole number of frames; blocks until there is room. Writes
     /// every frame or returns an error: the return value is always `samples.len() / channels`.
     fn write(&mut self, samples: &[i32]) -> Result<usize, AudioError>;
-    /// Frames written but not heard yet.
+    /// Frames written but not heard yet. An `Err` means claim nothing heard: elapsed
+    /// counts no frame as heard.
     fn delay_frames(&mut self) -> Result<u64, AudioError>;
     /// `false`: the output has no mixer and the gain is applied in software. Also called
     /// while the output is closed: the answer must still say whether the device has a mixer,

@@ -37,6 +37,7 @@ mod sync_drift;
 mod sync_drift_edges;
 mod sync_edges;
 mod sync_elapsed;
+mod sync_pause;
 mod third;
 mod transitions;
 mod transitions_edges;

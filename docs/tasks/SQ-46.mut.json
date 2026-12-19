@@ -1,0 +1,52 @@
+{
+  "task": "SQ-46",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "unreadable-delay-as-zero",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let Ok(delay) = self.out.delay_frames() else {\n            return;\n        };",
+      "new": "let delay = self.out.delay_frames().unwrap_or(0);",
+      "why": "A delay that cannot be read counts nothing as heard: taken as zero it claims the whole output heard, and LMS acts on a single STAT.",
+      "expect": [
+        "elapsed_time_claims_nothing_heard_when_the_delay_cannot_be_read",
+        "a_write_whose_delay_cannot_be_read_keeps_elapsed_on_the_audio_heard"
+      ]
+    },
+    {
+      "id": "no-accurate-play-points",
+      "file": "src/app/crates/melosik-player/src/session.rs",
+      "old": "ModelName=Melosik,AccuratePlayPoints=1,",
+      "new": "ModelName=Melosik,",
+      "why": "Without AccuratePlayPoints in the HELO, LMS averages eight STATs before it trusts a play point and corrects the group late.",
+      "expect": [
+        "helo_carries_the_identity_and_the_bytes_received"
+      ]
+    },
+    {
+      "id": "stat-goes-back",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "self.status.mark_elapsed(pos.max(shown), running);",
+      "new": "self.status.mark_elapsed(pos, running);",
+      "why": "Elapsed never goes back: a STAT behind the one already sent makes LMS resync the group for nothing.",
+      "expect": [
+        "a_delay_that_grows_faster_than_the_writes_holds_stat_elapsed_where_it_was_sent",
+        "the_stream_resumed_after_the_alarm_sound_never_takes_stat_elapsed_back",
+        "a_reading_never_steps_back_after_a_stall_a_timed_pause_and_a_skip",
+        "elapsed_stays_under_the_audio_written_and_heard_whatever_the_moves"
+      ]
+    },
+    {
+      "id": "resume-silence-heard",
+      "file": "src/app/crates/melosik-player/src/timeline.rs",
+      "old": ".saturating_sub(self.silence + partial);",
+      "new": ".saturating_sub(self.silence);",
+      "why": "Each frame is counted once across a pause and a timed resume: the silence written to start on time is not track audio heard.",
+      "expect": [
+        "elapsed_counts_each_frame_heard_once_across_a_pause_and_resume",
+        "a_reading_never_steps_back_after_a_stall_a_timed_pause_and_a_skip",
+        "elapsed_stays_under_the_audio_written_and_heard_whatever_the_moves"
+      ]
+    }
+  ]
+}

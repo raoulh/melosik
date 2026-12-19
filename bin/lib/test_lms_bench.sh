@@ -52,7 +52,7 @@ FAKE_SONGS=$(sed -n 's/^SONGS=//p' "$BENCH_SH")
 : "${FAKE_SONGS:?no SONGS= line in $BENCH_SH}"
 export FAKE_DIR=$FX FAKE_SONGS SQ_BENCH_DOCKER=$FX/docker SQ_BENCH_DIR=$FX/bench
 export SQ_BENCH_READY_TIMEOUT=5
-export SQ_BENCH_REQ_TIMEOUT=3 SQ_BENCH_TTL=60
+export SQ_BENCH_REQ_TIMEOUT=3 SQ_BENCH_TTL=60 SQ_BENCH_LOGS=$FX/logs
 CTL=$FX/bench/ctl
 COPY=$FX/bench/bin/lms_bench.sh
 # A failed assertion must not leave a loop behind.
@@ -102,8 +102,19 @@ else
 fi
 rm -f "$FX/no-lms-image"
 
+n=$(calls 2>/dev/null || echo 0)
+out=$(SQ_BENCH_LMS_LOG='player.sync=debug;rm' bash "$BENCH_SH" "$WT" up 2>&1)
+rc=$?
+[ $rc -ne 0 ] && [[ $out == *"bad SQ_BENCH_LMS_LOG"* ]] &&
+    ! tail -n +"$((n + 1))" "$FX/calls" | grep -q "lmscommunity/"
+check "a bad LMS log spec is refused before LMS starts"
+
 touch "$FX/flood"
-if bash "$BENCH_SH" "$WT" up >"$FX/up.log" 2>&1; then ok "up"; else fail "up: $(tail -5 "$FX/up.log")"; fi
+spec=player.sync=debug,player.source=info
+if SQ_BENCH_LMS_LOG=$spec bash "$BENCH_SH" "$WT" up >"$FX/up.log" 2>&1
+then ok "up"; else fail "up: $(tail -5 "$FX/up.log")"; fi
+grep "lmscommunity/" "$FX/calls" | tail -1 | grep -q -- "--httpport 9000 --logging $spec\$"
+check "the LMS log spec reaches LMS as --logging"
 [ -f "$FX/cut" ]
 check "an LMS answer is cut on the host side at 1 MiB"
 pid=$(cat "$FX/bench/loop.pid" 2>/dev/null)
@@ -204,7 +215,11 @@ check "timeout is bounded"
 rm -f "$FX/hang"
 expect "loop still answers after a timeout" "ok*" "$(ask r2 restart-lms)"
 
+mkdir -p "$FX/bench/config/logs" && echo "lms line" >"$FX/bench/config/logs/server.log"
 if bash "$BENCH_SH" "$WT" down >"$FX/down.log" 2>&1; then ok "down"; else fail "down: $(cat "$FX/down.log")"; fi
+kept=$(sed -n 's/^summary: LMS log: //p' "$FX/down.log")
+[[ $kept == "$FX/logs/$(basename "$WT")-lms-server-"*.log ]] && [ "$(cat "$kept")" = "lms line" ]
+check "down keeps the LMS log beside the step logs"
 ! kill -0 "$pid" 2>/dev/null
 check "down stops the loop"
 [ ! -e "$FX/bench/loop.pid" ] && [ ! -e "$CTL" ]

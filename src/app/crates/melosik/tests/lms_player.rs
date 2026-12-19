@@ -1542,37 +1542,42 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
         "no timed unpause ahead of the player's clock: {ahead:?}"
     );
 
-    // Only printed: LMS should move the group by a play delay, with a skip or a timed pause on
-    // one side, and does not on the bench, `docs/software/tests.md`, "Group offset". Declared
-    // after the ungroup, so dropped before it.
+    // LMS counts a play delay as that much more behind: Melosik skips ahead by it, and the
+    // reference catches up once it is back to 0. Declared after the ungroup, so dropped before
+    // it.
     let _delay = Undo::new(&bench, g.own.mac, &["playerpref", "playDelay", "0"]);
     let delay = PLAY_DELAY_MS.to_string();
     let mark = now_ns();
     request(&g.c_own, &["playerpref", "playDelay", &delay]).await;
-    let (moves, delayed) = settled_after(&g, mark, SETTLE_NS).await;
+    let (moves, delayed) = settled_after(&g, mark, DELAY_CHECK_NS).await;
     eprintln!("play delay {PLAY_DELAY_MS} ms, LMS moved: {moves:?}");
-    print_offsets("with the play delay", &delayed);
+    in_sync(
+        "with the play delay",
+        &delayed,
+        -PLAY_DELAY_MS * 1_000_000,
+        CORRECTED_THRESHOLD_NS,
+    );
 
     let mark = now_ns();
     request(&g.c_own, &["playerpref", "playDelay", "0"]).await;
-    let (moves, back) = settled_after(&g, mark, SETTLE_NS).await;
+    let (moves, back) = settled_after(&g, mark, DELAY_CHECK_NS).await;
     eprintln!("play delay back to 0, LMS moved: {moves:?}");
-    print_offsets("after the play delay", &back);
+    in_sync("after the play delay", &back, 0, CORRECTED_THRESHOLD_NS);
 
     request(&g.c_ref, &["pause", "1"]).await;
     until(&g.c_own, "melosik pause", EVENT_TIMEOUT, |np| {
         np.mode == PlayMode::Pause
     })
     .await;
-    // Only printed: after a group resume Melosik plays 22 to 48 ms ahead of the reference and
-    // LMS leaves it there, `docs/software/tests.md`, "Group offset".
+    // Both restart at the same time, Melosik ahead by about the output it had queued at the
+    // pause; LMS corrects it at its first check, `docs/software/lms.md#group-sync`.
     let mark = now_ns();
     request(&g.c_ref, &["pause", "0"]).await;
     until(&g.c_own, "melosik resume", EVENT_TIMEOUT, playing).await;
     until(&g.c_ref, "reference resume", EVENT_TIMEOUT, playing).await;
     let (moves, resumed) = settled_after(&g, mark, RESUME_CHECK_NS).await;
     eprintln!("resume, LMS moved: {moves:?}");
-    print_offsets("after the resume", &resumed);
+    in_sync("after the resume", &resumed, 0, CORRECTED_THRESHOLD_NS);
 }
 
 #[tokio::test]
@@ -1586,15 +1591,20 @@ async fn melosik_holds_its_group_offset_over_minutes() {
     let mut since = [now_ns(); 2];
     let mut disturbed = false;
     let mut slide = [0; 2];
-    let (mut kept, mut loaded) = (0, 0);
+    let mut own_moves = 0;
+    let (mut kept, mut loaded) = (0, [0; 3]);
     for minute in 1.. {
         if kept == LONG_RUN_MINUTES {
             break;
         }
         assert!(
-            loaded <= LOADED_MINUTES_MAX,
-            "{loaded} minutes never quiet for {QUIET_NS} ns within {QUIET_TIMEOUT:?}: host too \
-             loaded, not a sync defect"
+            loaded.iter().sum::<u32>() <= LOADED_MINUTES_MAX,
+            "minutes never quiet for {QUIET_NS} ns within {QUIET_TIMEOUT:?}: melosik moved or \
+             restarted last in {}, the reference in {}, no click measured in {}: host too \
+             loaded unless melosik's",
+            loaded[0],
+            loaded[1],
+            loaded[2]
         );
         tokio::time::sleep(Duration::from_secs(60)).await;
         assert!(g.own.alive(), "melosik exited");
@@ -1604,8 +1614,8 @@ async fn melosik_holds_its_group_offset_over_minutes() {
             (span.as_millis() as usize) * RATE as usize / 1000,
         ));
         let mut moved = [0; 2];
-        // Only printed: which side's audio slides on its own, and whether its stamping schedule
-        // restarted meanwhile.
+        // Whether a side's stamping schedule restarted meanwhile: a stalled output, which LMS may
+        // then correct.
         let mut restarts = [(0, 0); 2];
         for (i, side) in [&own, &reference].into_iter().enumerate() {
             let steps: Vec<_> = side
@@ -1641,16 +1651,33 @@ async fn melosik_holds_its_group_offset_over_minutes() {
             restarts[1].0,
             restarts[1].1 as f64 / 1e6
         );
+        // LMS's corrections keep the offset within its bound while Melosik drifts: its own slide
+        // and its moves not explained by a stall are bounded apart.
+        own_moves += moved[0].saturating_sub(restarts[0].0);
+        assert!(
+            own_moves <= OWN_MOVES_MAX,
+            "minute {minute}: LMS moved melosik {own_moves} times without a stall of its output"
+        );
+        assert!(
+            slide[0].abs() <= SYNC_THRESHOLD_NS,
+            "minute {minute}: melosik slid {} ns on its own",
+            slide[0]
+        );
         disturbed |= moved[0] + moved[1] + restarts[0].0 + restarts[1].0 > 0;
         let (seen, o) = quiet_offsets(&g, first, now_ns()).await;
         disturbed |= seen;
-        let Some(o) = o else {
-            loaded += 1;
-            eprintln!(
-                "minute {minute}: never quiet for {QUIET_NS} ns within {QUIET_TIMEOUT:?}: host \
-                 too loaded, not counted"
-            );
-            continue;
+        let o = match o {
+            Ok(o) => o,
+            Err(side) => {
+                let i = side.unwrap_or(2);
+                loaded[i] += 1;
+                let who = ["melosik", "the reference", "neither side"][i];
+                eprintln!(
+                    "minute {minute}: never quiet for {QUIET_NS} ns within {QUIET_TIMEOUT:?}, \
+                     last disturbed: {who}; not counted"
+                );
+                continue;
+            }
         };
         let bound = if disturbed {
             CORRECTED_THRESHOLD_NS
@@ -1676,6 +1703,9 @@ const CORRECTED_THRESHOLD_NS: i64 = 13_000_000;
 /// Group resume: LMS starts the players 200 ms ahead and checks the sync 2 s later, then
 /// once a second.
 const RESUME_CHECK_NS: i64 = 4_000_000_000;
+/// A play delay change: LMS checks the sync about once a second, and the skip is heard within
+/// another (1.6 s on the bench).
+const DELAY_CHECK_NS: i64 = 3_000_000_000;
 const PERIOD_NS: i64 = PERIOD * 1_000_000_000 / RATE as i64;
 /// Above the stamping error, under the smallest correction LMS makes.
 const JUMP_NS: i64 = 5_000_000;
@@ -1688,12 +1718,16 @@ const MEASURE_POLL: Duration = Duration::from_secs(1);
 /// LMS may move the group again a check later: clicks this long after its last move.
 const SETTLE_NS: i64 = 2_000_000_000;
 const LONG_RUN_MINUTES: u32 = 5;
-/// LMS's view of a player is the mean of its last 8 play points, one per status a second, and a
-/// skip clears it: 8 s for a change to show in full, then a sync check within 2 s.
+/// LMS reads each player's position from its status, one a second, and checks the sync about
+/// once a second: 10 s leaves several checks after a change, as a player without accurate play
+/// points needs 8 statuses before LMS sees it.
 const QUIET_NS: i64 = 10_000_000_000;
 const QUIET_TIMEOUT: Duration = Duration::from_secs(60);
 /// Minutes left out on a loaded host before the run gives up.
 const LOADED_MINUTES_MAX: u32 = 3;
+/// LMS moves Melosik only once it plays 10 ms behind: once per run is a loaded host, more is a
+/// drift.
+const OWN_MOVES_MAX: usize = 1;
 /// A move shows between two clicks: the margin keeps the click before the span's first one.
 const TAIL_MARGIN: Duration = Duration::from_secs(3);
 
@@ -2042,40 +2076,34 @@ async fn settled_after(
 }
 
 /// Measures clicks heard after `from_ns` and `QUIET_NS` after the last move or schedule restart
-/// on either side since `mark`. Returns whether one was seen, and the offsets, if the group was
-/// quiet that long within `QUIET_TIMEOUT`.
-async fn quiet_offsets(g: &Group, mark: i64, from_ns: i64) -> (bool, Option<Vec<StampedOffset>>) {
+/// on either side since `mark`. Returns whether one was seen, and the offsets if the group was
+/// quiet that long within `QUIET_TIMEOUT`, else the side disturbed last (0 for Melosik).
+async fn quiet_offsets(
+    g: &Group,
+    mark: i64,
+    from_ns: i64,
+) -> (bool, Result<Vec<StampedOffset>, Option<usize>>) {
     let deadline = Instant::now() + QUIET_TIMEOUT;
     let mut seen = false;
     loop {
         let (own, reference) = g.sides(Tail::Last);
         let last = [&own, &reference]
             .into_iter()
-            .flat_map(|s| s.disturbances(mark))
+            .enumerate()
+            .flat_map(|(i, s)| s.disturbances(mark).into_iter().map(move |t| (t, i)))
             .max();
         seen |= last.is_some();
-        let from = last.map_or(from_ns, |t| from_ns.max(t + QUIET_NS));
+        let from = last.map_or(from_ns, |(t, _)| from_ns.max(t + QUIET_NS));
         let (mut offsets, _) = measure(&own, &reference, from);
         if offsets.len() >= MEASURED {
             offsets.truncate(MEASURED);
-            return (seen, Some(offsets));
+            return (seen, Ok(offsets));
         }
         if Instant::now() >= deadline {
-            return (seen, None);
+            return (seen, Err(last.map(|(_, i)| i)));
         }
         tokio::time::sleep(MEASURE_POLL).await;
     }
-}
-
-fn print_offsets(what: &str, offsets: &[StampedOffset]) {
-    let ms: Vec<String> = offsets
-        .iter()
-        .map(|o| format!("{:.3}", o.corrected_ns as f64 / 1e6))
-        .collect();
-    eprintln!(
-        "{what}: melosik behind the reference by {} ms",
-        ms.join(", ")
-    );
 }
 
 fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {

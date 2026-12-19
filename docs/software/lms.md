@@ -195,7 +195,8 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   frames written behind the stream), holds it there until the audio catches up, then runs on from
   there. An alarm sound in another format than the stream closes the output: the stream audio still
   buffered there is lost although elapsed already counted it, and elapsed goes on from there without
-  going back. An output that cannot tell its delay moves it at each chunk only. The position and the
+  going back. A chunk whose output delay cannot be read (ALSA around an xrun) leaves it where it
+  was: taken as 0, the delay would count the whole output as heard. The position and the
   time it was taken are stored as one word, so a `STAT` never pairs the position of one chunk with
   the time of another.
 - `serv`: after the 4-byte address, a payload of exactly 10 ASCII letters or digits is the
@@ -216,10 +217,38 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   member off by at least max(10 ms, `minSyncAdjust`): its timed pauses and skips move it by the
   correction asked, once, and a pause with a timed resume keeps it on the frames played. The drift
   of a real output is not measured yet.
+- `AccuratePlayPoints=1` in the `HELO` capabilities, as squeezelite sends it. Without it LMS
+  (`Slim/Player/SqueezePlay.pm:280`) only publishes a play point once 8 `STAT`s in a row agree
+  within 15 ms (`Slim/Networking/Slimproto.pm:865-877`, `Slim/Player/Player.pm:998-1028`): on the
+  bench it had none for Melosik for 8 to 10 s after a resume or a play delay change, and made no
+  check meanwhile. With it, `SqueezePlay::playPoint` (`SqueezePlay.pm:282-288`) calls
+  `Squeezebox2::playPoint` (`Slim/Player/Squeezebox2.pm:1072-1091`), which takes the jiffies and
+  elapsed of the last `STAT` alone (`Slimproto.pm:881-884`): the status time is the jiffies on
+  LMS's clock (`Player.pm:987-996`, the epoch tracked from each `STAT`'s arrival,
+  `Player.pm:932-985`), the apparent start is that time minus elapsed, and an elapsed of 0 gives
+  no play point. Its readers act on that one `STAT`: `_CheckSync`
+  (`Slim/Player/StreamingController.pm:485-560`) compares the apparent starts plus `playDelay`
+  and moves the members behind the most advanced one, and `_Resume` (same file, 1620-1655)
+  delays a member's start by its elapsed minus the position paused at. The player therefore
+  commits to two things in every `STAT`: jiffies read when it is sent, and elapsed equal to the
+  audio heard at those jiffies. Melosik takes both at one instant (`Session::stat`), and elapsed
+  is the frames heard (above): it runs on over the audio still in the output after a pause and
+  holds once it is heard, holds during a timed start, jumps over a skip once it is heard, stops
+  at the end of the audio written when the engine or the output stalls, holds while the alarm
+  sounds, and does not move when there is no output, since nothing is written. A write whose
+  delay cannot be read leaves elapsed where it was rather than count the whole output as heard.
+  Host tests: `sync_pause.rs` (each `STAT` and the `STMp` across a pause and a resume, timed or
+  not, against the frames heard; the failed delay read), with `sync_elapsed.rs`,
+  `sync_edges.rs` and `sync_drift.rs` for the stall, skip, alarm and drift cases.
 - Offset between two members, measured on stamped captures against the reference squeezelite ([group
   offset](tests.md#group-offset)): Melosik plays 0.2 to 2.2 ms ahead at the start of a group, under
-  the 6 ms threshold. After a group pause and resume Melosik plays 22 to 48 ms ahead, and LMS leaves
-  it there. LMS corrects no offset under max(10 ms, `minSyncAdjust`), so that floor bounds what a
+  the 6 ms threshold. A group resume restarts both members at the same time, and Melosik about
+  45 ms ahead; LMS corrects it at its first check, 2.3 s after the resume, and it then plays
+  within 1 ms. Why it restarts ahead and squeezelite does not is not settled: the lead is how
+  each counts the audio still in its output at the pause, not yet measured on the board. A play
+  delay of 50 ms set on Melosik makes LMS skip it 50 ms ahead 1.6 s later; set back to 0, the
+  reference skips the same amount. LMS corrects no offset under max(10 ms,
+  `minSyncAdjust`), so that floor bounds what a
   check can fix. `minSyncAdjust` defaults to 10 ms for Melosik and squeezelite in LMS 9.1.2:
   `Slim/Player/Squeezebox2.pm:50` overrides the 30 ms of `Slim/Player/Player.pm:68`, and
   `Slim/Player/SqueezePlay.pm` inherits from Squeezebox2. The pref ranges from 5 to 1000 ms

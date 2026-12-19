@@ -17,6 +17,7 @@ use melosik_linux::light::IioLight;
 use melosik_linux::rtc::RtcDevice;
 
 use crate::keys;
+use crate::reopen::Reopening;
 
 /// Window input waiting for the io thread; beyond that, input is dropped rather than blocking.
 const KEYBOARD_QUEUE: usize = 64;
@@ -65,6 +66,25 @@ impl Hardware {
     fn keep<T>(&mut self, function: &str, setting: &str, opened: io::Result<T>) -> Option<T> {
         opened.map_err(|e| self.failed(function, setting, e)).ok()
     }
+
+    fn input(
+        &mut self,
+        function: &str,
+        setting: &str,
+        opened: Opened,
+        again: impl FnMut() -> Opened + Send + 'static,
+    ) {
+        match opened {
+            Ok(None) => {}
+            Ok(Some(source)) => self.inputs.push(reopening(function, Some(source), again)),
+            // A wrong setting stays wrong; a device missing at boot may be plugged in later.
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput => self.failed(function, setting, e),
+            Err(e) => {
+                tracing::warn!("{function}: missing ({setting}): {e}; retrying");
+                self.inputs.push(reopening(function, None, again));
+            }
+        }
+    }
 }
 
 /// Opens every configured device; needs a tokio runtime with IO for evdev and GPIO.
@@ -87,9 +107,9 @@ pub fn open(config: &Config, roots: &Roots) -> Hardware {
             Some(input) => {
                 let setting = button_setting(function, input);
                 let opened = open_button(input, id, &mut keymap);
-                if let Some(Some(source)) = hw.keep(function, &setting, opened) {
-                    hw.inputs.push(source);
-                }
+                let input = input.clone();
+                let again = move || open_button(&input, id, &mut KeyMap::default());
+                hw.input(function, &setting, opened, again);
             }
         }
     }
@@ -98,9 +118,9 @@ pub fn open(config: &Config, roots: &Roots) -> Hardware {
         Some(input) => {
             let setting = knob_setting("inputs.knob", input);
             let opened = open_knob(input, &mut keymap);
-            if let Some(Some(source)) = hw.keep("inputs.knob", &setting, opened) {
-                hw.inputs.push(source);
-            }
+            let input = input.clone();
+            let again = move || open_knob(&input, &mut KeyMap::default());
+            hw.input("inputs.knob", &setting, opened, again);
         }
     }
     if !keymap.is_empty() {
@@ -248,6 +268,18 @@ fn key(name: &str) -> io::Result<String> {
 }
 
 type Opened = io::Result<Option<Box<dyn InputSource>>>;
+
+/// Only device sources get here: a keyboard binding opens nothing, so it never ends.
+fn reopening(
+    function: &str,
+    source: Option<Box<dyn InputSource>>,
+    mut again: impl FnMut() -> Opened + Send + 'static,
+) -> Box<dyn InputSource> {
+    let open = move || {
+        again()?.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no device to open"))
+    };
+    Box::new(Reopening::new(function, source, Box::new(open)))
+}
 
 /// `None` for a keyboard binding: the window is its source.
 fn open_button(input: &ButtonInput, id: ButtonId, keymap: &mut KeyMap) -> Opened {

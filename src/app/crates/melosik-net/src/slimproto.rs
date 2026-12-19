@@ -97,6 +97,8 @@ pub struct PlayerLink {
     pub name: watch::Sender<String>,
     /// The server's address once it has spoken on the current connection, `None` when it ends.
     pub connected: watch::Sender<Option<Ipv4Addr>>,
+    /// The player volume, 0 to 100, as LMS last set it.
+    pub volume: watch::Sender<Option<u8>>,
 }
 
 /// Runs until `link.events` closes. `session` must share `link.status`.
@@ -507,6 +509,9 @@ impl Runner {
                 Action::CloseStream => self.stream = None,
                 Action::Rename(name) => {
                     self.link.name.send_replace(name);
+                }
+                Action::Volume(v) => {
+                    self.link.volume.send_replace(Some(v));
                 }
                 Action::Reconnect(ip) if ip == SQUEEZENETWORK => {
                     tracing::warn!("move to SqueezeNetwork ignored");

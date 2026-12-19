@@ -1,5 +1,5 @@
---- a/arch/arm/mach-rockchip/fit.c
-+++ b/arch/arm/mach-rockchip/fit.c
+--- a/u-boot/arch/arm/mach-rockchip/fit.c
++++ b/u-boot/arch/arm/mach-rockchip/fit.c
 @@ -142,7 +142,8 @@
  {
  	__maybe_unused int conf_noffset;

@@ -221,9 +221,15 @@ pub fn from_command(command: &UiCommand) -> Option<AlarmInput> {
 }
 
 /// Watches the input sources and hands Snooze and Stop to the alarm.
-pub async fn buttons(inputs: Vec<Box<dyn InputSource>>, alarm: mpsc::Sender<AlarmInput>) {
+/// `also` sees every event too, for what the screen shows.
+pub async fn buttons(
+    inputs: Vec<Box<dyn InputSource>>,
+    alarm: mpsc::Sender<AlarmInput>,
+    mut also: impl FnMut(&HalEvent) + Send,
+) {
     crate::watch(inputs, move |event| {
         tracing::debug!(?event, "input");
+        also(&event);
         if let Some(input) = from_event(&event)
             && alarm.try_send(input.clone()).is_err()
         {

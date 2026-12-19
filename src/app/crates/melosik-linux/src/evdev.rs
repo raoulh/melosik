@@ -66,7 +66,8 @@ pub struct EvdevInput {
 }
 
 impl EvdevInput {
-    /// Fails when the device is missing or does not report the bound code.
+    /// Fails with `NotFound` when the device is missing, and with `InvalidInput`, which is not
+    /// worth retrying, when it does not report the bound code.
     pub fn open(device: &Device, binding: Binding) -> io::Result<Self> {
         let device = match device {
             Device::Path(path) => evdev::Device::open(path)?,
@@ -88,7 +89,7 @@ impl EvdevInput {
         };
         if !reported {
             return Err(io::Error::new(
-                io::ErrorKind::NotFound,
+                io::ErrorKind::InvalidInput,
                 format!(
                     "{:?} does not report {binding:?}",
                     device.name().unwrap_or_default()

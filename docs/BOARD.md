@@ -18,10 +18,12 @@ task file goes to `archive/tasks/`.
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | merged (PR #10) | SQ-2 | implementer | reviewer | ⏸ | human: flash the image, then the on-board protocol in `scratch/SQ-4/notes.md` (sections 1 to 8, with 3b power cuts and 3c damaged `/data`) |
 | [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | merged (PR #11) | SQ-40 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-46/notes.md` (R0 to R11); R0, R3, R5 and R6 with the board kit, the others after SQ-4 and SQ-5 |
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
-| [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | sq-47-ui-in-binary | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
-| [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-47 |
+| [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
+| [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | sq-51-art-thread | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | sq-52-next-alarm-card | SQ-47 | implementer-light | reviewer | 📋 | launch |
+| [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-51 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
-| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase to decide |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 🔨 | implementer running |
@@ -40,8 +42,8 @@ page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
 SQ-10 and SQ-15 both edit `hw/enclosure-a/plan.py`: never at the same time.
 
 SQ-7 (merged) wrote the Clock and Now Playing screens in `melosik-ui`, with the theme, the
-scale, the layouts and the captures; SQ-47 runs them in the binary, then SQ-48 wires the LMS
-controller and the covers.
+scale, the layouts and the captures; SQ-47 runs them in the binary, SQ-51 adds the art thread
+and SQ-52 the next-alarm card, then SQ-48 wires the LMS controller and the covers.
 
 SQ-4 (merged) builds the board image with Buildroot: SDK kernel and U-Boot, glibc
 toolchain, squashfs rootfs, ext4 `/data` checked and repaired at boot, A/B eMMC layout (D-34).
@@ -87,11 +89,17 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   dimensions): bring it in line with D-28 and D-30 once SQ-42 and SQ-15 give the RP2040 board
   and its place; the "≈ 1.1 L net" label touches the magnet bar in the chamber section. The
   published artifact still shows the French screen images: the English ones (SQ-43) appear
-  when the page is republished, on the human's request.
+  when the page is republished, on the human's request. Its controls are out of date since
+  SQ-17 (around lines 570, 575 and 843): I2C pull-ups, a backed-up RTC, the old button ladder.
 - The bench control offset of SQ-39 fails with "host too loaded" when no pass of eight keeps
   its window within 1 ms: it passed under 32 busy loops on the host, not under as many busy
   loops as cores (SQ-45). A green `lms_bench` does not print the per-pass lateness (no
   `--show-output` in `bin/lib/tests.sh`).
+- Bench load retries (SQ-50): a second test with a load verdict is not rerun once the first
+  stays red; the 1500 s retry window is checked before each try only; the worst case, 27 + 20
+  + 27 minutes, leaves 16 minutes under the CI's 90-minute timeout; no pass under busy loops
+  was redone after the late-window rule. `bin_contract`'s bench case expects rc 1 with an
+  empty pattern, and its `wc -l <cargo.runs` prints an error when the file is missing.
 - cargo-mutants on the diff (`bin/verify`) runs `cargo test -p <crate>` without features, so
   code behind a feature such as `melosik-hal`'s `fake` shows its mutants as missed: pass the
   features the workspace tests use.
@@ -124,6 +132,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   forwarders of `melosik-hal`, tested from `melosik-player`, count as caught (9 on SQ-20).
   SQ-28 adds 3 such misses on the `MemoryOutput` partial-frame check, SQ-31 two on
   `MemoryOutput::delay_frames`.
+- Board controls, left out of SQ-17:
+  - the app does not check the RTC year: without a cell the board can start in 1970 until
+    NTP answers;
+  - `evtest`, `gpiomon` and `i2cdetect`, used by the board protocol, may be missing from the
+    image: add them if the run needs them;
+  - `docs/hardware/cpu-display.md` still has the I2S0/MAX98357 audio paragraph from before
+    D-30, and two values without a source (lines 73 and 89); `controls.md` lines 130-131
+    word the B3F and the 0.55 mA shared by the D2F loosely.
 - Tests with wall-clock bounds left as they are after SQ-45, which made the stall,
   reopen-wait and hung-sensor tests poll or measure again: the drain waits of
   `file_output.rs` and `gapless.rs`, the negative windows of `e2e.rs` and `slimproto.rs`, and
@@ -167,7 +183,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     duration, with no local cover for that second ring;
   - the knob does not change the volume during a local ring; the UI ring screen
     (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) and the next due time are not wired
-    (SQ-47, SQ-19); `zone_missing` has no reader until the UI;
+    (SQ-52, SQ-19); `zone_missing` has no reader and the SPEC has no state for it;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
   - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
@@ -315,3 +331,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - what a character outside the embedded glyphs shows (D-27, `docs/software/ui.md`): more
     embedded glyphs, a visible substitute, or runtime rendering; the human's choice;
   - P-1 in `docs/PROPOSALS.md` (captures copied by `bin/verify`) waits for the human.
+  - the knob moves the volume by 2 % a notch, a guess: the SPEC gives no step;
+  - the battery percent is only logged: the SPEC has no battery state;
+  - the armv7 binary is 77 MB, 42.6 MB of it embedded glyphs at 20 sizes: dropping the
+    1080 px scale would save most of it; the host `strip` does not read ARM ELF, so the
+    stripped size is not measured;
+  - the binary pushes one UI update a second even when nothing changed, and sees a resize up
+    to a second later: measure the idle CPU on the board (`scratch/SQ-47/notes.md`);
+  - `reopen.rs` logs a warn on every loss of a device: rate-limit it if logs ever go to
+    `/data`.

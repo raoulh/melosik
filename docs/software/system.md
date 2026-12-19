@@ -76,18 +76,17 @@ Nodes to write or enable, per board:
 - GT911 touch on I2C, with its interrupt and reset pins.
 - I2S0, amp codec on I2C, `simple-audio-card` sound card (SQ-5). Check that I2S0 pins 64 to 71
   are not taken by the RGB screen.
-- I2C for the INA219 gauge of the UPS module and the light sensor (reference to be chosen).
-- Inputs, two routes, to be chosen in SQ-17:
-  - kernel drivers: `gpio-keys` for the snooze bar, the standby button and the encoder click,
-    `rotary-encoder` for the A and B channels; the app reads evdev devices; presence of these
-    drivers in the SDK kernel config to be checked;
-  - GPIO lines left free in the DT and read by the app through the kernel character
-    interface, with debouncing and encoder decoding in the app.
-
-  In both cases: external 3.3 kΩ pull-ups, and the board config tells the app which route is
-  used.
-- RTC: the SoC's or an external module, to be confirmed. The UPS module keeps the board
-  powered during a power cut, as long as the battery lasts.
+- I2C2 (header 1, pins 3 and 5) for the INA219 gauge of the UPS module (0x41) and the BH1750
+  light sensor (0x23): [power.md](../hardware/power.md#gauge) and
+  [controls.md](../hardware/controls.md#light-sensor).
+- Inputs: the encoder A and B channels are GPIO lines read by the app (debounce and
+  quadrature in the app); the encoder click, the snooze bar and the standby button are
+  `adc-keys` on the SARADC, read by the app as evdev devices. Pins, levels and pull-ups:
+  [controls.md](../hardware/controls.md#pins).
+- U-Boot ignores its download key, which shares SARADC_IN0 with the knob click:
+  [controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc).
+- RTC: the SoC's (`/dev/rtc0`), set from NTP: [cpu-display.md](../hardware/cpu-display.md#rtc).
+  The UPS module keeps the board powered during a power cut, as long as the battery lasts.
 
 ## eMMC partitions
 
@@ -154,6 +153,12 @@ Sources, pinned:
   the kernel, U-Boot and the Wi-Fi modules. Board settings taken from
   `BoardConfig-EMMC-Buildroot-RV1106_Luckfox_Pico_Ultra-IPC.mk`.
 - Buildroot 2026.11, tarball checked by its sha256.
+
+Patches: `board/pico-ultra-w/uboot/*.patch` are applied in order to a copy of the SDK U-Boot;
+a patch that no longer applies fails the build. `0001` makes U-Boot ignore its download key,
+which shares SARADC_IN0 with the knob click
+([controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc)). `0002` makes it
+load the FIT from the partition named by `boot_part`, set by the A/B boot script.
 
 Toolchain: Buildroot builds its own glibc toolchain (Cortex-A7, NEON-VFPv4, hard-float, kernel
 headers 5.10). The app is not built by Buildroot: the Rust container cross-builds it for

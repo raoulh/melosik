@@ -27,15 +27,22 @@ grep '^CONFIG_' "$here/melosik.config" | while read -r opt; do
     grep -qxF "$opt" kernel/.config || { echo "kernel .config lacks $opt" >&2; exit 1; }
 done
 kmake -j"$jobs" "$dts.img" BOOT_ITS="$MELOSIK_OUT/kernel-src/boot.its"
+# For the host check of the device tree against the board config.
+kernel/scripts/dtc/dtc -q -I dtb -O dts "kernel/arch/arm/boot/dts/$dts.dtb" >board.dts
+cp kernel-src/include/uapi/linux/input-event-codes.h .
 kmake -j"$jobs" modules
 rm -rf kmod
 kmake INSTALL_MOD_PATH="$MELOSIK_OUT/kmod" INSTALL_MOD_STRIP=1 modules_install
 kver=$(cat kernel/include/config/kernel.release)
 
 rsync -a --delete "$sdk/source/uboot/" uboot-src/
+# rsync has just put back any file an earlier build patched.
+for p in "$here"/uboot/*.patch; do
+    [ -e "$p" ] || continue
+    patch -p1 -s --no-backup-if-mismatch -d uboot-src <"$p"
+done
 (
     cd uboot-src/u-boot
-    for p in "$here"/uboot/*.patch; do patch -p1 --forward --quiet <"$p"; done
     cp "$here/uboot/melosik.config" configs/melosik.config
     make luckfox_rv1106_uboot_defconfig rk-emmc.config rv1106-luckfox-rgb-reset.config melosik.config
     # A fragment line that Kconfig drops (unmet dependency) would change the env layout silently.

@@ -37,6 +37,10 @@ export global Theme {
     out property <length> lh-state: 44px * scale;
     out property <length> clock-spacing: -2px * scale;
 
+    // Page slide. A fixed motion: there is no reduced-motion setting yet.
+    out property <duration> slide-time: 250ms;
+    out property <easing> slide-easing: ease-out;
+
     // Shared geometry.
     out property <length> touch: 88px * scale;
     out property <length> gap: 24px * scale;

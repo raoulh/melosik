@@ -4,7 +4,8 @@ rootfs.
 
 usage: image.py env <env.txt> <outdir>
        image.py check --tree <dir> --env <env.img> [--listing <file>] [--flash <dir>]
-                      [--config-ref <toml>]
+                      [--config-ref <toml>] [--dts <dts> --input-codes <h>
+                      [--kernel-config <.config>]]
 """
 import argparse
 import configparser
@@ -543,7 +544,11 @@ def check_config(tree, ref, p):
         with open(ref, "rb") as f:
             if f.read() != raw:
                 p.error(f"config: /etc/melosik/melosik.toml differs from {ref}")
-    cfg = tomllib.loads(raw.decode())
+    try:
+        cfg = tomllib.loads(raw.decode())
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        p.error(f"config: /etc/melosik/melosik.toml: {e}")
+        return
     for key, value in cfg.get("paths", {}).items():
         if not writable(resolve(tree, value)):
             p.error(f"config: paths.{key} = {value} is inside the read-only rootfs")
@@ -552,9 +557,257 @@ def check_config(tree, ref, p):
         p.warn(f"config: system.healthy_command runs {cmd[0]}, absent from the image")
 
 
+class Node:
+    def __init__(self, path):
+        self.path, self.props, self.children = path, {}, {}
+
+    @property
+    def name(self):
+        return self.path.rsplit("/", 1)[-1].split("@")[0]
+
+
+PROP_RE = re.compile(r"^([^\s=]+)\s*(?:=\s*(.*))?;$")
+
+
+def parse_dts(text):
+    """The dtc -O dts layout: one node header, property or closing brace per line."""
+    top = Node("")
+    stack = [top]
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith(("/dts-v1/", "/memreserve/")):
+            continue
+        if s == "};":
+            if len(stack) == 1:
+                raise ValueError("unbalanced braces")
+            stack.pop()
+        elif s.endswith("{"):
+            name = s[:-1].strip()
+            parent = stack[-1]
+            path = "/" if name == "/" else parent.path.rstrip("/") + "/" + name
+            stack.append(parent.children.setdefault(name, Node(path)))
+        elif m := PROP_RE.match(s):
+            stack[-1].props[m[1]] = m[2]
+    if len(stack) != 1 or "/" not in top.children:
+        raise ValueError("no root node or unbalanced braces")
+    return top.children["/"]
+
+
+def cells(value):
+    return [int(x, 0) for group in re.findall(r"<([^>]*)>", value or "")
+            for x in group.split()]
+
+
+def strings(value):
+    return [s for q in re.findall(r'"((?:[^"\\]|\\.)*)"', value or "") for s in q.split("\\0")]
+
+
+def walk(node, enabled=True):
+    on = enabled and strings(node.props.get("status", '"okay"'))[:1] in (["okay"], ["ok"])
+    yield node, on
+    for child in node.children.values():
+        yield from walk(child, on)
+
+
+def parse_codes(text):
+    codes = {}
+    for name, value in re.findall(r"#define\s+((?:KEY|BTN)_\w+)\s+(\w+)", text):
+        codes[name] = int(value, 0) if value[0].isdigit() else codes.get(value)
+    return codes
+
+
+KEY_DRIVERS = ("adc-keys", "gpio-keys", "gpio-keys-polled", "rotary-encoder")
+# Kernel options behind each compatible the board config relies on.
+DRIVERS = {"adc-keys": "KEYBOARD_ADC", "gpio-keys": "KEYBOARD_GPIO",
+           "gpio-keys-polled": "KEYBOARD_GPIO_POLLED",
+           "rotary-encoder": "INPUT_GPIO_ROTARY_ENCODER", "ti,ina219": "SENSORS_INA2XX",
+           "rohm,bh1750": "BH1750"}
+
+
+def evdev_name(node):
+    # adc-keys and rotary-encoder take the platform device name, which is the node name here.
+    label = strings(node.props.get("label"))
+    if {"gpio-keys", "gpio-keys-polled"} & set(strings(node.props.get("compatible"))) and label:
+        return label[0]
+    return node.name
+
+
+def check_dts(text, codes_text, kconfig_text, tree, p):
+    import tomllib
+    try:
+        root = parse_dts(text)
+    except ValueError as e:
+        p.error(f"dts: {e}")
+        return
+    try:
+        with open(os.path.join(tree, "etc/melosik/melosik.toml"), "rb") as f:
+            cfg = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError):
+        # check_config reports both.
+        return
+    codes = parse_codes(codes_text)
+    nodes = list(walk(root))
+    enabled = [n for n, on in nodes if on]
+    by_phandle = {c[0]: n for n, _ in nodes if (c := cells(n.props.get("phandle")))}
+    by_path = {n.path: (n, on) for n, on in nodes}
+    compat = lambda n: strings(n.props.get("compatible"))
+
+    channels = {}
+    for n in enabled:
+        if "adc-keys" in compat(n):
+            ch = tuple(cells(n.props.get("io-channels")))
+            if ch in channels:
+                p.error(f"dts: {n.path} and {channels[ch]} read the same ADC channel")
+            channels[ch] = n.path
+            adc = by_phandle.get(ch[0]) if ch else None
+            if adc is None or not by_path[adc.path][1]:
+                p.error(f"dts: {n.path} reads an ADC that is missing or disabled")
+            check_ladder(n, codes.get("KEY_POWER"), p)
+
+    inputs = cfg.get("inputs", {})
+    for key, inp in inputs.items():
+        if inp.get("source") == "evdev" and "device_name" in inp:
+            check_evdev(key, inp, enabled, codes, p)
+        elif inp.get("source") == "gpio" and "chip" in inp:
+            check_gpio(key, inp, root, nodes, by_phandle, by_path, p)
+
+    sensors = {}
+    for n in enabled:
+        for c in compat(n):
+            sensors.setdefault(c.split(",")[-1], []).append(n)
+    hwmon = cfg.get("battery", {}).get("hwmon_name")
+    if hwmon:
+        found = sensors.get(hwmon, [])
+        if not found:
+            p.error(f"dts: battery.hwmon_name = {hwmon}: no enabled node with that compatible")
+        for n in found:
+            if hwmon.startswith("ina2") and "shunt-resistor" not in n.props:
+                p.error(f"dts: {n.path} has no shunt-resistor, the driver would assume one")
+    light = cfg.get("light_sensor", {}).get("path")
+    if light and not light.startswith("/sys/"):
+        names = udev_links(tree).get(light)
+        if not names:
+            p.error(f"dts: light_sensor.path = {light}: no udev rule creates it")
+        for name in names or []:
+            if name not in sensors:
+                p.error(f"dts: udev links {light} to {name}, no enabled node with that compatible")
+
+    for n in enabled:
+        if n.name == "i2c" and any(c.endswith("-i2c") for c in compat(n)):
+            seen = {}
+            for child in n.children.values():
+                reg = cells(child.props.get("reg"))[:1]
+                if reg and by_path[child.path][1]:
+                    if reg[0] in seen:
+                        p.error(f"dts: {child.path} and {seen[reg[0]]} share I2C address {reg[0]:#x}")
+                    seen[reg[0]] = child.path
+
+    if kconfig_text is not None:
+        options = dict(re.findall(r"^CONFIG_(\w+)=(\S+)", kconfig_text, re.M))
+        for n in enabled:
+            for c in compat(n):
+                opt = DRIVERS.get(c)
+                if opt and options.get(opt) not in ("y", "m"):
+                    p.error(f"kernel: {n.path} is {c} but CONFIG_{opt} is not set")
+
+
+def check_ladder(node, power, p):
+    """adc-keys reports the key whose threshold is nearest each sample, without debounce: a
+    sample taken while the level moves to a far key reads as the keys in between, so KEY_POWER
+    must be the farthest from rest."""
+    rest = cells(node.props.get("keyup-threshold-microvolt"))
+    keys = [(cells(c.props.get("press-threshold-microvolt")), cells(c.props.get("linux,code")), c)
+            for c in node.children.values()]
+    if not rest:
+        p.error(f"dts: {node.path} has no keyup-threshold-microvolt")
+        return
+    seen = {}
+    for level, _, c in keys:
+        if not level:
+            p.error(f"dts: {c.path} has no press-threshold-microvolt")
+        if level and level[0] >= rest[0]:
+            p.error(f"dts: {c.path} threshold is not below the rest level")
+        if level and level[0] in seen:
+            p.error(f"dts: {c.path} and {seen[level[0]]} share a threshold")
+        if level:
+            seen[level[0]] = c.path
+    far = min((level[0] for level, _, _ in keys if level), default=None)
+    for level, code, c in keys:
+        if power is not None and code == [power] and level and level[0] != far:
+            p.error(f"dts: {c.path} is KEY_POWER but another key sits farther from rest")
+
+
+def check_evdev(key, inp, enabled, codes, p):
+    name = inp["device_name"]
+    found = [n for n in enabled if set(strings(n.props.get("compatible"))) & set(KEY_DRIVERS)
+             and evdev_name(n) == name]
+    if len(found) != 1:
+        p.error(f"dts: inputs.{key}: {len(found)} input nodes named {name}")
+        return
+    if "code" in inp:
+        code = codes.get(inp["code"])
+        if code is None:
+            p.error(f"dts: inputs.{key}: unknown code {inp['code']}")
+        elif all(cells(c.props.get("linux,code")) != [code] for c in found[0].children.values()):
+            p.error(f"dts: inputs.{key}: {name} has no key with {inp['code']}")
+
+
+def check_gpio(key, inp, root, nodes, by_phandle, by_path, p):
+    """Each line must be muxed as a GPIO by an enabled node, by none to another function, and
+    not pulled down: the board pulls its inputs up."""
+    aliases = root.children.get("aliases")
+    bank = None
+    for alias, value in (aliases.props.items() if aliases else []):
+        if alias == inp["chip"] and (m := re.fullmatch(r"gpio(\d+)", alias)):
+            target = by_path.get(strings(value)[0])
+            bank = int(m[1]) if target and target[1] else None
+    if bank is None:
+        p.error(f"dts: inputs.{key}: no enabled GPIO bank behind the alias {inp['chip']}")
+        return
+    lines = [inp[k] for k in ("line", "line_a", "line_b") if isinstance(inp.get(k), int)]
+    muxes = {}
+    for n, on in nodes:
+        if not on:
+            continue
+        for prop, value in n.props.items():
+            if not re.fullmatch(r"pinctrl-\d+", prop):
+                continue
+            for ph in cells(value):
+                group = by_phandle.get(ph)
+                c = cells(group.props.get("rockchip,pins")) if group else []
+                for b, pin, func, conf in zip(c[0::4], c[1::4], c[2::4], c[3::4]):
+                    muxes.setdefault((b, pin), []).append((n.path, func, by_phandle.get(conf)))
+    for line in lines:
+        users = muxes.get((bank, line), [])
+        where = f"inputs.{key}: {inp['chip']} line {line}"
+        if not any(func == 0 for _, func, _ in users):
+            p.error(f"dts: {where} is not muxed as a GPIO")
+        for path, func, conf in users:
+            if func != 0:
+                p.error(f"dts: {where} is taken by {path}")
+            elif conf is not None and "bias-pull-down" in conf.props:
+                p.error(f"dts: {where} is pulled down")
+
+
+def udev_links(tree):
+    """Links made by the image's udev rules: path -> IIO device names they follow."""
+    links = {}
+    for d in ("etc/udev/rules.d", "lib/udev/rules.d", "usr/lib/udev/rules.d"):
+        full = os.path.join(tree, d)
+        for name in sorted(os.listdir(full)) if os.path.isdir(full) else []:
+            with open(os.path.join(full, name)) as f:
+                for rule in f:
+                    m = re.search(r'ATTR\{name\}=="([^"]+)"', rule)
+                    for target in re.findall(r"\bln -sfn? \S+ (/\S+?)\"", rule):
+                        if m:
+                            links.setdefault(target, []).append(m[1])
+    return links
+
+
 LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-root(/\S*)?")
-EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise", "/usr/libexec/melosik/update",
-               "/usr/libexec/melosik/migrate-data", "/usr/libexec/melosik/confirm-guard")
+EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise", "/usr/libexec/melosik/ntp-rtc",
+               "/usr/libexec/melosik/update", "/usr/libexec/melosik/migrate-data",
+               "/usr/libexec/melosik/confirm-guard")
 
 
 # Buildroot's device table gives the web root to www-data; read-only, nothing runs as it.
@@ -604,6 +857,21 @@ def cmd_check(args):
     check_config(args.tree, args.config_ref, p)
     if args.listing:
         check_listing(args.listing, p)
+    if args.dts:
+        texts = []
+        for opt, path in (("--dts", args.dts), ("--input-codes", args.input_codes),
+                          ("--kernel-config", args.kernel_config)):
+            try:
+                with open(path) as f:
+                    texts.append(f.read())
+            except (OSError, TypeError):
+                texts.append(None)
+                if path is None and opt != "--kernel-config":
+                    p.error(f"dts: {opt} is missing, it is needed with --dts")
+                elif path is not None:
+                    p.error(f"dts: {opt} {path} is not readable (rebuild with bin/build --target image)")
+        if texts[0] is not None and texts[1] is not None:
+            check_dts(*texts, args.tree, p)
     for w in p.warnings:
         print(f"WARNING: {w}")
     for e in p.errors:
@@ -625,6 +893,9 @@ def main(argv=None):
     c.add_argument("--listing")
     c.add_argument("--flash")
     c.add_argument("--config-ref")
+    c.add_argument("--dts", help="the board DTB decompiled by dtc")
+    c.add_argument("--input-codes", help="the kernel's input-event-codes.h")
+    c.add_argument("--kernel-config")
     args = ap.parse_args(argv)
     return cmd_env(args) if args.cmd == "env" else cmd_check(args)
 

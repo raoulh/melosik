@@ -31,6 +31,7 @@ pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (L
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
+    ui.set_menu_title(model.label(text::Label::Menu).into());
 }
 
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
@@ -80,6 +81,7 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
     ui.set_page(scene.page);
+    ui.set_menu_open(scene.menu);
 }
 
 #[cfg(test)]
@@ -190,5 +192,96 @@ mod tests {
         assert_eq!(taps_through("now-playing"), 2);
         assert_eq!(taps_through("now-network-down"), 0);
         assert_eq!(taps_through("now-playing-volume"), 0);
+    }
+
+    fn capture_of(ui: &AppWindow, name: &str) -> Vec<slint::Rgb8Pixel> {
+        let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
+        show_scene(ui, &scene, 720, 720);
+        render_capture(ui, 720, 720).unwrap().pixels
+    }
+
+    #[test]
+    fn the_volume_banner_shows_on_every_page_and_over_the_menu() {
+        let ui = offscreen_window().unwrap();
+        assert_ne!(
+            capture_of(&ui, "clock-day"),
+            capture_of(&ui, "clock-volume")
+        );
+        assert_ne!(capture_of(&ui, "menu"), capture_of(&ui, "menu-volume"));
+    }
+
+    #[test]
+    fn the_menu_title_follows_the_language() {
+        let ui = offscreen_window().unwrap();
+        capture_of(&ui, "menu-fr");
+        assert_eq!(ui.get_menu_title(), text::Lang::Fr.label(text::Label::Menu));
+        assert!(ui.get_menu_open());
+    }
+
+    fn tap(ui: &AppWindow, x: f32, y: f32) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let position = slint::LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        ui.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        ui.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+
+    #[test]
+    fn header_menu_opens_and_back_returns_to_the_page() {
+        let ui = offscreen_window().unwrap();
+        let scene = scenes::all()
+            .into_iter()
+            .find(|s| s.name == "now-playing")
+            .unwrap();
+        show_scene(&ui, &scene, 720, 720);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, 60.0, 44.0);
+        assert!(ui.get_menu_open());
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, 360.0, 620.0);
+        assert!(ui.get_menu_open(), "the page under the menu took a tap");
+        tap(&ui, 60.0, 44.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+        tap(&ui, 660.0, 44.0);
+        assert!(
+            ui.get_menu_open(),
+            "the queue icon leads to the menu screen"
+        );
+    }
+
+    #[test]
+    fn a_drag_slides_between_pages() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let ui = offscreen_window().unwrap();
+        let scene = scenes::all()
+            .into_iter()
+            .find(|s| s.name == "clock-day")
+            .unwrap();
+        show_scene(&ui, &scene, 720, 720);
+        render_capture(&ui, 720, 720).unwrap();
+        let button = PointerEventButton::Left;
+        let drag = |from: f32, to: f32| {
+            let at = |x: f32| slint::LogicalPosition::new(x, 360.0);
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: at(from),
+                button,
+            });
+            for step in 1..=10_u8 {
+                let x = from + (to - from) * f32::from(step) / 10.0;
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position: at(x) });
+            }
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: at(to),
+                button,
+            });
+        };
+        drag(600.0, 100.0);
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+        drag(100.0, 600.0);
+        assert_eq!(ui.get_page(), Page::Clock);
     }
 }

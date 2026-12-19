@@ -136,12 +136,12 @@ stream and to the local alarm sound.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `backend` | string `auto`, `linuxkms`, `winit` | `auto` | Slint backend; `auto` follows `SLINT_BACKEND`, then Slint's choice |
+| `backend` | string `auto`, `linuxkms`, `winit` | `auto` | Slint backend; `auto` follows `SLINT_BACKEND`, then Slint's choice. `linuxkms` is refused when `/dev/dri` has no `card*` and neither `SLINT_DRM_DEVICE` nor `SLINT_BACKEND_LINUXFB` is set; a window that cannot open is logged as an error and the player and the alarm run without a screen |
 | `size` | string `WxH` | screen size | window size on a desktop; ignored by `linuxkms` |
 | `fullscreen` | bool | false | full screen on a desktop |
 | `diagonal_mm` | float | absent | screen diagonal, for the scale ([architecture.md](architecture.md#adaptable-ui-d-16)) |
 | `scale` | float 0.5–3 | computed | forces the scale |
-| `rotation` | int 0, 90, 180, 270 | 0 | screen rotation (Slint `SLINT_KMS_ROTATION` on `linuxkms`, to be checked by SQ-7) |
+| `rotation` | int 0, 90, 180, 270 | 0 | screen rotation on `linuxkms`, passed as `SLINT_KMS_ROTATION` unless that variable is already set; no effect on `winit` |
 
 ### `[backlight]` (absent: no brightness control)
 
@@ -180,11 +180,13 @@ stream and to the local alarm sound.
 ### `[inputs.<control>]` (absent: control missing)
 
 Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary encoder) and
-`knob_button` (encoder push). Each one picks a `source`:
+`knob_button` (encoder push). Each one picks a `source`. An `evdev` or `gpio` device that is
+missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a wrong setting
+(unknown key or code, bad line) disables the control.
 
 | `source` | Keys | Meaning |
 |---|---|---|
-| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder) or any input device |
+| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder) or any input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
 | `gpio` | `chip` (path or label); `line` (int) or `line_name` (string); `active_low` (bool, false); `debounce_ms` (int, 20); knob: `line_a`, `line_b`, `steps_per_notch` (int, 4) | GPIO lines read through the kernel character device, debounced and decoded in the app |
 | `keyboard` | `key` (string, Slint key name); knob: `keys = ["Up", "Down"]` | keys of the window, desktop only; needs `[display]` |
 

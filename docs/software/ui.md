@@ -19,7 +19,7 @@ sizes.
 |---|---|---|
 | Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
 | Now playing (Lecture en cours) | cover art on the left, text on the right, waveform, three buttons | D1-B, D5-A |
-| Volume | opaque banner at the bottom when the knob turns | D6-A |
+| Volume | opaque banner at the bottom when the knob turns, on every page and above the menu | D6-A |
 | Menu | full screen, opened from the header of each view | D2-C |
 | Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
 | Queue (File d'attente) | thumbnail, title, artist, current track marked | — |
@@ -46,6 +46,10 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - **Screen-independent models.** Now playing, menus, queue, alarms and settings know neither
   the size nor the layout. A new layout does not touch the models.
 - **On a desktop**, resizing the window recomputes the scale and picks the layout again.
+  Closing the window (winit) ends the UI only: the player and the local alarm keep running
+  without a screen, on purpose, since the alarm must not depend on the screen. This is logged
+  at info; a window that fails or panics, or a screen that cannot open, is logged as an error
+  and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
   and 1080×1080 without overflow, 1280×400 and 800×480 without crashing.
 
@@ -215,6 +219,25 @@ armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
 The pre-rendered glyphs cost about 14 MB at five sizes and three scales.
 
+Once `melosik` runs the `melosik-ui` screens (2026-12-19, armv7 release, measured with
+`size -A` and `nm -S` on the host):
+
+| Part | Size |
+|---|---|
+| `melosik` file (release, not stripped) | 77.0 MB |
+| sections (`size -A` total) | 64.4 MB |
+| `.rodata` | 45.0 MB |
+| embedded glyphs (`GLYPHS` symbols of the generated `AppWindow`) | 42.6 MB |
+| `.text` | 17.0 MB |
+
+The glyphs are embedded at the five SPEC font sizes times four short screen sides (400, 480,
+720 and 1080 px), 20 sizes in all, up to 300 px for the clock digits at 1080 px. They cover
+the capture sizes 480×480, 720×720, 800×480 (480 px short side), 1280×400 (400 px) and
+1080×1080. They are
+read-only pages of the binary, mapped on demand: only the sizes the current scale draws are
+paged in. Dropping the sides a product does not ship, or the 1080 px side, is the lever
+if the flash or the page cache gets tight; not yet measured on the board.
+
 ### Protocol on the board (human)
 
 Use the Luckfox Ubuntu 22.04 image. The official Buildroot image uses uClibc and cannot run
@@ -329,3 +352,5 @@ pre-rendered glyphs (D-27).
 - Source of the waveform: LMS plugin, or computed by the built-in player, which already
   decodes the stream; otherwise a plain bar.
 - Queue and Settings: built with the locked components, without variants.
+- Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
+  be confirmed or changed on the board with the real encoder.

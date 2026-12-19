@@ -148,6 +148,15 @@ fn a_restart_instant_across_the_clock_wrap_is_still_in_the_future() {
 }
 
 #[test]
+fn an_update_on_the_ms_that_wraps_to_zero_still_runs() {
+    let s = EngineStatus::default();
+    let t = Instant::now();
+    s.mark_elapsed(0, Some((t, 0)));
+    s.mark_elapsed(1_000, Some((t + MS((1 << 32) - 1), 9_000)));
+    assert_eq!(s.elapsed_now(t + MS((1 << 32) + 99)), 1_099);
+}
+
+#[test]
 fn elapsed_saturates_instead_of_wrapping_and_never_falls_below_its_position() {
     let s = EngineStatus::default();
     let t = Instant::now();

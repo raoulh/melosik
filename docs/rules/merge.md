@@ -7,13 +7,15 @@
    SHA requires a new verify.
 3. Task that touches the board: test protocol run by the human with a conforming result, or
    written approval from the human to merge before the test.
-4. With pull requests on GitHub (after SQ-23): CI green (`rtk proxy gh pr checks <n>`) and `mergeable`.
+4. CI green (`rtk proxy gh pr checks <n>`) and `mergeable`. The CI runs `bin/verify` on the head
+   of the PR, not on its merge with `main`: a branch behind `main` is brought up to date by a
+   merge, then verified again.
 
 ## Modes
 | Case | Mode | Who |
 |---|---|---|
-| local branches, no PR (current, until SQ-23) | rebase on `main` + `git merge --ff-only` | merger agent, then the orchestrator checks |
-| pull requests on GitHub (after SQ-23) | `gh pr merge <n> --squash --delete-branch` | the orchestrator, as a single command, after the human's approval for the push |
+| local branches, no PR (only if GitHub is unavailable) | rebase on `main` + `git merge --ff-only` | merger agent, then the orchestrator checks |
+| pull requests on GitHub (default) | `gh pr merge <n> --squash --delete-branch` | the orchestrator, as a single command, after the human's approval for the push |
 
 With several branches ready, each is rebased right before its merge. **Never a branch
 starting from another unmerged branch**: a task starts after the merge of its dependencies.

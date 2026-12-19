@@ -190,7 +190,13 @@ Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistak
 half the size, and RAUC writes a whole image per slot anyway. Writable state lives on `/data`:
 - `S00data` formats `/data` only when the partition holds no ext4 superblock at all, neither
   the primary nor the backups at blocks 32768, 98304 and 163840, read directly since BusyBox
-  `blkid` only knows the primary. Every check runs `e2fsck -p` first; when it gives up
+  `blkid` only knows the primary, and when BusyBox `blkid` recognizes no other filesystem
+  either. Another filesystem (FAT, exFAT, f2fs, NTFS, btrfs, XFS, squashfs, erofs, minix,
+  ubifs: the volume_id types of the BusyBox fragment) is never formatted: the kernel log
+  names its type and a tmpfs takes `/data` until the next boot, as for an ext4 that nothing
+  repairs. Not recognized, so formatted: any type outside that list (HFS, UDF, ISO 9660, LUKS,
+  swap, RAID members, JFS, ReiserFS, NILFS, bcachefs) and a partition that is not blank but
+  holds no known signature. Every check runs `e2fsck -p` first; when it gives up
   (exit 4 or more), `e2fsck -fy` on the same superblock. The device has no administrator to
   run that by hand, and `-y` keeps more of `/data` than a tmpfs at every boot; files it
   detaches go to `lost+found`, and `/run/data-repaired` tells the app that a `-y` repair

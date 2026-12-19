@@ -69,7 +69,14 @@ prepare() {
 		log "$DEV holds an ext4 that no backup superblock repairs, not formatting it"
 		return 1
 	fi
-	log "no superblock on $DEV, formatting it"
+	# A format cannot be undone, a tmpfs can: only a partition no filesystem claims is formatted.
+	found=$(blkid "$DEV" 2>/dev/null)
+	if [ -n "$found" ]; then
+		type=$(echo "$found" | sed -n 's/.* TYPE="\([^"]*\)".*/\1/p')
+		log "$DEV holds a ${type:-unidentified} filesystem, not formatting it"
+		return 1
+	fi
+	log "no filesystem on $DEV, formatting it"
 	mkfs.ext4 -q -L data "$DEV"
 }
 

@@ -113,6 +113,36 @@ def write(path, text, mode="w"):
         f.write(text)
 
 
+def prepare_cases(root):
+    """prepare() of S00data on file images, with e2fsck and mkfs.ext4 replaced by recorders."""
+    if not all(shutil.which(t) for t in ("blkid", "mkfs.vfat", "mkfs.ext4")):
+        print("prepare cases: skipped, blkid, mkfs.vfat or mkfs.ext4 missing on the host")
+        return 0
+    with open(os.path.join(BOARD, "rootfs-overlay/etc/init.d/S00data")) as f:
+        script = f.read()
+    body = script[:script.index('case "$1" in')]
+    failures = 0
+    for name, make, want_rc, want_out in [
+        ("blank", None, 0, "FORMATTED"),
+        ("fat", ["mkfs.vfat"], 1, 'holds a vfat filesystem'),
+        ("ext4", ["mkfs.ext4", "-q", "-b", "4096"], 0, ""),
+    ]:
+        img = os.path.join(root, f"prepare-{name}.img")
+        with open(img, "wb") as f:
+            f.truncate(1024 * 1024 * 1024)
+        if make:
+            subprocess.run(make + [img], check=True, capture_output=True)
+        driver = (body + f'DEV={img}\nlog() {{ echo "$*"; }}\n'
+                  'e2fsck() { echo "E2FSCK $*"; return 0; }\n'
+                  'mkfs.ext4() { echo FORMATTED; }\nprepare\n')
+        proc = subprocess.run(["sh", "-c", driver], capture_output=True, text=True)
+        out = proc.stdout + proc.stderr
+        if proc.returncode != want_rc or want_out not in out or (name != "blank" and "FORMATTED" in out):
+            print(f"FAILED: prepare {name}: rc {proc.returncode}, expected {want_rc} and '{want_out}'\n{out}")
+            failures += 1
+    return failures
+
+
 def main():
     failures = 0
     with tempfile.TemporaryDirectory() as root:
@@ -279,6 +309,7 @@ def main():
         if rc == 0 or "flash: boot.img is larger than partition boot" not in out:
             print(f"FAILED: oversized boot.img\n{out}")
             failures += 1
+        failures += prepare_cases(root)
     print(f"image check fixtures: {'FAILED' if failures else 'ok'}")
     return 1 if failures else 0
 

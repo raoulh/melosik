@@ -124,7 +124,12 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
         tail -60 "$OUT/bench.txt"
         echo '```'
     fi
-    if [ $arc -ne 0 ] && [ $arc -ne 3 ]; then
+    if [ $arc -eq 3 ] && [ -f "$OUT/advisories.log" ]; then
+        echo "## Advisories (database fetch)"
+        echo '```'
+        tail -60 "$OUT/advisories.log"
+        echo '```'
+    elif [ $arc -ne 0 ] && [ $arc -ne 3 ]; then
         echo "## Advisories"
         echo '```'
         tail -60 "$OUT/advisories-check.log"
@@ -137,11 +142,14 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
         echo '```'
     fi
 } >"$OUT/summary.md"
-# GitHub drops a step summary over 1 MiB.
-[ -z "${GITHUB_STEP_SUMMARY:-}" ] || head -c 900000 "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
+# GitHub drops a step summary over 1 MiB. The closing fence keeps a cut code block from
+# swallowing the rest of the page.
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    { head -c 900000 "$OUT/summary.md"; printf '\n```\n'; } >>"$GITHUB_STEP_SUMMARY"
+fi
 # The Actions log is all a red run leaves without the artifact: print the summary, which
 # carries the tail of every red step, bounded.
-[ -z "${GITHUB_ACTIONS:-}" ] || head -c 200000 "$OUT/summary.md"
+[ -z "${GITHUB_ACTIONS:-}" ] || { head -c 200000 "$OUT/summary.md"; printf '\n```\n'; }
 # Not cached while advisories were unavailable: the next run retries the whole SHA.
 [ $arc -eq 3 ] || echo $rc >"$OUT/rc"
 echo "$verdict: $OUT/summary.md"

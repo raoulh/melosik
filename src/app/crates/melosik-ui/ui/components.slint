@@ -1,0 +1,324 @@
+import { Theme } from "theme.slint";
+
+// Icons: the kit's 24×24 paths, drawn at the size of their parent.
+component Icon inherits Path {
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: Theme.fg;
+}
+
+export component MenuIcon inherits Icon {
+    commands: "M3 6h18v2.4H3zM3 10.8h18v2.4H3zM3 15.6h18v2.4H3z";
+}
+
+export component PlayIcon inherits Icon {
+    commands: "M7 4v16l13-8z";
+}
+
+export component PauseIcon inherits Icon {
+    commands: "M6 4h4v16H6zM14 4h4v16h-4z";
+}
+
+export component PrevIcon inherits Icon {
+    commands: "M6 5h2.5v14H6zM20 5v14L9.5 12z";
+}
+
+export component NextIcon inherits Icon {
+    commands: "M15.5 5H18v14h-2.5zM4 5v14l10.5-7z";
+}
+
+export component VolumeIcon inherits Icon {
+    commands: "M3 9v6h4l5 5V4L7 9zM15 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM17.8 5.7a9 9 0 0 1 0 12.6l-1.4-1.4a7 7 0 0 0 0-9.8z";
+}
+
+export component NoteIcon inherits Icon {
+    commands: "M12 3v10.6A4 4 0 1 0 14 17V7h5V3z";
+}
+
+export component PlusIcon inherits Icon {
+    commands: "M10.8 4h2.4v6.8H20v2.4h-6.8V20h-2.4v-6.8H4v-2.4h6.8z";
+}
+
+export component WarnIcon inherits Icon {
+    commands: "M12 3 22 20H2zM11 9v6h2V9zM11 16.5v2h2v-2z";
+}
+
+// Every touch target is at least Theme.touch on each side, whatever its visible content.
+export component Tap inherits Rectangle {
+    callback clicked;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Header button: the menu at the top left of every screen.
+export component MenuButton inherits Tap {
+    x: Theme.hdr-side;
+    y: 0;
+    width: Theme.touch;
+    height: Theme.touch;
+    MenuIcon {
+        width: Theme.ic;
+        height: Theme.ic;
+    }
+}
+
+export component Button inherits Tap {
+    in property <string> text;
+    in property <bool> icon-plus;
+    height: Theme.touch;
+    border-radius: Theme.radius;
+    background: Theme.card-solid;
+    border-width: Theme.line;
+    border-color: Theme.inset;
+    if root.icon-plus: PlusIcon {
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+    }
+    if !root.icon-plus: Text {
+        text: root.text;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Two-line text block: wrapped words, elided past the given height.
+export component Lines inherits Text {
+    color: Theme.fg;
+    font-size: Theme.fs-body;
+    font-weight: 300;
+    wrap: word-wrap;
+    overflow: elide;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+// Cover art with rounded corners and its static shadow; the gradient stands in for a missing
+// cover.
+export component Cover inherits Rectangle {
+    in property <image> source;
+    in property <bool> present;
+    border-radius: Theme.cover-radius;
+    background: root.present ? Theme.cover-none : Theme.art-none;
+    drop-shadow-offset-x: Theme.shadow-x;
+    drop-shadow-offset-y: Theme.shadow-y;
+    drop-shadow-blur: Theme.shadow-blur;
+    drop-shadow-color: Theme.shadow;
+    clip: true;
+    if root.present: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+}
+
+export component Skeleton inherits Rectangle {
+    background: Theme.skeleton;
+    border-radius: Theme.skeleton-radius;
+}
+
+// Small-area animation allowed by the SPEC: only the arc turns, over a static ring.
+export component Spinner inherits Rectangle {
+    width: Theme.spinner;
+    height: Theme.spinner;
+    border-radius: self.width / 2;
+    border-width: Theme.spinner-line;
+    border-color: Theme.wave-off;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 72;
+        viewbox-height: 72;
+        commands: "M 36 4 A 32 32 0 0 1 68 36";
+        stroke: Theme.fg;
+        stroke-width: Theme.spinner-line;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-rotation: mod(animation-tick() / 1ms, 1000) / 1000 * 360deg;
+    }
+}
+
+// Opaque banner pinned to a screen edge: warning icon, bold title, dim subtitle.
+export component Banner inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <length> icon-y;
+    in property <length> text-y;
+    in property <length> text-h;
+    border-radius: Theme.radius;
+    background: Theme.card-solid;
+    border-width: Theme.line;
+    border-color: Theme.inset;
+    WarnIcon {
+        x: Theme.gap;
+        y: root.icon-y;
+        width: Theme.ic;
+        height: Theme.ic;
+    }
+    VerticalLayout {
+        x: Theme.banner-text-x;
+        y: root.text-y;
+        width: Theme.banner-text-w;
+        height: root.text-h;
+        alignment: center;
+        Text {
+            text: root.title;
+            color: Theme.fg;
+            font-size: Theme.fs-body;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: root.subtitle;
+            color: Theme.fg-dim;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            overflow: elide;
+        }
+    }
+}
+
+// Full-screen state: icon or spinner, title, subtitle and an optional action button.
+export component StatePanel inherits VerticalLayout {
+    in property <bool> warn;
+    in property <bool> note;
+    in property <bool> spinner;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> action;
+    callback act;
+    padding-left: Theme.state-side;
+    padding-right: Theme.state-side;
+    spacing: 0;
+    alignment: start;
+    HorizontalLayout {
+        alignment: center;
+        padding-bottom: Theme.state-gap;
+        if root.warn: WarnIcon {
+            width: Theme.ic-state;
+            height: Theme.ic-state;
+            opacity: 0.85;
+        }
+        if root.note: NoteIcon {
+            width: Theme.ic-state;
+            height: Theme.ic-state;
+            opacity: 0.85;
+        }
+        if root.spinner: Spinner { }
+    }
+    if root.title != "": Text {
+        text: root.title;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.subtitle != "": Text {
+        text: root.subtitle;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.action != "": HorizontalLayout {
+        alignment: center;
+        padding-top: Theme.state-btn-gap;
+        Button {
+            width: Theme.state-btn-w;
+            text: root.action;
+            clicked => {
+                root.act();
+            }
+        }
+    }
+}
+
+// Bar fallback of the waveform (D5-B): a tap seeks to the touched fraction.
+export component SeekBar inherits Rectangle {
+    in property <float> progress;
+    callback seek(float);
+    min-height: Theme.touch;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: Theme.pl-track-h;
+        border-radius: self.height / 2;
+        background: Theme.wave-off;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.progress, 0, 1);
+            border-radius: parent.border-radius;
+            background: Theme.fg;
+        }
+    }
+    Rectangle {
+        x: parent.width * clamp(root.progress, 0, 1) - self.width / 2;
+        width: Theme.pl-knob;
+        height: Theme.pl-knob;
+        border-radius: self.width / 2;
+        background: Theme.fg;
+        drop-shadow-blur: Theme.pl-track-h;
+        drop-shadow-color: Theme.shadow;
+    }
+    TouchArea {
+        clicked => {
+            root.seek(self.pressed-x / self.width);
+        }
+    }
+}
+
+// Volume overlay: opaque, shown over the controls while the volume changes.
+export component VolumeOverlay inherits Rectangle {
+    in property <int> volume;
+    in property <string> label;
+    x: Theme.gap;
+    y: Theme.ovl-y;
+    width: Theme.ovl-w;
+    height: Theme.vol-h;
+    border-radius: Theme.radius;
+    background: Theme.card-solid;
+    drop-shadow-offset-x: Theme.shadow-x;
+    drop-shadow-offset-y: Theme.shadow-y;
+    drop-shadow-blur: Theme.shadow-blur;
+    drop-shadow-color: Theme.shadow;
+    VolumeIcon {
+        x: Theme.vol-icon-x;
+        y: Theme.vol-icon-y;
+        width: Theme.ic-l;
+        height: Theme.ic-l;
+    }
+    Rectangle {
+        x: Theme.vol-track-x;
+        y: Theme.vol-track-y;
+        width: Theme.vol-track-w;
+        height: Theme.vol-track-h;
+        border-radius: self.height / 2;
+        background: Theme.track-off;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.volume, 0, 100) / 100;
+            border-radius: parent.border-radius;
+            background: Theme.fg;
+        }
+    }
+    Text {
+        x: parent.width - self.width - Theme.vol-icon-x;
+        y: Theme.vol-icon-y;
+        width: Theme.vol-num-w;
+        height: Theme.ic-l;
+        text: root.label;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}

@@ -1,0 +1,275 @@
+//! On-screen strings, English by default with the complete French translation (D-29).
+
+use std::time::Duration;
+
+use melosik_core::AlarmDay;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lang {
+    #[default]
+    En,
+    Fr,
+}
+
+/// A label of the Clock and Now Playing screens (SPEC §9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Label {
+    NextAlarm,
+    Playing,
+    NoAlarm,
+    NothingPlaying,
+    ServerUnreachable,
+    NoNetwork,
+    WifiLost,
+    Loading,
+    ChooseMusic,
+    Browse,
+    Retry,
+}
+
+impl Lang {
+    pub fn label(self, label: Label) -> &'static str {
+        use Label::*;
+        match (self, label) {
+            (Lang::En, NextAlarm) => "Next alarm",
+            (Lang::Fr, NextAlarm) => "Prochain réveil",
+            (Lang::En, Playing) => "Playing",
+            (Lang::Fr, Playing) => "En lecture",
+            (Lang::En, NoAlarm) => "No alarm",
+            (Lang::Fr, NoAlarm) => "Aucun réveil",
+            (Lang::En, NothingPlaying) => "Nothing playing",
+            (Lang::Fr, NothingPlaying) => "Rien en lecture",
+            (Lang::En, ServerUnreachable) => "Server unreachable",
+            (Lang::Fr, ServerUnreachable) => "Serveur injoignable",
+            (Lang::En, NoNetwork) => "No network",
+            (Lang::Fr, NoNetwork) => "Pas de réseau",
+            (Lang::En, WifiLost) => "Wi-Fi lost · the time stays displayed",
+            (Lang::Fr, WifiLost) => "Wi-Fi perdu · l’heure reste affichée",
+            (Lang::En, Loading) => "Loading…",
+            (Lang::Fr, Loading) => "Chargement…",
+            (Lang::En, ChooseMusic) => "Choose music or a radio",
+            (Lang::Fr, ChooseMusic) => "Choisissez une musique ou une radio",
+            (Lang::En, Browse) => "Browse",
+            (Lang::Fr, Browse) => "Parcourir",
+            (Lang::En, Retry) => "Retry",
+            (Lang::Fr, Retry) => "Réessayer",
+        }
+    }
+
+    /// "{host} · retrying in {n} s"
+    pub fn unreachable_host(self, host: &str, secs: u64) -> String {
+        match self {
+            Lang::En => format!("{host} · retrying in {secs} s"),
+            Lang::Fr => format!("{host} · nouvelle tentative dans {secs} s"),
+        }
+    }
+
+    /// "Retrying in {n} s"
+    pub fn retrying_in(self, secs: u64) -> String {
+        match self {
+            Lang::En => format!("Retrying in {secs} s"),
+            Lang::Fr => format!("Nouvelle tentative dans {secs} s"),
+        }
+    }
+
+    /// French puts a space before the percent sign.
+    pub fn percent(self, value: u8) -> String {
+        match self {
+            Lang::En => format!("{value}%"),
+            Lang::Fr => format!("{value} %"),
+        }
+    }
+
+    /// `weekday` 0 is Monday, `month` 1 is January.
+    pub fn date(self, weekday: u8, day: u8, month: u8) -> String {
+        let wd = self.weekday(weekday);
+        let mo = self.month(month);
+        match self {
+            Lang::En => format!("{wd}, {mo} {day}"),
+            Lang::Fr => format!("{wd} {day} {}", mo.to_lowercase()),
+        }
+    }
+
+    fn weekday(self, weekday: u8) -> &'static str {
+        const EN: [&str; 7] = [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ];
+        const FR: [&str; 7] = [
+            "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche",
+        ];
+        let i = usize::from(weekday % 7);
+        match self {
+            Lang::En => EN[i],
+            Lang::Fr => FR[i],
+        }
+    }
+
+    fn month(self, month: u8) -> &'static str {
+        const EN: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        const FR: [&str; 12] = [
+            "Janvier",
+            "Février",
+            "Mars",
+            "Avril",
+            "Mai",
+            "Juin",
+            "Juillet",
+            "Août",
+            "Septembre",
+            "Octobre",
+            "Novembre",
+            "Décembre",
+        ];
+        let i = usize::from(month.clamp(1, 12) - 1);
+        match self {
+            Lang::En => EN[i],
+            Lang::Fr => FR[i],
+        }
+    }
+
+    /// "Tomorrow · {source}", or the day alone for the local sound.
+    pub fn alarm_label(self, day: AlarmDay, source: &str) -> String {
+        let day = match (self, day) {
+            (Lang::En, AlarmDay::Today) => "Today",
+            (Lang::Fr, AlarmDay::Today) => "Aujourd’hui",
+            (Lang::En, AlarmDay::Tomorrow) => "Tomorrow",
+            (Lang::Fr, AlarmDay::Tomorrow) => "Demain",
+            (_, AlarmDay::Weekday(d)) => self.weekday(d),
+        };
+        if source.is_empty() {
+            day.to_owned()
+        } else {
+            format!("{day} · {source}")
+        }
+    }
+}
+
+/// 24 h, zero-padded: the clock face of the SPEC.
+pub fn clock_time(hour: u8, minute: u8) -> String {
+    format!("{hour:02}:{minute:02}")
+}
+
+/// m:ss, or h:mm:ss from one hour on.
+pub fn duration(d: Duration) -> String {
+    let s = d.as_secs();
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LABELS: [Label; 11] = [
+        Label::NextAlarm,
+        Label::Playing,
+        Label::NoAlarm,
+        Label::NothingPlaying,
+        Label::ServerUnreachable,
+        Label::NoNetwork,
+        Label::WifiLost,
+        Label::Loading,
+        Label::ChooseMusic,
+        Label::Browse,
+        Label::Retry,
+    ];
+
+    #[test]
+    fn every_label_is_translated() {
+        for label in LABELS {
+            let en = Lang::En.label(label);
+            let fr = Lang::Fr.label(label);
+            assert!(!en.is_empty() && !fr.is_empty());
+            assert_ne!(en, fr, "{label:?}");
+        }
+        assert_eq!(Lang::default(), Lang::En);
+        assert_eq!(
+            Lang::Fr.label(Label::WifiLost),
+            "Wi-Fi perdu · l’heure reste affichée"
+        );
+        assert_eq!(Lang::En.label(Label::Loading), "Loading…");
+    }
+
+    #[test]
+    fn formatted_strings() {
+        assert_eq!(
+            Lang::En.unreachable_host("lms.local", 5),
+            "lms.local · retrying in 5 s"
+        );
+        assert_eq!(
+            Lang::Fr.unreachable_host("lms.local", 5),
+            "lms.local · nouvelle tentative dans 5 s"
+        );
+        assert_eq!(Lang::En.retrying_in(12), "Retrying in 12 s");
+        assert_eq!(Lang::Fr.retrying_in(12), "Nouvelle tentative dans 12 s");
+        assert_eq!(Lang::En.percent(35), "35%");
+        assert_eq!(Lang::Fr.percent(35), "35 %");
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(Lang::En.date(0, 30, 11), "Monday, November 30");
+        assert_eq!(Lang::Fr.date(0, 30, 11), "Lundi 30 novembre");
+        assert_eq!(Lang::En.date(6, 1, 1), "Sunday, January 1");
+        assert_eq!(Lang::Fr.date(5, 15, 8), "Samedi 15 août");
+        assert_eq!(Lang::En.date(7, 2, 12), "Monday, December 2");
+        assert_eq!(Lang::Fr.date(2, 3, 2), "Mercredi 3 février");
+        assert_eq!(Lang::En.date(3, 4, 0), "Thursday, January 4");
+        assert_eq!(Lang::En.date(4, 5, 13), "Friday, December 5");
+    }
+
+    #[test]
+    fn alarm_labels() {
+        assert_eq!(
+            Lang::En.alarm_label(AlarmDay::Tomorrow, "Radio Nova"),
+            "Tomorrow · Radio Nova"
+        );
+        assert_eq!(
+            Lang::Fr.alarm_label(AlarmDay::Tomorrow, "Radio Nova"),
+            "Demain · Radio Nova"
+        );
+        assert_eq!(Lang::En.alarm_label(AlarmDay::Today, ""), "Today");
+        assert_eq!(Lang::Fr.alarm_label(AlarmDay::Today, ""), "Aujourd’hui");
+        assert_eq!(
+            Lang::En.alarm_label(AlarmDay::Weekday(1), "FIP"),
+            "Tuesday · FIP"
+        );
+        assert_eq!(
+            Lang::Fr.alarm_label(AlarmDay::Weekday(4), "FIP"),
+            "Vendredi · FIP"
+        );
+    }
+
+    #[test]
+    fn times() {
+        assert_eq!(clock_time(6, 42), "06:42");
+        assert_eq!(clock_time(23, 5), "23:05");
+        assert_eq!(duration(Duration::from_secs(80)), "1:20");
+        assert_eq!(duration(Duration::from_secs(245)), "4:05");
+        assert_eq!(duration(Duration::from_millis(59_999)), "0:59");
+        assert_eq!(duration(Duration::from_secs(3600 + 62)), "1:01:02");
+    }
+}

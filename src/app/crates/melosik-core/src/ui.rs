@@ -1,5 +1,6 @@
 use crate::{
-    AlarmEdit, AlarmView, ConnectionState, CoverImages, LmsAction, MenuPage, NowPlaying, QueuePage,
+    AlarmEdit, AlarmView, ConnectionState, CoverImages, LmsAction, MenuPage, NextAlarm, NowPlaying,
+    QueuePage,
 };
 
 // Placeholders: filled by the UI.
@@ -38,6 +39,11 @@ pub enum UiUpdate {
     Cover(CoverImages),
     /// An alarm is ringing: the screen offers Snooze and Stop.
     AlarmRinging(bool),
+    NextAlarm(Option<NextAlarm>),
+    /// The network link is up; down, the clock keeps running and shows a banner.
+    Network(bool),
+    /// Volume changed on the device (knob, keys), before LMS confirms it.
+    Volume(u8),
 }
 
 /// The command queue is full: the UI drops the command rather than block.

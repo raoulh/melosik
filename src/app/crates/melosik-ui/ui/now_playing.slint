@@ -1,0 +1,239 @@
+import { Theme } from "theme.slint";
+import {
+    Banner, Cover, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, SeekBar,
+    Skeleton, StatePanel, Tap, VolumeOverlay,
+} from "components.slint";
+
+export enum NowState { playing, loading, nothing, unreachable, no-network }
+
+export struct NowData {
+    state: NowState,
+    title: string,
+    artist: string,
+    album: string,
+    elapsed: string,
+    total: string,
+    progress: float,
+    playing: bool,
+    has-cover: bool,
+    volume-shown: bool,
+    volume: int,
+    volume-text: string,
+    error-shown: bool,
+    error-title: string,
+    error-sub: string,
+    state-title: string,
+    state-sub: string,
+    state-action: string,
+}
+
+component TimeLabel inherits Text {
+    y: Theme.pl-time-y;
+    width: Theme.pl-time-w;
+    height: Theme.pl-time-h;
+    color: Theme.fg-dim;
+    font-size: Theme.fs-body;
+    font-weight: 300;
+    vertical-alignment: center;
+}
+
+export component NowPlayingPage inherits Rectangle {
+    in property <NowData> data;
+    in property <image> cover;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    callback menu;
+    callback toggle;
+    callback previous;
+    callback next;
+    callback seek(float);
+    callback retry;
+    callback browse;
+
+    background: Theme.base;
+    clip: true;
+
+    // Loading and full-screen states use the plain background of a missing cover.
+    if root.has-backdrop && root.data.state == NowState.playing: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    if root.data.state != NowState.playing: Rectangle {
+        background: Theme.art-none;
+    }
+    MenuButton {
+        clicked => {
+            root.menu();
+        }
+    }
+
+    if root.data.state == NowState.playing: Rectangle {
+        Cover {
+            x: Theme.gap;
+            y: Theme.pl-cover-y;
+            width: Theme.pl-cover;
+            height: Theme.pl-cover;
+            source: root.cover;
+            present: root.data.has-cover;
+        }
+        Lines {
+            x: Theme.pl-text-x;
+            y: Theme.pl-cover-y;
+            width: Theme.pl-text-w;
+            height: Theme.pl-title-h;
+            text: root.data.title;
+            font-size: Theme.fs-title;
+            font-weight: 600;
+        }
+        Lines {
+            x: Theme.pl-text-x;
+            y: Theme.pl-artist-y;
+            width: Theme.pl-text-w;
+            height: Theme.pl-artist-h;
+            text: root.data.artist;
+            font-size: Theme.fs-artist;
+        }
+        Lines {
+            x: Theme.pl-text-x;
+            y: Theme.pl-album-y;
+            width: Theme.pl-text-w;
+            height: Theme.pl-album-h;
+            text: root.data.album;
+            color: Theme.fg-dim;
+        }
+        TimeLabel {
+            x: Theme.gap;
+            text: root.data.elapsed;
+            horizontal-alignment: left;
+        }
+        TimeLabel {
+            x: Theme.pl-time-r-x;
+            text: root.data.total;
+            horizontal-alignment: right;
+        }
+        SeekBar {
+            x: Theme.pl-bar-x;
+            y: Theme.pl-bar-y;
+            width: Theme.pl-bar-w;
+            height: Theme.touch;
+            progress: root.data.progress;
+            seek(f) => {
+                root.seek(f);
+            }
+        }
+        Tap {
+            x: Theme.pl-prev-x;
+            y: Theme.pl-ctl-y;
+            width: Theme.touch;
+            height: Theme.touch;
+            clicked => {
+                root.previous();
+            }
+            PrevIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+            }
+        }
+        Tap {
+            x: Theme.pl-disc-x;
+            y: Theme.pl-disc-y;
+            width: Theme.disc-size;
+            height: Theme.disc-size;
+            border-radius: self.width / 2;
+            background: Theme.disc;
+            clicked => {
+                root.toggle();
+            }
+            if root.data.playing: PauseIcon {
+                width: Theme.disc-icon;
+                height: Theme.disc-icon;
+            }
+            if !root.data.playing: PlayIcon {
+                width: Theme.disc-icon;
+                height: Theme.disc-icon;
+            }
+        }
+        Tap {
+            x: Theme.pl-next-x;
+            y: Theme.pl-ctl-y;
+            width: Theme.touch;
+            height: Theme.touch;
+            clicked => {
+                root.next();
+            }
+            NextIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+            }
+        }
+        if root.data.error-shown: Banner {
+            x: Theme.gap;
+            width: root.width - 2 * Theme.gap;
+            y: Theme.ovl-y;
+            height: Theme.err-h;
+            icon-y: Theme.err-icon-y;
+            text-y: Theme.err-text-y;
+            text-h: Theme.err-text-h;
+            title: root.data.error-title;
+            subtitle: root.data.error-sub;
+        }
+        if root.data.volume-shown && !root.data.error-shown: VolumeOverlay {
+            volume: root.data.volume;
+            label: root.data.volume-text;
+        }
+    }
+
+    if root.data.state == NowState.loading: Rectangle {
+        Skeleton {
+            x: Theme.gap;
+            y: Theme.pl-cover-y;
+            width: Theme.pl-cover;
+            height: Theme.pl-cover;
+            border-radius: Theme.cover-radius;
+        }
+        Skeleton {
+            x: Theme.pl-text-x + (Theme.pl-text-w - self.width) / 2;
+            y: Theme.sk-title-y;
+            width: Theme.sk-title-w;
+            height: Theme.sk-title-h;
+        }
+        Skeleton {
+            x: Theme.pl-text-x + (Theme.pl-text-w - self.width) / 2;
+            y: Theme.sk-artist-y;
+            width: Theme.sk-artist-w;
+            height: Theme.sk-artist-h;
+        }
+        Skeleton {
+            x: Theme.pl-text-x + (Theme.pl-text-w - self.width) / 2;
+            y: Theme.sk-album-y;
+            width: Theme.sk-album-w;
+            height: Theme.sk-album-h;
+        }
+        StatePanel {
+            y: Theme.pl-loading-top;
+            width: parent.width;
+            spinner: true;
+            subtitle: root.data.state-sub;
+        }
+    }
+
+    if root.data.state != NowState.playing && root.data.state != NowState.loading: StatePanel {
+        y: Theme.pl-state-top;
+        width: parent.width;
+        height: Theme.pl-state-h;
+        warn: root.data.state != NowState.nothing;
+        note: root.data.state == NowState.nothing;
+        title: root.data.state-title;
+        subtitle: root.data.state-sub;
+        action: root.data.state-action;
+        act => {
+            if root.data.state == NowState.nothing {
+                root.browse();
+            } else {
+                root.retry();
+            }
+        }
+    }
+}

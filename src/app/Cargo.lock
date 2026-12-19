@@ -2550,6 +2550,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "melosik-capture"
+version = "0.1.0"
+dependencies = [
+ "melosik-ui",
+ "png",
+]
+
+[[package]]
 name = "melosik-config"
 version = "0.1.0"
 dependencies = [
@@ -2656,6 +2664,12 @@ dependencies = [
 [[package]]
 name = "melosik-ui"
 version = "0.1.0"
+dependencies = [
+ "melosik-core",
+ "slint",
+ "slint-build",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "memchr"

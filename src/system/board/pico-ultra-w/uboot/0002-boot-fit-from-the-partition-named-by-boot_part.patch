@@ -1,3 +1,5 @@
+Load the FIT from the partition named by boot_part, which the A/B boot script sets.
+
 --- a/u-boot/arch/arm/mach-rockchip/fit.c
 +++ b/u-boot/arch/arm/mach-rockchip/fit.c
 @@ -142,7 +142,8 @@

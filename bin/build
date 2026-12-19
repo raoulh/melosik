@@ -24,6 +24,11 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ ${#triples[@]} -gt 0 ] || [ -n "${image:-}" ] || triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
+# A shallow clone counts only the commits it holds: the bundle version would fall to 0.1.0
+# and min-bundle-version would no longer refuse an older image.
+if [ -n "${image:-}" ] && [ "$(git -C "$WT" rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then
+    die "--target image needs the full git history (shallow or missing clone): git fetch --unshallow"
+fi
 # On an aarch64 host, host and aarch64 are the same triple.
 [ ${#triples[@]} -eq 0 ] || mapfile -t triples < <(printf '%s\n' "${triples[@]}" | awk '!seen[$0]++')
 

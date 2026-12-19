@@ -156,8 +156,17 @@ def main():
 
         good = make_tree(os.path.join(root, "good"))
         rc, out = run_check(root, good, env_img, listing_of(good), flash)
-        if rc != 0 or "image check: ok" not in out or "healthy_command runs rauc" not in out:
+        if rc != 0 or "image check: ok" not in out or "healthy_command runs /usr/bin/rauc" not in out:
             print(f"FAILED: good fixture\n{out}")
+            failures += 1
+
+        with_rauc = make_tree(os.path.join(root, "with-rauc"))
+        write(os.path.join(with_rauc, "usr/bin/rauc"), "#!/bin/sh\n")
+        os.chmod(os.path.join(with_rauc, "usr/bin/rauc"), 0o755)
+        rc, out = run_check(os.path.join(root, "with-rauc"), with_rauc, env_img,
+                            listing_of(with_rauc), flash)
+        if rc != 0 or "healthy_command" in out:
+            print(f"FAILED: fixture with /usr/bin/rauc\n{out}")
             failures += 1
 
         def broken(name, expect, mutate, listing_edit=None, env_override=None, dts=DTS,
@@ -212,6 +221,8 @@ def main():
         broken("no-config", "config: /etc/melosik/melosik.toml missing",
                lambda t: os.remove(os.path.join(t, "etc/melosik/melosik.toml")))
         broken("config-differs", "differs from", sub("etc/melosik/melosik.toml", 'output = "null"', 'output = "hw:0"'))
+        broken("healthy-relative", "healthy_command runs rauc, not an absolute path",
+               sub("etc/melosik/melosik.toml", '"/usr/bin/rauc"', '"rauc"'))
         broken("cache-in-rootfs", "paths.cache_dir = /var/cache/melosik",
                sub("etc/melosik/melosik.toml", '"/data/melosik/cache"', '"/var/cache/melosik"'))
         broken("world-writable", "listing: /etc/fstab is world-writable", lambda t: None,

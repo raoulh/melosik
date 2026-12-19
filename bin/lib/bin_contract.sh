@@ -135,6 +135,24 @@ fi
 rm -f "$SCRATCH$img/keyring.pem"
 rmdir "$SCRATCH$img" 2>/dev/null
 
+# A shallow clone refuses the image before any container runs; the Rust targets still build.
+fxgit() { git -C "$FX" -c user.name=fixture -c user.email=fixture@invalid "$@" >/dev/null; }
+rm -rf "$FX/.git"
+fxgit init -q -b main
+fxgit commit -q --allow-empty -m one
+fxgit commit -q --allow-empty -m two
+git -C "$FX" rev-parse HEAD >"$FX/.git/shallow"
+: >"$FX/docker.log"
+expect 2 'needs the full git history' "build: --target image refused on a shallow clone" \
+    env PATH="$FX/fakebin:$PATH" SQ_RAUC_KEYS="$FX/keys" "$SQ_BIN/build" "$FX" --target image
+if [ -s "$FX/docker.log" ]; then
+    echo "FAIL build: a shallow clone still ran docker"
+    failed=1
+fi
+expect 0 'release/melosik: +ELF' "build: --target host on a shallow clone" \
+    "$SQ_BIN/build" "$FX" --target host
+rm -rf "$FX/.git"
+
 lib "$GOOD"
 mkdir -p "$FX/docs/tasks"
 cat >"$FX/docs/tasks/FX.mut.json" <<'EOF'
@@ -156,7 +174,6 @@ pub fn triple(x: i32) -> i32 {
 }
 '
 rm -rf "$FX/.git"
-fxgit() { git -C "$FX" -c user.name=fixture -c user.email=fixture@invalid "$@" >/dev/null; }
 lib 'pub fn base() {}
 '
 fxgit init -q -b main && fxgit add src/app/Cargo.toml src/app/Cargo.lock src/app/src &&

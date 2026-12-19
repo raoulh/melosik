@@ -553,7 +553,9 @@ def check_config(tree, ref, p):
         if not writable(resolve(tree, value)):
             p.error(f"config: paths.{key} = {value} is inside the read-only rootfs")
     cmd = cfg.get("system", {}).get("healthy_command")
-    if cmd and not bin_exists(tree, cmd[0]):
+    if cmd and not cmd[0].startswith("/"):
+        p.error(f"config: system.healthy_command runs {cmd[0]}, not an absolute path")
+    elif cmd and not os.path.isfile(target_path(tree, cmd[0])):
         p.warn(f"config: system.healthy_command runs {cmd[0]}, absent from the image")
 
 

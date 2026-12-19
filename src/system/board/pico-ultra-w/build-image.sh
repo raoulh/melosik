@@ -39,8 +39,11 @@ rsync -a --delete "$sdk/source/uboot/" uboot-src/
 # rsync has just put back any file an earlier build patched.
 for p in "$here"/uboot/*.patch; do
     [ -e "$p" ] || continue
-    patch -p1 -s --no-backup-if-mismatch -d uboot-src <"$p"
+    patch -p1 -s --fuzz=0 --no-backup-if-mismatch -d uboot-src <"$p"
 done
+# Without this patch U-Boot boots the same slot whatever BOOT_ORDER says.
+grep -qF 'env_get("boot_part")' uboot-src/u-boot/arch/arm/mach-rockchip/fit.c ||
+    { echo "U-Boot lacks the boot_part patch" >&2; exit 1; }
 (
     cd uboot-src/u-boot
     cp "$here/uboot/melosik.config" configs/melosik.config

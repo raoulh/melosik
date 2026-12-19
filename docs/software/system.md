@@ -362,6 +362,15 @@ then refuses, during the install, a bundle whose version is lower than the runni
 ignored; the update script already skips both. `rauc install --ignore-version-limit` lifts the
 check by hand, for a deliberate downgrade.
 
+The script refuses a URL that is not `https://`, but RAUC's HTTP client follows redirects, to
+`http://` too. A redirected bundle still has to carry a valid signature and pass
+`min-bundle-version`, so it cannot install anything older or unsigned; the redirect only shows
+the bundle's path and version to the network.
+
+`bin/build --target image` refuses a shallow clone: the commit count of a shallow history is
+not the real one (`0.1.0` on a depth-1 checkout), and `min-bundle-version` would then let an
+older image in. The Rust targets build from a shallow clone as before.
+
 RAUC checks the limit after it has mounted the bundle, so the host tests cover the script's
 refusal and `image.py` checks that the image's `min-bundle-version` equals its version; RAUC's
 own refusal is part of the on-board protocol.

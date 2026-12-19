@@ -212,7 +212,7 @@ missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a w
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `healthy_command` | list of string | absent | command run once when the app is alive (board: `["rauc", "status", "mark-good"]`). Not run yet |
+| `healthy_command` | list of string | absent | command run once when the app is alive (board: `["/usr/bin/rauc", "status", "mark-good"]`, an absolute path: the init PATH is not guaranteed). Not run yet |
 | `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
 
 ## Command-line options
@@ -404,7 +404,7 @@ cache_dir = "/data/melosik/cache"
 level = "info"
 
 [system]
-healthy_command = ["rauc", "status", "mark-good"]
+healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
 ```
 
 The pack voltages follow the 3S battery of [../hardware/power.md](../hardware/power.md) (to be

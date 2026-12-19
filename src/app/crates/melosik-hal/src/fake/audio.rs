@@ -26,6 +26,11 @@ pub struct Recorded {
     pub asked: Vec<OutputFormat>,
     /// Frames `delay_frames` reports as still to be played.
     pub delay: u64,
+    /// Frames written since the output was made, still counted once `samples` is drained.
+    pub written: u64,
+    /// Frames heard, for a test that plays the output on its own clock: `delay_frames` then
+    /// reports the frames written past it, in place of `delay`.
+    pub heard: Option<u64>,
 }
 
 /// Unpaced output that keeps every sample, for tests.
@@ -87,12 +92,13 @@ impl AudioOutput for MemoryOutput {
                 .max_frames
                 .map_or(samples.len() / ch, |m| m.min(samples.len() / ch));
             r.samples.extend_from_slice(&samples[..frames * ch]);
+            r.written += frames as u64;
             Ok(frames)
         })
     }
 
     fn delay_frames(&mut self) -> Result<u64, AudioError> {
-        Ok(self.with(|r| r.delay))
+        Ok(self.with(|r| r.heard.map_or(r.delay, |h| r.written.saturating_sub(h))))
     }
 
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError> {
@@ -147,6 +153,13 @@ mod tests {
         out.close();
         assert_eq!(probe.samples(), vec![1, 2, 3, 4]);
         assert_eq!(probe.with(|r| (r.opens, r.closes)), (1, 1));
+        probe.with(|r| {
+            r.samples.clear();
+            r.heard = Some(1);
+        });
+        assert_eq!(out.delay_frames(), Ok(1), "written past the frames heard");
+        probe.with(|r| r.heard = Some(5));
+        assert_eq!(out.delay_frames(), Ok(0));
         out.fail_writes = true;
         assert!(matches!(out.write(&[0]), Err(AudioError::Device(_))));
         let other = OutputFormat {

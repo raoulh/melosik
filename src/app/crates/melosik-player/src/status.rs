@@ -69,8 +69,8 @@ impl EngineStatus {
             .max(ms)
     }
 
-    /// `running`: the time of the update and the position the clock may move it on to, when
-    /// track audio is being heard.
+    /// `running`: the time the clock starts moving `ms` on from, which may be ahead of now,
+    /// and the position it may move it on to, when track audio is being heard.
     pub(crate) fn mark_elapsed(&self, ms: u32, running: Option<(Instant, u32)>) {
         let at = running.map_or(0, |(t, limit)| {
             self.elapsed_limit.store(limit, Relaxed);

@@ -33,6 +33,7 @@ mod resampling_edges;
 mod resampling_seams;
 mod session;
 mod sync;
+mod sync_drift;
 mod sync_edges;
 mod sync_elapsed;
 mod third;

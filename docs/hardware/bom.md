@@ -67,7 +67,7 @@ The audio leaves the Luckfox over USB to an RP2040 that drives the amp (D-30, se
 | Item | Price | Note |
 |---|---|---|
 | Raspberry Pi Pico | from $4 (raspberrypi.com, read 2026-12-19) | already in hand; bench only |
-| AYWHP RP2040-Zero | €8.99 to €20.99 for packs of 2 to 8, i.e. €2.62 to €4.50 a board (Amazon.fr offers listed on ledenicheur.fr, read 2026-12-19); budget €4 rounded, pack size bought not recorded | already in hand; in the enclosure. Clone of the Waveshare RP2040-Zero ($3.99 to $4.99 on waveshare.com, read 2026-12-19), red and green of its LED swapped |
+| AYWHP RP2040-Zero | €9.90 for a pack of 3, i.e. €3.30 a board (price paid, Amazon.fr ASIN B0H3ZXGPP2, reported 2026-12-19) | already in hand; in the enclosure. 2 MB flash, no headers. Clone of the Waveshare RP2040-Zero ($3.99 to $4.99 on waveshare.com, read 2026-12-19), red and green of its LED swapped |
 
 The WS2812 LED of the RP2040-Zero is powered at 3.3 V, below the 4.5 to 5.5 V of its
 datasheet: it is only a status light, and whether it lights correctly is **to be checked** on
@@ -94,7 +94,7 @@ shipping.
 | Item | About |
 |---|---|
 | Luckfox Pico Ultra W (already in hand) | €25 |
-| RP2040-Zero USB to I2S bridge (already in hand) | €4 |
+| RP2040-Zero USB to I2S bridge (already in hand) | €3 |
 | 4″ 720×720 touchscreen | €30 |
 | HiFiBerry Amp4 | €85 |
 | Dayton Audio RS100-4 | €48 |
@@ -103,7 +103,7 @@ shipping.
 | 12.6 V mains adapter | €10 |
 | Encoder, volume knob, switches, sensor, wiring | €20 |
 | Filament, inserts, fabric | €15 |
-| **Total** | **€296** |
+| **Total** | **€295** |
 
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
 AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the
@@ -117,6 +117,5 @@ AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
 - Screen: https://www.waveshare.com/lf40-720720-ark.htm
 - Innomaker AMP Pro: https://github.com/INNO-MAKER/AMP-Pro
 - Raspberry Pi Pico: https://www.raspberrypi.com/products/raspberry-pi-pico/
-- RP2040-Zero: https://www.waveshare.com/rp2040-zero.htm (original); AYWHP packs on Amazon.fr,
-  offers B0H3ZXGPP2, B0H3ZPTQ3V, B0H412SDT1, B0H3ZVN7KY, B0H3ZWW6R3 and B0H413Z74R, listed on
-  https://ledenicheur.fr/s/rpi-zero/
+- RP2040-Zero: https://www.waveshare.com/rp2040-zero.htm (original); AYWHP pack of 3 bought:
+  https://www.amazon.fr/dp/B0H3ZXGPP2

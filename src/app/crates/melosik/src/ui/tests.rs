@@ -1,0 +1,239 @@
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::time::Duration;
+
+use melosik_config::{Backend, Display};
+use melosik_core::{ButtonId, HalEvent, UiUpdate};
+use melosik_hal::InputSource;
+use melosik_testkit::fake::FakeInput;
+use melosik_ui::{Lang, Model};
+use tokio::sync::{mpsc, watch};
+
+use super::*;
+
+fn slint(backend: Option<&str>) -> SlintEnv<'_> {
+    SlintEnv {
+        backend,
+        ..SlintEnv::default()
+    }
+}
+
+fn display(backend: Backend) -> Display {
+    Display {
+        backend,
+        ..Display::default()
+    }
+}
+
+#[test]
+fn linuxkms_without_a_drm_card_is_refused() {
+    let none = tempfile::tempdir().unwrap();
+    let missing = none.path().join("absent");
+    let kms = display(Backend::Linuxkms);
+    let err = backend(&kms, slint(None), none.path()).unwrap_err();
+    assert!(err.contains("DRM"), "{err}");
+    assert!(backend(&kms, slint(None), &missing).is_err());
+    let auto = display(Backend::Auto);
+    assert!(backend(&auto, slint(Some("linuxkms-software")), none.path()).is_err());
+    assert_eq!(backend(&auto, slint(Some("winit")), none.path()), Ok(None));
+    assert_eq!(backend(&auto, slint(None), none.path()), Ok(None));
+    std::fs::write(none.path().join("renderD128"), "").unwrap();
+    assert!(backend(&kms, slint(None), none.path()).is_err());
+    std::fs::write(none.path().join("card0"), "").unwrap();
+    assert_eq!(
+        backend(&kms, slint(None), none.path()),
+        Ok(Some("linuxkms"))
+    );
+    assert!(backend(&auto, slint(Some("linuxkms")), none.path()).is_ok());
+}
+
+#[test]
+fn linuxkms_is_left_to_slint_when_it_is_told_where_to_draw() {
+    let none = tempfile::tempdir().unwrap();
+    let kms = display(Backend::Linuxkms);
+    let device = SlintEnv {
+        drm_device: true,
+        ..SlintEnv::default()
+    };
+    assert_eq!(backend(&kms, device, none.path()), Ok(Some("linuxkms")));
+    let fbdev = SlintEnv {
+        linuxfb: true,
+        ..SlintEnv::default()
+    };
+    assert_eq!(backend(&kms, fbdev, none.path()), Ok(Some("linuxkms")));
+}
+
+#[test]
+fn the_config_backend_wins_over_the_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    let winit = display(Backend::Winit);
+    assert_eq!(
+        backend(&winit, slint(Some("linuxkms")), dir.path()),
+        Ok(Some("winit"))
+    );
+}
+
+#[test]
+fn rotation_goes_to_slint_unless_already_set() {
+    let mut d = Display::default();
+    assert_eq!(kms_rotation(&d, None), None);
+    d.rotation = 90;
+    assert_eq!(kms_rotation(&d, None).as_deref(), Some("90"));
+    assert_eq!(kms_rotation(&d, Some("180")), None);
+}
+
+#[test]
+fn screen_carries_the_diagonal_and_the_forced_scale() {
+    let mut d = Display::default();
+    let (info, forced) = screen(&d, 720, 720);
+    assert_eq!(
+        (info.width_px, info.height_px, info.diagonal_mm),
+        (720, 720, None)
+    );
+    assert_eq!(forced, None);
+    d.diagonal_mm = Some(101.6);
+    d.scale = Some(1.5);
+    let (info, forced) = screen(&d, 1280, 800);
+    assert_eq!(info.width_px, 1280);
+    assert!((info.diagonal_mm.unwrap() - 101.6).abs() < 1e-3);
+    assert_eq!(forced, Some(1.5));
+}
+
+#[test]
+fn fit_reports_a_new_size_once() {
+    let mut fit = Fit::default();
+    assert!(!fit.changed(0, 720));
+    assert!(fit.changed(720, 720));
+    assert!(!fit.changed(720, 720));
+    assert!(fit.changed(1280, 720));
+    assert!(!fit.changed(1280, 0));
+}
+
+#[test]
+fn wall_clock_counts_weekdays_from_monday() {
+    let monday: jiff::Zoned = "2026-11-30T06:42:00[UTC]".parse().unwrap();
+    let w = wall_clock(&monday);
+    assert_eq!(
+        (w.weekday, w.day, w.month, w.hour, w.minute),
+        (0, 30, 11, 6, 42)
+    );
+    let sunday: jiff::Zoned = "2026-12-06T23:05:00[UTC]".parse().unwrap();
+    assert_eq!(wall_clock(&sunday).weekday, 6);
+}
+
+fn counting() -> (Arc<Bridge>, Arc<AtomicU32>) {
+    let wakes = Arc::new(AtomicU32::new(0));
+    let w = wakes.clone();
+    (
+        Bridge::new(move || {
+            w.fetch_add(1, Relaxed);
+        }),
+        wakes,
+    )
+}
+
+#[test]
+fn a_burst_costs_one_wake_and_keeps_the_latest_of_each_kind() {
+    let (bridge, wakes) = counting();
+    bridge.post(UiUpdate::Volume(10));
+    bridge.post(UiUpdate::NextAlarm(None));
+    bridge.post(UiUpdate::Volume(12));
+    assert_eq!(wakes.load(Relaxed), 1);
+    assert_eq!(
+        bridge.take(),
+        [UiUpdate::Volume(12), UiUpdate::NextAlarm(None)]
+    );
+    assert!(bridge.take().is_empty());
+    bridge.post(UiUpdate::Volume(14));
+    assert_eq!(wakes.load(Relaxed), 2);
+}
+
+#[test]
+fn shown_volume_waits_for_lms_then_follows_the_knob() {
+    let mut v = ShownVolume::default();
+    assert_eq!(v.turn(1), None);
+    assert_eq!(v.lms(40), None);
+    assert_eq!(v.lms(40), None);
+    assert_eq!(v.lms(42), Some(42));
+    assert_eq!(v.turn(3), Some(48));
+    assert_eq!(v.turn(-100), Some(0));
+    assert_eq!(v.turn(100), Some(100));
+}
+
+#[test]
+fn knob_to_forwards_only_turns() {
+    let (tx, mut rx) = mpsc::channel(1);
+    let mut f = knob_to(tx);
+    f(&HalEvent::Button {
+        id: ButtonId::Snooze,
+        pressed: true,
+    });
+    f(&HalEvent::Knob { delta: -2 });
+    f(&HalEvent::Knob { delta: 5 });
+    assert_eq!(rx.try_recv(), Ok(-2));
+    assert!(rx.try_recv().is_err());
+}
+
+/// Fake knob → alarm button task → volume task → bridge → the model the UI thread presents.
+#[tokio::test(start_paused = true)]
+async fn a_knob_turn_shows_the_volume_banner() {
+    let (bridge, _) = counting();
+    let (lms_tx, lms) = watch::channel(None);
+    let (turns_tx, turns) = mpsc::channel(8);
+    let (alarm, _alarm_rx) = mpsc::channel(8);
+    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
+    lms_tx.send_replace(Some(50));
+    tokio::task::yield_now().await;
+    let knob: Box<dyn InputSource> = Box::new(FakeInput::new([Ok(HalEvent::Knob { delta: 1 })]));
+    crate::alarm::buttons(vec![knob], alarm, knob_to(turns_tx)).await;
+    drop(lms_tx);
+    shown.await.unwrap();
+
+    let updates = bridge.take();
+    assert_eq!(updates, [UiUpdate::Volume(52)]);
+    let mut model = Model::new(Lang::En, "lms");
+    let at = Duration::from_secs(5);
+    assert_eq!(model.volume_hide_at(), None);
+    for u in &updates {
+        model.apply(u, at);
+    }
+    assert!(model.volume_hide_at().is_some_and(|t| t > at));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_lms_change_shows_the_banner_and_a_closed_player_does_not_stop_the_knob() {
+    let (bridge, _) = counting();
+    let (lms_tx, lms) = watch::channel(Some(30));
+    let (turns_tx, turns) = mpsc::channel(8);
+    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
+    tokio::task::yield_now().await;
+    lms_tx.send_replace(Some(30));
+    tokio::task::yield_now().await;
+    lms_tx.send_replace(Some(35));
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::Volume(35)]);
+    lms_tx.send_replace(None);
+    drop(lms_tx);
+    tokio::task::yield_now().await;
+    turns_tx.send(-1).await.unwrap();
+    drop(turns_tx);
+    shown.await.unwrap();
+    assert_eq!(bridge.take(), [UiUpdate::Volume(33)]);
+}
+
+#[tokio::test]
+async fn with_no_input_an_lms_change_still_shows_the_banner() {
+    let (bridge, _) = counting();
+    let (lms_tx, lms) = watch::channel(Some(30));
+    let (turns_tx, turns) = mpsc::channel(8);
+    drop(turns_tx);
+    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
+    tokio::task::yield_now().await;
+    lms_tx.send_replace(Some(30));
+    tokio::task::yield_now().await;
+    lms_tx.send_replace(Some(40));
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::Volume(40)]);
+    assert!(!shown.is_finished());
+    drop(lms_tx);
+    shown.await.unwrap();
+}

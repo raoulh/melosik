@@ -25,6 +25,10 @@ impl Player {
         // A fault must trip the smallest allowed limit; a healthy run gets ten missed beats
         // of margin so that a loaded CI machine cannot trip it.
         let watchdog_s = if fault.is_some() { 3 } else { 10 };
+        Self::run(fault, watchdog_s, "")
+    }
+
+    fn run(fault: Option<&str>, watchdog_s: u32, extra: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         // A port nobody listens on: every connection attempt is refused at once.
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -36,7 +40,7 @@ impl Player {
         let text = format!(
             "version = 1\n[server]\nhost = \"127.0.0.1\"\nslimproto_port = {port}\n\
              [audio]\noutput = \"null\"\n[paths]\ndata_dir = {:?}\ncache_dir = {:?}\n\
-             [system]\nwatchdog_s = {watchdog_s}\n[log]\nlevel = \"info\"\n",
+             [system]\nwatchdog_s = {watchdog_s}\n[log]\nlevel = \"info\"\n{extra}",
             dir.path().join("data"),
             dir.path().join("cache"),
         );
@@ -47,6 +51,12 @@ impl Player {
             .arg(&config)
             .env_remove("MELOSIK_FAULT")
             .env_remove("RUST_LOG")
+            .env_remove("SLINT_BACKEND")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("SLINT_DRM_DEVICE")
+            .env_remove("SLINT_BACKEND_LINUXFB")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -145,4 +155,33 @@ fn headless_without_inputs_or_lms_stays_alive() {
     let log = player.wait_lines("LMS connection failed", 2);
     assert!(player.child.try_wait().unwrap().is_none(), "{log}");
     assert!(log.contains("player"), "{log}");
+}
+
+#[test]
+fn a_window_that_cannot_open_leaves_the_player_running() {
+    // No display server to reach: the window fails, the player must outlive the ui watch.
+    let mut player = Player::run(None, 3, "[display]\nbackend = \"winit\"\n");
+    let log = player.wait_lines("running without a screen", 1);
+    assert!(log.contains("ERROR"), "{log}");
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(player.child.try_wait().unwrap().is_none(), "{log}");
+}
+
+#[test]
+fn linuxkms_without_a_drm_device_leaves_the_player_running() {
+    // On a host with a DRM card the backend would really take the screen.
+    let has_card = std::fs::read_dir("/dev/dri").is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("card"))
+    });
+    if has_card {
+        eprintln!("skipped: this host has a DRM card");
+        return;
+    }
+    let mut player = Player::run(None, 3, "[display]\nbackend = \"linuxkms\"\n");
+    let log = player.wait_lines("running without a screen", 1);
+    assert!(log.contains("linuxkms needs a DRM device"), "{log}");
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(player.child.try_wait().unwrap().is_none(), "{log}");
 }

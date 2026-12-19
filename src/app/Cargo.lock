@@ -2518,6 +2518,7 @@ dependencies = [
  "melosik-net",
  "melosik-player",
  "melosik-testkit",
+ "melosik-ui",
  "serde",
  "serde_json",
  "slint",

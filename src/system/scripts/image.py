@@ -169,6 +169,11 @@ def resolve(tree, path, depth=0):
     return os.path.normpath(cur)
 
 
+def target_path(tree, path):
+    """Host path of a target path, its symlinks followed inside the tree, not on the host."""
+    return os.path.join(tree, resolve(tree, path).lstrip("/"))
+
+
 def writable(path):
     return any(path == w or path.startswith(w + "/") for w in WRITABLE)
 
@@ -206,6 +211,10 @@ WRITE_RE = [
     re.compile(r"\binstall\s+(?:-\w+\s+\S+\s+)*\S+\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\bln\s+-s\w*\s+\S+\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\btouch\s+\"?([$/][\w./${}-]+)"),
+    re.compile(r"\b(?:cp|mv)\s+(?:-\w+\s+)*\S+\s+\"?([$/][\w./${}-]+)"),
+    re.compile(r"\btee\s+(?:-a\s+)?\"?([$/][\w./${}-]+)"),
+    re.compile(r"\bdd\b.*\bof=\"?([$/][\w./${}-]+)"),
+    re.compile(r"\bsed\s+(?:-\w+\s+)*-i\S*\s+(?:'[^']*'|\"[^\"]*\"|\S+)\s+\"?([$/][\w./${}-]+)"),
 ]
 
 
@@ -290,27 +299,27 @@ def elf_needed(path):
 
 
 def check_app(tree, p):
-    binary = os.path.join(tree, "usr/bin/melosik")
+    binary = target_path(tree, "/usr/bin/melosik")
     if not os.path.isfile(binary):
         p.error("app: /usr/bin/melosik missing")
         return
     try:
         machine, needed = elf_needed(binary)
-    except ValueError as e:
-        p.error(f"app: /usr/bin/melosik: {e}")
+    except (ValueError, struct.error, IndexError) as e:
+        p.error(f"app: /usr/bin/melosik: unreadable ELF ({e})")
         return
     if machine != 40:
         p.error(f"app: /usr/bin/melosik is not an ARM binary (e_machine {machine})")
     if "libasound.so.2" not in needed:
         p.error("app: /usr/bin/melosik does not link libasound.so.2")
     for lib in needed + ["libasound.so.2"]:
-        if not any(os.path.exists(os.path.join(tree, d, lib)) for d in ("lib", "usr/lib")):
+        if not any(os.path.exists(target_path(tree, f"{d}/{lib}")) for d in ("/lib", "/usr/lib")):
             p.error(f"app: {lib} not in /lib or /usr/lib")
 
 
 def bin_exists(tree, name):
-    return any(os.path.exists(os.path.join(tree, d, name))
-               for d in ("bin", "sbin", "usr/bin", "usr/sbin"))
+    return any(os.path.exists(target_path(tree, f"{d}/{name}"))
+               for d in ("/bin", "/sbin", "/usr/bin", "/usr/sbin"))
 
 
 def check_config(tree, ref, p):

@@ -205,6 +205,72 @@ def main():
                    "32M(boot),32M(boot_b)", "32M(boot_b),32M(boot)")))
         broken("env-data-bounded", "must take the rest of the disk", lambda t: None,
                env_override=env_with(blkdevparts=env["blkdevparts"].replace("-(data)", "1G(data)")))
+        def script(*lines):
+            def f(tree):
+                path = os.path.join(tree, "etc/init.d/S10extra")
+                write(path, "#!/bin/sh\n" + "\n".join(lines) + "\n")
+                os.chmod(path, 0o755)
+            return f
+
+        def run_green(name, mutate, listing_edit=lambda s: s):
+            nonlocal failures
+            base = os.path.join(root, name)
+            tree = make_tree(base)
+            mutate(tree)
+            rc, out = run_check(base, tree, env_img, listing_edit(listing_of(tree)), flash)
+            if rc != 0:
+                print(f"FAILED: {name}: expected a pass\n{out}")
+                failures += 1
+
+        run_green("reads-and-tmpfs-writes",
+                  script('sysctl -p /etc/sysctl.conf', 'cp /etc/a /data/b', 'mv /tmp/a /run/b',
+                         'echo 1 | tee /tmp/x', 'dd if=/etc/x of=/dev/null bs=1',
+                         "sed -i 's/a/b/' /data/x"),
+                  lambda s: s + "drwxr-xr-x 33/33 0 2026-12-19 00:00 squashfs-root/var/www\n")
+        for case, line in [("pidfile", "start-stop-daemon -S -m -p /etc/x.pid -x /bin/true"),
+                           ("install", "install -m 644 /tmp/a /etc/x"),
+                           ("ln", "ln -sf /tmp/a /etc/x"),
+                           ("mkfifo", "mkfifo /etc/x"),
+                           ("cp", "cp -a /tmp/a /etc/x"),
+                           ("mv", "mv /tmp/a /etc/x"),
+                           ("tee", "echo 1 | tee -a /etc/x"),
+                           ("dd", "dd if=/dev/zero of=/etc/x count=1"),
+                           ("sed", "sed -i 's/a/b/' /etc/x")]:
+            broken(f"writes-{case}", "/etc/init.d/S10extra writes to /etc/x", script(line))
+        broken("elf-truncated", "app: /usr/bin/melosik: unreadable ELF",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), fake_elf(LIBS[:-1])[:60], "wb"))
+        broken("elf-magic-only", "app: /usr/bin/melosik: unreadable ELF",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), b"\x7fELF", "wb"))
+        broken("not-elf", "not a 32-bit little-endian ELF",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), "#!/bin/sh\n"))
+        broken("no-binary", "app: /usr/bin/melosik missing",
+               lambda t: os.remove(os.path.join(t, "usr/bin/melosik")))
+        # Absolute links point into the host when followed naively; /bin/sh exists there.
+        broken("binary-host-link", "app: /usr/bin/melosik missing",
+               lambda t: (os.remove(os.path.join(t, "usr/bin/melosik")),
+                          os.symlink("/bin/sh", os.path.join(t, "usr/bin/melosik"))))
+        broken("lib-host-link", "app: libasound.so.2 not in /lib",
+               lambda t: (os.remove(os.path.join(t, "lib/libasound.so.2")),
+                          os.symlink("/bin/sh", os.path.join(t, "lib/libasound.so.2"))))
+        broken("no-supervise", "listing: /usr/libexec/melosik/supervise missing",
+               lambda t: os.remove(os.path.join(t, "usr/libexec/melosik/supervise")))
+        broken("env-no-ro", "sys_bootargs must have ro", lambda t: None,
+               env_override=env_with(sys_bootargs="root=/dev/mmcblk0p6 rootfstype=squashfs rw"))
+        broken("env-no-squashfs", "sys_bootargs must have rootfstype=squashfs", lambda t: None,
+               env_override=env_with(sys_bootargs="root=/dev/mmcblk0p6 rootfstype=ext4 ro"))
+        broken("env-overlap", "partition uboot overlaps", lambda t: None,
+               env_override=env_with(blkdevparts=env["blkdevparts"].replace(
+                   "256K(uboot)", "256K@256K(uboot)")))
+        broken("env-unaligned", "partition env not sector aligned", lambda t: None,
+               env_override=env_with(blkdevparts=env["blkdevparts"].replace("32K(env)", "1000(env)")))
+        for img in ("rootfs.img", "download.bin"):
+            partial = os.path.join(root, f"no-{img}")
+            shutil.copytree(flash, partial)
+            os.remove(os.path.join(partial, img))
+            rc, out = run_check(root, good, env_img, listing_of(good), partial)
+            if rc == 0 or f"flash: {img} missing" not in out:
+                print(f"FAILED: flash without {img}\n{out}")
+                failures += 1
         big = os.path.join(root, "big-flash")
         shutil.copytree(flash, big)
         with open(os.path.join(big, "boot.img"), "wb") as f:

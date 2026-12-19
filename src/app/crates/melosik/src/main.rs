@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
@@ -170,6 +170,11 @@ fn run(
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
         let (turns, knob) = mpsc::channel(KNOB_QUEUE);
         tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
+        tasks.spawn(ui::next_alarm_card(
+            handle.upcoming,
+            bridge.clone(),
+            SystemTime::now,
+        ));
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,

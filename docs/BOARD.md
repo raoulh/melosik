@@ -20,10 +20,10 @@ task file goes to `archive/tasks/`.
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
 | [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | sq-51-art-thread | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | sq-52-next-alarm-card | SQ-47 | implementer-light | reviewer | 📋 | launch |
+| [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-51 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
-| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase to decide |
+| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | launch |
@@ -183,8 +183,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the server snooze pref is not read: after a snooze the server re-rings on its own
     duration, with no local cover for that second ring;
   - the knob does not change the volume during a local ring; the UI ring screen
-    (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) and the next due time are not wired
-    (SQ-52, SQ-19); `zone_missing` has no reader and the SPEC has no state for it;
+    (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) is not wired (SQ-19);
+    `zone_missing` has no reader and the SPEC has no state for it;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
   - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
@@ -338,6 +338,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     `PATH`, an absolute path in the board config is more robust.
 - UI, left out of SQ-7:
   - the "Playing" card of Now Playing wraps on two lines (cosmetic);
+  - the Next alarm card shows no station: `LocalAlarm` keeps no station name (SQ-52);
   - the queue tap and the "+" have no accessible label: add them with an accessibility layer;
   - what a character outside the embedded glyphs shows (D-27, `docs/software/ui.md`): more
     embedded glyphs, a visible substitute, or runtime rendering; the human's choice;

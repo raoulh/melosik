@@ -76,8 +76,9 @@ State as of 2026-12-19.
   per screen size, captures in English and French rendered by `bin/test`. The binary runs
   them (SQ-47): pages slid by touch, the volume banner from LMS and the knob on every page,
   inputs reopened, and the player and the alarm kept running headless when the display fails.
-  The art thread (SQ-51), the next-alarm card (SQ-52), then the LMS controller and the covers
-  (SQ-48) follow: [software/ui.md](software/ui.md).
+  The Next alarm card on the Clock screen is fed by the local alarm (SQ-52): the next due time
+  in local time, "No alarm" when none is enabled. The art thread (SQ-51), then the LMS
+  controller and the covers (SQ-48) follow: [software/ui.md](software/ui.md).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -146,7 +147,9 @@ State as of 2026-12-19.
   1 to 10) once the board image (SQ-4) is flashed.
 - SQ-17: board controls merged; on-board protocol in `scratch/SQ-17/notes.md` once the board
   image (SQ-4) is flashed, wiring checks first (R10 removed, UPS I2C at 3.3 V, no RTC cell
-  until its type is known); the BH1750 module (GY-302, €2.40) is still to buy.
+  until its type is known); the BH1750 module (GY-302, €2.40) is approved, to order.
+- SQ-52: the Next alarm card merged; on-board check in `scratch/SQ-52/notes.md` (steps 1 to
+  9) once the board image (SQ-4) is flashed.
 - SQ-53: slot confirmation merged; on-board protocol in `scratch/SQ-53/notes.md` (cases 1
   to 9) once the SQ-9 image exists.
 
@@ -163,7 +166,7 @@ State as of 2026-12-19.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-48 once SQ-51 is merged; SQ-51, SQ-52, SQ-9 and SQ-42 are in progress.
+- Code: SQ-48 once SQ-51 is merged; SQ-51, SQ-9 and SQ-42 are in progress.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

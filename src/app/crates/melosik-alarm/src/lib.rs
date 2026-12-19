@@ -50,6 +50,14 @@ impl From<&LmsAlarm> for LocalAlarm {
     }
 }
 
+/// The next time an alarm rings, with the zone it was computed in: the local time to show
+/// follows that zone, not the one the system has by the time the screen reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Upcoming {
+    pub at: SystemTime,
+    pub zone: TimeZone,
+}
+
 /// Contents of the alarm file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saved {
@@ -185,6 +193,14 @@ impl Scheduler {
             rtc_retry: None,
             dirty: false,
         }
+    }
+
+    /// The next ring, for the screen; `None` when nothing is due.
+    pub fn upcoming(&self, now: SystemTime) -> Option<Upcoming> {
+        self.next_deadline(now).map(|at| Upcoming {
+            at,
+            zone: self.tz.clone(),
+        })
     }
 
     pub fn saved(&self) -> Saved {

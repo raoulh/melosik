@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use melosik_core::{Mac, NowPlaying, PlayMode};
 use melosik_linux::file_output::{Monotonic, RealTime};
-use melosik_lms::Client;
+use melosik_lms::{Client, RpcError};
 use melosik_net::HyperTransport;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
@@ -1370,6 +1370,8 @@ struct Undo {
     port: u16,
     mac: Mac,
     args: Vec<String>,
+    /// Asks LMS afterwards that the player is in no group.
+    check_unsynced: bool,
 }
 
 impl Undo {
@@ -1379,17 +1381,21 @@ impl Undo {
             port: bench.http_port(),
             mac,
             args: args.iter().map(|a| (*a).to_owned()).collect(),
+            check_unsynced: false,
         }
     }
 
     fn unsync(bench: &LmsBench, mac: Mac) -> Self {
-        Self::new(bench, mac, &["sync", "-"])
+        let mut undo = Self::new(bench, mac, &["sync", "-"]);
+        undo.check_unsynced = true;
+        undo
     }
 }
 
 impl Drop for Undo {
     fn drop(&mut self) {
         let (host, port, mac, args) = (self.host.clone(), self.port, self.mac, self.args.clone());
+        let check = self.check_unsynced;
         // Drop cannot await, and no runtime may block inside the test's own: send it from
         // another thread.
         let undo = std::thread::spawn(move || {
@@ -1398,10 +1404,27 @@ impl Drop for Undo {
                 .build()
                 .unwrap();
             let c = Client::new(HyperTransport::new(&host, port, RPC_TIMEOUT), mac);
-            rt.block_on(c.player_request(args))
+            rt.block_on(async {
+                c.player_request(args).await?;
+                if !check {
+                    return Ok::<_, RpcError>(String::new());
+                }
+                let r = c.player_request(vec!["sync".into(), "?".into()]).await?;
+                Ok(r["_sync"].as_str().unwrap_or("-").to_owned())
+            })
         });
-        if let Ok(Err(e)) = undo.join() {
-            eprintln!("{}: {e}", self.args.join(" "));
+        match undo.join() {
+            Ok(Err(e)) => eprintln!("{}: {e}", self.args.join(" ")),
+            Ok(Ok(members)) if check && members != "-" => {
+                let msg = format!("{} still grouped after sync -: {members}", self.mac);
+                // A second panic while unwinding would abort and hide the first failure.
+                if std::thread::panicking() {
+                    eprintln!("{msg}");
+                } else {
+                    panic!("{msg}");
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1435,11 +1458,13 @@ async fn player_pref(c: &Client<HyperTransport>, name: &str) -> String {
 
 /// Melosik's file output and the reference capture, grouped, with their records on one clock.
 struct Group {
+    // Fields drop in declaration order: the ungroup must reach LMS while both players are
+    // still connected.
+    _unsync: Undo,
     own: Player,
     reference: ReferencePlayer,
     c_own: Client<HyperTransport>,
     c_ref: Client<HyperTransport>,
-    _unsync: Undo,
 }
 
 /// Groups Melosik with a reference and plays the click track on repeat: it lasts 30 s, a
@@ -1476,11 +1501,11 @@ async fn grouped(bench: &LmsBench, last: u8) -> Group {
     until(&c_own, "melosik playback", EVENT_TIMEOUT, playing).await;
     until(&c_ref, "reference playback", EVENT_TIMEOUT, playing).await;
     Group {
+        _unsync,
         own,
         reference,
         c_own,
         c_ref,
-        _unsync,
     }
 }
 
@@ -1498,7 +1523,8 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
     );
 
     // Only printed: LMS should move the group by a play delay, with a skip or a timed pause on
-    // one side, and does not on the bench, `docs/software/tests.md`, "Group offset". Declared after the ungroup, so dropped before it.
+    // one side, and does not on the bench, `docs/software/tests.md`, "Group offset". Declared
+    // after the ungroup, so dropped before it.
     let _delay = Undo::new(&bench, g.own.mac, &["playerpref", "playDelay", "0"]);
     let delay = PLAY_DELAY_MS.to_string();
     let mark = now_ns();
@@ -1518,7 +1544,7 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
         np.mode == PlayMode::Pause
     })
     .await;
-    // Only printed: after a group resume Melosik plays 20 to 50 ms ahead of the reference and
+    // Only printed: after a group resume Melosik plays 22 to 48 ms ahead of the reference and
     // LMS leaves it there, `docs/software/tests.md`, "Group offset".
     let mark = now_ns();
     request(&g.c_ref, &["pause", "0"]).await;
@@ -1544,7 +1570,10 @@ async fn melosik_holds_its_group_offset_over_minutes() {
         // Measured once the group has settled, past LMS's last move, as after a skip.
         let mark = now_ns();
         let (_, o) = settled_after(&g, since, mark - since).await;
-        let (own, reference) = g.sides(MINUTE_TAIL);
+        let span = Duration::from_nanos((now_ns() - since) as u64) + TAIL_MARGIN;
+        let (own, reference) = g.sides(Tail::Frames(
+            (span.as_millis() as usize) * RATE as usize / 1000,
+        ));
         let moved = |s: &Side| s.jumps().into_iter().filter(|j| j.0 > since).count();
         let (m, r) = (moved(&own), moved(&reference));
         eprintln!("minute {minute}: LMS moved melosik {m} and the reference {r} times");
@@ -1585,7 +1614,8 @@ const MEASURE_POLL: Duration = Duration::from_secs(1);
 /// LMS may move the group again a check later: clicks this long after its last move.
 const SETTLE_NS: i64 = 2_000_000_000;
 const LONG_RUN_MINUTES: u32 = 5;
-const MINUTE_TAIL: Tail = Tail::Frames(62 * RATE as usize);
+/// A move shows between two clicks: the margin keeps the click before the span's first one.
+const TAIL_MARGIN: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy)]
 enum Tail {
@@ -1663,7 +1693,7 @@ impl Side {
     ) -> Self {
         // The capture first: a block is written before its stamp line.
         let (cap, start) = read_tail(capture, format, tail);
-        let all = stamps::read(record).unwrap_or_default();
+        let all = read_stamps(record);
         let lead_ns = lead(&all);
         let blocks = all
             .iter()
@@ -1702,6 +1732,12 @@ impl Side {
             && stamps::window(&self.blocks, span, RATE, TICK_NS).is_ok_and(|w| w.valid(LATE_MAX_NS))
     }
 
+    /// The block holding `click` was read within `LATE_MAX_NS` of its tick.
+    fn on_time(&self, click: usize) -> bool {
+        stamps::window(&self.blocks, click..click + 1, RATE, TICK_NS)
+            .is_ok_and(|w| w.valid(LATE_MAX_NS))
+    }
+
     fn stamped(&self, from: usize) -> Stamped<'_> {
         Stamped {
             mono: &self.mono,
@@ -1718,6 +1754,9 @@ impl Side {
         self.clicks
             .windows(2)
             .filter_map(|w| {
+                if !(self.on_time(w[0]) && self.on_time(w[1])) {
+                    return None;
+                }
                 let (a, b) = (self.heard(w[0])?, self.heard(w[1])?);
                 let off = (b - a + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2;
                 (off.abs() > JUMP_NS).then_some((b, off))
@@ -1727,6 +1766,14 @@ impl Side {
 }
 
 /// The last `frames` frames of a raw capture that may be growing, and the first one's index.
+/// The writers are still appending: the last line may be cut, and is left for the next read.
+fn read_stamps(record: &Path) -> Vec<Block> {
+    let text = std::fs::read_to_string(record)
+        .unwrap_or_else(|e| panic!("stamp record {}: {e}", record.display()));
+    let whole = text.rfind('\n').map_or("", |end| &text[..=end]);
+    stamps::parse(whole).unwrap_or_else(|e| panic!("stamp record {}: {e}", record.display()))
+}
+
 fn read_tail(path: &Path, format: RawFormat, frames: usize) -> (Capture, usize) {
     let fb = frame_bytes(format);
     let total = std::fs::metadata(path).map_or(0, |m| m.len() as usize) / fb;

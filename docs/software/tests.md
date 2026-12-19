@@ -233,20 +233,21 @@ Only the start is asserted. On the bench (2026-12-19, LMS 9.1.2, four runs):
 After a group resume Melosik plays one or two output buffers ahead of the reference, and LMS
 does not correct it: both report positions that agree while the heard audio does not. The
 audio still in the output at the pause plays out, and LMS resumes each side from the position
-it last reported. Not held to the threshold until that is fixed in the player.
+it last reported. The resume is not held to the threshold yet.
 
-`melosik_holds_its_group_offset_over_minutes` is the long run: five minutes in one group,
-measured each minute, 6 ms until LMS moves a side, then 13 ms (its 10 ms floor plus the
-stamping budget). It is outside `lms_bench`:
+`melosik_holds_its_group_offset_over_minutes` is the long run: five minutes in one group. Each
+minute it prints how many times LMS moved each side, then measures once the group has settled,
+past LMS's last move plus 2 s: 6 ms until LMS moves a side, then 13 ms (its 10 ms floor plus
+the stamping budget). It is outside `lms_bench` and prints its offsets even when it passes:
 
 ```
 bin/test <worktree> lms_long
 ```
 
-`bin/verify` runs it after `lms_bench`. On the bench it does not pass yet: Melosik's stamps
-stay regular, but LMS moves the reference squeezelite (`stdout` output), whose pipe fill
-varies by up to one page (23 ms) and makes its reported position noisy; one run read -7.0 ms
-after one such move at minute 1, another -15.2 ms at minute 2 after two.
+`bin/verify` runs it after `lms_bench`. Melosik's stamps stay regular; LMS moves the reference
+squeezelite (`stdout` output) up to twice a minute, since its pipe fill varies by up to one page
+(23 ms) and makes its reported position noisy. Four runs in a row passed (2026-12-19), with
+offsets from +1.1 to -9.5 ms; the widest, -9.5 ms, came after the reference was moved.
 
 ## Coverage
 

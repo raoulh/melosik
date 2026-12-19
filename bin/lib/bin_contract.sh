@@ -138,4 +138,57 @@ fxgit commit -q -a -m change
 expect 2 'mutants tested.*[1-9][0-9]* missed' "verify: cargo-mutants on the diff" \
     sq_mutants_diff "$FX"
 lib "$GOOD"
+
+# Load verdicts of the bench: a fake test binary fails with the marker for its first N runs.
+# `shim <test>` counts its runs in $STATE and fails the first $FAILS of them with $MSG.
+LD=$SCRATCH/tmp/bin-contract-load-$(basename "$WT")
+rm -rf "$LD" && mkdir -p "$LD"
+cat >"$LD/shim" <<'EOF'
+#!/usr/bin/env bash
+n=$(( $(cat "$STATE" 2>/dev/null || echo 0) + 1 ))
+echo "$n" >"$STATE"
+echo "running 1 test"
+if [ "$n" -le "$FAILS" ]; then
+    echo "test $1 ... FAILED"
+    echo "thread '$1' panicked at lms_player.rs:1:1:"
+    echo "$MSG"
+    exit 101
+fi
+echo "test $1 ... ok"
+EOF
+chmod +x "$LD/shim"
+cat >"$LD/log" <<'EOF'
+test t_load ... FAILED
+thread 't_load' panicked at lms_player.rs:1:1:
+[bench-load] host too loaded
+EOF
+cat >"$LD/log-mixed" <<'EOF'
+test t_load ... FAILED
+test t_real ... FAILED
+thread 't_load' panicked at lms_player.rs:1:1:
+[bench-load] host too loaded
+thread 't_real' panicked at lms_player.rs:2:2:
+offset 9 ms above 6 ms
+EOF
+# load_case <fails> <message> <log> <rc> <pattern> <runs> <label>
+load_case() {
+    local fails=$1 msg=$2 log=$3 rc=$4 pattern=$5 runs=$6 label=$7
+    rm -f "$LD/state"
+    # shellcheck disable=SC2016
+    expect "$rc" "$pattern" "load retry: $label" bash -c '
+        . "$1/tests.sh"
+        sq_load_retry "$5" env STATE="$2/state" FAILS="$3" MSG="$4" "$2/shim"' \
+        _ "$SQ_LIB" "$LD" "$fails" "$msg" "$LD/$log"
+    [ "$(cat "$LD/state" 2>/dev/null || echo 0)" = "$runs" ] ||
+        { echo "FAIL load retry: $label ran $(cat "$LD/state" 2>/dev/null || echo 0) times, expected $runs"; failed=1; }
+}
+load_case 0 '' log 0 'summary: .*t_load too loaded, passed on retry 1 of 2' 1 \
+    "passes on the first retry"
+load_case 1 '[bench-load] still loaded' log 0 'summary: .*t_load too loaded, passed on retry 2 of 2' 2 \
+    "passes on the second retry"
+load_case 9 '[bench-load] still loaded' log 1 'summary: .*still red after 2 retries' 2 \
+    "stays red after two retries"
+load_case 9 'offset 9 ms above 6 ms' log 1 'summary: .*then failed on retry 1' 1 \
+    "a retry that fails for another reason ends at once"
+load_case 0 '' log-mixed 1 '' 0 "another failure beside a load verdict: no retry"
 [ $failed -eq 0 ] || exit 1

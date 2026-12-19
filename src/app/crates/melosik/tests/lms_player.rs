@@ -1593,8 +1593,8 @@ async fn melosik_holds_its_group_offset_over_minutes() {
         }
         assert!(
             loaded <= LOADED_MINUTES_MAX,
-            "{loaded} minutes never quiet for {QUIET_NS} ns within {QUIET_TIMEOUT:?}: host too \
-             loaded, not a sync defect"
+            "{LOAD_VERDICT} {loaded} minutes never quiet for {QUIET_NS} ns within \
+             {QUIET_TIMEOUT:?}: host too loaded, not a sync defect"
         );
         tokio::time::sleep(Duration::from_secs(60)).await;
         assert!(g.own.alive(), "melosik exited");
@@ -1682,6 +1682,9 @@ const JUMP_NS: i64 = 5_000_000;
 const PLAY_DELAY_MS: i64 = 50;
 /// Clicks measured at each point; each needs a period after it.
 const MEASURED: usize = 3;
+/// Starts the panic message of every verdict "the host was too loaded to measure"; bin/lib/tests.sh
+/// runs such a test again. A message without it is never retried.
+const LOAD_VERDICT: &str = "[bench-load]";
 const MEASURE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Each poll reads megabytes: not faster, on a two-core host that also runs both players.
 const MEASURE_POLL: Duration = Duration::from_secs(1);
@@ -2003,8 +2006,9 @@ async fn offsets_after(g: &Group, after_ns: i64, tail: Tail) -> Vec<StampedOffse
         }
         assert!(
             Instant::now() < deadline,
-            "{} of {MEASURED} clicks measured after {MEASURE_TIMEOUT:?}, {invalid} in a window \
-             late by more than {LATE_MAX_NS} ns or restarted: host too loaded, not a sync defect",
+            "{LOAD_VERDICT} {} of {MEASURED} clicks measured after {MEASURE_TIMEOUT:?}, {invalid} \
+             in a window late by more than {LATE_MAX_NS} ns or restarted: host too loaded, not a \
+             sync defect",
             offsets.len()
         );
         tokio::time::sleep(MEASURE_POLL).await;
@@ -2032,10 +2036,17 @@ async fn settled_after(
             offsets.truncate(MEASURED);
             return (moves, offsets);
         }
+        // The late or restarted windows alone account for the clicks missing: load. Otherwise
+        // LMS was still moving the group, which stays a failure.
+        let load = if invalid > 0 && offsets.len() + invalid >= MEASURED {
+            format!("{LOAD_VERDICT} ")
+        } else {
+            String::new()
+        };
         assert!(
             Instant::now() < deadline,
-            "group not settled after {MEASURE_TIMEOUT:?}: moves {moves:?}, {invalid} clicks in \
-             a window late by more than {LATE_MAX_NS} ns or restarted"
+            "{load}group not settled after {MEASURE_TIMEOUT:?}: moves {moves:?}, {invalid} clicks \
+             in a window late by more than {LATE_MAX_NS} ns or restarted"
         );
         tokio::time::sleep(MEASURE_POLL).await;
     }
@@ -2247,8 +2258,9 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
         return;
     }
     panic!(
-        "host too loaded, not a sync defect: window lateness above {:.3} ms or {restarts} \
-         schedule restarts over {CONTROL_PASSES} passes, lateness A/B per pass: {} ms",
+        "{LOAD_VERDICT} host too loaded, not a sync defect: window lateness above {:.3} ms \
+         or {restarts} schedule restarts over {CONTROL_PASSES} passes, \
+         lateness A/B per pass: {} ms",
         LATE_MAX_NS as f64 / 1e6,
         lateness.join(", ")
     );

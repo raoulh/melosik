@@ -19,13 +19,18 @@ status: todo
 The Luckfox sends I2S and I2C control to the amplifier. The amplifier is powered from the
 battery output of the UPS module, between 9 and 12.6 V.
 
-The amplifier is chosen in SQ-13 among three boards:
+The amplifier is decided (D-28): the Amp4 first, tested on the battery down to 9 V; the
+AMP Pro, also in hand, only if the Amp4 drops out. The boards considered in SQ-13 were:
 
 - HiFiBerry Amp4: TAS5756M chip, pcm512x driver of the HiFiBerry DAC+;
 - Innomaker AMP Pro: MA12070P chip, ma120x0p driver found only in the Raspberry Pi kernel,
   so it must be ported, and 48 kHz at most;
 - Louder Raspberry HAT: TAS5805M chip, tas5805m driver in the mainline kernel since 2022,
   so absent from the SDK's 5.10 kernel, and to be backported.
+
+The human also has RP2040 boards to test a USB to I2S bridge: the board would see a USB
+audio card, and the RP2040 would drive the amplifier's I2S. Its use (fallback if I2S0 is not
+free, or path in its own right) is to be set with the human before step 1.
 
 The I2S0 bus of the Pico Ultra W comes out on pins 64 to 71. SQ-4 read off whether it stays
 free when the RGB screen is wired.

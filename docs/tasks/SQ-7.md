@@ -66,8 +66,8 @@ Reference screens: Clock and Now Playing sections of `../design/ui/current.html`
    other format falls back to the centered square. On a desktop, resizing the window picks the
    layout again. The models do not know the size.
 3. Clock screen and its states: day, no alarm or playback, LMS unreachable, network down.
-4. Now Playing screen and its states from the SPEC. The texts are extracted for translation,
-   in French and in English.
+4. Now Playing screen and its states from the SPEC. The texts are extracted for translation:
+   English by default, complete French translation (D-29).
 5. Navigation between Clock and Now Playing by full-page slide. The header gives access to the
    menu; the menu screen stays empty in this task.
 6. Background: blur and darkening computed once per track off the UI thread, then displayed

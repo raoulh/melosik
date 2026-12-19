@@ -91,6 +91,21 @@ impl SampleFormat {
     }
 }
 
+/// Max packet size of the data endpoint, which both alternate settings share: Linux puts
+/// alternate settings in one PCM only when they use the same data endpoint.
+pub const STREAM_PACKET_SIZE: u16 = {
+    let mut max = 0;
+    let mut i = 0;
+    while i < SampleFormat::ALL.len() {
+        let size = SampleFormat::ALL[i].max_packet_size();
+        if size > max {
+            max = size;
+        }
+        i += 1;
+    }
+    max
+};
+
 pub fn is_supported_rate(rate: u32) -> bool {
     RATES.contains(&rate)
 }
@@ -128,7 +143,9 @@ mod tests {
 
     #[test]
     fn alt_settings_round_trip() {
-        for f in SampleFormat::ALL {
+        // The firmware declares the alternate settings in the order of ALL.
+        for (i, f) in SampleFormat::ALL.into_iter().enumerate() {
+            assert_eq!(usize::from(f.alt_setting()), i + 1);
             assert_eq!(SampleFormat::from_alt_setting(f.alt_setting()), Some(f));
         }
         assert_eq!(SampleFormat::from_alt_setting(0), None);
@@ -143,6 +160,14 @@ mod tests {
         assert_eq!(SampleFormat::S24.max_packet_size(), 294);
         assert_eq!(SampleFormat::S16.bit_resolution(), 16);
         assert_eq!(SampleFormat::S24.bit_resolution(), 24);
+    }
+
+    #[test]
+    fn stream_packet_fits_every_format() {
+        assert_eq!(STREAM_PACKET_SIZE, 294);
+        for f in SampleFormat::ALL {
+            assert!(f.max_packet_size() <= STREAM_PACKET_SIZE);
+        }
     }
 
     #[test]

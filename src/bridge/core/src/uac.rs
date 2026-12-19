@@ -134,17 +134,17 @@ pub enum Change {
 #[derive(Clone, Debug)]
 pub struct Controls {
     control_interface: u8,
-    data_endpoints: [u8; 2],
+    data_endpoint: u8,
     pub volume: i16,
     pub mute: bool,
     pub rate: u32,
 }
 
 impl Controls {
-    pub fn new(control_interface: u8, data_endpoints: [u8; 2], rate: u32) -> Controls {
+    pub fn new(control_interface: u8, data_endpoint: u8, rate: u32) -> Controls {
         Controls {
             control_interface,
-            data_endpoints,
+            data_endpoint,
             volume: volume::DEFAULT,
             mute: false,
             rate,
@@ -159,7 +159,7 @@ impl Controls {
 
     fn is_rate(&self, s: &Setup) -> bool {
         s.recipient == Recipient::Endpoint
-            && self.data_endpoints.contains(&(s.index as u8))
+            && s.index == u16::from(self.data_endpoint)
             && s.value >> 8 == u16::from(SAMPLING_FREQ_CONTROL)
     }
 
@@ -228,7 +228,7 @@ mod tests {
     use super::*;
 
     const AC_IF: u8 = 0;
-    const EPS: [u8; 2] = [0x01, 0x02];
+    const EP: u8 = 0x01;
 
     fn fu(request: u8, control: u8) -> Setup {
         Setup {
@@ -249,7 +249,7 @@ mod tests {
     }
 
     fn controls() -> Controls {
-        Controls::new(AC_IF, EPS, 48_000)
+        Controls::new(AC_IF, EP, 48_000)
     }
 
     #[test]
@@ -317,11 +317,11 @@ mod tests {
     }
 
     #[test]
-    fn rate_only_on_data_endpoints_and_advertised_rates() {
+    fn rate_only_on_the_data_endpoint_and_advertised_rates() {
         let mut c = controls();
         let mut buf = [0u8; 3];
         assert_eq!(
-            c.control_out(&ep(SET_CUR, 0x02), &rate_to_bytes(44_100)),
+            c.control_out(&ep(SET_CUR, 0x01), &rate_to_bytes(44_100)),
             Some(Some(Change::Rate(44_100)))
         );
         assert_eq!(c.control_in(&ep(GET_CUR, 0x01), &mut buf), Some(3));
@@ -334,10 +334,11 @@ mod tests {
             c.control_out(&ep(SET_CUR, 0x01), &rate_to_bytes(96_000)),
             None
         );
-        assert_eq!(
-            c.control_out(&ep(SET_CUR, 0x81), &rate_to_bytes(48_000)),
-            None
-        );
+        for other in [0x02, 0x81, 0x0101] {
+            let mut req = ep(SET_CUR, 0);
+            req.index = other;
+            assert_eq!(c.control_out(&req, &rate_to_bytes(48_000)), None);
+        }
         assert_eq!(c.control_in(&ep(GET_MAX, 0x01), &mut buf), None);
         assert_eq!(c.rate, 44_100);
     }

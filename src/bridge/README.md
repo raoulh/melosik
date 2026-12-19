@@ -18,7 +18,7 @@ Waveshare RP2040-Zero) and `melosik-bridge-rgb.uf2` (RP2040-Zero clones whose LE
 | | |
 |---|---|
 | USB | full speed, UAC1, VID:PID `1209:0001` (pid.codes test PID, not for a product) |
-| Formats | stereo, S16_LE (alt 1) and S24_3LE (alt 2), 44100 and 48000 Hz |
+| Formats | stereo, S16_LE (alt 1) and S24_3LE (alt 2), 44100 and 48000 Hz, in one PCM: both alternate settings share the data endpoint `0x01` and the feedback endpoint `0x81`, with a wMaxPacketSize of 196 and 294 bytes |
 | Clock | the RP2040 is the I2S clock master; the host follows it through an asynchronous feedback endpoint (10.14, every 1 ms) |
 | Buffer | 3 ms target in a 1024-frame ring, started once primed; flushed when the host stops |
 | Volume | feature unit master volume, -100 to 0 dB in 1 dB steps, and mute, both mapped to the amp's digital volume and mute; on the MA12070P, -64 dB and below is muted (errata 1.4) |
@@ -105,9 +105,13 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
    With the amp supplied, the LED shows "USB configured" (see the LED table); with the amp
    supply off, "no amp found". The panic blink (magenta, or the Pico LED inverted for 0.3 s
    every 3 s) must never show in the whole protocol: note the step where it first does.
-2. `aplay -l` lists `Melosik USB-I2S bridge`; `cat /proc/asound/cardN/stream0` lists the
-   two formats and both rates, with `Endpoint: ... ASYNC` and a sync endpoint.
-3. `lsusb -v -d 1209:0001` shows the feedback endpoint (`Usage Type Feedback`, 3 bytes).
+2. `aplay -l` lists `Melosik USB-I2S bridge` with a single device, `0`; `cat
+   /proc/asound/cardN/stream0` lists the two formats (`S16_LE` on altset 1, `S24_3LE` on
+   altset 2), each with both rates, `Endpoint: 0x01 (1 OUT) (ASYNC)` and the sync endpoint
+   `0x81`. There is no `stream1`.
+3. `lsusb -v -d 1209:0001` shows, in both alternate settings, the data endpoint `0x01`
+   (wMaxPacketSize 196 in alt 1, 294 in alt 2) and the feedback endpoint `0x81`
+   (`Usage Type Feedback`, 3 bytes).
 4. `speaker-test -D hw:... -c 2 -t wav -r 48000` then `-r 44100`: "Front Left" is heard
    from the driver only when it is on the left output; swap driver and resistor and check
    "Front Right" the same way.

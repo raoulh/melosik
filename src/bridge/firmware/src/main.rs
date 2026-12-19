@@ -10,7 +10,7 @@
 use core::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, AtomicU32, Ordering};
 
 use embassy_executor::Spawner;
-use embassy_futures::select::select;
+use embassy_futures::select::{Either, select};
 use embassy_rp::gpio::{Input, Level, Output, Pull};
 use embassy_rp::i2c::{self, I2c};
 use embassy_rp::multicore::{Stack, spawn_core1};
@@ -28,7 +28,10 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embassy_usb::control::{InResponse, OutResponse, Recipient, Request, RequestType};
 use embassy_usb::descriptor::{SynchronizationType, UsageType};
-use embassy_usb::driver::{Endpoint as _, EndpointError, EndpointIn, EndpointOut, EndpointType};
+use embassy_usb::driver::{
+    Endpoint as _, EndpointError, EndpointIn, EndpointInfo, EndpointOut, EndpointType,
+};
+use embassy_usb::types::InterfaceNumber;
 use embassy_usb::{Builder, Handler};
 use fixed::FixedU32;
 use melosik_bridge_core::amp::{self, Amp, Line, Op, Seq};
@@ -85,6 +88,9 @@ static CORE1_BEAT: AtomicU32 = AtomicU32::new(0);
 static AMP_BEAT: AtomicU32 = AtomicU32::new(0);
 /// Coalesces every change of the state above into one wake of the amplifier task.
 static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// Alternate setting of the streaming interface, which selects the sample format.
+static STREAM_ALT: AtomicU8 = AtomicU8::new(0);
+static ALT_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 const AMP_MISSING: u8 = 0;
 const AMP_FAULT: u8 = 1;
@@ -176,26 +182,37 @@ async fn main(spawner: Spawner) {
     }
 
     let mut streaming = func.interface();
-    streaming.alt_setting(uac::CLASS_AUDIO, uac::SUBCLASS_AUDIOSTREAMING, 0, None);
-    // Each format gets its own endpoints: the stack disables an endpoint shared by two
-    // alternate settings when the host moves from one to the other.
-    let mut data_endpoints = [0u8; 2];
-    let mut stream_eps = [None, None];
-    for (i, fmt) in SampleFormat::ALL.into_iter().enumerate() {
-        let mut alt =
+    let streaming_interface = streaming.interface_number();
+    // Both formats share one pair of endpoints: Linux groups alternate settings into one PCM
+    // only when they use the same data endpoint. Each one is allocated once, at the largest
+    // packet size, and each alternate setting declares its own wMaxPacketSize.
+    let (data, fb) = {
+        let mut alt0 =
             streaming.alt_setting(uac::CLASS_AUDIO, uac::SUBCLASS_AUDIOSTREAMING, 0, None);
-        alt.descriptor(uac::CS_INTERFACE, &uac::AS_GENERAL);
-        alt.descriptor(uac::CS_INTERFACE, &uac::format_type(fmt));
-        let data =
-            alt.alloc_endpoint_out(EndpointType::Isochronous, None, fmt.max_packet_size(), 1);
-        let fb = alt.alloc_endpoint_in(
+        let data = alt0.alloc_endpoint_out(
+            EndpointType::Isochronous,
+            None,
+            format::STREAM_PACKET_SIZE,
+            1,
+        );
+        let fb = alt0.alloc_endpoint_in(
             EndpointType::Isochronous,
             None,
             uac::FEEDBACK_PACKET_SIZE,
             1,
         );
+        (data, fb)
+    };
+    for fmt in SampleFormat::ALL {
+        let mut alt =
+            streaming.alt_setting(uac::CLASS_AUDIO, uac::SUBCLASS_AUDIOSTREAMING, 0, None);
+        alt.descriptor(uac::CS_INTERFACE, &uac::AS_GENERAL);
+        alt.descriptor(uac::CS_INTERFACE, &uac::format_type(fmt));
         alt.endpoint_descriptor(
-            data.info(),
+            &EndpointInfo {
+                max_packet_size: fmt.max_packet_size(),
+                ..*data.info()
+            },
             SynchronizationType::Asynchronous,
             UsageType::DataEndpoint,
             &[0, fb.info().addr.into()],
@@ -207,23 +224,23 @@ async fn main(spawner: Spawner) {
             UsageType::FeedbackEndpoint,
             &[uac::FEEDBACK_REFRESH, 0],
         );
-        data_endpoints[i] = data.info().addr.into();
-        stream_eps[i] = Some((fmt, data, fb));
     }
     drop(func);
 
     let handler = HANDLER.init(UacHandler {
-        controls: Controls::new(control_interface, data_endpoints, DEFAULT_RATE),
+        controls: Controls::new(control_interface, data.info().addr.into(), DEFAULT_RATE),
         sys_hz,
+        streaming_interface,
+        stream_alt: 0,
+        data_ep: data.info().addr.index(),
+        feedback_ep: fb.info().addr.index(),
     });
     builder.handler(handler);
     let usb = builder.build();
 
     spawner.spawn(run_usb(usb).unwrap());
-    for (fmt, data, fb) in stream_eps.into_iter().flatten() {
-        spawner.spawn(stream(data, fmt, sys_hz).unwrap());
-        spawner.spawn(send_feedback(fb).unwrap());
-    }
+    spawner.spawn(stream(data, sys_hz).unwrap());
+    spawner.spawn(send_feedback(fb).unwrap());
     spawner.spawn(led(ws, board_led, error, panics).unwrap());
     spawner.spawn(feed_watchdog(watchdog).unwrap());
     amplifier(i2c, AmpLines { enable, mute }, sys_hz).await;
@@ -314,9 +331,9 @@ async fn run_usb(mut usb: UsbDevice) -> ! {
     usb.run().await
 }
 
-#[embassy_executor::task(pool_size = 2)]
-async fn stream(mut ep: Endpoint<'static, USB, Out>, fmt: SampleFormat, sys_hz: u32) -> ! {
-    let mut buf = [0u8; 300];
+#[embassy_executor::task]
+async fn stream(mut ep: Endpoint<'static, USB, Out>, sys_hz: u32) -> ! {
+    let mut buf = [0u8; format::STREAM_PACKET_SIZE as usize];
     loop {
         ep.wait_enabled().await;
         FEEDBACK.store(
@@ -330,14 +347,21 @@ async fn stream(mut ep: Endpoint<'static, USB, Out>, fmt: SampleFormat, sys_hz: 
             }
         })
         .await;
+        ALT_CHANGED.reset();
+        let Some(fmt) = SampleFormat::from_alt_setting(STREAM_ALT.load(Ordering::Relaxed)) else {
+            ALT_CHANGED.wait().await;
+            continue;
+        };
         let mut rate = 0;
         let mut target = 0;
         let mut fb = Feedback::new(0, 0);
         loop {
-            let n = match ep.read(&mut buf).await {
-                Ok(n) => n,
-                Err(EndpointError::BufferOverflow) => continue,
-                Err(EndpointError::Disabled) => break,
+            // The RP2040 driver never reports a disabled OUT endpoint: a stop or a format
+            // change only shows up as a new alternate setting.
+            let n = match select(ep.read(&mut buf), ALT_CHANGED.wait()).await {
+                Either::First(Ok(n)) => n,
+                Either::First(Err(EndpointError::BufferOverflow)) => continue,
+                Either::First(Err(EndpointError::Disabled)) | Either::Second(()) => break,
             };
             // No await from here to the push: the amplifier task, on the same executor,
             // cannot start a rate change in between.
@@ -367,7 +391,7 @@ async fn stream(mut ep: Endpoint<'static, USB, Out>, fmt: SampleFormat, sys_hz: 
     }
 }
 
-#[embassy_executor::task(pool_size = 2)]
+#[embassy_executor::task]
 async fn send_feedback(mut ep: Endpoint<'static, USB, In>) -> ! {
     loop {
         ep.wait_enabled().await;
@@ -382,6 +406,10 @@ async fn send_feedback(mut ep: Endpoint<'static, USB, In>) -> ! {
 struct UacHandler {
     controls: Controls,
     sys_hz: u32,
+    streaming_interface: InterfaceNumber,
+    stream_alt: u8,
+    data_ep: usize,
+    feedback_ep: usize,
 }
 
 impl UacHandler {
@@ -398,6 +426,29 @@ impl UacHandler {
             index: req.index,
         })
     }
+
+    /// embassy-usb 0.6 enables or disables an endpoint once per descriptor that lists it, in
+    /// descriptor order, so an endpoint shared by alternate settings 1 and 2 ends disabled
+    /// when the host selects 1. The RP2040 driver arms the buffer either way: only the enable
+    /// bit is left to set. Handlers run right after that pass, before any task is polled.
+    fn enable_stream_endpoints(&self) {
+        if self.stream_alt == 0 {
+            return;
+        }
+        let dpram = embassy_rp::pac::USB_DPRAM;
+        dpram
+            .ep_out_control(self.data_ep - 1)
+            .modify(|w| w.set_enable(true));
+        dpram
+            .ep_in_control(self.feedback_ep - 1)
+            .modify(|w| w.set_enable(true));
+    }
+
+    fn set_stream_alt(&mut self, alt: u8) {
+        self.stream_alt = alt;
+        STREAM_ALT.store(alt, Ordering::Relaxed);
+        ALT_CHANGED.signal(());
+    }
 }
 
 fn set_bus(active: bool) {
@@ -409,6 +460,16 @@ impl Handler for UacHandler {
     fn configured(&mut self, configured: bool) {
         CONFIGURED.store(configured, Ordering::Relaxed);
         set_bus(configured);
+        if configured {
+            self.enable_stream_endpoints();
+        }
+    }
+
+    fn set_alternate_setting(&mut self, iface: InterfaceNumber, alt: u8) {
+        if iface == self.streaming_interface {
+            self.set_stream_alt(alt);
+            self.enable_stream_endpoints();
+        }
     }
 
     fn suspended(&mut self, suspended: bool) {
@@ -418,6 +479,7 @@ impl Handler for UacHandler {
     fn reset(&mut self) {
         CONFIGURED.store(false, Ordering::Relaxed);
         set_bus(false);
+        self.set_stream_alt(0);
     }
 
     fn control_out(&mut self, req: Request, data: &[u8]) -> Option<OutResponse> {

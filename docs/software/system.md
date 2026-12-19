@@ -198,9 +198,10 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
      `/data` than a tmpfs at every boot; files it detaches go to `lost+found`, and
      `/run/data-repaired` tells the app that a `-y` repair happened.
   2. No primary superblock: BusyBox `blkid` runs first, and a foreign signature wins over
-     everything else. The types it recognizes are those of the BusyBox fragment and of its
-     defaults: ext2/3/4, FAT, exFAT, NTFS, btrfs, XFS, f2fs, erofs, squashfs, minix and
-     ubifs. The kernel log names the type
+     everything else. The types it recognizes are exactly the `FEATURE_VOLUMEID_*` lines of the
+     BusyBox fragment and of its defaults: EXT (ext2/3/4), FAT, exFAT, NTFS, btrfs, XFS, f2fs,
+     erofs, squashfs, minix, ubifs, Linux swap and LUKS (swap and LUKS are off in Buildroot's
+     BusyBox, the fragment turns them on). The kernel log names the type
      (`holds a filesystem of type vfat, not formatting it`) and a tmpfs takes `/data`: a FAT
      written over an old ext4 is neither repaired nor formatted. Without `blkid` in the
      image the partition is not formatted either.
@@ -208,31 +209,41 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
      directly (BusyBox `blkid` only knows the primary). A damaged primary is restored from the
      first backup that `-p` or `-fy` can repair. When a backup exists but nothing repairs it,
      the partition is left as is.
-  4. Nothing at all: the partition is formatted, but only when its first 128 KiB holds
-     nothing but zeros or erased flash (0xFF). Any other head (HFS, UDF, ISO 9660, LUKS, swap,
-     RAID members, JFS, ReiserFS, NILFS, bcachefs, or unknown bytes) stops the format and a
-     tmpfs takes `/data`. `mkfs.ext4` runs with stdin from `/dev/null`.
+  4. Nothing recognized: the partition is formatted, `mkfs.ext4` running with stdin from
+     `/dev/null`. This includes bytes with no known signature and the head an interrupted
+     first `mkfs.ext4` leaves (see below): refusing a non-blank head would keep `/data` on a
+     tmpfs for good after a power cut during that first format.
 
-  Why the blank check: measured with e2fsprogs 1.46.5 in a container (the image has 1.47.4),
-  `mke2fs -q -t ext4` with stdin not a terminal overwrote a swap header and a LUKS header
-  without asking and returned 0. On a terminal it probes the signatures and asks "Proceed
-  anyway?" with no timeout, which would hold the boot on the serial console; hence stdin from
-  `/dev/null` and the blank check, so that neither a recognized nor an unknown signature in
-  the head is overwritten.
+  Why `blkid` must know swap and LUKS: measured with e2fsprogs 1.46.5 in a container (the
+  image has 1.47.4), `mke2fs -q -t ext4` with stdin not a terminal overwrote a swap header
+  and a LUKS header without asking and returned 0. On a terminal it probes the signatures and
+  asks "Proceed anyway?" with no timeout, which would hold the boot on the serial console;
+  hence stdin from `/dev/null`, and `blkid` as the only guard.
+
+  Interrupted first format. mke2fs 1.47.4 on a 6 GiB image was stopped before each of the
+  1191 writes it issues (an `LD_PRELOAD` interposer on `pwrite64`), N = 1, 2, 8, 9, 20, 38,
+  39, 300, 800, 1170, 1173, 1174, 1176 to 1178, 1184, 1190 and 1191. Cuts before the first
+  backup superblock (up to N = 1176) leave a non-zero head with no superblock anywhere: the
+  next boot formats again and gets a clean ext4 (`e2fsck -fn`). Cuts from N = 1177 leave a
+  backup: the next boot restores the primary from it with `e2fsck`. N = 1191 is complete. The
+  harness is not a host test (it needs the e2fsprogs sources and a preload library built
+  against them); `bin/test <worktree> image` instead reproduces the state it leaves (case
+  `interrupted-mkfs`).
 
   Residual risks. A signature at the end of the device (RAID 0.90 metadata, some ZFS labels)
-  is not looked for. BusyBox `blkid` returns 0 whatever happens and skips a device it cannot
-  read, so a read failure looks like "no signature": the `dd` of the head and of the primary
-  superblock narrows that (an unreadable partition goes to the tmpfs), no more. The host test
-  runs util-linux `blkid`, not BusyBox's: it proves the script's logic, and
-  `bin/test <worktree> image` checks that every line of the BusyBox fragment is in the built
-  BusyBox `.config` (a line Kconfig drops, as it did `FEATURE_VOLUMEID_SQUASHFS` without
-  `FEATURE_BLKID_TYPE`, fails the check); the types BusyBox really recognizes are measured on
-  the board.
+  is not looked for, and data that BusyBox does not recognize (HFS, UDF, ISO 9660, JFS,
+  ReiserFS, RAID members, bcachefs, unknown bytes) is formatted. BusyBox `blkid` returns 0
+  whatever happens and skips a device it cannot read, so a read failure looks like "no
+  signature": the `dd` of the primary superblock narrows that (an unreadable partition goes
+  to the tmpfs), no more. The host test runs util-linux `blkid`, not BusyBox's: it proves the
+  script's logic. That every line of the BusyBox fragment is in the built BusyBox `.config`
+  is checked by `build-image.sh` (a dropped line fails the build, as `bin/test <worktree>
+  image_check` does on a built image: Kconfig dropped `FEATURE_VOLUMEID_SQUASHFS` without
+  `FEATURE_BLKID_TYPE`); that BusyBox really reports swap and LUKS is measured on the board.
 
   Every decision goes to the kernel log, with the first 20 lines of each e2fsck run; the full
   output is in `/run/data-fsck.log`. When a superblock exists but nothing repairs it, a
-  foreign signature or a non-blank head is found, or the partition cannot be read, the
+  foreign signature is found, or the partition cannot be read, the
   partition is left as is and a tmpfs takes `/data` at every boot until the partition is
   wiped, so that the system and the alarm still start. When even `-y` cannot repair from the
   primary, `/data` is mounted read-only. In all cases `/run/data-unavailable` says why, for
@@ -251,8 +262,8 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
   formatting on a blank partition, and only when no backup superblock is left (a
   freshly flashed board, or after a `mkfs.vfat` on a partition that never held an ext4). The
   flash set has no image for `data` (`partitions.txt` lists it without a file): a first flash over the
-  original Luckfox image may leave an old filesystem there, which the guard then keeps off
-  `/data` on a tmpfs. Whether the flash tool erases that partition is not checked; the
+  original Luckfox image may leave an old filesystem there: one `blkid` recognizes is kept off
+  `/data` on a tmpfs, anything else is formatted. Whether the flash tool erases that partition is not checked; the
   on-board protocol runs the recovery on it before the first boot of a new layout.
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the

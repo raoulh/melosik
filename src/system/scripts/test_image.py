@@ -178,13 +178,20 @@ def prepare_cases(root):
         with open(img, "r+b") as f:
             f.write(b"LUKS\xba\xbe\x00\x01" + b"\x01" * 4096)
 
+    def interrupted_mkfs(img):
+        # What a cut mke2fs leaves: blocks 2 to 31 and the inode tables written, no superblock
+        # anywhere (block 0, the group descriptors and every backup still zero).
+        subprocess.run(["mkfs.ext4", "-q", "-b", "4096", img], check=True, capture_output=True)
+        zero(img, 0, 2 * 4096)
+        for sb in (32768, 98304, 163840, 229376):
+            zero(img, sb * 4096, 2 * 4096)
+
     def unknown_header(img):
         with open(img, "r+b") as f:
             f.seek(65536)
             f.write(b"\x01" * 512)
 
-    # name, prepare the image, blkid mode (False, True: absent, "mute": prints nothing as BusyBox
-    # does for swap and LUKS, which its config leaves off), expected rc, expected text, forbidden text
+    # name, prepare the image, blkid absent, expected rc, expected text, forbidden text
     cases = [
         ("blank", lambda i: None, False, 0, "FORMATTED", ""),
         ("fat", lambda i: subprocess.run(["mkfs.vfat", i], check=True, capture_output=True), False,
@@ -197,9 +204,8 @@ def prepare_cases(root):
         ("recovered", recovered, False, 0, "", "FORMATTED E2FSCK"),
         ("swap", swap, False, 1, "holds a filesystem of type", "FORMATTED"),
         ("luks", luks, False, 1, "not formatting it", "FORMATTED"),
-        ("swap-mute-blkid", swap, "mute", 1, "is not blank", "FORMATTED"),
-        ("luks-mute-blkid", luks, "mute", 1, "is not blank", "FORMATTED"),
-        ("unknown-header", unknown_header, False, 1, "is not blank", "FORMATTED"),
+        ("unknown-header", unknown_header, False, 0, "FORMATTED", "E2FSCK"),
+        ("interrupted-mkfs", interrupted_mkfs, False, 0, "FORMATTED", "E2FSCK"),
         ("blkid-absent", lambda i: None, True, 1, "blkid is missing", "FORMATTED"),
     ]
     failures = 0
@@ -221,7 +227,6 @@ def prepare_cases(root):
                     os.symlink(shutil.which(t), os.path.join(bindir, t))
             env["PATH"] = bindir
         driver = (body + f'DEV={img}\nFSCK_LOG={img}.fsck\nFSCK_TMP={img}.tmp\nlog() {{ echo "$*"; }}\n'
-                  + ('blkid() { return 0; }\n' if no_blkid == "mute" else '') +
                   'e2fsck() { echo "E2FSCK $*"; return 0; }\n'
                   'mkfs.ext4() { echo FORMATTED; }\nprepare\n')
         proc = subprocess.run([shutil.which("sh"), "-c", driver], capture_output=True, text=True, env=env)

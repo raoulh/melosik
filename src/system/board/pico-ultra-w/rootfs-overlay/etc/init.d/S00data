@@ -10,11 +10,6 @@ log() {
 	echo "S00data: $*" >/dev/kmsg
 }
 
-# The first 128 KiB of $DEV, where every signature mke2fs knows sits but the ones at the end.
-head_bytes() {
-	dd if="$DEV" bs=64k count=2 2>/dev/null
-}
-
 # Two bytes at a byte offset of $DEV, in hex; empty when the read fails.
 magic() {
 	dd if="$DEV" bs=2 skip=$(($1 / 2)) count=1 2>/dev/null | od -An -tx1 | tr -d ' \n'
@@ -50,7 +45,7 @@ repair() {
 	echo "$at" >>/run/data-repaired
 }
 
-# A format cannot be undone, a tmpfs can: only a partition with no signature at all is formatted.
+# A format cannot be undone, a tmpfs can: a partition carrying a signature blkid knows is never formatted.
 # BusyBox blkid only knows ext4 by its primary superblock, so the backups are read directly, but
 # only after blkid has ruled out a foreign signature written over an old ext4.
 prepare() {
@@ -87,14 +82,10 @@ prepare() {
 		log "$DEV holds an ext4 that no backup superblock repairs, not formatting it"
 		return 1
 	fi
-	# mke2fs overwrites a swap or LUKS header without asking when stdin is not a terminal, and
-	# blkid here does not know them: anything but zeros or erased flash in the head stops the format.
-	if [ "$(head_bytes | tr -d '\000\377' | wc -c)" != 0 ]; then
-		log "$DEV is not blank, not formatting it"
-		return 1
-	fi
 	log "no filesystem on $DEV, formatting it"
 	# On the console mke2fs asks before overwriting a signature it knows; boot cannot wait for it.
+	# Data without a signature blkid knows is formatted: an interrupted mke2fs leaves such
+	# data (blocks written, no superblock yet) and must not leave /data on a tmpfs for good.
 	mkfs.ext4 -q -L data "$DEV" </dev/null
 }
 

@@ -23,7 +23,7 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | sq-52-next-alarm-card | SQ-47 | implementer-light | reviewer | 📋 | launch |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-51 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
-| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase to decide |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | launch |
@@ -90,7 +90,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   dimensions): bring it in line with D-28 and D-30 once SQ-42 and SQ-15 give the RP2040 board
   and its place; the "≈ 1.1 L net" label touches the magnet bar in the chamber section. The
   published artifact still shows the French screen images: the English ones (SQ-43) appear
-  when the page is republished, on the human's request.
+  when the page is republished, on the human's request. Its controls are out of date since
+  SQ-17 (around lines 570, 575 and 843): I2C pull-ups, a backed-up RTC, the old button ladder.
 - The bench control offset of SQ-39 fails with "host too loaded" when no pass of eight keeps
   its window within 1 ms: it passed under 32 busy loops on the host, not under as many busy
   loops as cores (SQ-45). A green `lms_bench` does not print the per-pass lateness (no
@@ -132,6 +133,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   forwarders of `melosik-hal`, tested from `melosik-player`, count as caught (9 on SQ-20).
   SQ-28 adds 3 such misses on the `MemoryOutput` partial-frame check, SQ-31 two on
   `MemoryOutput::delay_frames`.
+- Board controls, left out of SQ-17:
+  - the app does not check the RTC year: without a cell the board can start in 1970 until
+    NTP answers;
+  - `evtest`, `gpiomon` and `i2cdetect`, used by the board protocol, may be missing from the
+    image: add them if the run needs them;
+  - `docs/hardware/cpu-display.md` still has the I2S0/MAX98357 audio paragraph from before
+    D-30, and two values without a source (lines 73 and 89); `controls.md` lines 130-131
+    word the B3F and the 0.55 mA shared by the D2F loosely.
 - Tests with wall-clock bounds left as they are after SQ-45, which made the stall,
   reopen-wait and hung-sensor tests poll or measure again: the drain waits of
   `file_output.rs` and `gapless.rs`, the negative windows of `e2e.rs` and `slimproto.rs`, and

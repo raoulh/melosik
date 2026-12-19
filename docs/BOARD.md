@@ -34,6 +34,7 @@ task file goes to `archive/tasks/`.
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md` |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
+| [SQ-55](tasks/SQ-55.md) | `bin/verify` keeps the UI captures (P-1) | sq-55-verify-captures | — | implementer-light | reviewer | 🔨 | implementer-light |
 
 SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept
 page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
@@ -321,7 +322,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the queue tap and the "+" have no accessible label: add them with an accessibility layer;
   - what a character outside the embedded glyphs shows (D-27, `docs/software/ui.md`): more
     embedded glyphs, a visible substitute, or runtime rendering; the human's choice;
-  - P-1 in `docs/PROPOSALS.md` (captures copied by `bin/verify`) waits for the human.
   - the knob moves the volume by 2 % a notch, a guess: the SPEC gives no step;
   - the battery percent is only logged: the SPEC has no battery state;
   - the armv7 binary is 77 MB, 42.6 MB of it embedded glyphs at 20 sizes: dropping the

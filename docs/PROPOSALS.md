@@ -3,7 +3,22 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
-## P-1 — Where UI captures go                       state: proposed
+## P-2 — Subagent hooks: false positives on edit scripts and reads    state: proposed
+- Repository: claude-config
+- Revealed by: SQ-52 and SQ-53, implementer-light and embedded-reviewer, hooks
+  `no_busy_wait` and `subagent_sandbox`, 2026-12-19
+- Gap: `no_busy_wait` reads the heredoc body of `python3 -` as shell and refuses it when the
+  edited text holds `while` or `until` and `sleep`; `subagent_sandbox` refuses a read-only
+  `grep` of `bin/test` and `bin/verify` because a word such as `verify` is in its arguments.
+  Agents lose turns and switch to Edit and Write.
+- Proposal: `hooks/no_busy_wait.py`: a heredoc fed to a non-shell interpreter (python, perl,
+  node) is checked for that language's waiting loop (`while …:` with `time.sleep(`), not for
+  shell keywords; `hooks/subagent_sandbox.py`: the heavy words count in command position
+  (`bin/verify`, `cargo llvm-cov`, `cargo mutants`), not as arguments of a reader (grep, rg,
+  cat, sed -n, git grep); one case for each in `tests/run_hook_tests.py`.
+- Impact: no task blocked; each false positive costs an agent a few turns and a workaround.
+
+## P-1 — Where UI captures go                       state: approved 2026-12-19
 - Repository: melosik
 - Revealed by: SQ-7, implementer, 2026-12-19
 - Gap: `bin/README.md` says nothing about where screenshots land, nor how ui-reviewer finds

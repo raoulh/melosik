@@ -4,6 +4,16 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-34 — Board image: app built outside Buildroot, eMMC layout (2026-12-19): decided
+The app is cross-built for armv7 in the Rust container, as `bin/build` does for CI, and the
+Buildroot package only installs the binary. The image's glibc toolchain is built by Buildroot
+and must stay at or above the glibc the binary is limited to (`SQ_ARMV7_GLIBC_MAX`). eMMC
+layout: boot A and B 32 MiB each, rootfs A and B 512 MiB each (squashfs), `/data` ext4 the
+rest; changing it later erases `/data`. The only image is the development one (dropbear,
+root without password on the serial console); a release image drops both. Reason: one Rust
+toolchain and one set of checks for CI and the image; the 17 MB rootfs leaves RAUC room in
+512 MiB slots on the 8 GB eMMC.
+
 ## D-32 — `main` moves only through a PR with a green CI (2026-12-19): decided
 Amends D-31. Nothing is pushed directly to `main`, board commits included: every change
 reaches it through a PR whose CI (`bin/verify`) is green on its head, and the session merges

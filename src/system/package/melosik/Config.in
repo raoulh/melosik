@@ -1,0 +1,15 @@
+config BR2_PACKAGE_MELOSIK
+	bool "melosik"
+	depends on BR2_TOOLCHAIN_USES_GLIBC
+	depends on BR2_PACKAGE_HAS_LIBUDEV # libinput
+	select BR2_PACKAGE_ALSA_LIB
+	select BR2_PACKAGE_LIBINPUT
+	select BR2_PACKAGE_LIBXKBCOMMON
+	select BR2_PACKAGE_XKEYBOARD_CONFIG # keymaps read by libxkbcommon at run time
+	help
+	  Melosik, network radio alarm clock: LMS player and
+	  controller. Installs a binary built outside Buildroot (make
+	  variable MELOSIK_BINARY) and the board config.
+
+comment "melosik needs a glibc toolchain and udev"
+	depends on !BR2_TOOLCHAIN_USES_GLIBC || !BR2_PACKAGE_HAS_LIBUDEV

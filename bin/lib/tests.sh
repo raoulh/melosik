@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config ui_slint ui_captures bin_contract lms_ctl"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config image_check ui_slint ui_captures bin_contract lms_ctl"
 
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
@@ -68,6 +68,9 @@ t_app_config() {
             { echo "FAILED: docs/software/config.md block at line $n"; return 1; }
     done
 }
+
+# The board image checker, on a fixture rootfs built from the overlay and the post-build script.
+t_image_check() { python3 -I "$1/src/system/scripts/test_image.py"; }
 
 # Size rules of the .slint files: its own tests first, then melosik-ui.
 t_ui_slint() {
@@ -144,4 +147,15 @@ t_lms_long() {
     status=("${PIPESTATUS[@]}")
     [ "${status[0]}" -eq 0 ] || return 1
     [ "${status[1]}" -eq 0 ] || { echo "FAILED: LMS long run ran no test"; return 1; }
+}
+
+# Not in SQ_TESTS: needs the image of bin/build --target image, 27 min of Buildroot cold
+# (measured on 2026-12-19).
+t_image() {
+    local out
+    out=$SCRATCH/cache/image/$(basename "$1")
+    [ -d "$out/rootfs-tree" ] || { echo "FAILED: no image in $out, run bin/build --target image"; return 1; }
+    python3 -I "$1/src/system/scripts/image.py" check --tree "$out/rootfs-tree" \
+        --listing "$out/rootfs.list" --env "$out/flash/env.img" --flash "$out/flash" \
+        --config-ref "$1/src/system/melosik/enclosure-a.toml"
 }

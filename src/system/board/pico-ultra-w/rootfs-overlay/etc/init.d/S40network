@@ -1,0 +1,11 @@
+#!/bin/sh
+# Ethernet over DHCP; udhcpc keeps retrying in the background until a cable is plugged.
+case "$1" in
+	start)
+		ip link set lo up
+		ip link set eth0 up 2>/dev/null &&
+			start-stop-daemon -S -q -b -m -p /run/udhcpc.eth0.pid -x /sbin/udhcpc -- -f -S -i eth0
+		;;
+	stop) start-stop-daemon -K -q -p /run/udhcpc.eth0.pid ;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

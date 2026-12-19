@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/dts-v1/;
+#include "rv1106g-luckfox-pico-ultra.dts"
+
+/ {
+	model = "Melosik on Luckfox Pico Ultra W";
+
+	/* root= comes from U-Boot's sys_bootargs (env.txt), so the A/B slot is chosen there. */
+	chosen {
+		bootargs = "earlycon=uart8250,mmio32,0xff4c0000 console=ttyFIQ0 rootwait snd_soc_core.prealloc_buffer_size_kbytes=16 coherent_pool=0";
+	};
+};
+
+/*
+ * No camera: the ISP and CIF nodes hold memory and probe sensors that are not fitted.
+ * The RGB lcd_d8..d15 pins are GPIO2_A0..A7, the I2S0 pins: I2S0 stays unusable here.
+ */
+&csi2_dphy_hw { status = "disabled"; };
+&csi2_dphy0 { status = "disabled"; };
+&mipi0_csi2 { status = "disabled"; };
+&rkcif { status = "disabled"; };
+&rkcif_mipi_lvds { status = "disabled"; };
+&rkcif_mipi_lvds_sditf { status = "disabled"; };
+&rkisp { status = "disabled"; };
+&rkisp_vir0 { status = "disabled"; };
+&i2c4 { status = "disabled"; };

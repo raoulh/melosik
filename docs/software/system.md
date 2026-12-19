@@ -26,9 +26,9 @@ screen.
     CamillaDSP, unless SQ-1 picks CamillaDSP for equalization;
   - the board config, placed in `/etc/melosik/` by a rootfs overlay;
   - the rootfs overlays, the device trees and the RAUC configuration.
-- Kernel and U-Boot: those of the Luckfox SDK, pinned to a commit. Two routes to compare in
-  SQ-4: the Buildroot shipped in the SDK, or an upstream Buildroot that takes only the
-  kernel, U-Boot and blobs from the SDK.
+- Kernel and U-Boot: those of the Luckfox SDK, pinned to a commit. Route chosen: an upstream
+  Buildroot that takes only the kernel, U-Boot and the Wi-Fi driver from the SDK
+  ([Pico Ultra W image](#pico-ultra-w-image)).
 - Always in a container, never on the host, with `-u uid:gid`. The SDK pins tool versions that
   the host does not have.
 - Toolchain: Rust is decided (D-14). The libc of the Luckfox images, checked on 2026-12-15:
@@ -53,9 +53,9 @@ screen.
   - the binary is linked on Debian bookworm (glibc 2.36) but may only use symbol versions up
     to the board's glibc: `bin/build` fails above `SQ_ARMV7_GLIBC_MAX` (2.35, in
     `bin/lib/rust.sh`);
-  - SQ-4 builds its own Buildroot with a glibc (or musl) toolchain, which keeps the app on a
-    standard Rust target. A static musl binary is not an easy way around it: the linuxkms
-    backend needs libinput and libudev, built for musl too.
+  - the board image builds its own glibc with Buildroot, which keeps the app on this standard
+    Rust target ([Pico Ultra W image](#pico-ultra-w-image)). A static musl binary is not an
+    easy way around it: the linuxkms backend needs libinput and libudev, built for musl too.
 
 ## Board config
 
@@ -89,7 +89,7 @@ Nodes to write or enable, per board:
 - RTC: the SoC's or an external module, to be confirmed. The UPS module keeps the board
   powered during a power cut, as long as the battery lasts.
 
-## eMMC partitions (proposed)
+## eMMC partitions
 
 | Partition | Contents |
 |---|---|
@@ -99,7 +99,8 @@ Nodes to write or enable, per board:
 | data | settings, local alarms, player identity, Wi-Fi, cover art cache, bounded logs |
 
 Nothing writes to the rootfs at run time. `/tmp` and `/run` are tmpfs, with bounded sizes:
-RAM is 256 MB on the RV1106.
+RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
+[Pico Ultra W image](#pico-ultra-w-image).
 
 ## RAUC
 
@@ -130,3 +131,103 @@ network is there, RTC otherwise. SSH access only in development images.
 - Serial console on the debug UART (pins and speed to be checked on the wiki).
 - The agent has no access to the board: each system task delivers a validation protocol for
   the human (see the luckfox-bsp skill).
+
+## Pico Ultra W image
+
+This is a development image: dropbear runs and root has an empty password, for the serial
+console and SSH on the bench. A release image drops dropbear and sets no login on root.
+
+`bin/build <worktree> --target image` builds it in the SDK container
+(`src/system/container/Dockerfile`); `bin/test <worktree> image` checks the result
+(`src/system/scripts/image.py`). The CI does not build the image: a cold build took 27 min on
+2026-12-19 on the development host, and more on the 2-core runner. The CI only runs
+`image_check`, which checks the checker on a fixture.
+
+Sources, pinned:
+- Luckfox SDK `824b817f889c2cbff1d48fcdb18ab494a68f69d1`, sparse checkout: kernel 5.10,
+  U-Boot, AIC8800DC Wi-Fi and Bluetooth driver, and the SDK's uClibc toolchain, used only for
+  the kernel, U-Boot and the Wi-Fi modules. Board settings taken from
+  `BoardConfig-EMMC-Buildroot-RV1106_Luckfox_Pico_Ultra-IPC.mk`.
+- Buildroot 2026.11, tarball checked by its sha256.
+
+Toolchain: Buildroot builds its own glibc toolchain (Cortex-A7, NEON-VFPv4, hard-float, kernel
+headers 5.10). The app is not built by Buildroot: the Rust container cross-builds it for
+`armv7-unknown-linux-gnueabihf` in the `image` profile (stripped, fat LTO), and the `melosik`
+package installs the binary. One Rust toolchain for CI and the image, and a glibc above the
+2.35 the binary is limited to. The SDK's own Buildroot is not used: it is uClibc and an older
+Buildroot.
+
+Device tree: `rv1106g-melosik-pico-ultra-w.dts` includes the SDK's
+`rv1106g-luckfox-pico-ultra.dts`, which already has the LF40 RGB screen, its PWM backlight, the
+GT911 touch on I2C3, Ethernet and the SDIO Wi-Fi. It disables the camera chain (CSI, CIF, ISP,
+I2C4): no camera on Melosik, and its memory is given back. Not yet checked on the board: no
+`pinctrl` or probe error after the camera nodes are disabled.
+- **I2S0 is not free**: pins 64 to 71 (GPIO2_A0 to A7) are `lcd_d8` to `lcd_d15` of the RGB
+  screen. Hence the USB audio bridge (D-30).
+- USB: `&usbdrd_dwc3` is `dr_mode = "peripheral"` in the SDK; the DWC3 controller does host
+  mode too, `dr_mode = "host"` in the board DT turns it into a host port for the RP2040 bridge
+  (SQ-5). The USB-C port then no longer serves ADB; download mode is in the boot ROM and is not
+  affected.
+
+Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
+
+| Partition | Device | Size | Contents |
+|---|---|---|---|
+| env | — | 32 KiB | U-Boot environment |
+| idblock | — | 512 KiB at 32 KiB | SPL and DDR init |
+| uboot | — | 256 KiB | U-Boot |
+| boot, boot_b | p4, p5 | 32 MiB each | kernel and DTB (FIT) |
+| rootfs, rootfs_b | p6, p7 | 512 MiB each | squashfs |
+| data | p8 | rest of the 8 GB | ext4 |
+
+Only slot A is written; slot B and the U-Boot switch between slots come with RAUC (SQ-9).
+`post-image.sh` writes the flash set in `flash/`: `download.bin`, `env.img`, `idblock.img`,
+`uboot.img`, `boot.img`, `rootfs.img`, and `partitions.txt` (name, first sector, size in
+sectors, file) for the Luckfox flash tools.
+
+Rootfs: squashfs with zstd, mounted read-only by the kernel (`root=/dev/mmcblk0p6 ro`).
+Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistake, it is about
+half the size, and RAUC writes a whole image per slot anyway. Writable state lives on `/data`:
+- `S00data` formats `/data` only when the partition holds no ext4 superblock at all, neither
+  the primary nor the backups at blocks 32768, 98304 and 163840, read directly since BusyBox
+  `blkid` only knows the primary. Every check runs `e2fsck -p` first; when it gives up
+  (exit 4 or more), `e2fsck -fy` on the same superblock. The device has no administrator to
+  run that by hand, and `-y` keeps more of `/data` than a tmpfs at every boot; files it
+  detaches go to `lost+found`, and `/run/data-repaired` tells the app that a `-y` repair
+  happened. A damaged primary is restored from the first backup that `-p` or `-fy` can repair.
+  When a superblock exists but nothing repairs it, or the partition cannot be read, the
+  partition is left as is and a tmpfs takes `/data` until the next boot, so that the system
+  and the alarm still start. When even `-y` cannot repair from the primary, `/data` is mounted
+  read-only. In both cases `/run/data-unavailable` says why, for the app, and it wins over
+  `/run/data-repaired` when both exist. Every decision goes to the kernel log, with the first
+  20 lines of each e2fsck run; the full output is in `/run/data-fsck.log`. Then, unless
+  `/data` is read-only, it creates `/data/etc`, `/data/var` and `/data/melosik`. fstab mounts `/data` with `errors=remount-ro`;
+- `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
+  seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
+  image;
+- `/tmp` (32 MiB), `/run` (8 MiB) and `/dev/shm` (8 MiB) are tmpfs; `/var/log` goes to the
+  BusyBox syslog ring buffer (`logread`), never to flash.
+
+Init: BusyBox init and `/etc/init.d` scripts, enough for a handful of services; systemd costs
+RAM and boot time the board does not have.
+- Network: `udhcpc` on `eth0`; Wi-Fi with `wpa_supplicant` and `wpa_cli` on
+  `/data/etc/wpa_supplicant.conf`. Not iwd: it needs D-Bus and the kernel crypto API, and
+  `wpa_supplicant` is what the AIC8800 driver is tested with.
+- Time: BusyBox `ntpd` on `pool.ntp.org`. Hostname `melosik`.
+- SSH (development image): dropbear; `touch /data/etc/ssh-disabled` turns it off at the next
+  boot.
+- App: `S99melosik` starts `/usr/libexec/melosik/supervise`, which runs
+  `melosik --config /etc/melosik/melosik.toml`, sends its log to syslog and restarts it with a
+  back-off (1 s doubling to 32 s). The app arms its own watchdog only once started, so the
+  supervisor gives the start 30 s to log its first milestone and kills it otherwise. On stop,
+  `S99melosik` waits for the app to exit (10 s, then KILL and up to 3 s more for the process
+  to go) before `S00data` unmounts `/data`.
+
+Board config: `src/system/melosik/enclosure-a.toml`, installed as
+`/etc/melosik/melosik.toml`. Its audio output is `null` until the USB audio bridge exists.
+
+Wi-Fi firmware: the AIC8800DC firmware comes from the SDK driver tree, which carries no
+license file for it. To be settled before an image is distributed.
+
+Boot time and image size: not measured yet; the build prints the size of `boot.img` and
+`rootfs.img`, the on-board protocol measures the boot.

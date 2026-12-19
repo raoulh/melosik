@@ -55,3 +55,11 @@ unsafe_code = "deny"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+# Board image only: symbols cost flash, and code that LTO can drop costs both flash and the
+# 256 MB of RAM. Too slow to link for the test loop.
+[profile.image]
+inherits = "release"
+strip = true
+lto = "fat"
+codegen-units = 1

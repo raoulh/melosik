@@ -30,7 +30,6 @@ task file goes to `archive/tasks/`.
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
 | [SQ-43](tasks/SQ-43.md) | Mockup screens and concept images in English | sq-43-english-screens | SQ-24 | implementer-light | ui-reviewer | 👀 | review closed on `28cf063`; closing commit, PR, CI, merge (D-32) |
-| [SQ-44](tasks/SQ-44.md) | Working rules for the PR flow (D-32) | sq-44-pr-flow | SQ-23 | implementer-light | reviewer | 🔨 | implementer running |
 
 SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept
 page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
@@ -81,10 +80,9 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 measures the offset.
 - cargo-mutants on the diff (`bin/verify`) runs `cargo test -p <crate>` without features, so
   code behind a feature such as `melosik-hal`'s `fake` shows its mutants as missed: pass the
   features the workspace tests use.
-- CI (`bin/verify` under GitHub Actions): the closing fence of the step summary is appended
-  even when nothing was cut (`bin/verify`, summary step); `bin/README.md` has a line over its
-  wrap and says "A failed job" where a cancelled one uploads too. The warm time and the Save
-  images step are proven on the first run on `main`: check them there.
+- Orchestrator guard: the root `git mv docs/tasks/SQ-<n>.md docs/archive/tasks/…` pattern does
+  not tie the source number to the target, and the `-C .wt/SQ-<n>-melosik` forms do not tie
+  the worktree number to the task paths (low risk).
 - Playwright times out on a full-page capture of `docs/design/ui/current.html` (over 5 s):
   SQ-43 needs per-screen captures or a longer timeout.
 - Group sync: after a silence or a skip already heard, elapsed moves past the mark only at the

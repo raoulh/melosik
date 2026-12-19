@@ -348,6 +348,28 @@ async fn the_card_follows_the_deadline_and_hides_without_alarm() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn no_refresh_tick_runs_while_there_is_no_card() {
+    let (bridge, _) = counting();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = calls.clone();
+    let far = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000_000);
+    let (tx, rx) = watch::channel(Some(Upcoming {
+        at: far,
+        zone: TimeZone::UTC,
+    }));
+    let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || {
+        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        SystemTime::UNIX_EPOCH
+    }));
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::NextAlarm(None)]);
+    tokio::time::sleep(NEXT_ALARM_REFRESH * 3).await;
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    drop(tx);
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_card_day_changes_at_midnight_without_a_new_deadline() {
     let (bridge, _) = counting();
     let now = Arc::new(Mutex::new(instant("2026-12-16T23:59:30Z")));

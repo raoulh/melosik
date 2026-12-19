@@ -51,6 +51,10 @@ State as of 2026-12-19.
   [software/lms.md](software/lms.md#group-sync).
   The group sync elapsed fixes are merged (SQ-38): elapsed is bounded by the audio already in
   the output and a STAT never goes back, across a stall, a timed pause, a skip or the alarm.
+  Group sync drift is merged (SQ-41): under a drifting output crystal, elapsed follows the
+  frames played net of the output delay, and the LMS pause or skip corrections move it once.
+  The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
+  and on `main`, about 11 minutes cold.
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
@@ -98,28 +102,27 @@ State as of 2026-12-19.
   E1b, E2 to E6, B3), once the board image (SQ-4) and the amp (SQ-5) exist.
 
 ## In progress
-- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41. SQ-30 to SQ-38 are merged: the bench
-  captures the reference squeezelite at a forced rate, finds the PCM offset between two
-  captures, and serves a fake radio (LMS probes the URL, then Melosik streams it itself);
-  tracks play without a gap and with their replay gain; radios send their titles; AAC, ALAC,
-  Vorbis and Opus play natively; LMS fades and crossfades are played; the rates the output lacks are
-  converted; a sync group's timed commands are played and its reported elapsed never goes
-  back. SQ-39 (capture timestamps on one clock) and SQ-41 (drift on the host) run together;
-  SQ-40 (offset measured on the bench, 6 ms threshold) is last.
-- SQ-23: GitHub Actions CI running `bin/verify`, draft PR #1.
+- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41. SQ-30 to SQ-38 and SQ-41 are
+  merged: the bench captures the reference squeezelite at a forced rate, finds the PCM offset
+  between two captures, and serves a fake radio (LMS probes the URL, then Melosik streams it
+  itself); tracks play without a gap and with their replay gain; radios send their titles;
+  AAC, ALAC, Vorbis and Opus play natively; LMS fades and crossfades are played; the rates the
+  output lacks are converted; a sync group's timed commands are played, its reported elapsed
+  never goes back and follows a drifting output. SQ-39 (capture timestamps on one clock) is in
+  review; SQ-40 (offset measured on the bench, 6 ms threshold) is last.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7 and SQ-4 (SQ-39, SQ-41, SQ-23 and SQ-42 in progress).
+- Code: SQ-7 and SQ-4 (SQ-39 and SQ-42 in progress).
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-43 (not with SQ-16); SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).
-- Remote repository `origin` on GitHub. Until the CI of SQ-23 is on `origin/main`, every push
-  needs the human's approval (the pushes of SQ-23 itself are approved); then the session
-  pushes the `sq-*` branches with a draft PR, merges locally ff-only after a green CI and an
-  approving review, and the human pushes `main` (D-31).
+- Remote repository `origin` on GitHub, CI merged (SQ-23): GitHub Actions runs `bin/verify` on
+  every PR and every push to `main`. `main` moves only through a PR with a green CI, merged by
+  the session with `gh pr merge --merge`, board commits included (D-32); the session pushes
+  the `sq-*` branches without asking. Force push, tags and other branches need the human.
 - `docs/concept/index.html`: generated `plan-a` blocks, page published only on request.
 - The repository uses SHA-256 object IDs: git in a container must support them, and tools
   reading git metadata through libgit2 may not.

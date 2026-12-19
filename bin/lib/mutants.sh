@@ -4,8 +4,14 @@
 SQ_MUTANT_WORKERS=4
 SQ_BASE=${SQ_BASE:-main}
 
-# sq_task_id <worktree>: .wt/SQ-7-melosik is task SQ-7.
-sq_task_id() { local b; b=$(basename "$1"); echo "${b%-melosik}"; }
+# sq_task_id <worktree>: .wt/SQ-7-melosik is task SQ-7. Elsewhere (a CI checkout) SQ_TASK_ID
+# gives it; without either, the folder name is used and finds no task file.
+sq_task_id() {
+    local b
+    b=$(basename "$1")
+    if [[ $b =~ ^SQ-[0-9]+-melosik$ ]]; then echo "${b%-melosik}"
+    else echo "${SQ_TASK_ID:-${b%-melosik}}"; fi
+}
 
 # sq_task_mutation <worktree>: the mutation flag of the task file, empty if no task file.
 sq_task_mutation() {

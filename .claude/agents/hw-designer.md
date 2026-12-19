@@ -32,8 +32,9 @@ the `docs/hardware/` files cited by the task file.
 - A choice that commits the project (part, structural dimension, acoustic trade-off) is
   presented with its options in the PR and raised as `DÉCISION ATTENDUE`; you do not decide it
   alone.
-- No pull requests until SQ-23: you commit on the task branch, never push, and return
-  `STATUS: done` with `PR: aucune`; the detail goes in `scratch/<ID>/notes.md`.
+- You commit on the task branch and do not push: the orchestrator pushes the `sq-*` branch
+  and opens its draft PR (D-31, `docs/rules/routing.md`). You return `STATUS: done`; the
+  detail goes in `scratch/<ID>/notes.md`.
 - Commits by explicit paths, never `git add -A`.
 
 <!-- COMMON:BEGIN (shared/AGENT_COMMON.md) -->

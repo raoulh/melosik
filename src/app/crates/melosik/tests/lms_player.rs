@@ -1590,7 +1590,7 @@ async fn melosik_holds_its_group_offset_over_minutes() {
             moved[i] = steps.iter().filter(|s| s.off_ns.abs() > JUMP_NS).count();
             slide[i] += steps
                 .iter()
-                .filter(|s| s.on_time && s.off_ns.abs() <= JUMP_NS)
+                .filter(|s| s.off_ns.abs() <= JUMP_NS)
                 .map(|s| s.off_ns)
                 .sum::<i64>();
             restarts[i] = side.restarts_after(since[i]);
@@ -1785,23 +1785,25 @@ impl Side {
         }
     }
 
-    /// Each click against the click before.
+    /// Each click read on time against the one before. A late click's stamp is left out rather
+    /// than counted twice, once each way; a move it carried shows on the next click.
     fn steps(&self) -> Vec<Step> {
-        self.clicks
+        let heard: Vec<_> = self
+            .clicks
+            .iter()
+            .filter(|&&c| self.on_time(c))
+            .filter_map(|&c| self.heard(c))
+            .collect();
+        heard
             .windows(2)
-            .filter_map(|w| {
-                let (a, b) = (self.heard(w[0])?, self.heard(w[1])?);
-                Some(Step {
-                    heard_ns: b,
-                    off_ns: (b - a + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2,
-                    on_time: self.on_time(w[0]) && self.on_time(w[1]),
-                })
+            .map(|w| Step {
+                heard_ns: w[1],
+                off_ns: (w[1] - w[0] + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2,
             })
             .collect()
     }
 
-    /// Clicks more than `JUMP_NS` off: a skip, a timed pause, or an output that ran dry. A late
-    /// stamp may count as one, which only loosens the bound.
+    /// Clicks more than `JUMP_NS` off: a skip, a timed pause, or an output that ran dry.
     fn jumps(&self) -> Vec<(i64, i64)> {
         self.steps()
             .into_iter()
@@ -1821,13 +1823,11 @@ impl Side {
     }
 }
 
-/// A click against the click before it.
+/// A click read on time against the one before it.
 struct Step {
     heard_ns: i64,
     /// Off a whole number of periods.
     off_ns: i64,
-    /// Both clicks read within `LATE_MAX_NS` of their tick.
-    on_time: bool,
 }
 
 /// The writers are still appending: the last line may be cut, and is left for the next read.

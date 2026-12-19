@@ -67,7 +67,7 @@ The audio leaves the Luckfox over USB to an RP2040 that drives the amp (D-30, se
 | Item | Price | Note |
 |---|---|---|
 | Raspberry Pi Pico | from $4 (raspberrypi.com, read 2026-12-19) | already in hand; bench only |
-| AYWHP RP2040-Zero | €8.99 to €20.99 for packs of 2 to 8, i.e. €2.62 to €4.50 a board (Amazon.fr offers listed on ledenicheur.fr, read 2026-12-19) | already in hand; in the enclosure. Clone of the Waveshare RP2040-Zero ($3.99 to $4.99 on waveshare.com, read 2026-12-19), red and green of its LED swapped |
+| AYWHP RP2040-Zero | €8.99 to €20.99 for packs of 2 to 8, i.e. €2.62 to €4.50 a board (Amazon.fr offers listed on ledenicheur.fr, read 2026-12-19); budget €4 rounded, pack size bought not recorded | already in hand; in the enclosure. Clone of the Waveshare RP2040-Zero ($3.99 to $4.99 on waveshare.com, read 2026-12-19), red and green of its LED swapped |
 
 The WS2812 LED of the RP2040-Zero is powered at 3.3 V, below the 4.5 to 5.5 V of its
 datasheet: it is only a status light, and whether it lights correctly is **to be checked** on
@@ -82,6 +82,7 @@ the board.
 | 40-pin 0.5 mm pitch FFC ribbon, 150 mm | estimated in the wiring line | contact direction to be checked |
 | Ambient light sensor | estimated in the wiring line | model to be chosen |
 | 3.3 kΩ resistors, wires, Dupont connectors | estimated in the wiring line | |
+| 2 × 4.7 kΩ I2C pull-ups, level shifter | estimated in the wiring line | only if the AMP Pro check asks for them ([audio.md](audio.md#usb-to-i2s-bridge)) |
 | M3 screws for the DMA105-PR, M3 inserts | estimated | |
 | PETG or ASA filament, front panel fabric | €15 (estimated) | |
 
@@ -105,7 +106,8 @@ shipping.
 | **Total** | **€296** |
 
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
-AMP Pro: about €45 less.
+AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the
+AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
 
 ## Links
 

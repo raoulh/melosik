@@ -63,8 +63,11 @@ height of its underside components (2.46 mm from the STEP).
 - Luckfox to amp, through the USB to I2S bridge (D-30): a USB cable from the Luckfox USB-A port
   to the RP2040-Zero, which takes its power from it; then from the RP2040-Zero to the amp
   header, I2S (data, bit clock, word clock), I2C (SDA, SCL) and ground, plus /ENABLE, /MUTE
-  and /ERROR on an amp that brings them out. No 5 V between the bridge and the amp. Pin table
-  and open points: [audio.md](audio.md#usb-to-i2s-bridge). The bridge is not on the drawings
+  and /ERROR on an amp that brings them out; 3.3 V as a seventh wire only if the pull-up check
+  asks for it. No 5 V between the bridge and the amp. One GND wire, short, next to the I2S
+  wires: with the USB ground and the battery ground shared by the amp and the board, it closes
+  a loop; if a hum shows at idle, note it. Pin table and open points:
+  [audio.md](audio.md#usb-to-i2s-bridge). The bridge is not on the drawings
   yet: its place, the USB cable and the wires to the amp are counted when it is laid out.
 - Screen ribbon: runs up between the screen and the trays, then over the Luckfox tray. Plan on
   a 150 mm 40-pin ribbon.
@@ -85,9 +88,13 @@ height of its underside components (2.46 mm from the STEP).
   the back moves the radiator back.
 - The footprint of the AMP Pro if it replaces the Amp4: the middle level leaves 31 mm,
   standoffs included.
-- On the AMP Pro wired to the bridge: the idle voltage of SDA and SCL (above 3.3 V, a level
-  shifter is needed), how its MA12070P gets its clock without MCLK on the header, and whether
-  it plays at 9.0 V (9 V minimum in its readme, 12 V in its manual). See
+- On the AMP Pro, powered alone, before wiring it to the bridge: the idle voltage of SDA and
+  SCL. About 3.3 V (3.0 to 3.6 V): wire them directly; above 3.6 V: a level shifter, the RP2040
+  pins are not 5 V tolerant; about 0 V or floating: 4.7 kΩ pull-ups to the RP2040 3V3. Also
+  whether its header pin 1 (3V3) feeds anything on the board: if it does, it takes a seventh
+  wire from the RP2040 3V3.
+- On the AMP Pro wired to the bridge: how its MA12070P gets its clock without MCLK on the
+  header, and whether it plays at 9.0 V (9 V minimum in its readme, 12 V in its manual). See
   [audio.md](audio.md#usb-to-i2s-bridge).
 - The bore depth of the volume knob.
 

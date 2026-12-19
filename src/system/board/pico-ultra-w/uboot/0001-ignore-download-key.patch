@@ -1,0 +1,18 @@
+Ignore the download key: the knob click shares SARADC_IN0 with it.
+
+--- a/u-boot/arch/arm/mach-rockchip/boot_rkimg.c
++++ b/u-boot/arch/arm/mach-rockchip/boot_rkimg.c
+@@ -298,6 +298,13 @@
+ 
+ __weak int rockchip_dnl_key_pressed(void)
+ {
++	/*
++	 * SARADC_IN0 carries the knob click, which may be held or stuck during
++	 * an unattended reboot: the board would sit in download mode. Recovery
++	 * goes through the BOOT button (maskrom) or "reboot loader" instead.
++	 */
++	return 0;
++
+ #if defined(CONFIG_DM_KEY)
+ 	return key_is_pressed(key_read(KEY_VOLUMEUP));
+ 

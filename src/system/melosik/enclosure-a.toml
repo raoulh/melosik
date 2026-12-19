@@ -1,6 +1,7 @@
 # Enclosure A board, installed as /etc/melosik/melosik.toml.
-# The audio output and mixer, the rotation, device names and paths, the gauge current sign and
-# the GPIO lines are expected values, not yet checked on the board. The EQ is a plain high-pass
+# The audio output and mixer, the rotation, the gauge current sign and the knob steps per notch
+# are expected values, not yet checked on the board. The input and sensor names come from the
+# board device tree; pins and wiring: docs/hardware/controls.md. The EQ is a plain high-pass
 # until the speaker is measured.
 version = 1
 
@@ -29,7 +30,7 @@ rotation = 0
 path = "/sys/class/backlight/backlight"
 
 [light_sensor]
-path = "/sys/bus/iio/devices/iio:device0"
+path = "/run/sensors/light"     # BH1750, linked by a udev rule: iio:deviceN follows probe order
 
 [battery]
 hwmon_name = "ina219"
@@ -42,28 +43,30 @@ full_mv = 12600                 # 3S pack, 4.2 V per cell
 [rtc]
 device = "/dev/rtc0"
 
+# The three buttons are adc-keys nodes on the two SARADC inputs; the knob is read on GPIO1_B0
+# and GPIO1_B1, offsets 8 and 9 of the chip labelled gpio1.
 [inputs.snooze]
-source = "gpio"
-chip = "gpiochip1"
-line = 0
-active_low = true
+source = "evdev"
+device_name = "panel-keys"
+code = "KEY_SLEEP"
 
 [inputs.standby]
-source = "gpio"
-chip = "gpiochip1"
-line = 1
-active_low = true
+source = "evdev"
+device_name = "panel-keys"
+code = "KEY_POWER"
 
 [inputs.knob]
-source = "evdev"
-device_name = "rotary@0"
-axis = "REL_X"
+source = "gpio"
+chip = "gpio1"
+line_a = 8
+line_b = 9
+active_low = true
+steps_per_notch = 2             # 12 pulses over 24 detents
 
 [inputs.knob_button]
-source = "gpio"
-chip = "gpiochip1"
-line = 2
-active_low = true
+source = "evdev"
+device_name = "knob-keys"
+code = "KEY_PLAYPAUSE"
 
 [paths]
 data_dir = "/data/melosik"

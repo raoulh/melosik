@@ -1,6 +1,6 @@
 #!/bin/sh
 case "$1" in
-	start) start-stop-daemon -S -q -b -m -p /run/ntpd.pid -x /usr/sbin/ntpd -- -n -p pool.ntp.org ;;
+	start) start-stop-daemon -S -q -b -m -p /run/ntpd.pid -x /usr/sbin/ntpd -- -n -S /usr/libexec/melosik/ntp-rtc -p pool.ntp.org ;;
 	stop) start-stop-daemon -K -q -p /run/ntpd.pid ;;
 	*) echo "usage: $0 start|stop"; exit 1 ;;
 esac

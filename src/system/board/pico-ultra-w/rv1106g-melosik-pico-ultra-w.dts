@@ -24,3 +24,88 @@
 &rkisp { status = "disabled"; };
 &rkisp_vir0 { status = "disabled"; };
 &i2c4 { status = "disabled"; };
+
+/*
+ * Controls and sensors. Pin table and wiring: docs/hardware/controls.md. With the RGB screen
+ * fitted, the only free lines are GPIO1_A0/A1 (I2C2), GPIO1_B0/B1 and the two SARADC inputs.
+ * The adc-keys node names become the evdev device names that the board config matches.
+ */
+/ {
+	/delete-node/ adc-keys;
+
+	/*
+	 * SARADC_IN0 is also the board's RECOVERY key, read by U-Boot at every boot: the board's
+	 * U-Boot patch ignores it, or a held click would stop any reboot in download mode.
+	 */
+	knob-keys {
+		compatible = "adc-keys";
+		io-channels = <&saradc 0>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <40>;
+
+		knob-click {
+			label = "knob-click";
+			linux,code = <KEY_PLAYPAUSE>;
+			press-threshold-microvolt = <0>;
+		};
+	};
+
+	/*
+	 * 820 Ohm to 1.8 V; standby shorts the input, snooze pulls it down through 820 Ohm.
+	 * adc-keys has no debounce: a sample taken while the level moves can land on the snooze
+	 * threshold, never on KEY_POWER.
+	 */
+	panel-keys {
+		compatible = "adc-keys";
+		io-channels = <&saradc 1>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <40>;
+
+		standby {
+			label = "standby";
+			linux,code = <KEY_POWER>;
+			press-threshold-microvolt = <0>;
+		};
+
+		snooze {
+			label = "snooze";
+			linux,code = <KEY_SLEEP>;
+			press-threshold-microvolt = <900000>;
+		};
+	};
+};
+
+/* The pins default to a pull-down; the encoder has external pull-ups to 3.3 V. */
+&pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&melosik_knob>;
+
+	melosik {
+		melosik_knob: melosik-knob {
+			rockchip,pins =
+				<1 RK_PB0 RK_FUNC_GPIO &pcfg_pull_none>,
+				<1 RK_PB1 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+/* UPS gauge and light sensor, header 1 pins 3 (SCL) and 5 (SDA). */
+&i2c2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2m0_xfer>;
+	clock-frequency = <100000>;
+
+	ina219@41 {
+		compatible = "ti,ina219";
+		reg = <0x41>;
+		shunt-resistor = <10000>;
+	};
+
+	light-sensor@23 {
+		compatible = "rohm,bh1750";
+		reg = <0x23>;
+	};
+};

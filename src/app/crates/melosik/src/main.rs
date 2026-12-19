@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use melosik::milestones::{self, Milestones};
-use melosik::output::{self, OutputSpec};
+use melosik::output;
 use melosik::player::{self, Fault};
 use melosik::watchdog::{self, Watchdog};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
@@ -110,7 +110,7 @@ fn run(
     let (who, stored) = identity::load(&config.paths.data_dir, &sources);
     tracing::info!(mac = %who.mac, name = who.name, "player");
 
-    let spec = OutputSpec::parse(&config.audio.output);
+    let spec = output::spec(&config.audio);
     let audio = config.audio.clone();
     let opened = milestones.clone();
     let out = output::start(

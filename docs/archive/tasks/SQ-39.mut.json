@@ -1,0 +1,206 @@
+{
+  "task": "SQ-39",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "lead-sign",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "corrected_ns: (tb - b.lead_ns) - (ta - a.lead_ns),",
+      "new": "corrected_ns: (tb + b.lead_ns) - (ta + a.lead_ns),",
+      "why": "A reference counts a frame as played once it is in the pipe and sounds that lead later: the lead comes off its stamps, with its sign, or the control run reads twice the lead.",
+      "expect": [
+        "each_lead_is_taken_out_once_with_its_sign",
+        "the_offset_is_the_content_shift_plus_the_clock_gap_minus_the_lead_gap",
+        "a_lead_larger_than_the_shift_is_still_subtracted_once"
+      ]
+    },
+    {
+      "id": "lead-once",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "corrected_ns: (tb - b.lead_ns) - (ta - a.lead_ns),",
+      "new": "corrected_ns: (tb - b.lead_ns) - ta,",
+      "why": "Each side's lead is taken out of its own stamps: a reference measured as the first member must be corrected as well.",
+      "expect": [
+        "each_lead_is_taken_out_once_with_its_sign",
+        "the_offset_is_the_content_shift_plus_the_clock_gap_minus_the_lead_gap",
+        "identical_aligned_captures_are_in_sync_whatever_the_blocks"
+      ]
+    },
+    {
+      "id": "fullest-pipe",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": ".map(|b| b.pipe_bytes).max()",
+      "new": ".map(|b| b.pipe_bytes).min()",
+      "why": "The lead is the page the writer filled before counting its frames, the fullest the pipe got, not a block read while it was draining.",
+      "expect": [
+        "the_lead_is_the_fullest_pipe",
+        "a_pipe_four_bytes_short_of_a_page_leads_by_the_same_page"
+      ]
+    },
+    {
+      "id": "lead-per-frame",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "(most as i128 * NS / per_s) as i64",
+      "new": "(most as i128 * NS / i128::from(rate)) as i64",
+      "why": "The lead is a duration: the bytes of the pipe divided by the bytes played per second, so the width and the channels count as much as the rate.",
+      "expect": [
+        "the_lead_is_the_fullest_pipe",
+        "a_pipe_four_bytes_short_of_a_page_leads_by_the_same_page"
+      ]
+    },
+    {
+      "id": "block-stamp",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "Ok(b.at_ns + since as i64)",
+      "new": "Ok(b.at_ns)",
+      "why": "A frame inside a block leaves after the frames before it, one every 1/rate: taking the block's stamp for every frame errs by up to a block.",
+      "expect": [
+        "a_frame_inside_a_block_leaves_after_the_frames_before_it",
+        "every_frame_of_a_random_layout_has_its_exact_time",
+        "a_content_shift_on_the_same_clock_is_a_delay"
+      ]
+    },
+    {
+      "id": "block-bound",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": ".filter(|b| b.first.checked_add(b.frames).is_some_and(|end| frame < end))",
+      "new": ".filter(|b| b.first.checked_add(b.frames).is_some_and(|end| frame <= end))",
+      "why": "A frame past the end of a block, in a gap of the record, has no stamp: extrapolating the block would invent a time.",
+      "expect": [
+        "the_first_and_last_frame_of_a_block_belong_to_it",
+        "a_hole_or_a_short_record_at_the_compared_frame_is_an_error",
+        "a_frame_outside_the_record_is_an_error",
+        "a_frame_inside_a_block_leaves_after_the_frames_before_it"
+      ]
+    },
+    {
+      "id": "blocks-may-touch",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "if b.first < next {",
+      "new": "if b.first <= next {",
+      "why": "A block starts where the previous one ends: refusing the touching blocks would refuse every record the pacer writes.",
+      "expect": [
+        "records_are_parsed_line_by_line",
+        "every_frame_of_a_random_layout_has_its_exact_time",
+        "a_record_written_by_the_pacer_round_trips_into_an_offset"
+      ]
+    },
+    {
+      "id": "search-start",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "let fa = a.from + search.max_shift;",
+      "new": "let fa = a.from;",
+      "why": "The first capture's window starts max_shift frames after its search start: its time is read at the frame the window begins on, not where the search begins.",
+      "expect": [
+        "the_search_starts_at_each_side_s_own_frame",
+        "the_offset_is_the_content_shift_plus_the_clock_gap_minus_the_lead_gap"
+      ]
+    },
+    {
+      "id": "content-shift",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "let fb = (b.from + search.max_shift) as i64 + content.frames;",
+      "new": "let fb = (b.from + search.max_shift) as i64;",
+      "why": "The two times are read at frames that carry the same content: a shift of the content on one clock is a delay.",
+      "expect": [
+        "a_content_shift_on_the_same_clock_is_a_delay",
+        "the_offset_is_the_content_shift_plus_the_clock_gap_minus_the_lead_gap"
+      ]
+    },
+    {
+      "id": "lateness-both",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": ".late_ns\n        .max(block_of(b.blocks, fb)?.late_ns);",
+      "new": ".late_ns;",
+      "why": "The wake-up lateness bounded by the budget is that of both blocks the times come from.",
+      "expect": [
+        "the_lateness_of_the_blocks_used_is_reported",
+        "the_lateness_reported_is_the_worse_of_the_two_blocks"
+      ]
+    },
+    {
+      "id": "lateness-worst",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": ".max(block_of(b.blocks, fb)?.late_ns);",
+      "new": ".min(block_of(b.blocks, fb)?.late_ns);",
+      "why": "The lateness reported is the worse of the two blocks: the smaller one would hide a late wake-up on either side.",
+      "expect": [
+        "the_lateness_reported_is_the_worse_of_the_two_blocks"
+      ]
+    },
+    {
+      "id": "absolute-clock",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "let at = self.pacer.origin() + self.pacer.push(frames as u64);",
+      "new": "let at = self.pacer.push(frames as u64);",
+      "why": "Melosik's stamps are on absolute CLOCK_MONOTONIC, the clock of the pacer's: relative to the output's own start they compare with nothing.",
+      "expect": [
+        "stamps_say_when_the_first_frame_of_each_write_leaves_the_buffer",
+        "the_record_covers_every_frame_once_and_never_leaves_before_the_write"
+      ]
+    },
+    {
+      "id": "first-frame-leaves",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "let ns = u128::from(self.queued) * 1_000_000_000 / u128::from(self.rate);",
+      "new": "let ns = u128::from(self.queued + frames) * 1_000_000_000 / u128::from(self.rate);",
+      "why": "The stamp of a write is when its first frame leaves the modelled buffer, behind what is already queued, not when the write ends.",
+      "expect": [
+        "stamps_say_when_the_first_frame_of_each_write_leaves_the_buffer",
+        "a_full_buffer_keeps_the_frames_back_to_back_on_the_record"
+      ]
+    },
+    {
+      "id": "record-frame-count",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "o.frames += frames as u64;",
+      "new": "o.frames += 1;",
+      "why": "The first field of a line is the frame the block starts at in the capture: it advances by the frames written, or the stamps point at the wrong audio.",
+      "expect": [
+        "the_record_covers_every_frame_once_and_never_leaves_before_the_write",
+        "stamps_say_when_the_first_frame_of_each_write_leaves_the_buffer"
+      ]
+    },
+    {
+      "id": "record-appends",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "File::create(path).map_err(|e| io::Error::new(e.kind()",
+      "new": "std::fs::OpenOptions::new().append(true).create(true).open(path).map_err(|e| io::Error::new(e.kind()",
+      "why": "The record is rewritten at each open, like the capture: appended to the previous run's lines, its frames would no longer match the file.",
+      "expect": [
+        "a_reopen_restarts_the_record_with_the_new_rate",
+        "odd_empty_and_closed_writes_leave_the_record_consistent"
+      ]
+    },
+    {
+      "id": "window-late-bound",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "self.blocks > 0 && !self.restarted && self.late_ns <= late_max_ns",
+      "new": "self.blocks > 0 && !self.restarted && self.late_ns < late_max_ns",
+      "why": "A window whose latest block is exactly at the bound is still valid: a strict bound throws away passes the budget covers.",
+      "expect": [
+        "a_late_block_in_the_window_invalidates_it_above_the_bound_only"
+      ]
+    },
+    {
+      "id": "window-empty",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "self.blocks > 0 && !self.restarted && self.late_ns <= late_max_ns",
+      "new": "!self.restarted && self.late_ns <= late_max_ns",
+      "why": "A window with no block carries no lateness to check: valid, it would let an unstamped span through as a clean pass.",
+      "expect": [
+        "an_empty_window_is_not_valid"
+      ]
+    },
+    {
+      "id": "window-restart-start",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "before.filter(|_| b.first > frames.start)",
+      "new": "before.filter(|_| b.first >= frames.start)",
+      "why": "A block starting exactly at the window start is compared with the block before the window: a restart there happened before the span and must not invalidate it.",
+      "expect": [
+        "a_schedule_restart_outside_the_window_does_not_count"
+      ]
+    }
+  ]
+}

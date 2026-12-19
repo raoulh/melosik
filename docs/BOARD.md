@@ -16,8 +16,10 @@ task file goes to `archive/tasks/`.
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
 | [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | merged (PR #7) | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1, C1, D1, D1b, D2, D3); G4, C1, D2 and D3 with the board kit now, the rest after SQ-4 and SQ-5 |
 | [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | sq-46-group-resume | SQ-40 | implementer | reviewer, embedded-reviewer | 📋 | launchable |
-| [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
+| [SQ-7](tasks/SQ-7.md) | UI: clock and now playing in `melosik-ui`, theme, captures | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 👀 | split on 2026-12-19 (SQ-47, SQ-48); reviews and CI running |
+| [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | sq-47-ui-in-binary | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | wait for SQ-7 |
+| [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-47 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 and SQ-42 (D-30) |
@@ -97,9 +99,6 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
   by hand at 2.35 for SQ-3).
 - `bin/lib`: when sourced from zsh, the `SCRATCH` fallback resolves to `~/scratch` instead of
   the repository's `scratch/`.
-- For SQ-7: the `linuxkms-noseat` Slint backend is deprecated; the Cantarell font moves from
-  the bench into the UI crate; pre-rendered glyphs are decided (D-27), list the sizes and
-  scales of the layouts in `SLINT_FONT_SIZES`.
 - `cargo-mutants` mutates `melosik-hal` without its `fake` feature, so the mutants of the fakes
   stay missed (24 on SQ-22, 31 on SQ-20): set `test_workspace` or the features in
   `src/app/.cargo/mutants.toml`. The same setting would let the `Box<dyn AudioOutput>`
@@ -149,7 +148,7 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
     duration, with no local cover for that second ring;
   - the knob does not change the volume during a local ring; the UI ring screen
     (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) and the next due time are not wired
-    (SQ-7, SQ-19); `zone_missing` has no reader until the UI;
+    (SQ-47, SQ-19); `zone_missing` has no reader until the UI;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
   - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
@@ -279,9 +278,9 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
   - the bench checks the volume on the server side only: add a sample-level check (RMS of
     the file output);
   - the "writes only in the data partition" invariant is proven for the state files only:
-    extend it to the cover cache when the binary uses it (SQ-7);
+    extend it to the cover cache when the binary uses it (SQ-48);
   - the controller's DNS lookup (`melosik-net/src/transport.rs`) has no timeout and no
-    single flight: fix it when the controller is wired into the binary (SQ-7);
+    single flight: fix it when the controller is wired into the binary (SQ-48);
   - the hard `RLIMIT_RTTIME` of 1 s is inherited by child processes: reset it in the child
     when `healthy_command` is run;
   - `MELOSIK_FAULT` is read by the release binary (with a WARN): move it behind a cargo

@@ -25,6 +25,22 @@ The UI must adapt to the screen size (D-16). 720×720 is the only mocked-up layo
 therefore sets up the token scale, the layout choice and a fallback, so that the strip layout
 of enclosure B can be added later without touching the models.
 
+## Split (2026-12-19)
+The task did not fit in one run. It keeps what lives in `melosik-ui`, rendered off-screen and
+checked by `bin/test`:
+- point 1;
+- the layout and scale computation of point 2;
+- points 3 and 4;
+- the slide of point 5;
+- the blur pipeline of point 6;
+- the banner of point 7, driven by `UiUpdate`;
+- point 9.
+
+The binary keeps its inline window until the rest lands:
+- SQ-47 puts `melosik-ui` in the binary. It covers the rest of points 2, 5, 6 and 7, then
+  points 8 and 11, the next-alarm card and the on-board protocol.
+- SQ-48 wires the LMS controller and the covers: point 10 and the DNS lookup.
+
 ## Contract
 Excerpts from `../design/ui/SPEC.md` (complete: sections 1 to 5).
 
@@ -118,8 +134,8 @@ Reference screens: Clock and Now Playing sections of `../design/ui/current.html`
   component tree if Slint allows it, otherwise on the captures.
 - No size in pixels in the `.slint` files outside the theme file: automatic check in
   `bin/test`.
-- On-board validation, by the human (state "waiting" on the board). With a real LMS, the
-  protocol checks:
+- On-board validation (moved to SQ-47 and SQ-48 by the split), by the human. With a real
+  LMS, the protocol checks:
   - playing an album and showing the cover art;
   - volume, from LMS and from the rotary encoder;
   - server cut, then return;

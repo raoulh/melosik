@@ -18,7 +18,7 @@ trap 'kill $child $reader 2>/dev/null; wait $child; exit 0' TERM INT
 read_log() {
 	while IFS= read -r line; do
 		case $line in
-			*'milestone="running"'*) : >"$RUN/ready" ;;
+			*'milestone="running"'*|*'"milestone":"running"'*) : >"$RUN/ready" ;;
 		esac
 		printf '%s\n' "$line"
 	done | logger -t melosik

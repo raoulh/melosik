@@ -556,8 +556,9 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - **Boot time**: one `INFO` line per milestone with the time since the process start and the
   system uptime (`/proc/uptime`): `config_loaded`, `first_frame`, `audio_open`,
   `lms_connected`, `player_ready`, `running`. SQ-3 and SQ-9 read them. `player_ready` is
-  logged once both `audio_open` and `lms_connected` are reached. `first_frame` is taken from a single-shot
-  Slint timer armed before the loop starts, so it is close to, not exactly, the first render.
+  logged once both `audio_open` and `lms_connected` are reached. `first_frame` is taken from a
+  single-shot Slint timer armed before the loop starts, so it is close to, not exactly, the
+  first render.
 - **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
   10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The
   Slint hook used to count frames is chosen by SQ-7 (to be checked).

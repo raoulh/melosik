@@ -95,7 +95,7 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
 {
     echo "# verify melosik $SHA: $verdict"
     echo
-    echo "Branch: $(git -C "$WT" rev-parse --abbrev-ref HEAD), $(date -Iseconds)"
+    echo "Branch: ${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-$(git -C "$WT" rev-parse --abbrev-ref HEAD)}}, $(date -Iseconds)"
     echo
     echo "| Step | Result |"
     echo "|---|---|"
@@ -131,8 +131,8 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
         echo '```'
     fi
 } >"$OUT/summary.md"
-# GitHub Actions: the job page shows the summary.
-[ -z "${GITHUB_STEP_SUMMARY:-}" ] || cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
+# GitHub drops a step summary over 1 MiB.
+[ -z "${GITHUB_STEP_SUMMARY:-}" ] || head -c 900000 "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
 # Not cached while advisories were unavailable: the next run retries the whole SHA.
 [ $arc -eq 3 ] || echo $rc >"$OUT/rc"
 echo "$verdict: $OUT/summary.md"

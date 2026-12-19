@@ -1,6 +1,7 @@
 //! Start-up of the melosik binary, kept out of main.rs so that it is tested on the host.
 
 pub mod alarm;
+pub mod art;
 pub mod battery;
 pub mod hardware;
 pub mod identity;

@@ -257,13 +257,21 @@ pub struct Derived {
     pub backdrop: RgbImage,
 }
 
+fn too_large(source: &RgbImage) -> bool {
+    source.width > MAX_SOURCE_SIDE || source.height > MAX_SOURCE_SIDE
+}
+
+fn work_side(cover: u32, card: u32) -> u32 {
+    cover.max(card).max(BLUR_SIDE)
+}
+
 /// Expensive: call it off the UI thread. None for a source over MAX_SOURCE_SIDE.
 pub fn derive(source: &RgbImage, cover: u32, card: u32, viewport: u32) -> Option<Derived> {
-    if source.width > MAX_SOURCE_SIDE || source.height > MAX_SOURCE_SIDE {
+    if too_large(source) {
         return None;
     }
     let (cover, card) = (cover.max(1), card.max(1));
-    let small = shrink(source, cover.max(card).max(BLUR_SIDE));
+    let small = shrink(source, work_side(cover, card));
     let linear = to_f32(&small);
     let resized = |side| resize_linear(&linear, small.width, small.height, side, side);
     Some(Derived {
@@ -271,6 +279,19 @@ pub fn derive(source: &RgbImage, cover: u32, card: u32, viewport: u32) -> Option
         card: resized(card),
         backdrop: backdrop(&resized(BLUR_SIDE), viewport),
     })
+}
+
+/// [`derive`] that frees the source once it is reduced, so that a full-size decode is not
+/// held through the resizes and the blur.
+pub fn derive_owned(source: RgbImage, cover: u32, card: u32, viewport: u32) -> Option<Derived> {
+    if too_large(&source) {
+        return None;
+    }
+    let reduced = match shrink(&source, work_side(cover.max(1), card.max(1))) {
+        Cow::Owned(small) => Some(small),
+        Cow::Borrowed(_) => None,
+    };
+    derive(&reduced.unwrap_or(source), cover, card, viewport)
 }
 
 #[cfg(test)]
@@ -411,6 +432,21 @@ mod tests {
         assert!(derive(&solid(1, MAX_SOURCE_SIDE + 1, [1, 2, 3]), 300, 120, 720).is_none());
         let tiny = derive(&solid(1, 1, [7, 8, 9]), 0, 0, 1).unwrap();
         assert_eq!(tiny.cover.pixel(0, 0), [7, 8, 9]);
+    }
+
+    #[test]
+    fn an_owned_source_gives_the_same_covers() {
+        let big = halves(MAX_SOURCE_SIDE, 300);
+        assert_eq!(
+            derive_owned(big.clone(), 450, 180, 720),
+            derive(&big, 450, 180, 720)
+        );
+        let small = solid(64, 64, [9, 8, 7]);
+        assert_eq!(
+            derive_owned(small.clone(), 0, 0, 90),
+            derive(&small, 0, 0, 90)
+        );
+        assert!(derive_owned(solid(MAX_SOURCE_SIDE + 1, 1, [1, 2, 3]), 300, 120, 720).is_none());
     }
 
     #[test]

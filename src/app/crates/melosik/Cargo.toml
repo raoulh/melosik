@@ -24,6 +24,8 @@ tokio = { workspace = true, features = ["rt", "time", "sync", "signal", "macros"
 tracing.workspace = true
 tracing-subscriber.workspace = true
 futures-util.workspace = true
+image.workspace = true
+thiserror.workspace = true
 # Software renderer only: the RV1106 has no GPU. winit on a desktop, linuxkms on the board;
 # without libseat, the DRM device and libinput are opened directly, without a seat manager.
 slint = { version = "=1.19.1", default-features = false, features = [

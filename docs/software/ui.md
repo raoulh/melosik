@@ -63,6 +63,38 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - Cover art resized once to the sizes used at the current scale, then cached: scrolling only
   does opaque copies.
 
+### Art thread
+
+Now Playing's cover is prepared by the `art` thread (`melosik::art`, nice 10), never on the UI
+thread:
+
+- **Input**: the encoded bytes and the track key. A newer request replaces the waiting one, so
+  at most one cover is pending; a cover whose track changed while it was prepared is dropped.
+  The same key again is not prepared twice. A screen size change prepares the current cover
+  again at the new sizes; nothing is prepared before the first size is known.
+- **Refusals**: a side over 2048 px is refused from the header, before any decode. The decoder
+  is also capped at 16 MiB of allocation, which refuses a 16-bit PNG at the limit. A JPEG must
+  end with its end marker (zero padding after it is accepted): the decoder fills a cut file
+  with grey instead of failing. A refused, cut or undecodable cover shows the missing state.
+- **Work**: decode to RGB, shrink, then cover, card and blurred, darkened backdrop at the
+  current scale's sizes, once per track.
+- **Hand-over**: the three pixel buffers go through the UI bridge, which keeps only the latest
+  and shares the wake of the other updates. The UI thread only swaps the images; the old cover
+  stays shown until the new one is ready.
+
+Peak heap per cover, above what was live before, measured by `tests/art_memory.rs` and held
+under **32 MiB** by that test:
+
+| Source, 2048×2048 | viewport 720 | viewport 1080 |
+|---|---|---|
+| JPEG | 14.0 MiB | 21.3 MiB |
+| PNG with alpha | 28 MiB | 28 MiB |
+
+The PNG peak is the decoded RGBA buffer and its RGB copy, both alive for a moment; the JPEG peak
+at 1080 is the source plus the backdrop's float buffer. A progressive JPEG is not measured
+here. The covers kept for the screen take (cover² + card² + viewport²) × 3 bytes: 4.0 MiB at
+1080, 1.8 MiB at 720.
+
 ## States
 
 Loading (skeletons and indicator, never an empty screen), empty list (icon, title, action),

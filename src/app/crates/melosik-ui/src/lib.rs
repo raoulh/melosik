@@ -9,6 +9,8 @@ pub mod view;
 
 use std::time::Duration;
 
+use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod generated {
@@ -44,18 +46,61 @@ pub fn cover_sides(ui: &AppWindow) -> (u32, u32) {
     (px(theme.get_pl_cover()), px(theme.get_card_cover()))
 }
 
+/// The sizes a cover is prepared at for a window of `width`×`height` at the current scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoverSides {
+    pub cover: u32,
+    pub card: u32,
+    /// Side of the square backdrop.
+    pub viewport: u32,
+}
+
+pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
+    let (cover, card) = cover_sides(ui);
+    CoverSides {
+        cover,
+        card,
+        viewport: scale::viewport_side(width, height),
+    }
+}
+
+/// A cover ready to show. The buffers are shared: handing them to the window copies nothing.
+#[derive(Clone)]
+pub struct CoverPixels {
+    pub cover: SharedPixelBuffer<Rgb8Pixel>,
+    pub card: SharedPixelBuffer<Rgb8Pixel>,
+    pub backdrop: SharedPixelBuffer<Rgb8Pixel>,
+}
+
+impl From<&CoverSet> for CoverPixels {
+    fn from(set: &CoverSet) -> Self {
+        let buffer = |img: &art::RgbImage| {
+            SharedPixelBuffer::clone_from_slice(&img.pixels, img.width, img.height)
+        };
+        Self {
+            cover: buffer(&set.cover),
+            card: buffer(&set.card),
+            backdrop: buffer(&set.backdrop),
+        }
+    }
+}
+
 pub fn set_cover(ui: &AppWindow, covers: Option<&CoverSet>) {
+    set_cover_pixels(ui, covers.map(CoverPixels::from).as_ref());
+}
+
+pub fn set_cover_pixels(ui: &AppWindow, covers: Option<&CoverPixels>) {
     match covers {
         Some(c) => {
-            ui.set_cover(c.cover.to_slint());
-            ui.set_clock_cover(c.card.to_slint());
-            ui.set_backdrop(c.backdrop.to_slint());
+            ui.set_cover(Image::from_rgb8(c.cover.clone()));
+            ui.set_clock_cover(Image::from_rgb8(c.card.clone()));
+            ui.set_backdrop(Image::from_rgb8(c.backdrop.clone()));
             ui.set_has_backdrop(true);
         }
         None => {
-            ui.set_cover(slint::Image::default());
-            ui.set_clock_cover(slint::Image::default());
-            ui.set_backdrop(slint::Image::default());
+            ui.set_cover(Image::default());
+            ui.set_clock_cover(Image::default());
+            ui.set_backdrop(Image::default());
             ui.set_has_backdrop(false);
         }
     }
@@ -69,15 +114,10 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
         diagonal_mm: None,
     };
     set_screen(ui, screen, None);
-    let (cover, card) = cover_sides(ui);
-    let covers = scene.art.and_then(|a| {
-        art::derive(
-            &a.render(600),
-            cover,
-            card,
-            scale::viewport_side(width, height),
-        )
-    });
+    let sides = cover_sizes(ui, width, height);
+    let covers = scene
+        .art
+        .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
     ui.set_page(scene.page);
@@ -142,6 +182,8 @@ mod tests {
         let ui = offscreen_window().unwrap();
         ui.global::<Theme>().set_scale(1.5);
         assert_eq!(cover_sides(&ui), (450, 180));
+        let sides = cover_sizes(&ui, 1280, 1080);
+        assert_eq!((sides.cover, sides.card, sides.viewport), (450, 180, 1080));
         let set = art::derive(&scenes::Art::Dark.render(64), 450, 180, 1080).unwrap();
         assert_eq!(set.backdrop.width, 1080);
         assert_eq!(scenes::Art::Light.render(0).width, 1);

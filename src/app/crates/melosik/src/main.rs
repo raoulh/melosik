@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use melosik::art::{self, ArtThread};
 use melosik::milestones::{self, Milestones};
 use melosik::output;
 use melosik::player::{self, Fault};
@@ -228,6 +229,10 @@ fn run(
         return Ok(());
     };
     let keyboard = hw.keyboard.take();
+    let art = ArtThread::spawn(Box::new(art::prepare), {
+        let bridge = bridge.clone();
+        Box::new(move |cover| bridge.post_cover(cover))
+    })?;
     let io = std::thread::Builder::new()
         .name("melosik-io".into())
         .spawn(move || {
@@ -246,7 +251,7 @@ fn run(
             keyboard,
             &ui_beats,
             &milestones,
-            bridge,
+            Feeds { bridge, art },
             model,
         )
     }));
@@ -284,15 +289,22 @@ const KNOB_QUEUE: usize = 16;
 /// The clock minute and a resized window are picked up within this.
 const TICK: Duration = Duration::from_secs(1);
 
+/// The other threads' side of the screen: their updates, and the cover art worker.
+struct Feeds {
+    bridge: Arc<Bridge>,
+    art: ArtThread,
+}
+
 fn show(
     window: &AppWindow,
     display: &Display,
     keyboard: Option<KeyboardSink>,
     beats: &Arc<AtomicU64>,
     milestones: &Arc<Milestones>,
-    bridge: Arc<Bridge>,
+    feeds: Feeds,
     model: Model,
 ) -> Result<(), slint::PlatformError> {
+    let Feeds { bridge, art } = feeds;
     if let Some(sink) = keyboard {
         let sink = Rc::new(sink);
         let keys_sink = sink.clone();
@@ -324,11 +336,16 @@ fn show(
         for u in bridge.take() {
             model.apply(&u, at);
         }
+        if let Some(cover) = bridge.take_cover() {
+            model.set_has_cover(cover.is_some());
+            melosik_ui::set_cover_pixels(&ui, cover.as_ref());
+        }
         let size = ui.window().size();
         if fit.changed(size.width, size.height) {
             let (screen, forced) = ui::screen(&display, size.width, size.height);
             let (layout, scale) = melosik_ui::set_screen(&ui, screen, forced);
             tracing::info!(?layout, scale, size.width, size.height, "screen");
+            art.resize(melosik_ui::cover_sizes(&ui, size.width, size.height));
         }
         let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
         melosik_ui::present(&ui, model, &wall, at);

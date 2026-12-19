@@ -2508,6 +2508,7 @@ version = "0.1.0"
 dependencies = [
  "fontique",
  "futures-util",
+ "image",
  "jiff",
  "melosik-alarm",
  "melosik-config",
@@ -2523,6 +2524,7 @@ dependencies = [
  "serde_json",
  "slint",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "toml",
  "tracing",

@@ -101,6 +101,42 @@ under 28 px, labels +30% and English, AA contrast on white cover art. None of th
 for Slint rendering. Each UI task provides the screenshots rendered by Slint at the sizes
 listed above, for ui-reviewer. Smoothness is measured on the board (SQ-3).
 
+### What `check_slint.py` sees, and what it does not
+
+`bin/test <wt> ui_slint` reads the `.slint` files as text. It rejects a length outside
+`theme.slint`, a theme length that is not an `out` property worth `N px * scale`, a font
+size that is not a validated `Theme.fs-*` token (or a property bound to a font size), an
+import from outside the ui folder (`std-widgets.slint` included), and a tappable component
+given a width, height, minimum or maximum under `Theme.touch`: where it is used, where it is
+inherited, through its id anywhere in the file (`states` included), and in the element
+around it or in a component that holds one, when that size is made of tokens and numbers.
+
+A text scan cannot evaluate a layout. It does not see a size computed from the parent or
+from a property (`parent.width / 4` on a parent, `root.side - x`), a size set on the root or
+on `self` in a `states` block, a layout (`HorizontalLayout`, `GridLayout`) that shrinks its
+children below their minimum, or a tap pushed out of view or covered by a sibling. These
+cases belong to the UI review and to the screenshots at every size.
+
+### Text outside the embedded glyphs
+
+The glyphs are pre-rendered at build time (D-27). What is embedded, per size, is the union of:
+
+- the ASCII letters and digits, the space and `'!"#$%&()*+,-./:;<=>?@\[]{}^_|~` (the
+  backtick is not in this list), plus `●` and `…`, always added by the Slint compiler;
+- every character of a string literal of the `.slint` files: the labels, and the `glyph-set`
+  string of `app.slint`: the Latin-1 Supplement letters except `ÌÐÒÝÞìðòýþ`, plus `œ`, `Œ`,
+  `Ÿ` and `ẞ`, the quotes, dashes, `¡`, `¿`, `€`, `£`, `¥`, `©`, `®`, `™`, `°`, `×`, `·`,
+  `•` and U+00A0.
+
+The English and French strings of `text.rs` are checked against this set by a test. A
+runtime string from LMS (track title, artist, album, station, menu) may hold anything else:
+Greek, Cyrillic, CJK, Arabic, emoji, Latin letters outside the list (`ł`, `ő`, `ğ`, `ș`…),
+or a decomposed accent (`e` followed by U+0301, as in titles tagged in NFD). The software
+renderer of Slint 1.19 draws nothing for such a character and moves the pen by one font
+size: a blank one em wide where the character should be, so a title in Cyrillic shows as a
+row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`), not on a screenshot. No
+remedy is chosen.
+
 ## Measurements
 
 `melosik-bench` (`src/app/tools/bench/`) measures the Slint software renderer on the board

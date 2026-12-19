@@ -92,6 +92,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   its window within 1 ms: it passed under 32 busy loops on the host, not under as many busy
   loops as cores (SQ-45). A green `lms_bench` does not print the per-pass lateness (no
   `--show-output` in `bin/lib/tests.sh`).
+- Bench load retries (SQ-50): a second test with a load verdict is not rerun once the first
+  stays red; the 1500 s retry window is checked before each try only; the worst case, 27 + 20
+  + 27 minutes, leaves 16 minutes under the CI's 90-minute timeout; no pass under busy loops
+  was redone after the late-window rule. `bin_contract`'s bench case expects rc 1 with an
+  empty pattern, and its `wc -l <cargo.runs` prints an error when the file is missing.
 - cargo-mutants on the diff (`bin/verify`) runs `cargo test -p <crate>` without features, so
   code behind a feature such as `melosik-hal`'s `fake` shows its mutants as missed: pass the
   features the workspace tests use.

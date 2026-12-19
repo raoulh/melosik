@@ -60,8 +60,12 @@ height of its underside components (2.46 mm from the STEP).
 
 - 5 V and I2C gauge: from the 2×4 connector of the UPS module to the Luckfox pins.
 - Amp: battery output of the module to its power terminal.
-- Luckfox to amp: I2S, I2C, 3.3 V and ground. The wires run up along the partition, where the
-  Luckfox tray ends.
+- Luckfox to amp, through the USB to I2S bridge (D-30): a USB cable from the Luckfox USB-A port
+  to the RP2040-Zero, which takes its power from it; then from the RP2040-Zero to the amp
+  header, I2S (data, bit clock, word clock), I2C (SDA, SCL) and ground, plus /ENABLE, /MUTE
+  and /ERROR on an amp that brings them out. No 5 V between the bridge and the amp. Pin table
+  and open points: [audio.md](audio.md#usb-to-i2s-bridge). The bridge is not on the drawings
+  yet: its place, the USB cable and the wires to the amp are counted when it is laid out.
 - Screen ribbon: runs up between the screen and the trays, then over the Luckfox tray. Plan on
   a 150 mm 40-pin ribbon.
 - All controls are above the electronics compartment: the chamber is pierced only for the
@@ -81,6 +85,10 @@ height of its underside components (2.46 mm from the STEP).
   the back moves the radiator back.
 - The footprint of the AMP Pro if it replaces the Amp4: the middle level leaves 31 mm,
   standoffs included.
+- On the AMP Pro wired to the bridge: the idle voltage of SDA and SCL (above 3.3 V, a level
+  shifter is needed), how its MA12070P gets its clock without MCLK on the header, and whether
+  it plays at 9.0 V (9 V minimum in its readme, 12 V in its manual). See
+  [audio.md](audio.md#usb-to-i2s-bridge).
 - The bore depth of the volume knob.
 
 After measuring: correct the constants in plan.py, rerun the script, check the clearances.

@@ -2,9 +2,10 @@
 
 ## Principle
 
-A single board receives I2S from the Luckfox and drives the speaker: DAC, class-D amp and,
-depending on the board, DSP in the same chip. About seven wires are enough: I2S, I2C, 3.3 V and
-ground.
+A single board receives I2S and drives the speaker: DAC, class-D amp and, depending on the
+board, DSP in the same chip. The I2S does not come from the Luckfox, whose I2S0 pins carry the
+screen, but from a [USB to I2S bridge](#usb-to-i2s-bridge) (D-30). Six wires are enough: I2S,
+I2C and ground.
 
 Voltage sets the power. At 5 V, no amp without a boost converter exceeds about 3 W into 4 Ω
 (P = V²/2R). Hence the amp is powered from the 3S battery, 9 to 12.6 V

@@ -58,10 +58,37 @@ Dimensions read off the Luckfox STEP model (`luckfox-pico-ultra_w.stp`, see
 - Memory: 256 MB of DDR3 in the chip, 8 GB of eMMC.
 - Network: 100 Mb Ethernet, Wi-Fi 6 on 2.4 GHz only, Bluetooth 5.2.
 - Kernel: Rockchip BSP 5.10 from the Luckfox SDK.
-- Audio: the I2S0 bus comes out on pins 64 to 71, where a user has already connected a
-  MAX98357. **To be checked**: that these pins stay free once the RGB screen is wired. Otherwise,
-  fall back to a USB DAC.
 - 2.4 GHz Wi-Fi only: enough for FLAC, to be validated in a crowded radio environment.
+
+### Audio output
+
+The I2S0 bus is not available once the RGB screen is wired: its eight pins are data lines of
+the screen. The RV1106 has a single pin mux for I2S0, function 2 on GPIO2_A0-A7 (Linux GPIO
+64 to 71); the screen group `lcd_pins` takes the same pins in function 3 as LCD_D8-D15
+(SDK `rv1106-pinctrl.dtsi`). The board device tree enables the screen with the full 18-bit
+`lcd_pins` group, and the wiki labels these pins LCD_D8-D15 and states that the image is
+configured by default for the RGB screen.
+
+| GPIO | Linux # | I2S0 (function 2) | Screen (function 3) | Header position (wiki image) |
+|---|---|---|---|---|
+| GPIO2_A0 | 64 | SCLK | LCD_D8 | lower 15 |
+| GPIO2_A1 | 65 | LRCK | LCD_D9 | lower 13 |
+| GPIO2_A2 | 66 | MCLK | LCD_D10 | lower 21 |
+| GPIO2_A3 | 67 | SDO3/SDI1 | LCD_D11 | lower 23 |
+| GPIO2_A4 | 68 | SDO0 | LCD_D12 | lower 19 |
+| GPIO2_A5 | 69 | SDI0 | LCD_D13 | lower 17 |
+| GPIO2_A6 | 70 | SDO2/SDI2 | LCD_D14 | upper 18 |
+| GPIO2_A7 | 71 | SDO1/SDI3 | LCD_D15 | upper 16 |
+
+- The header positions are counted from the "1 2" and "25 26" marks of the wiki pinout image,
+  which does not number each pin: **to be checked** on the board.
+- The only I2S controller, `i2s0_8ch` at 0xffae0000 (`rv1106.dtsi`), serves the internal
+  audio codec in the board device tree (card `rv1106-acodec`, mclk-fs 256, amp enable on
+  GPIO0_A0). Whether that path can run while the external pins carry the screen is not
+  published; it is not used.
+- Hence the audio leaves the board over USB: the USB-A port feeds an RP2040 seen as a standard
+  USB sound card, which drives the amp in I2S (D-30). Wiring and open points:
+  [audio.md](audio.md#usb-to-i2s-bridge).
 
 ## Luckfox Lyra Ultra W (RK3506B)
 
@@ -100,6 +127,12 @@ The ribbon runs back behind the screen to the Luckfox: plan on a 150 mm 40-pin r
 
 - Luckfox Pico Ultra wiki: https://wiki.luckfox.com/Luckfox-Pico-Ultra/ (RGB-Screen and Audio
   pages); device tree: https://wiki.luckfox.com/Luckfox-Pico-RV1106/SDK/Device-Tree/
+- Pico Ultra pinout and GPIO numbering: https://wiki.luckfox.com/Luckfox-Pico-Ultra/GPIO
+  (read 2026-12-19)
+- I2S0 and screen pin mux, read 2026-12-19 on branch `main` at 824b817f889c of
+  https://github.com/LuckfoxTECH/luckfox-pico, in `sysdrv/source/kernel/arch/arm/boot/dts/`:
+  `rv1106-pinctrl.dtsi` (nodes `i2s0_pins` and `lcd_pins`), `rv1106.dtsi` (`i2s0_8ch`) and
+  `rv1106-luckfox-pico-ultra-ipc.dtsi` (`&rgb`, acodec card)
 - Lyra wiki, I2S: https://wiki.luckfox.com/Luckfox-Lyra/Buildroot/Lyra-pinout/I2S/
 - Screen: https://www.luckfox.com/Displays/LCD-Panel/LF40-720720-ARK and
   https://www.waveshare.com/lf40-720720-ark.htm

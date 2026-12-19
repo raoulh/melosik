@@ -17,6 +17,7 @@ melosik-linux.workspace = true
 melosik-lms.workspace = true
 melosik-net.workspace = true
 melosik-player.workspace = true
+melosik-ui.workspace = true
 serde.workspace = true
 toml.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "signal", "macros"] }

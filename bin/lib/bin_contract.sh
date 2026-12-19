@@ -158,4 +158,152 @@ fxgit commit -q -a -m change
 expect 2 'mutants tested.*[1-9][0-9]* missed' "verify: cargo-mutants on the diff" \
     sq_mutants_diff "$FX"
 lib "$GOOD"
+
+# Load verdicts of the bench: a fake test binary fails with the marker for its first N runs.
+# `shim <test>` counts its runs in $STATE and fails the first $FAILS of them with $MSG.
+LD=$SCRATCH/tmp/bin-contract-load-$(basename "$WT")
+rm -rf "$LD" && mkdir -p "$LD"
+cat >"$LD/shim" <<'EOF'
+#!/usr/bin/env bash
+n=$(( $(cat "$STATE" 2>/dev/null || echo 0) + 1 ))
+echo "$n" >"$STATE"
+echo "running 1 test"
+if [ "$n" -le "$FAILS" ]; then
+    echo "test $1 ... FAILED"
+    echo "thread '$1' (73) panicked at lms_player.rs:1:1:"
+    echo "$MSG"
+    exit 101
+fi
+echo "test $1 ... ok"
+EOF
+chmod +x "$LD/shim"
+cat >"$LD/log" <<'EOF'
+test t_load ... FAILED
+thread 't_load' panicked at lms_player.rs:1:1:
+[bench-load] host too loaded
+EOF
+cat >"$LD/log-mixed" <<'EOF'
+test t_load ... FAILED
+test t_real ... FAILED
+thread 't_load' panicked at lms_player.rs:1:1:
+[bench-load] host too loaded
+thread 't_real' panicked at lms_player.rs:2:2:
+offset 9 ms above 6 ms
+EOF
+# Two test binaries in one cargo run (--no-fail-fast): the first red with the marker, the second
+# red without it.
+cat >"$LD/log-two-binaries" <<'EOF'
+     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
+test t_load ... FAILED
+thread 't_load' (73) panicked at lms_player.rs:1:1:
+[bench-load] host too loaded
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test t_net ... FAILED
+thread 't_net' (74) panicked at lms_bench.rs:2:2:
+volume event never arrived
+EOF
+cat >"$LD/log-two-loads" <<'EOF'
+test t_a ... FAILED
+test t_b ... FAILED
+thread 't_a' (73) panicked at lms_player.rs:1:1:
+[bench-load] host too loaded
+thread 't_b' (73) panicked at lms_player.rs:2:2:
+[bench-load] host too loaded
+EOF
+# Two binaries expected: one that never ran (cargo stopped at the first red one), one that died
+# without a result line, and both finished.
+cat >"$LD/log-one-binary" <<'EOF'
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test t_load ... FAILED
+thread 't_load' (73) panicked at lms_bench.rs:1:1:
+[bench-load] host too loaded
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+EOF
+cat >"$LD/log-crash" <<'EOF'
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test t_load ... FAILED
+thread 't_load' (73) panicked at lms_bench.rs:1:1:
+[bench-load] host too loaded
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
+error: test failed, to rerun pass `--test lms_player` (signal: 11, SIGSEGV)
+EOF
+cat >"$LD/log-two-done" <<'EOF'
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test t_load ... FAILED
+thread 't_load' (73) panicked at lms_bench.rs:1:1:
+[bench-load] host too loaded
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+EOF
+# load_case <fails> <message> <log> <rc> <pattern> <runs> <label> [window]
+load_case() {
+    local fails=$1 msg=$2 log=$3 rc=$4 pattern=$5 runs=$6 label=$7 window=${8:-1500}
+    rm -f "$LD/state"
+    # shellcheck disable=SC2016
+    expect "$rc" "$pattern" "load retry: $label" env SQ_LOAD_WINDOW="$window" bash -c '
+        . "$1/tests.sh"
+        SQ_LOAD_BINARIES=${BINARIES:-0}
+        sq_load_retry "$5" "$2/out" env STATE="$2/state" FAILS="$3" MSG="$4" "$2/shim"' \
+        _ "$SQ_LIB" "$LD" "$fails" "$msg" "$LD/$log"
+    [ "$(cat "$LD/state" 2>/dev/null || echo 0)" = "$runs" ] ||
+        { echo "FAIL load retry: $label ran $(cat "$LD/state" 2>/dev/null || echo 0) times, expected $runs"; failed=1; }
+}
+load_case 0 '' log 0 'summary: .*t_load too loaded, passed on retry 1 of 2' 1 \
+    "passes on the first retry"
+load_case 1 '[bench-load] still loaded' log 0 'summary: .*t_load too loaded, passed on retry 2 of 2' 2 \
+    "passes on the second retry"
+load_case 9 '[bench-load] still loaded' log 1 'summary: .*still red after 2 retries' 2 \
+    "stays red after two retries"
+load_case 9 'offset 9 ms above 6 ms' log 1 'summary: .*then failed on retry 1' 1 \
+    "a retry that fails for another reason ends at once"
+load_case 0 '' log-mixed 1 '' 0 "another failure beside a load verdict: no retry"
+load_case 0 '' log-two-binaries 1 '' 0 "a failure without the marker in a second binary: no retry"
+load_case 0 '' log-two-loads 0 'summary: .*t_b too loaded, passed on retry 1 of 2' 2 \
+    "two load verdicts in one log are each run again"
+load_case 0 '' log 1 'still too loaded after 0 retries' 0 "spent time window: no retry" 0
+BINARIES=2 load_case 0 '' log-one-binary 1 '' 0 "a binary that never ran: no retry"
+BINARIES=2 load_case 0 '' log-crash 1 '' 0 "a binary that died without a result: no retry"
+BINARIES=2 load_case 0 '' log-two-done 0 'summary: .*t_load too loaded, passed on retry 1 of 2' 1 \
+    "both binaries finished: the load verdict is run again"
+
+# sq_bench itself, with a fake cargo and a fake bench: the number of binaries it expects and the
+# flag that makes cargo run them all. Without --no-fail-fast the fake cargo stops after the first
+# red binary, as the real one does.
+mkdir -p "$LD/fake"
+cat >"$LD/fake/lms_bench.sh" <<'EOF'
+case $2 in paths) echo "net ctl" ;; esac
+exit 0
+EOF
+cat >"$LD/log-retry-ok" <<'EOF'
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0s
+EOF
+bench_case() {
+    local first=$1 rc=$2 pattern=$3 runs=$4 label=$5
+    rm -f "$LD/cargo.runs"
+    # shellcheck disable=SC2016
+    expect "$rc" "$pattern" "bench: $label" env LDIR="$LD" FIRST="$first" bash -c '
+        . "$1/tests.sh"
+        SQ_LIB=$2/fake
+        sq_rust() {
+            shift 2
+            case " $* " in *" --no-run "*) return 0 ;; esac
+            echo run >>"$LDIR/cargo.runs"
+            case " $* " in
+                *" --exact "*) cat "$LDIR/log-retry-ok" ;;
+                *" --no-fail-fast "*) cat "$LDIR/$FIRST"; return 101 ;;
+                *) cat "$LDIR/log-one-binary"; return 101 ;;
+            esac
+        }
+        sq_bench "$2" bench -p melosik --test lms_bench --test lms_player -- --skip long' \
+        _ "$SQ_LIB" "$LD" "$first"
+    [ "$(wc -l <"$LD/cargo.runs" 2>/dev/null || echo 0)" -eq "$runs" ] ||
+        { echo "FAIL bench: $label ran cargo $(wc -l <"$LD/cargo.runs") times, expected $runs"; failed=1; }
+}
+bench_case log-two-done 0 'RETRY t_load: try 1 of 2' 2 "a load verdict is run again, every binary having run"
+bench_case log-one-binary 1 '' 1 "a binary that never ran: no retry"
 [ $failed -eq 0 ] || exit 1

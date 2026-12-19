@@ -45,6 +45,8 @@ if [ -f "$WT/src/app/Cargo.toml" ]; then
     "$SQ_BIN/test" "$WT" lms_bench lms_long >"$OUT/bench.txt" 2>&1
     lrc=$?
     [ $lrc -eq 0 ] && bench="ok" || bench="FAILED (rc=$lrc), log: $OUT/bench.txt"
+    retries=$(summary_of "$OUT/bench.txt")
+    [ -z "$retries" ] || bench="$bench; $retries"
     # The fetch is the only network step: its failure says nothing about this SHA.
     if ! sq_rust "$WT" cargo deny fetch db >"$OUT/advisories.log" 2>&1; then
         arc=3

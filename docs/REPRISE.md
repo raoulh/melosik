@@ -65,16 +65,19 @@ State as of 2026-12-19.
   (SQ-49): [software/lms.md](software/lms.md#group-sync).
   The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
   and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
-  failed on its 2-core runner wait on a deadline or measure again (SQ-45):
-  [software/tests.md](software/tests.md).
+  failed on its 2-core runner wait on a deadline or measure again (SQ-45); a bench test that
+  finds the host too loaded is run again alone, twice at most, and a sync defect stays red on
+  the first try (SQ-50): [software/tests.md](software/tests.md).
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
   [software/ui.md](software/ui.md#board-results).
   The Clock and Now Playing screens are merged in `melosik-ui` (SQ-7): theme, scale, layouts
-  per screen size, captures in English and French rendered by `bin/test`; the binary runs
-  them in SQ-47, the LMS controller and the covers follow in SQ-48:
-  [software/ui.md](software/ui.md).
+  per screen size, captures in English and French rendered by `bin/test`. The binary runs
+  them (SQ-47): pages slid by touch, the volume banner from LMS and the knob on every page,
+  inputs reopened, and the player and the alarm kept running headless when the display fails.
+  The art thread (SQ-51), the next-alarm card (SQ-52), then the LMS controller and the covers
+  (SQ-48) follow: [software/ui.md](software/ui.md).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -130,6 +133,8 @@ State as of 2026-12-19.
 - SQ-46: accurate play points merged; on-board protocol in `scratch/SQ-46/notes.md` (R0 to
   R11). R0, R3, R5 and R6 run with the board kit; the others once the board image (SQ-4)
   and the amp (SQ-5) exist.
+- SQ-47: the UI in the binary merged; on-board protocol in `scratch/SQ-47/notes.md` (steps
+  1 to 10) once the board image (SQ-4) is flashed.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -144,7 +149,7 @@ State as of 2026-12-19.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-17 and SQ-9; SQ-47, SQ-50 and SQ-42 are in progress.
+- Code: SQ-51 and SQ-52; SQ-17, SQ-9 and SQ-42 are in progress.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

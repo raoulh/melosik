@@ -108,24 +108,108 @@ SQ_BENCH_TESTS=(-p melosik-net -p melosik --test lms_bench --test lms_player)
 # The group offset held over minutes, left to t_lms_long.
 SQ_BENCH_LONG=melosik_holds_its_group_offset_over_minutes
 
+# Panic messages of the bench tests that start with this concluded "the host was too loaded to
+# measure" (lms_player.rs, LOAD_VERDICT). Only those are run again; the thresholds are not touched.
+SQ_LOAD_MARK='[bench-load]'
+SQ_LOAD_RETRIES=${SQ_LOAD_RETRIES:-2}
+# A try of the long run takes up to ten minutes: no retry starts past this many seconds.
+SQ_LOAD_WINDOW=${SQ_LOAD_WINDOW:-1500}
+
+# Test binaries a log must show, each from its "Running" line to its "test result:" line; 0 skips
+# the check. A binary that never ran or died without a result hides tests behind a green rerun.
+SQ_LOAD_BINARIES=0
+
+# sq_load_verdicts <log>: the tests that failed in a cargo test log, one per line, if every one
+# of them failed with a load verdict. Returns 1 (and prints nothing) otherwise, when no test
+# is named as failed (a build error, a crash), or when a binary did not finish.
+sq_load_verdicts() {
+    local log=$1 names n
+    awk -v want="$SQ_LOAD_BINARIES" '
+        /^ *Running / { if (open) bad = 1; open = 1; run++ }
+        /^test result:/ { if (open) { open = 0; done++ } }
+        END { exit !(want == 0 || (!bad && !open && run == want && done == want)) }' "$log" || return 1
+    names=$(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log")
+    [ -n "$names" ] || return 1
+    while IFS= read -r n; do
+        awk -v n="$n" -v mark="$SQ_LOAD_MARK" '
+            want { if (index($0, mark) == 1) ok = 1; want = 0 }
+            index($0, "thread \047" n "\047") == 1 && /panicked at/ { want = 1 }
+            END { exit !ok }' "$log" || return 1
+    done <<<"$names"
+    printf '%s\n' "$names"
+}
+
+# sq_load_retry <log of the failed run> <scratch file> <runner...>: runs again, alone, each test
+# that ended on a load verdict, as `runner <test name>`, at most SQ_LOAD_RETRIES times each
+# within SQ_LOAD_WINDOW seconds. The scratch file belongs to the caller, who removes it.
+# Returns 0 when they all pass; 1 when one stays red, when another test failed for another
+# reason, or when the bounds are spent.
+sq_load_retry() {
+    local log=$1 out=$2 names name n rc start=$SECONDS why
+    shift 2
+    names=$(sq_load_verdicts "$log") || return 1
+    : >"$out"
+    while IFS= read -r name; do
+        n=0
+        while :; do
+            if [ "$n" -ge "$SQ_LOAD_RETRIES" ] || [ $((SECONDS - start)) -ge "$SQ_LOAD_WINDOW" ]; then
+                echo "FAILED: $name still too loaded after $n retries"
+                echo "summary: lms bench: $name too loaded, still red after $n retries"
+                return 1
+            fi
+            n=$((n + 1))
+            why=$(grep -h -A1 "^thread '$name'.*panicked at" "$log" "$out" | grep -F "$SQ_LOAD_MARK" | tail -1)
+            echo "RETRY $name: try $n of $SQ_LOAD_RETRIES after: ${why:0:200}"
+            "$@" "$name" 2>&1 | tee "$out"
+            rc=${PIPESTATUS[0]}
+            [ "$rc" -eq 0 ] && break
+            sq_load_verdicts "$out" >/dev/null || {
+                echo "FAILED: $name failed again, not on load"
+                echo "summary: lms bench: $name too loaded, then failed on retry $n"
+                return 1
+            }
+        done
+        echo "summary: lms bench: $name too loaded, passed on retry $n of $SQ_LOAD_RETRIES"
+    done <<<"$names"
+}
+
 # sq_bench <worktree> <what> <cargo test args...> -- <test binary args...>
 sq_bench() {
-    local wt=$1 what=$2 bench=$SQ_LIB/lms_bench.sh net ctl rc args=() run=()
+    local wt=$1 what=$2 bench=$SQ_LIB/lms_bench.sh net ctl rc args=() run=() extra=() log out
     shift 2
     while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
     [ $# -gt 0 ] && shift
     run=("$@")
+    # Each `--test` target is one binary the run must have finished. Adding `--lib`, or a test
+    # name present in two `-p` packages, would break the count and turn every load verdict red.
+    local bins=0 a
+    for a in "${args[@]}"; do [ "$a" = --test ] && bins=$((bins + 1)); done
+    # The long run's awk reads the per-minute lines only with --nocapture, retries included.
+    [[ " ${run[*]} " == *" --nocapture "* ]] && extra=(--nocapture)
     sq_rust "$wt" cargo test "${args[@]}" --locked --no-run || return 1
+    log=$(mktemp "${TMPDIR:-/tmp}/sq-bench.XXXXXX") || return 1
+    out=$(mktemp "${TMPDIR:-/tmp}/sq-load-retry.XXXXXX") || { rm -f "$log"; return 1; }
     (
         # Interrupted or not, the bench goes down: LMS must not outlive the run.
-        trap 'bash "$bench" "$wt" down >/dev/null 2>&1' EXIT
+        trap 'bash "$bench" "$wt" down >/dev/null 2>&1; rm -f "$log" "$out"' EXIT
         trap 'exit 130' INT TERM
+        SQ_LOAD_BINARIES=$bins
         read -r net ctl <<<"$(bash "$bench" "$wt" paths)"
         bash "$bench" "$wt" up || exit 1
-        SQ_BENCH_NET=$net SQ_BENCH_CTL=$ctl \
-            sq_rust "$wt" cargo test "${args[@]}" --frozen -- --ignored --test-threads=1 "${run[@]}"
-        rc=$?
-        trap - EXIT
+        # Without --no-fail-fast cargo skips the test binaries after the first red one, and a
+        # green retry of a load verdict would then hide tests that never ran.
+        sq_bench_run() {
+            SQ_BENCH_NET=$net SQ_BENCH_CTL=$ctl sq_rust "$wt" cargo test "${args[@]}" --frozen \
+                --no-fail-fast -- --ignored --test-threads=1 "$@"
+        }
+        sq_bench_one() { sq_bench_run --exact "$1" "${extra[@]}"; }
+        sq_bench_run "${run[@]}" 2>&1 | tee "$log"
+        rc=${PIPESTATUS[0]}
+        if [ $rc -ne 0 ] && sq_load_verdicts "$log" >/dev/null; then
+            sq_load_retry "$log" "$out" sq_bench_one
+            rc=$?
+        fi
+        trap 'rm -f "$log" "$out"' EXIT
         bash "$bench" "$wt" down || rc=1
         [ $rc -eq 0 ] || { echo "FAILED: $what (rc=$rc)"; exit 1; }
     )

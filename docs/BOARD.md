@@ -14,8 +14,7 @@ task file goes to `archive/tasks/`.
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
-| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | sq-40-sync-offset-bench | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | 🔨 | implementer running |
-| [SQ-45](tasks/SQ-45.md) | Tests bound by wall time on the CI runner | sq-45-ci-timing | — | implementer-light | reviewer | 📋 | launch once SQ-40's bench runs are done (the load tests would skew its offsets) |
+| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | sq-40-sync-offset-bench | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | 👀 | PR #7: reviews 1 and CI running; resume lead after a group pause goes to SQ-46 at closing |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
@@ -75,10 +74,10 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 measures the offset.
   and its place; the "≈ 1.1 L net" label touches the magnet bar in the chamber section. The
   published artifact still shows the French screen images: the English ones (SQ-43) appear
   when the page is republished, on the human's request.
-- The bench control offset of SQ-39 fails with "host too loaded" when no pass of three keeps
-  its window within 1 ms (seen at load 5 with other benches running): run `bin/verify` of
-  bench tasks alone on the host; a green `lms_bench` does not print the per-pass lateness
-  (no `--show-output` in `bin/lib/tests.sh`).
+- The bench control offset of SQ-39 fails with "host too loaded" when no pass of eight keeps
+  its window within 1 ms: it passed under 32 busy loops on the host, not under as many busy
+  loops as cores (SQ-45). A green `lms_bench` does not print the per-pass lateness (no
+  `--show-output` in `bin/lib/tests.sh`).
 - cargo-mutants on the diff (`bin/verify`) runs `cargo test -p <crate>` without features, so
   code behind a feature such as `melosik-hal`'s `fake` shows its mutants as missed: pass the
   features the workspace tests use.
@@ -106,11 +105,11 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 measures the offset.
   forwarders of `melosik-hal`, tested from `melosik-player`, count as caught (9 on SQ-20).
   SQ-28 adds 3 such misses on the `MemoryOutput` partial-frame check, SQ-31 two on
   `MemoryOutput::delay_frames`.
-- `melosik-player` tests with wall-clock bounds (`the_reopen_wait_doubles_after_each_failure`,
-  `a_stalled_header_never_holds_the_queued_audio`) can fail under load: move them to step or
-  event counts if they flake. The first one failed once on 2026-12-19 while other tasks ran
-  (waits of 42, 199 and 399 ms for a 50 ms floor): move it to `FakeClock`
-  (`melosik-player/src/tests/third.rs`).
+- Tests with wall-clock bounds left as they are after SQ-45, which made the stall,
+  reopen-wait and hung-sensor tests poll or measure again: the drain waits of
+  `file_output.rs` and `gapless.rs`, the negative windows of `e2e.rs` and `slimproto.rs`, and
+  `a_stalled_header_never_holds_the_queued_audio`; `lms_bench.rs` and the other network tests
+  were not reviewed. Move one to `FakeClock` or event counts if it flakes.
 - `MemoryOutput::delay_frames` always returns 0: a settable delay in the fake would test the
   device-delay path without the `Probe` stand-in.
 - The hardware volume is applied twice when the output opens (harmless).

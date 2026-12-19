@@ -58,7 +58,9 @@ State as of 2026-12-19.
   stamping error budget (about 3 ms), and the 6 ms threshold on the corrected offset is kept,
   under LMS's 10 ms correction floor: [software/tests.md](software/tests.md#stamped-captures).
   The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
-  and on `main`: about 27 minutes cold, 13 warm (images and caches restored).
+  and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
+  failed on its 2-core runner wait on a deadline or measure again (SQ-45):
+  [software/tests.md](software/tests.md).
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
@@ -117,7 +119,7 @@ State as of 2026-12-19.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7, SQ-4 and SQ-45 (SQ-40 and SQ-42 in progress).
+- Code: SQ-7 and SQ-4 (SQ-40 and SQ-42 in progress).
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

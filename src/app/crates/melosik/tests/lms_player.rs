@@ -29,6 +29,8 @@ const EVENT_TIMEOUT: Duration = Duration::from_secs(30);
 // A whole 30 s bench track, in case the server ignores the seek.
 const TRACK_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(250);
+// After an LMS restart the first write waits for LMS to answer STMl with its start command.
+const GROW_TIMEOUT: Duration = EVENT_TIMEOUT;
 const NAME: &str = "Melosik bench";
 
 struct Player {
@@ -182,10 +184,28 @@ fn title(np: &NowPlaying) -> &str {
     np.track.as_ref().map_or("", |t| t.title.as_str())
 }
 
+/// The file grows within `GROW_TIMEOUT`: the first write after a start or a reconnect can come
+/// well after LMS reports playback on a slow host.
 async fn grows(player: &Player) -> bool {
     let before = player.written();
+    let deadline = Instant::now() + GROW_TIMEOUT;
+    loop {
+        tokio::time::sleep(POLL).await;
+        if player.written() > before {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+    }
+}
+
+/// Nothing is written during a full second: a negative needs a window. A slow host cannot
+/// make a regression pass, only fail it spuriously.
+async fn flat(player: &Player) -> bool {
+    let before = player.written();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    player.written() > before
+    player.written() == before
 }
 
 #[tokio::test]
@@ -216,7 +236,7 @@ async fn pause_resume_stop_and_volume_reach_the_player() {
     until(&c, "pause", EVENT_TIMEOUT, |np| np.mode == PlayMode::Pause).await;
     // The first second drains what the output had already taken.
     tokio::time::sleep(Duration::from_secs(1)).await;
-    assert!(!grows(&player).await, "the file grows while paused");
+    assert!(flat(&player).await, "the file grows while paused");
 
     request(&c, &["pause", "0"]).await;
     until(&c, "resume", EVENT_TIMEOUT, playing).await;
@@ -228,7 +248,7 @@ async fn pause_resume_stop_and_volume_reach_the_player() {
     request(&c, &["stop"]).await;
     until(&c, "stop", EVENT_TIMEOUT, |np| np.mode == PlayMode::Stop).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
-    assert!(!grows(&player).await, "the file grows after stop");
+    assert!(flat(&player).await, "the file grows after stop");
 }
 
 #[tokio::test]
@@ -1451,7 +1471,7 @@ const MATCH_NS: i64 = 30_000;
 const STAMP_BUDGET_NS: i64 = TICK_NS + GETTIME_NS + LATE_MAX_NS + MATCH_NS;
 const PIPE_PAGE_BYTES: i64 = 4096;
 /// A loaded host makes a pass invalid, not wrong: more passes, never a looser lateness bound.
-const CONTROL_PASSES: u8 = 3;
+const CONTROL_PASSES: u8 = 8;
 
 /// What the pacer's one-page pipe holds of the player's capture format.
 fn page_ns(options: &PlayerOptions) -> i64 {

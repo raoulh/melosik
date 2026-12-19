@@ -641,7 +641,11 @@ mod running {
             Blocking::new((), Duration::from_millis(30), |()| Ok(())),
             move |()| *q.lock().unwrap() += 1,
         ));
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Under the 2 s the hung read gives up by itself, so a stacked read still shows.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
+        while *quick.lock().unwrap() < 10 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         let quick_reads = *quick.lock().unwrap();
         assert!(
             quick_reads >= 10,
@@ -653,7 +657,10 @@ mod running {
             "a read was stacked on the hung one"
         );
         release.send(()).unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while stuck_values.lock().unwrap().is_empty() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         hung.abort();
         other.abort();
         let values = stuck_values.lock().unwrap();

@@ -22,6 +22,9 @@ cp "$here/$dts.dts" kernel-src/arch/arm/boot/dts/
 cp "$here/melosik.config" kernel-src/arch/arm/configs/
 kmake() { make -C kernel-src O="$MELOSIK_OUT/kernel" ARCH=arm CROSS_COMPILE="$cross" "$@"; }
 kmake luckfox_rv1106_linux_defconfig rv1106-bt.config melosik.config
+grep '^CONFIG_' "$here/melosik.config" | while read -r opt; do
+    grep -qxF "$opt" kernel/.config || { echo "kernel .config lacks $opt" >&2; exit 1; }
+done
 kmake -j"$jobs" "$dts.img" BOOT_ITS="$MELOSIK_OUT/kernel-src/boot.its"
 kmake -j"$jobs" modules
 rm -rf kmod
@@ -31,7 +34,13 @@ kver=$(cat kernel/include/config/kernel.release)
 rsync -a --delete "$sdk/source/uboot/" uboot-src/
 (
     cd uboot-src/u-boot
-    make luckfox_rv1106_uboot_defconfig rk-emmc.config rv1106-luckfox-rgb-reset.config
+    for p in "$here"/uboot/*.patch; do patch -p1 --forward --quiet <"$p"; done
+    cp "$here/uboot/melosik.config" configs/melosik.config
+    make luckfox_rv1106_uboot_defconfig rk-emmc.config rv1106-luckfox-rgb-reset.config melosik.config
+    # A fragment line that Kconfig drops (unmet dependency) would change the env layout silently.
+    grep '^CONFIG_' "$here/uboot/melosik.config" | while read -r opt; do
+        grep -qxF "$opt" .config || { echo "U-Boot .config lacks $opt" >&2; exit 1; }
+    done
     ./make.sh --spl-new CROSS_COMPILE="$cross"
 )
 

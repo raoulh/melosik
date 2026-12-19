@@ -63,7 +63,12 @@ def make_tree(root):
     os.makedirs(os.path.join(kout, "kmod/lib/modules/5.10.160/extra"))
     os.makedirs(fw)
     open(os.path.join(fw, "fmacfw_8800dc.bin"), "w").close()
-    env = dict(os.environ, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw)
+    keyring = os.path.join(root, "keyring.pem")
+    write(keyring, "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n")
+    os.makedirs(os.path.join(tree, "etc/ssl/certs"))
+    write(os.path.join(tree, "etc/ssl/certs/ca-certificates.crt"), "")
+    env = dict(os.environ, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw, MELOSIK_KEYRING=keyring,
+               MELOSIK_VERSION="test")
     subprocess.run(["sh", os.path.join(BOARD, "post-build.sh"), tree], env=env, check=True)
     return tree
 
@@ -205,6 +210,66 @@ def main():
                    "32M(boot),32M(boot_b)", "32M(boot_b),32M(boot)")))
         broken("env-data-bounded", "must take the rest of the disk", lambda t: None,
                env_override=env_with(blkdevparts=env["blkdevparts"].replace("-(data)", "1G(data)")))
+        size = image.ENV_SIZE
+        broken("env-crc-first", "env image CRC mismatch in copy 1", lambda t: None,
+               env_override=b"\1" + env_with()[1:])
+        broken("env-copies-differ", "env image copies differ", lambda t: None,
+               env_override=env_with()[:size] + env_with(BOOT_ORDER="B A")[size:])
+        cmd = env["bootcmd"]
+
+        def bootcmd(old, new, tail=""):
+            assert old in cmd, old
+            return env_with(bootcmd=cmd.replace(old, new) + tail)
+        broken("bootcmd-root-b", "slot B boots boot_b root=/dev/mmcblk0p6", lambda t: None,
+               env_override=bootcmd("root=/dev/mmcblk0p7", "root=/dev/mmcblk0p6"))
+        broken("bootcmd-kernel-b", "slot B boots boot root=/dev/mmcblk0p7", lambda t: None,
+               env_override=bootcmd("setenv boot_part boot_b", "setenv boot_part boot"))
+        broken("bootcmd-rw", "slot A bootargs must have ro", lambda t: None,
+               env_override=bootcmd("squashfs ro rootwait rauc.slot=A", "squashfs rw rootwait rauc.slot=A"))
+        broken("bootcmd-one-slot", "expected ['A', 'B']", lambda t: None,
+               env_override=bootcmd("rauc.slot=B", "rauc.slot=A"))
+        broken("bootcmd-no-slot", "without rauc.slot", lambda t: None,
+               env_override=bootcmd(" rauc.slot=B", ""))
+        broken("bootcmd-save-late", "must saveenv before boot_fit", lambda t: None,
+               env_override=bootcmd("saveenv; if", "if", "; saveenv"))
+        broken("bootcmd-attempts", "differs from the bootcmd reset value", lambda t: None,
+               env_override=bootcmd("setenv BOOT_A_LEFT 3; setenv BOOT_B_LEFT 3; saveenv",
+                                    "setenv BOOT_A_LEFT 5; setenv BOOT_B_LEFT 5; saveenv"))
+        broken("bootcmd-no-order", "bootcmd does not use BOOT_ORDER", lambda t: None,
+               env_override=env_with(bootcmd=cmd.replace("BOOT_ORDER", "ORDER")))
+        conf = "etc/rauc/system.conf"
+        broken("rauc-missing", "rauc: /etc/rauc/system.conf missing",
+               lambda t: os.remove(os.path.join(t, conf)))
+        broken("rauc-garbled", "rauc: system.conf:", sub(conf, "[keyring]", "keyring]"))
+        broken("rauc-device", "rauc: rootfs.1 device /dev/mmcblk0p8",
+               sub(conf, "device=/dev/mmcblk0p7", "device=/dev/mmcblk0p8"))
+        broken("rauc-bootname", "rauc: rootfs.1 bootname must be B", sub(conf, "bootname=B", "bootname=A"))
+        broken("rauc-parent", "rauc: boot.1 parent must be rootfs.1",
+               sub(conf, "parent=rootfs.1", "parent=rootfs.0"))
+        broken("rauc-attempts", "rauc: boot-attempts 5 differs",
+               sub(conf, "boot-attempts=3", "boot-attempts=5"))
+        broken("rauc-compatible", "rauc: compatible must be", sub(conf, "=melosik-pico-ultra-w", "=other"))
+        broken("rauc-bootloader", "rauc: bootloader must be uboot", sub(conf, "=uboot", "=barebox"))
+        broken("rauc-data-dir", "data-directory must be under /data",
+               sub(conf, "=/data/rauc", "=/var/lib/rauc"))
+        broken("rauc-no-keyring", "rauc: keyring /etc/rauc/keyring.pem missing",
+               lambda t: os.remove(os.path.join(t, "etc/rauc/keyring.pem")))
+        broken("rauc-no-verify", "rauc: [streaming] tls-no-verify weakens verification",
+               sub(conf, "sandbox-user=nobody", "sandbox-user=nobody\ntls-no-verify=true"))
+        broken("rauc-partial-chain", "allow-partial-chain weakens",
+               sub(conf, "[keyring]", "[keyring]\nallow-partial-chain=true"))
+        broken("rauc-root-sandbox", "sandbox-user must not be root",
+               sub(conf, "sandbox-user=nobody", "sandbox-user=root"))
+        broken("rauc-no-ca", "rauc: streaming tls-ca /etc/ssl/certs/ca-certificates.crt missing",
+               lambda t: os.remove(os.path.join(t, "etc/ssl/certs/ca-certificates.crt")))
+        broken("rauc-extra-slot", "rauc: slots", lambda t: write(
+            os.path.join(t, conf), "\n[slot.data.0]\ndevice=/dev/mmcblk0p8\n", "a"))
+        broken("fw-env-size", "fw_env: expected one entry", sub("etc/fw_env.config", "0x4000", "0x8000"))
+        broken("fw-env-missing", "fw_env: /etc/fw_env.config missing",
+               lambda t: os.remove(os.path.join(t, "etc/fw_env.config")))
+        broken("private-key", "keys: /etc/rauc/dev.key holds a private key", lambda t: write(
+            os.path.join(t, "etc/rauc/dev.key"), "-----BEGIN PRIVATE KEY-----\n"))
+
         def script(*lines):
             def f(tree):
                 path = os.path.join(tree, "etc/init.d/S10extra")

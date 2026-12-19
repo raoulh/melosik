@@ -8,8 +8,9 @@ use std::time::Instant;
 #[derive(Debug, Default)]
 pub struct EngineStatus {
     /// Last elapsed update, in one word so that a STAT never pairs the position of one update
-    /// with the time of another: the position in ms in the high half; in the low half, when it
-    /// was taken, as a `stamp`, or zero when the clock must not move the position on.
+    /// with the time of another: the position in ms in the high half; in the low half, the time
+    /// the clock starts moving it on from, which may be ahead of now, as a `stamp`, or zero
+    /// when the clock must not move the position on.
     elapsed: AtomicU64,
     /// Position the clock may move elapsed on to: the end of the track audio already in the
     /// output. Read apart from `elapsed`: a value from the next update only moves this bound
@@ -69,8 +70,15 @@ impl EngineStatus {
             .max(ms)
     }
 
-    /// `running`: the time of the update and the position the clock may move it on to, when
-    /// track audio is being heard.
+    /// Sets the origin of the stamps from the time of the first update, before it is marked:
+    /// an origin taken from a held update would lie ahead of the next ones, and stamp them all
+    /// alike.
+    pub(crate) fn start_clock(&self, now: Instant) {
+        self.origin.get_or_init(|| now);
+    }
+
+    /// `running`: the time the clock starts moving `ms` on from, which may be ahead of now,
+    /// and the position it may move it on to, when track audio is being heard.
     pub(crate) fn mark_elapsed(&self, ms: u32, running: Option<(Instant, u32)>) {
         let at = running.map_or(0, |(t, limit)| {
             self.elapsed_limit.store(limit, Relaxed);

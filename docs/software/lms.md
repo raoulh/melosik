@@ -180,24 +180,24 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
 - Each `strm` `u`, `p` or `a` replaces the wait, silence or skip still pending, as in
   squeezelite: a resume ends a timed pause, a skip ends it too, and two timed pauses in a row
   do not add up.
-- `STAT` elapsed (`elapsed_seconds`, `elapsed_milliseconds`): the frames of the track heard,
-  that is written minus the output delay (`delay_frames` of the output adapter), without the
-  silence written for a timed start or pause, and with the skipped frames once the point where
-  they were dropped is heard. It never goes back within a track, so a delay that grows does
-  not move it backwards. While the frame heard is audio of this track, the time since the
-  last chunk is added, as squeezelite does, up to the end of this track's audio already in
-  the output: a stalled engine or a stuck write stops it there instead of running it on and
-  sending it back at the next chunk. It goes on over the audio still heard after a pause,
-  silence, a skip or the alarm sound, so the `STMp` of a pause, built before the engine
-  stops, is never ahead of the `STAT`s after it; it stands still once silence, a skip, the
-  alarm sound or the end of the previous track is heard, or while a growing output delay
-  holds the position at its floor. A chunk that lands below what a `STAT` already sent,
-  because the output drained slower than the clock (a delay read by period, alarm frames
-  written behind the stream), holds it there until the audio catches up. An alarm sound in
-  another format than the stream closes the output: the stream audio still buffered there is
-  lost although elapsed already counted it, and elapsed goes on from there without going
-  back. An output that cannot tell its delay moves it at each chunk only. The position and the time it was taken are stored as one word, so a `STAT`
-  never pairs the position of one chunk with the time of another.
+- `STAT` elapsed (`elapsed_seconds`, `elapsed_milliseconds`): the frames of the track heard, that is
+  written minus the output delay (`delay_frames` of the output adapter), without the silence written
+  for a timed start or pause, and with the skipped frames once the point where they were dropped is
+  heard. It never goes back within a track, so a delay that grows does not move it backwards. While
+  the frame heard is audio of this track, the time since the last chunk is added, as squeezelite
+  does, up to the end of this track's audio already in the output: a stalled engine or a stuck write
+  stops it there instead of running it on and sending it back at the next chunk. It goes on over the
+  audio still heard after a pause, silence, a skip or the alarm sound, so the `STMp` of a pause,
+  built before the engine stops, is never ahead of the `STAT`s after it; it stands still once
+  silence, a skip, the alarm sound or the end of the previous track is heard, or while a growing
+  output delay holds the position at its floor. A chunk that lands below what a `STAT` already sent,
+  because the output drained slower than the clock (a slow crystal, a delay read by period, alarm
+  frames written behind the stream), holds it there until the audio catches up, then runs on from
+  there. An alarm sound in another format than the stream closes the output: the stream audio still
+  buffered there is lost although elapsed already counted it, and elapsed goes on from there without
+  going back. An output that cannot tell its delay moves it at each chunk only. The position and the
+  time it was taken are stored as one word, so a `STAT` never pairs the position of one chunk with
+  the time of another.
 - `serv`: after the 4-byte address, a payload of exactly 10 ASCII letters or digits is the
   sync group id; the player gives it back in the capabilities of the one `HELO` that follows,
   as `,SyncgroupID=<id>`, so that the new server puts it back in its group, then forgets it
@@ -206,6 +206,16 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   capabilities.
 - The timed commands are turned into frames on the audio thread once the output is open, at
   its rate and net of its delay; nothing waits there.
+- Drift: an output whose crystal runs off the system clock reports the frames it has played, net of
+  its delay, so LMS sees the drift and corrects it. A host test
+  (`melosik-player/src/tests/sync_drift.rs`) plays a member 1 % and 0.1 % fast or slow for three
+  minutes, with an output delay that varies: each `STAT` stays within 2 ms of the frame heard (a
+  delay read by period adds up to one period), plus the drift since the last chunk written, since
+  the player only has the system clock between two chunks; past a silence or a skip heard between
+  two chunks, it waits at that point for the next chunk. LMS checks every 0.95 s and corrects a
+  member off by at least max(10 ms, `minSyncAdjust`): its timed pauses and skips move it by the
+  correction asked, once, and a pause with a timed resume keeps it on the frames played. The drift
+  of a real output is not measured yet.
 - Not measured yet: the offset between two members and its drift over minutes need captures
   stamped on one clock. Bench: `bin/test <wt> lms_bench` puts Melosik in the reference
   player's group; LMS starts both with a timed unpause, which Melosik's log shows aimed ahead
@@ -237,10 +247,10 @@ format decodes, and the MP4 files LMS transcodes anyway: [audio.md](audio.md#for
 
 ## Tests
 
-- On the host, without a board: LMS in a container
-  (`lmscommunity/lyrionmusicserver:9.1.2`, pinned by digest, run as the caller's uid) and a
-  small generated library of tagged FLAC files as a fixture. A connected player is needed: until SQ-29, a reference squeezelite with null
-  output; afterwards, the app's player, with squeezelite remaining for sync tests.
+- On the host, without a board: LMS in a container (`lmscommunity/lyrionmusicserver:9.1.2`, pinned
+  by digest, run as the caller's uid) and a small generated library of tagged FLAC files as a
+  fixture. A connected player is needed: until SQ-29, a reference squeezelite with null output;
+  afterwards, the app's player, with squeezelite remaining for sync tests.
 - Contract tests: JSON responses recorded from this server and replayed, so the unit tests do
   not depend on the container.
 - On the board: manual protocol (play, pause, volume, a plugin menu, network loss and return),

@@ -57,8 +57,9 @@ State as of 2026-12-19.
   [software/ui.md](software/ui.md#board-results).
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
-  audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): firmware
-  in SQ-42, board side in SQ-5.
+  audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
+  the bench, an AYWHP RP2040-Zero in the enclosure; firmware in Rust if embassy carries it,
+  else C (SQ-42); board side in SQ-5.
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
@@ -108,16 +109,16 @@ State as of 2026-12-19.
   SQ-43.
 
 ## Next launchable tasks
-- Code: SQ-7 and SQ-4 (SQ-39, SQ-41 and SQ-23 in progress); SQ-42 once the human has chosen
-  the firmware stack and the RP2040 board.
+- Code: SQ-7 and SQ-4 (SQ-39, SQ-41, SQ-23 and SQ-42 in progress).
 - Hardware and design: SQ-11, SQ-12 and SQ-16; SQ-10 waits for SQ-24 (in progress), which
   rewrites `plan.py`.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).
-- Remote repository `origin` on GitHub, but every push needs the human's approval: local
-  branches, ff-only merge by the merger agent, until the CI of SQ-23. The pushes of SQ-23
-  itself (branch and test PR) are approved (2026-12-19).
+- Remote repository `origin` on GitHub. Until the CI of SQ-23 is on `origin/main`, every push
+  needs the human's approval (the pushes of SQ-23 itself are approved); then the session
+  pushes the `sq-*` branches with a draft PR, merges locally ff-only after a green CI and an
+  approving review, and the human pushes `main` (D-31).
 - `docs/concept/index.html`: generated `plan-a` blocks, page published only on request.
 - The repository uses SHA-256 object IDs: git in a container must support them, and tools
   reading git metadata through libgit2 may not.

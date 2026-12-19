@@ -11,6 +11,10 @@ export component MenuIcon inherits Icon {
     commands: "M3 6h18v2.4H3zM3 10.8h18v2.4H3zM3 15.6h18v2.4H3z";
 }
 
+export component QueueIcon inherits Icon {
+    commands: "M3 6h12v2.4H3zM3 10.8h12v2.4H3zM3 15.6h8v2.4H3zM17 11v7.5l6-3.75z";
+}
+
 export component PlayIcon inherits Icon {
     commands: "M7 4v16l13-8z";
 }
@@ -100,13 +104,12 @@ export component Lines inherits Text {
     vertical-alignment: center;
 }
 
-// Cover art with rounded corners and its static shadow; the gradient stands in for a missing
-// cover.
+// Cover art with rounded corners and its static shadow; a note stands in for a missing cover.
 export component Cover inherits Rectangle {
     in property <image> source;
     in property <bool> present;
     border-radius: Theme.cover-radius;
-    background: root.present ? Theme.cover-none : Theme.art-none;
+    background: Theme.cover-none;
     drop-shadow-offset-x: Theme.shadow-x;
     drop-shadow-offset-y: Theme.shadow-y;
     drop-shadow-blur: Theme.shadow-blur;
@@ -117,6 +120,12 @@ export component Cover inherits Rectangle {
         height: parent.height;
         source: root.source;
         image-fit: cover;
+    }
+    // Same proportion as on the playing screen, so the clock card's small cover keeps it too.
+    if !root.present: NoteIcon {
+        width: root.width * Theme.ic-state / Theme.pl-cover;
+        height: self.width;
+        opacity: 0.6;
     }
 }
 
@@ -246,6 +255,7 @@ export component StatePanel inherits VerticalLayout {
 export component SeekBar inherits Rectangle {
     in property <float> progress;
     callback seek(float);
+    min-width: Theme.touch;
     min-height: Theme.touch;
     Rectangle {
         y: (parent.height - self.height) / 2;

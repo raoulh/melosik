@@ -72,11 +72,12 @@ impl Lang {
         }
     }
 
-    /// French puts a space before the percent sign.
+    /// French puts a space before the percent sign: a no-break one, so that `%` never wraps
+    /// alone. The font has no narrow no-break space (U+202F).
     pub fn percent(self, value: u8) -> String {
         match self {
             Lang::En => format!("{value}%"),
-            Lang::Fr => format!("{value} %"),
+            Lang::Fr => format!("{value}\u{a0}%"),
         }
     }
 
@@ -226,7 +227,7 @@ mod tests {
         assert_eq!(Lang::En.retrying_in(12), "Retrying in 12 s");
         assert_eq!(Lang::Fr.retrying_in(12), "Nouvelle tentative dans 12 s");
         assert_eq!(Lang::En.percent(35), "35%");
-        assert_eq!(Lang::Fr.percent(35), "35 %");
+        assert_eq!(Lang::Fr.percent(35), "35\u{a0}%");
     }
 
     #[test]
@@ -261,6 +262,28 @@ mod tests {
             Lang::Fr.alarm_label(AlarmDay::Weekday(4), "FIP"),
             "Vendredi · FIP"
         );
+    }
+
+    /// Glyphs are pre-rendered: a character missing from the glyph set is not drawn.
+    #[test]
+    fn every_string_has_its_glyphs() {
+        let ui = crate::offscreen_window().unwrap();
+        let set = ui.get_glyph_set();
+        for lang in [Lang::En, Lang::Fr] {
+            let mut all: Vec<String> = LABELS.iter().map(|l| lang.label(*l).into()).collect();
+            all.push(lang.percent(35));
+            all.push(lang.unreachable_host("lms", 5));
+            all.push(lang.retrying_in(5));
+            for i in 0..12 {
+                all.push(lang.date(i, 1, i + 1));
+                all.push(lang.alarm_label(AlarmDay::Weekday(i), "x"));
+            }
+            all.push(lang.alarm_label(AlarmDay::Today, "x"));
+            all.push(lang.alarm_label(AlarmDay::Tomorrow, "x"));
+            for c in all.concat().chars() {
+                assert!(c.is_ascii() || set.contains(c), "{c:?} ({:?})", lang);
+            }
+        }
     }
 
     #[test]

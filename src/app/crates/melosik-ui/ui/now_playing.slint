@@ -1,10 +1,10 @@
 import { Theme } from "theme.slint";
 import {
-    Banner, Cover, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, SeekBar,
-    Skeleton, StatePanel, Tap, VolumeOverlay,
+    Banner, Cover, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, QueueIcon,
+    SeekBar, Skeleton, StatePanel, Tap, VolumeOverlay,
 } from "components.slint";
 
-export enum NowState { playing, loading, nothing, unreachable, no-network }
+export enum NowState { playing, loading, nothing, unreachable }
 
 export struct NowData {
     state: NowState,
@@ -43,6 +43,7 @@ export component NowPlayingPage inherits Rectangle {
     in property <image> backdrop;
     in property <bool> has-backdrop;
     callback menu;
+    callback queue;
     callback toggle;
     callback previous;
     callback next;
@@ -66,6 +67,19 @@ export component NowPlayingPage inherits Rectangle {
     MenuButton {
         clicked => {
             root.menu();
+        }
+    }
+    if root.data.state != NowState.unreachable: Tap {
+        x: root.width - Theme.hdr-side - self.width;
+        y: 0;
+        width: Theme.touch;
+        height: Theme.touch;
+        clicked => {
+            root.queue();
+        }
+        QueueIcon {
+            width: Theme.ic;
+            height: Theme.ic;
         }
     }
 
@@ -168,18 +182,7 @@ export component NowPlayingPage inherits Rectangle {
                 height: Theme.ic;
             }
         }
-        if root.data.error-shown: Banner {
-            x: Theme.gap;
-            width: root.width - 2 * Theme.gap;
-            y: Theme.ovl-y;
-            height: Theme.err-h;
-            icon-y: Theme.err-icon-y;
-            text-y: Theme.err-text-y;
-            text-h: Theme.err-text-h;
-            title: root.data.error-title;
-            subtitle: root.data.error-sub;
-        }
-        if root.data.volume-shown && !root.data.error-shown: VolumeOverlay {
+        if root.data.volume-shown: VolumeOverlay {
             volume: root.data.volume;
             label: root.data.volume-text;
         }
@@ -194,24 +197,25 @@ export component NowPlayingPage inherits Rectangle {
             border-radius: Theme.cover-radius;
         }
         Skeleton {
-            x: Theme.pl-text-x + (Theme.pl-text-w - self.width) / 2;
+            x: Theme.pl-text-x;
             y: Theme.sk-title-y;
             width: Theme.sk-title-w;
             height: Theme.sk-title-h;
         }
         Skeleton {
-            x: Theme.pl-text-x + (Theme.pl-text-w - self.width) / 2;
+            x: Theme.pl-text-x;
             y: Theme.sk-artist-y;
             width: Theme.sk-artist-w;
             height: Theme.sk-artist-h;
         }
         Skeleton {
-            x: Theme.pl-text-x + (Theme.pl-text-w - self.width) / 2;
+            x: Theme.pl-text-x;
             y: Theme.sk-album-y;
             width: Theme.sk-album-w;
             height: Theme.sk-album-h;
         }
-        StatePanel {
+        // The banner takes the spinner's place: nothing loads while the network is down.
+        if !root.data.error-shown: StatePanel {
             y: Theme.pl-loading-top;
             width: parent.width;
             spinner: true;
@@ -219,11 +223,11 @@ export component NowPlayingPage inherits Rectangle {
         }
     }
 
-    if root.data.state != NowState.playing && root.data.state != NowState.loading: StatePanel {
+    if root.data.state == NowState.nothing || root.data.state == NowState.unreachable: StatePanel {
         y: Theme.pl-state-top;
         width: parent.width;
         height: Theme.pl-state-h;
-        warn: root.data.state != NowState.nothing;
+        warn: root.data.state == NowState.unreachable;
         note: root.data.state == NowState.nothing;
         title: root.data.state-title;
         subtitle: root.data.state-sub;
@@ -235,5 +239,18 @@ export component NowPlayingPage inherits Rectangle {
                 root.retry();
             }
         }
+    }
+
+    // Over every state: the network loss keeps the screen, a server loss keeps the track.
+    if root.data.error-shown: Banner {
+        x: Theme.gap;
+        width: root.width - 2 * Theme.gap;
+        y: Theme.ovl-y;
+        height: Theme.err-h;
+        icon-y: Theme.err-icon-y;
+        text-y: Theme.err-text-y;
+        text-h: Theme.err-text-h;
+        title: root.data.error-title;
+        subtitle: root.data.error-sub;
     }
 }

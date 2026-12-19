@@ -19,10 +19,12 @@ export component AppWindow inherits Window {
 
     // Glyphs are pre-rendered only for ASCII and the characters of the string literals of
     // the .slint files: runtime text (translations, track titles) outside this set is not
-    // drawn. Covers French and the common Western European letters and punctuation.
-    out property <string> glyph-set: "àâäæçéèêëîïôöœùûüÿÀÂÄÆÇÉÈÊËÎÏÔÖŒÙÛÜŸáíóúñÁÍÓÚÑãõÃÕåøÅØßẞ¡¿«»‹›‘’‚“”„–—·•…°×€£¥©®™";
+    // drawn. Covers French and the common Western European letters and punctuation; U+00A0
+    // is the French space before "%".
+    out property <string> glyph-set: "\u{a0}àâäæçéèêëîïôöœùûüÿÀÂÄÆÇÉÈÊËÎÏÔÖŒÙÛÜŸáíóúñÁÍÓÚÑãõÃÕåøÅØßẞ¡¿«»‹›‘’‚“”„–—·•…°×€£¥©®™";
 
     callback menu;
+    callback queue;
     callback open-alarms;
     callback add-alarm;
     callback open-playing;
@@ -33,8 +35,9 @@ export component AppWindow inherits Window {
     callback retry;
     callback browse;
 
-    background: #000000;
+    background: Theme.bands;
     default-font-family: "Cantarell";
+    default-font-size: Theme.fs-body;
 
     Rectangle {
         x: (root.width - root.side) / 2;
@@ -70,6 +73,7 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 menu => { root.menu(); }
+                queue => { root.queue(); }
                 toggle => { root.toggle(); }
                 previous => { root.previous(); }
                 next => { root.next(); }

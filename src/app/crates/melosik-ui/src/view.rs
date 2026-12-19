@@ -158,43 +158,49 @@ impl Model {
             ..Default::default()
         };
         let retry = self.retry_secs(at);
-        let (state, title, sub, action) = if !self.network_up {
-            (
-                NowState::NoNetwork,
-                lang.label(Label::NoNetwork),
-                lang.label(Label::WifiLost).to_owned(),
-                Label::Retry,
-            )
-        } else if let (Some(secs), None) = (retry, self.track()) {
+        let (state, title, sub, action) = if let (Some(secs), None) = (retry, self.track()) {
             (
                 NowState::Unreachable,
                 lang.label(Label::ServerUnreachable),
                 lang.unreachable_host(&self.server_host, secs),
-                Label::Retry,
+                Some(Label::Retry),
             )
         } else if self.now.is_none() {
             (
                 NowState::Loading,
-                lang.label(Label::Loading),
-                String::new(),
-                Label::Retry,
+                "",
+                lang.label(Label::Loading).to_owned(),
+                None,
             )
         } else if self.track().is_none() {
             (
                 NowState::Nothing,
                 lang.label(Label::NothingPlaying),
                 lang.label(Label::ChooseMusic).to_owned(),
-                Label::Browse,
+                Some(Label::Browse),
             )
         } else {
-            (NowState::Playing, "", String::new(), Label::Browse)
+            (NowState::Playing, "", String::new(), None)
         };
         data.state = state;
-        if state != NowState::Playing {
+        data.state_title = title.into();
+        data.state_sub = sub.into();
+        data.state_action = action.map(|a| lang.label(a)).unwrap_or_default().into();
+        // A network loss keeps whatever the screen shows and explains it in the banner; it
+        // comes before the server error, which it usually causes.
+        if !self.network_up {
+            data.error_shown = true;
+            data.error_title = lang.label(Label::NoNetwork).into();
+            data.error_sub = lang.label(Label::WifiLost).into();
+        } else if let (Some(secs), NowState::Playing) = (retry, state) {
+            data.error_shown = true;
+            data.error_title = lang.label(Label::ServerUnreachable).into();
+            data.error_sub = lang.retrying_in(secs).into();
+        }
+        if state != NowState::Playing || data.error_shown {
             data.volume_shown = false;
-            data.state_title = title.into();
-            data.state_sub = sub.into();
-            data.state_action = lang.label(action).into();
+        }
+        if state != NowState::Playing {
             return data;
         }
         let (Some(now), Some(track)) = (&self.now, self.track()) else {
@@ -217,11 +223,6 @@ impl Model {
         data.album = track.album.as_str().into();
         data.playing = now.mode == PlayMode::Play;
         data.has_cover = self.has_cover;
-        if let Some(secs) = retry {
-            data.error_shown = true;
-            data.error_title = lang.label(Label::ServerUnreachable).into();
-            data.error_sub = lang.retrying_in(secs).into();
-        }
         data
     }
 }
@@ -389,7 +390,10 @@ mod tests {
         let mut m = Model::new(Lang::En, "lms.local");
         let n = m.now_view(S(0));
         assert_eq!(n.state, NowState::Loading);
-        assert_eq!(n.state_title, "Loading…");
+        assert_eq!(n.state_title, "");
+        assert_eq!(n.state_sub, "Loading…");
+        assert_eq!(n.state_action, "");
+        assert!(!n.error_shown);
 
         m.apply(&retrying(5), S(0));
         let n = m.now_view(S(1));
@@ -414,14 +418,40 @@ mod tests {
         assert_eq!(n.state_sub, "Choose music or a radio");
         assert_eq!(n.state_action, "Browse");
 
-        m.apply(&UiUpdate::Network(false), S(3));
-        let n = m.now_view(S(3));
-        assert_eq!(n.state, NowState::NoNetwork);
-        assert_eq!(n.state_title, "No network");
-        assert_eq!(n.state_sub, "Wi-Fi lost · the time stays displayed");
-        assert_eq!(n.state_action, "Retry");
-        m.apply(&UiUpdate::Network(true), S(4));
-        assert_eq!(m.now_view(S(4)).state, NowState::Nothing);
+        assert!(!n.error_shown);
+    }
+
+    #[test]
+    fn network_down_is_a_banner_over_the_kept_screen() {
+        let mut m = Model::new(Lang::Fr, "lms");
+        m.apply(&UiUpdate::Network(false), S(0));
+        let n = m.now_view(S(0));
+        assert_eq!(n.state, NowState::Loading);
+        assert!(n.error_shown);
+        assert_eq!(n.error_title, "Pas de réseau");
+        assert_eq!(n.error_sub, "Wi-Fi perdu · l’heure reste affichée");
+
+        m.apply(&retrying(5), S(0));
+        let n = m.now_view(S(0));
+        assert_eq!(n.state, NowState::Unreachable);
+        assert_eq!(n.state_action, "Réessayer");
+        assert_eq!(n.error_title, "Pas de réseau");
+
+        m.apply(
+            &playing(PlayMode::Play, 30, Some(track("a", Some(S(245))))),
+            S(0),
+        );
+        let n = m.now_view(S(1));
+        assert_eq!(n.state, NowState::Playing);
+        assert_eq!(n.title, "Teardrop");
+        assert_eq!(n.elapsed, "1:21");
+        assert_eq!(n.error_title, "Pas de réseau");
+        assert_eq!(n.state_action, "");
+
+        m.apply(&UiUpdate::Network(true), S(2));
+        let n = m.now_view(S(2));
+        assert_eq!(n.error_title, "Serveur injoignable");
+        assert_eq!(n.error_sub, "Nouvelle tentative dans 3 s");
     }
 
     #[test]
@@ -452,7 +482,7 @@ mod tests {
         let n = m.now_view(S(4));
         assert!(n.volume_shown);
         assert_eq!(n.volume, 35);
-        assert_eq!(n.volume_text, "35 %");
+        assert_eq!(n.volume_text, "35\u{a0}%");
         assert!(!m.now_view(S(5)).volume_shown);
 
         assert!(m.apply(&UiUpdate::Volume(40), S(10)));
@@ -461,7 +491,10 @@ mod tests {
         assert_eq!(n.volume, 40);
 
         m.apply(&UiUpdate::Network(false), S(10));
-        assert!(!m.now_view(S(11)).volume_shown);
+        let n = m.now_view(S(11));
+        assert_eq!(n.state, NowState::Playing);
+        assert!(n.error_shown);
+        assert!(!n.volume_shown);
     }
 
     #[test]

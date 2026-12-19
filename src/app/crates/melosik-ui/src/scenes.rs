@@ -213,8 +213,8 @@ pub fn all() -> Vec<Scene> {
         scene(
             "now-network-down",
             Now,
-            model(Lang::En, &[UiUpdate::Network(false)], false),
-            None,
+            model(Lang::En, &[now(song(), 35), UiUpdate::Network(false)], true),
+            Some(Art::Warm),
         ),
         scene("now-error-banner", Now, error, Some(Art::Warm)),
         scene("now-playing-fr", Now, playing(Lang::Fr), Some(Art::Warm)),

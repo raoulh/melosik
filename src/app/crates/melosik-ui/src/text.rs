@@ -11,7 +11,7 @@ pub enum Lang {
     Fr,
 }
 
-/// A label of the Clock and Now Playing screens (SPEC §9).
+/// A label of the Clock, Now Playing and Menu screens (SPEC §9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Label {
     NextAlarm,
@@ -25,6 +25,7 @@ pub enum Label {
     ChooseMusic,
     Browse,
     Retry,
+    Menu,
 }
 
 impl Lang {
@@ -53,6 +54,8 @@ impl Lang {
             (Lang::Fr, Browse) => "Parcourir",
             (Lang::En, Retry) => "Retry",
             (Lang::Fr, Retry) => "Réessayer",
+            (Lang::En, Menu) => "Menu",
+            (Lang::Fr, Menu) => "Menu",
         }
     }
 
@@ -184,7 +187,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 11] = [
+    const LABELS: [Label; 12] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -196,6 +199,7 @@ mod tests {
         Label::ChooseMusic,
         Label::Browse,
         Label::Retry,
+        Label::Menu,
     ];
 
     #[test]
@@ -204,7 +208,10 @@ mod tests {
             let en = Lang::En.label(label);
             let fr = Lang::Fr.label(label);
             assert!(!en.is_empty() && !fr.is_empty());
-            assert_ne!(en, fr, "{label:?}");
+            // The SPEC keeps the same word for the menu title.
+            if label != Label::Menu {
+                assert_ne!(en, fr, "{label:?}");
+            }
         }
         assert_eq!(Lang::default(), Lang::En);
         assert_eq!(

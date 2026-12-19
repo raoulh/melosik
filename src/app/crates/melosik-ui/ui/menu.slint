@@ -3,6 +3,7 @@ import { BackIcon, Shield, Tap } from "components.slint";
 
 // Opaque, so that it covers the page it was opened from without blending over it.
 export component MenuScreen inherits Rectangle {
+    in property <string> title;
     callback back;
     background: Theme.base;
     // Takes the taps and swipes meant for the page underneath.
@@ -25,7 +26,7 @@ export component MenuScreen inherits Rectangle {
         y: 0;
         width: root.width - 2 * (Theme.hdr-side + Theme.touch);
         height: Theme.touch;
-        text: "Menu";
+        text: root.title;
         color: Theme.fg;
         font-size: Theme.fs-title;
         horizontal-alignment: center;

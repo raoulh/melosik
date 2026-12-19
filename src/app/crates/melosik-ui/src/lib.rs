@@ -31,6 +31,7 @@ pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (L
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
+    ui.set_menu_title(model.label(text::Label::Menu).into());
 }
 
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
@@ -191,6 +192,30 @@ mod tests {
         assert_eq!(taps_through("now-playing"), 2);
         assert_eq!(taps_through("now-network-down"), 0);
         assert_eq!(taps_through("now-playing-volume"), 0);
+    }
+
+    fn capture_of(ui: &AppWindow, name: &str) -> Vec<slint::Rgb8Pixel> {
+        let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
+        show_scene(ui, &scene, 720, 720);
+        render_capture(ui, 720, 720).unwrap().pixels
+    }
+
+    #[test]
+    fn the_volume_banner_shows_on_every_page_and_over_the_menu() {
+        let ui = offscreen_window().unwrap();
+        assert_ne!(
+            capture_of(&ui, "clock-day"),
+            capture_of(&ui, "clock-volume")
+        );
+        assert_ne!(capture_of(&ui, "menu"), capture_of(&ui, "menu-volume"));
+    }
+
+    #[test]
+    fn the_menu_title_follows_the_language() {
+        let ui = offscreen_window().unwrap();
+        capture_of(&ui, "menu-fr");
+        assert_eq!(ui.get_menu_title(), text::Lang::Fr.label(text::Label::Menu));
+        assert!(ui.get_menu_open());
     }
 
     fn tap(ui: &AppWindow, x: f32, y: f32) {

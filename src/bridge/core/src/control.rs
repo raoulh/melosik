@@ -53,6 +53,8 @@ pub enum Outcome {
     Reset,
     /// The amplifier reports an error.
     Fault,
+    /// The I2S feeder did not take the new divider in time: the clock has not moved.
+    NotApplied,
 }
 
 /// Verdict of a check from the error register (when the amp has one) and the read-back.
@@ -149,14 +151,17 @@ impl Supervisor {
     /// through its control lines (mute, then disable) before anything else.
     pub fn report(&mut self, action: Action, outcome: Outcome, now: u64) -> bool {
         if let Action::Retime { rate } = action {
-            // The clock has moved even when the amplifier did not answer.
-            self.rate = rate;
+            // The clock has moved even when the amplifier did not answer. When it has not,
+            // the rate stays as it was so that the next pass runs the handshake again.
+            if outcome != Outcome::NotApplied {
+                self.rate = rate;
+            }
             if let Some((v, _)) = self.out {
                 self.out = Some((v, true));
             }
         }
         match (action, outcome) {
-            (Action::Wait(_), _) => false,
+            (Action::Wait(_), _) | (_, Outcome::NotApplied) => false,
             (Action::Check { .. }, Outcome::Reset) if !self.fresh => {
                 self.powered = false;
                 self.out = None;
@@ -251,9 +256,13 @@ pub fn handshake(powered: bool) -> impl Iterator<Item = Step> {
         )
 }
 
-/// I2S divider waiting for the feeder. One publisher that waits for the divider to be
-/// taken before it publishes again, so load and store are enough without compare-and-swap.
-pub struct PendingDivider(AtomicU32);
+/// I2S divider handed to the feeder. Each side writes only its own value (the wanted
+/// divider, the applied one), so load and store are enough without compare-and-swap, and
+/// a publisher that gave up waiting can publish again without the feeder losing either.
+pub struct PendingDivider {
+    wanted: AtomicU32,
+    applied: AtomicU32,
+}
 
 impl Default for PendingDivider {
     fn default() -> Self {
@@ -263,30 +272,42 @@ impl Default for PendingDivider {
 
 impl PendingDivider {
     pub const fn new() -> PendingDivider {
-        PendingDivider(AtomicU32::new(0))
+        PendingDivider {
+            wanted: AtomicU32::new(0),
+            applied: AtomicU32::new(0),
+        }
     }
 
-    /// `divider` is never zero: zero means nothing pending.
+    /// `divider` is never zero: zero means nothing published yet.
     pub fn publish(&self, divider: u32) {
-        self.0.store(divider, Ordering::Release);
+        self.wanted.store(divider, Ordering::Release);
     }
 
     pub fn is_pending(&self) -> bool {
-        self.0.load(Ordering::Acquire) != 0
+        self.wanted.load(Ordering::Acquire) != self.applied.load(Ordering::Acquire)
     }
 
-    /// Feeder side: the divider, only once the ring is stopped and flushed.
+    pub fn is_applied(&self, divider: u32) -> bool {
+        self.applied.load(Ordering::Acquire) == divider
+    }
+
+    /// Feeder side: the divider to set, only once the ring is stopped and flushed.
+    /// The feeder calls `applied` once the clock runs at it.
     #[inline(always)]
     pub fn take_if(&self, ring_idle: bool) -> Option<u32> {
         if !ring_idle {
             return None;
         }
-        let d = self.0.load(Ordering::Acquire);
-        if d == 0 {
+        let d = self.wanted.load(Ordering::Acquire);
+        if d == 0 || d == self.applied.load(Ordering::Relaxed) {
             return None;
         }
-        self.0.store(0, Ordering::Release);
         Some(d)
+    }
+
+    #[inline(always)]
+    pub fn applied(&self, divider: u32) {
+        self.applied.store(divider, Ordering::Release);
     }
 }
 
@@ -650,8 +671,56 @@ mod tests {
         assert_eq!(p.take_if(false), None);
         assert!(p.is_pending());
         assert_eq!(p.take_if(true), Some(1234));
+        assert!(p.is_pending(), "pending until the feeder has set it");
+        assert!(!p.is_applied(1234));
+        p.applied(1234);
         assert!(!p.is_pending());
+        assert!(p.is_applied(1234));
         assert_eq!(p.take_if(true), None);
+    }
+
+    #[test]
+    fn divider_published_while_the_feeder_sets_the_previous_one_is_kept() {
+        let p = PendingDivider::new();
+        p.publish(1000);
+        let taken = p.take_if(true);
+        // The publisher gave up on 1000 and asks for 2000 before the feeder is done.
+        p.publish(2000);
+        if let Some(d) = taken {
+            p.applied(d);
+        }
+        assert!(p.is_pending());
+        assert!(!p.is_applied(2000));
+        assert_eq!(p.take_if(true), Some(2000));
+        p.applied(2000);
+        assert!(p.is_applied(2000));
+        assert!(!p.is_pending());
+    }
+
+    #[test]
+    fn retime_the_feeder_missed_is_run_again() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let now = settle(&mut s, &mut amp, &w, 0);
+        w.rate = 44_100;
+        let a = Action::Retime { rate: 44_100 };
+        assert_eq!(s.next(&w, now), a);
+        assert!(!s.report(a, Outcome::NotApplied, now));
+        assert!(s.found() && s.powered());
+        assert_eq!(s.next(&w, now), a, "the clock has not moved: retry");
+        assert!(!s.report(a, Outcome::Done, now));
+        assert_eq!(
+            s.next(&w, now),
+            Action::Output {
+                volume: w.volume,
+                mute: false
+            }
+        );
+        // Without an amplifier too.
+        let mut s = Supervisor::new(R);
+        assert!(!s.report(a, Outcome::NotApplied, 0));
+        assert_eq!(s.next(&w, 0), a);
     }
 
     #[test]

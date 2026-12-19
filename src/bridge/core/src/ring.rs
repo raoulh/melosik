@@ -2,7 +2,9 @@
 //! core 1). Only atomic loads and stores are used: the Cortex-M0+ has no compare-and-swap.
 //!
 //! The consumer plays silence until the producer has filled the ring to its target level,
-//! so the output delay starts at a known depth. An underrun drops back to that state.
+//! so the output delay starts at a known depth. An empty ring drops back to that state.
+//! It counts as an underrun only once the host sends again without a flush in between:
+//! the end of a stream and a rate change also empty the ring, and must not flash the LED.
 //!
 //! A flush is a request counter bumped by core 0 and acknowledged by the consumer, so a
 //! request made while the consumer is acknowledging an earlier one is not lost.
@@ -18,6 +20,8 @@ pub struct Ring<const N: usize> {
     head: AtomicUsize,
     tail: AtomicUsize,
     running: AtomicBool,
+    /// Written only by the consumer: the ring ran dry while playing.
+    starved: AtomicBool,
     /// Written only by core 0 (the producer and the amplifier task share its executor).
     flush_req: AtomicU32,
     flush_ack: AtomicU32,
@@ -46,6 +50,7 @@ impl<const N: usize> Ring<N> {
             head: AtomicUsize::new(0),
             tail: AtomicUsize::new(0),
             running: AtomicBool::new(false),
+            starved: AtomicBool::new(false),
             flush_req: AtomicU32::new(0),
             flush_ack: AtomicU32::new(0),
             underruns: AtomicU32::new(0),
@@ -128,6 +133,7 @@ impl<const N: usize> Ring<N> {
         if req != self.flush_ack.load(Ordering::Relaxed) {
             self.tail
                 .store(self.head.load(Ordering::Acquire), Ordering::Release);
+            self.starved.store(false, Ordering::Relaxed);
             self.flush_ack.store(req, Ordering::Release);
             return None;
         }
@@ -137,16 +143,20 @@ impl<const N: usize> Ring<N> {
         let tail = self.tail.load(Ordering::Relaxed);
         if self.head.load(Ordering::Acquire) == tail {
             self.running.store(false, Ordering::Release);
-            self.underruns.store(
-                self.underruns.load(Ordering::Relaxed).wrapping_add(1),
-                Ordering::Relaxed,
-            );
+            self.starved.store(true, Ordering::Relaxed);
             return None;
         }
         // SAFETY: tail != head, so the producer published this slot and will not reuse it
         // before the Release store of tail below.
         let frame = unsafe { *self.slots[tail & (N - 1)].get() };
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
+        if self.starved.load(Ordering::Relaxed) {
+            self.starved.store(false, Ordering::Relaxed);
+            self.underruns.store(
+                self.underruns.load(Ordering::Relaxed).wrapping_add(1),
+                Ordering::Relaxed,
+            );
+        }
         Some(frame)
     }
 }
@@ -168,10 +178,50 @@ mod tests {
         assert!(r.is_running());
         assert_eq!(r.pop(), Some([1, 1]));
         assert_eq!(r.pop(), Some([2, 2]));
-        assert_eq!(r.underruns(), 0);
         assert_eq!(r.pop(), None);
-        assert_eq!(r.underruns(), 1);
         assert!(!r.is_running());
+        assert_eq!(r.underruns(), 0, "an empty ring alone is not an underrun");
+    }
+
+    #[test]
+    fn starvation_counts_once_the_host_sends_again() {
+        let r: Ring<8> = Ring::new();
+        r.push([1, 1]);
+        r.start_when_primed(1);
+        assert_eq!(r.pop(), Some([1, 1]));
+        assert_eq!(r.pop(), None);
+        assert_eq!(r.pop(), None);
+        assert_eq!(r.underruns(), 0);
+        r.push([2, 2]);
+        r.push([3, 3]);
+        r.start_when_primed(2);
+        assert_eq!(r.pop(), Some([2, 2]));
+        assert_eq!(r.underruns(), 1);
+        assert_eq!(r.pop(), Some([3, 3]));
+        assert_eq!(r.underruns(), 1, "one dry spell counts once");
+    }
+
+    #[test]
+    fn stop_and_retime_flash_nothing() {
+        let r: Ring<8> = Ring::new();
+        // End of stream: the ring runs dry, then the host closes the interface.
+        r.push([1, 1]);
+        r.start_when_primed(1);
+        assert_eq!(r.pop(), Some([1, 1]));
+        assert_eq!(r.pop(), None);
+        r.request_flush();
+        assert_eq!(r.pop(), None);
+        r.push([2, 2]);
+        r.start_when_primed(1);
+        assert_eq!(r.pop(), Some([2, 2]));
+        // Rate change: flushed while playing, then a new stream starts.
+        r.push([3, 3]);
+        r.request_flush();
+        assert_eq!(r.pop(), None);
+        r.push([4, 4]);
+        r.start_when_primed(1);
+        assert_eq!(r.pop(), Some([4, 4]));
+        assert_eq!(r.underruns(), 0);
     }
 
     #[test]

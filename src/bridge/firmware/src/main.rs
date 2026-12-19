@@ -94,6 +94,10 @@ const AMP_OK: u8 = 2;
 const WATCHDOG_SCRATCH0: *mut u32 = 0x4005_800C as *mut u32;
 const WATCHDOG_CTRL_SET: *mut u32 = 0x4005_A000 as *mut u32;
 const WATCHDOG_TRIGGER: u32 = 1 << 31;
+/// Scratch 1 holds this while the firmware runs with the watchdog armed. The bootrom and
+/// the flashing tools also reboot through the watchdog, and their resets must not count.
+const ARMED_SCRATCH: usize = 1;
+const ARMED_MAGIC: u32 = 0x4d45_4c4f;
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
@@ -103,6 +107,7 @@ async fn main(spawner: Spawner) {
     // A core halted by a debug probe would otherwise reset the chip under the debugger.
     watchdog.pause_on_debug(true);
     watchdog.start(WATCHDOG_TIMEOUT);
+    watchdog.set_scratch(ARMED_SCRATCH, ARMED_MAGIC);
     let sys_hz = clocks::clk_sys_freq();
     FEEDBACK.store(feedback::seed(sys_hz, DEFAULT_RATE), Ordering::Relaxed);
 
@@ -209,6 +214,7 @@ async fn main(spawner: Spawner) {
 
     let handler = HANDLER.init(UacHandler {
         controls: Controls::new(control_interface, data_endpoints, DEFAULT_RATE),
+        sys_hz,
     });
     builder.handler(handler);
     let usb = builder.build();
@@ -226,10 +232,12 @@ async fn main(spawner: Spawner) {
 /// The scratch registers survive a watchdog reset but not a power cycle. The panic handler
 /// counts its own resets; a timeout is a hang, counted here.
 fn panic_count(watchdog: &mut Watchdog) -> u32 {
-    let n = match watchdog.reset_reason() {
-        None => 0,
-        Some(ResetReason::Forced) => watchdog.get_scratch(0),
-        Some(ResetReason::TimedOut) => watchdog.get_scratch(0).wrapping_add(1),
+    let armed = watchdog.get_scratch(ARMED_SCRATCH) == ARMED_MAGIC;
+    watchdog.set_scratch(ARMED_SCRATCH, 0);
+    let n = match (watchdog.reset_reason(), armed) {
+        (Some(ResetReason::Forced), true) => watchdog.get_scratch(0),
+        (Some(ResetReason::TimedOut), true) => watchdog.get_scratch(0).wrapping_add(1),
+        _ => 0,
     };
     watchdog.set_scratch(0, n);
     n
@@ -289,6 +297,7 @@ fn feed_i2s(mut sm: StateMachine<'static, PIO0, 0>) -> ! {
         if let Some(d) = PENDING.take_if(RING.is_idle()) {
             sm.set_clock_divider(FixedU32::from_bits(d));
             sm.clkdiv_restart();
+            PENDING.applied(d);
         }
         let [l, r] = RING.pop().unwrap_or([0, 0]);
         while !sm.tx().try_push(l) {}
@@ -372,6 +381,7 @@ async fn send_feedback(mut ep: Endpoint<'static, USB, In>) -> ! {
 
 struct UacHandler {
     controls: Controls,
+    sys_hz: u32,
 }
 
 impl UacHandler {
@@ -418,7 +428,12 @@ impl Handler for UacHandler {
                 match change {
                     Some(Change::Volume(v)) => VOLUME.store(v, Ordering::Relaxed),
                     Some(Change::Mute(m)) => MUTE.store(m, Ordering::Relaxed),
-                    Some(Change::Rate(r)) => REQ_RATE.store(r, Ordering::Relaxed),
+                    Some(Change::Rate(r)) => {
+                        REQ_RATE.store(r, Ordering::Relaxed);
+                        // The host may read the feedback before the clock has moved: give
+                        // it the new rate's nominal value, not the old one.
+                        FEEDBACK.store(feedback::seed(self.sys_hz, r), Ordering::Relaxed);
+                    }
                     None => {}
                 }
                 if change.is_some() {
@@ -527,6 +542,7 @@ async fn retime(
     rate: u32,
     vol: i16,
 ) -> Outcome {
+    let divider = format::pio_divider_q8(sys_hz, rate);
     let mut outcome = Outcome::Done;
     for step in control::handshake(powered.is_some()) {
         match step {
@@ -544,14 +560,19 @@ async fn retime(
                 PLAYING.store(false, Ordering::Relaxed);
                 RING.request_flush();
             }
-            Step::Publish => PENDING.publish(format::pio_divider_q8(sys_hz, rate)),
+            Step::Publish => PENDING.publish(divider),
             Step::AwaitApplied => {
-                let _ = with_timeout(APPLY_WAIT, async {
-                    while PENDING.is_pending() {
+                let taken = with_timeout(APPLY_WAIT, async {
+                    while !PENDING.is_applied(divider) {
                         Timer::after_millis(1).await;
                     }
                 })
                 .await;
+                // APPLIED_RATE stays at zero so the stream keeps dropping; the lines are
+                // already safe if the mute failed, and the next pass retries it all.
+                if taken.is_err() {
+                    return Outcome::NotApplied;
+                }
             }
             Step::Seed => {
                 FEEDBACK.store(feedback::seed(sys_hz, rate), Ordering::Relaxed);

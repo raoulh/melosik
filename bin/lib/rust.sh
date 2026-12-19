@@ -8,10 +8,22 @@ SQ_JOBS=${SQ_JOBS:-16}
 SQ_ARMV7_GLIBC_MAX=${SQ_ARMV7_GLIBC_MAX:-2.35}
 
 # The tag is a hash of the Dockerfile: editing it builds a new image, never a stale one.
+sq_image_tag() {  # sq_image_tag <worktree>
+    local df=$1/src/container/Dockerfile
+    [ -f "$df" ] || { echo "no $df" >&2; return 2; }
+    echo "melosik-rust:$(sha256sum "$df" | cut -c1-12)"
+}
+
+# The images a run of this worktree uses, one reference per line, built or not: what a CI
+# cache must keep.
+sq_current_images() {  # sq_current_images <worktree>
+    sq_image_tag "$1" || return 2
+    bash "$SQ_LIB/lms_bench.sh" "$1" _images
+}
+
 sq_image() {  # sq_image <worktree>
     local df=$1/src/container/Dockerfile tag
-    [ -f "$df" ] || { echo "no $df" >&2; return 2; }
-    tag=melosik-rust:$(sha256sum "$df" | cut -c1-12)
+    tag=$(sq_image_tag "$1") || return 2
     if ! docker image inspect "$tag" >/dev/null 2>&1; then
         mkdir -p "$SCRATCH/cache"
         (

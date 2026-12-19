@@ -47,7 +47,7 @@ jobs:
       # The board image tests build FAT and ext4 images with the host tools; ubuntu-24.04 ships
       # e2fsprogs and util-linux, not dosfstools always.
       - name: Image test tools
-        run: sudo apt-get install -y --no-install-recommends dosfstools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dosfstools
 
       # Only main saves a cache (below); a PR restores main's.
       - name: Restore caches

@@ -639,7 +639,10 @@ def check_busybox(fragment, built, p):
     have = set(texts[1].splitlines())
     for line in texts[0].splitlines():
         line = line.strip()
-        if line and not line.startswith("#") and line not in have:
+        # "# CONFIG_X is not set" lines count too; other comments do not.
+        if line.startswith("#") and not (line.startswith("# CONFIG_") and line.endswith(" is not set")):
+            continue
+        if line and line not in have:
             p.error(f"busybox: {line} is in the fragment but not in the built .config")
 
 

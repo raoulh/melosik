@@ -139,9 +139,9 @@ def write(path, text, mode="w"):
 
 def prepare_cases(root):
     """prepare() of S00data on file images, with e2fsck and mkfs.ext4 replaced by recorders
-    (the real e2fsck for the case that must not reach it)."""
+    that print E2FSCK and FORMATTED, so a case can say which one it must not reach."""
     # Util-linux blkid stands in for BusyBox's here: the BusyBox config is checked by image.py.
-    tools = ("blkid", "mkfs.vfat", "mkfs.ext4", "mkswap", "dd", "tr", "od")
+    tools = ("blkid", "mkfs.vfat", "mkfs.ext4", "e2fsck", "mkswap", "dd", "tr", "od")
     missing = [t for t in tools if not shutil.which(t)]
     if missing:
         print(f"FAILED: prepare cases need {', '.join(missing)} on the host (dosfstools, e2fsprogs, util-linux)")
@@ -164,6 +164,13 @@ def prepare_cases(root):
         subprocess.run(["mkfs.ext4", "-q", "-b", "4096", img], check=True, capture_output=True)
         subprocess.run(["mkfs.vfat", img], check=True, capture_output=True)
 
+    def recovered(img):
+        fat_over_ext4(img)
+        # The console recovery of system.md, with the options of S00data.
+        subprocess.run(["mkfs.ext4", "-F", "-q", "-L", "data", img], check=True, capture_output=True,
+                       stdin=subprocess.DEVNULL)
+        subprocess.run(["e2fsck", "-fn", img], check=True, capture_output=True)
+
     def swap(img):
         subprocess.run(["mkswap", img], check=True, capture_output=True)
 
@@ -176,7 +183,8 @@ def prepare_cases(root):
             f.seek(65536)
             f.write(b"\x01" * 512)
 
-    # name, prepare the image, PATH without blkid, expected rc, expected text, forbidden text
+    # name, prepare the image, blkid mode (False, True: absent, "mute": prints nothing as BusyBox
+    # does for swap and LUKS, which its config leaves off), expected rc, expected text, forbidden text
     cases = [
         ("blank", lambda i: None, False, 0, "FORMATTED", ""),
         ("fat", lambda i: subprocess.run(["mkfs.vfat", i], check=True, capture_output=True), False,
@@ -186,8 +194,11 @@ def prepare_cases(root):
         ("ext4-primary-zeroed", ext4_primary_zeroed, False, 0, "E2FSCK -p -b 32768", "FORMATTED"),
         ("fat-over-ext4", fat_over_ext4, False, 1, "holds a filesystem of type vfat",
          "FORMATTED E2FSCK"),
+        ("recovered", recovered, False, 0, "", "FORMATTED E2FSCK"),
         ("swap", swap, False, 1, "holds a filesystem of type", "FORMATTED"),
         ("luks", luks, False, 1, "not formatting it", "FORMATTED"),
+        ("swap-mute-blkid", swap, "mute", 1, "is not blank", "FORMATTED"),
+        ("luks-mute-blkid", luks, "mute", 1, "is not blank", "FORMATTED"),
         ("unknown-header", unknown_header, False, 1, "is not blank", "FORMATTED"),
         ("blkid-absent", lambda i: None, True, 1, "blkid is missing", "FORMATTED"),
     ]
@@ -199,7 +210,7 @@ def prepare_cases(root):
         make(img)
         # command -v must not find blkid: a function would still be found, so the PATH is cut.
         env = dict(os.environ)
-        if no_blkid:
+        if no_blkid is True:
             bindir = os.path.join(root, "bin-without-blkid")
             os.makedirs(bindir, exist_ok=True)
             for t in tools:
@@ -210,6 +221,7 @@ def prepare_cases(root):
                     os.symlink(shutil.which(t), os.path.join(bindir, t))
             env["PATH"] = bindir
         driver = (body + f'DEV={img}\nFSCK_LOG={img}.fsck\nFSCK_TMP={img}.tmp\nlog() {{ echo "$*"; }}\n'
+                  + ('blkid() { return 0; }\n' if no_blkid == "mute" else '') +
                   'e2fsck() { echo "E2FSCK $*"; return 0; }\n'
                   'mkfs.ext4() { echo FORMATTED; }\nprepare\n')
         proc = subprocess.run([shutil.which("sh"), "-c", driver], capture_output=True, text=True, env=env)

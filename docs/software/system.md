@@ -242,14 +242,18 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
 
   Recovery, once the content of the partition is known to be disposable (`/data` is the
   partition 8 of the table above, `/dev/mmcblk0p8`, the end of the disk): from the serial
-  console, `umount /data` (a tmpfs, harmless) then
-  `dd if=/dev/zero of=/dev/mmcblk0p8 bs=1M count=1` and
-  `dd if=/dev/zero of=/dev/mmcblk0p8 bs=1M seek=128 count=1` followed by `reboot`: the head
-  and the backup superblock areas are zero, so the next boot formats an ext4. The flash set
-  has no image for `data` (`partitions.txt` lists it without a file): a first flash over the
+  console, `umount /data` (a tmpfs, harmless), then
+  `mkfs.ext4 -F -q -L data /dev/mmcblk0p8` (the options of `S00data`; `-F` is the human's
+  deliberate overwrite) and `reboot`. The next boot finds a healthy ext4: neither repaired nor
+  tmpfs. Erasing offsets by hand is not a recovery: the backup superblocks sit at places that
+  depend on the partition size, and one left behind is restored by the next boot. Zeroing the
+  head (`dd if=/dev/zero of=/dev/mmcblk0p8 bs=1M count=1`) only serves to test the first
+  formatting on a blank partition, and only when no backup superblock is left (a
+  freshly flashed board, or after a `mkfs.vfat` on a partition that never held an ext4). The
+  flash set has no image for `data` (`partitions.txt` lists it without a file): a first flash over the
   original Luckfox image may leave an old filesystem there, which the guard then keeps off
   `/data` on a tmpfs. Whether the flash tool erases that partition is not checked; the
-  on-board protocol erases it by hand before the first boot of a new layout.
+  on-board protocol runs the recovery on it before the first boot of a new layout.
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
   image;

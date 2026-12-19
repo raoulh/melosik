@@ -21,10 +21,6 @@ pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
 pub use text::Lang;
 pub use view::{Model, WallClock};
 
-/// SPEC sizes of the cover art, scaled with the theme.
-const COVER_SIDE: f32 = 300.0;
-const CARD_COVER_SIDE: f32 = 120.0;
-
 /// Sets the theme scale for a screen; returns the layout and the scale.
 pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
     let scale = scale_for(screen, forced);
@@ -38,21 +34,13 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
 }
 
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
-pub struct CoverSet {
-    pub cover: art::RgbImage,
-    pub card: art::RgbImage,
-    pub backdrop: art::RgbImage,
-}
+pub type CoverSet = art::Derived;
 
-impl CoverSet {
-    pub fn new(source: &art::RgbImage, scale: f32, viewport: u32) -> Self {
-        let side = |s: f32| (s * scale).round().max(1.0) as u32;
-        Self {
-            cover: art::resize(source, side(COVER_SIDE), side(COVER_SIDE)),
-            card: art::resize(source, side(CARD_COVER_SIDE), side(CARD_COVER_SIDE)),
-            backdrop: art::backdrop(source, viewport),
-        }
-    }
+/// Pixel sides of the playing cover and of the clock card cover at the current theme scale.
+pub fn cover_sides(ui: &AppWindow) -> (u32, u32) {
+    let theme = ui.global::<Theme>();
+    let px = |l: f32| l.round().max(1.0) as u32;
+    (px(theme.get_pl_cover()), px(theme.get_card_cover()))
 }
 
 pub fn set_cover(ui: &AppWindow, covers: Option<&CoverSet>) {
@@ -79,10 +67,16 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
         height_px: height,
         diagonal_mm: None,
     };
-    let (_, scale) = set_screen(ui, screen, None);
-    let covers = scene
-        .art
-        .map(|a| CoverSet::new(&a.render(600), scale, scale::viewport_side(width, height)));
+    set_screen(ui, screen, None);
+    let (cover, card) = cover_sides(ui);
+    let covers = scene.art.and_then(|a| {
+        art::derive(
+            &a.render(600),
+            cover,
+            card,
+            scale::viewport_side(width, height),
+        )
+    });
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
     ui.set_page(scene.page);
@@ -143,9 +137,10 @@ mod tests {
 
     #[test]
     fn covers_are_sized_for_the_scale() {
-        let set = CoverSet::new(&scenes::Art::Dark.render(64), 1.5, 1080);
-        assert_eq!(set.cover.width, 450);
-        assert_eq!(set.card.width, 180);
+        let ui = offscreen_window().unwrap();
+        ui.global::<Theme>().set_scale(1.5);
+        assert_eq!(cover_sides(&ui), (450, 180));
+        let set = art::derive(&scenes::Art::Dark.render(64), 450, 180, 1080).unwrap();
         assert_eq!(set.backdrop.width, 1080);
         assert_eq!(scenes::Art::Light.render(0).width, 1);
     }

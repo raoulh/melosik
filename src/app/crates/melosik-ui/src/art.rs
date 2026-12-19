@@ -1,7 +1,13 @@
 //! Cover art resizing and the blurred, shaded backdrop of the screens (kit.css `.bg` and
-//! `.shade`). Computed once per track and size, off the UI thread.
+//! `.shade`).
+
+use std::borrow::Cow;
 
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+
+/// Largest source side accepted. LMS scales a cover to the size asked for; a 2048 px source
+/// already takes 12 MB as RGB, on a board with 256 MB.
+pub const MAX_SOURCE_SIDE: u32 = 2048;
 
 /// Side the cover is reduced to before the blur: the blur then costs the same at any size.
 const BLUR_SIDE: u32 = 120;
@@ -119,16 +125,55 @@ fn to_u8(width: u32, height: u32, data: &[f32]) -> RgbImage {
 }
 
 pub fn resize(img: &RgbImage, width: u32, height: u32) -> RgbImage {
+    resize_linear(&to_f32(img), img.width, img.height, width, height)
+}
+
+fn resize_linear(src: &[f32], sw: u32, sh: u32, width: u32, height: u32) -> RgbImage {
     let width = width.max(1);
     let height = height.max(1);
-    let out = resample(
-        &to_f32(img),
-        img.width as usize,
-        img.height as usize,
-        width,
-        height,
-    );
+    let out = resample(src, sw as usize, sh as usize, width, height);
     to_u8(width, height, &out)
+}
+
+/// Integer box reduction to no less than `side` on each axis; a partial block at the edge is
+/// averaged over the pixels it holds. It works on bytes so a large source is never widened to
+/// f32 as a whole.
+pub fn shrink(img: &RgbImage, side: u32) -> Cow<'_, RgbImage> {
+    let side = side.max(1);
+    let (kx, ky) = ((img.width / side).max(1), (img.height / side).max(1));
+    if kx == 1 && ky == 1 {
+        return Cow::Borrowed(img);
+    }
+    let (sw, sh) = (img.width as usize, img.height as usize);
+    let (kx, ky) = (kx as usize, ky as usize);
+    let (w, h) = (sw.div_ceil(kx), sh.div_ceil(ky));
+    let mut pixels = Vec::with_capacity(w * h * 3);
+    let mut acc = vec![0u64; w * 3];
+    for oy in 0..h {
+        acc.fill(0);
+        let rows = oy * ky..((oy + 1) * ky).min(sh);
+        let n_rows = rows.len();
+        for y in rows {
+            let row = &img.pixels[y * sw * 3..(y + 1) * sw * 3];
+            for (x, px) in row.as_chunks::<3>().0.iter().enumerate() {
+                let o = x / kx * 3;
+                for c in 0..3 {
+                    acc[o + c] += u64::from(px[c]);
+                }
+            }
+        }
+        for ox in 0..w {
+            let n = ((((ox + 1) * kx).min(sw) - ox * kx) * n_rows) as u64;
+            for c in 0..3 {
+                pixels.push(((acc[ox * 3 + c] + n / 2) / n) as u8);
+            }
+        }
+    }
+    Cow::Owned(RgbImage {
+        width: w as u32,
+        height: h as u32,
+        pixels,
+    })
 }
 
 /// One horizontal box pass, edges clamped, written transposed so the next call blurs the
@@ -195,13 +240,37 @@ fn shade(img: &mut RgbImage) {
     }
 }
 
-/// The backdrop of a square viewport of `side` pixels.
-pub fn backdrop(cover: &RgbImage, side: u32) -> RgbImage {
-    let small = resize(cover, BLUR_SIDE, BLUR_SIDE);
-    let blurred = blur(&small, BLUR_RADIUS, BLUR_PASSES);
+/// The backdrop of a square viewport of `side` pixels, from the cover already reduced to
+/// BLUR_SIDE.
+fn backdrop(small: &RgbImage, side: u32) -> RgbImage {
+    let blurred = blur(small, BLUR_RADIUS, BLUR_PASSES);
     let mut out = resize(&crop_center(&blurred, CROP), side, side);
     shade(&mut out);
     out
+}
+
+/// One source sized for the screen: the cover and card squares, and the backdrop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Derived {
+    pub cover: RgbImage,
+    pub card: RgbImage,
+    pub backdrop: RgbImage,
+}
+
+/// Expensive: call it off the UI thread. None for a source over MAX_SOURCE_SIDE.
+pub fn derive(source: &RgbImage, cover: u32, card: u32, viewport: u32) -> Option<Derived> {
+    if source.width > MAX_SOURCE_SIDE || source.height > MAX_SOURCE_SIDE {
+        return None;
+    }
+    let (cover, card) = (cover.max(1), card.max(1));
+    let small = shrink(source, cover.max(card).max(BLUR_SIDE));
+    let linear = to_f32(&small);
+    let resized = |side| resize_linear(&linear, small.width, small.height, side, side);
+    Some(Derived {
+        cover: resized(cover),
+        card: resized(card),
+        backdrop: backdrop(&resized(BLUR_SIDE), viewport),
+    })
 }
 
 #[cfg(test)]
@@ -286,7 +355,9 @@ mod tests {
     #[test]
     fn backdrop_is_darkened_more_at_the_edges() {
         for side in [400, 480, 720] {
-            let out = backdrop(&solid(300, 300, [250, 250, 250]), side);
+            let out = derive(&solid(300, 300, [250, 250, 250]), 300, 120, side)
+                .unwrap()
+                .backdrop;
             assert_eq!((out.width, out.height), (side, side));
             let center = out.pixel(side / 2, side * 46 / 100)[0];
             let corner = out.pixel(0, 0)[0];
@@ -294,6 +365,52 @@ mod tests {
             assert!(corner < 70 && corner > 40, "corner {corner}");
             assert!(out.pixel(side / 2, side - 1)[0] < center);
         }
+    }
+
+    #[test]
+    fn shrink_averages_whole_and_partial_blocks() {
+        let row: Vec<u8> = [0, 10, 20, 30, 40]
+            .iter()
+            .flat_map(|&v| [v, v, v])
+            .collect();
+        let img = RgbImage::new(5, 3, row.repeat(3)).unwrap();
+        let out = shrink(&img, 2);
+        assert_eq!((out.width, out.height), (3, 3));
+        assert_eq!(
+            (0..3).map(|x| out.pixel(x, 1)[0]).collect::<Vec<_>>(),
+            [5, 25, 40]
+        );
+        assert!(matches!(shrink(&img, 3), Cow::Borrowed(_)));
+
+        let tall = RgbImage::new(
+            1,
+            5,
+            [0, 0, 0, 0, 0, 0, 90, 90, 90, 90, 90, 90, 9, 9, 9].to_vec(),
+        )
+        .unwrap();
+        let out = shrink(&tall, 2);
+        assert_eq!((out.width, out.height), (1, 3));
+        assert_eq!(
+            [out.pixel(0, 0)[0], out.pixel(0, 1)[0], out.pixel(0, 2)[0]],
+            [0, 90, 9]
+        );
+        assert_eq!(shrink(&tall, 0).height, 1);
+    }
+
+    #[test]
+    fn a_large_source_is_shrunk_first_and_an_oversized_one_refused() {
+        let big = halves(MAX_SOURCE_SIDE, 300);
+        assert_eq!(shrink(&big, 450).width, 512);
+        let out = derive(&big, 450, 180, 1080).unwrap();
+        assert_eq!((out.cover.width, out.cover.height), (450, 450));
+        assert_eq!((out.card.width, out.card.height), (180, 180));
+        assert_eq!((out.backdrop.width, out.backdrop.height), (1080, 1080));
+        assert_eq!(out.cover.pixel(0, 0)[0], 0);
+        assert_eq!(out.cover.pixel(449, 449)[0], 255);
+        assert!(derive(&solid(MAX_SOURCE_SIDE + 1, 1, [1, 2, 3]), 300, 120, 720).is_none());
+        assert!(derive(&solid(1, MAX_SOURCE_SIDE + 1, [1, 2, 3]), 300, 120, 720).is_none());
+        let tiny = derive(&solid(1, 1, [7, 8, 9]), 0, 0, 1).unwrap();
+        assert_eq!(tiny.cover.pixel(0, 0), [7, 8, 9]);
     }
 
     #[test]

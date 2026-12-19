@@ -35,7 +35,7 @@ fn opener(
 async fn a_source_that_ends_is_reopened_after_its_backoff() {
     let first = Box::new(FakeInput::new([knob(1)]));
     let (open, calls) = opener(vec![Err(io::ErrorKind::NotFound.into()), Ok(vec![knob(2)])]);
-    let mut events = Box::new(Reopening::new("inputs.knob", first, open)).events();
+    let mut events = Box::new(Reopening::new("inputs.knob", Some(first), open)).events();
     let start = Instant::now();
     assert!(matches!(
         events.next().await,
@@ -59,7 +59,7 @@ async fn the_backoff_doubles_up_to_its_cap_and_an_event_resets_it() {
     missing.push(Ok(vec![knob(3)]));
     missing.push(Ok(vec![knob(4)]));
     let (open, calls) = opener(missing);
-    let mut events = Box::new(Reopening::new("inputs.snooze", first, open)).events();
+    let mut events = Box::new(Reopening::new("inputs.snooze", Some(first), open)).events();
     let start = Instant::now();
     assert!(matches!(
         events.next().await,
@@ -74,4 +74,17 @@ async fn the_backoff_doubles_up_to_its_cap_and_an_event_resets_it() {
         Some(Ok(HalEvent::Knob { delta: 4 }))
     ));
     assert_eq!(reset.elapsed(), FIRST_RETRY);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_missing_at_boot_is_opened_when_it_appears() {
+    let (open, calls) = opener(vec![Err(io::ErrorKind::NotFound.into()), Ok(vec![knob(5)])]);
+    let mut events = Box::new(Reopening::new("inputs.knob", None, open)).events();
+    let start = Instant::now();
+    assert!(matches!(
+        events.next().await,
+        Some(Ok(HalEvent::Knob { delta: 5 }))
+    ));
+    assert_eq!(start.elapsed(), Duration::from_secs(3));
+    assert_eq!(*calls.lock().unwrap(), 2);
 }

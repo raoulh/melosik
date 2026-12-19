@@ -249,7 +249,9 @@ code = "KEY_ENTER"
             assert!(log.contains(&setting), "{setting} missing from:\n{log}");
         }
         assert_eq!(log.matches(" WARN ").count(), 8, "{log}");
-        assert!(hw.inputs.is_empty() && hw.keyboard.is_none());
+        assert_eq!(log.matches("; retrying").count(), 4, "{log}");
+        assert_eq!(hw.inputs.len(), 4, "a device missing at boot is retried");
+        assert!(hw.keyboard.is_none());
         assert!(hw.backlight.is_none() && hw.light.is_none());
         assert!(hw.gauge.is_none() && hw.rtc.is_none());
         let functions: Vec<_> = hw
@@ -257,19 +259,7 @@ code = "KEY_ENTER"
             .iter()
             .map(|line| line.split(':').next().unwrap())
             .collect();
-        assert_eq!(
-            functions,
-            [
-                "inputs.snooze",
-                "inputs.standby",
-                "inputs.knob_button",
-                "inputs.knob",
-                "backlight",
-                "light_sensor",
-                "battery",
-                "rtc"
-            ]
-        );
+        assert_eq!(functions, ["backlight", "light_sensor", "battery", "rtc"]);
         let served = tokio::time::timeout(Duration::from_millis(50), serve(hw, JoinSet::new()));
         assert!(
             served.await.is_err(),
@@ -310,7 +300,7 @@ key = "S"
     }
 
     #[tokio::test]
-    async fn an_evdev_or_gpio_line_that_is_missing_is_disabled() {
+    async fn a_missing_device_is_retried_but_a_wrong_key_is_disabled() {
         let dir = tempfile::tempdir().unwrap();
         let tmp = dir.path().display();
         let text = format!(
@@ -331,13 +321,48 @@ code = "KEY_NOT_A_KEY"
 "#
         );
         let hw = hardware::open(&config(&text), &roots(dir.path()));
-        assert!(hw.inputs.is_empty());
-        assert_eq!(hw.disabled.len(), 8, "{:?}", hw.disabled);
+        assert_eq!(hw.inputs.len(), 2, "the snooze key and the knob");
+        assert_eq!(hw.disabled.len(), 6, "{:?}", hw.disabled);
         assert!(
-            hw.disabled[2].contains("KEY_NOT_A_KEY"),
+            hw.disabled[1].contains("KEY_NOT_A_KEY"),
             "{:?}",
             hw.disabled
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_device_missing_at_boot_is_tried_again_without_ending() {
+        use futures_util::StreamExt;
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = dir.path().display();
+        let text = format!(
+            r#"version = 1
+[inputs.snooze]
+source = "evdev"
+device = "{tmp}/event0"
+code = "KEY_S"
+[inputs.standby]
+source = "gpio"
+chip = "{tmp}/gpiochip9"
+line = 3
+[inputs.knob]
+source = "evdev"
+device = "{tmp}/event1"
+axis = "REL_X"
+"#
+        );
+        let hw = hardware::open(&config(&text), &roots(dir.path()));
+        assert_eq!(hw.inputs.len(), 3);
+        let mut streams: Vec<_> = hw.inputs.into_iter().map(|i| i.events()).collect();
+        let start = tokio::time::Instant::now();
+        for events in &mut streams {
+            let next = tokio::time::timeout(Duration::from_secs(10), events.next());
+            assert!(
+                next.await.is_err(),
+                "a missing device yields nothing and goes on"
+            );
+        }
+        assert!(start.elapsed() >= Duration::from_secs(30));
     }
 
     #[tokio::test]
@@ -676,6 +701,35 @@ mod running {
         assert!(first.contains("panic"), "{first}");
         let then = sensor.read().await.unwrap_err().to_string();
         assert!(then.contains("lost"), "{then}");
+    }
+
+    #[test]
+    fn served_battery_percent_ignores_a_dip_under_an_amp_peak() {
+        use melosik_core::{BatteryReading, PowerSource};
+        use melosik_testkit::fake::FakeGauge;
+        let reading = |percent, current_ma| {
+            Ok(BatteryReading {
+                voltage_mv: 11000,
+                current_ma: Some(current_ma),
+                source: PowerSource::Battery,
+                percent,
+            })
+        };
+        let gauge = FakeGauge::new([reading(80, -300), reading(10, -2500), reading(80, -300)]);
+        let hw = Hardware {
+            gauge: Some((Box::new(gauge), Duration::from_millis(10))),
+            ..Hardware::default()
+        };
+        let rt = io_runtime(2).unwrap();
+        let (served, log) = logged(|| {
+            rt.block_on(tokio::time::timeout(
+                Duration::from_millis(300),
+                serve(hw, JoinSet::new()),
+            ))
+        });
+        assert!(served.is_err(), "serve runs until the app stops");
+        assert_eq!(log.matches("battery percent=").count(), 1, "{log}");
+        assert!(log.contains("battery percent=80"), "{log}");
     }
 
     #[test]

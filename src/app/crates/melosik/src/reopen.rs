@@ -1,4 +1,5 @@
-//! An input device that goes away (USB unplugged, ENODEV) is opened again, with a backoff.
+//! An input device that goes away (USB unplugged, ENODEV) or is missing at boot is opened
+//! again, with a backoff.
 
 use std::io;
 use std::time::Duration;
@@ -14,12 +15,13 @@ pub type Opener = Box<dyn FnMut() -> io::Result<Box<dyn InputSource>> + Send>;
 
 pub struct Reopening {
     name: String,
-    first: Box<dyn InputSource>,
+    first: Option<Box<dyn InputSource>>,
     open: Opener,
 }
 
 impl Reopening {
-    pub fn new(name: impl Into<String>, first: Box<dyn InputSource>, open: Opener) -> Self {
+    /// With no `first` source, the first open is tried after the first backoff delay.
+    pub fn new(name: impl Into<String>, first: Option<Box<dyn InputSource>>, open: Opener) -> Self {
         Self {
             name: name.into(),
             first,
@@ -40,7 +42,7 @@ impl InputSource for Reopening {
         let Self { name, first, open } = *self;
         let state = State {
             name,
-            events: Some(first.events()),
+            events: first.map(|f| f.events()),
             open,
             retry: FIRST_RETRY,
         };

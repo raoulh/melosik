@@ -88,11 +88,10 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
 - Group sync: after a silence or a skip already heard, elapsed moves past the mark only at the
   next write, so a STAT can lag by up to about 0.5 s when the queue just shrank (SQ-41);
   low priority, a task of its own.
-- Release binary of about 23 MB, not stripped: strip, LTO and `opt-level` to set before the
-  board image (SQ-4) or in a tooling task.
-- The armv7 binary needs glibc 2.35. The stock Luckfox Buildroot image has none (uClibc):
-  the board run of 2026-12-17 used a glibc 2.36 bundle (`scratch/board-glibc/`). The image of
-  SQ-4 must bring glibc 2.35 or newer.
+- Board image (SQ-4, D-34): the AIC8800DC Wi-Fi firmware comes without a license file in the
+  Luckfox SDK, to settle before any image is published; a release image (no dropbear, a root
+  password) is still to define; the image is not built in CI, so `bin/test <wt> image` only
+  runs locally.
 - `bin/build` checks the glibc ceiling only on `melosik`, not on the bench binaries (checked
   by hand at 2.35 for SQ-3).
 - `bin/lib`: when sourced from zsh, the `SCRATCH` fallback resolves to `~/scratch` instead of

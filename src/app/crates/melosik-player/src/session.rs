@@ -145,8 +145,10 @@ impl Session {
             mac: self.info.mac,
             reconnect,
             bytes_received: self.status.bytes_received.load(Relaxed),
+            // AccuratePlayPoints: LMS then trusts each STAT's jiffies and elapsed as the audio
+            // heard at that instant (docs/software/lms.md#group-sync).
             capabilities: format!(
-                "Model=squeezelite,ModelName=Melosik,MaxSampleRate={},{}{}",
+                "Model=squeezelite,ModelName=Melosik,AccuratePlayPoints=1,MaxSampleRate={},{}{}",
                 self.info.max_rate,
                 FORMATS
                     .iter()

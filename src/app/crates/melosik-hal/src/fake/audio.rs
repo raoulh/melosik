@@ -31,6 +31,8 @@ pub struct Recorded {
     /// Frames heard, for a test that plays the output on its own clock: `delay_frames` then
     /// reports the frames written past it, in place of `delay`.
     pub heard: Option<u64>,
+    /// `delay_frames` fails, as ALSA's does around an xrun.
+    pub delay_fails: bool,
 }
 
 /// Unpaced output that keeps every sample, for tests.
@@ -98,7 +100,12 @@ impl AudioOutput for MemoryOutput {
     }
 
     fn delay_frames(&mut self) -> Result<u64, AudioError> {
-        Ok(self.with(|r| r.heard.map_or(r.delay, |h| r.written.saturating_sub(h))))
+        self.with(|r| {
+            if r.delay_fails {
+                return Err(AudioError::Device("delay".into()));
+            }
+            Ok(r.heard.map_or(r.delay, |h| r.written.saturating_sub(h)))
+        })
     }
 
     fn set_hw_volume(&mut self, gain: Gain) -> Result<bool, AudioError> {

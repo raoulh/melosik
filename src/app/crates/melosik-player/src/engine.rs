@@ -1166,10 +1166,13 @@ impl<O: AudioOutput> Engine<O> {
 
     /// Elapsed moves on with the clock while track audio is heard, up to the end of what the
     /// output holds of it: over silence or a skip written after it, while paused, or while the
-    /// engine is stalled, until that audio has been heard. An output that cannot tell its
-    /// delay gives no such bound, so its elapsed only moves at each write.
+    /// engine is stalled, until that audio has been heard. A write whose delay cannot be read
+    /// leaves elapsed as it was: taking the delay as zero would claim the whole output heard,
+    /// and LMS acts on a single STAT.
     fn update_elapsed(&mut self, rate: u32) {
-        let delay = self.out.delay_frames().unwrap_or(0);
+        let Ok(delay) = self.out.delay_frames() else {
+            return;
+        };
         let ms = |frames: u64| u32::try_from(frames * 1000 / u64::from(rate)).unwrap_or(u32::MAX);
         let frames = self.timeline.elapsed(delay);
         let pos = ms(frames);

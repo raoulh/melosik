@@ -202,3 +202,6 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
     `Momentary freq` within 200 ppm all along.
 20. RP2040-Zero: repeat steps 1, 2, 4, 8 and 14 with the RP2040-Zero wired the same way; the
     LED colours follow the table. If blue shows red, flash `melosik-bridge-rgb.uf2` instead.
+    If the board does not show up after the UF2 copy (no card in `aplay -l`, LED off), note
+    the marking of its flash chip: the image starts with the W25Q080 boot stage, and the
+    flash chip of this clone is not documented.

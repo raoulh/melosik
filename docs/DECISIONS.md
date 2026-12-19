@@ -11,6 +11,10 @@ boot tries; when no slot in the boot order has any left, the counters go back to
 Bundles older than the running system are refused: going back means rebuilding the old
 version with a higher number, or reflashing. The first flash with this layout is a full
 reflash. Reason: nothing is on the board yet, so the layout costs nothing to change now.
+Also approved: a fresh flash boots with `BOOT_ORDER=A` only; both bootargs carry `panic=5`;
+five minutes after boot, an unconfirmed slot reboots only when another slot of the order has
+tries left; bundles carry the compatible `melosik-pico-ultra-w`. Details:
+[software/system.md](software/system.md#pico-ultra-w-image).
 
 ## D-36 — Glyphs beyond Latin-1 (2026-12-19): decided
 Amends D-27. The embedded glyphs add Latin Extended-A and B, Greek and Cyrillic, as far as

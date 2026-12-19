@@ -27,11 +27,12 @@ task file goes to `archive/tasks/`.
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | launch |
+| [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | sq-56-data-guard | SQ-4 | implementer-light | reviewer, embedded-reviewer | 🔨 | implementer-light |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | sq-11-acoustic-simulation | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
-| [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md` |
+| [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
 
@@ -109,16 +110,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   next write, so a STAT can lag by up to about 0.5 s when the queue just shrank (SQ-41);
   low priority, a task of its own.
 - Board image (SQ-4, D-34):
-  - the AIC8800DC Wi-Fi firmware comes without a license file in the Luckfox SDK, to settle
-    before any image is published;
   - a release image (no dropbear, a root password) is still to define;
   - the image is not built in CI (27 min cold), so `bin/test <wt> image` only runs locally;
   - boot time not measured yet (step 7 of `scratch/SQ-4/notes.md`);
   - the app reads neither `/run/data-unavailable` (settings lost at the next restart) nor
     `/run/data-repaired` (some files may be in `lost+found`): tell the user, in the SQ-19
     split;
-  - `S00data` formats a partition that holds another filesystem (FAT, f2fs): a blkid guard
-    before mkfs is one line, the human's choice;
   - `e2fsck -fy` can move `/data/etc` files to `lost+found`; the e2fsck harness runs GNU
     tools under dash, not BusyBox (the on-board 3c steps cover it).
 - `bin/build` checks the glibc ceiling only on `melosik`, not on the bench binaries (checked

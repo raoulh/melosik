@@ -4,6 +4,24 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-37 — A/B update: U-Boot environment and boot tries (2026-12-19): decided
+Approved by the human for SQ-9. The U-Boot environment keeps its 32 KiB partition as two
+16 KiB copies, so a power cut during a write always leaves one valid copy. Each slot has three
+boot tries; when no slot in the boot order has any left, the counters go back to three.
+Bundles older than the running system are refused: going back means rebuilding the old
+version with a higher number, or reflashing. The first flash with this layout is a full
+reflash. Reason: nothing is on the board yet, so the layout costs nothing to change now.
+
+## D-36 — Glyphs beyond Latin-1 (2026-12-19): decided
+Amends D-27. The embedded glyphs add Latin Extended-A and B, Greek and Cyrillic, as far as
+the embedded font covers them; the binary grows. CJK, Arabic, Hebrew and emoji still show
+blanks. Reason: the human's choice, against a visible substitute or run-time rendering, which
+costs RAM and CPU on the Cortex-A7 (SQ-54).
+
+## D-35 — Images published with the Wi-Fi firmware (2026-12-19): decided
+Images are published with the AIC8800DC Wi-Fi firmware as the Luckfox SDK ships it, without a
+license file. Reason: the human's choice; the board has no other network.
+
 ## D-34 — Board image: app built outside Buildroot, eMMC layout (2026-12-19): decided
 The app is cross-built for armv7 in the Rust container, as `bin/build` does for CI, and the
 Buildroot package only installs the binary. The image's glibc toolchain is built by Buildroot

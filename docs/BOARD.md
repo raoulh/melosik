@@ -34,7 +34,6 @@ task file goes to `archive/tasks/`.
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md` |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
-| [SQ-55](tasks/SQ-55.md) | `bin/verify` keeps the UI captures (P-1) | sq-55-verify-captures | — | implementer-light | reviewer | 🔨 | implementer-light |
 
 SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept
 page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
@@ -156,7 +155,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   `tests.sh` fixes it, but conflicts with the item above: decide both together.
 - The Bash hook of the agents refuses any command containing "mut" and a few harmless words,
   so agents edit `mut.json` with Edit and write commit messages through `git commit -F`:
-  narrow the pattern of the hook.
+  narrow the pattern of the hook (P-2 in `docs/PROPOSALS.md`, waiting for the human).
+- `bin/verify` UI captures (SQ-55): a partial render counts as complete on the `UI captures`
+  line of `summary.md`; the captures path is written in three places (`bin/lib/common.sh`,
+  `bin/verify`, `bin/lib/tests.sh`); the removal of old captures is not checked.
 - `cargo-mutants` cannot reach the `Pcm for PCM` wrappers of `melosik-linux` (prepare, resume,
   drop_pending, wait, nap): they need a real device and are covered by the on-board protocol.
 - SQ-34 radios: `CONT_TIMEOUT` (10 s) is not measured against a real LMS, and the silent-body

@@ -56,8 +56,9 @@ Mechanical principle:
 - It presses the two micro switches through flexible printed tabs, and stops against the top:
   the D2F only allow 0.25 mm of overtravel.
 - A printed leaf spring lifts it back.
-- The two switches are wired to two inputs, or in parallel on a single one: **to be decided**
-  with the software (two inputs allow detecting a dead switch).
+- The two switches are wired in parallel on a single input: the board has no second free
+  input for them (see "Pins"). A dead switch is not detected; the bar still works from the
+  other one.
 
 ## Standby
 
@@ -69,18 +70,72 @@ Mechanical principle:
 | Position | X 192, Y 37 | plan.py |
 | Price | €0.48 and €0.46 | DigiKey, Dec 2026 |
 
-## Input wiring
+## Pins
 
-3.3 kΩ pull-ups to 3.3 V on each input: 1 mA at 3.3 V, the minimum for the gold contacts of
-the D2F. The SoC's internal pull-ups are too weak to clean these contacts. Debounce in
-software. Exact GPIOs **to be chosen** from the Luckfox pinout, away from the RGB screen pins
-and the I2S.
+With the RGB screen fitted (it takes I2S0, GPIO2_A0 to A7, and the LCD pins) and the debug
+console on UART2, the Luckfox Pico Ultra W leaves six usable lines: GPIO1_A0/A1, GPIO1_B0/B1
+and the two SARADC inputs. Three buttons and an encoder need five, plus an I2C bus for the
+gauge and the light sensor, so the three buttons share the two ADC inputs.
+
+| Signal | Board pin | SoC pin | Linux | Dir. | Level | Pull | Route |
+|---|---|---|---|---|---|---|---|
+| Gauge, light sensor SCL | header 1 pin 3 | GPIO1_A0 (I2C2_SCL_M0) | `i2c-2` | out | 3.3 V | module pull-ups, **to be checked** | kernel |
+| Gauge, light sensor SDA | header 1 pin 5 | GPIO1_A1 (I2C2_SDA_M0) | `i2c-2` | in/out | 3.3 V | module pull-ups, **to be checked** | kernel |
+| Encoder A | header 1 pin 7 | GPIO1_B0 (gpio 40) | chip `gpio1` line 8 | in | 3.3 V | 3.3 kΩ to 3.3 V, internal one off | app |
+| Encoder B | header 1 pin 11 | GPIO1_B1 (gpio 41) | chip `gpio1` line 9 | in | 3.3 V | 3.3 kΩ to 3.3 V, internal one off | app |
+| Encoder click | header 2 pin 6 | SARADC_IN0 | evdev `knob-keys`, `KEY_PLAYPAUSE` | in | 1.8 V | the board's RECOVERY pull-up, value **to be measured** | kernel |
+| Snooze bar, standby | header 2 pin 8 | SARADC_IN1 | evdev `panel-keys`, `KEY_SLEEP`, `KEY_POWER` | in | 1.8 V | 1.8 kΩ to 1V8 (header 2 pin 2) | kernel |
+| Encoder common, switch commons | header 1 pin 9, header 2 pin 4 | GND | | | | | |
+| Encoder pull-ups | header 1 pin 1 | 3V3 | | | | | |
+
+The SARADC inputs take at most 1.8 V: nothing on them may be pulled to 3.3 V. Device tree:
+`src/system/board/pico-ultra-w/rv1106g-melosik-pico-ultra-w.dts`; board config:
+`src/system/melosik/enclosure-a.toml`; `bin/test <wt> image` checks that the two agree.
+
+### Encoder: GPIO lines read by the app
+
+- The SDK kernel does not build `rotary-encoder`, and that driver has no debounce.
+- The app reads both lines through the GPIO character device: the kernel stamps and queues
+  every edge, so a busy UI thread delays steps but does not lose them. Debounce and
+  quadrature decoding are in `melosik-hal`, tested on the host.
+- The PEC11R gives 12 pulses over 24 detents: `steps_per_notch = 2`, **to be checked** on the
+  part fitted (the DigiKey equivalent needs 4).
+- Fallback if the edge interrupts misbehave: none on this board, both lines are the only free
+  GPIOs; the encoder would move to the RP2040 bridge.
+
+### Buttons: `adc-keys` on the SARADC
+
+- The kernel `adc-keys` driver polls the input every 20 ms and sends the key whose threshold
+  is closest to the reading: a bounce shorter than the poll period is not seen, a longer one
+  can repeat a press. Bounce to be checked on the board with `evtest`.
+- SARADC_IN1 ladder: at rest 1.8 V; snooze shorts the input to ground (0 V, threshold 0);
+  standby pulls it down through 1.8 kΩ (0.9 V, threshold 0.9 V). The 1.8 kΩ pull-up gives the
+  D2F gold contacts their 1 mA at 1.8 V. If both are pressed, snooze wins. Readings to be
+  measured.
+- SARADC_IN0 is also the board's RECOVERY key: holding the knob down while power comes up
+  stops the boot in the Rockchip loader. The click is the control least likely to be held
+  at power-up, hence this input. Its on-board pull-up sets the switch current, **to be
+  measured** (Luckfox schematic).
+- R10 sits on SARADC_IN1 on the Luckfox schematic, next to a "CDS+" mark (a light-dependent
+  resistor footprint): whether it is fitted is **to be checked**; a fitted part would shift the
+  ladder.
 
 ## Light sensor
 
 Used to switch to a night clock on a black background. Placed above the screen, in the front
-panel (X 200, Z 110 in plan.py). Model **to be chosen** (an I2C sensor would share the gauge's
-bus), with a window in the front panel.
+panel (X 200, Z 110 in plan.py), with a window in the front panel.
+
+Proposed: BH1750 on a GY-302 module (purchase to be decided, [bom.md](bom.md)), on I2C2 at
+0x23 (ADDR low), kernel `bh1750` IIO driver. 3 to 5 V supply, 18.5 × 13.5 × 2.3 mm (BerryBase,
+read 2026-12-19); the ADDR level and the pull-ups fitted on the module are **to be checked**.
+The SARADC is also an IIO device, so `iio:deviceN` follows probe order: a udev rule links the
+sensor's sysfs directory to `/run/sensors/light`, read by the board config.
+
+## I2C bus
+
+I2C2 (`i2c@ff450000`, header 1 pins 3 and 5) carries the UPS gauge (INA219 at 0x41,
+[power.md](power.md)) and the light sensor (0x23), at 100 kHz. The amp's I2C is on the RP2040
+side (D-30).
 
 ## Sources
 
@@ -95,3 +150,7 @@ bus), with a window in the front panel.
   https://www.digikey.fr/fr/products/detail/omron-electronics-inc-emc-div/B32-1610/735482,
   https://www.digikey.fr/fr/products/detail/bourns-inc/PEC11R-4215F-S0024/4499665
 - TME: https://www.tme.eu/fr/details/d2f-01f/
+- Luckfox Pico Ultra pinout (read 2026-12-19): https://wiki.luckfox.com/Luckfox-Pico-Ultra/GPIO
+- Luckfox Pico Ultra W schematic (PDF dated 2024-07-12):
+  https://raw.githubusercontent.com/LuckfoxTECH/Luckfox-Pico-docs/main/Hardware/Schematic/Luckfox-Pico-Ultra-W.pdf
+- BH1750 GY-302 module (read 2026-12-19): https://www.berrybase.de/en/bh1750-digital-light-sensor

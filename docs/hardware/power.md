@@ -41,6 +41,28 @@ Implementation points:
   would have no room to bend in front of the board.
 - The amp takes the battery output on its screw terminal, not on its jack.
 
+## Gauge
+
+| Item | Value | Source |
+|---|---|---|
+| Bus | I2C2 of the Luckfox, header 1 pins 3 and 5 ([controls.md](controls.md#pins)) | device tree |
+| Address | 0x41 | Waveshare demo `INA219.py` (code archive of 2024-07-22) |
+| Shunt | 10 mΩ, declared as `shunt-resistor = <10000>` | Waveshare demo |
+| Linux | kernel `ina2xx` hwmon driver, device `ina219`: `in1_input` (bus voltage, mV), `curr1_input` (mA) | device tree, board config |
+
+The LAFVIN unit is a clone: its address, its shunt and the sign of its current are **to be
+checked** on the board (`i2cdetect -y 2`, `shunt_resistor` in sysfs, current on mains and on
+battery).
+
+For the app (`[battery]` of the board config):
+
+- Charge: linear between 9.0 V (empty, 3.0 V per cell) and 12.6 V (full, 4.2 V per cell),
+  as in the Waveshare demo (`(V − 9) / 3.6`). Coarse under load: the amp's peaks pull the
+  voltage down.
+- Mains or battery: the module gives no mains signal. The app reads the current, positive
+  while charging (`current_sign`): a discharge beyond a small threshold means battery,
+  anything else (charging, or full and idle on mains) means mains.
+
 ## Mains adapter
 
 12.6 V, 2 A, 5.5 × 2.1 plug. Model not chosen, price estimated at €10.
@@ -80,3 +102,4 @@ PoE or battery choice: open.
 - Product page: https://www.waveshare.com/ups-module-3s.htm
 - Dimensions: https://www.waveshare.com/img/devkit/accBoard/UPS-Module-3S/UPS-Module-3S-details-size.jpg
 - Luckfox PoE module: https://wiki.luckfox.com/Luckfox-PoE-Module
+- Waveshare demo code: https://files.waveshare.com/upload/e/ea/UPS_Module_3S_Code.zip

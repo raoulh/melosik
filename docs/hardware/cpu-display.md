@@ -53,7 +53,7 @@ Dimensions read off the Luckfox STEP model (`luckfox-pico-ultra_w.stp`, see
 | Opposite edge | USB-C |
 | Screen | 40-pin FPC connector at 0.5 mm pitch (parallel RGB), along the left edge |
 | Wi-Fi | external antenna on an IPEX socket |
-| Pins | two 2 × 13 rows from the 3D model, pinout to be taken from the wiki |
+| Pins | two 2 × 13 rows from the 3D model; pins used: [controls.md](controls.md#pins) |
 
 - Memory: 256 MB of DDR3 in the chip, 8 GB of eMMC.
 - Network: 100 Mb Ethernet, Wi-Fi 6 on 2.4 GHz only, Bluetooth 5.2.
@@ -62,6 +62,22 @@ Dimensions read off the Luckfox STEP model (`luckfox-pico-ultra_w.stp`, see
   MAX98357. **To be checked**: that these pins stay free once the RGB screen is wired. Otherwise,
   fall back to a USB DAC.
 - 2.4 GHz Wi-Fi only: enough for FLAC, to be validated in a crowded radio environment.
+
+### RTC
+
+| Item | Value | Source |
+|---|---|---|
+| RTC | the RV1106's own, kernel `rtc-rockchip`, `/dev/rtc0` | SDK kernel config |
+| Clock | 32.768 kHz crystal on the board | Luckfox schematic |
+| Backup | `VCC3V3_RTC` through R14 (100 Ω), with a 2-pin SH1.0 connector marked RTC, probably for a coin cell | Luckfox schematic, pinout photo |
+| Holds without 5 V | **to be measured**: with a cell on the RTC connector, then without | |
+| Wake alarm | **to be checked**: `/sys/class/rtc/rtc0/wakealarm` present and firing | |
+
+Boot sets the system time from the RTC before the network (`CONFIG_RTC_HCTOSYS`). ntpd then
+corrects it and, on every sync event, writes it back to the RTC (`hwclock -w`, from
+`/usr/libexec/melosik/ntp-rtc`): the kernel's own copy (`CONFIG_RTC_SYSTOHC`) waits for ntpd
+to clear the kernel's unsync flag, the hook does not. If the RTC does not hold without
+5 V even with a cell, the fallback is a backed-up I2C RTC module (DS3231) on I2C2.
 
 ## Luckfox Lyra Ultra W (RK3506B)
 
@@ -106,4 +122,7 @@ The ribbon runs back behind the screen to the Luckfox: plan on a 150 mm 40-pin r
 - Boards: https://www.waveshare.com/luckfox-pico-ultra.htm,
   https://www.waveshare.com/luckfox-lyra-ultra.htm
 - PoE module: https://wiki.luckfox.com/Luckfox-PoE-Module
+- Luckfox Pico Ultra W schematic (PDF dated 2024-07-12):
+  https://raw.githubusercontent.com/LuckfoxTECH/Luckfox-Pico-docs/main/Hardware/Schematic/Luckfox-Pico-Ultra-W.pdf
+- RTC page of the wiki: https://wiki.luckfox.com/Luckfox-Pico-Ultra/RTC
 - 3D models: [hw/vendor/README.md](../../hw/vendor/README.md)

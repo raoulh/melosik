@@ -51,7 +51,7 @@
 		};
 	};
 
-	/* 10 kOhm to 1.8 V; snooze shorts the input, standby pulls it through 10 kOhm. */
+	/* 1.8 kOhm to 1.8 V; snooze shorts the input, standby pulls it down through 1.8 kOhm. */
 	panel-keys {
 		compatible = "adc-keys";
 		io-channels = <&saradc 1>;

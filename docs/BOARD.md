@@ -14,8 +14,7 @@ task file goes to `archive/tasks/`.
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
-| [SQ-39](tasks/SQ-39.md) | Bench: capture timestamps on one clock | sq-39-sync-offset | SQ-38 | implementer | reviewer, embedded-reviewer | 👀 | review 3 approves `2c6c4d6`, host verify green there; closing commit, PR, CI, merge (D-32) |
-| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | sq-40-sync-offset-bench | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-39 (SQ-41 merged) |
+| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | sq-40-sync-offset-bench | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | 📋 | launchable: SQ-39 and SQ-41 merged |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
@@ -67,8 +66,8 @@ SQ-37 (merged) runs the timed commands of an LMS sync group (start at a time, ti
 skip ahead, the last one winning as in squeezelite) and reports elapsed net of the output
 delay. SQ-38 (merged) bounds that elapsed by the audio already in the output and never lets
 a STAT go back; its on-board protocol waits for the image and the amp. Measuring the offset
-between players on the bench is split in three: SQ-39 stamps both captures on one clock,
-SQ-41 checks drift on the host, SQ-40 measures the offset.
+between players on the bench is split in three: SQ-39 (merged) stamps both captures on one
+clock, SQ-41 (merged) checks drift on the host, SQ-40 measures the offset.
 
 ## Noted follow-ups
 

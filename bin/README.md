@@ -73,3 +73,26 @@ not. Duplicate crate versions are reported as warnings (`multiple-versions = "wa
 Containers: `-u $(id -u):$(id -g)`, HOME and caches shared in `scratch/cache/`, label
 `melosik.task=<worktree>`, name `melosik-<worktree>-<pid>-<random>`. Cleanup by label, never
 by image. The image carries `melosik.image=rust`.
+
+## CI (`.github/workflows/verify.yml`)
+
+- One job on `ubuntu-24.04` runs `bin/verify` on the checkout, nothing else: PRs to `main` and
+  pushes on `main`, `contents: read`, no secret, actions pinned by commit SHA.
+- Checkout by `git` in shell, not `actions/checkout`, which initialises a SHA-1 repository.
+  A PR is checked out at its head (fetched by its SHA, checked against
+  `pull_request.head.sha`), not at its merge with `main`.
+- The runner builds the images from the Dockerfiles. `scratch/cache` (cargo registry, target
+  dirs) and the images of the current commit (`sq_current_images`: Rust and bench, via
+  `docker save`) are cached. The pinned LMS image is not: pulled by digest it has no tag, and `docker save` then
+  writes no name, so after a `docker load` it is pulled again.
+- Only a push on `main` saves the cache; a PR restores it. A PR is therefore cold until `main`
+  has saved a cache, and a PR never evicts `main`'s entry from the 10 GB budget.
+- Exit 3 (advisories unavailable, INCOMPLETE) turns the CI red: re-run it.
+- The mutants of a `mutation: true` task run on 4 vCPUs within the 90-minute job timeout.
+- Task id: a folder not named `SQ-<n>-melosik` takes it from `SQ_TASK_ID`, set from a branch
+  `sq-<n>-…`. Without an id (push on `main`), the mutant rows say "not run".
+- `bin/verify` appends its summary to `$GITHUB_STEP_SUMMARY` and prints it on stdout (bounded)
+  under Actions; it carries the tail of each red step. A failed job uploads `scratch/verify`
+  as an artifact, kept 7 days.
+- Pushes: the session pushes `sq-*` branches and opens draft PRs; `main` is pushed by the
+  human (D-31, `docs/rules/merge.md`). A branch behind `main` is updated by a merge.

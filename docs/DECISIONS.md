@@ -4,6 +4,21 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-32 — `main` moves only through a PR with a green CI (2026-12-19): decided
+Amends D-31. Nothing is pushed directly to `main`, board commits included: every change
+reaches it through a PR whose CI (`bin/verify`) is green on its head, and the session merges
+it with `gh pr merge --merge` once the review approves. A merge commit rather than a squash:
+the local `main` then follows `origin/main` by fast-forward. The closing commit of a task
+(board, `REPRISE.md`, archived task file) is the last commit of its PR; other board updates
+travel with the next PR. `main` is protected on GitHub: the `verify` check is required, the
+branch must contain the latest `main`, no direct or force push, administrators included. The
+local `bin/verify` is no longer a merge condition. A task with a board protocol is merged once
+everything is green on the host and stays ⏸ with its protocol; after three review cycles the
+session chooses between a short fourth round and a follow-up task, and tells the human. Still
+with the human: force push, tags, branches outside `sq-*`, other GitHub settings, the concept
+page, purchases, product and hardware choices. Reason: the human's choice; a PR exists to run
+the CI and keep `main` green, and the session merges on its own.
+
 ## D-31 — Task branches pushed by the session, merged locally (2026-12-19): decided
 Once the CI of SQ-23 is on `origin/main`, the session pushes the task branches
 `sq-<n>-<word>` and opens a draft PR for each without asking each time, so that the CI runs on

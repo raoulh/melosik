@@ -110,5 +110,11 @@ t_lms_bench() {
 # Not in SQ_TESTS either: one sync group for about six minutes; bin/verify runs it. Its
 # offsets per minute stay in the log even when it passes.
 t_lms_long() {
-    sq_bench "$1" "LMS long run" -p melosik --test lms_player -- --exact "$SQ_BENCH_LONG" --nocapture
+    local status
+    # A renamed test matches nothing, and cargo passes a run of 0 tests.
+    sq_bench "$1" "LMS long run" -p melosik --test lms_player -- --exact "$SQ_BENCH_LONG" --nocapture |
+        awk '{ print; fflush() } /^running 1 test$/ { ran = 1 } END { exit !ran }'
+    status=("${PIPESTATUS[@]}")
+    [ "${status[0]}" -eq 0 ] || return 1
+    [ "${status[1]}" -eq 0 ] || { echo "FAILED: LMS long run ran no test"; return 1; }
 }

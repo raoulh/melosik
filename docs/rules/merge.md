@@ -2,13 +2,16 @@
 
 ## Conditions (all)
 1. Review closed: APPROVE from every reviewer requested by the task file, or blocking points
-   fixed and reviewed.
+   fixed and reviewed. The approval covers the task's own diff: a merge of `main` without
+   conflict keeps it (CI and `bin/verify` still run on the new head), while a merge whose
+   conflicts were resolved by hand, or a new task commit, needs a short re-review of that
+   part on the new SHA.
 2. `bin/verify` green on the **final SHA**. Any new commit on the branch, a merge of `main`
    included, requires a new verify.
 3. Task that touches the board: test protocol run by the human with a conforming result, or
    written approval from the human to merge before the test.
-4. CI green on the PR head (`rtk proxy gh pr checks <n>`) and the approving review on that
-   same SHA. The CI runs `bin/verify` on the head of the PR, not on its merge with `main`.
+4. CI green on the PR head (`rtk proxy gh pr checks <n>`). The CI runs the full check on the head
+   of the PR, not on its merge with `main`.
 
 ## Flow (D-31)
 - A branch behind `main` is brought up to date by a merge of `main`, never a rebase. Pushing
@@ -23,7 +26,7 @@
 
 ## Known conflicts
 - `docs/concept/index.html`, `<!-- plan-a:… -->` blocks: do not resolve by hand. Keep the
-  version from `main`, then rerun `python3 hw/boitier-a/plan.py` on the merged branch and
+  version from `main`, then rerun `python3 hw/enclosure-a/plan.py` on the merged branch and
   commit the result.
 - `docs/BOARD.md`, `docs/REPRISE.md`, `docs/DECISIONS.md`: written by the orchestrator alone;
   a task branch does not touch them.

@@ -39,8 +39,8 @@ The first prototype is enclosure A, built on a Luckfox Pico Ultra W (Rockchip RV
 | [`bin/`](bin/README.md) | build and test scripts; every tool runs in a container |
 | [`logo/`](logo/README.md) | logo files |
 
-The concept page and the UI mockups are still in French; their translation is tracked in
-[SQ-24](docs/tasks/SQ-24.md).
+The on-screen labels of the UI mockups and the concept screenshots are still in French; their
+translation is tracked in [SQ-43](docs/tasks/SQ-43.md).
 
 ## License
 

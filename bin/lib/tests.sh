@@ -5,7 +5,7 @@
 
 SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config bin_contract lms_ctl"
 
-t_hw_plan()    { python3 -I "$1/hw/boitier-a/plan.py" --check; }
+t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
 t_docs_html()  { python3 -I "$SQ_LIB/check_html.py" "$1/docs/concept/index.html"; }
 

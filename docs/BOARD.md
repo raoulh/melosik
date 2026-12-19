@@ -13,7 +13,8 @@ task file goes to `archive/tasks/`.
 | [SQ-33](tasks/SQ-33.md) | Player: resampling, `-u`/`-R`, `-C`, option audit | merged (`f7dc275`) | SQ-32 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-33/notes.md` (A1 to A6, B1 to B6, C1 to C4, D1 to D3, E1 to E14, F1 to F6), after SQ-4 and SQ-5 |
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
-| [SQ-38](tasks/SQ-38.md) | Player: group sync offset and drift | sq-38-sync-offset | SQ-37 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
+| [SQ-39](tasks/SQ-39.md) | Player: group sync offset and drift on the bench | sq-39-sync-offset | SQ-38 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | launch |
@@ -43,9 +44,9 @@ The basic player (SQ-20, SQ-27, SQ-28, SQ-29) is merged and host-tested; its on-
 waits for the board image and the amp. The local alarm (SQ-8) is merged and host-tested;
 its on-board protocol also waits for the controls (SQ-17).
 
-Parity with squeezelite (SQ-30 to SQ-37) is split by feature, but most tasks edit
-`engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, in this
-SQ-38 is the last one. SQ-30 (merged) gave
+Parity with squeezelite (SQ-30 to SQ-39) is split by feature, but most tasks edit
+`engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time; SQ-39 is
+the last. SQ-30 (merged) gave
 them the bench tools: reference capture at a forced rate, exact PCM offset search, fake
 radio. SQ-31 (merged) added the per-track replay gain and the output drain before a format
 change; gapless play of one format already matched the reference. SQ-34 (merged) reads the
@@ -63,8 +64,9 @@ SQ-36 (merged) decodes Ogg Opus, and the Ogg page walk now checks the page CRC a
 sequence; its on-board protocol waits for the image and the amp.
 SQ-37 (merged) runs the timed commands of an LMS sync group (start at a time, timed pause,
 skip ahead, the last one winning as in squeezelite) and reports elapsed net of the output
-delay; measuring the offset between players is SQ-38's, which also takes the elapsed points
-left by the SQ-37 reviews.
+delay. SQ-38 (merged) bounds that elapsed by the audio already in the output and never lets
+a STAT go back; its on-board protocol waits for the image and the amp. Measuring the offset
+between players on the bench is SQ-39's.
 
 ## Noted follow-ups
 
@@ -176,6 +178,20 @@ left by the SQ-37 reviews.
     bound, the `u64::MAX - 1` fallback of the elapsed stamp and the merge of adjacent
     timeline marks are equivalent; the other two go to SQ-38; 3 timeouts
     (`scratch/cache/target/SQ-37-melosik/mutants.out`).
+- Group sync elapsed, left out of SQ-38:
+  - a STAT sent while elapsed is held can lag the audio by up to one DMA period plus one
+    chunk (40 to 50 ms if the period is about 23 ms, above LMS `minSyncAdjust`): measured on
+    the board (B3); if LMS resyncs on it, the hold needs a finer delay;
+  - the per-chunk `elapsed` trace is compiled into release builds: consider
+    `release_max_level_debug` once B3 is done;
+  - `timeline.restart()` and `mark_elapsed(0, None)` go together at both track starts
+    (`engine.rs`): one method would keep them from drifting apart;
+  - the pinned-seed test `a_reading_never_steps_back_after_a_stall_a_timed_pause_and_a_skip`
+    repeats a case of the seeded property test (`sync_elapsed.rs`);
+  - lines of 148 and 137 columns in `software/lms.md#group-sync`;
+  - `cargo-mutants` on the diff: 1 missed (`|` to `^` when packing elapsed and its stamp,
+    equivalent: the two halves do not overlap); 11 timeouts, all on the elapsed path where a
+    mutant stalls a wait (`scratch/cache/target/SQ-38-melosik/mutants.out`).
 - Opus, left out of SQ-36 (limits in `software/audio.md`):
   - an Opus decode error ends the track, as squeezelite does: a bounded packet-loss
     concealment would keep a radio playing (human decision);

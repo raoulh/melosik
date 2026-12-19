@@ -167,8 +167,9 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
     `0x0D` (PLL reference) at `0x10` (BCK; SCK is not wired), `0x28` at `0x03`, `0x02` at
     `0x00`, and `0x3D`, `0x3E` following the volume; the amp plays without SCK. Then stop the
     stream and note the idle supply current: the bridge does not put the TAS5756M in standby.
-    Set the standby bit (`0x02` bit 4) by hand from an I2C host, note the current again, and
-    whether the amp still plays after the bridge powers it up.
+    The datasheet puts the standby request at `0x02` bit 5, the Linux driver at bit 4: from an
+    I2C host, write `0x02` = `0x10`, note the current, then `0x20`, note it again. Say which
+    one drops it, and whether the amp still plays after the bridge powers it up.
 18. Windows and macOS: plug, play a 48 kHz then a 44.1 kHz file from the system player, with
     the system output rate set to each. No wrong-speed start, no crackle in the first
     seconds.

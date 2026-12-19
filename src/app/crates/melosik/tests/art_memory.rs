@@ -110,19 +110,26 @@ fn a_cover_at_the_size_limit_stays_within_its_memory_bound() {
     PngEncoder::new(&mut png)
         .write_image(&gradient(4), SIDE, SIDE, ExtendedColorType::Rgba8)
         .unwrap();
-    // A profile that deflates to a few KiB: the header pass must not inflate it unbounded.
-    let mut icc = Vec::new();
-    let mut encoder = PngEncoder::new(&mut icc);
-    encoder.set_icc_profile(vec![0; 64 * MIB]).unwrap();
-    encoder
-        .write_image(&[0; 3], 1, 1, ExtendedColorType::Rgb8)
-        .unwrap();
+    // Profiles that deflate to a few KiB: inflated whole, a large one would be held next to the
+    // pixels.
+    let with_icc = |profile: usize, side: u32| {
+        let mut png = Vec::new();
+        let mut encoder = PngEncoder::new(&mut png);
+        encoder.set_icc_profile(vec![0; profile]).unwrap();
+        let pixels = &gradient(4)[..(side * side * 4) as usize];
+        encoder
+            .write_image(pixels, side, side, ExtendedColorType::Rgba8)
+            .unwrap();
+        png
+    };
     let mut peaks = vec![
         ("JPEG 720", peak_of(&jpeg, 720)),
         ("JPEG 1080", peak_of(&jpeg, 1080)),
         ("PNG 720", peak_of(&png, 720)),
         ("PNG 1080", peak_of(&png, 1080)),
-        ("ICC profile", peak_of(&icc, 720)),
+        ("PNG, 1 MiB ICC", peak_of(&with_icc(MIB, SIDE), 1080)),
+        ("1×1, 64 MiB ICC", peak_of(&with_icc(64 * MIB, 1), 720)),
+        ("PNG, 15 MiB ICC", peak_of(&with_icc(15 * MIB, SIDE), 1080)),
     ];
     for (name, bytes) in PROGRESSIVE {
         peaks.push((name, peak_of(bytes, 1080)));
@@ -140,11 +147,6 @@ fn a_cover_at_the_size_limit_stays_within_its_memory_bound() {
         .iter()
         .map(|(name, (_, shown))| (*name, *shown))
         .collect();
-    assert!(
-        shown
-            .iter()
-            .all(|(name, shown)| *shown || *name == "ICC profile"),
-        "{shown:?}"
-    );
+    assert!(shown.iter().all(|(_, shown)| *shown), "{shown:?}");
     assert!(!refused.1 && refused.0 < MIB, "{refused:?}");
 }

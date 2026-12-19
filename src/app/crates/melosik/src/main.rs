@@ -275,8 +275,9 @@ fn run(
         Err(_) => tracing::error!("display: the window panicked; running without a screen"),
     }
     ui_gone.store(true, Relaxed);
-    io.join().map_err(|_| "the io thread panicked")?;
+    // Headless from here on, so no cover is wanted; the io join only returns if io panics.
     drop(art);
+    io.join().map_err(|_| "the io thread panicked")?;
     Ok(())
 }
 

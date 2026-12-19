@@ -404,7 +404,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | main (UI) | Slint event loop: rendering, touch, keyboard on a desktop. Nothing else. | normal |
 | io | tokio current-thread runtime: SlimProto, HTTP stream, JSON-RPC, Cometd, discovery, cover downloads, input sources, sensor polling, alarm timer, state writes | normal |
 | audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
-| art | cover art: decoding, resizing, blur once per track, cache ([ui.md](ui.md#art-thread)). Started by main once a window is open, fed through `ArtHandle` clones, joined by main after the event loop and io have ended, never by the UI or audio thread | nice 10 |
+| art | cover art: decoding, resizing, blur once per track, cache ([ui.md](ui.md#art-thread)). Started by main once a window is open, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 

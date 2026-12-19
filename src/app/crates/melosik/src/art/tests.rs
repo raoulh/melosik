@@ -92,6 +92,20 @@ fn alpha_is_dropped_and_the_colours_kept() {
 }
 
 #[test]
+fn a_png_whose_colour_profile_is_over_the_decoder_budget_decodes_without_it() {
+    let mut png = Vec::new();
+    let mut encoder = PngEncoder::new(&mut png);
+    encoder
+        .set_icc_profile(vec![0; (HEADER_ALLOC + MIB) as usize])
+        .unwrap();
+    encoder
+        .write_image(&noise(8 * 8 * 4), 8, 8, ExtendedColorType::Rgba8)
+        .unwrap();
+    let img = decode(&png).unwrap();
+    assert_eq!((img.width, img.height), (8, 8));
+}
+
+#[test]
 fn a_cover_is_prepared_at_the_sides_asked() {
     let pixels = prepare(&jpeg(600, 500), SIDES).unwrap();
     assert_eq!(pixels.cover.size(), (450, 450).into());
@@ -172,9 +186,57 @@ fn a_progressive_jpeg_is_refused_past_the_side_its_coefficients_allow() {
     assert!(!refused(PROGRESSIVE, 2048, &HALF));
     assert!(!refused(PROGRESSIVE, 2048, &[(2, 2)]));
     assert!(!refused(BASELINE, 2048, &CMYK));
-    for marker in [0xc6, 0xca, 0xce] {
-        assert!(refused(marker, 2048, &FULL), "{marker:#x}");
+    assert!(!refused(0xc1, 2048, &CMYK));
+}
+
+#[test]
+fn a_frame_the_decoder_cannot_decode_is_refused() {
+    for marker in [0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf] {
+        assert!(
+            matches!(
+                check_jpeg(&header(marker, 16, &FULL)),
+                Err(ArtError::Unsupported(m)) if m == marker
+            ),
+            "{marker:#x}"
+        );
     }
+}
+
+/// `header` with `segment` placed before the frame.
+fn behind(segment: &[u8], marker: u8, side: u16, sampling: &[(u8, u8)]) -> Vec<u8> {
+    let mut bytes = vec![0xff, 0xd8];
+    bytes.extend(segment);
+    bytes.extend(&header(marker, side, sampling)[2..]);
+    bytes
+}
+
+/// A baseline 16×16 frame header.
+const SMALL_FRAME: [u8; 13] = [0xff, 0xc0, 0, 11, 8, 0, 16, 0, 16, 1, 1, 0x11, 0];
+
+#[test]
+fn a_segment_before_the_frame_cannot_hide_it_from_the_cost_check() {
+    // The decoder reads a length after a restart or TEM marker in the headers, and skips the
+    // small frame header inside: the frame it decodes is the costly one.
+    for marker in [0xd0, 0xd7, 0x01] {
+        let mut segment = vec![0xff, marker, 0, 15];
+        segment.extend(SMALL_FRAME);
+        let bytes = behind(&segment, PROGRESSIVE, 2048, &CMYK);
+        assert!(
+            matches!(
+                check_jpeg(&bytes),
+                Err(ArtError::TooCostly { width: 2048, .. })
+            ),
+            "{marker:#x}"
+        );
+    }
+    // A lossless frame before it, which the decoder would skip, is refused outright.
+    let mut lossless = SMALL_FRAME;
+    lossless[1] = 0xc3;
+    let bytes = behind(&lossless, PROGRESSIVE, 2048, &CMYK);
+    assert!(matches!(
+        check_jpeg(&bytes),
+        Err(ArtError::Unsupported(0xc3))
+    ));
 }
 
 #[test]
@@ -199,31 +261,67 @@ fn the_cost_counts_the_padded_blocks_of_each_component() {
 }
 
 #[test]
-fn the_frame_header_is_found_past_stray_bytes_and_restart_markers() {
-    let mut bytes = vec![0xff, 0xd8, 0x00, 0xff, 0xff, 0xd0, 0xff, 0x01];
-    bytes.extend(&header(PROGRESSIVE, 64, &HALF)[2..]);
+fn the_frame_header_is_found_past_stray_bytes_and_fill_bytes() {
+    let found = |bytes: &[u8]| jpeg_frame(bytes).unwrap();
+    let frame = Frame {
+        progressive: true,
+        width: 64,
+        height: 64,
+        sampling: HALF.to_vec(),
+    };
     assert_eq!(
-        jpeg_frame(&bytes),
-        Some(Frame {
-            progressive: true,
-            width: 64,
-            height: 64,
-            sampling: HALF.to_vec(),
-        })
+        found(&behind(&[0x00, 0x12, 0xff, 0xff], PROGRESSIVE, 64, &HALF)),
+        frame
     );
+    // 0x00 after 0xFF is a stuffed byte, not a marker: the bytes after it are stray.
+    let mut stuffed = vec![0xff, 0x00];
+    stuffed.extend(&SMALL_FRAME[1..]);
+    assert_eq!(found(&behind(&stuffed, PROGRESSIVE, 64, &HALF)), frame);
+    // A segment ending in 0xFF does not make a marker of the byte after it.
+    let mut tail = vec![0xff, 0xfe, 0, 3, 0xff];
+    tail.extend(&SMALL_FRAME[1..]);
+    assert_eq!(found(&behind(&tail, PROGRESSIVE, 64, &HALF)), frame);
 }
 
 #[test]
 fn a_jpeg_without_a_whole_frame_header_is_refused() {
+    let no_frame = |bytes: &[u8]| matches!(jpeg_frame(bytes), Err(ArtError::NoFrame));
     let scan_first = [0xff, 0xd8, 0xff, 0xda, 0, 2, 0xff, 0xd9];
     assert!(matches!(check_jpeg(&scan_first), Err(ArtError::NoFrame)));
+    for marker in [0xcc, 0xd9, 0xdc] {
+        assert!(no_frame(&behind(
+            &[0xff, marker, 0, 2],
+            BASELINE,
+            64,
+            &FULL
+        )));
+    }
     let full = header(BASELINE, 64, &FULL);
     for cut in [3, 5, 9, 14, 16] {
-        assert_eq!(jpeg_frame(&full[..cut]), None, "{cut}");
+        assert!(no_frame(&full[..cut]), "{cut}");
     }
     let mut short = full.clone();
     short[11] = 5;
-    assert_eq!(jpeg_frame(&short), None);
+    assert!(no_frame(&short));
+    short[11] = 1;
+    assert!(no_frame(&short));
+}
+
+#[test]
+fn the_input_counts_twice_in_the_cost_of_a_progressive_jpeg() {
+    // 1896² 4:4:4 sits 152 512 bytes under the budget: 100 000 bytes of input pass it only
+    // when counted twice, 50 000 bytes stay under it.
+    let padded = |size: usize| {
+        let mut comments = Vec::new();
+        for chunk in vec![0; size].chunks(60_000) {
+            comments.extend([0xff, 0xfe]);
+            comments.extend((chunk.len() as u16 + 2).to_be_bytes());
+            comments.extend(chunk);
+        }
+        check_jpeg(&behind(&comments, PROGRESSIVE, 1896, &FULL))
+    };
+    assert!(matches!(padded(100_000), Err(ArtError::TooCostly { .. })));
+    assert!(padded(50_000).is_ok());
 }
 
 #[test]
@@ -438,9 +536,11 @@ fn a_handle_works_from_another_thread_and_does_nothing_once_the_worker_is_gone()
     let art = f.art.clone();
     let (started, _) = f.finish();
     assert_eq!(started, ["abc"]);
+    assert!(art.shared.lock().current.is_none());
     art.request(images("de"));
     art.resize(CoverSides {
         viewport: 1080,
         ..SIDES
     });
+    assert!(art.shared.lock().current.is_none());
 }

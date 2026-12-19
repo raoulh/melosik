@@ -6,7 +6,8 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
-use image::{ImageError, ImageFormat, ImageReader, Limits};
+use image::codecs::png::PngDecoder;
+use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits};
 use melosik_core::{CoverImages, CoverRef};
 use melosik_ui::art::{MAX_SOURCE_SIDE, RgbImage, derive_owned};
 use melosik_ui::{CoverPixels, CoverSides};
@@ -16,6 +17,12 @@ use melosik_ui::{CoverPixels, CoverSides};
 const MAX_ALLOC: u64 = MAX_SOURCE_SIDE as u64 * MAX_SOURCE_SIDE as u64 * 4;
 
 const MIB: u64 = 1 << 20;
+
+/// What the PNG decoder may allocate for itself, outside the pixels: it charges its metadata
+/// chunks (ICC profile, text, EXIF) to the limits it is built with, and keeps the profile alive
+/// next to the pixels. A profile that inflates past this is dropped, which costs nothing here:
+/// covers are shown without colour management.
+const HEADER_ALLOC: u64 = 2 * MIB;
 
 /// The peak heap of one cover, documented in ui.md and held by `tests/art_memory.rs`.
 const PEAK_BOUND: u64 = 32 * MIB;
@@ -43,6 +50,8 @@ pub enum ArtError {
     Truncated,
     #[error("JPEG without a frame header")]
     NoFrame,
+    #[error("JPEG coding process 0xFF{0:02X} not supported")]
+    Unsupported(u8),
     #[error("empty image")]
     Empty,
 }
@@ -50,9 +59,8 @@ pub enum ArtError {
 /// Decodes JPEG or PNG to RGB. The size is read from the header first, so an oversized cover
 /// costs no pixel allocation.
 pub fn decode(bytes: &[u8]) -> Result<RgbImage, ArtError> {
-    // The header pass gets the same allocation cap: a PNG inflates its ICC profile there.
     let mut limits = Limits::default();
-    limits.max_alloc = Some(MAX_ALLOC);
+    limits.max_alloc = Some(HEADER_ALLOC);
     let open = |limits: &Limits| {
         let mut reader = ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
@@ -69,9 +77,21 @@ pub fn decode(bytes: &[u8]) -> Result<RgbImage, ArtError> {
     if jpeg {
         check_jpeg(bytes)?;
     }
-    limits.max_image_width = Some(MAX_SOURCE_SIDE);
-    limits.max_image_height = Some(MAX_SOURCE_SIDE);
-    let rgb = open(&limits)?.decode()?.into_rgb8();
+    let mut pixels = limits.clone();
+    pixels.max_alloc = Some(MAX_ALLOC);
+    pixels.max_image_width = Some(MAX_SOURCE_SIDE);
+    pixels.max_image_height = Some(MAX_SOURCE_SIDE);
+    let image = if jpeg {
+        open(&pixels)?.decode()?
+    } else {
+        // `ImageReader` would give the PNG decoder the pixel budget as its own; `set_limits`
+        // only raises the pixel budget, the decoder keeps the one it was built with.
+        let mut decoder = PngDecoder::with_limits(Cursor::new(bytes), limits)?;
+        pixels.reserve(decoder.total_bytes())?;
+        decoder.set_limits(pixels)?;
+        DynamicImage::from_decoder(decoder)?
+    };
+    let rgb = image.into_rgb8();
     let (width, height) = rgb.dimensions();
     RgbImage::new(width, height, rgb.into_raw()).ok_or(ArtError::Empty)
 }
@@ -83,8 +103,11 @@ fn check_jpeg(bytes: &[u8]) -> Result<(), ArtError> {
     if !bytes[..end].ends_with(&[0xff, 0xd9]) {
         return Err(ArtError::Truncated);
     }
-    let frame = jpeg_frame(bytes).ok_or(ArtError::NoFrame)?;
-    if frame.progressive && progressive_cost(&frame) + bytes.len() as u64 > PROGRESSIVE_BUDGET {
+    let frame = jpeg_frame(bytes)?;
+    // The decoder holds a copy of the input, and copies of its EXIF, XMP and ICC segments that
+    // no allocation limit sees: up to the input size again.
+    let input = 2 * bytes.len() as u64;
+    if frame.progressive && progressive_cost(&frame) + input > PROGRESSIVE_BUDGET {
         return Err(ArtError::TooCostly {
             width: frame.width,
             height: frame.height,
@@ -104,31 +127,40 @@ struct Frame {
     sampling: Vec<(u8, u8)>,
 }
 
-/// The first frame header before the scan data; None if there is none.
-fn jpeg_frame(bytes: &[u8]) -> Option<Frame> {
+/// The frame header before the scan data, found by the same walk as the JPEG decoder: a
+/// marker is any byte but 0x00 and 0xFF that follows 0xFF, and every segment it does not
+/// stop on is skipped by its length, restart markers included. Two walks that disagree would
+/// let a dummy segment hide the real frame from the cost check.
+fn jpeg_frame(bytes: &[u8]) -> Result<Frame, ArtError> {
+    let byte = |at: usize| bytes.get(at).copied().ok_or(ArtError::NoFrame);
     let mut at = 2;
+    let mut last = 0;
     loop {
-        // Like the decoder, skip stray bytes and fill bytes up to the next marker.
-        while *bytes.get(at)? != 0xff {
-            at += 1;
-        }
-        while *bytes.get(at)? == 0xff {
-            at += 1;
-        }
-        let marker = *bytes.get(at)?;
+        let marker = byte(at)?;
         at += 1;
-        if matches!(marker, 0x01 | 0xd0..=0xd7) {
+        let previous = std::mem::replace(&mut last, marker);
+        if previous != 0xff || matches!(marker, 0x00 | 0xff) {
             continue;
         }
-        if marker == 0xda {
-            return None;
+        match marker {
+            0xc0..=0xc2 => {}
+            // The other start-of-frame markers: coding processes the decoder does not have.
+            0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => {
+                return Err(ArtError::Unsupported(marker));
+            }
+            // Scan, end, DAC and DNL: the decoder stops or fails on them before any frame.
+            0xcc | 0xd9 | 0xda | 0xdc => return Err(ArtError::NoFrame),
+            _ => {}
         }
-        let length = usize::from(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]));
-        let segment = bytes.get(at + 2..at + length.max(2))?;
-        // SOF0 to SOF15, except DHT, JPG and DAC which share the range.
-        if matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
+        let length = usize::from(u16::from_be_bytes([byte(at)?, byte(at + 1)?]));
+        if length < 2 {
+            return Err(ArtError::NoFrame);
+        }
+        let segment = bytes.get(at + 2..at + length).ok_or(ArtError::NoFrame)?;
+        at += length;
+        if matches!(marker, 0xc0..=0xc2) {
             let [_, h1, h0, w1, w0, n, components @ ..] = segment else {
-                return None;
+                return Err(ArtError::NoFrame);
             };
             let sampling = components
                 .as_chunks::<3>()
@@ -137,14 +169,13 @@ fn jpeg_frame(bytes: &[u8]) -> Option<Frame> {
                 .take(usize::from(*n))
                 .map(|[_, factors, _]| (factors >> 4, factors & 0x0f))
                 .collect();
-            return Some(Frame {
-                progressive: matches!(marker, 0xc2 | 0xc6 | 0xca | 0xce),
+            return Ok(Frame {
+                progressive: marker == 0xc2,
                 width: u32::from(u16::from_be_bytes([*w1, *w0])),
                 height: u32::from(u16::from_be_bytes([*h1, *h0])),
                 sampling,
             });
         }
-        at += length.max(2);
     }
 }
 
@@ -199,7 +230,8 @@ pub type Prepare = Box<dyn Fn(&[u8], CoverSides) -> Option<CoverPixels> + Send>;
 pub type Deliver = Box<dyn Fn(Option<CoverPixels>) + Send + Sync>;
 
 /// The worker's owner: dropping it stops the worker and waits for the cover in progress, so it
-/// must be dropped on neither the UI nor the audio thread. The covers go through `ArtHandle`s.
+/// must be dropped neither during the UI event loop nor on the audio thread. The covers go
+/// through `ArtHandle`s.
 pub struct ArtThread {
     shared: Arc<Shared>,
     worker: Option<JoinHandle<()>>,
@@ -264,10 +296,11 @@ impl ArtHandle {
     /// The cover of the current track. The same cover again is ignored: one blur per track.
     pub fn request(&self, images: CoverImages) {
         let mut slot = self.shared.lock();
-        if slot
-            .current
-            .as_ref()
-            .is_some_and(|(key, _)| *key == images.cover)
+        if slot.closed
+            || slot
+                .current
+                .as_ref()
+                .is_some_and(|(key, _)| *key == images.cover)
         {
             return;
         }
@@ -304,7 +337,11 @@ impl ArtHandle {
 
 impl Drop for ArtThread {
     fn drop(&mut self) {
-        self.shared.lock().closed = true;
+        let mut slot = self.shared.lock();
+        slot.closed = true;
+        // Handles may outlive the worker: they must not keep the encoded bytes.
+        slot.current = None;
+        drop(slot);
         self.shared.wake.notify_one();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();

@@ -1,0 +1,3 @@
+# The SARADC is an IIO device too, so iio:deviceN depends on probe order; the board config
+# reads the light sensor through this stable link.
+ACTION=="add", SUBSYSTEM=="iio", ATTR{name}=="bh1750", RUN+="/bin/mkdir -p /run/sensors", RUN+="/bin/ln -sfn /sys$devpath /run/sensors/light"

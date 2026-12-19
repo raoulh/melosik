@@ -14,7 +14,9 @@ task file goes to `archive/tasks/`.
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
-| [SQ-39](tasks/SQ-39.md) | Player: group sync offset and drift on the bench | sq-39-sync-offset | SQ-38 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-39](tasks/SQ-39.md) | Bench: capture timestamps on one clock | sq-39-sync-offset | SQ-38 | implementer | reviewer, embedded-reviewer | 🔨 | implementer running in `.wt/SQ-39-melosik` |
+| [SQ-41](tasks/SQ-41.md) | Player: group sync drift on the host | sq-41-sync-drift | SQ-38 | implementer | reviewer, embedded-reviewer | 🔨 | implementer running in `.wt/SQ-41-melosik` |
+| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | sq-40-sync-offset-bench | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-39 and SQ-41 |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 📋 | launch |
@@ -44,9 +46,10 @@ The basic player (SQ-20, SQ-27, SQ-28, SQ-29) is merged and host-tested; its on-
 waits for the board image and the amp. The local alarm (SQ-8) is merged and host-tested;
 its on-board protocol also waits for the controls (SQ-17).
 
-Parity with squeezelite (SQ-30 to SQ-39) is split by feature, but most tasks edit
-`engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time; SQ-39 is
-the last. SQ-30 (merged) gave
+Parity with squeezelite (SQ-30 to SQ-41) is split by feature, but most tasks edit
+`engine.rs`, `session.rs` and `melosik-core/src/player.rs`: they run one at a time, except
+SQ-39 (bench image, file output, testkit) and SQ-41 (player), which share no file; SQ-40 is
+the last, after both. SQ-30 (merged) gave
 them the bench tools: reference capture at a forced rate, exact PCM offset search, fake
 radio. SQ-31 (merged) added the per-track replay gain and the output drain before a format
 change; gapless play of one format already matched the reference. SQ-34 (merged) reads the
@@ -66,7 +69,8 @@ SQ-37 (merged) runs the timed commands of an LMS sync group (start at a time, ti
 skip ahead, the last one winning as in squeezelite) and reports elapsed net of the output
 delay. SQ-38 (merged) bounds that elapsed by the audio already in the output and never lets
 a STAT go back; its on-board protocol waits for the image and the amp. Measuring the offset
-between players on the bench is SQ-39's.
+between players on the bench is split in three: SQ-39 stamps both captures on one clock,
+SQ-41 checks drift on the host, SQ-40 measures the offset.
 
 ## Noted follow-ups
 

@@ -88,16 +88,17 @@ State as of 2026-12-19.
   E1b, E2 to E6, B3), once the board image (SQ-4) and the amp (SQ-5) exist.
 
 ## In progress
-- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-39. SQ-30 to SQ-38 are merged: the bench
+- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41. SQ-30 to SQ-38 are merged: the bench
   captures the reference squeezelite at a forced rate, finds the PCM offset between two
   captures, and serves a fake radio (LMS probes the URL, then Melosik streams it itself);
   tracks play without a gap and with their replay gain; radios send their titles; AAC, ALAC,
   Vorbis and Opus play natively; LMS fades and crossfades are played; the rates the output lacks are
   converted; a sync group's timed commands are played and its reported elapsed never goes
-  back. SQ-39 (sync offset and drift on the bench) is next and last.
+  back. SQ-39 (capture timestamps on one clock) and SQ-41 (drift on the host) run together;
+  SQ-40 (offset measured on the bench, 6 ms threshold) is last.
 
 ## Next launchable tasks
-- Code: SQ-39, SQ-7, SQ-4 and SQ-23.
+- Code: SQ-7, SQ-4 and SQ-23 (SQ-39 and SQ-41 in progress).
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
   SQ-10.
 

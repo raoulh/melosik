@@ -24,3 +24,84 @@
 &rkisp { status = "disabled"; };
 &rkisp_vir0 { status = "disabled"; };
 &i2c4 { status = "disabled"; };
+
+/*
+ * Controls and sensors. Pin table and wiring: docs/hardware/controls.md. With the RGB screen
+ * fitted, the only free lines are GPIO1_A0/A1 (I2C2), GPIO1_B0/B1 and the two SARADC inputs.
+ * The adc-keys node names become the evdev device names that the board config matches.
+ */
+/ {
+	/delete-node/ adc-keys;
+
+	/*
+	 * SARADC_IN0 is also the board's RECOVERY key: holding the knob down while power comes
+	 * up stops the boot in the loader. The click is the control least likely to be held then.
+	 */
+	knob-keys {
+		compatible = "adc-keys";
+		io-channels = <&saradc 0>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <20>;
+
+		knob-click {
+			label = "knob-click";
+			linux,code = <KEY_PLAYPAUSE>;
+			press-threshold-microvolt = <0>;
+		};
+	};
+
+	/* 10 kOhm to 1.8 V; snooze shorts the input, standby pulls it through 10 kOhm. */
+	panel-keys {
+		compatible = "adc-keys";
+		io-channels = <&saradc 1>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <20>;
+
+		snooze {
+			label = "snooze";
+			linux,code = <KEY_SLEEP>;
+			press-threshold-microvolt = <0>;
+		};
+
+		standby {
+			label = "standby";
+			linux,code = <KEY_POWER>;
+			press-threshold-microvolt = <900000>;
+		};
+	};
+};
+
+/* The pins default to a pull-down; the encoder has external pull-ups to 3.3 V. */
+&pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&melosik_knob>;
+
+	melosik {
+		melosik_knob: melosik-knob {
+			rockchip,pins =
+				<1 RK_PB0 RK_FUNC_GPIO &pcfg_pull_none>,
+				<1 RK_PB1 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+/* UPS gauge and light sensor, header 1 pins 3 (SCL) and 5 (SDA). */
+&i2c2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2m0_xfer>;
+	clock-frequency = <100000>;
+
+	ina219@41 {
+		compatible = "ti,ina219";
+		reg = <0x41>;
+		shunt-resistor = <10000>;
+	};
+
+	light-sensor@23 {
+		compatible = "rohm,bh1750";
+		reg = <0x23>;
+	};
+};

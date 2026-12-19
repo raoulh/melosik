@@ -16,6 +16,7 @@ use melosik_lms::Client;
 use melosik_net::HyperTransport;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
+use melosik_testkit::stamps::{Stamped, stamped_offset};
 use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -838,13 +839,18 @@ fn tone_len(mono: &[i32]) -> usize {
         .map_or(0, |i| i + 1)
 }
 
+/// Waits for the tone to stop growing: a paced capture is still being written when the tone is
+/// nearly whole.
 async fn tone_captured(what: &str, frames: usize, cap: impl Fn() -> Option<Capture>) -> Vec<i32> {
     let deadline = Instant::now() + CAPTURE_TIMEOUT;
+    let mut last = 0;
     loop {
         let mono = cap().map(|c| tone(&c)).unwrap_or_default();
-        if tone_len(&mono) + 2 * TONE_PERIOD >= frames {
+        let len = tone_len(&mono);
+        if len + 2 * TONE_PERIOD >= frames && len == last {
             return mono;
         }
+        last = len;
         assert!(
             Instant::now() < deadline,
             "{what}: {} of {frames} tone frames",
@@ -1433,4 +1439,80 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
         clicks_in(reference.read_capture().ok())
     })
     .await;
+}
+
+/// Error budget of a stamped offset and the bounds of what the pacer records:
+/// `docs/software/tests.md`, "Stamped captures".
+const STAMP_BUDGET_NS: i64 = 3_500_000;
+const LATE_MAX_NS: i64 = 1_000_000;
+const TICK_NS: i64 = 1_000_000;
+/// What the pacer's one-page pipe holds of a 16-bit stereo stream at `RATE`.
+const PAGE_NS: i64 = 4096 / 4 * 1_000_000_000 / RATE as i64;
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn two_grouped_references_read_in_sync_on_their_stamps() {
+    let bench = bench();
+    let a = ReferencePlayer::start(&bench, reference_mac(19), PLAYER_TIMEOUT).unwrap();
+    let b = ReferencePlayer::start(&bench, reference_mac(20), PLAYER_TIMEOUT).unwrap();
+    let (ca, cb) = (client(&bench, a.mac()), client(&bench, b.mac()));
+    seen(&ca).await;
+    seen(&cb).await;
+    full_volume(&ca).await;
+    full_volume(&cb).await;
+    request(&cb, &["sync", &a.mac().to_string()]).await;
+    let _unsync = Unsync {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+        mac: b.mac(),
+    };
+    let members = sync_members(&cb).await;
+    assert!(
+        members.contains(&a.mac().to_string()),
+        "the references are not synced: {members:?}"
+    );
+
+    request(&ca, &["playlist", "play", CLICKS]).await;
+    until(&ca, "first reference playback", EVENT_TIMEOUT, playing).await;
+    until(&cb, "second reference playback", EVENT_TIMEOUT, playing).await;
+    captured("first reference", 6, || clicks_in(a.read_capture().ok())).await;
+    captured("second reference", 6, || clicks_in(b.read_capture().ok())).await;
+
+    // The capture first: the pacer writes a block before its stamp line.
+    let (ma, mb) = (
+        a.read_capture().unwrap().mono(),
+        b.read_capture().unwrap().mono(),
+    );
+    let (sa, sb) = (a.read_stamps().unwrap(), b.read_stamps().unwrap());
+    let (lead_a, lead_b) = (a.options().lead_ns(&sa), b.options().lead_ns(&sb));
+    eprintln!("lead: {lead_a} ns and {lead_b} ns, one page {PAGE_NS} ns");
+    for lead in [lead_a, lead_b] {
+        assert!((lead - PAGE_NS).abs() <= TICK_NS, "lead {lead} ns");
+    }
+    let side = |mono, blocks, lead_ns| Stamped {
+        mono,
+        from: 0,
+        blocks,
+        rate: RATE,
+        lead_ns,
+    };
+    let mut sa = side(&ma[..], &sa[..], lead_a);
+    let mut sb = side(&mb[..], &sb[..], lead_b);
+    let (clicks_a, clicks_b) = (pcm::markers(&ma, LOUD, 5000), pcm::markers(&mb, LOUD, 5000));
+    let search = Search {
+        window: PERIOD as usize,
+        max_shift: 240,
+    };
+    let mut worst = 0i64;
+    for (fa, fb) in clicks_a.iter().zip(&clicks_b).take(4) {
+        // Start the search before the click, so it sits inside the window.
+        (sa.from, sb.from) = (fa.saturating_sub(1000), fb.saturating_sub(1000));
+        let o = stamped_offset(&sa, &sb, search).unwrap();
+        eprintln!("from frames {fa} and {fb}: {o:?}");
+        assert!(o.content.score > 0.9, "{o:?}");
+        assert!(o.late_ns < LATE_MAX_NS, "{o:?}");
+        assert!(o.corrected_ns.abs() <= STAMP_BUDGET_NS, "{o:?}");
+        worst = worst.max(o.corrected_ns.abs());
+    }
+    eprintln!("control run: largest corrected offset {worst} ns");
 }

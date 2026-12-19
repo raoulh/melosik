@@ -21,7 +21,7 @@ task file goes to `archive/tasks/`.
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | sq-47-ui-in-binary | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-47 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
-| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 🔨 | implementer running |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | launch |

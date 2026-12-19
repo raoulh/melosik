@@ -134,10 +134,14 @@ network is there, RTC otherwise. SSH access only in development images.
 
 ## Pico Ultra W image
 
+This is a development image: dropbear runs and root has an empty password, for the serial
+console and SSH on the bench. A release image drops dropbear and sets no login on root.
+
 `bin/build <worktree> --target image` builds it in the SDK container
 (`src/system/container/Dockerfile`); `bin/test <worktree> image` checks the result
-(`src/system/scripts/image.py`), `image_check` checks the checker on a fixture. Neither runs in
-CI: a cold build takes about an hour.
+(`src/system/scripts/image.py`). The CI does not build the image: a cold build took 27 min on
+2026-12-19 on the development host, and more on the 2-core runner. The CI only runs
+`image_check`, which checks the checker on a fixture.
 
 Sources, pinned:
 - Luckfox SDK `824b817f889c2cbff1d48fcdb18ab494a68f69d1`, sparse checkout: kernel 5.10,
@@ -184,8 +188,11 @@ sectors, file) for the Luckfox flash tools.
 Rootfs: squashfs with zstd, mounted read-only by the kernel (`root=/dev/mmcblk0p6 ro`).
 Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistake, it is about
 half the size, and RAUC writes a whole image per slot anyway. Writable state lives on `/data`:
-- `S00data` formats `/data` on first boot (no ext4 superblock), runs `e2fsck -p`, mounts it,
-  and creates `/data/etc` and `/data/var`;
+- `S00data` formats `/data` only when the partition holds no filesystem at all: a damaged
+  primary superblock is repaired from the backup, anything else `blkid` recognises is left
+  alone and logged. It runs `e2fsck -p`; when that cannot repair, `/data` is mounted read-only
+  and the failure goes to the kernel log. Then it creates `/data/etc` and `/data/var`. fstab
+  mounts `/data` with `errors=remount-ro`;
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
   image;
@@ -198,11 +205,13 @@ RAM and boot time the board does not have.
   `/data/etc/wpa_supplicant.conf`. Not iwd: it needs D-Bus and the kernel crypto API, and
   `wpa_supplicant` is what the AIC8800 driver is tested with.
 - Time: BusyBox `ntpd` on `pool.ntp.org`. Hostname `melosik`.
-- SSH: dropbear; `touch /data/etc/ssh-disabled` turns it off at the next boot.
+- SSH (development image): dropbear; `touch /data/etc/ssh-disabled` turns it off at the next
+  boot.
 - App: `S99melosik` starts `/usr/libexec/melosik/supervise`, which runs
   `melosik --config /etc/melosik/melosik.toml`, sends its log to syslog and restarts it with a
   back-off (1 s doubling to 32 s). The app arms its own watchdog only once started, so the
-  supervisor gives the start 30 s to log its first milestone and kills it otherwise.
+  supervisor gives the start 30 s to log its first milestone and kills it otherwise. On stop,
+  `S99melosik` waits for the app to exit (10 s, then KILL) before `S00data` unmounts `/data`.
 
 Board config: `src/system/melosik/enclosure-a.toml`, installed as
 `/etc/melosik/melosik.toml`. Its audio output is `null` until the USB audio bridge exists.

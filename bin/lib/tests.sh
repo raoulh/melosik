@@ -123,7 +123,8 @@ t_lms_long() {
     [ "${status[1]}" -eq 0 ] || { echo "FAILED: LMS long run ran no test"; return 1; }
 }
 
-# Not in SQ_TESTS: needs the image of bin/build --target image, an hour of Buildroot cold.
+# Not in SQ_TESTS: needs the image of bin/build --target image, 27 min of Buildroot cold
+# (measured on 2026-12-19).
 t_image() {
     local out
     out=$SCRATCH/cache/image/$(basename "$1")

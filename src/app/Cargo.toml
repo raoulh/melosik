@@ -55,8 +55,8 @@ unsafe_code = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
-# Board image only: the rootfs is a few hundred MB on 256 MB of RAM, and an unstripped binary
-# costs flash and page cache. Too slow to link for the test loop.
+# Board image only: the binary's pages share 256 MB of RAM with the app, so symbols and code
+# that LTO can drop only cost memory there. Too slow to link for the test loop.
 [profile.image]
 inherits = "release"
 strip = true

@@ -98,6 +98,7 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `output` | string | `"default"` | ALSA PCM name (`hw:…`, `plughw:…`, a name from `asound.conf`); `plughw:` and `default` convert and resample in alsa-lib on the audio thread, so on the board use `hw:` with `rates`; `"file:<path>"` writes what is played at real-time pace, WAV if the path ends in `.wav`, raw S32 little-endian otherwise, rewritten at each track open, size unbounded, a test tool to point at the data partition; `"null"` discards it at real-time pace. The file is created when the output is built, so a bad path shows at start; an output that cannot be built is logged as a `WARN` naming `audio.output` and retried every 5 s, the app keeps running ([audio.md](audio.md#outputs)) |
+| `file_stamps` | path | absent | with a `file:` output, also writes when each write's first frame leaves the virtual buffer, on `CLOCK_MONOTONIC`, rewritten with the file; a test tool, format in [tests.md](tests.md#stamped-captures) |
 | `alsa_buffer_ms` | int | 40 | ALSA buffer time (squeezelite `ALSA_BUFFER_TIME`), asked as a nearest value; also the virtual buffer of `file:` and `null` |
 | `alsa_periods` | int | 4 | ALSA period count (squeezelite `ALSA_PERIOD_COUNT`), asked as a nearest value |
 | `stream_buffer_kb` | int ≥ 64 | 2048 | compressed stream buffer (squeezelite `STREAMBUF_SIZE`, 2 MiB); below 64 KiB a full buffer drains before the stream reader rechecks it (100 ms) and FLAC underruns |

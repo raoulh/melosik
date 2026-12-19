@@ -152,14 +152,19 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
         echo '```'
     fi
 } >"$OUT/summary.md"
-# GitHub drops a step summary over 1 MiB. The closing fence keeps a cut code block from
-# swallowing the rest of the page.
+# A cut may leave a code block open, which would swallow the rest of the page; an intact
+# summary gets no fence.
+emit_bounded() {
+    head -c "$2" "$1"
+    [ "$(stat -c %s "$1")" -le "$2" ] || printf '\n```\n'
+}
+# GitHub drops a step summary over 1 MiB.
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { head -c 900000 "$OUT/summary.md"; printf '\n```\n'; } >>"$GITHUB_STEP_SUMMARY"
+    emit_bounded "$OUT/summary.md" 900000 >>"$GITHUB_STEP_SUMMARY"
 fi
 # The Actions log is all a red run leaves without the artifact: print the summary, which
 # carries the tail of every red step, bounded.
-[ -z "${GITHUB_ACTIONS:-}" ] || { head -c 200000 "$OUT/summary.md"; printf '\n```\n'; }
+[ -z "${GITHUB_ACTIONS:-}" ] || emit_bounded "$OUT/summary.md" 200000
 # Not cached while advisories were unavailable: the next run retries the whole SHA.
 [ $arc -eq 3 ] || echo $rc >"$OUT/rc"
 echo "$verdict: $OUT/summary.md"

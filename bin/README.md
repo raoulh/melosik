@@ -90,8 +90,8 @@ by image. The image carries `melosik.image=rust`.
   `pull_request.head.sha`), not at its merge with `main`.
 - The runner builds the images from the Dockerfiles. `scratch/cache` (cargo registry, target
   dirs) and the images of the current commit (`sq_current_images`: Rust and bench, via
-  `docker save`) are cached. The pinned LMS image is not: pulled by digest it has no tag, and `docker save` then
-  writes no name, so after a `docker load` it is pulled again.
+  `docker save`) are cached. The pinned LMS image is not: pulled by digest it has no tag,
+  and `docker save` then writes no name, so after a `docker load` it is pulled again.
 - Only a push on `main` saves the cache; a PR restores it. A PR is therefore cold until `main`
   has saved a cache, and a PR never evicts `main`'s entry from the 10 GB budget.
 - Exit 3 (advisories unavailable, INCOMPLETE) turns the CI red: re-run it.
@@ -99,7 +99,9 @@ by image. The image carries `melosik.image=rust`.
 - Task id: a folder not named `SQ-<n>-melosik` takes it from `SQ_TASK_ID`, set from a branch
   `sq-<n>-…`. Without an id (push on `main`), the mutant rows say "not run".
 - `bin/verify` appends its summary to `$GITHUB_STEP_SUMMARY` and prints it on stdout (bounded)
-  under Actions; it carries the tail of each red step. A failed job uploads `scratch/verify`
-  as an artifact, kept 7 days.
-- Pushes: the session pushes `sq-*` branches and opens draft PRs; `main` is pushed by the
-  human (D-31, `docs/rules/merge.md`). A branch behind `main` is updated by a merge.
+  under Actions; it carries the tail of each red step. A failed or cancelled job uploads
+  `scratch/verify` and `scratch/logs` (the full step logs, where a panic message or an
+  assertion can be read) as an artifact, kept 7 days.
+- Pushes: the session pushes `sq-*` branches, opens their PRs and merges them once the CI is
+  green; `main` is never pushed directly (D-32, `docs/rules/merge.md`). A branch behind
+  `main` is updated by a merge.

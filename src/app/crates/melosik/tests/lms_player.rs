@@ -16,6 +16,7 @@ use melosik_lms::Client;
 use melosik_net::HyperTransport;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
+use melosik_testkit::stamps::{self, Block, Stamped, StampedOffset, Window, stamped_offset};
 use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -838,13 +839,18 @@ fn tone_len(mono: &[i32]) -> usize {
         .map_or(0, |i| i + 1)
 }
 
+/// Waits for the tone to stop growing: a paced capture is still being written when the tone is
+/// nearly whole.
 async fn tone_captured(what: &str, frames: usize, cap: impl Fn() -> Option<Capture>) -> Vec<i32> {
     let deadline = Instant::now() + CAPTURE_TIMEOUT;
+    let mut last = 0;
     loop {
         let mono = cap().map(|c| tone(&c)).unwrap_or_default();
-        if tone_len(&mono) + 2 * TONE_PERIOD >= frames {
+        let len = tone_len(&mono);
+        if len + 2 * TONE_PERIOD >= frames && len == last {
             return mono;
         }
+        last = len;
         assert!(
             Instant::now() < deadline,
             "{what}: {} of {frames} tone frames",
@@ -1433,4 +1439,166 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
         clicks_in(reference.read_capture().ok())
     })
     .await;
+}
+
+/// Error budget of a stamped offset between two references and the bounds it assumes:
+/// `docs/software/tests.md`, "Stamped captures". The tick and `gettime_ms` terms are one-signed
+/// on each side, so their difference spans their width.
+const TICK_NS: i64 = 1_000_000;
+const GETTIME_NS: i64 = 1_000_000;
+const LATE_MAX_NS: i64 = 1_000_000;
+const MATCH_NS: i64 = 30_000;
+const STAMP_BUDGET_NS: i64 = TICK_NS + GETTIME_NS + LATE_MAX_NS + MATCH_NS;
+const PIPE_PAGE_BYTES: i64 = 4096;
+/// A loaded host makes a pass invalid, not wrong: more passes, never a looser lateness bound.
+const CONTROL_PASSES: u8 = 3;
+
+/// What the pacer's one-page pipe holds of the player's capture format.
+fn page_ns(options: &PlayerOptions) -> i64 {
+    let f = options.capture_format();
+    let sample = match f.width {
+        Width::S16 => 2,
+        Width::S32 => 4,
+    };
+    let frame_bytes = sample * i64::from(f.channels);
+    PIPE_PAGE_BYTES / frame_bytes * 1_000_000_000 / i64::from(f.rate)
+}
+
+/// One measurement on a fresh pair of grouped references.
+struct ControlPass {
+    page_ns: i64,
+    leads: [i64; 2],
+    /// From the first click less 1000 frames to the fourth click plus a period, on each side.
+    windows: [Window; 2],
+    offsets: Vec<StampedOffset>,
+}
+
+impl ControlPass {
+    fn valid(&self) -> bool {
+        self.windows.iter().all(|w| w.valid(LATE_MAX_NS))
+    }
+}
+
+async fn control_pass(bench: &LmsBench, macs: [u8; 2]) -> ControlPass {
+    let a = ReferencePlayer::start(bench, reference_mac(macs[0]), PLAYER_TIMEOUT).unwrap();
+    let b = ReferencePlayer::start(bench, reference_mac(macs[1]), PLAYER_TIMEOUT).unwrap();
+    let (ca, cb) = (client(bench, a.mac()), client(bench, b.mac()));
+    seen(&ca).await;
+    seen(&cb).await;
+    full_volume(&ca).await;
+    full_volume(&cb).await;
+    request(&cb, &["sync", &a.mac().to_string()]).await;
+    let _unsync = Unsync {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+        mac: b.mac(),
+    };
+    let members = sync_members(&cb).await;
+    assert!(
+        members.contains(&a.mac().to_string()),
+        "the references are not synced: {members:?}"
+    );
+
+    request(&ca, &["playlist", "play", CLICKS]).await;
+    until(&ca, "first reference playback", EVENT_TIMEOUT, playing).await;
+    until(&cb, "second reference playback", EVENT_TIMEOUT, playing).await;
+    captured("first reference", 6, || clicks_in(a.read_capture().ok())).await;
+    captured("second reference", 6, || clicks_in(b.read_capture().ok())).await;
+
+    // The capture first: the pacer writes a block before its stamp line.
+    let (ma, mb) = (
+        a.read_capture().unwrap().mono(),
+        b.read_capture().unwrap().mono(),
+    );
+    let (sa, sb) = (a.read_stamps().unwrap(), b.read_stamps().unwrap());
+    let leads = [a.options().lead_ns(&sa), b.options().lead_ns(&sb)];
+    let (clicks_a, clicks_b) = (pcm::markers(&ma, LOUD, 5000), pcm::markers(&mb, LOUD, 5000));
+    let span = |blocks: &[Block], clicks: &[usize]| {
+        let lo = clicks.first().map_or(0, |f| f.saturating_sub(1000));
+        let hi = clicks
+            .iter()
+            .take(4)
+            .max()
+            .map_or(0, |l| l + PERIOD as usize);
+        stamps::window(blocks, lo..hi, RATE, TICK_NS).unwrap()
+    };
+    let windows = [span(&sa, &clicks_a), span(&sb, &clicks_b)];
+    let side = |mono, blocks, lead_ns| Stamped {
+        mono,
+        from: 0,
+        blocks,
+        rate: RATE,
+        lead_ns,
+    };
+    let mut sa = side(&ma[..], &sa[..], leads[0]);
+    let mut sb = side(&mb[..], &sb[..], leads[1]);
+    let search = Search {
+        window: PERIOD as usize,
+        max_shift: 240,
+    };
+    let offsets = clicks_a
+        .iter()
+        .zip(&clicks_b)
+        .take(4)
+        .map(|(fa, fb)| {
+            // Start the search before the click, so it sits inside the window.
+            (sa.from, sb.from) = (fa.saturating_sub(1000), fb.saturating_sub(1000));
+            let o = stamped_offset(&sa, &sb, search).unwrap();
+            eprintln!("from frames {fa} and {fb}: {o:?}");
+            o
+        })
+        .collect();
+    ControlPass {
+        page_ns: page_ns(&a.options()),
+        leads,
+        windows,
+        offsets,
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn two_grouped_references_read_in_sync_on_their_stamps() {
+    let bench = bench();
+    let mut lateness = Vec::new();
+    let mut restarts = 0;
+    for pass in 0..CONTROL_PASSES {
+        let p = control_pass(&bench, [19 + 2 * pass, 20 + 2 * pass]).await;
+        let [wa, wb] = p.windows;
+        eprintln!("control pass {pass}: window {wa:?} and {wb:?}");
+        if !p.valid() {
+            lateness.push(format!(
+                "{:.3}/{:.3}",
+                wa.late_ns as f64 / 1e6,
+                wb.late_ns as f64 / 1e6
+            ));
+            restarts += usize::from(wa.restarted) + usize::from(wb.restarted);
+            continue;
+        }
+        eprintln!(
+            "lead: {} ns and {} ns, one page {} ns",
+            p.leads[0], p.leads[1], p.page_ns
+        );
+        for lead in p.leads {
+            assert!((lead - p.page_ns).abs() <= TICK_NS, "lead {lead} ns");
+        }
+        assert_eq!(p.offsets.len(), 4, "clicks compared");
+        for o in &p.offsets {
+            assert!(o.content.score > 0.9, "{o:?}");
+            assert!(o.corrected_ns.abs() <= STAMP_BUDGET_NS, "{o:?}");
+        }
+        let corrected = p.offsets.iter().map(|o| o.corrected_ns);
+        eprintln!(
+            "control run: corrected offsets from {} to {} ns",
+            corrected.clone().min().unwrap_or(0),
+            corrected.max().unwrap_or(0)
+        );
+        return;
+    }
+    panic!(
+        "host too loaded, not a sync defect: window lateness above {:.3} ms or {restarts} \
+         schedule restarts over {CONTROL_PASSES} passes, lateness A/B per pass: {} ms",
+        LATE_MAX_NS as f64 / 1e6,
+        lateness.join(", ")
+    );
 }

@@ -69,6 +69,8 @@ pub struct Scene {
     pub wall: WallClock,
     pub at: Duration,
     pub art: Option<Art>,
+    /// The menu screen over the page.
+    pub menu: bool,
 }
 
 const HOST: &str = "lms.local";
@@ -137,6 +139,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         wall: wall(),
         at: T,
         art,
+        menu: false,
     }
 }
 
@@ -236,5 +239,9 @@ pub fn all() -> Vec<Scene> {
         ),
         scene("now-error-banner", Now, error, Some(Art::Warm)),
         scene("now-playing-fr", Now, playing(Lang::Fr), Some(Art::Warm)),
+        Scene {
+            menu: true,
+            ..scene("menu", Now, playing(Lang::En), Some(Art::Warm))
+        },
     ]
 }

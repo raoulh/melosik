@@ -1,6 +1,8 @@
 import { Theme } from "theme.slint";
 import { ClockData, ClockPage, PlayCard } from "clock.slint";
 import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
+import { MenuScreen } from "menu.slint";
+import { WheelArea } from "components.slint";
 
 export { Theme, ClockData, PlayCard, NowData, NowState }
 
@@ -9,7 +11,9 @@ export enum Page { clock, now-playing }
 export component AppWindow inherits Window {
     // The square viewport: the whole window on a square screen, centered otherwise.
     in property <length> side: min(self.width, self.height);
-    in property <Page> page: Page.clock;
+    // Both also move from a swipe, a header tap or back, without the app.
+    in-out property <Page> page: Page.clock;
+    in-out property <bool> menu-open;
     in property <ClockData> clock;
     in property <NowData> now;
     in property <image> cover;
@@ -34,10 +38,30 @@ export component AppWindow inherits Window {
     callback seek(float);
     callback retry;
     callback browse;
+    // Keys and wheel of the window, for a desktop without the board's controls.
+    callback key(string, bool);
+    callback wheel(length);
 
     background: Theme.bands;
     default-font-family: "Cantarell";
     default-font-size: Theme.fs-body;
+    forward-focus: keys;
+
+    WheelArea {
+        wheel(delta) => {
+            root.wheel(delta);
+        }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            root.key(event.text, true);
+            return accept;
+        }
+        key-released(event) => {
+            root.key(event.text, false);
+            return accept;
+        }
+    }
 
     Rectangle {
         x: (root.width - root.side) / 2;
@@ -47,6 +71,13 @@ export component AppWindow inherits Window {
         clip: true;
 
         // Page slide: both pages are opaque, only whole pages move.
+        SwipeGestureHandler {
+            handle-swipe-left: root.page == Page.clock;
+            handle-swipe-right: root.page == Page.now-playing;
+            swiped => {
+                root.page = self.current-position.x < self.pressed-position.x
+                    ? Page.now-playing : Page.clock;
+            }
         Rectangle {
             x: root.page == Page.clock ? 0 : -parent.width;
             width: 2 * parent.width;
@@ -59,10 +90,13 @@ export component AppWindow inherits Window {
                 cover: root.clock-cover;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
-                menu => { root.menu(); }
+                menu => { root.open-menu(); }
                 open-alarms => { root.open-alarms(); }
                 add-alarm => { root.add-alarm(); }
-                open-playing => { root.open-playing(); }
+                open-playing => {
+                    root.page = Page.now-playing;
+                    root.open-playing();
+                }
             }
             NowPlayingPage {
                 x: root.side;
@@ -72,8 +106,11 @@ export component AppWindow inherits Window {
                 cover: root.cover;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
-                menu => { root.menu(); }
-                queue => { root.queue(); }
+                menu => { root.open-menu(); }
+                queue => {
+                    root.menu-open = true;
+                    root.queue();
+                }
                 toggle => { root.toggle(); }
                 previous => { root.previous(); }
                 next => { root.next(); }
@@ -82,5 +119,16 @@ export component AppWindow inherits Window {
                 browse => { root.browse(); }
             }
         }
+        }
+        if root.menu-open: MenuScreen {
+            width: root.side;
+            height: root.side;
+            back => { root.menu-open = false; }
+        }
+    }
+
+    function open-menu() {
+        root.menu-open = true;
+        root.menu();
     }
 }

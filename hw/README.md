@@ -8,7 +8,7 @@ documentation (choices, dimensions, sources, bill of materials) is in
 
 | Folder | Content |
 |---|---|
-| `boitier-a/` | `plan.py`: dimensioned drawings of enclosure A, to scale, and clearance check |
+| `enclosure-a/` | `plan.py`: dimensioned drawings of enclosure A, to scale, and clearance check |
 | `vendor/` | manufacturers' 3D models and datasheets, not versioned: see [vendor/README.md](vendor/README.md) |
 | `cao/` | to come: parametric model of the enclosure, STEP and STL exports |
 | `acoustique/` | to come: simulation of the speaker and passive radiator in the chamber |
@@ -32,12 +32,12 @@ the dimensions of [docs/hardware/enclosure-a.md](../docs/hardware/enclosure-a.md
 ## plan.py
 
 ```
-python3 hw/boitier-a/plan.py           # rewrites the drawing sheets of docs/concept/index.html
-python3 hw/boitier-a/plan.py --check   # writes nothing; fails if a clearance < 1 mm or if the page is not up to date
+python3 hw/enclosure-a/plan.py           # rewrites the drawing sheets of docs/concept/index.html
+python3 hw/enclosure-a/plan.py --check   # writes nothing; fails if a clearance < 1 mm or if the page is not up to date
 ```
 
 The script prints the clearances between parts and the chamber volumes. It rewrites the blocks
-between `<!-- plan-a:NOM:debut -->` and `<!-- plan-a:NOM:fin -->` of the concept page
+between `<!-- plan-a:NAME:start -->` and `<!-- plan-a:NAME:end -->` of the concept page
 (`vue`, `coupes`, `dessus`): do not edit these blocks by hand.
 
 `bin/test` runs `--check`.

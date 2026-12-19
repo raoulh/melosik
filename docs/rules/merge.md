@@ -20,7 +20,7 @@ starting from another unmerged branch**: a task starts after the merge of its de
 
 ## Known conflicts
 - `docs/concept/index.html`, `<!-- plan-a:… -->` blocks: do not resolve by hand. Keep the
-  version from `main`, then rerun `python3 hw/boitier-a/plan.py` on the rebased branch and
+  version from `main`, then rerun `python3 hw/enclosure-a/plan.py` on the rebased branch and
   commit the result.
 - `docs/BOARD.md`, `docs/REPRISE.md`, `docs/DECISIONS.md`: written by the orchestrator alone;
   a task branch does not touch them.

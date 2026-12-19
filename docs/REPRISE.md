@@ -5,7 +5,7 @@ State as of 2026-12-19.
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
 - UI mocked up and validated on 60 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
-- Enclosure A dimensioned to scale by `hw/boitier-a/plan.py`; parts chosen, except the amp.
+- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen, except the amp.
 - No parts ordered apart from the Luckfox Pico Ultra W, already in hand.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;

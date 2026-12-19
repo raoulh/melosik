@@ -36,6 +36,15 @@ impl OutputSpec {
     }
 }
 
+/// The output `audio.output` names, with a warning for the options it does not use.
+pub fn spec(audio: &Audio) -> OutputSpec {
+    let spec = OutputSpec::parse(&audio.output);
+    if audio.file_stamps.is_some() && !matches!(spec, OutputSpec::File(_)) {
+        tracing::warn!("audio.file_stamps ignored: audio.output is not a file:");
+    }
+    spec
+}
+
 pub fn max_rate(audio: &Audio) -> u32 {
     audio
         .rates
@@ -242,6 +251,22 @@ mod tests {
             OutputSpec::parse("hw:CARD=Amp,DEV=0"),
             OutputSpec::Alsa("hw:CARD=Amp,DEV=0".into())
         );
+    }
+
+    #[test]
+    fn stamps_without_a_file_output_are_ignored_with_a_warning() {
+        let mut a = audio();
+        a.file_stamps = Some("out.rec".into());
+        for (output, warned) in [("null", true), ("default", true), ("file:out.raw", false)] {
+            a.output = output.into();
+            let (spec, log) = crate::tests::logged(|| spec(&a));
+            assert_eq!(spec, OutputSpec::parse(output));
+            assert_eq!(log.contains("WARN"), warned, "{output}: {log}");
+            assert_eq!(log.contains("audio.file_stamps"), warned, "{output}: {log}");
+        }
+        a.file_stamps = None;
+        a.output = "null".into();
+        assert_eq!(crate::tests::logged(|| spec(&a)).1, "");
     }
 
     #[test]

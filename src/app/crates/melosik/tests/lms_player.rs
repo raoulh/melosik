@@ -1541,13 +1541,15 @@ async fn melosik_holds_its_group_offset_over_minutes() {
     for minute in 1..=LONG_RUN_MINUTES {
         tokio::time::sleep(Duration::from_secs(60)).await;
         assert!(g.own.alive(), "melosik exited");
+        // Measured once the group has settled, past LMS's last move, as after a skip.
+        let mark = now_ns();
+        let (_, o) = settled_after(&g, since, mark - since).await;
         let (own, reference) = g.sides(MINUTE_TAIL);
         let moved = |s: &Side| s.jumps().into_iter().filter(|j| j.0 > since).count();
         let (m, r) = (moved(&own), moved(&reference));
         eprintln!("minute {minute}: LMS moved melosik {m} and the reference {r} times");
         moved_once |= m + r > 0;
         since = now_ns();
-        let o = offsets_after(&g, since, Tail::Last).await;
         let bound = if moved_once {
             CORRECTED_THRESHOLD_NS
         } else {

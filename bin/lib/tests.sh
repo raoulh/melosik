@@ -107,7 +107,8 @@ t_lms_bench() {
     sq_bench "$1" "LMS bench tests" "${SQ_BENCH_TESTS[@]}" -- --skip "$SQ_BENCH_LONG"
 }
 
-# Not in SQ_TESTS either: one sync group for about seven minutes; bin/verify runs it.
+# Not in SQ_TESTS either: one sync group for about seven minutes; bin/verify runs it. Its
+# offsets per minute stay in the log even when it passes.
 t_lms_long() {
-    sq_bench "$1" "LMS long run" -p melosik --test lms_player -- --exact "$SQ_BENCH_LONG"
+    sq_bench "$1" "LMS long run" -p melosik --test lms_player -- --exact "$SQ_BENCH_LONG" --nocapture
 }

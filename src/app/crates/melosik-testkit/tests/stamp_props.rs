@@ -146,15 +146,16 @@ fn a_record_is_taken_as_written_when_it_is_odd_but_ordered() {
 
 #[test]
 fn a_block_at_the_end_of_the_address_space_does_not_corrupt_the_order_check() {
-    // Reported, not fixed: `first + frames` is unchecked, so a hostile record panics in a
-    // debug build and wraps, hence accepts an overlap, in a release build.
     let text = format!("{} 1 0 0 0\n0 1 0 0 0\n", usize::MAX);
-    let r = std::panic::catch_unwind(|| parse(&text));
-    if cfg!(debug_assertions) {
-        assert!(r.is_err());
-    } else {
-        assert!(matches!(r, Ok(Ok(_))));
-    }
+    assert!(matches!(
+        parse(&text),
+        Err(PcmError::Stamps { line: 1, .. })
+    ));
+    let text = format!("{} 1 0 0 0\n0 1 0 0 0\n", usize::MAX - 1);
+    assert!(matches!(
+        parse(&text),
+        Err(PcmError::Stamps { line: 2, .. })
+    ));
     let b = [Block {
         first: usize::MAX,
         frames: 1,
@@ -162,12 +163,10 @@ fn a_block_at_the_end_of_the_address_space_does_not_corrupt_the_order_check() {
         late_ns: 0,
         pipe_bytes: 0,
     }];
-    let r = std::panic::catch_unwind(|| frame_time(&b, usize::MAX, RATE));
-    if cfg!(debug_assertions) {
-        assert!(r.is_err());
-    } else {
-        assert_eq!(r.unwrap(), Err(PcmError::Unstamped(usize::MAX)));
-    }
+    assert_eq!(
+        frame_time(&b, usize::MAX, RATE),
+        Err(PcmError::Unstamped(usize::MAX))
+    );
 }
 
 #[test]

@@ -14,14 +14,16 @@ pub struct Block {
     pub first: usize,
     pub frames: usize,
     pub at_ns: i64,
-    /// How late the pacer woke for this block; 0 for Melosik.
+    /// How long after its tick the pacer read this block, refill waits included; 0 for Melosik.
     pub late_ns: i64,
-    /// Bytes left in the pacer's input pipe after the read; 0 for Melosik.
+    /// Bytes queued in the pacer's input pipe before the read, this block's included; 0 for
+    /// Melosik.
     pub pipe_bytes: usize,
 }
 
 pub fn parse(text: &str) -> Result<Vec<Block>, PcmError> {
     let mut blocks: Vec<Block> = Vec::new();
+    let mut next = 0;
     for (i, l) in text.lines().enumerate() {
         let line = i + 1;
         let bad = |reason| PcmError::Stamps { line, reason };
@@ -38,9 +40,14 @@ pub fn parse(text: &str) -> Result<Vec<Block>, PcmError> {
             late_ns: t(late)?,
             pipe_bytes: n(pipe)?,
         };
-        if blocks.last().is_some_and(|p| b.first < p.first + p.frames) {
+        let end = b
+            .first
+            .checked_add(b.frames)
+            .ok_or_else(|| bad("block ends past usize"))?;
+        if b.first < next {
             return Err(bad("blocks overlap or go back"));
         }
+        next = end;
         blocks.push(b);
     }
     Ok(blocks)
@@ -58,7 +65,7 @@ fn block_of(blocks: &[Block], frame: usize) -> Result<&Block, PcmError> {
     let i = blocks.partition_point(|b| b.first <= frame);
     blocks[..i]
         .last()
-        .filter(|b| frame < b.first + b.frames)
+        .filter(|b| b.first.checked_add(b.frames).is_some_and(|end| frame < end))
         .ok_or(PcmError::Unstamped(frame))
 }
 

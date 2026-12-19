@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config image_check rauc_bundle ui_slint ui_captures bin_contract lms_ctl"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config image_check update_scripts rauc_bundle ui_slint ui_captures bin_contract lms_ctl"
 
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
@@ -165,4 +165,11 @@ t_rauc_bundle() {
     # shellcheck source=rauc.sh
     . "$SQ_LIB/rauc.sh"
     sq_rauc "$1" none sh /work/src/system/scripts/test_bundle.sh
+}
+
+# Debian's dash in the RAUC container rather than the host's sh: closer to the board's ash.
+t_update_scripts() {
+    # shellcheck source=rauc.sh
+    . "$SQ_LIB/rauc.sh"
+    sq_rauc "$1" none sh /work/src/system/scripts/test_update.sh
 }

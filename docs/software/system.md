@@ -109,7 +109,11 @@ RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
 - Background download, installation in the inactive slot, switch at reboot. Mechanism, service
   and signing: [A/B update](#ab-update).
 - Automatic rollback: U-Boot decrements a try counter; the new system marks itself "good" once
-  the app has started and the network is seen. Otherwise, back to the previous slot.
+  the app is alive, by the criterion of
+  [architecture.md](architecture.md#watchdog-and-app-alive): first frame rendered, audio
+  output open, io runtime answering. The network is not required. Otherwise, back to the
+  previous slot: [Confirmation and fallback](#confirmation-and-fallback).
+- Never an older bundle: [Versions and anti-rollback](#versions-and-anti-rollback).
 - The reboot of an update never happens during an alarm or in the hour before it.
 
 ## Boot
@@ -257,14 +261,23 @@ FIT image from the partition named `boot`. Two changes make it A/B:
   `CONFIG_ENVF_LIST`; the fragment `uboot/melosik.config` adds `bootcmd`, `BOOT_ORDER`,
   `BOOT_A_LEFT` and `BOOT_B_LEFT`, and `setexpr`.
 
-At each boot, the script takes the first slot of `BOOT_ORDER` with tries left, decrements its
-counter, saves the env, then boots that slot's FIT with `root=` and `rauc.slot=` set in
-`sys_bootargs`. The counter is saved before the kernel starts: a slot that hangs or is cut
-off during its boot has used its try. When no slot has tries left, both counters go back to
-3 and the board resets: a device with two slots that failed three times each keeps trying
+A freshly flashed env has `BOOT_ORDER=A`: slot B is empty, so it is not in the order and never
+boots. It enters the order only when `rauc install` writes it, first with 3 tries
+(`boot-attempts-primary`); `rauc status mark-bad` takes a slot out of it.
+
+At each boot, the script walks `BOOT_ORDER` and takes the first listed slot with tries left; a
+slot not listed never boots, whatever its counter. It decrements that counter, saves the env,
+then boots the slot's FIT with `root=` and `rauc.slot=` set in `sys_bootargs`. The counter is
+saved before the kernel starts: a slot that hangs or is cut off during its boot has used its
+try. When every listed slot is out of tries, the counters go back to 3 and the board resets
+on the first slot of the order: a device whose slots failed three times each keeps trying
 rather than stopping, since an alarm clock that stops booting is worse than one that loops.
-`rauc status mark-good` sets the booted slot's counter back to 3 (`boot-attempts`),
-`rauc install` puts the new slot first with 3 tries.
+An order that names no known slot (damaged env) is set back to `A`.
+`rauc status mark-good` sets the booted slot's counter back to 3 (`boot-attempts`).
+
+Both bootargs carry `panic=5`: the SDK kernel has `CONFIG_PANIC_TIMEOUT=0`, so without it a
+kernel panic (rootfs that does not mount, init that dies) would hang the board instead of
+resetting it into the next try.
 
 Env layout, changed from the SDK default: two copies of 16 KiB in the 32 KiB env partition
 (`CONFIG_ENV_OFFSET_REDUND`). The script writes the env on every boot; a power cut during
@@ -275,7 +288,39 @@ second copy, which has the previous counters.
 `build-image.sh` checks that every line of the U-Boot and kernel fragments reached the
 `.config`: a dropped line (unmet dependency) would change the env layout without an error.
 `image.py check` compares `system.conf`, the boot script and `fw_env.config` to the
-partition table, both env copies and their CRC, and fails on any private key in the rootfs.
+partition table, both env copies and their CRC, checks that `BOOT_ORDER` starts as `A`, that
+the script only boots listed slots and that both bootargs carry `panic=`, and fails on any
+private key (PEM, encrypted PEM or DER) in the rootfs or in `boot.img`.
+
+### Confirmation and fallback
+
+A slot is confirmed when the app, once alive, runs `rauc status mark-good` (its
+`system.healthy_command`, [architecture.md](architecture.md#watchdog-and-app-alive)). U-Boot
+alone only catches a slot that does not reach Linux; a slot whose kernel boots but whose app
+never comes up would stay forever. `S94confirm` closes that gap: five minutes after the boot,
+`/usr/libexec/melosik/confirm-guard` checks the booted slot and, when it is not confirmed and
+another slot of `BOOT_ORDER` has tries left, logs it and reboots. Each such reboot uses one of
+the 3 tries, so a broken slot falls back to the other one after about 15 minutes.
+
+The guard never reboots a board that has a single slot in its order, or whose other slot is
+out of tries: there is nothing to fall back to, and a freshly flashed board whose app does
+not confirm would otherwise reboot every five minutes.
+
+"Confirmed since this boot" is read from the env, without a state file: U-Boot decrements the
+counter at each boot and `mark-good` writes it back to `boot-attempts`, so the booted slot is
+confirmed when its counter equals `boot-attempts`. RAUC writes the counter in hex; the shell
+compares it as decimal, which holds while `boot-attempts` stays below 10. `image.py` checks
+that `boot-attempts` and `boot-attempts-primary` are equal, between 1 and 9, and equal to the
+value the boot script resets the counters to.
+
+The hardware watchdog is not armed: the RV1106 one (`watchdog@ff5a0000`) is disabled in the
+SDK device tree and nothing would feed it. Arming it means enabling the node, a feeder that
+stops when the app is stuck, and a test on the board that a reset from it counts as a boot
+try; until then a hung kernel without a panic stays hung.
+
+The app's `mark-good` is wired by the app side; without it, no slot is ever confirmed: a
+freshly flashed board stays on A (single slot, no guard reboot) and never installs an update
+(see below).
 
 ### Download and install
 
@@ -289,12 +334,40 @@ gets device mapper, verity, loop and NBD for that.
 `S95update` starts `/usr/libexec/melosik/update` under `nice -n 19`. Five minutes after the
 boot and then every `interval` seconds, it reads `url` from `/etc/melosik/update.conf`, then
 from `/data/melosik/update.conf`, line by line, never sourced. An empty URL disables updates;
-only `https://` is accepted. It runs `rauc info` on the URL, compares the bundle version to
-`/etc/melosik/version` (written at build time, `git describe`), and runs `rauc install` when
-they differ. URL and version go to `rauc` as arguments, never through a shell. It never
-reboots: the app chooses the moment, away from an alarm (not done yet). The service runs as
-root because RAUC without its D-Bus service needs root to write the slots; only the HTTP
-client, RAUC's helper, faces the network, as `nobody`.
+only `https://` is accepted, and a URL with a blank or a control character is refused. While
+the booted slot is not confirmed it only logs that it waits: installing then would overwrite
+the other slot, the only one known to work. Otherwise it runs `rauc info` on the URL (300 s
+at most), and `rauc install` (an hour at most) when the bundle version is strictly newer than
+`/etc/melosik/version` and is not the last version it installed, recorded in
+`/data/melosik/update.installed`. That record outlives a fallback: a bundle that never got
+confirmed is not installed again, a newer one is. URL and version go to `rauc` as arguments
+after `--`, never through a shell. It never reboots: the app chooses the moment, away from an
+alarm. The service runs as root because RAUC without its D-Bus service needs root to write
+the slots; only the HTTP client, RAUC's helper, faces the network, as `nobody`.
+
+### Versions and anti-rollback
+
+`bin/build` versions the image `0.<commits on HEAD>.0+g<12-char hash>`, with `.dirty` appended
+when the tree has uncommitted changes. It is a semantic version, so RAUC and the update script
+can order it: the commit count orders it, the `+` part only names the build.
+`post-build.sh` writes it to `/etc/melosik/version`, to the bundle manifest, and as
+`min-bundle-version` in the `[system]` section of `system.conf` (RAUC 1.12 and later). RAUC
+then refuses, during the install, a bundle whose version is lower than the running image's:
+"Version mismatch: Expected at least …". An equal version passes, and the `+` part is
+ignored; the update script already skips both. `rauc install --ignore-version-limit` lifts the
+check by hand, for a deliberate downgrade.
+
+RAUC checks the limit after it has mounted the bundle, so the host tests cover the script's
+refusal and `image.py` checks that the image's `min-bundle-version` equals its version; RAUC's
+own refusal is part of the on-board protocol.
+
+This adds a line to `system.conf`, which an error can make unbootable or un-updatable without a
+reflash: **it waits for the human's agreement** before the first board image that carries it.
+
+Pitfalls of the commit count: it counts the commits reachable from the built head, so a build
+from a branch with more commits than `main` outranks the next `main` builds until `main`
+catches up, and a board that ran it refuses them. Boards that receive updates take only
+`main` builds. A `.dirty` build has the same rank as its commit.
 
 ### Signing
 
@@ -330,5 +403,9 @@ first one and has no migration.
   signing is caught by verity during the install.
 - The partition layout and `system.conf` cannot change through an update: a new layout needs
   a reflash.
+- The confirm guard can reboot the board during an alarm, when the app of a new slot does
+  not confirm. The app catches up a missed alarm at its next start
+  ([alarm.md](alarm.md)), not yet checked across a reboot.
 - Not yet checked on the board: the patch, the env layout, `fw_setenv` on the first copy,
-  streaming through NBD, and RAUC's handling of a FIT boot partition as a raw slot.
+  streaming through NBD, RAUC's handling of a FIT boot partition as a raw slot, `panic=5`,
+  the confirm guard, and RAUC's `min-bundle-version` refusal.

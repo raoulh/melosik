@@ -1,0 +1,193 @@
+#!/bin/sh
+# The board's update, confirm-guard and migrate-data scripts, run on a fake root with the
+# U-Boot environment, rauc, logger and reboot stubbed. Neither reboots nor installs anything.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+board=$here/../board/pico-ultra-w/rootfs-overlay
+libexec=$board/usr/libexec/melosik
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+fail() { echo "FAILED: $*"; exit 1; }
+
+mkdir -p "$t/bin"
+stub() { printf '#!/bin/sh\n%s\n' "$2" >"$t/bin/$1"; chmod 755 "$t/bin/$1"; }
+stub fw_printenv '[ "$1" = -n ] && cat "$STUB/env/$2" 2>/dev/null'
+stub logger 'shift 3; echo "$*" >>"$STUB/log"'
+stub sleep ':'
+stub sync ':'
+stub reboot 'echo reboot >>"$STUB/reboot"'
+stub timeout 'shift; exec "$@"'
+stub rauc 'echo "$*" >>"$STUB/rauc"
+case $1 in
+	info) [ -f "$STUB/info" ] && cat "$STUB/info" ;;
+	install) [ ! -f "$STUB/install-fails" ] ;;
+esac'
+PATH=$t/bin:$PATH
+STUB=$t/stub
+MELOSIK_ROOT=$t/root
+export PATH STUB MELOSIK_ROOT
+
+# reset <booted slot> <BOOT_ORDER> <A left> <B left>
+reset() {
+	rm -rf "$STUB" "$MELOSIK_ROOT"
+	mkdir -p "$STUB/env" "$MELOSIK_ROOT/proc" "$MELOSIK_ROOT/etc/rauc" "$MELOSIK_ROOT/etc/melosik" \
+		"$MELOSIK_ROOT/run" "$MELOSIK_ROOT/data" "$MELOSIK_ROOT/dev"
+	: >"$STUB/log"
+	cp "$board/etc/rauc/system.conf" "$MELOSIK_ROOT/etc/rauc/"
+	echo "root=/dev/mmcblk0p6 rauc.slot=$1 panic=5" >"$MELOSIK_ROOT/proc/cmdline"
+	echo "$2" >"$STUB/env/BOOT_ORDER"
+	echo "$3" >"$STUB/env/BOOT_A_LEFT"
+	echo "$4" >"$STUB/env/BOOT_B_LEFT"
+	echo "0.12.0+g0123abcd" >"$MELOSIK_ROOT/etc/melosik/version"
+	echo "url=https://example.org/melosik.raucb" >"$MELOSIK_ROOT/etc/melosik/update.conf"
+}
+bundle() { printf "RAUC_MF_COMPATIBLE='melosik-pico-ultra-w'\nRAUC_MF_VERSION='%s'\n" "$1" >"$STUB/info"; }
+logged() { grep -qF -- "$1" "$STUB/log" || fail "$2: no '$1' in the log: $(cat "$STUB/log")"; }
+installed() { grep -q '^install' "$STUB/rauc" 2>/dev/null; }
+update() { sh "$libexec/update" once || true; }
+
+# update
+reset A A 3 0
+bundle 0.13.0+gfedcba987654
+update
+installed || fail "newer bundle not installed: $(cat "$STUB/log")"
+grep -qxF 'install -- https://example.org/melosik.raucb' "$STUB/rauc" || fail "install argument: $(cat "$STUB/rauc")"
+grep -qxF 0.13.0+gfedcba987654 "$MELOSIK_ROOT/data/melosik/update.installed" || fail "installed version not recorded"
+rm "$STUB/rauc"
+update
+installed && fail "the same bundle installed twice"
+# After a fallback from that bundle: /data still has its record, slot A is confirmed again.
+mv "$MELOSIK_ROOT/data/melosik/update.installed" "$t/installed"
+reset A "B A" 3 0
+mkdir -p "$MELOSIK_ROOT/data/melosik"
+mv "$t/installed" "$MELOSIK_ROOT/data/melosik/update.installed"
+bundle 0.13.0+gfedcba987654
+update
+installed && fail "the bundle that fell back installed again"
+bundle 0.13.1+g0123456789ab
+update
+installed || fail "a newer bundle after a fallback not installed"
+echo "ok: update installs a newer bundle, once, even across a fallback"
+
+for v in 0.11.9+gfedcba987654 0.9.99 0.12.0+gfedcba987654; do
+	reset A A 3 0
+	bundle "$v"
+	update
+	installed && fail "bundle $v installed over 0.12.0"
+	[ "${v%%+*}" = 0.12.0 ] || logged "refused: version $v is not newer than 0.12.0+g0123abcd" "older bundle"
+done
+reset A A 3 0
+bundle 1.0
+update
+installed && fail "bundle without a patch number installed"
+echo "ok: update refuses an older, equal or malformed version"
+
+reset A "A B" 2 3
+bundle 0.13.0
+update
+installed && fail "installed from an unconfirmed slot"
+logged "waiting: the booted slot A is not confirmed yet" "unconfirmed slot"
+reset B "B A" 3 0
+echo "root=/dev/mmcblk0p7" >"$MELOSIK_ROOT/proc/cmdline"
+bundle 0.13.0
+update
+installed && fail "installed without a booted slot"
+echo "ok: update waits until the booted slot is confirmed"
+
+reset B "B A" 3 3
+bundle 0.13.0
+update
+installed || fail "not installed from a confirmed slot B: $(cat "$STUB/log")"
+reset A A 3 0
+bundle 0.13.0
+touch "$STUB/install-fails"
+update
+logged "install of version 0.13.0 failed" "failed install"
+[ -e "$MELOSIK_ROOT/data/melosik/update.installed" ] && fail "a failed install recorded"
+echo "ok: update follows slot B and logs a failed install"
+
+for url in http://example.org/b.raucb 'https://example.org/a b' 'file:///data/b.raucb'; do
+	reset A A 3 0
+	bundle 0.13.0
+	echo "url=$url" >"$MELOSIK_ROOT/etc/melosik/update.conf"
+	update
+	[ -e "$STUB/rauc" ] && fail "rauc called for $url"
+	logged "refused: " "url $url"
+done
+reset A A 3 0
+bundle 0.13.0
+rm "$MELOSIK_ROOT/etc/melosik/update.conf"
+update
+[ -e "$STUB/rauc" ] && fail "rauc called without a URL"
+reset A A 3 0
+mkdir -p "$MELOSIK_ROOT/data/melosik"
+echo "url=http://local.example/b.raucb" >"$MELOSIK_ROOT/data/melosik/update.conf"
+bundle 0.13.0
+update
+[ -e "$STUB/rauc" ] && fail "the /data URL did not override the system one"
+echo "ok: update calls rauc for an https URL only"
+
+# confirm-guard
+guard() { sh "$libexec/confirm-guard"; }
+reset A A 2 0
+guard
+[ -e "$STUB/reboot" ] && fail "guard rebooted a board with one slot"
+logged "no other slot to fall back to" "one slot"
+reset B "B A" 3 3
+guard
+[ -e "$STUB/reboot" ] && fail "guard rebooted a confirmed slot"
+reset B "B A" 3 2
+guard
+[ -e "$STUB/reboot" ] || fail "guard kept an unconfirmed slot with a fallback"
+logged "rebooting towards slot A" "fallback"
+reset B "B A" 0 2
+guard
+[ -e "$STUB/reboot" ] && fail "guard rebooted towards a slot without tries"
+reset B B 3 2
+guard
+[ -e "$STUB/reboot" ] && fail "guard rebooted towards a slot out of BOOT_ORDER"
+echo "ok: confirm-guard reboots only an unconfirmed slot with a fallback"
+
+# migrate-data, three formats: 1 and 3 count their runs, 2 is cut on its first run.
+mig=$MELOSIK_ROOT/usr/libexec/melosik
+migrate() { sh "$mig/migrate-data" >/dev/null 2>&1; }
+setup_migrations() {
+	mkdir -p "$mig/migrations"
+	sed 's/^FORMAT=1$/FORMAT=3/' "$libexec/migrate-data" >"$mig/migrate-data"
+	grep -qx 'FORMAT=3' "$mig/migrate-data" || fail "migrate-data has no FORMAT=1 line"
+	for n in 1 3; do stub_mig "$n" 'echo x >>"$STUB/ran-'"$n"'"'; done
+	stub_mig 2 'echo x >>"$STUB/ran-2"
+[ -e "$STUB/cut" ] && exit 0
+touch "$STUB/cut"
+kill -9 $PPID'
+}
+stub_mig() { printf '#!/bin/sh\n%s\n' "$2" >"$mig/migrations/$1"; chmod 755 "$mig/migrations/$1"; }
+runs() { [ -f "$STUB/ran-$1" ] && wc -l <"$STUB/ran-$1" | tr -d ' ' || echo 0; }
+
+reset A A 3 0
+setup_migrations
+if (migrate) 2>/dev/null; then fail "migrate-data survived its kill"; fi
+[ "$(cat "$MELOSIK_ROOT/data/.format")" = 1 ] || fail "format after the cut is not 1"
+migrate || fail "migrate-data failed after a cut"
+[ "$(cat "$MELOSIK_ROOT/data/.format")" = 3 ] || fail "format after the rerun is not 3"
+[ "$(runs 1)" = 1 ] && [ "$(runs 2)" = 2 ] && [ "$(runs 3)" = 1 ] ||
+	fail "runs after a cut: $(runs 1) $(runs 2) $(runs 3), want 1 2 1"
+echo "ok: migrate-data redoes only the migration a cut interrupted"
+
+reset A A 3 0
+setup_migrations
+touch "$STUB/cut"
+echo 1 >"$MELOSIK_ROOT/data/.format"
+echo 9 >"$MELOSIK_ROOT/data/.format.tmp"
+migrate || fail "migrate-data failed on a stale .format.tmp"
+[ "$(cat "$MELOSIK_ROOT/data/.format")" = 3 ] || fail "stale .format.tmp taken"
+[ "$(runs 1)" = 0 ] || fail "migration 1 run again from format 1"
+echo 7 >"$MELOSIK_ROOT/data/.format"
+migrate || fail "migrate-data failed on a newer format"
+[ "$(cat "$MELOSIK_ROOT/data/.format")" = 7 ] || fail "newer format changed"
+[ "$(runs 3)" = 1 ] || fail "migration run on a newer format"
+stub_mig 2 'exit 1'
+echo 1 >"$MELOSIK_ROOT/data/.format"
+migrate && fail "a failed migration passed"
+[ "$(cat "$MELOSIK_ROOT/data/.format")" = 1 ] || fail "format moved past a failed migration"
+echo "ok: migrate-data skips a stale record, keeps a newer format, stops on a failure"

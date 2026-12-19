@@ -3,10 +3,16 @@
 # reboots: the app picks the moment, away from an alarm. The download and the signature check
 # are RAUC's: its streaming helper fetches as the sandbox user of system.conf, over HTTPS
 # checked against the system CAs, and nothing is written before the signature is verified.
-CONF=/etc/melosik/update.conf
-LOCAL_CONF=/data/melosik/update.conf
-VERSION=/etc/melosik/version
-INSTALLED=/run/melosik-update.installed
+# usage: update [once]
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+. "${0%/*}/slot.sh"
+CONF=$ROOT/etc/melosik/update.conf
+LOCAL_CONF=$ROOT/data/melosik/update.conf
+VERSION=$ROOT/etc/melosik/version
+# Kept across reboots: after a fallback from a bundle that never got confirmed, the same
+# version is not installed again; a newer one is.
+INSTALLED=$ROOT/data/melosik/update.installed
 
 log() { logger -t melosik-update -- "$*"; }
 
@@ -21,6 +27,25 @@ read_conf() {
 	done <"$1"
 }
 
+# MAJOR.MINOR.PATCH of a version, without its pre-release or build part.
+release() {
+	v=${1%%[+-]*}
+	case $v in *[!0-9.]* | *.*.*.*) return 1 ;; [0-9]*.[0-9]*.[0-9]*) echo "$v" ;; *) return 1 ;; esac
+}
+
+# newer <candidate> <current>: RAUC's min-bundle-version takes an equal version, this does not.
+newer() {
+	a=$(release "$1") && b=$(release "$2") || return 1
+	old_ifs=$IFS
+	IFS=.
+	set -- $a $b
+	IFS=$old_ifs
+	[ $# -eq 6 ] || return 1
+	[ "$1" -eq "$4" ] || { [ "$1" -gt "$4" ]; return; }
+	[ "$2" -eq "$5" ] || { [ "$2" -gt "$5" ]; return; }
+	[ "$3" -gt "$6" ]
+}
+
 check() {
 	url= interval=
 	read_conf "$CONF"
@@ -33,18 +58,28 @@ check() {
 		https://*) ;;
 		*) log "refused: not an https:// URL"; return 1 ;;
 	esac
-	info=$(rauc info --output-format=shell -- "$url" 2>/dev/null) || {
+	# Installing writes the other slot, the only one to fall back to until this one is proven.
+	slot=$(booted_slot)
+	if [ -z "$slot" ] || ! slot_confirmed "$slot"; then
+		log "waiting: the booted slot ${slot:-?} is not confirmed yet"
+		return 0
+	fi
+	info=$(timeout 300 rauc info --output-format=shell -- "$url" 2>/dev/null) || {
 		log "no valid bundle at the configured URL"
 		return 1
 	}
 	# Taken from rauc's output as text, never evaluated.
 	remote=$(printf '%s\n' "$info" | sed -n "s/^RAUC_MF_VERSION='\([A-Za-z0-9._+-]*\)'$/\1/p")
 	[ -n "$remote" ] || { log "bundle without a usable version"; return 1; }
-	[ "$remote" != "$(cat "$VERSION" 2>/dev/null)" ] || return 0
+	current=$(cat "$VERSION" 2>/dev/null)
+	if ! newer "$remote" "$current"; then
+		[ "$remote" = "$current" ] || log "refused: version $remote is not newer than $current"
+		return 0
+	fi
 	[ "$remote" != "$(cat "$INSTALLED" 2>/dev/null)" ] || return 0
 	log "installing version $remote"
-	if rauc install "$url"; then
-		echo "$remote" >/run/melosik-update.installed
+	if timeout 3600 rauc install -- "$url"; then
+		mkdir -p "$ROOT/data/melosik" && echo "$remote" >"$INSTALLED"
 		log "version $remote installed, active at the next reboot"
 	else
 		log "install of version $remote failed"
@@ -52,7 +87,11 @@ check() {
 	fi
 }
 
-# The first check waits past the boot, so that the app has marked this slot good first.
+if [ "$1" = once ]; then
+	check
+	exit
+fi
+# Away from the boot, when the network and the app have settled.
 sleep 300
 while :; do
 	check

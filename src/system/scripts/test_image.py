@@ -54,6 +54,8 @@ def make_tree(root):
     os.symlink("../tmp/resolv.conf", os.path.join(tree, "etc/resolv.conf"))
     for lib in LIBS:
         open(os.path.join(tree, "lib", lib), "w").close()
+    for tool in image.TOOLS:
+        open(os.path.join(tree, "usr/bin", tool), "w").close()
     with open(os.path.join(tree, "usr/bin/melosik"), "wb") as f:
         f.write(fake_elf(LIBS[:-1]))
     os.chmod(os.path.join(tree, "usr/bin/melosik"), 0o755)
@@ -68,7 +70,7 @@ def make_tree(root):
     os.makedirs(os.path.join(tree, "etc/ssl/certs"))
     write(os.path.join(tree, "etc/ssl/certs/ca-certificates.crt"), "")
     env = dict(os.environ, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw, MELOSIK_KEYRING=keyring,
-               MELOSIK_VERSION="test")
+               MELOSIK_VERSION="0.12.0+g0123abcd.dirty")
     subprocess.run(["sh", os.path.join(BOARD, "post-build.sh"), tree], env=env, check=True)
     return tree
 
@@ -286,6 +288,43 @@ def main():
             os.path.join(t, "etc/rauc/dev.key"),
             "-----BEGIN PRIVATE KEY-----\n" + "MIIJQgIBADANBgkqhkiG9w0BAQEFAASC\n" * 3))
 
+        broken("private-key-encrypted", "keys: /etc/rauc/dev.key holds a private key", lambda t: write(
+            os.path.join(t, "etc/rauc/dev.key"),
+            "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n"
+            "DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\n"
+            + "MIIJQgIBADANBgkqhkiG9w0BAQEFAASC\n" * 3))
+        broken("private-key-der", "keys: /etc/rauc/dev.der holds a private key", lambda t: write(
+            os.path.join(t, "etc/rauc/dev.der"),
+            b"\x30\x82\x04\xbe\x02\x01\x00\x30\x0d\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01"
+            b"\x01\x05\x00\x04\x82\x04\xa8" + b"\0" * 64, "wb"))
+        broken("private-key-der-ec", "keys: /etc/rauc/ec.der holds a private key", lambda t: write(
+            os.path.join(t, "etc/rauc/ec.der"),
+            b"\x30\x81\x87\x02\x01\x00\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08"
+            b"\x2a\x86\x48\xce\x3d\x03\x01\x07\x04\x6d" + b"\0" * 64, "wb"))
+        broken("rauc-no-min-version", "rauc: min-bundle-version must be this system's version",
+               sub(conf, "min-bundle-version=", "# min-bundle-version="))
+        broken("rauc-attempts-primary", "boot-attempts-primary must be one equal digit",
+               sub(conf, "boot-attempts-primary=3", "boot-attempts-primary=2"))
+        broken("rauc-attempts-hex", "boot-attempts-primary must be one equal digit",
+               lambda t: [sub(conf, f"{k}=3", f"{k}=10")(t)
+                          for k in ("boot-attempts-primary", "boot-attempts")])
+        broken("version-not-semver", "is not MAJOR.MINOR.PATCH[+build]",
+               lambda t: write(os.path.join(t, "etc/melosik/version"), "1379853-dirty\n"))
+        broken("no-timeout", "tools: timeout missing from the image",
+               lambda t: os.remove(os.path.join(t, "usr/bin/timeout")))
+        broken("no-confirm-guard", "listing: /usr/libexec/melosik/confirm-guard is not executable",
+               lambda t: os.chmod(os.path.join(t, "usr/libexec/melosik/confirm-guard"), 0o644))
+
+        keyed = os.path.join(root, "keyed-flash")
+        shutil.copytree(flash, keyed)
+        write(os.path.join(keyed, "boot.img"),
+              b"\0" * 512 + b"-----BEGIN PRIVATE KEY-----\n" + b"MIIJQgIBADANBgkqhkiG9w0BAQEFAASC\n" * 3,
+              "wb")
+        rc, out = run_check(keyed, good, env_img, listing_of(good), keyed)
+        if rc == 0 or "keys: boot.img holds a private key" not in out:
+            print(f"FAILED: boot-img-key: expected 'keys: boot.img holds a private key'\n{out}")
+            failures += 1
+
         def script(*lines):
             def f(tree):
                 path = os.path.join(tree, "etc/init.d/S10extra")
@@ -324,6 +363,10 @@ def main():
                            ("dd", "dd if=/dev/zero of=/etc/x count=1"),
                            ("sed", "sed -i 's/a/b/' /etc/x")]:
             broken(f"writes-{case}", "/etc/init.d/S10extra writes to /etc/x", script(line))
+        broken("writes-root-default", "/etc/init.d/S10extra writes to /etc/x",
+               script("ROOT=${MELOSIK_ROOT:-}", "X=$ROOT/etc/x", 'echo 1 >"$X"'))
+        broken("writes-unknown-variable", "/etc/init.d/S10extra writes to $/x, not resolved",
+               script('echo 1 >"$NOWHERE/x"'))
         broken("elf-truncated", "app: /usr/bin/melosik: unreadable ELF",
                lambda t: write(os.path.join(t, "usr/bin/melosik"), fake_elf(LIBS[:-1])[:60], "wb"))
         broken("elf-magic-only", "app: /usr/bin/melosik: unreadable ELF",

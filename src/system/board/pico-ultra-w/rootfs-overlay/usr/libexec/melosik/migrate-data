@@ -3,14 +3,16 @@
 # format is recorded after each one, so a power cut redoes at most the step it interrupted.
 # A migration must therefore be safe to run twice.
 FORMAT=1
-MIGRATIONS=/usr/libexec/melosik/migrations
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+MIGRATIONS=$ROOT/usr/libexec/melosik/migrations
 
 log() {
 	echo "migrate-data: $*"
-	echo "migrate-data: $*" >/dev/kmsg
+	echo "migrate-data: $*" >"$ROOT/dev/kmsg"
 }
 
-have=$(cat /data/.format 2>/dev/null)
+have=$(cat "$ROOT/data/.format" 2>/dev/null)
 case $have in '' | *[!0-9]*) have=0 ;; esac
 # After a fallback to the older slot: the newer format is left as it is, migrations must keep
 # what the previous format reads.
@@ -24,7 +26,9 @@ while [ "$have" -lt "$FORMAT" ]; do
 		log "migration to format $next failed, /data stays at format $have"
 		exit 1
 	fi
-	echo "$next" >/data/.format.tmp && sync && mv /data/.format.tmp /data/.format || exit 1
+	# The rename is synced too: a cut right after it must not bring back the older format.
+	echo "$next" >"$ROOT/data/.format.tmp" && sync && mv "$ROOT/data/.format.tmp" "$ROOT/data/.format" && sync ||
+		exit 1
 	have=$next
 	log "/data at format $have"
 done

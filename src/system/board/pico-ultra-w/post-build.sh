@@ -21,3 +21,11 @@ link /data/var/lib/seedrng /var/lib/seedrng
 install -D -m 0644 "$MELOSIK_KEYRING" "$t/etc/rauc/keyring.pem"
 mkdir -p "$t/etc/melosik"
 printf '%s\n' "$MELOSIK_VERSION" >"$t/etc/melosik/version"
+# RAUC refuses a bundle older than the running system (semver, the part after "+" ignored).
+case $MELOSIK_VERSION in
+    *[!0-9A-Za-z.+-]*) echo "bad version: $MELOSIK_VERSION" >&2; exit 1 ;;
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) echo "bad version: $MELOSIK_VERSION" >&2; exit 1 ;;
+esac
+sed -i -e '/^min-bundle-version=/d' -e "/^\[system\]\$/a min-bundle-version=$MELOSIK_VERSION" \
+    "$t/etc/rauc/system.conf"

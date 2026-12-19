@@ -32,6 +32,8 @@ SLOTS = {"rootfs.0": ("rootfs", "A"), "rootfs.1": ("rootfs_b", "B"),
          "boot.0": ("boot", None), "boot.1": ("boot_b", None)}
 BOOT_PART = {"A": ("boot", "rootfs"), "B": ("boot_b", "rootfs_b")}
 COMPATIBLE = "melosik-pico-ultra-w"
+# What RAUC's min-bundle-version compares; pre-release versions are not used.
+SEMVER = re.compile(r"\d+\.\d+\.\d+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
 UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
 
 
@@ -213,6 +215,14 @@ def panics(words):
     return any(re.fullmatch(r"panic=[1-9]\d*", w) for w in words)
 
 
+def read_text(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
 def attempts(cmd):
     return set(re.findall(r"setenv BOOT_[AB]_LEFT (\d+)", cmd))
 
@@ -239,6 +249,15 @@ def check_rauc(tree, env, parts, p):
     tries = get("system", "boot-attempts")
     if attempts(env.get("bootcmd", "")) != {tries}:
         p.error(f"rauc: boot-attempts {tries} differs from the bootcmd reset value")
+    # slot.sh reads a slot as confirmed when RAUC has set its counter back to boot-attempts,
+    # written in hex.
+    if not re.fullmatch(r"[1-9]", tries or "") or get("system", "boot-attempts-primary") != tries:
+        p.error("rauc: boot-attempts and boot-attempts-primary must be one equal digit")
+    version = read_text(os.path.join(tree, "etc/melosik/version")).strip()
+    if not SEMVER.fullmatch(version):
+        p.error(f"rauc: /etc/melosik/version {version!r} is not MAJOR.MINOR.PATCH[+build]")
+    if get("system", "min-bundle-version") != version:
+        p.error(f"rauc: min-bundle-version must be this system's version {version!r}")
     keyring = get("keyring", "path")
     if not keyring or not os.path.isfile(target_path(tree, keyring)):
         p.error(f"rauc: keyring {keyring} missing from the image")
@@ -282,9 +301,20 @@ def check_fw_env(tree, parts, p):
         p.error(f"fw_env: expected one entry {want}, got {lines}")
 
 
-# A PEM header followed by a base64 body. dropbear and GLib carry the bare header as a
-# parsing constant, which is not a key.
-PRIVATE_KEY = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]{64}")
+# A PEM header followed by a base64 body, encrypted or not: dropbear and GLib carry the bare
+# header as a parsing constant, which is not a key. In DER, the start of a PKCS#8 RSA or EC key.
+PRIVATE_KEY = [
+    re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----\r?\n(?:[A-Za-z-]+: [^\r\n]*\r?\n)*"
+               rb"\r?\n?[A-Za-z0-9+/=\r\n]{64}"),
+    re.compile(rb"\x02\x01\x00\x30\x0d\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01\x05\x00\x04"),
+    re.compile(rb"\x02\x01\x00\x30[\x10-\x20]\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06"),
+]
+
+
+def holds_private_key(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    return any(rx.search(data) for rx in PRIVATE_KEY)
 
 
 def check_no_private_key(tree, p):
@@ -293,9 +323,8 @@ def check_no_private_key(tree, p):
             path = os.path.join(root, name)
             if os.path.islink(path) or not os.path.isfile(path):
                 continue
-            with open(path, "rb") as f:
-                if PRIVATE_KEY.search(f.read()):
-                    p.error(f"keys: /{os.path.relpath(path, tree)} holds a private key")
+            if holds_private_key(path):
+                p.error(f"keys: /{os.path.relpath(path, tree)} holds a private key")
 
 
 def check_flash(flash, parts, p):
@@ -306,6 +335,8 @@ def check_flash(flash, parts, p):
             p.error(f"flash: {img} missing")
         elif sizes.get(name) is not None and os.path.getsize(path) > sizes[name]:
             p.error(f"flash: {img} is larger than partition {name}")
+        elif name == "boot" and holds_private_key(path):
+            p.error(f"keys: {img} holds a private key")
     if not os.path.isfile(os.path.join(flash, "download.bin")):
         p.error("flash: download.bin missing")
 
@@ -365,7 +396,8 @@ WRITE_RE = [
     re.compile(r"\bmkfifo\s+\"?([$/][\w./${}-]+)"),
     # Pid files; "sysctl -p" reads its argument.
     re.compile(r"^(?!.*\bsysctl\b).*\s-[pP]\s+\"?([$/][\w./${}-]+)"),
-    re.compile(r"\binstall\s+(?:-\w+\s+\S+\s+)*\S+\s+\"?([$/][\w./${}-]+)"),
+    # "rauc install" takes a bundle, it writes a slot.
+    re.compile(r"(?<!rauc )\binstall\s+(?:-\w+\s+\S+\s+)*\S+\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\bln\s+-s\w*\s+\S+\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\btouch\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\b(?:cp|mv)\s+(?:-\w+\s+)*\S+\s+\"?([$/][\w./${}-]+)"),
@@ -373,6 +405,15 @@ WRITE_RE = [
     re.compile(r"\bdd\b.*\bof=\"?([$/][\w./${}-]+)"),
     re.compile(r"\bsed\s+(?:-\w+\s+)*-i\S*\s+(?:'[^']*'|\"[^\"]*\"|\S+)\s+\"?([$/][\w./${}-]+)"),
 ]
+
+
+def expand(word, variables, depth=0):
+    """Shell variables of the script, ${NAME:-default} taken as its default (the board value)."""
+    word = re.sub(r"\$\{[A-Z_]+:-([^}]*)\}", r"\1", word)
+    if depth > 4:
+        return word
+    return re.sub(r"\$\{?([A-Z_]+)\}?", lambda v: expand(variables[v.group(1)], variables, depth + 1)
+                  if v.group(1) in variables else "$", word)
 
 
 def write_targets(text):
@@ -383,7 +424,7 @@ def write_targets(text):
         for rx in WRITE_RE:
             for m in rx.finditer(code):
                 for word in m.group(1).replace('"', " ").split():
-                    word = re.sub(r"\$\{?([A-Z_]+)\}?", lambda v: variables.get(v.group(1), "$"), word)
+                    word = expand(word, variables)
                     if word.startswith("/"):
                         targets.append(word)
                     elif not word.startswith("$"):
@@ -479,6 +520,17 @@ def bin_exists(tree, name):
                for d in ("/bin", "/sbin", "/usr/bin", "/usr/sbin"))
 
 
+# Run by the update scripts and by RAUC's U-Boot backend.
+TOOLS = ("fw_printenv", "fw_setenv", "timeout", "logger", "reboot", "sync",
+         "start-stop-daemon")
+
+
+def check_tools(tree, p):
+    for name in TOOLS:
+        if not bin_exists(tree, name):
+            p.error(f"tools: {name} missing from the image")
+
+
 def check_config(tree, ref, p):
     import tomllib
     path = os.path.join(tree, "etc/melosik/melosik.toml")
@@ -502,7 +554,7 @@ def check_config(tree, ref, p):
 
 LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-root(/\S*)?")
 EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise", "/usr/libexec/melosik/update",
-               "/usr/libexec/melosik/migrate-data")
+               "/usr/libexec/melosik/migrate-data", "/usr/libexec/melosik/confirm-guard")
 
 
 # Buildroot's device table gives the web root to www-data; read-only, nothing runs as it.
@@ -548,6 +600,7 @@ def cmd_check(args):
     check_fstab(args.tree, parts, p)
     check_writes(args.tree, p)
     check_app(args.tree, p)
+    check_tools(args.tree, p)
     check_config(args.tree, args.config_ref, p)
     if args.listing:
         check_listing(args.listing, p)

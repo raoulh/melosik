@@ -64,7 +64,11 @@ build() {
 # certificate.
 image() {
     local arm=armv7-unknown-linux-gnueabihf version out=/cache/image/$wtname
-    version=$(git -C "$WT" describe --always --dirty) || return 2
+    # Semver for RAUC's min-bundle-version: the commit count orders the builds of main, the
+    # hash after "+" only names them.
+    version=$(git -C "$WT" rev-list --count HEAD) &&
+        version=0.$version.0+g$(git -C "$WT" rev-parse --short=12 HEAD) || return 2
+    git -C "$WT" diff --quiet HEAD -- || version=$version.dirty
     sq_rust "$WT" cargo build --profile image --locked --target=$arm || return 2
     sq_rauc_keys "$WT" "$SCRATCH$out/keyring.pem" || return 2
     sq_sdk "$WT" bash board/pico-ultra-w/build-image.sh \

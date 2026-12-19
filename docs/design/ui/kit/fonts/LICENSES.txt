@@ -1,9 +1,9 @@
-Polices embarquées pour les maquettes (D10). Toutes sous SIL Open Font License 1.1
-(https://openfontlicense.org), redistribution libre.
+Fonts embedded for the mockups (D10). All under the SIL Open Font License 1.1
+(https://openfontlicense.org), free redistribution.
 
 TitilliumWeb-*.ttf : Titillium Web, Accademia di Belle Arti di Urbino.
-  Source : https://github.com/google/fonts/tree/main/ofl/titilliumweb
+  Source: https://github.com/google/fonts/tree/main/ofl/titilliumweb
 RedHatDisplay-*.otf : Red Hat Display, Red Hat, Inc.
-  Source : paquet redhat-display-fonts (/usr/share/fonts/redhat), licence : /usr/share/licenses/redhat-display-fonts/LICENSE
+  Source: package redhat-display-fonts (/usr/share/fonts/redhat), license: /usr/share/licenses/redhat-display-fonts/LICENSE
 Cantarell-VF.otf : Cantarell (variable), The Cantarell Project Authors.
-  Source : paquet abattis-cantarell-vf-fonts, licence : /usr/share/licenses/abattis-cantarell-vf-fonts/COPYING
+  Source: package abattis-cantarell-vf-fonts, license: /usr/share/licenses/abattis-cantarell-vf-fonts/COPYING

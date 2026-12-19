@@ -5,7 +5,7 @@ speaker on the left, screen on the right, front panel tilted 9° to be read from
 It is the simplest to print and tune, hence the first to prototype.
 
 Scale drawings: "Enclosure A" sheets of the [concept page](../concept/index.html), drawn by
-[hw/boitier-a/plan.py](../../hw/boitier-a/plan.py). The dimensions of each part are in
+[hw/enclosure-a/plan.py](../../hw/enclosure-a/plan.py). The dimensions of each part are in
 [cpu-display.md](cpu-display.md), [audio.md](audio.md), [power.md](power.md) and
 [controls.md](controls.md).
 

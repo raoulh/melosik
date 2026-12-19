@@ -35,7 +35,7 @@ Binaries: `scratch/cache/target/<worktree>/<triple>/release/melosik`; bridge fir
 
 | Test | Checks |
 |---|---|
-| `hw_plan` | `hw/boitier-a/plan.py --check`: enclosure A clearances ≥ 1 mm, drawing sheets of the page up to date |
+| `hw_plan` | `hw/enclosure-a/plan.py --check`: enclosure A clearances ≥ 1 mm, drawing sheets of the page up to date |
 | `docs_links` | relative links of the `.md` files in the root, `docs/`, `hw/`, `src/`, `bin/` (except archives) |
 | `docs_html` | opening and closing tags of `docs/concept/index.html` |
 | `rust_fmt` | `cargo fmt --all --check` |

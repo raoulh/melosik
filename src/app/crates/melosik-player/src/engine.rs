@@ -1174,14 +1174,22 @@ impl<O: AudioOutput> Engine<O> {
         let frames = self.timeline.elapsed(delay);
         let pos = ms(frames);
         let now = self.clock.monotonic();
-        // The clock may have run elapsed on further than this update says: a delay that
-        // drains slower than the clock (read by period, or holding alarm frames written
-        // behind the stream). What a STAT may already have sent is held until caught up.
+        // The clock may have run elapsed on further than this update says: an output slower
+        // than the clock, or a delay that drains slower than it (read by period, or holding
+        // alarm frames written behind the stream). What a STAT may already have sent is held
+        // until the audio catches up, then runs on: stopping it until the next update would
+        // lag it by up to a chunk.
         let shown = self.status.elapsed_now(now);
-        let running = (self.timeline.running() && pos >= shown)
-            .then(|| (now, ms(frames + self.timeline.ahead())));
-        tracing::trace!(delay, pos, shown, "elapsed");
+        let caught_up = now + Duration::from_millis(u64::from(shown.saturating_sub(pos)));
+        let running = self
+            .timeline
+            .running()
+            .then(|| (caught_up, ms(frames + self.timeline.ahead())));
+        self.status.start_clock(now);
         self.status.mark_elapsed(pos.max(shown), running);
+        // Logged after the store: work between the read and the store widens the window in
+        // which a STAT may step back.
+        tracing::trace!(delay, pos, hold = shown.saturating_sub(pos), "elapsed");
     }
 
     fn xruns(&mut self) {

@@ -109,7 +109,7 @@ into the board instead of relaunching the same agent with more turns.
 - A "contract" task (doc only) goes before the tasks that code against it.
 - Two parallel tasks do not modify the same files. Hot spots:
   `docs/concept/index.html` (text, budget, drawing sheets), `docs/hardware/bom.md`,
-  `hw/boitier-a/plan.py`. If unavoidable, a dependency serializes them.
+  `hw/enclosure-a/plan.py`. If unavoidable, a dependency serializes them.
 - A human task (order, measurement, on-board test, decision) has its task file like the
   others, `agent: human`, state `🧑`; the orchestrator presents it to the human instead of
   launching it.

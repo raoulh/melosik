@@ -3,7 +3,7 @@
 Three physical controls on the top, all above the electronics compartment: snooze bar,
 standby button, volume knob. Position and holes: "top" sheet of the
 [concept page](../concept/index.html) and constants `ENC`, `SNOOZE`, `STANDBY` of
-[plan.py](../../hw/boitier-a/plan.py) (coordinate system in [enclosure-a.md](enclosure-a.md)).
+[plan.py](../../hw/enclosure-a/plan.py) (coordinate system in [enclosure-a.md](enclosure-a.md)).
 
 ## Volume: Bourns PEC11R encoder
 

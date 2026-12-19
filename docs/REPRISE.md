@@ -5,8 +5,8 @@ State as of 2026-12-19.
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
 - UI mocked up and validated on 60 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
-- Enclosure A dimensioned to scale by `hw/boitier-a/plan.py`; parts chosen, except the amp.
-- No parts ordered apart from the Luckfox Pico Ultra W, already in hand.
+- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen.
+- Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -51,6 +51,8 @@ State as of 2026-12-19.
   [software/lms.md](software/lms.md#group-sync).
   The group sync elapsed fixes are merged (SQ-38): elapsed is bounded by the audio already in
   the output and a STAT never goes back, across a stall, a timed pause, a skip or the alarm.
+  Group sync drift is merged (SQ-41): under a drifting output crystal, elapsed follows the
+  frames played net of the output delay, and the LMS pause or skip corrections move it once.
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
@@ -62,13 +64,16 @@ State as of 2026-12-19.
   else C (SQ-42); board side in SQ-5.
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
-  translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
+  translated, and so are the concept page, the mockups and the drawing generator
+  (`hw/enclosure-a/`, SQ-24). On screen, English is the default with a complete French
+  translation (D-29); the on-screen labels of the mockups and the concept images stay in
+  French until SQ-43.
 
 ## Waiting on the human
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
-  into `plan.py` after SQ-24.
+  into `hw/enclosure-a/plan.py`.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-8: local alarm merged; on-board protocol in `scratch/SQ-8/notes.md` (21 cases), once
@@ -95,23 +100,21 @@ State as of 2026-12-19.
   E1b, E2 to E6, B3), once the board image (SQ-4) and the amp (SQ-5) exist.
 
 ## In progress
-- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41. SQ-30 to SQ-38 are merged: the bench
-  captures the reference squeezelite at a forced rate, finds the PCM offset between two
-  captures, and serves a fake radio (LMS probes the URL, then Melosik streams it itself);
-  tracks play without a gap and with their replay gain; radios send their titles; AAC, ALAC,
-  Vorbis and Opus play natively; LMS fades and crossfades are played; the rates the output lacks are
-  converted; a sync group's timed commands are played and its reported elapsed never goes
-  back. SQ-39 (capture timestamps on one clock) and SQ-41 (drift on the host) run together;
-  SQ-40 (offset measured on the bench, 6 ms threshold) is last.
-- SQ-23 (GitHub Actions CI running `bin/verify`, draft PR #1) and SQ-24 (concept page,
-  mockups and drawing generator in English; English on screen with a complete French
-  translation, D-29). The on-screen labels of the mockup and the concept images follow in
-  SQ-43.
+- SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41. SQ-30 to SQ-38 and SQ-41 are
+  merged: the bench captures the reference squeezelite at a forced rate, finds the PCM offset
+  between two captures, and serves a fake radio (LMS probes the URL, then Melosik streams it
+  itself); tracks play without a gap and with their replay gain; radios send their titles;
+  AAC, ALAC, Vorbis and Opus play natively; LMS fades and crossfades are played; the rates the
+  output lacks are converted; a sync group's timed commands are played, its reported elapsed
+  never goes back and follows a drifting output. SQ-39 (capture timestamps on one clock) is in
+  review; SQ-40 (offset measured on the bench, 6 ms threshold) is last.
+- SQ-23: GitHub Actions CI running `bin/verify`, draft PR #1.
+- SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7 and SQ-4 (SQ-39, SQ-41, SQ-23 and SQ-42 in progress).
-- Hardware and design: SQ-11, SQ-12 and SQ-16; SQ-10 waits for SQ-24 (in progress), which
-  rewrites `plan.py`.
+- Code: SQ-7 and SQ-4 (SQ-39, SQ-23 and SQ-42 in progress).
+- Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-43 (not with SQ-16); SQ-10 and
+  SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

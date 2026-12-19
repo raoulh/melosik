@@ -276,6 +276,7 @@ impl PendingDivider {
     }
 
     /// Feeder side: the divider, only once the ring is stopped and flushed.
+    #[inline(always)]
     pub fn take_if(&self, ring_idle: bool) -> Option<u32> {
         if !ring_idle {
             return None;
@@ -636,7 +637,7 @@ mod tests {
             steps,
             [Step::Flush, Step::Publish, Step::AwaitApplied, Step::Seed]
         );
-        assert!(MUTE_RAMP_MS >= 3 && RELOCK_MS >= 4);
+        const { assert!(MUTE_RAMP_MS >= 3 && RELOCK_MS >= 4) };
     }
 
     #[test]

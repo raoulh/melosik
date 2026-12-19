@@ -2,7 +2,7 @@
 
 | Command | Contract |
 |---|---|
-| `bin/build <worktree> [-jN] [--target host\|aarch64\|armv7\|bridge]…` | release build of `src/app` in the Rust container; without `--target`, all three app targets and, when `src/bridge/Cargo.toml` exists, `bridge`: the RP2040 firmware of `src/bridge` for `thumbv6m-none-eabi`, converted by elf2uf2-rs into `melosik-bridge-grb.uf2` and `melosik-bridge-rgb.uf2` (feature `led-rgb`), one summary line per UF2 with its size. App targets: `host` (`<arch>-unknown-linux-gnu` of the machine), `aarch64` (`aarch64-unknown-linux-gnu`), `armv7` (`armv7-unknown-linux-gnueabihf`, hard-float). Full log in `scratch/logs/`; on screen: `file` of each binary, the float ABI of the armv7 one and the highest glibc symbol version it needs, the number of crates compiled, or the filtered errors (60 lines max) and the log path. Fails (rc 2) if the armv7 binary is not hard-float or needs a glibc above the board's (`SQ_ARMV7_GLIBC_MAX` in `bin/lib/rust.sh`, with its source) |
+| `bin/build <worktree> [-jN] [--target host\|aarch64\|armv7\|bridge]…` | release build of `src/app` in the Rust container; without `--target`, all three app targets when `src/app/Cargo.toml` exists and `bridge` when `src/bridge/Cargo.toml` exists (rc 3 if neither does): the RP2040 firmware of `src/bridge` for `thumbv6m-none-eabi`, converted by elf2uf2-rs into `melosik-bridge-grb.uf2` and `melosik-bridge-rgb.uf2` (feature `led-rgb`), one summary line per UF2 with its size. App targets: `host` (`<arch>-unknown-linux-gnu` of the machine), `aarch64` (`aarch64-unknown-linux-gnu`), `armv7` (`armv7-unknown-linux-gnueabihf`, hard-float). Full log in `scratch/logs/`; on screen: `file` of each binary, the float ABI of the armv7 one and the highest glibc symbol version it needs, the number of crates compiled, or the filtered errors (60 lines max) and the log path. Fails (rc 2) if the armv7 binary is not hard-float or needs a glibc above the board's (`SQ_ARMV7_GLIBC_MAX` in `bin/lib/rust.sh`, with its source) |
 | `bin/test <worktree> [test…]` | all tests, or the named ones; same display, plus the summary |
 | `bin/fmt <worktree>` | `cargo fmt` of `src/app` and `src/bridge`, in place; `bin/test` only checks them |
 | `bin/verify <worktree>` | build, tests, advisories and mutants on the committed SHA; one-page `scratch/verify/melosik-<sha>/summary.md` whose rows are build, binaries, tests, coverage, LMS bench, advisories, mutants, cargo-mutants on the diff; does nothing if this SHA is already verified; refuses a tree with uncommitted changes |
@@ -58,8 +58,8 @@ each right under a comment that gives its reason. The same files are excluded fr
 `src/app/.cargo/mutants.toml`.
 
 Security advisories need the network and change without any commit: `bin/verify` checks them
-(`cargo deny fetch db`, then the offline `cargo deny --frozen check advisories`), `bin/test` does
-not. Duplicate crate versions are reported as warnings (`multiple-versions = "warn"`).
+(`cargo deny fetch db`, then the offline `cargo deny --frozen check advisories` in `src/app` and
+in `src/bridge`), `bin/test` does not. Duplicate crate versions are reported as warnings (`multiple-versions = "warn"`).
 
 ## Mutants (`bin/verify`, tasks with `mutation: true`)
 

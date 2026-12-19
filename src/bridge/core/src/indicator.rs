@@ -15,7 +15,7 @@ pub struct Status {
     pub usb: bool,
     pub playing: bool,
     pub amp: AmpState,
-    /// Resets caused by a panic since power-on.
+    /// Resets caused by a panic or a watchdog timeout since power-on.
     pub panics: u32,
     pub underruns: u32,
     pub overruns: u32,
@@ -72,14 +72,14 @@ impl Indicator {
 
         let (rgb, board) = match s.amp {
             AmpState::Missing => (if t % 10 < 5 { RED } else { OFF }, t % 10 < 5),
-            AmpState::Fault => (RED, t % 2 == 0),
+            AmpState::Fault => (RED, t.is_multiple_of(2)),
             AmpState::Ok if s.playing => (GREEN, true),
-            AmpState::Ok if s.usb => (BLUE, t % 20 == 0),
+            AmpState::Ok if s.usb => (BLUE, t.is_multiple_of(20)),
             AmpState::Ok => (IDLE, false),
         };
         let rgb = match flash {
             Some(c) => c,
-            None if panic && t % PANIC_PERIOD == 0 => PANIC,
+            None if panic && t.is_multiple_of(PANIC_PERIOD) => PANIC,
             None => rgb,
         };
         Show {

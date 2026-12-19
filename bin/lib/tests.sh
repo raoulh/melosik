@@ -84,11 +84,18 @@ t_bridge_lint() {
 # The firmware is hardware glue, validated by the protocol of src/bridge/README.md; the
 # logic it runs lives in the core crate, held to the same threshold as src/app.
 t_bridge_test() {
-    local wt=$1 rc
+    local wt=$1 rc name json
+    name=$(basename "$wt")-bridge
+    json=$SCRATCH/cache/target/$name/coverage.json
+    rm -f "$json"
     sq_bridge "$wt" cargo llvm-cov clean -p melosik-bridge-core || return 1
     sq_bridge "$wt" cargo llvm-cov -p melosik-bridge-core --locked --show-missing-lines \
         --fail-under-lines "$SQ_COVERAGE_MIN"
     rc=$?
+    sq_bridge "$wt" cargo llvm-cov report -p melosik-bridge-core --json --summary-only \
+        --output-path "/cache/target/$name/coverage.json" >/dev/null
+    [ -f "$json" ] && python3 -I "$SQ_LIB/coverage_summary.py" "$json" "$SQ_COVERAGE_MIN" |
+        sed 's/^summary: coverage/summary: bridge core coverage/'
     [ $rc -eq 0 ] || { echo "FAILED: bridge core tests or coverage below ${SQ_COVERAGE_MIN}% of lines (rc=$rc)"; return 1; }
 }
 t_bridge_licenses() { sq_bridge "$1" cargo deny --locked check licenses bans sources; }

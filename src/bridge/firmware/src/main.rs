@@ -1,16 +1,16 @@
 //! USB Audio Class 1 speaker that plays to an I2S amplifier, for an RP2040 board.
 //!
 //! Core 1 feeds the I2S state machine from the frame ring and never waits on anything
-//! else. Core 0 runs USB, the stream and feedback endpoints, the amplifier and the LED.
-//! Wiring and amplifier facts: docs/hardware/audio.md.
+//! else. Core 0 runs USB, the stream and feedback endpoints, the amplifier, the LED and
+//! the watchdog. Wiring and amplifier facts: docs/hardware/audio.md.
 
 #![no_std]
 #![no_main]
 
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, AtomicU32, Ordering};
 
 use embassy_executor::Spawner;
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::select;
 use embassy_rp::gpio::{Input, Level, Output, Pull};
 use embassy_rp::i2c::{self, I2c};
 use embassy_rp::multicore::{Stack, spawn_core1};
@@ -21,18 +21,23 @@ use embassy_rp::pio::{
 };
 use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::usb::{self, Driver, Endpoint, In, Out};
+use embassy_rp::watchdog::{ResetReason, Watchdog};
 use embassy_rp::{Peri, bind_interrupts, clocks, dma, pio};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::channel::Channel;
-use embassy_time::{Duration, Ticker, Timer};
+use embassy_sync::signal::Signal;
+use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embassy_usb::control::{InResponse, OutResponse, Recipient, Request, RequestType};
 use embassy_usb::descriptor::{SynchronizationType, UsageType};
 use embassy_usb::driver::{Endpoint as _, EndpointError, EndpointIn, EndpointOut, EndpointType};
 use embassy_usb::{Builder, Handler};
 use fixed::FixedU32;
-use melosik_bridge_core::amp::{self, Amp, Line, Op};
+use melosik_bridge_core::amp::{self, Amp, Line, Op, Seq};
+use melosik_bridge_core::control::{
+    self, Action, Outcome, PendingDivider, Step, Supervisor, Wanted,
+};
 use melosik_bridge_core::feedback::{self, Feedback};
 use melosik_bridge_core::format::{self, DEFAULT_RATE, SampleFormat};
+use melosik_bridge_core::indicator::{self, AmpState, Indicator, Status};
 use melosik_bridge_core::ring::Ring;
 use melosik_bridge_core::uac::{self, Change, Controls, Setup};
 use melosik_bridge_core::{RING_FRAMES, target_frames, volume};
@@ -56,32 +61,50 @@ type LedOrder = embassy_rp::pio_programs::ws2812::Grb;
 const USB_VID: u16 = 0x1209;
 const USB_PID: u16 = 0x0001;
 
+const I2C_TIMEOUT: Duration = Duration::from_millis(20);
+const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(1);
+/// Core 1 serves a flush or takes a divider within one frame; these only bound a dead core,
+/// which the watchdog then resets.
+const FLUSH_WAIT: Duration = Duration::from_millis(10);
+const APPLY_WAIT: Duration = Duration::from_millis(20);
+
 static RING: Ring<RING_FRAMES> = Ring::new();
-/// Rate the host selected; core 1 retimes the I2S clock when it changes.
-static RATE: AtomicU32 = AtomicU32::new(DEFAULT_RATE);
+static PENDING: PendingDivider = PendingDivider::new();
+/// Rate the host asked for.
+static REQ_RATE: AtomicU32 = AtomicU32::new(DEFAULT_RATE);
+/// Rate the I2S clock runs at; zero while it changes, so the stream drops its packets.
+static APPLIED_RATE: AtomicU32 = AtomicU32::new(DEFAULT_RATE);
 static FEEDBACK: AtomicU32 = AtomicU32::new(0);
-static USB_ACTIVE: AtomicBool = AtomicBool::new(false);
-static AMP_FOUND: AtomicBool = AtomicBool::new(false);
+static CONFIGURED: AtomicBool = AtomicBool::new(false);
+static BUS: AtomicBool = AtomicBool::new(false);
+static PLAYING: AtomicBool = AtomicBool::new(false);
+static VOLUME: AtomicI16 = AtomicI16::new(volume::DEFAULT);
+static MUTE: AtomicBool = AtomicBool::new(false);
+static AMP_STATE: AtomicU8 = AtomicU8::new(AMP_MISSING);
+static CORE1_BEAT: AtomicU32 = AtomicU32::new(0);
+static AMP_BEAT: AtomicU32 = AtomicU32::new(0);
+/// Coalesces every change of the state above into one wake of the amplifier task.
+static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-#[derive(Clone, Copy)]
-enum Event {
-    Control(Change),
-    Streaming(bool),
-    Bus(bool),
-}
+const AMP_MISSING: u8 = 0;
+const AMP_FAULT: u8 = 1;
+const AMP_OK: u8 = 2;
 
-static EVENTS: Channel<CriticalSectionRawMutex, Event, 8> = Channel::new();
-
-fn send(e: Event) {
-    // A full queue only drops an event the host repeats (volume) or that the stream
-    // tasks resend; the control endpoint must never block.
-    let _ = EVENTS.try_send(e);
-}
+// Watchdog registers, written raw by the panic handler, which cannot borrow the driver.
+const WATCHDOG_SCRATCH0: *mut u32 = 0x4005_800C as *mut u32;
+const WATCHDOG_CTRL_SET: *mut u32 = 0x4005_A000 as *mut u32;
+const WATCHDOG_TRIGGER: u32 = 1 << 31;
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
+    let mut watchdog = Watchdog::new(p.WATCHDOG);
+    let panics = panic_count(&mut watchdog);
+    // A core halted by a debug probe would otherwise reset the chip under the debugger.
+    watchdog.pause_on_debug(true);
+    watchdog.start(WATCHDOG_TIMEOUT);
     let sys_hz = clocks::clk_sys_freq();
+    FEEDBACK.store(feedback::seed(sys_hz, DEFAULT_RATE), Ordering::Relaxed);
 
     // Active-low lines: the amplifier stays disabled and muted until it is set up.
     let enable = Output::new(p.PIN_8, Level::High);
@@ -94,11 +117,15 @@ async fn main(spawner: Spawner) {
     let i2s = i2s_out(&mut common, sm0, p.PIN_2, p.PIN_3, p.PIN_4, sys_hz);
     static CORE1_STACK: StaticCell<Stack<4096>> = StaticCell::new();
     spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
-        feed_i2s(i2s, sys_hz)
+        feed_i2s(i2s)
     });
 
     let mut i2c_cfg = i2c::Config::default();
     i2c_cfg.frequency = 100_000;
+    // The internal pull-ups (50 to 80 kOhm) are only a backstop, too weak for the bus on
+    // their own: the amplifier board or external resistors pull it up (README step 0).
+    i2c_cfg.sda_pullup = true;
+    i2c_cfg.scl_pullup = true;
     let i2c = I2c::new_async(p.I2C1, p.PIN_7, p.PIN_6, Irqs, i2c_cfg);
 
     let Pio {
@@ -191,8 +218,21 @@ async fn main(spawner: Spawner) {
         spawner.spawn(stream(data, fmt, sys_hz).unwrap());
         spawner.spawn(send_feedback(fb).unwrap());
     }
-    spawner.spawn(led(ws, board_led, error).unwrap());
-    amplifier(i2c, enable, mute).await;
+    spawner.spawn(led(ws, board_led, error, panics).unwrap());
+    spawner.spawn(feed_watchdog(watchdog).unwrap());
+    amplifier(i2c, AmpLines { enable, mute }, sys_hz).await;
+}
+
+/// The scratch registers survive a watchdog reset but not a power cycle. The panic handler
+/// counts its own resets; a timeout is a hang, counted here.
+fn panic_count(watchdog: &mut Watchdog) -> u32 {
+    let n = match watchdog.reset_reason() {
+        None => 0,
+        Some(ResetReason::Forced) => watchdog.get_scratch(0),
+        Some(ResetReason::TimedOut) => watchdog.get_scratch(0).wrapping_add(1),
+    };
+    watchdog.set_scratch(0, n);
+    n
 }
 
 /// Standard I2S on 32-bit slots, 64 BCLK per frame. DATA changes on the falling BCLK edge
@@ -240,18 +280,21 @@ fn i2s_out(
 
 /// Busy-polls the TX FIFO on core 1, which has nothing else to do. Silence goes out
 /// whenever the ring is not running, so the clocks the amplifier locks on never stop.
-fn feed_i2s(mut sm: StateMachine<'static, PIO0, 0>, sys_hz: u32) -> ! {
-    let mut rate = DEFAULT_RATE;
+/// Runs from RAM: a flash cache miss while core 0 also reads flash could starve the FIFO.
+#[unsafe(link_section = ".data.feed_i2s")]
+#[inline(never)]
+fn feed_i2s(mut sm: StateMachine<'static, PIO0, 0>) -> ! {
+    let mut beat = 0u32;
     loop {
-        let want = RATE.load(Ordering::Relaxed);
-        if want != rate {
-            rate = want;
-            sm.set_clock_divider(FixedU32::from_bits(format::pio_divider_q8(sys_hz, rate)));
+        if let Some(d) = PENDING.take_if(RING.is_idle()) {
+            sm.set_clock_divider(FixedU32::from_bits(d));
             sm.clkdiv_restart();
         }
         let [l, r] = RING.pop().unwrap_or([0, 0]);
         while !sm.tx().try_push(l) {}
         while !sm.tx().try_push(r) {}
+        beat = beat.wrapping_add(1);
+        CORE1_BEAT.store(beat, Ordering::Relaxed);
     }
 }
 
@@ -267,7 +310,17 @@ async fn stream(mut ep: Endpoint<'static, USB, Out>, fmt: SampleFormat, sys_hz: 
     let mut buf = [0u8; 300];
     loop {
         ep.wait_enabled().await;
-        send(Event::Streaming(true));
+        FEEDBACK.store(
+            feedback::seed(sys_hz, REQ_RATE.load(Ordering::Relaxed)),
+            Ordering::Relaxed,
+        );
+        // Frames pushed before the previous stream's flush is served would be dropped.
+        let _ = with_timeout(FLUSH_WAIT, async {
+            while RING.flush_pending() {
+                Timer::after_millis(1).await;
+            }
+        })
+        .await;
         let mut rate = 0;
         let mut target = 0;
         let mut fb = Feedback::new(0, 0);
@@ -277,21 +330,31 @@ async fn stream(mut ep: Endpoint<'static, USB, Out>, fmt: SampleFormat, sys_hz: 
                 Err(EndpointError::BufferOverflow) => continue,
                 Err(EndpointError::Disabled) => break,
             };
-            let want = RATE.load(Ordering::Relaxed);
-            if want != rate {
-                rate = want;
+            // No await from here to the push: the amplifier task, on the same executor,
+            // cannot start a rate change in between.
+            let applied = APPLIED_RATE.load(Ordering::Acquire);
+            if applied == 0 || applied != REQ_RATE.load(Ordering::Relaxed) || PENDING.is_pending() {
+                continue;
+            }
+            if applied != rate {
+                rate = applied;
                 target = target_frames(rate);
                 let mhz = format::actual_rate_mhz(sys_hz, format::pio_divider_q8(sys_hz, rate));
                 fb = Feedback::new(mhz, target);
             }
+            FEEDBACK.store(fb.update(RING.level() as u32), Ordering::Relaxed);
             fmt.unpack(&buf[..n], |f| {
                 RING.push(f);
             });
             RING.start_when_primed(target as usize);
-            FEEDBACK.store(fb.update(RING.level() as u32), Ordering::Relaxed);
+            if RING.is_running() && !PLAYING.load(Ordering::Relaxed) {
+                PLAYING.store(true, Ordering::Relaxed);
+                WAKE.signal(());
+            }
         }
         RING.request_flush();
-        send(Event::Streaming(false));
+        PLAYING.store(false, Ordering::Relaxed);
+        WAKE.signal(());
     }
 }
 
@@ -327,20 +390,24 @@ impl UacHandler {
     }
 }
 
+fn set_bus(active: bool) {
+    BUS.store(active, Ordering::Relaxed);
+    WAKE.signal(());
+}
+
 impl Handler for UacHandler {
     fn configured(&mut self, configured: bool) {
-        USB_ACTIVE.store(configured, Ordering::Relaxed);
-        send(Event::Bus(configured));
+        CONFIGURED.store(configured, Ordering::Relaxed);
+        set_bus(configured);
     }
 
     fn suspended(&mut self, suspended: bool) {
-        let active = !suspended && USB_ACTIVE.load(Ordering::Relaxed);
-        send(Event::Bus(active));
+        set_bus(!suspended && CONFIGURED.load(Ordering::Relaxed));
     }
 
     fn reset(&mut self) {
-        USB_ACTIVE.store(false, Ordering::Relaxed);
-        send(Event::Bus(false));
+        CONFIGURED.store(false, Ordering::Relaxed);
+        set_bus(false);
     }
 
     fn control_out(&mut self, req: Request, data: &[u8]) -> Option<OutResponse> {
@@ -348,11 +415,14 @@ impl Handler for UacHandler {
         match self.controls.control_out(&setup, data) {
             None => Some(OutResponse::Rejected),
             Some(change) => {
-                if let Some(c) = change {
-                    if let Change::Rate(r) = c {
-                        RATE.store(r, Ordering::Relaxed);
-                    }
-                    send(Event::Control(c));
+                match change {
+                    Some(Change::Volume(v)) => VOLUME.store(v, Ordering::Relaxed),
+                    Some(Change::Mute(m)) => MUTE.store(m, Ordering::Relaxed),
+                    Some(Change::Rate(r)) => REQ_RATE.store(r, Ordering::Relaxed),
+                    None => {}
+                }
+                if change.is_some() {
+                    WAKE.signal(());
                 }
                 Some(OutResponse::Accepted)
             }
@@ -373,112 +443,189 @@ struct AmpLines {
     mute: Output<'static>,
 }
 
-async fn run(
-    i2c: &mut I2c<'static, I2C1, i2c::Async>,
-    addr: u8,
-    lines: &mut AmpLines,
-    ops: &[Op],
-) -> bool {
-    for op in ops {
+impl AmpLines {
+    fn set(&mut self, line: Line, on: bool) {
+        let level = if on { Level::Low } else { Level::High };
+        match line {
+            Line::Enable => self.enable.set_level(level),
+            Line::Mute => self.mute.set_level(level),
+        }
+    }
+
+    /// Silences the amplifier without I2C, which may be what failed.
+    fn safe(&mut self) {
+        self.set(Line::Mute, true);
+        self.set(Line::Enable, false);
+    }
+}
+
+type Bus = I2c<'static, I2C1, i2c::Async>;
+
+async fn write(i2c: &mut Bus, addr: u8, reg: u8, val: u8) -> bool {
+    matches!(
+        with_timeout(I2C_TIMEOUT, i2c.write_async(addr, [reg, val])).await,
+        Ok(Ok(()))
+    )
+}
+
+async fn read(i2c: &mut Bus, addr: u8, reg: u8) -> Option<u8> {
+    let mut b = [0u8];
+    match with_timeout(I2C_TIMEOUT, i2c.write_read_async(addr, [reg], &mut b)).await {
+        Ok(Ok(())) => Some(b[0]),
+        _ => None,
+    }
+}
+
+async fn run(i2c: &mut Bus, addr: u8, lines: &mut AmpLines, seq: Seq) -> Outcome {
+    for op in seq.as_slice() {
         match *op {
             Op::Write(reg, val) => {
-                if i2c.write_async(addr, [reg, val]).await.is_err() {
-                    return false;
+                if !write(i2c, addr, reg, val).await {
+                    return Outcome::Failed;
                 }
             }
             Op::DelayMs(ms) => Timer::after_millis(ms.into()).await,
-            Op::Set(Line::Enable, on) => lines.enable.set_level(active_low(on)),
-            Op::Set(Line::Mute, on) => lines.mute.set_level(active_low(on)),
+            Op::Set(line, on) => lines.set(line, on),
         }
     }
-    true
+    Outcome::Done
 }
 
-fn active_low(on: bool) -> Level {
-    if on { Level::Low } else { Level::High }
-}
-
-async fn probe(i2c: &mut I2c<'static, I2C1, i2c::Async>) -> Option<(Amp, u8)> {
+async fn probe(i2c: &mut Bus) -> Option<(Amp, u8)> {
     for (amp, addr) in amp::PROBE {
-        let mut b = [0u8];
-        if i2c.write_read_async(addr, [0u8], &mut b).await.is_ok() {
+        if read(i2c, addr, 0).await.is_some() {
             return Some((amp, addr));
         }
     }
     None
 }
 
-/// Owns the amplifier: sets it up while the I2S clocks already run, keeps it muted
-/// outside a stream and until the ring plays, and follows the host volume and mute.
-async fn amplifier(
-    mut i2c: I2c<'static, I2C1, i2c::Async>,
-    enable: Output<'static>,
-    mute: Output<'static>,
-) -> ! {
-    let mut lines = AmpLines { enable, mute };
-    let mut vol = volume::DEFAULT;
-    let mut host_mute = false;
-    let mut streaming = false;
-    let mut playing = false;
-    let mut powered = false;
-    let mut bus = false;
-    let mut found = None;
+async fn check(i2c: &mut Bus, amp: Amp, addr: u8, vol: i16, mute: bool) -> Outcome {
+    let error = match amp.error_register() {
+        Some(reg) => match read(i2c, addr, reg).await {
+            Some(v) => Some(v),
+            None => return Outcome::Failed,
+        },
+        None => None,
+    };
+    let mut mismatch = false;
+    for &(reg, want) in amp.expected(vol, mute).as_slice() {
+        match read(i2c, addr, reg).await {
+            Some(v) => mismatch |= v != want,
+            None => return Outcome::Failed,
+        }
+    }
+    control::judge(error, mismatch)
+}
+
+/// The clock moves even when the amplifier does not answer: only the I2S data stops.
+async fn retime(
+    i2c: &mut Bus,
+    powered: Option<(Amp, u8)>,
+    lines: &mut AmpLines,
+    sys_hz: u32,
+    rate: u32,
+    vol: i16,
+) -> Outcome {
+    let mut outcome = Outcome::Done;
+    for step in control::handshake(powered.is_some()) {
+        match step {
+            Step::Mute => {
+                if let Some((amp, addr)) = powered
+                    && run(i2c, addr, lines, amp.output(vol, true)).await == Outcome::Failed
+                {
+                    lines.safe();
+                    outcome = Outcome::Failed;
+                }
+            }
+            Step::WaitMs(ms) => Timer::after_millis(ms.into()).await,
+            Step::Flush => {
+                APPLIED_RATE.store(0, Ordering::Release);
+                PLAYING.store(false, Ordering::Relaxed);
+                RING.request_flush();
+            }
+            Step::Publish => PENDING.publish(format::pio_divider_q8(sys_hz, rate)),
+            Step::AwaitApplied => {
+                let _ = with_timeout(APPLY_WAIT, async {
+                    while PENDING.is_pending() {
+                        Timer::after_millis(1).await;
+                    }
+                })
+                .await;
+            }
+            Step::Seed => {
+                FEEDBACK.store(feedback::seed(sys_hz, rate), Ordering::Relaxed);
+                APPLIED_RATE.store(rate, Ordering::Release);
+            }
+        }
+    }
+    outcome
+}
+
+fn now_ms() -> u64 {
+    Instant::now().as_millis()
+}
+
+/// Brings the amplifier to the state the USB side last published, and keeps checking
+/// that it stays there. Every I2C transfer is bounded, so a stuck bus cannot stall it.
+async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
+    let mut sup = Supervisor::new(DEFAULT_RATE);
+    let mut found: Option<(Amp, u8)> = None;
     loop {
-        if found.is_none() {
-            found = probe(&mut i2c).await;
-            AMP_FOUND.store(found.is_some(), Ordering::Relaxed);
-        }
-        let event = if streaming && !playing {
-            match select(EVENTS.receive(), Timer::after_millis(1)).await {
-                Either::First(e) => Some(e),
-                Either::Second(()) => None,
-            }
-        } else if found.is_none() {
-            match select(EVENTS.receive(), Timer::after_secs(1)).await {
-                Either::First(e) => Some(e),
-                Either::Second(()) => None,
-            }
-        } else {
-            Some(EVENTS.receive().await)
+        AMP_BEAT.store(
+            AMP_BEAT.load(Ordering::Relaxed).wrapping_add(1),
+            Ordering::Relaxed,
+        );
+        let w = Wanted {
+            bus: BUS.load(Ordering::Relaxed),
+            playing: PLAYING.load(Ordering::Relaxed),
+            volume: VOLUME.load(Ordering::Relaxed),
+            mute: MUTE.load(Ordering::Relaxed),
+            rate: REQ_RATE.load(Ordering::Relaxed),
         };
-        let was_muted = !powered || host_mute || !playing;
-        match event {
-            Some(Event::Control(Change::Volume(v))) => vol = v,
-            Some(Event::Control(Change::Mute(m))) => host_mute = m,
-            Some(Event::Control(Change::Rate(_))) => {}
-            Some(Event::Streaming(s)) => streaming = s,
-            Some(Event::Bus(active)) => bus = active,
-            None => {}
-        }
-        playing = streaming && RING.is_running();
-        let Some((amp, addr)) = found else { continue };
-        if bus && !powered {
-            powered = run(&mut i2c, addr, &mut lines, amp.power_up(vol).as_slice()).await;
-            if !powered {
-                found = None;
+        let action = sup.next(&w, now_ms());
+        let outcome = match (action, found) {
+            (Action::Wait(ms), _) => {
+                select(WAKE.wait(), Timer::after_millis(ms.into())).await;
+                Outcome::Done
             }
-            continue;
+            (Action::Retime { rate }, _) => {
+                let powered = found.filter(|_| sup.powered());
+                retime(&mut i2c, powered, &mut lines, sys_hz, rate, w.volume).await
+            }
+            (Action::Probe, _) => {
+                found = probe(&mut i2c).await;
+                if found.is_some() {
+                    Outcome::Done
+                } else {
+                    Outcome::Failed
+                }
+            }
+            (_, None) => Outcome::Failed,
+            (Action::PowerUp { volume }, Some((amp, addr))) => {
+                run(&mut i2c, addr, &mut lines, amp.power_up(volume)).await
+            }
+            (Action::PowerDown, Some((amp, addr))) => {
+                run(&mut i2c, addr, &mut lines, amp.power_down()).await
+            }
+            (Action::Output { volume, mute }, Some((amp, addr))) => {
+                run(&mut i2c, addr, &mut lines, amp.output(volume, mute)).await
+            }
+            (Action::Check { volume, mute }, Some((amp, addr))) => {
+                check(&mut i2c, amp, addr, volume, mute).await
+            }
+        };
+        if sup.report(action, outcome, now_ms()) {
+            lines.safe();
         }
-        if !bus && powered {
-            run(&mut i2c, addr, &mut lines, amp.power_down().as_slice()).await;
-            powered = false;
-        }
-        if !powered {
-            continue;
-        }
-        let muted = host_mute || !playing;
-        if (muted != was_muted || matches!(event, Some(Event::Control(Change::Volume(_)))))
-            && !run(
-                &mut i2c,
-                addr,
-                &mut lines,
-                amp.output(vol, muted).as_slice(),
-            )
-            .await
-        {
-            found = None;
-            powered = false;
-        }
+        let state = if sup.fault() {
+            AMP_FAULT
+        } else if sup.found() {
+            AMP_OK
+        } else {
+            AMP_MISSING
+        };
+        AMP_STATE.store(state, Ordering::Relaxed);
     }
 }
 
@@ -487,28 +634,69 @@ async fn led(
     mut ws: PioWs2812<'static, PIO1, 0, 1, LedOrder>,
     mut board_led: Output<'static>,
     error: Input<'static>,
+    panics: u32,
 ) -> ! {
-    let mut tick = Ticker::every(Duration::from_millis(100));
+    let mut ind = Indicator::new(RING.underruns(), RING.overruns());
+    let mut shown = None;
+    let mut tick = Ticker::every(Duration::from_millis(indicator::TICK_MS.into()));
     loop {
-        let playing = RING.is_running();
         // The error line idles high through its pull-up when the amplifier board does not
         // bring it out.
-        let colour = if !AMP_FOUND.load(Ordering::Relaxed) || error.is_low() {
-            RGB8::new(16, 0, 0)
-        } else if playing {
-            RGB8::new(0, 16, 0)
-        } else if USB_ACTIVE.load(Ordering::Relaxed) {
-            RGB8::new(0, 0, 16)
-        } else {
-            RGB8::new(4, 4, 4)
+        let amp = match AMP_STATE.load(Ordering::Relaxed) {
+            AMP_MISSING => AmpState::Missing,
+            AMP_OK if error.is_high() => AmpState::Ok,
+            _ => AmpState::Fault,
         };
-        ws.write(&[colour]).await;
-        board_led.set_level(if playing { Level::High } else { Level::Low });
+        let show = ind.step(&Status {
+            usb: BUS.load(Ordering::Relaxed),
+            playing: RING.is_running(),
+            amp,
+            panics,
+            underruns: RING.underruns(),
+            overruns: RING.overruns(),
+        });
+        // Each write costs a DMA transfer: only a change goes out.
+        if shown != Some(show.rgb) {
+            let [r, g, b] = show.rgb;
+            ws.write(&[RGB8::new(r, g, b)]).await;
+            shown = Some(show.rgb);
+        }
+        board_led.set_level(if show.board { Level::High } else { Level::Low });
         tick.next().await;
+    }
+}
+
+/// Fed only while both cores make progress: core 1 feeding the I2S FIFO and the amplifier
+/// task on core 0, whose waits are bounded.
+#[embassy_executor::task]
+async fn feed_watchdog(mut watchdog: Watchdog) -> ! {
+    let beats = || {
+        (
+            CORE1_BEAT.load(Ordering::Relaxed),
+            AMP_BEAT.load(Ordering::Relaxed),
+        )
+    };
+    let mut seen = beats();
+    let mut tick = Ticker::every(Duration::from_millis(100));
+    loop {
+        tick.next().await;
+        let now = beats();
+        if now.0 != seen.0 && now.1 != seen.1 {
+            watchdog.feed(WATCHDOG_TIMEOUT);
+            seen = now;
+        }
     }
 }
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
+    // SAFETY: both addresses are RP2040 watchdog registers, always mapped. Nothing else
+    // writes scratch 0 after boot, and the trigger resets the whole chip.
+    unsafe {
+        let n = WATCHDOG_SCRATCH0.read_volatile();
+        WATCHDOG_SCRATCH0.write_volatile(n.wrapping_add(1));
+        WATCHDOG_CTRL_SET.write_volatile(WATCHDOG_TRIGGER);
+    }
+    // Before the watchdog is started the trigger may not reset: fall back on the core.
     cortex_m::peripheral::SCB::sys_reset()
 }

@@ -63,6 +63,7 @@ impl<const N: usize> Ring<N> {
             .wrapping_sub(self.tail.load(Ordering::Acquire))
     }
 
+    #[inline(always)]
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::Acquire)
     }
@@ -108,16 +109,20 @@ impl<const N: usize> Ring<N> {
         self.flush_req.store(req, Ordering::Release);
     }
 
+    #[inline(always)]
     pub fn flush_pending(&self) -> bool {
         self.flush_req.load(Ordering::Acquire) != self.flush_ack.load(Ordering::Acquire)
     }
 
     /// Stopped and flushed: the consumer may change the output clock.
+    #[inline(always)]
     pub fn is_idle(&self) -> bool {
         !self.is_running() && !self.flush_pending()
     }
 
-    /// Consumer side. `None` means play silence.
+    /// Consumer side. `None` means play silence. Inlined so that it runs from RAM with the
+    /// I2S feeder, out of reach of flash cache misses.
+    #[inline(always)]
     pub fn pop(&self) -> Option<Frame> {
         let req = self.flush_req.load(Ordering::Acquire);
         if req != self.flush_ack.load(Ordering::Relaxed) {

@@ -34,13 +34,15 @@ summary_of() { sed -n 's/^summary: //p' "$1" | paste -s -d ';' | sed 's/;/; /g';
 
 case $brc in 0) b="ok" ;; 3) b="nothing to build" ;; *) b="FAILED (rc=$brc)" ;; esac
 [ $trc -eq 0 ] && t="ok" || t="FAILED (rc=$trc)"
-bins=$(grep -E 'release/melosik:|float arguments|needs glibc' "$OUT/build.txt" |
-    sed -E 's#^ *.*/([^/]+)/release/melosik: +#\1: #; s/^ +//; s/, (BuildID|interpreter).*//' |
+bins=$(grep -E 'release/melosik:|\.uf2:|float arguments|needs glibc' "$OUT/build.txt" |
+    sed -E 's#^ *.*/([^/]+)/release/melosik: +#\1: #; s#^ *.*/(melosik-bridge-[a-z]+\.uf2): +#\1: #
+        s/^ +//; s/, (BuildID|interpreter).*//' |
     paste -s -d ';' | sed 's/;/; /g')
 
 if [ -f "$WT/src/app/Cargo.toml" ]; then
-    cov=$(grep -m1 -o -E 'coverage [0-9.]+% of lines.*' "$OUT/test.txt")
-    grep -q '^FAILED rust_test' "$OUT/test.txt" && cov="FAILED: ${cov:-not measured}"
+    cov=$(grep -o -E '(bridge core )?coverage [0-9.]+% of lines.*' "$OUT/test.txt" |
+        paste -s -d ';' | sed 's/;/; /g')
+    grep -q -E '^FAILED (rust|bridge)_test' "$OUT/test.txt" && cov="FAILED: ${cov:-not measured}"
     # Outside the default bin/test list: Docker images and minutes of run. Never skipped.
     "$SQ_BIN/test" "$WT" lms_bench >"$OUT/bench.txt" 2>&1
     lrc=$?
@@ -54,6 +56,14 @@ if [ -f "$WT/src/app/Cargo.toml" ]; then
             sq_rust "$WT" cargo deny --frozen check advisories >/dev/null
         arc=$?
         [ $arc -eq 0 ] && adv="ok" || adv="FAILED (rc=$arc), log: $OUT/advisories-check.log"
+        if [ -f "$WT/src/bridge/Cargo.toml" ]; then
+            SQ_RUST_DIR=bridge run_step advisories-bridge "$OUT/advisories-bridge.log" \
+                sq_rust "$WT" cargo deny --frozen check advisories >/dev/null
+            barc=$?
+            [ $barc -eq 0 ] && badv="ok" || badv="FAILED (rc=$barc), log: $OUT/advisories-bridge.log"
+            [ $barc -eq 0 ] || arc=$barc
+            adv="app: $adv; bridge: $badv"
+        fi
     fi
 else
     cov="nothing to measure: no src/app"

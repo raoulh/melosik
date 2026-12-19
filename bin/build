@@ -24,8 +24,13 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ]; then
-    triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
+    [ ! -f "$WT/src/app/Cargo.toml" ] ||
+        triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
     [ ! -f "$WT/src/bridge/Cargo.toml" ] || bridge=1
+    if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ]; then
+        echo "nothing to build locally: neither src/app/Cargo.toml nor src/bridge/Cargo.toml in $WT"
+        exit 3
+    fi
 fi
 # On an aarch64 host, host and aarch64 are the same triple.
 [ ${#triples[@]} -eq 0 ] || mapfile -t triples < <(printf '%s\n' "${triples[@]}" | awk '!seen[$0]++')

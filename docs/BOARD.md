@@ -19,7 +19,7 @@ task file goes to `archive/tasks/`.
 | [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | merged (PR #11) | SQ-40 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-46/notes.md` (R0 to R11); R0, R3, R5 and R6 with the board kit, the others after SQ-4 and SQ-5 |
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
-| [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | sq-51-art-thread | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | sq-51-art-thread | SQ-47 | implementer | reviewer, embedded-reviewer | 🔨 | implementer |
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | sq-52-next-alarm-card | SQ-47 | implementer-light | reviewer | 📋 | launch |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-51 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |

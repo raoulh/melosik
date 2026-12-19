@@ -21,6 +21,7 @@ task file goes to `archive/tasks/`.
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
 | [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | sq-51-art-thread | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | sq-52-next-alarm-card | SQ-47 | implementer-light | reviewer | 📋 | launch |
+| [SQ-54](tasks/SQ-54.md) | UI: glyphs for Latin Extended, Greek and Cyrillic | sq-54-glyph-scripts | SQ-47 | implementer-light | reviewer | 🔨 | implementer-light |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-51 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | launch |
@@ -319,8 +320,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - UI, left out of SQ-7:
   - the "Playing" card of Now Playing wraps on two lines (cosmetic);
   - the queue tap and the "+" have no accessible label: add them with an accessibility layer;
-  - what a character outside the embedded glyphs shows (D-27, `docs/software/ui.md`): more
-    embedded glyphs, a visible substitute, or runtime rendering; the human's choice;
   - P-1 in `docs/PROPOSALS.md` (captures copied by `bin/verify`) waits for the human.
   - the knob moves the volume by 2 % a notch, a guess: the SPEC gives no step;
   - the battery percent is only logged: the SPEC has no battery state;

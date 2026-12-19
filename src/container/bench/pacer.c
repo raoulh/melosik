@@ -174,7 +174,8 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 write_all(cap, buf, (size_t)n);
-                uint64_t first = total / fb, at = base + taken / fb * NS / rate;
+                uint64_t first = total / fb;
+                uint64_t at = base + (uint64_t)((unsigned __int128)(taken / fb) * NS / rate);
                 total += (uint64_t)n;
                 taken += (uint64_t)n;
                 due -= (uint64_t)n;

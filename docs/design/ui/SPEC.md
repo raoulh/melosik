@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (60 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (58 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -28,8 +28,8 @@ Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C
 ## 2. Screens (sections of current.html)
 Screen names are the section names of the mockup (the French name in parentheses).
 - Clock (Horloge) (10): day, no alarm or playback, LMS unreachable, network down (banner), 3 nights, night without alarm, French translation, +30%.
-- Now playing (Lecture) (14): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner, French translation.
-- Menu (3), Queue (File d'attente) (5), Browse (Parcourir) (11), Alarms (Réveils) (9, including D7-B editing), Ringing alarm (Réveil qui sonne) (3), Settings (Réglages) (6, including night theme choice).
+- Now playing (Lecture) (13): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
+- Menu (3), Queue (File d'attente) (4), Browse (Parcourir) (11), Alarms (Réveils) (9, including D7-B editing), Ringing alarm (Réveil qui sonne) (3), Settings (Réglages) (6, including night theme choice).
 Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`).
 
 ## 3. Kit and tokens (`kit/kit.css`)
@@ -67,7 +67,7 @@ Correction applied: `--shade` .5 to .6 and `--fg-dim` .86 to .92. Dim remeasured
 Not measured: text on the other screens (lists, grids: backgrounds darkened the same way), night themes (text on #000).
 
 ## 7. Checks
-Done: 60 screens at 720×720 with no overflow, no target under 88 px, no text under 28 px (headless DOM check); the only intended exception is the 2-line clamp of long texts; labels +30% and the French translation on the main screens; one capture looked at per section.
+Done: 58 screens at 720×720 with no overflow, no target under 88 px, no text under 28 px (headless DOM check); the only intended exception is the 2-line clamp of long texts; labels +30% and the French translation on the main screens; one capture looked at per section.
 Not done: rendering on the Cortex-A7 target, real Slint/LVGL fonts (Cantarell to be embedded), real LMS data, animation performance.
 
 ## 8. Open questions

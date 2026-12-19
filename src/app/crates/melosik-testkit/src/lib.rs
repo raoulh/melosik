@@ -4,6 +4,7 @@ pub mod lms;
 pub mod pcm;
 pub mod radio;
 pub mod squeezelite;
+pub mod stamps;
 
 pub use clock::FakeClock;
 pub use lms::{BenchError, LmsBench};

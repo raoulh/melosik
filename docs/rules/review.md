@@ -16,10 +16,11 @@ Never a worktree or a build for a review. The reviewer reads:
 2. the diff: `gh pr diff <n>` if a PR exists, otherwise `scratch/<ID>/diff.patch`, written by
    explorer with `git diff main...<branch>`;
 3. the pack prepared by explorer: `scratch/<ID>/pack.md`;
-4. `scratch/verify/melosik-<sha>/summary.md` for the head SHA of the branch;
+4. the `bin/verify` summary printed in the log of the CI run of the PR head
+   (`gh run view <run> --log`); a local `summary.md` only when a red run was reproduced;
 5. for UI and hardware: the screenshots in the task's scratch.
 
-Verify red or missing for this SHA: no review, the orchestrator first relaunches verify or
+CI red or missing for this SHA: no review, the orchestrator first waits for it or launches
 ci-fixer.
 
 ## Graded review
@@ -43,10 +44,11 @@ explicit.
 - `scratch/<ID>/review.md` (or `hw-review.md`, `ui-review.md`, `security-review.md`): APPROVE
   or REQUEST CHANGES, SHA reviewed, `[blocking]` / `[nit]` findings with file:line.
 - REQUEST CHANGES: the orchestrator launches a **new** agent on the existing branch with the
-  review file. At most 3 review cycles per task, then needs-human. The previous agent is never
-  woken up.
+  review file. The previous agent is never woken up. After three review cycles the
+  orchestrator chooses between a short fourth round and a follow-up task, and tells the
+  human (D-32).
 - Unfixed `[nit]` items become a "Noted follow-ups" line in the board.
-- After fixes: new verify, then incremental re-review: the reviewer receives the SHA of its
+- After fixes: new CI run, then incremental re-review: the reviewer receives the SHA of its
   review, the numbered list of its points and `scratch/<ID>/diff-<cycle>.patch`
   (`git diff <sha_review>..<branch>`); it checks each point without rereading all the work.
 

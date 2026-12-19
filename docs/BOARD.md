@@ -14,8 +14,8 @@ task file goes to `archive/tasks/`.
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
-| [SQ-39](tasks/SQ-39.md) | Bench: capture timestamps on one clock | sq-39-sync-offset | SQ-38 | implementer | reviewer, embedded-reviewer | 👀 | review 3 approves `2c6c4d6`, host verify green there; closing commit, PR, CI, merge (D-32) |
-| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | sq-40-sync-offset-bench | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-39 (SQ-41 merged) |
+| [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | sq-40-sync-offset-bench | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | 🔨 | implementer running |
+| [SQ-45](tasks/SQ-45.md) | Tests bound by wall time on the CI runner | sq-45-ci-timing | — | implementer-light | reviewer | 📋 | launch once SQ-40's bench runs are done (the load tests would skew its offsets) |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
@@ -30,7 +30,6 @@ task file goes to `archive/tasks/`.
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md` |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
-| [SQ-44](tasks/SQ-44.md) | Working rules for the PR flow (D-32) | sq-44-pr-flow | SQ-23 | implementer-light | reviewer | 🔨 | implementer running |
 
 SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept
 page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
@@ -66,8 +65,8 @@ SQ-37 (merged) runs the timed commands of an LMS sync group (start at a time, ti
 skip ahead, the last one winning as in squeezelite) and reports elapsed net of the output
 delay. SQ-38 (merged) bounds that elapsed by the audio already in the output and never lets
 a STAT go back; its on-board protocol waits for the image and the amp. Measuring the offset
-between players on the bench is split in three: SQ-39 stamps both captures on one clock,
-SQ-41 checks drift on the host, SQ-40 measures the offset.
+between players on the bench is split in three: SQ-39 (merged) stamps both captures on one
+clock, SQ-41 (merged) checks drift on the host, SQ-40 measures the offset.
 
 ## Noted follow-ups
 
@@ -83,10 +82,9 @@ SQ-41 checks drift on the host, SQ-40 measures the offset.
 - cargo-mutants on the diff (`bin/verify`) runs `cargo test -p <crate>` without features, so
   code behind a feature such as `melosik-hal`'s `fake` shows its mutants as missed: pass the
   features the workspace tests use.
-- CI (`bin/verify` under GitHub Actions): the closing fence of the step summary is appended
-  even when nothing was cut (`bin/verify`, summary step); `bin/README.md` has a line over its
-  wrap and says "A failed job" where a cancelled one uploads too. The warm time and the Save
-  images step are proven on the first run on `main`: check them there.
+- Orchestrator guard: the root `git mv docs/tasks/SQ-<n>.md docs/archive/tasks/…` pattern does
+  not tie the source number to the target, and the `-C .wt/SQ-<n>-melosik` forms do not tie
+  the worktree number to the task paths (low risk).
 - Group sync: after a silence or a skip already heard, elapsed moves past the mark only at the
   next write, so a STAT can lag by up to about 0.5 s when the queue just shrank (SQ-41);
   low priority, a task of its own or SQ-40.

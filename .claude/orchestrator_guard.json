@@ -2,6 +2,11 @@
   "paths": [
     "CLAUDE.md",
     "docs/**",
+    ".wt/SQ-*-melosik/docs/BOARD.md",
+    ".wt/SQ-*-melosik/docs/REPRISE.md",
+    ".wt/SQ-*-melosik/docs/DECISIONS.md",
+    ".wt/SQ-*-melosik/docs/tasks/**",
+    ".wt/SQ-*-melosik/docs/archive/**",
     "bin/README.md",
     "scratch/*/*.md",
     "scratch/verify/*/summary.md",
@@ -15,6 +20,11 @@
     "docs/tasks/**",
     "docs/archive/**",
     "docs/design/**",
+    ".wt/SQ-*-melosik/docs/BOARD.md",
+    ".wt/SQ-*-melosik/docs/REPRISE.md",
+    ".wt/SQ-*-melosik/docs/DECISIONS.md",
+    ".wt/SQ-*-melosik/docs/tasks/**",
+    ".wt/SQ-*-melosik/docs/archive/**",
     "scratch/*/*.md",
     "~/.claude/projects/-home-raoul-repos-calaos-squeeze/memory/**"
   ],
@@ -22,7 +32,6 @@
     "gh pr list",
     "gh pr view",
     "gh pr checks",
-    "gh pr merge",
     "gh pr comment",
     "gh pr edit",
     "gh pr create",
@@ -36,7 +45,6 @@
     "git status",
     "git log --oneline",
     "git fetch",
-    "git pull --ff-only",
     "git branch",
     "git diff --stat",
     "git add docs/BOARD.md",
@@ -52,12 +60,28 @@
   "bash_regex": [
     "^git worktree add -b sq-\\d+[\\w-]* \\.wt/SQ-\\d+-melosik main$",
     "^git worktree (remove \\.wt/SQ-\\d+-melosik|list|prune)$",
-    "^git mv docs/tasks/SQ-\\d+\\.md docs/archive/tasks/SQ-\\d+\\.md$"
+    "^git mv docs/tasks/SQ-\\d+\\.md docs/archive/tasks/SQ-\\d+\\.md$",
+    "^git -C \\.wt/SQ-\\d+-melosik merge --no-edit main$",
+    "^git -C \\.wt/SQ-\\d+-melosik mv docs/tasks/(SQ-\\d+\\.(?:md|mut\\.json)) docs/archive/tasks/\\1$",
+    "^git -C \\.wt/SQ-\\d+-melosik add docs/(?:(?:BOARD|REPRISE|DECISIONS)\\.md|(?:tasks|archive/tasks)/SQ-\\d+\\.(?:md|mut\\.json))$",
+    "^git -C \\.wt/SQ-\\d+-melosik commit -F \\.\\./\\.\\./scratch/SQ-\\d+/[\\w-][\\w.-]*\\.md$",
+    "^gh pr merge \\d+ --merge --delete-branch$",
+    "^git push origin sq-\\d+-[\\w-]+$",
+    "^git pull --no-rebase --no-edit$",
+    "^git merge-base --is-ancestor [0-9a-f]{7,64} origin/main$"
   ],
   "bash_hints": [
     "git worktree add -b sq-<n>-<word> .wt/SQ-<n>-melosik main",
     "git worktree remove .wt/SQ-<n>-melosik",
-    "git mv docs/tasks/SQ-<n>.md docs/archive/tasks/SQ-<n>.md"
+    "git mv docs/tasks/SQ-<n>.md docs/archive/tasks/SQ-<n>.md",
+    "git -C .wt/SQ-<n>-melosik merge --no-edit main",
+    "git -C .wt/SQ-<n>-melosik mv docs/tasks/SQ-<n>.md docs/archive/tasks/SQ-<n>.md (or .mut.json)",
+    "git -C .wt/SQ-<n>-melosik add docs/BOARD.md | REPRISE.md | DECISIONS.md | tasks/SQ-<n>.md | archive/tasks/SQ-<n>.md",
+    "git -C .wt/SQ-<n>-melosik commit -F ../../scratch/SQ-<n>/<file>.md",
+    "gh pr merge <n> --merge --delete-branch",
+    "git push origin sq-<n>-<word>",
+    "git pull --no-rebase --no-edit",
+    "git merge-base --is-ancestor <sha> origin/main"
   ],
   "tools": [
     "Agent",

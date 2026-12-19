@@ -71,6 +71,7 @@ pub struct Audio {
     pub realtime_priority: Option<u8>,
     pub close_idle_s: Option<u32>,
     pub resample: Resample,
+    pub file_stamps: Option<PathBuf>,
 }
 
 impl Default for Audio {
@@ -86,6 +87,7 @@ impl Default for Audio {
             realtime_priority: None,
             close_idle_s: None,
             resample: Resample::Auto,
+            file_stamps: None,
         }
     }
 }

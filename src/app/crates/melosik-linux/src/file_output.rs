@@ -1,10 +1,12 @@
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use melosik_core::Gain;
 use melosik_hal::{AudioError, AudioOutput, OutputFormat};
+use rustix::time::{ClockId, clock_gettime};
 
 use crate::alsa::{SampleFormat, whole_frames};
 
@@ -13,19 +15,38 @@ pub trait Monotonic: Send {
     fn now(&self) -> Duration;
     /// Returns once `now()` has reached `t`.
     fn wait_until(&self, t: Duration);
+    /// `CLOCK_MONOTONIC` when `now()` was zero: stamps written on it compare with another
+    /// process's.
+    fn origin(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
-pub struct RealTime(Instant);
+pub struct RealTime {
+    origin: Duration,
+}
+
+fn clock_monotonic() -> Duration {
+    let t = clock_gettime(ClockId::Monotonic);
+    let s = u64::try_from(t.tv_sec).unwrap_or(0);
+    Duration::new(s, u32::try_from(t.tv_nsec).unwrap_or(0))
+}
 
 impl Default for RealTime {
     fn default() -> Self {
-        Self(Instant::now())
+        Self {
+            origin: clock_monotonic(),
+        }
     }
 }
 
 impl Monotonic for RealTime {
     fn now(&self) -> Duration {
-        self.0.elapsed()
+        clock_monotonic().saturating_sub(self.origin)
+    }
+
+    fn origin(&self) -> Duration {
+        self.origin
     }
 
     fn wait_until(&self, t: Duration) {
@@ -70,7 +91,8 @@ impl<C: Monotonic> Pacer<C> {
         u64::try_from(f).unwrap_or(u64::MAX)
     }
 
-    fn push(&mut self, frames: u64) {
+    /// Returns when the first of `frames` leaves the buffer.
+    fn push(&mut self, frames: u64) -> Duration {
         let now = self.clock.now();
         // An empty buffer (pause, late writer) starts again from now instead of letting the
         // next writes through unpaced to catch up.
@@ -84,7 +106,13 @@ impl<C: Monotonic> Pacer<C> {
             let at = Duration::from_nanos(u64::try_from(ns).unwrap_or(u64::MAX));
             self.clock.wait_until(self.base + at);
         }
+        let ns = u128::from(self.queued) * 1_000_000_000 / u128::from(self.rate);
         self.queued += frames;
+        self.base + Duration::from_nanos(u64::try_from(ns).unwrap_or(u64::MAX))
+    }
+
+    fn origin(&self) -> Duration {
+        self.clock.origin()
     }
 
     fn delay(&self) -> u64 {
@@ -110,12 +138,13 @@ impl FileKind {
 const WAV_HEADER: usize = 44;
 
 /// Writes what the player plays, at real-time pace, for tests against LMS and for a desktop
-/// without a sound card. The file is rewritten at each `open`.
+/// without a sound card. The file is rewritten at each `open`, and so are the stamps.
 pub struct FileOutput<C: Monotonic = RealTime> {
     path: PathBuf,
     kind: FileKind,
     format: SampleFormat,
     pacer: Pacer<C>,
+    stamps: Option<PathBuf>,
     open: Option<OpenFile>,
     buf: Vec<u8>,
 }
@@ -124,6 +153,13 @@ struct OpenFile {
     out: BufWriter<File>,
     got: OutputFormat,
     data_bytes: u64,
+    frames: u64,
+    stamps: Option<BufWriter<File>>,
+    line: String,
+}
+
+fn create(path: &Path) -> io::Result<File> {
+    File::create(path).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))
 }
 
 impl FileOutput {
@@ -153,16 +189,38 @@ impl<C: Monotonic> FileOutput<C> {
         }
         let path = path.into();
         // Created now so that a bad path stops the app at start, not at the first track.
-        File::create(&path)
-            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+        create(&path)?;
         Ok(Self {
             path,
             kind,
             format,
             pacer: Pacer::new(clock, buffer_ms),
+            stamps: None,
             open: None,
             buf: Vec::new(),
         })
+    }
+
+    /// Also writes, for each write, when its first frame leaves the virtual buffer:
+    /// `<first frame> <frames> <CLOCK_MONOTONIC ns> 0 0`, the format of the bench's pacer
+    /// (docs/software/tests.md).
+    pub fn stamped(mut self, path: impl Into<PathBuf>) -> io::Result<Self> {
+        let path = path.into();
+        // Checked before `create`, which would empty the capture.
+        let capture = self.path.canonicalize();
+        if path == self.path
+            || path
+                .canonicalize()
+                .is_ok_and(|p| capture.is_ok_and(|c| c == p))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{}: also the capture file", path.display()),
+            ));
+        }
+        create(&path)?;
+        self.stamps = Some(path);
+        Ok(self)
     }
 
     fn error(&self, e: io::Error) -> AudioError {
@@ -223,11 +281,18 @@ impl<C: Monotonic> AudioOutput for FileOutput<C> {
             out.write_all(&self.header(wanted, 0))
                 .map_err(|e| self.error(e))?;
         }
+        let stamps = match &self.stamps {
+            Some(p) => Some(BufWriter::new(create(p).map_err(|e| self.error(e))?)),
+            None => None,
+        };
         self.pacer.start(wanted.rate);
         self.open = Some(OpenFile {
             out,
             got: wanted,
             data_bytes: 0,
+            frames: 0,
+            stamps,
+            line: String::new(),
         });
         Ok(wanted)
     }
@@ -244,7 +309,16 @@ impl<C: Monotonic> AudioOutput for FileOutput<C> {
             return Err(AudioError::Device(format!("{}: {e}", self.path.display())));
         }
         o.data_bytes += (samples.len() * self.format.bytes()) as u64;
-        self.pacer.push(frames as u64);
+        let at = self.pacer.origin() + self.pacer.push(frames as u64);
+        if let Some(st) = o.stamps.as_mut().filter(|_| frames > 0) {
+            o.line.clear();
+            // Formatting into a String cannot fail.
+            let _ = writeln!(o.line, "{} {frames} {} 0 0", o.frames, at.as_nanos());
+            if let Err(e) = st.write_all(o.line.as_bytes()).and_then(|()| st.flush()) {
+                return Err(AudioError::Device(format!("stamps: {e}")));
+            }
+        }
+        o.frames += frames as u64;
         Ok(frames)
     }
 
@@ -333,6 +407,7 @@ impl<C: Monotonic> AudioOutput for NullOutput<C> {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
+    use std::time::Instant;
 
     use super::*;
 
@@ -359,6 +434,9 @@ mod tests {
             let mut now = self.now.lock().unwrap();
             self.waits.lock().unwrap().push(t);
             *now = (*now).max(t);
+        }
+        fn origin(&self) -> Duration {
+            Duration::from_secs(5)
         }
     }
 
@@ -609,6 +687,274 @@ mod tests {
             Err(AudioError::Device(e)) => assert!(e.contains("x.wav"), "{e}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    fn stamped(name: &str, clock: FakeClock) -> (FileOutput<FakeClock>, PathBuf) {
+        let rec = tmp(&format!("{name}.rec"));
+        let raw = tmp(&format!("{name}.raw"));
+        let out = FileOutput::with_clock(raw, FileKind::Raw, SampleFormat::S32, 100, clock)
+            .unwrap()
+            .stamped(&rec)
+            .unwrap();
+        (out, rec)
+    }
+
+    #[test]
+    fn stamps_say_when_the_first_frame_of_each_write_leaves_the_buffer() {
+        let clock = FakeClock::default();
+        let (mut out, rec) = stamped("stamps", clock.clone());
+        assert_eq!(std::fs::read_to_string(&rec).unwrap(), "");
+        out.open(FMT).unwrap();
+        out.write(&[0; 200]).unwrap();
+        out.write(&[0; 100]).unwrap();
+        out.write(&[]).unwrap();
+        // A drained buffer starts again from now: the next frame leaves now, not on the old
+        // schedule.
+        clock.advance(Duration::from_secs(10));
+        out.write(&[0; 20]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&rec).unwrap(),
+            "0 100 5000000000 0 0\n100 50 5100000000 0 0\n150 10 15050000000 0 0\n"
+        );
+        out.open(FMT).unwrap();
+        clock.advance(ms(1));
+        out.write(&[0; 2]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&rec).unwrap(),
+            "0 1 15051000000 0 0\n"
+        );
+    }
+
+    #[test]
+    fn stamp_failures_are_errors() {
+        let missing = tmp("no-such-dir").join("x.rec");
+        let e = FileOutput::with_clock(
+            tmp("unstamped.raw"),
+            FileKind::Raw,
+            SampleFormat::S32,
+            50,
+            FakeClock::default(),
+        )
+        .unwrap()
+        .stamped(&missing)
+        .err();
+        assert_eq!(e.map(|e| e.kind()), Some(io::ErrorKind::NotFound));
+
+        let raw = tmp("self.raw");
+        let dir = raw.parent().unwrap();
+        let alias = dir
+            .join("..")
+            .join(dir.file_name().unwrap())
+            .join("self.raw");
+        for same in [raw.clone(), alias] {
+            let out = FileOutput::with_clock(
+                &raw,
+                FileKind::Raw,
+                SampleFormat::S32,
+                50,
+                FakeClock::default(),
+            );
+            let e = out.unwrap().stamped(&same).err();
+            assert_eq!(
+                e.map(|e| e.kind()),
+                Some(io::ErrorKind::InvalidInput),
+                "{same:?}"
+            );
+        }
+
+        let (out, _) = stamped("full", FakeClock::default());
+        let mut out = out.stamped("/dev/full").unwrap();
+        out.open(FMT).unwrap();
+        assert!(matches!(out.write(&[0; 2]), Err(AudioError::Device(e)) if e.contains("stamps")));
+
+        let dir = tmp("stamps-gone");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (out, _) = stamped("gone", FakeClock::default());
+        let mut out = out.stamped(dir.join("x.rec")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(matches!(out.open(FMT), Err(AudioError::Device(e)) if e.contains("x.rec")));
+    }
+
+    fn record(path: &Path) -> Vec<(u64, u64, u128)> {
+        std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(|l| {
+                let f: Vec<&str> = l.split(' ').collect();
+                assert_eq!((f.len(), f[3], f[4]), (5, "0", "0"), "{l:?}");
+                (
+                    f[0].parse().unwrap(),
+                    f[1].parse().unwrap(),
+                    f[2].parse().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) % n
+        }
+    }
+
+    #[test]
+    fn the_record_covers_every_frame_once_and_never_leaves_before_the_write() {
+        for seed in 1..=16 {
+            let mut g = Lcg(seed);
+            let clock = FakeClock::default();
+            let (mut out, rec) = stamped(&format!("props{seed}"), clock.clone());
+            out.open(FMT).unwrap();
+            let mut written = Vec::new();
+            for _ in 0..60 {
+                // Pauses of up to 300 ms drain the 100 ms buffer now and then.
+                if g.below(4) == 0 {
+                    clock.advance(ms(g.below(300)));
+                }
+                let frames = 1 + g.below(300) as usize;
+                let now = clock.now();
+                assert_eq!(out.write(&vec![0; frames * 2]).unwrap(), frames);
+                written.push((frames as u64, now));
+                assert!(out.delay_frames().unwrap() <= 100, "seed {seed}");
+            }
+            drop(out);
+            let lines = record(&rec);
+            assert_eq!(lines.len(), written.len(), "seed {seed}");
+            let mut first = 0;
+            let mut last_at = 0;
+            for ((f, n, at), (frames, now)) in lines.iter().zip(&written) {
+                assert_eq!((*f, *n), (first, *frames), "seed {seed}");
+                first += frames;
+                let at = *at;
+                let sent = (clock.origin() + *now).as_nanos();
+                // The first frame leaves between now and one buffer from now.
+                assert!(
+                    (sent..=sent + 100_000_000).contains(&at),
+                    "seed {seed}: {at} vs {sent}"
+                );
+                assert!(at >= last_at, "seed {seed}");
+                last_at = at;
+            }
+            let raw = std::fs::metadata(tmp(&format!("props{seed}.raw"))).unwrap();
+            assert_eq!(raw.len(), first * 2 * 4, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn a_full_buffer_keeps_the_frames_back_to_back_on_the_record() {
+        let clock = FakeClock::default();
+        let (mut out, rec) = stamped("backtoback", clock.clone());
+        out.open(FMT).unwrap();
+        let mut g = Lcg(7);
+        let sizes: Vec<u64> = (0..40).map(|_| 1 + g.below(250)).collect();
+        for n in &sizes {
+            out.write(&vec![0; *n as usize * 2]).unwrap();
+        }
+        // At 1000 Hz a frame is a millisecond: each block starts where the last one ends,
+        // whatever the waits in between.
+        let mut at = 5_000_000_000u128;
+        for ((_, n, got), size) in record(&rec).iter().zip(&sizes) {
+            assert_eq!((*n, *got), (*size, at));
+            at += u128::from(*size) * 1_000_000;
+        }
+    }
+
+    #[test]
+    fn nothing_is_recorded_unless_a_stamp_file_is_given() {
+        let dir = tmp("unstamped-dir");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut out = FileOutput::with_clock(
+            dir.join("a.raw"),
+            FileKind::Raw,
+            SampleFormat::S32,
+            100,
+            FakeClock::default(),
+        )
+        .unwrap();
+        out.open(FMT).unwrap();
+        out.write(&[0; 20]).unwrap();
+        out.open(FMT).unwrap();
+        out.write(&[0; 20]).unwrap();
+        drop(out);
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["a.raw"]);
+    }
+
+    #[test]
+    fn a_reopen_restarts_the_record_with_the_new_rate() {
+        let clock = FakeClock::default();
+        let (mut out, rec) = stamped("reopen-rate", clock.clone());
+        out.open(FMT).unwrap();
+        out.write(&[0; 60]).unwrap();
+        out.write(&[0; 60]).unwrap();
+        clock.advance(ms(3));
+        // Another rate and channel count: frames count from zero again and are paced at 500 Hz.
+        out.open(OutputFormat {
+            rate: 500,
+            channels: 1,
+        })
+        .unwrap();
+        out.write(&[0; 10]).unwrap();
+        out.write(&[0; 10]).unwrap();
+        let origin = 5_000_000_000u128;
+        let t = origin + 3_000_000;
+        assert_eq!(
+            record(&rec),
+            [(0, 10, t), (10, 10, t + 20_000_000)],
+            "the old record is gone"
+        );
+        // The same file is not appended to by a refused open either.
+        assert!(
+            out.open(OutputFormat {
+                rate: 0,
+                channels: 1
+            })
+            .is_err()
+        );
+        assert_eq!(record(&rec).len(), 2);
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        assert_eq!(record(&rec).len(), 2);
+    }
+
+    #[test]
+    fn odd_empty_and_closed_writes_leave_the_record_consistent() {
+        let clock = FakeClock::default();
+        let (mut out, rec) = stamped("edges", clock.clone());
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        out.open(FMT).unwrap();
+        out.write(&[0; 4]).unwrap();
+        // A write that is not a whole number of frames fails before it is stamped.
+        assert!(out.write(&[0; 3]).is_err());
+        // An empty write has no first frame to stamp.
+        out.write(&[]).unwrap();
+        out.write(&[0; 6]).unwrap();
+        out.close();
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        let o = 5_000_000_000u128;
+        assert_eq!(record(&rec), [(0, 2, o), (2, 3, o + 2_000_000)]);
+        // After the close the record is complete on disk: it is flushed at each write.
+        out.open(FMT).unwrap();
+        assert_eq!(record(&rec), []);
+    }
+
+    #[test]
+    fn the_real_clock_counts_from_its_monotonic_origin() {
+        let before = clock_monotonic();
+        let clock = RealTime::default();
+        let (now, origin) = (clock.now(), clock.origin());
+        assert!(
+            origin >= before && origin <= clock_monotonic(),
+            "{origin:?}"
+        );
+        assert!(now < Duration::from_secs(5), "{now:?}");
     }
 
     #[test]

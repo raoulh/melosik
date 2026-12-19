@@ -253,6 +253,7 @@ fn values_out_of_range_are_refused() {
         ("[player]\nmac = \"nope\"", "player.mac"),
         ("[audio]\nrealtime_priority = 0", "audio.realtime_priority"),
         ("[audio]\nstream_buffer_kb = 63", "audio.stream_buffer_kb"),
+        ("[audio]\nfile_stamps = \"rel.rec\"", "audio.file_stamps"),
         ("[alarm]\nvolume = 101", "alarm.volume"),
         ("[alarm]\nsound = \"rel.wav\"", "alarm.sound"),
         ("[alarm]\nsnooze_min = 0", "alarm.snooze_min"),
@@ -704,6 +705,7 @@ mixer = "file-mixer"
 realtime_priority = 1
 close_idle_s = 1
 resample = "off"
+file_stamps = "/file/stamps.rec"
 [display]
 backend = "linuxkms"
 size = "1x1"
@@ -819,6 +821,10 @@ format = "text"
         assert_eq!(c.server.slimproto_port, 1);
         assert_eq!(c.audio.rates, Some(vec![1]));
         assert_eq!(c.audio.resample, Resample::Off);
+        assert_eq!(
+            c.audio.file_stamps.as_deref(),
+            Some(std::path::Path::new("/file/stamps.rec"))
+        );
         assert_eq!(c.display.unwrap().backend, Backend::Linuxkms);
         assert_eq!(
             (c.log.level, c.log.filter.as_deref(), c.log.metrics),

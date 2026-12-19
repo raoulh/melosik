@@ -56,6 +56,10 @@ pub enum PcmError {
     Silent,
     #[error("bad parameter: {0}")]
     Param(&'static str),
+    #[error("stamp record, line {line}: {reason}")]
+    Stamps { line: usize, reason: &'static str },
+    #[error("frame {0} has no stamp")]
+    Unstamped(usize),
 }
 
 /// Sample width of a raw capture or of a WAV `data` chunk.

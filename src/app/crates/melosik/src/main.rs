@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
+use melosik::healthy;
 use melosik::milestones::{self, Milestones};
 use melosik::output;
 use melosik::player::{self, Fault};
@@ -187,9 +188,34 @@ fn run(
     let mut dog = Watchdog::new(limit);
     dog.watch("audio", move || audio_beats.beats.load(Relaxed), now);
     dog.watch("io", move || io_beats.load(Relaxed), now);
-    dog.watch("alarm", move || alarm_beats.load(Relaxed), now);
+    let alarm_dog = alarm_beats.clone();
+    dog.watch("alarm", move || alarm_dog.load(Relaxed), now);
     let ui_beats = Arc::new(AtomicU64::new(0));
     let ui_gone = Arc::new(AtomicBool::new(false));
+    {
+        let signals = healthy::Signals::new(
+            config.display.as_ref(),
+            ui_gone.clone(),
+            ui_beats.clone(),
+            alarm_beats.clone(),
+            milestones.clone(),
+        );
+        let plan = healthy::Plan::new(
+            config.system.healthy_command.clone(),
+            tokio::time::Instant::from_std(started),
+            config.system.watchdog_s,
+        );
+        let ms = milestones.clone();
+        let _io = rt.enter();
+        tasks.spawn(async move {
+            healthy::confirm(
+                &plan,
+                || signals.snapshot(),
+                || ms.reach(milestones::RUNNING),
+            )
+            .await;
+        });
+    }
     if screen.is_some() {
         let (ui, gone) = (ui_beats.clone(), ui_gone.clone());
         // Once the window has failed nothing beats for it, and the rest must keep running.

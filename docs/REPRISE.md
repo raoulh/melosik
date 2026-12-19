@@ -89,6 +89,11 @@ State as of 2026-12-19.
   read by the app, the INA219 gauge and the BH1750 light sensor on I2C, the RTC set from NTP,
   and a U-Boot patch so a held knob click no longer stops the boot in download mode. Built
   and checked on the host only: [hardware/controls.md](hardware/controls.md).
+  The app confirms its slot (SQ-53): once it is running and healthy (io, alarm, first frame
+  or headless, audio opened, the configured screen drawing) and holds so for a minute,
+  `system.healthy_command` runs, three tries at most, with no shell; `supervise` takes the
+  app as ready on its `running` milestone, so the local alarm never waits for audio or LMS:
+  [software/architecture.md](software/architecture.md).
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
@@ -146,6 +151,8 @@ State as of 2026-12-19.
   until its type is known); the BH1750 module (GY-302, €2.40) is approved, to order.
 - SQ-52: the Next alarm card merged; on-board check in `scratch/SQ-52/notes.md` (steps 1 to
   9) once the board image (SQ-4) is flashed.
+- SQ-53: slot confirmation merged; on-board protocol in `scratch/SQ-53/notes.md` (cases 1
+  to 9) once the SQ-9 image exists.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -160,7 +167,7 @@ State as of 2026-12-19.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-48 once SQ-51 is merged; SQ-51, SQ-52, SQ-53, SQ-9 and SQ-42 are in progress.
+- Code: SQ-48 once SQ-51 is merged; SQ-51, SQ-9 and SQ-42 are in progress.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

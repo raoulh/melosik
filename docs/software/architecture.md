@@ -487,7 +487,9 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - Stability: the healthy criteria must be met within 30 s of the process start (an `Instant`
   taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)` after that
   start: the UI and alarm counters keep advancing, the audio output stays open. A criterion
-  that drops gives a `WARN` naming it and no confirmation. The audio criterion is the
+  that drops gives a `WARN` naming it and no confirmation. A counter is stalled when it has
+  not moved for `max(5 s, system.watchdog_s)`: what the watchdog would kill for, so the hold
+  never refuses a slot the watchdog accepts. The audio criterion is the
   sticky `audio_open` milestone: a later loss of the device is not seen.
 - It then runs `system.healthy_command` (on the board: `rauc status mark-good`): no shell,
   stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
@@ -553,8 +555,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   `log.filter` or `MELOSIK_LOG`.
 - **Boot time**: one `INFO` line per milestone with the time since the process start and the
   system uptime (`/proc/uptime`): `config_loaded`, `first_frame`, `audio_open`,
-  `lms_connected`, `player_ready`, `running`. SQ-3 and SQ-9 read them. `player_ready` is logged once both
-  `audio_open` and `lms_connected` are reached. `first_frame` is taken from a single-shot
+  `lms_connected`, `player_ready`, `running`. SQ-3 and SQ-9 read them. `player_ready` is
+  logged once both `audio_open` and `lms_connected` are reached. `first_frame` is taken from a single-shot
   Slint timer armed before the loop starts, so it is close to, not exactly, the first render.
 - **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
   10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The

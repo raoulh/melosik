@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
-use tokio::time::{Instant, sleep, sleep_until, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
+
+use melosik_config::Display;
 
 use crate::milestones::{self, Milestones};
 
@@ -22,9 +24,9 @@ pub const HOLD_MIN: Duration = Duration::from_secs(60);
 /// The criteria are flags and counters, not events: they are looked at on a timer.
 pub const POLL: Duration = Duration::from_secs(1);
 
-/// A counter that has not moved for this long is stalled; far above its 1 s period, below
-/// the watchdog, so that a slow tick is not taken for a stall.
-pub const STALL: Duration = Duration::from_secs(5);
+/// Floor of the stall limit, far above the 1 s period of the counters. The limit is
+/// `watchdog_s` itself: a counter silent for that long is what the watchdog kills for.
+pub const STALL_MIN: Duration = Duration::from_secs(5);
 
 /// A hung command must not keep a task around forever.
 pub const RUN_LIMIT: Duration = Duration::from_secs(30);
@@ -56,14 +58,32 @@ pub struct Snapshot {
 
 /// The live sources of a [`Snapshot`].
 pub struct Signals {
-    pub screen: bool,
-    pub ui_gone: Arc<AtomicBool>,
-    pub ui_beats: Arc<AtomicU64>,
-    pub alarm_beats: Arc<AtomicU64>,
-    pub milestones: Arc<Milestones>,
+    screen: bool,
+    ui_gone: Arc<AtomicBool>,
+    ui_beats: Arc<AtomicU64>,
+    alarm_beats: Arc<AtomicU64>,
+    milestones: Arc<Milestones>,
 }
 
 impl Signals {
+    /// The screen criterion comes from the config, not from whether the backend opened: a
+    /// configured screen that fails must keep the slot from being confirmed.
+    pub fn new(
+        display: Option<&Display>,
+        ui_gone: Arc<AtomicBool>,
+        ui_beats: Arc<AtomicU64>,
+        alarm_beats: Arc<AtomicU64>,
+        milestones: Arc<Milestones>,
+    ) -> Self {
+        Self {
+            screen: display.is_some(),
+            ui_gone,
+            ui_beats,
+            alarm_beats,
+            milestones,
+        }
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         let ui_gone = self.ui_gone.load(Relaxed);
         Snapshot {
@@ -150,7 +170,7 @@ impl Plan {
             window: WINDOW,
             hold: HOLD_MIN.max(Duration::from_secs(u64::from(watchdog_s) * 2)),
             poll: POLL,
-            stall: STALL,
+            stall: STALL_MIN.max(Duration::from_secs(u64::from(watchdog_s))),
             run_limit: RUN_LIMIT,
             attempts: ATTEMPTS,
             retry_gap: RETRY_GAP,
@@ -285,18 +305,37 @@ async fn attempt_once(
     let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else {
         return Err((false, "has no output pipes".into()));
     };
-    let ended = timeout(limit, async {
-        let (status, out, err) = tokio::join!(child.wait(), capture(out), capture(err));
-        (status, out, err)
-    })
-    .await;
-    match ended {
-        Ok((Ok(status), _, _)) if status.success() => Ok(()),
-        Ok((Ok(status), out, err)) => {
+    let deadline = Instant::now() + limit;
+    let readers = (tokio::spawn(capture(out)), tokio::spawn(capture(err)));
+    let status = match timeout(limit, child.wait()).await {
+        Ok(status) => status,
+        Err(_) => {
+            // Killed and reaped here: a grandchild holding the pipes must not outlast the bound.
+            let _ = child.kill().await;
+            readers.0.abort();
+            readers.1.abort();
+            return Err((true, format!("did not end within {limit:?}")));
+        }
+    };
+    match status {
+        Ok(status) if status.success() => {
+            readers.0.abort();
+            readers.1.abort();
+            Ok(())
+        }
+        Ok(status) => {
+            // A background process may keep the pipes open: the read ends at the deadline.
+            let (mut out, mut err) = readers;
+            let both = timeout_at(deadline, async { tokio::join!(&mut out, &mut err) }).await;
+            out.abort();
+            err.abort();
+            let (out, err) = match both {
+                Ok((out, err)) => (out.unwrap_or_default(), err.unwrap_or_default()),
+                Err(_) => (String::new(), String::new()),
+            };
             Err((true, format!("failed: {status}{}", output(&out, &err))))
         }
-        Ok((Err(e), _, _)) => Err((true, format!("could not be waited for: {e}"))),
-        Err(_) => Err((true, format!("did not end within {limit:?}"))),
+        Err(e) => Err((true, format!("could not be waited for: {e}"))),
     }
 }
 
@@ -558,6 +597,75 @@ mod tests {
     }
 
     #[test]
+    fn a_stalled_alarm_while_the_ui_beats_means_no_command() {
+        let mark = tempfile::tempdir().unwrap();
+        let mark = mark.path().join("good");
+        let beats = Cell::new(0);
+        let probe = || {
+            beats.set(beats.get() + 1);
+            Snapshot {
+                ui_beats: beats.get(),
+                ..good()
+            }
+        };
+        let mut p = plan(touch(&mark));
+        p.hold = 300 * MS;
+        p.stall = 5 * MS;
+        let (out, log, _) = go(&p, probe);
+        assert_eq!(out, Outcome::Lost);
+        assert!(!mark.exists());
+        assert!(log.contains(ALARM_STALLED), "{log}");
+        assert!(!log.contains(UI_STALLED), "{log}");
+    }
+
+    #[test]
+    fn a_headless_unit_does_not_need_the_ui_to_beat() {
+        let mark = tempfile::tempdir().unwrap();
+        let mark = mark.path().join("good");
+        let beats = Cell::new(0);
+        let probe = || {
+            beats.set(beats.get() + 1);
+            Snapshot {
+                screen: false,
+                ui_beats: 0,
+                alarm_beats: beats.get(),
+                ..good()
+            }
+        };
+        let mut p = plan(touch(&mark));
+        p.hold = 100 * MS;
+        p.stall = 5 * MS;
+        let (out, _, _) = go(&p, probe);
+        assert_eq!(out, Outcome::Confirmed);
+        assert!(mark.exists());
+    }
+
+    #[test]
+    fn the_stall_limit_follows_the_watchdog() {
+        let at = |s| Plan::new(None, Instant::now(), s).stall;
+        assert_eq!(at(3), STALL_MIN);
+        assert_eq!(at(10), Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_configured_display_that_failed_is_not_healthy() {
+        let ms = Arc::new(Milestones::new(std::time::Instant::now(), || None));
+        ms.reach(milestones::AUDIO_OPEN);
+        let sig = |display: Option<&Display>| {
+            let s = Signals::new(
+                display,
+                Arc::new(AtomicBool::new(true)),
+                Arc::new(AtomicU64::new(0)),
+                Arc::new(AtomicU64::new(1)),
+                ms.clone(),
+            );
+            missing_healthy(&s.snapshot())
+        };
+        assert_eq!(sig(Some(&Display::default())), [DISPLAY]);
+        assert!(sig(None).is_empty());
+    }
+
+    #[test]
     fn moving_counters_do_not_stall() {
         let beats = Cell::new(0);
         let probe = || {
@@ -615,6 +723,29 @@ mod tests {
         let (out, log, _) = go(&p, good);
         assert_eq!(out, Outcome::Failed);
         assert!(log.len() < 8000, "{}", log.len());
+    }
+
+    #[test]
+    fn a_background_process_holding_the_pipes_does_not_extend_the_bound() {
+        for script in ["sleep 4 & exit 1", "sleep 4 & wait"] {
+            let mut p = plan(sh(script));
+            p.run_limit = 200 * MS;
+            p.attempts = 1;
+            let began = std::time::Instant::now();
+            let (out, _, _) = go(&p, good);
+            assert_eq!(out, Outcome::Failed, "{script}");
+            assert!(began.elapsed() < Duration::from_secs(3), "{script}");
+        }
+    }
+
+    #[test]
+    fn a_successful_command_is_not_held_by_a_background_process() {
+        let mut p = plan(sh("sleep 4 & exit 0"));
+        p.attempts = 1;
+        let began = std::time::Instant::now();
+        let (out, _, _) = go(&p, good);
+        assert_eq!(out, Outcome::Confirmed);
+        assert!(began.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

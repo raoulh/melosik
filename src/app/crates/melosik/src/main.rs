@@ -188,13 +188,13 @@ fn run(
     let ui_beats = Arc::new(AtomicU64::new(0));
     let ui_gone = Arc::new(AtomicBool::new(false));
     {
-        let signals = healthy::Signals {
-            screen: screen.is_some(),
-            ui_gone: ui_gone.clone(),
-            ui_beats: ui_beats.clone(),
-            alarm_beats: alarm_beats.clone(),
-            milestones: milestones.clone(),
-        };
+        let signals = healthy::Signals::new(
+            config.display.as_ref(),
+            ui_gone.clone(),
+            ui_beats.clone(),
+            alarm_beats.clone(),
+            milestones.clone(),
+        );
         let plan = healthy::Plan::new(
             config.system.healthy_command.clone(),
             tokio::time::Instant::from_std(started),

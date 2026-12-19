@@ -125,7 +125,7 @@ export component Cover inherits Rectangle {
     if !root.present: NoteIcon {
         width: root.width * Theme.ic-state / Theme.pl-cover;
         height: self.width;
-        opacity: 0.6;
+        opacity: Theme.icon-cover-none;
     }
 }
 
@@ -192,6 +192,8 @@ export component Banner inherits Rectangle {
             overflow: elide;
         }
     }
+    // A touch on the banner must not reach the controls it covers.
+    TouchArea { }
 }
 
 // Full-screen state: icon or spinner, title, subtitle and an optional action button.
@@ -213,12 +215,12 @@ export component StatePanel inherits VerticalLayout {
         if root.warn: WarnIcon {
             width: Theme.ic-state;
             height: Theme.ic-state;
-            opacity: 0.85;
+            opacity: Theme.icon-state;
         }
         if root.note: NoteIcon {
             width: Theme.ic-state;
             height: Theme.ic-state;
-            opacity: 0.85;
+            opacity: Theme.icon-state;
         }
         if root.spinner: Spinner { }
     }
@@ -331,4 +333,6 @@ export component VolumeOverlay inherits Rectangle {
         horizontal-alignment: right;
         vertical-alignment: center;
     }
+    // A touch on the overlay must not reach the controls it covers.
+    TouchArea { }
 }

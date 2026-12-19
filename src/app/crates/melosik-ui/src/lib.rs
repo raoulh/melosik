@@ -159,4 +159,36 @@ mod tests {
         set_cover(&ui, None);
         assert!(!ui.get_has_backdrop());
     }
+
+    /// Taps on previous and play/pause; counts what reached the app.
+    fn taps_through(name: &str) -> u32 {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        use std::{cell::Cell, rc::Rc};
+        let ui = offscreen_window().unwrap();
+        let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
+        show_scene(&ui, &scene, 720, 720);
+        render_capture(&ui, 720, 720).unwrap();
+        let hits = Rc::new(Cell::new(0));
+        let h = hits.clone();
+        ui.on_toggle(move || h.set(h.get() + 1));
+        let h = hits.clone();
+        ui.on_previous(move || h.set(h.get() + 1));
+        // Centers of the previous and play/pause controls at scale 1.
+        for (x, y) in [(212.0, 620.0), (360.0, 620.0)] {
+            let position = slint::LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            ui.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            ui.window()
+                .dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+        hits.get()
+    }
+
+    #[test]
+    fn banner_and_volume_overlay_swallow_touches() {
+        assert_eq!(taps_through("now-playing"), 2);
+        assert_eq!(taps_through("now-network-down"), 0);
+        assert_eq!(taps_through("now-playing-volume"), 0);
+    }
 }

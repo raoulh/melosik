@@ -86,7 +86,7 @@
 		io-channels = <0x7a 0x00>;
 		io-channel-names = "buttons";
 		keyup-threshold-microvolt = <0x1b7740>;
-		poll-interval = <0x14>;
+		poll-interval = <0x28>;
 
 		knob-click {
 			label = "knob-click";
@@ -100,17 +100,17 @@
 		io-channels = <0x7a 0x01>;
 		io-channel-names = "buttons";
 		keyup-threshold-microvolt = <0x1b7740>;
-		poll-interval = <0x14>;
-
-		snooze {
-			label = "snooze";
-			linux,code = <0x8e>;
-			press-threshold-microvolt = <0x00>;
-		};
+		poll-interval = <0x28>;
 
 		standby {
 			label = "standby";
 			linux,code = <0x74>;
+			press-threshold-microvolt = <0x00>;
+		};
+
+		snooze {
+			label = "snooze";
+			linux,code = <0x8e>;
 			press-threshold-microvolt = <0xdbba0>;
 		};
 	};

@@ -106,7 +106,8 @@ def make_flash(root, parts):
     return flash
 
 
-def run_check(root, tree, env_img, listing_text, flash, dts=DTS, kconfig=KCONFIG):
+def run_check(root, tree, env_img, listing_text, flash, dts=DTS, kconfig=KCONFIG,
+              args_edit=None):
     listing = os.path.join(root, "rootfs.list")
     with open(listing, "w") as f:
         f.write(listing_text)
@@ -114,11 +115,14 @@ def run_check(root, tree, env_img, listing_text, flash, dts=DTS, kconfig=KCONFIG
     for name, text in (("board.dts", dts), ("codes.h", CODES), ("kconfig", kconfig)):
         files[name] = os.path.join(root, name)
         write(files[name], text)
+    args = ["check", "--tree", tree, "--env", env_img, "--listing", listing, "--flash", flash,
+            "--config-ref", CONFIG, "--dts", files["board.dts"], "--input-codes", files["codes.h"],
+            "--kernel-config", files["kconfig"]]
+    if args_edit:
+        args = args_edit(args)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        rc = image.main(["check", "--tree", tree, "--env", env_img, "--listing", listing,
-                         "--flash", flash, "--config-ref", CONFIG, "--dts", files["board.dts"],
-                         "--input-codes", files["codes.h"], "--kernel-config", files["kconfig"]])
+        rc = image.main(args)
     return rc, out.getvalue()
 
 
@@ -150,7 +154,7 @@ def main():
             failures += 1
 
         def broken(name, expect, mutate, listing_edit=None, env_override=None, dts=DTS,
-                   kconfig=KCONFIG):
+                   kconfig=KCONFIG, args_edit=None):
             nonlocal failures
             base = os.path.join(root, name)
             tree = make_tree(base)
@@ -162,7 +166,7 @@ def main():
             if env_override:
                 e = os.path.join(base, "env.img")
                 write(e, env_override, "wb")
-            rc, out = run_check(base, tree, e, text, flash, dts, kconfig)
+            rc, out = run_check(base, tree, e, text, flash, dts, kconfig, args_edit)
             if rc == 0 or expect not in out:
                 print(f"FAILED: {name}: expected '{expect}'\n{out}")
                 failures += 1
@@ -302,7 +306,7 @@ def main():
              dts_sub('pinctrl-0 = <0x50>;\n\t\tstatus = "disabled";', "pinctrl-0 = <0x50>;")),
             ("knob-pulled-down", "inputs.knob: gpio1 line 8 is pulled down",
              dts_sub("<0x01 0x08 0x00 0x71", "<0x01 0x08 0x00 0x72")),
-            ("no-bank", "inputs.knob: no GPIO bank gpio1",
+            ("no-bank", "inputs.knob: no enabled GPIO bank behind the alias gpio1",
              dts_sub('gpio1 = "/pinctrl/gpio@ff530000";', 'gpio0 = "/pinctrl/gpio@ff530000";')),
             ("no-ina219", "battery.hwmon_name = ina219: no enabled node",
              dts_sub('"ti,ina219"', '"ti,ina226"')),
@@ -313,6 +317,27 @@ def main():
              dts_sub('"rohm,bh1750"', '"rohm,bh1721"')),
             ("same-address", "share I2C address 0x41", dts_sub("reg = <0x23>;", "reg = <0x41>;")),
             ("unbalanced", "dts: no root node or unbalanced braces", DTS[:DTS.rindex("};")]),
+            ("power-not-farthest", "standby is KEY_POWER but another key sits farther from rest",
+             dts_sub("press-threshold-microvolt = <0xdbba0>;", "press-threshold-microvolt = <0x00>;")
+             .replace("label = \"standby\";\n\t\t\tlinux,code = <0x74>;\n"
+                      "\t\t\tpress-threshold-microvolt = <0x00>;",
+                      "label = \"standby\";\n\t\t\tlinux,code = <0x74>;\n"
+                      "\t\t\tpress-threshold-microvolt = <0xdbba0>;")),
+            ("shared-threshold", "share a threshold",
+             dts_sub("press-threshold-microvolt = <0xdbba0>;", "press-threshold-microvolt = <0x00>;")),
+            ("threshold-above-rest", "snooze threshold is not below the rest level",
+             dts_sub("press-threshold-microvolt = <0xdbba0>;",
+                     "press-threshold-microvolt = <0x1b7740>;")),
+            ("no-keyup", "panel-keys has no keyup-threshold-microvolt",
+             dts_sub("\t\tkeyup-threshold-microvolt = <0x1b7740>;\n\t\tpoll-interval = <0x28>;"
+                     "\n\n\t\tstandby", "\t\tpoll-interval = <0x28>;\n\n\t\tstandby")),
+            ("gpio-keys-label", "inputs.snooze: 0 input nodes named panel-keys",
+             dts_sub("\tpanel-keys {\n\t\tcompatible = \"adc-keys\";",
+                     "\tpanel-keys {\n\t\tcompatible = \"gpio-keys\";\n\t\tlabel = \"buttons\";")),
+            ("gpio-keys-polled-label", "inputs.snooze: 0 input nodes named panel-keys",
+             dts_sub("\tpanel-keys {\n\t\tcompatible = \"adc-keys\";",
+                     "\tpanel-keys {\n\t\tcompatible = \"gpio-keys-polled\";\n"
+                     "\t\tlabel = \"buttons\";")),
         ]:
             broken(f"dts-{case}", expect, nothing, dts=dts)
         broken("dts-no-driver", "kernel: /i2c@ff450000/light-sensor@23 is rohm,bh1750 but CONFIG_BH1750",
@@ -321,6 +346,35 @@ def main():
                lambda t: os.remove(os.path.join(t, "etc/udev/rules.d/60-melosik-sensors.rules")))
         broken("dts-unknown-code", "inputs.snooze: unknown code KEY_SNOOZE",
                sub("etc/melosik/melosik.toml", '"KEY_SLEEP"', '"KEY_SNOOZE"'))
+        broken("dts-bad-toml", "config: /etc/melosik/melosik.toml: Expected", sub("etc/melosik/melosik.toml", "[inputs.snooze]",
+                                                 "[inputs.snooze"))
+
+        def swap(opt, value):
+            def f(args):
+                i = args.index(opt)
+                return args[:i] + args[i + 2:] if value is None else \
+                    args[:i + 1] + [value] + args[i + 2:]
+            return f
+        missing = os.path.join(root, "missing")
+        for opt in ("--dts", "--input-codes", "--kernel-config"):
+            broken(f"unreadable{opt}", f"dts: {opt} {missing} is not readable", nothing,
+                   args_edit=swap(opt, missing))
+        broken("no-input-codes", "dts: --input-codes None is not readable", nothing,
+               args_edit=swap("--input-codes", None))
+        rc, out = run_check(root, good, env_img, listing_of(good), flash,
+                            args_edit=swap("--kernel-config", None))
+        if rc != 0 or "image check: ok" not in out:
+            print(f"FAILED: check without --kernel-config\n{out}")
+            failures += 1
+        named = os.path.join(root, "named")
+        rc, out = run_check(named, make_tree(named), env_img, listing_of(good), flash,
+                            dts=DTS.replace("\tpanel-keys {\n\t\tcompatible = \"adc-keys\";",
+                                            "\tbuttons {\n\t\tcompatible = \"gpio-keys\";\n"
+                                            "\t\tlabel = \"panel-keys\";", 1),
+                            kconfig=KCONFIG + "CONFIG_KEYBOARD_GPIO=y\n")
+        if rc != 0 or "image check: ok" not in out:
+            print(f"FAILED: gpio-keys named by its label\n{out}")
+            failures += 1
         for img in ("rootfs.img", "download.bin"):
             partial = os.path.join(root, f"no-{img}")
             shutil.copytree(flash, partial)

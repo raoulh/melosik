@@ -335,7 +335,11 @@ def check_config(tree, ref, p):
         with open(ref, "rb") as f:
             if f.read() != raw:
                 p.error(f"config: /etc/melosik/melosik.toml differs from {ref}")
-    cfg = tomllib.loads(raw.decode())
+    try:
+        cfg = tomllib.loads(raw.decode())
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        p.error(f"config: /etc/melosik/melosik.toml: {e}")
+        return
     for key, value in cfg.get("paths", {}).items():
         if not writable(resolve(tree, value)):
             p.error(f"config: paths.{key} = {value} is inside the read-only rootfs")
@@ -406,6 +410,7 @@ def parse_codes(text):
 KEY_DRIVERS = ("adc-keys", "gpio-keys", "gpio-keys-polled", "rotary-encoder")
 # Kernel options behind each compatible the board config relies on.
 DRIVERS = {"adc-keys": "KEYBOARD_ADC", "gpio-keys": "KEYBOARD_GPIO",
+           "gpio-keys-polled": "KEYBOARD_GPIO_POLLED",
            "rotary-encoder": "INPUT_GPIO_ROTARY_ENCODER", "ti,ina219": "SENSORS_INA2XX",
            "rohm,bh1750": "BH1750"}
 
@@ -413,7 +418,7 @@ DRIVERS = {"adc-keys": "KEYBOARD_ADC", "gpio-keys": "KEYBOARD_GPIO",
 def evdev_name(node):
     # adc-keys and rotary-encoder take the platform device name, which is the node name here.
     label = strings(node.props.get("label"))
-    if "gpio-keys" in strings(node.props.get("compatible")) and label:
+    if {"gpio-keys", "gpio-keys-polled"} & set(strings(node.props.get("compatible"))) and label:
         return label[0]
     return node.name
 
@@ -428,7 +433,8 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
     try:
         with open(os.path.join(tree, "etc/melosik/melosik.toml"), "rb") as f:
             cfg = tomllib.load(f)
-    except OSError:
+    except (OSError, tomllib.TOMLDecodeError):
+        # check_config reports both.
         return
     codes = parse_codes(codes_text)
     nodes = list(walk(root))
@@ -447,6 +453,7 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
             adc = by_phandle.get(ch[0]) if ch else None
             if adc is None or not by_path[adc.path][1]:
                 p.error(f"dts: {n.path} reads an ADC that is missing or disabled")
+            check_ladder(n, codes.get("KEY_POWER"), p)
 
     inputs = cfg.get("inputs", {})
     for key, inp in inputs.items():
@@ -495,6 +502,30 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
                     p.error(f"kernel: {n.path} is {c} but CONFIG_{opt} is not set")
 
 
+def check_ladder(node, power, p):
+    """adc-keys reports the key whose threshold is nearest each sample, without debounce: a
+    sample taken while the level moves to a far key reads as the keys in between, so KEY_POWER
+    must be the farthest from rest."""
+    rest = cells(node.props.get("keyup-threshold-microvolt"))
+    keys = [(cells(c.props.get("press-threshold-microvolt")), cells(c.props.get("linux,code")), c)
+            for c in node.children.values()]
+    if not rest:
+        p.error(f"dts: {node.path} has no keyup-threshold-microvolt")
+        return
+    seen = {}
+    for level, _, c in keys:
+        if level and level[0] >= rest[0]:
+            p.error(f"dts: {c.path} threshold is not below the rest level")
+        if level and level[0] in seen:
+            p.error(f"dts: {c.path} and {seen[level[0]]} share a threshold")
+        if level:
+            seen[level[0]] = c.path
+    far = min((level[0] for level, _, _ in keys if level), default=None)
+    for level, code, c in keys:
+        if power is not None and code == [power] and level and level[0] != far:
+            p.error(f"dts: {c.path} is KEY_POWER but another key sits farther from rest")
+
+
 def check_evdev(key, inp, enabled, codes, p):
     name = inp["device_name"]
     found = [n for n in enabled if set(strings(n.props.get("compatible"))) & set(KEY_DRIVERS)
@@ -520,7 +551,7 @@ def check_gpio(key, inp, root, nodes, by_phandle, by_path, p):
             target = by_path.get(strings(value)[0])
             bank = int(m[1]) if target and target[1] else None
     if bank is None:
-        p.error(f"dts: inputs.{key}: no GPIO bank {inp['chip']}")
+        p.error(f"dts: inputs.{key}: no enabled GPIO bank behind the alias {inp['chip']}")
         return
     lines = [inp[k] for k in ("line", "line_a", "line_b") if isinstance(inp.get(k), int)]
     muxes = {}
@@ -563,7 +594,7 @@ def udev_links(tree):
 
 
 LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-root(/\S*)?")
-EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise")
+EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise", "/usr/libexec/melosik/ntp-rtc")
 
 
 # Buildroot's device table gives the web root to www-data; read-only, nothing runs as it.
@@ -611,15 +642,16 @@ def cmd_check(args):
         check_listing(args.listing, p)
     if args.dts:
         texts = []
-        for path in (args.dts, args.input_codes, args.kernel_config):
+        for opt, path in (("--dts", args.dts), ("--input-codes", args.input_codes),
+                          ("--kernel-config", args.kernel_config)):
             try:
                 with open(path) as f:
                     texts.append(f.read())
             except (OSError, TypeError):
                 texts.append(None)
-        if texts[0] is None or texts[1] is None:
-            p.error("dts: --dts and --input-codes must both be readable")
-        else:
+                if path is not None or opt != "--kernel-config":
+                    p.error(f"dts: {opt} {path} is not readable (rebuild with bin/build --target image)")
+        if texts[0] is not None and texts[1] is not None:
             check_dts(*texts, args.tree, p)
     for w in p.warnings:
         print(f"WARNING: {w}")

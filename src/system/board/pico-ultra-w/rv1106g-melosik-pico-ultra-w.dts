@@ -34,15 +34,15 @@
 	/delete-node/ adc-keys;
 
 	/*
-	 * SARADC_IN0 is also the board's RECOVERY key: holding the knob down while power comes
-	 * up stops the boot in the loader. The click is the control least likely to be held then.
+	 * SARADC_IN0 is also the board's RECOVERY key, read by U-Boot at every boot: the board's
+	 * U-Boot patch ignores it, or a held click would stop any reboot in download mode.
 	 */
 	knob-keys {
 		compatible = "adc-keys";
 		io-channels = <&saradc 0>;
 		io-channel-names = "buttons";
 		keyup-threshold-microvolt = <1800000>;
-		poll-interval = <20>;
+		poll-interval = <40>;
 
 		knob-click {
 			label = "knob-click";
@@ -51,23 +51,27 @@
 		};
 	};
 
-	/* 1.8 kOhm to 1.8 V; snooze shorts the input, standby pulls it down through 1.8 kOhm. */
+	/*
+	 * 820 Ohm to 1.8 V; standby shorts the input, snooze pulls it down through 820 Ohm.
+	 * adc-keys has no debounce: a sample taken while the level moves can land on the snooze
+	 * threshold, never on KEY_POWER.
+	 */
 	panel-keys {
 		compatible = "adc-keys";
 		io-channels = <&saradc 1>;
 		io-channel-names = "buttons";
 		keyup-threshold-microvolt = <1800000>;
-		poll-interval = <20>;
-
-		snooze {
-			label = "snooze";
-			linux,code = <KEY_SLEEP>;
-			press-threshold-microvolt = <0>;
-		};
+		poll-interval = <40>;
 
 		standby {
 			label = "standby";
 			linux,code = <KEY_POWER>;
+			press-threshold-microvolt = <0>;
+		};
+
+		snooze {
+			label = "snooze";
+			linux,code = <KEY_SLEEP>;
 			press-threshold-microvolt = <900000>;
 		};
 	};

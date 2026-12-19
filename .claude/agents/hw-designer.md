@@ -30,10 +30,11 @@ the `docs/hardware/` files cited by the task file.
 - You order nothing, contact no vendor and do not publish the page: you propose, with
   references and prices, and the human decides. No personal data in a search.
 - A choice that commits the project (part, structural dimension, acoustic trade-off) is
-  presented with its options in the PR and raised as `DÉCISION ATTENDUE`; you do not decide it
+  presented with its options in `scratch/<ID>/notes.md`, which the orchestrator carries into
+  the PR, and raised as `DÉCISION ATTENDUE`; you do not decide it
   alone.
 - You commit on the task branch and do not push: the orchestrator pushes the `sq-*` branch
-  and opens its draft PR (D-31, `docs/rules/routing.md`). You return `STATUS: done`; the
+  and opens its draft PR (D-32, `docs/rules/routing.md`). You return `STATUS: done`; the
   detail goes in `scratch/<ID>/notes.md`.
 - Commits by explicit paths, never `git add -A`.
 

@@ -36,7 +36,6 @@
     "git status",
     "git log --oneline",
     "git fetch",
-    "git pull --ff-only",
     "git branch",
     "git diff --stat",
     "git add docs/BOARD.md",
@@ -52,12 +51,24 @@
   "bash_regex": [
     "^git worktree add -b sq-\\d+[\\w-]* \\.wt/SQ-\\d+-melosik main$",
     "^git worktree (remove \\.wt/SQ-\\d+-melosik|list|prune)$",
-    "^git mv docs/tasks/SQ-\\d+\\.md docs/archive/tasks/SQ-\\d+\\.md$"
+    "^git mv docs/tasks/SQ-\\d+\\.md docs/archive/tasks/SQ-\\d+\\.md$",
+    "^git -C \\.wt/SQ-\\d+-melosik merge --no-edit main$",
+    "^git -C \\.wt/SQ-\\d+-melosik add docs/(?:[\\w-]+/)*[\\w-][\\w.-]*$",
+    "^git -C \\.wt/SQ-\\d+-melosik commit -F \\.\\./\\.\\./scratch/SQ-\\d+/[\\w-][\\w.-]*$",
+    "^git push origin sq-\\d+-[\\w-]+$",
+    "^git pull --no-rebase --no-edit$",
+    "^git merge-base --is-ancestor [0-9a-f]{7,64} origin/main$"
   ],
   "bash_hints": [
     "git worktree add -b sq-<n>-<word> .wt/SQ-<n>-melosik main",
     "git worktree remove .wt/SQ-<n>-melosik",
-    "git mv docs/tasks/SQ-<n>.md docs/archive/tasks/SQ-<n>.md"
+    "git mv docs/tasks/SQ-<n>.md docs/archive/tasks/SQ-<n>.md",
+    "git -C .wt/SQ-<n>-melosik merge --no-edit main",
+    "git -C .wt/SQ-<n>-melosik add docs/<path>",
+    "git -C .wt/SQ-<n>-melosik commit -F ../../scratch/SQ-<n>/<file>",
+    "git push origin sq-<n>-<word>",
+    "git pull --no-rebase --no-edit",
+    "git merge-base --is-ancestor <sha> origin/main"
   ],
   "tools": [
     "Agent",

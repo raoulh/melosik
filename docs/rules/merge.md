@@ -25,7 +25,8 @@ task, not a revert of the merge.
   that merge is a task-branch push, allowed without asking (`rules/routing.md`).
 - The orchestrator writes the closing commit (board row removed, `REPRISE.md`, task file
   moved to `docs/archive/tasks/`, a line in `DECISIONS.md` if the merge settled something) as
-  the last commit of the PR, before its final CI.
+  the last commit of the PR, before its final CI. It is made in the task worktree
+  (`.wt/SQ-<n>-melosik/docs/`), staged and committed with `git -C`.
 - `gh pr merge <n> --merge --delete-branch`: a merge commit, no squash, so that the local
   `main` follows `origin/main` by fast-forward.
 - Then `git pull --no-rebase --no-edit` on the local `main`: a fast-forward, unless the local
@@ -45,7 +46,8 @@ task, not a revert of the merge.
   on the local `main` or in the closing commit of a task branch; agents never touch them.
 - `docs/hardware/bom.md` and the budget of the page: only one hardware task at a time
   modifies them (dependency in the board).
-- One merge window at a time: do not commit on the local `main` between `gh pr merge` and `git pull`.
+- One merge window at a time: do not commit on the local `main` between `gh pr merge` and
+  `git pull`.
 
 ## After the merge
 1. Check that `origin/main` contains the branch head

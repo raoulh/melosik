@@ -36,6 +36,15 @@ impl OutputSpec {
     }
 }
 
+/// The output `audio.output` names, with a warning for the options it does not use.
+pub fn spec(audio: &Audio) -> OutputSpec {
+    let spec = OutputSpec::parse(&audio.output);
+    if audio.file_stamps.is_some() && !matches!(spec, OutputSpec::File(_)) {
+        tracing::warn!("audio.file_stamps ignored: audio.output is not a file:");
+    }
+    spec
+}
+
 pub fn max_rate(audio: &Audio) -> u32 {
     audio
         .rates
@@ -54,6 +63,10 @@ pub fn build(spec: &OutputSpec, audio: &Audio) -> Built {
         OutputSpec::File(path) => {
             let kind = FileKind::from_path(path);
             let out = FileOutput::new(path, kind, SampleFormat::S32, audio.alsa_buffer_ms);
+            let out = match &audio.file_stamps {
+                Some(stamps) => out.and_then(|o| o.stamped(stamps)),
+                None => out,
+            };
             Ok(Box::new(out.map_err(text)?))
         }
         OutputSpec::Alsa(name) => {
@@ -241,6 +254,22 @@ mod tests {
     }
 
     #[test]
+    fn stamps_without_a_file_output_are_ignored_with_a_warning() {
+        let mut a = audio();
+        a.file_stamps = Some("out.rec".into());
+        for (output, warned) in [("null", true), ("default", true), ("file:out.raw", false)] {
+            a.output = output.into();
+            let (spec, log) = crate::tests::logged(|| spec(&a));
+            assert_eq!(spec, OutputSpec::parse(output));
+            assert_eq!(log.contains("WARN"), warned, "{output}: {log}");
+            assert_eq!(log.contains("audio.file_stamps"), warned, "{output}: {log}");
+        }
+        a.file_stamps = None;
+        a.output = "null".into();
+        assert_eq!(crate::tests::logged(|| spec(&a)).1, "");
+    }
+
+    #[test]
     fn the_max_rate_comes_from_the_configured_rates() {
         let mut a = audio();
         assert_eq!(max_rate(&a), DEFAULT_MAX_RATE);
@@ -258,6 +287,39 @@ mod tests {
         assert_eq!(file.open(STEREO).unwrap(), STEREO);
         let missing = dir.path().join("nowhere/out.wav");
         assert!(build(&OutputSpec::File(missing), &audio()).is_err());
+    }
+
+    #[test]
+    fn a_file_output_writes_its_stamps_where_the_config_says() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = audio();
+        a.file_stamps = Some(dir.path().join("out.rec"));
+        let mut file = build(&OutputSpec::File(dir.path().join("out.raw")), &a).unwrap();
+        file.open(STEREO).unwrap();
+        file.write(&[0; 2]).unwrap();
+        let rec = std::fs::read_to_string(dir.path().join("out.rec")).unwrap();
+        assert!(rec.starts_with("0 1 "), "{rec}");
+        a.file_stamps = Some(dir.path().join("nowhere/out.rec"));
+        assert!(build(&OutputSpec::File(dir.path().join("out.raw")), &a).is_err());
+    }
+
+    #[test]
+    fn no_record_is_written_when_the_stamp_option_is_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = audio();
+        assert_eq!(a.file_stamps, None);
+        let mut file = build(&OutputSpec::File(dir.path().join("out.raw")), &a).unwrap();
+        file.open(STEREO).unwrap();
+        for _ in 0..3 {
+            file.write(&[0; 64]).unwrap();
+        }
+        file.close();
+        drop(file);
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["out.raw"]);
     }
 
     #[test]

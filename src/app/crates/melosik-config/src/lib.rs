@@ -258,6 +258,9 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
     }
     at_least(raw.audio.stream_buffer_kb, MIN_STREAM_BUFFER_KB)
         .map_err(|e| err("audio.stream_buffer_kb", e))?;
+    if let Some(p) = &raw.audio.file_stamps {
+        must_be_absolute(p).map_err(|e| err("audio.file_stamps", e))?;
+    }
     in_range(u32::from(raw.alarm.volume), 0, 100).map_err(|e| err("alarm.volume", e))?;
     at_least(raw.alarm.snooze_min, 1).map_err(|e| err("alarm.snooze_min", e))?;
     at_least(raw.alarm.ring_max_min, 1).map_err(|e| err("alarm.ring_max_min", e))?;

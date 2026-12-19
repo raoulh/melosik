@@ -7,6 +7,7 @@ use melosik_core::Mac;
 
 use crate::lms::{BenchError, LmsBench};
 use crate::pcm::{self, Capture, PcmError, RawFormat, Width};
+use crate::stamps::{self, Block};
 
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -65,6 +66,17 @@ impl PlayerOptions {
             channels: 2,
         }
     }
+
+    /// How far squeezelite's reported position runs ahead of its capture, read from the
+    /// capture's stamps.
+    pub fn lead_ns(&self, blocks: &[Block]) -> i64 {
+        let f = self.capture_format();
+        let width = match f.width {
+            Width::S16 => 2,
+            Width::S32 => 4,
+        };
+        stamps::lead_ns(blocks, width * usize::from(f.channels), f.rate)
+    }
 }
 
 /// A squeezelite connected to the bench LMS, writing its output, paced in real time, to a
@@ -118,6 +130,15 @@ impl ReferencePlayer {
     pub fn read_capture(&self) -> Result<Capture, PcmError> {
         pcm::read_file(&self.capture(), self.options.capture_format())
     }
+
+    /// The pacer's stamp record of the capture, beside it.
+    pub fn stamps(&self) -> PathBuf {
+        self.capture().with_extension("rec")
+    }
+
+    pub fn read_stamps(&self) -> Result<Vec<Block>, PcmError> {
+        stamps::read(&self.stamps())
+    }
 }
 
 impl ReferencePlayer {
@@ -136,6 +157,7 @@ impl ReferencePlayer {
             .join(self.mac.to_string().replace(':', ""));
         let dest = dir.join("reference.pcm");
         if std::fs::create_dir_all(&dir).is_ok() && std::fs::copy(self.capture(), &dest).is_ok() {
+            let _ = std::fs::copy(self.stamps(), dir.join("reference.rec"));
             eprintln!("reference capture kept: {}", dest.display());
         }
     }
@@ -154,6 +176,7 @@ impl Drop for ReferencePlayer {
             eprintln!("reference player {}: {e}", self.mac);
         }
         let _ = std::fs::remove_file(self.capture());
+        let _ = std::fs::remove_file(self.stamps());
     }
 }
 
@@ -229,6 +252,8 @@ mod tests {
         };
         let f = o.capture_format();
         assert_eq!((f.width, f.rate, f.channels), (Width::S32, 48000, 2));
+        let page = crate::stamps::parse("0 1 0 0 4096\n").unwrap();
+        assert_eq!(o.lead_ns(&page), 10_666_666);
     }
 
     #[test]
@@ -242,8 +267,15 @@ mod tests {
         std::fs::write(&path, [1, 0, 2, 0, 3, 0, 4, 0]).unwrap();
         let cap = player.read_capture().unwrap();
         assert_eq!((cap.rate, cap.frames()), (44100, 2));
+        let rec = path.with_extension("rec");
+        assert_eq!(player.stamps(), rec);
+        std::fs::write(&rec, "0 2 9 0 4096\n").unwrap();
+        let blocks = player.read_stamps().unwrap();
+        assert_eq!(blocks[0].at_ns, 9);
+        assert_eq!(player.options().lead_ns(&blocks), 23_219_954);
         drop(player);
         assert!(!path.exists());
+        assert!(!rec.exists());
     }
 
     #[test]
@@ -265,6 +297,7 @@ mod tests {
         let mac = Mac([0x02, 0, 0, 0, 0xfe, 0xed]);
         let player = ReferencePlayer::start(&bench(&ctl), mac, Duration::from_secs(10)).unwrap();
         std::fs::write(player.capture(), [7u8; 8]).unwrap();
+        std::fs::write(player.stamps(), "0 2 9 0 0\n").unwrap();
         let kept = std::env::current_exe()
             .unwrap()
             .ancestors()
@@ -278,7 +311,10 @@ mod tests {
         }));
         assert!(caught.is_err());
         assert_eq!(std::fs::read(&kept).unwrap(), [7u8; 8]);
+        let rec = kept.with_extension("rec");
+        assert_eq!(std::fs::read_to_string(&rec).unwrap(), "0 2 9 0 0\n");
         let _ = std::fs::remove_file(&kept);
+        let _ = std::fs::remove_file(&rec);
     }
 
     #[test]

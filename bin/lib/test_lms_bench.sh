@@ -141,12 +141,12 @@ grep -q -- "-v $CTL/cap:/cap .*bench-player $mac bench-${mac//:/} /cap/${mac//:/
 check "the capture folder is mounted and the capture file named after the MAC"
 [ -d "$CTL/cap" ]
 check "up creates the capture folder"
-touch "$CTL/cap/${mac//:/}.pcm"
+touch "$CTL/cap/${mac//:/}.pcm" "$CTL/cap/${mac//:/}.rec"
 expect "start-player with options" "ok*" "$(ask p3 "start-player $mac -a 32 -r 48000")"
 grep -q -- "bench-player $mac bench-${mac//:/} /cap/${mac//:/}.pcm -a 32 -r 48000\$" "$FX/calls"
 check "options reach the player's argv, one word each"
-[ ! -e "$CTL/cap/${mac//:/}.pcm" ]
-check "start-player removes the previous capture"
+[ ! -e "$CTL/cap/${mac//:/}.pcm" ] && [ ! -e "$CTL/cap/${mac//:/}.rec" ]
+check "start-player removes the previous capture and its stamps"
 expect "start-player with one option" "ok*" "$(ask p4 "start-player $mac -r 22050")"
 grep -q -- "/cap/${mac//:/}.pcm -r 22050\$" "$FX/calls"
 check "a single option is passed alone"

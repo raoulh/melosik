@@ -39,7 +39,35 @@ Implementation points:
   meanwhile).
 - The 5 V and the gauge's I2C go from the 2×4 connector to the Luckfox pins. A USB-C cable
   would have no room to bend in front of the board.
+- The I2C lines of the 2×4 connector go through level shifters with 4.7 kΩ pull-ups (R32,
+  R34) to a VCC chosen by the solder jumper JPAD3 (3V3, VCC or 5V; UPS schematic). The
+  Luckfox pins are 3.3 V: **JPAD3 must be on 3V3**. Its factory position, on the Waveshare
+  board and on the clone, is not known: measure idle SCL and SDA on the connector (at most
+  3.3 V) before wiring them to the Luckfox.
 - The amp takes the battery output on its screw terminal, not on its jack.
+
+## Gauge
+
+| Item | Value | Source |
+|---|---|---|
+| Bus | I2C2 of the Luckfox, header 1 pins 3 and 5 ([controls.md](controls.md#pins)) | device tree |
+| Address | 0x41 | UPS schematic ("INA219 0x41"); Waveshare demo `INA219.py` (code archive of 2024-07-22) |
+| Shunt | 10 mΩ, declared as `shunt-resistor = <10000>`; the schematic shows two 10 mΩ parts (R21, R22): whether both form the shunt (5 mΩ, currents read ×2) is **not checked** | Waveshare demo, UPS schematic |
+| Linux | kernel `ina2xx` hwmon driver, device `ina219`: `in1_input` (bus voltage, mV), `curr1_input` (mA) | device tree, board config |
+
+The LAFVIN unit is a clone: its address, its shunt and the sign of its current are **to be
+checked** on the board (`i2cdetect -y 2`, `shunt_resistor` in sysfs, `curr1_input` against a
+meter on a known load, on mains and on battery).
+
+For the app (`[battery]` of the board config):
+
+- Charge: linear between 9.0 V (empty, 3.0 V per cell) and 12.6 V (full, 4.2 V per cell),
+  as in the Waveshare demo (`(V − 9) / 3.6`). Coarse under load: the amp's peaks pull the
+  voltage down.
+- Mains or battery: the module gives no mains signal. The app reads the current, its sign set
+  by `current_sign` (positive while charging is assumed, **to be checked**: it depends on the
+  shunt orientation): a discharge beyond a small threshold means battery,
+  anything else (charging, or full and idle on mains) means mains.
 
 ## Mains adapter
 
@@ -76,7 +104,9 @@ PoE or battery choice: open.
 
 ## Sources
 
-- Waveshare UPS Module 3S wiki: https://www.waveshare.com/wiki/UPS_Module_3S
+- Waveshare UPS Module 3S wiki: https://www.waveshare.com/wiki/UPS_Module_3S; the UPS
+  schematic is linked from it (read 2026-12-19)
 - Product page: https://www.waveshare.com/ups-module-3s.htm
 - Dimensions: https://www.waveshare.com/img/devkit/accBoard/UPS-Module-3S/UPS-Module-3S-details-size.jpg
 - Luckfox PoE module: https://wiki.luckfox.com/Luckfox-PoE-Module
+- Waveshare demo code: https://files.waveshare.com/upload/e/ea/UPS_Module_3S_Code.zip

@@ -53,7 +53,7 @@ Dimensions read off the Luckfox STEP model (`luckfox-pico-ultra_w.stp`, see
 | Opposite edge | USB-C |
 | Screen | 40-pin FPC connector at 0.5 mm pitch (parallel RGB), along the left edge |
 | Wi-Fi | external antenna on an IPEX socket |
-| Pins | two 2 × 13 rows from the 3D model, pinout to be taken from the wiki |
+| Pins | two 2 × 13 rows from the 3D model; pins used: [controls.md](controls.md#pins) |
 
 - Memory: 256 MB of DDR3 in the chip, 8 GB of eMMC.
 - Network: 100 Mb Ethernet, Wi-Fi 6 on 2.4 GHz only, Bluetooth 5.2.
@@ -62,6 +62,33 @@ Dimensions read off the Luckfox STEP model (`luckfox-pico-ultra_w.stp`, see
   MAX98357. **To be checked**: that these pins stay free once the RGB screen is wired. Otherwise,
   fall back to a USB DAC.
 - 2.4 GHz Wi-Fi only: enough for FLAC, to be validated in a crowded radio environment.
+
+### RTC
+
+| Item | Value | Source |
+|---|---|---|
+| RTC | the RV1106's own, kernel `rtc-rockchip`, `/dev/rtc0` | SDK kernel config |
+| Clock | 32.768 kHz crystal on the board | Luckfox schematic |
+| Backup | `VCC3V3_RTC` feeds `RTC_AVDD3V3` through R14 (100 Ω, 5 %), no diode found; a 2-pin SH1.0 connector marked RTC | Luckfox schematic, pinout photo |
+| Cell type | **not known**: no part or chemistry is given for the RTC connector | |
+| Holds without 5 V | **to be measured**, without a cell first | |
+| Wake alarm | **to be checked**: `/sys/class/rtc/rtc0/wakealarm` present, and which wake it gives (resume from suspend, or power-on); with the UPS the board keeps its 5 V, so resume from suspend is the likely need | |
+
+No cell goes on the RTC connector until its type is known and the charge through R14 is
+measured: if the connector sees the 3.3 V domain through 100 Ω, it charges whatever is fitted,
+at up to a few mA, and the cell feeds the board back once 5 V is off. **Never fit a
+non-rechargeable CR lithium cell (CR1220, CR2032…)** there: charging one is not allowed for
+that chemistry. Measure the voltage on the connector with nothing fitted first.
+
+Boot sets the system time from the RTC before the network (`CONFIG_RTC_HCTOSYS`). The kernel
+then copies the system time to the RTC every 11 minutes (`CONFIG_RTC_SYSTOHC`), but only once
+ntpd has cleared its unsync flag; ntpd's hook `/usr/libexec/melosik/ntp-rtc` writes it
+(`hwclock -w`) as soon as the first sync, on the `step` and `stratum` events.
+
+If the RTC does not hold without 5 V, a proposal only (nothing bought, no price checked): a
+DS3231 module on I2C2 at 0x68, free on that bus. The common ZS-042 module is reported to
+charge its cell through a resistor and a diode (**to be checked** on the module bought): with
+a CR2032 that charge path would have to be removed.
 
 ## Luckfox Lyra Ultra W (RK3506B)
 
@@ -106,4 +133,7 @@ The ribbon runs back behind the screen to the Luckfox: plan on a 150 mm 40-pin r
 - Boards: https://www.waveshare.com/luckfox-pico-ultra.htm,
   https://www.waveshare.com/luckfox-lyra-ultra.htm
 - PoE module: https://wiki.luckfox.com/Luckfox-PoE-Module
+- Luckfox Pico Ultra W schematic (PDF dated 2024-07-12):
+  https://raw.githubusercontent.com/LuckfoxTECH/Luckfox-Pico-docs/main/Hardware/Schematic/Luckfox-Pico-Ultra-W.pdf
+- RTC page of the wiki: https://wiki.luckfox.com/Luckfox-Pico-Ultra/RTC
 - 3D models: [hw/vendor/README.md](../../hw/vendor/README.md)

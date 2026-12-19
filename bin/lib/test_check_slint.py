@@ -39,7 +39,7 @@ component Wide inherits Tap {
     width: Theme.wide;
 }
 export component Screen inherits Rectangle {
-    width: Theme.gap * 2;
+    width: Theme.touch * 2;
     Text { font-size: Theme.fs-big; }
     Tap {
         width: Theme.touch;
@@ -75,10 +75,10 @@ class CheckSlint(unittest.TestCase):
         self.assertTrue(any(text in e for e in errors), errors)
 
     def test_rejects_a_length_outside_the_theme(self):
-        self.assert_rejected(edit("screen.slint", "Theme.gap * 2", "40px"), "screen.slint:6: length 40px")
+        self.assert_rejected(edit("screen.slint", "Theme.touch * 2", "40px"), "screen.slint:6: length 40px")
         for value in ("-2.5phx", "12mm", "1cm", "1in", "20pt", "2rem"):
             with self.subTest(value=value):
-                self.assert_rejected(edit("screen.slint", "Theme.gap * 2", value), f"length {value} outside")
+                self.assert_rejected(edit("screen.slint", "Theme.touch * 2", value), f"length {value} outside")
 
     def test_rejects_a_theme_length_not_in_px_times_scale(self):
         self.assert_rejected(edit("theme.slint", "fs-body: 28px * scale", "fs-body: 10mm * scale"),
@@ -137,6 +137,71 @@ class CheckSlint(unittest.TestCase):
             with self.subTest(new=new):
                 self.assert_rejected(edit("screen.slint", old, new), text)
 
+    def test_rejects_an_import_from_outside_the_folder(self):
+        self.assert_rejected(edit("screen.slint", 'import { Theme } from "theme.slint";',
+                                  'import { Theme } from "theme.slint";\nimport { Button } from "std-widgets.slint";'),
+                             "screen.slint:2: import of std-widgets.slint, not a file of the ui folder")
+
+    def test_rejects_a_minimum_size_under_touch(self):
+        cases = [
+            ("screen.slint", "        height: Theme.touch;\n        Rect", "        min-height: Theme.gap;\n        Rect",
+             "screen.slint:10: Tap min-height is not a Theme token of at least touch"),
+            ("screen.slint", "    width: Theme.wide;\n}", "    width: Theme.wide;\n    min-height: Theme.gap;\n}",
+             "screen.slint:4: Tap min-height is not a Theme token of at least touch"),
+            ("components.slint", "export component Label",
+             "export component Small inherits Tap { min-width: Theme.gap; }\nexport component Label",
+             "components.slint:8: Tap min-width is not a Theme token of at least touch"),
+        ]
+        for name, old, new, text in cases:
+            with self.subTest(new=new):
+                self.assert_rejected(edit(name, old, new), text)
+
+    def test_rejects_a_property_bound_to_a_font_size(self):
+        self.assert_rejected(edit("components.slint", "    text:", "    in property <length> size <=> self.font-size;\n    text:"),
+                             "components.slint:10: property bound to a font-size")
+        self.assert_rejected(edit("components.slint", "    text:", "    in property <length> size <=> root.gap;\n    text:"),
+                             "components.slint:10: Label is a Text with a <=> length property")
+
+    def test_rejects_a_font_token_the_theme_does_not_validate(self):
+        cases = [
+            "in-out property <length> fs-tiny;",
+            "out property <length> fs-tiny <=> gap;",
+            "out property < length > fs-tiny: 10px;",
+            "in property <length> fs-tiny: 30px * scale;",
+        ]
+        for decl in cases:
+            with self.subTest(decl=decl):
+                files = edit("theme.slint", "    out property <length> fs-big", f"    {decl}\n    out property <length> fs-big")
+                errors = check_slint.check(files)
+                self.assertTrue(any("theme.slint:6: fs-tiny is not" in e for e in errors), errors)
+                files["screen.slint"] = files["screen.slint"].replace("Theme.fs-big;", "Theme.fs-tiny;")
+                self.assert_rejected(files, "screen.slint:7: font-size not from a Theme.fs-* token")
+
+    def test_rejects_a_tap_shrunk_in_a_state(self):
+        self.assert_rejected(edit("screen.slint", "    Wide { height: Theme.touch; }",
+                                  "    w := Wide { height: Theme.touch; }\n    states [ s when true : { w.height: Theme.gap; } ]"),
+                             "screen.slint:14: Wide height is not a Theme token of at least touch")
+
+    def test_rejects_a_parent_or_a_holder_under_touch(self):
+        self.assert_rejected(edit("screen.slint", "    Wide { height: Theme.touch; }", "    Rectangle { height: Theme.gap; Tap { } }"),
+                             "screen.slint:13: parent of Tap height is under touch")
+        self.assert_rejected(edit("screen.slint", "    Wide { height: Theme.touch; }",
+                                  "    Row { height: Theme.gap; }\n}\ncomponent Row inherits Rectangle { Tap { } "),
+                             "screen.slint:13: Row (holds a tap) height is under touch")
+
+    def test_rejects_a_touch_area_with_its_own_geometry(self):
+        self.assert_rejected(edit("components.slint", "    TouchArea {", "    TouchArea { height: Theme.gap;"),
+                             "components.slint:6: TouchArea with its own geometry")
+
+    def test_an_empty_touch_area_only_stops_the_pointer(self):
+        files = edit("components.slint", "export component Label",
+                     "export component Shade inherits Rectangle { height: Theme.gap; TouchArea { } }\nexport component Label")
+        files["screen.slint"] = files["screen.slint"].replace("    Wide {", "    Shade { height: Theme.gap; }\n    Wide {")
+        self.assertEqual(check_slint.check(files), [])
+        self.assert_rejected(edit("components.slint", "export component Label",
+                                  "export component Shade inherits Rectangle { t := TouchArea { } }\nexport component Label"),
+                             "Shade has a TouchArea but no min-width")
+
     def test_rejects_a_missing_theme(self):
         files = dict(GOOD)
         del files["theme.slint"]
@@ -148,7 +213,7 @@ class CheckSlint(unittest.TestCase):
             for name, text in GOOD.items():
                 sub = "screens" if name == "screen.slint" else ""
                 with open(os.path.join(folder, sub, name), "w", encoding="utf-8") as fh:
-                    fh.write(text.replace("Theme.gap * 2", "40px") if sub else text)
+                    fh.write(text.replace("Theme.touch * 2", "40px") if sub else text)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(check_slint.main(["check_slint.py", folder]), 1)

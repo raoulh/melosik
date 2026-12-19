@@ -14,9 +14,9 @@ write your review in the task scratch.
 - The task file `docs/tasks/<ID>.md`.
 - The diff: `gh pr diff <n>` if a PR exists, otherwise `scratch/<ID>/diff.patch` prepared by
   explorer (`git diff main...<branch>`).
-- The explorer pack `scratch/<ID>/pack.md`, the screenshots in the task scratch, and
-  `scratch/verify/melosik-<sha>/summary.md`. Verify red or missing: no review,
-  `STATUS: blocked`.
+- The explorer pack `scratch/<ID>/pack.md`, the screenshots in the task scratch, and the CI
+  run of the PR head (its log or the `verify-<run_id>` artifact); a local summary only if the
+  orchestrator provides one. CI red or not finished: no review, `STATUS: blocked`.
 
 ## Checklist
 1. Sources: every dimension or price added or changed has a source. Open at least the sources

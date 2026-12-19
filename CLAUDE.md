@@ -69,7 +69,8 @@ Authoritative contracts:
   delivered with an on-board validation protocol, run by the human.
 - Nothing is installed on the host: Rust toolchain, Luckfox SDK, Buildroot, CAD and the test
   LMS run in Docker containers.
-- Purchases, and pushes other than task branches (D-31): never without the human's approval.
+- Purchases, tags, force pushes and branches outside `sq-*`: never without the human's
+  approval; `main` moves only through a PR with a green CI (D-32).
 - License GPL-3.0-or-later (D-21): a new dependency must be compatible with it.
 
 App (`src/app/`, decisions D-14 to D-18):

@@ -17,11 +17,10 @@ exact tool and its limits are added here through a proposal (`rules/archi.md`).
   a new agent with this file if corrections are needed.
 
 ## Push and remote repository
-- The remote `origin` (github.com/raoulh/melosik) runs the CI on pull requests (D-31). The
-  session pushes the `sq-<n>-<word>` branches and opens their draft PRs without asking.
-  Tasks are merged locally, ff-only (`rules/merge.md`); the human pushes `main`.
-- **Every other push needs the human's approval**: `main`, a tag, a force push, a branch
-  outside `sq-*`.
-- An approval given for one push does not cover the next one.
+- The remote `origin` (github.com/raoulh/melosik) runs the CI on pull requests (D-32). The
+  session pushes the `sq-<n>-<word>` branches, opens their PRs and merges them
+  (`rules/merge.md`). `main` is never pushed directly.
+- **A tag, a force push or a branch outside `sq-*` needs the human's approval.**
+- One approval covers one push, not the next one.
 - Publishing the concept page (artifact) and any parts order: always with the human's
   approval.

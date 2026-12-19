@@ -51,11 +51,21 @@ mod ma {
     /// Register value for 0 dB; each step above it is 1 dB of attenuation.
     pub const VOL_0DB: u8 = 0x18;
     pub const ERRORS_LIVE: u8 = 0x7C;
+    /// The limiter can engage falsely at a total gain of -64.25 dB or below (erratum 1.4),
+    /// so lower host volumes are muted instead.
+    pub const FLOOR: i16 = -64 * super::volume::DB;
 }
 
 mod tas {
     pub const PAGE: u8 = 0x00;
     pub const POWER: u8 = 0x02;
+    /// Clears the standby and power-down requests. The datasheet puts standby at bit 5 and
+    /// the Linux driver at bit 4: zero clears both.
+    pub const POWER_RUN: u8 = 0x00;
+    /// PLL reference select (SREF, bits 6:4).
+    pub const PLL_REF: u8 = 0x0D;
+    /// PLL locked to BCK: the bridge sends no MCLK.
+    pub const PLL_REF_BCK: u8 = 0x10;
     pub const FORMAT: u8 = 0x28;
     /// I2S, 32-bit words: the bridge sends 64 BCLK per frame.
     pub const FORMAT_I2S_32: u8 = 0x03;
@@ -98,7 +108,57 @@ impl Seq {
     }
 }
 
+/// Register values a configured amplifier holds, read back to notice that it has reset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Regs {
+    regs: [(u8, u8); Regs::CAPACITY],
+    len: usize,
+}
+
+impl Regs {
+    pub const CAPACITY: usize = 8;
+
+    fn set(&mut self, reg: u8, value: u8) {
+        match self.regs[..self.len].iter_mut().find(|r| r.0 == reg) {
+            Some(r) => r.1 = value,
+            None => {
+                self.regs[self.len] = (reg, value);
+                self.len += 1;
+            }
+        }
+    }
+
+    pub fn as_slice(&self) -> &[(u8, u8)] {
+        &self.regs[..self.len]
+    }
+}
+
+/// Time the amplifier's digital mute takes to ramp down from 0 dB before its clocks may
+/// change. The TAS5756M default ramp takes about 2.3 ms at 44.1 kHz; the MA12070P ramp is
+/// not published, so the margin is wide (not yet checked on the board).
+pub const MUTE_RAMP_MS: u16 = 20;
+
+/// Clocks must be valid this long after a rate change before the amplifier plays again:
+/// about 4 ms for the TAS5756M; the MA12070P PLL lock time is not published.
+pub const RELOCK_MS: u16 = 10;
+
 impl Amp {
+    /// What `power_up` then `output` leave in the registers.
+    pub fn expected(self, vol: i16, mute: bool) -> Regs {
+        let mut r = Regs {
+            regs: [(0, 0); Regs::CAPACITY],
+            len: 0,
+        };
+        for s in [self.power_up(vol), self.output(vol, mute)] {
+            for op in s.as_slice() {
+                if let Op::Write(reg, v) = *op {
+                    r.set(reg, v);
+                }
+            }
+        }
+        r
+    }
+
     /// Register that reads back live error flags, polled to report a fault.
     pub const fn error_register(self) -> Option<u8> {
         match self {
@@ -131,10 +191,9 @@ impl Amp {
                 s.push(Op::DelayMs(10));
                 s.push(Op::Write(tas::PAGE, 0));
                 s.extend(&self.output(vol, true));
+                s.push(Op::Write(tas::PLL_REF, tas::PLL_REF_BCK));
                 s.push(Op::Write(tas::FORMAT, tas::FORMAT_I2S_32));
-                // Clears both standby and power-down, whichever bit the datasheet and the
-                // Linux driver assign them.
-                s.push(Op::Write(tas::POWER, 0));
+                s.push(Op::Write(tas::POWER, tas::POWER_RUN));
             }
         }
         s
@@ -146,7 +205,8 @@ impl Amp {
         let mut s = Seq::new();
         match self {
             Amp::Ma12070p => {
-                let q = volume::attenuation_quarter_db(vol);
+                let mute = mute || vol < ma::FLOOR;
+                let q = volume::attenuation_quarter_db(vol.max(ma::FLOOR));
                 s.push(Op::Write(ma::VOL_DB, ma::VOL_0DB + (q / 4) as u8));
                 s.push(Op::Write(ma::VOL_LSB, (q % 4) as u8));
                 let m = if mute { ma::AUDIO_PROC_MUTE } else { 0 };
@@ -239,12 +299,55 @@ mod tests {
         let w = writes(&Amp::Ma12070p.output(-10 * DB - 3 * DB / 4, false));
         assert_eq!(w, [(0x40, 0x18 + 10), (0x41, 3), (0x36, 0x01)]);
         let w = writes(&Amp::Ma12070p.output(volume::MIN, true));
-        assert_eq!(w, [(0x40, 0x18 + 100), (0x41, 0), (0x36, 0x81)]);
+        assert_eq!(w, [(0x40, 0x18 + 64), (0x41, 0), (0x36, 0x81)]);
         // Above 0 dB the host is clamped: the amp never gains.
         assert_eq!(
             writes(&Amp::Ma12070p.output(i16::MAX, false))[0],
             (0x40, 0x18)
         );
+    }
+
+    #[test]
+    fn ma12070p_mutes_below_the_limiter_erratum() {
+        let w = writes(&Amp::Ma12070p.output(-64 * DB, false));
+        assert_eq!(w, [(0x40, 0x18 + 64), (0x41, 0), (0x36, 0x01)]);
+        let w = writes(&Amp::Ma12070p.output(-64 * DB - 1, false));
+        assert_eq!(w, [(0x40, 0x18 + 64), (0x41, 0), (0x36, 0x81)]);
+        let w = writes(&Amp::Ma12070p.output(-80 * DB, false));
+        assert_eq!(w, [(0x40, 0x18 + 64), (0x41, 0), (0x36, 0x81)]);
+        // The TAS5756M has no such erratum.
+        assert_eq!(
+            writes(&Amp::Tas5756m.output(-80 * DB, false))[0],
+            (0x3D, 0x30 + 160)
+        );
+    }
+
+    #[test]
+    fn expected_registers_follow_the_last_write() {
+        let r = Amp::Ma12070p.expected(-10 * DB, false);
+        assert_eq!(
+            r.as_slice(),
+            [(0x36, 0x01), (0x35, 0x08), (0x40, 0x18 + 10), (0x41, 0)]
+        );
+        assert_eq!(
+            Amp::Ma12070p.expected(-10 * DB, true).as_slice()[0],
+            (0x36, 0x81)
+        );
+        let r = Amp::Tas5756m.expected(0, false);
+        assert_eq!(
+            r.as_slice(),
+            [
+                (0x00, 0x00),
+                (0x3D, 0x30),
+                (0x3E, 0x30),
+                (0x0D, 0x10),
+                (0x28, 0x03),
+                (0x02, 0x00)
+            ]
+        );
+        for amp in [Amp::Ma12070p, Amp::Tas5756m] {
+            assert!(amp.expected(volume::MIN, true).as_slice().len() <= Regs::CAPACITY);
+        }
     }
 
     #[test]
@@ -271,6 +374,7 @@ mod tests {
         assert_eq!(w[0], (0x00, 0x00));
         assert_eq!(&w[1..3], [(0x3D, 0xFF), (0x3E, 0xFF)]);
         assert!(w.contains(&(0x28, 0x03)));
+        assert!(w.contains(&(0x0D, 0x10)));
         assert_eq!(*w.last().unwrap(), (0x02, 0x00));
         assert!(!s.as_slice().iter().any(|o| matches!(o, Op::Set(..))));
     }

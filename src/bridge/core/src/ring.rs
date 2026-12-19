@@ -3,6 +3,9 @@
 //!
 //! The consumer plays silence until the producer has filled the ring to its target level,
 //! so the output delay starts at a known depth. An underrun drops back to that state.
+//!
+//! A flush is a request counter bumped by core 0 and acknowledged by the consumer, so a
+//! request made while the consumer is acknowledging an earlier one is not lost.
 
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -15,7 +18,9 @@ pub struct Ring<const N: usize> {
     head: AtomicUsize,
     tail: AtomicUsize,
     running: AtomicBool,
-    flush: AtomicBool,
+    /// Written only by core 0 (the producer and the amplifier task share its executor).
+    flush_req: AtomicU32,
+    flush_ack: AtomicU32,
     underruns: AtomicU32,
     overruns: AtomicU32,
 }
@@ -41,7 +46,8 @@ impl<const N: usize> Ring<N> {
             head: AtomicUsize::new(0),
             tail: AtomicUsize::new(0),
             running: AtomicBool::new(false),
-            flush: AtomicBool::new(false),
+            flush_req: AtomicU32::new(0),
+            flush_ack: AtomicU32::new(0),
             underruns: AtomicU32::new(0),
             overruns: AtomicU32::new(0),
         }
@@ -88,27 +94,36 @@ impl<const N: usize> Ring<N> {
 
     /// Producer side: lets the consumer start once the ring holds `target` frames.
     pub fn start_when_primed(&self, target: usize) {
-        if !self.is_running() && !self.flush.load(Ordering::Acquire) && self.level() >= target {
+        if !self.is_running() && !self.flush_pending() && self.level() >= target {
             self.running.store(true, Ordering::Release);
         }
     }
 
-    /// Producer side: asks the consumer to drop what is buffered and go silent.
+    /// Core 0 side: asks the consumer to drop what is buffered and go silent. Frames
+    /// pushed before the consumer acknowledges are dropped too: the producer waits for
+    /// `flush_pending` to clear before it starts a new stream.
     pub fn request_flush(&self) {
         self.running.store(false, Ordering::Release);
-        self.flush.store(true, Ordering::Release);
+        let req = self.flush_req.load(Ordering::Relaxed).wrapping_add(1);
+        self.flush_req.store(req, Ordering::Release);
     }
 
     pub fn flush_pending(&self) -> bool {
-        self.flush.load(Ordering::Acquire)
+        self.flush_req.load(Ordering::Acquire) != self.flush_ack.load(Ordering::Acquire)
+    }
+
+    /// Stopped and flushed: the consumer may change the output clock.
+    pub fn is_idle(&self) -> bool {
+        !self.is_running() && !self.flush_pending()
     }
 
     /// Consumer side. `None` means play silence.
     pub fn pop(&self) -> Option<Frame> {
-        if self.flush.load(Ordering::Acquire) {
+        let req = self.flush_req.load(Ordering::Acquire);
+        if req != self.flush_ack.load(Ordering::Relaxed) {
             self.tail
                 .store(self.head.load(Ordering::Acquire), Ordering::Release);
-            self.flush.store(false, Ordering::Release);
+            self.flush_ack.store(req, Ordering::Release);
             return None;
         }
         if !self.running.load(Ordering::Acquire) {
@@ -183,6 +198,28 @@ mod tests {
         assert!(!r.flush_pending());
         assert_eq!(r.level(), 0);
         assert_eq!(r.underruns(), 0);
+    }
+
+    #[test]
+    fn every_flush_request_is_served() {
+        let r: Ring<8> = Ring::new();
+        assert!(r.is_idle());
+        r.request_flush();
+        r.request_flush();
+        assert!(!r.is_idle());
+        assert_eq!(r.pop(), None);
+        assert!(r.is_idle());
+        // A request after the acknowledgement drops the frames pushed in between.
+        r.push([1, 1]);
+        r.request_flush();
+        r.push([2, 2]);
+        assert_eq!(r.pop(), None);
+        assert_eq!(r.level(), 0);
+        // Frames pushed once the flush is served play.
+        r.push([3, 3]);
+        r.start_when_primed(1);
+        assert!(!r.is_idle());
+        assert_eq!(r.pop(), Some([3, 3]));
     }
 
     #[test]

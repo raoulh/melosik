@@ -23,6 +23,14 @@ pub fn nominal_q14(rate_mhz: u64) -> u32 {
     ((rate_mhz << 14) / 1_000_000) as u32
 }
 
+/// Value to report before the loop has seen a level: the real output rate at `rate`.
+pub fn seed(sys_hz: u32, rate: u32) -> u32 {
+    nominal_q14(crate::format::actual_rate_mhz(
+        sys_hz,
+        crate::format::pio_divider_q8(sys_hz, rate),
+    ))
+}
+
 /// Packs a 10.14 value as the three bytes a full-speed feedback endpoint sends.
 pub const fn to_bytes(v: u32) -> [u8; 3] {
     [v as u8, (v >> 8) as u8, (v >> 16) as u8]
@@ -56,7 +64,8 @@ impl Feedback {
         self.value
     }
 
-    /// Feeds the buffer level once per USB frame and returns the new feedback value.
+    /// Feeds the buffer level once per USB frame, sampled before the packet is pushed, and
+    /// returns the new feedback value.
     pub fn update(&mut self, level_frames: u32) -> u32 {
         let sample = i64::from(level_frames) << 8;
         self.level_q8 += (sample - self.level_q8) >> FILTER_SHIFT;
@@ -78,6 +87,19 @@ mod tests {
         assert_eq!(nominal_q14(44_100_000), 722_534);
         assert_eq!(to_bytes(786_432), [0x00, 0x00, 0x0c]);
         assert_eq!(ONE_FRAME_PER_MS, 16_384);
+    }
+
+    #[test]
+    fn seed_is_the_real_output_rate() {
+        assert_eq!(seed(125_000_000, 48_000), nominal_q14(48_003_072));
+        assert_eq!(
+            seed(125_000_000, 44_100),
+            nominal_q14(crate::format::actual_rate_mhz(
+                125_000_000,
+                crate::format::pio_divider_q8(125_000_000, 44_100)
+            ))
+        );
+        assert_ne!(seed(125_000_000, 44_100), seed(125_000_000, 48_000));
     }
 
     #[test]
@@ -127,16 +149,17 @@ mod tests {
             let mut level: i64 = i64::from(target) << 14;
             let mut sent_frac: i64 = 0;
             for _ in 0..30_000 {
+                let before = (level >> 14) as u32;
                 sent_frac += i64::from(fb.value());
                 let whole = sent_frac >> 14;
                 sent_frac -= whole << 14;
                 level += whole << 14;
-                fb.update((level >> 14) as u32);
+                fb.update(before);
                 level -= drain;
                 assert!(level > 0, "underrun at {ppm} ppm");
             }
             let err = (level >> 14) - i64::from(target);
-            assert!(err.abs() <= 60, "{ppm} ppm: level {err} frames off target");
+            assert!(err.abs() <= 10, "{ppm} ppm: level {err} frames off target");
         }
     }
 }

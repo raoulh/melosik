@@ -10,7 +10,13 @@ stop() {
 		sleep 1
 		n=$((n + 1))
 	done
+	# KILL returns before the kernel has closed the app's files on /data.
 	start-stop-daemon -K -q -s KILL -x /usr/bin/melosik
+	n=0
+	while pidof melosik >/dev/null && [ $n -lt 3 ]; do
+		sleep 1
+		n=$((n + 1))
+	done
 	rm -f "$PID"
 }
 

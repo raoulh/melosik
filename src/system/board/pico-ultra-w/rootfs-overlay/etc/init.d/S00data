@@ -1,6 +1,8 @@
 #!/bin/sh
 # /data is the only writable eMMC partition: formatted on first boot, checked on every boot.
 DEV=/dev/mmcblk0p8
+# The first three backup superblocks with the 4 KiB blocks mkfs.ext4 makes here.
+BACKUPS="32768 98304 163840"
 
 # syslogd is not up yet: the kernel log keeps the message for dmesg and logread.
 log() {
@@ -8,48 +10,82 @@ log() {
 	echo "S00data: $*" >/dev/kmsg
 }
 
+# Two bytes at a byte offset of $DEV, in hex; empty when the read fails.
 magic() {
-	dd if="$DEV" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n'
+	dd if="$DEV" bs=2 skip=$(($1 / 2)) count=1 2>/dev/null | od -An -tx1 | tr -d ' \n'
 }
 
-# Formats only a partition that carries no filesystem at all: a primary superblock torn by a
-# power cut is restored from the first backup (4 KiB blocks, as mkfs.ext4 makes them here).
+check_fs() {
+	out=$(e2fsck "$@" "$DEV" 2>&1)
+	rc=$?
+	[ -z "$out" ] || echo "$out" | while IFS= read -r line; do [ -z "$line" ] || log "e2fsck: $line"; done
+	return $rc
+}
+
+# BusyBox blkid only knows ext4 by its primary superblock, so the backups are read directly:
+# mkfs runs only when no superblock is left at all, never on an ext4 that e2fsck gave up on.
 prepare() {
-	m=$(magic)
-	case $m in
+	case $(magic 1080) in
 		53ef) return 0 ;;
-		"") log "cannot read $DEV, not touching it"; return 1 ;;
+		"") log "cannot read $DEV"; return 1 ;;
 	esac
-	e2fsck -p -b 32768 -B 4096 "$DEV" >/dev/null 2>&1
-	if [ $? -lt 4 ]; then
-		log "primary superblock of $DEV was bad, restored from its backup"
-		return 0
-	fi
-	if [ -n "$(blkid "$DEV" 2>/dev/null)" ]; then
-		log "$DEV holds a filesystem e2fsck cannot open, not formatting it"
+	seen=
+	for sb in $BACKUPS; do
+		case $(magic $((sb * 4096 + 56))) in
+			53ef) ;;
+			"") seen=1; log "cannot read the backup superblock at block $sb"; continue ;;
+			*) continue ;;
+		esac
+		seen=1
+		check_fs -p -b "$sb" -B 4096
+		if [ $? -lt 4 ]; then
+			log "primary superblock of $DEV restored from the backup at block $sb"
+			return 0
+		fi
+	done
+	if [ -n "$seen" ]; then
+		log "$DEV holds an ext4 that no backup superblock repairs, not formatting it"
 		return 1
 	fi
-	log "no filesystem on $DEV, formatting it"
+	log "no superblock on $DEV, formatting it"
 	mkfs.ext4 -q -L data "$DEV"
 }
 
-start() {
-	[ -b "$DEV" ] || { log "no $DEV"; return 1; }
-	prepare || return 1
-	# Exit 1 means errors were fixed; 4 and above leave the filesystem unsafe to write.
-	e2fsck -p "$DEV"
-	if [ $? -ge 4 ]; then
-		log "e2fsck could not repair $DEV, mounting it read-only"
-		mount -o ro /data
-		return 1
-	fi
-	mount /data || return 1
+# The system and the alarm must still start: a tmpfs stands in for /data until the next boot,
+# and the marker tells the app that nothing it writes there will survive.
+unavailable() {
+	log "$*, /data is a tmpfs until the next boot"
+	echo "$*" >/run/data-unavailable
+	mount -t tmpfs -o size=16m,mode=755 tmpfs /data
+}
+
+populate() {
 	mkdir -p /data/etc/dropbear /data/etc/ssh-root /data/melosik /data/var/lib/seedrng
 	chmod 700 /data/etc/ssh-root /data/var/lib/seedrng
 	[ -e /data/etc/localtime ] || ln -s /usr/share/zoneinfo/Etc/UTC /data/etc/localtime
 	[ -e /data/etc/timezone ] || echo "Etc/UTC" >/data/etc/timezone
 	[ -e /data/etc/wpa_supplicant.conf ] ||
 		install -m 600 /etc/wpa_supplicant.conf.default /data/etc/wpa_supplicant.conf
+}
+
+start() {
+	if [ ! -b "$DEV" ]; then
+		unavailable "no $DEV"
+	elif ! prepare; then
+		unavailable "$DEV not usable"
+	else
+		# Exit 1 means errors were fixed; 4 and above leave the filesystem unsafe to write.
+		check_fs -p
+		if [ $? -ge 4 ]; then
+			log "e2fsck could not repair $DEV, mounting it read-only"
+			echo "$DEV read-only" >/run/data-unavailable
+			mount -o ro /data && return 1
+			unavailable "$DEV cannot be mounted read-only"
+		elif ! mount /data; then
+			unavailable "$DEV cannot be mounted"
+		fi
+	fi
+	populate
 }
 
 case "$1" in

@@ -188,11 +188,15 @@ sectors, file) for the Luckfox flash tools.
 Rootfs: squashfs with zstd, mounted read-only by the kernel (`root=/dev/mmcblk0p6 ro`).
 Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistake, it is about
 half the size, and RAUC writes a whole image per slot anyway. Writable state lives on `/data`:
-- `S00data` formats `/data` only when the partition holds no filesystem at all: a damaged
-  primary superblock is repaired from the backup, anything else `blkid` recognises is left
-  alone and logged. It runs `e2fsck -p`; when that cannot repair, `/data` is mounted read-only
-  and the failure goes to the kernel log. Then it creates `/data/etc` and `/data/var`. fstab
-  mounts `/data` with `errors=remount-ro`;
+- `S00data` formats `/data` only when the partition holds no ext4 superblock at all, neither
+  the primary nor the backups at blocks 32768, 98304 and 163840, read directly since BusyBox
+  `blkid` only knows the primary. A damaged primary is repaired by `e2fsck -p` from the first
+  backup that works. When a superblock exists but nothing repairs it, or the partition cannot
+  be read, the partition is left as is and a tmpfs takes `/data` until the next boot, so that
+  the system and the alarm still start. Then `S00data` runs `e2fsck -p`; when that cannot
+  repair, `/data` is mounted read-only. In both cases `/run/data-unavailable` says why, for
+  the app, and the e2fsck output and every decision go to the kernel log. Then it creates
+  `/data/etc` and `/data/var`. fstab mounts `/data` with `errors=remount-ro`;
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
   image;
@@ -211,7 +215,8 @@ RAM and boot time the board does not have.
   `melosik --config /etc/melosik/melosik.toml`, sends its log to syslog and restarts it with a
   back-off (1 s doubling to 32 s). The app arms its own watchdog only once started, so the
   supervisor gives the start 30 s to log its first milestone and kills it otherwise. On stop,
-  `S99melosik` waits for the app to exit (10 s, then KILL) before `S00data` unmounts `/data`.
+  `S99melosik` waits for the app to exit (10 s, then KILL and up to 3 s more for the process
+  to go) before `S00data` unmounts `/data`.
 
 Board config: `src/system/melosik/enclosure-a.toml`, installed as
 `/etc/melosik/melosik.toml`. Its audio output is `null` until the USB audio bridge exists.

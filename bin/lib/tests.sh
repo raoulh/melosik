@@ -85,7 +85,8 @@ t_ui_captures() {
     tool=/cache/target/$name/$triple/release/melosik-capture
     sq_rust "$wt" cargo build --release --locked --target="$triple" -p melosik-capture || return 2
     rm -rf "$out" && mkdir -p "$out" || return 2
-    expected=$(sq_rust "$wt" "$tool" --count | tr -d '[:space:]') || return 2
+    expected=$(sq_rust "$wt" "$tool" --count) || return 2
+    expected=${expected//[[:space:]]/}
     sq_rust "$wt" "$tool" "/cache/target/$name/captures" || return 1
     # Two scenes with the same name would overwrite each other's PNGs.
     got=$(find "$out" -name '*.png' | wc -l)

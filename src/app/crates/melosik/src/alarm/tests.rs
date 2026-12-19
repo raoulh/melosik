@@ -52,6 +52,7 @@ struct Rig {
     server: watch::Sender<Option<Ipv4Addr>>,
     status: Arc<EngineStatus>,
     ringing: watch::Receiver<bool>,
+    upcoming: watch::Receiver<Option<Upcoming>>,
     rtc: FakeRtc,
     dir: TempDir,
     task: JoinHandle<()>,
@@ -115,6 +116,7 @@ async fn rig_with(
     let (inputs, received) = mpsc::channel(16);
     let (server, server_rx) = watch::channel(None);
     let (ringing_tx, ringing) = watch::channel(false);
+    let (upcoming_tx, upcoming) = watch::channel(None);
     let status = Arc::new(EngineStatus::default());
     let fake = rtc
         .as_ref()
@@ -133,6 +135,7 @@ async fn rig_with(
         rtc: rtc.map(|(r, _)| Box::new(r) as Box<dyn Rtc>),
         tz: TimeZone::UTC,
         saves,
+        upcoming: upcoming_tx,
         tell: Arc::new(move |ip, snooze| {
             told.lock().unwrap().push((ip, snooze));
             Box::pin(std::future::pending())
@@ -161,6 +164,7 @@ async fn rig_with(
         server,
         status,
         ringing,
+        upcoming,
         rtc: fake,
         dir,
         task,
@@ -780,6 +784,71 @@ async fn an_alarm_disabled_while_ringing_goes_silent() {
     r.task.abort();
 }
 
+fn upcoming_at(r: &Rig) -> Option<SystemTime> {
+    r.upcoming.borrow().as_ref().map(|u| u.at)
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_next_deadline_is_published_at_start_and_after_each_change() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    let at_seven = base() + Duration::from_secs(10);
+    r.until("published", |r| upcoming_at(r).is_some()).await;
+    assert_eq!(upcoming_at(&r), Some(at_seven));
+    assert_eq!(r.upcoming.borrow().as_ref().unwrap().zone, TimeZone::UTC);
+
+    let later = LocalAlarm {
+        time_s: 8 * 3600,
+        ..seven(None)
+    };
+    r.inputs
+        .send(AlarmInput::Synced(vec![later]))
+        .await
+        .unwrap();
+    r.until("moved", |r| {
+        upcoming_at(r) == Some(at_seven + Duration::from_secs(3600))
+    })
+    .await;
+
+    r.inputs.send(AlarmInput::Synced(vec![])).await.unwrap();
+    r.until("cleared", |r| upcoming_at(r).is_none()).await;
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_deadline_moves_to_the_next_day_after_a_ring() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.inputs.send(AlarmInput::Stop).await.unwrap();
+    let tomorrow = base() + Duration::from_secs(10 + 24 * 3600);
+    r.until("next day", |r| upcoming_at(r) == Some(tomorrow))
+        .await;
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_zone_moves_the_published_deadline() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    let ny = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    r.inputs.send(AlarmInput::Zone(ny.clone())).await.unwrap();
+    r.until("new zone", |r| {
+        r.upcoming.borrow().as_ref().map(|u| &u.zone) == Some(&ny)
+    })
+    .await;
+    // 07:00 at UTC-5 is 12:00 UTC, five hours after 07:00 UTC.
+    let at = base() + Duration::from_secs(10 + 5 * 3600);
+    assert_eq!(upcoming_at(&r), Some(at));
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_alarm_rings_with_nobody_reading_the_deadline() {
+    let mut r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    let (_, gone) = watch::channel(None);
+    r.upcoming = gone;
+    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.task.abort();
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_latest_command_wins_over_one_the_full_queue_refused() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 1).await;
@@ -999,6 +1068,7 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         wake: false,
         tz: TimeZone::UTC,
         saves,
+        upcoming: watch::channel(None).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
         start_timeout: Duration::from_millis(200),
     };

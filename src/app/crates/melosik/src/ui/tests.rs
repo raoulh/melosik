@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use melosik_config::{Backend, Display};
@@ -236,4 +237,161 @@ async fn with_no_input_an_lms_change_still_shows_the_banner() {
     assert!(!shown.is_finished());
     drop(lms_tx);
     shown.await.unwrap();
+}
+
+fn instant(text: &str) -> SystemTime {
+    SystemTime::from(text.parse::<Timestamp>().unwrap())
+}
+
+fn card(hour: u8, minute: u8, day: AlarmDay) -> NextAlarm {
+    NextAlarm {
+        hour,
+        minute,
+        day,
+        source: String::new(),
+    }
+}
+
+#[test]
+fn the_card_names_the_day_relative_to_the_local_date() {
+    let now = instant("2026-12-16T06:59:50Z");
+    let utc = TimeZone::UTC;
+    let at = |s| next_alarm(instant(s), now, &utc);
+    assert_eq!(
+        at("2026-12-16T07:00:00Z"),
+        Some(card(7, 0, AlarmDay::Today))
+    );
+    assert_eq!(
+        at("2026-12-17T07:30:00Z"),
+        Some(card(7, 30, AlarmDay::Tomorrow))
+    );
+    // 2026-12-19 is a Saturday.
+    assert_eq!(
+        at("2026-12-19T07:00:00Z"),
+        Some(card(7, 0, AlarmDay::Weekday(5)))
+    );
+}
+
+#[test]
+fn the_card_uses_the_local_date_not_the_utc_one() {
+    let paris = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+    // 23:30 in Paris on the 16th; the ring is 00:30 on the 17th there, still the 16th in UTC.
+    let now = instant("2026-12-16T22:30:00Z");
+    let at = instant("2026-12-16T23:30:00Z");
+    assert_eq!(
+        next_alarm(at, now, &paris),
+        Some(card(0, 30, AlarmDay::Tomorrow))
+    );
+}
+
+#[test]
+fn the_card_shows_local_time_across_a_dst_change() {
+    let ny = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    // Clocks go forward on 2026-03-08: the same 08:00 is 13:00 UTC before and 12:00 after.
+    let now = instant("2026-03-07T10:00:00Z");
+    assert_eq!(
+        next_alarm(instant("2026-03-08T12:00:00Z"), now, &ny),
+        Some(card(8, 0, AlarmDay::Tomorrow))
+    );
+    assert_eq!(
+        next_alarm(instant("2026-03-07T13:00:00Z"), now, &ny),
+        Some(card(8, 0, AlarmDay::Today))
+    );
+}
+
+#[test]
+fn the_epoch_is_midnight_in_utc() {
+    assert_eq!(
+        next_alarm(
+            SystemTime::UNIX_EPOCH,
+            SystemTime::UNIX_EPOCH,
+            &TimeZone::UTC
+        ),
+        Some(card(0, 0, AlarmDay::Today))
+    );
+}
+
+#[test]
+fn a_time_out_of_range_gives_no_card() {
+    let far = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000_000);
+    assert_eq!(
+        next_alarm(far, SystemTime::UNIX_EPOCH, &TimeZone::UTC),
+        None
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_card_follows_the_deadline_and_hides_without_alarm() {
+    let (bridge, _) = counting();
+    let now = instant("2026-12-16T06:59:50Z");
+    let ring = Upcoming {
+        at: instant("2026-12-16T07:00:00Z"),
+        zone: TimeZone::UTC,
+    };
+    let (tx, rx) = watch::channel(Some(ring.clone()));
+    let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || now));
+    tokio::task::yield_now().await;
+    assert_eq!(
+        bridge.take(),
+        [UiUpdate::NextAlarm(Some(card(7, 0, AlarmDay::Today)))]
+    );
+
+    tx.send_replace(Some(ring));
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), []);
+
+    tx.send_replace(None);
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::NextAlarm(None)]);
+    drop(tx);
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_refresh_tick_runs_while_there_is_no_card() {
+    let (bridge, _) = counting();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = calls.clone();
+    let far = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000_000);
+    let (tx, rx) = watch::channel(Some(Upcoming {
+        at: far,
+        zone: TimeZone::UTC,
+    }));
+    let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || {
+        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        SystemTime::UNIX_EPOCH
+    }));
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::NextAlarm(None)]);
+    tokio::time::sleep(NEXT_ALARM_REFRESH * 3).await;
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    drop(tx);
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_card_day_changes_at_midnight_without_a_new_deadline() {
+    let (bridge, _) = counting();
+    let now = Arc::new(Mutex::new(instant("2026-12-16T23:59:30Z")));
+    let clock = now.clone();
+    let (tx, rx) = watch::channel(Some(Upcoming {
+        at: instant("2026-12-17T07:00:00Z"),
+        zone: TimeZone::UTC,
+    }));
+    let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || {
+        *clock.lock().unwrap()
+    }));
+    tokio::task::yield_now().await;
+    assert_eq!(
+        bridge.take(),
+        [UiUpdate::NextAlarm(Some(card(7, 0, AlarmDay::Tomorrow)))]
+    );
+    *now.lock().unwrap() = instant("2026-12-17T00:00:30Z");
+    tokio::time::sleep(NEXT_ALARM_REFRESH + Duration::from_secs(1)).await;
+    assert_eq!(
+        bridge.take(),
+        [UiUpdate::NextAlarm(Some(card(7, 0, AlarmDay::Today)))]
+    );
+    drop(tx);
+    task.await.unwrap();
 }

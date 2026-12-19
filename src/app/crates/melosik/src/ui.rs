@@ -11,11 +11,25 @@ use melosik_core::{HalEvent, UiUpdate};
 use melosik_ui::{ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
 
+/// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
+pub const DRI: &str = "/dev/dri";
+
+/// The variables Slint reads to pick and open its backend.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SlintEnv<'a> {
+    /// `SLINT_BACKEND`.
+    pub backend: Option<&'a str>,
+    /// `SLINT_DRM_DEVICE` is set: Slint opens that device, not one under [`DRI`].
+    pub drm_device: bool,
+    /// `SLINT_BACKEND_LINUXFB` is set: Slint draws to the framebuffer, without DRM.
+    pub linuxfb: bool,
+}
+
 /// The Slint backend to ask for; `None` lets Slint pick, reading `SLINT_BACKEND` itself.
 /// linuxkms without a DRM card fails inside Slint with an unclear error: it is refused here.
 pub fn backend(
     display: &Display,
-    env: Option<&str>,
+    env: SlintEnv<'_>,
     dri: &Path,
 ) -> Result<Option<&'static str>, String> {
     let wanted = match display.backend {
@@ -25,9 +39,9 @@ pub fn backend(
     };
     let kms = match wanted {
         Some(name) => name == "linuxkms",
-        None => env.is_some_and(|e| e.starts_with("linuxkms")),
+        None => env.backend.is_some_and(|e| e.starts_with("linuxkms")),
     };
-    if kms && !has_drm_card(dri) {
+    if kms && !env.drm_device && !env.linuxfb && !has_drm_card(dri) {
         return Err(format!(
             "display: linuxkms needs a DRM device, there is none in {}",
             dri.display()
@@ -176,7 +190,9 @@ pub async fn volume(
 ) {
     let mut shown = ShownVolume::default();
     let mut lms_open = true;
-    loop {
+    // With no input configured or opened, the turns close at start: LMS still moves the volume.
+    let mut turns_open = true;
+    while lms_open || turns_open {
         let show = tokio::select! {
             changed = lms.changed(), if lms_open => match changed {
                 Ok(()) => (*lms.borrow_and_update()).and_then(|v| shown.lms(v)),
@@ -185,9 +201,12 @@ pub async fn volume(
                     None
                 }
             },
-            turn = turns.recv() => match turn {
+            turn = turns.recv(), if turns_open => match turn {
                 Some(notches) => shown.turn(notches),
-                None => return,
+                None => {
+                    turns_open = false;
+                    None
+                }
             },
         };
         if let Some(v) = show {

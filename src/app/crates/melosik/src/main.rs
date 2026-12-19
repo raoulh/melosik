@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use melosik::milestones::{self, Milestones};
@@ -85,19 +85,31 @@ fn run(
     started: Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Launch { config, cli_name } = launch;
-    if let Some(display) = &config.display {
-        let env = |name| std::env::var(name).ok();
-        ui::backend(
-            display,
-            env("SLINT_BACKEND").as_deref(),
-            Path::new("/dev/dri"),
-        )?;
-        if let Some(rotation) = ui::kms_rotation(display, env("SLINT_KMS_ROTATION").as_deref()) {
-            // Slint reads the rotation only from the environment. No other thread runs yet.
-            #[allow(unsafe_code)]
-            unsafe {
-                std::env::set_var("SLINT_KMS_ROTATION", rotation);
+    let env = |name| std::env::var(name).ok();
+    // A screen that cannot be opened leaves the player and the local alarm running headless.
+    let screen = config.display.as_ref().and_then(|display| {
+        let backend = env("SLINT_BACKEND");
+        let slint = ui::SlintEnv {
+            backend: backend.as_deref(),
+            drm_device: env("SLINT_DRM_DEVICE").is_some(),
+            linuxfb: env("SLINT_BACKEND_LINUXFB").is_some(),
+        };
+        match ui::backend(display, slint, Path::new(ui::DRI)) {
+            Ok(name) => Some((display, name)),
+            Err(e) => {
+                tracing::error!("{e}; running without a screen");
+                None
             }
+        }
+    });
+    if let Some((display, _)) = screen
+        && let Some(rotation) = ui::kms_rotation(display, env("SLINT_KMS_ROTATION").as_deref())
+    {
+        // SAFETY: no other thread exists yet, so none can read the environment meanwhile;
+        // the io runtime, the audio and the watchdog threads all start below.
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::set_var("SLINT_KMS_ROTATION", rotation);
         }
     }
     let fault = Fault::parse(std::env::var(player::FAULT_VAR).ok().as_deref());
@@ -171,9 +183,21 @@ fn run(
     dog.watch("io", move || io_beats.load(Relaxed), now);
     dog.watch("alarm", move || alarm_beats.load(Relaxed), now);
     let ui_beats = Arc::new(AtomicU64::new(0));
-    if config.display.is_some() {
-        let ui = ui_beats.clone();
-        dog.watch("ui", move || ui.load(Relaxed), now);
+    let ui_gone = Arc::new(AtomicBool::new(false));
+    if screen.is_some() {
+        let (ui, gone) = (ui_beats.clone(), ui_gone.clone());
+        // Once the window has failed nothing beats for it, and the rest must keep running.
+        dog.watch(
+            "ui",
+            move || {
+                if gone.load(Relaxed) {
+                    ui.fetch_add(1, Relaxed) + 1
+                } else {
+                    ui.load(Relaxed)
+                }
+            },
+            now,
+        );
     }
     std::thread::Builder::new()
         .name("melosik-watchdog".into())
@@ -185,7 +209,15 @@ fn run(
             stop(watchdog::EXIT_STALLED)
         })?;
 
-    let Some(display) = &config.display else {
+    let window = screen.and_then(|(display, name)| match open(display, name) {
+        Ok(window) => Some((display, window)),
+        Err(e) => {
+            tracing::error!(error = %e, "display: cannot open the window; running without a screen");
+            None
+        }
+    });
+    let Some((display, window)) = window else {
+        ui_gone.store(true, Relaxed);
         rt.block_on(async {
             tokio::select! {
                 _ = melosik::serve(hw, tasks) => stop(watchdog::EXIT_STALLED),
@@ -195,7 +227,7 @@ fn run(
         return Ok(());
     };
     let keyboard = hw.keyboard.take();
-    std::thread::Builder::new()
+    let io = std::thread::Builder::new()
         .name("melosik-io".into())
         .spawn(move || {
             rt.block_on(melosik::serve(hw, tasks));
@@ -205,27 +237,28 @@ fn run(
         Lang::default(),
         config.server.host.clone().unwrap_or_default(),
     );
-    show(display, keyboard, &ui_beats, &milestones, bridge, model)?;
+    match show(
+        &window,
+        display,
+        keyboard,
+        &ui_beats,
+        &milestones,
+        bridge,
+        model,
+    ) {
+        Ok(()) => tracing::error!("display: the window closed; running without a screen"),
+        Err(e) => {
+            tracing::error!(error = %e, "display: the window failed; running without a screen")
+        }
+    }
+    ui_gone.store(true, Relaxed);
+    io.join().map_err(|_| "the io thread panicked")?;
     Ok(())
 }
 
-/// Knob turns waiting for the volume task; more is a stuck io thread, and turns are dropped.
-const KNOB_QUEUE: usize = 16;
-
-/// The clock minute and a resized window are picked up within this.
-const TICK: Duration = Duration::from_secs(1);
-
-fn show(
-    display: &Display,
-    keyboard: Option<KeyboardSink>,
-    beats: &Arc<AtomicU64>,
-    milestones: &Arc<Milestones>,
-    bridge: Arc<Bridge>,
-    model: Model,
-) -> Result<(), slint::PlatformError> {
+fn open(display: &Display, backend: Option<&str>) -> Result<AppWindow, slint::PlatformError> {
     let mut selector = slint::BackendSelector::new().renderer_name("software".into());
-    let env = std::env::var("SLINT_BACKEND").ok();
-    if let Ok(Some(name)) = ui::backend(display, env.as_deref(), Path::new("/dev/dri")) {
+    if let Some(name) = backend {
         selector = selector.backend_name(name.into());
     }
     selector.select()?;
@@ -236,6 +269,24 @@ fn show(
             .set_size(slint::PhysicalSize::new(width, height));
     }
     window.window().set_fullscreen(display.fullscreen);
+    Ok(window)
+}
+
+/// Knob turns waiting for the volume task; more is a stuck io thread, and turns are dropped.
+const KNOB_QUEUE: usize = 16;
+
+/// The clock minute and a resized window are picked up within this.
+const TICK: Duration = Duration::from_secs(1);
+
+fn show(
+    window: &AppWindow,
+    display: &Display,
+    keyboard: Option<KeyboardSink>,
+    beats: &Arc<AtomicU64>,
+    milestones: &Arc<Milestones>,
+    bridge: Arc<Bridge>,
+    model: Model,
+) -> Result<(), slint::PlatformError> {
     if let Some(sink) = keyboard {
         let sink = Rc::new(sink);
         let keys_sink = sink.clone();
@@ -257,6 +308,9 @@ fn show(
     let display = display.clone();
     let state = RefCell::new((model, Fit::default()));
     let hide = slint::Timer::default();
+    // Resolved once: reading the zone each second is file I/O on the UI thread. A zone
+    // changed while running shows after a restart.
+    let zone = jiff::tz::TimeZone::system();
     let update: Rc<dyn Fn()> = Rc::new(move || {
         let Some(ui) = weak.upgrade() else { return };
         let at = started.elapsed();
@@ -270,7 +324,7 @@ fn show(
             let (layout, scale) = melosik_ui::set_screen(&ui, screen, forced);
             tracing::info!(?layout, scale, size.width, size.height, "screen");
         }
-        let wall = ui::wall_clock(&jiff::Zoned::now());
+        let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
         melosik_ui::present(&ui, model, &wall, at);
         if let Some(when) = model.volume_hide_at().filter(|t| *t > at) {
             hide.start(slint::TimerMode::SingleShot, when - at, refresh);

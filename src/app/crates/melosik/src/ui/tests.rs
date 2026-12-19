@@ -10,6 +10,13 @@ use tokio::sync::{mpsc, watch};
 
 use super::*;
 
+fn slint(backend: Option<&str>) -> SlintEnv<'_> {
+    SlintEnv {
+        backend,
+        ..SlintEnv::default()
+    }
+}
+
 fn display(backend: Backend) -> Display {
     Display {
         backend,
@@ -22,18 +29,37 @@ fn linuxkms_without_a_drm_card_is_refused() {
     let none = tempfile::tempdir().unwrap();
     let missing = none.path().join("absent");
     let kms = display(Backend::Linuxkms);
-    let err = backend(&kms, None, none.path()).unwrap_err();
+    let err = backend(&kms, slint(None), none.path()).unwrap_err();
     assert!(err.contains("DRM"), "{err}");
-    assert!(backend(&kms, None, &missing).is_err());
+    assert!(backend(&kms, slint(None), &missing).is_err());
     let auto = display(Backend::Auto);
-    assert!(backend(&auto, Some("linuxkms-software"), none.path()).is_err());
-    assert_eq!(backend(&auto, Some("winit"), none.path()), Ok(None));
-    assert_eq!(backend(&auto, None, none.path()), Ok(None));
+    assert!(backend(&auto, slint(Some("linuxkms-software")), none.path()).is_err());
+    assert_eq!(backend(&auto, slint(Some("winit")), none.path()), Ok(None));
+    assert_eq!(backend(&auto, slint(None), none.path()), Ok(None));
     std::fs::write(none.path().join("renderD128"), "").unwrap();
-    assert!(backend(&kms, None, none.path()).is_err());
+    assert!(backend(&kms, slint(None), none.path()).is_err());
     std::fs::write(none.path().join("card0"), "").unwrap();
-    assert_eq!(backend(&kms, None, none.path()), Ok(Some("linuxkms")));
-    assert!(backend(&auto, Some("linuxkms"), none.path()).is_ok());
+    assert_eq!(
+        backend(&kms, slint(None), none.path()),
+        Ok(Some("linuxkms"))
+    );
+    assert!(backend(&auto, slint(Some("linuxkms")), none.path()).is_ok());
+}
+
+#[test]
+fn linuxkms_is_left_to_slint_when_it_is_told_where_to_draw() {
+    let none = tempfile::tempdir().unwrap();
+    let kms = display(Backend::Linuxkms);
+    let device = SlintEnv {
+        drm_device: true,
+        ..SlintEnv::default()
+    };
+    assert_eq!(backend(&kms, device, none.path()), Ok(Some("linuxkms")));
+    let fbdev = SlintEnv {
+        linuxfb: true,
+        ..SlintEnv::default()
+    };
+    assert_eq!(backend(&kms, fbdev, none.path()), Ok(Some("linuxkms")));
 }
 
 #[test]
@@ -41,7 +67,7 @@ fn the_config_backend_wins_over_the_environment() {
     let dir = tempfile::tempdir().unwrap();
     let winit = display(Backend::Winit);
     assert_eq!(
-        backend(&winit, Some("linuxkms"), dir.path()),
+        backend(&winit, slint(Some("linuxkms")), dir.path()),
         Ok(Some("winit"))
     );
 }
@@ -191,4 +217,22 @@ async fn an_lms_change_shows_the_banner_and_a_closed_player_does_not_stop_the_kn
     drop(turns_tx);
     shown.await.unwrap();
     assert_eq!(bridge.take(), [UiUpdate::Volume(33)]);
+}
+
+#[tokio::test]
+async fn with_no_input_an_lms_change_still_shows_the_banner() {
+    let (bridge, _) = counting();
+    let (lms_tx, lms) = watch::channel(Some(30));
+    let (turns_tx, turns) = mpsc::channel(8);
+    drop(turns_tx);
+    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
+    tokio::task::yield_now().await;
+    lms_tx.send_replace(Some(30));
+    tokio::task::yield_now().await;
+    lms_tx.send_replace(Some(40));
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::Volume(40)]);
+    assert!(!shown.is_finished());
+    drop(lms_tx);
+    shown.await.unwrap();
 }

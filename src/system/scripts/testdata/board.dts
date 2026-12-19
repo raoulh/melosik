@@ -1,0 +1,117 @@
+/dts-v1/;
+
+/ {
+	compatible = "luckfox,pico-ultra-w\0rockchip,rv1106";
+
+	aliases {
+		gpio1 = "/pinctrl/gpio@ff530000";
+		i2c2 = "/i2c@ff450000";
+	};
+
+	saradc@ff3c0000 {
+		compatible = "rockchip,rv1106-saradc";
+		#io-channel-cells = <0x01>;
+		phandle = <0x7a>;
+	};
+
+	i2c@ff450000 {
+		compatible = "rockchip,rv1106-i2c\0rockchip,rk3399-i2c";
+		status = "okay";
+		pinctrl-names = "default";
+		pinctrl-0 = <0x40>;
+
+		ina219@41 {
+			compatible = "ti,ina219";
+			reg = <0x41>;
+			shunt-resistor = <0x2710>;
+		};
+
+		light-sensor@23 {
+			compatible = "rohm,bh1750";
+			reg = <0x23>;
+		};
+	};
+
+	serial@ff4e0000 {
+		compatible = "rockchip,rv1106-uart\0snps,dw-apb-uart";
+		pinctrl-names = "default";
+		pinctrl-0 = <0x50>;
+		status = "disabled";
+	};
+
+	pinctrl {
+		compatible = "rockchip,rv1106-pinctrl";
+		pinctrl-names = "default";
+		pinctrl-0 = <0x90>;
+
+		gpio@ff530000 {
+			compatible = "rockchip,gpio-bank";
+			gpio-controller;
+		};
+
+		pcfg-pull-none {
+			bias-disable;
+			phandle = <0x71>;
+		};
+
+		pcfg-pull-down {
+			bias-pull-down;
+			phandle = <0x72>;
+		};
+
+		i2c2 {
+			i2c2m0-xfer {
+				rockchip,pins = <0x01 0x00 0x03 0x71 0x01 0x01 0x03 0x71>;
+				phandle = <0x40>;
+			};
+		};
+
+		uart4 {
+			uart4m0-xfer {
+				rockchip,pins = <0x01 0x08 0x02 0x71 0x01 0x09 0x02 0x71>;
+				phandle = <0x50>;
+			};
+		};
+
+		melosik {
+			melosik-knob {
+				rockchip,pins = <0x01 0x08 0x00 0x71 0x01 0x09 0x00 0x71>;
+				phandle = <0x90>;
+			};
+		};
+	};
+
+	knob-keys {
+		compatible = "adc-keys";
+		io-channels = <0x7a 0x00>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <0x1b7740>;
+		poll-interval = <0x14>;
+
+		knob-click {
+			label = "knob-click";
+			linux,code = <0xa4>;
+			press-threshold-microvolt = <0x00>;
+		};
+	};
+
+	panel-keys {
+		compatible = "adc-keys";
+		io-channels = <0x7a 0x01>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <0x1b7740>;
+		poll-interval = <0x14>;
+
+		snooze {
+			label = "snooze";
+			linux,code = <0x8e>;
+			press-threshold-microvolt = <0x00>;
+		};
+
+		standby {
+			label = "standby";
+			linux,code = <0x74>;
+			press-threshold-microvolt = <0xdbba0>;
+		};
+	};
+};

@@ -23,6 +23,9 @@ cp "$here/melosik.config" kernel-src/arch/arm/configs/
 kmake() { make -C kernel-src O="$MELOSIK_OUT/kernel" ARCH=arm CROSS_COMPILE="$cross" "$@"; }
 kmake luckfox_rv1106_linux_defconfig rv1106-bt.config melosik.config
 kmake -j"$jobs" "$dts.img" BOOT_ITS="$MELOSIK_OUT/kernel-src/boot.its"
+# For the host check of the device tree against the board config.
+kernel/scripts/dtc/dtc -q -I dtb -O dts "kernel/arch/arm/boot/dts/$dts.dtb" >board.dts
+cp kernel-src/include/uapi/linux/input-event-codes.h .
 kmake -j"$jobs" modules
 rm -rf kmod
 kmake INSTALL_MOD_PATH="$MELOSIK_OUT/kmod" INSTALL_MOD_STRIP=1 modules_install

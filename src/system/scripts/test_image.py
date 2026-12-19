@@ -14,6 +14,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.dirname(HERE)
 BOARD = os.path.join(SYSTEM, "board/pico-ultra-w")
 CONFIG = os.path.join(SYSTEM, "melosik/enclosure-a.toml")
+with open(os.path.join(HERE, "testdata/board.dts")) as _f:
+    DTS = _f.read()
+CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
+#define KEY_SLEEP\t\t142
+#define KEY_PLAYPAUSE\t\t164
+#define KEY_MUTE\t\t113
+#define KEY_MIN_INTERESTING\tKEY_MUTE
+"""
+KCONFIG = "CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\n"
 sys.path.insert(0, HERE)
 import image  # noqa: E402
 
@@ -97,14 +106,19 @@ def make_flash(root, parts):
     return flash
 
 
-def run_check(root, tree, env_img, listing_text, flash):
+def run_check(root, tree, env_img, listing_text, flash, dts=DTS, kconfig=KCONFIG):
     listing = os.path.join(root, "rootfs.list")
     with open(listing, "w") as f:
         f.write(listing_text)
+    files = {}
+    for name, text in (("board.dts", dts), ("codes.h", CODES), ("kconfig", kconfig)):
+        files[name] = os.path.join(root, name)
+        write(files[name], text)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         rc = image.main(["check", "--tree", tree, "--env", env_img, "--listing", listing,
-                         "--flash", flash, "--config-ref", CONFIG])
+                         "--flash", flash, "--config-ref", CONFIG, "--dts", files["board.dts"],
+                         "--input-codes", files["codes.h"], "--kernel-config", files["kconfig"]])
     return rc, out.getvalue()
 
 
@@ -135,7 +149,8 @@ def main():
             print(f"FAILED: good fixture\n{out}")
             failures += 1
 
-        def broken(name, expect, mutate, listing_edit=None, env_override=None):
+        def broken(name, expect, mutate, listing_edit=None, env_override=None, dts=DTS,
+                   kconfig=KCONFIG):
             nonlocal failures
             base = os.path.join(root, name)
             tree = make_tree(base)
@@ -147,7 +162,7 @@ def main():
             if env_override:
                 e = os.path.join(base, "env.img")
                 write(e, env_override, "wb")
-            rc, out = run_check(base, tree, e, text, flash)
+            rc, out = run_check(base, tree, e, text, flash, dts, kconfig)
             if rc == 0 or expect not in out:
                 print(f"FAILED: {name}: expected '{expect}'\n{out}")
                 failures += 1
@@ -263,6 +278,49 @@ def main():
                    "256K(uboot)", "256K@256K(uboot)")))
         broken("env-unaligned", "partition env not sector aligned", lambda t: None,
                env_override=env_with(blkdevparts=env["blkdevparts"].replace("32K(env)", "1000(env)")))
+        def dts_sub(old, new, count=1):
+            assert DTS.count(old) == count, old
+            return DTS.replace(old, new)
+
+        nothing = lambda t: None
+        for case, expect, dts in [
+            ("sdk-adc-keys", "read the same ADC channel",
+             dts_sub("\tpanel-keys {", "\tadc-keys {\n\t\tcompatible = \"adc-keys\";\n"
+                     "\t\tio-channels = <0x7a 0x00>;\n\t};\n\n\tpanel-keys {")),
+            ("adc-disabled", "reads an ADC that is missing or disabled",
+             dts_sub("#io-channel-cells = <0x01>;", "#io-channel-cells = <0x01>;\n"
+                     "\t\tstatus = \"disabled\";")),
+            ("no-panel-keys", "inputs.snooze: 0 input nodes named panel-keys",
+             dts_sub("\tpanel-keys {", "\tother-keys {")),
+            ("panel-keys-disabled", "inputs.standby: 0 input nodes named panel-keys",
+             dts_sub("<0x7a 0x01>;", "<0x7a 0x01>;\n\t\tstatus = \"disabled\";")),
+            ("wrong-code", "inputs.knob_button: knob-keys has no key with KEY_PLAYPAUSE",
+             dts_sub("<0xa4>", "<0xa5>")),
+            ("knob-not-muxed", "inputs.knob: gpio1 line 9 is not muxed as a GPIO",
+             dts_sub("0x01 0x09 0x00 0x71>", "0x01 0x0a 0x00 0x71>")),
+            ("knob-taken", "inputs.knob: gpio1 line 8 is taken by /serial@ff4e0000",
+             dts_sub('pinctrl-0 = <0x50>;\n\t\tstatus = "disabled";', "pinctrl-0 = <0x50>;")),
+            ("knob-pulled-down", "inputs.knob: gpio1 line 8 is pulled down",
+             dts_sub("<0x01 0x08 0x00 0x71", "<0x01 0x08 0x00 0x72")),
+            ("no-bank", "inputs.knob: no GPIO bank gpio1",
+             dts_sub('gpio1 = "/pinctrl/gpio@ff530000";', 'gpio0 = "/pinctrl/gpio@ff530000";')),
+            ("no-ina219", "battery.hwmon_name = ina219: no enabled node",
+             dts_sub('"ti,ina219"', '"ti,ina226"')),
+            ("bus-disabled", "battery.hwmon_name = ina219: no enabled node",
+             dts_sub('status = "okay";\n\t\tpinctrl-names', 'status = "disabled";\n\t\tpinctrl-names')),
+            ("no-shunt", "has no shunt-resistor", dts_sub("\t\t\tshunt-resistor = <0x2710>;\n", "")),
+            ("no-bh1750", "udev links /run/sensors/light to bh1750, no enabled node",
+             dts_sub('"rohm,bh1750"', '"rohm,bh1721"')),
+            ("same-address", "share I2C address 0x41", dts_sub("reg = <0x23>;", "reg = <0x41>;")),
+            ("unbalanced", "dts: no root node or unbalanced braces", DTS[:DTS.rindex("};")]),
+        ]:
+            broken(f"dts-{case}", expect, nothing, dts=dts)
+        broken("dts-no-driver", "kernel: /i2c@ff450000/light-sensor@23 is rohm,bh1750 but CONFIG_BH1750",
+               nothing, kconfig=KCONFIG.replace("CONFIG_BH1750=y", "# CONFIG_BH1750 is not set"))
+        broken("dts-no-udev-rule", "light_sensor.path = /run/sensors/light: no udev rule creates it",
+               lambda t: os.remove(os.path.join(t, "etc/udev/rules.d/60-melosik-sensors.rules")))
+        broken("dts-unknown-code", "inputs.snooze: unknown code KEY_SNOOZE",
+               sub("etc/melosik/melosik.toml", '"KEY_SLEEP"', '"KEY_SNOOZE"'))
         for img in ("rootfs.img", "download.bin"):
             partial = os.path.join(root, f"no-{img}")
             shutil.copytree(flash, partial)

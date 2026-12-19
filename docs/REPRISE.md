@@ -113,11 +113,11 @@ State as of 2026-12-19.
   AAC, ALAC, Vorbis and Opus play natively; LMS fades and crossfades are played; the rates the
   output lacks are converted; a sync group's timed commands are played, its reported elapsed
   never goes back and follows a drifting output; the bench captures are stamped on one clock.
-  SQ-40 (offset measured on the bench, 6 ms threshold) is last and launchable.
+  SQ-40 (offset measured on the bench, 6 ms threshold) is last, in progress.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7, SQ-4 and SQ-40 (SQ-42 in progress).
+- Code: SQ-7, SQ-4 and SQ-45 (SQ-40 and SQ-42 in progress).
 - Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-43 (not with SQ-16); SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

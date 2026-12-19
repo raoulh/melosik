@@ -8,8 +8,9 @@ use std::time::Instant;
 #[derive(Debug, Default)]
 pub struct EngineStatus {
     /// Last elapsed update, in one word so that a STAT never pairs the position of one update
-    /// with the time of another: the position in ms in the high half; in the low half, when it
-    /// was taken, as a `stamp`, or zero when the clock must not move the position on.
+    /// with the time of another: the position in ms in the high half; in the low half, the time
+    /// the clock starts moving it on from, which may be ahead of now, as a `stamp`, or zero
+    /// when the clock must not move the position on.
     elapsed: AtomicU64,
     /// Position the clock may move elapsed on to: the end of the track audio already in the
     /// output. Read apart from `elapsed`: a value from the next update only moves this bound

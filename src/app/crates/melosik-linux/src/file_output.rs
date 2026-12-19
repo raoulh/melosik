@@ -735,6 +735,178 @@ mod tests {
         assert!(matches!(out.open(FMT), Err(AudioError::Device(e)) if e.contains("x.rec")));
     }
 
+    fn record(path: &Path) -> Vec<(u64, u64, u128)> {
+        std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(|l| {
+                let f: Vec<&str> = l.split(' ').collect();
+                assert_eq!((f.len(), f[3], f[4]), (5, "0", "0"), "{l:?}");
+                (
+                    f[0].parse().unwrap(),
+                    f[1].parse().unwrap(),
+                    f[2].parse().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) % n
+        }
+    }
+
+    #[test]
+    fn the_record_covers_every_frame_once_and_never_leaves_before_the_write() {
+        for seed in 1..=16 {
+            let mut g = Lcg(seed);
+            let clock = FakeClock::default();
+            let (mut out, rec) = stamped(&format!("props{seed}"), clock.clone());
+            out.open(FMT).unwrap();
+            let mut written = Vec::new();
+            for _ in 0..60 {
+                // Pauses of up to 300 ms drain the 100 ms buffer now and then.
+                if g.below(4) == 0 {
+                    clock.advance(ms(g.below(300)));
+                }
+                let frames = 1 + g.below(300) as usize;
+                let now = clock.now();
+                assert_eq!(out.write(&vec![0; frames * 2]).unwrap(), frames);
+                written.push((frames as u64, now));
+                assert!(out.delay_frames().unwrap() <= 100, "seed {seed}");
+            }
+            drop(out);
+            let lines = record(&rec);
+            assert_eq!(lines.len(), written.len(), "seed {seed}");
+            let mut first = 0;
+            let mut last_at = 0;
+            for ((f, n, at), (frames, now)) in lines.iter().zip(&written) {
+                assert_eq!((*f, *n), (first, *frames), "seed {seed}");
+                first += frames;
+                let at = *at;
+                let sent = (clock.origin() + *now).as_nanos();
+                // The first frame leaves between now and one buffer from now.
+                assert!(
+                    (sent..=sent + 100_000_000).contains(&at),
+                    "seed {seed}: {at} vs {sent}"
+                );
+                assert!(at >= last_at, "seed {seed}");
+                last_at = at;
+            }
+            let raw = std::fs::metadata(tmp(&format!("props{seed}.raw"))).unwrap();
+            assert_eq!(raw.len(), first * 2 * 4, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn a_full_buffer_keeps_the_frames_back_to_back_on_the_record() {
+        let clock = FakeClock::default();
+        let (mut out, rec) = stamped("backtoback", clock.clone());
+        out.open(FMT).unwrap();
+        let mut g = Lcg(7);
+        let sizes: Vec<u64> = (0..40).map(|_| 1 + g.below(250)).collect();
+        for n in &sizes {
+            out.write(&vec![0; *n as usize * 2]).unwrap();
+        }
+        // At 1000 Hz a frame is a millisecond: each block starts where the last one ends,
+        // whatever the waits in between.
+        let mut at = 5_000_000_000u128;
+        for ((_, n, got), size) in record(&rec).iter().zip(&sizes) {
+            assert_eq!((*n, *got), (*size, at));
+            at += u128::from(*size) * 1_000_000;
+        }
+    }
+
+    #[test]
+    fn nothing_is_recorded_unless_a_stamp_file_is_given() {
+        let dir = tmp("unstamped-dir");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut out = FileOutput::with_clock(
+            dir.join("a.raw"),
+            FileKind::Raw,
+            SampleFormat::S32,
+            100,
+            FakeClock::default(),
+        )
+        .unwrap();
+        out.open(FMT).unwrap();
+        out.write(&[0; 20]).unwrap();
+        out.open(FMT).unwrap();
+        out.write(&[0; 20]).unwrap();
+        drop(out);
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["a.raw"]);
+    }
+
+    #[test]
+    fn a_reopen_restarts_the_record_with_the_new_rate() {
+        let clock = FakeClock::default();
+        let (mut out, rec) = stamped("reopen-rate", clock.clone());
+        out.open(FMT).unwrap();
+        out.write(&[0; 60]).unwrap();
+        out.write(&[0; 60]).unwrap();
+        clock.advance(ms(3));
+        // Another rate and channel count: frames count from zero again and are paced at 500 Hz.
+        out.open(OutputFormat {
+            rate: 500,
+            channels: 1,
+        })
+        .unwrap();
+        out.write(&[0; 10]).unwrap();
+        out.write(&[0; 10]).unwrap();
+        let origin = 5_000_000_000u128;
+        let t = origin + 3_000_000;
+        assert_eq!(
+            record(&rec),
+            [(0, 10, t), (10, 10, t + 20_000_000)],
+            "the old record is gone"
+        );
+        // The same file is not appended to by a refused open either.
+        assert!(
+            out.open(OutputFormat {
+                rate: 0,
+                channels: 1
+            })
+            .is_err()
+        );
+        assert_eq!(record(&rec).len(), 2);
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        assert_eq!(record(&rec).len(), 2);
+    }
+
+    #[test]
+    fn odd_empty_and_closed_writes_leave_the_record_consistent() {
+        let clock = FakeClock::default();
+        let (mut out, rec) = stamped("edges", clock.clone());
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        out.open(FMT).unwrap();
+        out.write(&[0; 4]).unwrap();
+        // A write that is not a whole number of frames fails before it is stamped.
+        assert!(out.write(&[0; 3]).is_err());
+        out.write(&[]).unwrap();
+        out.write(&[0; 6]).unwrap();
+        out.close();
+        assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
+        let o = 5_000_000_000u128;
+        assert_eq!(
+            record(&rec),
+            [(0, 2, o), (2, 0, o + 2_000_000), (2, 3, o + 2_000_000)]
+        );
+        // After the close the record is complete on disk: it is flushed at each write.
+        out.open(FMT).unwrap();
+        assert_eq!(record(&rec), []);
+    }
+
     #[test]
     fn the_real_clock_counts_from_its_monotonic_origin() {
         let before = clock_monotonic();

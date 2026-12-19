@@ -164,9 +164,13 @@ Wiring rules and open points:
     the RP2040 3V3 (Pico pin 36, RP2040-Zero pin 21). The RP2040 internal pull-ups, which the
     firmware enables, are 50 to 80 kΩ (same table): too weak for 100 kHz on their own.
 
-  With the meter, check whether header pin 1 (3V3) feeds anything on the AMP Pro: if it does,
+  Header pin 1 (3V3): with the AMP Pro powered alone and nothing else connected, first measure
+  pin 1 against GND. If it carries a voltage, never wire it: the AMP Pro drives it, and the SDA
+  and SCL reading of bench step 0 tells whether it also powers the pull-ups. Only at about 0 V,
+  check with the meter the continuity from pin 1 to the EEPROM VCC and to the pull-ups, then
   wire it to the RP2040 3V3 as a seventh wire. Once wired, check the SCL rise time on the
-  scope, as in step 0 of the bench protocol.
+  scope, as in step 0 of the bench protocol: under 1 us (MA12070P datasheet V1.1, Table 8-13
+  p.25: SDA and SCL rise time max 1 us).
 - /ENABLE, /MUTE and /ERROR are optional: the firmware mutes through the amp's I2C register
   when they are not wired. On an amp that brings them out, /ERROR needs its pull-up to 3.3 V.
 - The WS2812 of the RP2040-Zero runs at 3.3 V, below its rated supply; its colour order is

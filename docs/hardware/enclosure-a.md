@@ -90,9 +90,12 @@ height of its underside components (2.46 mm from the STEP).
   standoffs included.
 - On the AMP Pro, powered alone, before wiring it to the bridge: the idle voltage of SDA and
   SCL. About 3.3 V (3.0 to 3.6 V): wire them directly; above 3.6 V: a level shifter, the RP2040
-  pins are not 5 V tolerant; about 0 V or floating: 4.7 kΩ pull-ups to the RP2040 3V3. Also
-  whether its header pin 1 (3V3) feeds anything on the board: if it does, it takes a seventh
-  wire from the RP2040 3V3.
+  pins are not 5 V tolerant; about 0 V or floating: 4.7 kΩ pull-ups to the RP2040 3V3. Header pin
+  1 (3V3): with the AMP Pro powered alone and nothing else connected, first measure pin 1 against
+  GND. If it carries a voltage, never wire it: the AMP Pro drives it, and the SDA and SCL reading
+  of bench step 0 tells whether it also powers the pull-ups. Only at about 0 V, check with the
+  meter the continuity from pin 1 to the EEPROM VCC and to the pull-ups, then wire it to the
+  RP2040 3V3 as a seventh wire.
 - On the AMP Pro wired to the bridge: how its MA12070P gets its clock without MCLK on the
   header, and whether it plays at 9.0 V (9 V minimum in its readme, 12 V in its manual). See
   [audio.md](audio.md#usb-to-i2s-bridge).

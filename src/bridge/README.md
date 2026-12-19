@@ -41,7 +41,7 @@ proportional only, so the ring settles off its target by the clock offset: about
 | amp ready, no USB host | dim grey | off |
 | USB configured, not playing | blue | 0.1 s blip every 2 s |
 | playing | green | on |
-| underrun or overrun (one tick) | yellow (underrun) or cyan (overrun) | inverted for 0.1 s |
+| underrun (the ring ran dry, then the host sent more without a stop or rate change in between) or overrun, one tick | yellow (underrun) or cyan (overrun) | inverted for 0.1 s |
 | at least one panic or watchdog reset since power-on | magenta for 0.1 s every 3 s | inverted for 0.3 s every 3 s |
 
 ## Wiring
@@ -68,6 +68,12 @@ Power order, every time: the amp supply first, then the bridge USB; unplug the U
 the amp supply. The bridge drives the I2S lines as soon as it has USB power, and an unpowered
 amp would take them through its input protection diodes.
 
+Amp supply: neither the AMP Pro readme (github.com/INNO-MAKER/AMP-Pro) nor its manual gives
+the polarity of its DC jack, so the bench feeds the amp through the green screw terminal, whose
+polarity is marked on the board; check the lab supply leads with the meter before connecting.
+Steps 0 to 9: 12.0 V, current limit 3 A (above both published minimums, 9 V in the readme and
+12 V in the manual). Step 10 sets 9.0 V and 12.6 V.
+
 Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
 
     sox in.flac -b 16 -r 44100 long-44k.wav
@@ -89,9 +95,12 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
      to the RP2040 3V3 (Pico pin 36, RP2040-Zero pin 21). The RP2040 internal pull-ups, which
      the firmware enables, are 50 to 80 kOhm: too weak for 100 kHz on their own.
 
-   With the meter, check whether AMP Pro header pin 1 (3V3) feeds anything on the board. If
-   it does, wire it to the RP2040 3V3 as a seventh wire. Once wired, the SCL rise time on the
-   scope stays under 1 us.
+   Header pin 1 (3V3): with the AMP Pro powered alone and nothing else connected, first measure
+   pin 1 against GND. If it carries a voltage, never wire it: the AMP Pro drives it, and the
+   SDA and SCL reading of bench step 0 tells whether it also powers the pull-ups. Only at about
+   0 V, check with the meter the continuity from pin 1 to the EEPROM VCC and to the pull-ups,
+   then wire it to the RP2040 3V3 as a seventh wire. Once wired, the SCL rise time on the scope
+   stays under 1 us (MA12070P datasheet V1.1, Table 8-13 p.25: SDA and SCL rise time max 1 us).
 1. Flash: hold BOOTSEL, plug the USB, copy `melosik-bridge-grb.uf2` to the `RPI-RP2` drive.
    With the amp supplied, the LED shows "USB configured" (see the LED table); with the amp
    supply off, "no amp found". The panic blink (magenta, or the Pico LED inverted for 0.3 s
@@ -121,9 +130,11 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
      set and mutes; the next playback starts at that volume.
 9. Unplug and replug the USB during playback: no pop, the amp restarts muted.
 10. Amp supply. Load: 4 Ohm resistors of at least 25 W, one per channel, or the driver in a
-    closed box with the volume limited to what it takes; wear hearing protection. Before the
-    first power-up, check the jack polarity of the lab supply with the meter. Set 9.0 V with
-    the current limit at 3 A, power the amp, then plug the USB (power order above). At 9.0 V,
+    closed box with the volume limited to what it takes; wear hearing protection. Set 9.0 V
+    on the screw terminal with the current limit at 3 A, power the amp, then plug the USB
+    (power order above). Hum: at idle, no stream, default amp volume, USB on a laptop on
+    battery then on mains, listen at 30 cm and note any hum with the setup (supply, USB host,
+    GND wire). At 9.0 V,
     then 12.6 V, play `pink.wav` for 5 min at the highest volume the load allows: no reset,
     the LED never shows a fault, note the supply current. The AMP Pro's documentation
     disagrees on its minimum (9 V or 12 V): a failure at 9.0 V is a finding, not a fault of
@@ -147,7 +158,8 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
     2.8224 MHz), LRCLK at the rate; BCLK period jitter from the fractional divider within
     about 8 ns; data changes on the falling BCLK edge, the MSB one BCLK after the LRCLK edge
     (standard I2S).
-14. Faults, during playback at -30 dB:
+14. Faults, during playback at -30 dB. The first two break the power order on purpose: they
+    mirror an amp brown-out on battery and an amp powered after the Luckfox; keep -30 dB.
     - cut the amp supply for 5 s and restore it: the LED shows "no amp found" then comes
       back; the sound returns at -30 dB, not louder;
     - start the bridge with the amp supply off, play, then power the amp: it plays at the
@@ -161,15 +173,28 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
     `0x7C` and the registers it wrote every 300 ms. After power-up and after each switch of
     step 12, the LED shows no fault, `0x7C` reads `0x00` (the amp locks on BCLK at 64 fs,
     without MCLK) and `0x35`, `0x36`, `0x40`, `0x41` read back what was written. If `0x7C`
-    reads non-zero with no audible fault, note its value: a reserved bit read as 1 makes the
-    bridge report a fault that is not one.
+    reads non-zero, note its value and which bits are set. The MA12070P defines all eight
+    (datasheet V1.1, Table 8-14 p.26): bit 0 flying capacitor over-voltage, 1 over-current,
+    2 PLL error, 3 PVDD under-voltage, 4 over-temperature warning, 5 over-temperature error,
+    6 pin-to-pin low impedance, 7 DC protection. Any set bit shows a fault on the LED; bit 4
+    is only a warning, so note whether the amp still plays while the LED shows it.
 17. Amp4 (TAS5756M), wired the same way: steps 0, 1, 4, 7, 8 and 9. The decoded I2C shows
     `0x0D` (PLL reference) at `0x10` (BCK; SCK is not wired), `0x28` at `0x03`, `0x02` at
     `0x00`, and `0x3D`, `0x3E` following the volume; the amp plays without SCK. Then stop the
     stream and note the idle supply current: the bridge does not put the TAS5756M in standby.
-    The datasheet puts the standby request at `0x02` bit 5, the Linux driver at bit 4: from an
-    I2C host, write `0x02` = `0x10`, note the current, then `0x20`, note it again. Say which
-    one drops it, and whether the amp still plays after the bridge powers it up.
+    The datasheet puts the standby request at `0x02` bit 5, the Linux driver at bit 4:
+    - take the bridge off the bus: amp supply on, unplug the bridge's SDA and SCL wires and
+      leave its USB plugged, so the I2S clocks keep running. The LED shows "no amp found";
+    - wire a Raspberry Pi to the Amp4 SDA, SCL and GND (Pi pins 3, 5 and 6, bus 1).
+      `i2cdetect -y 1` shows the amp at its strapped address, one of the `Amp::Tas5756m`
+      entries of `amp::PROBE` (`0x4C` to `0x4F`), written `<addr>` below;
+    - `i2cset -y 1 <addr> 0x00 0x00` (page 0), then `i2cset -y 1 <addr> 0x02 0x10`;
+      `i2cget -y 1 <addr> 0x02` reads `0x10`; note the current. Then the same with `0x20`
+      (reads `0x20`), note it again, and `0x02` = `0x00` to finish. The standby bit is the one
+      that drops the current well below the idle value above; say which, or that neither does;
+    - bring the bridge back: unwire the Pi, reconnect the bridge's SDA and SCL, unplug and
+      replug its USB. The LED goes back to "USB configured"; play `short-48k-16.wav` and say
+      whether the amp plays.
 18. Windows and macOS: plug, play a 48 kHz then a 44.1 kHz file from the system player, with
     the system output rate set to each. No wrong-speed start, no crackle in the first
     seconds.

@@ -1446,8 +1446,18 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
 const STAMP_BUDGET_NS: i64 = 3_500_000;
 const LATE_MAX_NS: i64 = 1_000_000;
 const TICK_NS: i64 = 1_000_000;
-/// What the pacer's one-page pipe holds of a 16-bit stereo stream at `RATE`.
-const PAGE_NS: i64 = 4096 / 4 * 1_000_000_000 / RATE as i64;
+const PIPE_PAGE_BYTES: i64 = 4096;
+
+/// What the pacer's one-page pipe holds of the player's capture format.
+fn page_ns(options: &PlayerOptions) -> i64 {
+    let f = options.capture_format();
+    let sample = match f.width {
+        Width::S16 => 2,
+        Width::S32 => 4,
+    };
+    let frame_bytes = sample * i64::from(f.channels);
+    PIPE_PAGE_BYTES / frame_bytes * 1_000_000_000 / i64::from(f.rate)
+}
 
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
@@ -1485,9 +1495,10 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
     );
     let (sa, sb) = (a.read_stamps().unwrap(), b.read_stamps().unwrap());
     let (lead_a, lead_b) = (a.options().lead_ns(&sa), b.options().lead_ns(&sb));
-    eprintln!("lead: {lead_a} ns and {lead_b} ns, one page {PAGE_NS} ns");
+    let page_ns = page_ns(&a.options());
+    eprintln!("lead: {lead_a} ns and {lead_b} ns, one page {page_ns} ns");
     for lead in [lead_a, lead_b] {
-        assert!((lead - PAGE_NS).abs() <= TICK_NS, "lead {lead} ns");
+        assert!((lead - page_ns).abs() <= TICK_NS, "lead {lead} ns");
     }
     let side = |mono, blocks, lead_ns| Stamped {
         mono,
@@ -1504,6 +1515,7 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
         max_shift: 240,
     };
     let mut worst = 0i64;
+    let (mut late, mut lowest, mut highest) = (0i64, i64::MAX, i64::MIN);
     for (fa, fb) in clicks_a.iter().zip(&clicks_b).take(4) {
         // Start the search before the click, so it sits inside the window.
         (sa.from, sb.from) = (fa.saturating_sub(1000), fb.saturating_sub(1000));
@@ -1513,6 +1525,13 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
         assert!(o.late_ns < LATE_MAX_NS, "{o:?}");
         assert!(o.corrected_ns.abs() <= STAMP_BUDGET_NS, "{o:?}");
         worst = worst.max(o.corrected_ns.abs());
+        late = late.max(o.late_ns);
+        lowest = lowest.min(o.corrected_ns);
+        highest = highest.max(o.corrected_ns);
     }
     eprintln!("control run: largest corrected offset {worst} ns");
+    eprintln!(
+        "control run: largest lateness over the click windows {late} ns, offsets from {lowest} to {highest} ns (spread {} ns)",
+        highest - lowest
+    );
 }

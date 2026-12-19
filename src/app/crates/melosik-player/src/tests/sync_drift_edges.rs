@@ -136,6 +136,16 @@ fn a_new_update_before_the_restart_instant_replaces_it() {
 }
 
 #[test]
+fn a_first_update_that_is_held_does_not_push_the_stamp_origin_ahead() {
+    let s = EngineStatus::default();
+    let t = Instant::now();
+    s.start_clock(t);
+    s.mark_elapsed(500, Some((t + MS(1_000), 5_000)));
+    s.mark_elapsed(600, Some((t + MS(200), 5_000)));
+    assert_eq!(s.elapsed_now(t + MS(300)), 700);
+}
+
+#[test]
 fn a_restart_instant_across_the_clock_wrap_is_still_in_the_future() {
     let s = EngineStatus::default();
     let t = Instant::now();

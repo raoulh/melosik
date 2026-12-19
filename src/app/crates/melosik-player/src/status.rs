@@ -70,6 +70,13 @@ impl EngineStatus {
             .max(ms)
     }
 
+    /// Sets the origin of the stamps from the time of the first update, before it is marked:
+    /// an origin taken from a held update would lie ahead of the next ones, and stamp them all
+    /// alike.
+    pub(crate) fn start_clock(&self, now: Instant) {
+        self.origin.get_or_init(|| now);
+    }
+
     /// `running`: the time the clock starts moving `ms` on from, which may be ahead of now,
     /// and the position it may move it on to, when track audio is being heard.
     pub(crate) fn mark_elapsed(&self, ms: u32, running: Option<(Instant, u32)>) {

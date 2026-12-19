@@ -1185,6 +1185,7 @@ impl<O: AudioOutput> Engine<O> {
             .timeline
             .running()
             .then(|| (caught_up, ms(frames + self.timeline.ahead())));
+        self.status.start_clock(now);
         self.status.mark_elapsed(pos.max(shown), running);
         // Logged after the store: work between the read and the store widens the window in
         // which a STAT may step back.

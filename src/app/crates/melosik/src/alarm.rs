@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    AlarmAction, AlarmConfig, AlarmInput, FILE_VERSION, LocalAlarm, Saved, Scheduler,
+    AlarmAction, AlarmConfig, AlarmInput, FILE_VERSION, LocalAlarm, Saved, Scheduler, Upcoming,
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
@@ -79,6 +79,8 @@ pub struct AlarmHandle {
     /// Snooze and Stop, from the buttons or the screen.
     pub inputs: mpsc::Sender<AlarmInput>,
     pub ringing: watch::Receiver<bool>,
+    /// The next ring, republished after every change; `None` when nothing is due.
+    pub upcoming: watch::Receiver<Option<Upcoming>>,
     /// No system time zone: alarms ring at the time of the last zone known, UTC at the start.
     pub zone_missing: watch::Receiver<bool>,
     /// Advanced at each tick, for the watchdog.
@@ -96,6 +98,7 @@ pub fn spawn(
 ) -> AlarmHandle {
     let (inputs, received) = mpsc::channel(16);
     let (ringing, rung) = watch::channel(false);
+    let (upcoming, next) = watch::channel(None);
     let beats = Arc::new(AtomicU64::new(0));
     let port = config.server.http_port;
     tasks.spawn(sync(
@@ -127,6 +130,7 @@ pub fn spawn(
         wake: config.rtc.as_ref().is_some_and(|r| r.wake),
         tz: tz.unwrap_or(TimeZone::UTC),
         saves,
+        upcoming,
         tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port, mac, snooze))),
         start_timeout: START_TIMEOUT,
     };
@@ -140,6 +144,7 @@ pub fn spawn(
     AlarmHandle {
         inputs,
         ringing: rung,
+        upcoming: next,
         zone_missing,
         beats,
     }
@@ -531,6 +536,8 @@ pub struct Setup {
     pub tz: TimeZone,
     /// To the [`writer`].
     pub saves: watch::Sender<Option<Saved>>,
+    /// A watch: publishing never waits, and nobody has to be listening.
+    pub upcoming: watch::Sender<Option<Upcoming>>,
     pub tell: Teller,
     /// See [`START_TIMEOUT`].
     pub start_timeout: Duration,
@@ -550,6 +557,7 @@ pub struct Alarm {
     /// To the writer, so that the disk never holds the alarm.
     saves: watch::Sender<Option<Saved>>,
     writable: bool,
+    upcoming: watch::Sender<Option<Upcoming>>,
     tell: Teller,
     server: Option<Ipv4Addr>,
 }
@@ -602,6 +610,7 @@ impl Alarm {
             ringing,
             saves: setup.saves,
             writable,
+            upcoming: setup.upcoming,
             tell: setup.tell,
             server: None,
         }
@@ -683,6 +692,15 @@ impl Alarm {
                 actions.extend(self.scheduler.on_input(next, now));
             }
         }
+        // Only a moved deadline wakes the screen, not every tick.
+        let upcoming = self.scheduler.upcoming(now);
+        self.upcoming.send_if_modified(|current| {
+            let changed = *current != upcoming;
+            if changed {
+                *current = upcoming;
+            }
+            changed
+        });
     }
 
     async fn act(&mut self, action: AlarmAction) -> Option<AlarmInput> {

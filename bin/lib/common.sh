@@ -29,12 +29,13 @@ sq_log() {  # sq_log <worktree> <step>
 # prints the summary.md cell. A missing or empty folder is a result, not an error.
 sq_keep_captures() {
     local src=$SCRATCH/cache/target/$(basename "$1")/captures n=0
+    rm -rf "$2/captures"
     [ -d "$src" ] && n=$(find "$src" -name '*.png' | wc -l)
     if [ "$n" -eq 0 ]; then
         echo "none (step ui_captures skipped or failed)"
         return 0
     fi
-    rm -rf "$2/captures" && mkdir -p "$2/captures" && cp -a "$src/." "$2/captures/" ||
+    mkdir -p "$2/captures" && cp -a "$src/." "$2/captures/" ||
         { echo "none (copy from $src failed)"; return 0; }
     echo "$n PNG files in $2/captures"
 }

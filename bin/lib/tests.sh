@@ -79,7 +79,7 @@ t_ui_slint() {
 }
 
 # Every screen state at every size, rendered headless: a state that fails to render is red.
-# The PNGs stay in the task cache for ui-reviewer.
+# The PNGs stay in the task cache; the verify run keeps them per SHA.
 t_ui_captures() {
     local wt=$1 name triple out tool expected got
     name=$(basename "$wt")

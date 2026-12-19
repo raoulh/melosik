@@ -309,7 +309,7 @@ bench_case log-one-binary 1 '' 1 "a binary that never ran: no retry"
 
 # Captures kept by bin/verify: the copy and its summary.md cell, with and without PNGs.
 CP=$SCRATCH/tmp/bin-contract-caps-$(basename "$WT")
-CPW=$CP/wt-caps
+CPW=$CP/wt-caps-$(basename "$WT")
 CPS=$SCRATCH/cache/target/$(basename "$CPW")/captures
 rm -rf "$CP" "$CPS" && mkdir -p "$CP/out" "$CPS/sub"
 expect 0 '^none \(step ui_captures skipped or failed\)$' "captures: no folder" \
@@ -328,5 +328,6 @@ fi
 rm -rf "$CPS" && mkdir -p "$CPS"
 expect 0 '^none \(step ui_captures skipped or failed\)$' "captures: empty folder" \
     sq_keep_captures "$CPW" "$CP/out"
+[ ! -e "$CP/out/captures" ] || { echo "FAIL captures: stale files kept under none"; failed=1; }
 rm -rf "$CP" "$SCRATCH/cache/target/$(basename "$CPW")"
 [ $failed -eq 0 ] || exit 1

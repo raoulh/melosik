@@ -216,6 +216,24 @@ pub fn all() -> Vec<Scene> {
             model(Lang::En, &[now(song(), 35), UiUpdate::Network(false)], true),
             Some(Art::Warm),
         ),
+        scene(
+            "now-network-down-loading",
+            Now,
+            model(Lang::En, &[UiUpdate::Network(false)], false),
+            None,
+        ),
+        scene(
+            "now-network-down-unreachable",
+            Now,
+            model(Lang::En, &[retrying(), UiUpdate::Network(false)], false),
+            None,
+        ),
+        scene(
+            "now-network-down-unreachable-fr",
+            Now,
+            model(Lang::Fr, &[retrying(), UiUpdate::Network(false)], false),
+            None,
+        ),
         scene("now-error-banner", Now, error, Some(Art::Warm)),
         scene("now-playing-fr", Now, playing(Lang::Fr), Some(Art::Warm)),
     ]

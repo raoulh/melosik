@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# usage: build-image.sh <armv7 melosik binary>
+# usage: build-image.sh <armv7 melosik binary> <RAUC keyring certificate> <version>
 # Runs in the SDK container: kernel, U-Boot and Wi-Fi modules with the SDK toolchain, then the
 # Buildroot rootfs, then the flash set in $MELOSIK_OUT/flash.
 set -euo pipefail
-bin=$1
+bin=$1 keyring=$2 version=$3
 : "${MELOSIK_OUT:?}" "${MELOSIK_SDK:?}" "${MELOSIK_BUILDROOT:?}"
 jobs=${MELOSIK_JOBS:-16}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,6 +12,7 @@ sdk=$MELOSIK_SDK/sysdrv
 cross=$MELOSIK_SDK/tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf/bin/arm-rockchip830-linux-uclibcgnueabihf-
 dts=rv1106g-melosik-pico-ultra-w
 [ -f "$bin" ] || { echo "no binary: $bin" >&2; exit 2; }
+[ -f "$keyring" ] || { echo "no keyring: $keyring" >&2; exit 2; }
 mkdir -p "$MELOSIK_OUT"
 cd "$MELOSIK_OUT"
 export CCACHE_DIR=${BR_CACHE_DIR:-$MELOSIK_OUT/ccache}
@@ -59,7 +60,8 @@ br melosik_pico_ultra_w_defconfig
 # The app is a prebuilt binary: Buildroot cannot see it change.
 br melosik-dirclean
 br BR2_JLEVEL="$jobs" MELOSIK_BINARY="$bin" MELOSIK_KERNEL_OUT="$MELOSIK_OUT" \
-    MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw"
+    MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw" MELOSIK_KEYRING="$keyring" \
+    MELOSIK_VERSION="$version"
 
 rm -rf rootfs-tree && unsquashfs -q -d rootfs-tree buildroot/images/rootfs.squashfs >/dev/null
 unsquashfs -lln buildroot/images/rootfs.squashfs >rootfs.list

@@ -10,7 +10,7 @@ complexity: high
 review: [reviewer, ui-reviewer]
 skills: [slint-ui, rust-app]
 mutation: false
-status: todo
+status: done
 ---
 
 # SQ-7 — UI: Clock and Now Playing
@@ -147,6 +147,23 @@ Reference screens: Clock and Now Playing sections of `../design/ui/current.html`
 - One off-screen render per state and per size, without error.
 - Volume banner triggered by a `UiUpdate`, and at binary level by the `melosik-hal` fake.
 - Command: `bin/test .wt/SQ-7-melosik`.
+
+## Notes at merge
+- CI green on `ed5605c` (run 50522711215); `main` takes the closing head only with a green CI
+  (D-32). On the host: `bin/test` 14/14, line coverage 97.7 %, 100 captures (scenes × sizes,
+  English and French) in `scratch/SQ-7/captures/`.
+- Three code review rounds and two UI review rounds (`scratch/SQ-7/review-*.md`,
+  `ui-review-*.md`). The third code round found four more ways past `check_slint.py`; they
+  are now refused, and its scope is set: it catches good-faith mistakes, not a deliberate
+  bypass, which code review and the captures cover (`docs/software/ui.md`). No more variant
+  hunting on it.
+- Split on 2026-12-19: work points 2, 5 to 8 and 11 go to SQ-47, point 10 to SQ-48. The cover
+  size bound before decoding was added to both. The on-board protocol in
+  `scratch/SQ-7/notes.md` runs once SQ-47 and SQ-48 are merged.
+- UI review debts accepted, in the board's follow-ups: the "Playing" card wraps on two lines;
+  the queue tap and the "+" have no accessible label.
+- Open with the human: P-1 (captures copied by `bin/verify` into its output folder) and what a
+  character outside the embedded glyphs shows (D-27).
 
 ## References
 - `../design/ui/SPEC.md`, `../design/ui/current.html`, `../design/ui/kit/kit.css`,

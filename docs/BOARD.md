@@ -16,8 +16,7 @@ task file goes to `archive/tasks/`.
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
 | [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | merged (PR #7) | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-40/notes.md` (G1 to G4, O1, C1, D1, D1b, D2, D3); G4, C1, D2 and D3 with the board kit now, the rest after SQ-4 and SQ-5 |
 | [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | sq-46-group-resume | SQ-40 | implementer | reviewer, embedded-reviewer | 📋 | launchable |
-| [SQ-7](tasks/SQ-7.md) | UI: clock and now playing in `melosik-ui`, theme, captures | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 👀 | split on 2026-12-19 (SQ-47, SQ-48); reviews and CI running |
-| [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | sq-47-ui-in-binary | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | wait for SQ-7 |
+| [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | sq-47-ui-in-binary | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-47 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
@@ -38,6 +37,10 @@ page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
 `hw/acoustique/`; SQ-12 writes `cpu-display.md`.
 
 SQ-10 and SQ-15 both edit `hw/enclosure-a/plan.py`: never at the same time.
+
+SQ-7 (merged) wrote the Clock and Now Playing screens in `melosik-ui`, with the theme, the
+scale, the layouts and the captures; SQ-47 runs them in the binary, then SQ-48 wires the LMS
+controller and the covers.
 
 SQ-25 (merged) created every crate and split the shared ones into one module file per owner.
 The basic player (SQ-20, SQ-27, SQ-28, SQ-29) is merged and host-tested; its on-board protocol
@@ -288,3 +291,9 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 (merged) measures the offs
   - `cargo-mutants` misses on SQ-29: the `Output` forwarders (`close`, `take_xruns`,
     `set_hw_volume`), the buffer sizes computed in `player.rs`, the values of `hostname` and
     `uptime` in `melosik-linux`, and `system_resolver`.
+- UI, left out of SQ-7:
+  - the "Playing" card of Now Playing wraps on two lines (cosmetic);
+  - the queue tap and the "+" have no accessible label: add them with an accessibility layer;
+  - what a character outside the embedded glyphs shows (D-27, `docs/software/ui.md`): more
+    embedded glyphs, a visible substitute, or runtime rendering; the human's choice;
+  - P-1 in `docs/PROPOSALS.md` (captures copied by `bin/verify`) waits for the human.

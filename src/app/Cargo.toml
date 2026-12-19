@@ -55,8 +55,8 @@ unsafe_code = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
-# Board image only: the binary's pages share 256 MB of RAM with the app, so symbols and code
-# that LTO can drop only cost memory there. Too slow to link for the test loop.
+# Board image only: symbols cost flash, and code that LTO can drop costs both flash and the
+# 256 MB of RAM. Too slow to link for the test loop.
 [profile.image]
 inherits = "release"
 strip = true

@@ -189,6 +189,41 @@ class CheckSlint(unittest.TestCase):
                                   "    Row { height: Theme.gap; }\n}\ncomponent Row inherits Rectangle { Tap { } "),
                              "screen.slint:13: Row (holds a tap) height is under touch")
 
+    def test_rejects_a_size_assigned_in_a_handler(self):
+        for op in ("=", "+=", "-="):
+            with self.subTest(op=op):
+                self.assert_rejected(edit("screen.slint", "Wide { height: Theme.touch; }",
+                                          f"Wide {{ height: Theme.touch; init => {{ self.min-height {op} Theme.gap; }} }}"),
+                                     "screen.slint:13: Wide min-height is not a Theme token of at least touch")
+        self.assert_rejected(edit("screen.slint", "Wide { height: Theme.touch; }",
+                                  "Wide { height: Theme.touch; init => { width = Theme.gap; } }"),
+                             "screen.slint:13: Wide width is not a Theme token of at least touch")
+        self.assert_rejected(edit("screen.slint", "Text { font-size: Theme.fs-big; }",
+                                  "Text { font-size: Theme.fs-big; init => { self.font-size = Theme.gap; } }"),
+                             "screen.slint:7: font-size not from a Theme.fs-* token")
+        same = edit("screen.slint", "Wide { height: Theme.touch; }",
+                    "Wide { height: Theme.touch; init => { if (self.height == Theme.touch) { } } }")
+        self.assertEqual(check_slint.check(same), [])
+
+    def test_rejects_a_renamed_import(self):
+        files = edit("screen.slint", 'import { Theme } from "theme.slint";',
+                     'import { Theme } from "theme.slint";\nimport { Tap as Btn } from "components.slint";')
+        files["screen.slint"] = files["screen.slint"].replace("Wide { height: Theme.touch; }", "Btn { min-height: Theme.gap; }")
+        self.assert_rejected(files, "screen.slint:2: renamed import or export")
+
+    def test_rejects_std_widgets_reexported(self):
+        for line in ('export { Button } from "std-widgets.slint";', 'export * from "std-widgets.slint";'):
+            with self.subTest(line=line):
+                self.assert_rejected(edit("components.slint", "export component Tap", f"{line}\nexport component Tap"),
+                                     "components.slint:2: std-widgets used")
+
+    def test_rejects_a_second_theme(self):
+        files = dict(GOOD)
+        files["sub/theme.slint"] = ('import { Theme } from "../theme.slint";\n'
+                                    "export global Theme { out property <length> fs-body: 28px * scale; }\n")
+        self.assert_rejected(files, "sub/theme.slint:2: a second global Theme")
+        self.assert_rejected(edit("theme.slint", "}\n", "}\nglobal Theme { }\n"), "theme.slint:11: a second global Theme")
+
     def test_rejects_a_touch_area_with_its_own_geometry(self):
         self.assert_rejected(edit("components.slint", "    TouchArea {", "    TouchArea { height: Theme.gap;"),
                              "components.slint:6: TouchArea with its own geometry")

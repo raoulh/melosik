@@ -18,14 +18,21 @@ MIN_TOUCH_PX = 88
 LENGTH = re.compile(r"(?<![\w-])-?\d+(?:\.\d+)?(?:px|phx|pt|in|mm|cm|rem)\b")
 LENGTH_PROPERTY = re.compile(r"\b(?:(in-out|in|out|private)\s+)?property\s*<\s*length\s*>\s*([\w-]+)([^;]*);")
 TOKEN_VALUE = re.compile(r"\s*:\s*(-?\d+(?:\.\d+)?)px\s*\*\s*scale\s*")
-FONT_SIZE = re.compile(r"\bfont-size\s*(:|<=>)\s*([^;]+);")
+# A binding, an alias or an assignment in a handler; never a comparison.
+OP = r"(<=>|:(?!=)|[-+*/]?=(?!=))"
+FONT_SIZE = re.compile(r"\bfont-size\s*" + OP + r"\s*([^;]+);")
 FONT_ALIAS = re.compile(r"<=>\s*[\w.-]*\bfont-size\b")
 LENGTH_ALIAS = re.compile(r"\bproperty\s*<\s*length\s*>\s*[\w-]+\s*<=>")
 COMPONENT = re.compile(r"\bcomponent\s+([\w-]+)(?:\s+inherits\s+([\w-]+))?")
 SIZE_NAME = r"(?:min-|max-)?(?:width|height)"
-SIZE = re.compile(r"(?<![\w-])(" + SIZE_NAME + r")\s*(:|<=>)\s*([^;]+);")
+SIZE = re.compile(r"(?<![\w-])(" + SIZE_NAME + r")\s*" + OP + r"\s*([^;]+);")
+ASSIGN = re.compile(r"(?<![\w.-])(?:self\.)?(" + SIZE_NAME + r")\s*([-+*/]?=(?!=))\s*([^;]+);")
+HANDLER = re.compile(r"(?:=>|\bfunction\b[^{;]*)\s*\{")
 GEOMETRY = re.compile(r"(?<![\w-])(x|y|" + SIZE_NAME + r")\s*(:|<=>)")
-IMPORT = re.compile(r"\bimport\s*(\{[^}]*\}\s*from\s*)?\"([^\"]*)\"")
+IMPORT = re.compile(r"\b(?:import|export)\s*((?:\{[^}]*\}|\*)\s*from\s*)?\"([^\"]*)\"")
+# Tap and Text rules know components by name: a renamed one would escape them.
+RENAME = re.compile(r"\b(?:import|export)\s*\{[^}]*\bas\b")
+GLOBAL_THEME = re.compile(r"\bglobal\s+Theme\b")
 TEXT_BASES = {"Text", "TextInput"}
 
 
@@ -195,7 +202,14 @@ def size_errors(name, text, pos, what, sizes, tokens, strict):
 
 
 def sizes_in(body, offset):
-    return [(offset + s.start(), s.group(1), s.group(2), s.group(3)) for s in SIZE.finditer(top_level(body))]
+    """Sizes bound in a block, and assigned to it (self or bare name) by its own handlers."""
+    out = [(offset + s.start(), s.group(1), s.group(2), s.group(3)) for s in SIZE.finditer(top_level(body))]
+    for h in HANDLER.finditer(body):
+        start = h.end() - 1
+        if enclosing(body, start) == 0:
+            code = body[start:block(body, start) + 1]
+            out += [(offset + start + a.start(), a.group(1), a.group(2), a.group(3)) for a in ASSIGN.finditer(code)]
+    return out
 
 
 def check_tap_sizes(name, text, taps, holders, tokens):
@@ -211,7 +225,7 @@ def check_tap_sizes(name, text, taps, holders, tokens):
         ident = re.search(r"(?<![\w-])([\w-]+)\s*:=\s*$", text[:m.start()])
         if ident:
             for s in re.finditer(r"(?<![\w.-])" + re.escape(ident.group(1)) + r"\.(" + SIZE_NAME
-                                 + r")\s*(:|<=>)\s*([^;]+);", text):
+                                 + r")\s*" + OP + r"\s*([^;]+);", text):
                 errors += size_errors(name, text, s.start(), what, [s.groups()], tokens, strict)
         if text[:m.start()].rstrip().endswith("inherits " + kind):
             continue
@@ -224,7 +238,18 @@ def check_tap_sizes(name, text, taps, holders, tokens):
 
 def check_imports(name, raw, files):
     errors = []
-    for m in IMPORT.finditer(strip(raw, strings=True)):
+    code, bare = strip(raw, strings=True), strip(raw)
+    for m in RENAME.finditer(bare):
+        errors.append(f"{name}:{line_of(raw, m.start())}: renamed import or export")
+    for m in re.finditer(r"std-widgets", code):
+        errors.append(f"{name}:{line_of(raw, m.start())}: std-widgets used")
+    # The tokens are validated in theme.slint only: another Theme would bypass them.
+    themes = list(GLOBAL_THEME.finditer(bare))
+    if name == THEME and not themes:
+        errors.append(f"{THEME}: no global Theme")
+    for m in themes[1:] if name == THEME else themes:
+        errors.append(f"{name}:{line_of(raw, m.start())}: a second global Theme")
+    for m in IMPORT.finditer(code):
         path = m.group(2)
         target = posixpath.normpath(posixpath.join(posixpath.dirname(name), path))
         if (m.group(1) or path.endswith(".slint")) and target not in files:

@@ -103,18 +103,23 @@ listed above, for ui-reviewer. Smoothness is measured on the board (SQ-3).
 
 ### What `check_slint.py` sees, and what it does not
 
-`bin/test <wt> ui_slint` reads the `.slint` files as text. It rejects a length outside
-`theme.slint`, a theme length that is not an `out` property worth `N px * scale`, a font
-size that is not a validated `Theme.fs-*` token (or a property bound to a font size), an
-import from outside the ui folder (`std-widgets.slint` included), and a tappable component
-given a width, height, minimum or maximum under `Theme.touch`: where it is used, where it is
-inherited, through its id anywhere in the file (`states` included), and in the element
-around it or in a component that holds one, when that size is made of tokens and numbers.
+`bin/test <wt> ui_slint` reads the `.slint` files as text. It catches the mistakes made in
+good faith: a length in pixels outside `theme.slint`, a theme length that is not an `out`
+property worth `N px * scale`, a font size that is not a validated `Theme.fs-*` token, a
+tappable component given a width, height, minimum or maximum under `Theme.touch` where it is
+used (by a binding, an alias, an assignment in a handler, through its id or in `states`),
+inherited, or held by a smaller element, and any use of `std-widgets`. It also refuses a
+renamed import or export and a second `global Theme`, since its rules know components and
+tokens by name.
 
-A text scan cannot evaluate a layout. It does not see a size computed from the parent or
-from a property (`parent.width / 4` on a parent, `root.side - x`), a size set on the root or
-on `self` in a `states` block, a layout (`HorizontalLayout`, `GridLayout`) that shrinks its
-children below their minimum, or a tap pushed out of view or covered by a sibling. These
+It is not a barrier against a deliberate bypass: a size property re-exposed under another
+name, an expression written to dodge a pattern, or a theme function that rewrites a token
+would pass. Code review and the screenshots cover those.
+
+A text scan also cannot evaluate a layout. It does not see a size computed from the parent
+or from a property (`parent.width / 4` on a parent, `root.side - x`), a size set on the root
+or on `self` in a `states` block, a layout (`HorizontalLayout`, `GridLayout`) that shrinks
+its children below their minimum, or a tap pushed out of view or covered by a sibling. These
 cases belong to the UI review and to the screenshots at every size.
 
 ### Text outside the embedded glyphs

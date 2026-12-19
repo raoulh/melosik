@@ -45,7 +45,8 @@ repair() {
 	echo "$at" >>/run/data-repaired
 }
 
-# A format cannot be undone, a tmpfs can: a partition carrying a signature blkid knows is never formatted.
+# A format cannot be undone, a tmpfs can: a partition carrying a signature blkid knows is
+# never formatted.
 # BusyBox blkid only knows ext4 by its primary superblock, so the backups are read directly, but
 # only after blkid has ruled out a foreign signature written over an old ext4.
 prepare() {
@@ -53,8 +54,8 @@ prepare() {
 		53ef) return 0 ;;
 		"") log "cannot read $DEV"; return 1 ;;
 	esac
-	# BusyBox blkid returns 0 whatever happens: without it, or on a read error, nothing says
-	# that a signature is absent.
+	# BusyBox blkid returns 0 whatever happens and skips a device it cannot read: a read error
+	# looks like "no signature" and ends in a format. magic() above is the only read check.
 	if ! command -v blkid >/dev/null; then
 		log "blkid is missing, not formatting $DEV"
 		return 1
@@ -90,7 +91,8 @@ prepare() {
 }
 
 # The system and the alarm must still start: a tmpfs stands in for /data at every boot until
-# the partition is wiped, and the marker tells the app that nothing it writes there will survive.
+# /data is reformatted by hand (`mkfs.ext4 -F`, see docs/software/system.md), and the marker
+# tells the app that nothing it writes there will survive.
 unavailable() {
 	log "$*, /data is a tmpfs"
 	echo "$*" >/run/data-unavailable

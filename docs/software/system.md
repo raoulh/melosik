@@ -244,8 +244,8 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
   Every decision goes to the kernel log, with the first 20 lines of each e2fsck run; the full
   output is in `/run/data-fsck.log`. When a superblock exists but nothing repairs it, a
   foreign signature is found, or the partition cannot be read, the
-  partition is left as is and a tmpfs takes `/data` at every boot until the partition is
-  wiped, so that the system and the alarm still start. When even `-y` cannot repair from the
+  partition is left as is and a tmpfs takes `/data` at every boot until /data is
+  reformatted by hand (`mkfs.ext4 -F`, see the recovery below), so that the system and the alarm still start. When even `-y` cannot repair from the
   primary, `/data` is mounted read-only. In all cases `/run/data-unavailable` says why, for
   the app, and it wins over `/run/data-repaired` when both exist. Then, unless `/data` is
   read-only, `S00data` creates `/data/etc`, `/data/var` and `/data/melosik`. fstab mounts
@@ -253,7 +253,10 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
 
   Recovery, once the content of the partition is known to be disposable (`/data` is the
   partition 8 of the table above, `/dev/mmcblk0p8`, the end of the disk): from the serial
-  console, `umount /data` (a tmpfs, harmless), then
+  console, first `mount | grep /data`. On a tmpfs (the partition is not mounted),
+  `umount /data` is harmless. On a mounted ext4, the partition is in use: `umount` fails
+  while the app runs, so `/etc/init.d/S99melosik stop` first, and never format it while
+  mounted. Then
   `mkfs.ext4 -F -q -L data /dev/mmcblk0p8` (the options of `S00data`; `-F` is the human's
   deliberate overwrite) and `reboot`. The next boot finds a healthy ext4: neither repaired nor
   tmpfs. Erasing offsets by hand is not a recovery: the backup superblocks sit at places that

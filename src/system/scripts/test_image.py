@@ -106,8 +106,10 @@ def make_flash(root, parts):
     return flash
 
 
-BB_FRAGMENT = "CONFIG_FEATURE_BLKID_TYPE=y\nCONFIG_FEATURE_VOLUMEID_SQUASHFS=y\n"
-BB_CONFIG = "# CONFIG_FOO is not set\nCONFIG_FEATURE_BLKID_TYPE=y\nCONFIG_FEATURE_VOLUMEID_SQUASHFS=y\n"
+BB_FRAGMENT = ("CONFIG_FEATURE_BLKID_TYPE=y\nCONFIG_FEATURE_VOLUMEID_SQUASHFS=y\n"
+               "# CONFIG_FEATURE_VOLUMEID_FOO is not set\n")
+BB_CONFIG = ("# CONFIG_FOO is not set\nCONFIG_FEATURE_BLKID_TYPE=y\nCONFIG_FEATURE_VOLUMEID_SQUASHFS=y\n"
+             "# CONFIG_FEATURE_VOLUMEID_FOO is not set\n")
 
 
 def run_check(root, tree, env_img, listing_text, flash, dts=DTS, kconfig=KCONFIG,
@@ -216,7 +218,7 @@ def prepare_cases(root):
         make(img)
         # command -v must not find blkid: a function would still be found, so the PATH is cut.
         env = dict(os.environ)
-        if no_blkid is True:
+        if no_blkid:
             bindir = os.path.join(root, "bin-without-blkid")
             os.makedirs(bindir, exist_ok=True)
             for t in tools:
@@ -299,6 +301,10 @@ def main():
                "busybox: CONFIG_FEATURE_VOLUMEID_SQUASHFS=y is in the fragment but not in the built",
                lambda tree: None,
                bbconfig="CONFIG_FEATURE_BLKID_TYPE=y\n# CONFIG_FEATURE_VOLUMEID_SQUASHFS is not set\n")
+        broken("busybox-not-set-turned-on",
+               "busybox: # CONFIG_FEATURE_VOLUMEID_FOO is not set is in the fragment but not in the built",
+               lambda tree: None,
+               bbconfig=BB_CONFIG.replace("# CONFIG_FEATURE_VOLUMEID_FOO is not set", "CONFIG_FEATURE_VOLUMEID_FOO=y"))
         broken("root-rw", "fstab: / must be squashfs ro", sub("etc/fstab", "squashfs\tro", "squashfs\trw"))
         broken("data-p7", "fstab: /data must be ext4 rw", sub("etc/fstab", "mmcblk0p8", "mmcblk0p7"))
         broken("tmpfs-unbounded", "fstab: tmpfs /tmp has no size", sub("etc/fstab", "mode=1777,size=32m", "mode=1777"))

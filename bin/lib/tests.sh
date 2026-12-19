@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config bin_contract lms_ctl"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config ui_slint ui_captures bin_contract lms_ctl"
 
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
@@ -67,6 +67,25 @@ t_app_config() {
         sq_rust "$wt" "$bin" --config "/cache/target/$name/config-check/$(basename "$f")" --check-config ||
             { echo "FAILED: docs/software/config.md block at line $n"; return 1; }
     done
+}
+
+# Size rules of the .slint files: its own tests first, then melosik-ui.
+t_ui_slint() {
+    python3 -I "$SQ_LIB/test_check_slint.py" || return 1
+    python3 -I "$SQ_LIB/check_slint.py" "$1/src/app/crates/melosik-ui/ui"
+}
+
+# Every screen state at every size, rendered headless: a state that fails to render is red.
+# The PNGs stay in the task cache for ui-reviewer.
+t_ui_captures() {
+    local wt=$1 name triple out
+    name=$(basename "$wt")
+    triple=$(uname -m)-unknown-linux-gnu
+    out=$SCRATCH/cache/target/$name/captures
+    sq_rust "$wt" cargo build --release --locked --target="$triple" -p melosik-capture || return 2
+    rm -rf "$out" && mkdir -p "$out" || return 2
+    sq_rust "$wt" "/cache/target/$name/$triple/release/melosik-capture" "/cache/target/$name/captures" || return 1
+    echo "captures: $out ($(find "$out" -name '*.png' | wc -l) files)"
 }
 
 t_bin_contract() { bash "$SQ_LIB/bin_contract.sh" "$1"; }

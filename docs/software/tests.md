@@ -18,6 +18,13 @@ green in CI.
   [LMS bench](#lms-bench). When the LMS container does not start, they fail; they are never
   skipped silently.
 - Tests use a fake `Clock` (`melosik-testkit`): no test sleeps to wait for a timer.
+- Waiting in tests: a test waits for an event with a poll and a deadline, never with one
+  sleep sized for an idle machine, because the CI runner is slow and shared. The deadline is
+  short enough (tens of seconds) that a real hang fails well before the CI job's timeout. A
+  check that something does not happen keeps a fixed window after the last event: a slow host
+  cannot make a regression pass, it can only make the check fail spuriously. A bound on the host's own timing (such as the sync control's lateness) is
+  never loosened for a slow host: the test measures again and fails saying the host is too
+  loaded.
 - Large audio, such as the LMS bench library, is generated at test time in the bench image,
   so no large binary sits in git. Decoder fixtures are a quarter second of sine wave, under
   50 KB each: encoded once in the bench image (`sox`, `flac`, `lame`), or with ffmpeg from a

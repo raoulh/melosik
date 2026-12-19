@@ -63,7 +63,9 @@ State as of 2026-12-19.
   48 ms ahead and LMS leaves it there, which SQ-46 takes up:
   [software/lms.md](software/lms.md#group-sync).
   The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
-  and on `main`: about 27 minutes cold, 13 warm (images and caches restored).
+  and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
+  failed on its 2-core runner wait on a deadline or measure again (SQ-45):
+  [software/tests.md](software/tests.md).
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
@@ -123,10 +125,9 @@ State as of 2026-12-19.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured. SQ-46 follows: the offset after a group pause and resume.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
-- SQ-45: tests bound by wall time on the CI runner.
 
 ## Next launchable tasks
-- Code: SQ-7, SQ-4 and SQ-46 (SQ-42 and SQ-45 in progress).
+- Code: SQ-7, SQ-4 and SQ-46 (SQ-42 in progress).
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

@@ -57,7 +57,7 @@ def make_tree(root):
     with open(os.path.join(tree, "usr/bin/melosik"), "wb") as f:
         f.write(fake_elf(LIBS[:-1]))
     os.chmod(os.path.join(tree, "usr/bin/melosik"), 0o755)
-    os.makedirs(os.path.join(tree, "etc/melosik"))
+    os.makedirs(os.path.join(tree, "etc/melosik"), exist_ok=True)
     shutil.copy(CONFIG, os.path.join(tree, "etc/melosik/melosik.toml"))
     kout, fw = os.path.join(root, "kout"), os.path.join(root, "fw")
     os.makedirs(os.path.join(kout, "kmod/lib/modules/5.10.160/extra"))

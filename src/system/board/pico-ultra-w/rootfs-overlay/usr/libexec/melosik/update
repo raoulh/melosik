@@ -1,0 +1,60 @@
+#!/bin/sh
+# Polls the configured bundle URL and installs a newer bundle into the other slot. It never
+# reboots: the app picks the moment, away from an alarm. The download and the signature check
+# are RAUC's: its streaming helper fetches as the sandbox user of system.conf, over HTTPS
+# checked against the system CAs, and nothing is written before the signature is verified.
+CONF=/etc/melosik/update.conf
+LOCAL_CONF=/data/melosik/update.conf
+VERSION=/etc/melosik/version
+INSTALLED=/run/melosik-update.installed
+
+log() { logger -t melosik-update -- "$*"; }
+
+# Values are data: read line by line, never sourced.
+read_conf() {
+	[ -r "$1" ] || return 0
+	while IFS='=' read -r key value; do
+		case $key in
+			url) url=$value ;;
+			interval) interval=$value ;;
+		esac
+	done <"$1"
+}
+
+check() {
+	url= interval=
+	read_conf "$CONF"
+	read_conf "$LOCAL_CONF"
+	case $interval in '' | *[!0-9]*) interval=86400 ;; esac
+	[ "$interval" -ge 3600 ] || interval=3600
+	case $url in
+		'') return 0 ;;
+		*[[:space:][:cntrl:]]*) log "refused: the URL holds a blank or a control character"; return 1 ;;
+		https://*) ;;
+		*) log "refused: not an https:// URL"; return 1 ;;
+	esac
+	info=$(rauc info --output-format=shell -- "$url" 2>/dev/null) || {
+		log "no valid bundle at the configured URL"
+		return 1
+	}
+	# Taken from rauc's output as text, never evaluated.
+	remote=$(printf '%s\n' "$info" | sed -n "s/^RAUC_MF_VERSION='\([A-Za-z0-9._+-]*\)'$/\1/p")
+	[ -n "$remote" ] || { log "bundle without a usable version"; return 1; }
+	[ "$remote" != "$(cat "$VERSION" 2>/dev/null)" ] || return 0
+	[ "$remote" != "$(cat "$INSTALLED" 2>/dev/null)" ] || return 0
+	log "installing version $remote"
+	if rauc install "$url"; then
+		echo "$remote" >/run/melosik-update.installed
+		log "version $remote installed, active at the next reboot"
+	else
+		log "install of version $remote failed"
+		return 1
+	fi
+}
+
+# The first check waits past the boot, so that the app has marked this slot good first.
+sleep 300
+while :; do
+	check
+	sleep "$interval"
+done

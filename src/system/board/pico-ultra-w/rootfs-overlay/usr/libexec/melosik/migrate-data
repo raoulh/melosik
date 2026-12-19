@@ -1,0 +1,30 @@
+#!/bin/sh
+# Brings /data to the format of this system: migrations/<n> turns format n-1 into n, and the
+# format is recorded after each one, so a power cut redoes at most the step it interrupted.
+# A migration must therefore be safe to run twice.
+FORMAT=1
+MIGRATIONS=/usr/libexec/melosik/migrations
+
+log() {
+	echo "migrate-data: $*"
+	echo "migrate-data: $*" >/dev/kmsg
+}
+
+have=$(cat /data/.format 2>/dev/null)
+case $have in '' | *[!0-9]*) have=0 ;; esac
+# After a fallback to the older slot: the newer format is left as it is, migrations must keep
+# what the previous format reads.
+if [ "$have" -gt "$FORMAT" ]; then
+	log "/data has format $have, newer than this system's $FORMAT, left as is"
+	exit 0
+fi
+while [ "$have" -lt "$FORMAT" ]; do
+	next=$((have + 1))
+	if [ -x "$MIGRATIONS/$next" ] && ! "$MIGRATIONS/$next"; then
+		log "migration to format $next failed, /data stays at format $have"
+		exit 1
+	fi
+	echo "$next" >/data/.format.tmp && sync && mv /data/.format.tmp /data/.format || exit 1
+	have=$next
+	log "/data at format $have"
+done

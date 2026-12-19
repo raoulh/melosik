@@ -472,7 +472,8 @@ def check_config(tree, ref, p):
 
 
 LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-root(/\S*)?")
-EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise")
+EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise", "/usr/libexec/melosik/update",
+               "/usr/libexec/melosik/migrate-data")
 
 
 # Buildroot's device table gives the web root to www-data; read-only, nothing runs as it.

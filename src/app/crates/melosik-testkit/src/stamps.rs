@@ -3,6 +3,7 @@
 //! `first..first + frames` of the capture leave the output from `at_ns` on, one every `1/rate`,
 //! on `CLOCK_MONOTONIC`. Method and error budget: `docs/software/tests.md`, "Stamped captures".
 
+use std::ops::Range;
 use std::path::Path;
 
 use crate::pcm::{Offset, PcmError, Search, find_offset};
@@ -88,6 +89,55 @@ pub fn lead_ns(blocks: &[Block], frame_bytes: usize, rate: u32) -> i64 {
         return 0;
     }
     (most as i128 * NS / per_s) as i64
+}
+
+/// How a record kept its schedule over a span of frames. An offset read in the span holds its
+/// error budget only if the span is valid: `docs/software/tests.md`, "Stamped captures".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    /// Blocks that overlap the span.
+    pub blocks: usize,
+    /// Largest `late_ns` of those blocks.
+    pub late_ns: i64,
+    /// A block starting inside the span is stamped more than a tick away from where the block
+    /// before it puts its first frame: the schedule restarted, which `late_ns` does not show.
+    pub restarted: bool,
+}
+
+impl Window {
+    pub fn valid(&self, late_max_ns: i64) -> bool {
+        self.blocks > 0 && !self.restarted && self.late_ns <= late_max_ns
+    }
+}
+
+pub fn window(
+    blocks: &[Block],
+    frames: Range<usize>,
+    rate: u32,
+    tick_ns: i64,
+) -> Result<Window, PcmError> {
+    if rate == 0 {
+        return Err(PcmError::Param("rate 0"));
+    }
+    let mut w = Window {
+        blocks: 0,
+        late_ns: 0,
+        restarted: false,
+    };
+    let mut before: Option<&Block> = None;
+    for b in blocks {
+        if b.first < frames.end && b.first.saturating_add(b.frames) > frames.start {
+            w.blocks += 1;
+            w.late_ns = w.late_ns.max(b.late_ns);
+            if let Some(p) = before.filter(|_| b.first > frames.start) {
+                let since = (b.first - p.first) as i128 * NS / i128::from(rate);
+                let off = i128::from(b.at_ns) - (i128::from(p.at_ns) + since);
+                w.restarted |= off.abs() > i128::from(tick_ns);
+            }
+        }
+        before = Some(b);
+    }
+    Ok(w)
 }
 
 /// One side of a stamped comparison.
@@ -337,6 +387,84 @@ mod tests {
         assert_eq!(
             stamped_offset(&side(&a, &full), &side(&a, &short), SEARCH),
             Err(PcmError::Unstamped(400))
+        );
+    }
+
+    const TICK_NS: i64 = 1_000_000;
+
+    fn shifted(mut blocks: Vec<Block>, from: usize, by_ns: i64) -> Vec<Block> {
+        for b in &mut blocks[from..] {
+            b.at_ns += by_ns;
+        }
+        blocks
+    }
+
+    fn span(blocks: &[Block], frames: Range<usize>) -> Window {
+        window(blocks, frames, RATE, TICK_NS).unwrap()
+    }
+
+    #[test]
+    fn a_steady_window_is_valid() {
+        let w = span(&paced(4000, 100, 0), 1000..2000);
+        assert_eq!(
+            w,
+            Window {
+                blocks: 10,
+                late_ns: 0,
+                restarted: false
+            }
+        );
+        assert!(w.valid(TICK_NS));
+        assert_eq!(span(&paced(4000, 100, 0), 1050..1150).blocks, 2);
+    }
+
+    #[test]
+    fn a_late_block_in_the_window_invalidates_it_above_the_bound_only() {
+        let mut blocks = paced(4000, 100, 0);
+        blocks[15].late_ns = 1_000_000;
+        blocks[25].late_ns = 9_000_000;
+        let w = span(&blocks, 1000..2000);
+        assert_eq!(w.late_ns, 1_000_000);
+        assert!(w.valid(1_000_000));
+        assert!(!w.valid(999_999));
+        blocks[19].late_ns = 1_000_001;
+        assert!(!span(&blocks, 1000..2000).valid(1_000_000));
+    }
+
+    #[test]
+    fn a_schedule_restart_inside_the_window_invalidates_it() {
+        for by_ns in [TICK_NS + 1, -TICK_NS - 1, 50 * TICK_NS] {
+            let w = span(&shifted(paced(4000, 100, 0), 15, by_ns), 1000..2000);
+            assert!(w.restarted, "{by_ns} ns");
+            assert!(!w.valid(TICK_NS));
+        }
+        let w = span(&shifted(paced(4000, 100, 0), 15, TICK_NS), 1000..2000);
+        assert!(!w.restarted);
+    }
+
+    #[test]
+    fn a_schedule_restart_outside_the_window_does_not_count() {
+        for from in [5, 10, 20, 30] {
+            let w = span(
+                &shifted(paced(4000, 100, 0), from, 50 * TICK_NS),
+                1000..2000,
+            );
+            assert!(w.valid(TICK_NS), "restart at block {from}: {w:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_window_is_not_valid() {
+        let blocks = paced(4000, 100, 0);
+        for frames in [5000..6000, 1000..1000] {
+            let w = span(&blocks, frames.clone());
+            assert_eq!(w.blocks, 0, "{frames:?}");
+            assert!(!w.valid(TICK_NS));
+        }
+        assert!(!span(&[], 0..100).valid(TICK_NS));
+        assert_eq!(
+            window(&blocks, 0..100, 0, TICK_NS),
+            Err(PcmError::Param("rate 0"))
         );
     }
 }

@@ -46,6 +46,10 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - **Screen-independent models.** Now playing, menus, queue, alarms and settings know neither
   the size nor the layout. A new layout does not touch the models.
 - **On a desktop**, resizing the window recomputes the scale and picks the layout again.
+  Closing the window (winit) ends the UI only: the player and the local alarm keep running
+  without a screen, on purpose, since the alarm must not depend on the screen. This is logged
+  at info; a window that fails or panics, or a screen that cannot open, is logged as an error
+  and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
   and 1080×1080 without overflow, 1280×400 and 800×480 without crashing.
 

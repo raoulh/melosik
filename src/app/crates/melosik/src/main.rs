@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -237,19 +238,24 @@ fn run(
         Lang::default(),
         config.server.host.clone().unwrap_or_default(),
     );
-    match show(
-        &window,
-        display,
-        keyboard,
-        &ui_beats,
-        &milestones,
-        bridge,
-        model,
-    ) {
-        Ok(()) => tracing::error!("display: the window closed; running without a screen"),
-        Err(e) => {
+    // A panic in the UI must not take the player and the local alarm down with it.
+    let shown = panic::catch_unwind(AssertUnwindSafe(|| {
+        show(
+            &window,
+            display,
+            keyboard,
+            &ui_beats,
+            &milestones,
+            bridge,
+            model,
+        )
+    }));
+    match shown {
+        Ok(Ok(())) => tracing::info!("display: the window closed; running without a screen"),
+        Ok(Err(e)) => {
             tracing::error!(error = %e, "display: the window failed; running without a screen")
         }
+        Err(_) => tracing::error!("display: the window panicked; running without a screen"),
     }
     ui_gone.store(true, Relaxed);
     io.join().map_err(|_| "the io thread panicked")?;

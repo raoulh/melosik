@@ -88,3 +88,28 @@ async fn a_device_missing_at_boot_is_opened_when_it_appears() {
     assert_eq!(start.elapsed(), Duration::from_secs(3));
     assert_eq!(*calls.lock().unwrap(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_device_missing_at_boot_is_tried_on_the_backoff_schedule() {
+    let (open, calls) = opener(vec![]);
+    let mut events = Box::new(Reopening::new("inputs.knob", None, open)).events();
+    let start = Instant::now();
+    // Attempts at 1, 3, 7, 15, 31 and 61 s: 1, 2, 4, 8, 16, then the 30 s cap.
+    for (at, attempts) in [
+        (0.5, 0),
+        (1.5, 1),
+        (3.5, 2),
+        (7.5, 3),
+        (15.5, 4),
+        (31.5, 5),
+        (61.5, 6),
+    ] {
+        let checkpoint = start + Duration::from_secs_f64(at);
+        assert!(
+            tokio::time::timeout_at(checkpoint, events.next())
+                .await
+                .is_err()
+        );
+        assert_eq!(*calls.lock().unwrap(), attempts, "at {at} s");
+    }
+}

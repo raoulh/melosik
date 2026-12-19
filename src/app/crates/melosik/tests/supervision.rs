@@ -54,6 +54,9 @@ impl Player {
             .env_remove("SLINT_BACKEND")
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("SLINT_DRM_DEVICE")
+            .env_remove("SLINT_BACKEND_LINUXFB")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -160,6 +163,25 @@ fn a_window_that_cannot_open_leaves_the_player_running() {
     let mut player = Player::run(None, 3, "[display]\nbackend = \"winit\"\n");
     let log = player.wait_lines("running without a screen", 1);
     assert!(log.contains("ERROR"), "{log}");
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(player.child.try_wait().unwrap().is_none(), "{log}");
+}
+
+#[test]
+fn linuxkms_without_a_drm_device_leaves_the_player_running() {
+    // On a host with a DRM card the backend would really take the screen.
+    let has_card = std::fs::read_dir("/dev/dri").is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("card"))
+    });
+    if has_card {
+        eprintln!("skipped: this host has a DRM card");
+        return;
+    }
+    let mut player = Player::run(None, 3, "[display]\nbackend = \"linuxkms\"\n");
+    let log = player.wait_lines("running without a screen", 1);
+    assert!(log.contains("linuxkms needs a DRM device"), "{log}");
     std::thread::sleep(Duration::from_secs(5));
     assert!(player.child.try_wait().unwrap().is_none(), "{log}");
 }

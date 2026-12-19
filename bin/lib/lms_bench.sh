@@ -344,7 +344,7 @@ case ${2:-} in
     paths) echo "$NET $CTL" ;;
     loop) ctl_loop ;;
     _tag) bench_tag "${3:?}" ;;
-    _images) bench_tag; echo "$LMS_IMAGE" ;;
+    _images) bench_tag ;;
     _restart-lms) act_restart_lms ;;
     _start-player | _stop-player)
         [[ ${3:-} =~ $MAC_RE ]] || die "bad MAC"

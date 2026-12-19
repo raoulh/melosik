@@ -82,8 +82,9 @@ by image. The image carries `melosik.image=rust`.
   A PR is checked out at its head (fetched by its SHA, checked against
   `pull_request.head.sha`), not at its merge with `main`.
 - The runner builds the images from the Dockerfiles. `scratch/cache` (cargo registry, target
-  dirs) and the images of the current commit (`sq_current_images`: Rust, bench and the pinned
-  LMS image, via `docker save`) are cached.
+  dirs) and the images of the current commit (`sq_current_images`: Rust and bench, via
+  `docker save`) are cached. The pinned LMS image is not: pulled by digest it has no tag, and `docker save` then
+  writes no name, so after a `docker load` it is pulled again.
 - Only a push on `main` saves the cache; a PR restores it. A PR is therefore cold until `main`
   has saved a cache, and a PR never evicts `main`'s entry from the 10 GB budget.
 - Exit 3 (advisories unavailable, INCOMPLETE) turns the CI red: re-run it.

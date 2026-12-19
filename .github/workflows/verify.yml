@@ -76,7 +76,7 @@ jobs:
           bin/verify "$GITHUB_WORKSPACE"
 
       - name: Upload the verify logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verify-${{ github.run_id }}
@@ -92,13 +92,16 @@ jobs:
           . bin/lib/common.sh
           . bin/lib/rust.sh
           mkdir -p scratch/cache/images
+          # The list goes to a file first: if it fails, the step stops before the purge.
+          list=$(mktemp)
           keep=$(mktemp)
-          sq_current_images "$GITHUB_WORKSPACE" | while read -r ref; do
-            name=$(echo "${ref%@*}" | tr ':/' '__').tar
+          sq_current_images "$GITHUB_WORKSPACE" >"$list"
+          while read -r ref; do
+            name=$(echo "$ref" | tr ':/' '__').tar
             echo "$name" >>"$keep"
             [ -f "scratch/cache/images/$name" ] || ! docker image inspect "$ref" >/dev/null 2>&1 ||
-              docker save --output "scratch/cache/images/$name" "${ref%@*}"
-          done
+              docker save --output "scratch/cache/images/$name" "$ref"
+          done <"$list"
           for f in scratch/cache/images/*.tar; do
             [ -f "$f" ] || continue
             grep -qxF "$(basename "$f")" "$keep" || rm -f "$f"

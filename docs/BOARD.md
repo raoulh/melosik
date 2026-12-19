@@ -19,16 +19,16 @@ task file goes to `archive/tasks/`.
 | [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | merged (PR #11) | SQ-40 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-46/notes.md` (R0 to R11); R0, R3, R5 and R6 with the board kit, the others after SQ-4 and SQ-5 |
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
-| [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | sq-51-art-thread | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | sq-51-art-thread | SQ-47 | implementer | reviewer, embedded-reviewer | 🔨 | implementer: review fixes, round 4 (JPEG header checked against the decoder, multi-scan cost) |
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-51 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
-| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
-| [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | launch |
+| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | paused by the human on 2026-12-19; to resume: pin mapping (GP8, GP9, GP10, GP11) and the /ENABLE, /MUTE and /ERROR doc errors found at the AMP Pro bench |
+| [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 👀 | approved (`f526668`); merge after SQ-56, with SQ-53's `config.md` text kept |
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), with the SQ-9 image |
-| [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | sq-56-data-guard | SQ-4 | implementer-light | reviewer, embedded-reviewer | 🔨 | implementer-light |
+| [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | sq-11-acoustic-simulation | — | hw-designer | hw-reviewer | 📋 | launch |
@@ -120,6 +120,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     split;
   - `e2fsck -fy` can move `/data/etc` files to `lost+found`; the e2fsck harness runs GNU
     tools under dash, not BusyBox (the on-board 3c steps cover it).
+- `/data` guard, left out of SQ-56:
+  - the `image` test is not in the CI list (`SQ_TESTS`), and its `blkid` cases run the host's
+    util-linux `blkid`, not BusyBox's; the build checks that the BusyBox fragment took effect;
+  - SQ-9 also adds a BusyBox fragment check to `build-image.sh`: keep one at its merge;
+  - the `bin/build` log does not capture the output of `build-image.sh`;
+  - two image builds on the same cache collided once: one image build at a time;
+  - `S00data` line 28 is 104 columns wide.
 - `bin/build` checks the glibc ceiling only on `melosik`, not on the bench binaries (checked
   by hand at 2.35 for SQ-3).
 - `bin/lib`: when sourced from zsh, the `SCRATCH` fallback resolves to `~/scratch` instead of

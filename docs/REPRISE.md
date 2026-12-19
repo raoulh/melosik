@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-19.
+State as of 2026-12-20.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -85,6 +85,10 @@ State as of 2026-12-19.
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
   A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB. Built and
   checked on the host only: [software/system.md](software/system.md#pico-ultra-w-image).
+  A `/data` holding another filesystem is never formatted (SQ-56): BusyBox `blkid` runs
+  before any repair, and a signature it knows (FAT, exFAT, NTFS, swap, LUKS…) puts a tmpfs
+  on `/data` until the partition is reformatted by hand; unknown bytes and the head of an
+  interrupted first format are formatted.
   The board controls and sensors are merged (SQ-17): buttons on two ADC inputs, the encoder
   read by the app, the INA219 gauge and the BH1750 light sensor on I2C, the RTC set from NTP,
   and a U-Boot patch so a held knob click no longer stops the boot in download mode. Built
@@ -153,6 +157,9 @@ State as of 2026-12-19.
   9) once the board image (SQ-4) is flashed.
 - SQ-53: slot confirmation merged; on-board protocol in `scratch/SQ-53/notes.md` (cases 1
   to 9) once the SQ-9 image exists.
+- SQ-56: `/data` guard merged; on-board protocol in `scratch/SQ-56/notes.md`, step 0 at the
+  first flash over the Luckfox image, then steps 1 to 14.
+- SQ-42: paused by the human on 2026-12-19, to resume later.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -164,10 +171,13 @@ State as of 2026-12-19.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
-- SQ-42: USB to I2S bridge on an RP2040 (D-30).
+- SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
+- SQ-51 (art thread): review fixes, round 4. SQ-9 (RAUC): approved, merges next. SQ-54
+  (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, then the
+  human picks the size option.
 
 ## Next launchable tasks
-- Code: SQ-48 once SQ-51 is merged; SQ-51, SQ-9 and SQ-42 are in progress.
+- Code: SQ-48 once SQ-51 is merged; SQ-51 and SQ-9 are in progress, SQ-42 is paused.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

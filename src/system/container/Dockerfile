@@ -7,8 +7,8 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bc bison build-essential ca-certificates ccache cpio device-tree-compiler expect file \
         flex g++ gawk git gzip libelf-dev libncurses-dev libssl-dev lz4 make patch perl \
-        python2-minimal python3 python3-pyelftools rsync squashfs-tools unzip wget xz-utils \
-        zstd e2fsprogs fakeroot kmod \
+        python2-minimal python3 python-is-python3 python3-pyelftools rsync squashfs-tools unzip wget xz-utils \
+        zstd e2fsprogs fakeroot kmod u-boot-tools \
     && rm -rf /var/lib/apt/lists/*
 
 # Pinned by commit: the commit hash is the integrity check. Only the trees the image needs are

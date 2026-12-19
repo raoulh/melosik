@@ -1185,8 +1185,10 @@ impl<O: AudioOutput> Engine<O> {
             .timeline
             .running()
             .then(|| (caught_up, ms(frames + self.timeline.ahead())));
-        tracing::trace!(delay, pos, shown, "elapsed");
         self.status.mark_elapsed(pos.max(shown), running);
+        // Logged after the store: work between the read and the store widens the window in
+        // which a STAT may step back.
+        tracing::trace!(delay, pos, hold = shown.saturating_sub(pos), "elapsed");
     }
 
     fn xruns(&mut self) {

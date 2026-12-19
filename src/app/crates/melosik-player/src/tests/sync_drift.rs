@@ -153,7 +153,7 @@ impl Member {
             let before = self.written();
             let step = self.r.engine.step();
             if self.written() != before {
-                self.held = self.blind(self.t);
+                self.held = self.ahead(self.t);
                 self.jumped = 0;
                 self.resumed = None;
                 self.updated = self.t;
@@ -176,8 +176,10 @@ impl Member {
             let k = self.queued.pop_front().unwrap();
             if k != 0 {
                 if self.heard != 0 && (self.silent || k != self.heard + 1) {
+                    let gap = k.checked_sub(self.heard + 1);
+                    let gap = gap.unwrap_or_else(|| panic!("frame {k} heard after {}", self.heard));
                     self.resumed.get_or_insert(self.t);
-                    self.jumped += u64::from(k - self.heard - 1);
+                    self.jumped += u64::from(gap);
                 }
                 self.heard = k;
             }
@@ -203,27 +205,35 @@ impl Member {
             "{what} past the audio in the output at {at:?}"
         );
         let heard = ms(u64::from(self.heard));
-        let blind = self.blind(at);
         let mut late = ms(self.quantum);
         if let Some(resumed) = self.resumed {
             late += ms(self.jumped) + signed(at - resumed);
         }
         assert!(
-            e - heard <= SLACK + blind && heard - e <= late + SLACK + blind,
+            e - heard <= SLACK + self.ahead(at) && heard - e <= late + SLACK + self.behind(at),
             "{what} {e} ms, heard {heard} ms at {at:?}"
         );
         self.last_stat = e;
         e
     }
 
-    /// What elapsed may be off by at `t` from drift: between two writes the player only has
-    /// the nominal clock to run elapsed on with, and what it ran ahead is held after a write
-    /// while the slower audio catches up.
-    fn blind(&self, t: Duration) -> i64 {
+    /// How far elapsed may run ahead of the frame heard at `t`: between two writes the player
+    /// only has the nominal clock to run elapsed on with, which a slow output lags, and what it
+    /// ran ahead is held after a write while the audio catches up.
+    fn ahead(&self, t: Duration) -> i64 {
         let since = signed(t - self.updated);
-        let drift = since * self.ppm.abs() / 1_000_000;
         let caught = since * (1_000_000 - self.ppm.abs()) / 1_000_000;
+        let drift = if self.ppm < 0 { self.drift(t) } else { 0 };
         drift + (self.held - caught).max(0)
+    }
+
+    /// How far elapsed may lag the frame heard at `t`: a fast output runs ahead of the clock.
+    fn behind(&self, t: Duration) -> i64 {
+        if self.ppm > 0 { self.drift(t) } else { 0 }
+    }
+
+    fn drift(&self, t: Duration) -> i64 {
+        signed(t - self.updated) * self.ppm.abs() / 1_000_000
     }
 
     pub(super) fn handle(&mut self, actions: Vec<Action>) {

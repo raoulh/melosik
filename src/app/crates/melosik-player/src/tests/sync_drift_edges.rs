@@ -41,8 +41,7 @@ fn scenario(seed: u64, ppm: i64, vary_fill: bool) {
             m.stalled = false;
             unstall = None;
         }
-        if let Some((at, timed, wait)) = resume.filter(|r| m.t >= r.0) {
-            let _ = at;
+        if let Some((_, timed, wait)) = resume.filter(|r| m.t >= r.0) {
             let jiffies = if timed {
                 u32::try_from(m.t.as_millis()).unwrap() + wait
             } else {

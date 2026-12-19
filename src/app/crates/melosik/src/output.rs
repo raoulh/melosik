@@ -54,6 +54,10 @@ pub fn build(spec: &OutputSpec, audio: &Audio) -> Built {
         OutputSpec::File(path) => {
             let kind = FileKind::from_path(path);
             let out = FileOutput::new(path, kind, SampleFormat::S32, audio.alsa_buffer_ms);
+            let out = match &audio.file_stamps {
+                Some(stamps) => out.and_then(|o| o.stamped(stamps)),
+                None => out,
+            };
             Ok(Box::new(out.map_err(text)?))
         }
         OutputSpec::Alsa(name) => {
@@ -258,6 +262,20 @@ mod tests {
         assert_eq!(file.open(STEREO).unwrap(), STEREO);
         let missing = dir.path().join("nowhere/out.wav");
         assert!(build(&OutputSpec::File(missing), &audio()).is_err());
+    }
+
+    #[test]
+    fn a_file_output_writes_its_stamps_where_the_config_says() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = audio();
+        a.file_stamps = Some(dir.path().join("out.rec"));
+        let mut file = build(&OutputSpec::File(dir.path().join("out.raw")), &a).unwrap();
+        file.open(STEREO).unwrap();
+        file.write(&[0; 2]).unwrap();
+        let rec = std::fs::read_to_string(dir.path().join("out.rec")).unwrap();
+        assert!(rec.starts_with("0 1 "), "{rec}");
+        a.file_stamps = Some(dir.path().join("nowhere/out.rec"));
+        assert!(build(&OutputSpec::File(dir.path().join("out.raw")), &a).is_err());
     }
 
     #[test]

@@ -56,7 +56,8 @@ Its exit code is red if any step is red.
   a step outside the default list. The controller tests are in
   `src/app/crates/melosik-net/tests/lms_bench.rs`; the player tests, which run the `melosik`
   binary against the bench, are in `src/app/crates/melosik/tests/lms_player.rs`, the sync
-  group test included; the offset between two members is measured with SQ-38.
+  group test included; the offset between two members is measured on
+  [stamped captures](#stamped-captures).
 
 The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its own container.
 
@@ -67,8 +68,8 @@ A real LMS and reference players in containers, for the `#[ignore]` integration 
 step as its "LMS bench" row.
 
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
-  `flac`, `sox` and `pv`, pinned by version from a dated `snapshot.debian.org`, base pinned
-  by digest; tagged with the hash of a canonical archive of the folder), generates a
+  `flac` and `sox`, pinned by version from a dated `snapshot.debian.org`, base pinned by
+  digest, and the C pacer built in a pinned stage; tagged with the hash of a canonical archive of the folder), generates a
   nine-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms;
   a "Bench signals" album with one 6 s 440 Hz tone cut in two tracks for the gapless test,
   a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, and the tone for one second
@@ -99,17 +100,18 @@ step as its "LMS bench" row.
   failure is answered `failed (rc=N)`, without host paths. The loop stops on `down`, or
   after `SQ_BENCH_TTL` (3600 s), when it also stops LMS and the players. `bin/lib/test_lms_bench.sh` (step `lms_ctl` of `bin/test`)
   checks these rules offline, with a fake `docker`.
-- The reference player is squeezelite writing raw PCM to stdout, paced to real time by `pv`:
-  ALSA's `null` device has no clock, so a track would end in a fraction of a second and LMS
-  would stop on the underrun. The PCM goes to `<ctl>/cap/<mac without colons>.pcm` (raw
-  S16 LE stereo, S32 with `-a 32`), readable by the test through
-  `ReferencePlayer::read_capture`; `ReferencePlayer` stops the player and removes the file
-  on drop. The capture is always at `capture_rate()`, 44100 Hz unless the
+- The reference player is squeezelite (under `stdbuf -o0`) writing raw PCM to stdout, paced to
+  real time by the bench pacer (`src/container/bench/pacer.c`): ALSA's `null` device has no
+  clock, so a track would end in a fraction of a second and LMS would stop on the underrun.
+  The PCM goes to `<ctl>/cap/<mac without colons>.pcm` (raw S16 LE stereo, S32 with
+  `-a 32`), its stamp record to `.rec` beside it, readable by the test through
+  `ReferencePlayer::read_capture` and `read_stamps`; `ReferencePlayer` stops the player and
+  removes both files on drop. The capture is always at `capture_rate()`, 44100 Hz unless the
   test passes `-r <rate>`: the bench squeezelite is built with the resampler, and `-r` is
   always given with the async option (`-u hX`), so every track is converted to that rate
-  and the capture, and its `pv` pacing, are at it. (`-r` alone only caps the advertised
+  and the capture, and its pacing, are at it. (`-r` alone only caps the advertised
   rates and would leave the source rate.) When the test panics, the reference capture is
-  copied (Melosik's own output file is not) to
+  copied with its record (Melosik's own output file is not) to
   `<cargo target>/bench-captures/<mac without colons>/reference.pcm`, which is host-mounted
   (`scratch/cache/target/<worktree name>/` for `bin/test`), and the path is printed.
 - LMS volume: LMS scales the PCM by the player volume (default 50: clicks at about 3 % of full
@@ -134,6 +136,48 @@ step as its "LMS bench" row.
 - Proven by the five controller tests: JSON-RPC and Cometd connection, playback of a library
   file with its UTF-8 tags, a volume change seen through Cometd, recovery after an LMS
   restart, a non-empty root menu.
+
+## Stamped captures
+
+A content offset between two captures is not a playback offset: each capture only holds what
+its output wrote. Both outputs therefore write a stamp record beside the capture, on
+`CLOCK_MONOTONIC`, which all bench containers and the test container share with the host.
+
+- Record: one line per block, `first frames at_ns late_ns pipe_bytes`. Frames
+  `first..first + frames` of the capture leave the output from `at_ns` on, one every
+  `1/rate`. `late_ns` is how late the pacer woke for the block; `pipe_bytes` what the writer
+  had left in the pipe after the read. Melosik writes 0 for both.
+- Reference: the pacer shrinks its input pipe to one page (4096 bytes), wakes every 1 ms on
+  `clock_nanosleep(TIMER_ABSTIME)`, reads only the frames due, writes the block to the capture,
+  then its line. An empty pipe restarts its schedule from now; nothing is read ahead.
+- Melosik: the `file:` output with `audio.file_stamps` ([config](config.md)) stamps each write
+  with the time its first frame leaves the modelled device buffer, on absolute
+  `CLOCK_MONOTONIC`; off by default.
+- Method (`melosik_testkit::stamps::stamped_offset`): `find_offset` gives which frames carry
+  the same content; the records turn them into times; the offset is `tb - ta`, then each
+  side's lead is taken out of its own stamps: `(tb - lead_b) - (ta - lead_a)`. squeezelite
+  counts a frame as played once it is in the pipe, so the reference sounds one page later
+  than its position says (1024 frames at S16, 23.2 ms at 44.1 kHz; 512 at S32). The lead is
+  read from the record as the fullest pipe of the run.
+
+Error budget of the corrected offset:
+
+| Term | Bound |
+|---|---|
+| reference: frames of one block leave together (1 ms tick) | ±0.5 ms |
+| reference: wake-up lateness, measured and asserted | < 1 ms |
+| reference lead, measured from the record | ±1 tick |
+| squeezelite `gettime_ms` truncation, start and extrapolation | ±1 ms |
+| Melosik stamp, the model of the delay it reports | 0 |
+| content match, `find_offset` exact to the frame | ±0.03 ms |
+
+Total about ±3.5 ms. The control run (`two_grouped_references_read_in_sync_on_their_stamps`:
+two reference squeezelites in one LMS sync group on the click track) gives the zero of the
+method. Measured on 2026-12-19: leads 23.220 and 23.197 ms (one page: 23.220 ms), lateness
+0.055 ms at most, corrected offset -0.46 ms on four clicks, inside the budget. The threshold
+of 6 ms on the corrected offset between two members is kept: with the budget it stays under
+LMS's 10 ms correction floor. Not covered on the bench: the real ALSA latency and crystal
+drift, which are measured on the board.
 
 ## Coverage
 

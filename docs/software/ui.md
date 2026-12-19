@@ -4,7 +4,7 @@ The mockup is authoritative. Reference documents, in [../design/ui/](../design/u
 
 - [SPEC.md](../design/ui/SPEC.md): locked decisions, screens, tokens, states, rendering
   rules, measured contrast, open questions.
-- [current.html](../design/ui/current.html): the 60 screens at 720×720, to open as `file://`.
+- [current.html](../design/ui/current.html): the 58 screens at 720×720, to open as `file://`.
 - [kit/kit.css](../design/ui/kit/kit.css): tokens and components.
 - [DECISIONS.md](../design/ui/DECISIONS.md): feedback from the three rounds, choices and
   rejections.
@@ -96,7 +96,7 @@ outside them. The two remedies and their measurement are described in
 
 ## Checks to redo in Slint
 
-The mockup was checked in HTML: 60 screens without overflow, no target under 88 px, no text
+The mockup was checked in HTML: 58 screens without overflow, no target under 88 px, no text
 under 28 px, labels +30% and English, AA contrast on white cover art. None of this is proven
 for Slint rendering. Each UI task provides the screenshots rendered by Slint at the sizes
 listed above, for ui-reviewer. Smoothness is measured on the board (SQ-3).

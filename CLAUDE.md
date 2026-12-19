@@ -54,9 +54,10 @@ Authoritative contracts:
 ## Rules
 
 - Everything is written in English: docs, task files, code, comments and commit messages
-  (D-20). Until SQ-43, the on-screen labels of the mockups in `docs/design/ui/` and the
-  screenshots in `docs/concept/ui/` stay in French; `docs/design/ui/round-*.html` are archived
-  rounds, kept in French. The human is addressed in French.
+  (D-20). The on-screen labels of the mockups in `docs/design/ui/` and the screenshots in
+  `docs/concept/ui/` are English, the screens titled "French translation" show the French;
+  `docs/design/ui/round-*.html` are archived rounds, kept in French. The human is addressed
+  in French.
 - Comments: see "Comments" below.
 - Hardware: every dimension and every price carries its source (datasheet, 3D model, dated
   vendor page). An unpublished dimension is never guessed: it is marked "to be measured".
@@ -69,7 +70,8 @@ Authoritative contracts:
   delivered with an on-board validation protocol, run by the human.
 - Nothing is installed on the host: Rust toolchain, Luckfox SDK, Buildroot, CAD and the test
   LMS run in Docker containers.
-- Purchases, and pushes other than task branches (D-31): never without the human's approval.
+- Purchases, tags, force pushes and branches outside `sq-*`: never without the human's
+  approval; `main` moves only through a PR with a green CI (D-32).
 - License GPL-3.0-or-later (D-21): a new dependency must be compatible with it.
 
 App (`src/app/`, decisions D-14 to D-18):

@@ -4,7 +4,7 @@ State as of 2026-12-19.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 60 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 58 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
@@ -58,7 +58,7 @@ State as of 2026-12-19.
   stamping error budget (about 3 ms), and the 6 ms threshold on the corrected offset is kept,
   under LMS's 10 ms correction floor: [software/tests.md](software/tests.md#stamped-captures).
   The CI is merged (SQ-23): one GitHub Actions job runs `bin/verify` on the head of every PR
-  and on `main`, about 11 minutes cold.
+  and on `main`: about 27 minutes cold, 13 warm (images and caches restored).
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
@@ -72,8 +72,8 @@ State as of 2026-12-19.
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated, and so are the concept page, the mockups and the drawing generator
   (`hw/enclosure-a/`, SQ-24). On screen, English is the default with a complete French
-  translation (D-29); the on-screen labels of the mockups and the concept images stay in
-  French until SQ-43.
+  translation (D-29); the mockups and the concept images are in English, French on the
+  screens that show the translation (SQ-43).
 
 ## Waiting on the human
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
@@ -113,12 +113,12 @@ State as of 2026-12-19.
   AAC, ALAC, Vorbis and Opus play natively; LMS fades and crossfades are played; the rates the
   output lacks are converted; a sync group's timed commands are played, its reported elapsed
   never goes back and follows a drifting output; the bench captures are stamped on one clock.
-  SQ-40 (offset measured on the bench, 6 ms threshold) is last and launchable.
+  SQ-40 (offset measured on the bench, 6 ms threshold) is last, in progress.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7, SQ-4 and SQ-40 (SQ-42 in progress).
-- Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-43 (not with SQ-16); SQ-10 and
+- Code: SQ-7, SQ-4 and SQ-45 (SQ-40 and SQ-42 in progress).
+- Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points

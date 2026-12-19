@@ -74,6 +74,11 @@ State as of 2026-12-19.
   per screen size, captures in English and French rendered by `bin/test`; the binary runs
   them in SQ-47, the LMS controller and the covers follow in SQ-48:
   [software/ui.md](software/ui.md).
+  The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
+  a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
+  when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
+  A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB. Built and
+  checked on the host only: [software/system.md](software/system.md#pico-ultra-w-image).
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
@@ -87,6 +92,9 @@ State as of 2026-12-19.
   screens that show the translation (SQ-43).
 
 ## Waiting on the human
+- SQ-4: board image merged; flash it, then the on-board protocol in `scratch/SQ-4/notes.md`
+  (flash, console, partitions, power cuts, damaged `/data`, network, app and touch, boot time,
+  image size). The player protocols below need it.
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
@@ -131,7 +139,7 @@ State as of 2026-12-19.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-47; SQ-4, SQ-46, SQ-50 and SQ-42 are in progress.
+- Code: SQ-17 and SQ-9; SQ-47, SQ-46, SQ-50 and SQ-42 are in progress.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

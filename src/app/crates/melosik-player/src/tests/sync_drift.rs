@@ -52,6 +52,9 @@ pub(super) struct Member {
     pub(super) t: Duration,
     /// When the engine last wrote to the output, and so last read its delay.
     pub(super) updated: Duration,
+    /// Drift run on blind before the last write that a STAT may already have sent: it cannot
+    /// be taken back, only held until the audio catches up.
+    pub(super) held: i64,
     pub(super) fed: u32,
     pub(super) played: u64,
     /// Frame numbers written and not heard yet; 0 is silence.
@@ -83,6 +86,7 @@ impl Member {
             fill,
             t: Duration::ZERO,
             updated: Duration::ZERO,
+            held: 0,
             fed: 0,
             played: 0,
             queued: VecDeque::new(),
@@ -139,6 +143,7 @@ impl Member {
             let before = self.written();
             let step = self.r.engine.step();
             if self.written() != before {
+                self.held = self.blind(self.t);
                 self.updated = self.t;
             }
             self.pull();
@@ -181,8 +186,7 @@ impl Member {
             "{what} past the audio in the output at {at:?}"
         );
         let heard = ms(u64::from(self.heard));
-        // Between two writes the player only has the nominal clock to run elapsed on with.
-        let blind = signed(at - self.updated) * self.ppm.abs() / 1_000_000;
+        let blind = self.blind(at);
         let late = ms(self.quantum);
         assert!(
             e - heard <= SLACK + blind && heard - e <= late + SLACK + blind,
@@ -190,6 +194,16 @@ impl Member {
         );
         self.last_stat = e;
         e
+    }
+
+    /// What elapsed may be off by at `t` from drift: between two writes the player only has
+    /// the nominal clock to run elapsed on with, and what it ran ahead is held after a write
+    /// while the slower audio catches up.
+    fn blind(&self, t: Duration) -> i64 {
+        let since = signed(t - self.updated);
+        let drift = since * self.ppm.abs() / 1_000_000;
+        let caught = since * (1_000_000 - self.ppm.abs()) / 1_000_000;
+        drift + (self.held - caught).max(0)
     }
 
     pub(super) fn handle(&mut self, actions: Vec<Action>) {

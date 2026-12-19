@@ -29,15 +29,9 @@ impl Rng {
 
 /// Every STAT is checked by `Member::check`: never back, never past the audio in the output,
 /// and close to the frame heard.
-// A deep or just-shrunk queue is only mixed with stalls: the fake output keeps playing what is
-// queued across a pause or a skip, as no device does, so the frame heard then runs ahead of the
-// engine by the queue depth.
 // Off: mixing pause or skip with a queue deeper than the stall tests shows elapsed behind the
 // frame heard by 30 to 440 ms; undecided between the engine and the fake output.
 const MIX_PAUSE_SKIP: bool = false;
-// Off: a stall mixed with a changing queue depth leaves elapsed 8 ms past the frame heard on
-// one seed; not yet analysed.
-const VARY_FILL: bool = false;
 
 fn scenario(seed: u64, ppm: i64, vary_fill: bool) {
     let mut rng = Rng(seed);
@@ -101,7 +95,7 @@ fn a_stat_never_goes_back_nor_past_the_output_under_random_drift_and_events() {
     for ppm in [0, 1_000, -1_000, 10_000, -10_000, 50_000, -50_000] {
         for seed in [0x9E37_79B9_7F4A_7C15_u64, 0xD1B5_4A32_D192_ED03, 42] {
             scenario(seed, ppm, false);
-            scenario(seed, ppm, VARY_FILL);
+            scenario(seed, ppm, true);
         }
     }
 }

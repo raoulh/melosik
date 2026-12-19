@@ -10,7 +10,8 @@ export NO_COLOR=1
 mkdir -p "$RUN"
 child=0
 reader=0
-trap 'kill $child $reader 2>/dev/null; exit 0' TERM INT
+# The sleeps below run in the background so that TERM is handled at once, not after them.
+trap 'kill $child $reader 2>/dev/null; wait $child; exit 0' TERM INT
 
 # Marks the app ready on its first milestone and forwards every line to syslog.
 read_log() {
@@ -37,14 +38,16 @@ while :; do
 			kill -9 $child
 			break
 		fi
-		sleep 1
+		sleep 1 &
+		wait $!
 	done
 	wait $child
 	rc=$?
 	wait $reader
 	logger -t melosik-supervise "exited with $rc, restart in ${delay}s"
-	# A crash loop backs off to 30 s; a run longer than a minute resets the delay.
+	# A crash loop backs off to 32 s; a run longer than a minute resets the delay.
 	if [ $(($(cut -d. -f1 /proc/uptime) - started)) -gt 60 ]; then delay=1; fi
-	sleep $delay
-	[ $delay -lt 30 ] && delay=$((delay * 2))
+	sleep $delay &
+	wait $!
+	[ $delay -lt 32 ] && delay=$((delay * 2))
 done

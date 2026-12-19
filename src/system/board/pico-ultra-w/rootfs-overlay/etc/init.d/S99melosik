@@ -1,6 +1,21 @@
 #!/bin/sh
+PID=/run/melosik-supervise.pid
+
+# S00data unmounts /data right after: the app must be gone, not just signalled.
+stop() {
+	pid=$(cat "$PID" 2>/dev/null)
+	start-stop-daemon -K -q -s TERM -p "$PID" || return 0
+	n=0
+	while [ -n "$pid" ] && [ -d "/proc/$pid" ] && [ $n -lt 10 ]; do
+		sleep 1
+		n=$((n + 1))
+	done
+	start-stop-daemon -K -q -s KILL -x /usr/bin/melosik
+	rm -f "$PID"
+}
+
 case "$1" in
-	start) start-stop-daemon -S -q -b -m -p /run/melosik-supervise.pid -x /usr/libexec/melosik/supervise ;;
-	stop) start-stop-daemon -K -q -s TERM -p /run/melosik-supervise.pid ;;
+	start) start-stop-daemon -S -q -b -m -p "$PID" -x /usr/libexec/melosik/supervise ;;
+	stop) stop ;;
 	*) echo "usage: $0 start|stop"; exit 1 ;;
 esac

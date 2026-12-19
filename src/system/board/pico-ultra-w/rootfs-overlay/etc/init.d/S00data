@@ -2,19 +2,47 @@
 # /data is the only writable eMMC partition: formatted on first boot, checked on every boot.
 DEV=/dev/mmcblk0p8
 
-has_ext() {
-	[ "$(dd if="$DEV" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "53ef" ]
+# syslogd is not up yet: the kernel log keeps the message for dmesg and logread.
+log() {
+	echo "S00data: $*"
+	echo "S00data: $*" >/dev/kmsg
+}
+
+magic() {
+	dd if="$DEV" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n'
+}
+
+# Formats only a partition that carries no filesystem at all: a primary superblock torn by a
+# power cut is restored from the first backup (4 KiB blocks, as mkfs.ext4 makes them here).
+prepare() {
+	m=$(magic)
+	case $m in
+		53ef) return 0 ;;
+		"") log "cannot read $DEV, not touching it"; return 1 ;;
+	esac
+	e2fsck -p -b 32768 -B 4096 "$DEV" >/dev/null 2>&1
+	if [ $? -lt 4 ]; then
+		log "primary superblock of $DEV was bad, restored from its backup"
+		return 0
+	fi
+	if [ -n "$(blkid "$DEV" 2>/dev/null)" ]; then
+		log "$DEV holds a filesystem e2fsck cannot open, not formatting it"
+		return 1
+	fi
+	log "no filesystem on $DEV, formatting it"
+	mkfs.ext4 -q -L data "$DEV"
 }
 
 start() {
-	[ -b "$DEV" ] || { echo "S00data: no $DEV"; return 1; }
-	if ! has_ext; then
-		echo "S00data: formatting $DEV"
-		mkfs.ext4 -q -L data "$DEV" || return 1
-	fi
-	# Exit 1 means errors were fixed; only 4 and above leave the filesystem unsafe.
+	[ -b "$DEV" ] || { log "no $DEV"; return 1; }
+	prepare || return 1
+	# Exit 1 means errors were fixed; 4 and above leave the filesystem unsafe to write.
 	e2fsck -p "$DEV"
-	[ $? -lt 4 ] || echo "S00data: e2fsck could not repair $DEV"
+	if [ $? -ge 4 ]; then
+		log "e2fsck could not repair $DEV, mounting it read-only"
+		mount -o ro /data
+		return 1
+	fi
 	mount /data || return 1
 	mkdir -p /data/etc/dropbear /data/etc/ssh-root /data/melosik /data/var/lib/seedrng
 	chmod 700 /data/etc/ssh-root /data/var/lib/seedrng

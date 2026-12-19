@@ -7,4 +7,4 @@ tmpfs		/tmp		tmpfs	mode=1777,size=32m		0	0
 tmpfs		/run		tmpfs	mode=0755,nosuid,nodev,size=8m	0	0
 sysfs		/sys		sysfs	defaults			0	0
 # Mounted by S00data, which formats it on first boot.
-/dev/mmcblk0p8	/data		ext4	noauto,rw,noatime,nodev	0	2
+/dev/mmcblk0p8	/data		ext4	noauto,rw,noatime,nodev,errors=remount-ro	0	2

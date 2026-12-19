@@ -122,7 +122,9 @@ impl Model {
         if let Some(next) = &self.next_alarm {
             data.has_alarm = true;
             data.alarm_time = text::clock_time(next.hour, next.minute).into();
-            data.alarm_label = lang.alarm_label(next.day, &next.source).into();
+            data.alarm_label = lang
+                .alarm_label(next.day, &text::compose(&next.source))
+                .into();
         }
         let (card, label) = if !self.network_up {
             data.banner = true;
@@ -222,9 +224,9 @@ impl Model {
             }
         }
         data.elapsed = text::duration(elapsed).into();
-        data.title = track.title.as_str().into();
-        data.artist = track.artist.as_str().into();
-        data.album = track.album.as_str().into();
+        data.title = text::compose(&track.title).into();
+        data.artist = text::compose(&track.artist).into();
+        data.album = text::compose(&track.album).into();
         data.playing = now.mode == PlayMode::Play;
         data.has_cover = self.has_cover;
         data

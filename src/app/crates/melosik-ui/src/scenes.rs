@@ -199,6 +199,50 @@ pub fn all() -> Vec<Scene> {
             Some(Art::Warm),
         ),
         scene(
+            "now-playing-greek",
+            Now,
+            model(
+                Lang::En,
+                &[now(
+                    Some(track("Ελληνική μουσική", "Μίκης Θεοδωράκης", "Επιλογή")),
+                    35,
+                )],
+                true,
+            ),
+            Some(Art::Warm),
+        ),
+        scene(
+            "now-playing-cyrillic",
+            Now,
+            model(
+                Lang::En,
+                &[now(
+                    Some(track("Лебединое озеро", "Пётр Чайковский", "Балеты")),
+                    35,
+                )],
+                true,
+            ),
+            Some(Art::Warm),
+        ),
+        // The album is in NFD, as some taggers write it.
+        scene(
+            "now-playing-latin-ext",
+            Now,
+            model(
+                Lang::En,
+                &[now(
+                    Some(track(
+                        "Żółć, ő, ğ, ș, ț",
+                        "Łukasz Gołębiowski",
+                        "Cafe\u{301} Cre\u{300}me",
+                    )),
+                    35,
+                )],
+                true,
+            ),
+            Some(Art::Warm),
+        ),
+        scene(
             "now-playing-no-cover",
             Now,
             model(Lang::En, &[now(song(), 35)], false),

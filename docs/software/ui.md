@@ -133,18 +133,29 @@ The glyphs are pre-rendered at build time (D-27). What is embedded, per size, is
 - the ASCII letters and digits, the space and `'!"#$%&()*+,-./:;<=>?@\[]{}^_|~` (the
   backtick is not in this list), plus `●` and `…`, always added by the Slint compiler;
 - every character of a string literal of the `.slint` files: the labels, and the `glyph-set`
-  string of `app.slint`: the Latin-1 Supplement letters except `ÌÐÒÝÞìðòýþ`, plus `œ`, `Œ`,
-  `Ÿ` and `ẞ`, the quotes, dashes, `¡`, `¿`, `€`, `£`, `¥`, `©`, `®`, `™`, `°`, `×`, `·`,
-  `•` and U+00A0.
+  string of `app.slint`:
+  - the Latin-1 Supplement letters except `ÌÐÒÝÞìðòýþ`, plus `œ`, `Œ`, `Ÿ` and `ẞ`, the
+    quotes, dashes, `¡`, `¿`, `€`, `£`, `¥`, `©`, `®`, `™`, `°`, `×`, `·`, `•` and U+00A0;
+  - every letter Cantarell has in U+0100..U+024F, U+0370..U+03FF and U+0400..U+04FF
+    (checked on the font's cmap): Latin Extended-A except `Ĳ ĳ ŉ ſ` (124 of 128), Greek
+    with the tonos (74), Cyrillic (178), and only 78 of the 208 letters of Latin
+    Extended-B (`Ə ƒ Ơ ơ Ư ư`, `Ǎ`…`ǜ`, `Ǧ ǧ Ǫ ǫ`, `Ǻ`…`ǿ`, `Ȁ`…`ȗ`, `Ș ș Ț ț`, `Ȫ`…`ȳ`, `ȷ`).
 
-The English and French strings of `text.rs` are checked against this set by a test. A
-runtime string from LMS (track title, artist, album, station, menu) may hold anything else:
-Greek, Cyrillic, CJK, Arabic, emoji, Latin letters outside the list (`ł`, `ő`, `ğ`, `ș`…),
-or a decomposed accent (`e` followed by U+0301, as in titles tagged in NFD). The software
-renderer of Slint 1.19 draws nothing for such a character and moves the pen by one font
-size: a blank one em wide where the character should be, so a title in Cyrillic shows as a
-row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`), not on a screenshot. No
-remedy is chosen.
+The English and French strings of `text.rs` and samples of each added script are checked
+against this set by a test. Titles, artists and albums from LMS, and the source of the next
+alarm, go through `text::compose` (canonical composition, NFC) before display, so `e` + U+0301
+shows as `é`.
+
+A runtime string from LMS (track title, artist, album, station, menu) may still hold
+characters outside the set: CJK, Arabic, Hebrew, emoji, polytonic Greek (`ἀ`), the 130
+Latin Extended-B letters Cantarell lacks, and a mark with no composed form (`x` + U+0301).
+The software renderer of Slint 1.19 draws nothing for such a character and moves the pen by
+one font size: a blank one em wide where the character should be, so a title in Japanese
+shows as a row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`). Menus and
+other strings that do not go through `text::compose` still show an NFD accent as a blank.
+The three Now Playing captures `now-playing-greek`, `now-playing-cyrillic` and
+`now-playing-latin-ext` (720×720) show a Greek, a Cyrillic and a Latin Extended title
+(`Żółć, ő, ğ, ș, ț`, with an NFD album `Café Crème`) with no blank.
 
 ## Measurements
 
@@ -220,15 +231,23 @@ armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 The pre-rendered glyphs cost about 14 MB at five sizes and three scales.
 
 Once `melosik` runs the `melosik-ui` screens (2026-12-19, armv7 release, measured with
-`size -A` and `nm -S` on the host):
+`size -A` and `nm -S` on the host; MB = 10^6 bytes; the glyph figure is the sum of the sizes
+of the `GLYPHS` symbols named `SLINT_EMBEDDED_RESOURCE_*`, so it differs from the earlier
+42.6 MB, whose unit and filter were not recorded). "Before" is without Greek, Cyrillic and
+Latin Extended (D-36), "after" with them:
 
-| Part | Size |
-|---|---|
-| `melosik` file (release, not stripped) | 77.0 MB |
-| sections (`size -A` total) | 64.4 MB |
-| `.rodata` | 45.0 MB |
-| embedded glyphs (`GLYPHS` symbols of the generated `AppWindow`) | 42.6 MB |
-| `.text` | 17.0 MB |
+| Part | Before | After |
+|---|---|---|
+| `melosik` file (release, not stripped) | 77.0 MB | 218.3 MB |
+| `.rodata` | 45.0 MB | 179.1 MB |
+| embedded glyphs (`GLYPHS` symbols of the generated `AppWindow`) | 40.9 MB | 175.7 MB |
+| `.text` | 17.1 MB | 17.1 MB |
+| same file in a squashfs, `mksquashfs -comp zstd` (default level and block size) | 15.8 MB | 25.2 MB |
+
+The compressed figure is what the rootfs pays: 9.3 MB more, against slots of 512 MiB
+([system.md](system.md#pico-ultra-w-image)). It is for the unstripped file; the image holds
+a stripped one. Flash and RAM: `.rodata` is mapped from the squashfs and only the pages of
+the glyphs drawn are loaded.
 
 The glyphs are embedded at the five SPEC font sizes times four short screen sides (400, 480,
 720 and 1080 px), 20 sizes in all, up to 300 px for the clock digits at 1080 px. They cover

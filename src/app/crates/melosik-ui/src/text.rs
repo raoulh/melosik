@@ -3,6 +3,13 @@
 use std::time::Duration;
 
 use melosik_core::AlarmDay;
+use unicode_normalization::UnicodeNormalization;
+
+/// Text from LMS in canonical composed form: the glyph set holds `é`, not `e` + U+0301. A
+/// mark with no composed form stays decomposed and shows a blank.
+pub fn compose(s: &str) -> String {
+    s.nfc().collect()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -291,6 +298,36 @@ mod tests {
                 assert!(c.is_ascii() || set.contains(c), "{c:?} ({:?})", lang);
             }
         }
+    }
+
+    #[test]
+    fn scripts_are_in_the_glyph_set() {
+        let ui = crate::offscreen_window().unwrap();
+        let set = ui.get_glyph_set();
+        let samples = [
+            "Łódź Őrség Ğ ș ț Ž ű Ŋ Ǎ",
+            "Μουσική Ελληνικά ΩΣ ά ώ ΐ",
+            "Мультфильмы Ёлка Їжак Ђ Џ Ґ Ә Ө",
+        ];
+        for c in samples
+            .concat()
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_ascii())
+        {
+            assert!(set.contains(c), "{c:?}");
+        }
+        // Still outside the set: CJK, Arabic, Hebrew, polytonic Greek.
+        for c in ['日', 'ع', 'א', 'ἀ'] {
+            assert!(!set.contains(c), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn decomposed_accents_are_composed() {
+        assert_eq!(compose("Cafe\u{301}"), "Café");
+        assert_eq!(compose("Ελληνικα\u{301}"), "Ελληνικά");
+        assert_eq!(compose("plain"), "plain");
+        assert_eq!(compose("x\u{301}"), "x\u{301}");
     }
 
     #[test]

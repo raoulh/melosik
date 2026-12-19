@@ -722,10 +722,9 @@ mod running {
         };
         let rt = io_runtime(2).unwrap();
         let (served, log) = logged(|| {
-            rt.block_on(tokio::time::timeout(
-                Duration::from_millis(300),
-                serve(hw, JoinSet::new()),
-            ))
+            rt.block_on(async {
+                tokio::time::timeout(Duration::from_millis(300), serve(hw, JoinSet::new())).await
+            })
         });
         assert!(served.is_err(), "serve runs until the app stops");
         assert_eq!(log.matches("battery percent=").count(), 1, "{log}");

@@ -185,6 +185,7 @@ async fn a_knob_turn_shows_the_volume_banner() {
     tokio::task::yield_now().await;
     let knob: Box<dyn InputSource> = Box::new(FakeInput::new([Ok(HalEvent::Knob { delta: 1 })]));
     crate::alarm::buttons(vec![knob], alarm, knob_to(turns_tx)).await;
+    drop(lms_tx);
     shown.await.unwrap();
 
     let updates = bridge.take();

@@ -67,7 +67,8 @@ State as of 2026-12-19.
   and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
   failed on its 2-core runner wait on a deadline or measure again (SQ-45); a bench test that
   finds the host too loaded is run again alone, twice at most, and a sync defect stays red on
-  the first try (SQ-50): [software/tests.md](software/tests.md).
+  the first try (SQ-50): [software/tests.md](software/tests.md). `bin/verify` keeps the UI
+  captures of its SHA in its output folder (SQ-55).
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):

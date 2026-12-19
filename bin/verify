@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # usage: bin/verify <worktree>
-# Build and tests once per commit; result in scratch/verify/melosik-<sha>/summary.md.
+# Build and tests once per commit; result in scratch/verify/melosik-<sha>/summary.md,
+# UI captures in scratch/verify/melosik-<sha>/captures/.
 # A SHA already verified is not run again: its summary and exit code are returned.
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
@@ -26,8 +27,11 @@ mkdir -p "$OUT"
 
 "$SQ_BIN/build" "$WT" >"$OUT/build.txt" 2>&1
 brc=$?
+# Removed first: what is found afterwards was rendered by this run.
+rm -rf "$SCRATCH/cache/target/$(basename "$WT")/captures"
 "$SQ_BIN/test" "$WT" >"$OUT/test.txt" 2>&1
 trc=$?
+caps=$(sq_keep_captures "$WT" "$OUT")
 
 # summary: lines of a step output, without their prefix.
 summary_of() { sed -n 's/^summary: //p' "$1" | paste -s -d ';' | sed 's/;/; /g'; }
@@ -104,6 +108,7 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
     echo "| build | $b |"
     echo "| binaries | $bins |"
     echo "| tests | $t |"
+    echo "| UI captures | $caps |"
     echo "| coverage | $cov |"
     echo "| LMS bench | $bench |"
     echo "| advisories | $adv |"

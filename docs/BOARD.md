@@ -165,7 +165,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   `tests.sh` fixes it, but conflicts with the item above: decide both together.
 - The Bash hook of the agents refuses any command containing "mut" and a few harmless words,
   so agents edit `mut.json` with Edit and write commit messages through `git commit -F`:
-  narrow the pattern of the hook.
+  narrow the pattern of the hook (P-2 in `docs/PROPOSALS.md`, waiting for the human).
+- `bin/verify` UI captures (SQ-55): a partial render counts as complete on the `UI captures`
+  line of `summary.md`; the captures path is written in three places (`bin/lib/common.sh`,
+  `bin/verify`, `bin/lib/tests.sh`); the removal of old captures is not checked.
 - `cargo-mutants` cannot reach the `Pcm for PCM` wrappers of `melosik-linux` (prepare, resume,
   drop_pending, wait, nap): they need a real device and are covered by the on-board protocol.
 - SQ-34 radios: `CONT_TIMEOUT` (10 s) is not measured against a real LMS, and the silent-body
@@ -342,7 +345,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the queue tap and the "+" have no accessible label: add them with an accessibility layer;
   - what a character outside the embedded glyphs shows (D-27, `docs/software/ui.md`): more
     embedded glyphs, a visible substitute, or runtime rendering; the human's choice;
-  - P-1 in `docs/PROPOSALS.md` (captures copied by `bin/verify`) waits for the human.
   - the knob moves the volume by 2 % a notch, a guess: the SPEC gives no step;
   - the battery percent is only logged: the SPEC has no battery state;
   - the armv7 binary is 77 MB, 42.6 MB of it embedded glyphs at 20 sizes: dropping the

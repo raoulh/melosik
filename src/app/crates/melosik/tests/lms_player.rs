@@ -2017,8 +2017,9 @@ async fn offsets_after(g: &Group, after_ns: i64, tail: Tail) -> Vec<StampedOffse
         }
         assert!(
             Instant::now() < deadline,
-            "{LOAD_VERDICT} {} of {MEASURED} clicks measured after {MEASURE_TIMEOUT:?}, {late} \
-             in a window late by more than {LATE_MAX_NS} ns: host too loaded, not a sync defect",
+            "{}{} of {MEASURED} clicks measured after {MEASURE_TIMEOUT:?}, {late} in a window \
+             late by more than {LATE_MAX_NS} ns",
+            load_mark(offsets.len(), late),
             offsets.len()
         );
         tokio::time::sleep(MEASURE_POLL).await;
@@ -2046,11 +2047,7 @@ async fn settled_after(
             offsets.truncate(MEASURED);
             return (moves, offsets);
         }
-        let load = if settled_by_load(offsets.len(), late) {
-            format!("{LOAD_VERDICT} ")
-        } else {
-            String::new()
-        };
+        let load = load_mark(offsets.len(), late);
         assert!(
             Instant::now() < deadline,
             "{load}group not settled after {MEASURE_TIMEOUT:?}: moves {moves:?}, {late} clicks \
@@ -2064,6 +2061,16 @@ async fn settled_after(
 /// by restarts and unfinished clicks, which are not counted, and stays a failure.
 fn settled_by_load(measured: usize, late: usize) -> bool {
     late > 0 && measured + late >= MEASURED
+}
+
+/// The load marker, or nothing when the missing clicks are not explained by late windows: a
+/// group that does not start or settle for another reason is red on the first try.
+fn load_mark(measured: usize, late: usize) -> String {
+    if settled_by_load(measured, late) {
+        format!("{LOAD_VERDICT} ")
+    } else {
+        String::new()
+    }
 }
 
 #[cfg(test)]
@@ -2123,6 +2130,14 @@ mod load_verdict {
         assert_eq!((measured, late), (0, 3));
         assert!(settled_by_load(measured, late));
         assert!(!settled_by_load(0, 0));
+    }
+
+    #[test]
+    fn only_late_windows_mark_the_verdict() {
+        assert_eq!(load_mark(0, 3), format!("{LOAD_VERDICT} "));
+        assert_eq!(load_mark(2, 1), format!("{LOAD_VERDICT} "));
+        assert_eq!(load_mark(0, 0), "");
+        assert_eq!(load_mark(1, 1), "");
     }
 }
 

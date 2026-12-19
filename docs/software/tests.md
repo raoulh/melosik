@@ -211,9 +211,9 @@ lms_bench` and `lms_long` run every test binary (`--no-fail-fast`), then run suc
 alone, by its exact name, with the same environment and `--test-threads=1`: at most 2 more
 times, and none starting 1500 s after the first try. A rerun is only made when every test
 binary of the run printed its result: a binary that never ran or died without a result keeps
-the run red. Each retry prints `RETRY <test>: try n of 2 after: <reason>` in the step log and a `summary:` line
-that `bin/verify` copies to summary.md. A failure without the marker, or a retry that fails
-without it, ends red at once; a test still loaded after two retries ends red. The thresholds
+the run red. Each retry prints `RETRY <test>: try n of 2 after: <reason>` in the step log and
+a `summary:` line that `bin/verify` copies to summary.md. A failure without the marker, or a
+retry that fails without it, ends red at once; a test still loaded after two retries ends red. The thresholds
 (6 ms, 1 ms, the settle time, the quiet minute) are the same on every try.
 
 The lead is one page in steady state. After a short pass (the silence of a timed start, a

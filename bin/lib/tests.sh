@@ -152,7 +152,8 @@ sq_bench() {
     while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
     [ $# -gt 0 ] && shift
     run=("$@")
-    # Each `--test` target is a binary the run must have finished.
+    # Each `--test` target is one binary the run must have finished. Adding `--lib`, or a test
+    # name present in two `-p` packages, would break the count and turn every load verdict red.
     local bins=0 a
     for a in "${args[@]}"; do [ "$a" = --test ] && bins=$((bins + 1)); done
     # The long run's awk reads the per-minute lines only with --nocapture, retries included.

@@ -247,4 +247,43 @@ BINARIES=2 load_case 0 '' log-one-binary 1 '' 0 "a binary that never ran: no ret
 BINARIES=2 load_case 0 '' log-crash 1 '' 0 "a binary that died without a result: no retry"
 BINARIES=2 load_case 0 '' log-two-done 0 'summary: .*t_load too loaded, passed on retry 1 of 2' 1 \
     "both binaries finished: the load verdict is run again"
+
+# sq_bench itself, with a fake cargo and a fake bench: the number of binaries it expects and the
+# flag that makes cargo run them all. Without --no-fail-fast the fake cargo stops after the first
+# red binary, as the real one does.
+mkdir -p "$LD/fake"
+cat >"$LD/fake/lms_bench.sh" <<'EOF'
+case $2 in paths) echo "net ctl" ;; esac
+exit 0
+EOF
+cat >"$LD/log-retry-ok" <<'EOF'
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s
+     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0s
+EOF
+bench_case() {
+    local first=$1 rc=$2 pattern=$3 runs=$4 label=$5
+    rm -f "$LD/cargo.runs"
+    # shellcheck disable=SC2016
+    expect "$rc" "$pattern" "bench: $label" env LDIR="$LD" FIRST="$first" bash -c '
+        . "$1/tests.sh"
+        SQ_LIB=$2/fake
+        sq_rust() {
+            shift 2
+            case " $* " in *" --no-run "*) return 0 ;; esac
+            echo run >>"$LDIR/cargo.runs"
+            case " $* " in
+                *" --exact "*) cat "$LDIR/log-retry-ok" ;;
+                *" --no-fail-fast "*) cat "$LDIR/$FIRST"; return 101 ;;
+                *) cat "$LDIR/log-one-binary"; return 101 ;;
+            esac
+        }
+        sq_bench "$2" bench -p melosik --test lms_bench --test lms_player -- --skip long' \
+        _ "$SQ_LIB" "$LD" "$first"
+    [ "$(wc -l <"$LD/cargo.runs" 2>/dev/null || echo 0)" -eq "$runs" ] ||
+        { echo "FAIL bench: $label ran cargo $(wc -l <"$LD/cargo.runs") times, expected $runs"; failed=1; }
+}
+bench_case log-two-done 0 'RETRY t_load: try 1 of 2' 2 "a load verdict is run again, every binary having run"
+bench_case log-one-binary 1 '' 1 "a binary that never ran: no retry"
 [ $failed -eq 0 ] || exit 1

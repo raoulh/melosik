@@ -225,7 +225,7 @@ def main():
         broken("bootcmd-kernel-b", "slot B boots boot root=/dev/mmcblk0p7", lambda t: None,
                env_override=bootcmd("setenv boot_part boot_b", "setenv boot_part boot"))
         broken("bootcmd-rw", "slot A bootargs must have ro", lambda t: None,
-               env_override=bootcmd("squashfs ro rootwait rauc.slot=A", "squashfs rw rootwait rauc.slot=A"))
+               env_override=bootcmd("squashfs ro rootwait panic=5 rauc.slot=A", "squashfs rw rootwait panic=5 rauc.slot=A"))
         broken("bootcmd-one-slot", "expected ['A', 'B']", lambda t: None,
                env_override=bootcmd("rauc.slot=B", "rauc.slot=A"))
         broken("bootcmd-no-slot", "without rauc.slot", lambda t: None,
@@ -237,6 +237,21 @@ def main():
                                     "setenv BOOT_A_LEFT 5; setenv BOOT_B_LEFT 5; saveenv"))
         broken("bootcmd-no-order", "bootcmd does not use BOOT_ORDER", lambda t: None,
                env_override=env_with(bootcmd=cmd.replace("BOOT_ORDER", "ORDER")))
+        broken("env-order-ab", "BOOT_ORDER starts as 'A B'", lambda t: None,
+               env_override=env_with(BOOT_ORDER="A B"))
+        broken("env-no-panic", "sys_bootargs must have panic", lambda t: None,
+               env_override=env_with(sys_bootargs=env["sys_bootargs"].replace("panic=5", "panic=0")))
+        broken("bootcmd-no-panic", "slot B bootargs must have panic", lambda t: None,
+               env_override=bootcmd("panic=5 rauc.slot=B", "rauc.slot=B"))
+        broken("bootcmd-fixed-list", "bootcmd must walk BOOT_ORDER", lambda t: None,
+               env_override=bootcmd('for BOOT_SLOT in "${BOOT_ORDER}"; do', "for BOOT_SLOT in A B; do"))
+        broken("bootcmd-wrong-counter", "take slot B only from BOOT_ORDER", lambda t: None,
+               env_override=bootcmd("test ${BOOT_B_LEFT} -gt 0", "test ${BOOT_A_LEFT} -gt 0"))
+        broken("bootcmd-unlisted-fallback", "take slot B only from BOOT_ORDER", lambda t: None,
+               env_override=bootcmd("if test -z \"${known}\"", "setenv slot B; if test -z \"${known}\""))
+        broken("bootcmd-default-ab", "reset BOOT_ORDER to A, not ['\"A']", lambda t: None,
+               env_override=bootcmd("then setenv BOOT_ORDER A; fi; if test -z \"${BOOT_A_LEFT}\"",
+                                    "then setenv BOOT_ORDER \"A B\"; fi; if test -z \"${BOOT_A_LEFT}\""))
         conf = "etc/rauc/system.conf"
         broken("rauc-missing", "rauc: /etc/rauc/system.conf missing",
                lambda t: os.remove(os.path.join(t, conf)))

@@ -156,6 +156,10 @@ def check_env(env, p):
     for word in ("rootfstype=squashfs", "ro"):
         if word not in args:
             p.error(f"env: sys_bootargs must have {word}")
+    if not panics(args):
+        p.error("env: sys_bootargs must have panic=<seconds>")
+    if env.get("BOOT_ORDER") != "A":
+        p.error(f"env: BOOT_ORDER starts as {env.get('BOOT_ORDER')!r}, expected 'A': slot B is empty")
     check_bootcmd(env.get("bootcmd", ""), names, p)
     return parts
 
@@ -178,6 +182,8 @@ def check_bootcmd(cmd, names, p):
         for word in ("rootfstype=squashfs", "ro"):
             if word not in words:
                 p.error(f"env: bootcmd slot {slot} bootargs must have {word}")
+        if not panics(words):
+            p.error(f"env: bootcmd slot {slot} bootargs must have panic=<seconds>")
         slots[slot] = part
     if sorted(slots) != ["A", "B"]:
         p.error(f"env: bootcmd boots slots {sorted(slots)}, expected ['A', 'B']")
@@ -187,6 +193,24 @@ def check_bootcmd(cmd, names, p):
     for var in ("BOOT_ORDER", "BOOT_A_LEFT", "BOOT_B_LEFT"):
         if var not in cmd:
             p.error(f"env: bootcmd does not use {var}")
+    if 'for BOOT_SLOT in "${BOOT_ORDER}"; do' not in cmd:
+        p.error("env: bootcmd must walk BOOT_ORDER")
+    # A slot missing from BOOT_ORDER may be empty or half written: it never boots.
+    for slot in BOOT_PART:
+        take = (f'test "x${{BOOT_SLOT}}" = "x{slot}"; then setenv known 1; '
+                f'if test -z "${{slot}}" && test ${{BOOT_{slot}_LEFT}} -gt 0; then '
+                f'setexpr BOOT_{slot}_LEFT ${{BOOT_{slot}_LEFT}} - 1; setenv slot {slot};')
+        if take not in cmd or cmd.count(f"setenv slot {slot}") != 1:
+            p.error(f"env: bootcmd must take slot {slot} only from BOOT_ORDER, on its own counter")
+    orders = set(re.findall(r"setenv BOOT_ORDER ([^;\s]+)", cmd))
+    if orders != {"A"}:
+        p.error(f"env: bootcmd may only reset BOOT_ORDER to A, not {sorted(orders - {'A'})}")
+
+
+def panics(words):
+    """panic=0 (the SDK kernel default) hangs on a panic instead of rebooting to the
+    next try."""
+    return any(re.fullmatch(r"panic=[1-9]\d*", w) for w in words)
 
 
 def attempts(cmd):

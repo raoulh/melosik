@@ -105,6 +105,28 @@ async fn unknown_and_truncated_messages_are_skipped() {
 }
 
 #[tokio::test]
+async fn the_volume_lms_sets_is_published() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let mut p = start(config(Some("127.0.0.1"), port(&lms)));
+
+    let mut conn = Conn::accept(&lms).await;
+    conn.expect(b"HELO").await;
+    let mut audg = Vec::new();
+    for g in [0u32, 0] {
+        audg.extend(g.to_be_bytes());
+    }
+    audg.extend([1, 255]);
+    for g in [65536u32, 65536] {
+        audg.extend(g.to_be_bytes());
+    }
+    conn.send(b"audg", &audg).await;
+    let volume = p.volume.wait_for(Option::is_some).await.unwrap();
+    assert_eq!(*volume, Some(100));
+    drop(volume);
+    p.task.abort();
+}
+
+#[tokio::test]
 async fn the_server_is_discovered_when_no_host_is_set() {
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();

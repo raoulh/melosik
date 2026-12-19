@@ -85,6 +85,8 @@ pub enum Action {
     CloseStream,
     Rename(String),
     Reconnect(Ipv4Addr),
+    /// The player volume LMS set, 0 to 100, for the screen.
+    Volume(u8),
 }
 
 /// SlimProto state of the player: turns server messages, engine events and stream events into
@@ -195,7 +197,10 @@ impl Session {
     pub fn on_server(&mut self, msg: ServerMessage, now: Instant) -> Vec<Action> {
         match msg {
             ServerMessage::Strm(s) => self.on_strm(s, now),
-            ServerMessage::Audg(a) => vec![Action::Player(PlayerCommand::Volume(gain(&a)))],
+            ServerMessage::Audg(a) => vec![
+                Action::Player(PlayerCommand::Volume(gain(&a))),
+                Action::Volume(volume_percent(&a)),
+            ],
             ServerMessage::Setd { id: 0, data } if data.is_empty() => {
                 vec![Action::Send(self.name_reply())]
             }
@@ -387,6 +392,38 @@ impl Session {
         }
         self.last_stat = Some(now);
         vec![self.stat(b"STMt", now, 0)]
+    }
+}
+
+/// The LMS volume behind an `audg`, from its new gain, sent whatever the adjust flag says.
+/// LMS maps a SqueezePlay volume to decibels on two slopes (Slim/Player/SqueezePlay.pm and
+/// Squeezebox2.pm): the gain is inverted against that curve. Above -30 dB the gain has a
+/// 1/256 resolution, so two neighbouring volumes may share a gain: the lower one is kept.
+pub fn volume_percent(a: &Audg) -> u8 {
+    let g = a.gain[0].max(a.gain[1]);
+    (0..=100u8)
+        .min_by_key(|v| lms_gain(*v).abs_diff(g))
+        .unwrap_or(0)
+}
+
+/// SqueezePlay: -74 dB range, step point 25 at half of it, 0 dB at 100.
+pub(crate) fn lms_gain(volume: u8) -> u32 {
+    if volume == 0 {
+        return 0;
+    }
+    let v = f64::from(volume);
+    let db = if v > 25.0 {
+        37.0 / 75.0 * (v - 100.0)
+    } else {
+        37.0 / 25.0 * v - 74.0
+    };
+    let m = 10f64.powf(db / 20.0);
+    // m is in (0, 1]: the casts cannot truncate; LMS truncates the same way.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    if db >= -30.0 {
+        ((m * 256.0 + 0.5) as u32) * 256
+    } else {
+        (m * 65536.0 + 0.5) as u32
     }
 }
 

@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use melosik_core::{Gain, Mac, PcmParams, PlayerCommand, PlayerEvent, StreamFormat, Transition};
 use melosik_slimproto::{Audg, ClientMessage, ServerMessage, Strm, StrmCommand};
 
-use crate::session::FORMATS;
-use crate::{Action, Dsco, EngineStatus, PlayerInfo, Session, StreamEvent};
+use crate::session::{FORMATS, lms_gain};
+use crate::{Action, Dsco, EngineStatus, PlayerInfo, Session, StreamEvent, volume_percent};
 
 const LMS: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 2);
 
@@ -293,12 +293,52 @@ fn volume_follows_audg_and_unity_when_not_adjusted() {
     };
     assert_eq!(
         s.on_server(audg(true), now),
-        [Action::Player(PlayerCommand::Volume(want))]
+        [
+            Action::Player(PlayerCommand::Volume(want)),
+            Action::Volume(volume_percent(&audg_of([0x100, 0x200])))
+        ]
     );
     assert_eq!(
-        s.on_server(audg(false), now),
-        [Action::Player(PlayerCommand::Volume(Gain::UNITY))]
+        s.on_server(audg(false), now)[0],
+        Action::Player(PlayerCommand::Volume(Gain::UNITY))
     );
+}
+
+fn audg_of(gain: [u32; 2]) -> Audg {
+    Audg {
+        old_gain: [0; 2],
+        adjust: true,
+        preamp: 255,
+        gain,
+    }
+}
+
+// Gains LMS 9.x sends to a SqueezePlay player, from its volume curve.
+#[test]
+fn volume_percent_inverts_the_lms_curve() {
+    let cases = [
+        (0, 0),
+        (16, 1),
+        (926, 25),
+        (2048, 40),
+        (3840, 50),
+        (229 * 256, 98),
+        (242 * 256, 99),
+        (65536, 100),
+    ];
+    for (gain, want) in cases {
+        assert_eq!(volume_percent(&audg_of([gain, gain])), want, "gain {gain}");
+    }
+    assert_eq!(volume_percent(&audg_of([0, 3840])), 50, "balance: louder side");
+    assert_eq!(volume_percent(&audg_of([2304, 2304])), 41, "shared gain: lower volume");
+}
+
+#[test]
+fn volume_percent_round_trips_within_one_step() {
+    for v in 0..=100u8 {
+        let back = volume_percent(&audg_of([lms_gain(v); 2]));
+        assert!(back.abs_diff(v) <= 1, "{v} came back as {back}");
+    }
 }
 
 #[test]

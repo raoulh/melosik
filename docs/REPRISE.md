@@ -55,13 +55,18 @@ State as of 2026-12-19.
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
   [software/ui.md](software/ui.md#board-results).
+- Amp decided on 2026-12-19 (D-28): the Amp4 first, tested on the battery down to 9 V, the
+  AMP Pro as fallback; both are in hand or ordered, with RP2040 boards for a USB to I2S
+  bridge.
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated; the concept page, the UI mockups and the `hw/` generator text remain (SQ-24).
 
 ## Waiting on the human
-- SQ-13: amp choice (Amp4 proposed; AMP Pro from 9 V; Louder cheaper).
-- SQ-14: order, from [hardware/bom.md](hardware/bom.md).
+- SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
+  was bought and what is missing in `scratch/SQ-14/commande.md`.
+- SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
+  into `plan.py` after SQ-24.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-8: local alarm merged; on-board protocol in `scratch/SQ-8/notes.md` (21 cases), once
@@ -96,16 +101,19 @@ State as of 2026-12-19.
   converted; a sync group's timed commands are played and its reported elapsed never goes
   back. SQ-39 (capture timestamps on one clock) and SQ-41 (drift on the host) run together;
   SQ-40 (offset measured on the bench, 6 ms threshold) is last.
+- SQ-23 (GitHub Actions CI running `bin/verify`) and SQ-24 (concept page, mockups and drawing
+  generator in English; English on screen with a complete French translation, D-29).
 
 ## Next launchable tasks
-- Code: SQ-7, SQ-4 and SQ-23 (SQ-39 and SQ-41 in progress).
-- Hardware and design: SQ-10, SQ-11, SQ-12, SQ-16 and SQ-24; SQ-24 does not run alongside
-  SQ-10.
+- Code: SQ-7 and SQ-4 (SQ-39, SQ-41 and SQ-23 in progress).
+- Hardware and design: SQ-11, SQ-12 and SQ-16; SQ-10 waits for SQ-24 (in progress), which
+  rewrites `plan.py`.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).
 - Remote repository `origin` on GitHub, but every push needs the human's approval: local
-  branches, ff-only merge by the merger agent, until the CI of SQ-23.
+  branches, ff-only merge by the merger agent, until the CI of SQ-23. The pushes of SQ-23
+  itself (branch and test PR) are approved (2026-12-19).
 - `docs/concept/index.html`: generated `plan-a` blocks, page published only on request.
 - The repository uses SHA-256 object IDs: git in a container must support them, and tools
   reading git metadata through libgit2 may not.

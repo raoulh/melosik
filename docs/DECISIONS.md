@@ -4,6 +4,17 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-29 — On-screen language (2026-12-19): decided
+The device shows English by default, with a complete French translation. Every on-screen
+string goes through the translation catalogue, and a UI task ships both languages. The HTML
+mockups show the English labels.
+
+## D-28 — Amp (2026-12-19): decided
+Both boards are in hand for prototype A: the Innomaker AMP Pro already, the HiFiBerry Amp4
+ordered. SQ-5 starts with the Amp4, whose pcm512x driver is proven, and tests it on the
+battery down to 9 V. If it drops out, SQ-5 ports the AMP Pro's ma120x0p driver, the AMP Pro
+being specified from 9 V. The Louder is not bought. Replaces D-6.
+
 ## D-27 — Pre-rendered glyphs (2026-12-17): decided
 The UI draws its text from glyphs pre-rendered at build time (`EmbedForSoftwareRenderer`,
 sizes in `SLINT_FONT_SIZES`), not rasterized at run time. Reason: on the board, under audio
@@ -148,7 +159,7 @@ UPS Module 3S (Waveshare, or the same at LAFVIN) and three 18650 cells: regulate
 board and the screen, 9 to 12.6 V for the amp, seamless switchover, INA219 gauge. PoE only in a
 version without battery. Reason: an amp on 5 V tops out around 3 W into 4 Ω.
 
-## D-6 — Amp (2026-12): proposed, to be decided in SQ-13
+## D-6 — Amp (2026-12): proposed, replaced by D-28
 HiFiBerry Amp4 (TAS5756M, proven pcm512x driver). Alternatives: Innomaker AMP Pro (from 9 V,
 driver to port, 48 kHz max), Louder Raspberry HAT (TAS5805M, cheaper, outside France).
 See [hardware/audio.md](hardware/audio.md).

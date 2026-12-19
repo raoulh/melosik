@@ -22,5 +22,7 @@ while [ $# -gt 0 ]; do
     esac
     shift 2
 done
+# The pacer is PID 1 and ignores SIGTERM: `docker stop` would wait its full timeout, so the
+# bench removes players with `docker rm -f`.
 exec pacer "${rate:-44100}" "$((2 * bits / 8))" "$capture" "${capture%.pcm}.rec" \
     stdbuf -o0 squeezelite -s lms -m "$mac" -n "$name" -o - -a "$bits" -r "${rate:-44100}" -u hX

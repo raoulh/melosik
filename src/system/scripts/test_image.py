@@ -268,7 +268,8 @@ def main():
         broken("fw-env-missing", "fw_env: /etc/fw_env.config missing",
                lambda t: os.remove(os.path.join(t, "etc/fw_env.config")))
         broken("private-key", "keys: /etc/rauc/dev.key holds a private key", lambda t: write(
-            os.path.join(t, "etc/rauc/dev.key"), "-----BEGIN PRIVATE KEY-----\n"))
+            os.path.join(t, "etc/rauc/dev.key"),
+            "-----BEGIN PRIVATE KEY-----\n" + "MIIJQgIBADANBgkqhkiG9w0BAQEFAASC\n" * 3))
 
         def script(*lines):
             def f(tree):
@@ -292,6 +293,12 @@ def main():
                          'echo 1 | tee /tmp/x', 'dd if=/etc/x of=/dev/null bs=1',
                          "sed -i 's/a/b/' /data/x"),
                   lambda s: s + "drwxr-xr-x 33/33 0 2026-12-19 00:00 squashfs-root/var/www\n")
+        def key_header_constant(t):
+            os.makedirs(os.path.join(t, "usr/share/blob"), exist_ok=True)
+            write(os.path.join(t, "usr/share/blob/parser"),
+                  b"\0-----BEGIN RSA PRIVATE KEY-----\0-----BEGIN OPENSSH PRIVATE KEY-----\n\0", "wb")
+
+        run_green("key-header-constant", key_header_constant)
         for case, line in [("pidfile", "start-stop-daemon -S -m -p /etc/x.pid -x /bin/true"),
                            ("install", "install -m 644 /tmp/a /etc/x"),
                            ("ln", "ln -sf /tmp/a /etc/x"),

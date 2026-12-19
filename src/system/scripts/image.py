@@ -258,6 +258,11 @@ def check_fw_env(tree, parts, p):
         p.error(f"fw_env: expected one entry {want}, got {lines}")
 
 
+# A PEM header followed by a base64 body. dropbear and GLib carry the bare header as a
+# parsing constant, which is not a key.
+PRIVATE_KEY = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]{64}")
+
+
 def check_no_private_key(tree, p):
     for root, _, files in os.walk(tree):
         for name in files:
@@ -265,7 +270,7 @@ def check_no_private_key(tree, p):
             if os.path.islink(path) or not os.path.isfile(path):
                 continue
             with open(path, "rb") as f:
-                if b"PRIVATE KEY-----" in f.read():
+                if PRIVATE_KEY.search(f.read()):
                     p.error(f"keys: /{os.path.relpath(path, tree)} holds a private key")
 
 

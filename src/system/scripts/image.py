@@ -6,6 +6,7 @@ usage: image.py env <env.txt> <outdir>
        image.py check --tree <dir> --env <env.img> [--listing <file>] [--flash <dir>]
                       [--config-ref <toml>] [--dts <dts> --input-codes <h>
                       [--kernel-config <.config>]]
+                      [--busybox-fragment <file> --busybox-config <.config>]
 """
 import argparse
 import os
@@ -625,6 +626,23 @@ def check_listing(listing, p):
             p.error(f"listing: {path} missing")
 
 
+def check_busybox(fragment, built, p):
+    """Every fragment line must survive Kconfig: it drops an option whose dependency is off."""
+    texts = []
+    for opt, path in (("--busybox-fragment", fragment), ("--busybox-config", built)):
+        try:
+            with open(path) as f:
+                texts.append(f.read())
+        except (OSError, TypeError):
+            p.error(f"busybox: {opt} {path} is not readable (rebuild with bin/build --target image)")
+            return
+    have = set(texts[1].splitlines())
+    for line in texts[0].splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and line not in have:
+            p.error(f"busybox: {line} is in the fragment but not in the built .config")
+
+
 def cmd_check(args):
     p = Problems()
     try:
@@ -642,6 +660,8 @@ def cmd_check(args):
     check_config(args.tree, args.config_ref, p)
     if args.listing:
         check_listing(args.listing, p)
+    if args.busybox_fragment or args.busybox_config:
+        check_busybox(args.busybox_fragment, args.busybox_config, p)
     if args.dts:
         texts = []
         for opt, path in (("--dts", args.dts), ("--input-codes", args.input_codes),
@@ -681,6 +701,8 @@ def main(argv=None):
     c.add_argument("--dts", help="the board DTB decompiled by dtc")
     c.add_argument("--input-codes", help="the kernel's input-event-codes.h")
     c.add_argument("--kernel-config")
+    c.add_argument("--busybox-fragment")
+    c.add_argument("--busybox-config", help="the .config of the built BusyBox")
     args = ap.parse_args(argv)
     return cmd_env(args) if args.cmd == "env" else cmd_check(args)
 

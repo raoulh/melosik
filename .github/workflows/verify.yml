@@ -44,6 +44,11 @@ jobs:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
+      # The board image tests build FAT and ext4 images with the host tools; ubuntu-24.04 ships
+      # e2fsprogs and util-linux, not dosfstools always.
+      - name: Image test tools
+        run: sudo apt-get install -y --no-install-recommends dosfstools
+
       # Only main saves a cache (below); a PR restores main's.
       - name: Restore caches
         id: cache

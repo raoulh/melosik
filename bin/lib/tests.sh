@@ -236,11 +236,14 @@ t_lms_long() {
 # Not in SQ_TESTS: needs the image of bin/build --target image, 27 min of Buildroot cold
 # (measured on 2026-12-19).
 t_image() {
-    local out
+    local out bb
     out=$SCRATCH/cache/image/$(basename "$1")
     [ -d "$out/rootfs-tree" ] || { echo "FAILED: no image in $out, run bin/build --target image"; return 1; }
+    bb=$(ls "$out"/buildroot/build/busybox-*/.config 2>/dev/null | head -n 1)
     python3 -I "$1/src/system/scripts/image.py" check --tree "$out/rootfs-tree" \
         --listing "$out/rootfs.list" --env "$out/flash/env.img" --flash "$out/flash" \
         --config-ref "$1/src/system/melosik/enclosure-a.toml" --dts "$out/board.dts" \
-        --input-codes "$out/input-event-codes.h" --kernel-config "$out/kernel/.config"
+        --input-codes "$out/input-event-codes.h" --kernel-config "$out/kernel/.config" \
+        --busybox-fragment "$1/src/system/board/pico-ultra-w/busybox.fragment" \
+        --busybox-config "${bb:-$out/buildroot/build/busybox/.config}"
 }

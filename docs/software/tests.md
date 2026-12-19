@@ -247,16 +247,22 @@ the stamping budget). It is outside `lms_bench` and prints its offsets even when
 bin/test <worktree> lms_long
 ```
 
-`bin/verify` runs it after `lms_bench`. Melosik's stamps stay regular; LMS moves the reference
-squeezelite (`stdout` output) up to twice a minute, since its pipe fill varies by up to one page
-(23 ms) and makes its reported position noisy. Four runs in a row passed (2026-12-19), with
-offsets from +1.1 to -9.5 ms; the widest, -9.5 ms, came after the reference was moved.
-The run also prints how far each side's clicks slid against `CLOCK_MONOTONIC`, moves left
-out: over five minutes Melosik slid 0.000 ms and the reference 7.0 ms, in two steps of 3.3
-and 3.7 ms, each matching the change of the offset in that minute (2026-12-19). The offset
-drifts on the reference's side, so LMS moves the reference, not Melosik. The steps are under
-`JUMP_NS`, so they are not counted as moves; a reference pipe that ran dry, which restarts
-the pacer's schedule, would give them, but that is not proven.
+`bin/verify` runs it after `lms_bench`. LMS moves the reference squeezelite (`stdout`
+output) up to four times a minute, since its pipe fill varies by up to one page (23 ms) and
+makes its reported position noisy. Four runs in a row passed (2026-12-19), with offsets from
++1.1 to -9.5 ms; the widest, -9.5 ms, came after the reference was moved.
+
+Each minute the run also prints how far each side's clicks slid against its stamping schedule,
+moves left out, and how often that schedule restarted. In one run (2026-12-19) Melosik slid
+0.000 ms and the reference 7.0 ms over five minutes, in two steps of 3.3 and 3.7 ms, each
+matching the change of the offset in that minute. Melosik's 0.000 ms holds by construction:
+the `file:` output stamps its audio on its own schedule, paced on `CLOCK_MONOTONIC`, so it only
+proves that no audio was added or lost and that the schedule did not restart; it says nothing
+of a real device clock. The reference's pacer restarts its schedule when its pipe runs dry,
+which shifts the stamps that follow. In a later run the reference's one step in the first
+minute, 3.116 ms, was one such restart of 3.116 ms, and Melosik's schedule never restarted;
+that is a single minute, so the cause of the other steps is not proven. The steps are under
+`JUMP_NS`, so they are not counted as moves.
 
 ## Coverage
 

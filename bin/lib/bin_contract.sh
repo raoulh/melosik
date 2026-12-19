@@ -150,7 +150,7 @@ echo "$n" >"$STATE"
 echo "running 1 test"
 if [ "$n" -le "$FAILS" ]; then
     echo "test $1 ... FAILED"
-    echo "thread '$1' panicked at lms_player.rs:1:1:"
+    echo "thread '$1' (73) panicked at lms_player.rs:1:1:"
     echo "$MSG"
     exit 101
 fi
@@ -170,14 +170,34 @@ thread 't_load' panicked at lms_player.rs:1:1:
 thread 't_real' panicked at lms_player.rs:2:2:
 offset 9 ms above 6 ms
 EOF
-# load_case <fails> <message> <log> <rc> <pattern> <runs> <label>
+# Two test binaries in one cargo run (--no-fail-fast): the first red with the marker, the second
+# red without it.
+cat >"$LD/log-two-binaries" <<'EOF'
+     Running tests/lms_player.rs (target/debug/deps/lms_player-1)
+test t_load ... FAILED
+thread 't_load' (73) panicked at lms_player.rs:1:1:
+[bench-load] host too loaded
+     Running tests/lms_bench.rs (target/debug/deps/lms_bench-2)
+test t_net ... FAILED
+thread 't_net' (74) panicked at lms_bench.rs:2:2:
+volume event never arrived
+EOF
+cat >"$LD/log-two-loads" <<'EOF'
+test t_a ... FAILED
+test t_b ... FAILED
+thread 't_a' (73) panicked at lms_player.rs:1:1:
+[bench-load] host too loaded
+thread 't_b' (73) panicked at lms_player.rs:2:2:
+[bench-load] host too loaded
+EOF
+# load_case <fails> <message> <log> <rc> <pattern> <runs> <label> [window]
 load_case() {
-    local fails=$1 msg=$2 log=$3 rc=$4 pattern=$5 runs=$6 label=$7
+    local fails=$1 msg=$2 log=$3 rc=$4 pattern=$5 runs=$6 label=$7 window=${8:-1500}
     rm -f "$LD/state"
     # shellcheck disable=SC2016
-    expect "$rc" "$pattern" "load retry: $label" bash -c '
+    expect "$rc" "$pattern" "load retry: $label" env SQ_LOAD_WINDOW="$window" bash -c '
         . "$1/tests.sh"
-        sq_load_retry "$5" env STATE="$2/state" FAILS="$3" MSG="$4" "$2/shim"' \
+        sq_load_retry "$5" "$2/out" env STATE="$2/state" FAILS="$3" MSG="$4" "$2/shim"' \
         _ "$SQ_LIB" "$LD" "$fails" "$msg" "$LD/$log"
     [ "$(cat "$LD/state" 2>/dev/null || echo 0)" = "$runs" ] ||
         { echo "FAIL load retry: $label ran $(cat "$LD/state" 2>/dev/null || echo 0) times, expected $runs"; failed=1; }
@@ -191,4 +211,8 @@ load_case 9 '[bench-load] still loaded' log 1 'summary: .*still red after 2 retr
 load_case 9 'offset 9 ms above 6 ms' log 1 'summary: .*then failed on retry 1' 1 \
     "a retry that fails for another reason ends at once"
 load_case 0 '' log-mixed 1 '' 0 "another failure beside a load verdict: no retry"
+load_case 0 '' log-two-binaries 1 '' 0 "a failure without the marker in a second binary: no retry"
+load_case 0 '' log-two-loads 0 'summary: .*t_b too loaded, passed on retry 1 of 2' 2 \
+    "two load verdicts in one log are each run again"
+load_case 0 '' log 1 'still too loaded after 0 retries' 0 "spent time window: no retry" 0
 [ $failed -eq 0 ] || exit 1

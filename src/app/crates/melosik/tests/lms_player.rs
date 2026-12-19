@@ -2036,9 +2036,7 @@ async fn settled_after(
             offsets.truncate(MEASURED);
             return (moves, offsets);
         }
-        // The late or restarted windows alone account for the clicks missing: load. Otherwise
-        // LMS was still moving the group, which stays a failure.
-        let load = if invalid > 0 && offsets.len() + invalid >= MEASURED {
+        let load = if settled_by_load(&moves, now_ns(), offsets.len(), invalid) {
             format!("{LOAD_VERDICT} ")
         } else {
             String::new()
@@ -2050,6 +2048,33 @@ async fn settled_after(
         );
         tokio::time::sleep(MEASURE_POLL).await;
     }
+}
+
+/// Whether the clicks missing are the late or restarted windows alone (load), with LMS no
+/// longer moving the group for `SETTLE_NS`: a group LMS keeps moving also restarts schedules,
+/// and stays a failure.
+fn settled_by_load(moves: &[(i64, i64)], now_ns: i64, measured: usize, invalid: usize) -> bool {
+    invalid > 0 && measured + invalid >= MEASURED && moves.iter().all(|m| now_ns - m.0 >= SETTLE_NS)
+}
+
+#[test]
+fn a_group_still_moving_is_not_a_load_verdict() {
+    let moves = [(10_000_000_000, 15_000_000)];
+    assert!(settled_by_load(
+        &moves,
+        10_000_000_000 + SETTLE_NS,
+        1,
+        MEASURED
+    ));
+    assert!(!settled_by_load(
+        &moves,
+        10_000_000_000 + SETTLE_NS - 1,
+        1,
+        MEASURED
+    ));
+    assert!(settled_by_load(&[], 0, 0, MEASURED));
+    assert!(!settled_by_load(&[], 0, 0, 0));
+    assert!(!settled_by_load(&[], 0, 0, MEASURED - 1));
 }
 
 /// Measures clicks heard after `from_ns` and `QUIET_NS` after the last move or schedule restart

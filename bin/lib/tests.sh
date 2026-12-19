@@ -103,22 +103,22 @@ sq_load_verdicts() {
     printf '%s\n' "$names"
 }
 
-# sq_load_retry <log of the failed run> <runner...>: runs again, alone, each test that ended on
-# a load verdict, as `runner <test name>`, at most SQ_LOAD_RETRIES times each within
-# SQ_LOAD_WINDOW seconds. Returns 0 when they all pass; 1 when one stays red, when another test
-# failed for another reason, or when the bounds are spent.
+# sq_load_retry <log of the failed run> <scratch file> <runner...>: runs again, alone, each test
+# that ended on a load verdict, as `runner <test name>`, at most SQ_LOAD_RETRIES times each
+# within SQ_LOAD_WINDOW seconds. The scratch file belongs to the caller, who removes it.
+# Returns 0 when they all pass; 1 when one stays red, when another test failed for another
+# reason, or when the bounds are spent.
 sq_load_retry() {
-    local log=$1 names name n rc start=$SECONDS why out
-    shift
+    local log=$1 out=$2 names name n rc start=$SECONDS why
+    shift 2
     names=$(sq_load_verdicts "$log") || return 1
-    out=$(mktemp "${TMPDIR:-/tmp}/sq-load-retry.XXXXXX") || return 1
+    : >"$out"
     while IFS= read -r name; do
         n=0
         while :; do
             if [ "$n" -ge "$SQ_LOAD_RETRIES" ] || [ $((SECONDS - start)) -ge "$SQ_LOAD_WINDOW" ]; then
                 echo "FAILED: $name still too loaded after $n retries"
                 echo "summary: lms bench: $name too loaded, still red after $n retries"
-                rm -f "$out"
                 return 1
             fi
             n=$((n + 1))
@@ -130,45 +130,45 @@ sq_load_retry() {
             sq_load_verdicts "$out" >/dev/null || {
                 echo "FAILED: $name failed again, not on load"
                 echo "summary: lms bench: $name too loaded, then failed on retry $n"
-                rm -f "$out"
                 return 1
             }
         done
         echo "summary: lms bench: $name too loaded, passed on retry $n of $SQ_LOAD_RETRIES"
     done <<<"$names"
-    rm -f "$out"
 }
 
 # sq_bench <worktree> <what> <cargo test args...> -- <test binary args...>
 sq_bench() {
-    local wt=$1 what=$2 bench=$SQ_LIB/lms_bench.sh net ctl rc args=() run=() extra=() log
+    local wt=$1 what=$2 bench=$SQ_LIB/lms_bench.sh net ctl rc args=() run=() extra=() log out
     shift 2
     while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
     [ $# -gt 0 ] && shift
     run=("$@")
-    # A retry of one test keeps the capture mode of the first run.
+    # The long run's awk reads the per-minute lines only with --nocapture, retries included.
     [[ " ${run[*]} " == *" --nocapture "* ]] && extra=(--nocapture)
     sq_rust "$wt" cargo test "${args[@]}" --locked --no-run || return 1
     log=$(mktemp "${TMPDIR:-/tmp}/sq-bench.XXXXXX") || return 1
+    out=$(mktemp "${TMPDIR:-/tmp}/sq-load-retry.XXXXXX") || { rm -f "$log"; return 1; }
     (
         # Interrupted or not, the bench goes down: LMS must not outlive the run.
-        trap 'bash "$bench" "$wt" down >/dev/null 2>&1; rm -f "$log"' EXIT
+        trap 'bash "$bench" "$wt" down >/dev/null 2>&1; rm -f "$log" "$out"' EXIT
         trap 'exit 130' INT TERM
         read -r net ctl <<<"$(bash "$bench" "$wt" paths)"
         bash "$bench" "$wt" up || exit 1
-        # Same environment and flags for the first run and every retry.
+        # Without --no-fail-fast cargo skips the test binaries after the first red one, and a
+        # green retry of a load verdict would then hide tests that never ran.
         sq_bench_run() {
-            SQ_BENCH_NET=$net SQ_BENCH_CTL=$ctl \
-                sq_rust "$wt" cargo test "${args[@]}" --frozen -- --ignored --test-threads=1 "$@"
+            SQ_BENCH_NET=$net SQ_BENCH_CTL=$ctl sq_rust "$wt" cargo test "${args[@]}" --frozen \
+                --no-fail-fast -- --ignored --test-threads=1 "$@"
         }
         sq_bench_one() { sq_bench_run --exact "$1" "${extra[@]}"; }
         sq_bench_run "${run[@]}" 2>&1 | tee "$log"
         rc=${PIPESTATUS[0]}
         if [ $rc -ne 0 ] && sq_load_verdicts "$log" >/dev/null; then
-            sq_load_retry "$log" sq_bench_one
+            sq_load_retry "$log" "$out" sq_bench_one
             rc=$?
         fi
-        trap 'rm -f "$log"' EXIT
+        trap 'rm -f "$log" "$out"' EXIT
         bash "$bench" "$wt" down || rc=1
         [ $rc -eq 0 ] || { echo "FAILED: $what (rc=$rc)"; exit 1; }
     )

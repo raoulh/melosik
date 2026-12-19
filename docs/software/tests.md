@@ -203,9 +203,12 @@ that failure comes back, the number of passes goes up, never the 1 ms bound.
 
 Every verdict of this kind starts its panic message with `[bench-load]`: the control run, the
 long run when no quiet window comes, a start offset measured on late windows, and a group that
-does not settle while late windows account for the missing clicks. `bin/test lms_bench` and
-`lms_long` run such a test again, alone, by its exact name, with the same environment and
-`--test-threads=1`: at most 2 more times, and none starting 1500 s after the first try. Each
+does not settle while late windows account for the missing clicks and LMS has not moved the
+group for the settle time. The long run's "never quiet" also counts LMS moves, so a real
+oscillation goes through the two reruns before it turns red. `bin/test lms_bench` and
+`lms_long` run every test binary (`--no-fail-fast`), then run such a test again, alone, by its
+exact name, with the same environment and `--test-threads=1`: at most 2 more times, and none
+starting 1500 s after the first try. Each
 retry prints `RETRY <test>: try n of 2 after: <reason>` in the step log and a `summary:` line
 that `bin/verify` copies to summary.md. A failure without the marker, or a retry that fails
 without it, ends red at once; a test still loaded after two retries ends red. The thresholds

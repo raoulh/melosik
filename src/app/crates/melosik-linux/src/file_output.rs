@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -154,6 +155,7 @@ struct OpenFile {
     data_bytes: u64,
     frames: u64,
     stamps: Option<BufWriter<File>>,
+    line: String,
 }
 
 fn create(path: &Path) -> io::Result<File> {
@@ -204,6 +206,18 @@ impl<C: Monotonic> FileOutput<C> {
     /// (docs/software/tests.md).
     pub fn stamped(mut self, path: impl Into<PathBuf>) -> io::Result<Self> {
         let path = path.into();
+        // Checked before `create`, which would empty the capture.
+        let capture = self.path.canonicalize();
+        if path == self.path
+            || path
+                .canonicalize()
+                .is_ok_and(|p| capture.is_ok_and(|c| c == p))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{}: also the capture file", path.display()),
+            ));
+        }
         create(&path)?;
         self.stamps = Some(path);
         Ok(self)
@@ -278,6 +292,7 @@ impl<C: Monotonic> AudioOutput for FileOutput<C> {
             data_bytes: 0,
             frames: 0,
             stamps,
+            line: String::new(),
         });
         Ok(wanted)
     }
@@ -295,9 +310,11 @@ impl<C: Monotonic> AudioOutput for FileOutput<C> {
         }
         o.data_bytes += (samples.len() * self.format.bytes()) as u64;
         let at = self.pacer.origin() + self.pacer.push(frames as u64);
-        if let Some(st) = o.stamps.as_mut() {
-            let line = format!("{} {frames} {} 0 0\n", o.frames, at.as_nanos());
-            if let Err(e) = st.write_all(line.as_bytes()).and_then(|()| st.flush()) {
+        if let Some(st) = o.stamps.as_mut().filter(|_| frames > 0) {
+            o.line.clear();
+            // Formatting into a String cannot fail.
+            let _ = writeln!(o.line, "{} {frames} {} 0 0", o.frames, at.as_nanos());
+            if let Err(e) = st.write_all(o.line.as_bytes()).and_then(|()| st.flush()) {
                 return Err(AudioError::Device(format!("stamps: {e}")));
             }
         }
@@ -690,6 +707,7 @@ mod tests {
         out.open(FMT).unwrap();
         out.write(&[0; 200]).unwrap();
         out.write(&[0; 100]).unwrap();
+        out.write(&[]).unwrap();
         // A drained buffer starts again from now: the next frame leaves now, not on the old
         // schedule.
         clock.advance(Duration::from_secs(10));
@@ -721,6 +739,28 @@ mod tests {
         .stamped(&missing)
         .err();
         assert_eq!(e.map(|e| e.kind()), Some(io::ErrorKind::NotFound));
+
+        let raw = tmp("self.raw");
+        let dir = raw.parent().unwrap();
+        let alias = dir
+            .join("..")
+            .join(dir.file_name().unwrap())
+            .join("self.raw");
+        for same in [raw.clone(), alias] {
+            let out = FileOutput::with_clock(
+                &raw,
+                FileKind::Raw,
+                SampleFormat::S32,
+                50,
+                FakeClock::default(),
+            );
+            let e = out.unwrap().stamped(&same).err();
+            assert_eq!(
+                e.map(|e| e.kind()),
+                Some(io::ErrorKind::InvalidInput),
+                "{same:?}"
+            );
+        }
 
         let (out, _) = stamped("full", FakeClock::default());
         let mut out = out.stamped("/dev/full").unwrap();
@@ -893,15 +933,13 @@ mod tests {
         out.write(&[0; 4]).unwrap();
         // A write that is not a whole number of frames fails before it is stamped.
         assert!(out.write(&[0; 3]).is_err());
+        // An empty write has no first frame to stamp.
         out.write(&[]).unwrap();
         out.write(&[0; 6]).unwrap();
         out.close();
         assert_eq!(out.write(&[0; 2]), Err(AudioError::NotOpen));
         let o = 5_000_000_000u128;
-        assert_eq!(
-            record(&rec),
-            [(0, 2, o), (2, 0, o + 2_000_000), (2, 3, o + 2_000_000)]
-        );
+        assert_eq!(record(&rec), [(0, 2, o), (2, 3, o + 2_000_000)]);
         // After the close the record is complete on disk: it is flushed at each write.
         out.open(FMT).unwrap();
         assert_eq!(record(&rec), []);

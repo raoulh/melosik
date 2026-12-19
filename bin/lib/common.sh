@@ -37,7 +37,9 @@ run_step() {
     else
         echo "FAILED $name (rc=$rc), log: $log"
         sed -n 's/^summary: /       /p' "$log"
-        grep -i -E 'error|fail|broken|not found|differ|too small|out of date|traceback' "$log" | head -60
+        # Passing tests named after errors would fill the excerpt and hide the real failure.
+        grep -i -E 'error|fail|broken|not found|differ|too small|out of date|traceback' "$log" |
+            grep -v -E '^test .* \.\.\. ok$|^test result: ok\.' | head -60
     fi
     return $rc
 }

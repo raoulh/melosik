@@ -21,7 +21,7 @@ task file goes to `archive/tasks/`.
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 and SQ-42 (D-30) |
-| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
+| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: bench protocol in `src/bridge/README.md` (steps 0 to 20), Pico and AMP Pro on a desktop Linux PC |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | wait for SQ-4 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
@@ -289,3 +289,21 @@ clock, SQ-41 (merged) checks drift on the host, SQ-40 measures the offset.
   - `cargo-mutants` misses on SQ-29: the `Output` forwarders (`close`, `take_xruns`,
     `set_hw_volume`), the buffer sizes computed in `player.rs`, the values of `hostname` and
     `uptime` in `melosik-linux`, and `system_resolver`.
+- Bridge firmware, after the bench run (`src/bridge/README.md`): mask MA12070P 0x7C to the
+  error bits once step 16 records the values seen; TAS5756M standby around 0x0D and 0x28 and
+  in `power_down` once step 17 settles the bit; a persistent MA fault re-enables the amp every
+  8 s; no I2C bus clear (step 14 shows whether the block recovers alone); a retime whose mute
+  failed and whose divider then timed out returns `NotApplied`, not `Failed`, and leaves the
+  amp muted, and a host back at the previous rate after a `NotApplied` leaves `APPLIED_RATE`
+  at 0 until the next rate change (both need core 1 stalled 20 ms to 1 s); the armed panic
+  magic is not checked after a RUN pin, picotool or SYSRESETREQ reset (step 1); a host pause
+  that keeps alt 1 open counts an underrun (yellow flash).
+- Bridge bench protocol: check the AMP Pro screw terminal polarity with the meter (minus to
+  header pin 6) rather than the board marking; bound step 14's second fault (amp powered
+  within 10 s); add the Amp4 supply (jack, 12 to 24 V, polarity to check) before step 17 is
+  run on an Amp4.
+- Bridge: a real pid.codes VID:PID before any distribution; the bridge buffer latency
+  measured on the bench goes into the board config (SQ-5) and the group sync budget (SQ-40).
+- `bin/verify` prints the bridge advisories even when `src/app` is absent.
+- `docs/software/audio.md` (output section) still assumes I2S from the Luckfox: SQ-5 rewrites
+  it under D-30.

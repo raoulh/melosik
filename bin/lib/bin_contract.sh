@@ -85,6 +85,7 @@ expect() {
 }
 
 expect 2 'unknown option' "build: bad option" "$SQ_BIN/build" "$FX" --bogus
+expect 3 'no src/bridge/Cargo.toml' "build: no bridge" "$SQ_BIN/build" "$FX" --target bridge
 
 lib "$GOOD"
 expect 0 'release/melosik: +ELF' "build: clean crate" "$SQ_BIN/build" "$FX" --target host

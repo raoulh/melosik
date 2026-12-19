@@ -2,9 +2,10 @@
 
 ## Principle
 
-A single board receives I2S from the Luckfox and drives the speaker: DAC, class-D amp and,
-depending on the board, DSP in the same chip. About seven wires are enough: I2S, I2C, 3.3 V and
-ground.
+A single board receives I2S and drives the speaker: DAC, class-D amp and, depending on the
+board, DSP in the same chip. The I2S does not come from the Luckfox, whose I2S0 pins carry the
+screen, but from a [USB to I2S bridge](#usb-to-i2s-bridge) (D-30). Six wires are enough: I2S,
+I2C and ground; seven if the AMP Pro needs 3.3 V for its I2C pull-ups (**to be measured**).
 
 Voltage sets the power. At 5 V, no amp without a boost converter exceeds about 3 W into 4 Ω
 (P = V²/2R). Hence the amp is powered from the 3S battery, 9 to 12.6 V
@@ -18,8 +19,8 @@ Voltage sets the power. At 5 V, no amp without a boost converter exceeds about 3
 | Chip | TI TAS5756M: DAC, amp, DSP | TI TAS5805M: DAC, amp, DSP | Infineon MA12070P: DAC, amp, limiter | MA12070P + TPS61178 boost converter | Mono DAC and amp |
 | Power | 14 W/channel into 4 Ω at 12 V | 25 W stated | ~18 W/channel into 4 Ω at 12 V (calculated) | 7 W/channel continuous, 20 W peak into 4 Ω | 3.2 W into 4 Ω at 5 V |
 | Supply | 12 to 24 V, 12 to 20 V advised in 4 Ω | up to 28 V | 9 to 24 V jack, 19-20 V advised | 5 V, 2.5 A minimum | 5 V |
-| Linux driver | pcm512x (the HiFiBerry DAC+ one) | tas5805m, in the kernel since 2022 | ma120x0p, Raspberry Pi kernel only: to be ported | ma120x0p | max98357a, in the kernel |
-| Max sample rate | to be checked | to be checked | 48 kHz | 48 kHz, 24 bits | to be checked |
+| Linux driver | pcm512x (the HiFiBerry DAC+ one) | tas5805m, in the kernel since 2022 | none: configured by the bridge over I2C (D-30) | ma120x0p | max98357a, in the kernel |
+| Max sample rate | to be checked | to be checked | 44.1 and 48 kHz through the bridge; board 44.1 to 192 kHz (manual p.2) | 48 kHz, 24 bits | to be checked |
 | Price | €84.90 (Audiophonics, 13 Dec 2026) | about $20 | $39 to 42 (Innomaker site, excl. shipping) | about $33, out of stock | €5 to 10 |
 | Status | proposed | cheaper alternative | alternative from 9 V | lead for a PoE version | fallback if PoE takes priority |
 
@@ -41,10 +42,12 @@ the human.
 
 - Wired like the Amp4 for about $40. 9 to 24 V jack input (19 to 20 V advised): covers the 3S
   battery down to 3 V per cell.
-- It powers the Raspberry Pi back through its connector: on the Luckfox, connect only I2S, I2C,
-  3.3 V and ground.
-- `ma120x0p` driver (overlay `merus-amp`) only in the Raspberry Pi kernel: to be ported.
-- Capped at 48 kHz: squeezelite must resample 44.1 kHz.
+- It powers the Raspberry Pi back through its connector: from the bridge, connect only I2S,
+  I2C and ground, and 3.3 V only if the pull-up check asks for it; never the 5 V.
+- No Linux driver: the bridge sets the MA12070P up over I2C (D-30). The `ma120x0p` driver
+  (overlay `merus-amp`) of the Raspberry Pi kernel is not used.
+- The board takes 44.1 to 192 kHz (manual p.2); the bridge offers 44.1 and 48 kHz, so 44.1 kHz
+  sources play without resampling.
 - Innomaker calls it sensitive to overvoltage and hot-plugging. Wired permanently behind the
   battery module, it is never hot-plugged.
 - Its page states 40 W peak on the Pi's 5 V: the sentence comes from the original Infineon
@@ -110,6 +113,69 @@ DSP.
 A tweeter remains possible: the amp's two channels allow a 2-way with active filtering. To be
 evaluated after listening to the full-range alone.
 
+## USB to I2S bridge
+
+The board sends audio over USB to an RP2040 that drives the amp in I2S (D-30); firmware and
+bench protocol: [src/bridge/README.md](../../src/bridge/README.md). The same pins work on a
+Raspberry Pi Pico (bench) and on the Waveshare RP2040-Zero (enclosure): the Zero brings out
+GPIO0-15 and GPIO26-29 on its edge, and its WS2812 LED is on GPIO16.
+
+| Signal | RP2040 | Pico pin | RP2040-Zero pin | AMP Pro header pin |
+|---|---|---|---|---|
+| I2S data | GP2 | 4 | 3 | 40 (GPIO21, IIS_DOUT) |
+| I2S bit clock | GP3 | 5 | 4 | 12 (GPIO18, IIS_BCLK) |
+| I2S word clock | GP4 | 6 | 5 | 35 (GPIO19, IIS_LRCLK) |
+| I2C SDA | GP6 | 9 | 7 | 3 (SDA1) |
+| I2C SCL | GP7 | 10 | 8 | 5 (SCL1) |
+| amp /ENABLE (optional) | GP8 | 11 | 9 | not brought out |
+| amp /MUTE (optional) | GP9 | 12 | 10 | not brought out |
+| amp /ERROR (optional, pull-up) | GP10 | 14 | 11 | not brought out |
+| GND | GND | 3 | 22 | 6 |
+| 3.3 V (only if the pull-up check asks for it) | 3V3 | 36 (3V3(OUT)) | 21 | 1 (3V3) |
+| status LED | GP25 (Pico LED) | - | GP16 (WS2812, on board) | - |
+
+Sources: RP2040-Zero schematic, "Pin Out" and "RGB" (header pins 1-16 are GPIO0-15, pin 21
+is 3V3, pin 22 is GND): https://files.waveshare.com/upload/4/4c/RP2040_Zero.pdf; Pico pinout, pinout figure of
+the Raspberry Pi Pico datasheet: https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf;
+AMP Pro header, "HIFI AMP PRO User Manual V1.2" p.4, section 3.2, in
+https://github.com/INNO-MAKER/AMP-Pro. Pin 6 as GND follows the Raspberry Pi 40-pin header;
+the AMP Pro manual does not list its ground pins: check by continuity.
+
+Wiring rules and open points:
+- No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
+  (datasheet p.5); how the AMP Pro feeds it is not published (oscillator or derived from
+  BCLK). If it does not lock on BCLK at 64 fs, the amp reports a PLL error: **to be measured**
+  on the bench.
+- Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
+  RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
+  has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
+  manual: **to be measured** at 9.0 V.
+- One GND wire, short, next to the I2S wires. The USB ground, this wire and, in the enclosure,
+  the battery ground shared by the amp and the board form a loop: if a hum shows at idle,
+  note it with the setup.
+- I2C pull-ups, checked before wiring SDA and SCL. The MA12070P datasheet asks for 5 kΩ
+  pull-ups to 3.3 to 5 V (p.23); whether the AMP Pro has them, and to which voltage, is not
+  published (its SDA1 and SCL1 also serve its EEPROM, manual p.4). Power the AMP Pro alone and
+  measure SDA and SCL against GND, **to be measured**:
+  - about 3.3 V (3.0 to 3.6 V): wire them directly;
+  - above 3.6 V: do not wire them, the RP2040 pins are not 5 V tolerant (input high at most
+    IOVDD + 0.3 V, RP2040 datasheet table 646, p.592); fit a level shifter;
+  - about 0 V or floating: the AMP Pro has no pull-ups; fit 4.7 kΩ from SDA and from SCL to
+    the RP2040 3V3 (Pico pin 36, RP2040-Zero pin 21). The RP2040 internal pull-ups, which the
+    firmware enables, are 50 to 80 kΩ (same table): too weak for 100 kHz on their own.
+
+  Header pin 1 (3V3): with the AMP Pro powered alone and nothing else connected, first measure
+  pin 1 against GND. If it carries a voltage, never wire it: the AMP Pro drives it, and the SDA
+  and SCL reading of bench step 0 tells whether it also powers the pull-ups. Only at about 0 V,
+  check with the meter the continuity from pin 1 to the EEPROM VCC and to the pull-ups, then
+  wire it to the RP2040 3V3 as a seventh wire. Once wired, check the SCL rise time on the
+  scope, as in step 0 of the bench protocol: under 1 us (MA12070P datasheet V1.1, Table 8-13
+  p.25: SDA and SCL rise time max 1 us).
+- /ENABLE, /MUTE and /ERROR are optional: the firmware mutes through the amp's I2C register
+  when they are not wired. On an amp that brings them out, /ERROR needs its pull-up to 3.3 V.
+- The WS2812 of the RP2040-Zero runs at 3.3 V, below its rated supply; its colour order is
+  GRB (Worldsemi WS2812B datasheet p.5), with a `led-rgb` build for clones wired RGB.
+
 ## Sources
 
 - Amp4: https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/
@@ -117,6 +183,10 @@ evaluated after listening to the full-range alone.
   https://github.com/INNO-MAKER/AMP-Hat-For-Raspberry-Pi
 - Raspberry Pi overlays (merus-amp):
   https://github.com/raspberrypi/linux/blob/rpi-6.12.y/arch/arm/boot/dts/overlays/README
+- MA12070P (I2C pull-ups p.23, clock p.5):
+  https://www.infineon.com/assets/row/public/documents/24/49/infineon-ma12070p-datasheet-en.pdf
+- RP2040 (digital IO characteristics, table 646):
+  https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf
 - Infineon: https://www.infineon.com/evaluation-board/KIT-40W-AMP-HAT-ZW (user manual
   and application note)
 - Louder HAT: https://www.tindie.com/products/sonocotta/louder-raspberry-pi-hat

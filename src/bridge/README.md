@@ -1,0 +1,204 @@
+# src/bridge
+
+Firmware of the RP2040 that receives the board's audio over USB and sends it to the amp
+over I2S (D-30). It is a standard USB Audio Class 1 device: Linux drives it with
+snd-usb-audio, no driver is needed.
+
+- `core/` (`melosik-bridge-core`): UAC1 descriptors and class requests, the 10.14 feedback
+  loop, the sample ring, the format table, the volume mapping and the amp register sequences.
+  No hardware: tested on the host by `bin/test` (`bridge_test`).
+- `firmware/` (`melosik-bridge`): embassy firmware for `thumbv6m-none-eabi`. The I2S runs on
+  PIO0, fed from core 1; USB, I2C and the LED run on core 0.
+
+Build: `bin/build <worktree> --target bridge` writes `melosik-bridge-grb.uf2` (Pico,
+Waveshare RP2040-Zero) and `melosik-bridge-rgb.uf2` (RP2040-Zero clones whose LED is RGB).
+
+## Device
+
+| | |
+|---|---|
+| USB | full speed, UAC1, VID:PID `1209:0001` (pid.codes test PID, not for a product) |
+| Formats | stereo, S16_LE (alt 1) and S24_3LE (alt 2), 44100 and 48000 Hz |
+| Clock | the RP2040 is the I2S clock master; the host follows it through an asynchronous feedback endpoint (10.14, every 1 ms) |
+| Buffer | 3 ms target in a 1024-frame ring, started once primed; flushed when the host stops |
+| Volume | feature unit master volume, -100 to 0 dB in 1 dB steps, and mute, both mapped to the amp's digital volume and mute; on the MA12070P, -64 dB and below is muted (errata 1.4) |
+| Mute | the amp's digital mute at power-up, while no stream runs, at stop and across a rate change; the I2S sends zeros when idle |
+| Rate change | amp muted, ring flushed, then the I2S divider changes with the ring idle; the amp unmutes once the ring plays again |
+| Amp supervision | every I2C transfer bounded to 20 ms; registers read back every 300 ms (and the MA12070P error register `0x7C`); a failure or a reset drives the amp safe and retries with a backoff |
+| Watchdog | 1 s, fed only while both the I2S feeder and the amp task make progress |
+
+The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
+measure it with the protocol below before setting it in the board config. The feedback loop is
+proportional only, so the ring settles off its target by the clock offset: about 0.1 ms at
+100 ppm.
+
+## Status LED
+
+| State | RP2040-Zero (WS2812) | Pico (GP25) |
+|---|---|---|
+| no amp found on I2C | red, blinking at 1 Hz | blinking at 1 Hz |
+| amp fault, until a check passes: error register non-zero, registers lost again right after a power-up, or /ERROR low | solid red | blinking at 5 Hz |
+| amp ready, no USB host | dim grey | off |
+| USB configured, not playing | blue | 0.1 s blip every 2 s |
+| playing | green | on |
+| underrun (the ring ran dry, then the host sent more without a stop or rate change in between) or overrun, one tick | yellow (underrun) or cyan (overrun) | inverted for 0.1 s |
+| at least one panic or watchdog reset since power-on | magenta for 0.1 s every 3 s | inverted for 0.3 s every 3 s |
+
+## Wiring
+
+See [docs/hardware/audio.md](../../docs/hardware/audio.md#usb-to-i2s-bridge).
+
+## Build check
+
+`feed_i2s` must run from RAM: in the firmware ELF, `nm -C` lists it at an address from
+`0x2000_0000` up, and its disassembly calls no function below `0x2000_0000` inside its loop.
+
+## Bench protocol
+
+Run by hand on a desktop Linux PC, a Raspberry Pi Pico and the AMP Pro wired as in the table,
+then on the Amp4 and the RP2040-Zero (steps 17 and 20). Note each result with the date in the
+task folder.
+
+What is wired: one short GND wire next to the I2S wires, and the I2C lines with the pull-ups
+of step 0. The AMP Pro header has no /ENABLE, /MUTE or /ERROR, so GP8 to GP10 stay
+unconnected and its faults show only through I2C. Load: one RS100-4 driver on one output and a
+4 Ohm resistor of at least 25 W on the other; swap them to listen to the other channel.
+
+Power order, every time: the amp supply first, then the bridge USB; unplug the USB first, then
+the amp supply. The bridge drives the I2S lines as soon as it has USB power, and an unpowered
+amp would take them through its input protection diodes.
+
+Amp supply: neither the AMP Pro readme (github.com/INNO-MAKER/AMP-Pro) nor its manual gives
+the polarity of its DC jack, so the bench feeds the amp through the green screw terminal, whose
+polarity is marked on the board; check the lab supply leads with the meter before connecting.
+Steps 0 to 9: 12.0 V, current limit 3 A (above both published minimums, 9 V in the readme and
+12 V in the manual). Step 10 sets 9.0 V and 12.6 V.
+
+Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
+
+    sox in.flac -b 16 -r 44100 long-44k.wav
+    sox in.flac -b 24 -r 48000 long-48k.wav
+    sox in.flac -b 24 -r 44100 short-44k-24.wav trim 0 60
+    sox in.flac -b 16 -r 48000 short-48k-16.wav trim 0 60
+    sox -n -r 48000 -b 16 -c 2 pink.wav synth 300 pinknoise
+    sox -n -r 48000 -b 16 -c 2 click.wav synth 0.002 square 500 pad 1 2 remix 1 0
+    sox click.wav -r 44100 click-44k.wav
+
+`aplay` takes the format from the WAV header: do not pass `-f` with these files. Below,
+`hw:...` is `hw:CARD=bridge,DEV=0` and `N` is the card number from `aplay -l`.
+
+0. I2C pull-ups, before wiring SDA and SCL. Power the AMP Pro alone and measure SDA and SCL
+   against GND:
+   - about 3.3 V (3.0 to 3.6 V): wire them directly;
+   - above 3.6 V: stop, the RP2040 pins are not 5 V tolerant; fit a level shifter;
+   - about 0 V or floating: the AMP Pro has no pull-ups; fit 4.7 kOhm from SDA and from SCL
+     to the RP2040 3V3 (Pico pin 36, RP2040-Zero pin 21). The RP2040 internal pull-ups, which
+     the firmware enables, are 50 to 80 kOhm: too weak for 100 kHz on their own.
+
+   Header pin 1 (3V3): with the AMP Pro powered alone and nothing else connected, first measure
+   pin 1 against GND. If it carries a voltage, never wire it: the AMP Pro drives it, and the
+   SDA and SCL reading of bench step 0 tells whether it also powers the pull-ups. Only at about
+   0 V, check with the meter the continuity from pin 1 to the EEPROM VCC and to the pull-ups,
+   then wire it to the RP2040 3V3 as a seventh wire. Once wired, the SCL rise time on the scope
+   stays under 1 us (MA12070P datasheet V1.1, Table 8-13 p.25: SDA and SCL rise time max 1 us).
+1. Flash: hold BOOTSEL, plug the USB, copy `melosik-bridge-grb.uf2` to the `RPI-RP2` drive.
+   With the amp supplied, the LED shows "USB configured" (see the LED table); with the amp
+   supply off, "no amp found". The panic blink (magenta, or the Pico LED inverted for 0.3 s
+   every 3 s) must never show in the whole protocol: note the step where it first does.
+2. `aplay -l` lists `Melosik USB-I2S bridge`; `cat /proc/asound/cardN/stream0` lists the
+   two formats and both rates, with `Endpoint: ... ASYNC` and a sync endpoint.
+3. `lsusb -v -d 1209:0001` shows the feedback endpoint (`Usage Type Feedback`, 3 bytes).
+4. `speaker-test -D hw:... -c 2 -t wav -r 48000` then `-r 44100`: "Front Left" is heard
+   from the driver only when it is on the left output; swap driver and resistor and check
+   "Front Right" the same way.
+5. Unsupported rate: `speaker-test -D hw:... -r 96000` is refused by ALSA (not advertised).
+6. 30 min of `aplay -D hw:... long-44k.wav`, then 30 min of `long-48k.wav`, then one minute
+   each of `short-44k-24.wav` and `short-48k-16.wav`, so both formats play at both rates.
+   During each run, `watch -n 10 cat /proc/asound/cardN/stream0`: after the first minute,
+   `Momentary freq` stays within 200 ppm of the nominal rate (47990 to 48010 Hz, 44091 to
+   44109 Hz) and does not drift. No crackle, no dropout, no `xrun` or `underrun` from
+   `aplay` or in `dmesg`, no underrun or overrun flash on the LED.
+7. Underrun: stop and restart the playback ten times, and pause it with the CPU loaded
+   (`stress -c $(nproc)`): no pop at start or stop. An underrun flash is allowed while the
+   host starves the bridge; the LED goes back to "playing" or "USB configured" afterwards.
+8. Volume: `amixer -c N` lists a `PCM` volume with dB range -100 to 0 and a switch.
+   - Sweep it with `amixer -c N set PCM 1dB-` during playback: the level drops smoothly, no
+     zipper noise or pop; on the AMP Pro the sound is muted from -64 dB down.
+   - `amixer -c N set PCM mute` then `unmute`: no pop.
+   - Flood during playback: `for i in $(seq 50); do amixer -c N set PCM 1dB-; done`, then
+     `amixer -c N set PCM 70%`, then stop the stream at once. The amp ends at the last volume
+     set and mutes; the next playback starts at that volume.
+9. Unplug and replug the USB during playback: no pop, the amp restarts muted.
+10. Amp supply. Load: 4 Ohm resistors of at least 25 W, one per channel, or the driver in a
+    closed box with the volume limited to what it takes; wear hearing protection. Set 9.0 V
+    on the screw terminal with the current limit at 3 A, power the amp, then plug the USB
+    (power order above). Hum: at idle, no stream, default amp volume, USB on a laptop on
+    battery then on mains, listen at 30 cm and note any hum with the setup (supply, USB host,
+    GND wire). At 9.0 V,
+    then 12.6 V, play `pink.wav` for 5 min at the highest volume the load allows: no reset,
+    the LED never shows a fault, note the supply current. The AMP Pro's documentation
+    disagrees on its minimum (9 V or 12 V): a failure at 9.0 V is a finding, not a fault of
+    the bridge.
+11. Latency, on one scope time base: probe 1 on GP2 (I2S data) or GP4 (LRCLK); the amp
+    output measured differentially, with two probes on the two terminals of one channel and
+    A-B math, or a differential probe. The output is bridged: never put a ground clip on a
+    speaker terminal. Keep the load connected and the volume low (-30 dB). Play `click.wav`,
+    trigger on the first data edge of the click: the delay to the click at the amp output is
+    the amp latency. Add the ring level (about 3 ms) for the bridge: expected 3 to 5 ms plus
+    the amp latency. Ten times at each rate (`click-44k.wav` for 44.1 kHz); report the mean
+    and the spread. The value goes in the board config for group sync.
+12. Rate and format switches without replugging: `long-48k.wav` (S24, 48 kHz), then
+    `short-44k-24.wav` (S24, 44.1 kHz), then `short-48k-16.wav` (S16, 48 kHz). Once with a
+    pause between files, once by killing `aplay` and starting the next file at once, and once
+    mid-play from a player that reopens the device (`mpv --audio-device=alsa/hw:...` on a
+    playlist of the three files). No pop, the LED never shows a fault, `stream0` shows each
+    new rate, no file starts at the wrong speed, `Momentary freq` back within 200 ppm within
+    a few seconds.
+13. Scope on the I2S lines at both rates: BCLK at 64 times the rate (3.072 MHz,
+    2.8224 MHz), LRCLK at the rate; BCLK period jitter from the fractional divider within
+    about 8 ns; data changes on the falling BCLK edge, the MSB one BCLK after the LRCLK edge
+    (standard I2S).
+14. Faults, during playback at -30 dB. The first two break the power order on purpose: they
+    mirror an amp brown-out on battery and an amp powered after the Luckfox; keep -30 dB.
+    - cut the amp supply for 5 s and restore it: the LED shows "no amp found" then comes
+      back; the sound returns at -30 dB, not louder;
+    - start the bridge with the amp supply off, play, then power the amp: it plays at the
+      volume set;
+    - short SDA to GND for 1 s through 100 Ohm, then SCL the same way: the bridge recovers
+      without a reset (no panic blink), the amp plays again, muted first then unmuted.
+15. Suspend and resume: `systemctl suspend` with the bridge playing. The amp powers down while
+    suspended (no hiss, the supply current drops); on resume the playback restarts muted,
+    then unmutes. No panic blink.
+16. MA12070P registers, with a logic analyser decoding I2C on SDA and SCL. The bridge reads
+    `0x7C` and the registers it wrote every 300 ms. After power-up and after each switch of
+    step 12, the LED shows no fault, `0x7C` reads `0x00` (the amp locks on BCLK at 64 fs,
+    without MCLK) and `0x35`, `0x36`, `0x40`, `0x41` read back what was written. If `0x7C`
+    reads non-zero, note its value and which bits are set. The MA12070P defines all eight
+    (datasheet V1.1, Table 8-14 p.26): bit 0 flying capacitor over-voltage, 1 over-current,
+    2 PLL error, 3 PVDD under-voltage, 4 over-temperature warning, 5 over-temperature error,
+    6 pin-to-pin low impedance, 7 DC protection. Any set bit shows a fault on the LED; bit 4
+    is only a warning, so note whether the amp still plays while the LED shows it.
+17. Amp4 (TAS5756M), wired the same way: steps 0, 1, 4, 7, 8 and 9. The decoded I2C shows
+    `0x0D` (PLL reference) at `0x10` (BCK; SCK is not wired), `0x28` at `0x03`, `0x02` at
+    `0x00`, and `0x3D`, `0x3E` following the volume; the amp plays without SCK. Then stop the
+    stream and note the idle supply current: the bridge does not put the TAS5756M in standby.
+    The datasheet puts the standby request at `0x02` bit 5, the Linux driver at bit 4:
+    - take the bridge off the bus: amp supply on, unplug the bridge's SDA and SCL wires and
+      leave its USB plugged, so the I2S clocks keep running. The LED shows "no amp found";
+    - wire a Raspberry Pi to the Amp4 SDA, SCL and GND (Pi pins 3, 5 and 6, bus 1).
+      `i2cdetect -y 1` shows the amp at its strapped address, one of the `Amp::Tas5756m`
+      entries of `amp::PROBE` (`0x4C` to `0x4F`), written `<addr>` below;
+    - `i2cset -y 1 <addr> 0x00 0x00` (page 0), then `i2cset -y 1 <addr> 0x02 0x10`;
+      `i2cget -y 1 <addr> 0x02` reads `0x10`; note the current. Then the same with `0x20`
+      (reads `0x20`), note it again, and `0x02` = `0x00` to finish. The standby bit is the one
+      that drops the current well below the idle value above; say which, or that neither does;
+    - bring the bridge back: unwire the Pi, reconnect the bridge's SDA and SCL, unplug and
+      replug its USB. The LED goes back to "USB configured"; play `short-48k-16.wav` and say
+      whether the amp plays.
+18. Windows and macOS: plug, play a 48 kHz then a 44.1 kHz file from the system player, with
+    the system output rate set to each. No wrong-speed start, no crackle in the first
+    seconds.
+19. Long run: 2 h of `long-48k.wav` in a loop. No underrun or overrun flash, no panic blink,
+    `Momentary freq` within 200 ppm all along.
+20. RP2040-Zero: repeat steps 1, 2, 4, 8 and 14 with the RP2040-Zero wired the same way; the
+    LED colours follow the table. If blue shows red, flash `melosik-bridge-rgb.uf2` instead.

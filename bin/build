@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7]…
-# Release build of src/app in the Rust container; without --target, all three targets.
+# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge]…
+# Release build of src/app in the Rust container, and of the RP2040 bridge firmware in
+# src/bridge; without --target, all of them.
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/rust.sh
@@ -9,6 +10,7 @@ WT=$(sq_worktree "${1:-}")
 shift
 
 triples=()
+bridge=0
 while [ $# -gt 0 ]; do
     case $1 in
         -j[0-9]*) SQ_JOBS=${1#-j} ;;
@@ -16,16 +18,29 @@ while [ $# -gt 0 ]; do
         --target=host) triples+=("$(uname -m)-unknown-linux-gnu") ;;
         --target=aarch64) triples+=(aarch64-unknown-linux-gnu) ;;
         --target=armv7) triples+=(armv7-unknown-linux-gnueabihf) ;;
-        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7]…)" ;;
+        --target=bridge) bridge=1 ;;
+        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge]…)" ;;
     esac
     shift
 done
-[ ${#triples[@]} -gt 0 ] || triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
+if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ]; then
+    [ ! -f "$WT/src/app/Cargo.toml" ] ||
+        triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
+    [ ! -f "$WT/src/bridge/Cargo.toml" ] || bridge=1
+    if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ]; then
+        echo "nothing to build locally: neither src/app/Cargo.toml nor src/bridge/Cargo.toml in $WT"
+        exit 3
+    fi
+fi
 # On an aarch64 host, host and aarch64 are the same triple.
-mapfile -t triples < <(printf '%s\n' "${triples[@]}" | awk '!seen[$0]++')
+[ ${#triples[@]} -eq 0 ] || mapfile -t triples < <(printf '%s\n' "${triples[@]}" | awk '!seen[$0]++')
 
-if [ ! -f "$WT/src/app/Cargo.toml" ]; then
+if [ ${#triples[@]} -gt 0 ] && [ ! -f "$WT/src/app/Cargo.toml" ]; then
     echo "nothing to build locally: no src/app/Cargo.toml in $WT"
+    exit 3
+fi
+if [ $bridge -eq 1 ] && [ ! -f "$WT/src/bridge/Cargo.toml" ]; then
+    echo "nothing to build locally: no src/bridge/Cargo.toml in $WT"
     exit 3
 fi
 
@@ -55,6 +70,29 @@ build() {
     fi
 }
 
-log=$(sq_log "$WT" build)
-run_step build "$log" build || exit 2
-echo "compiled: $(grep -c -E '^ +Compiling ' "$log") crates (log: $log)"
+# One UF2 per LED colour order: the Pico-sized boards wire their WS2812 as GRB, some
+# RP2040-Zero clones as RGB.
+build_bridge() {
+    local dir=/cache/target/$wtname-bridge/thumbv6m-none-eabi/release order feat uf2
+    for order in grb rgb; do
+        feat=()
+        [ $order = grb ] || feat=(--features led-rgb)
+        SQ_RUST_DIR=bridge sq_rust "$WT" cargo build --release --locked -p melosik-bridge \
+            --target thumbv6m-none-eabi "${feat[@]}" || return 2
+        SQ_RUST_DIR=bridge sq_rust "$WT" elf2uf2-rs "$dir/melosik-bridge" "$dir/melosik-bridge-$order.uf2" ||
+            return 2
+        uf2=$SCRATCH/cache/target/$wtname-bridge/thumbv6m-none-eabi/release/melosik-bridge-$order.uf2
+        echo "summary: $uf2: $(stat -c %s "$uf2") bytes"
+    done
+}
+
+logs=()
+if [ ${#triples[@]} -gt 0 ]; then
+    logs+=("$(sq_log "$WT" build)")
+    run_step build "${logs[-1]}" build || exit 2
+fi
+if [ $bridge -eq 1 ]; then
+    logs+=("$(sq_log "$WT" build-bridge)")
+    run_step build-bridge "${logs[-1]}" build_bridge || exit 2
+fi
+echo "compiled: $(cat "${logs[@]}" | grep -c -E '^ +Compiling ') crates (log: ${logs[*]})"

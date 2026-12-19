@@ -4,6 +4,17 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-33 — Bridge firmware in Rust on embassy (2026-12-19): decided
+The RP2040 bridge of D-30 runs a Rust firmware on embassy-rp and embassy-usb: a USB Audio
+Class 1 device written on embassy-usb's isochronous endpoints, with an asynchronous feedback
+endpoint, I2S through PIO, and the amp set up over I2C. What needs no hardware (feedback,
+format table, volume, amp register sequences, supervision) is a `core` crate tested on the
+host with blocking coverage; `bin/build` and `bin/test` build and test the bridge in CI.
+VID:PID `1209:0001` is the pid.codes test pair, not for a product. Reason: the human's order
+(Rust if embassy carries the contract, else C with the Pico SDK and TinyUSB); the stack spike
+found no blocker, and one language keeps one toolchain and one CI for the app and the bridge.
+C stays the fallback if the bench shows a blocker.
+
 ## D-32 — `main` moves only through a PR with a green CI (2026-12-19): decided
 Amends D-31. Nothing is pushed directly to `main`, board commits included: every change
 reaches it through a PR whose CI (`bin/verify`) is green on its head, and the session merges

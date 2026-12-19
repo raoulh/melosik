@@ -1,10 +1,10 @@
 # Hardware
 
 Prototype A is a bedside radio alarm clock built from off-the-shelf modules: a Luckfox board,
-a 4″ square touchscreen, an I2S amplifier board, a full-range speaker with a passive radiator,
-a 3S battery module and three physical controls, in a 3D-printed enclosure. The
-[concept](../concept/index.html) page gives the illustrated presentation; this folder keeps
-the dimensions, references and sources.
+a 4″ square touchscreen, an amplifier board fed by a USB to I2S bridge, a full-range speaker
+with a passive radiator, a 3S battery module and three physical controls, in a 3D-printed
+enclosure. The [concept](../concept/index.html) page gives the illustrated presentation; this
+folder keeps the dimensions, references and sources.
 
 No part has been tried with the others yet. Whatever no manufacturer publishes is marked
 "to be measured" or "to be checked".
@@ -16,10 +16,16 @@ No part has been tried with the others yet. Whatever no manufacturer publishes i
           │ DC jack 5.5 × 2.1
           ▼
  ┌─────────────────────┐   9 to 12.6 V (terminal)  ┌──────────────────────┐
- │ UPS Module 3S       │─────────────────────────▶│ HiFiBerry Amp4       │──▶ RS100-4 4 Ω
- │ 3 × 18650, INA219   │                          │ TAS5756M DAC + amp   │    + DMA105-PR
+ │ UPS Module 3S       │─────────────────────────▶│ Innomaker AMP Pro    │──▶ RS100-4 4 Ω
+ │ 3 × 18650, INA219   │                          │ MA12070P (Amp4 next) │    + DMA105-PR
  └─────────────────────┘                          └──────────────────────┘
-          │ 5 V + I2C (2×4 connector)                      ▲ I2S, I2C, 3.3 V, ground
+          │ 5 V + I2C (2×4 connector)                      ▲ I2S (3 wires), I2C, ground
+          │                                                │
+          │                                     ┌──────────┴───────────┐
+          │                                     │ RP2040 bridge        │
+          │                                     │ USB audio to I2S     │
+          │                                     └──────────────────────┘
+          │                                                ▲ USB (audio + 5 V)
           ▼                                                │
  ┌──────────────────────────────────────────────────────────┴──┐
  │ Luckfox Pico Ultra W (RV1106G3), Ethernet, Wi-Fi 6, eMMC    │
@@ -32,14 +38,18 @@ No part has been tried with the others yet. Whatever no manufacturer publishes i
 ```
 
 Two rails leave the battery module: 9 to 12.6 V for the amp, regulated 5 V for the board and
-the screen. The Luckfox gives the amp only the I2S signal and the I2C control.
+the screen. The RGB screen takes the I2S0 pins of the Pico Ultra W
+([cpu-display.md](cpu-display.md#audio-output)), so the audio leaves the board over USB: an
+RP2040 seen as a standard USB sound card drives the amp in I2S and configures it over I2C
+(D-30). The bridge is powered from the USB port; the amp keeps its own supply and gets no 5 V
+from the bridge. Wiring and open points: [audio.md](audio.md#usb-to-i2s-bridge).
 
 ## Files
 
 | File | Content |
 |---|---|
 | [cpu-display.md](cpu-display.md) | Luckfox boards (prototype and target), RK3566 fallback, 720×720 screen |
-| [audio.md](audio.md) | Amplifier boards compared, speaker, passive radiator |
+| [audio.md](audio.md) | Amplifier boards compared, speaker, passive radiator, [USB to I2S bridge](audio.md#usb-to-i2s-bridge) |
 | [power.md](power.md) | 3S UPS module, cells, rails, mains adapter, PoE |
 | [enclosure-a.md](enclosure-a.md) | Enclosure A: layout, clearances, wiring, assembly; B and C in brief |
 | [controls.md](controls.md) | Encoder and volume knob, snooze bar, standby, sensor |
@@ -54,7 +64,9 @@ The 3D models and manufacturer datasheets are listed in
 
 - Prototype on the Luckfox Pico Ultra W, already in hand; likely target Luckfox Lyra Ultra W.
 - Luckfox LF40-720720-ARK screen, 4″ 720×720, parallel RGB.
-- HiFiBerry Amp4 amplifier proposed; Innomaker AMP Pro as an alternative (human choice pending).
+- Innomaker AMP Pro amplifier first, HiFiBerry Amp4 tried when it arrives (D-28).
+- Audio out of the Luckfox over USB to an RP2040 bridge that drives the amp in I2S: Raspberry
+  Pi Pico on the bench, AYWHP RP2040-Zero in the enclosure (D-30).
 - Dayton RS100-4 speaker (the ND91-4 first planned is no longer in stock) and Dayton DMA105-PR
   passive radiator.
 - Battery: UPS Module 3S, Waveshare or its LAFVIN clone.
@@ -65,5 +77,7 @@ The 3D models and manufacturer datasheets are listed in
 - UI smoothness without a GPU: Slint benchmark on the Pico Ultra before fixing the board.
 - 720×720 DSI screen for the Lyra, which has no RGB output: to be found.
 - Amp4 over the whole battery discharge (9 V at end of discharge, 12 V minimum stated).
-- I2S0 bus of the Pico Ultra W still free once the RGB screen is wired: to be checked.
+- AMP Pro on the bridge: I2C pull-up voltage (the RP2040 is 3.3 V only), clock source of the
+  MA12070P without MCLK on the header, minimum supply (9 V in the readme, 12 V in the manual):
+  to be measured ([audio.md](audio.md#usb-to-i2s-bridge)).
 - PoE or battery; headphone jack; tweeter as a 2-way after listening to the full-range alone.

@@ -66,8 +66,8 @@ State as of 2026-12-19.
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
-  the bench, an AYWHP RP2040-Zero in the enclosure; firmware in Rust if embassy carries it,
-  else C (SQ-42); board side in SQ-5.
+  the bench, an AYWHP RP2040-Zero in the enclosure; firmware in Rust on embassy (D-33), merged
+  (SQ-42); board side in SQ-5.
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated, and so are the concept page, the mockups and the drawing generator
@@ -104,6 +104,8 @@ State as of 2026-12-19.
   P1 to P8), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-38: group sync elapsed fixes merged; on-board protocol in `scratch/SQ-38/notes.md` (E1,
   E1b, E2 to E6, B3), once the board image (SQ-4) and the amp (SQ-5) exist.
+- SQ-42: USB to I2S bridge merged (D-33); bench protocol in `src/bridge/README.md` (steps 0
+  to 20) on a desktop Linux PC with the Pico and the AMP Pro.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41. SQ-30 to SQ-39 and SQ-41 are
@@ -114,10 +116,9 @@ State as of 2026-12-19.
   output lacks are converted; a sync group's timed commands are played, its reported elapsed
   never goes back and follows a drifting output; the bench captures are stamped on one clock.
   SQ-40 (offset measured on the bench, 6 ms threshold) is last, in progress.
-- SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7, SQ-4 and SQ-45 (SQ-40 and SQ-42 in progress).
+- Code: SQ-7, SQ-4 and SQ-45 (SQ-40 in progress).
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

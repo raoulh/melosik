@@ -74,7 +74,7 @@ Mechanical principle:
 3.3 kΩ pull-ups to 3.3 V on each input: 1 mA at 3.3 V, the minimum for the gold contacts of
 the D2F. The SoC's internal pull-ups are too weak to clean these contacts. Debounce in
 software. Exact GPIOs **to be chosen** from the Luckfox pinout, away from the RGB screen pins
-and the I2S.
+(the I2S0 pins among them, see [cpu-display.md](cpu-display.md#audio-output)).
 
 ## Light sensor
 

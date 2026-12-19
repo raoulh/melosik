@@ -192,8 +192,9 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   stops, is never ahead of the `STAT`s after it; it stands still once silence, a skip, the
   alarm sound or the end of the previous track is heard, or while a growing output delay
   holds the position at its floor. A chunk that lands below what a `STAT` already sent,
-  because the output drained slower than the clock (a delay read by period, alarm frames
-  written behind the stream), holds it there until the audio catches up. An alarm sound in
+  because the output drained slower than the clock (an output slower than the clock, a delay
+  read by period, alarm frames written behind the stream), holds it there until the audio
+  catches up, then runs on from there. An alarm sound in
   another format than the stream closes the output: the stream audio still buffered there is
   lost although elapsed already counted it, and elapsed goes on from there without going
   back. An output that cannot tell its delay moves it at each chunk only. The position and the time it was taken are stored as one word, so a `STAT`
@@ -206,6 +207,14 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   capabilities.
 - The timed commands are turned into frames on the audio thread once the output is open, at
   its rate and net of its delay; nothing waits there.
+- Drift: an output whose crystal runs off the system clock reports the frames it has played,
+  net of its delay, so LMS sees the drift and corrects it. A host test
+  (`melosik-player/src/tests/sync_drift.rs`) plays a member 1 % and 0.1 % fast or slow for
+  three minutes, with an output delay that varies: each `STAT` stays within 2 ms of the frame
+  heard, plus the drift since the last chunk written, since the player only has the system
+  clock between two chunks. The timed pauses and skips LMS sends every 0.95 s once a member
+  is 10 ms off move it by the correction asked, once, and a pause with a timed resume keeps
+  it on the frames played. The drift of a real output is not measured yet.
 - Not measured yet: the offset between two members and its drift over minutes need captures
   stamped on one clock. Bench: `bin/test <wt> lms_bench` puts Melosik in the reference
   player's group; LMS starts both with a timed unpause, which Melosik's log shows aimed ahead

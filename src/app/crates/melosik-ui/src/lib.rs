@@ -206,7 +206,10 @@ mod tests {
     #[test]
     fn header_menu_opens_and_back_returns_to_the_page() {
         let ui = offscreen_window().unwrap();
-        let scene = scenes::all().into_iter().find(|s| s.name == "now-playing").unwrap();
+        let scene = scenes::all()
+            .into_iter()
+            .find(|s| s.name == "now-playing")
+            .unwrap();
         show_scene(&ui, &scene, 720, 720);
         render_capture(&ui, 720, 720).unwrap();
         tap(&ui, 60.0, 44.0);
@@ -218,25 +221,38 @@ mod tests {
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
         tap(&ui, 660.0, 44.0);
-        assert!(ui.get_menu_open(), "the queue icon leads to the menu screen");
+        assert!(
+            ui.get_menu_open(),
+            "the queue icon leads to the menu screen"
+        );
     }
 
     #[test]
     fn a_drag_slides_between_pages() {
         use slint::platform::{PointerEventButton, WindowEvent};
         let ui = offscreen_window().unwrap();
-        let scene = scenes::all().into_iter().find(|s| s.name == "clock-day").unwrap();
+        let scene = scenes::all()
+            .into_iter()
+            .find(|s| s.name == "clock-day")
+            .unwrap();
         show_scene(&ui, &scene, 720, 720);
         render_capture(&ui, 720, 720).unwrap();
         let button = PointerEventButton::Left;
         let drag = |from: f32, to: f32| {
             let at = |x: f32| slint::LogicalPosition::new(x, 360.0);
-            ui.window().dispatch_event(WindowEvent::PointerPressed { position: at(from), button });
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: at(from),
+                button,
+            });
             for step in 1..=10_u8 {
                 let x = from + (to - from) * f32::from(step) / 10.0;
-                ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(x) });
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position: at(x) });
             }
-            ui.window().dispatch_event(WindowEvent::PointerReleased { position: at(to), button });
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: at(to),
+                button,
+            });
         };
         drag(600.0, 100.0);
         assert_eq!(ui.get_page(), Page::NowPlaying);

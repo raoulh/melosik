@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use melosik::milestones::{self, Milestones};
 use melosik::output;
 use melosik::player::{self, Fault};
-use melosik::watchdog::{self, Watchdog};
 use melosik::ui::{self, Bridge, Fit};
+use melosik::watchdog::{self, Watchdog};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env, LogFormat};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
@@ -87,7 +87,11 @@ fn run(
     let Launch { config, cli_name } = launch;
     if let Some(display) = &config.display {
         let env = |name| std::env::var(name).ok();
-        ui::backend(display, env("SLINT_BACKEND").as_deref(), Path::new("/dev/dri"))?;
+        ui::backend(
+            display,
+            env("SLINT_BACKEND").as_deref(),
+            Path::new("/dev/dri"),
+        )?;
         if let Some(rotation) = ui::kms_rotation(display, env("SLINT_KMS_ROTATION").as_deref()) {
             // Slint reads the rotation only from the environment. No other thread runs yet.
             #[allow(unsafe_code)]
@@ -197,7 +201,10 @@ fn run(
             rt.block_on(melosik::serve(hw, tasks));
             stop(watchdog::EXIT_STALLED)
         })?;
-    let model = Model::new(Lang::default(), config.server.host.clone().unwrap_or_default());
+    let model = Model::new(
+        Lang::default(),
+        config.server.host.clone().unwrap_or_default(),
+    );
     show(display, keyboard, &ui_beats, &milestones, bridge, model)?;
     Ok(())
 }

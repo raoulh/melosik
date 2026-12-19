@@ -40,7 +40,10 @@ fn linuxkms_without_a_drm_card_is_refused() {
 fn the_config_backend_wins_over_the_environment() {
     let dir = tempfile::tempdir().unwrap();
     let winit = display(Backend::Winit);
-    assert_eq!(backend(&winit, Some("linuxkms"), dir.path()), Ok(Some("winit")));
+    assert_eq!(
+        backend(&winit, Some("linuxkms"), dir.path()),
+        Ok(Some("winit"))
+    );
 }
 
 #[test]
@@ -56,7 +59,10 @@ fn rotation_goes_to_slint_unless_already_set() {
 fn screen_carries_the_diagonal_and_the_forced_scale() {
     let mut d = Display::default();
     let (info, forced) = screen(&d, 720, 720);
-    assert_eq!((info.width_px, info.height_px, info.diagonal_mm), (720, 720, None));
+    assert_eq!(
+        (info.width_px, info.height_px, info.diagonal_mm),
+        (720, 720, None)
+    );
     assert_eq!(forced, None);
     d.diagonal_mm = Some(101.6);
     d.scale = Some(1.5);
@@ -80,7 +86,10 @@ fn fit_reports_a_new_size_once() {
 fn wall_clock_counts_weekdays_from_monday() {
     let monday: jiff::Zoned = "2026-11-30T06:42:00[UTC]".parse().unwrap();
     let w = wall_clock(&monday);
-    assert_eq!((w.weekday, w.day, w.month, w.hour, w.minute), (0, 30, 11, 6, 42));
+    assert_eq!(
+        (w.weekday, w.day, w.month, w.hour, w.minute),
+        (0, 30, 11, 6, 42)
+    );
     let sunday: jiff::Zoned = "2026-12-06T23:05:00[UTC]".parse().unwrap();
     assert_eq!(wall_clock(&sunday).weekday, 6);
 }
@@ -88,7 +97,12 @@ fn wall_clock_counts_weekdays_from_monday() {
 fn counting() -> (Arc<Bridge>, Arc<AtomicU32>) {
     let wakes = Arc::new(AtomicU32::new(0));
     let w = wakes.clone();
-    (Bridge::new(move || { w.fetch_add(1, Relaxed); }), wakes)
+    (
+        Bridge::new(move || {
+            w.fetch_add(1, Relaxed);
+        }),
+        wakes,
+    )
 }
 
 #[test]
@@ -98,7 +112,10 @@ fn a_burst_costs_one_wake_and_keeps_the_latest_of_each_kind() {
     bridge.post(UiUpdate::NextAlarm(None));
     bridge.post(UiUpdate::Volume(12));
     assert_eq!(wakes.load(Relaxed), 1);
-    assert_eq!(bridge.take(), [UiUpdate::Volume(12), UiUpdate::NextAlarm(None)]);
+    assert_eq!(
+        bridge.take(),
+        [UiUpdate::Volume(12), UiUpdate::NextAlarm(None)]
+    );
     assert!(bridge.take().is_empty());
     bridge.post(UiUpdate::Volume(14));
     assert_eq!(wakes.load(Relaxed), 2);
@@ -120,7 +137,10 @@ fn shown_volume_waits_for_lms_then_follows_the_knob() {
 fn knob_to_forwards_only_turns() {
     let (tx, mut rx) = mpsc::channel(1);
     let mut f = knob_to(tx);
-    f(&HalEvent::Button { id: ButtonId::Snooze, pressed: true });
+    f(&HalEvent::Button {
+        id: ButtonId::Snooze,
+        pressed: true,
+    });
     f(&HalEvent::Knob { delta: -2 });
     f(&HalEvent::Knob { delta: 5 });
     assert_eq!(rx.try_recv(), Ok(-2));

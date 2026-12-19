@@ -15,7 +15,9 @@ fn knob(delta: i32) -> Result<HalEvent, io::ErrorKind> {
 }
 
 /// Opens from a list of results; past the end, the device stays missing.
-fn opener(results: Vec<io::Result<Vec<Result<HalEvent, io::ErrorKind>>>>) -> (Opener, Arc<Mutex<u32>>) {
+fn opener(
+    results: Vec<io::Result<Vec<Result<HalEvent, io::ErrorKind>>>>,
+) -> (Opener, Arc<Mutex<u32>>) {
     let calls = Arc::new(Mutex::new(0));
     let counted = calls.clone();
     let mut results = results.into_iter();
@@ -35,8 +37,14 @@ async fn a_source_that_ends_is_reopened_after_its_backoff() {
     let (open, calls) = opener(vec![Err(io::ErrorKind::NotFound.into()), Ok(vec![knob(2)])]);
     let mut events = Box::new(Reopening::new("inputs.knob", first, open)).events();
     let start = Instant::now();
-    assert!(matches!(events.next().await, Some(Ok(HalEvent::Knob { delta: 1 }))));
-    assert!(matches!(events.next().await, Some(Ok(HalEvent::Knob { delta: 2 }))));
+    assert!(matches!(
+        events.next().await,
+        Some(Ok(HalEvent::Knob { delta: 1 }))
+    ));
+    assert!(matches!(
+        events.next().await,
+        Some(Ok(HalEvent::Knob { delta: 2 }))
+    ));
     // 1 s, a failed open, then 2 s.
     assert_eq!(start.elapsed(), Duration::from_secs(3));
     assert_eq!(*calls.lock().unwrap(), 2);
@@ -45,17 +53,25 @@ async fn a_source_that_ends_is_reopened_after_its_backoff() {
 #[tokio::test(start_paused = true)]
 async fn the_backoff_doubles_up_to_its_cap_and_an_event_resets_it() {
     let first = Box::new(FakeInput::new([Err(io::ErrorKind::Other)]));
-    let mut missing: Vec<_> = (0..7).map(|_| Err(io::ErrorKind::NotFound.into())).collect();
+    let mut missing: Vec<_> = (0..7)
+        .map(|_| Err(io::ErrorKind::NotFound.into()))
+        .collect();
     missing.push(Ok(vec![knob(3)]));
     missing.push(Ok(vec![knob(4)]));
     let (open, calls) = opener(missing);
     let mut events = Box::new(Reopening::new("inputs.snooze", first, open)).events();
     let start = Instant::now();
-    assert!(matches!(events.next().await, Some(Ok(HalEvent::Knob { delta: 3 }))));
+    assert!(matches!(
+        events.next().await,
+        Some(Ok(HalEvent::Knob { delta: 3 }))
+    ));
     // 1 + 2 + 4 + 8 + 16 + 30 + 30 + 30.
     assert_eq!(start.elapsed(), Duration::from_secs(121));
     assert_eq!(*calls.lock().unwrap(), 8);
     let reset = Instant::now();
-    assert!(matches!(events.next().await, Some(Ok(HalEvent::Knob { delta: 4 }))));
+    assert!(matches!(
+        events.next().await,
+        Some(Ok(HalEvent::Knob { delta: 4 }))
+    ));
     assert_eq!(reset.elapsed(), FIRST_RETRY);
 }

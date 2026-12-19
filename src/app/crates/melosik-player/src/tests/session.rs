@@ -329,8 +329,16 @@ fn volume_percent_inverts_the_lms_curve() {
     for (gain, want) in cases {
         assert_eq!(volume_percent(&audg_of([gain, gain])), want, "gain {gain}");
     }
-    assert_eq!(volume_percent(&audg_of([0, 3840])), 50, "balance: louder side");
-    assert_eq!(volume_percent(&audg_of([2304, 2304])), 41, "shared gain: lower volume");
+    assert_eq!(
+        volume_percent(&audg_of([0, 3840])),
+        50,
+        "balance: louder side"
+    );
+    assert_eq!(
+        volume_percent(&audg_of([2304, 2304])),
+        41,
+        "shared gain: lower volume"
+    );
 }
 
 #[test]

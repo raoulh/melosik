@@ -1,7 +1,7 @@
 # Melosik documentation
 
 Open-source network radio alarm clock, Lyrion Music Server client, successor to the Squeezebox
-Radio. For an overview, start with the concept page: [concept/index.html](concept/missing-page.html).
+Radio. For an overview, start with the concept page: [concept/index.html](concept/index.html).
 To work on the project: [../CLAUDE.md](../CLAUDE.md).
 
 ## Project tracking

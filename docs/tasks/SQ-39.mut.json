@@ -1,0 +1,97 @@
+{
+  "task": "SQ-39",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "lead-sign",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "corrected_ns: (tb - b.lead_ns) - (ta - a.lead_ns),",
+      "new": "corrected_ns: (tb + b.lead_ns) - (ta + a.lead_ns),",
+      "why": "A reference counts a frame as played once it is in the pipe and sounds that lead later: the lead comes off its stamps, with its sign, or the control run reads twice the lead.",
+      "expect": [
+        "each_lead_is_taken_out_once_with_its_sign"
+      ]
+    },
+    {
+      "id": "lead-once",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "corrected_ns: (tb - b.lead_ns) - (ta - a.lead_ns),",
+      "new": "corrected_ns: (tb - b.lead_ns) - ta,",
+      "why": "Each side's lead is taken out of its own stamps: a reference measured as the first member must be corrected as well.",
+      "expect": [
+        "each_lead_is_taken_out_once_with_its_sign"
+      ]
+    },
+    {
+      "id": "fullest-pipe",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": ".map(|b| b.pipe_bytes).max()",
+      "new": ".map(|b| b.pipe_bytes).min()",
+      "why": "The lead is the page the writer filled before counting its frames, the fullest the pipe got, not a block read while it was draining.",
+      "expect": [
+        "the_lead_is_the_fullest_pipe"
+      ]
+    },
+    {
+      "id": "block-stamp",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "Ok(b.at_ns + since as i64)",
+      "new": "Ok(b.at_ns)",
+      "why": "A frame inside a block leaves after the frames before it, one every 1/rate: taking the block's stamp for every frame errs by up to a block.",
+      "expect": [
+        "a_frame_inside_a_block_leaves_after_the_frames_before_it",
+        "a_content_shift_on_the_same_clock_is_a_delay"
+      ]
+    },
+    {
+      "id": "block-bound",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": ".filter(|b| frame < b.first + b.frames)",
+      "new": ".filter(|b| frame <= b.first + b.frames)",
+      "why": "A frame past the end of a block, in a gap of the record, has no stamp: extrapolating the block would invent a time.",
+      "expect": [
+        "a_frame_inside_a_block_leaves_after_the_frames_before_it"
+      ]
+    },
+    {
+      "id": "content-shift",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "let fb = (b.from + search.max_shift) as i64 + content.frames;",
+      "new": "let fb = (b.from + search.max_shift) as i64;",
+      "why": "The two times are read at frames that carry the same content: a shift of the content on one clock is a delay.",
+      "expect": [
+        "a_content_shift_on_the_same_clock_is_a_delay"
+      ]
+    },
+    {
+      "id": "lateness-both",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": ".late_ns\n        .max(block_of(b.blocks, fb)?.late_ns);",
+      "new": ".late_ns;",
+      "why": "The wake-up lateness bounded by the budget is that of both blocks the times come from.",
+      "expect": [
+        "the_lateness_of_the_blocks_used_is_reported"
+      ]
+    },
+    {
+      "id": "absolute-clock",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "let at = self.pacer.origin() + self.pacer.push(frames as u64);",
+      "new": "let at = self.pacer.push(frames as u64);",
+      "why": "Melosik's stamps are on absolute CLOCK_MONOTONIC, the clock of the pacer's: relative to the output's own start they compare with nothing.",
+      "expect": [
+        "stamps_say_when_the_first_frame_of_each_write_leaves_the_buffer"
+      ]
+    },
+    {
+      "id": "first-frame-leaves",
+      "file": "src/app/crates/melosik-linux/src/file_output.rs",
+      "old": "let ns = u128::from(self.queued) * 1_000_000_000 / u128::from(self.rate);",
+      "new": "let ns = u128::from(self.queued + frames) * 1_000_000_000 / u128::from(self.rate);",
+      "why": "The stamp of a write is when its first frame leaves the modelled buffer, behind what is already queued, not when the write ends.",
+      "expect": [
+        "stamps_say_when_the_first_frame_of_each_write_leaves_the_buffer"
+      ]
+    }
+  ]
+}

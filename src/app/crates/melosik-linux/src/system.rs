@@ -85,6 +85,10 @@ mod tests {
     #[test]
     fn nice_applies_to_the_calling_thread_only() {
         let before = nice().unwrap();
+        if before >= 19 {
+            eprintln!("skipped: the test already runs at nice {before}, nothing to raise");
+            return;
+        }
         let raised = (before + 3).min(19);
         let inside = std::thread::spawn(move || {
             set_nice(raised).unwrap();

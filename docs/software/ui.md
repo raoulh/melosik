@@ -72,10 +72,15 @@ thread:
   at most one cover is pending; a cover whose track changed while it was prepared is dropped.
   The same key again is not prepared twice. A screen size change prepares the current cover
   again at the new sizes; nothing is prepared before the first size is known.
-- **Refusals**: a side over 2048 px is refused from the header, before any decode. The decoder
-  is also capped at 16 MiB of allocation, which refuses a 16-bit PNG at the limit. A JPEG must
-  end with its end marker (zero padding after it is accepted): the decoder fills a cut file
-  with grey instead of failing. A refused, cut or undecodable cover shows the missing state.
+- **Refusals**: a side over 2048 px is refused from the header, before any decode. The header
+  pass and the decoder are both capped at 16 MiB of allocation: this refuses a 16-bit PNG at
+  the limit, and bounds a PNG's ICC profile, which the header pass inflates. A JPEG must end
+  with its end marker (zero padding after it is accepted): the decoder fills a cut file with
+  grey instead of failing. A progressive JPEG too costly to decode is refused from its frame
+  header (below). A refused, cut or undecodable cover shows the missing state.
+- **Failure**: a panic in the preparation is caught; the cover shows the missing state, a
+  warning is logged, and the thread takes the next cover. If the thread cannot start, the app
+  runs without covers, like a headless display.
 - **Work**: decode to RGB, shrink, then cover, card and blurred, darkened backdrop at the
   current scale's sizes, once per track.
 - **Hand-over**: the three pixel buffers go through the UI bridge, which keeps only the latest
@@ -85,15 +90,32 @@ thread:
 Peak heap per cover, above what was live before, measured by `tests/art_memory.rs` and held
 under **32 MiB** by that test:
 
-| Source, 2048×2048 | viewport 720 | viewport 1080 |
+| Source | viewport 720 | viewport 1080 |
 |---|---|---|
-| JPEG | 14.0 MiB | 21.3 MiB |
-| PNG with alpha | 28 MiB | 28 MiB |
+| JPEG 2048², baseline | 14.0 MiB | 21.3 MiB |
+| JPEG 2048², baseline CMYK | 12.8 MiB | 21.3 MiB |
+| PNG 2048² with alpha | 28 MiB | 28 MiB |
+| JPEG 2048², progressive 4:2:0 | | 24.3 MiB |
+| JPEG 1896², progressive 4:4:4 | | 31.0 MiB |
+| JPEG 1712², progressive CMYK | | 30.9 MiB |
+| PNG 1×1 with a 64 MiB ICC profile | 16.6 MiB | |
 
 The PNG peak is the decoded RGBA buffer and its RGB copy, both alive for a moment; the JPEG peak
-at 1080 is the source plus the backdrop's float buffer. A progressive JPEG is not measured
-here. The covers kept for the screen take (cover² + card² + viewport²) × 3 bytes: 4.0 MiB at
-1080, 1.8 MiB at 720.
+at 1080 is the source plus the backdrop's float buffer. The covers kept for the screen take
+(cover² + card² + viewport²) × 3 bytes: 4.0 MiB at 1080, 1.8 MiB at 720. The bound assumes a
+viewport of 1080 or less; a larger desktop window costs more.
+
+A progressive JPEG keeps the 16-bit coefficients of every component for the whole image until
+its last scan, then writes the RGB output while they are still alive. Its peak is
+
+    Σ over components (MCUs × 64 × Hi × Vi × 2) + 3 × width × height + the encoded size
+
+with the MCUs padded as the decoder does (a single component counts as 1×1). This matches the
+measurements within 0.1 MiB: at 2048², 36.2 MiB in 4:4:4 and 44.2 MiB in CMYK, over the
+bound. The art thread reads the frame header (type, size, sampling factors) and refuses a
+progressive JPEG whose sum is over 31 MiB, the last MiB being left to the decoder's small
+buffers. The largest squares kept are 1896² in 4:4:4, 1712² in CMYK, and 2048² in 4:2:0 or
+greyscale. A baseline JPEG decodes block by block and is never refused this way.
 
 ## States
 

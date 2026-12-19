@@ -404,7 +404,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | main (UI) | Slint event loop: rendering, touch, keyboard on a desktop. Nothing else. | normal |
 | io | tokio current-thread runtime: SlimProto, HTTP stream, JSON-RPC, Cometd, discovery, cover downloads, input sources, sensor polling, alarm timer, state writes | normal |
 | audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
-| art | cover art: decoding, resizing, blur once per track, cache ([ui.md](ui.md#art-thread)) | nice 10 |
+| art | cover art: decoding, resizing, blur once per track, cache ([ui.md](ui.md#art-thread)). Started by main once a window is open, fed through `ArtHandle` clones, joined by main after the event loop and io have ended, never by the UI or audio thread | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
@@ -452,7 +452,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
 | audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns, starvations), read on each STAT | — |
 | audio → io, events | `sync_channel(64)`, `try_send`; the `audio-events` thread reads it with `recv` and forwards to io over a tokio `mpsc` | `DecodeComplete` and `PlaybackEnded` are held (up to 16) and sent again on the next steps; any other event is dropped, counted in `events_dropped`, and `events_lost` makes the session send a STAT at once; the audio thread never waits |
-| io → art | one-slot mailbox (`Mutex<Option<ArtRequest>>` + `Condvar`): each send overwrites the slot and notifies | a pending request is replaced, the latest track wins; io never waits (the lock is only held to swap the slot) |
+| io → art | `ArtHandle`, a clonable handle on a one-slot mailbox (`Mutex<Slot>` + `Condvar`, `melosik::art`): `request` overwrites the slot and notifies, `clear` shows the missing state at once, `resize` is called by the UI on a scale change | a pending request is replaced, the latest track wins; a caller never waits for a preparation, only for a delivery in progress (the bridge post, done under the lock so a stale result cannot overwrite a newer clear) |
 | art → UI | the UI bridge: one cover slot, sharing the wake (`invoke_from_event_loop`) of the io updates; a result whose track changed meanwhile is dropped by art | the latest cover replaces a pending one |
 | any → watchdog | one heartbeat counter per thread (atomic) | — |
 

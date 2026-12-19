@@ -125,6 +125,120 @@ fn zero_padding_after_the_jpeg_end_is_accepted() {
     assert_eq!(decode(&padded).unwrap().width, 16);
 }
 
+#[test]
+fn other_bytes_after_the_jpeg_end_count_as_cut() {
+    let mut trailing = jpeg(16, 16);
+    trailing.extend([0, 0x12, 0]);
+    assert!(matches!(decode(&trailing), Err(ArtError::Truncated)));
+}
+
+/// A JPEG reduced to its markers: a comment, the frame header, a scan header and the end.
+fn header(marker: u8, side: u16, sampling: &[(u8, u8)]) -> Vec<u8> {
+    let mut bytes = vec![0xff, 0xd8, 0xff, 0xfe, 0, 4, b'h', b'i'];
+    let length = 8 + 3 * sampling.len() as u16;
+    bytes.extend([0xff, marker]);
+    bytes.extend(length.to_be_bytes());
+    bytes.push(8);
+    bytes.extend(side.to_be_bytes());
+    bytes.extend(side.to_be_bytes());
+    bytes.push(sampling.len() as u8);
+    for (id, (h, v)) in (1..).zip(sampling) {
+        bytes.extend([id, h << 4 | v, 0]);
+    }
+    bytes.extend([0xff, 0xda, 0, 2, 0xff, 0xd9]);
+    bytes
+}
+
+const PROGRESSIVE: u8 = 0xc2;
+const BASELINE: u8 = 0xc0;
+const FULL: [(u8, u8); 3] = [(1, 1); 3];
+const CMYK: [(u8, u8); 4] = [(1, 1); 4];
+const HALF: [(u8, u8); 3] = [(2, 2), (1, 1), (1, 1)];
+
+fn refused(marker: u8, side: u16, sampling: &[(u8, u8)]) -> bool {
+    match check_jpeg(&header(marker, side, sampling)) {
+        Ok(()) => false,
+        Err(ArtError::TooCostly { width, .. }) => width == u32::from(side),
+        Err(e) => panic!("{e}"),
+    }
+}
+
+#[test]
+fn a_progressive_jpeg_is_refused_past_the_side_its_coefficients_allow() {
+    assert!(!refused(PROGRESSIVE, 1896, &FULL));
+    assert!(refused(PROGRESSIVE, 1904, &FULL));
+    assert!(!refused(PROGRESSIVE, 1712, &CMYK));
+    assert!(refused(PROGRESSIVE, 1720, &CMYK));
+    assert!(!refused(PROGRESSIVE, 2048, &HALF));
+    assert!(!refused(PROGRESSIVE, 2048, &[(2, 2)]));
+    assert!(!refused(BASELINE, 2048, &CMYK));
+    for marker in [0xc6, 0xca, 0xce] {
+        assert!(refused(marker, 2048, &FULL), "{marker:#x}");
+    }
+}
+
+#[test]
+fn the_cost_counts_the_padded_blocks_of_each_component() {
+    let frame = |side, sampling: &[(u8, u8)]| Frame {
+        progressive: true,
+        width: side,
+        height: side,
+        sampling: sampling.to_vec(),
+    };
+    // 4 MCUs of 4 + 1 + 1 blocks, 128 bytes a block, and 3 output bytes per pixel.
+    assert_eq!(
+        progressive_cost(&frame(32, &HALF)),
+        4 * 6 * 128 + 32 * 32 * 3
+    );
+    // 9 pixels pad to 2 blocks on a side; a zero factor counts as one.
+    assert_eq!(
+        progressive_cost(&frame(9, &[(1, 1), (0, 0)])),
+        2 * 4 * 128 + 9 * 9 * 3
+    );
+    assert_eq!(progressive_cost(&frame(8, &[])), 8 * 8 * 3);
+}
+
+#[test]
+fn the_frame_header_is_found_past_stray_bytes_and_restart_markers() {
+    let mut bytes = vec![0xff, 0xd8, 0x00, 0xff, 0xff, 0xd0, 0xff, 0x01];
+    bytes.extend(&header(PROGRESSIVE, 64, &HALF)[2..]);
+    assert_eq!(
+        jpeg_frame(&bytes),
+        Some(Frame {
+            progressive: true,
+            width: 64,
+            height: 64,
+            sampling: HALF.to_vec(),
+        })
+    );
+}
+
+#[test]
+fn a_jpeg_without_a_whole_frame_header_is_refused() {
+    let scan_first = [0xff, 0xd8, 0xff, 0xda, 0, 2, 0xff, 0xd9];
+    assert!(matches!(check_jpeg(&scan_first), Err(ArtError::NoFrame)));
+    let full = header(BASELINE, 64, &FULL);
+    for cut in [3, 5, 9, 14, 16] {
+        assert_eq!(jpeg_frame(&full[..cut]), None, "{cut}");
+    }
+    let mut short = full.clone();
+    short[11] = 5;
+    assert_eq!(jpeg_frame(&short), None);
+}
+
+#[test]
+fn a_progressive_cover_too_costly_to_decode_is_refused_from_its_header() {
+    let bytes = include_bytes!("../../tests/fixtures/progressive-444-2048.jpg");
+    assert!(matches!(
+        decode(bytes),
+        Err(ArtError::TooCostly {
+            width: 2048,
+            height: 2048,
+            components: 3
+        })
+    ));
+}
+
 fn pixels(side: u32) -> CoverPixels {
     let buffer = || SharedPixelBuffer::new(side, side);
     CoverPixels {
@@ -149,7 +263,8 @@ fn thread_name() -> String {
 /// An art thread whose preparation reports what it got, then waits for `gate`; the cover it
 /// returns is as wide as its key is long.
 struct Fixture {
-    art: ArtThread,
+    thread: ArtThread,
+    art: ArtHandle,
     started: Receiver<(String, CoverSides, String)>,
     gate: Sender<()>,
     delivered: Receiver<(String, Option<u32>)>,
@@ -159,7 +274,7 @@ fn fixture() -> Fixture {
     let (started_tx, started) = channel();
     let (gate, gate_rx) = channel::<()>();
     let (delivered_tx, delivered) = channel();
-    let art = ArtThread::spawn(
+    let thread = ArtThread::spawn(
         Box::new(move |bytes, sides| {
             let key = String::from_utf8_lossy(bytes).into_owned();
             started_tx.send((key, sides, thread_name())).unwrap();
@@ -173,7 +288,8 @@ fn fixture() -> Fixture {
     )
     .unwrap();
     Fixture {
-        art,
+        art: thread.handle(),
+        thread,
         started,
         gate,
         delivered,
@@ -190,7 +306,7 @@ impl Fixture {
     /// Stops the worker, then returns every preparation and delivery it made.
     fn finish(self) -> (Vec<String>, Vec<Option<u32>>) {
         self.open(8);
-        drop(self.art);
+        drop(self.thread);
         let started = self.started.try_iter().map(|(key, ..)| key).collect();
         let delivered = self.delivered.try_iter().map(|(_, w)| w).collect();
         (started, delivered)
@@ -286,4 +402,45 @@ fn clearing_shows_the_missing_state_at_once_and_drops_a_cover_in_progress() {
     assert_eq!(f.delivered.recv().unwrap().1, Some(2));
     let (_, delivered) = f.finish();
     assert!(delivered.is_empty());
+}
+
+#[test]
+fn a_preparation_that_panics_shows_the_missing_state_and_the_thread_goes_on() {
+    let (delivered_tx, delivered) = channel();
+    let thread = ArtThread::spawn(
+        Box::new(|bytes, _| {
+            assert_ne!(bytes, b"boom", "decoder bug");
+            Some(pixels(bytes.len() as u32))
+        }),
+        Box::new(move |cover| delivered_tx.send(cover.map(|c| c.cover.width())).unwrap()),
+    )
+    .unwrap();
+    let art = thread.handle();
+    art.resize(SIDES);
+    art.request(images("boom"));
+    assert_eq!(delivered.recv().unwrap(), None);
+    art.request(images("ok"));
+    assert_eq!(delivered.recv().unwrap(), Some(2));
+}
+
+#[test]
+fn a_handle_works_from_another_thread_and_does_nothing_once_the_worker_is_gone() {
+    let f = fixture();
+    f.open(8);
+    let art = f.art.clone();
+    std::thread::spawn(move || {
+        art.resize(SIDES);
+        art.request(images("abc"));
+    })
+    .join()
+    .unwrap();
+    assert_eq!(f.delivered.recv().unwrap().1, Some(3));
+    let art = f.art.clone();
+    let (started, _) = f.finish();
+    assert_eq!(started, ["abc"]);
+    art.request(images("de"));
+    art.resize(CoverSides {
+        viewport: 1080,
+        ..SIDES
+    });
 }

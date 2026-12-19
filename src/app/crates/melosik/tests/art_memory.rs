@@ -64,8 +64,9 @@ fn gradient(channels: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Heap held at the worst moment of `prepare`, above what was live before it.
-fn peak_of(bytes: &[u8], viewport: u32) -> usize {
+/// Heap held at the worst moment of `prepare`, above what was live before it, and whether a
+/// cover came out.
+fn peak_of(bytes: &[u8], viewport: u32) -> (usize, bool) {
     let sides = CoverSides {
         cover: 450,
         card: 180,
@@ -74,10 +75,30 @@ fn peak_of(bytes: &[u8], viewport: u32) -> usize {
     let before = LIVE.load(Relaxed);
     PEAK.store(before, Relaxed);
     let pixels = prepare(bytes, sides);
-    assert!(pixels.is_some());
+    let shown = pixels.is_some();
     drop(pixels);
-    PEAK.load(Relaxed) - before
+    (PEAK.load(Relaxed) - before, shown)
 }
+
+// A progressive JPEG keeps every component's 16-bit coefficients until its last scan, then
+// writes the RGB output: Σ(MCUs × 64 × Hi × Vi × 2) + 3·w·h, plus the copied input. Measured
+// at 2048²: 36.2 MiB in 4:4:4, 44.2 MiB in CMYK, 24.3 MiB in 4:2:0, so `decode` refuses one
+// whose sum is over 31 MiB. The largest squares kept, 1896² in 4:4:4 and 1712² in CMYK,
+// peak at 31.0 and 30.9 MiB.
+const PROGRESSIVE: [(&str, &[u8]); 3] = [
+    (
+        "4:4:4 1896",
+        include_bytes!("fixtures/progressive-444-1896.jpg"),
+    ),
+    (
+        "CMYK 1712",
+        include_bytes!("fixtures/progressive-cmyk-1712.jpg"),
+    ),
+    (
+        "4:2:0 2048",
+        include_bytes!("fixtures/progressive-420-2048.jpg"),
+    ),
+];
 
 #[test]
 fn a_cover_at_the_size_limit_stays_within_its_memory_bound() {
@@ -89,12 +110,41 @@ fn a_cover_at_the_size_limit_stays_within_its_memory_bound() {
     PngEncoder::new(&mut png)
         .write_image(&gradient(4), SIDE, SIDE, ExtendedColorType::Rgba8)
         .unwrap();
-    let peaks = [
-        peak_of(&jpeg, 720),
-        peak_of(&jpeg, 1080),
-        peak_of(&png, 720),
-        peak_of(&png, 1080),
+    // A profile that deflates to a few KiB: the header pass must not inflate it unbounded.
+    let mut icc = Vec::new();
+    let mut encoder = PngEncoder::new(&mut icc);
+    encoder.set_icc_profile(vec![0; 64 * MIB]).unwrap();
+    encoder
+        .write_image(&[0; 3], 1, 1, ExtendedColorType::Rgb8)
+        .unwrap();
+    let mut peaks = vec![
+        ("JPEG 720", peak_of(&jpeg, 720)),
+        ("JPEG 1080", peak_of(&jpeg, 1080)),
+        ("PNG 720", peak_of(&png, 720)),
+        ("PNG 1080", peak_of(&png, 1080)),
+        ("ICC profile", peak_of(&icc, 720)),
     ];
-    let mib: Vec<f64> = peaks.iter().map(|p| *p as f64 / MIB as f64).collect();
-    assert!(peaks.iter().all(|p| *p < BOUND), "peaks in MiB: {mib:?}");
+    for (name, bytes) in PROGRESSIVE {
+        peaks.push((name, peak_of(bytes, 1080)));
+    }
+    let refused = peak_of(include_bytes!("fixtures/progressive-444-2048.jpg"), 1080);
+    let mib: Vec<_> = peaks
+        .iter()
+        .map(|(name, (peak, _))| format!("{name}: {:.1}", *peak as f64 / MIB as f64))
+        .collect();
+    assert!(
+        peaks.iter().all(|(_, (peak, _))| *peak < BOUND),
+        "peaks in MiB: {mib:?}"
+    );
+    let shown: Vec<_> = peaks
+        .iter()
+        .map(|(name, (_, shown))| (*name, *shown))
+        .collect();
+    assert!(
+        shown
+            .iter()
+            .all(|(name, shown)| *shown || *name == "ICC profile"),
+        "{shown:?}"
+    );
+    assert!(!refused.1 && refused.0 < MIB, "{refused:?}");
 }

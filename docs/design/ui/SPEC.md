@@ -18,7 +18,7 @@ next to them; section 9 is the complete table.
 | D5-A | Playback waveform (fallback D5-B simple bar) | Precomputed waveform; bar if unavailable or disabled |
 | D6-A | Volume: opaque banner at the bottom | No moving translucent panel |
 | D7-B | Alarm editing: ▲▼ hour/minute, long press = fast scroll, days as 88 px pills | No animated wheel |
-| D8-A | Ringing alarm: Snooze (amber; FR Répéter) above, Stop (white; FR Arrêter) below | Big stacked blocks, safe gesture when half awake |
+| D8-A | Ringing alarm: Snooze (amber) above, Stop (white) below | Big stacked blocks, safe gesture when half awake |
 | D9 | Three night themes on #000: amber #b8741a, dimmed white #8a8a8a, dark red #a01818 | Chosen in settings, preview included |
 | D10-C | Cantarell font | Human's choice |
 | Q1-C | Nothing more on the home screen | See constraint below |
@@ -28,7 +28,7 @@ Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C
 ## 2. Screens (sections of current.html)
 Screen names are the section names of the mockup (the French name in parentheses).
 - Clock (Horloge) (10): day, no alarm or playback, LMS unreachable, network down (banner), 3 nights, night without alarm, French translation, +30%.
-- Now playing (Lecture) (13): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
+- Now playing (Lecture) (12): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
 - Menu (3), Queue (File d'attente) (4), Browse (Parcourir) (11), Alarms (Réveils) (9, including D7-B editing), Ringing alarm (Réveil qui sonne) (3), Settings (Réglages) (6, including night theme choice).
 Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`).
 
@@ -85,6 +85,10 @@ Complete list of the labels shown by `current.html`; the catalogue of the app is
 track names (Radio Nova, Morning playlist, Kitchen…) are sample data, not strings. The `+30%`
 screens are length stress tests, not extra strings. A string is identified by its screen and
 role, so equal English labels used for two roles are two entries.
+Typography follows the language: English `35%`, `192.168.1.20:9000`, French `35 %`,
+`192.168.1.20 : 9000`. The French of states with no French screen (no alarm, server
+unreachable, network banner, loading, empty and error states) appears only in this table,
+which is the reference for the catalogue.
 
 | Screen / role | English | French |
 |---|---|---|
@@ -104,7 +108,7 @@ role, so equal English labels used for two roles are two entries.
 | Menu, queue subtitle | {n} tracks | {n} titres |
 | Menu, entry | Browse | Parcourir |
 | Menu, entry | Alarms | Réveils |
-| Menu, alarms subtitle | Tomorrow 06:45 | Demain 06:45 |
+| Menu, alarms subtitle | Tomorrow {time} | Demain {time} |
 | Menu, entry | Settings | Réglages |
 | Now playing, loading | Loading… | Chargement… |
 | Now playing, empty title | Nothing playing | Rien en lecture |

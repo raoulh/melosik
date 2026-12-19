@@ -212,7 +212,7 @@ missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a w
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `healthy_command` | list of string | absent | command run once when the app is alive (board: `["rauc", "status", "mark-good"]`). Not run yet |
+| `healthy_command` | list of string | absent | command run once when the app is alive (board: `["rauc", "status", "mark-good"]`), within 30 s of the start; no shell |
 | `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
 
 ## Command-line options

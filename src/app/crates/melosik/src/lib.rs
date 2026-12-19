@@ -3,6 +3,7 @@
 pub mod alarm;
 pub mod battery;
 pub mod hardware;
+pub mod healthy;
 pub mod identity;
 pub mod keys;
 pub mod milestones;

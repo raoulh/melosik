@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use melosik::healthy;
 use melosik::milestones::{self, Milestones};
 use melosik::output;
 use melosik::player::{self, Fault};
@@ -185,6 +186,32 @@ fn run(
     dog.watch("alarm", move || alarm_beats.load(Relaxed), now);
     let ui_beats = Arc::new(AtomicU64::new(0));
     let ui_gone = Arc::new(AtomicBool::new(false));
+    {
+        let (shown, gone, ms) = (screen.is_some(), ui_gone.clone(), milestones.clone());
+        let missing = move || {
+            let mut lacking = Vec::new();
+            if shown && !gone.load(Relaxed) && !ms.reached(milestones::FIRST_FRAME) {
+                lacking.push("first frame");
+            }
+            if !ms.reached(milestones::AUDIO_OPEN) {
+                lacking.push("audio output (audio.output)");
+            }
+            lacking
+        };
+        let command = config.system.healthy_command.clone();
+        let window = healthy::WINDOW.saturating_sub(started.elapsed());
+        let _io = rt.enter();
+        tasks.spawn(async move {
+            healthy::confirm(
+                command.as_deref(),
+                missing,
+                window,
+                healthy::POLL,
+                healthy::RUN_LIMIT,
+            )
+            .await;
+        });
+    }
     if screen.is_some() {
         let (ui, gone) = (ui_beats.clone(), ui_gone.clone());
         // Once the window has failed nothing beats for it, and the rest must keep running.

@@ -122,8 +122,8 @@
     {
       "id": "hold",
       "file": "src/app/crates/melosik-player/src/engine.rs",
-      "old": "(self.timeline.running() && pos >= shown)",
-      "new": "(self.timeline.running())",
+      "old": "let caught_up = now + Duration::from_millis(u64::from(shown.saturating_sub(pos)));",
+      "new": "let caught_up = now;",
       "why": "Elapsed held above the position it was updated to stands still until the audio catches up, rather than running on further ahead.",
       "expect": [
         "a_delay_that_grows_faster_than_the_writes_holds_stat_elapsed_where_it_was_sent"

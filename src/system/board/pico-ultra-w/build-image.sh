@@ -34,6 +34,7 @@ kver=$(cat kernel/include/config/kernel.release)
 rsync -a --delete "$sdk/source/uboot/" uboot-src/
 # rsync has just put back any file an earlier build patched.
 for p in "$here"/uboot/*.patch; do
+    [ -e "$p" ] || continue
     patch -p1 -s --no-backup-if-mismatch -d uboot-src <"$p"
 done
 (

@@ -328,6 +328,9 @@ def main():
             ("threshold-above-rest", "snooze threshold is not below the rest level",
              dts_sub("press-threshold-microvolt = <0xdbba0>;",
                      "press-threshold-microvolt = <0x1b7740>;")),
+            ("no-press-threshold", "snooze has no press-threshold-microvolt",
+             dts_sub("\t\t\tlinux,code = <0x8e>;\n\t\t\tpress-threshold-microvolt = <0xdbba0>;\n",
+                     "\t\t\tlinux,code = <0x8e>;\n")),
             ("no-keyup", "panel-keys has no keyup-threshold-microvolt",
              dts_sub("\t\tkeyup-threshold-microvolt = <0x1b7740>;\n\t\tpoll-interval = <0x28>;"
                      "\n\n\t\tstandby", "\t\tpoll-interval = <0x28>;\n\n\t\tstandby")),
@@ -359,7 +362,7 @@ def main():
         for opt in ("--dts", "--input-codes", "--kernel-config"):
             broken(f"unreadable{opt}", f"dts: {opt} {missing} is not readable", nothing,
                    args_edit=swap(opt, missing))
-        broken("no-input-codes", "dts: --input-codes None is not readable", nothing,
+        broken("no-input-codes", "dts: --input-codes is missing, it is needed with --dts", nothing,
                args_edit=swap("--input-codes", None))
         rc, out = run_check(root, good, env_img, listing_of(good), flash,
                             args_edit=swap("--kernel-config", None))

@@ -514,6 +514,8 @@ def check_ladder(node, power, p):
         return
     seen = {}
     for level, _, c in keys:
+        if not level:
+            p.error(f"dts: {c.path} has no press-threshold-microvolt")
         if level and level[0] >= rest[0]:
             p.error(f"dts: {c.path} threshold is not below the rest level")
         if level and level[0] in seen:
@@ -649,7 +651,9 @@ def cmd_check(args):
                     texts.append(f.read())
             except (OSError, TypeError):
                 texts.append(None)
-                if path is not None or opt != "--kernel-config":
+                if path is None and opt != "--kernel-config":
+                    p.error(f"dts: {opt} is missing, it is needed with --dts")
+                elif path is not None:
                     p.error(f"dts: {opt} {path} is not readable (rebuild with bin/build --target image)")
         if texts[0] is not None and texts[1] is not None:
             check_dts(*texts, args.tree, p)

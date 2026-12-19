@@ -139,8 +139,10 @@ The SARADC inputs take at most 1.8 V: nothing on them may be pulled to 3.3 V. De
   button (maskrom) or `reboot loader`, which sets the boot mode register. The on-board
   pull-up sets the click current, **to be measured**.
 - R10 sits on SARADC_IN1 on the Luckfox schematic, next to a "CDS+" mark (a light-dependent
-  resistor footprint): whether it is fitted is **to be checked**; a fitted part would shift the
-  ladder.
+  resistor footprint): whether it is fitted is **to be checked** before wiring the ladder, and
+  a fitted part removed. A light-dependent resistor to ground drops to a few hundred ohms in
+  bright light: a snooze press then reads below the midpoint and sends `KEY_POWER`, and below
+  about 400 Ω IN1 stays on `KEY_POWER` at rest. `check_ladder` cannot see it.
 
 ## Light sensor
 

@@ -95,6 +95,8 @@ which is the reference for the catalogue.
 | Clock, card title | Next alarm | Prochain réveil |
 | Clock, card title | Playing | En lecture |
 | Clock, next alarm day | Tomorrow · {station} | Demain · {station} |
+| Clock, next alarm day (same day, added 2026-12-19) | Today · {station} | Aujourd’hui · {station} |
+| Clock, next alarm day (later, added 2026-12-19) | {weekday} · {station} (Monday … Sunday) | {weekday} · {station} (Lundi … Dimanche) |
 | Clock, no alarm | No alarm | Aucun réveil |
 | Clock, nothing playing | Nothing playing | Rien en lecture |
 | Clock, server unreachable | Server unreachable | Serveur injoignable |

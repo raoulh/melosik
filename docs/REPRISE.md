@@ -70,6 +70,10 @@ State as of 2026-12-19.
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
   [software/ui.md](software/ui.md#board-results).
+  The Clock and Now Playing screens are merged in `melosik-ui` (SQ-7): theme, scale, layouts
+  per screen size, captures in English and French rendered by `bin/test`; the binary runs
+  them in SQ-47, the LMS controller and the covers follow in SQ-48:
+  [software/ui.md](software/ui.md).
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
@@ -127,7 +131,7 @@ State as of 2026-12-19.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30).
 
 ## Next launchable tasks
-- Code: SQ-7, SQ-4 and SQ-46 (SQ-42 in progress).
+- Code: SQ-47; SQ-4, SQ-46, SQ-50 and SQ-42 are in progress.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

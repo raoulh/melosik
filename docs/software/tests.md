@@ -197,8 +197,8 @@ that failure comes back, the number of passes goes up, never the 1 ms bound.
 The lead is one page in steady state. After a short pass (the silence of a timed start, a
 pause, a skip, the end of a track) squeezelite holds less than a page in the pipe for about
 one page duration, while the lead taken off is the fullest pipe of the run: a click in that
-span reads early by up to the missing part. SQ-40 checks that LMS made no adjustment during
-the measurement.
+span reads early by up to the missing part. The group measurements start past the last jump
+of either capture, so a move by LMS never falls inside a measured window.
 
 The control run (`two_grouped_references_read_in_sync_on_their_stamps`: two reference
 squeezelites in one LMS sync group on the click track) proves the zero of the method between
@@ -211,6 +211,42 @@ budget; one pass with a window lateness of 3.71 ms read -3.24 ms, outside it: th
 validity rule discards. The threshold of 6 ms on the corrected offset between two members is
 kept: with the budget it stays under LMS's 10 ms correction floor. Not covered on the bench:
 the real ALSA latency and crystal drift, which are measured on the board.
+
+### Group offset
+
+`melosik_and_the_reference_play_together_in_one_sync_group` (in `lms_bench`) puts Melosik in
+the reference player's group on the click track and measures the corrected offset:
+
+- at the start, held to the 6 ms threshold;
+- with a play delay of 50 ms set on Melosik, then set back to 0: LMS should move the group by
+  it, with a skip or a timed pause on one side;
+- after a pause and a resume of the group, past LMS's first check (2 s after the resume).
+
+Only the start is asserted. On the bench (2026-12-19, LMS 9.1.2, four runs):
+
+| Step | Corrected offset (Melosik minus the reference) |
+|---|---|
+| start | -0.18 to -2.21 ms |
+| play delay 50 ms | LMS moved neither side within 30 s |
+| after the resume | -22.1, -22.9 and -48.5 ms, left so by LMS |
+
+After a group resume Melosik plays one or two output buffers ahead of the reference, and LMS
+does not correct it: both report positions that agree while the heard audio does not. The
+audio still in the output at the pause plays out, and LMS resumes each side from the position
+it last reported. Not held to the threshold until that is fixed in the player.
+
+`melosik_holds_its_group_offset_over_minutes` is the long run: five minutes in one group,
+measured each minute, 6 ms until LMS moves a side, then 13 ms (its 10 ms floor plus the
+stamping budget). It is outside `lms_bench`:
+
+```
+bin/test <worktree> lms_long
+```
+
+`bin/verify` runs it after `lms_bench`. On the bench it does not pass yet: Melosik's stamps
+stay regular, but LMS moves the reference squeezelite (`stdout` output), whose pipe fill
+varies by up to one page (23 ms) and makes its reported position noisy; one run read -7.0 ms
+after one such move at minute 1, another -15.2 ms at minute 2 after two.
 
 ## Coverage
 

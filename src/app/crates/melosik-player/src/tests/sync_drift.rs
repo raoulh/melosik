@@ -15,54 +15,61 @@ use super::sync::{RATE, clocked, session_on};
 use super::{Rig, raw_le, start};
 use crate::{Action, Session, Step, StreamProducer};
 
-const TICK: Duration = Duration::from_millis(1);
+pub(super) const TICK: Duration = Duration::from_millis(1);
 /// LMS's `_CheckSync` period.
-const CHECK: Duration = Duration::from_millis(950);
+pub(super) const CHECK: Duration = Duration::from_millis(950);
 /// What a STAT may differ from the frame heard by, on top of the drift since the engine last
 /// wrote: ms rounding on both sides, and the 1 ms tick.
-const SLACK: i64 = 2;
+pub(super) const SLACK: i64 = 2;
 /// The lowest deviation LMS corrects.
 const THRESHOLD: i64 = 10;
 /// Long enough for a correction to be heard behind the output delay before the next check.
 const HOLD: Duration = Duration::from_millis(1_900);
 const MINUTES: Duration = Duration::from_secs(180);
 
-fn ms(frames: u64) -> i64 {
+pub(super) fn ms(frames: u64) -> i64 {
     i64::try_from(frames * 1000 / RATE).unwrap()
 }
 
-fn signed(d: Duration) -> i64 {
+pub(super) fn signed(d: Duration) -> i64 {
     i64::try_from(d.as_millis()).unwrap()
 }
 
 /// Frames the output has played after `t` if it is `ppm` parts per million fast.
-fn output_frames(t: Duration, ppm: i64) -> u64 {
+pub(super) fn output_frames(t: Duration, ppm: i64) -> u64 {
     let rate = i128::from(RATE) * (1_000_000 + i128::from(ppm));
     u64::try_from(t.as_micros().cast_signed() * rate / 1_000_000_000_000).unwrap()
 }
 
-struct Member {
-    r: Rig,
-    clock: Arc<FakeClock>,
-    session: Session,
-    stream: StreamProducer,
-    ppm: i64,
+pub(super) struct Member {
+    pub(super) r: Rig,
+    pub(super) clock: Arc<FakeClock>,
+    pub(super) session: Session,
+    pub(super) stream: StreamProducer,
+    pub(super) ppm: i64,
     /// Frames the output keeps queued, as a device whose write blocks once its buffer is full.
-    fill: u64,
-    t: Duration,
+    pub(super) fill: u64,
+    pub(super) t: Duration,
     /// When the engine last wrote to the output, and so last read its delay.
-    updated: Duration,
-    fed: u32,
-    played: u64,
+    pub(super) updated: Duration,
+    pub(super) fed: u32,
+    pub(super) played: u64,
     /// Frame numbers written and not heard yet; 0 is silence.
-    queued: VecDeque<u32>,
-    heard: u32,
-    in_output: u32,
-    last_stat: i64,
+    pub(super) queued: VecDeque<u32>,
+    pub(super) heard: u32,
+    pub(super) in_output: u32,
+    pub(super) last_stat: i64,
+    /// The engine is not stepped, as when the thread that owns the output stalls.
+    pub(super) stalled: bool,
+    /// Frames of silence and of the stream written to the output so far.
+    pub(super) zeros: u64,
+    pub(super) real: u64,
+    /// The output reports its position in whole periods of this many frames.
+    pub(super) quantum: u64,
 }
 
 impl Member {
-    fn new(ppm: i64, fill: u64) -> Self {
+    pub(super) fn new(ppm: i64, fill: u64) -> Self {
         let (mut r, clock) = clocked(0);
         r.out.with(|o| o.heard = Some(0));
         let stream = r.stream(start(raw_le(), true), &[], true).unwrap();
@@ -82,12 +89,16 @@ impl Member {
             heard: 0,
             in_output: 0,
             last_stat: 0,
+            stalled: false,
+            zeros: 0,
+            real: 0,
+            quantum: 1,
         };
         m.top_up();
         m
     }
 
-    fn feed(&mut self) {
+    pub(super) fn feed(&mut self) {
         let n = (self.stream.slots() / 4).min(4096);
         let bytes: Vec<u8> = (self.fed + 1..=self.fed + n as u32)
             .flat_map(|k| {
@@ -99,22 +110,27 @@ impl Member {
         self.fed += n as u32;
     }
 
-    fn pull(&mut self) {
+    pub(super) fn pull(&mut self) {
         let samples = self.r.out.with(|o| std::mem::take(&mut o.samples));
         for f in samples.as_chunks::<2>().0 {
             let half = |s: i32| u32::from((s >> 16) as u16);
             let k = half(f[0]) | half(f[1]) << 16;
             self.in_output = self.in_output.max(k);
             self.queued.push_back(k);
+            if k == 0 {
+                self.zeros += 1;
+            } else {
+                self.real += 1;
+            }
         }
     }
 
-    fn written(&self) -> u64 {
+    pub(super) fn written(&self) -> u64 {
         self.r.out.with(|o| o.written)
     }
 
     /// Steps the engine as long as the output has room, as its blocking write would.
-    fn top_up(&mut self) {
+    pub(super) fn top_up(&mut self) {
         for _ in 0..10_000 {
             if self.written() - self.played >= self.fill {
                 return;
@@ -133,7 +149,7 @@ impl Member {
         panic!("the engine never filled the output");
     }
 
-    fn tick(&mut self) {
+    pub(super) fn tick(&mut self) {
         let due = output_frames(self.t + TICK, self.ppm) - output_frames(self.t, self.ppm);
         self.clock.advance(TICK);
         self.t += TICK;
@@ -146,14 +162,17 @@ impl Member {
             }
         }
         self.played += n;
-        self.r.out.with(|o| o.heard = Some(self.played));
-        self.top_up();
+        let q = self.quantum;
+        self.r.out.with(|o| o.heard = Some(self.played / q * q));
+        if !self.stalled {
+            self.top_up();
+        }
         for ev in self.r.events.try_iter() {
             assert_ne!(ev, PlayerEvent::StreamStarved, "at {:?}", self.t);
         }
     }
 
-    fn check(&mut self, what: &str, elapsed: u32) -> i64 {
+    pub(super) fn check(&mut self, what: &str, elapsed: u32) -> i64 {
         let e = i64::from(elapsed);
         let at = self.t;
         assert!(e >= self.last_stat, "{what} went back at {at:?}");
@@ -164,15 +183,16 @@ impl Member {
         let heard = ms(u64::from(self.heard));
         // Between two writes the player only has the nominal clock to run elapsed on with.
         let blind = signed(at - self.updated) * self.ppm.abs() / 1_000_000;
+        let late = ms(self.quantum);
         assert!(
-            (e - heard).abs() <= SLACK + blind,
+            e - heard <= SLACK + blind && heard - e <= late + SLACK + blind,
             "{what} {e} ms, heard {heard} ms at {at:?}"
         );
         self.last_stat = e;
         e
     }
 
-    fn handle(&mut self, actions: Vec<Action>) {
+    pub(super) fn handle(&mut self, actions: Vec<Action>) {
         for a in actions {
             match a {
                 Action::Player(c) => self.r.cmd(c),
@@ -185,7 +205,7 @@ impl Member {
         }
     }
 
-    fn strm(&mut self, cmd: StrmCommand, value: u32) {
+    pub(super) fn strm(&mut self, cmd: StrmCommand, value: u32) {
         let now = self.clock.monotonic();
         let a = self
             .session
@@ -193,7 +213,7 @@ impl Member {
         self.handle(a);
     }
 
-    fn stat(&mut self) -> i64 {
+    pub(super) fn stat(&mut self) -> i64 {
         let now = self.clock.monotonic();
         let a = self.session.on_server(
             ServerMessage::Strm(Strm::command(StrmCommand::Status, 0)),
@@ -206,7 +226,7 @@ impl Member {
     }
 
     /// Plays for `d`, a STAT read at each LMS check and handed to `each` with the time.
-    fn run(&mut self, d: Duration, mut each: impl FnMut(&mut Self, i64)) {
+    pub(super) fn run(&mut self, d: Duration, mut each: impl FnMut(&mut Self, i64)) {
         let end = self.t + d;
         let mut next = self.t + CHECK;
         while self.t < end {
@@ -221,11 +241,11 @@ impl Member {
 }
 
 /// Elapsed against the time played, on the nominal clock: what drift added or took.
-fn drift(m: &mut Member, since: Duration) -> i64 {
+pub(super) fn drift(m: &mut Member, since: Duration) -> i64 {
     m.stat() - signed(m.t - since)
 }
 
-fn assert_drift(m: &mut Member, playing: Duration) {
+pub(super) fn assert_drift(m: &mut Member, playing: Duration) {
     let want = signed(playing) * m.ppm / 1_000_000;
     let got = drift(m, Duration::ZERO);
     assert!(
@@ -343,5 +363,14 @@ fn elapsed_follows_a_drifting_output_across_a_pause_and_a_timed_resume() {
             (got - want).abs() <= SLACK,
             "{ppm} ppm: {got} ms, not {want}"
         );
+    }
+}
+
+#[test]
+fn elapsed_lags_by_at_most_one_period_when_the_output_reports_whole_periods() {
+    for ppm in [10_000, -10_000] {
+        let mut m = Member::new(ppm, 4_410);
+        m.quantum = 1_024;
+        m.run(Duration::from_secs(60), |_, _| {});
     }
 }

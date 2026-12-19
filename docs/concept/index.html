@@ -1,4 +1,5 @@
 <title>Melosik</title>
+<meta charset="utf-8">
 <meta name="claude:search" content="Concept sheet for a network radio alarm clock that succeeds the Squeezebox Radio, a Lyrion Music Server client. It compares processors, proposes the audio chain and the battery power supply, shows three dimensioned enclosures to 3D print and the screens of the square touch interface. It ends with the specifications, the software stack, the prototype budget and the open decisions.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -226,7 +227,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
 
   <figure class="flow">
     <div class="plate scroll">
-      <svg viewBox="0 0 820 284" role="img" aria-label="The 12.6 V mains adapter charges the 3S battery module. The module outputs regulated 5 V to the Luckfox and the screen, and 9 to 12.6 V to the HiFiBerry Amp4. The Luckfox sends I2S and I2C to the amp, which drives the 4 ohm speaker.">
+      <svg viewBox="0 0 850 284" role="img" aria-label="The 12.6 V mains adapter charges the 3S battery module. The module outputs regulated 5 V to the Luckfox and the screen, and 9 to 12.6 V to the HiFiBerry Amp4. The Luckfox sends I2S and I2C to the amp, which drives the 4 ohm speaker.">
         <defs>
           <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
           <marker id="ahh" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path class="head hot" d="M0,0 L10,5 L0,10 z"/></marker>
@@ -249,9 +250,9 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <text class="t" x="590" y="227">HiFiBerry Amp4</text>
         <text class="s" x="590" y="247">TAS5756M · DAC + amp</text>
 
-        <rect class="bx" x="720" y="200" width="90" height="64" rx="6"/>
-        <text class="t" x="765" y="227">4 Ω speaker</text>
-        <text class="s" x="765" y="247">RS100-4</text>
+        <rect class="bx" x="720" y="200" width="120" height="64" rx="6"/>
+        <text class="t" x="780" y="222">Speaker</text>
+        <text class="s" x="780" y="238">4 Ω · RS100-4</text>
 
         <path class="wire" d="M170,148 H224" marker-end="url(#ah)"/>
         <text class="lbl" x="176" y="140">charge</text>
@@ -454,7 +455,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <path class="dim" d="M738.4,138 H749.2 M738.4,134 V142 M749.2,134 V142"/>
         <text class="dimt" x="743.8" y="132">≈ 5</text>
         <text class="lab air-t" x="775" y="246" text-anchor="middle">≈ 1.1 L net</text>
-        <path class="lead" d="M608.3,242.8 L600,300"/><circle class="tip" cx="608.3" cy="242.8" r="1.8"/><text class="lab" x="596" y="304" text-anchor="end">Grille</text>
+        <path class="lead" d="M608.3,242.8 L600,300"/><circle class="tip" cx="608.3" cy="242.8" r="1.8"/><text class="lab" x="596" y="304" text-anchor="end">Speaker grille</text>
         <path class="lead" d="M663.8,109.9 L600,40"/><circle class="tip" cx="663.8" cy="109.9" r="1.8"/><text class="lab" x="596" y="44" text-anchor="end">RS100-4</text>
         <path class="lead" d="M871,90 L889,58"/><circle class="tip" cx="871" cy="90" r="1.8"/><text class="lab" x="893" y="62" text-anchor="start">DMA105-PR</text>
         <path class="lead" d="M759.2,182 L889,196"/><circle class="tip" cx="759.2" cy="182" r="1.8"/><text class="lab" x="893" y="200" text-anchor="start">Travel ± 9</text>
@@ -592,7 +593,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
   <!-- ================= CONCEPT B ================= -->
   <article class="concept">
     <div class="concept-head">
-      <h3>B · Barre</h3>
+      <h3>B · Bar</h3>
       <span class="size">250 × 125 × 90 mm · stereo · 7.9″ panoramic screen</span>
     </div>
     <div class="plate scroll">
@@ -759,8 +760,8 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
       <figcaption><b>Browse</b><span>Menus supplied by LMS, as a list at the first level.</span></figcaption>
     </figure>
     <figure>
-      <div class="bezel"><img src="ui/albums-grille.jpg" width="540" height="540" alt="Albums en grille de trois colonnes, pochette, titre et artiste"></div>
-      <figcaption><b>Albums</b><span>Grille de pochettes aux niveaux suivants.</span></figcaption>
+      <div class="bezel"><img src="ui/albums-grille.jpg" width="540" height="540" alt="Albums in a three-column grid: cover, title and artist"></div>
+      <figcaption><b>Albums</b><span>Cover grid at the deeper levels.</span></figcaption>
     </figure>
     <figure>
       <div class="bezel"><img src="ui/file.jpg" width="540" height="540" alt="Queue: six tracks with thumbnails, the current track marked"></div>

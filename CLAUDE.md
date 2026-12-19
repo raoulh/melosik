@@ -54,8 +54,9 @@ Authoritative contracts:
 ## Rules
 
 - Everything is written in English: docs, task files, code, comments and commit messages
-  (D-20). Until SQ-24, `docs/concept/index.html`, the HTML mockups of `docs/design/ui/` and
-  the text written by the `hw/` generators stay in French. The human is addressed in French.
+  (D-20). Until SQ-43, the on-screen labels of the mockups in `docs/design/ui/` and the
+  screenshots in `docs/concept/ui/` stay in French; `docs/design/ui/round-*.html` are archived
+  rounds, kept in French. The human is addressed in French.
 - Comments: see "Comments" below.
 - Hardware: every dimension and every price carries its source (datasheet, 3D model, dated
   vendor page). An unpublished dimension is never guessed: it is marked "to be measured".

@@ -10,8 +10,8 @@ documentation (choices, dimensions, sources, bill of materials) is in
 |---|---|
 | `enclosure-a/` | `plan.py`: dimensioned drawings of enclosure A, to scale, and clearance check |
 | `vendor/` | manufacturers' 3D models and datasheets, not versioned: see [vendor/README.md](vendor/README.md) |
-| `cao/` | to come: parametric model of the enclosure, STEP and STL exports |
-| `acoustique/` | to come: simulation of the speaker and passive radiator in the chamber |
+| `cad/` | to come: parametric model of the enclosure, STEP and STL exports |
+| `acoustics/` | to come: simulation of the speaker and passive radiator in the chamber |
 
 ## Coordinate system
 
@@ -38,6 +38,6 @@ python3 hw/enclosure-a/plan.py --check   # writes nothing; fails if a clearance 
 
 The script prints the clearances between parts and the chamber volumes. It rewrites the blocks
 between `<!-- plan-a:NAME:start -->` and `<!-- plan-a:NAME:end -->` of the concept page
-(`vue`, `coupes`, `dessus`): do not edit these blocks by hand.
+(`overview`, `sections`, `top`): do not edit these blocks by hand.
 
 `bin/test` runs `--check`.

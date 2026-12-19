@@ -392,7 +392,7 @@ def plate_sections(d, c):
     o.append(text((x0 + x1) / 2, yy - 6, f"≈ {round(gap)}", "dimt"))
     ax, ay = v2.p(80, 22)
     o.append(text(ax, ay, f"≈ {round(c['net chamber (L)'], 1)} L net", "lab air-t", "middle"))
-    o.append(leader(*v2.p(*along(c0, -40, -SPK["flange_t"] - 4)), 600, 300, "Grille", "left"))
+    o.append(leader(*v2.p(*along(c0, -40, -SPK["flange_t"] - 4)), 600, 300, "Speaker grille", "left"))
     o.append(leader(*v2.p(*along(c0, 30, 10)), 600, 40, "RS100-4", "left"))
     R2 = v2.p(D, 0)[0] + 24
     o.append(leader(*v2.p(D + PR["flange_t"], pz + 40), R2, 58, "DMA105-PR"))

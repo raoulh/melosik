@@ -117,9 +117,9 @@ evaluated after listening to the full-range alone.
 
 The board sends audio over USB to an RP2040 that drives the amp in I2S (D-30); firmware and
 bench protocol: [src/bridge/README.md](../../src/bridge/README.md). The same pins work on a
-Raspberry Pi Pico (bench) and on the AYWHP RP2040-Zero (enclosure, a clone of the Waveshare board whose schematic is cited
-below): the Zero brings out
-GPIO0-15 and GPIO26-29 on its edge, and its WS2812 LED is on GPIO16.
+Raspberry Pi Pico (bench) and on the AYWHP RP2040-Zero (enclosure, a clone of the Waveshare
+board whose schematic is cited below): the Zero brings out GPIO0-15 and GPIO26-29 on its edge,
+and its WS2812 LED is on GPIO16.
 
 | Signal | RP2040 | Pico pin | RP2040-Zero pin | AMP Pro header pin |
 |---|---|---|---|---|

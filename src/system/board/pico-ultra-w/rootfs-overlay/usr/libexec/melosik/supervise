@@ -13,11 +13,11 @@ reader=0
 # The sleeps below run in the background so that TERM is handled at once, not after them.
 trap 'kill $child $reader 2>/dev/null; wait $child; exit 0' TERM INT
 
-# Marks the app ready on its first milestone and forwards every line to syslog.
+# Marks the app ready on the running milestone (not on audio or LMS: the local alarm must ring without them) and forwards every line to syslog.
 read_log() {
 	while IFS= read -r line; do
 		case $line in
-			*milestone*first_frame* | *milestone*player_ready*) : >"$RUN/ready" ;;
+			*milestone*running*) : >"$RUN/ready" ;;
 		esac
 		printf '%s\n' "$line"
 	done | logger -t melosik

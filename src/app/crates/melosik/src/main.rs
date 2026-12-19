@@ -183,31 +183,30 @@ fn run(
     let mut dog = Watchdog::new(limit);
     dog.watch("audio", move || audio_beats.beats.load(Relaxed), now);
     dog.watch("io", move || io_beats.load(Relaxed), now);
-    dog.watch("alarm", move || alarm_beats.load(Relaxed), now);
+    let alarm_dog = alarm_beats.clone();
+    dog.watch("alarm", move || alarm_dog.load(Relaxed), now);
     let ui_beats = Arc::new(AtomicU64::new(0));
     let ui_gone = Arc::new(AtomicBool::new(false));
     {
-        let (shown, gone, ms) = (screen.is_some(), ui_gone.clone(), milestones.clone());
-        let missing = move || {
-            let mut lacking = Vec::new();
-            if shown && !gone.load(Relaxed) && !ms.reached(milestones::FIRST_FRAME) {
-                lacking.push("first frame");
-            }
-            if !ms.reached(milestones::AUDIO_OPEN) {
-                lacking.push("audio output (audio.output)");
-            }
-            lacking
+        let signals = healthy::Signals {
+            screen: screen.is_some(),
+            ui_gone: ui_gone.clone(),
+            ui_beats: ui_beats.clone(),
+            alarm_beats: alarm_beats.clone(),
+            milestones: milestones.clone(),
         };
-        let command = config.system.healthy_command.clone();
-        let window = healthy::WINDOW.saturating_sub(started.elapsed());
+        let plan = healthy::Plan::new(
+            config.system.healthy_command.clone(),
+            tokio::time::Instant::from_std(started),
+            config.system.watchdog_s,
+        );
+        let ms = milestones.clone();
         let _io = rt.enter();
         tasks.spawn(async move {
             healthy::confirm(
-                command.as_deref(),
-                missing,
-                window,
-                healthy::POLL,
-                healthy::RUN_LIMIT,
+                &plan,
+                || signals.snapshot(),
+                || ms.reach(milestones::RUNNING),
             )
             .await;
         });

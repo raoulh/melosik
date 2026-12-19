@@ -1,196 +1,629 @@
-//! Confirms the running system once the app is alive: runs `system.healthy_command`.
+//! Says when the app is running and when the system can be confirmed: a new slot is only
+//! confirmed once it has stayed up, so a release that crashes a while after the start is
+//! rolled back by the boot counter. Contract: architecture.md, "Watchdog and app alive".
 
 use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
-use tokio::time::{Instant, sleep_until, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
-/// How long after the start the app has to become alive.
+use crate::milestones::{self, Milestones};
+
+/// The criteria must be met within this after the start of the process.
 pub const WINDOW: Duration = Duration::from_secs(30);
 
-/// How often the criteria are looked at while waiting; they are flags, not events.
+/// How long after the start the criteria must keep holding, at least.
+pub const HOLD_MIN: Duration = Duration::from_secs(60);
+
+/// The criteria are flags and counters, not events: they are looked at on a timer.
 pub const POLL: Duration = Duration::from_secs(1);
+
+/// A counter that has not moved for this long is stalled; far above its 1 s period, below
+/// the watchdog, so that a slow tick is not taken for a stall.
+pub const STALL: Duration = Duration::from_secs(5);
 
 /// A hung command must not keep a task around forever.
 pub const RUN_LIMIT: Duration = Duration::from_secs(30);
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Outcome {
-    Ran,
-    NoCommand,
-    NotAlive,
+/// rauc or its D-Bus service may not be ready yet at boot.
+pub const ATTEMPTS: u32 = 3;
+pub const RETRY_GAP: Duration = Duration::from_secs(10);
+
+/// What is kept of the command's output: it goes to the log, not to the supervisor's pipe.
+const OUTPUT_LIMIT: u64 = 2048;
+
+const AUDIO: &str = "audio output (audio.output)";
+const FIRST_FRAME: &str = "first frame";
+const DISPLAY: &str = "display (failed, running headless)";
+const ALARM: &str = "alarm task";
+const UI_STALLED: &str = "ui (not beating)";
+const ALARM_STALLED: &str = "alarm task (not beating)";
+
+/// What the criteria read, taken at one instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Snapshot {
+    /// A display is configured, whether or not it opened.
+    pub screen: bool,
+    pub ui_gone: bool,
+    pub ui_beats: u64,
+    pub alarm_beats: u64,
+    pub audio_open: bool,
 }
 
-/// Waits up to `window` for `missing` to name no criterion, then runs `command` once. The
-/// io runtime answering is shown by this task running at all. A command that fails is
-/// logged: the app goes on, and the next start runs it again.
+/// The live sources of a [`Snapshot`].
+pub struct Signals {
+    pub screen: bool,
+    pub ui_gone: Arc<AtomicBool>,
+    pub ui_beats: Arc<AtomicU64>,
+    pub alarm_beats: Arc<AtomicU64>,
+    pub milestones: Arc<Milestones>,
+}
+
+impl Signals {
+    pub fn snapshot(&self) -> Snapshot {
+        let ui_gone = self.ui_gone.load(Relaxed);
+        Snapshot {
+            screen: self.screen,
+            ui_gone,
+            // Past this point the watchdog bumps the counter for a window that is gone.
+            ui_beats: if ui_gone {
+                0
+            } else {
+                self.ui_beats.load(Relaxed)
+            },
+            alarm_beats: self.alarm_beats.load(Relaxed),
+            audio_open: self.milestones.reached(milestones::AUDIO_OPEN),
+        }
+    }
+}
+
+/// Running: enough for the supervisor to leave the app alone and for the local alarm to ring.
+/// A display that failed is headless, which still runs.
+pub fn missing_running(s: &Snapshot) -> Vec<&'static str> {
+    let mut lacking = Vec::new();
+    if s.alarm_beats == 0 {
+        lacking.push(ALARM);
+    }
+    if s.screen && !s.ui_gone && s.ui_beats == 0 {
+        lacking.push(FIRST_FRAME);
+    }
+    lacking
+}
+
+/// Healthy: running, the audio output open and, when a display is configured, a display that
+/// works: a release that breaks the screen must roll back.
+pub fn missing_healthy(s: &Snapshot) -> Vec<&'static str> {
+    let mut lacking = missing_running(s);
+    if !s.audio_open {
+        lacking.push(AUDIO);
+    }
+    if s.screen && s.ui_gone {
+        lacking.push(DISPLAY);
+    }
+    lacking
+}
+
+struct Track {
+    last: u64,
+    moved: Instant,
+}
+
+impl Track {
+    fn new(value: u64, now: Instant) -> Self {
+        Self {
+            last: value,
+            moved: now,
+        }
+    }
+
+    fn stalled(&mut self, value: u64, now: Instant, limit: Duration) -> bool {
+        if value != self.last {
+            self.last = value;
+            self.moved = now;
+        }
+        now.saturating_duration_since(self.moved) > limit
+    }
+}
+
+pub struct Plan {
+    pub command: Option<Vec<String>>,
+    /// Taken first thing in `main`: both deadlines count from it, not from this task.
+    pub start: Instant,
+    pub window: Duration,
+    pub hold: Duration,
+    pub poll: Duration,
+    pub stall: Duration,
+    pub run_limit: Duration,
+    pub attempts: u32,
+    pub retry_gap: Duration,
+}
+
+impl Plan {
+    pub fn new(command: Option<Vec<String>>, start: Instant, watchdog_s: u32) -> Self {
+        Self {
+            command,
+            start,
+            window: WINDOW,
+            hold: HOLD_MIN.max(Duration::from_secs(u64::from(watchdog_s) * 2)),
+            poll: POLL,
+            stall: STALL,
+            run_limit: RUN_LIMIT,
+            attempts: ATTEMPTS,
+            retry_gap: RETRY_GAP,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Confirmed,
+    /// Every attempt failed: logged, the app goes on.
+    Failed,
+    /// Running was reached, nothing to run.
+    NoCommand,
+    /// The criteria were not all met within the window.
+    NotAlive,
+    /// A criterion fell while the app was being observed.
+    Lost,
+}
+
+async fn nap(poll: Duration, deadline: Instant) {
+    sleep_until((Instant::now() + poll).min(deadline)).await;
+}
+
+/// Calls `running` once the app runs, then, with a command, waits for the criteria within the
+/// window, watches them until the hold ends and runs the command. The io runtime answering is
+/// shown by this task running at all.
 pub async fn confirm(
-    command: Option<&[String]>,
-    missing: impl Fn() -> Vec<&'static str>,
-    window: Duration,
-    poll: Duration,
-    run_limit: Duration,
+    plan: &Plan,
+    mut probe: impl FnMut() -> Snapshot,
+    running: impl FnOnce(),
 ) -> Outcome {
-    let Some((program, args)) = command.and_then(<[String]>::split_first) else {
+    let by = plan.start + plan.window;
+    let until = plan.start + plan.hold;
+    let not_alive = |lacking: Vec<&str>| {
+        tracing::warn!(
+            missing = lacking.join(", "),
+            "not alive after {:?}; the system is not confirmed",
+            plan.window
+        );
+        Outcome::NotAlive
+    };
+    loop {
+        let lacking = missing_running(&probe());
+        if lacking.is_empty() {
+            running();
+            break;
+        }
+        if Instant::now() >= by {
+            return not_alive(lacking);
+        }
+        nap(plan.poll, by).await;
+    }
+    let Some((program, args)) = plan.command.as_deref().and_then(<[String]>::split_first) else {
         return Outcome::NoCommand;
     };
-    let deadline = Instant::now() + window;
     loop {
-        let lacking = missing();
+        let lacking = missing_healthy(&probe());
         if lacking.is_empty() {
             break;
         }
-        if Instant::now() >= deadline {
+        if Instant::now() >= by {
+            return not_alive(lacking);
+        }
+        nap(plan.poll, by).await;
+    }
+    let now = Instant::now();
+    let first = probe();
+    let mut ui = Track::new(first.ui_beats, now);
+    let mut alarm = Track::new(first.alarm_beats, now);
+    while Instant::now() < until {
+        nap(plan.poll, until).await;
+        let snap = probe();
+        let now = Instant::now();
+        let mut lacking = missing_healthy(&snap);
+        if snap.screen && ui.stalled(snap.ui_beats, now, plan.stall) {
+            lacking.push(UI_STALLED);
+        }
+        if alarm.stalled(snap.alarm_beats, now, plan.stall) {
+            lacking.push(ALARM_STALLED);
+        }
+        if !lacking.is_empty() {
             tracing::warn!(
                 missing = lacking.join(", "),
-                "not alive after {window:?}; the system is not confirmed"
+                "lost within {:?} of the start; the system is not confirmed",
+                plan.hold
             );
-            return Outcome::NotAlive;
+            return Outcome::Lost;
         }
-        sleep_until((Instant::now() + poll).min(deadline)).await;
     }
-    run(program, args, run_limit).await;
-    Outcome::Ran
+    run(program, args, plan).await
 }
 
-async fn run(program: &str, args: &[String], limit: Duration) {
-    let shown = format!("{program} {}", args.join(" "));
-    let child = Command::new(program)
+async fn run(program: &str, args: &[String], plan: &Plan) -> Outcome {
+    let mut shown = vec![program.to_owned()];
+    shown.extend_from_slice(args);
+    for attempt in 1..=plan.attempts.max(1) {
+        match attempt_once(program, args, plan.run_limit).await {
+            Ok(()) => {
+                tracing::info!(command = ?shown, "the system is confirmed");
+                return Outcome::Confirmed;
+            }
+            Err((retry, why)) => {
+                tracing::warn!(command = ?shown, attempt, "healthy_command {why}");
+                if !retry {
+                    return Outcome::Failed;
+                }
+            }
+        }
+        if attempt < plan.attempts {
+            sleep(plan.retry_gap).await;
+        }
+    }
+    Outcome::Failed
+}
+
+/// `Err((retry, reason))`: a program that cannot start will not start at the next attempt.
+async fn attempt_once(
+    program: &str,
+    args: &[String],
+    limit: Duration,
+) -> Result<(), (bool, String)> {
+    // Piped, never inherited: an orphaned child must not hold the supervisor's log pipe open.
+    let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
-        .status();
-    match timeout(limit, child).await {
-        Ok(Ok(status)) if status.success() => {
-            tracing::info!(command = shown, "the system is confirmed");
+        .spawn()
+        .map_err(|e| (false, format!("did not start: {e}")))?;
+    let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else {
+        return Err((false, "has no output pipes".into()));
+    };
+    let ended = timeout(limit, async {
+        let (status, out, err) = tokio::join!(child.wait(), capture(out), capture(err));
+        (status, out, err)
+    })
+    .await;
+    match ended {
+        Ok((Ok(status), _, _)) if status.success() => Ok(()),
+        Ok((Ok(status), out, err)) => {
+            Err((true, format!("failed: {status}{}", output(&out, &err))))
         }
-        Ok(Ok(status)) => tracing::warn!(command = shown, %status, "healthy_command failed"),
-        Ok(Err(e)) => tracing::warn!(command = shown, error = %e, "healthy_command did not start"),
-        Err(_) => tracing::warn!(
-            command = shown,
-            "healthy_command did not end within {limit:?}"
-        ),
+        Ok((Err(e), _, _)) => Err((true, format!("could not be waited for: {e}"))),
+        Err(_) => Err((true, format!("did not end within {limit:?}"))),
     }
+}
+
+/// Reads at most [`OUTPUT_LIMIT`] bytes and drains the rest, so that the child never blocks
+/// on a full pipe.
+async fn capture(mut pipe: impl AsyncRead + Unpin) -> String {
+    let mut kept = Vec::new();
+    let _ = (&mut pipe).take(OUTPUT_LIMIT).read_to_end(&mut kept).await;
+    let _ = tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await;
+    String::from_utf8_lossy(&kept).trim().to_owned()
+}
+
+fn output(out: &str, err: &str) -> String {
+    let mut text = String::new();
+    if !out.is_empty() {
+        text += &format!("; stdout: {out}");
+    }
+    if !err.is_empty() {
+        text += &format!("; stderr: {err}");
+    }
+    text
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tests::logged;
+    use std::cell::Cell;
     use std::path::Path;
 
     const MS: Duration = Duration::from_millis(10);
 
-    fn go(
-        command: Option<Vec<String>>,
-        missing: impl Fn() -> Vec<&'static str>,
-        window: Duration,
-        limit: Duration,
-    ) -> (Outcome, String) {
+    fn good() -> Snapshot {
+        Snapshot {
+            screen: true,
+            ui_gone: false,
+            ui_beats: 1,
+            alarm_beats: 1,
+            audio_open: true,
+        }
+    }
+
+    fn plan(command: Option<Vec<String>>) -> Plan {
+        Plan {
+            command,
+            start: Instant::now(),
+            window: Duration::from_secs(5),
+            hold: 3 * MS,
+            poll: MS,
+            stall: Duration::from_secs(5),
+            run_limit: Duration::from_secs(5),
+            attempts: 3,
+            retry_gap: MS,
+        }
+    }
+
+    fn go(plan: &Plan, probe: impl FnMut() -> Snapshot) -> (Outcome, String, bool) {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
-        logged(|| rt.block_on(confirm(command.as_deref(), missing, window, MS, limit)))
+        let ran = Cell::new(false);
+        let (out, log) = logged(|| rt.block_on(confirm(plan, probe, || ran.set(true))));
+        (out, log, ran.get())
     }
 
     fn touch(path: &Path) -> Option<Vec<String>> {
         Some(vec!["touch".into(), path.display().to_string()])
     }
 
+    fn sh(script: &str) -> Option<Vec<String>> {
+        Some(vec!["sh".into(), "-c".into(), script.into()])
+    }
+
     #[test]
-    fn runs_once_when_alive() {
+    fn criteria_of_running_and_of_healthy() {
+        assert!(missing_running(&good()).is_empty());
+        assert!(missing_healthy(&good()).is_empty());
+        let no_frame = Snapshot {
+            ui_beats: 0,
+            ..good()
+        };
+        assert_eq!(missing_running(&no_frame), [FIRST_FRAME]);
+        let headless = Snapshot {
+            screen: false,
+            ui_beats: 0,
+            ..good()
+        };
+        assert!(missing_healthy(&headless).is_empty());
+        let no_audio = Snapshot {
+            audio_open: false,
+            ..good()
+        };
+        assert!(missing_running(&no_audio).is_empty());
+        assert_eq!(missing_healthy(&no_audio), [AUDIO]);
+        let no_alarm = Snapshot {
+            alarm_beats: 0,
+            ..good()
+        };
+        assert_eq!(missing_running(&no_alarm), [ALARM]);
+        let failed = Snapshot {
+            ui_gone: true,
+            ui_beats: 0,
+            ..good()
+        };
+        assert!(missing_running(&failed).is_empty());
+        assert_eq!(missing_healthy(&failed), [DISPLAY]);
+    }
+
+    #[test]
+    fn signals_read_the_live_state() {
+        let ms = Arc::new(Milestones::new(std::time::Instant::now(), || None));
+        let s = Signals {
+            screen: true,
+            ui_gone: Arc::new(AtomicBool::new(false)),
+            ui_beats: Arc::new(AtomicU64::new(3)),
+            alarm_beats: Arc::new(AtomicU64::new(2)),
+            milestones: ms.clone(),
+        };
+        let snap = s.snapshot();
+        assert_eq!(
+            (snap.ui_beats, snap.alarm_beats, snap.audio_open),
+            (3, 2, false)
+        );
+        ms.reach(milestones::AUDIO_OPEN);
+        s.ui_gone.store(true, Relaxed);
+        let snap = s.snapshot();
+        assert!(snap.audio_open && snap.ui_gone);
+        assert_eq!(snap.ui_beats, 0);
+    }
+
+    #[test]
+    fn confirms_once_stable_and_runs_the_command() {
         let dir = tempfile::tempdir().unwrap();
-        let mark = dir.path().join("good");
-        let (out, log) = go(touch(&mark), Vec::new, Duration::from_secs(5), RUN_LIMIT);
-        assert_eq!(out, Outcome::Ran);
-        assert!(mark.exists());
+        let mark = dir.path().join("a b; c");
+        let (out, log, ran) = go(&plan(touch(&mark)), good);
+        assert_eq!(out, Outcome::Confirmed);
+        assert!(ran && mark.exists());
         assert!(log.contains("confirmed"), "{log}");
     }
 
     #[test]
-    fn waits_for_the_last_criterion() {
+    fn headless_without_a_configured_screen_confirms() {
         let dir = tempfile::tempdir().unwrap();
         let mark = dir.path().join("good");
-        let calls = std::cell::Cell::new(0);
-        let missing = || {
+        let snap = Snapshot {
+            screen: false,
+            ui_beats: 0,
+            ..good()
+        };
+        let (out, _, _) = go(&plan(touch(&mark)), move || snap);
+        assert_eq!(out, Outcome::Confirmed);
+        assert!(mark.exists());
+    }
+
+    #[test]
+    fn running_without_audio_but_not_healthy() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("good");
+        let snap = Snapshot {
+            audio_open: false,
+            ..good()
+        };
+        let mut p = plan(touch(&mark));
+        p.window = 20 * MS;
+        let (out, log, ran) = go(&p, move || snap);
+        assert_eq!(out, Outcome::NotAlive);
+        assert!(ran, "running is reported without audio");
+        assert!(!mark.exists());
+        assert!(log.contains("WARN") && log.contains(AUDIO), "{log}");
+        assert!(log.contains("not alive after 200ms"), "{log}");
+    }
+
+    #[test]
+    fn a_failed_display_is_running_but_never_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("good");
+        let snap = Snapshot {
+            ui_gone: true,
+            ui_beats: 0,
+            ..good()
+        };
+        let mut p = plan(touch(&mark));
+        p.window = 20 * MS;
+        let (out, log, ran) = go(&p, move || snap);
+        assert_eq!(out, Outcome::NotAlive);
+        assert!(ran && !mark.exists());
+        assert!(log.contains("display (failed"), "{log}");
+    }
+
+    #[test]
+    fn running_is_reported_without_a_command() {
+        let (out, _, ran) = go(&plan(None), good);
+        assert_eq!((out, ran), (Outcome::NoCommand, true));
+        let (out, _, _) = go(&plan(Some(vec![])), good);
+        assert_eq!(out, Outcome::NoCommand);
+    }
+
+    #[test]
+    fn nothing_runs_while_the_app_is_not_running() {
+        let snap = Snapshot {
+            alarm_beats: 0,
+            ..good()
+        };
+        let mut p = plan(sh("exit 0"));
+        p.window = 5 * MS;
+        let (out, log, ran) = go(&p, move || snap);
+        assert_eq!((out, ran), (Outcome::NotAlive, false));
+        assert!(log.contains(ALARM), "{log}");
+    }
+
+    #[test]
+    fn the_deadline_counts_from_the_start_of_the_process() {
+        let mut p = plan(sh("exit 0"));
+        p.start = Instant::now() - Duration::from_secs(4);
+        p.window = Duration::from_secs(2);
+        let snap = Snapshot {
+            audio_open: false,
+            ..good()
+        };
+        let began = std::time::Instant::now();
+        let (out, log, _) = go(&p, move || snap);
+        assert_eq!(out, Outcome::NotAlive);
+        assert!(began.elapsed() < Duration::from_secs(1));
+        assert!(log.contains("not alive after 2s"), "{log}");
+    }
+
+    #[test]
+    fn a_criterion_lost_while_held_means_no_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("good");
+        let calls = Cell::new(0);
+        let probe = || {
             calls.set(calls.get() + 1);
-            if calls.get() < 3 {
-                vec!["first frame"]
-            } else {
-                vec![]
+            Snapshot {
+                audio_open: calls.get() < 5,
+                ..good()
             }
         };
-        let (out, _) = go(touch(&mark), missing, Duration::from_secs(5), RUN_LIMIT);
-        assert_eq!(out, Outcome::Ran);
-        assert_eq!(calls.get(), 3);
-        assert!(mark.exists());
-    }
-
-    #[test]
-    fn runs_nothing_and_names_what_is_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let mark = dir.path().join("good");
-        let missing = || vec!["audio output (audio.output)", "first frame"];
-        let (out, log) = go(touch(&mark), missing, 5 * MS, RUN_LIMIT);
-        assert_eq!(out, Outcome::NotAlive);
+        let mut p = plan(touch(&mark));
+        p.hold = 200 * MS;
+        let (out, log, _) = go(&p, probe);
+        assert_eq!(out, Outcome::Lost);
         assert!(!mark.exists());
-        assert!(log.contains("WARN"), "{log}");
-        assert!(
-            log.contains("audio output (audio.output), first frame"),
-            "{log}"
-        );
+        assert!(log.contains("lost within") && log.contains(AUDIO), "{log}");
     }
 
     #[test]
-    fn without_a_command_nothing_runs() {
-        let missing = || vec!["first frame"];
-        assert_eq!(go(None, missing, MS, RUN_LIMIT).0, Outcome::NoCommand);
-        assert_eq!(
-            go(Some(vec![]), Vec::new, MS, RUN_LIMIT).0,
-            Outcome::NoCommand
-        );
+    fn a_stalled_counter_while_held_means_no_command() {
+        let mark = tempfile::tempdir().unwrap();
+        let mark = mark.path().join("good");
+        let mut p = plan(touch(&mark));
+        p.hold = 300 * MS;
+        p.stall = 5 * MS;
+        let (out, log, _) = go(&p, good);
+        assert_eq!(out, Outcome::Lost);
+        assert!(!mark.exists());
+        assert!(log.contains(UI_STALLED), "{log}");
     }
 
     #[test]
-    fn arguments_are_not_given_to_a_shell() {
+    fn moving_counters_do_not_stall() {
+        let beats = Cell::new(0);
+        let probe = || {
+            beats.set(beats.get() + 1);
+            Snapshot {
+                ui_beats: beats.get(),
+                alarm_beats: beats.get(),
+                ..good()
+            }
+        };
+        let mut p = plan(sh("exit 0"));
+        p.hold = 20 * MS;
+        p.stall = 5 * MS;
+        let (out, _, _) = go(&p, probe);
+        assert_eq!(out, Outcome::Confirmed);
+    }
+
+    #[test]
+    fn retries_until_it_succeeds() {
         let dir = tempfile::tempdir().unwrap();
-        let mark = dir.path().join("a b; c");
-        let (out, _) = go(touch(&mark), Vec::new, Duration::from_secs(5), RUN_LIMIT);
-        assert_eq!(out, Outcome::Ran);
-        assert!(mark.exists());
+        let tries = dir.path().join("tries");
+        let script = format!("echo x >> {0}; [ $(wc -l < {0}) -ge 3 ]", tries.display());
+        let (out, log, _) = go(&plan(sh(&script)), good);
+        assert_eq!(out, Outcome::Confirmed);
+        assert_eq!(std::fs::read_to_string(&tries).unwrap().lines().count(), 3);
+        assert_eq!(log.matches("healthy_command failed").count(), 2, "{log}");
     }
 
     #[test]
-    fn a_failing_command_is_logged_not_fatal() {
-        let (out, log) = go(
-            Some(vec!["false".into()]),
-            Vec::new,
-            Duration::from_secs(5),
-            RUN_LIMIT,
-        );
-        assert_eq!(out, Outcome::Ran);
+    fn gives_up_after_the_attempts_with_the_output_logged() {
+        let script = "echo said-out; echo said-err >&2; exit 3";
+        let (out, log, _) = go(&plan(sh(script)), good);
+        assert_eq!(out, Outcome::Failed);
+        assert_eq!(log.matches("healthy_command failed").count(), 3, "{log}");
         assert!(
-            log.contains("WARN") && log.contains("healthy_command failed"),
+            log.contains("said-out") && log.contains("said-err"),
             "{log}"
         );
-        assert!(log.contains("false"), "{log}");
+        assert!(log.contains(r#"["sh", "-c""#), "{log}");
     }
 
     #[test]
-    fn a_missing_program_is_logged() {
+    fn a_missing_program_is_logged_and_not_retried() {
         let cmd = Some(vec!["/nonexistent/melosik-mark-good".into()]);
-        let (out, log) = go(cmd, Vec::new, Duration::from_secs(5), RUN_LIMIT);
-        assert_eq!(out, Outcome::Ran);
-        assert!(log.contains("did not start"), "{log}");
+        let (out, log, _) = go(&plan(cmd), good);
+        assert_eq!(out, Outcome::Failed);
+        assert_eq!(log.matches("did not start").count(), 1, "{log}");
+    }
+
+    #[test]
+    fn output_beyond_the_limit_does_not_block_the_command() {
+        let script = "head -c 200000 /dev/zero | tr '\\0' x; exit 1";
+        let mut p = plan(sh(script));
+        p.attempts = 1;
+        let (out, log, _) = go(&p, good);
+        assert_eq!(out, Outcome::Failed);
+        assert!(log.len() < 8000, "{}", log.len());
     }
 
     #[test]
     fn a_hung_command_is_cut() {
-        let cmd = Some(vec!["sleep".into(), "30".into()]);
-        let (out, log) = go(cmd, Vec::new, Duration::from_secs(5), 5 * MS);
-        assert_eq!(out, Outcome::Ran);
+        let mut p = plan(Some(vec!["sleep".into(), "30".into()]));
+        p.run_limit = 5 * MS;
+        p.attempts = 1;
+        let (out, log, _) = go(&p, good);
+        assert_eq!(out, Outcome::Failed);
         assert!(log.contains("did not end"), "{log}");
     }
 }

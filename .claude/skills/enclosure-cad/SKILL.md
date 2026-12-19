@@ -14,9 +14,9 @@ source. Anything the script or the CAD cannot prove goes to the human as "to be 
 - Coordinates in mm: X from left to right seen from the front, Y from front to back, Z up,
   origin at the bottom edge of the front panel, left side. Front panel tilted by 9°: the front
   face is at Y = tan(9°) · Z. Do not change the coordinate system from one file to another.
-- `hw/boitier-a/plan.py`: part constants at the top (one dictionary per part), clearances,
-  SVG drawing sheets of `docs/concept/index.html`. The blocks between `<!-- plan-a:NAME:debut -->`
-  and `<!-- plan-a:NAME:fin -->` are generated: change the script, never the page.
+- `hw/enclosure-a/plan.py`: part constants at the top (one dictionary per part), clearances,
+  SVG drawing sheets of `docs/concept/index.html`. The blocks between `<!-- plan-a:NAME:start -->`
+  and `<!-- plan-a:NAME:end -->` are generated: change the script, never the page.
 - `docs/hardware/*.md`: dimensions, references and sources. When a dimension changes, script
   and doc change in the same commit.
 - `hw/vendor/`: manufacturers' STEP files and datasheets, not versioned; their URLs are in
@@ -42,8 +42,8 @@ knob bore.
 - Take the part at full travel: passive radiator at Xmax, snooze bar pressed.
 - Cables take room: screen ribbon cable (bend radius), I2S wires along the partition,
   connectors and lugs. Count them as parts.
-- After any change: `python3 hw/boitier-a/plan.py` then
-  `python3 hw/boitier-a/plan.py --check` (or `bin/test`), and read the clearance output.
+- After any change: `python3 hw/enclosure-a/plan.py` then
+  `python3 hw/enclosure-a/plan.py --check` (or `bin/test`), and read the clearance output.
 
 ## Printability
 

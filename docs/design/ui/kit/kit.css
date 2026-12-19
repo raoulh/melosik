@@ -1,5 +1,5 @@
-/* Polices embarquées (D10) : familles préfixées "CS " pour qu'un navigateur ne les remplace pas
-   par une police système du même nom. Toutes SIL OFL 1.1, voir kit/fonts/LICENSES.txt. */
+/* Embedded fonts (D10): families prefixed "CS " so that a browser does not replace them
+   with a system font of the same name. All SIL OFL 1.1, see kit/fonts/LICENSES.txt. */
 @font-face{font-family:"CS Titillium";font-weight:300;src:url("fonts/TitilliumWeb-Light.ttf")}
 @font-face{font-family:"CS Titillium";font-weight:400;src:url("fonts/TitilliumWeb-Regular.ttf")}
 @font-face{font-family:"CS Titillium";font-weight:600;src:url("fonts/TitilliumWeb-SemiBold.ttf")}
@@ -11,41 +11,41 @@
 .f-titillium{--font:"CS Titillium",sans-serif}
 .f-redhat{--font:"CS RedHat",sans-serif}
 .f-cantarell{--font:"CS Cantarell",sans-serif}
-/* Kit melosik, écran 720x720, haute fidélité (R2).
-   Source unique : ref/style-reference-800x480.png (pas de thème de projet).
-   Valeurs mesurées au pixel sur la référence (R2), sauf mention. */
+/* Melosik kit, 720x720 screen, high fidelity (R2).
+   Single source: ref/style-reference-800x480.png (no project theme).
+   Values measured pixel by pixel on the reference (R2), unless noted. */
 :root{
-  /* écran et cibles (BRIEF.md) */
+  /* screen and targets (BRIEF.md) */
   --screen:720px; --touch:88px; --fs-body:28px;
   --fs-title:36px; --fs-artist:32px; --fs-clock:200px;
   --gap:24px; --radius:20px;
-  /* Texte : blanc pur (titre mesuré #fff). Dim : 0.92. Mesuré en navigateur sur
-     pochette 100 % blanche : titre 6,4:1, artiste 5,7:1, dim 28 px >= 4,75:1 (avant : 3,4:1 avec shade .5 / dim .86). */
+  /* Text: pure white (title measured #fff). Dim: 0.92. Measured in a browser on a
+     100% white cover: title 6.4:1, artist 5.7:1, dim 28 px >= 4.75:1 (before: 3.4:1 with shade .5 / dim .86). */
   --fg:#fff; --fg-dim:rgba(255,255,255,.92); --line:rgba(255,255,255,.18);
-  /* Disque du bouton lecture : blanc translucide statique, mesuré +~16 % sur le fond. */
+  /* Play button disc: static translucent white, measured about +16% over the background. */
   --disc:rgba(255,255,255,.16);
-  /* Fond : pochette floue puis assombrie. Réf : centre ~#685454, bords #1a1214..#44352a,
-     soit ~x0.55 au centre et ~x0.2 aux coins. --shade 0.6 + vignette : fond le plus clair
-     mesuré #666 (pochette blanche), >= 4,5:1 pour tout le texte (mesure pixel par pixel, voir SPEC.md). */
+  /* Background: blurred then darkened cover. Ref: center ~#685454, edges #1a1214..#44352a,
+     i.e. ~x0.55 at the center and ~x0.2 at the corners. --shade 0.6 + vignette: lightest background
+     measured #666 (white cover), >= 4.5:1 for all text (pixel-by-pixel measurement, see SPEC.md). */
   --shade:.6; --vignette:.55; --base:#1a1214;
-  /* Surfaces opaques (cartes, surcouches) : noir translucide STATIQUE, jamais animé. */
+  /* Opaque surfaces (cards, overlays): STATIC translucent black, never animated. */
   --card:rgba(0,0,0,.30); --card-solid:#1f1618;
-  /* Onde : jouée blanc .9 / à venir blanc .35 (la réf met du noir sur fond clair, illisible
-     sur pochette sombre) ; ligne centrale mesurée #979494 = blanc .55. */
+  /* Waveform: played white .9 / upcoming white .35 (the ref uses black on a light background,
+     unreadable on a dark cover); center line measured #979494 = white .55. */
   --wave-on:rgba(255,255,255,.92); --wave-off:rgba(255,255,255,.35); --wave-mid:rgba(255,255,255,.55);
   --shadow-cover:8px 12px 28px rgba(0,0,0,.55);
-  /* Police par défaut (D10-C) : Cantarell embarquée. */
+  /* Default font (D10-C): embedded Cantarell. */
   --font:"CS Cantarell","Cantarell","Noto Sans",system-ui,sans-serif;
 }
 .scr{position:relative;width:var(--screen);height:var(--screen);overflow:hidden;flex:none;
   background:var(--base);color:var(--fg);font:300 var(--fs-body)/1.2 var(--font)}
 .abs{position:absolute;box-sizing:border-box}
-/* fond pré-calculé : flou une fois, jamais animé */
+/* precomputed background: blurred once, never animated */
 .bg{position:absolute;inset:-90px;filter:blur(48px)}
 .shade{position:absolute;inset:0;background:
   radial-gradient(ellipse 78% 78% at 50% 46%,rgba(0,0,0,0) 28%,rgba(0,0,0,var(--vignette)) 100%),
   linear-gradient(rgba(0,0,0,var(--shade)),rgba(0,0,0,var(--shade)))}
-/* pochettes simulées (CSS seul) */
+/* simulated covers (CSS only) */
 .art-a{background:radial-gradient(circle at 28% 22%,#f2c14e 0 9%,transparent 26%),
   radial-gradient(circle at 72% 34%,#e8183a 0 22%,transparent 48%),
   radial-gradient(circle at 40% 82%,#19a0b5 0 20%,transparent 46%),
@@ -58,7 +58,7 @@
 .art-w{background:#fff} /* pire cas de contraste */
 .cover{border-radius:6px;box-shadow:var(--shadow-cover)}
 .cover.none{display:grid;place-items:center;background:#3b3033;color:var(--fg-dim)}
-/* icônes pleines (sprite inline) */
+/* solid icons (inline sprite) */
 .ic{width:48px;height:48px;fill:#fff;display:block}
 .ic.s{width:40px;height:40px}.ic.l{width:56px;height:56px}
 .tap{display:grid;place-items:center;width:var(--touch);height:var(--touch)}
@@ -97,7 +97,7 @@
 .row .chev{position:absolute;right:20px}
 .row.m{height:100px}.row.m .ic{top:26px}
 .row.l{height:120px}.row.l .ic{top:36px}
-/* horloge (D3-B, heure et date centrées) */
+/* clock (D3-B, centered time and date) */
 .ck-time{left:0;top:56px;width:720px;height:200px;text-align:center;font-size:var(--fs-clock);font-weight:200;line-height:200px;letter-spacing:-2px}
 .ck-date{left:0;top:264px;width:720px;height:48px;line-height:48px;text-align:center;font-size:var(--fs-title);font-weight:300}
 .card{top:400px;width:324px;height:280px;border-radius:var(--radius);background:var(--card);text-align:center}
@@ -119,7 +119,7 @@
 .gr .t{height:34px;line-height:34px}
 .nt-wrap{position:absolute;left:0;right:0;text-align:center}
 
-/* états (final) : bandeau d'erreur, vide, chargement statique, interrupteur, pastilles, boutons */
+/* states (final): error banner, empty, static loading, switch, pills, buttons */
 .btn{display:grid;place-items:center;height:88px;min-width:88px;padding:0 32px;box-sizing:border-box;border-radius:var(--radius);
   background:var(--card-solid);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35);font-weight:600}
 .btn.on{background:#fff;color:#1a1214;box-shadow:none}

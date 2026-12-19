@@ -14,31 +14,31 @@ task file goes to `archive/tasks/`.
 | [SQ-36](tasks/SQ-36.md) | Player: Opus | merged (`898ec2c`) | SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-36/notes.md` (19 steps), after SQ-4 and SQ-5 |
 | [SQ-37](tasks/SQ-37.md) | Player: group sync, timed commands | merged (`7b65160`) | SQ-30, SQ-33 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-37/notes.md` (S1 to S10, P1 to P8), after SQ-4 and SQ-5 |
 | [SQ-38](tasks/SQ-38.md) | Player: group sync elapsed fixes | merged (`b28d13d`) | SQ-37 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-38/notes.md` (E1, E1b, E2 to E6, B3), after SQ-4 and SQ-5 |
-| [SQ-39](tasks/SQ-39.md) | Bench: capture timestamps on one clock | sq-39-sync-offset | SQ-38 | implementer | reviewer, embedded-reviewer | 🔨 | fix round 1 (`scratch/SQ-39/fix-1.md`) on `682ac0d` |
-| [SQ-41](tasks/SQ-41.md) | Player: group sync drift on the host | sq-41-sync-drift | SQ-38 | implementer | reviewer, embedded-reviewer | 🔨 | fix round 1 (`scratch/SQ-41/fix-1.md`) on `7c2fec3`: two red cases to settle |
+| [SQ-39](tasks/SQ-39.md) | Bench: capture timestamps on one clock | sq-39-sync-offset | SQ-38 | implementer | reviewer, embedded-reviewer | 🔨 | fix round 2 on `fac91e9`: pass validity rule with a testkit helper, budget from the table, pacer overflow; mutant entries updated |
+| [SQ-41](tasks/SQ-41.md) | Player: group sync drift on the host | sq-41-sync-drift | SQ-38 | implementer | reviewer, embedded-reviewer | 🔨 | verify green on `fd4150e`; fix round 2 on `d4a120f`: zero-stamp test, fake nits, engine start_clock case; 3 mutants added |
 | [SQ-40](tasks/SQ-40.md) | Player: group sync offset measured on the bench | sq-40-sync-offset-bench | SQ-39, SQ-41 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-39 and SQ-41 |
 | [SQ-7](tasks/SQ-7.md) | UI: clock and now playing | sq-7-ui-clock-playback | SQ-3, SQ-6, SQ-22 | implementer | reviewer, ui-reviewer | 📋 | launchable: RV1106 and pre-rendered glyphs decided (D-26, D-27) |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-7, SQ-16 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-7 and SQ-16 are merged |
-| [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 🔨 | implementer-light running in `.wt/SQ-23-melosik`; pushes of this task approved on 2026-12-19 |
+| [SQ-23](tasks/SQ-23.md) | GitHub Actions CI | sq-23-ci | SQ-2 | implementer-light | reviewer | 🔨 | draft PR #1: first CI run red, cause not visible in the log; fix round 1 on `5d04f79`; fix round 2 on `18b8b83` (pushed, CI run 2 running); re-review 2: the LMS image cannot be saved by its tag, 4 nits; fix round 3 written. Pushes of this task approved on 2026-12-19 |
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | sq-4-buildroot | SQ-2 | implementer | reviewer | 📋 | launch |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | sq-17-inputs-sensors | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 |
-| [SQ-5](tasks/SQ-5.md) | Audio: I2S0, amp driver, ALSA | sq-5-audio | SQ-4, SQ-17 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 and SQ-17; Amp4 first, AMP Pro as fallback (D-28) |
+| [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-4 and SQ-42 (D-30) |
+| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer | reviewer, embedded-reviewer | 🔨 | stack (Rust if embassy carries it, else C) and boards (Pico, AYWHP RP2040-Zero) answered (D-30); implementer running |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | wait for SQ-4 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | sq-11-acoustic-simulation | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md` |
-| [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer after SQ-24 (both touch `plan.py`) |
+| [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
-| [SQ-24](tasks/SQ-24.md) | Concept page, mockups and drawing generator in English | sq-24-english-pages | — | implementer-light | reviewer, ui-reviewer | 🔨 | implementer-light running in `.wt/SQ-24-melosik`; on-screen language decided (D-29) |
+| [SQ-43](tasks/SQ-43.md) | Mockup screens and concept images in English | sq-43-english-screens | SQ-24 | implementer-light | ui-reviewer | 📋 | launchable (SQ-24 merged); not with SQ-16; per-screen captures (follow-up below) |
 
-SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/boitier-a/`, the concept
+SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept
 page, `enclosure-a.md`, `controls.md` and `bom.md`; SQ-11 writes `audio.md` and
 `hw/acoustique/`; SQ-12 writes `cpu-display.md`.
 
-SQ-24 rewrites `plan.py`, the concept page and `hw/boitier-a/`: never at the same time as
-SQ-10 or SQ-15.
+SQ-10 and SQ-15 both edit `hw/enclosure-a/plan.py`: never at the same time.
 
 SQ-25 (merged) created every crate and split the shared ones into one module file per owner.
 The basic player (SQ-20, SQ-27, SQ-28, SQ-29) is merged and host-tested; its on-board protocol
@@ -73,6 +73,14 @@ SQ-41 checks drift on the host, SQ-40 measures the offset.
 
 ## Noted follow-ups
 
+- The concept page still shows the Amp4 driven in I2S by the Luckfox (audio chain, sections,
+  dimensions): bring it in line with D-28 and D-30 once SQ-42 and SQ-15 give the RP2040 board
+  and its place; the "≈ 1.1 L net" label touches the magnet bar in the chamber section.
+- Playwright times out on a full-page capture of `docs/design/ui/current.html` (over 5 s):
+  SQ-43 needs per-screen captures or a longer timeout.
+- Group sync: after a silence or a skip already heard, elapsed moves past the mark only at the
+  next write, so a STAT can lag by up to about 0.5 s when the queue just shrank (SQ-41);
+  low priority, a task of its own or SQ-40.
 - Release binary of about 23 MB, not stripped: strip, LTO and `opt-level` to set before the
   board image (SQ-4) or in a tooling task.
 - The armv7 binary needs glibc 2.35. The stock Luckfox Buildroot image has none (uClibc):

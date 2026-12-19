@@ -37,8 +37,7 @@ run_step() {
     else
         echo "FAILED $name (rc=$rc), log: $log"
         sed -n 's/^summary: /       /p' "$log"
-        # French words match the output of the hw/ generators, still in French.
-        grep -i -E 'error|erreur|fail|échec|insuffisant|introuvable|cassé|diffèr|broken|not found|differ|too small|traceback' "$log" | head -60
+        grep -i -E 'error|fail|broken|not found|differ|too small|out of date|traceback' "$log" | head -60
     fi
     return $rc
 }

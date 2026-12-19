@@ -20,13 +20,14 @@ task file goes to `archive/tasks/`.
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
 | [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | sq-51-art-thread | SQ-47 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | sq-52-next-alarm-card | SQ-47 | implementer-light | reviewer | 📋 | launch |
+| [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-51 |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
-| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase to decide |
+| [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | 👀 | firmware, bench protocol and hardware docs on `4ab3811`; reviews 1 running |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 📋 | launch |
+| [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), with the SQ-9 image |
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | sq-56-data-guard | SQ-4 | implementer-light | reviewer, embedded-reviewer | 🔨 | implementer-light |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
@@ -161,7 +162,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   `tests.sh` fixes it, but conflicts with the item above: decide both together.
 - The Bash hook of the agents refuses any command containing "mut" and a few harmless words,
   so agents edit `mut.json` with Edit and write commit messages through `git commit -F`:
-  narrow the pattern of the hook.
+  narrow the pattern of the hook (P-2 in `docs/PROPOSALS.md`, waiting for the human).
+- `bin/verify` UI captures (SQ-55): a partial render counts as complete on the `UI captures`
+  line of `summary.md`; the captures path is written in three places (`bin/lib/common.sh`,
+  `bin/verify`, `bin/lib/tests.sh`); the removal of old captures is not checked.
 - `cargo-mutants` cannot reach the `Pcm for PCM` wrappers of `melosik-linux` (prepare, resume,
   drop_pending, wait, nap): they need a real device and are covered by the on-board protocol.
 - SQ-34 radios: `CONT_TIMEOUT` (10 s) is not measured against a real LMS, and the silent-body
@@ -179,8 +183,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the server snooze pref is not read: after a snooze the server re-rings on its own
     duration, with no local cover for that second ring;
   - the knob does not change the volume during a local ring; the UI ring screen
-    (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) and the next due time are not wired
-    (SQ-52, SQ-19); `zone_missing` has no reader and the SPEC has no state for it;
+    (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) is not wired (SQ-19);
+    `zone_missing` has no reader and the SPEC has no state for it;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;
   - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
@@ -302,7 +306,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   a mutant by hand can be masked by an earlier crate's failure. A filter or
   `--no-fail-fast` option would make hand checks of mutants reliable.
 - Player binary, left out of SQ-29:
-  - `system.healthy_command` is not run yet (SQ-9);
   - the start-up (identity load with its fsync, output probe) runs before the watchdog is
     armed: arm it first, or let the service manager time the start-up (SQ-4);
   - a missing output is retried every 5 s with no end: back off, or retry when a stream
@@ -315,19 +318,30 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     extend it to the cover cache when the binary uses it (SQ-48);
   - the controller's DNS lookup (`melosik-net/src/transport.rs`) has no timeout and no
     single flight: fix it when the controller is wired into the binary (SQ-48);
-  - the hard `RLIMIT_RTTIME` of 1 s is inherited by child processes: reset it in the child
-    when `healthy_command` is run;
+  - the hard `RLIMIT_RTTIME` of 1 s is inherited by child processes, `healthy_command`
+    included: reset it in the child;
   - `MELOSIK_FAULT` is read by the release binary (with a WARN): move it behind a cargo
     feature once the board image has a test variant;
   - `cargo-mutants` misses on SQ-29: the `Output` forwarders (`close`, `take_xruns`,
     `set_hw_volume`), the buffer sizes computed in `player.rs`, the values of `hostname` and
     `uptime` in `melosik-linux`, and `system_resolver`.
+- Slot confirmation, left out of SQ-53:
+  - the audio criterion is the sticky `audio_open` milestone: an output lost later is not
+    seen; an `audio_ok` flag held by the output thread would close it;
+  - no test covers the ready pattern of `supervise` (text and JSON log formats);
+  - a failing command whose pipes stay open loses its output at the deadline: keep what
+    was read before;
+  - once the hold is over, a stall goes unseen for up to `watchdog_s` (10 s) instead of 5 s;
+  - for SQ-9 (`scratch/SQ-53/notes.md`, "Notes for SQ-9"): a `mark-good` orphaned by a
+    killed instance can run alongside the next one's; `rauc` killed while it writes the
+    U-Boot env (redundant env, `fw_setenv` locking); `rauc` is found through the init
+    `PATH`, an absolute path in the board config is more robust.
 - UI, left out of SQ-7:
   - the "Playing" card of Now Playing wraps on two lines (cosmetic);
+  - the Next alarm card shows no station: `LocalAlarm` keeps no station name (SQ-52);
   - the queue tap and the "+" have no accessible label: add them with an accessibility layer;
   - what a character outside the embedded glyphs shows (D-27, `docs/software/ui.md`): more
     embedded glyphs, a visible substitute, or runtime rendering; the human's choice;
-  - P-1 in `docs/PROPOSALS.md` (captures copied by `bin/verify`) waits for the human.
   - the knob moves the volume by 2 % a notch, a guess: the SPEC gives no step;
   - the battery percent is only logged: the SPEC has no battery state;
   - the armv7 binary is 77 MB, 42.6 MB of it embedded glyphs at 20 sizes: dropping the

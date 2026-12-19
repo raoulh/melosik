@@ -34,7 +34,7 @@ the `docs/hardware/` files cited by the task file.
   the PR, and raised as `DÉCISION ATTENDUE`; you do not decide it
   alone.
 - You commit on the task branch and do not push: the orchestrator pushes the `sq-*` branch
-  and opens its draft PR (D-32, `docs/rules/routing.md`). You return `STATUS: done`; the
+  and opens its PR (D-32, `docs/rules/routing.md`). You return `STATUS: done`; the
   detail goes in `scratch/<ID>/notes.md`.
 - Commits by explicit paths, never `git add -A`.
 

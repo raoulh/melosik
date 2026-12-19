@@ -45,7 +45,7 @@ task, not a revert of the merge.
   on the local `main` or in the closing commit of a task branch; agents never touch them.
 - `docs/hardware/bom.md` and the budget of the page: only one hardware task at a time
   modifies them (dependency in the board).
-- One merge window at a time: do not commit on `main` while a merger is merging.
+- One merge window at a time: do not commit on the local `main` between `gh pr merge` and `git pull`.
 
 ## After the merge
 1. Check that `origin/main` contains the branch head

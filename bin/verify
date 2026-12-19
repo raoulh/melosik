@@ -142,8 +142,8 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
         echo '```'
     fi
 } >"$OUT/summary.md"
-# Emits the first $2 bytes of a file; a closing fence only when the cut may have left a
-# code block open, so an intact summary does not end with an empty block.
+# A cut may leave a code block open, which would swallow the rest of the page; an intact
+# summary gets no fence.
 emit_bounded() {
     head -c "$2" "$1"
     [ "$(stat -c %s "$1")" -le "$2" ] || printf '\n```\n'

@@ -153,6 +153,11 @@ int main(int argc, char **argv) {
             // within the tick is normal, and the rest is read as soon as it comes.
             while (due > 0 && !stalled) {
                 uint64_t woke = now_ns();
+                // Taken before the read: once it frees room the writer may refill at once,
+                // and a count after it would add that refill to this block.
+                int queued = 0;
+                if (ioctl(in, FIONREAD, &queued) < 0)
+                    die("FIONREAD");
                 ssize_t n = read(in, buf, due < sizeof buf ? due : sizeof buf);
                 if (n == 0) {
                     int status;
@@ -169,16 +174,12 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 write_all(cap, buf, (size_t)n);
-                int left = 0;
-                if (ioctl(in, FIONREAD, &left) < 0)
-                    die("FIONREAD");
-                left += (int)n;
                 uint64_t first = total / fb, at = base + taken / fb * NS / rate;
                 total += (uint64_t)n;
                 taken += (uint64_t)n;
                 due -= (uint64_t)n;
                 fprintf(stamps, "%" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %d\n", first,
-                        total / fb - first, at, woke - tick, left);
+                        total / fb - first, at, woke - tick, queued);
                 if (fflush(stamps) != 0)
                     die("write stamps");
             }

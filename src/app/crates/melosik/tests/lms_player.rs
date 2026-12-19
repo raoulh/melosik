@@ -200,8 +200,8 @@ async fn grows(player: &Player) -> bool {
     }
 }
 
-/// Nothing is written during a full second: a negative needs a window, a slow host only
-/// makes it easier to pass.
+/// Nothing is written during a full second: a negative needs a window. A slow host cannot
+/// make a regression pass, only fail it spuriously.
 async fn flat(player: &Player) -> bool {
     let before = player.written();
     tokio::time::sleep(Duration::from_secs(1)).await;

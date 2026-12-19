@@ -1,1 +1,194 @@
+//! Slint UI: theme, screens, the models bound to them, scale and layout choice.
 
+pub mod art;
+pub mod render;
+pub mod scale;
+pub mod scenes;
+pub mod text;
+pub mod view;
+
+use std::time::Duration;
+
+// The code Slint generates unwraps internally; the workspace lints are for hand-written code.
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod generated {
+    slint::include_modules!();
+}
+pub use generated::*;
+
+pub use render::{Capture, CaptureError, offscreen_window, render_capture};
+pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
+pub use text::Lang;
+pub use view::{Model, WallClock};
+
+/// Sets the theme scale for a screen; returns the layout and the scale.
+pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
+    let scale = scale_for(screen, forced);
+    ui.global::<Theme>().set_scale(scale);
+    (layout_for(screen.width_px, screen.height_px), scale)
+}
+
+pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
+    ui.set_clock(model.clock_view(wall, at));
+    ui.set_now(model.now_view(at));
+}
+
+/// The decoded cover of the current track, sized for the screen, and its backdrop.
+pub type CoverSet = art::Derived;
+
+/// Pixel sides of the playing cover and of the clock card cover at the current theme scale.
+pub fn cover_sides(ui: &AppWindow) -> (u32, u32) {
+    let theme = ui.global::<Theme>();
+    let px = |l: f32| l.round().max(1.0) as u32;
+    (px(theme.get_pl_cover()), px(theme.get_card_cover()))
+}
+
+pub fn set_cover(ui: &AppWindow, covers: Option<&CoverSet>) {
+    match covers {
+        Some(c) => {
+            ui.set_cover(c.cover.to_slint());
+            ui.set_clock_cover(c.card.to_slint());
+            ui.set_backdrop(c.backdrop.to_slint());
+            ui.set_has_backdrop(true);
+        }
+        None => {
+            ui.set_cover(slint::Image::default());
+            ui.set_clock_cover(slint::Image::default());
+            ui.set_backdrop(slint::Image::default());
+            ui.set_has_backdrop(false);
+        }
+    }
+}
+
+/// Puts a simulated scene on the window, sized for `width`×`height`.
+pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32) {
+    let screen = ScreenInfo {
+        width_px: width,
+        height_px: height,
+        diagonal_mm: None,
+    };
+    set_screen(ui, screen, None);
+    let (cover, card) = cover_sides(ui);
+    let covers = scene.art.and_then(|a| {
+        art::derive(
+            &a.render(600),
+            cover,
+            card,
+            scale::viewport_side(width, height),
+        )
+    });
+    set_cover(ui, covers.as_ref());
+    present(ui, &scene.model, &scene.wall, scene.at);
+    ui.set_page(scene.page);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZES: [(u32, u32); 5] = [
+        (720, 720),
+        (480, 480),
+        (1080, 1080),
+        (1280, 400),
+        (800, 480),
+    ];
+
+    fn luma(p: slint::Rgb8Pixel) -> u32 {
+        u32::from(p.r) + u32::from(p.g) + u32::from(p.b)
+    }
+
+    /// Every scene renders at every size; the square viewport is centered and the bands
+    /// around it stay black.
+    #[test]
+    fn every_scene_renders_at_every_size() {
+        let ui = offscreen_window().unwrap();
+        for scene in scenes::all() {
+            for (w, h) in SIZES {
+                show_scene(&ui, &scene, w, h);
+                let cap = render_capture(&ui, w, h).unwrap();
+                assert_eq!(cap.pixels.len(), (w * h) as usize);
+                let side = w.min(h);
+                let (x0, y0) = ((w - side) / 2, (h - side) / 2);
+                let lit = cap.pixels.iter().filter(|p| luma(**p) > 0).count();
+                assert!(lit > (side * side / 4) as usize, "{} {w}x{h}", scene.name);
+                if x0 > 0 {
+                    assert_eq!(luma(cap.pixel(x0 / 2, h / 2)), 0, "{} {w}x{h}", scene.name);
+                }
+                if y0 > 0 {
+                    assert_eq!(luma(cap.pixel(w / 2, y0 / 2)), 0, "{} {w}x{h}", scene.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn screen_sets_the_theme_scale() {
+        let ui = offscreen_window().unwrap();
+        let screen = ScreenInfo {
+            width_px: 1080,
+            height_px: 1080,
+            diagonal_mm: None,
+        };
+        assert_eq!(set_screen(&ui, screen, None), (Layout::Square, 1.5));
+        assert_eq!(ui.global::<Theme>().get_scale(), 1.5);
+        assert_eq!(set_screen(&ui, screen, Some(2.0)).1, 2.0);
+    }
+
+    #[test]
+    fn covers_are_sized_for_the_scale() {
+        let ui = offscreen_window().unwrap();
+        ui.global::<Theme>().set_scale(1.5);
+        assert_eq!(cover_sides(&ui), (450, 180));
+        let set = art::derive(&scenes::Art::Dark.render(64), 450, 180, 1080).unwrap();
+        assert_eq!(set.backdrop.width, 1080);
+        assert_eq!(scenes::Art::Light.render(0).width, 1);
+    }
+
+    /// The page slides: the playing screen and the clock do not draw the same pixels.
+    #[test]
+    fn pages_differ() {
+        let ui = offscreen_window().unwrap();
+        let all = scenes::all();
+        let day = all.iter().find(|s| s.name == "clock-day").unwrap();
+        show_scene(&ui, day, 720, 720);
+        let clock = render_capture(&ui, 720, 720).unwrap().pixels;
+        ui.set_page(Page::NowPlaying);
+        let now = render_capture(&ui, 720, 720).unwrap().pixels;
+        assert_ne!(clock, now);
+        set_cover(&ui, None);
+        assert!(!ui.get_has_backdrop());
+    }
+
+    /// Taps on previous and play/pause; counts what reached the app.
+    fn taps_through(name: &str) -> u32 {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        use std::{cell::Cell, rc::Rc};
+        let ui = offscreen_window().unwrap();
+        let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
+        show_scene(&ui, &scene, 720, 720);
+        render_capture(&ui, 720, 720).unwrap();
+        let hits = Rc::new(Cell::new(0));
+        let h = hits.clone();
+        ui.on_toggle(move || h.set(h.get() + 1));
+        let h = hits.clone();
+        ui.on_previous(move || h.set(h.get() + 1));
+        // Centers of the previous and play/pause controls at scale 1.
+        for (x, y) in [(212.0, 620.0), (360.0, 620.0)] {
+            let position = slint::LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            ui.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            ui.window()
+                .dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+        hits.get()
+    }
+
+    #[test]
+    fn banner_and_volume_overlay_swallow_touches() {
+        assert_eq!(taps_through("now-playing"), 2);
+        assert_eq!(taps_through("now-network-down"), 0);
+        assert_eq!(taps_through("now-playing-volume"), 0);
+    }
+}

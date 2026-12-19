@@ -107,8 +107,8 @@ t_lms_bench() {
     sq_bench "$1" "LMS bench tests" "${SQ_BENCH_TESTS[@]}" -- --skip "$SQ_BENCH_LONG"
 }
 
-# Not in SQ_TESTS either: one sync group for about six minutes; bin/verify runs it. Its
-# offsets per minute stay in the log even when it passes.
+# Not in SQ_TESTS either: one sync group for about six minutes, up to ten on a loaded host;
+# bin/verify runs it. Its offsets per minute stay in the log even when it passes.
 t_lms_long() {
     local status
     # A renamed test matches nothing, and cargo passes a run of 0 tests.

@@ -1584,15 +1584,21 @@ async fn melosik_holds_its_group_offset_over_minutes() {
     in_sync("start", &start, 0, SYNC_THRESHOLD_NS);
     // Per side, the last click counted: the next minute starts right after it.
     let mut since = [now_ns(); 2];
-    let mut moved_once = false;
+    let mut disturbed = false;
     let mut slide = [0; 2];
-    for minute in 1..=LONG_RUN_MINUTES {
+    let (mut kept, mut loaded) = (0, 0);
+    for minute in 1.. {
+        if kept == LONG_RUN_MINUTES {
+            break;
+        }
+        assert!(
+            loaded <= LOADED_MINUTES_MAX,
+            "{loaded} minutes never quiet for {QUIET_NS} ns within {QUIET_TIMEOUT:?}: host too \
+             loaded, not a sync defect"
+        );
         tokio::time::sleep(Duration::from_secs(60)).await;
         assert!(g.own.alive(), "melosik exited");
-        // Measured once the group has settled, past LMS's last move, as after a skip.
         let first = since[0].min(since[1]);
-        let mark = now_ns();
-        let (_, o) = settled_after(&g, first, mark - first).await;
         let span = Duration::from_nanos((now_ns() - first) as u64) + TAIL_MARGIN;
         let (own, reference) = g.sides(Tail::Frames(
             (span.as_millis() as usize) * RATE as usize / 1000,
@@ -1607,11 +1613,11 @@ async fn melosik_holds_its_group_offset_over_minutes() {
                 .into_iter()
                 .filter(|s| s.heard_ns > since[i])
                 .collect();
-            moved[i] = steps.iter().filter(|s| s.off_ns.abs() > JUMP_NS).count();
+            moved[i] = steps.iter().filter(|s| s.moved()).count();
             slide[i] += steps
                 .iter()
-                .filter(|s| s.off_ns.abs() <= JUMP_NS)
-                .map(|s| s.off_ns)
+                .filter(|s| !s.moved())
+                .map(Step::content_ns)
                 .sum::<i64>();
             restarts[i] = side.restarts_after(since[i]);
             if let Some(last) = steps.last() {
@@ -1635,13 +1641,24 @@ async fn melosik_holds_its_group_offset_over_minutes() {
             restarts[1].0,
             restarts[1].1 as f64 / 1e6
         );
-        moved_once |= moved[0] + moved[1] > 0;
-        let bound = if moved_once {
+        disturbed |= moved[0] + moved[1] + restarts[0].0 + restarts[1].0 > 0;
+        let (seen, o) = quiet_offsets(&g, first, now_ns()).await;
+        disturbed |= seen;
+        let Some(o) = o else {
+            loaded += 1;
+            eprintln!(
+                "minute {minute}: never quiet for {QUIET_NS} ns within {QUIET_TIMEOUT:?}: host \
+                 too loaded, not counted"
+            );
+            continue;
+        };
+        let bound = if disturbed {
             CORRECTED_THRESHOLD_NS
         } else {
             SYNC_THRESHOLD_NS
         };
         in_sync(&format!("minute {minute}"), &o, 0, bound);
+        kept += 1;
     }
 }
 
@@ -1653,8 +1670,8 @@ fn now_ns() -> i64 {
 /// `docs/software/tests.md`, "Group offset": under LMS's 10 ms correction floor, above the
 /// stamping budget.
 const SYNC_THRESHOLD_NS: i64 = 6_000_000;
-/// Once LMS has moved a side, the offset is where its own view of the group put it: within
-/// its 10 ms floor, plus the stamping budget (same section).
+/// Once a side's audio moved or its schedule restarted, the offset is where LMS's own view of
+/// the group puts it: within its 10 ms floor, plus the stamping budget (same section).
 const CORRECTED_THRESHOLD_NS: i64 = 13_000_000;
 /// Group resume: LMS starts the players 200 ms ahead and checks the sync 2 s later, then
 /// once a second.
@@ -1671,6 +1688,12 @@ const MEASURE_POLL: Duration = Duration::from_secs(1);
 /// LMS may move the group again a check later: clicks this long after its last move.
 const SETTLE_NS: i64 = 2_000_000_000;
 const LONG_RUN_MINUTES: u32 = 5;
+/// LMS's view of a player is the mean of its last 8 play points, one per status a second, and a
+/// skip clears it: 8 s for a change to show in full, then a sync check within 2 s.
+const QUIET_NS: i64 = 10_000_000_000;
+const QUIET_TIMEOUT: Duration = Duration::from_secs(60);
+/// Minutes left out on a loaded host before the run gives up.
+const LOADED_MINUTES_MAX: u32 = 3;
 /// A move shows between two clicks: the margin keeps the click before the span's first one.
 const TAIL_MARGIN: Duration = Duration::from_secs(3);
 
@@ -1812,13 +1835,21 @@ impl Side {
             .clicks
             .iter()
             .filter(|&&c| self.on_time(c))
-            .filter_map(|&c| self.heard(c))
+            .filter_map(|&c| Some((c, self.heard(c)?)))
             .collect();
         heard
             .windows(2)
-            .map(|w| Step {
-                heard_ns: w[1],
-                off_ns: (w[1] - w[0] + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2,
+            .map(|w| {
+                let ((c0, t0), (c1, t1)) = (w[0], w[1]);
+                Step {
+                    heard_ns: t1,
+                    off_ns: off_period(t1 - t0),
+                    schedule_ns: self
+                        .restarts()
+                        .filter(|r| r.frame > c0 && r.frame <= c1)
+                        .map(|r| r.off_ns)
+                        .sum(),
+                }
             })
             .collect()
     }
@@ -1832,14 +1863,36 @@ impl Side {
             .collect()
     }
 
-    /// Schedule restarts heard after `since`, and how far they moved the stamps in all.
-    fn restarts_after(&self, since: i64) -> (usize, i64) {
+    /// Where the stamping schedule restarted: the audio after it is heard that much later.
+    fn restarts(&self) -> impl Iterator<Item = Restart> + '_ {
         self.blocks
             .windows(2)
-            .filter(|w| w[1].at_ns - self.lead_ns > since)
-            .map(|w| w[1].at_ns - w[0].at_ns - frames_ns(w[1].first - w[0].first))
-            .filter(|off| off.abs() > TICK_NS)
-            .fold((0, 0), |(n, sum), off| (n + 1, sum + off))
+            .map(|w| Restart {
+                frame: w[1].first,
+                heard_ns: w[1].at_ns - self.lead_ns,
+                off_ns: w[1].at_ns - w[0].at_ns - frames_ns(w[1].first - w[0].first),
+            })
+            .filter(|r| r.off_ns.abs() > TICK_NS)
+    }
+
+    /// Schedule restarts heard after `since`, and how far they moved the stamps in all.
+    fn restarts_after(&self, since: i64) -> (usize, i64) {
+        self.restarts()
+            .filter(|r| r.heard_ns > since)
+            .fold((0, 0), |(n, sum), r| (n + 1, sum + r.off_ns))
+    }
+
+    /// When, after `since`, this side's audio moved or its schedule restarted.
+    fn disturbances(&self, since: i64) -> Vec<i64> {
+        let moves = self
+            .steps()
+            .into_iter()
+            .filter(Step::moved)
+            .map(|s| s.heard_ns);
+        moves
+            .chain(self.restarts().map(|r| r.heard_ns))
+            .filter(|&t| t > since)
+            .collect()
     }
 }
 
@@ -1848,6 +1901,31 @@ struct Step {
     heard_ns: i64,
     /// Off a whole number of periods.
     off_ns: i64,
+    /// What the schedule restarts between the two clicks add to `off_ns`.
+    schedule_ns: i64,
+}
+
+impl Step {
+    /// The audio itself moved: a skip, a timed pause, or audio added or lost.
+    fn content_ns(&self) -> i64 {
+        off_period(self.off_ns - self.schedule_ns)
+    }
+
+    fn moved(&self) -> bool {
+        self.content_ns().abs() > JUMP_NS
+    }
+}
+
+struct Restart {
+    /// The first frame stamped on the new schedule.
+    frame: usize,
+    heard_ns: i64,
+    off_ns: i64,
+}
+
+/// `ns` off the nearest whole number of periods.
+fn off_period(ns: i64) -> i64 {
+    (ns + PERIOD_NS / 2).rem_euclid(PERIOD_NS) - PERIOD_NS / 2
 }
 
 /// The writers are still appending: the last line may be cut, and is left for the next read.
@@ -1959,6 +2037,32 @@ async fn settled_after(
             "group not settled after {MEASURE_TIMEOUT:?}: moves {moves:?}, {invalid} clicks in \
              a window late by more than {LATE_MAX_NS} ns or restarted"
         );
+        tokio::time::sleep(MEASURE_POLL).await;
+    }
+}
+
+/// Measures clicks heard after `from_ns` and `QUIET_NS` after the last move or schedule restart
+/// on either side since `mark`. Returns whether one was seen, and the offsets, if the group was
+/// quiet that long within `QUIET_TIMEOUT`.
+async fn quiet_offsets(g: &Group, mark: i64, from_ns: i64) -> (bool, Option<Vec<StampedOffset>>) {
+    let deadline = Instant::now() + QUIET_TIMEOUT;
+    let mut seen = false;
+    loop {
+        let (own, reference) = g.sides(Tail::Last);
+        let last = [&own, &reference]
+            .into_iter()
+            .flat_map(|s| s.disturbances(mark))
+            .max();
+        seen |= last.is_some();
+        let from = last.map_or(from_ns, |t| from_ns.max(t + QUIET_NS));
+        let (mut offsets, _) = measure(&own, &reference, from);
+        if offsets.len() >= MEASURED {
+            offsets.truncate(MEASURED);
+            return (seen, Some(offsets));
+        }
+        if Instant::now() >= deadline {
+            return (seen, None);
+        }
         tokio::time::sleep(MEASURE_POLL).await;
     }
 }

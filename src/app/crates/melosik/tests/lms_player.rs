@@ -16,7 +16,7 @@ use melosik_lms::Client;
 use melosik_net::HyperTransport;
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
-use melosik_testkit::stamps::{Block, Stamped, stamped_offset};
+use melosik_testkit::stamps::{self, Block, Stamped, StampedOffset, Window, stamped_offset};
 use melosik_testkit::{FakeRadio, LmsBench, Program, ReferencePlayer};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -1441,12 +1441,17 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
     .await;
 }
 
-/// Error budget of a stamped offset and the bounds of what the pacer records:
-/// `docs/software/tests.md`, "Stamped captures".
-const STAMP_BUDGET_NS: i64 = 3_500_000;
-const LATE_MAX_NS: i64 = 1_000_000;
+/// Error budget of a stamped offset between two references and the bounds it assumes:
+/// `docs/software/tests.md`, "Stamped captures". The tick and `gettime_ms` terms are one-signed
+/// on each side, so their difference spans their width.
 const TICK_NS: i64 = 1_000_000;
+const GETTIME_NS: i64 = 1_000_000;
+const LATE_MAX_NS: i64 = 1_000_000;
+const MATCH_NS: i64 = 30_000;
+const STAMP_BUDGET_NS: i64 = TICK_NS + GETTIME_NS + LATE_MAX_NS + MATCH_NS;
 const PIPE_PAGE_BYTES: i64 = 4096;
+/// A loaded host makes a pass invalid, not wrong: more passes, never a looser lateness bound.
+const CONTROL_PASSES: u8 = 3;
 
 /// What the pacer's one-page pipe holds of the player's capture format.
 fn page_ns(options: &PlayerOptions) -> i64 {
@@ -1459,13 +1464,25 @@ fn page_ns(options: &PlayerOptions) -> i64 {
     PIPE_PAGE_BYTES / frame_bytes * 1_000_000_000 / i64::from(f.rate)
 }
 
-#[tokio::test]
-#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
-async fn two_grouped_references_read_in_sync_on_their_stamps() {
-    let bench = bench();
-    let a = ReferencePlayer::start(&bench, reference_mac(19), PLAYER_TIMEOUT).unwrap();
-    let b = ReferencePlayer::start(&bench, reference_mac(20), PLAYER_TIMEOUT).unwrap();
-    let (ca, cb) = (client(&bench, a.mac()), client(&bench, b.mac()));
+/// One measurement on a fresh pair of grouped references.
+struct ControlPass {
+    page_ns: i64,
+    leads: [i64; 2],
+    /// From the first click less 1000 frames to the fourth click plus a period, on each side.
+    windows: [Window; 2],
+    offsets: Vec<StampedOffset>,
+}
+
+impl ControlPass {
+    fn valid(&self) -> bool {
+        self.windows.iter().all(|w| w.valid(LATE_MAX_NS))
+    }
+}
+
+async fn control_pass(bench: &LmsBench, macs: [u8; 2]) -> ControlPass {
+    let a = ReferencePlayer::start(bench, reference_mac(macs[0]), PLAYER_TIMEOUT).unwrap();
+    let b = ReferencePlayer::start(bench, reference_mac(macs[1]), PLAYER_TIMEOUT).unwrap();
+    let (ca, cb) = (client(bench, a.mac()), client(bench, b.mac()));
     seen(&ca).await;
     seen(&cb).await;
     full_volume(&ca).await;
@@ -1494,12 +1511,18 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
         b.read_capture().unwrap().mono(),
     );
     let (sa, sb) = (a.read_stamps().unwrap(), b.read_stamps().unwrap());
-    let (lead_a, lead_b) = (a.options().lead_ns(&sa), b.options().lead_ns(&sb));
-    let page_ns = page_ns(&a.options());
-    eprintln!("lead: {lead_a} ns and {lead_b} ns, one page {page_ns} ns");
-    for lead in [lead_a, lead_b] {
-        assert!((lead - page_ns).abs() <= TICK_NS, "lead {lead} ns");
-    }
+    let leads = [a.options().lead_ns(&sa), b.options().lead_ns(&sb)];
+    let (clicks_a, clicks_b) = (pcm::markers(&ma, LOUD, 5000), pcm::markers(&mb, LOUD, 5000));
+    let span = |blocks: &[Block], clicks: &[usize]| {
+        let lo = clicks.first().map_or(0, |f| f.saturating_sub(1000));
+        let hi = clicks
+            .iter()
+            .take(4)
+            .max()
+            .map_or(0, |l| l + PERIOD as usize);
+        stamps::window(blocks, lo..hi, RATE, TICK_NS).unwrap()
+    };
+    let windows = [span(&sa, &clicks_a), span(&sb, &clicks_b)];
     let side = |mono, blocks, lead_ns| Stamped {
         mono,
         from: 0,
@@ -1507,51 +1530,70 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
         rate: RATE,
         lead_ns,
     };
-    let mut sa = side(&ma[..], &sa[..], lead_a);
-    let mut sb = side(&mb[..], &sb[..], lead_b);
-    let (clicks_a, clicks_b) = (pcm::markers(&ma, LOUD, 5000), pcm::markers(&mb, LOUD, 5000));
+    let mut sa = side(&ma[..], &sa[..], leads[0]);
+    let mut sb = side(&mb[..], &sb[..], leads[1]);
     let search = Search {
         window: PERIOD as usize,
         max_shift: 240,
     };
-    let mut worst = 0i64;
-    let (mut late, mut lowest, mut highest) = (0i64, i64::MAX, i64::MIN);
-    for (fa, fb) in clicks_a.iter().zip(&clicks_b).take(4) {
-        // Start the search before the click, so it sits inside the window.
-        (sa.from, sb.from) = (fa.saturating_sub(1000), fb.saturating_sub(1000));
-        let o = stamped_offset(&sa, &sb, search).unwrap();
-        eprintln!("from frames {fa} and {fb}: {o:?}");
-        assert!(o.content.score > 0.9, "{o:?}");
-        assert!(o.late_ns < LATE_MAX_NS, "{o:?}");
-        assert!(o.corrected_ns.abs() <= STAMP_BUDGET_NS, "{o:?}");
-        worst = worst.max(o.corrected_ns.abs());
-        late = late.max(o.late_ns);
-        lowest = lowest.min(o.corrected_ns);
-        highest = highest.max(o.corrected_ns);
+    let offsets = clicks_a
+        .iter()
+        .zip(&clicks_b)
+        .take(4)
+        .map(|(fa, fb)| {
+            // Start the search before the click, so it sits inside the window.
+            (sa.from, sb.from) = (fa.saturating_sub(1000), fb.saturating_sub(1000));
+            let o = stamped_offset(&sa, &sb, search).unwrap();
+            eprintln!("from frames {fa} and {fb}: {o:?}");
+            o
+        })
+        .collect();
+    ControlPass {
+        page_ns: page_ns(&a.options()),
+        leads,
+        windows,
+        offsets,
     }
-    eprintln!("control run: largest corrected offset {worst} ns");
-    let window = |blocks: &[Block], clicks: &[usize]| {
-        let lo = clicks.first().map_or(0, |f| f.saturating_sub(1000));
-        let hi = clicks
-            .iter()
-            .take(4)
-            .max()
-            .map_or(0, |l| l + PERIOD as usize);
-        blocks
-            .iter()
-            .filter(|b| b.first < hi && b.first + b.frames > lo)
-            .map(|b| b.late_ns)
-            .max()
-            .unwrap_or(0)
-    };
-    // Display only: between the clicks a block can be read a few ms late on a loaded host, and
-    // only the blocks under a click carry the offset.
-    let (wa, wb) = (window(sa.blocks, &clicks_a), window(sb.blocks, &clicks_b));
-    eprintln!(
-        "control run: largest block lateness from the first to the last click: {wa} ns and {wb} ns"
-    );
-    eprintln!(
-        "control run: largest lateness over the click windows {late} ns, offsets from {lowest} to {highest} ns (spread {} ns)",
-        highest - lowest
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn two_grouped_references_read_in_sync_on_their_stamps() {
+    let bench = bench();
+    let mut worst_late = 0i64;
+    let mut restarts = 0;
+    for pass in 0..CONTROL_PASSES {
+        let p = control_pass(&bench, [19 + 2 * pass, 20 + 2 * pass]).await;
+        let [wa, wb] = p.windows;
+        eprintln!("control pass {pass}: window {wa:?} and {wb:?}");
+        if !p.valid() {
+            worst_late = worst_late.max(wa.late_ns).max(wb.late_ns);
+            restarts += usize::from(wa.restarted) + usize::from(wb.restarted);
+            continue;
+        }
+        eprintln!(
+            "lead: {} ns and {} ns, one page {} ns",
+            p.leads[0], p.leads[1], p.page_ns
+        );
+        for lead in p.leads {
+            assert!((lead - p.page_ns).abs() <= TICK_NS, "lead {lead} ns");
+        }
+        assert_eq!(p.offsets.len(), 4, "clicks compared");
+        for o in &p.offsets {
+            assert!(o.content.score > 0.9, "{o:?}");
+            assert!(o.corrected_ns.abs() <= STAMP_BUDGET_NS, "{o:?}");
+        }
+        let corrected = p.offsets.iter().map(|o| o.corrected_ns);
+        eprintln!(
+            "control run: corrected offsets from {} to {} ns",
+            corrected.clone().min().unwrap_or(0),
+            corrected.max().unwrap_or(0)
+        );
+        return;
+    }
+    panic!(
+        "host too loaded, not a sync defect: max lateness {:.3} ms and {restarts} schedule \
+         restarts over {CONTROL_PASSES} passes",
+        worst_late as f64 / 1e6
     );
 }

@@ -182,9 +182,17 @@ The two `late_ns` terms are one bound: the largest `late_ns` over the compared w
 references down to its width and stays a bias against Melosik:
 
 - two references: (-1, +1) ms for the tick, ±late, (-1, +1) ms for `gettime_ms`, ±0.03 ms;
-  about ±3 ms with late under 1 ms;
+  ±3.03 ms with late at most 1 ms (`STAMP_BUDGET_NS`);
 - Melosik minus a reference: [0, +1) ms for the tick (+0.5 ms on average), [0, +late],
   (-1, 0] ms for `gettime_ms`, ±0.03 ms; about -1 ms to +2 ms with late under 1 ms.
+
+A pass is valid when, from the first click less 1000 frames to the last compared click plus one
+period, each record's largest `late_ns` is at most 1 ms and its schedule did not restart: no
+block stamped more than a tick away from where the block before it puts its first frame, which
+`late_ns` does not show (`melosik_testkit::stamps::window`). An invalid pass measures the host,
+not the players, and its offset is not read. The control run tries up to three passes, prints
+each window, asserts the first valid pass and fails as "host too loaded" when none is valid. If
+that failure comes back, the number of passes goes up, never the 1 ms bound.
 
 The lead is one page in steady state. After a short pass (the silence of a timed start, a
 pause, a skip, the end of a track) squeezelite holds less than a page in the pipe for about
@@ -197,13 +205,12 @@ squeezelites in one LMS sync group on the click track) proves the zero of the me
 two references, LMS's own sync error included. It proves neither the sign of the lead, since
 both leads are the same, nor Melosik's stamp path: the sign is held by the host tests of
 `stamped_offset`, Melosik's path by the bench measurement of SQ-40. Measured on 2026-12-19
-over six runs: both leads one full page (23.220 ms) each time, lateness at most 0.059 ms on
-the clicks, corrected offset from -3.24 to +0.73 ms, inside the budget. Between the first and
-the last click the lateness stayed under 0.42 ms in five runs and reached 3.71 ms in one: the
-test bounds it only on the clicks, and prints it over that window. The threshold of 6 ms on the corrected offset
-between two members is kept: with the budget it stays under LMS's 10 ms correction floor. Not
-covered on the bench: the real ALSA latency and crystal drift, which are measured on the
-board.
+over six passes, one per run: both leads one full page (23.220 ms) each time; five passes
+valid, window lateness 0.07 to 0.42 ms, corrected offset from -1.40 to +0.73 ms, inside the
+budget; one pass with a window lateness of 3.71 ms read -3.24 ms, outside it: the pass the
+validity rule discards. The threshold of 6 ms on the corrected offset between two members is
+kept: with the budget it stays under LMS's 10 ms correction floor. Not covered on the bench:
+the real ALSA latency and crystal drift, which are measured on the board.
 
 ## Coverage
 

@@ -171,6 +171,36 @@
         "a_reopen_restarts_the_record_with_the_new_rate",
         "odd_empty_and_closed_writes_leave_the_record_consistent"
       ]
+    },
+    {
+      "id": "window-late-bound",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "self.blocks > 0 && !self.restarted && self.late_ns <= late_max_ns",
+      "new": "self.blocks > 0 && !self.restarted && self.late_ns < late_max_ns",
+      "why": "A window whose latest block is exactly at the bound is still valid: a strict bound throws away passes the budget covers.",
+      "expect": [
+        "a_late_block_in_the_window_invalidates_it_above_the_bound_only"
+      ]
+    },
+    {
+      "id": "window-empty",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "self.blocks > 0 && !self.restarted && self.late_ns <= late_max_ns",
+      "new": "!self.restarted && self.late_ns <= late_max_ns",
+      "why": "A window with no block carries no lateness to check: valid, it would let an unstamped span through as a clean pass.",
+      "expect": [
+        "an_empty_window_is_not_valid"
+      ]
+    },
+    {
+      "id": "window-restart-start",
+      "file": "src/app/crates/melosik-testkit/src/stamps.rs",
+      "old": "before.filter(|_| b.first > frames.start)",
+      "new": "before.filter(|_| b.first >= frames.start)",
+      "why": "A block starting exactly at the window start is compared with the block before the window: a restart there happened before the span and must not invalidate it.",
+      "expect": [
+        "a_schedule_restart_outside_the_window_does_not_count"
+      ]
     }
   ]
 }

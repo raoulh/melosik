@@ -201,7 +201,8 @@ WRITE_RE = [
     re.compile(r">>?\s*\"?([$/][\w./${}-]+)"),
     re.compile(r"\bmkdir\s+(?:-p\s+)?((?:\"?[$/][\w./${}-]+\"?\s*)+)"),
     re.compile(r"\bmkfifo\s+\"?([$/][\w./${}-]+)"),
-    re.compile(r"\s-[pP]\s+\"?([$/][\w./${}-]+)"),
+    # Pid files; "sysctl -p" reads its argument.
+    re.compile(r"^(?!.*\bsysctl\b).*\s-[pP]\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\binstall\s+(?:-\w+\s+\S+\s+)*\S+\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\bln\s+-s\w*\s+\S+\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\btouch\s+\"?([$/][\w./${}-]+)"),
@@ -337,6 +338,10 @@ LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-r
 EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise")
 
 
+# Buildroot's device table gives the web root to www-data; read-only, nothing runs as it.
+OTHER_OWNERS = {"/var/www"}
+
+
 def check_listing(listing, p):
     seen = {}
     with open(listing) as f:
@@ -347,7 +352,7 @@ def check_listing(listing, p):
             kind, mode, uid, gid, path = m.groups()
             path = path or "/"
             seen[path] = mode
-            if (uid, gid) != ("0", "0"):
+            if (uid, gid) != ("0", "0") and path not in OTHER_OWNERS:
                 p.error(f"listing: {path} owned by {uid}/{gid}, not root")
             if kind != "l" and mode[7] == "w" and not (kind == "d" and mode[8] in "tT"):
                 p.error(f"listing: {path} is world-writable")

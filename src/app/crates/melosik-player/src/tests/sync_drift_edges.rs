@@ -29,10 +29,6 @@ impl Rng {
 
 /// Every STAT is checked by `Member::check`: never back, never past the audio in the output,
 /// and close to the frame heard.
-// Off: mixing pause or skip with a queue deeper than the stall tests shows elapsed behind the
-// frame heard by 30 to 440 ms; undecided between the engine and the fake output.
-const MIX_PAUSE_SKIP: bool = false;
-
 fn scenario(seed: u64, ppm: i64, vary_fill: bool) {
     let mut rng = Rng(seed);
     let mut m = Member::new(ppm, 4_410);
@@ -69,7 +65,7 @@ fn scenario(seed: u64, ppm: i64, vary_fill: bool) {
                 m.stalled = true;
                 unstall = Some(m.t + MS(rng.range(50, 300)));
             }
-            2 if resume.is_none() && !vary_fill && MIX_PAUSE_SKIP => {
+            2 if resume.is_none() => {
                 m.strm(StrmCommand::Pause, 0);
                 let timed = rng.below(2) == 0;
                 resume = Some((
@@ -78,10 +74,8 @@ fn scenario(seed: u64, ppm: i64, vary_fill: bool) {
                     rng.range(0, 300) as u32,
                 ));
             }
-            3 if resume.is_none() && !vary_fill && MIX_PAUSE_SKIP => {
-                m.strm(StrmCommand::Pause, rng.range(10, 300) as u32)
-            }
-            4 if resume.is_none() && !vary_fill && MIX_PAUSE_SKIP => {
+            3 if resume.is_none() => m.strm(StrmCommand::Pause, rng.range(10, 300) as u32),
+            4 if resume.is_none() => {
                 m.strm(StrmCommand::Skip, rng.range(10, 300) as u32);
             }
             _ => {}

@@ -55,6 +55,13 @@ pub(super) struct Member {
     /// Drift run on blind before the last write that a STAT may already have sent: it cannot
     /// be taken back, only held until the audio catches up.
     pub(super) held: i64,
+    /// Frames skipped in what was heard since the last write, and when audio was first heard
+    /// past a skip or a silence: the engine sees the mark at the next write only, and holds
+    /// elapsed until then.
+    pub(super) jumped: u64,
+    pub(super) resumed: Option<Duration>,
+    /// Whether the last frame heard was silence.
+    pub(super) silent: bool,
     pub(super) fed: u32,
     pub(super) played: u64,
     /// Frame numbers written and not heard yet; 0 is silence.
@@ -87,6 +94,9 @@ impl Member {
             t: Duration::ZERO,
             updated: Duration::ZERO,
             held: 0,
+            jumped: 0,
+            resumed: None,
+            silent: false,
             fed: 0,
             played: 0,
             queued: VecDeque::new(),
@@ -144,6 +154,8 @@ impl Member {
             let step = self.r.engine.step();
             if self.written() != before {
                 self.held = self.blind(self.t);
+                self.jumped = 0;
+                self.resumed = None;
                 self.updated = self.t;
             }
             self.pull();
@@ -163,8 +175,13 @@ impl Member {
         for _ in 0..n {
             let k = self.queued.pop_front().unwrap();
             if k != 0 {
+                if self.heard != 0 && (self.silent || k != self.heard + 1) {
+                    self.resumed.get_or_insert(self.t);
+                    self.jumped += u64::from(k - self.heard - 1);
+                }
                 self.heard = k;
             }
+            self.silent = k == 0;
         }
         self.played += n;
         let q = self.quantum;
@@ -187,7 +204,10 @@ impl Member {
         );
         let heard = ms(u64::from(self.heard));
         let blind = self.blind(at);
-        let late = ms(self.quantum);
+        let mut late = ms(self.quantum);
+        if let Some(resumed) = self.resumed {
+            late += ms(self.jumped) + signed(at - resumed);
+        }
         assert!(
             e - heard <= SLACK + blind && heard - e <= late + SLACK + blind,
             "{what} {e} ms, heard {heard} ms at {at:?}"

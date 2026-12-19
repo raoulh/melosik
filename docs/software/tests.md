@@ -145,11 +145,14 @@ its output wrote. Both outputs therefore write a stamp record beside the capture
 
 - Record: one line per block, `first frames at_ns late_ns pipe_bytes`. Frames
   `first..first + frames` of the capture leave the output from `at_ns` on, one every
-  `1/rate`. `late_ns` is how late the pacer woke for the block; `pipe_bytes` what the writer
-  had left in the pipe after the read. Melosik writes 0 for both.
+  `1/rate`: each frame at `at_ns + (frame - first) / rate`. `at_ns` is the time the
+  schedule gives the block's first frame; `late_ns` how long after its tick the pacer read the
+  block, waits for the writer to refill the pipe included; `pipe_bytes` what the writer had
+  queued in the pipe before the read. Melosik writes 0 for both.
 - Reference: the pacer shrinks its input pipe to one page (4096 bytes), wakes every 1 ms on
-  `clock_nanosleep(TIMER_ABSTIME)`, reads only the frames due, writes the block to the capture,
-  then its line. An empty pipe restarts its schedule from now; nothing is read ahead.
+  `clock_nanosleep(TIMER_ABSTIME)`, reads only the frames scheduled by then, writes the block
+  to the capture, then its line. An empty pipe restarts its schedule from now; nothing is read
+  ahead.
 - Melosik: the `file:` output with `audio.file_stamps` ([config](config.md)) stamps each write
   with the time its first frame leaves the modelled device buffer, on absolute
   `CLOCK_MONOTONIC`; off by default.
@@ -160,24 +163,45 @@ its output wrote. Both outputs therefore write a stamp record beside the capture
   than its position says (1024 frames at S16, 23.2 ms at 44.1 kHz; 512 at S32). The lead is
   read from the record as the fullest pipe of the run.
 
-Error budget of the corrected offset:
+Error budget of the corrected offset. Each term is the error `e` of one side's time for a
+frame: its stamp minus its lead, minus the time the player meant the frame to play at (the
+time its reported position gives). A positive `e` reads the side late.
 
-| Term | Bound |
-|---|---|
-| reference: frames of one block leave together (1 ms tick) | ±0.5 ms |
-| reference: wake-up lateness, measured and asserted | < 1 ms |
-| reference lead, measured from the record | ±1 tick |
-| squeezelite `gettime_ms` truncation, start and extrapolation | ±1 ms |
-| Melosik stamp, the model of the delay it reports | 0 |
-| content match, `find_offset` exact to the frame | ±0.03 ms |
+| Side | Term | `e` |
+|---|---|---|
+| reference | the pacer reads a block 0 to 1 tick after the scheduled time it stamps, and squeezelite refills the pipe from that read | (-1, 0] ms |
+| reference | the pacer's wake-up lateness, included in `late_ns`, measured and asserted | [-late, 0] |
+| reference | squeezelite's wake-up after the pipe frees, included in the `late_ns` of the blocks read after a refill wait | [-late, 0] |
+| reference | lead, read as one full page (4096 bytes) in steady state | 0 |
+| reference | `gettime_ms` truncates to the ms below: a timed start and the time of a report fall up to 1 ms after the instant meant | [0, +1) ms |
+| Melosik | stamp, the same model as the delay it reports (ns rounding) | 0 |
+| both | content match, `find_offset` exact to the frame | ±0.03 ms |
 
-Total about ±3.5 ms. The control run (`two_grouped_references_read_in_sync_on_their_stamps`:
-two reference squeezelites in one LMS sync group on the click track) gives the zero of the
-method. Measured on 2026-12-19: leads 23.220 and 23.197 ms (one page: 23.220 ms), lateness
-0.055 ms at most, corrected offset -0.46 ms on four clicks, inside the budget. The threshold
-of 6 ms on the corrected offset between two members is kept: with the budget it stays under
-LMS's 10 ms correction floor. Not covered on the bench: the real ALSA latency and crystal
-drift, which are measured on the board.
+The two `late_ns` terms are one bound: the largest `late_ns` over the compared window, under
+1 ms. The offset `b - a` takes `e_b - e_a`, so a one-signed term cancels between two
+references down to its width and stays a bias against Melosik:
+
+- two references: (-1, +1) ms for the tick, ±late, (-1, +1) ms for `gettime_ms`, ±0.03 ms;
+  about ±3 ms with late under 1 ms;
+- Melosik minus a reference: [0, +1) ms for the tick (+0.5 ms on average), [0, +late],
+  (-1, 0] ms for `gettime_ms`, ±0.03 ms; about -1 ms to +2 ms with late under 1 ms.
+
+The lead is one page in steady state. After a short pass (the silence of a timed start, a
+pause, a skip, the end of a track) squeezelite holds less than a page in the pipe for about
+one page duration, while the lead taken off is the fullest pipe of the run: a click in that
+span reads early by up to the missing part. SQ-40 checks that LMS made no adjustment during
+the measurement.
+
+The control run (`two_grouped_references_read_in_sync_on_their_stamps`: two reference
+squeezelites in one LMS sync group on the click track) proves the zero of the method between
+two references, LMS's own sync error included. It proves neither the sign of the lead, since
+both leads are the same, nor Melosik's stamp path: the sign is held by the host tests of
+`stamped_offset`, Melosik's path by the bench measurement of SQ-40. Measured on 2026-12-19:
+leads 23.220 and 23.197 ms (one page: 23.220 ms), lateness 0.055 ms at most, corrected offset
+-0.46 ms on four clicks, inside the budget. The threshold of 6 ms on the corrected offset
+between two members is kept: with the budget it stays under LMS's 10 ms correction floor. Not
+covered on the bench: the real ALSA latency and crystal drift, which are measured on the
+board.
 
 ## Coverage
 

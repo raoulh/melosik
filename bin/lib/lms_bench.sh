@@ -138,7 +138,7 @@ act_start_player() {
     shift
     [ -d "$CAP" ] && [ ! -L "$CAP" ] || { echo "no capture folder $CAP" >&2; return 1; }
     act_stop_player "$mac" || return 1
-    rm -f -- "${CAP:?}/$pcm"
+    rm -f -- "${CAP:?}/$pcm" "${CAP:?}/${pcm%.pcm}.rec"
     "$DOCKER" run -d -u "$(id -u):$(id -g)" --name "$(player_name "$mac")" \
         --label "$LABEL" --label "$RUN_LABEL" --label melosik.bench=player \
         --label "melosik.bench.mac=$mac" --network "$NET" -v "$CAP:/cap" "$(bench_tag)" \

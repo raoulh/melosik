@@ -157,9 +157,10 @@ impl HyperTransport {
 
 fn connect_error(e: io::Error) -> TransportError {
     match e.kind() {
-        io::ErrorKind::NetworkUnreachable
-        | io::ErrorKind::NetworkDown
-        | io::ErrorKind::HostUnreachable => TransportError::NoNetwork(e.to_string()),
+        // EHOSTUNREACH is a LAN host that is off (no ARP answer): the server, not the network.
+        io::ErrorKind::NetworkUnreachable | io::ErrorKind::NetworkDown => {
+            TransportError::NoNetwork(e.to_string())
+        }
         _ => TransportError::Connect(e.to_string()),
     }
 }
@@ -352,17 +353,27 @@ mod tests {
     }
 
     #[test]
-    fn unreachable_networks_are_told_apart() {
-        for kind in [
-            io::ErrorKind::NetworkUnreachable,
-            io::ErrorKind::NetworkDown,
-            io::ErrorKind::HostUnreachable,
-        ] {
-            assert!(matches!(
-                connect_error(io::Error::from(kind)),
-                TransportError::NoNetwork(_)
-            ));
-        }
+    fn a_network_unreachable_is_no_network() {
+        assert!(matches!(
+            connect_error(io::Error::from(io::ErrorKind::NetworkUnreachable)),
+            TransportError::NoNetwork(_)
+        ));
+    }
+
+    #[test]
+    fn a_network_down_is_no_network() {
+        assert!(matches!(
+            connect_error(io::Error::from(io::ErrorKind::NetworkDown)),
+            TransportError::NoNetwork(_)
+        ));
+    }
+
+    #[test]
+    fn a_host_unreachable_is_the_server_not_the_network() {
+        assert!(matches!(
+            connect_error(io::Error::from(io::ErrorKind::HostUnreachable)),
+            TransportError::Connect(_)
+        ));
         assert!(matches!(
             connect_error(io::Error::from(io::ErrorKind::ConnectionRefused)),
             TransportError::Connect(_)

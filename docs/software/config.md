@@ -196,7 +196,7 @@ missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a w
 |---|---|---|---|
 | `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity; the board config sets `/data/melosik` |
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
-| `cover_cache_mb` | int | 32 | size limit of the cover art cache |
+| `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side, oldest removed first; the app removes anything else in that folder, [lms.md](lms.md#expected-behavior)) |
 
 ### `[log]`
 

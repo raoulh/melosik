@@ -96,9 +96,11 @@ JSON decoding.
 - The binary's controller runs on the io thread. It follows `server.host` when set, else the
   server the player joined, and is replaced only when the player joins a different one. The
   Cometd transport's timeout is the 60 s hold plus 10 s; commands keep 10 s. The name lookup
-  is bounded at 5 s and shared between concurrent requests; an IP address skips it. A
-  connection refused by an unreachable network or host shows the "network down" banner; any
-  other failure is a retry toward the "server unreachable" screen.
+  is bounded at 5 s and shared between concurrent requests; an IP address skips it. Only a
+  connection that fails with "network unreachable" or "network down" shows the "network down"
+  banner. "Host unreachable" is a LAN server that is off (no ARP answer) while the Wi-Fi
+  works, so it counts as the server, like a refused connection or a failed lookup: a retry
+  toward the "server unreachable" screen.
 - A `status` read started on connection is dropped if a Cometd event came after it began:
   the older state never replaces the newer one.
 - Strings from LMS are NFC-normalised before display: a file tagged in NFD (macOS) shows

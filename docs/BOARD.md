@@ -23,7 +23,6 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
-| [SQ-54](tasks/SQ-54.md) | UI: glyphs for Latin Extended, Greek and Cyrillic | sq-54-glyph-scripts | SQ-47 | implementer-light | reviewer | 🔨 | implementer-light |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59); split groups 2 to 4 now, 5 and 6 after SQ-16 |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
@@ -437,9 +436,16 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the queue tap and the "+" have no accessible label: add them with an accessibility layer;
   - the knob moves the volume by 2 % a notch, a guess: the SPEC gives no step;
   - the battery percent is only logged: the SPEC has no battery state;
-  - the armv7 binary is 77 MB, 42.6 MB of it embedded glyphs at 20 sizes: dropping the
-    1080 px scale would save most of it; the host `strip` does not read ARM ELF, so the
-    stripped size is not measured;
+  - the armv7 binary is 199.6 MB stripped with every glyph at every size (D-38): measure
+    the page cache and the start-up time on the board; dropping the 1080 px side is the
+    lever (`software/ui.md`, "Text outside the embedded glyphs");
+- Glyphs, left out of SQ-54 (reviews in `scratch/SQ-54/`):
+  - LMS menu entries do not go through the io-thread NFC yet: compose them when SlimBrowse
+    reaches the UI (SQ-63);
+  - the alarm source (`NextAlarm.source`) is empty today: compose it on the io thread once a
+    station fills it;
+  - the server host shown in the UI comes from the config and is not composed;
+  - the glyph test rebuilds its `distinct` set on every pass of its loop (`text.rs`).
   - the binary pushes one UI update a second even when nothing changed, and sees a resize up
     to a second later: measure the idle CPU on the board (`scratch/SQ-47/notes.md`);
   - `reopen.rs` logs a warn on every loss of a device: rate-limit it if logs ever go to

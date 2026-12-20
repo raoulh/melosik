@@ -188,6 +188,7 @@ State as of 2026-12-20.
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
 - SQ-48: LMS controller and covers in the binary, implementer at work.
+- SQ-57: hardware watchdog fed by a BusyBox daemon from early init, implementer at work.
 - SQ-54 (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, the
   human picks the size option.
 

@@ -27,6 +27,7 @@ task file goes to `archive/tasks/`.
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | paused by the human on 2026-12-19; to resume: pin mapping (GP8, GP9, GP10, GP11) and the /ENABLE, /MUTE and /ERROR doc errors found at the AMP Pro bench |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
+| [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | sq-57-hw-watchdog | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | 🔨 | implementer at work |
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
@@ -355,8 +356,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     SQ-9"); the redundant env and case 5 of `scratch/SQ-9/notes.md` cover a cut write, not
     two writers.
 - RAUC update, left out of SQ-9 (reviews in `scratch/SQ-9/`, debts in its `notes.md`):
-  - hardware watchdog: the RV1106 node is disabled in the SDK device tree and nothing feeds
-    it; a hung kernel stays hung until a power cycle: new task;
+  - hardware watchdog: SQ-57;
   - the confirm guard can reboot during an alarm window, and an alarm due across that reboot
     is not checked to ring;
   - RAUC follows an https to http redirect: the signature and `min-bundle-version` hold, the

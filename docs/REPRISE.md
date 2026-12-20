@@ -219,6 +219,8 @@ State as of 2026-12-20.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
+- SQ-65: a seek inside a track keeps playing; the player refused a FLAC that LMS streams
+  from the seek point, and LMS skipped the track.
 
 ## Next launchable tasks
 - Code: SQ-19 groups 2 to 4, to split; SQ-42 is paused; groups 5 and 6

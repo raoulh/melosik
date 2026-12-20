@@ -106,12 +106,17 @@ JSON decoding.
 - Strings from LMS are NFC-normalised before display: a file tagged in NFD (macOS) shows
   precomposed letters with the embedded glyphs.
 - Covers are asked at the side the screen shows them (720 before the first layout), cached
-  in `paths.cache_dir/covers` within `cover_cache_mb`, oldest removed first. A `.part` left by
-  a cut write is removed at start, an undecodable entry is fetched again, and a cover over
-  8 MiB is refused before the art thread sees it. A cover that cannot be cached is still
+  in `paths.cache_dir/covers` within `cover_cache_mb` and a quarter of the filesystem,
+  oldest removed first ([config.md](config.md#paths)). A `.part` left by a cut write is
+  removed at start, an undecodable entry is fetched again, and a cover over 8 MiB is refused
+  as soon as its body passes 8 MiB, before the art thread sees it. A write started is
+  finished even when the cover is no longer wanted. A cover that cannot be cached is still
   shown.
+- A JSON-RPC or Cometd reply over 4 MiB is an error: the transport stops reading at the
+  bound.
 - A knob turn sends `mixer volume ±n` to the player; notches turned while a step is in
-  flight are sent as one.
+  flight are sent as one. Notches turned before the player is connected to a server are
+  dropped, so they never move the volume of a server joined later.
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
 
 ## Alarms

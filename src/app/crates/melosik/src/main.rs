@@ -352,7 +352,8 @@ const KNOB_QUEUE: usize = 16;
 /// A command or a cover past this counts as failed; Cometd's hold gets this much on top.
 const LMS_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Covers live in their own folder: the cache removes whatever it finds there.
+/// Covers live in their own folder: every file in it counts in the bound and is evicted
+/// oldest first.
 const COVERS_DIR: &str = "covers";
 
 fn lms_controller(

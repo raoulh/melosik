@@ -71,7 +71,11 @@ impl Transport for Lms {
         }
     }
 
-    fn get(&self, path: &str) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+    fn get(
+        &self,
+        path: &str,
+        _limit: usize,
+    ) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
         self.gets.borrow_mut().push(path.to_owned());
         let reply = if self.no_covers {
             Err(TransportError::Status(404))
@@ -280,13 +284,16 @@ async fn knob_notches_turned_during_a_step_are_sent_as_one() {
             let task = tokio::task::spawn_local(async move {
                 session(rpc, state, &mut screen).await;
             });
+            state_tx.send_replace(connected(None));
+            settle().await;
             turns.send(1).await.unwrap();
             settle().await;
             for n in [2, 3, -1] {
                 turns.send(n).await.unwrap();
             }
             settle().await;
-            lms.gate.add_permits(2);
+            // The read on connect, then the two steps.
+            lms.gate.add_permits(3);
             settle().await;
             drop(state_tx);
             task.await.unwrap();
@@ -298,6 +305,102 @@ async fn knob_notches_turned_during_a_step_are_sent_as_one() {
         .map(|c| c[2].clone())
         .collect();
     assert_eq!(steps, ["+2", "+8"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn knob_notches_turned_before_the_server_answers_are_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, _posted, turns) = screen(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(LmsState {
+                connection: ConnectionState::Connecting,
+                ..LmsState::default()
+            });
+            settle().await;
+            for n in [3, 4] {
+                turns.send(n).await.unwrap();
+            }
+            settle().await;
+            state_tx.send_replace(connected(None));
+            settle().await;
+            assert!(lms.commands("mixer").is_empty());
+            turns.send(1).await.unwrap();
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    let steps: Vec<String> = lms
+        .commands("mixer")
+        .into_iter()
+        .map(|c| c[2].clone())
+        .collect();
+    assert_eq!(steps, ["+2"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn knob_notches_with_no_server_to_join_are_drained() {
+    let dir = tempfile::tempdir().unwrap();
+    let (screen, _posted, turns) = screen(dir.path(), Shown::default());
+    let (_joined_tx, joined) = watch::channel(None);
+    let connect = |_: &Server| -> (Lms, Lms) { panic!("nothing to join") };
+    let follower = follow(None, joined, 9000, connect, MAC, screen);
+    let driver = async {
+        settle().await;
+        for _ in 0..turns.max_capacity() {
+            turns.send(1).await.unwrap();
+        }
+        settle().await;
+        assert_eq!(turns.capacity(), turns.max_capacity());
+    };
+    tokio::select! {
+        () = follower => panic!("follow ended"),
+        () = driver => {}
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_session_shows_its_own_network_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, _turns) = screen(dir.path(), Shown::default());
+    let offline = LmsState {
+        connection: ConnectionState::Retrying {
+            attempt: 1,
+            delay: Duration::from_secs(1),
+        },
+        now_playing: None,
+        no_network: true,
+    };
+    LocalSet::new()
+        .run_until(async {
+            for state in [offline, connected(None)] {
+                let (state_tx, rx) = watch::channel(LmsState::default());
+                let rpc = Client::new(lms.clone(), MAC);
+                let screen = &mut screen;
+                let task = async move { session(rpc, rx, screen).await };
+                let driver = async move {
+                    state_tx.send_replace(state);
+                    settle().await;
+                };
+                tokio::join!(task, driver);
+            }
+        })
+        .await;
+    let banner: Vec<_> = posted
+        .borrow()
+        .iter()
+        .filter(|u| matches!(u, UiUpdate::Network(_)))
+        .cloned()
+        .collect();
+    assert_eq!(banner, [UiUpdate::Network(false), UiUpdate::Network(true)]);
 }
 
 #[tokio::test(start_paused = true)]

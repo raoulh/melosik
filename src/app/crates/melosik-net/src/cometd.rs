@@ -162,7 +162,7 @@ mod tests {
             fut
         }
 
-        fn get(&self, _path: &str) -> impl Future<Output = Reply> {
+        fn get(&self, _path: &str, _limit: usize) -> impl Future<Output = Reply> {
             std::future::ready(Err(TransportError::Status(404)))
         }
     }

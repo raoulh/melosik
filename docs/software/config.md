@@ -196,7 +196,15 @@ missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a w
 |---|---|---|---|
 | `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity; the board config sets `/data/melosik` |
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
-| `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side, oldest removed first; the app removes anything else in that folder, [lms.md](lms.md#expected-behavior)) |
+| `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first; at start only the `.part` files are removed. The bound is cut to a quarter of the filesystem's size, and a cover is not written when it would leave less than 2 MiB free on it: see below |
+
+The cover cache shares its filesystem with the alarm copy, the identity and the settings,
+a few KiB together. On the board, `/data` falls back to a 16 MiB tmpfs when the partition
+cannot be mounted (see [system.md](system.md#pico-ultra-w-image)): a quarter is 4 MiB, a
+dozen covers at 720 px, and the 2 MiB reserve keeps room for the state files, whose atomic
+write needs a second copy while it is renamed. On a desktop or the eMMC partition the
+quarter is far above 32 MiB and `cover_cache_mb` decides. A cover refused by these bounds is
+still shown, only not cached.
 
 ### `[log]`
 

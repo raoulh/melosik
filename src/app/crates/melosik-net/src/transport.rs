@@ -21,6 +21,10 @@ use crate::slimproto::{Resolver, system_resolver};
 /// Bounds the name lookup on its own: a Cometd exchange allows more than a minute.
 pub const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Bounds a JSON-RPC or Cometd reply: a busy LMS answers in tens of KiB, a reply past this
+/// is a broken or hostile server and must not grow the heap of a 256 MB device.
+pub const MAX_REPLY: usize = 4 << 20;
+
 type Lookup = JoinHandle<io::Result<Vec<SocketAddr>>>;
 
 #[derive(Clone, Debug)]
@@ -70,11 +74,17 @@ impl HyperTransport {
             return Ok(vec![SocketAddr::new(ip, self.port)]);
         }
         let mut slot = self.lookup.lock().await;
-        let mut task = slot.take().unwrap_or_else(|| {
+        // The task stays in the slot while awaited: a caller cancelled here leaves it to
+        // the next one.
+        let task = slot.get_or_insert_with(|| {
             let (resolver, host, port) = (self.resolver, self.host.clone(), self.port);
             tokio::task::spawn_blocking(move || resolver(&host, port))
         });
-        match tokio::time::timeout(self.lookup_timeout, &mut task).await {
+        let joined = tokio::time::timeout(self.lookup_timeout, task).await;
+        if joined.is_ok() {
+            *slot = None;
+        }
+        match joined {
             Ok(Ok(Ok(addrs))) if !addrs.is_empty() => Ok(addrs),
             Ok(Ok(Ok(_))) => Err(TransportError::Connect(format!(
                 "{}: no address",
@@ -82,10 +92,7 @@ impl HyperTransport {
             ))),
             Ok(Ok(Err(e))) => Err(TransportError::Connect(format!("{}: {e}", self.host))),
             Ok(Err(e)) => Err(TransportError::Connect(e.to_string())),
-            Err(_) => {
-                *slot = Some(task);
-                Err(TransportError::Timeout)
-            }
+            Err(_) => Err(TransportError::Timeout),
         }
     }
 
@@ -112,6 +119,7 @@ impl HyperTransport {
         method: Method,
         path: &str,
         body: Vec<u8>,
+        limit: usize,
     ) -> Result<Vec<u8>, TransportError> {
         let stream = self.connect().await?;
         let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
@@ -130,17 +138,10 @@ impl HyperTransport {
             .body(Full::new(Bytes::from(body)))
             .map_err(|e| TransportError::Http(e.to_string()))?;
         let res = sender.send_request(req).await.map_err(http_error)?;
-        let status = res.status();
-        let bytes = res
-            .into_body()
-            .collect()
-            .await
-            .map_err(http_error)?
-            .to_bytes();
-        if !status.is_success() {
-            return Err(TransportError::Status(status.as_u16()));
+        if !res.status().is_success() {
+            return Err(TransportError::Status(res.status().as_u16()));
         }
-        Ok(bytes.to_vec())
+        read_bounded(res.into_body(), limit).await
     }
 
     async fn bounded(
@@ -148,11 +149,35 @@ impl HyperTransport {
         method: Method,
         path: &str,
         body: Vec<u8>,
+        limit: usize,
     ) -> Result<Vec<u8>, TransportError> {
-        tokio::time::timeout(self.timeout, self.exchange(method, path, body))
+        tokio::time::timeout(self.timeout, self.exchange(method, path, body, limit))
             .await
             .unwrap_or(Err(TransportError::Timeout))
     }
+}
+
+/// Reads into one buffer, sized up front when the length is announced, and stops at the
+/// first byte past `limit`.
+async fn read_bounded<B>(mut body: B, limit: usize) -> Result<Vec<u8>, TransportError>
+where
+    B: hyper::body::Body<Data = Bytes, Error = hyper::Error> + Unpin,
+{
+    let hint = body.size_hint();
+    let announced = usize::try_from(hint.lower()).unwrap_or(usize::MAX);
+    if announced > limit {
+        return Err(TransportError::TooLarge(limit));
+    }
+    let mut out = Vec::with_capacity(hint.exact().map_or(0, |_| announced));
+    while let Some(frame) = body.frame().await {
+        if let Ok(data) = frame.map_err(http_error)?.into_data() {
+            if data.len() > limit - out.len() {
+                return Err(TransportError::TooLarge(limit));
+            }
+            out.extend_from_slice(&data);
+        }
+    }
+    Ok(out)
 }
 
 fn connect_error(e: io::Error) -> TransportError {
@@ -176,11 +201,11 @@ fn http_error(e: hyper::Error) -> TransportError {
 
 impl Transport for HyperTransport {
     async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
-        self.bounded(Method::POST, path, body).await
+        self.bounded(Method::POST, path, body, MAX_REPLY).await
     }
 
-    async fn get(&self, path: &str) -> Result<Vec<u8>, TransportError> {
-        self.bounded(Method::GET, path, Vec::new()).await
+    async fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, TransportError> {
+        self.bounded(Method::GET, path, Vec::new(), limit).await
     }
 }
 
@@ -247,7 +272,7 @@ mod tests {
             serve_once(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
         let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));
         assert_eq!(
-            t.get("/music/0/cover_1x1_m").await,
+            t.get("/music/0/cover_1x1_m", 1).await,
             Err(TransportError::Status(404))
         );
     }
@@ -279,7 +304,10 @@ mod tests {
             l.local_addr().unwrap().port()
         };
         let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(5));
-        assert!(matches!(t.get("/").await, Err(TransportError::Connect(_))));
+        assert!(matches!(
+            t.get("/", 2).await,
+            Err(TransportError::Connect(_))
+        ));
     }
 
     #[tokio::test]
@@ -312,6 +340,79 @@ mod tests {
         drop(listener);
     }
 
+    /// Writes `reply` and keeps the socket open: a reader that waits for the end times out.
+    async fn serve_and_hold(reply: Vec<u8>) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = sock.read(&mut buf).await.unwrap();
+            sock.write_all(&reply).await.unwrap();
+            std::future::pending::<()>().await;
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn an_announced_body_over_the_limit_is_refused_before_it_is_read() {
+        let port =
+            serve_and_hold(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nab".to_vec()).await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(2));
+        assert_eq!(t.get("/", 1000).await, Err(TransportError::TooLarge(1000)));
+    }
+
+    #[tokio::test]
+    async fn a_chunked_body_stops_at_the_first_chunk_past_the_limit() {
+        let mut reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        for _ in 0..3 {
+            reply.extend_from_slice(b"200\r\n");
+            reply.extend_from_slice(&[b'x'; 0x200]);
+            reply.extend_from_slice(b"\r\n");
+        }
+        let port = serve_and_hold(reply).await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(2));
+        assert_eq!(t.get("/", 1000).await, Err(TransportError::TooLarge(1000)));
+    }
+
+    #[tokio::test]
+    async fn a_body_at_the_limit_is_read_whole() {
+        let mut reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        reply.extend_from_slice(b"3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n");
+        let port = serve_and_hold(reply).await;
+        let t = HyperTransport::new("127.0.0.1", port, Duration::from_secs(2));
+        assert_eq!(t.get("/", 5).await.unwrap(), b"abcde");
+    }
+
+    static GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static GATED_LOOKUPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn gated_resolver(_: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+        GATED_LOOKUPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        drop(GATE.lock());
+        Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))])
+    }
+
+    #[tokio::test]
+    #[expect(
+        clippy::await_holding_lock,
+        reason = "the lock holds the lookup thread, not this task"
+    )]
+    async fn a_lookup_whose_caller_is_cancelled_serves_the_next_call() {
+        let (port, _server) = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+        let t = HyperTransport::new("lms.invalid", port, Duration::from_secs(5))
+            .with_resolver(gated_resolver, Duration::from_secs(5));
+        let gate = GATE.lock().unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), t.get("/", 2))
+                .await
+                .is_err()
+        );
+        drop(gate);
+        assert_eq!(t.get("/", 2).await.unwrap(), b"ok");
+        assert_eq!(GATED_LOOKUPS.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
     static LOOKUPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     fn slow_resolver(_: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
@@ -326,12 +427,12 @@ mod tests {
         let t = HyperTransport::new("lms.invalid", port, Duration::from_secs(5))
             .with_resolver(slow_resolver, Duration::from_millis(50));
         let clone = t.clone();
-        assert_eq!(t.get("/").await, Err(TransportError::Timeout));
-        assert_eq!(clone.get("/").await, Err(TransportError::Timeout));
+        assert_eq!(t.get("/", 2).await, Err(TransportError::Timeout));
+        assert_eq!(clone.get("/", 2).await, Err(TransportError::Timeout));
         assert_eq!(LOOKUPS.load(std::sync::atomic::Ordering::SeqCst), 1);
         // The pending lookup is reused once it ends.
         let t = t.with_resolver(slow_resolver, Duration::from_secs(5));
-        assert_eq!(t.get("/").await.unwrap(), b"ok");
+        assert_eq!(t.get("/", 2).await.unwrap(), b"ok");
         assert_eq!(LOOKUPS.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
@@ -348,7 +449,10 @@ mod tests {
         for resolver in [failing_resolver as Resolver, empty_resolver] {
             let t = HyperTransport::new("lms.invalid", 9000, Duration::from_secs(5))
                 .with_resolver(resolver, Duration::from_secs(5));
-            assert!(matches!(t.get("/").await, Err(TransportError::Connect(_))));
+            assert!(matches!(
+                t.get("/", 2).await,
+                Err(TransportError::Connect(_))
+            ));
         }
     }
 

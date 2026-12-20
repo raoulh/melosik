@@ -88,10 +88,16 @@ pub async fn follow<T, F, C, P>(
     let mut target = configured.or_else(|| joined_server(*joined.borrow_and_update(), port));
     loop {
         let Some(server) = target.clone() else {
-            if joined.changed().await.is_err() {
-                return;
+            // Notches turned with no server would step the volume of the next one.
+            tokio::select! {
+                changed = joined.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    target = joined_server(*joined.borrow_and_update(), port);
+                }
+                Some(_) = screen.turns.recv() => tracing::debug!("lms: no server, knob notch dropped"),
             }
-            target = joined_server(*joined.borrow_and_update(), port);
             continue;
         };
         tracing::info!(host = server.host, port = server.port, "lms: following");
@@ -154,6 +160,8 @@ pub(crate) async fn session<T, C, P>(
     let mut step = pin!(Fuse::terminated());
     let mut latest = Latest::default();
     let mut last = LmsState::default();
+    // The screen still shows what the previous server's session posted.
+    let mut first = true;
     // None until the first track is known, so that the first one always sets the cover.
     let mut shown: Option<Option<CoverRef>> = None;
     let mut notches = 0i32;
@@ -164,16 +172,17 @@ pub(crate) async fn session<T, C, P>(
                     return;
                 }
                 let now = state.borrow_and_update().clone();
-                if now.connection != last.connection {
+                if first || now.connection != last.connection {
                     post(UiUpdate::Connection(now.connection.clone()));
                     let connected = |c: &ConnectionState| matches!(c, ConnectionState::Connected { .. });
                     if connected(&now.connection) && !connected(&last.connection) {
                         read.set(now_playing(&rpc, latest.begin()).fuse());
                     }
                 }
-                if now.no_network != last.no_network {
+                if first || now.no_network != last.no_network {
                     post(UiUpdate::Network(!now.no_network));
                 }
+                first = false;
                 let fresh = now.now_playing.clone().filter(|np| last.now_playing.as_ref() != Some(np));
                 last = now;
                 fresh
@@ -191,7 +200,10 @@ pub(crate) async fn session<T, C, P>(
             },
             (key, result) = &mut cover => {
                 match result {
-                    Ok(images) => covers.show(images),
+                    Ok(images) => {
+                        tracing::debug!(cover = ?key, "cover: fetched");
+                        covers.show(images);
+                    }
                     Err(e) => {
                         tracing::warn!(cover = ?key, "cover: {e}");
                         covers.clear();
@@ -200,9 +212,13 @@ pub(crate) async fn session<T, C, P>(
                 None
             }
             Some(delta) = turns.recv() => {
-                notches = notches.saturating_add(delta);
-                if step.is_terminated() {
-                    step.set(step_volume(&rpc, std::mem::take(&mut notches)).fuse());
+                if matches!(last.connection, ConnectionState::Connected { .. }) {
+                    notches = notches.saturating_add(delta);
+                    if step.is_terminated() {
+                        step.set(step_volume(&rpc, std::mem::take(&mut notches)).fuse());
+                    }
+                } else {
+                    tracing::debug!("lms: not connected, knob notch dropped");
                 }
                 None
             }

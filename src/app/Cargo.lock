@@ -2627,6 +2627,7 @@ dependencies = [
  "melosik-player",
  "melosik-slimproto",
  "melosik-testkit",
+ "rustix 1.1.6",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

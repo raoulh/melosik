@@ -5,6 +5,7 @@ use std::io::Cursor;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use image::codecs::png::PngDecoder;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits};
@@ -484,11 +485,18 @@ fn run(shared: &Shared, prepare: &Prepare) {
         drop(slot);
         // A decoder bug on a hostile file must not end the thread: later covers still show.
         // The slot lock is not held here, so nothing is left half updated.
+        let started = Instant::now();
         let pixels = panic::catch_unwind(AssertUnwindSafe(|| prepare(&bytes, sides)))
             .unwrap_or_else(|_| {
                 tracing::warn!("cover art: the preparation panicked; shown as missing");
                 None
             });
+        tracing::debug!(
+            elapsed_ms = started.elapsed().as_millis(),
+            bytes = bytes.len(),
+            shown = pixels.is_some(),
+            "cover art: prepared"
+        );
         drop(bytes);
         slot = shared.lock();
         // Delivered under the lock, so a clear or a newer request cannot slip in between the

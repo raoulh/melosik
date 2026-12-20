@@ -1,11 +1,9 @@
 //! Cover art downloads, resized by the server and cached in a bounded folder.
 
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
-
-use tokio::io::AsyncWriteExt;
 
 use melosik_core::CoverRef;
 use melosik_lms::{Transport, TransportError, cover_cache_key, cover_url};
@@ -17,6 +15,13 @@ pub const MAX_ENCODED: usize = 8 << 20;
 
 /// Whether bytes would decode, checked without decoding them.
 pub type Readable = fn(&[u8]) -> bool;
+
+/// The cache takes at most this share of its filesystem, whatever `cover_cache_mb` says:
+/// it may share a small partition, or a tmpfs, with the alarms and settings.
+const FS_SHARE: u64 = 4;
+
+/// A cover is not written when it would leave less than this free on the filesystem.
+const RESERVE: u64 = 2 << 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoverError {
@@ -35,10 +40,39 @@ static PART_SEQ: AtomicU64 = AtomicU64::new(0);
 
 const PART: &str = "part";
 
+#[derive(Clone, Copy, Debug)]
+struct Space {
+    size: u64,
+    free: u64,
+}
+
+/// The calls a test replaces to reach the failure paths of a write.
+#[derive(Clone, Copy)]
+struct Disk {
+    sync_file: fn(&std::fs::File) -> io::Result<()>,
+    sync_dir: fn(&Path) -> io::Result<()>,
+    space: fn(&Path) -> io::Result<Space>,
+}
+
+impl Disk {
+    const SYSTEM: Self = Self {
+        sync_file: std::fs::File::sync_all,
+        sync_dir: |dir| std::fs::File::open(dir)?.sync_all(),
+        space: |dir| {
+            let st = rustix::fs::statvfs(dir)?;
+            Ok(Space {
+                size: st.f_blocks.saturating_mul(st.f_frsize),
+                free: st.f_bavail.saturating_mul(st.f_frsize),
+            })
+        },
+    };
+}
+
 pub struct CoverCache {
     dir: PathBuf,
     budget: u64,
     readable: Readable,
+    disk: Disk,
 }
 
 impl CoverCache {
@@ -47,6 +81,7 @@ impl CoverCache {
             dir: dir.into(),
             budget: u64::from(budget_mb) << 20,
             readable,
+            disk: Disk::SYSTEM,
         }
     }
 
@@ -77,23 +112,40 @@ impl CoverCache {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
-        let bytes = transport.get(&cover_url(cover, size)).await?;
+        let bytes = match transport.get(&cover_url(cover, size), MAX_ENCODED).await {
+            Err(TransportError::TooLarge(n)) => return Err(CoverError::TooLarge(n)),
+            reply => reply?,
+        };
         if bytes.is_empty() {
             return Err(TransportError::Empty.into());
-        }
-        if bytes.len() > MAX_ENCODED {
-            return Err(CoverError::TooLarge(bytes.len()));
         }
         if !(self.readable)(&bytes) {
             return Err(CoverError::Unreadable);
         }
+        // A blocking task runs to its end even when this fetch is dropped mid-write, so
+        // the `.part` is always renamed or removed.
+        let (dir, disk) = (self.dir.clone(), self.disk);
+        let write = tokio::task::spawn_blocking(move || {
+            let stored = store(&dir, &path, &bytes, disk);
+            (bytes, path, stored)
+        });
+        let (bytes, path, stored) = write.await.map_err(io::Error::other)?;
         // The cover still shows when the data partition is full or broken.
-        if let Err(e) = store(&self.dir, &path, &bytes).await {
+        if let Err(e) = stored {
             tracing::warn!(error = %e, "cover not cached");
         } else if let Err(e) = self.trim(Some(&path)).await {
             tracing::warn!(error = %e, "cover cache not trimmed");
         }
         Ok(bytes)
+    }
+
+    /// The configured bound, cut to a share of the filesystem it lives on.
+    async fn bound(&self) -> u64 {
+        let (dir, space) = (self.dir.clone(), self.disk.space);
+        match tokio::task::spawn_blocking(move || space(&dir)).await {
+            Ok(Ok(space)) => self.budget.min(space.size / FS_SHARE),
+            _ => self.budget,
+        }
     }
 
     async fn entries(&self, parts: bool) -> io::Result<Vec<(PathBuf, u64, SystemTime)>> {
@@ -122,8 +174,9 @@ impl CoverCache {
         let mut entries = self.entries(false).await?;
         let mut total: u64 = entries.iter().map(|(_, len, _)| len).sum();
         entries.sort_by_key(|(_, _, at)| *at);
+        let budget = self.bound().await;
         for (path, len, _) in entries {
-            if total <= self.budget {
+            if total <= budget {
                 break;
             }
             if Some(path.as_path()) != keep {
@@ -142,34 +195,36 @@ async fn remove(path: &Path) -> io::Result<()> {
     }
 }
 
-async fn store(dir: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
-    tokio::fs::create_dir_all(dir).await?;
+fn store(dir: &Path, path: &Path, bytes: &[u8], disk: Disk) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    if (disk.space)(dir)?.free < len.saturating_add(RESERVE) {
+        return Err(io::Error::new(
+            io::ErrorKind::StorageFull,
+            "cover would leave the filesystem without its reserve",
+        ));
+    }
     // Unique per fetch: concurrent fetches of one cover must not share a `.part`.
     let seq = PART_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!("{}.{seq}.{PART}", std::process::id()));
     // Data synced before the rename and the folder after it: a power cut leaves the old
     // state or the whole cover, never a renamed empty file.
-    let written = async {
-        let mut file = tokio::fs::File::create(&tmp).await?;
-        file.write_all(bytes).await?;
-        file.sync_all().await?;
+    let written = (|| {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        (disk.sync_file)(&file)?;
         drop(file);
-        tokio::fs::rename(&tmp, path).await
-    }
-    .await;
+        std::fs::rename(&tmp, path)
+    })();
     if let Err(e) = written {
-        remove(&tmp).await.ok();
+        std::fs::remove_file(&tmp).ok();
         return Err(e);
     }
     // The cover is in place: an unsynced folder only risks losing it at a power cut.
-    if let Err(e) = sync_dir(dir).await {
+    if let Err(e) = (disk.sync_dir)(dir) {
         tracing::warn!(error = %e, "cover cache folder not synced");
     }
     Ok(())
-}
-
-async fn sync_dir(dir: &Path) -> io::Result<()> {
-    tokio::fs::File::open(dir).await?.sync_all().await
 }
 
 #[cfg(test)]
@@ -195,9 +250,17 @@ mod tests {
             ready(Err(TransportError::Status(405)))
         }
 
-        fn get(&self, path: &str) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+        fn get(
+            &self,
+            path: &str,
+            limit: usize,
+        ) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
             self.asked.borrow_mut().push(path.to_owned());
-            ready(self.reply.clone().ok_or(TransportError::Status(404)))
+            ready(match &self.reply {
+                Some(bytes) if bytes.len() > limit => Err(TransportError::TooLarge(limit)),
+                Some(bytes) => Ok(bytes.clone()),
+                None => Err(TransportError::Status(404)),
+            })
         }
     }
 
@@ -269,7 +332,7 @@ mod tests {
         large.resize(MAX_ENCODED + 1, 0);
         assert!(matches!(
             cache.fetch(&replying(&large), &cover, 64).await,
-            Err(CoverError::TooLarge(n)) if n == MAX_ENCODED + 1
+            Err(CoverError::TooLarge(n)) if n == MAX_ENCODED
         ));
         large.truncate(MAX_ENCODED);
         assert_eq!(
@@ -336,7 +399,7 @@ mod tests {
         // The entry's name is taken by a folder: the rename fails.
         std::fs::create_dir_all(dir.join(cover_cache_key(&cover, 300)).join("x")).unwrap();
         let path = dir.join(cover_cache_key(&cover, 300));
-        assert!(store(&dir, &path, b"img").await.is_err());
+        assert!(store(&dir, &path, b"img", Disk::SYSTEM).is_err());
         assert_eq!(names(&dir), [cover_cache_key(&cover, 300)], "no .part left");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -368,6 +431,154 @@ mod tests {
         let tiny = CoverCache::new(&dir, 0, img);
         tiny.fetch(&replying(b"img"), &cover, 64).await.unwrap();
         assert_eq!(names(&dir), [cover_cache_key(&cover, 64)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    static WRITING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(0);
+    static SYNC_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn gated_sync(file: &std::fs::File) -> io::Result<()> {
+        WRITING.add_permits(1);
+        drop(SYNC_GATE.lock());
+        file.sync_all()
+    }
+
+    #[test]
+    fn a_fetch_dropped_mid_write_still_finishes_the_write() {
+        let dir = temp_dir("cancel");
+        let cache = CoverCache {
+            disk: Disk {
+                sync_file: gated_sync,
+                ..Disk::SYSTEM
+            },
+            ..CoverCache::new(&dir, 32, img)
+        };
+        let cover = CoverRef::Artwork("8a2c".into());
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let gate = SYNC_GATE.lock().unwrap();
+        rt.block_on(async {
+            let t = replying(b"img jpeg");
+            tokio::select! {
+                _ = cache.fetch(&t, &cover, 300) => panic!("the write is held"),
+                permit = WRITING.acquire() => permit.unwrap().forget(),
+            }
+        });
+        drop(gate);
+        // Dropping the runtime waits for its blocking tasks.
+        drop(rt);
+        assert_eq!(names(&dir), [cover_cache_key(&cover, 300)]);
+        assert_eq!(
+            std::fs::read(dir.join(cover_cache_key(&cover, 300))).unwrap(),
+            b"img jpeg"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_unsynced_folder_still_caches_and_trims() {
+        let dir = temp_dir("nosync");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("old.img"), vec![b'i'; 1 << 20]).unwrap();
+        aged(&dir.join("old.img"), 1);
+        let cache = CoverCache {
+            disk: Disk {
+                sync_dir: |_| Err(io::Error::other("no fsync on this folder")),
+                ..Disk::SYSTEM
+            },
+            ..CoverCache::new(&dir, 1, img)
+        };
+        let cover = CoverRef::Artwork("8a2c".into());
+        let t = replying(b"img jpeg");
+        assert_eq!(cache.fetch(&t, &cover, 300).await.unwrap(), b"img jpeg");
+        assert_eq!(names(&dir), [cover_cache_key(&cover, 300)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn small_fs(_: &Path) -> io::Result<Space> {
+        Ok(Space {
+            size: 8 << 20,
+            free: 6 << 20,
+        })
+    }
+
+    fn full_fs(_: &Path) -> io::Result<Space> {
+        Ok(Space {
+            size: 8 << 20,
+            free: RESERVE + 2,
+        })
+    }
+
+    #[tokio::test]
+    async fn the_cache_takes_a_quarter_of_a_small_filesystem_at_most() {
+        let dir = temp_dir("share");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mib = vec![b'i'; 1 << 20];
+        for (name, age) in [("a.img", 1), ("b.img", 2), ("c.img", 3)] {
+            std::fs::write(dir.join(name), &mib).unwrap();
+            aged(&dir.join(name), age);
+        }
+        let cache = CoverCache {
+            disk: Disk {
+                space: small_fs,
+                ..Disk::SYSTEM
+            },
+            ..CoverCache::new(&dir, 32, img)
+        };
+        cache.clean().await.unwrap();
+        assert_eq!(names(&dir), ["b.img", "c.img"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_cover_that_would_eat_the_reserve_is_shown_but_not_written() {
+        let dir = temp_dir("reserve");
+        let cache = CoverCache {
+            disk: Disk {
+                space: full_fs,
+                ..Disk::SYSTEM
+            },
+            ..CoverCache::new(&dir, 32, img)
+        };
+        let cover = CoverRef::Artwork("8a2c".into());
+        assert_eq!(
+            cache.fetch(&replying(b"img"), &cover, 300).await.unwrap(),
+            b"img"
+        );
+        assert!(names(&dir).is_empty(), "nothing written, no .part");
+        // Two bytes still fit above the reserve.
+        let fits = CoverCache {
+            readable: |b| b.starts_with(b"i"),
+            ..cache
+        };
+        fits.fetch(&replying(b"im"), &cover, 300).await.unwrap();
+        assert_eq!(names(&dir), [cover_cache_key(&cover, 300)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_unknown_filesystem_size_keeps_the_configured_bound() {
+        let dir = temp_dir("nostat");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, age) in [("a.img", 1), ("b.img", 2)] {
+            std::fs::write(dir.join(name), vec![b'i'; 1 << 20]).unwrap();
+            aged(&dir.join(name), age);
+        }
+        let cache = CoverCache {
+            disk: Disk {
+                space: |_| Err(io::Error::other("no statvfs")),
+                ..Disk::SYSTEM
+            },
+            ..CoverCache::new(&dir, 1, img)
+        };
+        cache.clean().await.unwrap();
+        assert_eq!(names(&dir), ["b.img"]);
+        // Nor is a cover written on a filesystem whose free space is unknown.
+        let cover = CoverRef::Artwork("8a2c".into());
+        cache.fetch(&replying(b"img"), &cover, 300).await.unwrap();
+        assert_eq!(names(&dir), ["b.img"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

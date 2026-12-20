@@ -475,10 +475,26 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - The audio output is built on its own thread: a missing or busy device logs a `WARN` naming
   `audio.output` and is retried every 5 s, never an exit. Until it opens, a track fails to
   open (STMn) and the volume stays in software.
-- The app is "alive" for SQ-9 when, within 30 s of the start: the first frame is rendered (or
-  headless), the audio output has opened, and the io runtime answers.
-  It then runs `system.healthy_command` once (on the board: `rauc status mark-good`). Without
-  this key, nothing is run.
+- Two levels, decided in `healthy.rs`:
+  - **running**: the io runtime and the local alarm task answer, and the display has beaten
+    once (`ui_beats > 0`, the first-frame timer alone fires before the first render) or has
+    failed and the app runs headless. Audio is not required. The milestone `running` is then
+    logged, and the supervisor stops waiting: without a screen and without LMS the app is not
+    killed in a loop, so the local alarm rings.
+  - **healthy**: running, the audio output open and, when a display is configured, a working
+    one. A configured display that failed and fell back to headless never confirms: a release
+    that breaks the screen rolls back. No display is needed only when the config declares none.
+- Stability: the healthy criteria must be met within 30 s of the process start (an `Instant`
+  taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)` after that
+  start: the UI and alarm counters keep advancing, the audio output stays open. A criterion
+  that drops gives a `WARN` naming it and no confirmation. A counter is stalled when it has
+  not moved for `max(5 s, system.watchdog_s)`: what the watchdog would kill for, so the hold
+  never refuses a slot the watchdog accepts. The audio criterion is the
+  sticky `audio_open` milestone: a later loss of the device is not seen.
+- It then runs `system.healthy_command` (on the board: `rauc status mark-good`): no shell,
+  stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
+  3 attempts 10 s apart (rauc or D-Bus may not be ready at boot), then a `WARN`. Without this
+  key, nothing is run, but `running` is still reported.
 
 ## Player and controller
 
@@ -539,9 +555,10 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   `log.filter` or `MELOSIK_LOG`.
 - **Boot time**: one `INFO` line per milestone with the time since the process start and the
   system uptime (`/proc/uptime`): `config_loaded`, `first_frame`, `audio_open`,
-  `lms_connected`, `player_ready`. SQ-3 and SQ-9 read them. `player_ready` is logged once both
-  `audio_open` and `lms_connected` are reached. `first_frame` is taken from a single-shot
-  Slint timer armed before the loop starts, so it is close to, not exactly, the first render.
+  `lms_connected`, `player_ready`, `running`. SQ-3 and SQ-9 read them. `player_ready` is
+  logged once both `audio_open` and `lms_connected` are reached. `first_frame` is taken from a
+  single-shot Slint timer armed before the loop starts, so it is close to, not exactly, the
+  first render.
 - **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
   10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The
   Slint hook used to count frames is chosen by SQ-7 (to be checked).

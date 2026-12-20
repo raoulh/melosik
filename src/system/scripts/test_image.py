@@ -106,18 +106,26 @@ def make_flash(root, parts):
     return flash
 
 
+BB_FRAGMENT = ("CONFIG_FEATURE_BLKID_TYPE=y\nCONFIG_FEATURE_VOLUMEID_SQUASHFS=y\n"
+               "# CONFIG_FEATURE_VOLUMEID_FOO is not set\n")
+BB_CONFIG = ("# CONFIG_FOO is not set\nCONFIG_FEATURE_BLKID_TYPE=y\nCONFIG_FEATURE_VOLUMEID_SQUASHFS=y\n"
+             "# CONFIG_FEATURE_VOLUMEID_FOO is not set\n")
+
+
 def run_check(root, tree, env_img, listing_text, flash, dts=DTS, kconfig=KCONFIG,
-              args_edit=None):
+              args_edit=None, bbconfig=BB_CONFIG):
     listing = os.path.join(root, "rootfs.list")
     with open(listing, "w") as f:
         f.write(listing_text)
     files = {}
-    for name, text in (("board.dts", dts), ("codes.h", CODES), ("kconfig", kconfig)):
+    for name, text in (("board.dts", dts), ("codes.h", CODES), ("kconfig", kconfig),
+                       ("bb.fragment", BB_FRAGMENT), ("bb.config", bbconfig)):
         files[name] = os.path.join(root, name)
         write(files[name], text)
     args = ["check", "--tree", tree, "--env", env_img, "--listing", listing, "--flash", flash,
             "--config-ref", CONFIG, "--dts", files["board.dts"], "--input-codes", files["codes.h"],
-            "--kernel-config", files["kconfig"]]
+            "--kernel-config", files["kconfig"], "--busybox-fragment", files["bb.fragment"],
+            "--busybox-config", files["bb.config"]]
     if args_edit:
         args = args_edit(args)
     out = io.StringIO()
@@ -129,6 +137,121 @@ def run_check(root, tree, env_img, listing_text, flash, dts=DTS, kconfig=KCONFIG
 def write(path, text, mode="w"):
     with open(path, mode) as f:
         f.write(text)
+
+
+def prepare_cases(root):
+    """prepare() of S00data on file images, with e2fsck and mkfs.ext4 replaced by recorders
+    that print E2FSCK and FORMATTED, so a case can say which one it must not reach."""
+    # Util-linux blkid stands in for BusyBox's here: the BusyBox config is checked by image.py.
+    tools = ("blkid", "mkfs.vfat", "mkfs.ext4", "e2fsck", "mkswap", "dd", "tr", "od")
+    missing = [t for t in tools if not shutil.which(t)]
+    if missing:
+        print(f"FAILED: prepare cases need {', '.join(missing)} on the host (dosfstools, e2fsprogs, util-linux)")
+        return 1
+    with open(os.path.join(BOARD, "rootfs-overlay/etc/init.d/S00data")) as f:
+        script = f.read()
+    body = script[:script.index('case "$1" in')]
+    size = 1024 * 1024 * 1024
+
+    def zero(img, offset, length):
+        with open(img, "r+b") as f:
+            f.seek(offset)
+            f.write(bytes(length))
+
+    def ext4_primary_zeroed(img):
+        subprocess.run(["mkfs.ext4", "-q", "-b", "4096", img], check=True, capture_output=True)
+        zero(img, 1024, 1024)
+
+    def fat_over_ext4(img):
+        subprocess.run(["mkfs.ext4", "-q", "-b", "4096", img], check=True, capture_output=True)
+        subprocess.run(["mkfs.vfat", img], check=True, capture_output=True)
+
+    def recovered(img):
+        fat_over_ext4(img)
+        # The console recovery of system.md, with the options of S00data.
+        subprocess.run(["mkfs.ext4", "-F", "-q", "-L", "data", img], check=True, capture_output=True,
+                       stdin=subprocess.DEVNULL)
+        subprocess.run(["e2fsck", "-fn", img], check=True, capture_output=True)
+
+    def swap(img):
+        subprocess.run(["mkswap", img], check=True, capture_output=True)
+
+    def luks(img):
+        with open(img, "r+b") as f:
+            f.write(b"LUKS\xba\xbe\x00\x01" + b"\x01" * 4096)
+
+    def interrupted_mkfs(img):
+        # What a cut mke2fs leaves: blocks 2 to 31 and the inode tables written, no superblock
+        # anywhere (block 0, the group descriptors and every backup still zero).
+        subprocess.run(["mkfs.ext4", "-q", "-b", "4096", img], check=True, capture_output=True)
+        zero(img, 0, 2 * 4096)
+        for sb in (32768, 98304, 163840, 229376):
+            zero(img, sb * 4096, 2 * 4096)
+
+    def unknown_header(img):
+        with open(img, "r+b") as f:
+            f.seek(65536)
+            f.write(b"\x01" * 512)
+
+    # name, prepare the image, blkid absent, expected rc, expected text, forbidden text
+    cases = [
+        ("blank", lambda i: None, False, 0, "FORMATTED", ""),
+        ("fat", lambda i: subprocess.run(["mkfs.vfat", i], check=True, capture_output=True), False,
+         1, "holds a filesystem of type vfat", "FORMATTED"),
+        ("ext4", lambda i: subprocess.run(["mkfs.ext4", "-q", "-b", "4096", i], check=True,
+                                          capture_output=True), False, 0, "", "FORMATTED"),
+        ("ext4-primary-zeroed", ext4_primary_zeroed, False, 0, "E2FSCK -p -b 32768", "FORMATTED"),
+        ("fat-over-ext4", fat_over_ext4, False, 1, "holds a filesystem of type vfat",
+         "FORMATTED E2FSCK"),
+        ("recovered", recovered, False, 0, "", "FORMATTED E2FSCK"),
+        ("swap", swap, False, 1, "holds a filesystem of type", "FORMATTED"),
+        ("luks", luks, False, 1, "not formatting it", "FORMATTED"),
+        ("unknown-header", unknown_header, False, 0, "FORMATTED", "E2FSCK"),
+        ("interrupted-mkfs", interrupted_mkfs, False, 0, "FORMATTED", "E2FSCK"),
+        ("blkid-absent", lambda i: None, True, 1, "blkid is missing", "FORMATTED"),
+    ]
+    # dash rejects a function named mkfs.ext4, so the stubs are executables found through PATH.
+    stubs = os.path.join(root, "stubs")
+    os.makedirs(stubs, exist_ok=True)
+    for stub, text in (("mkfs.ext4", "echo FORMATTED"), ("e2fsck", 'echo "E2FSCK $*"')):
+        write(os.path.join(stubs, stub), f"#!/bin/sh\n{text}\n")
+        os.chmod(os.path.join(stubs, stub), 0o755)
+    # The driver runs under dash when present: it is the sh of the CI runner, BusyBox ash the board's.
+    shell = shutil.which("dash") or shutil.which("sh")
+    failures = 0
+    for name, make, no_blkid, want_rc, want_out, forbidden in cases:
+        img = os.path.join(root, f"prepare-{name}.img")
+        with open(img, "wb") as f:
+            f.truncate(size)
+        make(img)
+        # command -v must not find blkid: a function would still be found, so the PATH is cut.
+        env = dict(os.environ)
+        env["PATH"] = stubs + os.pathsep + env.get("PATH", "")
+        if no_blkid:
+            bindir = os.path.join(root, "bin-without-blkid")
+            os.makedirs(bindir, exist_ok=True)
+            for t in tools:
+                if t not in ("blkid", "mkfs.ext4", "e2fsck") and not os.path.exists(os.path.join(bindir, t)):
+                    os.symlink(shutil.which(t), os.path.join(bindir, t))
+            for t in ("sed", "head", "wc", "cat", "rm", "echo"):
+                if shutil.which(t) and not os.path.exists(os.path.join(bindir, t)):
+                    os.symlink(shutil.which(t), os.path.join(bindir, t))
+            for t in os.listdir(stubs):
+                if not os.path.exists(os.path.join(bindir, t)):
+                    os.symlink(os.path.join(stubs, t), os.path.join(bindir, t))
+            env["PATH"] = bindir
+        driver = (body + f'DEV={img}\nFSCK_LOG={img}.fsck\nFSCK_TMP={img}.tmp\nlog() {{ echo "$*"; }}\n'
+                  'prepare\n')
+        proc = subprocess.run([shell, "-c", driver], capture_output=True, text=True, env=env)
+        out = proc.stdout + proc.stderr
+        bad = [w for w in forbidden.split() if w in out]
+        if name == "fat-over-ext4":
+            bad = [w for w in ("FORMATTED", "E2FSCK") if w in out]
+        if proc.returncode != want_rc or want_out not in out or bad:
+            print(f"FAILED: prepare {name}: rc {proc.returncode}, expected {want_rc} and "
+                  f"'{want_out}', forbidden {bad}\n{out}")
+            failures += 1
+    return failures
 
 
 def main():
@@ -154,7 +277,7 @@ def main():
             failures += 1
 
         def broken(name, expect, mutate, listing_edit=None, env_override=None, dts=DTS,
-                   kconfig=KCONFIG, args_edit=None):
+                   kconfig=KCONFIG, args_edit=None, bbconfig=BB_CONFIG):
             nonlocal failures
             base = os.path.join(root, name)
             tree = make_tree(base)
@@ -166,7 +289,7 @@ def main():
             if env_override:
                 e = os.path.join(base, "env.img")
                 write(e, env_override, "wb")
-            rc, out = run_check(base, tree, e, text, flash, dts, kconfig, args_edit)
+            rc, out = run_check(base, tree, e, text, flash, dts, kconfig, args_edit, bbconfig)
             if rc == 0 or expect not in out:
                 print(f"FAILED: {name}: expected '{expect}'\n{out}")
                 failures += 1
@@ -185,6 +308,14 @@ def main():
             e.update(changes)
             return image.env_image(e)
 
+        broken("busybox-squashfs-dropped",
+               "busybox: CONFIG_FEATURE_VOLUMEID_SQUASHFS=y is in the fragment but not in the built",
+               lambda tree: None,
+               bbconfig="CONFIG_FEATURE_BLKID_TYPE=y\n# CONFIG_FEATURE_VOLUMEID_SQUASHFS is not set\n")
+        broken("busybox-not-set-turned-on",
+               "busybox: # CONFIG_FEATURE_VOLUMEID_FOO is not set is in the fragment but not in the built",
+               lambda tree: None,
+               bbconfig=BB_CONFIG.replace("# CONFIG_FEATURE_VOLUMEID_FOO is not set", "CONFIG_FEATURE_VOLUMEID_FOO=y"))
         broken("root-rw", "fstab: / must be squashfs ro", sub("etc/fstab", "squashfs\tro", "squashfs\trw"))
         broken("data-p7", "fstab: /data must be ext4 rw", sub("etc/fstab", "mmcblk0p8", "mmcblk0p7"))
         broken("tmpfs-unbounded", "fstab: tmpfs /tmp has no size", sub("etc/fstab", "mode=1777,size=32m", "mode=1777"))
@@ -394,6 +525,7 @@ def main():
         if rc == 0 or "flash: boot.img is larger than partition boot" not in out:
             print(f"FAILED: oversized boot.img\n{out}")
             failures += 1
+        failures += prepare_cases(root)
     print(f"image check fixtures: {'FAILED' if failures else 'ok'}")
     return 1 if failures else 0
 

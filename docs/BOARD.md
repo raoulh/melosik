@@ -127,6 +127,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the `bin/build` log does not capture the output of `build-image.sh`;
   - two image builds on the same cache collided once: one image build at a time;
   - `S00data` line 28 is 104 columns wide.
+  - `image_check` runs on the host, whose `sh` is bash: its `S00data` cases take dash when it
+    is installed, but a bashism elsewhere in the image tests shows up only in CI (Ubuntu, dash).
 - `bin/build` checks the glibc ceiling only on `melosik`, not on the bench binaries (checked
   by hand at 2.35 for SQ-3).
 - `bin/lib`: when sourced from zsh, the `SCRATCH` fallback resolves to `~/scratch` instead of

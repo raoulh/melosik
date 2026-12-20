@@ -23,10 +23,10 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64) and Browse data (SQ-63) merged; SQ-66 (ringing) in progress, then SQ-67 (Alarms list) and SQ-68 (alarm editor), one after the other, and SQ-60 (group 2) and Queue (group 3); 5 and 6 after SQ-16 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66) merged; next SQ-67 (Alarms list), then SQ-68 (alarm editor), and SQ-60 (group 2) and Queue (group 3); 5 and 6 after SQ-16 |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
-| [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | sq-66-ui-ringing | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | 🔨 | implementer at work |
+| [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | merged (PR #32) | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-66/notes.md` (steps 1 to 16) |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | paused by the human on 2026-12-19; to resume: pin mapping (GP8, GP9, GP10, GP11) and the /ENABLE, /MUTE and /ERROR doc errors found at the AMP Pro bench |
@@ -199,6 +199,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the RV1106, a plugin level's reply size, RSS 10 to 30 levels deep, fast scroll over 1,000
     albums, LMS restart and network drop mid-request, a Now Playing key during a slow
     prefetch).
+- Ringing screen, left out of SQ-66 (reviews in `scratch/SQ-66/`):
+  - `DEFAULT_SNOOZE_MIN` (`melosik-ui/src/view.rs`) repeats the config default; only tests
+    and captures use it;
+  - no single end-to-end test that Stop, Snooze, the ring end and a hardware key close the
+    screen: a chain of crate tests covers it;
+  - the resume time shown is the minute of now plus `snooze_min`; a DST change during the
+    snooze is not handled (documented);
+  - the mockup draws the ring time at 190 px, the SPEC and the code at 200 px: align the
+    mockup.
 - Alarm data, left out of SQ-61 (reviews in `scratch/SQ-61/`):
   - the alarm `url` comes from LMS and is copied into `alarms.toml` with no bound on its
     length: check that the controller bounds the response body, or bound the field;
@@ -206,9 +215,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     frames is never shown, which matters only for an "alarm missed" notice;
   - an accepted change while LMS is unreachable leaves one wake pending: one extra read
     after the reconnection, harmless;
-  - with SQ-66, the five board checks at the end of `review-embedded-55b9356.md` (ring
-    without LMS or Wi-Fi, web and app changes followed, mains cut while `alarms.toml` is
-    written, RAUC rollback with `url`, io-thread CPU over 10 minutes of FLAC).
 - Thumbnails, left out of SQ-64 (reviews in `scratch/SQ-64/`), to settle before SQ-60 shows them:
   - `software/ui.md` (Thumbnails) says Now playing waits at most one thumbnail preparation:
     the std `Mutex` is not fair and the worker can take the lock again first (`art.rs`);
@@ -230,7 +236,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Command path, left out of SQ-62 (reviews in `scratch/SQ-62/`):
   - the failure of the latest transport request (`transport_failure`, `melosik-ui/src/lib.rs`)
     is kept but never shown: a task with the SPEC's error display;
-  - Snooze and StopAlarm are sent by no screen yet (the ringing screen, SQ-19);
   - Retry restarts Cometd only, not SlimProto: if step 6 of the protocol shows Play failing
     just after Retry, restart the player connection too;
   - the DNS resolver lock is shared across lookups (`melosik-net/src/transport.rs`);
@@ -326,8 +331,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     notification, which also fixes the stop sent to a sync group not counting as an answer;
   - the server snooze pref is not read: after a snooze the server re-rings on its own
     duration, with no local cover for that second ring;
-  - the knob does not change the volume during a local ring; the ring state reaches
-    the UI (`UiUpdate::AlarmRinging`) but no screen shows it before SQ-66;
+  - the knob does not change the alarm volume during a ring: it still sets the LMS volume,
+    its banner hidden under the ring screen; with the SQ-16 group that draws it;
     `zone_missing` has no reader and the SPEC has no state for it;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;

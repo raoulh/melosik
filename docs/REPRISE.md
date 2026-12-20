@@ -115,6 +115,10 @@ State as of 2026-12-20.
   the alarms and its ring state to the UI, with LMS down too; an alarm change LMS accepts is
   read back at once rather than within 60 s; each alarm keeps its URL:
   [software/alarm.md](software/alarm.md).
+  The ringing alarm screen is merged (SQ-66): it opens over every page and overlay while the
+  local alarm rings, LMS down too, and sends Snooze and Stop to the alarm's own queue; its
+  48 px labels are a glyph subset built by `build.rs` (D-39):
+  [software/ui.md](software/ui.md#ringing-screen).
   The Browse data is merged (SQ-63): a model of the Browse levels with no Slint, read from LMS
   by pages of 100 entries around the visible window, one request at a time, stale answers
   dropped, rows a server did not serve shown "Unavailable"; no screen uses it yet:
@@ -227,7 +231,11 @@ State as of 2026-12-20.
   and fps while tapping, a frozen LMS, a full queue, Retry.
 - SQ-56: `/data` guard merged; on-board protocol in `scratch/SQ-56/notes.md`, step 0 at the
   first flash over the Luckfox image, then steps 1 to 14.
-- SQ-42: paused by the human on 2026-12-19, to resume later.
+- SQ-66: on-board steps in `scratch/SQ-66/notes.md`: rings with and without LMS or Wi-Fi,
+  Snooze and Stop on screen and from the standby button, touches while ringing, mains cut
+  and RAUC rollback with `alarms.toml`, the 48 px glyphs on the panel.
+- SQ-42: on the bench with the human since 2026-12-20; the log is
+  `scratch/SQ-42/board-flash-1.md`.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -239,12 +247,12 @@ State as of 2026-12-20.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
-- SQ-66: ringing alarm screen (SQ-19 group 4, first screen).
-- SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
+- SQ-42: USB to I2S bridge on an RP2040 (D-30): the bridge plays; the I2S clocks disturb
+  I2C (about 1 % of tries fail), wiring under test on the bench.
 
 ## Next launchable tasks
-- Code: SQ-67 and SQ-68 (alarm screens) after SQ-66, one after the other; SQ-60 (Browse
-  screen) and Queue. SQ-42 is paused; SQ-19 groups 5 and 6 wait for SQ-16.
+- Code: SQ-67 (Alarms list), then SQ-68 (alarm editor); SQ-60 (Browse screen) and Queue.
+  SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

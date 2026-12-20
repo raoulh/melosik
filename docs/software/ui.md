@@ -235,6 +235,72 @@ the Queue one the LMS track count (`{n} tracks`, nothing when the queue is empty
 one the next local alarm as on the Clock card (`Today`, `Tomorrow` or the weekday, then the
 time), or "No alarm".
 
+### Browse model
+
+`Browse` (`melosik-ui/src/browse.rs`) is the data of the Browse screen: pure Rust, no Slint,
+no screen size. The window will call it on the UI thread; every call is a few map or vector
+operations, the LMS requests leave as `UiCommand`s and the pages come back as `UiUpdate`s.
+
+The home is mapped from the LMS root menu by node id, not by label, so it does not depend on
+the server language: Library `myMusic`, Radios `radios`, Favorites `favorites`, Services
+`opmlmyapps`, Search `globalSearch`. An entry the server does not offer is hidden. Each has
+its subtitle from `text.rs`; Favorites shows `{n} items`, read with a one-entry page of the
+favorites level once the root is read. Search is listed but inert: it has no input yet.
+
+Opening an entry, in this order:
+
+- an entry with an input (a search field) does nothing yet;
+- a paged `go` pushes a level, titled with the entry's first line, shown as a grid when its
+  `mode` is `albums`, and asks its first page at once;
+- a non-paged `go` (a track's "play") runs it: the outcome is `Done { next_window }`, such as
+  `nowPlaying`, or `Failed`;
+- a node of the root menu pushes a local level made of its children, which costs no request;
+- otherwise its `do` action runs.
+
+`play` and `add` run the entry's action, inherited from the page's `base` when the entry has
+none ([lms.md](lms.md#slimbrowse-menus)). `back` pops one level and never the home.
+
+A level is read by pages of `MENU_PAGE` entries ([lms.md](lms.md#page-size)). The window
+reports the rows it shows with `set_window(first, count)`; the pages under them, plus half a
+page on each side, are read, and pages more than one page beyond those are dropped, so a long list
+keeps a bounded number of entries in memory. A row not read yet is `None`. A failed page is
+not asked again in a loop: it is asked again when the user scrolls on, presses Retry, or the
+network comes back. `status()` gives `Loading`, `Ready`, `Empty` or `Error` for a level with
+no rows to show.
+
+**One request at a time on the Browse lane.** The bridge keeps one answer per lane, the one
+with the highest `seq` ([Tickets and answers](#tickets-and-answers)): two pages asked
+together would lose one of them. Giving each page its own lane would need a lane per page
+in flight and a bridge slot each, for no gain, since the io thread performs LMS commands one
+at a time anyway. So:
+
+- the prefetches (root pages, level pages, the favorites count) come from `next_command()`,
+  which gives one only when nothing is pending; the window calls it after each change and
+  after each answer;
+- a user action (the first page of an opened level, play, add, do) is sent at once; it makes
+  a pending prefetch stale, and that page is asked again by the next `next_command()`;
+- an answer is taken only for the latest ticket; a page is also checked against the level
+  it was asked for (each level gets an id), so a page of a level left is dropped, and a root
+  page against the offset it was asked at.
+
+A `Run` (play, add, do) blocks the prefetches until its answer, so nothing is asked behind it.
+Opening a level during a `Run` makes that answer stale: it is dropped, and its switch to Now
+Playing is lost. `enter()` and `leave()` forget the pending request and any outcome not yet
+taken, so an answer arriving outside Browse changes nothing.
+
+**Pages that come back short.** A page is filed under the offset of the reply, and cut to
+`MENU_PAGE` entries. The parser skips an entry it cannot decode, and a plugin may serve fewer
+entries than asked or more: the rows of a page the server did not serve show "Unavailable"
+and do nothing, and the page counts as answered, so it is not asked again. `total` is the
+server's; it is not lowered, which would shift the rows after a short page and change the
+scroll length. An entry skipped inside a page moves the entries after it up by one, and the
+last row of that page is the unavailable one: the skipped index is unknown, so they cannot be
+put back. The entries of a node follow the server order, not the weight that Jive sorts by on
+the client. The root menu is read up to 10 pages (1000 entries), with a log warning past that.
+
+A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
+failure of what it asked.
+
 ### Command path
 
 A key on a screen becomes a `UiCommand`, handed to a `CommandSink` on the UI thread. The
@@ -295,6 +361,9 @@ coalesces answers per lane and keeps the highest `seq`. A screen drops an answer
 `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`, `Failed(text)`). A
 new screen that asks LMS gets its own lane, issues its tickets with `Tickets`, sends
 `UiCommand::Lms`, and reads only the answers that are `is_latest`.
+
+Browse keeps a single request in flight on its lane, so that the bridge never drops an
+answer it still needs: [Browse model](#browse-model).
 
 Now playing keeps the failure of its latest transport request (`transport_failure`); it is
 not shown yet.
@@ -382,7 +451,8 @@ against this set by a test, with the per-block counts of the set. The tags LMS s
 in NFD (`e` + U+0301): the io thread composes them to NFC once, before posting
 (`controller.rs`, `composed`), so title, artist, album and player name reach every screen
 (Now Playing, the Clock "Playing" card, the menu subtitle) already composed, and the UI
-crate does not normalise. The next-alarm source is always empty today and the server host
+crate does not normalise. SlimBrowse pages are composed there too (`composed_menu`): the
+page title, each entry's text and its input title. The next-alarm source is always empty today and the server host
 comes from the config; neither is normalised.
 
 A runtime string from LMS (track title, artist, album, station, menu) may still hold
@@ -392,8 +462,7 @@ Extended Additional (U+1EA0..U+1EFF, same: Vietnamese is only partly covered, `�
 embedded and `ạ ố ữ` are not), and a mark with no composed form (`x` + U+0301).
 The software renderer of Slint 1.19 draws nothing for such a character and moves the pen by
 one font size: a blank one em wide where the character should be, so a title in Japanese
-shows as a row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`). A string that
-never goes through the io thread (menu entries from LMS) still shows an NFD accent as a blank.
+shows as a row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`).
 The three Now Playing captures `now-playing-greek`, `now-playing-cyrillic` and
 `now-playing-latin-ext` (720×720) show a Greek, a Cyrillic and a Latin Extended title
 (`Żółć, ő, ğ, ș, ț`, with the album `Café Crème`) with no blank.

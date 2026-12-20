@@ -3,7 +3,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
-use melosik_core::{AlarmSpec, Lane, Track};
+use melosik_core::{AlarmSpec, Lane, MENU_PAGE, MenuItem, MenuPage, Track};
 use melosik_lms::TransportError;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -67,6 +67,16 @@ impl Transport for Lms {
             me.gate.acquire().await.unwrap().forget();
             let result = match cmd[0].as_str() {
                 "status" => me.status.borrow().clone(),
+                "menu" => json!({
+                    "count": 1,
+                    "offset": 0,
+                    "item_loop": [{
+                        "id": "radios",
+                        "node": "home",
+                        "text": "E\u{301}te\u{301} a\u{300} Zu\u{308}rich",
+                        "input": {"len": 1, "title": "Cherche\u{301}"},
+                    }],
+                }),
                 _ => json!({}),
             };
             Ok(serde_json::to_vec(&json!({"id": body["id"], "result": result})).unwrap())
@@ -635,6 +645,61 @@ fn a_string_already_composed_is_not_copied() {
     let mut np = NowPlaying::default();
     composed(&mut np);
     assert_eq!(np, NowPlaying::default());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_browse_menu_leaves_the_io_thread_composed() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            let root = LmsAction::RootMenu { start: 0, count: 1 };
+            commands.send(ask(1, root)).await.unwrap();
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    let answers = answers(&posted);
+    let [(1, Ok(LmsReply::Menu(page)))] = answers.as_slice() else {
+        panic!("no menu answer in {answers:?}");
+    };
+    assert_eq!(page.items[0].text, "\u{c9}t\u{e9} \u{e0} Z\u{fc}rich");
+    let input = page.items[0].input.as_ref().unwrap();
+    assert_eq!(input.title.as_deref(), Some("Cherch\u{e9}"));
+}
+
+#[test]
+fn a_menu_title_is_composed() {
+    let mut page = MenuPage {
+        title: Some("Re\u{301}cents".into()),
+        items: vec![MenuItem {
+            text: "Nin\u{303}o".into(),
+            ..MenuItem::default()
+        }],
+        ..MenuPage::default()
+    };
+    composed_menu(&mut page);
+    assert_eq!(page.title.as_deref(), Some("R\u{e9}cents"));
+    assert_eq!(page.items[0].text, "Ni\u{f1}o");
+}
+
+#[test]
+fn a_menu_page_over_the_page_size_is_cut() {
+    let mut page = MenuPage {
+        items: vec![MenuItem::default(); MENU_PAGE as usize + 5],
+        ..MenuPage::default()
+    };
+    composed_menu(&mut page);
+    assert_eq!(page.items.len(), MENU_PAGE as usize);
 }
 
 fn ask(seq: u64, action: LmsAction) -> ToLms {

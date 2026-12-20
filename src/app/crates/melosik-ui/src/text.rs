@@ -31,6 +31,16 @@ pub enum Label {
     Queue,
     Alarms,
     Settings,
+    Library,
+    LibraryHint,
+    Radios,
+    RadiosHint,
+    Favorites,
+    Services,
+    ServicesHint,
+    Search,
+    SearchHint,
+    Unavailable,
 }
 
 impl Lang {
@@ -71,6 +81,26 @@ impl Lang {
             (Lang::Fr, Alarms) => "Réveils",
             (Lang::En, Settings) => "Settings",
             (Lang::Fr, Settings) => "Réglages",
+            (Lang::En, Library) => "Library",
+            (Lang::Fr, Library) => "Bibliothèque",
+            (Lang::En, LibraryHint) => "Albums, artists, genres",
+            (Lang::Fr, LibraryHint) => "Albums, artistes, genres",
+            (Lang::En, Radios) => "Radios",
+            (Lang::Fr, Radios) => "Radios",
+            (Lang::En, RadiosHint) => "Internet radios",
+            (Lang::Fr, RadiosHint) => "Radios Internet",
+            (Lang::En, Favorites) => "Favorites",
+            (Lang::Fr, Favorites) => "Favoris",
+            (Lang::En, Services) => "Services",
+            (Lang::Fr, Services) => "Services",
+            (Lang::En, ServicesHint) => "Qobuz, Deezer…",
+            (Lang::Fr, ServicesHint) => "Qobuz, Deezer…",
+            (Lang::En, Search) => "Search",
+            (Lang::Fr, Search) => "Rechercher",
+            (Lang::En, SearchHint) => "Tracks, albums, artists",
+            (Lang::Fr, SearchHint) => "Titres, albums, artistes",
+            (Lang::En, Unavailable) => "Unavailable",
+            (Lang::Fr, Unavailable) => "Indisponible",
         }
     }
 
@@ -81,6 +111,16 @@ impl Lang {
             (Lang::Fr, 1) => "1 titre".to_owned(),
             (Lang::En, _) => format!("{n} tracks"),
             (Lang::Fr, _) => format!("{n} titres"),
+        }
+    }
+
+    /// "{n} items", the Favorites subtitle; singular for one.
+    pub fn items(self, n: u32) -> String {
+        match (self, n) {
+            (Lang::En, 1) => "1 item".to_owned(),
+            (Lang::Fr, 1) => "1 élément".to_owned(),
+            (Lang::En, _) => format!("{n} items"),
+            (Lang::Fr, _) => format!("{n} éléments"),
         }
     }
 
@@ -221,7 +261,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 17] = [
+    const LABELS: [Label; 27] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -239,6 +279,16 @@ mod tests {
         Label::Queue,
         Label::Alarms,
         Label::Settings,
+        Label::Library,
+        Label::LibraryHint,
+        Label::Radios,
+        Label::RadiosHint,
+        Label::Favorites,
+        Label::Services,
+        Label::ServicesHint,
+        Label::Search,
+        Label::SearchHint,
+        Label::Unavailable,
     ];
 
     #[test]
@@ -247,8 +297,15 @@ mod tests {
             let en = Lang::En.label(label);
             let fr = Lang::Fr.label(label);
             assert!(!en.is_empty() && !fr.is_empty());
-            // The SPEC keeps the same word for the menu title.
-            if label != Label::Menu {
+            // The SPEC keeps these words in French.
+            if ![
+                Label::Menu,
+                Label::Radios,
+                Label::Services,
+                Label::ServicesHint,
+            ]
+            .contains(&label)
+            {
                 assert_ne!(en, fr, "{label:?}");
             }
         }
@@ -316,6 +373,10 @@ mod tests {
         assert_eq!(Lang::Fr.tracks(12), "12 titres");
         assert_eq!(Lang::En.tracks(1), "1 track");
         assert_eq!(Lang::Fr.tracks(1), "1 titre");
+        assert_eq!(Lang::En.items(12), "12 items");
+        assert_eq!(Lang::Fr.items(12), "12 éléments");
+        assert_eq!(Lang::En.items(1), "1 item");
+        assert_eq!(Lang::Fr.items(1), "1 élément");
         assert_eq!(
             Lang::En.alarm_when(AlarmDay::Tomorrow, "07:00"),
             "Tomorrow 07:00"
@@ -342,6 +403,8 @@ mod tests {
             all.push(lang.retrying_in(5));
             all.push(lang.tracks(1));
             all.push(lang.tracks(2));
+            all.push(lang.items(1));
+            all.push(lang.items(2));
             all.push(lang.alarm_when(AlarmDay::Today, "x"));
             for i in 0..12 {
                 all.push(lang.date(i, 1, i + 1));

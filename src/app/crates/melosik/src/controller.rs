@@ -11,7 +11,7 @@ use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture};
 use melosik_core::{
     ConnectionState, CoverImages, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest,
-    Mac, NowPlaying, Ticket, UiUpdate,
+    MENU_PAGE, Mac, MenuPage, NowPlaying, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, LmsState, run_cometd};
@@ -423,16 +423,32 @@ async fn resized(resizes: &mut Option<watch::Receiver<()>>) {
 /// Tags may be in NFD while the embedded glyphs only hold precomposed accents. Done here
 /// rather than on the UI thread; a string already composed keeps its buffer.
 fn composed(now: &mut NowPlaying) {
-    let compose = |s: &mut String| {
-        if !is_nfc(s) {
-            *s = s.nfc().collect();
-        }
-    };
     compose(&mut now.player_name);
     if let Some(track) = &mut now.track {
         compose(&mut track.title);
         compose(&mut track.artist);
         compose(&mut track.album);
+    }
+}
+
+/// Browse text is shown as the server sends it, file names included. A plugin may ignore the
+/// count it was given: what no row can show is not kept, nor composed.
+fn composed_menu(page: &mut MenuPage) {
+    page.items.truncate(MENU_PAGE as usize);
+    if let Some(title) = &mut page.title {
+        compose(title);
+    }
+    for item in &mut page.items {
+        compose(&mut item.text);
+        if let Some(title) = item.input.as_mut().and_then(|i| i.title.as_mut()) {
+            compose(title);
+        }
+    }
+}
+
+fn compose(s: &mut String) {
+    if !is_nfc(s) {
+        *s = s.nfc().collect();
     }
 }
 
@@ -463,7 +479,10 @@ async fn run<T: Transport>(
     rpc: &Client<T>,
     request: LmsRequest,
 ) -> (Ticket, bool, Result<LmsReply, LmsFailure>) {
-    let result = rpc.perform(&request.action).await;
+    let mut result = rpc.perform(&request.action).await;
+    if let Ok(LmsReply::Menu(page)) = &mut result {
+        composed_menu(page);
+    }
     (
         request.ticket,
         matches!(request.action, LmsAction::Seek(_)),

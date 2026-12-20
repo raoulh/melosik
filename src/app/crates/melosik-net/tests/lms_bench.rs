@@ -256,7 +256,10 @@ async fn menu_page<T: Transport>(c: &Client<T>, action: LmsAction) -> MenuPage {
 
 fn command(item: &MenuItem, kind: ActionKind) -> MenuCommand {
     let found = item.actions.iter().find(|(k, _)| *k == kind);
-    found.unwrap_or_else(|| panic!("no {kind:?} in {item:?}")).1.clone()
+    found
+        .unwrap_or_else(|| panic!("no {kind:?} in {item:?}"))
+        .1
+        .clone()
 }
 
 #[tokio::test]
@@ -303,14 +306,22 @@ async fn browses_the_albums_by_pages_under_the_reply_bound() {
         heaviest = heaviest.max(largest.get());
         assert_eq!(page.offset, start);
         assert!(page.items.len() <= MENU_PAGE as usize);
-        assert!(!page.items.is_empty(), "empty page at {start} of {}", page.total);
+        assert!(
+            !page.items.is_empty(),
+            "empty page at {start} of {}",
+            page.total
+        );
         entries.extend(page.items);
         if entries.len() >= page.total as usize {
             assert_eq!(entries.len(), page.total as usize);
             break;
         }
     }
-    assert!(entries.len() > 2 * MENU_PAGE as usize, "{} albums", entries.len());
+    assert!(
+        entries.len() > 2 * MENU_PAGE as usize,
+        "{} albums",
+        entries.len()
+    );
     let per_entry = heaviest / MENU_PAGE as usize;
     eprintln!(
         "albums: {} entries; largest page of {MENU_PAGE}: {heaviest} bytes, {per_entry} per \

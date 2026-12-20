@@ -4,7 +4,7 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::amp::{MUTE_RAMP_MS, RELOCK_MS, SETTLE_MS, SETTLING_ERRORS};
+use crate::amp::{CONFIRM_MS, MUTE_RAMP_MS, RELOCK_MS, SETTLE_MS, SETTLING_ERRORS};
 
 /// State the host asks for, as the amplifier task last read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,9 +69,38 @@ pub fn judge(error: Option<u8>, mismatch: bool) -> Outcome {
     }
 }
 
+/// The bus side of an error-register read.
+#[allow(
+    async_fn_in_trait,
+    reason = "implemented by the firmware's one bus type"
+)]
+pub trait ErrorBus {
+    /// One transfer of the error register; `None` when it failed.
+    async fn read_error(&mut self) -> Option<u8>;
+    async fn pause_ms(&mut self, ms: u32);
+}
+
+/// The error register value a check goes by. A non-zero first read is read again in a new
+/// transfer and only the second value counts: if it is 0 nothing is kept, if the transfer
+/// fails the read fails.
+pub async fn read_error<B: ErrorBus>(bus: &mut B) -> Option<u8> {
+    match bus.read_error().await? {
+        0 => Some(0),
+        _ => {
+            bus.pause_ms(CONFIRM_MS).await;
+            bus.read_error().await
+        }
+    }
+}
+
 /// Upper bound of a wait, so the task heartbeat the watchdog looks at keeps moving.
 pub const WAIT_MAX_MS: u32 = 100;
 pub const CHECK_MS: u64 = 300;
+/// Consecutive failed checks before the amplifier is dropped. On a long or loose I2C wiring
+/// about 0.4 % of checks still fail after the retry; dropping the amplifier mutes and
+/// power-cycles it, an audible gap, while the next check usually passes. Three in a row is
+/// about a second at `CHECK_MS`.
+pub const CHECK_FAILS_MAX: u8 = 3;
 pub const BACKOFF_MIN_MS: u32 = 250;
 pub const BACKOFF_MAX_MS: u32 = 8000;
 
@@ -87,6 +116,7 @@ pub struct Supervisor {
     backoff: u32,
     retry_at: u64,
     check_at: u64,
+    check_fails: u8,
     /// Until then a `Settling` check is re-checked instead of making a fault.
     settle_until: u64,
 }
@@ -104,6 +134,7 @@ impl Supervisor {
             backoff: BACKOFF_MIN_MS,
             retry_at: 0,
             check_at: 0,
+            check_fails: 0,
             settle_until: 0,
         }
     }
@@ -183,6 +214,11 @@ impl Supervisor {
                 self.forget(now);
                 true
             }
+            (Action::Check { .. }, Outcome::Failed) if self.check_fails + 1 < CHECK_FAILS_MAX => {
+                self.check_fails += 1;
+                self.check_at = now + CHECK_MS;
+                false
+            }
             (Action::Probe, Outcome::Failed) => {
                 self.forget(now);
                 false
@@ -214,6 +250,7 @@ impl Supervisor {
                 false
             }
             (Action::Check { .. }, _) => {
+                self.check_fails = 0;
                 self.fault = false;
                 self.fresh = false;
                 self.backoff = BACKOFF_MIN_MS;
@@ -229,6 +266,7 @@ impl Supervisor {
         self.powered = false;
         self.out = None;
         self.fresh = false;
+        self.check_fails = 0;
         self.retry_at = now + u64::from(self.backoff);
         self.backoff = (self.backoff * 2).min(BACKOFF_MAX_MS);
     }
@@ -328,6 +366,9 @@ mod tests {
     use super::*;
     use crate::amp::Amp;
     use crate::volume::{self, DB};
+    use core::future::Future;
+    use core::pin::pin;
+    use core::task::{Context, Poll, Waker};
 
     const R: u32 = 48_000;
 
@@ -522,6 +563,45 @@ mod tests {
         assert_eq!(s.backoff, BACKOFF_MIN_MS);
     }
 
+    /// Runs one due check and reports it with `outcome`.
+    fn due_check(s: &mut Supervisor, w: &Wanted, now: u64, outcome: Outcome) -> bool {
+        let a = s.next(w, now);
+        assert!(matches!(a, Action::Check { .. }), "{a:?}");
+        s.report(a, outcome, now)
+    }
+
+    #[test]
+    fn failed_checks_below_the_limit_keep_the_amplifier() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let w = wanted();
+        let mut now = settle(&mut s, &mut amp, &w, 0);
+        for fails in 1..CHECK_FAILS_MAX {
+            now += CHECK_MS;
+            for _ in 0..fails {
+                assert!(!due_check(&mut s, &w, now, Outcome::Failed));
+                assert!(s.powered());
+                now += CHECK_MS;
+            }
+            assert!(!due_check(&mut s, &w, now, Outcome::Done));
+            assert!(s.powered());
+        }
+    }
+
+    #[test]
+    fn consecutive_failed_checks_drop_the_amplifier() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let w = wanted();
+        let mut now = settle(&mut s, &mut amp, &w, 0) + CHECK_MS;
+        for _ in 1..CHECK_FAILS_MAX {
+            assert!(!due_check(&mut s, &w, now, Outcome::Failed));
+            now += CHECK_MS;
+        }
+        assert!(due_check(&mut s, &w, now, Outcome::Failed));
+        assert!(!s.powered());
+    }
+
     #[test]
     fn checks_are_periodic() {
         let mut s = Supervisor::new(R);
@@ -627,14 +707,14 @@ mod tests {
         let mut s = Supervisor::new(R);
         s.report(Action::Probe, Outcome::Done, 0);
         s.report(Action::PowerUp { volume: 0 }, Outcome::Done, 0);
-        assert!(s.report(
-            Action::Check {
-                volume: 0,
-                mute: true
-            },
-            Outcome::Failed,
-            1
-        ));
+        let check = Action::Check {
+            volume: 0,
+            mute: true,
+        };
+        for _ in 1..CHECK_FAILS_MAX {
+            assert!(!s.report(check, Outcome::Failed, 1));
+        }
+        assert!(s.report(check, Outcome::Failed, 1));
         assert!(!s.report(Action::Wait(5), Outcome::Failed, 1));
     }
 
@@ -831,5 +911,64 @@ mod tests {
         w.rate = 44_100;
         let past = settle(&mut s, &mut amp, &w, late + u64::from(SETTLE_MS));
         assert_eq!(check(&mut s, &mut amp, &w, past), (Outcome::Settling, true));
+    }
+
+    struct Script {
+        reads: Vec<Option<u8>>,
+        pauses: Vec<u32>,
+    }
+
+    impl ErrorBus for Script {
+        async fn read_error(&mut self) -> Option<u8> {
+            self.reads.remove(0)
+        }
+        async fn pause_ms(&mut self, ms: u32) {
+            self.pauses.push(ms);
+        }
+    }
+
+    fn run(reads: &[Option<u8>]) -> (Option<u8>, usize, Vec<u32>) {
+        let mut bus = Script {
+            reads: reads.to_vec(),
+            pauses: vec![],
+        };
+        let v = {
+            let mut fut = pin!(read_error(&mut bus));
+            let mut cx = Context::from_waker(Waker::noop());
+            let Poll::Ready(v) = fut.as_mut().poll(&mut cx) else {
+                panic!("the scripted bus never waits");
+            };
+            v
+        };
+        (v, bus.reads.len(), bus.pauses)
+    }
+
+    #[test]
+    fn a_clear_first_read_is_final() {
+        assert_eq!(run(&[Some(0)]), (Some(0), 0, vec![]));
+    }
+
+    #[test]
+    fn a_failed_first_read_is_not_retried() {
+        assert_eq!(run(&[None]), (None, 0, vec![]));
+    }
+
+    #[test]
+    fn a_non_zero_read_is_confirmed_by_the_second() {
+        assert_eq!(run(&[Some(1), Some(1)]), (Some(1), 0, vec![CONFIRM_MS]));
+        // The second value wins even when it is another error.
+        assert_eq!(run(&[Some(1), Some(4)]), (Some(4), 0, vec![CONFIRM_MS]));
+    }
+
+    #[test]
+    fn a_non_zero_read_then_clear_keeps_nothing() {
+        let (v, left, pauses) = run(&[Some(0x07), Some(0)]);
+        assert_eq!((v, left, pauses), (Some(0), 0, vec![CONFIRM_MS]));
+        assert_eq!(judge(v, false), Outcome::Done);
+    }
+
+    #[test]
+    fn a_non_zero_read_then_failure_fails_the_read() {
+        assert_eq!(run(&[Some(1), None]), (None, 0, vec![CONFIRM_MS]));
     }
 }

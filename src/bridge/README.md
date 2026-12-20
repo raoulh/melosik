@@ -26,7 +26,7 @@ The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C sc
 | Volume | feature unit master volume, -100 to 0 dB in 1 dB steps, and mute, both mapped to the amp's digital volume and mute; on the MA12070P, -64 dB and below is muted (errata 1.4) |
 | Mute | the amp's digital mute at power-up, while no stream runs, at stop and across a rate change; the I2S sends zeros when idle |
 | Rate change | amp muted, ring flushed, then the I2S divider changes with the ring idle; the amp unmutes once the ring plays again |
-| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error or a flying capacitor over-voltage alone (bits 2 and 0) is checked again instead of a fault; a failure or a reset drives the amp safe and retries with a backoff |
+| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error or a flying capacitor over-voltage alone (bits 2 and 0) is checked again instead of a fault; a non-zero `0x7C` is read a second time about 1 ms later and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; any other failure or a reset drives the amp safe and retries with a backoff |
 | Watchdog | 1 s, fed only while both the I2S feeder and the amp task make progress |
 
 The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
@@ -313,21 +313,28 @@ before the next phase. Without an amp the phase is replaced by
 
 After the I2S phases comes a watch phase: the error register `0x7C` is read every 5 ms
 through the bridge's own transfer path (fresh controller, 20 ms bound, recovery and one more
-try), across four windows: 1 s with the clocks off, 2 s at 48000 Hz, 2 s after a switch to
+try), across five windows: 1 s with the clocks off, 2 s at 48000 Hz, 2 s after a switch to
 44100 Hz (divider changed with the clocks running, as the bridge does), 1 s with the clocks
-off again. It writes nothing. Without an amp: `watch: skipped, no MA12070P answered`.
+off again, 2 s at 48000 Hz with the I2S pins at 2 mA instead of 4 mA (restored afterwards). It writes nothing. Without an amp: `watch: skipped, no MA12070P answered`.
 
     watch [0x7c] at 0x20 every 5 ms, through the bridge's transfer and recovery:
     clocks on at 48 kHz, 2000 ms: reads 380, failed 0; tries ok 380, no ack 0, timeout 2, other 0; recoveries 2
-      values: 0x00 0x04; first 0x00 at 45 ms
+      values: 0x00 x378 0x04 x2; first 0x00 at 45 ms
+      non-zero reads 2: read again at once, same 0, other value 0, 0x00 2, failed 0
+        50 ms: 0x04 then 0x00, 1180 us apart
       lines after failures: SDA low SCL high x2;
       40 ms: timeout, SDA low, SCL high; recovery 2 pulses, then SDA high, SCL high
 
 - `reads`, `failed`: register reads, and those that still failed after both tries. `tries`
   count each attempt: `ok`, `no ack`, `timeout`, `other` (arbitration lost included).
   `recoveries`: bus releases done.
-- `values`: the distinct values read, in order of value (16 at most, then `+N more`);
-  `first 0x00`: milliseconds from the window start to the first clean read.
+- `values`: each distinct value read with its count (`x N`), in order of value (16 at most,
+  then `+N more`); `first 0x00`: milliseconds from the window start to the first clean read.
+- `non-zero reads`: every non-zero first read is read again at once. `same`: the second read
+  gives the same value (a real amp error); `0x00`: the second read is clean (the first was
+  corrupted in transit, I2C cannot tell); `other value`: another non-zero value; `failed`:
+  the second transfer failed. The lines below list the first pairs: time in the window,
+  both values and the delay between the two reads. Compare the 4 mA and the 2 mA windows.
 - `lines after failures`: SDA and SCL levels read just after each failed try, counted.
 - the lines that follow list the first failures of the window with their time, levels and
   recovery: pulses sent, `SCL stuck low` if SCL never rose, levels after.

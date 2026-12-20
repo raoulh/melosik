@@ -162,6 +162,11 @@ pub const SETTLING_ERRORS: u8 = 0x05;
 /// fault indication.
 pub const SETTLE_MS: u32 = 15_000;
 
+/// Pause before a non-zero error register is read again. With the I2S clocks running a read
+/// can come back acknowledged but corrupted, and I2C cannot tell; a fresh transfer a moment
+/// later does not repeat the corruption.
+pub const CONFIRM_MS: u32 = 1;
+
 impl Amp {
     /// What `power_up` then `output` leave in the registers.
     pub fn expected(self, vol: i16, mute: bool) -> Regs {

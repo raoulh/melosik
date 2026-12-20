@@ -26,7 +26,7 @@ use melosik_bridge_core::scan::{
     self, Buf, Issue, Lines, MA_ADDRS, MaRegs, RECOVERY_PULSES, Report, TEXT_BYTES, Tally,
 };
 use melosik_bridge_core::volume;
-use melosik_bridge_core::watch::{self, POLL_MS, Stats, WINDOWS, Window};
+use melosik_bridge_core::watch::{self, POLL_MS, Reread, Stats, WINDOWS, Window};
 use smart_leds::RGB8;
 use static_cell::StaticCell;
 
@@ -165,6 +165,7 @@ async fn i2s_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8, rate: u32) -> Phas
         out.lrclk.reborrow(),
         clocks::clk_sys_freq(),
         rate,
+        4,
     );
     // Keeps the FIFO fed with silence for far longer than a phase lasts; dropping it aborts.
     let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
@@ -212,8 +213,22 @@ async fn poll(bus: &mut Bus, addr: u8, w: &Window, stats: &mut Stats) {
     while next < end {
         Timer::at(next).await;
         let at_ms = start.elapsed().as_millis() as u32;
+        let first_at = Instant::now();
         let (result, trace) = bus.read_reg(addr, ERRORS_LIVE).await;
         stats.record(at_ms, result, &trace);
+        if let Ok(first @ 1..=255) = result {
+            let second_at = Instant::now();
+            let (second, trace) = bus.read_reg(addr, ERRORS_LIVE).await;
+            stats.record_reread(
+                Reread {
+                    at_ms,
+                    first,
+                    second,
+                    gap_us: (second_at - first_at).as_micros() as u32,
+                },
+                &trace,
+            );
+        }
         next = (next + step).max(Instant::now());
     }
 }
@@ -239,6 +254,7 @@ async fn watch_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8) -> [Stats; WINDO
             out.lrclk.reborrow(),
             sys_hz,
             watch::FIRST_RATE,
+            4,
         );
         {
             let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
@@ -253,6 +269,37 @@ async fn watch_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8) -> [Stats; WINDO
         poll(bus, addr, &WINDOWS[2], &mut stats[2]).await;
     }
     poll(bus, addr, &WINDOWS[3], &mut stats[3]).await;
+    {
+        let Pio {
+            mut common,
+            mut sm0,
+            ..
+        } = Pio::new(out.pio.reborrow(), Irqs);
+        i2s::start(
+            &mut common,
+            &mut sm0,
+            out.data.reborrow(),
+            out.bclk.reborrow(),
+            out.lrclk.reborrow(),
+            sys_hz,
+            watch::FIRST_RATE,
+            2,
+        );
+        {
+            let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
+            poll(bus, addr, &WINDOWS[4], &mut stats[4]).await;
+        }
+        sm0.set_enable(false);
+    }
+    {
+        let Pio { mut common, .. } = Pio::new(out.pio.reborrow(), Irqs);
+        i2s::reset_pad_drive(
+            &mut common,
+            out.data.reborrow(),
+            out.bclk.reborrow(),
+            out.lrclk.reborrow(),
+        );
+    }
     stats
 }
 

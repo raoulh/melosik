@@ -136,6 +136,7 @@ async fn main(spawner: Spawner) {
         p.PIN_4,
         sys_hz,
         DEFAULT_RATE,
+        4,
     );
     let i2s = sm0;
     static CORE1_STACK: StaticCell<Stack<4096>> = StaticCell::new();
@@ -531,9 +532,31 @@ async fn probe(i2c: &mut Bus) -> Option<(Amp, u8)> {
     None
 }
 
+struct ErrorReg<'a> {
+    bus: &'a mut Bus,
+    addr: u8,
+    reg: u8,
+}
+
+impl control::ErrorBus for ErrorReg<'_> {
+    async fn read_error(&mut self) -> Option<u8> {
+        read(self.bus, self.addr, self.reg).await
+    }
+
+    async fn pause_ms(&mut self, ms: u32) {
+        Timer::after_millis(ms.into()).await;
+    }
+}
+
 async fn check(i2c: &mut Bus, amp: Amp, addr: u8, vol: i16, mute: bool) -> Outcome {
     let error = match amp.error_register() {
-        Some(reg) => match read(i2c, addr, reg).await {
+        Some(reg) => match control::read_error(&mut ErrorReg {
+            bus: i2c,
+            addr,
+            reg,
+        })
+        .await
+        {
             Some(v) => Some(v),
             None => return Outcome::Failed,
         },

@@ -96,6 +96,14 @@ echo "ok: update waits until the booted slot is confirmed"
 
 reset B "B A" 3 3
 bundle 0.13.0
+: >"$MELOSIK_ROOT/run/data-unavailable"
+update
+installed && fail "installed while /data is a tmpfs"
+logged "waiting: /data is a tmpfs stand-in" "tmpfs fallback"
+echo "ok: update installs nothing while /data is a tmpfs"
+
+reset B "B A" 3 3
+bundle 0.13.0
 update
 installed || fail "not installed from a confirmed slot B: $(cat "$STUB/log")"
 reset A A 3 0

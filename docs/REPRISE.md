@@ -83,7 +83,7 @@ State as of 2026-12-20.
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
-  A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB. Built and
+  A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB at SQ-4. Built and
   checked on the host only: [software/system.md](software/system.md#pico-ultra-w-image).
   A `/data` holding another filesystem is never formatted (SQ-56): BusyBox `blkid` runs
   before any repair, and a signature it knows (FAT, exFAT, NTFS, swap, LUKS…) puts a tmpfs

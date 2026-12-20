@@ -193,7 +193,8 @@ Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
 The flash set fills slot A; slot B is written by the first update: [A/B update](#ab-update).
 `post-image.sh` writes the flash set in `flash/`: `download.bin`, `env.img`, `idblock.img`,
 `uboot.img`, `boot.img`, `rootfs.img`, and `partitions.txt` (name, first sector, size in
-sectors, file) for the Luckfox flash tools.
+sectors, file) for the Luckfox flash tools. With the RAUC update stack, built on the host:
+`boot.img` 3820 KiB, `rootfs.img` 26076 KiB (26701824 bytes), `melosik.raucb` 29951 KiB.
 
 Rootfs: squashfs with zstd, mounted read-only by the kernel (`root=/dev/mmcblk0p6 ro`).
 Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistake, it is about
@@ -386,9 +387,9 @@ SDK device tree and nothing would feed it. Arming it means enabling the node, a 
 stops when the app is stuck, and a test on the board that a reset from it counts as a boot
 try; until then a hung kernel without a panic stays hung.
 
-The app confirms the slot through `system.healthy_command` (architecture.md, "Watchdog and app
-alive"); without it no slot is ever confirmed: a freshly flashed board stays on A (single slot, no guard reboot) and never installs an update
-(see below).
+The app confirms the slot through `system.healthy_command` ([architecture.md](architecture.md),
+"Watchdog and app alive"); without it no slot is ever confirmed: a freshly flashed board stays
+on A (single slot, no guard reboot) and never installs an update (see below).
 
 ### Download and install
 
@@ -404,7 +405,9 @@ boot and then every `interval` seconds, it reads `url` from `/etc/melosik/update
 from `/data/melosik/update.conf`, line by line, never sourced. An empty URL disables updates;
 only `https://` is accepted, and a URL with a blank or a control character is refused. While
 the booted slot is not confirmed it only logs that it waits: installing then would overwrite
-the other slot, the only one known to work. Otherwise it runs `rauc info` on the URL (300 s
+the other slot, the only one known to work; it does the same while `/run/data-unavailable`
+exists, because the install record is on `/data` and a tmpfs stand-in loses it at every boot.
+Otherwise it runs `rauc info` on the URL (300 s
 at most), and `rauc install` (an hour at most) when the bundle version is strictly newer than
 `/etc/melosik/version` and is not the last version it installed, recorded in
 `/data/melosik/update.installed`. That record outlives a fallback: a bundle that never got

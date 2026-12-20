@@ -58,6 +58,12 @@ check() {
 		https://*) ;;
 		*) log "refused: not an https:// URL"; return 1 ;;
 	esac
+	# The install marker lives on /data: on the tmpfs stand-in it is lost at every boot and the
+	# same unconfirmed bundle would be written again each time.
+	if [ -e "$ROOT/run/data-unavailable" ]; then
+		log "waiting: /data is a tmpfs stand-in, nothing is installed"
+		return 0
+	fi
 	# Installing writes the other slot, the only one to fall back to until this one is proven.
 	slot=$(booted_slot)
 	if [ -z "$slot" ] || ! slot_confirmed "$slot"; then

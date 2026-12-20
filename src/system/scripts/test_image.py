@@ -347,6 +347,10 @@ def main():
         broken("config-differs", "differs from", sub("etc/melosik/melosik.toml", 'output = "null"', 'output = "hw:0"'))
         broken("healthy-absent", "healthy_command runs /usr/bin/rauc, absent from the image",
                lambda t: os.remove(os.path.join(t, "usr/bin/rauc")))
+        # Without a RAUC system.conf the missing command is only a warning (the error is the conf).
+        broken("healthy-absent-no-rauc", "WARNING: config: system.healthy_command runs /usr/bin/rauc, absent",
+               lambda t: (os.remove(os.path.join(t, "usr/bin/rauc")),
+                          os.remove(os.path.join(t, "etc/rauc/system.conf"))))
         broken("healthy-relative", "healthy_command runs rauc, not an absolute path",
                sub("etc/melosik/melosik.toml", '"/usr/bin/rauc"', '"rauc"'))
         broken("cache-in-rootfs", "paths.cache_dir = /var/cache/melosik",

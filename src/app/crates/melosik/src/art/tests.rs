@@ -170,6 +170,17 @@ fn truncated_or_foreign_bytes_show_the_missing_state() {
 }
 
 #[test]
+fn a_cached_cover_is_judged_from_its_header() {
+    assert!(readable(&jpeg(64, 64)));
+    assert!(readable(&png_rgba(64, 64)));
+    let jpeg = jpeg(64, 64);
+    assert!(!readable(&jpeg[..jpeg.len() - 1]));
+    assert!(!readable(&png_header(4096)));
+    assert!(!readable(b"<html>not found</html>"));
+    assert!(!readable(b""));
+}
+
+#[test]
 fn zero_padding_after_the_jpeg_end_is_accepted() {
     let mut padded = jpeg(16, 16);
     padded.extend([0; 5]);

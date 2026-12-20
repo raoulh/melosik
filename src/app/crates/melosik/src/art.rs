@@ -73,15 +73,7 @@ pub fn decode(bytes: &[u8]) -> Result<RgbImage, ArtError> {
         reader.limits(limits.clone());
         Ok::<_, ArtError>(reader)
     };
-    let header = open(&limits)?;
-    let jpeg = header.format() == Some(ImageFormat::Jpeg);
-    let (width, height) = header.into_dimensions()?;
-    if width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE {
-        return Err(ArtError::TooLarge { width, height });
-    }
-    if jpeg {
-        check_jpeg(bytes)?;
-    }
+    let jpeg = checked_header(open(&limits)?, bytes)?;
     let mut pixels = limits.clone();
     pixels.max_alloc = Some(MAX_ALLOC);
     pixels.max_image_width = Some(MAX_SOURCE_SIDE);
@@ -99,6 +91,31 @@ pub fn decode(bytes: &[u8]) -> Result<RgbImage, ArtError> {
     let rgb = image.into_rgb8();
     let (width, height) = rgb.dimensions();
     RgbImage::new(width, height, rgb.into_raw()).ok_or(ArtError::Empty)
+}
+
+/// Whether a cached cover would decode, from its header and markers only: the cache reads
+/// it on the io thread, where a full decode would hold the single core.
+pub fn readable(bytes: &[u8]) -> bool {
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(HEADER_ALLOC);
+    let Ok(mut reader) = ImageReader::new(Cursor::new(bytes)).with_guessed_format() else {
+        return false;
+    };
+    reader.limits(limits);
+    checked_header(reader, bytes).is_ok()
+}
+
+/// Returns whether the source is a JPEG.
+fn checked_header(header: ImageReader<Cursor<&[u8]>>, bytes: &[u8]) -> Result<bool, ArtError> {
+    let jpeg = header.format() == Some(ImageFormat::Jpeg);
+    let (width, height) = header.into_dimensions()?;
+    if width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE {
+        return Err(ArtError::TooLarge { width, height });
+    }
+    if jpeg {
+        check_jpeg(bytes)?;
+    }
+    Ok(jpeg)
 }
 
 fn check_jpeg(bytes: &[u8]) -> Result<(), ArtError> {

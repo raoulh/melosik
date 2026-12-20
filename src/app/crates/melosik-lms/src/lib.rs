@@ -26,6 +26,9 @@ pub use status::{alarms_from_result, now_playing_from_status, queue_from_status}
 pub enum TransportError {
     #[error("cannot connect to LMS: {0}")]
     Connect(String),
+    /// The host has no route to the server: the network is down, not LMS.
+    #[error("no network: {0}")]
+    NoNetwork(String),
     #[error("LMS did not answer in time")]
     Timeout,
     #[error("LMS answered HTTP {0}")]

@@ -1,6 +1,9 @@
 //! HTTP/1.1 transport for the LMS client, one connection per request: the Cometd long poll
 //! holds its own, and LMS closes the socket on any command error anyway.
 
+use std::io;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use http_body_util::{BodyExt, Full};
@@ -10,11 +13,27 @@ use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use melosik_lms::{Transport, TransportError};
 use tokio::net::TcpStream;
+use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
+
+use crate::slimproto::{Resolver, system_resolver};
+
+/// Bounds the name lookup on its own: a Cometd exchange allows more than a minute.
+pub const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
+
+type Lookup = JoinHandle<io::Result<Vec<SocketAddr>>>;
 
 #[derive(Clone, Debug)]
 pub struct HyperTransport {
     authority: String,
+    host: String,
+    port: u16,
     timeout: Duration,
+    resolver: Resolver,
+    lookup_timeout: Duration,
+    /// Shared by the clones. getaddrinfo cannot be cancelled: a lookup past its timeout
+    /// keeps its pool thread, so the next request waits on it instead of starting another.
+    lookup: Arc<Mutex<Option<Lookup>>>,
 }
 
 impl HyperTransport {
@@ -28,8 +47,60 @@ impl HyperTransport {
         };
         Self {
             authority: format!("{host}:{port}"),
+            host: host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .to_owned(),
+            port,
             timeout,
+            resolver: system_resolver,
+            lookup_timeout: LOOKUP_TIMEOUT,
+            lookup: Arc::default(),
         }
+    }
+
+    pub fn with_resolver(mut self, resolver: Resolver, lookup_timeout: Duration) -> Self {
+        self.resolver = resolver;
+        self.lookup_timeout = lookup_timeout;
+        self
+    }
+
+    async fn addrs(&self) -> Result<Vec<SocketAddr>, TransportError> {
+        if let Ok(ip) = self.host.parse::<IpAddr>() {
+            return Ok(vec![SocketAddr::new(ip, self.port)]);
+        }
+        let mut slot = self.lookup.lock().await;
+        let mut task = slot.take().unwrap_or_else(|| {
+            let (resolver, host, port) = (self.resolver, self.host.clone(), self.port);
+            tokio::task::spawn_blocking(move || resolver(&host, port))
+        });
+        match tokio::time::timeout(self.lookup_timeout, &mut task).await {
+            Ok(Ok(Ok(addrs))) if !addrs.is_empty() => Ok(addrs),
+            Ok(Ok(Ok(_))) => Err(TransportError::Connect(format!(
+                "{}: no address",
+                self.host
+            ))),
+            Ok(Ok(Err(e))) => Err(TransportError::Connect(format!("{}: {e}", self.host))),
+            Ok(Err(e)) => Err(TransportError::Connect(e.to_string())),
+            Err(_) => {
+                *slot = Some(task);
+                Err(TransportError::Timeout)
+            }
+        }
+    }
+
+    async fn connect(&self) -> Result<TcpStream, TransportError> {
+        let mut last = None;
+        for addr in self.addrs().await? {
+            match TcpStream::connect(addr).await {
+                Ok(stream) => return Ok(stream),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.map_or_else(
+            || TransportError::Connect(self.authority.clone()),
+            connect_error,
+        ))
     }
 
     pub fn authority(&self) -> &str {
@@ -42,9 +113,7 @@ impl HyperTransport {
         path: &str,
         body: Vec<u8>,
     ) -> Result<Vec<u8>, TransportError> {
-        let stream = TcpStream::connect(&self.authority)
-            .await
-            .map_err(|e| TransportError::Connect(e.to_string()))?;
+        let stream = self.connect().await?;
         let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
             .await
             .map_err(http_error)?;
@@ -83,6 +152,15 @@ impl HyperTransport {
         tokio::time::timeout(self.timeout, self.exchange(method, path, body))
             .await
             .unwrap_or(Err(TransportError::Timeout))
+    }
+}
+
+fn connect_error(e: io::Error) -> TransportError {
+    match e.kind() {
+        io::ErrorKind::NetworkUnreachable
+        | io::ErrorKind::NetworkDown
+        | io::ErrorKind::HostUnreachable => TransportError::NoNetwork(e.to_string()),
+        _ => TransportError::Connect(e.to_string()),
     }
 }
 
@@ -231,6 +309,64 @@ mod tests {
             }
         }
         drop(listener);
+    }
+
+    static LOOKUPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn slow_resolver(_: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+        LOOKUPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(400));
+        Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))])
+    }
+
+    #[tokio::test]
+    async fn a_hung_lookup_times_out_and_is_not_started_twice() {
+        let (port, _server) = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+        let t = HyperTransport::new("lms.invalid", port, Duration::from_secs(5))
+            .with_resolver(slow_resolver, Duration::from_millis(50));
+        let clone = t.clone();
+        assert_eq!(t.get("/").await, Err(TransportError::Timeout));
+        assert_eq!(clone.get("/").await, Err(TransportError::Timeout));
+        assert_eq!(LOOKUPS.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // The pending lookup is reused once it ends.
+        let t = t.with_resolver(slow_resolver, Duration::from_secs(5));
+        assert_eq!(t.get("/").await.unwrap(), b"ok");
+        assert_eq!(LOOKUPS.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    fn failing_resolver(_: &str, _: u16) -> io::Result<Vec<SocketAddr>> {
+        Err(io::Error::other("no such host"))
+    }
+
+    fn empty_resolver(_: &str, _: u16) -> io::Result<Vec<SocketAddr>> {
+        Ok(Vec::new())
+    }
+
+    #[tokio::test]
+    async fn lookup_failures_are_connect_errors() {
+        for resolver in [failing_resolver as Resolver, empty_resolver] {
+            let t = HyperTransport::new("lms.invalid", 9000, Duration::from_secs(5))
+                .with_resolver(resolver, Duration::from_secs(5));
+            assert!(matches!(t.get("/").await, Err(TransportError::Connect(_))));
+        }
+    }
+
+    #[test]
+    fn unreachable_networks_are_told_apart() {
+        for kind in [
+            io::ErrorKind::NetworkUnreachable,
+            io::ErrorKind::NetworkDown,
+            io::ErrorKind::HostUnreachable,
+        ] {
+            assert!(matches!(
+                connect_error(io::Error::from(kind)),
+                TransportError::NoNetwork(_)
+            ));
+        }
+        assert!(matches!(
+            connect_error(io::Error::from(io::ErrorKind::ConnectionRefused)),
+            TransportError::Connect(_)
+        ));
     }
 
     #[test]

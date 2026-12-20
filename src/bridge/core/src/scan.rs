@@ -84,11 +84,11 @@ pub struct Report {
     pub ma: [Option<MaRegs>; MA_ADDRS.len()],
 }
 
-fn level(high: bool) -> &'static str {
+pub(crate) fn level(high: bool) -> &'static str {
     if high { "high" } else { "low" }
 }
 
-fn issue(i: Issue) -> &'static str {
+pub(crate) fn issue(i: Issue) -> &'static str {
     match i {
         Issue::NoAck => "no ack",
         Issue::ArbitrationLoss => "arbitration lost",

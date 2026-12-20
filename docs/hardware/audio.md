@@ -145,8 +145,10 @@ the AMP Pro manual does not list its ground pins: check by continuity.
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
   (datasheet p.5); how the AMP Pro feeds it is not published (oscillator or derived from
-  BCLK). If it does not lock on BCLK at 64 fs, the amp reports a PLL error: **to be measured**
-  on the bench.
+  BCLK). On the bench it reports a PLL error (bit 2 of `0x7C`) for several seconds after the
+  clocks start, then clears it: the bridge checks bits 0 and 2 again for 15 s after a
+  power-up or a rate change before calling a fault. The lock time is not published: **to be
+  measured** with the i2c-scan watch phase.
 - Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
   RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its

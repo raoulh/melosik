@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod amp;
+pub mod bus;
 pub mod clocks;
 pub mod control;
 pub mod feedback;
@@ -13,6 +14,7 @@ pub mod ring;
 pub mod scan;
 pub mod uac;
 pub mod volume;
+pub mod watch;
 
 /// Depth the ring is filled to before playing, and that the feedback holds it at. It is
 /// part of the output delay the player reports: three USB frames, so one late or lost

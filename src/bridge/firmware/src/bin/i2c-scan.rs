@@ -1,36 +1,41 @@
 //! Bench tool: scans the amplifier I2C bus and reports over USB serial and the LED.
 //!
 //! It is not part of the product. Wiring is the bridge's: GP6 SDA, GP7 SCL, I2C1, and
-//! GP2 data, GP3 BCLK, GP4 LRCLK for the I2S phase.
+//! GP2 data, GP3 BCLK, GP4 LRCLK for the I2S and watch phases.
 
 #![no_std]
 #![no_main]
 
 use embassy_executor::Spawner;
-use embassy_rp::gpio::{Drive, Flex, Input, Pull};
-use embassy_rp::i2c::{self, I2c};
-use embassy_rp::peripherals::{
-    DMA_CH0, DMA_CH1, I2C1, PIN_2, PIN_3, PIN_4, PIN_6, PIN_7, PIO0, PIO1, USB,
-};
+use embassy_rp::gpio::{Drive, Input, Pull};
+use embassy_rp::i2c;
+use embassy_rp::peripherals::{DMA_CH0, DMA_CH1, I2C1, PIN_2, PIN_3, PIN_4, PIO0, PIO1, USB};
 use embassy_rp::pio::{self, Pio};
 use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::usb::{self, Driver};
 use embassy_rp::{Peri, bind_interrupts, clocks, dma};
-use embassy_time::{Duration, Instant, Timer, block_for, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
 use embassy_usb::{Builder, UsbDevice};
+use fixed::FixedU32;
 use melosik_bridge_core::amp::{self, Amp, Op};
 use melosik_bridge_core::clocks::{self as phase, Phase, READ_AFTER_MS, SETTLE_MS, Snapshot};
-use melosik_bridge_core::lines::{self, Line, LineTest, Pins};
+use melosik_bridge_core::format;
+use melosik_bridge_core::lines::{self, LineTest};
 use melosik_bridge_core::scan::{
     self, Buf, Issue, Lines, MA_ADDRS, MaRegs, RECOVERY_PULSES, Report, TEXT_BYTES, Tally,
 };
 use melosik_bridge_core::volume;
+use melosik_bridge_core::watch::{self, POLL_MS, Stats, WINDOWS, Window};
 use smart_leds::RGB8;
 use static_cell::StaticCell;
 
+#[path = "../i2c_bus.rs"]
+mod i2c_bus;
 #[path = "../i2s.rs"]
 mod i2s;
+
+use i2c_bus::Bus;
 
 bind_interrupts!(struct Irqs {
     USBCTRL_IRQ => usb::InterruptHandler<USB>;
@@ -50,127 +55,38 @@ const USB_VID: u16 = 0x1209;
 const USB_PID: u16 = 0x0002;
 const PACKET: usize = 64;
 
-const I2C_TIMEOUT: Duration = Duration::from_millis(20);
 const WRITE_TIMEOUT: Duration = Duration::from_millis(100);
 const PERIOD: Duration = Duration::from_secs(2);
 // First of the registers the scan reads.
 const ERRORS_LIVE: u8 = amp::MA12070P_REGS[0];
 
-struct Bus {
-    i2c: Peri<'static, I2C1>,
-    scl: Peri<'static, PIN_7>,
-    sda: Peri<'static, PIN_6>,
+/// Busy-waits tens of milliseconds: the USB task is starved meanwhile, which a bench tool
+/// tolerates. Internal pulls stay off so only the external resistors raise the lines.
+fn line_test(bus: &mut Bus) -> LineTest {
+    let mut pins = bus.gpio(Pull::None);
+    pins.sda.set_drive_strength(Drive::_12mA);
+    pins.scl.set_drive_strength(Drive::_12mA);
+    lines::run(&mut pins)
 }
 
-/// Both lines as plain GPIO, open drain by hand: low is an output, released is an input.
-struct GpioLines<'a> {
-    sda: Flex<'a>,
-    scl: Flex<'a>,
-}
-
-impl Pins for GpioLines<'_> {
-    fn drive_low(&mut self, line: Line) {
-        self.pin(line).set_as_output();
-    }
-
-    fn release(&mut self, line: Line) {
-        self.pin(line).set_as_input();
-    }
-
-    fn is_high(&mut self, line: Line) -> bool {
-        self.pin(line).is_high()
-    }
-
-    fn now_us(&mut self) -> u32 {
-        Instant::now().as_micros() as u32
-    }
-
-    fn delay_us(&mut self, us: u32) {
-        block_for(Duration::from_micros(u64::from(us)));
+/// Idle levels with no pull, so a bus the target holds low reads low.
+async fn idle_lines(bus: &mut Bus) -> Lines {
+    let pins = bus.gpio(Pull::None);
+    Timer::after_micros(100).await;
+    Lines {
+        sda: pins.sda.is_high(),
+        scl: pins.scl.is_high(),
     }
 }
 
-impl<'a> GpioLines<'a> {
-    fn pin(&mut self, line: Line) -> &mut Flex<'a> {
-        match line {
-            Line::Sda => &mut self.sda,
-            Line::Scl => &mut self.scl,
-        }
-    }
-}
-
-impl Bus {
-    /// Busy-waits tens of milliseconds: the USB task is starved meanwhile, which a bench
-    /// tool tolerates. Internal pulls stay off so only the external resistors raise the lines.
-    fn line_test(&mut self) -> LineTest {
-        let mut pins = GpioLines {
-            sda: Flex::new(self.sda.reborrow()),
-            scl: Flex::new(self.scl.reborrow()),
-        };
-        for pin in [&mut pins.sda, &mut pins.scl] {
-            pin.set_pull(Pull::None);
-            pin.set_drive_strength(Drive::_12mA);
-            pin.set_low();
-            pin.set_as_input();
-        }
-        lines::run(&mut pins)
-    }
-
-    /// Idle levels with no pull, so a bus the target holds low reads low.
-    async fn lines(&mut self) -> Lines {
-        let sda = Input::new(self.sda.reborrow(), Pull::None);
-        let scl = Input::new(self.scl.reborrow(), Pull::None);
-        Timer::after_micros(100).await;
-        Lines {
-            sda: sda.is_high(),
-            scl: scl.is_high(),
-        }
-    }
-
-    /// SCL is only ever driven low or released: the pull-ups raise it.
-    async fn pulse_scl(&mut self) {
-        let mut scl = Flex::new(self.scl.reborrow());
-        scl.set_low();
-        for _ in 0..RECOVERY_PULSES {
-            scl.set_as_output();
-            Timer::after_micros(10).await;
-            scl.set_as_input();
-            Timer::after_micros(10).await;
-        }
-    }
-
-    /// A fresh controller per transfer: after a timeout the previous one may be mid-transfer.
-    fn open(&mut self) -> I2c<'_, I2C1, i2c::Async> {
-        let mut cfg = i2c::Config::default();
-        cfg.frequency = 100_000;
-        // Backstop only, as in the bridge: the amplifier board or external resistors pull up.
-        cfg.sda_pullup = true;
-        cfg.scl_pullup = true;
-        I2c::new_async(
-            self.i2c.reborrow(),
-            self.scl.reborrow(),
-            self.sda.reborrow(),
-            Irqs,
-            cfg,
-        )
-    }
-
-    async fn read(&mut self, addr: u8) -> Result<(), Issue> {
-        let mut b = [0u8];
-        let mut i2c = self.open();
-        outcome(with_timeout(I2C_TIMEOUT, i2c.read_async(addr, &mut b)).await)
-    }
-
-    async fn write(&mut self, addr: u8, reg: u8, val: u8) -> Result<(), Issue> {
-        let mut i2c = self.open();
-        outcome(with_timeout(I2C_TIMEOUT, i2c.write_async(addr, [reg, val])).await)
-    }
-
-    async fn write_read(&mut self, addr: u8, reg: u8) -> Result<u8, Issue> {
-        let mut b = [0u8];
-        let mut i2c = self.open();
-        outcome(with_timeout(I2C_TIMEOUT, i2c.write_read_async(addr, [reg], &mut b)).await)
-            .map(|()| b[0])
+/// SCL is only ever driven low or released: the pull-ups raise it.
+async fn pulse_scl(bus: &mut Bus) {
+    let mut pins = bus.gpio(Pull::None);
+    for _ in 0..RECOVERY_PULSES {
+        pins.scl.set_as_output();
+        Timer::after_micros(10).await;
+        pins.scl.set_as_input();
+        Timer::after_micros(10).await;
     }
 }
 
@@ -183,40 +99,31 @@ struct I2sOut {
     lrclk: Peri<'static, PIN_4>,
 }
 
-fn outcome<T>(r: Result<Result<T, i2c::Error>, embassy_time::TimeoutError>) -> Result<T, Issue> {
-    match r {
-        Ok(Ok(v)) => Ok(v),
-        Ok(Err(i2c::Error::Abort(i2c::AbortReason::NoAcknowledge))) => Err(Issue::NoAck),
-        Ok(Err(i2c::Error::Abort(i2c::AbortReason::ArbitrationLoss))) => {
-            Err(Issue::ArbitrationLoss)
-        }
-        Ok(Err(_)) => Err(Issue::Other),
-        Err(_) => Err(Issue::Timeout),
-    }
-}
-
 async fn scan_once(bus: &mut Bus) -> Report {
-    let idle = bus.lines().await;
+    let idle = idle_lines(bus).await;
     let recovered = if idle.needs_recovery() {
-        bus.pulse_scl().await;
-        Some(bus.lines().await)
+        pulse_scl(bus).await;
+        Some(idle_lines(bus).await)
     } else {
         None
     };
 
     let mut tally = Tally::default();
     for addr in scan::FIRST..=scan::LAST {
-        tally.record(addr, bus.read(addr).await);
+        let (result, _) = bus
+            .transfer(async |i2c| i2c.read_async(addr, &mut [0u8]).await)
+            .await;
+        tally.record(addr, result);
     }
 
     let mut bridge_probe = [Err(Issue::NoAck); MA_ADDRS.len()];
     let mut ma = [None; MA_ADDRS.len()];
     for (i, addr) in MA_ADDRS.into_iter().enumerate() {
-        bridge_probe[i] = bus.write_read(addr, 0).await;
+        bridge_probe[i] = bus.read_reg(addr, 0).await.0;
         if tally.found().any(|a| a == addr) {
             let mut values = [Err(Issue::NoAck); amp::MA12070P_REGS.len()];
             for (v, reg) in values.iter_mut().zip(amp::MA12070P_REGS) {
-                *v = bus.write_read(addr, reg).await;
+                *v = bus.read_reg(addr, reg).await.0;
             }
             ma[i] = Some(MaRegs { addr, values });
         }
@@ -234,10 +141,10 @@ async fn scan_once(bus: &mut Bus) -> Report {
 
 /// Reads the error register and the written registers; a failed read stays in the result.
 async fn snapshot(bus: &mut Bus, addr: u8, want: &[(u8, u8)], after_ms: u16) -> Snapshot {
-    let errors = bus.write_read(addr, ERRORS_LIVE).await;
+    let errors = bus.read_reg(addr, ERRORS_LIVE).await.0;
     let mut got = [Err(Issue::NoAck); amp::Regs::CAPACITY];
     for (g, (reg, _)) in got.iter_mut().zip(want) {
-        *g = bus.write_read(addr, *reg).await;
+        *g = bus.read_reg(addr, *reg).await.0;
     }
     Snapshot::new(after_ms, errors, want, &got)
 }
@@ -263,13 +170,13 @@ async fn i2s_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8, rate: u32) -> Phas
     let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
 
     Timer::after_millis(SETTLE_MS.into()).await;
-    let settled = bus.write_read(addr, ERRORS_LIVE).await;
+    let settled = bus.read_reg(addr, ERRORS_LIVE).await.0;
 
     let mut write_failed = None;
     for op in Amp::Ma12070p.power_up(volume::DEFAULT).as_slice() {
         match *op {
             Op::Write(reg, val) => {
-                if let Err(i) = bus.write(addr, reg, val).await {
+                if let (Err(i), _) = bus.write_reg(addr, reg, val).await {
                     write_failed = Some((reg, i));
                     break;
                 }
@@ -293,6 +200,60 @@ async fn i2s_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8, rate: u32) -> Phas
         write_failed,
         snapshots,
     }
+}
+
+/// Reads the error register every `POLL_MS` for the length of a window, without catching up
+/// on reads a slow transfer delayed.
+async fn poll(bus: &mut Bus, addr: u8, w: &Window, stats: &mut Stats) {
+    let start = Instant::now();
+    let end = start + Duration::from_millis(w.ms.into());
+    let step = Duration::from_millis(POLL_MS.into());
+    let mut next = start;
+    while next < end {
+        Timer::at(next).await;
+        let at_ms = start.elapsed().as_millis() as u32;
+        let (result, trace) = bus.read_reg(addr, ERRORS_LIVE).await;
+        stats.record(at_ms, result, &trace);
+        next = (next + step).max(Instant::now());
+    }
+}
+
+/// The error register across the clock changes of a stream start, a rate change and a stop.
+/// The rate change is the bridge's: the feed stops, the divider changes, the feed restarts.
+/// Read only: the amplifier stays as the last power-up left it.
+async fn watch_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8) -> [Stats; WINDOWS.len()] {
+    let mut stats = [Stats::default(); WINDOWS.len()];
+    let sys_hz = clocks::clk_sys_freq();
+    poll(bus, addr, &WINDOWS[0], &mut stats[0]).await;
+    {
+        let Pio {
+            mut common,
+            mut sm0,
+            ..
+        } = Pio::new(out.pio.reborrow(), Irqs);
+        i2s::start(
+            &mut common,
+            &mut sm0,
+            out.data.reborrow(),
+            out.bclk.reborrow(),
+            out.lrclk.reborrow(),
+            sys_hz,
+            watch::FIRST_RATE,
+        );
+        {
+            let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
+            poll(bus, addr, &WINDOWS[1], &mut stats[1]).await;
+        }
+        sm0.set_clock_divider(FixedU32::from_bits(format::pio_divider_q8(
+            sys_hz,
+            watch::SECOND_RATE,
+        )));
+        sm0.clkdiv_restart();
+        let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
+        poll(bus, addr, &WINDOWS[2], &mut stats[2]).await;
+    }
+    poll(bus, addr, &WINDOWS[3], &mut stats[3]).await;
+    stats
 }
 
 #[embassy_executor::task]
@@ -343,13 +304,10 @@ async fn main(spawner: Spawner) {
     let mut serial = CdcAcmClass::new(&mut builder, CDC_STATE.init(State::new()), PACKET as u16);
     spawner.spawn(run_usb(builder.build()).unwrap());
 
-    let mut bus = Bus {
-        i2c: p.I2C1,
-        scl: p.PIN_7,
-        sda: p.PIN_6,
-    };
+    let mut bus = Bus::new(p.I2C1, p.PIN_7, p.PIN_6);
     let mut text = Buf::<TEXT_BYTES>::new();
     let mut phase_text = Buf::<{ phase::TEXT_BYTES }>::new();
+    let mut watch_text = Buf::<{ watch::TEXT_BYTES }>::new();
     let mut i2s_out = I2sOut {
         pio: p.PIO0,
         dma: dma::Channel::new(p.DMA_CH1, Irqs),
@@ -358,7 +316,7 @@ async fn main(spawner: Spawner) {
         lrclk: p.PIN_4,
     };
     loop {
-        let line_test = bus.line_test();
+        let line_test = line_test(&mut bus);
         let report = scan_once(&mut bus).await;
         let [r, g, b] = report.tally.led();
         ws.write(&[RGB8::new(r, g, b)]).await;
@@ -387,6 +345,15 @@ async fn main(spawner: Spawner) {
                 break;
             }
         }
+        watch_text.clear();
+        let _ = match amp {
+            Some(addr) => {
+                let stats = watch_phase(&mut bus, &mut i2s_out, addr).await;
+                watch::write(addr, ERRORS_LIVE, &stats, &mut watch_text)
+            }
+            None => watch::skipped(&mut watch_text),
+        };
+        send(&mut serial, watch_text.as_bytes()).await;
         Timer::after(PERIOD).await;
     }
 }

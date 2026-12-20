@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, AtomicU32, Ordering};
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either, select};
 use embassy_rp::gpio::{Input, Level, Output, Pull};
-use embassy_rp::i2c::{self, I2c};
+use embassy_rp::i2c;
 use embassy_rp::multicore::{Stack, spawn_core1};
 use embassy_rp::peripherals::{DMA_CH0, I2C1, PIO0, PIO1, USB};
 use embassy_rp::pio::{Pio, StateMachine};
@@ -44,7 +44,10 @@ use melosik_bridge_core::{RING_FRAMES, target_frames, volume};
 use smart_leds::RGB8;
 use static_cell::StaticCell;
 
+mod i2c_bus;
 mod i2s;
+
+use i2c_bus::Bus;
 
 bind_interrupts!(struct Irqs {
     USBCTRL_IRQ => usb::InterruptHandler<USB>;
@@ -63,7 +66,6 @@ type LedOrder = embassy_rp::pio_programs::ws2812::Grb;
 const USB_VID: u16 = 0x1209;
 const USB_PID: u16 = 0x0001;
 
-const I2C_TIMEOUT: Duration = Duration::from_millis(20);
 const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(1);
 /// Core 1 serves a flush or takes a divider within one frame; these only bound a dead core,
 /// which the watchdog then resets.
@@ -141,13 +143,7 @@ async fn main(spawner: Spawner) {
         feed_i2s(i2s)
     });
 
-    let mut i2c_cfg = i2c::Config::default();
-    i2c_cfg.frequency = 100_000;
-    // The internal pull-ups (50 to 80 kOhm) are only a backstop, too weak for the bus on
-    // their own: the amplifier board or external resistors pull it up (README step 0).
-    i2c_cfg.sda_pullup = true;
-    i2c_cfg.scl_pullup = true;
-    let i2c = I2c::new_async(p.I2C1, p.PIN_7, p.PIN_6, Irqs, i2c_cfg);
+    let i2c = Bus::new(p.I2C1, p.PIN_7, p.PIN_6);
 
     let Pio {
         mut common, sm0, ..
@@ -503,21 +499,12 @@ impl AmpLines {
     }
 }
 
-type Bus = I2c<'static, I2C1, i2c::Async>;
-
 async fn write(i2c: &mut Bus, addr: u8, reg: u8, val: u8) -> bool {
-    matches!(
-        with_timeout(I2C_TIMEOUT, i2c.write_async(addr, [reg, val])).await,
-        Ok(Ok(()))
-    )
+    i2c.write_reg(addr, reg, val).await.0.is_ok()
 }
 
 async fn read(i2c: &mut Bus, addr: u8, reg: u8) -> Option<u8> {
-    let mut b = [0u8];
-    match with_timeout(I2C_TIMEOUT, i2c.write_read_async(addr, [reg], &mut b)).await {
-        Ok(Ok(())) => Some(b[0]),
-        _ => None,
-    }
+    i2c.read_reg(addr, reg).await.0.ok()
 }
 
 async fn run(i2c: &mut Bus, addr: u8, lines: &mut AmpLines, seq: Seq) -> Outcome {
@@ -617,7 +604,8 @@ fn now_ms() -> u64 {
 }
 
 /// Brings the amplifier to the state the USB side last published, and keeps checking
-/// that it stays there. Every I2C transfer is bounded, so a stuck bus cannot stall it.
+/// that it stays there. Every I2C transfer is bounded (two attempts and a recovery, about
+/// 41 ms at worst), so a stuck bus cannot stall it past the watchdog.
 async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
     let mut sup = Supervisor::new(DEFAULT_RATE);
     let mut found: Option<(Amp, u8)> = None;

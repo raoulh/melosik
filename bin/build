@@ -70,8 +70,8 @@ build() {
     fi
 }
 
-# One UF2 per LED colour order: the Pico-sized boards wire their WS2812 as GRB, some
-# RP2040-Zero clones as RGB.
+# One UF2 per LED colour order, for the bridge and the bench scan tool: the Pico-sized boards
+# wire their WS2812 as GRB, some RP2040-Zero clones as RGB.
 build_bridge() {
     local dir=/cache/target/$wtname-bridge/thumbv6m-none-eabi/release order feat uf2
     for order in grb rgb; do
@@ -79,10 +79,12 @@ build_bridge() {
         [ $order = grb ] || feat=(--features led-rgb)
         SQ_RUST_DIR=bridge sq_rust "$WT" cargo build --release --locked -p melosik-bridge \
             --target thumbv6m-none-eabi "${feat[@]}" || return 2
-        SQ_RUST_DIR=bridge sq_rust "$WT" elf2uf2-rs "$dir/melosik-bridge" "$dir/melosik-bridge-$order.uf2" ||
-            return 2
-        uf2=$SCRATCH/cache/target/$wtname-bridge/thumbv6m-none-eabi/release/melosik-bridge-$order.uf2
-        echo "summary: $uf2: $(stat -c %s "$uf2") bytes"
+        for bin in melosik-bridge melosik-i2c-scan; do
+            SQ_RUST_DIR=bridge sq_rust "$WT" elf2uf2-rs "$dir/$bin" "$dir/$bin-$order.uf2" ||
+                return 2
+            uf2=$SCRATCH/cache/target/$wtname-bridge/thumbv6m-none-eabi/release/$bin-$order.uf2
+            echo "summary: $uf2: $(stat -c %s "$uf2") bytes"
+        done
     done
 }
 

@@ -21,8 +21,8 @@ task file goes to `archive/tasks/`.
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
 | [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | merged (PR #19) | SQ-47 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
-| [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 🔨 | implementer at work |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
+| [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 is merged |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | paused by the human on 2026-12-19; to resume: pin mapping (GP8, GP9, GP10, GP11) and the /ENABLE, /MUTE and /ERROR doc errors found at the AMP Pro bench |
@@ -46,7 +46,7 @@ SQ-10 and SQ-15 both edit `hw/enclosure-a/plan.py`: never at the same time.
 
 SQ-7 (merged) wrote the Clock and Now Playing screens in `melosik-ui`, with the theme, the
 scale, the layouts and the captures; SQ-47 runs them in the binary, SQ-51 (merged) adds the art
-thread and SQ-52 (merged) the next-alarm card; SQ-48 wires the LMS controller and the covers.
+thread and SQ-52 (merged) the next-alarm card; SQ-48 (merged) wires the LMS controller and the covers.
 
 SQ-4 (merged) builds the board image with Buildroot: SDK kernel and U-Boot, glibc
 toolchain, squashfs rootfs, ext4 `/data` checked and repaired at boot, A/B eMMC layout (D-34).
@@ -131,6 +131,28 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `art_memory` has no interlaced PNG;
   - `zune-jpeg` is pinned at `=0.5.15`: the frame walk of `art.rs` copies that version, so a
     bump needs the walk and the first-scan rule checked again.
+- LMS controller and covers, left out of SQ-48 (reviews in `scratch/SQ-48/`):
+  - when no server is found, discovery shows Loading with no end: show a "no server" state
+    after a bound;
+  - a screen resize does not ask LMS for the cover at the new side;
+  - the stale-page guard covers Clock and Now Playing only: extend it to Browse (SQ-19);
+  - a truncated PNG with a valid header counts as readable in the cache and is not fetched
+    again;
+  - the cover preparation time is not measured on the host;
+  - with a server given by host name, a network down shows "Server unreachable" instead of
+    the "No network" banner, since the DNS failure is taken as the server's;
+  - the NFC normalization allocates four `String`s per Now Playing update on the UI thread;
+  - `CoverError::TooLarge` prints the bound as the size ("cover of 8388608 bytes"): write
+    "over";
+  - a cancelled fetch skips the cache trim, so the cache can pass its bound by one cover until
+    the next fetch;
+  - `config.md` says every file of the cover folder counts toward the bound, but `.part`
+    files are skipped;
+  - a body with no `Content-Length` can make the read buffer reserve about twice the bound,
+    up to 16 MiB for a cover;
+  - the 4 MiB bound on a JSON-RPC reply is not checked against a large SlimBrowse page (SQ-19);
+  - LMS's imageproxy resizes every cover it serves, so the 2048 px and 8 MiB bounds are
+    proven on the host only.
 - `/data` guard, left out of SQ-56:
   - the `image` test is not in the CI list (`SQ_TESTS`), and its `blkid` cases run the host's
     util-linux `blkid`, not BusyBox's; the build checks that the BusyBox fragment took effect;

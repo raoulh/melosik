@@ -96,6 +96,10 @@ State as of 2026-12-20.
   opened from every header, back never empties the stack, the Queue and Alarms subtitles
   from LMS and the local alarm; the entries of screens not built yet are inert:
   [software/ui.md](software/ui.md).
+  Glyphs for Latin Extended, Greek and Cyrillic are merged (SQ-54, D-36, D-38): every glyph
+  at every size, a 199.6 MB stripped binary and a 29.4 MiB `rootfs.img`; LMS text is composed
+  to NFC once, on the io thread:
+  [software/ui.md](software/ui.md#text-outside-the-embedded-glyphs).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -215,11 +219,9 @@ State as of 2026-12-20.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
-- SQ-54 (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, the
-  human picks the size option.
 
 ## Next launchable tasks
-- Code: SQ-19 groups 2 to 4, to split; SQ-54 is in progress, SQ-42 is paused; groups 5 and 6
+- Code: SQ-19 groups 2 to 4, to split; SQ-42 is paused; groups 5 and 6
   wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.

@@ -356,6 +356,42 @@ mod tests {
     }
 
     #[test]
+    fn scripts_are_in_the_glyph_set() {
+        let ui = crate::offscreen_window().unwrap();
+        let set = ui.get_glyph_set();
+        let samples = [
+            "Łódź Őrség Ğ ș ț Ž ű Ŋ Ǎ",
+            "Μουσική Ελληνικά ΩΣ ά ώ ΐ",
+            "Мультфильмы Ёлка Їжак Ђ Џ Ґ Ә Ө",
+        ];
+        for c in samples
+            .concat()
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_ascii())
+        {
+            assert!(set.contains(c), "{c:?}");
+        }
+        // Per block: a character dropped from the set shows here, not only on a screenshot.
+        for (range, count) in [
+            (0x100..=0x17f, 124),
+            (0x180..=0x24f, 78),
+            (0x370..=0x3ff, 74),
+            (0x400..=0x4ff, 178),
+        ] {
+            let distinct: std::collections::BTreeSet<char> = set.chars().collect();
+            let n = distinct
+                .iter()
+                .filter(|c| range.contains(&(**c as u32)))
+                .count();
+            assert_eq!(n, count, "{range:?}");
+        }
+        // Still outside the set: CJK, Arabic, Hebrew, polytonic Greek.
+        for c in ['日', 'ع', 'א', 'ἀ'] {
+            assert!(!set.contains(c), "{c:?}");
+        }
+    }
+
+    #[test]
     fn times() {
         assert_eq!(clock_time(6, 42), "06:42");
         assert_eq!(clock_time(23, 5), "23:05");

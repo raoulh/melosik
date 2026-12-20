@@ -315,7 +315,7 @@ async fn a_seek_plays_on(last: u8, path: &str, want: &str) {
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn a_seek_inside_a_flac_plays_on_from_there() {
-    a_seek_plays_on(18, "/music/album/01.flac", "Première lueur").await;
+    a_seek_plays_on(20, "/music/album/01.flac", "Première lueur").await;
 }
 
 #[tokio::test]

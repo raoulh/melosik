@@ -3,7 +3,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
-use melosik_core::Track;
+use melosik_core::{AlarmSpec, Lane, Track};
 use melosik_lms::TransportError;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -128,6 +128,8 @@ impl Covers for Shown {
 }
 
 type Posted = Rc<RefCell<Vec<UiUpdate>>>;
+/// The knob notches and the screens' commands.
+type Inputs = (mpsc::Sender<i32>, mpsc::Sender<ToLms>);
 
 fn screen(
     dir: &std::path::Path,
@@ -137,8 +139,17 @@ fn screen(
     Posted,
     mpsc::Sender<i32>,
 ) {
+    let (screen, posted, (turns, _commands)) = commanded(dir, covers);
+    (screen, posted, turns)
+}
+
+fn commanded(
+    dir: &std::path::Path,
+    covers: Shown,
+) -> (Screen<Shown, impl Fn(UiUpdate) + use<>>, Posted, Inputs) {
     let posted = Posted::default();
     let (turns_tx, turns) = mpsc::channel(8);
+    let (commands_tx, commands) = mpsc::channel(8);
     let screen = Screen {
         covers,
         cache: CoverCache::new(dir, 1, |b| !b.is_empty()),
@@ -147,8 +158,9 @@ fn screen(
             move |u| posted.borrow_mut().push(u)
         },
         turns,
+        commands: Commands::new(commands),
     };
-    (screen, posted, turns_tx)
+    (screen, posted, (turns_tx, commands_tx))
 }
 
 fn playing(title: &str, cover: Option<&str>) -> NowPlaying {
@@ -620,4 +632,283 @@ fn a_string_already_composed_is_not_copied() {
     let mut np = NowPlaying::default();
     composed(&mut np);
     assert_eq!(np, NowPlaying::default());
+}
+
+fn ask(seq: u64, action: LmsAction) -> ToLms {
+    ToLms::Perform(LmsRequest {
+        ticket: transport(seq),
+        action,
+    })
+}
+
+fn transport(seq: u64) -> Ticket {
+    Ticket {
+        lane: Lane::Transport,
+        seq,
+    }
+}
+
+fn answers(posted: &Posted) -> Vec<(u64, Result<LmsReply, LmsFailure>)> {
+    let posted = posted.borrow();
+    posted
+        .iter()
+        .filter_map(|u| match u {
+            UiUpdate::Answer(a) => Some((a.ticket.seq, a.result.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn retrying() -> LmsState {
+    LmsState {
+        connection: ConnectionState::Retrying {
+            attempt: 1,
+            delay: Duration::from_secs(30),
+        },
+        ..LmsState::default()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn commands_reach_lms_one_at_a_time_in_the_order_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::default();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            commands.send(ask(1, LmsAction::Pause)).await.unwrap();
+            commands.send(ask(2, LmsAction::Next)).await.unwrap();
+            commands
+                .send(ask(3, LmsAction::Seek(Duration::from_millis(61_500))))
+                .await
+                .unwrap();
+            settle().await;
+            // The read on connect and the first command only: the others wait their turn.
+            assert_eq!(lms.sent.borrow().len(), 2);
+            for expected in 1..=3 {
+                lms.gate.add_permits(1);
+                settle().await;
+                assert_eq!(answers(&posted).len(), expected - 1);
+            }
+            lms.gate.add_permits(1);
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    let sent: Vec<Vec<String>> = lms.sent.borrow()[1..].to_vec();
+    assert_eq!(
+        sent,
+        [
+            vec!["pause", "1"],
+            vec!["playlist", "index", "+1"],
+            vec!["time", "61.500"],
+        ]
+    );
+    let done = |seq| (seq, Ok(LmsReply::Done));
+    assert_eq!(answers(&posted), [done(1), done(2), done(3)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_while_not_connected_is_answered_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(LmsState {
+                connection: ConnectionState::Connecting,
+                ..LmsState::default()
+            });
+            settle().await;
+            commands.send(ask(1, LmsAction::Play)).await.unwrap();
+            commands.send(ToLms::Reconnect).await.unwrap();
+            commands.send(ask(2, LmsAction::Next)).await.unwrap();
+            settle().await;
+            assert_eq!(commands.capacity(), commands.max_capacity());
+            state_tx.send_replace(connected(None));
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    let failed = |seq| (seq, Err(LmsFailure::NotConnected));
+    assert_eq!(answers(&posted), [failed(1), failed(2)]);
+    assert!(lms.commands("play").is_empty());
+    assert!(lms.commands("playlist").is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_command_is_answered_with_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            // The fake answers {} where the new alarm's id is expected.
+            let action = LmsAction::AlarmAdd(AlarmSpec::default());
+            commands.send(ask(7, action)).await.unwrap();
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    let answers = answers(&posted);
+    assert_eq!(answers.len(), 1);
+    assert!(matches!(&answers[0], (7, Err(LmsFailure::Failed(_)))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_command_holds_up_neither_cometd_nor_the_knob() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::default();
+    let (mut screen, posted, (turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            commands.send(ask(1, LmsAction::Next)).await.unwrap();
+            settle().await;
+            // Neither the read on connect nor the command is let through.
+            state_tx.send_replace(connected(Some(playing("Next one", None))));
+            turns.send(1).await.unwrap();
+            settle().await;
+            assert_eq!(titles(&posted), ["Next one"]);
+            assert_eq!(lms.commands("mixer").len(), 1);
+            assert!(answers(&posted).is_empty());
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_while_waiting_ends_the_session_and_is_ignored_otherwise() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (mut screen, _posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    let end = LocalSet::new()
+        .run_until(async {
+            let task =
+                tokio::task::spawn_local(async move { session(rpc, state, &mut screen).await });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            commands.send(ToLms::Reconnect).await.unwrap();
+            settle().await;
+            assert!(!task.is_finished());
+            state_tx.send_replace(retrying());
+            settle().await;
+            assert!(!task.is_finished());
+            commands.send(ToLms::Reconnect).await.unwrap();
+            task.await.unwrap()
+        })
+        .await;
+    assert_eq!(end, End::Reconnect);
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_restarts_the_session_on_the_same_server_and_answers_the_command_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (_joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
+    let hosts = Rc::new(RefCell::new(Vec::new()));
+    let connect = {
+        let hosts = hosts.clone();
+        move |s: &Server| {
+            hosts.borrow_mut().push(s.host.clone());
+            (Down, Down)
+        }
+    };
+    let follower = follow(None, joined, 9000, connect, MAC, screen);
+    let driver = async {
+        settle().await;
+        let waiting = |posted: &Posted| {
+            posted
+                .borrow()
+                .iter()
+                .filter(|u| matches!(u, UiUpdate::Connection(ConnectionState::Retrying { .. })))
+                .count()
+        };
+        assert_eq!(waiting(&posted), 1);
+        commands.send(ToLms::Reconnect).await.unwrap();
+        settle().await;
+        // At once, not after the backoff's wait.
+        assert_eq!(waiting(&posted), 2);
+    };
+    tokio::select! {
+        () = follower => panic!("follow ended"),
+        () = driver => {}
+    }
+    assert_eq!(*hosts.borrow(), ["10.0.0.1", "10.0.0.1"]);
+}
+
+/// A Cometd endpoint that refuses every connection.
+#[derive(Clone)]
+struct Down;
+
+impl Transport for Down {
+    fn post(&self, _: &str, _: Vec<u8>) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+        std::future::ready(Err(TransportError::Status(503)))
+    }
+    fn get(&self, _: &str, _: usize) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+        std::future::ready(Err(TransportError::Status(503)))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn commands_with_no_server_to_join_are_answered_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (_joined_tx, joined) = watch::channel(None);
+    let connect = |_: &Server| -> (Lms, Lms) { panic!("nothing to join") };
+    let follower = follow(None, joined, 9000, connect, MAC, screen);
+    let driver = async {
+        commands.send(ask(1, LmsAction::Play)).await.unwrap();
+        commands.send(ToLms::Reconnect).await.unwrap();
+        settle().await;
+        assert_eq!(answers(&posted), [(1, Err(LmsFailure::NotConnected))]);
+    };
+    tokio::select! {
+        () = follower => panic!("follow ended"),
+        () = driver => {}
+    }
+}
+
+#[test]
+fn abandoning_answers_the_command_in_flight_once() {
+    let (_tx, rx) = mpsc::channel(1);
+    let mut commands = Commands::new(rx);
+    let posted = Posted::default();
+    let post = |u| posted.borrow_mut().push(u);
+    commands.abandon(&post);
+    commands.in_flight = Some(transport(4));
+    commands.abandon(&post);
+    commands.abandon(&post);
+    assert_eq!(answers(&posted), [(4, Err(LmsFailure::NotConnected))]);
 }

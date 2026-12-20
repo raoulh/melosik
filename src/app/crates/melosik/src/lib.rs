@@ -7,6 +7,7 @@ compile_error!("melosik relies on catching panics: build it with panic = \"unwin
 pub mod alarm;
 pub mod art;
 pub mod battery;
+pub mod commands;
 pub mod controller;
 pub mod hardware;
 pub mod healthy;

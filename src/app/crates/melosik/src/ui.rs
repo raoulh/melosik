@@ -134,10 +134,10 @@ impl Bridge {
     pub fn post(&self, update: UiUpdate) {
         {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
-            match pending
-                .iter_mut()
-                .find(|u| discriminant(*u) == discriminant(&update))
-            {
+            match pending.iter_mut().find(|u| same_slot(u, &update)) {
+                // A screen only reads the latest answer of its lane: an older one never wins.
+                Some(UiUpdate::Answer(kept)) if matches!(&update, UiUpdate::Answer(a) if a.ticket.seq < kept.ticket.seq) =>
+                    {}
                 Some(slot) => *slot = update,
                 None => pending.push(update),
             }
@@ -293,6 +293,14 @@ pub async fn next_alarm_card(
             changed = upcoming.changed() => if changed.is_err() { return },
             _ = tick.tick(), if shown => {}
         }
+    }
+}
+
+/// One pending update of each kind, and one answer per lane.
+fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
+    match (a, b) {
+        (UiUpdate::Answer(a), UiUpdate::Answer(b)) => a.ticket.lane == b.ticket.lane,
+        _ => discriminant(a) == discriminant(b),
     }
 }
 

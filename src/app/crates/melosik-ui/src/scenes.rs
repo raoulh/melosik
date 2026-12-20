@@ -150,7 +150,7 @@ fn local_alarm(id: &str, hour: u64, minute: u64, days: &[u8], station: &str) -> 
 
 /// The alarms of the mockup's list: a weekday radio, a weekend playlist and a one-shot
 /// alarm switched off.
-fn alarm_list(nova: &str, playlist: &str) -> Vec<LmsAlarm> {
+pub(crate) fn alarm_list(nova: &str, playlist: &str) -> Vec<LmsAlarm> {
     let mut once = local_alarm("3", 7, 15, &[], nova);
     once.spec.repeat = false;
     once.spec.enabled = false;
@@ -425,7 +425,10 @@ pub fn all() -> Vec<Scene> {
             Alarms,
             alarms(
                 Lang::En,
-                alarm_list("Radio Nova Bordeaux South-West", "Morning playlist"),
+                alarm_list(
+                    "Radio Nova Bordeaux South-West",
+                    "Morning playlist of the long winter weekends",
+                ),
                 connected(),
             ),
             None,
@@ -435,7 +438,10 @@ pub fn all() -> Vec<Scene> {
             Alarms,
             alarms(
                 Lang::Fr,
-                alarm_list("Radio Nova Bordeaux Sud-Ouest", "Playlist du matin"),
+                alarm_list(
+                    "Radio Nova Bordeaux Sud-Ouest",
+                    "Playlist du matin des longs week-ends d'hiver",
+                ),
                 connected(),
             ),
             None,
@@ -484,6 +490,18 @@ pub fn all() -> Vec<Scene> {
             "alarms-empty-fr",
             Alarms,
             alarms(Lang::Fr, Vec::new(), connected()),
+            None,
+        ),
+        scene(
+            "alarms-empty-network-down",
+            Alarms,
+            alarms(Lang::En, Vec::new(), UiUpdate::Network(false)),
+            None,
+        ),
+        scene(
+            "alarms-empty-network-down-fr",
+            Alarms,
+            alarms(Lang::Fr, Vec::new(), UiUpdate::Network(false)),
             None,
         ),
         Scene {

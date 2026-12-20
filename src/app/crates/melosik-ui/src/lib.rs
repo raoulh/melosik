@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{CommandSink, UiCommand};
-use slint::{ComponentHandle, Image, Model as _, Rgb8Pixel, SharedPixelBuffer};
+use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -68,13 +68,33 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
     ui.set_menu(model.menu_view());
-    ui.set_alarms(model.alarms_view(at));
+    let mut alarms = model.alarms_view(at);
+    alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
+    ui.set_alarms(alarms);
     let ringing = model.ringing();
     // The ring view is read only while the screen is up.
     if ringing {
         ui.set_ring(model.ringing_view(wall));
     }
     ui.set_ringing(ringing);
+}
+
+/// The alarm list keeps one model, changed row by row: a new model each tick would make the
+/// repeater rebuild its rows and drop a touch in progress.
+fn kept_rows(kept: ModelRc<AlarmRow>, fresh: ModelRc<AlarmRow>) -> ModelRc<AlarmRow> {
+    let Some(rows) = kept.as_any().downcast_ref::<VecModel<AlarmRow>>() else {
+        return fresh;
+    };
+    if rows.row_count() == fresh.row_count() {
+        for (index, row) in fresh.iter().enumerate() {
+            if rows.row_data(index).as_ref() != Some(&row) {
+                rows.set_row_data(index, row);
+            }
+        }
+    } else {
+        rows.set_vec(fresh.iter().collect::<Vec<_>>());
+    }
+    kept
 }
 
 /// Hands the window's navigation callbacks to `nav`, which then owns the page shown.
@@ -463,10 +483,10 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
     }
 
-    /// The subsets are registered after the default font: a text at weight 600 that matches
-    /// no subset family is drawn from the default font, which has every glyph.
+    /// A title at weight 600 in a script no subset carries still lights pixels: it is not
+    /// drawn from a subset with blank glyphs.
     #[test]
-    fn a_bold_text_outside_the_subsets_is_drawn() {
+    fn a_bold_title_outside_the_subsets_lights_pixels() {
         let ui = offscreen_window().unwrap();
         let titled = capture_of(&ui, "now-playing-cyrillic");
         let mut now = ui.get_now();
@@ -576,6 +596,43 @@ mod tests {
         assert!(first_row(&ui).enabled);
         present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
         assert!(first_row(&ui).enabled);
+    }
+
+    /// A tick with nothing new keeps the list model, so a touch on a row is not lost.
+    #[test]
+    fn a_tick_keeps_the_alarm_list_model() {
+        let (ui, model, _sink) = alarms_with_sink("alarms");
+        let wall = scenes::all()[0].wall;
+        present(&ui, &model.borrow(), &wall, Duration::ZERO);
+        let rows = ui.get_alarms().rows;
+        present(&ui, &model.borrow(), &wall, Duration::from_secs(1));
+        assert!(ui.get_alarms().rows == rows);
+    }
+
+    /// A changed alarm redraws its row in the model already shown; a new alarm grows it.
+    #[test]
+    fn an_alarm_change_updates_the_rows_in_place() {
+        let (ui, model, _sink) = alarms_with_sink("alarms");
+        let wall = scenes::all()[0].wall;
+        present(&ui, &model.borrow(), &wall, Duration::ZERO);
+        let rows = ui.get_alarms().rows;
+        let mut alarms = scenes::alarm_list("Radio Nova", "Morning playlist");
+        alarms[0].spec.enabled = false;
+        let update = |list| melosik_core::UiUpdate::Alarms(list);
+        model
+            .borrow_mut()
+            .apply(&update(alarms.clone()), Duration::ZERO);
+        present(&ui, &model.borrow(), &wall, Duration::from_secs(1));
+        assert!(ui.get_alarms().rows == rows);
+        assert!(!first_row(&ui).enabled);
+
+        let mut extra = alarms[0].clone();
+        extra.id = "9".into();
+        alarms.push(extra);
+        model.borrow_mut().apply(&update(alarms), Duration::ZERO);
+        present(&ui, &model.borrow(), &wall, Duration::from_secs(2));
+        assert!(ui.get_alarms().rows == rows);
+        assert_eq!(rows.row_count(), 4);
     }
 
     #[test]

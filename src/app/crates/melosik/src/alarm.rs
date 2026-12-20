@@ -391,8 +391,9 @@ pub fn load_saved(path: &Path) -> (Saved, bool) {
 
 /// Reads the alarms of the connected server at each connection, every [`SYNC_PERIOD`] and
 /// when `resync` is notified. An alarm URL that neither the read nor the `known` copy names is
-/// looked up with `names`, once per connection when LMS does not list it.
-/// Logs only when the reads start or stop failing.
+/// looked up with `names`, once per connection when LMS does not list it; the alarms are sent
+/// before that lookup, which only renames them, so a slow one never holds the alarms back.
+/// Logs only when the reads or the lookups start failing.
 pub async fn sync<F, Fut, N, NFut>(
     mut server: watch::Receiver<Option<Ipv4Addr>>,
     fetch: F,
@@ -407,6 +408,7 @@ pub async fn sync<F, Fut, N, NFut>(
     NFut: Future<Output = Result<Vec<(String, String)>, String>>,
 {
     let mut failing = false;
+    let mut names_failing = false;
     let mut unlisted = HashSet::new();
     loop {
         let Ok(ip) = server.wait_for(Option::is_some).await.map(|ip| *ip) else {
@@ -425,21 +427,38 @@ pub async fn sync<F, Fut, N, NFut>(
                     .filter(|url| !unlisted.contains(*url))
                     .map(str::to_owned)
                     .collect();
+                if inputs
+                    .send(AlarmInput::Synced(alarms.clone()))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
                 if !unnamed.is_empty() {
-                    match names(ip).await {
+                    let looked_up = tokio::time::timeout(SYNC_TIMEOUT, names(ip))
+                        .await
+                        .unwrap_or_else(|_| Err(format!("no answer within {SYNC_TIMEOUT:?}")));
+                    match looked_up {
                         Ok(sounds) => {
-                            name_from_sounds(&mut alarms, &sounds);
+                            names_failing = false;
                             unlisted.extend(
                                 unnamed
-                                    .into_iter()
-                                    .filter(|u| !sounds.iter().any(|(s, _)| s == u)),
+                                    .iter()
+                                    .filter(|u| !sounds.iter().any(|(s, _)| s == *u))
+                                    .cloned(),
                             );
+                            if name_from_sounds(&mut alarms, &sounds)
+                                && inputs.send(AlarmInput::Synced(alarms)).await.is_err()
+                            {
+                                return;
+                            }
                         }
-                        Err(e) => tracing::warn!("alarm: cannot read the alarm sound names: {e}"),
+                        Err(e) if !names_failing => {
+                            tracing::warn!("alarm: cannot read the alarm sound names: {e}");
+                            names_failing = true;
+                        }
+                        Err(_) => {}
                     }
-                }
-                if inputs.send(AlarmInput::Synced(alarms)).await.is_err() {
-                    return;
                 }
             }
             Err(e) if !failing => {
@@ -456,6 +475,7 @@ pub async fn sync<F, Fut, N, NFut>(
                     return;
                 }
                 unlisted.clear();
+                names_failing = false;
             }
         }
     }
@@ -476,15 +496,19 @@ fn unnamed(alarms: &[LocalAlarm]) -> impl Iterator<Item = &str> {
         .filter_map(|a| a.url.as_deref())
 }
 
-fn name_from_sounds(alarms: &mut [LocalAlarm], sounds: &[(String, String)]) {
+/// Whether any alarm got a name.
+fn name_from_sounds(alarms: &mut [LocalAlarm], sounds: &[(String, String)]) -> bool {
+    let mut named = false;
     for a in alarms.iter_mut().filter(|a| a.station.is_none()) {
         if let Some(url) = &a.url {
             a.station = sounds
                 .iter()
                 .find(|(u, _)| u == url)
                 .map(|(_, name)| name.clone());
+            named |= a.station.is_some();
         }
     }
+    named
 }
 
 /// The player's alarms, all disabled when its switch for all alarms is off.
@@ -808,8 +832,8 @@ impl Alarm {
             AlarmAction::StopLocal => self.send(PlayerCommand::StopLocal),
             AlarmAction::Ringing(on) => {
                 tracing::info!(on, "alarm: ringing");
-                let id = self.scheduler.ringing_id().unwrap_or_default();
-                self.ringing.send_replace(on.then(|| id.to_owned()));
+                let id = on.then(|| self.scheduler.ringing_id()).flatten();
+                self.ringing.send_replace(id.map(str::to_owned));
             }
             AlarmAction::SetRtcWake(at) => {
                 return self.rtc_call(move |r| r.set_wake(at).map(|()| None)).await;

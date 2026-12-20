@@ -325,14 +325,7 @@ impl Scheduler {
         }
     }
 
-    fn sync(&mut self, mut alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
-        for a in alarms.iter_mut().filter(|a| a.station.is_none()) {
-            a.station = a
-                .url
-                .as_deref()
-                .and_then(|url| station_for(&self.alarms, url))
-                .map(str::to_owned);
-        }
+    fn sync(&mut self, alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
         if alarms == self.alarms {
             return;
         }

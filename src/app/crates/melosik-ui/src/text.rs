@@ -311,11 +311,12 @@ impl Lang {
         parts.join(", ")
     }
 
-    /// "{days} · {station}", or the days alone without a station.
+    /// "{days} · {station}", or whichever of the two is not empty.
     pub fn alarm_row_label(self, days: &[u8], repeat: bool, station: Option<&str>) -> String {
         let days = self.alarm_days(days, repeat);
         match station {
-            Some(name) if !name.is_empty() => format!("{days} · {name}"),
+            Some(name) if !name.is_empty() && !days.is_empty() => format!("{days} · {name}"),
+            Some(name) if !name.is_empty() => name.to_owned(),
             _ => days,
         }
     }
@@ -591,18 +592,20 @@ mod tests {
         );
         assert_eq!(Lang::Fr.alarm_row_label(&[], false, Some("")), "Une fois");
         assert_eq!(Lang::En.alarm_row_label(&[1], true, None), "Mon");
+        assert_eq!(Lang::En.alarm_row_label(&[], true, Some("FIP")), "FIP");
+        assert_eq!(Lang::En.alarm_row_label(&[], true, None), "");
     }
 
-    /// A language added to the enum and forgotten in `ALL` fails here.
+    /// The match is exhaustive, so a new language needs a position here; `ALL` must list
+    /// every position once, in order.
     #[test]
     fn every_language_is_listed() {
-        for lang in [Lang::En, Lang::Fr] {
-            let index = match lang {
-                Lang::En => 0,
-                Lang::Fr => 1,
-            };
-            assert_eq!(Lang::ALL[index], lang);
-        }
+        let position = |lang: Lang| match lang {
+            Lang::En => 0,
+            Lang::Fr => 1,
+        };
+        let positions: Vec<usize> = Lang::ALL.iter().map(|lang| position(*lang)).collect();
+        assert_eq!(positions, (0..=position(Lang::Fr)).collect::<Vec<_>>());
     }
 
     #[test]
@@ -645,14 +648,18 @@ mod tests {
             .iter()
             .flat_map(|lang| AT_LABEL_SIZE.iter().map(|l| lang.label(*l).to_owned()))
             .collect();
-        // Widths of the layout at scale 1: al-time-w and rg-text-w.
-        for (font, strings, width) in [
-            (&crate::fonts::TIME, &times, 200.0),
-            (&crate::fonts::LABEL, &labels, 520.0),
+        // Widths of the layout at scale 1 (al-time-w and rg-text-w), at the sizes of scale 1
+        // (fs-time and fs-label).
+        for (font, strings, width, base) in [
+            (&crate::fonts::TIME, &times, 200.0, 56_i16),
+            (&crate::fonts::LABEL, &labels, 520.0, 48),
         ] {
+            assert!(
+                font.glyphs.iter().any(|g| g.pixel_size == base),
+                "{base} px"
+            );
             for size in font.glyphs.as_slice() {
-                let scale =
-                    f32::from(size.pixel_size) / f32::from(font.glyphs.as_slice()[2].pixel_size);
+                let scale = f32::from(size.pixel_size) / f32::from(base);
                 for text in strings {
                     let w = subset_width(font, size, text);
                     assert!(

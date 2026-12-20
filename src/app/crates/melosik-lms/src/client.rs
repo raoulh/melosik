@@ -135,9 +135,10 @@ impl<T: Transport> Client<T> {
                     ALARM_SOUND_PAGE.to_string(),
                 ])
                 .await?;
+            // A server that sends more than asked must not grow the list past its bound.
             let page = alarm_sounds_from_result(&r)?;
-            sounds.extend(page.sounds);
-            start += page.read;
+            sounds.extend(page.sounds.into_iter().take(ALARM_SOUND_PAGE));
+            start += page.read.min(ALARM_SOUND_PAGE);
             if page.read == 0 || start >= page.total as usize {
                 break;
             }
@@ -488,6 +489,28 @@ mod tests {
             ALARM_SOUND_PAGES
         );
         assert_eq!(endless.transport().sent.borrow().len(), ALARM_SOUND_PAGES);
+
+        let oversized = Client::new(FakeTransport::default(), MAC);
+        let items: Vec<_> = (0..ALARM_SOUND_PAGE + 50)
+            .map(|n| json!({"url": format!("u{n}"), "title": "t"}))
+            .collect();
+        for _ in 0..ALARM_SOUND_PAGES + 2 {
+            oversized
+                .transport()
+                .replies
+                .borrow_mut()
+                .push_back(Ok(Some(
+                    json!({"count": 100_000, "item_loop": items.clone()}),
+                )));
+        }
+        assert_eq!(
+            block(oversized.alarm_sounds()).unwrap().len(),
+            ALARM_SOUND_PAGES * ALARM_SOUND_PAGE
+        );
+        assert_eq!(
+            oversized.transport().sent.borrow()[1].1["params"],
+            json!([MAC.to_string(), ["alarm", "playlists", "100", "100"]])
+        );
 
         let malformed = Client::new(FakeTransport::default(), MAC);
         malformed

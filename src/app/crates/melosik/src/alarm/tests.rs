@@ -686,20 +686,22 @@ fn on(id: &str, url: Option<&str>) -> LmsAlarm {
     a
 }
 
-/// Runs one read of `alarms` against `known`, with `sounds` as LMS lists them; returns the
-/// names given and how many times LMS was asked.
+/// Runs `reads` reads of `alarms`, one per period, against `known`, with `sounds` as LMS
+/// lists them after `lag`; returns per read the names of each list sent, and how many times
+/// LMS was asked.
 async fn named(
     alarms: Vec<LmsAlarm>,
     known: Vec<LocalAlarm>,
     sounds: Result<Vec<(String, String)>, String>,
-    reads: usize,
-) -> (Vec<Vec<Option<String>>>, u32) {
+    lag: Duration,
+    reads: u32,
+) -> (Vec<Vec<Vec<Option<String>>>>, u32) {
     let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
     let (tx, mut got) = mpsc::channel(4);
     let asked = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let counted = asked.clone();
-    let resync = Arc::new(Notify::new());
     let (_known, known) = watch::channel(known);
+    let start = tokio::time::Instant::now();
     let task = tokio::spawn(sync(
         rx,
         move |_| {
@@ -709,19 +711,23 @@ async fn named(
         move |_| {
             counted.fetch_add(1, Relaxed);
             let sounds = sounds.clone();
-            async move { sounds }
+            async move {
+                tokio::time::sleep(lag).await;
+                sounds
+            }
         },
         known,
         tx,
-        resync.clone(),
+        Arc::new(Notify::new()),
     ));
-    let mut names = Vec::new();
-    for _ in 0..reads {
-        let Some(AlarmInput::Synced(alarms)) = got.recv().await else {
-            panic!("no sync");
+    let mut names = vec![Vec::new(); reads as usize];
+    let end = start + SYNC_PERIOD * (reads - 1) + SYNC_PERIOD / 2;
+    while let Ok(Some(input)) = tokio::time::timeout_at(end, got.recv()).await {
+        let AlarmInput::Synced(alarms) = input else {
+            panic!("not a sync");
         };
-        names.push(alarms.into_iter().map(|a| a.station).collect());
-        resync.notify_one();
+        let read = (start.elapsed().as_secs() / SYNC_PERIOD.as_secs()) as usize;
+        names[read].push(alarms.into_iter().map(|a| a.station).collect());
     }
     task.abort();
     (names, asked.load(Relaxed))
@@ -734,6 +740,7 @@ fn sounds(list: &[(&str, &str)]) -> Result<Vec<(String, String)>, String> {
         .collect())
 }
 
+/// The alarms go out at once; the name follows when LMS gives it.
 #[tokio::test(start_paused = true)]
 async fn sync_names_an_alarm_url_from_the_alarm_sounds() {
     let nova = "http://nova.example/live";
@@ -741,11 +748,46 @@ async fn sync_names_an_alarm_url_from_the_alarm_sounds() {
         vec![on("a", Some(nova)), on("b", None)],
         Vec::new(),
         sounds(&[("loop://x", "Beep"), (nova, "Radio Nova")]),
+        SYNC_TIMEOUT / 2,
         1,
     )
     .await;
-    assert_eq!(names, [[Some("Radio Nova".to_owned()), None]]);
+    assert_eq!(
+        names,
+        [[vec![None, None], vec![Some("Radio Nova".to_owned()), None]]]
+    );
     assert_eq!(asked, 1);
+}
+
+/// A lookup that does not answer in time names nothing and is asked again at the next read;
+/// the alarms went out before it.
+#[tokio::test(start_paused = true)]
+async fn sync_sends_the_alarms_while_the_names_lag() {
+    let (tx, mut got) = mpsc::channel(4);
+    let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
+    let task = tokio::spawn(sync(
+        rx,
+        |_| async { Ok(vec![on("a", Some("u"))]) },
+        |_| std::future::pending(),
+        watch::channel(Vec::new()).1,
+        tx,
+        Arc::new(Notify::new()),
+    ));
+    let start = tokio::time::Instant::now();
+    assert!(matches!(got.recv().await, Some(AlarmInput::Synced(_))));
+    assert_eq!(start.elapsed(), Duration::ZERO);
+    task.abort();
+
+    let (names, asked) = named(
+        vec![on("a", Some("u"))],
+        Vec::new(),
+        sounds(&[("u", "Late")]),
+        SYNC_TIMEOUT * 2,
+        2,
+    )
+    .await;
+    assert_eq!(names, vec![vec![vec![None]]; 2]);
+    assert_eq!(asked, 2);
 }
 
 #[tokio::test(start_paused = true)]
@@ -756,10 +798,11 @@ async fn sync_does_not_ask_lms_when_every_url_has_its_name() {
         vec![on("a", Some("u")), on("b", None)],
         vec![known],
         Err("not asked".into()),
+        Duration::ZERO,
         2,
     )
     .await;
-    assert_eq!(names, vec![vec![Some("Kept".to_owned()), None]; 2]);
+    assert_eq!(names, vec![vec![vec![Some("Kept".to_owned()), None]]; 2]);
     assert_eq!(asked, 0);
 }
 
@@ -769,10 +812,11 @@ async fn sync_asks_once_for_a_url_lms_does_not_list() {
         vec![on("a", Some("http://unknown"))],
         Vec::new(),
         sounds(&[("loop://x", "Beep")]),
+        Duration::ZERO,
         3,
     )
     .await;
-    assert_eq!(names, vec![vec![None]; 3]);
+    assert_eq!(names, vec![vec![vec![None]]; 3]);
     assert_eq!(asked, 1);
 }
 
@@ -782,10 +826,11 @@ async fn sync_asks_again_after_a_failed_lookup() {
         vec![on("a", Some("u"))],
         Vec::new(),
         Err("refused".into()),
+        Duration::ZERO,
         2,
     )
     .await;
-    assert_eq!(names, vec![vec![None]; 2]);
+    assert_eq!(names, vec![vec![vec![None]]; 2]);
     assert_eq!(asked, 2);
 }
 

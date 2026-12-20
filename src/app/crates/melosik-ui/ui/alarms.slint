@@ -55,19 +55,18 @@ export component AlarmsPage inherits Rectangle {
     if root.data.rows.length > 0: Flickable {
         y: Theme.row-top;
         width: parent.width;
-        height: Theme.al-list-h;
+        height: root.data.banner ? Theme.al-list-banner-h : Theme.al-list-h;
         viewport-height: root.data.rows.length * Theme.al-row-pitch;
         for row[i] in root.data.rows: Rectangle {
             y: i * Theme.al-row-pitch;
             height: Theme.al-row-h;
-            opacity: row.enabled ? 1 : Theme.al-off;
             Text {
                 x: Theme.al-time-x;
                 y: Theme.al-time-y;
                 width: Theme.al-time-w;
                 height: Theme.lh-time;
                 text: row.time;
-                color: Theme.fg;
+                color: row.enabled ? Theme.fg : Theme.fg-off;
                 font-family: "Cantarell Time";
                 font-size: Theme.fs-time;
                 font-weight: 600;
@@ -79,6 +78,7 @@ export component AlarmsPage inherits Rectangle {
                 width: Theme.al-lbl-w;
                 height: Theme.al-lbl-h;
                 text: row.label;
+                color: row.enabled ? Theme.fg : Theme.fg-off;
                 horizontal-alignment: left;
             }
             Switch {
@@ -89,9 +89,10 @@ export component AlarmsPage inherits Rectangle {
                     root.toggle(i);
                 }
             }
+            // At least one physical pixel: below scale 1 a hairline would vanish.
             Rectangle {
-                y: parent.height - Theme.hairline;
-                height: Theme.hairline;
+                y: parent.height - self.height;
+                height: max(Theme.hairline, Theme.hairline / Theme.scale);
                 background: Theme.rule;
             }
         }
@@ -106,7 +107,7 @@ export component AlarmsPage inherits Rectangle {
         }
     }
     if root.data.rows.length == 0: StatePanel {
-        y: Theme.al-state-y;
+        y: root.data.banner ? Theme.al-state-banner-y : Theme.al-state-y;
         width: parent.width;
         alarm: true;
         title: root.data.empty-title;
@@ -118,7 +119,7 @@ export component AlarmsPage inherits Rectangle {
     }
     if root.data.banner: Banner {
         x: Theme.gap;
-        y: Theme.al-banner-y;
+        y: root.data.rows.length > 0 ? Theme.al-banner-y : Theme.row-top;
         width: Theme.ovl-w;
         height: Theme.err-h;
         icon-y: Theme.err-icon-y;

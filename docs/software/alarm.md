@@ -17,9 +17,11 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   source URL so that an edit from the screen does not reset it, and with the URL's name
   (`station`), so that the screen names the source without LMS. LMS gives the name only in
   `alarm playlists` ([lms.md](lms.md#alarms)): a sync names an alarm from the names already
-  in the copy, and reads that list only for a URL still unnamed; a URL the list does not hold
-  is not looked up again until the app restarts. A file without `station` reads as unnamed. The file also holds the last
-  occurrence that rang, so that a restart never rings it twice.
+  in the copy, sends the alarms, then reads that list only for a URL still unnamed, within
+  the read timeout, and sends the names it found; a URL the list does not hold is not looked
+  up again until the app restarts or the server changes. A file without `station` reads as
+  unnamed. The file also holds the last occurrence that rang, so that a restart never rings
+  it twice.
 - The local copy is replaced as a whole by the server's list: an alarm the server deleted or
   disabled never rings locally, and stops ringing if it was. Editing alarms without a server is
   not offered (SQ-16 decides the screens); there is no merge.

@@ -11,6 +11,8 @@ export global Theme {
     out property <color> bands: #000000;
     out property <color> fg: #ffffff;
     out property <color> fg-dim: #ffffffeb;
+    // Text of a switched-off alarm: 4.6:1 over the brightest cover art of SPEC §6.
+    out property <color> fg-off: #ffffffd6;
     out property <color> card: #0000004d;
     out property <color> card-solid: #1f1618;
     out property <color> inset: #ffffff59;
@@ -204,10 +206,11 @@ export global Theme {
     // Drawn from the glyph subset of build.rs: digits and the colon only.
     out property <length> fs-time: 56px * scale;
     out property <length> lh-time: 80px * scale;
-    out property <float> al-off: 0.6;
     out property <length> al-row-pitch: 124px * scale;
     out property <length> al-row-h: 120px * scale;
-    out property <length> al-list-h: 488px * scale;
+    // The list ends one gap above the button, or above the banner when it shows.
+    out property <length> al-list-h: 476px * scale;
+    out property <length> al-list-banner-h: 332px * scale;
     out property <length> al-time-x: 28px * scale;
     out property <length> al-time-y: 20px * scale;
     out property <length> al-time-w: 200px * scale;
@@ -220,6 +223,9 @@ export global Theme {
     out property <length> al-banner-y: 456px * scale;
     out property <length> al-btn-y: 600px * scale;
     out property <length> al-state-y: 200px * scale;
+    // Without rows the banner goes under the header and the empty state below it, so that
+    // its button stays in sight.
+    out property <length> al-state-banner-y: 260px * scale;
     out property <length> sw-tap-w: 136px * scale;
     out property <length> sw-w: 112px * scale;
     out property <length> sw-h: 64px * scale;

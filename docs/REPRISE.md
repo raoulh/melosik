@@ -215,6 +215,7 @@ State as of 2026-12-20.
 - SQ-42: paused by the human on 2026-12-19, to resume later.
 
 ## In progress
+- SQ-61: the Alarms list, editor and ringing screens (SQ-19 group 4).
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
   reference squeezelite at a forced rate, finds the PCM offset between two captures, and
   serves a fake radio (LMS probes the URL, then Melosik streams it itself); tracks play

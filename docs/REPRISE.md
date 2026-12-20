@@ -211,10 +211,11 @@ State as of 2026-12-20.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
 - SQ-54 (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, the
   human picks the size option.
+- SQ-16: remaining UI screens in mockup rounds, round 1 with the ui-designer.
 
 ## Next launchable tasks
 - Code: none; SQ-54 is in progress, SQ-42 is paused, SQ-19 waits for SQ-16.
-- Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
+- Hardware and design: SQ-10, SQ-11 and SQ-12; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points

@@ -288,6 +288,42 @@ async fn the_next_track_follows_the_end_of_the_first() {
     assert!(grows(&player).await, "the second track writes nothing");
 }
 
+/// LMS sends the file from a byte offset and adds the seek point to the elapsed the player
+/// reports: the track plays on from there, without skipping to the next one.
+async fn a_seek_plays_on(last: u8, path: &str, want: &str) {
+    let bench = bench();
+    let player = Player::start(&bench, last);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    request(&c, &["playlist", "play", path]).await;
+    until(&c, "playback", EVENT_TIMEOUT, playing).await;
+    request(&c, &["time", "20"]).await;
+    let sought = |np: &NowPlaying| {
+        playing(np) && np.index == Some(0) && np.elapsed >= Duration::from_secs(20)
+    };
+    let np = until(&c, "playback after the seek", EVENT_TIMEOUT, sought).await;
+    assert_eq!(title(&np), want);
+    assert!(np.elapsed < Duration::from_secs(25), "{np:?}");
+    let np = until(&c, "elapsed going on", EVENT_TIMEOUT, |np| {
+        sought(np) && np.elapsed > Duration::from_secs(21)
+    })
+    .await;
+    assert_eq!(title(&np), want);
+    assert!(grows(&player).await, "the sought track writes nothing");
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_seek_inside_a_flac_plays_on_from_there() {
+    a_seek_plays_on(18, "/music/album/01.flac", "Première lueur").await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_seek_inside_an_mp3_plays_on_from_there() {
+    a_seek_plays_on(19, "/music/seek/01.mp3", "Seek MP3").await;
+}
+
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn playback_resumes_after_an_lms_restart_without_restarting_the_player() {

@@ -31,6 +31,7 @@ mod recovery;
 mod resampling;
 mod resampling_edges;
 mod resampling_seams;
+mod seek;
 mod session;
 mod sync;
 mod sync_drift;

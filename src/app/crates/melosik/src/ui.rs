@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use melosik_alarm::Upcoming;
+use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
-use melosik_core::{AlarmDay, HalEvent, NextAlarm, UiUpdate};
+use melosik_core::{AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, NextAlarm, UiUpdate};
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
 
@@ -292,6 +292,41 @@ pub async fn next_alarm_card(
             _ = tick.tick(), if shown => {}
         }
     }
+}
+
+/// Posts the alarm list and the ringing state from the local alarm, so that the ring screen
+/// shows and the list is up to date without the network or the controller.
+pub async fn alarm_screen(
+    mut alarms: watch::Receiver<Vec<LocalAlarm>>,
+    mut ringing: watch::Receiver<bool>,
+    bridge: Arc<Bridge>,
+) {
+    alarms.mark_changed();
+    ringing.mark_changed();
+    loop {
+        tokio::select! {
+            changed = alarms.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let list = alarms.borrow_and_update().iter().map(LmsAlarm::from).collect();
+                bridge.post(UiUpdate::Alarms(list));
+            }
+            changed = ringing.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let on = *ringing.borrow_and_update();
+                bridge.post(UiUpdate::AlarmRinging(on));
+            }
+        }
+    }
+}
+
+/// A change made from the Alarms screen and accepted by LMS: the local copy must be read
+/// again, since LMS sends no event for it.
+pub fn alarms_changed(update: &UiUpdate) -> bool {
+    matches!(update, UiUpdate::Answer(LmsAnswer { ticket, result: Ok(_) }) if ticket.lane == Lane::Alarms)
 }
 
 /// One pending update of each kind, and one answer per lane.

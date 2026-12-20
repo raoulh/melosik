@@ -453,3 +453,67 @@ async fn the_card_day_changes_at_midnight_without_a_new_deadline() {
     drop(tx);
     task.await.unwrap();
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_alarm_list_and_the_ring_reach_the_screen() {
+    let (bridge, _) = counting();
+    let alarm = melosik_alarm::LocalAlarm {
+        id: "a".into(),
+        time_s: 7 * 3600,
+        days: vec![1, 2],
+        enabled: true,
+        repeat: true,
+        volume: None,
+        url: Some("radio://x".into()),
+    };
+    let (list, alarms) = watch::channel(vec![alarm.clone()]);
+    let (ring, ringing) = watch::channel(false);
+    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
+    tokio::task::yield_now().await;
+    let mut got = bridge.take();
+    got.sort_by_key(|u| matches!(u, UiUpdate::AlarmRinging(_)));
+    assert_eq!(
+        got,
+        [
+            UiUpdate::Alarms(vec![melosik_core::LmsAlarm::from(&alarm)]),
+            UiUpdate::AlarmRinging(false)
+        ]
+    );
+    ring.send_replace(true);
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(true)]);
+    list.send_replace(Vec::new());
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::Alarms(Vec::new())]);
+    drop(list);
+    task.await.unwrap();
+    drop(ring);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_ring_screen_ends_with_the_alarm() {
+    let (bridge, _) = counting();
+    let (_list, alarms) = watch::channel(Vec::new());
+    let (ring, ringing) = watch::channel(false);
+    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge));
+    tokio::task::yield_now().await;
+    drop(ring);
+    task.await.unwrap();
+}
+
+#[test]
+fn only_an_accepted_alarm_change_reads_the_alarms_again() {
+    let answer = |lane, result| {
+        UiUpdate::Answer(LmsAnswer {
+            ticket: Ticket { lane, seq: 1 },
+            result,
+        })
+    };
+    assert!(alarms_changed(&answer(Lane::Alarms, Ok(LmsReply::Done))));
+    assert!(!alarms_changed(&answer(
+        Lane::Alarms,
+        Err(LmsFailure::NotConnected)
+    )));
+    assert!(!alarms_changed(&answer(Lane::Transport, Ok(LmsReply::Done))));
+    assert!(!alarms_changed(&UiUpdate::AlarmRinging(true)));
+}

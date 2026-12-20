@@ -26,7 +26,7 @@ use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tracing_subscriber::EnvFilter;
 
@@ -185,6 +185,7 @@ fn run(
         );
         let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
+        let resync = Arc::new(Notify::new());
         tasks.spawn(lms_controller(
             &config,
             server.clone(),
@@ -193,11 +194,13 @@ fn run(
             bridge.clone(),
             steps_rx,
             to_lms_rx,
+            resync.clone(),
         ));
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status,
             server,
+            resync,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
         let commands = CommandQueue::new(to_lms, handle.inputs.clone());
@@ -207,6 +210,11 @@ fn run(
             handle.upcoming,
             bridge.clone(),
             SystemTime::now,
+        ));
+        tasks.spawn(ui::alarm_screen(
+            handle.alarms,
+            handle.ringing,
+            bridge.clone(),
         ));
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
@@ -369,6 +377,7 @@ fn lms_controller(
     bridge: Arc<Bridge>,
     turns: mpsc::Receiver<i32>,
     commands: mpsc::Receiver<ToLms>,
+    resync: Arc<Notify>,
 ) -> impl Future<Output = ()> + Send + 'static {
     let port = config.server.http_port;
     let configured = config.server.host.clone().map(|host| Server { host, port });
@@ -379,7 +388,12 @@ fn lms_controller(
             config.paths.cover_cache_mb,
             art::readable,
         ),
-        post: move |update| bridge.post(update),
+        post: move |update| {
+            if ui::alarms_changed(&update) {
+                resync.notify_one();
+            }
+            bridge.post(update);
+        },
         turns,
         commands: Commands::new(commands, LMS_TIMEOUT),
     };

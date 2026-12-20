@@ -391,8 +391,10 @@ on A (single slot, no guard reboot) and never installs an update (see below).
 The RV1106 watchdog (`watchdog@ff5a0000`, `snps,dw-wdt`) is enabled in the board DT and its
 driver `CONFIG_DW_WATCHDOG` is built in. BusyBox `watchdog -F -T 22 -t 5 /dev/watchdog0`
 feeds it, started by `S00-watchdog`: it sorts before `S00data` (BusyBox has no locale, so the
-init glob is in byte order), so a hang while `/data` is checked or repaired resets the board,
-and `rcK` stops it last. The app does not feed it: a stuck app is handled by its own watchdog
+init glob is in byte order), so a kernel or scheduler hang while `/data` is checked or repaired
+resets the board, and `rcK` stops it last. A userland loop does not: an `e2fsck` that spins
+keeps the daemon scheduled and fed, so no reset. The daemon runs with `oom_score_adj` -1000,
+set by the script before it starts it. The app does not feed it: a stuck app is handled by its own watchdog
 and by `supervise` ([architecture.md](architecture.md#watchdog-and-app-alive)), and a crash
 loop must not turn into a reboot loop that hides the board from SSH.
 
@@ -413,21 +415,34 @@ Stopping: without a reset line in the node the driver cannot stop the hardware o
 (`dw_wdt.c:286-298`). On TERM, BusyBox `watchdog` writes the magic `V` and closes the device;
 the watchdog core then feeds the hardware itself until the restart
 (`drivers/watchdog/watchdog_dev.c`, `watchdog_need_worker`). A KILL or a STOP leaves it unfed
-("watchdog did not stop!") and the board resets after the timeout. A clean `reboot` goes
+("watchdog did not stop!") and the board resets after the timeout. `S00-watchdog stop` uses
+KILL on purpose, and waits up to 5 s for the daemon to exit so a following `start` does not
+find the device busy. A clean `reboot` goes
 through the CRU global reset (`drivers/clk/rockchip/clk.c`, `rockchip_restart_handler`,
 registered before the watchdog's handler of equal priority), not through a watchdog timeout.
 U-Boot does not arm it (`CONFIG_WDT` and `CONFIG_SPL_WATCHDOG_SUPPORT` are not set).
 
+Effect on a stuck shutdown: `rcK` stops the daemon last with KILL, so from that point the
+board resets about 22 s later unless the restart comes first. A hang in `umount -a -r` or in
+a driver shutdown therefore ends in a reset instead of a dead board with a silent alarm.
+
+`poweroff` and `halt` cannot leave the board off: there is no PMIC to cut the supply, so the
+kernel halts, nothing feeds the watchdog any more, and the board restarts about 22 s after
+"reboot: Power down" (5 s through `panic=5` if init itself exits). Powering it off means
+removing the supply.
+
 What it does not cover:
 - an app stuck while its process still runs: the app's own watchdog and `supervise` handle it;
-- a hang before `S00-watchdog` starts (kernel boot) or after `rcK` stopped it (unmounts at
-  shutdown): the kernel then feeds it or it is not yet open;
+- a hang before `S00-watchdog` starts (kernel boot): the device is not yet open;
+- a userland loop that stays schedulable, `e2fsck` included;
 - a userland that still schedules a normal-priority daemon every 5 s but does nothing useful.
 
 `image.py check` fails when no init script runs `watchdog` on `/dev/watchdog0`, when that
 script sorts after `S00data`, when the applet is missing, when `-T` gives a hardware period
 above 30 s (rounded up as the driver does) or `-t` is above a quarter of it, and when the DT
-has no enabled `snps,dw-wdt` node.
+has no enabled `snps,dw-wdt` node. It
+also fails when the script does not stop the daemon with KILL or does not set
+`oom_score_adj` to -1000.
 
 Not yet checked on the board: the measured delay of a reset, the watchdog state left by the
 boot ROM, and that a watchdog reset counts as a boot try (`BOOT_B_LEFT` goes down) like any

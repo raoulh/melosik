@@ -498,9 +498,19 @@ def main():
                sub(wd, "-t 5", "-t 6"))
         broken("watchdog-default-feed", "watchdog: fed every 11 s, more than a quarter of -T 22",
                sub(wd, " -t 5", ""))
-        broken("watchdog-garbled", "watchdog: /etc/init.d/S00-watchdog: unreadable -T or -t",
+        broken("watchdog-garbled", "watchdog: /etc/init.d/S00-watchdog: unreadable or null -T or -t",
                sub(wd, "-T 22", "-T 22s"))
-        broken("no-confirm-guard","listing: /usr/libexec/melosik/confirm-guard is not executable",
+        broken("watchdog-ms-truncated", "watchdog: -T 44 gives a hardware period of 44.7 s",
+               sub(wd, "-T 22 -t 5", "-T 44999ms -t 5"))
+        broken("watchdog-ms-zero", "unreadable or null -T or -t", sub(wd, "-T 22", "-T 999ms"))
+        broken("watchdog-stop-term", "must stop the daemon with KILL",
+               sub(wd, "-K -q -s KILL", "-K -q -s TERM"))
+        broken("watchdog-no-oom-adj", "must set oom_score_adj to -1000",
+               sub(wd, "-1000 >", "-500 >"))
+        if image.seconds("22999ms") != 22 or image.seconds("999ms") != 0:
+            print("FAILED: seconds() does not truncate milliseconds like BusyBox")
+            failures += 1
+        broken("no-confirm-guard", "listing: /usr/libexec/melosik/confirm-guard is not executable",
                lambda t: os.chmod(os.path.join(t, "usr/libexec/melosik/confirm-guard"), 0o644))
 
         keyed = os.path.join(root, "keyed-flash")

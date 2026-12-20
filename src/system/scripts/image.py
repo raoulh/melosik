@@ -547,7 +547,7 @@ def watchdog_period(request):
 
 def seconds(text):
     m = re.fullmatch(r"(\d+)(ms)?", text or "")
-    return int(m[1]) / (1000 if m[2] else 1) if m else None
+    return int(m[1]) // (1000 if m[2] else 1) if m else None
 
 
 def check_watchdog(tree, p):
@@ -576,8 +576,8 @@ def check_watchdog(tree, p):
     opts = dict(zip(words[i + 1:], words[i + 2:]))
     timeout = seconds(opts.get("-T", "60"))
     feed = seconds(opts["-t"]) if "-t" in opts else (timeout or 0) / 2
-    if timeout is None or feed is None:
-        p.error(f"watchdog: /etc/init.d/{name}: unreadable -T or -t")
+    if not timeout or not feed:
+        p.error(f"watchdog: /etc/init.d/{name}: unreadable or null -T or -t")
         return
     period = watchdog_period(timeout)
     if period > WATCHDOG_MAX:
@@ -585,6 +585,12 @@ def check_watchdog(tree, p):
                 f"above {WATCHDOG_MAX} s")
     if feed > timeout / 4:
         p.error(f"watchdog: fed every {feed:g} s, more than a quarter of -T {timeout:g}")
+    text = read_text(os.path.join(d, name))
+    # A TERM leaves the kernel feeding the device, so a stuck shutdown would never reset.
+    if not re.search(r"start-stop-daemon\b[^\n]*\s-K\b[^\n]*\s-s\s+KILL\b", text):
+        p.error(f"watchdog: /etc/init.d/{name} must stop the daemon with KILL")
+    if not re.search(r"^\s*echo\s+-1000\s*>\s*/proc/self/oom_score_adj\s*$", text, re.M):
+        p.error(f"watchdog: /etc/init.d/{name} must set oom_score_adj to -1000")
 
 
 def check_config(tree, ref, p):

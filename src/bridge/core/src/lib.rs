@@ -7,6 +7,7 @@ pub mod control;
 pub mod feedback;
 pub mod format;
 pub mod indicator;
+pub mod lines;
 pub mod ring;
 pub mod scan;
 pub mod uac;

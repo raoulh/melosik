@@ -157,10 +157,14 @@ impl Report {
     }
 }
 
+/// Capacity of the serial report: line test plus scan.
+pub const TEXT_BYTES: usize = 2048;
+
 /// Fixed-size text buffer; text beyond the capacity is dropped.
 pub struct Buf<const N: usize> {
     bytes: [u8; N],
     len: usize,
+    dropped: bool,
 }
 
 impl<const N: usize> Buf<N> {
@@ -168,11 +172,17 @@ impl<const N: usize> Buf<N> {
         Buf {
             bytes: [0; N],
             len: 0,
+            dropped: false,
         }
     }
 
     pub fn clear(&mut self) {
         self.len = 0;
+        self.dropped = false;
+    }
+
+    pub fn truncated(&self) -> bool {
+        self.dropped
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -189,6 +199,7 @@ impl<const N: usize> Default for Buf<N> {
 impl<const N: usize> Write for Buf<N> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         let n = s.len().min(N - self.len);
+        self.dropped |= n < s.len();
         self.bytes[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
         self.len += n;
         Ok(())

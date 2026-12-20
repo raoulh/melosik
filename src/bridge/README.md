@@ -227,7 +227,19 @@ as inputs without pull.
 
 LED: blue if at least one address answered in the last scan, red otherwise.
 
-Report, for an empty bus:
+Each report starts with a GPIO line test, run before the controller scan with the internal
+pulls off, then the scan. Report, for a bus held low on SCL:
+
+    pull SCL low 20 us: reads low; released, still low after 2000 us
+    pull SDA low 20 us: reads low; released, high after 12 us
+    foreign activity, 5 ms, lines released: SDA low 0/100, SCL low 100/100
+    probe 0x20, 10 kHz open drain: SCL held low at idle (over 5000 us); clock stretch max 0 us
+    probe 0x21, 10 kHz open drain: SCL held low at idle (over 5000 us); clock stretch max 0 us
+    probe 0x22, 10 kHz open drain: SCL held low at idle (over 5000 us); clock stretch max 0 us
+    probe 0x23, 10 kHz open drain: SCL held low at idle (over 5000 us); clock stretch max 0 us
+    verdict: the board holds SCL low (endless clock stretch or a short); the lines do pull low
+
+and, for an empty bus, the scan part:
 
     t=4012 ms
     idle lines (no pull): SDA high, SCL high
@@ -235,6 +247,22 @@ Report, for an empty bus:
       no ack 0, arbitration lost 0, timeout 0, other 0
     bridge probe (write_read [0x00]): 0x20 no ack; 0x21 no ack; 0x22 no ack; 0x23 no ack;
 
+- `pull X low`: the RP2040 drives the line low for 20 us (12 mA) and reads it. `reads high
+  (driven by the board)` means something stronger than the RP2040 holds it high, for example
+  a level shifter that is not powered. The release part is the time to rise back, bounded at
+  2 ms: `still low` means the line is held low or the pull-up is missing.
+- `foreign activity`: both lines released and sampled 100 times over 5 ms; the counts are the
+  samples read low. Not 0 on a line nobody uses means something toggles or holds it.
+- `probe 0x20..0x23`: START, address + W, ACK clock and STOP by hand at 10 kHz, open drain
+  only (drive low or release, never force high). `ack` or `nack`; `clock stretch max` is the
+  longest wait for SCL to rise after a release, bounded at 5 ms, and `SCL held low at <bit>`
+  names where it stayed low (`idle`, `bit 0` to `bit 7` sent MSB first, `ack clock`, `stop`).
+  `first mismatch at <bit>, SDA expected 0, read 1` is the first level read back that
+  differs from the one sent, with the line. After a failed probe the bus is freed with nine
+  clock pulses and a STOP.
+- `verdict`: in this order, a line that reads high while pulled low (the board drives it),
+  a line held low or an SCL that never rises, activity on released lines, then whether any
+  of 0x20 to 0x23 acknowledged.
 - `t`: milliseconds since boot.
 - `idle lines`: SDA and SCL read as plain inputs, no pull, just before the scan. A line low
   here is held by a device or a short; both low with nothing wired means the pull-ups are

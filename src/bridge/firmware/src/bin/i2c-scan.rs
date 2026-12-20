@@ -6,19 +6,20 @@
 #![no_main]
 
 use embassy_executor::Spawner;
-use embassy_rp::gpio::{Flex, Input, Pull};
+use embassy_rp::gpio::{Drive, Flex, Input, Pull};
 use embassy_rp::i2c::{self, I2c};
 use embassy_rp::peripherals::{DMA_CH0, I2C1, PIN_6, PIN_7, PIO1, USB};
 use embassy_rp::pio::{self, Pio};
 use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::usb::{self, Driver};
 use embassy_rp::{Peri, bind_interrupts, dma};
-use embassy_time::{Duration, Instant, Timer, with_timeout};
+use embassy_time::{Duration, Instant, Timer, block_for, with_timeout};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
 use embassy_usb::{Builder, UsbDevice};
 use melosik_bridge_core::amp;
+use melosik_bridge_core::lines::{self, Line, LineTest, Pins};
 use melosik_bridge_core::scan::{
-    self, Buf, Issue, Lines, MA_ADDRS, MaRegs, RECOVERY_PULSES, Report, Tally,
+    self, Buf, Issue, Lines, MA_ADDRS, MaRegs, RECOVERY_PULSES, Report, TEXT_BYTES, Tally,
 };
 use smart_leds::RGB8;
 use static_cell::StaticCell;
@@ -50,7 +51,60 @@ struct Bus {
     sda: Peri<'static, PIN_6>,
 }
 
+/// Both lines as plain GPIO, open drain by hand: low is an output, released is an input.
+struct GpioLines<'a> {
+    sda: Flex<'a>,
+    scl: Flex<'a>,
+}
+
+impl Pins for GpioLines<'_> {
+    fn drive_low(&mut self, line: Line) {
+        self.pin(line).set_as_output();
+    }
+
+    fn release(&mut self, line: Line) {
+        self.pin(line).set_as_input();
+    }
+
+    fn is_high(&mut self, line: Line) -> bool {
+        self.pin(line).is_high()
+    }
+
+    fn now_us(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
+
+    fn delay_us(&mut self, us: u32) {
+        block_for(Duration::from_micros(u64::from(us)));
+    }
+}
+
+impl<'a> GpioLines<'a> {
+    fn pin(&mut self, line: Line) -> &mut Flex<'a> {
+        match line {
+            Line::Sda => &mut self.sda,
+            Line::Scl => &mut self.scl,
+        }
+    }
+}
+
 impl Bus {
+    /// Busy-waits tens of milliseconds: the USB task is starved meanwhile, which a bench
+    /// tool tolerates. Internal pulls stay off so only the external resistors raise the lines.
+    fn line_test(&mut self) -> LineTest {
+        let mut pins = GpioLines {
+            sda: Flex::new(self.sda.reborrow()),
+            scl: Flex::new(self.scl.reborrow()),
+        };
+        for pin in [&mut pins.sda, &mut pins.scl] {
+            pin.set_pull(Pull::None);
+            pin.set_drive_strength(Drive::_12mA);
+            pin.set_low();
+            pin.set_as_input();
+        }
+        lines::run(&mut pins)
+    }
+
     /// Idle levels with no pull, so a bus the target holds low reads low.
     async fn lines(&mut self) -> Lines {
         let sda = Input::new(self.sda.reborrow(), Pull::None);
@@ -206,14 +260,16 @@ async fn main(spawner: Spawner) {
         scl: p.PIN_7,
         sda: p.PIN_6,
     };
-    let mut text = Buf::<1024>::new();
+    let mut text = Buf::<TEXT_BYTES>::new();
     loop {
+        let line_test = bus.line_test();
         let report = scan_once(&mut bus).await;
         let [r, g, b] = report.tally.led();
         ws.write(&[RGB8::new(r, g, b)]).await;
 
         text.clear();
-        // The buffer drops what does not fit; the report is a few hundred bytes.
+        // The buffer drops what does not fit; a host test checks the worst line test fits.
+        let _ = line_test.write(&mut text);
         let _ = report.write(&mut text);
         send(&mut serial, text.as_bytes()).await;
         Timer::after(PERIOD).await;

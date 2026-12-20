@@ -189,7 +189,8 @@ fn shown_volume_waits_for_lms_then_follows_the_knob() {
 #[test]
 fn knob_to_forwards_only_turns() {
     let (tx, mut rx) = mpsc::channel(1);
-    let mut f = knob_to(tx);
+    let (both, mut other) = mpsc::channel(4);
+    let mut f = knob_to(vec![tx, both]);
     f(&HalEvent::Button {
         id: ButtonId::Snooze,
         pressed: true,
@@ -197,6 +198,8 @@ fn knob_to_forwards_only_turns() {
     f(&HalEvent::Knob { delta: -2 });
     f(&HalEvent::Knob { delta: 5 });
     assert_eq!(rx.try_recv(), Ok(-2));
+    assert_eq!(other.try_recv(), Ok(-2));
+    assert_eq!(other.try_recv(), Ok(5));
     assert!(rx.try_recv().is_err());
 }
 
@@ -211,7 +214,7 @@ async fn a_knob_turn_shows_the_volume_banner() {
     lms_tx.send_replace(Some(50));
     tokio::task::yield_now().await;
     let knob: Box<dyn InputSource> = Box::new(FakeInput::new([Ok(HalEvent::Knob { delta: 1 })]));
-    crate::alarm::buttons(vec![knob], alarm, knob_to(turns_tx)).await;
+    crate::alarm::buttons(vec![knob], alarm, knob_to(vec![turns_tx])).await;
     drop(lms_tx);
     shown.await.unwrap();
 

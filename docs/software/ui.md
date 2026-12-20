@@ -137,6 +137,21 @@ squares kept are 1896² in 4:4:4, 1712² in CMYK, and 2048² in 4:2:0 or greysca
 JPEG whose first scan holds every component decodes block by block and is never refused this
 way.
 
+### LMS controller
+
+The screens are fed by the controller on the io thread ([lms.md](lms.md#expected-behavior),
+[architecture.md](architecture.md#threads)), through `UiUpdate`:
+
+- the connection state: retrying with no track shown gives the full "Server unreachable"
+  screen, a track already shown stays; "network unreachable" or "network down" on connect
+  gives the "Network down" banner, content kept;
+- Now Playing, with its strings NFC-normalised;
+- the volume: the banner shows on every change, from LMS or from the knob, on every page.
+
+The cover is asked from LMS at the side the layout shows it (720 before the first layout),
+cached on disk, then handed to the art thread. A later resize does not fetch it again: the art
+thread scales the cached one.
+
 ## States
 
 Loading (skeletons and indicator, never an empty screen), empty list (icon, title, action),

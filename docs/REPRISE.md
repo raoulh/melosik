@@ -80,8 +80,14 @@ State as of 2026-12-20.
   The Next alarm card on the Clock screen is fed by the local alarm (SQ-52): the next due time
   in local time, "No alarm" when none is enabled. The art thread is merged (SQ-51): the
   cover is checked from its header, decoded, resized, blurred and darkened off the UI thread,
-  within 31 MiB per cover; a cover refused or undecodable shows the missing state. The LMS
-  controller and the covers (SQ-48) follow: [software/ui.md](software/ui.md#art-thread).
+  within 31 MiB per cover; a cover refused or undecodable shows the missing state:
+  [software/ui.md](software/ui.md#art-thread). The binary runs the LMS controller (SQ-48):
+  Clock and Now Playing show what LMS plays, with its cover asked at the screen size and kept
+  in `paths.cache_dir` under its bound; a server down shows "Server unreachable", a network
+  down the "No network" banner over the kept content; a page or a reading older than the last
+  event is dropped; LMS strings are normalized to NFC; the knob sends the volume to LMS.
+  Checked on the host and on the bench LMS:
+  [software/ui.md](software/ui.md#lms-controller).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -179,6 +185,9 @@ State as of 2026-12-20.
 - SQ-51: art thread merged; on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13) once
   the board image (SQ-4) is flashed: fps while a cover is prepared, memory per cover type,
   hostile covers.
+- SQ-48: LMS controller and covers merged; on-board protocol in `scratch/SQ-48/notes.md`
+  (steps 1 to 13) once the board image (SQ-4) is flashed: cover of the playing track, server
+  cut and return, network cut and return, local alarm without the server.
 - SQ-56: `/data` guard merged; on-board protocol in `scratch/SQ-56/notes.md`, step 0 at the
   first flash over the Luckfox image, then steps 1 to 14.
 - SQ-42: paused by the human on 2026-12-19, to resume later.
@@ -194,12 +203,11 @@ State as of 2026-12-20.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
-- SQ-48: LMS controller and covers in the binary, implementer at work.
 - SQ-54 (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, the
   human picks the size option.
 
 ## Next launchable tasks
-- Code: none; SQ-48 and SQ-54 are in progress, SQ-42 is paused.
+- Code: none; SQ-54 is in progress, SQ-42 is paused, SQ-19 waits for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

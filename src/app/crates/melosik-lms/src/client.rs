@@ -266,7 +266,11 @@ mod tests {
             ready(reply)
         }
 
-        fn get(&self, _path: &str) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+        fn get(
+            &self,
+            _path: &str,
+            _limit: usize,
+        ) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
             ready(Err(TransportError::Status(404)))
         }
     }
@@ -583,7 +587,7 @@ mod tests {
             Err(RpcError::Malformed(_))
         ));
         assert_eq!(
-            block(client.transport().get("/x")),
+            block(client.transport().get("/x", 1)),
             Err(TransportError::Status(404))
         );
     }

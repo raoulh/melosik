@@ -402,9 +402,9 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | Thread | Contents | Priority |
 |---|---|---|
 | main (UI) | Slint event loop: rendering, touch, keyboard on a desktop. Nothing else. | normal |
-| io | tokio current-thread runtime: SlimProto, HTTP stream, JSON-RPC, Cometd, discovery, cover downloads, input sources, sensor polling, alarm timer, state writes | normal |
+| io | tokio current-thread runtime: SlimProto, HTTP stream, the LMS controller (JSON-RPC, Cometd, cover downloads and their cache, [lms.md](lms.md#expected-behavior)), discovery, input sources, sensor polling, alarm timer, state writes | normal |
 | audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
-| art | cover art: decoding, resizing, blur once per track, cache ([ui.md](ui.md#art-thread)). Started by main once a window is open, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
+| art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
@@ -523,7 +523,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | Settings changed from the UI | TOML `settings.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Local alarms | TOML `alarms.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Player identity (MAC, name renamed by LMS) | TOML `identity.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
-| Cover art cache | JPEG as served by LMS, blurred background as raw RGB | `/data/melosik/cache/` | `$XDG_CACHE_HOME/melosik/` |
+| Cover art cache | image as served by LMS (JPEG or PNG), at the side shown, bounded by `cover_cache_mb` ([config.md](config.md)) | `/data/melosik/cache/covers/` | `$XDG_CACHE_HOME/melosik/covers/` |
 
 - The board config sets `paths.data_dir = "/data/melosik"`; the desktop uses the XDG defaults
   (`~/.local/share`, `~/.cache` when the variables are unset). The app writes nowhere else.

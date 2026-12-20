@@ -170,6 +170,17 @@ fn truncated_or_foreign_bytes_show_the_missing_state() {
 }
 
 #[test]
+fn a_cached_cover_is_judged_from_its_header() {
+    assert!(readable(&jpeg(64, 64)));
+    assert!(readable(&png_rgba(64, 64)));
+    let jpeg = jpeg(64, 64);
+    assert!(!readable(&jpeg[..jpeg.len() - 1]));
+    assert!(!readable(&png_header(4096)));
+    assert!(!readable(b"<html>not found</html>"));
+    assert!(!readable(b""));
+}
+
+#[test]
 fn zero_padding_after_the_jpeg_end_is_accepted() {
     let mut padded = jpeg(16, 16);
     padded.extend([0; 5]);
@@ -717,4 +728,15 @@ fn a_cover_in_progress_when_the_worker_stops_is_not_delivered() {
     f.gate.send(()).unwrap();
     stopping.join().unwrap();
     assert!(f.delivered.try_recv().is_err());
+}
+
+#[test]
+fn the_cover_side_asked_follows_the_layout_and_stops_with_the_thread() {
+    let f = fixture();
+    let art = f.art.clone();
+    assert_eq!(art.cover_side(), Some(FIRST_COVER_SIDE));
+    art.resize(SIDES);
+    assert_eq!(art.cover_side(), Some(SIDES.cover));
+    f.finish();
+    assert_eq!(art.cover_side(), None);
 }

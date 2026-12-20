@@ -10,6 +10,8 @@ use tokio::sync::watch;
 pub struct LmsState {
     pub connection: ConnectionState,
     pub now_playing: Option<NowPlaying>,
+    /// The last failure was a missing route, not LMS: the UI shows the network banner.
+    pub no_network: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +37,10 @@ pub async fn run_cometd<T: Transport>(
             break;
         }
         session.reset();
+        set_no_network(
+            &state,
+            matches!(err, RoundError::Transport(TransportError::NoNetwork(_))),
+        );
         let delay = backoff.failure();
         tracing::warn!(error = %err, ?delay, "LMS Cometd session lost");
         set_connection(
@@ -46,6 +52,14 @@ pub async fn run_cometd<T: Transport>(
         );
         tokio::time::sleep(delay).await;
     }
+}
+
+fn set_no_network(state: &watch::Sender<LmsState>, no_network: bool) {
+    state.send_if_modified(|s| {
+        let changed = s.no_network != no_network;
+        s.no_network = no_network;
+        changed
+    });
 }
 
 fn set_connection(state: &watch::Sender<LmsState>, c: ConnectionState) {
@@ -71,6 +85,7 @@ async fn keep_session<T: Transport>(
             Ok(reply) => reply,
             Err(e) => return e.into(),
         };
+        set_no_network(state, false);
         let events = match session.on_response(&reply) {
             Ok(events) => events,
             Err(e) => return e.into(),
@@ -147,7 +162,7 @@ mod tests {
             fut
         }
 
-        fn get(&self, _path: &str) -> impl Future<Output = Reply> {
+        fn get(&self, _path: &str, _limit: usize) -> impl Future<Output = Reply> {
             std::future::ready(Err(TransportError::Status(404)))
         }
     }
@@ -232,6 +247,24 @@ mod tests {
             sent[4], "/meta/connect+/slim/subscribe+/slim/subscribe",
             "resubscribed without the caller"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_route_is_told_from_a_missing_server() {
+        let script = vec![Err(TransportError::NoNetwork("unreachable".into()))];
+        let (_, state) = run(script, |s| s.no_network).await;
+        assert!(matches!(state.connection, ConnectionState::Retrying { .. }));
+
+        let script = vec![
+            Err(TransportError::NoNetwork("unreachable".into())),
+            ok(HANDSHAKE),
+            Err(TransportError::Connect("refused".into())),
+        ];
+        let (_, state) = run(script, |s| {
+            matches!(s.connection, ConnectionState::Retrying { attempt: 2, .. })
+        })
+        .await;
+        assert!(!state.no_network, "the network came back, LMS did not");
     }
 
     #[tokio::test(start_paused = true)]

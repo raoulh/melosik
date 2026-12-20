@@ -38,7 +38,7 @@ impl Transport for Answering {
         Ok(reply.to_string().into_bytes())
     }
 
-    async fn get(&self, _path: &str) -> Result<Vec<u8>, TransportError> {
+    async fn get(&self, _path: &str, _limit: usize) -> Result<Vec<u8>, TransportError> {
         Err(TransportError::Empty)
     }
 }

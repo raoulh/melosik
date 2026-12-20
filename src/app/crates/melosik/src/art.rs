@@ -5,6 +5,7 @@ use std::io::Cursor;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use image::codecs::png::PngDecoder;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits};
@@ -73,15 +74,7 @@ pub fn decode(bytes: &[u8]) -> Result<RgbImage, ArtError> {
         reader.limits(limits.clone());
         Ok::<_, ArtError>(reader)
     };
-    let header = open(&limits)?;
-    let jpeg = header.format() == Some(ImageFormat::Jpeg);
-    let (width, height) = header.into_dimensions()?;
-    if width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE {
-        return Err(ArtError::TooLarge { width, height });
-    }
-    if jpeg {
-        check_jpeg(bytes)?;
-    }
+    let jpeg = checked_header(open(&limits)?, bytes)?;
     let mut pixels = limits.clone();
     pixels.max_alloc = Some(MAX_ALLOC);
     pixels.max_image_width = Some(MAX_SOURCE_SIDE);
@@ -99,6 +92,31 @@ pub fn decode(bytes: &[u8]) -> Result<RgbImage, ArtError> {
     let rgb = image.into_rgb8();
     let (width, height) = rgb.dimensions();
     RgbImage::new(width, height, rgb.into_raw()).ok_or(ArtError::Empty)
+}
+
+/// Whether a cached cover would decode, from its header and markers only: the cache reads
+/// it on the io thread, where a full decode would hold the single core.
+pub fn readable(bytes: &[u8]) -> bool {
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(HEADER_ALLOC);
+    let Ok(mut reader) = ImageReader::new(Cursor::new(bytes)).with_guessed_format() else {
+        return false;
+    };
+    reader.limits(limits);
+    checked_header(reader, bytes).is_ok()
+}
+
+/// Returns whether the source is a JPEG.
+fn checked_header(header: ImageReader<Cursor<&[u8]>>, bytes: &[u8]) -> Result<bool, ArtError> {
+    let jpeg = header.format() == Some(ImageFormat::Jpeg);
+    let (width, height) = header.into_dimensions()?;
+    if width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE {
+        return Err(ArtError::TooLarge { width, height });
+    }
+    if jpeg {
+        check_jpeg(bytes)?;
+    }
+    Ok(jpeg)
 }
 
 fn check_jpeg(bytes: &[u8]) -> Result<(), ArtError> {
@@ -370,7 +388,16 @@ impl ArtThread {
     }
 }
 
+/// Asked before the first layout gives the real side: the art thread scales it down.
+pub const FIRST_COVER_SIDE: u32 = 720;
+
 impl ArtHandle {
+    /// Side to ask LMS for; None once the thread is gone, when no cover would be shown.
+    pub fn cover_side(&self) -> Option<u32> {
+        let slot = self.shared.lock();
+        (!slot.closed).then(|| slot.sides.map_or(FIRST_COVER_SIDE, |s| s.cover))
+    }
+
     /// The cover of the current track. The same cover again is ignored: one blur per track.
     pub fn request(&self, images: CoverImages) {
         let mut slot = self.shared.lock();
@@ -458,11 +485,18 @@ fn run(shared: &Shared, prepare: &Prepare) {
         drop(slot);
         // A decoder bug on a hostile file must not end the thread: later covers still show.
         // The slot lock is not held here, so nothing is left half updated.
+        let started = Instant::now();
         let pixels = panic::catch_unwind(AssertUnwindSafe(|| prepare(&bytes, sides)))
             .unwrap_or_else(|_| {
                 tracing::warn!("cover art: the preparation panicked; shown as missing");
                 None
             });
+        tracing::debug!(
+            elapsed_ms = started.elapsed().as_millis(),
+            bytes = bytes.len(),
+            shown = pixels.is_some(),
+            "cover art: prepared"
+        );
         drop(bytes);
         slot = shared.lock();
         // Delivered under the lock, so a clear or a newer request cannot slip in between the

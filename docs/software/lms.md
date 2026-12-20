@@ -93,6 +93,30 @@ JSON decoding.
 - Server unreachable: SPEC states (full-screen "Réessayer", or a banner if the screen is
   full). Reconnect with a growing, capped delay.
 - After a Cometd reconnect, resubscribe and reread the full state: events may have been lost.
+- The binary's controller runs on the io thread. It follows `server.host` when set, else the
+  server the player joined, and is replaced only when the player joins a different one. The
+  Cometd transport's timeout is the 60 s hold plus 10 s; commands keep 10 s. The name lookup
+  is bounded at 5 s and shared between concurrent requests; an IP address skips it. Only a
+  connection that fails with "network unreachable" or "network down" shows the "network down"
+  banner. "Host unreachable" is a LAN server that is off (no ARP answer) while the Wi-Fi
+  works, so it counts as the server, like a refused connection or a failed lookup: a retry
+  toward the "server unreachable" screen.
+- A `status` read started on connection is dropped if a Cometd event came after it began:
+  the older state never replaces the newer one.
+- Strings from LMS are NFC-normalised before display: a file tagged in NFD (macOS) shows
+  precomposed letters with the embedded glyphs.
+- Covers are asked at the side the screen shows them (720 before the first layout), cached
+  in `paths.cache_dir/covers` within `cover_cache_mb` and a quarter of the filesystem,
+  oldest removed first ([config.md](config.md#paths)). A `.part` left by a cut write is
+  removed at start, an undecodable entry is fetched again, and a cover over 8 MiB is refused
+  as soon as its body passes 8 MiB, before the art thread sees it. A write started is
+  finished even when the cover is no longer wanted. A cover that cannot be cached is still
+  shown.
+- A JSON-RPC or Cometd reply over 4 MiB is an error: the transport stops reading at the
+  bound.
+- A knob turn sends `mixer volume ±n` to the player; notches turned while a step is in
+  flight are sent as one. Notches turned before the player is connected to a server are
+  dropped, so they never move the volume of a server joined later.
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
 
 ## Alarms

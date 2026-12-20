@@ -314,6 +314,10 @@ up() {
         make-library /out || { echo "FAILED: library generation" >&2; return 2; }
     # The bench image has no AAC, Vorbis or Opus encoder: these formats come from the
     # committed decoder fixtures.
+    # A folder cover, so the controller has album art to fetch.
+    mkdir -p -- "$BENCH/music/album" &&
+        cp -- "$WT/src/app/crates/melosik/tests/fixtures/progressive-420-2048.jpg" \
+            "$BENCH/music/album/cover.jpg" || return 2
     mkdir -- "$BENCH/music/codecs" || return 2
     for f in sine-aac.m4a sine.aac sine-alac.m4a sine.ogg sine.opus; do
         cp -- "$WT/src/app/crates/melosik-player/tests/fixtures/$f" "$BENCH/music/codecs/" ||

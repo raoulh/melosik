@@ -440,6 +440,7 @@ async fn alarm_rings_locally_at_its_volume_without_a_server() {
     };
     assert_eq!(sound.gain, alarm_gain(40));
     assert_eq!(sound.samples, built_in_sound(&[], true).samples);
+    assert_eq!(*r.alarms.borrow(), vec![seven(Some(40))]);
     // The occurrence that rang is saved: a restart does not ring it again.
     r.until("saved", |r| load_saved(&r.path()).0.last_fired.is_some())
         .await;

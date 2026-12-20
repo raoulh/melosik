@@ -491,12 +491,19 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_ring_screen_ends_with_the_alarm() {
+async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_alarm() {
     let (bridge, _) = counting();
     let (_list, alarms) = watch::channel(Vec::new());
     let (ring, ringing) = watch::channel(false);
-    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge));
+    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
     tokio::task::yield_now().await;
+    bridge.take();
+    ring.send_replace(true);
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(true)]);
+    ring.send_replace(false);
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(false)]);
     drop(ring);
     task.await.unwrap();
 }
@@ -510,6 +517,14 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
         })
     };
     assert!(alarms_changed(&answer(Lane::Alarms, Ok(LmsReply::Done))));
+    assert!(alarms_changed(&answer(
+        Lane::Alarms,
+        Ok(LmsReply::AlarmId("a".into()))
+    )));
+    assert!(!alarms_changed(&answer(
+        Lane::Alarms,
+        Ok(LmsReply::Alarms(Vec::new()))
+    )));
     assert!(!alarms_changed(&answer(
         Lane::Alarms,
         Err(LmsFailure::NotConnected)
@@ -537,6 +552,8 @@ async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_scr
         result: Ok(LmsReply::Done),
     });
     post(done.clone());
-    resync.notified().await;
+    tokio::time::timeout(Duration::from_secs(1), resync.notified())
+        .await
+        .expect("the alarm sync is woken");
     assert_eq!(bridge.take(), vec![UiUpdate::AlarmRinging(true), done]);
 }

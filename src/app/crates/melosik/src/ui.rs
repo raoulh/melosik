@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
-use melosik_core::{AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, NextAlarm, UiUpdate};
+use melosik_core::{AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsReply, NextAlarm, UiUpdate};
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{Notify, mpsc, watch};
 
@@ -326,7 +326,13 @@ pub async fn alarm_screen(
 /// A change made from the Alarms screen and accepted by LMS: the local copy must be read
 /// again, since LMS sends no event for it.
 pub fn alarms_changed(update: &UiUpdate) -> bool {
-    matches!(update, UiUpdate::Answer(LmsAnswer { ticket, result: Ok(_) }) if ticket.lane == Lane::Alarms)
+    matches!(
+        update,
+        UiUpdate::Answer(LmsAnswer {
+            ticket,
+            result: Ok(LmsReply::Done | LmsReply::AlarmId(_)),
+        }) if ticket.lane == Lane::Alarms
+    )
 }
 
 /// What the LMS controller posts to the screen, waking the alarm sync after an alarm change.

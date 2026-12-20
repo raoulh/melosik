@@ -14,8 +14,8 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   partition on the board), read from the server at each connection, every minute and at once
   after LMS accepts a change made from the Alarms screen (LMS sends no event for alarms), and
   saved only when it changes. The Alarms screen shows this copy, kept with each alarm's
-  source URL so that an edit from the screen does not reset it. The file also holds the last occurrence that rang, so that a
-  restart never rings it twice.
+  source URL so that an edit from the screen does not reset it. The file also holds the last
+  occurrence that rang, so that a restart never rings it twice.
 - The local copy is replaced as a whole by the server's list: an alarm the server deleted or
   disabled never rings locally, and stops ringing if it was. Editing alarms without a server is
   not offered (SQ-16 decides the screens); there is no merge.

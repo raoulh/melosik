@@ -135,9 +135,7 @@ impl Bridge {
         {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             match pending.iter_mut().find(|u| same_slot(u, &update)) {
-                // A screen only reads the latest answer of its lane: an older one never wins.
-                Some(UiUpdate::Answer(kept)) if matches!(&update, UiUpdate::Answer(a) if a.ticket.seq < kept.ticket.seq) =>
-                    {}
+                Some(kept) if older(kept, &update) => {}
                 Some(slot) => *slot = update,
                 None => pending.push(update),
             }
@@ -301,6 +299,14 @@ fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
     match (a, b) {
         (UiUpdate::Answer(a), UiUpdate::Answer(b)) => a.ticket.lane == b.ticket.lane,
         _ => discriminant(a) == discriminant(b),
+    }
+}
+
+/// A screen only reads the latest answer of its lane: an older one never replaces it.
+fn older(kept: &UiUpdate, update: &UiUpdate) -> bool {
+    match (kept, update) {
+        (UiUpdate::Answer(kept), UiUpdate::Answer(new)) => new.ticket.seq < kept.ticket.seq,
+        _ => false,
     }
 }
 

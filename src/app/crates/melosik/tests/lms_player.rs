@@ -2448,7 +2448,7 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
             }
         },
         turns,
-        commands: melosik::controller::Commands::new(tokio::sync::mpsc::channel(1).1),
+        commands: melosik::controller::Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
     };
     let server = Server {
         host: bench.host().to_owned(),
@@ -2557,7 +2557,7 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
             }
         },
         turns,
-        commands: Commands::new(commands),
+        commands: Commands::new(commands, RPC_TIMEOUT),
     };
     let server = Server {
         host: bench.host().to_owned(),
@@ -2598,8 +2598,14 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
             np.index == Some(next) && playing(np)
         })
         .await;
-        // LMS pushes no status for the seek itself: the track ending early shows it.
+        // LMS pushes no status for the seek itself: the controller reads it, and the screen
+        // shows the new position while the sought track still plays.
         press(TransportKey::Seek(0.8));
+        let sought = shown(&last, "the sought position", EVENT_TIMEOUT, |np| {
+            np.index == Some(next) && np.elapsed >= total.mul_f64(0.7)
+        })
+        .await;
+        assert!(sought.elapsed < total, "{sought:?}");
         shown(&last, "end of the sought track", SEEK_TIMEOUT, |np| {
             np.index == Some(next + 1)
         })

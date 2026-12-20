@@ -4,6 +4,7 @@
 use melosik_alarm::AlarmInput;
 use melosik_core::{Busy, CommandSink, LmsRequest, UiCommand};
 use tokio::sync::mpsc::{self, error::TrySendError};
+use tokio::time::Instant;
 
 use crate::alarm;
 
@@ -14,7 +15,8 @@ pub const COMMAND_QUEUE: usize = 8;
 /// What the screens ask the LMS controller.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToLms {
-    Perform(LmsRequest),
+    /// The request and when it was asked: one that waited too long is not performed.
+    Perform(LmsRequest, Instant),
     /// Skip the rest of the reconnect wait; ignored unless the session is waiting.
     Reconnect,
 }
@@ -34,10 +36,12 @@ impl CommandQueue {
 impl CommandSink for CommandQueue {
     fn send(&self, command: UiCommand) -> Result<(), Busy> {
         if let Some(input) = alarm::from_command(&command) {
-            return offer(&self.alarm, input);
+            // A lost Snooze or Stop leaves the alarm ringing: never drop one without a trace.
+            return offer(&self.alarm, input)
+                .inspect_err(|_| tracing::warn!(?command, "ui: alarm command refused"));
         }
         match command {
-            UiCommand::Lms(request) => offer(&self.lms, ToLms::Perform(request)),
+            UiCommand::Lms(request) => offer(&self.lms, ToLms::Perform(request, Instant::now())),
             UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
             other => {
                 tracing::debug!(command = ?other, "ui: command not handled yet, dropped");
@@ -50,8 +54,9 @@ impl CommandSink for CommandQueue {
 /// Never waits: this runs on the UI thread.
 fn offer<T>(to: &mpsc::Sender<T>, item: T) -> Result<(), Busy> {
     to.try_send(item).map_err(|e| {
-        if let TrySendError::Closed(_) = e {
-            tracing::debug!("ui: the command's task is gone");
+        match e {
+            TrySendError::Full(_) => tracing::debug!("ui: command queue full, busy"),
+            TrySendError::Closed(_) => tracing::debug!("ui: the command's task is gone"),
         }
         Busy
     })
@@ -85,15 +90,27 @@ mod tests {
         }
     }
 
+    fn performed(command: ToLms) -> LmsRequest {
+        match command {
+            ToLms::Perform(request, _) => request,
+            ToLms::Reconnect => panic!("a reconnect, not a request"),
+        }
+    }
+
     #[test]
     fn lms_requests_and_reconnect_go_to_the_controller_in_order() {
         let (queue, mut lms, mut alarm) = queue(4);
+        let before = Instant::now();
         queue.send(UiCommand::Lms(play(1))).unwrap();
         queue.send(UiCommand::Reconnect).unwrap();
         queue.send(UiCommand::Lms(play(2))).unwrap();
-        assert_eq!(lms.try_recv().unwrap(), ToLms::Perform(play(1)));
+        let ToLms::Perform(first, asked) = lms.try_recv().unwrap() else {
+            panic!("a request first");
+        };
+        assert_eq!(first, play(1));
+        assert!(asked >= before && asked <= Instant::now());
         assert_eq!(lms.try_recv().unwrap(), ToLms::Reconnect);
-        assert_eq!(lms.try_recv().unwrap(), ToLms::Perform(play(2)));
+        assert_eq!(performed(lms.try_recv().unwrap()), play(2));
         assert!(alarm.try_recv().is_err());
     }
 
@@ -115,7 +132,7 @@ mod tests {
         assert_eq!(queue.send(UiCommand::Reconnect), Err(Busy));
         queue.send(UiCommand::Snooze).unwrap();
         assert_eq!(alarm.try_recv().unwrap(), AlarmInput::Snooze);
-        assert_eq!(lms.try_recv().unwrap(), ToLms::Perform(play(1)));
+        assert_eq!(performed(lms.try_recv().unwrap()), play(1));
         assert!(lms.try_recv().is_err());
     }
 

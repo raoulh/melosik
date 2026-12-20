@@ -5,6 +5,7 @@
 use std::future::pending;
 use std::net::Ipv4Addr;
 use std::pin::pin;
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture};
@@ -84,20 +85,24 @@ pub struct Screen<C, P> {
 pub struct Commands {
     rx: mpsc::Receiver<ToLms>,
     in_flight: Option<Ticket>,
+    /// A request queued longer than this is answered `Expired` instead of performed: taps
+    /// made while LMS was stalled would otherwise all replay once it answers again.
+    expiry: Duration,
 }
 
 impl Commands {
-    pub fn new(rx: mpsc::Receiver<ToLms>) -> Self {
+    pub fn new(rx: mpsc::Receiver<ToLms>, expiry: Duration) -> Self {
         Self {
             rx,
             in_flight: None,
+            expiry,
         }
     }
 
     /// Answers at once a request that cannot reach LMS; a reconnect has nothing to cut short.
     fn refuse(command: ToLms, post: &impl Fn(UiUpdate)) {
         match command {
-            ToLms::Perform(request) => post(not_connected(request.ticket)),
+            ToLms::Perform(request, _) => post(not_connected(request.ticket)),
             ToLms::Reconnect => tracing::debug!("lms: not waiting to reconnect, retry ignored"),
         }
     }
@@ -110,9 +115,13 @@ impl Commands {
 }
 
 fn not_connected(ticket: Ticket) -> UiUpdate {
+    failed(ticket, LmsFailure::NotConnected)
+}
+
+fn failed(ticket: Ticket, why: LmsFailure) -> UiUpdate {
     UiUpdate::Answer(LmsAnswer {
         ticket,
-        result: Err(LmsFailure::NotConnected),
+        result: Err(why),
     })
 }
 
@@ -146,6 +155,7 @@ pub async fn follow<T, F, C, P>(
     }
     let fixed = configured.is_some();
     let mut target = configured.or_else(|| joined_server(*joined.borrow_and_update(), port));
+    let mut no_network = false;
     loop {
         let Some(server) = target.clone() else {
             // Notches turned with no server would step the volume of the next one.
@@ -163,7 +173,12 @@ pub async fn follow<T, F, C, P>(
         };
         tracing::info!(host = server.host, port = server.port, "lms: following");
         let (rpc, cometd) = connect(&server);
-        let (state_tx, state) = watch::channel(LmsState::default());
+        // A known missing route stays on screen while the next session tries again.
+        let (state_tx, state) = watch::channel(LmsState {
+            no_network,
+            ..LmsState::default()
+        });
+        let seen = state_tx.subscribe();
         let carry_on = tokio::select! {
             () = run_cometd(cometd, player, Backoff::default(), state_tx) => false,
             end = session(Client::new(rpc, player), state, &mut screen) => end == End::Reconnect,
@@ -172,6 +187,7 @@ pub async fn follow<T, F, C, P>(
                 true
             }
         };
+        no_network = seen.borrow().no_network;
         screen.commands.abandon(&screen.post);
         if !carry_on {
             return;
@@ -318,10 +334,14 @@ where
                 }
                 None
             }
-            (ticket, result) = &mut perform => {
+            (ticket, moved, result) = &mut perform => {
                 commands.in_flight = None;
-                if let Err(e) = &result {
-                    tracing::warn!(?ticket, "lms: command: {e}");
+                match &result {
+                    Err(e) => tracing::warn!(?ticket, "lms: command: {e}"),
+                    // LMS pushes no status for a seek: without a read the bar keeps counting
+                    // from the old position until the next event, maybe the end of the track.
+                    Ok(_) if moved => read.set(now_playing(&rpc, latest.begin()).fuse()),
+                    Ok(_) => {}
                 }
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
@@ -329,9 +349,15 @@ where
             // Not connected, the queue is drained and answered at once rather than kept.
             Some(command) = commands.rx.recv(), if perform.is_terminated() || !connected(&last.connection) => {
                 match command {
-                    ToLms::Perform(request) if connected(&last.connection) => {
-                        commands.in_flight = Some(request.ticket);
-                        perform.set(run(&rpc, request).fuse());
+                    ToLms::Perform(request, asked) if connected(&last.connection) => {
+                        if asked.elapsed() > commands.expiry {
+                            tracing::debug!(ticket = ?request.ticket, "lms: command waited too long, dropped");
+                            post(failed(request.ticket, LmsFailure::Expired));
+                        } else {
+                            tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
+                            commands.in_flight = Some(request.ticket);
+                            perform.set(run(&rpc, request).fuse());
+                        }
                     }
                     ToLms::Reconnect if matches!(last.connection, ConnectionState::Retrying { .. }) => {
                         tracing::info!("lms: reconnecting now");
@@ -419,13 +445,15 @@ async fn fetch<T: Transport>(
     (cover, images)
 }
 
+/// Also says whether the command was a seek, the one change LMS sends no event for.
 async fn run<T: Transport>(
     rpc: &Client<T>,
     request: LmsRequest,
-) -> (Ticket, Result<LmsReply, LmsFailure>) {
+) -> (Ticket, bool, Result<LmsReply, LmsFailure>) {
     let result = rpc.perform(&request.action).await;
     (
         request.ticket,
+        matches!(request.action, LmsAction::Seek(_)),
         result.map_err(|e| LmsFailure::Failed(e.to_string())),
     )
 }

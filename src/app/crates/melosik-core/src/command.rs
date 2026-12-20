@@ -68,6 +68,9 @@ pub enum LmsFailure {
     /// Set by the screen when the command queue refused the request; never answered.
     #[error("command queue full")]
     Busy,
+    /// Waited in the queue past the command timeout: dropped rather than performed late.
+    #[error("waited too long for LMS, not sent")]
+    Expired,
     #[error("LMS request failed: {0}")]
     Failed(String),
 }
@@ -105,6 +108,10 @@ mod tests {
     fn failures_say_why() {
         assert_eq!(LmsFailure::NotConnected.to_string(), "not connected to LMS");
         assert_eq!(LmsFailure::Busy.to_string(), "command queue full");
+        assert_eq!(
+            LmsFailure::Expired.to_string(),
+            "waited too long for LMS, not sent"
+        );
         assert_eq!(
             LmsFailure::Failed("timeout".into()).to_string(),
             "LMS request failed: timeout"

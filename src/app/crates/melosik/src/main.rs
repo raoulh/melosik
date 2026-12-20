@@ -381,7 +381,7 @@ fn lms_controller(
         ),
         post: move |update| bridge.post(update),
         turns,
-        commands: Commands::new(commands),
+        commands: Commands::new(commands, LMS_TIMEOUT),
     };
     let connect = |s: &Server| {
         (

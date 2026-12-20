@@ -12,6 +12,8 @@ use tokio::task::LocalSet;
 use super::*;
 
 const MAC: Mac = Mac([0, 4, 32, 1, 2, 3]);
+/// How long a request may wait in the queue, as the command timeout in the app.
+const EXPIRY: Duration = Duration::from_secs(10);
 
 /// LMS answering `status` and `mixer`, each held until the test lets one through.
 #[derive(Clone)]
@@ -158,7 +160,7 @@ fn commanded(
             move |u| posted.borrow_mut().push(u)
         },
         turns,
-        commands: Commands::new(commands),
+        commands: Commands::new(commands, EXPIRY),
     };
     (screen, posted, (turns_tx, commands_tx))
 }
@@ -635,10 +637,11 @@ fn a_string_already_composed_is_not_copied() {
 }
 
 fn ask(seq: u64, action: LmsAction) -> ToLms {
-    ToLms::Perform(LmsRequest {
+    let request = LmsRequest {
         ticket: transport(seq),
         action,
-    })
+    };
+    ToLms::Perform(request, tokio::time::Instant::now())
 }
 
 fn transport(seq: u64) -> Ticket {
@@ -710,6 +713,7 @@ async fn commands_reach_lms_one_at_a_time_in_the_order_asked() {
             vec!["pause", "1"],
             vec!["playlist", "index", "+1"],
             vec!["time", "61.500"],
+            vec!["status", "-", "1", "tags:aAlKcdj"],
         ]
     );
     let done = |seq| (seq, Ok(LmsReply::Done));
@@ -777,6 +781,101 @@ async fn a_failed_command_is_answered_with_why() {
     assert!(matches!(&answers[0], (7, Err(LmsFailure::Failed(_)))));
 }
 
+fn at(seconds: &str) -> Value {
+    json!({"mode": "play", "time": seconds, "playlist_cur_index": "0", "playlist_loop": [
+        {"playlist index": 0, "title": "Long", "duration": "60"}]})
+}
+
+fn elapsed(posted: &Posted) -> Vec<Duration> {
+    let posted = posted.borrow();
+    posted
+        .iter()
+        .filter_map(|u| match u {
+            UiUpdate::NowPlaying(np) => Some(np.elapsed),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_seek_done_reads_the_status_again_since_lms_pushes_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    *lms.status.borrow_mut() = at("3");
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            commands.send(ask(1, LmsAction::Next)).await.unwrap();
+            settle().await;
+            assert_eq!(lms.commands("status").len(), 1, "no read after a next");
+            *lms.status.borrow_mut() = at("48.2");
+            commands
+                .send(ask(2, LmsAction::Seek(Duration::from_secs(48))))
+                .await
+                .unwrap();
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    assert_eq!(lms.commands("status").len(), 2);
+    assert_eq!(
+        elapsed(&posted),
+        [Duration::from_secs(3), Duration::from_millis(48_200)]
+    );
+    let done = |seq| (seq, Ok(LmsReply::Done));
+    assert_eq!(answers(&posted), [done(1), done(2)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_that_waited_past_the_timeout_is_answered_expired_unsent() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::default();
+    let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            // A stalled LMS: the first next hangs while the user keeps tapping.
+            commands.send(ask(1, LmsAction::Next)).await.unwrap();
+            commands.send(ask(2, LmsAction::Next)).await.unwrap();
+            tokio::time::sleep(EXPIRY - Duration::from_secs(1)).await;
+            commands.send(ask(3, LmsAction::Next)).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            // LMS answers again: the read on connect, then the first next.
+            lms.gate.add_permits(Semaphore::MAX_PERMITS);
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    assert_eq!(
+        lms.commands("playlist").len(),
+        2,
+        "the first and the recent one"
+    );
+    assert_eq!(
+        answers(&posted),
+        [
+            (1, Ok(LmsReply::Done)),
+            (2, Err(LmsFailure::Expired)),
+            (3, Ok(LmsReply::Done)),
+        ]
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_slow_command_holds_up_neither_cometd_nor_the_knob() {
     let dir = tempfile::tempdir().unwrap();
@@ -833,7 +932,7 @@ async fn retry_while_waiting_ends_the_session_and_is_ignored_otherwise() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn retry_restarts_the_session_on_the_same_server_and_answers_the_command_dropped() {
+async fn retry_restarts_the_session_on_the_same_server_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let (screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
     let (_joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
@@ -881,6 +980,66 @@ impl Transport for Down {
     }
 }
 
+/// No route out of the board, found after a moment: the session sees `Connecting` first.
+#[derive(Clone)]
+struct NoRoute;
+
+async fn no_route() -> Result<Vec<u8>, TransportError> {
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    Err(TransportError::NoNetwork("unreachable".into()))
+}
+
+impl Transport for NoRoute {
+    fn post(&self, _: &str, _: Vec<u8>) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+        no_route()
+    }
+    fn get(&self, _: &str, _: usize) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+        no_route()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_with_no_network_keeps_the_banner_during_the_attempt() {
+    let dir = tempfile::tempdir().unwrap();
+    let (screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let (_joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
+    let follower = follow(
+        None,
+        joined,
+        9000,
+        |_: &Server| (NoRoute, NoRoute),
+        MAC,
+        screen,
+    );
+    let banner = |posted: &Posted| -> Vec<bool> {
+        posted
+            .borrow()
+            .iter()
+            .filter_map(|u| match u {
+                UiUpdate::Network(up) => Some(*up),
+                _ => None,
+            })
+            .collect()
+    };
+    let driver = async {
+        settle().await;
+        assert_eq!(banner(&posted), [true, false]);
+        commands.send(ToLms::Reconnect).await.unwrap();
+        settle().await;
+    };
+    tokio::select! {
+        () = follower => panic!("follow ended"),
+        () = driver => {}
+    }
+    let retries = posted
+        .borrow()
+        .iter()
+        .filter(|u| matches!(u, UiUpdate::Connection(ConnectionState::Retrying { .. })))
+        .count();
+    assert_eq!(retries, 2, "the retry made a second attempt");
+    assert_eq!(banner(&posted), [true, false, false]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn commands_with_no_server_to_join_are_answered_at_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -903,7 +1062,7 @@ async fn commands_with_no_server_to_join_are_answered_at_once() {
 #[test]
 fn abandoning_answers_the_command_in_flight_once() {
     let (_tx, rx) = mpsc::channel(1);
-    let mut commands = Commands::new(rx);
+    let mut commands = Commands::new(rx, EXPIRY);
     let posted = Posted::default();
     let post = |u| posted.borrow_mut().push(u);
     commands.abandon(&post);

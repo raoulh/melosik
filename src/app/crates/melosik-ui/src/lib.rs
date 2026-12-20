@@ -83,7 +83,8 @@ pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Com
     let s = send.clone();
     ui.on_next(move || s(TransportKey::Next));
     ui.on_seek(move |fraction| send(TransportKey::Seek(fraction)));
-    // A full queue already holds a request that will reconnect, or fail as not connected.
+    // While retrying, the session empties the queue at once: it is full only when the io
+    // thread lags, and then the tap is lost and can be repeated.
     ui.on_retry(move || {
         let _ = sink.send(UiCommand::Reconnect);
     });

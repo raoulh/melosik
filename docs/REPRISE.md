@@ -100,6 +100,10 @@ State as of 2026-12-20.
   at every size, a 199.6 MB stripped binary and a 29.4 MiB `rootfs.img`; LMS text is composed
   to NFC once, on the io thread:
   [software/ui.md](software/ui.md#text-outside-the-embedded-glyphs).
+  The command path from the UI to the io thread is merged (SQ-62): keys queued without
+  blocking the UI thread, LMS commands performed one at a time in order, answered with a
+  ticket, a stale command dropped; the Now Playing transport keys and Retry work:
+  [software/ui.md](software/ui.md#command-path).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -204,6 +208,8 @@ State as of 2026-12-20.
   and back, access point off), with SQ-48's protocol.
 - SQ-59: on-board steps in `scratch/SQ-59/notes.md`: the menu from each page, back, the knob
   over the menu, CPU with the menu open, smoothness with the SQ-3 protocol.
+- SQ-62: on-board steps in `scratch/SQ-62/notes.md`: each transport key, tap-to-LMS time, CPU
+  and fps while tapping, a frozen LMS, a full queue, Retry.
 - SQ-56: `/data` guard merged; on-board protocol in `scratch/SQ-56/notes.md`, step 0 at the
   first flash over the Luckfox image, then steps 1 to 14.
 - SQ-42: paused by the human on 2026-12-19, to resume later.
@@ -219,13 +225,10 @@ State as of 2026-12-20.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
-- SQ-62: command path from the UI to the io thread, first of the Browse split (SQ-19 group 2);
-  SQ-61 (Alarms), SQ-63 (Browse data) and SQ-64 (thumbnails) wait for it.
 
 ## Next launchable tasks
-- Code: none; SQ-62 is in progress, SQ-42 is paused. After SQ-62: SQ-61 (Alarms),
-  SQ-63 (Browse data), SQ-64 (thumbnails); then SQ-60 (Browse screen) and Queue. SQ-19
-  groups 5 and 6 wait for SQ-16.
+- Code: SQ-61 (Alarms), SQ-63 (Browse data), SQ-64 (thumbnails); then SQ-60 (Browse screen)
+  and Queue. SQ-42 is paused; SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

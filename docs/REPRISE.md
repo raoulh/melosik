@@ -249,9 +249,10 @@ State as of 2026-12-20.
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30): the bridge plays; the I2S clocks disturb
   I2C (about 1 % of tries fail), wiring under test on the bench.
+- SQ-67: Alarms list screen (station names, switch, Empty), started 2026-12-20.
 
 ## Next launchable tasks
-- Code: SQ-67 (Alarms list), then SQ-68 (alarm editor); SQ-60 (Browse screen) and Queue.
+- Code: SQ-68 (alarm editor) after SQ-67; SQ-60 (Browse screen) and Queue.
   SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.

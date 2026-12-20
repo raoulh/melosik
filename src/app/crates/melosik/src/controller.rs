@@ -20,6 +20,7 @@ use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 use crate::art::ArtHandle;
 use crate::commands::ToLms;
+use crate::thumbs::Thumbs;
 use crate::ui::KNOB_STEP;
 
 /// Where covers go: the art thread, or nowhere without a screen.
@@ -79,6 +80,8 @@ pub struct Screen<C, P> {
     /// Knob notches; each one is [`KNOB_STEP`] points of volume.
     pub turns: mpsc::Receiver<i32>,
     pub commands: Commands,
+    /// None without a screen.
+    pub thumbs: Option<Thumbs>,
 }
 
 /// The screens' requests, and the one being performed: whoever drops the session answers it.
@@ -241,12 +244,21 @@ where
         post,
         turns,
         commands,
+        thumbs,
     } = screen;
     let mut read = pin!(Fuse::terminated());
     // One request at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
     let mut step = pin!(Fuse::terminated());
+    let mut serving = pin!(
+        async {
+            if let Some(thumbs) = thumbs {
+                thumbs.serve(cache, rpc.transport()).await;
+            }
+        }
+        .fuse()
+    );
     let mut latest = Latest::default();
     let mut last = LmsState::default();
     // The screen still shows what the previous server's session posted.
@@ -317,6 +329,7 @@ where
                 }
                 None
             }
+            () = &mut serving => None,
             Some(delta) = turns.recv() => {
                 if connected(&last.connection) {
                     notches = notches.saturating_add(delta);

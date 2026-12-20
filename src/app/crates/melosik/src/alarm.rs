@@ -1,7 +1,7 @@
 //! The local alarm: feeds the scheduler with the clock, the player, the server and the buttons,
 //! and carries out what it decides. Rules: `docs/software/alarm.md`.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::io;
 use std::net::Ipv4Addr;
@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime};
 use jiff::tz::TimeZone;
 use melosik_alarm::{
     AlarmAction, AlarmConfig, AlarmInput, FILE_VERSION, LocalAlarm, Saved, Scheduler, Upcoming,
+    station_for,
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
@@ -80,7 +81,8 @@ pub struct AlarmLink {
 pub struct AlarmHandle {
     /// Snooze and Stop, from the buttons or the screen.
     pub inputs: mpsc::Sender<AlarmInput>,
-    pub ringing: watch::Receiver<bool>,
+    /// The id of the alarm ringing; `None` when none rings or one is snoozed.
+    pub ringing: watch::Receiver<Option<String>>,
     /// The next ring, republished after every change; `None` when nothing is due.
     pub upcoming: watch::Receiver<Option<Upcoming>>,
     /// The local copy of the server alarms, republished after every change.
@@ -101,7 +103,7 @@ pub fn spawn(
     link: AlarmLink,
 ) -> AlarmHandle {
     let (inputs, received) = mpsc::channel(16);
-    let (ringing, rung) = watch::channel(false);
+    let (ringing, rung) = watch::channel(None);
     let (upcoming, next) = watch::channel(None);
     let (alarms, list) = watch::channel(Vec::new());
     let beats = Arc::new(AtomicU64::new(0));
@@ -109,6 +111,8 @@ pub fn spawn(
     tasks.spawn(sync(
         link.server.clone(),
         move |ip| fetch_alarms(ip, port, mac),
+        move |ip| fetch_sound_names(ip, port, mac),
+        list.clone(),
         inputs.clone(),
         link.resync.clone(),
     ));
@@ -386,18 +390,24 @@ pub fn load_saved(path: &Path) -> (Saved, bool) {
 }
 
 /// Reads the alarms of the connected server at each connection, every [`SYNC_PERIOD`] and
-/// when `resync` is notified.
+/// when `resync` is notified. An alarm URL that neither the read nor the `known` copy names is
+/// looked up with `names`, once per connection when LMS does not list it.
 /// Logs only when the reads start or stop failing.
-pub async fn sync<F, Fut>(
+pub async fn sync<F, Fut, N, NFut>(
     mut server: watch::Receiver<Option<Ipv4Addr>>,
     fetch: F,
+    names: N,
+    known: watch::Receiver<Vec<LocalAlarm>>,
     inputs: mpsc::Sender<AlarmInput>,
     resync: Arc<Notify>,
 ) where
     F: Fn(Ipv4Addr) -> Fut,
     Fut: Future<Output = Result<Vec<LmsAlarm>, String>>,
+    N: Fn(Ipv4Addr) -> NFut,
+    NFut: Future<Output = Result<Vec<(String, String)>, String>>,
 {
     let mut failing = false;
+    let mut unlisted = HashSet::new();
     loop {
         let Ok(ip) = server.wait_for(Option::is_some).await.map(|ip| *ip) else {
             return;
@@ -409,7 +419,25 @@ pub async fn sync<F, Fut>(
                     tracing::info!("alarm: server alarms readable again");
                     failing = false;
                 }
-                let alarms = alarms.iter().map(LocalAlarm::from).collect();
+                let mut alarms: Vec<LocalAlarm> = alarms.iter().map(LocalAlarm::from).collect();
+                name_stations(&mut alarms, &known.borrow());
+                let unnamed: HashSet<String> = unnamed(&alarms)
+                    .filter(|url| !unlisted.contains(*url))
+                    .map(str::to_owned)
+                    .collect();
+                if !unnamed.is_empty() {
+                    match names(ip).await {
+                        Ok(sounds) => {
+                            name_from_sounds(&mut alarms, &sounds);
+                            unlisted.extend(
+                                unnamed
+                                    .into_iter()
+                                    .filter(|u| !sounds.iter().any(|(s, _)| s == u)),
+                            );
+                        }
+                        Err(e) => tracing::warn!("alarm: cannot read the alarm sound names: {e}"),
+                    }
+                }
                 if inputs.send(AlarmInput::Synced(alarms)).await.is_err() {
                     return;
                 }
@@ -423,7 +451,38 @@ pub async fn sync<F, Fut>(
         tokio::select! {
             () = tokio::time::sleep(SYNC_PERIOD) => {}
             () = resync.notified() => {}
-            changed = server.changed() => if changed.is_err() { return },
+            changed = server.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                unlisted.clear();
+            }
+        }
+    }
+}
+
+fn name_stations(alarms: &mut [LocalAlarm], known: &[LocalAlarm]) {
+    for a in alarms.iter_mut().filter(|a| a.station.is_none()) {
+        if let Some(url) = &a.url {
+            a.station = station_for(known, url).map(str::to_owned);
+        }
+    }
+}
+
+fn unnamed(alarms: &[LocalAlarm]) -> impl Iterator<Item = &str> {
+    alarms
+        .iter()
+        .filter(|a| a.station.is_none())
+        .filter_map(|a| a.url.as_deref())
+}
+
+fn name_from_sounds(alarms: &mut [LocalAlarm], sounds: &[(String, String)]) {
+    for a in alarms.iter_mut().filter(|a| a.station.is_none()) {
+        if let Some(url) = &a.url {
+            a.station = sounds
+                .iter()
+                .find(|(u, _)| u == url)
+                .map(|(_, name)| name.clone());
         }
     }
 }
@@ -445,6 +504,18 @@ pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<Vec<LmsAl
         }
     }
     Ok(alarms)
+}
+
+pub async fn fetch_sound_names(
+    ip: Ipv4Addr,
+    port: u16,
+    mac: Mac,
+) -> Result<Vec<(String, String)>, String> {
+    let client = Client::new(
+        HyperTransport::new(&ip.to_string(), port, SYNC_TIMEOUT),
+        mac,
+    );
+    client.alarm_sounds().await.map_err(|e| e.to_string())
 }
 
 /// Snoozes or stops the alarm the server rings on this player.
@@ -565,7 +636,7 @@ pub struct Alarm {
     unsent: Option<PlayerCommand>,
     sound: LocalSound,
     rtc: Option<RtcCell>,
-    ringing: watch::Sender<bool>,
+    ringing: watch::Sender<Option<String>>,
     /// To the writer, so that the disk never holds the alarm.
     saves: watch::Sender<Option<Saved>>,
     writable: bool,
@@ -581,7 +652,7 @@ impl Alarm {
     pub async fn start(
         setup: Setup,
         engine: SyncSender<EngineCommand>,
-        ringing: watch::Sender<bool>,
+        ringing: watch::Sender<Option<String>>,
     ) -> Self {
         let limit = setup.start_timeout;
         let path = setup.path.clone();
@@ -737,7 +808,8 @@ impl Alarm {
             AlarmAction::StopLocal => self.send(PlayerCommand::StopLocal),
             AlarmAction::Ringing(on) => {
                 tracing::info!(on, "alarm: ringing");
-                self.ringing.send_replace(on);
+                let id = self.scheduler.ringing_id().unwrap_or_default();
+                self.ringing.send_replace(on.then(|| id.to_owned()));
             }
             AlarmAction::SetRtcWake(at) => {
                 return self.rtc_call(move |r| r.set_wake(at).map(|()| None)).await;

@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use jiff::tz::TimeZone;
 use melosik_config::{Backend, Display};
 use melosik_core::{ButtonId, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, Ticket, UiUpdate};
 use melosik_hal::InputSource;
@@ -158,7 +159,7 @@ fn a_ring_posted_while_the_ui_is_busy_opens_the_screen_at_the_next_take() {
         for v in 0..50 {
             io.post(UiUpdate::Volume(v));
         }
-        io.post(UiUpdate::AlarmRinging(true));
+        io.post(UiUpdate::AlarmRinging(Some("a".into())));
         io.post(UiUpdate::Network(false));
     })
     .join()
@@ -356,11 +357,33 @@ fn card(hour: u8, minute: u8, day: AlarmDay) -> NextAlarm {
     }
 }
 
+fn card_at(at: SystemTime, now: SystemTime, zone: &TimeZone) -> Option<NextAlarm> {
+    next_alarm(
+        &Upcoming {
+            at,
+            zone: zone.clone(),
+            station: None,
+        },
+        now,
+    )
+}
+
+#[test]
+fn the_card_names_the_station_of_the_alarm() {
+    let next = Upcoming {
+        at: instant("2026-12-16T07:00:00Z"),
+        zone: TimeZone::UTC,
+        station: Some("Radio Nova".into()),
+    };
+    let shown = next_alarm(&next, instant("2026-12-16T06:00:00Z")).unwrap();
+    assert_eq!(shown.source, "Radio Nova");
+}
+
 #[test]
 fn the_card_names_the_day_relative_to_the_local_date() {
     let now = instant("2026-12-16T06:59:50Z");
     let utc = TimeZone::UTC;
-    let at = |s| next_alarm(instant(s), now, &utc);
+    let at = |s| card_at(instant(s), now, &utc);
     assert_eq!(
         at("2026-12-16T07:00:00Z"),
         Some(card(7, 0, AlarmDay::Today))
@@ -383,7 +406,7 @@ fn the_card_uses_the_local_date_not_the_utc_one() {
     let now = instant("2026-12-16T22:30:00Z");
     let at = instant("2026-12-16T23:30:00Z");
     assert_eq!(
-        next_alarm(at, now, &paris),
+        card_at(at, now, &paris),
         Some(card(0, 30, AlarmDay::Tomorrow))
     );
 }
@@ -394,11 +417,11 @@ fn the_card_shows_local_time_across_a_dst_change() {
     // Clocks go forward on 2026-03-08: the same 08:00 is 13:00 UTC before and 12:00 after.
     let now = instant("2026-03-07T10:00:00Z");
     assert_eq!(
-        next_alarm(instant("2026-03-08T12:00:00Z"), now, &ny),
+        card_at(instant("2026-03-08T12:00:00Z"), now, &ny),
         Some(card(8, 0, AlarmDay::Tomorrow))
     );
     assert_eq!(
-        next_alarm(instant("2026-03-07T13:00:00Z"), now, &ny),
+        card_at(instant("2026-03-07T13:00:00Z"), now, &ny),
         Some(card(8, 0, AlarmDay::Today))
     );
 }
@@ -406,7 +429,7 @@ fn the_card_shows_local_time_across_a_dst_change() {
 #[test]
 fn the_epoch_is_midnight_in_utc() {
     assert_eq!(
-        next_alarm(
+        card_at(
             SystemTime::UNIX_EPOCH,
             SystemTime::UNIX_EPOCH,
             &TimeZone::UTC
@@ -418,10 +441,7 @@ fn the_epoch_is_midnight_in_utc() {
 #[test]
 fn a_time_out_of_range_gives_no_card() {
     let far = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000_000);
-    assert_eq!(
-        next_alarm(far, SystemTime::UNIX_EPOCH, &TimeZone::UTC),
-        None
-    );
+    assert_eq!(card_at(far, SystemTime::UNIX_EPOCH, &TimeZone::UTC), None);
 }
 
 #[tokio::test(start_paused = true)]
@@ -431,6 +451,7 @@ async fn the_card_follows_the_deadline_and_hides_without_alarm() {
     let ring = Upcoming {
         at: instant("2026-12-16T07:00:00Z"),
         zone: TimeZone::UTC,
+        station: None,
     };
     let (tx, rx) = watch::channel(Some(ring.clone()));
     let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || now));
@@ -460,6 +481,7 @@ async fn no_refresh_tick_runs_while_there_is_no_card() {
     let (tx, rx) = watch::channel(Some(Upcoming {
         at: far,
         zone: TimeZone::UTC,
+        station: None,
     }));
     let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || {
         counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -481,6 +503,7 @@ async fn the_card_day_changes_at_midnight_without_a_new_deadline() {
     let (tx, rx) = watch::channel(Some(Upcoming {
         at: instant("2026-12-17T07:00:00Z"),
         zone: TimeZone::UTC,
+        station: None,
     }));
     let task = tokio::spawn(next_alarm_card(rx, bridge.clone(), move || {
         *clock.lock().unwrap()
@@ -511,9 +534,10 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
         repeat: true,
         volume: None,
         url: Some("radio://x".into()),
+        station: Some("X".into()),
     };
     let (list, alarms) = watch::channel(vec![alarm.clone()]);
-    let (ring, ringing) = watch::channel(false);
+    let (ring, ringing) = watch::channel(None);
     let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
     tokio::task::yield_now().await;
     let mut got = bridge.take();
@@ -522,12 +546,12 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
         got,
         [
             UiUpdate::Alarms(vec![melosik_core::LmsAlarm::from(&alarm)]),
-            UiUpdate::AlarmRinging(false)
+            UiUpdate::AlarmRinging(None)
         ]
     );
-    ring.send_replace(true);
+    ring.send_replace(Some("a".into()));
     tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(true)]);
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some("a".into()))]);
     list.send_replace(Vec::new());
     tokio::task::yield_now().await;
     assert_eq!(bridge.take(), [UiUpdate::Alarms(Vec::new())]);
@@ -540,16 +564,16 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
 async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_alarm() {
     let (bridge, _) = counting();
     let (_list, alarms) = watch::channel(Vec::new());
-    let (ring, ringing) = watch::channel(false);
+    let (ring, ringing) = watch::channel(None);
     let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
     tokio::task::yield_now().await;
     bridge.take();
-    ring.send_replace(true);
+    ring.send_replace(Some("a".into()));
     tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(true)]);
-    ring.send_replace(false);
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some("a".into()))]);
+    ring.send_replace(None);
     tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(false)]);
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(None)]);
     drop(ring);
     task.await.unwrap();
 }
@@ -579,7 +603,7 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
         Lane::Transport,
         Ok(LmsReply::Done)
     )));
-    assert!(!alarms_changed(&UiUpdate::AlarmRinging(true)));
+    assert!(!alarms_changed(&UiUpdate::AlarmRinging(Some("a".into()))));
 }
 
 #[tokio::test(start_paused = true)]
@@ -587,7 +611,7 @@ async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_scr
     let (bridge, _) = counting();
     let resync = Arc::new(tokio::sync::Notify::new());
     let post = post_with_resync(bridge.clone(), resync.clone());
-    post(UiUpdate::AlarmRinging(true));
+    post(UiUpdate::AlarmRinging(Some("a".into())));
     let woken = tokio::time::timeout(Duration::from_millis(50), resync.notified()).await;
     assert!(woken.is_err());
     let done = UiUpdate::Answer(LmsAnswer {
@@ -601,5 +625,8 @@ async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_scr
     tokio::time::timeout(Duration::from_secs(1), resync.notified())
         .await
         .expect("the alarm sync is woken");
-    assert_eq!(bridge.take(), vec![UiUpdate::AlarmRinging(true), done]);
+    assert_eq!(
+        bridge.take(),
+        vec![UiUpdate::AlarmRinging(Some("a".into())), done]
+    );
 }

@@ -52,6 +52,7 @@ fn alarm(id: &str, h: u32, m: u32) -> LocalAlarm {
         repeat: true,
         volume: Some(70),
         url: None,
+        station: None,
     }
 }
 
@@ -702,6 +703,7 @@ fn saved_file_round_trips_through_toml() {
 fn server_alarm_converts_to_a_local_alarm() {
     let lms = LmsAlarm {
         id: "x1".into(),
+        station: None,
         spec: AlarmSpec {
             time: Duration::from_secs(86_400 + 6 * 3600 + 30 * 60),
             days: vec![1, 3, 9],
@@ -721,6 +723,7 @@ fn server_alarm_converts_to_a_local_alarm() {
             repeat: false,
             volume: Some(100),
             url: None,
+            station: None,
         }
     );
 }
@@ -729,6 +732,7 @@ fn server_alarm_converts_to_a_local_alarm() {
 fn a_local_alarm_gives_back_the_server_alarm_with_its_url() {
     let lms = LmsAlarm {
         id: "x2".into(),
+        station: None,
         spec: AlarmSpec {
             time: Duration::from_secs(7 * 3600 + 15 * 60),
             days: vec![1, 2, 3, 4, 5],
@@ -802,4 +806,59 @@ fn new_time_zone_moves_the_due_time_and_the_rtc_wake() {
         &s.on_input(Tick, utc(2026, 6, 1, 7, 0)),
         &Ringing(true)
     ));
+}
+
+#[test]
+fn the_station_name_survives_the_file_and_an_old_file_has_none() {
+    let mut named = alarm("a", 7, 0);
+    named.url = Some("http://radio.example/nova".into());
+    named.station = Some("Radio Nova".into());
+    let saved = Saved {
+        alarms: vec![named.clone()],
+        ..Saved::default()
+    };
+    let back: Saved = toml::from_str(&toml::to_string(&saved).unwrap()).unwrap();
+    assert_eq!(back.alarms, vec![named.clone()]);
+    assert_eq!(LocalAlarm::from(&LmsAlarm::from(&named)), named);
+
+    let old =
+        "version = 1\n[[alarms]]\nid = \"a\"\ntime_s = 25200\nenabled = true\nrepeat = true\n";
+    let back: Saved = toml::from_str(old).unwrap();
+    assert_eq!(back.alarms[0].station, None);
+}
+
+#[test]
+fn a_known_url_gives_its_station_name() {
+    let mut nameless = alarm("a", 6, 0);
+    nameless.url = Some("http://radio.example/nova".into());
+    let mut named = alarm("b", 7, 0);
+    named.url = Some("http://radio.example/nova".into());
+    named.station = Some("Radio Nova".into());
+    let mut other = alarm("c", 8, 0);
+    other.url = Some("http://radio.example/fip".into());
+    other.station = Some("FIP".into());
+    let known = [nameless, named, other];
+    assert_eq!(
+        station_for(&known, "http://radio.example/nova"),
+        Some("Radio Nova")
+    );
+    assert_eq!(station_for(&known, "http://radio.example/fip"), Some("FIP"));
+    assert_eq!(station_for(&known, "http://radio.example/none"), None);
+    assert_eq!(station_for(&known[..1], "http://radio.example/nova"), None);
+}
+
+#[test]
+fn the_next_ring_and_the_ringing_alarm_carry_their_station() {
+    let now = at(2026, 6, 1, 6, 0);
+    let mut first = alarm("a", 7, 0);
+    first.station = Some("Radio Nova".into());
+    let mut s = booted(vec![first, alarm("b", 8, 0)], now);
+    let next = s.upcoming(now).unwrap();
+    assert_eq!(next.station.as_deref(), Some("Radio Nova"));
+    assert_eq!(s.ringing_id(), None);
+
+    assert!(has(&s.on_input(Tick, at(2026, 6, 1, 7, 0)), &Ringing(true)));
+    assert_eq!(s.ringing_id(), Some("a"));
+    let after = s.upcoming(at(2026, 6, 1, 7, 30)).unwrap();
+    assert_eq!(after.station, None);
 }

@@ -37,6 +37,7 @@ fn alarm(id: &str, h: u32, m: u32, volume: u8) -> LocalAlarm {
         repeat: true,
         volume: Some(volume),
         url: None,
+        station: None,
     }
 }
 
@@ -84,6 +85,7 @@ fn a_clock_set_back_does_not_hide_an_alarm() {
 fn server_days_outside_the_week_are_dropped() {
     let lms = LmsAlarm {
         id: "x".into(),
+        station: None,
         spec: AlarmSpec {
             time: Duration::from_secs(3600),
             days: vec![0, 6, 7, 8, 255],

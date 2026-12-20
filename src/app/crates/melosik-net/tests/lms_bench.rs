@@ -363,3 +363,21 @@ async fn browses_the_albums_by_pages_under_the_reply_bound() {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
 }
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn names_the_alarm_sounds() {
+    let bench = bench();
+    let player = player(&bench, 9);
+    let c = client(&bench, player.mac());
+    let sounds = c.alarm_sounds().await.unwrap();
+    assert!(sounds.len() > 50, "{sounds:?}");
+    assert!(
+        sounds.iter().all(|(u, t)| !u.is_empty() && !t.is_empty()),
+        "{sounds:?}"
+    );
+    assert!(
+        sounds.iter().any(|(u, _)| u == "randomplay://track"),
+        "{sounds:?}"
+    );
+}

@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsReply, NextAlarm, UiUpdate};
@@ -262,10 +261,11 @@ pub async fn volume(
     }
 }
 
-/// The card for a ring at `at`, in the zone the deadline was computed in; its day is
-/// relative to the local date of `now`.
-fn next_alarm(at: SystemTime, now: SystemTime, zone: &TimeZone) -> Option<NextAlarm> {
-    let at = Timestamp::try_from(at).ok()?.to_zoned(zone.clone());
+/// The card for a ring, in the zone the deadline was computed in; its day is relative to
+/// the local date of `now`.
+fn next_alarm(next: &Upcoming, now: SystemTime) -> Option<NextAlarm> {
+    let zone = &next.zone;
+    let at = Timestamp::try_from(next.at).ok()?.to_zoned(zone.clone());
     let today = Timestamp::try_from(now).ok()?.to_zoned(zone.clone()).date();
     let day = match (at.date() - today).get_days() {
         ..=0 => AlarmDay::Today,
@@ -278,7 +278,7 @@ fn next_alarm(at: SystemTime, now: SystemTime, zone: &TimeZone) -> Option<NextAl
         hour: at.hour() as u8,
         minute: at.minute() as u8,
         day,
-        source: String::new(),
+        source: next.station.clone().unwrap_or_default(),
     })
 }
 
@@ -299,7 +299,7 @@ pub async fn next_alarm_card(
     loop {
         // Cloned so the alarm loop is never held up by the computation below.
         let next = upcoming.borrow_and_update().clone();
-        let card = next.and_then(|u| next_alarm(u.at, clock(), &u.zone));
+        let card = next.and_then(|u| next_alarm(&u, clock()));
         if posted.as_ref() != Some(&card) {
             bridge.post(UiUpdate::NextAlarm(card.clone()));
             posted = Some(card);
@@ -317,7 +317,7 @@ pub async fn next_alarm_card(
 /// shows and the list is up to date without the network or the controller.
 pub async fn alarm_screen(
     mut alarms: watch::Receiver<Vec<LocalAlarm>>,
-    mut ringing: watch::Receiver<bool>,
+    mut ringing: watch::Receiver<Option<String>>,
     bridge: Arc<Bridge>,
 ) {
     alarms.mark_changed();
@@ -335,8 +335,8 @@ pub async fn alarm_screen(
                 if changed.is_err() {
                     return;
                 }
-                let on = *ringing.borrow_and_update();
-                bridge.post(UiUpdate::AlarmRinging(on));
+                let id = ringing.borrow_and_update().clone();
+                bridge.post(UiUpdate::AlarmRinging(id));
             }
         }
     }

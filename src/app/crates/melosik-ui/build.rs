@@ -25,13 +25,22 @@ struct Subset {
     texts: &'static [&'static str],
 }
 
-const SUBSETS: &[Subset] = &[Subset {
-    name: "LABEL",
-    family: "Cantarell Label",
-    size: 48.0,
-    weight: 600,
-    texts: &["Snooze", "Répéter", "Stop", "Arrêter"],
-}];
+const SUBSETS: &[Subset] = &[
+    Subset {
+        name: "LABEL",
+        family: "Cantarell Label",
+        size: 48.0,
+        weight: 600,
+        texts: &["Snooze", "Répéter", "Stop", "Arrêter"],
+    },
+    Subset {
+        name: "TIME",
+        family: "Cantarell Time",
+        size: 56.0,
+        weight: 600,
+        texts: &["0123456789:"],
+    },
+];
 
 // Every subset also carries the ellipsis Slint draws when a label overflows its box.
 const ELLIPSIS: char = '\u{2026}';
@@ -63,8 +72,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     write_subsets(&font, &out.join("glyph_subsets.rs"))
 }
 
-// Advance and metrics are truncated to integers, so a subset glyph lines up with the same text
-// drawn from the embedded sizes.
+// Placement and advance in 1/64 px, truncated, as Slint's own glyph embedding does, so a subset
+// glyph lines up with the embedded sizes.
 fn write_subsets(data: &[u8], path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let font = FontRef::from_index(data, 0).ok_or("cannot parse the embedded font")?;
     let mut ctx = ScaleContext::new();

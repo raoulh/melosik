@@ -11,10 +11,6 @@ pub enum Lang {
     Fr,
 }
 
-impl Lang {
-    pub const ALL: [Lang; 2] = [Lang::En, Lang::Fr];
-}
-
 /// A label of the Clock, Now Playing and Menu screens (SPEC §9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Label {
@@ -49,6 +45,9 @@ pub enum Label {
     Snooze,
     Stop,
     StopDetail,
+    AddAlarm,
+    AlarmsEmpty,
+    Once,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -56,6 +55,8 @@ pub enum Label {
 pub const AT_LABEL_SIZE: [Label; 2] = [Label::Snooze, Label::Stop];
 
 impl Lang {
+    pub const ALL: [Lang; 2] = [Lang::En, Lang::Fr];
+
     pub fn label(self, label: Label) -> &'static str {
         use Label::*;
         match (self, label) {
@@ -121,6 +122,12 @@ impl Lang {
             (Lang::Fr, Stop) => "Arrêter",
             (Lang::En, StopDetail) => "Turns this alarm off",
             (Lang::Fr, StopDetail) => "Éteint ce réveil",
+            (Lang::En, AddAlarm) => "Add an alarm",
+            (Lang::Fr, AddAlarm) => "Ajouter un réveil",
+            (Lang::En, AlarmsEmpty) => "Add one to wake up to",
+            (Lang::Fr, AlarmsEmpty) => "Ajoutez-en un pour être réveillé",
+            (Lang::En, Once) => "Once",
+            (Lang::Fr, Once) => "Une fois",
         }
     }
 
@@ -267,6 +274,52 @@ impl Lang {
         }
     }
 
+    /// The days of an alarm row, Monday first: a run of two days or more is "Mon–Fri", the
+    /// others are joined with ", ". `days` counts from 0 = Sunday, as LMS does.
+    pub fn alarm_days(self, days: &[u8], repeat: bool) -> String {
+        const EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        const FR: [&str; 7] = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+        if !repeat {
+            return self.label(Label::Once).to_owned();
+        }
+        let names = match self {
+            Lang::En => EN,
+            Lang::Fr => FR,
+        };
+        let mut set = [false; 7];
+        for d in days.iter().filter(|d| **d < 7) {
+            set[usize::from((d + 6) % 7)] = true;
+        }
+        let mut parts = Vec::new();
+        let mut i = 0;
+        while i < 7 {
+            if !set[i] {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i + 1 < 7 && set[i + 1] {
+                i += 1;
+            }
+            parts.push(if i > start {
+                format!("{}–{}", names[start], names[i])
+            } else {
+                names[start].to_owned()
+            });
+            i += 1;
+        }
+        parts.join(", ")
+    }
+
+    /// "{days} · {station}", or the days alone without a station.
+    pub fn alarm_row_label(self, days: &[u8], repeat: bool, station: Option<&str>) -> String {
+        let days = self.alarm_days(days, repeat);
+        match station {
+            Some(name) if !name.is_empty() => format!("{days} · {name}"),
+            _ => days,
+        }
+    }
+
     fn day(self, day: AlarmDay) -> &'static str {
         match (self, day) {
             (Lang::En, AlarmDay::Today) => "Today",
@@ -298,7 +351,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 31] = [
+    const LABELS: [Label; 34] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -330,6 +383,9 @@ mod tests {
         Label::Snooze,
         Label::Stop,
         Label::StopDetail,
+        Label::AddAlarm,
+        Label::AlarmsEmpty,
+        Label::Once,
     ];
 
     #[test]
@@ -467,6 +523,9 @@ mod tests {
                 all.push(lang.date(i, 1, i + 1));
                 all.push(lang.alarm_label(AlarmDay::Weekday(i), "x"));
             }
+            all.push(lang.alarm_row_label(&[0, 1, 2, 3, 4, 5, 6], true, Some("x")));
+            all.push(lang.alarm_row_label(&[1, 3], true, None));
+            all.push(lang.alarm_days(&[], false));
             all.push(lang.alarm_label(AlarmDay::Today, "x"));
             all.push(lang.alarm_label(AlarmDay::Tomorrow, "x"));
             for c in all.concat().chars() {
@@ -501,6 +560,108 @@ mod tests {
                     size.pixel_size
                 );
                 assert!(glyph.x_advance > 0, "{c:?} at {} px", size.pixel_size);
+            }
+        }
+    }
+
+    #[test]
+    fn alarm_days_run_from_monday() {
+        let cases: [(&[u8], bool, &str, &str); 8] = [
+            (&[1, 2, 3, 4, 5], false, "Once", "Une fois"),
+            (&[1, 2, 3, 4, 5], true, "Mon–Fri", "Lun–Ven"),
+            (&[6, 0], true, "Sat–Sun", "Sam–Dim"),
+            (&[0, 1, 2, 3, 4, 5, 6], true, "Mon–Sun", "Lun–Dim"),
+            (&[5, 1, 3], true, "Mon, Wed, Fri", "Lun, Mer, Ven"),
+            (
+                &[0, 1, 3, 4],
+                true,
+                "Mon, Wed–Thu, Sun",
+                "Lun, Mer–Jeu, Dim",
+            ),
+            (&[2, 9], true, "Tue", "Mar"),
+            (&[], true, "", ""),
+        ];
+        for (days, repeat, en, fr) in cases {
+            assert_eq!(Lang::En.alarm_days(days, repeat), en, "{days:?}");
+            assert_eq!(Lang::Fr.alarm_days(days, repeat), fr, "{days:?}");
+        }
+        assert_eq!(
+            Lang::En.alarm_row_label(&[6, 0], true, Some("FIP")),
+            "Sat–Sun · FIP"
+        );
+        assert_eq!(Lang::Fr.alarm_row_label(&[], false, Some("")), "Une fois");
+        assert_eq!(Lang::En.alarm_row_label(&[1], true, None), "Mon");
+    }
+
+    /// A language added to the enum and forgotten in `ALL` fails here.
+    #[test]
+    fn every_language_is_listed() {
+        for lang in [Lang::En, Lang::Fr] {
+            let index = match lang {
+                Lang::En => 0,
+                Lang::Fr => 1,
+            };
+            assert_eq!(Lang::ALL[index], lang);
+        }
+    }
+
+    #[test]
+    fn time_size_has_its_glyphs() {
+        let font = &crate::fonts::TIME;
+        let map = font.character_map.as_slice();
+        assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
+        assert_eq!(font.family_name.as_slice(), b"Cantarell Time");
+        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+        assert_eq!(sizes, [31, 37, 56, 84]);
+    }
+
+    /// Width in pixels of `text` drawn from a subset at one of its sizes; the bitmap fonts
+    /// have no kerning, so it is the sum of the advances.
+    fn subset_width(
+        font: &slint::private_unstable_api::re_exports::BitmapFont,
+        size: &slint::private_unstable_api::re_exports::BitmapGlyphs,
+        text: &str,
+    ) -> f32 {
+        let map = font.character_map.as_slice();
+        text.chars()
+            .map(|c| {
+                let i = map
+                    .iter()
+                    .position(|m| *m == c)
+                    .unwrap_or_else(|| panic!("{c:?} not in the subset"));
+                f32::from(size.glyph_data.as_slice()[i].x_advance) / 64.0
+            })
+            .sum()
+    }
+
+    /// Each string drawn at a subset size fits the width its layout gives it, at every embedded
+    /// size and in every language: these are drawn without wrapping.
+    #[test]
+    fn subset_strings_fit_their_width() {
+        let times: Vec<String> = (0..24)
+            .flat_map(|h| (0..60).map(move |m| clock_time(h, m)))
+            .collect();
+        let labels: Vec<String> = Lang::ALL
+            .iter()
+            .flat_map(|lang| AT_LABEL_SIZE.iter().map(|l| lang.label(*l).to_owned()))
+            .collect();
+        // Widths of the layout at scale 1: al-time-w and rg-text-w.
+        for (font, strings, width) in [
+            (&crate::fonts::TIME, &times, 200.0),
+            (&crate::fonts::LABEL, &labels, 520.0),
+        ] {
+            for size in font.glyphs.as_slice() {
+                let scale =
+                    f32::from(size.pixel_size) / f32::from(font.glyphs.as_slice()[2].pixel_size);
+                for text in strings {
+                    let w = subset_width(font, size, text);
+                    assert!(
+                        w <= width * scale,
+                        "{text:?} at {} px: {w} > {}",
+                        size.pixel_size,
+                        width * scale
+                    );
+                }
             }
         }
     }

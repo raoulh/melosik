@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{CommandSink, UiCommand};
-use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer};
+use slint::{ComponentHandle, Image, Model as _, Rgb8Pixel, SharedPixelBuffer};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -68,9 +68,10 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
     ui.set_menu(model.menu_view());
+    ui.set_alarms(model.alarms_view(at));
     let ringing = model.ringing();
-    // The ring view is read only while the screen is up; one more set closes it.
-    if ringing || ui.get_ringing() {
+    // The ring view is read only while the screen is up.
+    if ringing {
         ui.set_ring(model.ringing_view(wall));
     }
     ui.set_ringing(ringing);
@@ -103,6 +104,7 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
 /// Sends what the Now Playing keys ask to `sink`, built from what `model` last showed.
 pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {
     let send_sink = sink.clone();
+    let alarm_model = model.clone();
     let send = move |key: TransportKey| {
         let Some(command) = model.borrow_mut().transport(key) else {
             return;
@@ -118,6 +120,24 @@ pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Com
     let s = send.clone();
     ui.on_next(move || s(TransportKey::Next));
     ui.on_seek(move |fraction| send(TransportKey::Seek(fraction)));
+    let s = sink.clone();
+    let weak = ui.as_weak();
+    ui.on_alarm_toggle(move |index| {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let mut model = alarm_model.borrow_mut();
+        let Some(command) = model.alarm_toggle(index) else {
+            return;
+        };
+        if s.send(command).is_err() {
+            model.alarm_refused();
+        }
+        // The switch moves now, not at the next refresh.
+        if let (Some(ui), Some(row)) = (weak.upgrade(), model.alarm_row(index)) {
+            ui.get_alarms().rows.set_row_data(index, row);
+        }
+    });
     // While retrying, the session empties the queue at once: it is full only when the io
     // thread lags, and then the tap is lost and can be repeated.
     let s = sink.clone();
@@ -229,6 +249,9 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
     }
     if let Some(ring) = &scene.ring_text {
         ui.set_ring(ring.clone());
+    }
+    if let Some(alarms) = &scene.alarms_text {
+        ui.set_alarms(alarms.clone());
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
 }
@@ -420,7 +443,7 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        for y in [356.0, 459.0, 562.0] {
+        for y in [356.0, 459.0] {
             tap_at(360.0, y);
             assert!(ui.get_menu_open(), "row at {y} is not built yet");
         }
@@ -429,6 +452,130 @@ mod tests {
         ui.invoke_back();
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
+
+        tap_at(60.0, 44.0);
+        tap_at(360.0, 562.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::Alarms);
+        // The Alarms header has back where the others have the menu.
+        tap_at(60.0, 44.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+    }
+
+    /// The subsets are registered after the default font: a text at weight 600 that matches
+    /// no subset family is drawn from the default font, which has every glyph.
+    #[test]
+    fn a_bold_text_outside_the_subsets_is_drawn() {
+        let ui = offscreen_window().unwrap();
+        let titled = capture_of(&ui, "now-playing-cyrillic");
+        let mut now = ui.get_now();
+        now.title = "".into();
+        ui.set_now(now);
+        let untitled = render_capture(&ui, 720, 720).unwrap().pixels;
+        assert_ne!(titled, untitled);
+    }
+
+    fn scene_named(name: &str) -> scenes::Scene {
+        scenes::all().into_iter().find(|s| s.name == name).unwrap()
+    }
+
+    /// A drag of the list moves its rows and leaves the header and the button in place.
+    #[test]
+    fn the_alarm_list_scrolls_past_the_visible_rows_with_the_button_in_place() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let ui = offscreen_window().unwrap();
+        let shown = capture_of(&ui, "alarms-six");
+        let at = |y: f32| slint::LogicalPosition::new(400.0, y);
+        let button = PointerEventButton::Left;
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: at(560.0),
+            button,
+        });
+        for step in 1..=10_u8 {
+            let y = 560.0 - 400.0 * f32::from(step) / 10.0;
+            ui.window()
+                .dispatch_event(WindowEvent::PointerMoved { position: at(y) });
+        }
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: at(160.0),
+            button,
+        });
+        let scrolled = render_capture(&ui, 720, 720).unwrap().pixels;
+        let band = |pixels: &[slint::Rgb8Pixel], from: usize, to: usize| {
+            pixels[from * 720..to * 720].to_vec()
+        };
+        assert_eq!(ui.get_page(), Page::Alarms, "the drag slid the page");
+        assert_ne!(band(&shown, 100, 588), band(&scrolled, 100, 588));
+        assert_eq!(band(&shown, 0, 100), band(&scrolled, 0, 100));
+        assert_eq!(band(&shown, 588, 720), band(&scrolled, 588, 720));
+    }
+
+    /// Centers, at scale 1, of the switch of the first row, of its label, and of the button.
+    const SWITCH: (f32, f32) = (636.0, 160.0);
+    const ROW: (f32, f32) = (400.0, 160.0);
+    const ADD: (f32, f32) = (360.0, 640.0);
+
+    fn alarms_with_sink(name: &str) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+        let ui = offscreen_window().unwrap();
+        let scene = scene_named(name);
+        show_scene(&ui, &scene, 720, 720);
+        render_capture(&ui, 720, 720).unwrap();
+        let model = Rc::new(RefCell::new(scene.model));
+        let sink = Rc::new(Sink::default());
+        wire_commands(&ui, model.clone(), sink.clone());
+        (ui, model, sink)
+    }
+
+    fn first_row(ui: &AppWindow) -> AlarmRow {
+        ui.get_alarms().rows.row_data(0).unwrap()
+    }
+
+    #[test]
+    fn a_switch_tap_sends_the_alarm_and_moves_the_switch_at_once() {
+        use melosik_core::{LmsAction, LmsRequest};
+        let (ui, _model, sink) = alarms_with_sink("alarms");
+        assert!(first_row(&ui).enabled);
+        tap(&ui, SWITCH.0, SWITCH.1);
+        let sent = sink.sent.borrow().clone();
+        let [
+            UiCommand::Lms(LmsRequest {
+                action: LmsAction::AlarmUpdate { id, spec },
+                ..
+            }),
+        ] = sent.as_slice()
+        else {
+            panic!("{sent:?}");
+        };
+        assert_eq!((id.as_str(), spec.enabled), ("1", false));
+        assert!(!first_row(&ui).enabled);
+
+        // The editor is not built: a row and the button do nothing.
+        tap(&ui, ROW.0, ROW.1);
+        tap(&ui, ADD.0, ADD.1);
+        assert_eq!(sink.sent.borrow().len(), 1);
+        assert_eq!(ui.get_page(), Page::Alarms);
+    }
+
+    #[test]
+    fn a_tap_with_the_server_unreachable_sends_nothing() {
+        for name in ["alarms-unreachable", "alarms-network-down"] {
+            let (ui, _model, sink) = alarms_with_sink(name);
+            assert!(ui.get_alarms().banner, "{name}");
+            tap(&ui, SWITCH.0, SWITCH.1);
+            assert!(sink.sent.borrow().is_empty(), "{name}");
+            assert!(first_row(&ui).enabled, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_refused_switch_stays_where_it_was() {
+        let (ui, model, sink) = alarms_with_sink("alarms");
+        sink.full.set(true);
+        tap(&ui, SWITCH.0, SWITCH.1);
+        assert!(first_row(&ui).enabled);
+        present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+        assert!(first_row(&ui).enabled);
     }
 
     #[test]
@@ -568,7 +715,10 @@ mod tests {
     fn snooze_and_stop_reach_the_sink_and_the_alarm_closes_the_screen() {
         let ui = offscreen_window().unwrap();
         let mut model = Model::new(Lang::En, "lms");
-        model.apply(&melosik_core::UiUpdate::AlarmRinging(true), Duration::ZERO);
+        model.apply(
+            &melosik_core::UiUpdate::AlarmRinging(Some("1".into())),
+            Duration::ZERO,
+        );
         let wall = scenes::all()[0].wall;
         present(&ui, &model, &wall, Duration::ZERO);
         render_capture(&ui, 720, 720).unwrap();
@@ -597,7 +747,7 @@ mod tests {
 
         model
             .borrow_mut()
-            .apply(&melosik_core::UiUpdate::AlarmRinging(false), Duration::ZERO);
+            .apply(&melosik_core::UiUpdate::AlarmRinging(None), Duration::ZERO);
         present(&ui, &model.borrow(), &wall, Duration::ZERO);
         assert!(!ui.get_ringing());
     }

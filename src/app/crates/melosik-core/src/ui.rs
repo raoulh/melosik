@@ -1,6 +1,5 @@
 use crate::{
-    AlarmEdit, AlarmView, ConnectionState, LmsAnswer, LmsRequest, MenuPage, NextAlarm, NowPlaying,
-    QueuePage,
+    ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NextAlarm, NowPlaying, QueuePage,
 };
 
 // Placeholders: filled by the UI.
@@ -19,7 +18,6 @@ pub enum UiCommand {
     Lms(LmsRequest),
     /// Retry on "Server unreachable": skip the rest of the reconnect wait.
     Reconnect,
-    Alarm(AlarmEdit),
     Setting(SettingChange),
     Snooze,
     StopAlarm,
@@ -34,7 +32,8 @@ pub enum UiUpdate {
     NowPlaying(NowPlaying),
     Menu(MenuPage),
     Queue(QueuePage),
-    Alarms(Vec<AlarmView>),
+    /// The local alarm's copy of the server alarms, after each change.
+    Alarms(Vec<LmsAlarm>),
     Settings(SettingsView),
     Battery(Option<BatteryView>),
     Ambient(AmbientView),

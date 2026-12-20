@@ -294,6 +294,20 @@ pub fn derive_owned(source: RgbImage, cover: u32, card: u32, viewport: u32) -> O
     derive(&reduced.unwrap_or(source), cover, card, viewport)
 }
 
+/// A list thumbnail: the source squared to `side` as the cover is, without blur, and freed
+/// once reduced. None for a source over MAX_SOURCE_SIDE.
+pub fn thumbnail(source: RgbImage, side: u32) -> Option<RgbImage> {
+    if too_large(&source) {
+        return None;
+    }
+    let side = side.max(1);
+    let reduced = match shrink(&source, side) {
+        Cow::Owned(small) => Some(small),
+        Cow::Borrowed(_) => None,
+    };
+    Some(resize(&reduced.unwrap_or(source), side, side))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,6 +461,20 @@ mod tests {
             derive(&small, 0, 0, 90)
         );
         assert!(derive_owned(solid(MAX_SOURCE_SIDE + 1, 1, [1, 2, 3]), 300, 120, 720).is_none());
+    }
+
+    #[test]
+    fn a_thumbnail_is_the_cover_at_its_side() {
+        let big = halves(MAX_SOURCE_SIDE, 300);
+        assert_eq!(
+            thumbnail(big.clone(), 208),
+            Some(derive(&big, 208, 208, 1).unwrap().cover)
+        );
+        let small = solid(40, 30, [9, 8, 7]);
+        let up = thumbnail(small, 72).unwrap();
+        assert_eq!((up.width, up.height, up.pixel(71, 71)), (72, 72, [9, 8, 7]));
+        assert_eq!(thumbnail(solid(3, 3, [1, 2, 3]), 0).unwrap().width, 1);
+        assert!(thumbnail(solid(1, MAX_SOURCE_SIDE + 1, [1, 2, 3]), 72).is_none());
     }
 
     #[test]

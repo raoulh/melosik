@@ -1,6 +1,7 @@
 //! What the screen needs from the rest of the app: the backend, the screen size, the updates
 //! from the io thread and the volume the knob shows.
 
+use std::collections::HashMap;
 use std::mem::discriminant;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::AcqRel, Ordering::Release};
@@ -14,6 +15,8 @@ use melosik_config::{Backend, Display};
 use melosik_core::{AlarmDay, HalEvent, NextAlarm, UiUpdate};
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
+
+use crate::thumbs::{Thumb, ThumbKey};
 
 /// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
 pub const DRI: &str = "/dev/dri";
@@ -116,6 +119,8 @@ pub struct Bridge {
     pending: Mutex<Vec<UiUpdate>>,
     /// `Some(None)`: the track has no cover to show.
     cover: Mutex<Option<Option<CoverPixels>>>,
+    /// The latest of each thumbnail posted since the UI took them.
+    thumbs: Mutex<HashMap<ThumbKey, Thumb>>,
     scheduled: AtomicBool,
     wake: Box<dyn Fn() + Send + Sync>,
 }
@@ -126,6 +131,7 @@ impl Bridge {
         Arc::new(Self {
             pending: Mutex::default(),
             cover: Mutex::default(),
+            thumbs: Mutex::default(),
             scheduled: AtomicBool::new(false),
             wake: Box::new(wake),
         })
@@ -148,6 +154,14 @@ impl Bridge {
         self.schedule();
     }
 
+    pub fn post_thumb(&self, key: ThumbKey, thumb: Thumb) {
+        self.thumbs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, thumb);
+        self.schedule();
+    }
+
     fn schedule(&self) {
         if !self.scheduled.swap(true, AcqRel) {
             (self.wake)();
@@ -167,6 +181,11 @@ impl Bridge {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
+    }
+
+    pub fn take_thumbs(&self) -> HashMap<ThumbKey, Thumb> {
+        self.scheduled.store(false, Release);
+        std::mem::take(&mut *self.thumbs.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 

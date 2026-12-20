@@ -15,6 +15,7 @@ use melosik::healthy;
 use melosik::milestones::{self, Milestones};
 use melosik::output;
 use melosik::player::{self, Fault};
+use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, Watchdog};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
@@ -167,6 +168,19 @@ fn run(
             .ok()
         })
         .flatten();
+    let thumbs = screen
+        .is_some()
+        .then(|| {
+            ThumbThread::spawn(Box::new(thumbs::prepare), {
+                let bridge = bridge.clone();
+                Box::new(move |key, thumb| bridge.post_thumb(key, thumb))
+            })
+            .inspect_err(
+                |e| tracing::warn!(error = %e, "thumbnails: cannot start the thread; none shown"),
+            )
+            .ok()
+        })
+        .flatten();
     let mut tasks = JoinSet::new();
     let (io_beats, alarm_beats, commands) = {
         let _io = rt.enter();
@@ -190,6 +204,7 @@ fn run(
             server.clone(),
             who.mac,
             art.as_ref().map(ArtThread::handle),
+            thumbs.as_ref().map(ThumbThread::handle),
             bridge.clone(),
             steps_rx,
             to_lms_rx,
@@ -285,6 +300,7 @@ fn run(
         ui_gone.store(true, Relaxed);
         // Closes the handles too: no cover is fetched for a screen that is not there.
         drop(art);
+        drop(thumbs);
         rt.block_on(async {
             tokio::select! {
                 _ = melosik::serve(hw, tasks) => stop(watchdog::EXIT_STALLED),
@@ -331,6 +347,7 @@ fn run(
     ui_gone.store(true, Relaxed);
     // Headless from here on, so no cover is wanted; the io join only returns if io panics.
     drop(art);
+    drop(thumbs);
     io.join().map_err(|_| "the io thread panicked")?;
     Ok(())
 }
@@ -361,11 +378,13 @@ const LMS_TIMEOUT: Duration = Duration::from_secs(10);
 /// oldest first, except a `.part` being written, which its writer renames or removes.
 const COVERS_DIR: &str = "covers";
 
+#[allow(clippy::too_many_arguments)]
 fn lms_controller(
     config: &Config,
     joined: watch::Receiver<Option<Ipv4Addr>>,
     player: Mac,
     art: Option<ArtHandle>,
+    thumbs: Option<Thumbs>,
     bridge: Arc<Bridge>,
     turns: mpsc::Receiver<i32>,
     commands: mpsc::Receiver<ToLms>,
@@ -382,6 +401,7 @@ fn lms_controller(
         post: move |update| bridge.post(update),
         turns,
         commands: Commands::new(commands, LMS_TIMEOUT),
+        thumbs,
     };
     let connect = |s: &Server| {
         (

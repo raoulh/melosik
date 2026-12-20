@@ -533,6 +533,66 @@ def check_tools(tree, p):
             p.error(f"tools: {name} missing from the image")
 
 
+WATCHDOG_DEV = "/dev/watchdog0"
+WATCHDOG_MAX = 30
+# dw_wdt periods are 2^16..2^31 cycles of its clock (xin24m on the RV1106); the driver takes the
+# first one whose whole seconds reach the request, so -T 23 already gives 44.7 s.
+WATCHDOG_HZ = 24_000_000
+
+
+def watchdog_period(request):
+    tops = [(1 << (16 + i)) / WATCHDOG_HZ for i in range(16)]
+    return next((t for t in tops if int(t) >= request), tops[-1])
+
+
+def seconds(text):
+    m = re.fullmatch(r"(\d+)(ms)?", text or "")
+    return int(m[1]) // (1000 if m[2] else 1) if m else None
+
+
+def check_watchdog(tree, p):
+    """The watchdog must be fed from the first init script on: S00data may spend minutes on
+    /data, and a hang there is the one only a hardware reset gets out of."""
+    d = os.path.join(tree, "etc/init.d")
+    # rcS walks S??* in byte order (BusyBox has no locale support here).
+    names = sorted(n for n in os.listdir(d) if n.startswith("S") and len(n) >= 3) \
+        if os.path.isdir(d) else []
+    feeder = None
+    for name in names:
+        for line in read_text(os.path.join(d, name)).splitlines():
+            words = line.split()
+            prog = [i for i, w in enumerate(words) if os.path.basename(w) == "watchdog"]
+            if WATCHDOG_DEV in words and prog and feeder is None:
+                feeder = (name, words, prog[0])
+    if feeder is None:
+        p.error(f"watchdog: no init script runs watchdog on {WATCHDOG_DEV}")
+        return
+    name, words, i = feeder
+    if names[0] != name:
+        p.error(f"watchdog: /etc/init.d/{name} runs after /etc/init.d/{names[0]}")
+    prog = words[i]
+    if not (prog.startswith("/") and os.path.exists(target_path(tree, prog))):
+        p.error(f"watchdog: {prog} missing from the image")
+    opts = dict(zip(words[i + 1:], words[i + 2:]))
+    timeout = seconds(opts.get("-T", "60"))
+    feed = seconds(opts["-t"]) if "-t" in opts else (timeout or 0) / 2
+    if not timeout or not feed:
+        p.error(f"watchdog: /etc/init.d/{name}: unreadable or null -T or -t")
+        return
+    period = watchdog_period(timeout)
+    if period > WATCHDOG_MAX:
+        p.error(f"watchdog: -T {timeout:g} gives a hardware period of {period:.1f} s, "
+                f"above {WATCHDOG_MAX} s")
+    if feed > timeout / 4:
+        p.error(f"watchdog: fed every {feed:g} s, more than a quarter of -T {timeout:g}")
+    text = read_text(os.path.join(d, name))
+    # A TERM leaves the kernel feeding the device, so a stuck shutdown would never reset.
+    if not re.search(r"start-stop-daemon\b[^\n]*\s-K\b[^\n]*\s-s\s+KILL\b", text):
+        p.error(f"watchdog: /etc/init.d/{name} must stop the daemon with KILL")
+    if not re.search(r"^\s*echo\s+-1000\s*>\s*/proc/self/oom_score_adj\s*$", text, re.M):
+        p.error(f"watchdog: /etc/init.d/{name} must set oom_score_adj to -1000")
+
+
 def check_config(tree, ref, p):
     import tomllib
     path = os.path.join(tree, "etc/melosik/melosik.toml")
@@ -629,7 +689,7 @@ KEY_DRIVERS = ("adc-keys", "gpio-keys", "gpio-keys-polled", "rotary-encoder")
 DRIVERS = {"adc-keys": "KEYBOARD_ADC", "gpio-keys": "KEYBOARD_GPIO",
            "gpio-keys-polled": "KEYBOARD_GPIO_POLLED",
            "rotary-encoder": "INPUT_GPIO_ROTARY_ENCODER", "ti,ina219": "SENSORS_INA2XX",
-           "rohm,bh1750": "BH1750"}
+           "rohm,bh1750": "BH1750", "snps,dw-wdt": "DW_WATCHDOG"}
 
 
 def evdev_name(node):
@@ -659,6 +719,8 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
     by_phandle = {c[0]: n for n, _ in nodes if (c := cells(n.props.get("phandle")))}
     by_path = {n.path: (n, on) for n, on in nodes}
     compat = lambda n: strings(n.props.get("compatible"))
+    if not any("snps,dw-wdt" in compat(n) for n in enabled):
+        p.error("dts: no enabled snps,dw-wdt watchdog node")
 
     channels = {}
     for n in enabled:
@@ -882,6 +944,7 @@ def cmd_check(args):
     check_writes(args.tree, p)
     check_app(args.tree, p)
     check_tools(args.tree, p)
+    check_watchdog(args.tree, p)
     check_config(args.tree, args.config_ref, p)
     if args.listing:
         check_listing(args.listing, p)

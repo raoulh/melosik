@@ -1,0 +1,29 @@
+#!/bin/sh
+# Sorts before S00data so the device is fed from the start of init. Only a hang of the kernel
+# or the scheduler stops the feeding: a userland loop (e2fsck included) keeps it fed.
+# 22 s is the longest hardware period under 30 s: 2^29 cycles of the 24 MHz watchdog clock;
+# the next one is 44.7 s.
+PID=/run/watchdog.pid
+
+# KILL, not TERM: after a TERM the kernel feeds the device until restart, so a hang in
+# umount or a driver shutdown would leave the board dead. A clean reboot resets through the
+# CRU long before the 22 s. Wait for the exit: a start right after must not find the device busy.
+stop() {
+	pid=$(cat "$PID" 2>/dev/null)
+	start-stop-daemon -K -q -s KILL -p "$PID" || { rm -f "$PID"; return 0; }
+	n=0
+	while [ -n "$pid" ] && [ -d "/proc/$pid" ] && [ $n -lt 5 ]; do
+		sleep 1
+		n=$((n + 1))
+	done
+	rm -f "$PID"
+}
+
+case "$1" in
+	start)
+		# Inherited by the daemon: the OOM killer must never pick the feeder.
+		echo -1000 > /proc/self/oom_score_adj
+		start-stop-daemon -S -q -b -m -p "$PID" -x /sbin/watchdog -- -F -T 22 -t 5 /dev/watchdog0 ;;
+	stop) stop ;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

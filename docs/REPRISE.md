@@ -218,7 +218,8 @@ State as of 2026-12-20.
 - SQ-42: paused by the human on 2026-12-19, to resume later.
 
 ## In progress
-- SQ-61: the Alarms list, editor and ringing screens (SQ-19 group 4).
+- SQ-61: the alarm data the Alarms screens need (SQ-19 group 4); the screens follow as SQ-66
+  (ringing), SQ-67 (list) and SQ-68 (editor), one after the other.
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
   reference squeezelite at a forced rate, finds the PCM offset between two captures, and
   serves a fake radio (LMS probes the URL, then Melosik streams it itself); tracks play
@@ -231,8 +232,8 @@ State as of 2026-12-20.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
 
 ## Next launchable tasks
-- Code: SQ-61 (Alarms), SQ-63 (Browse data), SQ-64 (thumbnails); then SQ-60 (Browse screen)
-  and Queue. SQ-42 is paused; SQ-19 groups 5 and 6 wait for SQ-16.
+- Code: SQ-61 (alarm data), SQ-63 (Browse data), SQ-64 (thumbnails); then SQ-66, SQ-67 and
+  SQ-68 (alarm screens), SQ-60 (Browse screen) and Queue. SQ-42 is paused; SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

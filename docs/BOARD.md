@@ -18,7 +18,6 @@ task file goes to `archive/tasks/`.
 | [SQ-4](tasks/SQ-4.md) | Buildroot external tree for Pico Ultra W | merged (PR #10) | SQ-2 | implementer | reviewer | ⏸ | human: flash the image, then the on-board protocol in `scratch/SQ-4/notes.md` (sections 1 to 8, with 3b power cuts and 3c damaged `/data`) |
 | [SQ-46](tasks/SQ-46.md) | Player: group offset after a pause and resume | merged (PR #11) | SQ-40 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-46/notes.md` (R0 to R11); R0, R3, R5 and R6 with the board kit, the others after SQ-4 and SQ-5 |
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
-| [SQ-65](tasks/SQ-65.md) | Player: a seek inside a track keeps playing | sq-65-flac-seek | — | implementer | reviewer | 🔨 | implementer at work |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
 | [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | merged (PR #19) | SQ-47 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
@@ -185,9 +184,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     just after Retry, restart the player connection too;
   - the DNS resolver lock is shared across lookups (`melosik-net/src/transport.rs`);
   - the bench test of the command path drives the reference squeezelite: switch it to the
-    Melosik player once SQ-65 is merged;
+    Melosik player, which plays a sought FLAC since SQ-65;
   - `docs/software/ui.md:251` is 102 characters wide; an alarm command refused on a full
     queue logs both the debug and the warn line (`melosik/src/commands.rs`).
+- Seek, left out of SQ-65 (review in `scratch/SQ-65/`):
+  - AAC in MP4 and ALAC refuse a seek: the header Audio::Scan rebuilds (LMS 9.1.2) is
+    16 bytes short of its box sizes and LMS skips the track; rebuild the offsets in the
+    player or fix it upstream;
+  - Opus applies its pre-skip again after a seek: 312 samples at 48 kHz dropped;
+  - LMS `AIFF.pm` leaves the 8 bytes of offset and block size out of the cut SSND size: the
+    last 2 frames of a sought AIFF are not played (upstream);
+  - the codec bench fixtures last 0.25 s, too short to seek: bench seek tests exist for FLAC
+    and MP3 only;
+  - FLAC head scan (`melosik-player/src/flac.rs`): past offset 0, a false sync read as
+    `Unknown` refuses the stream, one accepted on the CRC-8 alone sets the STREAMINFO, and a
+    short candidate in the last 10 bytes stops the scan; LMS cuts on a frame header, so only
+    an offset 0 match is expected. A seek onto the last, shorter frame is not tested;
+  - the bench seek tests prove the stream is accepted and keeps playing; that the samples
+    start at the seek point is proven by the host tests only.
 - `/data` guard, left out of SQ-56:
   - the `image` test is not in the CI list (`SQ_TESTS`), and its `blkid` cases run the host's
     util-linux `blkid`, not BusyBox's; the build checks that the BusyBox fragment took effect;

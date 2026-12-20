@@ -137,12 +137,12 @@ pub enum PlayerEvent {            // audio thread → io thread
     OutputUnderrun, StreamStarved, LocalSoundEnded, OutputError(String),
 }
 pub enum UiCommand {              // UI thread → io thread
-    Lms(LmsAction), Alarm(AlarmEdit), Setting(SettingChange),
+    Lms(LmsRequest), Setting(SettingChange),
     Snooze, StopAlarm, Standby(bool), Backlight(u8), …
 }
 pub enum UiUpdate {               // io thread → UI thread
     Connection(ConnectionState), NowPlaying(NowPlaying), Menu(MenuPage), Queue(QueuePage),
-    Alarms(Vec<AlarmView>), Settings(SettingsView), Battery(Option<BatteryView>),
+    Alarms(Vec<LmsAlarm>), Settings(SettingsView), Battery(Option<BatteryView>),
     Ambient(AmbientView), AlarmRinging(bool), …
 }
 pub enum HalEvent {               // adapters → io thread

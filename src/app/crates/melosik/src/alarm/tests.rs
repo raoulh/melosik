@@ -1100,6 +1100,7 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         tz: TimeZone::UTC,
         saves,
         upcoming: watch::channel(None).0,
+        alarms: watch::channel(Vec::new()).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
         start_timeout: Duration::from_millis(200),
     };

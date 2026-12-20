@@ -19,7 +19,7 @@ use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, Watchdog};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env, LogFormat};
-use melosik_core::Mac;
+use melosik_core::{Mac, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system;
 use melosik_lms::CONNECT_HOLD;
@@ -191,10 +191,9 @@ fn run(
             server.clone(),
             who.mac,
             art.as_ref().map(ArtThread::handle),
-            bridge.clone(),
+            ui::post_with_resync(bridge.clone(), resync.clone()),
             steps_rx,
             to_lms_rx,
-            resync.clone(),
         ));
         let link = alarm::AlarmLink {
             engine: alarm_engine,
@@ -374,10 +373,9 @@ fn lms_controller(
     joined: watch::Receiver<Option<Ipv4Addr>>,
     player: Mac,
     art: Option<ArtHandle>,
-    bridge: Arc<Bridge>,
+    post: impl Fn(UiUpdate) + Send + 'static,
     turns: mpsc::Receiver<i32>,
     commands: mpsc::Receiver<ToLms>,
-    resync: Arc<Notify>,
 ) -> impl Future<Output = ()> + Send + 'static {
     let port = config.server.http_port;
     let configured = config.server.host.clone().map(|host| Server { host, port });
@@ -388,12 +386,7 @@ fn lms_controller(
             config.paths.cover_cache_mb,
             art::readable,
         ),
-        post: move |update| {
-            if ui::alarms_changed(&update) {
-                resync.notify_one();
-            }
-            bridge.post(update);
-        },
+        post,
         turns,
         commands: Commands::new(commands, LMS_TIMEOUT),
     };

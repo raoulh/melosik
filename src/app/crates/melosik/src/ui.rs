@@ -13,7 +13,7 @@ use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, NextAlarm, UiUpdate};
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 /// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
 pub const DRI: &str = "/dev/dri";
@@ -327,6 +327,16 @@ pub async fn alarm_screen(
 /// again, since LMS sends no event for it.
 pub fn alarms_changed(update: &UiUpdate) -> bool {
     matches!(update, UiUpdate::Answer(LmsAnswer { ticket, result: Ok(_) }) if ticket.lane == Lane::Alarms)
+}
+
+/// What the LMS controller posts to the screen, waking the alarm sync after an alarm change.
+pub fn post_with_resync(bridge: Arc<Bridge>, resync: Arc<Notify>) -> impl Fn(UiUpdate) + Send {
+    move |update| {
+        if alarms_changed(&update) {
+            resync.notify_one();
+        }
+        bridge.post(update);
+    }
 }
 
 /// One pending update of each kind, and one answer per lane.

@@ -514,6 +514,29 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
         Lane::Alarms,
         Err(LmsFailure::NotConnected)
     )));
-    assert!(!alarms_changed(&answer(Lane::Transport, Ok(LmsReply::Done))));
+    assert!(!alarms_changed(&answer(
+        Lane::Transport,
+        Ok(LmsReply::Done)
+    )));
     assert!(!alarms_changed(&UiUpdate::AlarmRinging(true)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_screen() {
+    let (bridge, _) = counting();
+    let resync = Arc::new(tokio::sync::Notify::new());
+    let post = post_with_resync(bridge.clone(), resync.clone());
+    post(UiUpdate::AlarmRinging(true));
+    let woken = tokio::time::timeout(Duration::from_millis(50), resync.notified()).await;
+    assert!(woken.is_err());
+    let done = UiUpdate::Answer(LmsAnswer {
+        ticket: Ticket {
+            lane: Lane::Alarms,
+            seq: 2,
+        },
+        result: Ok(LmsReply::Done),
+    });
+    post(done.clone());
+    resync.notified().await;
+    assert_eq!(bridge.take(), vec![UiUpdate::AlarmRinging(true), done]);
 }

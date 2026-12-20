@@ -210,6 +210,14 @@ def prepare_cases(root):
         ("interrupted-mkfs", interrupted_mkfs, False, 0, "FORMATTED", "E2FSCK"),
         ("blkid-absent", lambda i: None, True, 1, "blkid is missing", "FORMATTED"),
     ]
+    # dash rejects a function named mkfs.ext4, so the stubs are executables found through PATH.
+    stubs = os.path.join(root, "stubs")
+    os.makedirs(stubs, exist_ok=True)
+    for stub, text in (("mkfs.ext4", "echo FORMATTED"), ("e2fsck", 'echo "E2FSCK $*"')):
+        write(os.path.join(stubs, stub), f"#!/bin/sh\n{text}\n")
+        os.chmod(os.path.join(stubs, stub), 0o755)
+    # The driver runs under dash when present: it is the sh of the CI runner, BusyBox ash the board's.
+    shell = shutil.which("dash") or shutil.which("sh")
     failures = 0
     for name, make, no_blkid, want_rc, want_out, forbidden in cases:
         img = os.path.join(root, f"prepare-{name}.img")
@@ -218,20 +226,23 @@ def prepare_cases(root):
         make(img)
         # command -v must not find blkid: a function would still be found, so the PATH is cut.
         env = dict(os.environ)
+        env["PATH"] = stubs + os.pathsep + env.get("PATH", "")
         if no_blkid:
             bindir = os.path.join(root, "bin-without-blkid")
             os.makedirs(bindir, exist_ok=True)
             for t in tools:
-                if t != "blkid" and not os.path.exists(os.path.join(bindir, t)):
+                if t not in ("blkid", "mkfs.ext4", "e2fsck") and not os.path.exists(os.path.join(bindir, t)):
                     os.symlink(shutil.which(t), os.path.join(bindir, t))
             for t in ("sed", "head", "wc", "cat", "rm", "echo"):
                 if shutil.which(t) and not os.path.exists(os.path.join(bindir, t)):
                     os.symlink(shutil.which(t), os.path.join(bindir, t))
+            for t in os.listdir(stubs):
+                if not os.path.exists(os.path.join(bindir, t)):
+                    os.symlink(os.path.join(stubs, t), os.path.join(bindir, t))
             env["PATH"] = bindir
         driver = (body + f'DEV={img}\nFSCK_LOG={img}.fsck\nFSCK_TMP={img}.tmp\nlog() {{ echo "$*"; }}\n'
-                  'e2fsck() { echo "E2FSCK $*"; return 0; }\n'
-                  'mkfs.ext4() { echo FORMATTED; }\nprepare\n')
-        proc = subprocess.run([shutil.which("sh"), "-c", driver], capture_output=True, text=True, env=env)
+                  'prepare\n')
+        proc = subprocess.run([shell, "-c", driver], capture_output=True, text=True, env=env)
         out = proc.stdout + proc.stderr
         bad = [w for w in forbidden.split() if w in out]
         if name == "fat-over-ext4":

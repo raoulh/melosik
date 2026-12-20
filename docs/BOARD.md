@@ -27,7 +27,6 @@ task file goes to `archive/tasks/`.
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | sq-62-ui-commands | SQ-59 | implementer | reviewer, embedded-reviewer | 🔨 | implementer at work |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
-| [P-2](tasks/P-2.md) | Subagent hooks: false positives on edit scripts and reads | p2-hook-false-positives (claude-config) | — | implementer-light | reviewer | 🔨 | implementer-light at work; merged locally into claude-config, the human pushes it |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | paused by the human on 2026-12-19; to resume: pin mapping (GP8, GP9, GP10, GP11) and the /ENABLE, /MUTE and /ERROR doc errors found at the AMP Pro bench |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
@@ -225,9 +224,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   changes `bin/lib/lms_ctl.sh` or `lms_bench.sh` tests main's scripts against its own bench
   image (SQ-30 ran `.wt/…/bin/verify`). Taking `$WT/bin/lib` for those two tests in
   `tests.sh` fixes it, but conflicts with the item above: decide both together.
-- The Bash hook of the agents refuses any command containing "mut" and a few harmless words,
-  so agents edit `mut.json` with Edit and write commit messages through `git commit -F`:
-  narrow the pattern of the hook (P-2, approved on 2026-12-20, in progress).
+- Subagent hooks after P-2 (claude-config af1095d): eight wait loops still pass, as before
+  (`range(600)`, `iter(int, 1)`, an aliased `sleep`, `Event().wait`, a helper function, Perl
+  `for(;;)`, Node `setInterval`, `Atomics.wait`); `cargo llvm-cov` and `cargo mutants` are not
+  in `HEAVY` (`hooks/subagent_sandbox.py:28`); a module planted in the cwd by an earlier call
+  runs under the inline Python exemption; the docstring at `hooks/_common.py:112` needs a
+  reflow. A proposal if they cost turns.
 - `bin/verify` UI captures (SQ-55): a partial render counts as complete on the `UI captures`
   line of `summary.md`; the captures path is written in three places (`bin/lib/common.sh`,
   `bin/verify`, `bin/lib/tests.sh`); the removal of old captures is not checked.
@@ -435,13 +437,18 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the "Playing" card of Now Playing wraps on two lines (cosmetic);
   - the Next alarm card shows no station: `LocalAlarm` keeps no station name (SQ-52);
   - the queue tap and the "+" have no accessible label: add them with an accessibility layer;
-  - what a character outside the embedded glyphs shows (D-27, `docs/software/ui.md`): more
-    embedded glyphs, a visible substitute, or runtime rendering; the human's choice;
   - the knob moves the volume by 2 % a notch, a guess: the SPEC gives no step;
   - the battery percent is only logged: the SPEC has no battery state;
-  - the armv7 binary is 77 MB, 42.6 MB of it embedded glyphs at 20 sizes: dropping the
-    1080 px scale would save most of it; the host `strip` does not read ARM ELF, so the
-    stripped size is not measured;
+  - the armv7 binary is 199.6 MB stripped with every glyph at every size (D-38): measure
+    the page cache and the start-up time on the board; dropping the 1080 px side is the
+    lever (`software/ui.md`, "Text outside the embedded glyphs");
+- Glyphs, left out of SQ-54 (reviews in `scratch/SQ-54/`):
+  - LMS menu entries do not go through the io-thread NFC yet: compose them when SlimBrowse
+    reaches the UI (SQ-63);
+  - the alarm source (`NextAlarm.source`) is empty today: compose it on the io thread once a
+    station fills it;
+  - the server host shown in the UI comes from the config and is not composed;
+  - the glyph test rebuilds its `distinct` set on every pass of its loop (`text.rs`).
   - the binary pushes one UI update a second even when nothing changed, and sees a resize up
     to a second later: measure the idle CPU on the board (`scratch/SQ-47/notes.md`);
   - `reopen.rs` logs a warn on every loss of a device: rate-limit it if logs ever go to

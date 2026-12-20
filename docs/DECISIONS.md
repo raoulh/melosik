@@ -4,6 +4,15 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-38 — Glyph set kept whole at every size (2026-12-20): decided
+Completes D-36. Every embedded glyph (Latin-1, Latin Extended-A and B, Greek, Cyrillic) is
+kept at every font size and every screen side, clock digit sizes included: the armv7 binary is
+199.6 MB stripped, 22.6 MB in the zstd squashfs, and `rootfs.img` goes from 17.2 to 29.4 MiB,
+well inside the 512 MiB slots of D-34. Reason: the human's choice (option a of the table in
+[software/ui.md](software/ui.md)), against dropping the 1080 px side or the largest digit
+sizes; the glyphs are demand-paged `.rodata`, so RAM holds only the pages drawn. Dropping the
+sides a product does not ship stays the lever if the flash or the page cache gets tight.
+
 ## D-37 — A/B update: U-Boot environment and boot tries (2026-12-19): decided
 Approved by the human for SQ-9. The U-Boot environment keeps its 32 KiB partition as two
 16 KiB copies, so a power cut during a write always leaves one valid copy. Each slot has three

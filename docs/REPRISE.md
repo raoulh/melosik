@@ -239,11 +239,12 @@ State as of 2026-12-20.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
+- SQ-66: ringing alarm screen (SQ-19 group 4, first screen).
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
 
 ## Next launchable tasks
-- Code: SQ-66, SQ-67 and SQ-68 (alarm screens), one after the other; SQ-60 (Browse screen)
-  and Queue. SQ-42 is paused; SQ-19 groups 5 and 6 wait for SQ-16.
+- Code: SQ-67 and SQ-68 (alarm screens) after SQ-66, one after the other; SQ-60 (Browse
+  screen) and Queue. SQ-42 is paused; SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

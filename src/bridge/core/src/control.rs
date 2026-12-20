@@ -4,7 +4,7 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::amp::{MUTE_RAMP_MS, RELOCK_MS};
+use crate::amp::{MUTE_RAMP_MS, RELOCK_MS, SETTLE_MS, SETTLING_ERRORS};
 
 /// State the host asks for, as the amplifier task last read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +53,8 @@ pub enum Outcome {
     Reset,
     /// The amplifier reports an error.
     Fault,
+    /// The amplifier reports only errors its clocks may still clear (`SETTLING_ERRORS`).
+    Settling,
     /// The I2S feeder did not take the new divider in time: the clock has not moved.
     NotApplied,
 }
@@ -60,8 +62,9 @@ pub enum Outcome {
 /// Verdict of a check from the error register (when the amp has one) and the read-back.
 pub fn judge(error: Option<u8>, mismatch: bool) -> Outcome {
     match error {
-        Some(e) if e != 0 => Outcome::Fault,
+        Some(e) if e & !SETTLING_ERRORS != 0 => Outcome::Fault,
         _ if mismatch => Outcome::Reset,
+        Some(e) if e != 0 => Outcome::Settling,
         _ => Outcome::Done,
     }
 }
@@ -84,6 +87,8 @@ pub struct Supervisor {
     backoff: u32,
     retry_at: u64,
     check_at: u64,
+    /// Until then a `Settling` check is re-checked instead of making a fault.
+    settle_until: u64,
 }
 
 impl Supervisor {
@@ -99,6 +104,7 @@ impl Supervisor {
             backoff: BACKOFF_MIN_MS,
             retry_at: 0,
             check_at: 0,
+            settle_until: 0,
         }
     }
 
@@ -155,6 +161,7 @@ impl Supervisor {
             // the rate stays as it was so that the next pass runs the handshake again.
             if outcome != Outcome::NotApplied {
                 self.rate = rate;
+                self.settle_until = now + u64::from(SETTLE_MS);
             }
             if let Some((v, _)) = self.out {
                 self.out = Some((v, true));
@@ -167,7 +174,11 @@ impl Supervisor {
                 self.out = None;
                 true
             }
-            (Action::Check { .. }, Outcome::Reset | Outcome::Fault) => {
+            (Action::Check { .. }, Outcome::Settling) if now < self.settle_until => {
+                self.check_at = now + CHECK_MS;
+                false
+            }
+            (Action::Check { .. }, Outcome::Reset | Outcome::Fault | Outcome::Settling) => {
                 self.fault = true;
                 self.forget(now);
                 true
@@ -190,6 +201,7 @@ impl Supervisor {
                 self.out = Some((volume, true));
                 self.fresh = true;
                 self.check_at = now + CHECK_MS;
+                self.settle_until = now + u64::from(SETTLE_MS);
                 false
             }
             (Action::PowerDown, _) => {
@@ -730,5 +742,94 @@ mod tests {
         assert_eq!(judge(None, true), Outcome::Reset);
         assert_eq!(judge(None, false), Outcome::Done);
         assert_eq!(judge(Some(0), false), Outcome::Done);
+    }
+
+    #[test]
+    fn judge_ranks_settling_below_reset() {
+        assert_eq!(judge(Some(0x04), false), Outcome::Settling);
+        assert_eq!(judge(Some(0x01), false), Outcome::Settling);
+        assert_eq!(judge(Some(0x05), false), Outcome::Settling);
+        assert_eq!(judge(Some(0x05), true), Outcome::Reset);
+        assert_eq!(judge(Some(0x06), false), Outcome::Fault);
+        // An over-temperature warning stays a fault.
+        assert_eq!(judge(Some(0x10), false), Outcome::Fault);
+        assert_eq!(judge(Some(0x14), true), Outcome::Fault);
+    }
+
+    /// Runs the check due at `now` and reports it.
+    fn check(s: &mut Supervisor, amp: &mut FakeAmp, w: &Wanted, now: u64) -> (Outcome, bool) {
+        let a = s.next(w, now);
+        assert!(matches!(a, Action::Check { .. }), "{a:?}");
+        let o = amp.run(a);
+        (o, s.report(a, o, now))
+    }
+
+    #[test]
+    fn pll_error_after_power_up_is_rechecked_within_the_window() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let w = wanted();
+        let mut now = settle(&mut s, &mut amp, &w, 0);
+        amp.error = 0x05;
+        now += CHECK_MS;
+        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, false));
+        assert!(s.powered() && !s.fault());
+        assert_eq!(s.next(&w, now), Action::Wait(WAIT_MAX_MS));
+        now += CHECK_MS;
+        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, false));
+        amp.error = 0;
+        now += CHECK_MS;
+        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Done, false));
+        assert!(s.powered() && !s.fault());
+    }
+
+    #[test]
+    fn pll_error_past_the_window_is_a_fault() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let w = wanted();
+        let start = settle(&mut s, &mut amp, &w, 0);
+        amp.error = 0x04;
+        let now = start + u64::from(SETTLE_MS) - 1;
+        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, false));
+        let now = now + CHECK_MS;
+        assert!(now >= start + u64::from(SETTLE_MS));
+        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, true));
+        assert!(s.fault() && !s.powered() && !s.found());
+    }
+
+    #[test]
+    fn other_errors_fault_within_the_window() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let w = wanted();
+        let now = settle(&mut s, &mut amp, &w, 0) + CHECK_MS;
+        amp.error = 0x14;
+        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Fault, true));
+        assert!(s.fault());
+    }
+
+    #[test]
+    fn a_rate_change_restarts_the_window() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let start = settle(&mut s, &mut amp, &w, 0);
+        let late = start + u64::from(SETTLE_MS) - 1;
+        w.rate = 44_100;
+        let a = s.next(&w, late);
+        assert_eq!(a, Action::Retime { rate: 44_100 });
+        assert!(!s.report(a, amp.run(a), late));
+        let now = settle(&mut s, &mut amp, &w, late);
+        amp.error = 0x04;
+        let now = now.max(start + u64::from(SETTLE_MS)) + CHECK_MS;
+        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, false));
+        // A rate change the feeder did not take leaves the window as it was.
+        w.rate = R;
+        let a = s.next(&w, now);
+        assert!(!s.report(a, Outcome::NotApplied, now));
+        w.rate = 44_100;
+        let past = settle(&mut s, &mut amp, &w, late + u64::from(SETTLE_MS));
+        assert_eq!(check(&mut s, &mut amp, &w, past), (Outcome::Settling, true));
     }
 }

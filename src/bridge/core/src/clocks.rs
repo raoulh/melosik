@@ -122,6 +122,7 @@ fn outcome(o: Outcome) -> &'static str {
         Outcome::Failed => "Failed, an I2C read failed",
         Outcome::Reset => "Reset, registers differ from the writes",
         Outcome::Fault => "Fault, the error register is not zero",
+        Outcome::Settling => "Settling, a fault if still set past the settle window",
         Outcome::NotApplied => "NotApplied",
     }
 }
@@ -222,11 +223,13 @@ mod tests {
     #[test]
     fn outcome_follows_the_bridge_judge() {
         assert_eq!(snapshot(Ok(0), &matching()).outcome(), Outcome::Done);
-        assert_eq!(snapshot(Ok(0x04), &matching()).outcome(), Outcome::Fault);
+        assert_eq!(snapshot(Ok(0x04), &matching()).outcome(), Outcome::Settling);
+        assert_eq!(snapshot(Ok(0x02), &matching()).outcome(), Outcome::Fault);
         let mut got = matching();
         got[0] = Ok(0xff);
         assert_eq!(snapshot(Ok(0), &got).outcome(), Outcome::Reset);
-        assert_eq!(snapshot(Ok(0x04), &got).outcome(), Outcome::Fault);
+        assert_eq!(snapshot(Ok(0x04), &got).outcome(), Outcome::Reset);
+        assert_eq!(snapshot(Ok(0x08), &got).outcome(), Outcome::Fault);
         got[1] = Err(Issue::Timeout);
         assert_eq!(snapshot(Ok(0), &got).outcome(), Outcome::Failed);
         assert_eq!(
@@ -257,7 +260,7 @@ mod tests {
             write_failed: None,
             snapshots: [
                 snapshot(Ok(0x04), &got),
-                snapshot(Ok(0), &matching()),
+                snapshot(Ok(0x01), &matching()),
                 snapshot(Ok(0), &matching()),
             ],
         };
@@ -267,7 +270,8 @@ mod tests {
         assert!(t.contains("  10 ms after the power-up writes: [0x7c]=0x04 (bit 2 PLL error)\n"));
         assert!(t.contains("    [0x36] wrote 0x81, read 0x01 mismatch\n"));
         assert!(t.contains("    [0x35] wrote 0x08, read 0x08\n"));
-        assert!(t.contains("    judge: Fault, the error register is not zero\n"));
+        assert!(t.contains("    judge: Reset, registers differ from the writes\n"));
+        assert!(t.contains("    judge: Settling, a fault if still set past the settle window\n"));
         assert!(t.contains("    judge: Done, the bridge would run\n"));
     }
 

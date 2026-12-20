@@ -260,7 +260,7 @@ mod tests {
             write_failed: None,
             snapshots: [
                 snapshot(Ok(0x04), &got),
-                snapshot(Ok(0x01), &matching()),
+                snapshot(Ok(0x04), &matching()),
                 snapshot(Ok(0), &matching()),
             ],
         };

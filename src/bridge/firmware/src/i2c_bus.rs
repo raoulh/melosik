@@ -116,7 +116,8 @@ impl Bus {
 
     /// Runs `op` on a fresh controller, bounded by `I2C_TIMEOUT` per attempt. A failure other
     /// than a NACK frees the bus by hand and is tried once more; the trace keeps every failed
-    /// attempt. The recovery busy-waits, about 40 us on an idle bus and 1 ms at worst.
+    /// attempt. The recovery busy-waits: about 40 us on an idle bus, 1.2 ms at worst per recovery, up to
+    /// two per transfer (about 2.4 ms).
     pub async fn transfer<T>(
         &mut self,
         mut op: impl AsyncFnMut(&mut Controller<'_>) -> Result<T, i2c::Error>,

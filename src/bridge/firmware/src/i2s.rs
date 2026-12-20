@@ -11,8 +11,11 @@ use melosik_bridge_core::format;
 
 /// Standard I2S on 32-bit slots, 64 BCLK per frame. DATA changes on the falling BCLK edge
 /// and LRCLK one bit before the MSB. Side-set bit 0 is BCLK, bit 1 is LRCLK. The pads are
-/// set to `drive_ma` (2 or 4); embassy leaves them at 4 mA with a slow slew.
-#[allow(clippy::too_many_arguments)]
+/// set to `drive_ma` (2, 4, 8 or 12; anything else panics); embassy leaves them at 4 mA with a slow slew.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the pins and clocks are passed one by one; a struct would only wrap them"
+)]
 pub fn start<'d, T: Instance>(
     common: &mut Common<'d, T>,
     sm: &mut StateMachine<'d, T, 0>,
@@ -60,8 +63,7 @@ pub fn start<'d, T: Instance>(
 
 /// Puts the three pads back to the 4 mA default; `make_pio_pin` resets the pad and a dropped
 /// pin keeps the previous drive.
-// Only the scan image restores the pads; the bridge keeps its drive for good.
-#[allow(dead_code)]
+#[allow(dead_code, reason = "used by the i2c-scan image only")]
 pub fn reset_pad_drive<'d, T: Instance>(
     common: &mut Common<'d, T>,
     data: Peri<'d, impl PioPin + 'd>,
@@ -76,9 +78,11 @@ pub fn reset_pad_drive<'d, T: Instance>(
 }
 
 fn pad(drive_ma: u8) -> Drive {
-    if drive_ma <= 2 {
-        Drive::_2mA
-    } else {
-        Drive::_4mA
+    match drive_ma {
+        2 => Drive::_2mA,
+        4 => Drive::_4mA,
+        8 => Drive::_8mA,
+        12 => Drive::_12mA,
+        _ => panic!("RP2040 pads drive 2, 4, 8 or 12 mA"),
     }
 }

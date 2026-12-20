@@ -4,7 +4,9 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::amp::{CONFIRM_MS, MUTE_RAMP_MS, RELOCK_MS, SETTLE_MS, SETTLING_ERRORS};
+use crate::amp::{
+    CONFIRM_MS, MUTE_RAMP_MS, RELOCK_MS, SETTLE_MS, SETTLE_TOTAL_MS, SETTLING_ERRORS,
+};
 
 /// State the host asks for, as the amplifier task last read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +55,7 @@ pub enum Outcome {
     Reset,
     /// The amplifier reports an error.
     Fault,
-    /// The amplifier reports only errors its clocks may still clear (`SETTLING_ERRORS`).
+    /// The amplifier reports only the PLL error, which its clocks may still clear.
     Settling,
     /// The I2S feeder did not take the new divider in time: the clock has not moved.
     NotApplied,
@@ -69,35 +71,59 @@ pub fn judge(error: Option<u8>, mismatch: bool) -> Outcome {
     }
 }
 
-/// The bus side of an error-register read.
+/// The bus side of a check.
 #[allow(
     async_fn_in_trait,
     reason = "implemented by the firmware's one bus type"
 )]
 pub trait ErrorBus {
-    /// One transfer of the error register; `None` when it failed.
-    async fn read_error(&mut self) -> Option<u8>;
+    /// One transfer of a register; `None` when it failed.
+    async fn read_reg(&mut self, reg: u8) -> Option<u8>;
     async fn pause_ms(&mut self, ms: u32);
 }
 
-/// The error register value a check goes by. A non-zero first read is read again in a new
-/// transfer and only the second value counts: if it is 0 nothing is kept, if the transfer
-/// fails the read fails.
-pub async fn read_error<B: ErrorBus>(bus: &mut B) -> Option<u8> {
-    match bus.read_error().await? {
-        0 => Some(0),
-        _ => {
-            bus.pause_ms(CONFIRM_MS).await;
-            bus.read_error().await
+/// Reads `reg`; a value that `is_bad` is read again in a new transfer and only the second
+/// value counts, since a read can come back acknowledged but corrupted with the I2S clocks
+/// running. A failed second transfer fails the read.
+async fn confirmed<B: ErrorBus>(bus: &mut B, reg: u8, is_bad: impl Fn(u8) -> bool) -> Option<u8> {
+    let first = bus.read_reg(reg).await?;
+    if !is_bad(first) {
+        return Some(first);
+    }
+    bus.pause_ms(CONFIRM_MS).await;
+    bus.read_reg(reg).await
+}
+
+/// One check: the error register (when the amp has one), then the registers the amplifier
+/// must still hold. Each value that looks wrong is confirmed by a second read.
+pub async fn check<B: ErrorBus>(
+    bus: &mut B,
+    error_reg: Option<u8>,
+    expected: &[(u8, u8)],
+) -> Outcome {
+    let error = match error_reg {
+        Some(reg) => match confirmed(bus, reg, |v| v != 0).await {
+            Some(v) => Some(v),
+            None => return Outcome::Failed,
+        },
+        None => None,
+    };
+    let mut mismatch = false;
+    for &(reg, want) in expected {
+        match confirmed(bus, reg, |v| v != want).await {
+            Some(v) => mismatch |= v != want,
+            None => return Outcome::Failed,
         }
     }
+    judge(error, mismatch)
 }
 
 /// Upper bound of a wait, so the task heartbeat the watchdog looks at keeps moving.
 pub const WAIT_MAX_MS: u32 = 100;
 pub const CHECK_MS: u64 = 300;
 /// Consecutive failed checks before the amplifier is dropped. On a long or loose I2C wiring
-/// about 0.4 % of checks still fail after the retry; dropping the amplifier mutes and
+/// some checks still fail after the retry (rate in `docs/hardware/audio.md`, "USB to I2S
+/// bridge"); dropping the amplifier mutes and
 /// power-cycles it, an audible gap, while the next check usually passes. Three in a row is
 /// about a second at `CHECK_MS`.
 pub const CHECK_FAILS_MAX: u8 = 3;
@@ -119,6 +145,8 @@ pub struct Supervisor {
     check_fails: u8,
     /// Until then a `Settling` check is re-checked instead of making a fault.
     settle_until: u64,
+    /// Last power-up or clean check: the total time in `Settling` is counted from there.
+    ok_at: u64,
 }
 
 impl Supervisor {
@@ -136,6 +164,7 @@ impl Supervisor {
             check_at: 0,
             check_fails: 0,
             settle_until: 0,
+            ok_at: 0,
         }
     }
 
@@ -201,11 +230,14 @@ impl Supervisor {
         match (action, outcome) {
             (Action::Wait(_), _) | (_, Outcome::NotApplied) => false,
             (Action::Check { .. }, Outcome::Reset) if !self.fresh => {
+                self.check_fails = 0;
                 self.powered = false;
                 self.out = None;
                 true
             }
-            (Action::Check { .. }, Outcome::Settling) if now < self.settle_until => {
+            (Action::Check { .. }, Outcome::Settling)
+                if now < self.settle_until && now < self.ok_at + u64::from(SETTLE_TOTAL_MS) =>
+            {
                 self.check_at = now + CHECK_MS;
                 false
             }
@@ -236,6 +268,8 @@ impl Supervisor {
                 self.powered = true;
                 self.out = Some((volume, true));
                 self.fresh = true;
+                self.check_fails = 0;
+                self.ok_at = now;
                 self.check_at = now + CHECK_MS;
                 self.settle_until = now + u64::from(SETTLE_MS);
                 false
@@ -253,6 +287,7 @@ impl Supervisor {
                 self.check_fails = 0;
                 self.fault = false;
                 self.fresh = false;
+                self.ok_at = now;
                 self.backoff = BACKOFF_MIN_MS;
                 self.check_at = now + CHECK_MS;
                 false
@@ -827,9 +862,10 @@ mod tests {
     #[test]
     fn judge_ranks_settling_below_reset() {
         assert_eq!(judge(Some(0x04), false), Outcome::Settling);
-        assert_eq!(judge(Some(0x01), false), Outcome::Settling);
-        assert_eq!(judge(Some(0x05), false), Outcome::Settling);
-        assert_eq!(judge(Some(0x05), true), Outcome::Reset);
+        assert_eq!(judge(Some(0x04), true), Outcome::Reset);
+        // A confirmed flying-capacitor over-voltage is a real error.
+        assert_eq!(judge(Some(0x01), false), Outcome::Fault);
+        assert_eq!(judge(Some(0x05), false), Outcome::Fault);
         assert_eq!(judge(Some(0x06), false), Outcome::Fault);
         // An over-temperature warning stays a fault.
         assert_eq!(judge(Some(0x10), false), Outcome::Fault);
@@ -837,7 +873,7 @@ mod tests {
     }
 
     /// Runs the check due at `now` and reports it.
-    fn check(s: &mut Supervisor, amp: &mut FakeAmp, w: &Wanted, now: u64) -> (Outcome, bool) {
+    fn check_due(s: &mut Supervisor, amp: &mut FakeAmp, w: &Wanted, now: u64) -> (Outcome, bool) {
         let a = s.next(w, now);
         assert!(matches!(a, Action::Check { .. }), "{a:?}");
         let o = amp.run(a);
@@ -850,16 +886,22 @@ mod tests {
         let mut amp = FakeAmp::new();
         let w = wanted();
         let mut now = settle(&mut s, &mut amp, &w, 0);
-        amp.error = 0x05;
+        amp.error = 0x04;
         now += CHECK_MS;
-        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, false));
+        assert_eq!(
+            check_due(&mut s, &mut amp, &w, now),
+            (Outcome::Settling, false)
+        );
         assert!(s.powered() && !s.fault());
         assert_eq!(s.next(&w, now), Action::Wait(WAIT_MAX_MS));
         now += CHECK_MS;
-        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, false));
+        assert_eq!(
+            check_due(&mut s, &mut amp, &w, now),
+            (Outcome::Settling, false)
+        );
         amp.error = 0;
         now += CHECK_MS;
-        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Done, false));
+        assert_eq!(check_due(&mut s, &mut amp, &w, now), (Outcome::Done, false));
         assert!(s.powered() && !s.fault());
     }
 
@@ -871,10 +913,16 @@ mod tests {
         let start = settle(&mut s, &mut amp, &w, 0);
         amp.error = 0x04;
         let now = start + u64::from(SETTLE_MS) - 1;
-        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, false));
+        assert_eq!(
+            check_due(&mut s, &mut amp, &w, now),
+            (Outcome::Settling, false)
+        );
         let now = now + CHECK_MS;
         assert!(now >= start + u64::from(SETTLE_MS));
-        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, true));
+        assert_eq!(
+            check_due(&mut s, &mut amp, &w, now),
+            (Outcome::Settling, true)
+        );
         assert!(s.fault() && !s.powered() && !s.found());
     }
 
@@ -885,7 +933,7 @@ mod tests {
         let w = wanted();
         let now = settle(&mut s, &mut amp, &w, 0) + CHECK_MS;
         amp.error = 0x14;
-        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Fault, true));
+        assert_eq!(check_due(&mut s, &mut amp, &w, now), (Outcome::Fault, true));
         assert!(s.fault());
     }
 
@@ -903,23 +951,31 @@ mod tests {
         let now = settle(&mut s, &mut amp, &w, late);
         amp.error = 0x04;
         let now = now.max(start + u64::from(SETTLE_MS)) + CHECK_MS;
-        assert_eq!(check(&mut s, &mut amp, &w, now), (Outcome::Settling, false));
+        assert_eq!(
+            check_due(&mut s, &mut amp, &w, now),
+            (Outcome::Settling, false)
+        );
         // A rate change the feeder did not take leaves the window as it was.
         w.rate = R;
         let a = s.next(&w, now);
         assert!(!s.report(a, Outcome::NotApplied, now));
         w.rate = 44_100;
         let past = settle(&mut s, &mut amp, &w, late + u64::from(SETTLE_MS));
-        assert_eq!(check(&mut s, &mut amp, &w, past), (Outcome::Settling, true));
+        assert_eq!(
+            check_due(&mut s, &mut amp, &w, past),
+            (Outcome::Settling, true)
+        );
     }
 
     struct Script {
         reads: Vec<Option<u8>>,
+        asked: Vec<u8>,
         pauses: Vec<u32>,
     }
 
     impl ErrorBus for Script {
-        async fn read_error(&mut self) -> Option<u8> {
+        async fn read_reg(&mut self, reg: u8) -> Option<u8> {
+            self.asked.push(reg);
             self.reads.remove(0)
         }
         async fn pause_ms(&mut self, ms: u32) {
@@ -927,48 +983,173 @@ mod tests {
         }
     }
 
-    fn run(reads: &[Option<u8>]) -> (Option<u8>, usize, Vec<u32>) {
+    /// Runs one check against a scripted bus; returns the outcome, the reads left unused,
+    /// the registers asked for and the pauses.
+    fn run(
+        error_reg: Option<u8>,
+        expected: &[(u8, u8)],
+        reads: &[Option<u8>],
+    ) -> (Outcome, usize, Vec<u8>, Vec<u32>) {
         let mut bus = Script {
             reads: reads.to_vec(),
+            asked: vec![],
             pauses: vec![],
         };
-        let v = {
-            let mut fut = pin!(read_error(&mut bus));
+        let o = {
+            let mut fut = pin!(check(&mut bus, error_reg, expected));
             let mut cx = Context::from_waker(Waker::noop());
-            let Poll::Ready(v) = fut.as_mut().poll(&mut cx) else {
+            let Poll::Ready(o) = fut.as_mut().poll(&mut cx) else {
                 panic!("the scripted bus never waits");
             };
-            v
+            o
         };
-        (v, bus.reads.len(), bus.pauses)
+        (o, bus.reads.len(), bus.asked, bus.pauses)
     }
 
+    const REGS: [(u8, u8); 2] = [(0x36, 0x01), (0x40, 0x18)];
+
     #[test]
-    fn a_clear_first_read_is_final() {
-        assert_eq!(run(&[Some(0)]), (Some(0), 0, vec![]));
+    fn a_clean_check_reads_each_register_once() {
+        let r = run(Some(0x7C), &REGS, &[Some(0), Some(1), Some(0x18)]);
+        assert_eq!(r, (Outcome::Done, 0, vec![0x7C, 0x36, 0x40], vec![]));
     }
 
     #[test]
     fn a_failed_first_read_is_not_retried() {
-        assert_eq!(run(&[None]), (None, 0, vec![]));
+        assert_eq!(run(Some(0x7C), &REGS, &[None]).0, Outcome::Failed);
+        let r = run(Some(0x7C), &REGS, &[Some(0), None]);
+        assert_eq!((r.0, r.1, r.3), (Outcome::Failed, 0, vec![]));
     }
 
     #[test]
-    fn a_non_zero_read_is_confirmed_by_the_second() {
-        assert_eq!(run(&[Some(1), Some(1)]), (Some(1), 0, vec![CONFIRM_MS]));
+    fn a_non_zero_error_is_confirmed_by_the_second_read() {
+        let r = run(Some(0x7C), &REGS, &[Some(1), Some(0), Some(1), Some(0x18)]);
+        assert_eq!(
+            r,
+            (
+                Outcome::Done,
+                0,
+                vec![0x7C, 0x7C, 0x36, 0x40],
+                vec![CONFIRM_MS]
+            )
+        );
         // The second value wins even when it is another error.
-        assert_eq!(run(&[Some(1), Some(4)]), (Some(4), 0, vec![CONFIRM_MS]));
+        let r = run(Some(0x7C), &REGS, &[Some(1), Some(4), Some(1), Some(0x18)]);
+        assert_eq!(r.0, Outcome::Settling);
+        let r = run(Some(0x7C), &REGS, &[Some(1), Some(1), Some(1), Some(0x18)]);
+        assert_eq!(r.0, Outcome::Fault);
     }
 
     #[test]
-    fn a_non_zero_read_then_clear_keeps_nothing() {
-        let (v, left, pauses) = run(&[Some(0x07), Some(0)]);
-        assert_eq!((v, left, pauses), (Some(0), 0, vec![CONFIRM_MS]));
-        assert_eq!(judge(v, false), Outcome::Done);
+    fn a_non_zero_error_then_failure_fails_the_check() {
+        let r = run(Some(0x7C), &REGS, &[Some(1), None]);
+        assert_eq!((r.0, r.1, r.3), (Outcome::Failed, 0, vec![CONFIRM_MS]));
     }
 
     #[test]
-    fn a_non_zero_read_then_failure_fails_the_read() {
-        assert_eq!(run(&[Some(1), None]), (None, 0, vec![CONFIRM_MS]));
+    fn a_corrupted_register_then_a_good_one_is_done() {
+        let r = run(
+            Some(0x7C),
+            &REGS,
+            &[Some(0), Some(1), Some(0x40), Some(0x18)],
+        );
+        assert_eq!(
+            r,
+            (
+                Outcome::Done,
+                0,
+                vec![0x7C, 0x36, 0x40, 0x40],
+                vec![CONFIRM_MS]
+            )
+        );
+    }
+
+    #[test]
+    fn a_corrupted_register_then_a_corrupted_one_is_a_reset() {
+        let r = run(None, &REGS, &[Some(0x07), Some(0x00), Some(0x18)]);
+        assert_eq!((r.0, r.3), (Outcome::Reset, vec![CONFIRM_MS]));
+        // The reads go on after a mismatch, so a failure later still counts as one.
+        let r = run(None, &REGS, &[Some(0x07), Some(0x00), None]);
+        assert_eq!(r.0, Outcome::Failed);
+    }
+
+    #[test]
+    fn a_corrupted_register_then_a_failed_read_fails_the_check() {
+        let r = run(Some(0x7C), &REGS, &[Some(0), Some(0x07), None]);
+        assert_eq!((r.0, r.1, r.3), (Outcome::Failed, 0, vec![CONFIRM_MS]));
+    }
+
+    #[test]
+    fn a_pll_error_storm_is_a_fault_past_the_total_bound() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let start = settle(&mut s, &mut amp, &w, 0);
+        amp.error = 0x04;
+        let mut now = start;
+        let mut faulted = false;
+        while now < start + u64::from(SETTLE_TOTAL_MS) * 2 {
+            now += 5_000;
+            w.rate = if w.rate == R { 44_100 } else { R };
+            let a = s.next(&w, now);
+            assert_eq!(a, Action::Retime { rate: w.rate });
+            s.report(a, amp.run(a), now);
+            now = settle(&mut s, &mut amp, &w, now);
+            let a = s.next(&w, now);
+            if matches!(a, Action::Check { .. }) && s.report(a, amp.run(a), now) {
+                faulted = true;
+                break;
+            }
+        }
+        assert!(faulted && s.fault());
+        assert!(now >= start + u64::from(SETTLE_TOTAL_MS));
+        assert!(now < start + u64::from(SETTLE_TOTAL_MS) + 2 * CHECK_MS + 5_000);
+    }
+
+    #[test]
+    fn a_pll_error_that_clears_before_the_bound_is_no_fault() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let start = settle(&mut s, &mut amp, &w, 0);
+        amp.error = 0x04;
+        let mut now = start;
+        while now < start + u64::from(SETTLE_TOTAL_MS) - 10_000 {
+            now += 5_000;
+            w.rate = if w.rate == R { 44_100 } else { R };
+            let a = s.next(&w, now);
+            s.report(a, amp.run(a), now);
+            now = settle(&mut s, &mut amp, &w, now);
+            let a = s.next(&w, now);
+            if matches!(a, Action::Check { .. }) {
+                assert!(!s.report(a, amp.run(a), now));
+            }
+        }
+        amp.error = 0;
+        now += CHECK_MS;
+        assert_eq!(check_due(&mut s, &mut amp, &w, now), (Outcome::Done, false));
+        assert!(s.powered() && !s.fault());
+    }
+
+    #[test]
+    fn a_new_supervision_cycle_forgets_the_failed_checks() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let w = wanted();
+        let mut now = settle(&mut s, &mut amp, &w, 0) + CHECK_MS;
+        assert!(!due_check(&mut s, &w, now, Outcome::Done));
+        for _ in 0..CHECK_FAILS_MAX - 1 {
+            now += CHECK_MS;
+            assert!(!due_check(&mut s, &w, now, Outcome::Failed));
+        }
+        now += CHECK_MS;
+        assert!(due_check(&mut s, &w, now, Outcome::Reset));
+        now = settle(&mut s, &mut amp, &w, now);
+        now += CHECK_MS;
+        for _ in 0..CHECK_FAILS_MAX - 1 {
+            assert!(!due_check(&mut s, &w, now, Outcome::Failed));
+            now += CHECK_MS;
+        }
+        assert!(s.powered());
     }
 }

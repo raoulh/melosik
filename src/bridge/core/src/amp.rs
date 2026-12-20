@@ -151,16 +151,20 @@ pub const MUTE_RAMP_MS: u16 = 20;
 /// about 4 ms for the TAS5756M; the MA12070P PLL lock time is not published.
 pub const RELOCK_MS: u16 = 10;
 
-/// Error bits that may stay set while the amplifier's clocks settle: bit 0 flying capacitor
-/// over-voltage and bit 2 PLL error (MA12070P datasheet V1.1, table 8-14).
-pub const SETTLING_ERRORS: u8 = 0x05;
+/// Error bits that may stay set while the amplifier's clocks settle: bit 2, PLL error
+/// (MA12070P datasheet V1.1, table 8-14). A flying-capacitor over-voltage (bit 0) is not
+/// among them: it was only ever seen in corrupted reads, which the confirm read discards.
+pub const SETTLING_ERRORS: u8 = 0x04;
 
-/// How long after a power-up or a rate change those bits are re-checked before they make a
-/// fault. On the bench a PLL error stayed set for several seconds after the clocks started
-/// (cleared about 13 s after boot, clocks running part of that time); the lock time is not
-/// published. The amplifier protects itself meanwhile, so a long window only delays the
-/// fault indication.
+/// How long after a power-up or a rate change the PLL bit is re-checked before it makes a
+/// fault. It can stay set for seconds after the clocks start, the lock time is not
+/// published, and the amplifier protects itself meanwhile: a long window only delays the
+/// fault indication. The measurement is in `docs/hardware/audio.md`, "USB to I2S bridge".
 pub const SETTLE_MS: u32 = 15_000;
+
+/// Most time spent in a settling state since the last clean check, however often rate
+/// changes restart the window; past it the PLL error is a fault.
+pub const SETTLE_TOTAL_MS: u32 = 4 * SETTLE_MS;
 
 /// Pause before a non-zero error register is read again. With the I2S clocks running a read
 /// can come back acknowledged but corrupted, and I2C cannot tell; a fresh transfer a moment

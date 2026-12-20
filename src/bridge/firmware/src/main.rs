@@ -532,15 +532,14 @@ async fn probe(i2c: &mut Bus) -> Option<(Amp, u8)> {
     None
 }
 
-struct ErrorReg<'a> {
+struct CheckBus<'a> {
     bus: &'a mut Bus,
     addr: u8,
-    reg: u8,
 }
 
-impl control::ErrorBus for ErrorReg<'_> {
-    async fn read_error(&mut self) -> Option<u8> {
-        read(self.bus, self.addr, self.reg).await
+impl control::ErrorBus for CheckBus<'_> {
+    async fn read_reg(&mut self, reg: u8) -> Option<u8> {
+        read(self.bus, self.addr, reg).await
     }
 
     async fn pause_ms(&mut self, ms: u32) {
@@ -549,27 +548,12 @@ impl control::ErrorBus for ErrorReg<'_> {
 }
 
 async fn check(i2c: &mut Bus, amp: Amp, addr: u8, vol: i16, mute: bool) -> Outcome {
-    let error = match amp.error_register() {
-        Some(reg) => match control::read_error(&mut ErrorReg {
-            bus: i2c,
-            addr,
-            reg,
-        })
-        .await
-        {
-            Some(v) => Some(v),
-            None => return Outcome::Failed,
-        },
-        None => None,
-    };
-    let mut mismatch = false;
-    for &(reg, want) in amp.expected(vol, mute).as_slice() {
-        match read(i2c, addr, reg).await {
-            Some(v) => mismatch |= v != want,
-            None => return Outcome::Failed,
-        }
-    }
-    control::judge(error, mismatch)
+    control::check(
+        &mut CheckBus { bus: i2c, addr },
+        amp.error_register(),
+        amp.expected(vol, mute).as_slice(),
+    )
+    .await
 }
 
 /// The clock moves even when the amplifier does not answer: only the I2S data stops.

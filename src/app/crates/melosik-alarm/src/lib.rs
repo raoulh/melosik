@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
-use melosik_core::LmsAlarm;
+use melosik_core::{AlarmSpec, LmsAlarm};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -35,6 +35,9 @@ pub struct LocalAlarm {
     /// 0 to 100; `None` takes the configured alarm volume.
     #[serde(default)]
     pub volume: Option<u8>,
+    /// What the server plays; kept so that an edit from the screen does not reset it.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 impl From<&LmsAlarm> for LocalAlarm {
@@ -46,6 +49,23 @@ impl From<&LmsAlarm> for LocalAlarm {
             enabled: a.spec.enabled,
             repeat: a.spec.repeat,
             volume: a.spec.volume.map(|v| v.min(100)),
+            url: a.spec.url.clone(),
+        }
+    }
+}
+
+impl From<&LocalAlarm> for LmsAlarm {
+    fn from(a: &LocalAlarm) -> Self {
+        Self {
+            id: a.id.clone(),
+            spec: AlarmSpec {
+                time: Duration::from_secs(u64::from(a.time_s)),
+                days: a.days.clone(),
+                enabled: a.enabled,
+                repeat: a.repeat,
+                volume: a.volume,
+                url: a.url.clone(),
+            },
         }
     }
 }

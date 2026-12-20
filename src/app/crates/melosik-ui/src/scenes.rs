@@ -4,10 +4,10 @@ use std::time::Duration;
 
 use melosik_core::{AlarmDay, ConnectionState, NextAlarm, NowPlaying, PlayMode, Track, UiUpdate};
 
-use crate::Page;
 use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, WallClock};
+use crate::{MenuData, Page, RingingData};
 
 /// Generated cover art: no picture file in the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +71,10 @@ pub struct Scene {
     pub art: Option<Art>,
     /// The menu screen over the page.
     pub menu: bool,
+    /// Replaces the menu strings of the model, to check longer labels.
+    pub menu_text: Option<MenuData>,
+    /// Replaces the ring screen strings of the model, to check longer texts.
+    pub ring_text: Option<RingingData>,
 }
 
 const HOST: &str = "lms.local";
@@ -101,6 +105,7 @@ fn now(track: Option<Track>, volume: u8) -> UiUpdate {
         mode: PlayMode::Play,
         volume,
         elapsed: Duration::from_secs(80),
+        tracks: if track.is_some() { 12 } else { 0 },
         track,
         ..Default::default()
     })
@@ -140,6 +145,8 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         at: T,
         art,
         menu: false,
+        menu_text: None,
+        ring_text: None,
     }
 }
 
@@ -156,6 +163,10 @@ pub fn all() -> Vec<Scene> {
     let volume = || {
         let mut m = playing(Lang::En);
         m.apply(&UiUpdate::Volume(42), T);
+        m
+    };
+    let ring = |mut m: Model| {
+        m.apply(&UiUpdate::AlarmRinging(true), T);
         m
     };
     let mut error = playing(Lang::En);
@@ -196,6 +207,49 @@ pub fn all() -> Vec<Scene> {
             "now-playing-long",
             Now,
             model(Lang::En, &[now(long(), 35)], true),
+            Some(Art::Warm),
+        ),
+        scene(
+            "now-playing-greek",
+            Now,
+            model(
+                Lang::En,
+                &[now(
+                    Some(track("Ελληνική μουσική", "Μίκης Θεοδωράκης", "Επιλογή")),
+                    35,
+                )],
+                true,
+            ),
+            Some(Art::Warm),
+        ),
+        scene(
+            "now-playing-cyrillic",
+            Now,
+            model(
+                Lang::En,
+                &[now(
+                    Some(track("Лебединое озеро", "Пётр Чайковский", "Балеты")),
+                    35,
+                )],
+                true,
+            ),
+            Some(Art::Warm),
+        ),
+        scene(
+            "now-playing-latin-ext",
+            Now,
+            model(
+                Lang::En,
+                &[now(
+                    Some(track(
+                        "Żółć, ő, ğ, ș, ț",
+                        "Łukasz Gołębiowski",
+                        "Café Crème",
+                    )),
+                    35,
+                )],
+                true,
+            ),
             Some(Art::Warm),
         ),
         scene(
@@ -255,5 +309,62 @@ pub fn all() -> Vec<Scene> {
             menu: true,
             ..scene("menu-volume", Now, volume(), Some(Art::Warm))
         },
+        Scene {
+            menu: true,
+            ..scene("menu-clock", Clock, playing(Lang::En), Some(Art::Warm))
+        },
+        Scene {
+            menu: true,
+            ..scene(
+                "menu-no-alarm",
+                Clock,
+                model(Lang::En, &[now(None, 35)], false),
+                None,
+            )
+        },
+        Scene {
+            menu: true,
+            menu_text: Some(long_menu()),
+            ..scene("menu-long", Now, playing(Lang::En), Some(Art::Warm))
+        },
+        scene("ringing", Clock, ring(playing(Lang::En)), Some(Art::Warm)),
+        scene("ringing-fr", Now, ring(playing(Lang::Fr)), Some(Art::Warm)),
+        Scene {
+            menu: true,
+            ..scene("ringing-over-menu", Now, ring(volume()), Some(Art::Warm))
+        },
+        Scene {
+            ring_text: Some(long_ring()),
+            ..scene("ringing-long", Clock, ring(playing(Lang::En)), None)
+        },
     ]
+}
+
+/// The labels of the mockup's +30 % menu screen.
+fn long_menu() -> MenuData {
+    MenuData {
+        title: "Main menu".into(),
+        clock: "Clock and standby".into(),
+        now: "Playing right now".into(),
+        now_sub: "Teardrop".into(),
+        queue: "Playback queue".into(),
+        queue_sub: "12 tracks waiting".into(),
+        browse: "Browse music".into(),
+        alarms: "Scheduled alarms".into(),
+        alarms_sub: "Tomorrow morning 06:45".into(),
+        settings: "Alarm clock settings".into(),
+    }
+}
+
+/// The texts of the mockup's +30 % ring screen at 28 px. The 48 px labels stay those of the
+/// catalog: that size carries only their glyphs.
+fn long_ring() -> RingingData {
+    RingingData {
+        header: "Morning alarm · Radio Nova".into(),
+        time: "06:42".into(),
+        snooze: "Snooze".into(),
+        snooze_detail: "9 min · resumes at 06:51 on Radio Nova".into(),
+        stop: "Stop".into(),
+        stop_detail: "Turns this alarm off for today".into(),
+    }
 }

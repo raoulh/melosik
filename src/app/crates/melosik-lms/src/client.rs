@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use melosik_core::{AlarmSpec, LmsAction, LmsAlarm, Mac, MenuPage, NowPlaying, QueuePage};
+use melosik_core::{AlarmSpec, LmsAction, Mac, NowPlaying};
 use serde_json::{Value, json};
 
 use crate::slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
@@ -30,15 +30,8 @@ pub enum RpcError {
     InvalidAlarm,
 }
 
-/// Result of [`Client::perform`].
-#[derive(Clone, Debug, PartialEq)]
-pub enum Reply {
-    Done,
-    Menu(MenuPage),
-    Queue(QueuePage),
-    Alarms(Vec<LmsAlarm>),
-    AlarmId(String),
-}
+/// Result of [`Client::perform`]; defined in core so that the screens can read it.
+pub use melosik_core::LmsReply as Reply;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {

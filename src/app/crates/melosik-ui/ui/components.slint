@@ -51,6 +51,41 @@ export component WarnIcon inherits Icon {
     commands: "M12 3 22 20H2zM11 9v6h2V9zM11 16.5v2h2v-2z";
 }
 
+// The hands of the clock and the hole of the gear are cut out of the shape around them.
+export component ClockIcon inherits Icon {
+    fill-rule: evenodd;
+    commands: "M12 2a10 10 0 100 20 10 10 0 000-20zm1 5h-2v6l5 3 1-1.7-4-2.3z";
+}
+
+export component FolderIcon inherits Icon {
+    commands: "M3 5h7l2 2.5h9V19H3z";
+}
+
+export component AlarmIcon inherits Icon {
+    commands: "M12 22a2.5 2.5 0 002.4-2h-4.8A2.5 2.5 0 0012 22zM18 16v-5a6 6 0 00-4.5-5.8V4.5a1.5 1.5 0 00-3 0v.7A6 6 0 006 11v5l-2 2v1h16v-1z";
+}
+
+export component GearIcon inherits Icon {
+    fill-rule: evenodd;
+    commands: "M10.5 2h3l.5 3 2 .9 2.5-1.8 2.1 2.1-1.8 2.5.9 2 3 .5v3l-3 .5-.9 2 1.8 2.5-2.1 2.1-2.5-1.8-2 .9-.5 3h-3l-.5-3-2-.9-2.5 1.8-2.1-2.1 1.8-2.5-.9-2-3-.5v-3l3-.5.9-2L3.9 7.2 6 5.1l2.5 1.8 2-.9zM12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7z";
+}
+
+export component ChevronIcon inherits Icon {
+    commands: "M8.5 3.5L7 5.3 13.4 12 7 18.7l1.5 1.8L17 12z";
+}
+
+export component CloseIcon inherits Icon {
+    commands: "M5.6 4L4 5.6 10.4 12 4 18.4 5.6 20 12 13.6 18.4 20 20 18.4 13.6 12 20 5.6 18.4 4 12 10.4z";
+}
+
+export component MoonIcon inherits Icon {
+    commands: "M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6z";
+}
+
+export component StopIcon inherits Icon {
+    commands: "M6 6h12v12H6z";
+}
+
 // Every touch target is at least Theme.touch on each side, whatever its visible content.
 export component Tap inherits Rectangle {
     callback clicked;
@@ -90,6 +125,113 @@ export component MenuButton inherits Tap {
     MenuIcon {
         width: Theme.ic;
         height: Theme.ic;
+    }
+}
+
+export enum HeaderLeft { none, menu, back }
+export enum HeaderRight { none, close }
+
+// Header of a screen: menu or back on the left, the title, an optional action on the right.
+export component Header inherits Rectangle {
+    in property <string> title;
+    in property <HeaderLeft> left-button;
+    in property <HeaderRight> right-button;
+    callback left-clicked;
+    callback right-clicked;
+    y: 0;
+    height: Theme.touch;
+    if root.left-button != HeaderLeft.none: Tap {
+        x: Theme.hdr-side;
+        y: 0;
+        width: Theme.touch;
+        height: Theme.touch;
+        clicked => {
+            root.left-clicked();
+        }
+        if root.left-button == HeaderLeft.menu: MenuIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+        if root.left-button == HeaderLeft.back: BackIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+    Text {
+        x: Theme.hdr-t-x;
+        y: 0;
+        width: Theme.hdr-t-w;
+        height: Theme.touch;
+        text: root.title;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.right-button != HeaderRight.none: Tap {
+        x: root.width - Theme.hdr-side - Theme.touch;
+        y: 0;
+        width: Theme.touch;
+        height: Theme.touch;
+        clicked => {
+            root.right-clicked();
+        }
+        if root.right-button == HeaderRight.close: CloseIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+}
+
+// A list row: the icon given as child, the label, an optional second line, the chevron.
+export component MenuRow inherits Tap {
+    in property <string> label;
+    in property <string> sub;
+    height: Theme.row-h;
+    Rectangle {
+        x: Theme.row-ic-x;
+        y: Theme.row-ic-y;
+        width: Theme.ic;
+        height: Theme.ic;
+        @children
+    }
+    Text {
+        x: Theme.row-lbl-x;
+        y: root.sub == "" ? 0 : (root.height - 2 * Theme.lh-body) / 2;
+        width: Theme.row-lbl-w;
+        height: root.sub == "" ? root.height : Theme.lh-body;
+        text: root.label;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: root.sub == "" ? 300 : 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.sub != "": Text {
+        x: Theme.row-lbl-x;
+        y: root.height / 2;
+        width: Theme.row-lbl-w;
+        height: Theme.lh-body;
+        text: root.sub;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    ChevronIcon {
+        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        y: Theme.row-chev-y;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+        opacity: Theme.chev-opacity;
+    }
+    Rectangle {
+        y: root.height - Theme.hairline;
+        height: Theme.hairline;
+        background: Theme.rule;
     }
 }
 

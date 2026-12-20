@@ -92,6 +92,37 @@ State as of 2026-12-20.
   banner when no route leads out; the cover cache keeps its bound across a cancelled fetch
   and a body without a length; NFC runs on the io thread; a resize asks the cover again at
   the new side.
+  The full-screen menu and the page navigation are merged (SQ-59): a page stack, the menu
+  opened from every header, back never empties the stack, the Queue and Alarms subtitles
+  from LMS and the local alarm; the entries of screens not built yet are inert:
+  [software/ui.md](software/ui.md).
+  Glyphs for Latin Extended, Greek and Cyrillic are merged (SQ-54, D-36, D-38): every glyph
+  at every size, a 199.6 MB stripped binary and a 29.4 MiB `rootfs.img`; LMS text is composed
+  to NFC once, on the io thread:
+  [software/ui.md](software/ui.md#text-outside-the-embedded-glyphs).
+  The command path from the UI to the io thread is merged (SQ-62): keys queued without
+  blocking the UI thread, LMS commands performed one at a time in order, answered with a
+  ticket, a stale command dropped; the Now Playing transport keys and Retry work:
+  [software/ui.md](software/ui.md#command-path).
+  A seek inside a track keeps playing (SQ-65): FLAC, MP3, AAC ADTS, Ogg Vorbis, Opus, WAV and
+  AIFF play from the seek point; AAC in MP4 and ALAC are refused, the header LMS 9.1.2
+  rebuilds being 16 bytes short: [software/audio.md](software/audio.md#seek).
+  The thumbnail path for lists of covers is merged (SQ-64): covers asked by key and side,
+  decoded and resized off the UI thread without blur, kept in an 8 MiB cache, dropped when
+  they leave the visible window; no screen uses it yet:
+  [software/ui.md](software/ui.md#thumbnails).
+  The alarm data for the Alarms screens is merged (SQ-61): the local alarm posts its copy of
+  the alarms and its ring state to the UI, with LMS down too; an alarm change LMS accepts is
+  read back at once rather than within 60 s; each alarm keeps its URL:
+  [software/alarm.md](software/alarm.md).
+  The ringing alarm screen is merged (SQ-66): it opens over every page and overlay while the
+  local alarm rings, LMS down too, and sends Snooze and Stop to the alarm's own queue; its
+  48 px labels are a glyph subset built by `build.rs` (D-39):
+  [software/ui.md](software/ui.md#ringing-screen).
+  The Browse data is merged (SQ-63): a model of the Browse levels with no Slint, read from LMS
+  by pages of 100 entries around the visible window, one request at a time, stale answers
+  dropped, rows a server did not serve shown "Unavailable"; no screen uses it yet:
+  [software/ui.md](software/ui.md#browse-model).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -194,9 +225,17 @@ State as of 2026-12-20.
   cut and return, network cut and return, local alarm without the server.
 - SQ-58: on-board steps in `scratch/SQ-58/notes.md` (server by host name, Wi-Fi link down
   and back, access point off), with SQ-48's protocol.
+- SQ-59: on-board steps in `scratch/SQ-59/notes.md`: the menu from each page, back, the knob
+  over the menu, CPU with the menu open, smoothness with the SQ-3 protocol.
+- SQ-62: on-board steps in `scratch/SQ-62/notes.md`: each transport key, tap-to-LMS time, CPU
+  and fps while tapping, a frozen LMS, a full queue, Retry.
 - SQ-56: `/data` guard merged; on-board protocol in `scratch/SQ-56/notes.md`, step 0 at the
   first flash over the Luckfox image, then steps 1 to 14.
-- SQ-42: paused by the human on 2026-12-19, to resume later.
+- SQ-66: on-board steps in `scratch/SQ-66/notes.md`: rings with and without LMS or Wi-Fi,
+  Snooze and Stop on screen and from the standby button, touches while ringing, mains cut
+  and RAUC rollback with `alarms.toml`, the 48 px glyphs on the panel.
+- SQ-42: on the bench with the human since 2026-12-20; the log is
+  `scratch/SQ-42/board-flash-1.md`.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -208,13 +247,14 @@ State as of 2026-12-20.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
-- SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
-- SQ-54 (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, the
-  human picks the size option.
-- SQ-16: remaining UI screens in mockup rounds, round 1 with the ui-designer.
+- SQ-42: USB to I2S bridge on an RP2040 (D-30): the bridge plays; the I2S clocks disturb
+  I2C (about 1 % of tries fail), wiring under test on the bench.
+- SQ-16: remaining UI screens in mockup rounds; round 5 waits for the human (D11, D15, Q1,
+  Q5).
 
 ## Next launchable tasks
-- Code: none; SQ-54 is in progress, SQ-42 is paused, SQ-19 waits for SQ-16.
+- Code: SQ-67 (Alarms list), then SQ-68 (alarm editor); SQ-60 (Browse screen) and Queue.
+  SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11 and SQ-12; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

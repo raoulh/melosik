@@ -338,8 +338,16 @@ fn coefficient_cost(frame: &Frame) -> u64 {
     coefficients + u64::from(frame.width) * u64::from(frame.height) * 3
 }
 
+/// The cover and the thumbnails are prepared one at a time, so that their peaks never add up.
+static PREPARING: Mutex<()> = Mutex::new(());
+
+pub(crate) fn preparing() -> MutexGuard<'static, ()> {
+    PREPARING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Everything the screen shows of one cover at `sides`; None, logged, shows the missing state.
 pub fn prepare(bytes: &[u8], sides: CoverSides) -> Option<CoverPixels> {
+    let _turn = preparing();
     let source = decode(bytes)
         .inspect_err(|e| tracing::warn!("cover art: {e}"))
         .ok()?;

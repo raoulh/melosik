@@ -1,19 +1,26 @@
 //! The LMS controller: follows the server, keeps a Cometd session with it, and feeds the screen
-//! with the connection, Now Playing and the cover; the knob's turns go to LMS as volume steps.
+//! with the connection, Now Playing and the cover; the knob's turns go to LMS as volume steps,
+//! and the screens' commands are performed one at a time.
 
 use std::future::pending;
 use std::net::Ipv4Addr;
 use std::pin::pin;
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture};
-use melosik_core::{ConnectionState, CoverImages, CoverRef, LmsAction, Mac, NowPlaying, UiUpdate};
-use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket, Transport};
+use melosik_core::{
+    ConnectionState, CoverImages, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest,
+    MENU_PAGE, Mac, MenuPage, NowPlaying, Ticket, UiUpdate,
+};
+use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, LmsState, run_cometd};
 use tokio::sync::{mpsc, watch};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 use crate::art::ArtHandle;
+use crate::commands::ToLms;
+use crate::thumbs::Thumbs;
 use crate::ui::KNOB_STEP;
 
 /// Where covers go: the art thread, or nowhere without a screen.
@@ -72,6 +79,62 @@ pub struct Screen<C, P> {
     pub post: P,
     /// Knob notches; each one is [`KNOB_STEP`] points of volume.
     pub turns: mpsc::Receiver<i32>,
+    pub commands: Commands,
+    /// None without a screen.
+    pub thumbs: Option<Thumbs>,
+}
+
+/// The screens' requests, and the one being performed: whoever drops the session answers it.
+pub struct Commands {
+    rx: mpsc::Receiver<ToLms>,
+    in_flight: Option<Ticket>,
+    /// A request queued longer than this is answered `Expired` instead of performed: taps
+    /// made while LMS was stalled would otherwise all replay once it answers again.
+    expiry: Duration,
+}
+
+impl Commands {
+    pub fn new(rx: mpsc::Receiver<ToLms>, expiry: Duration) -> Self {
+        Self {
+            rx,
+            in_flight: None,
+            expiry,
+        }
+    }
+
+    /// Answers at once a request that cannot reach LMS; a reconnect has nothing to cut short.
+    fn refuse(command: ToLms, post: &impl Fn(UiUpdate)) {
+        match command {
+            ToLms::Perform(request, _) => post(not_connected(request.ticket)),
+            ToLms::Reconnect => tracing::debug!("lms: not waiting to reconnect, retry ignored"),
+        }
+    }
+
+    fn abandon(&mut self, post: &impl Fn(UiUpdate)) {
+        if let Some(ticket) = self.in_flight.take() {
+            post(not_connected(ticket));
+        }
+    }
+}
+
+fn not_connected(ticket: Ticket) -> UiUpdate {
+    failed(ticket, LmsFailure::NotConnected)
+}
+
+fn failed(ticket: Ticket, why: LmsFailure) -> UiUpdate {
+    UiUpdate::Answer(LmsAnswer {
+        ticket,
+        result: Err(why),
+    })
+}
+
+/// Why a session gave up its server.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum End {
+    /// The Cometd state is gone: nothing left to follow.
+    Closed,
+    /// Asked while waiting to reconnect: start over with a fresh backoff.
+    Reconnect,
 }
 
 /// Follows `configured` when set, else the server the player joined. A lost server keeps its
@@ -95,6 +158,7 @@ pub async fn follow<T, F, C, P>(
     }
     let fixed = configured.is_some();
     let mut target = configured.or_else(|| joined_server(*joined.borrow_and_update(), port));
+    let mut no_network = false;
     loop {
         let Some(server) = target.clone() else {
             // Notches turned with no server would step the volume of the next one.
@@ -106,16 +170,30 @@ pub async fn follow<T, F, C, P>(
                     target = joined_server(*joined.borrow_and_update(), port);
                 }
                 Some(_) = screen.turns.recv() => tracing::debug!("lms: no server, knob notch dropped"),
+                Some(command) = screen.commands.rx.recv() => Commands::refuse(command, &screen.post),
             }
             continue;
         };
         tracing::info!(host = server.host, port = server.port, "lms: following");
         let (rpc, cometd) = connect(&server);
-        let (state_tx, state) = watch::channel(LmsState::default());
-        tokio::select! {
-            () = run_cometd(cometd, player, Backoff::default(), state_tx) => return,
-            () = session(Client::new(rpc, player), state, &mut screen) => return,
-            next = next_server(&mut joined, &server, port, fixed) => target = Some(next),
+        // A known missing route stays on screen while the next session tries again.
+        let (state_tx, state) = watch::channel(LmsState {
+            no_network,
+            ..LmsState::default()
+        });
+        let seen = state_tx.subscribe();
+        let carry_on = tokio::select! {
+            () = run_cometd(cometd, player, Backoff::default(), state_tx) => false,
+            end = session(Client::new(rpc, player), state, &mut screen) => end == End::Reconnect,
+            next = next_server(&mut joined, &server, port, fixed) => {
+                target = Some(next);
+                true
+            }
+        };
+        no_network = seen.borrow().no_network;
+        screen.commands.abandon(&screen.post);
+        if !carry_on {
+            return;
         }
     }
 }
@@ -148,12 +226,14 @@ async fn next_server(
     }
 }
 
-/// Feeds the screen from one server's Cometd state until that state ends.
+/// Feeds the screen from one server's Cometd state until that state ends or a reconnect is
+/// asked while waiting for one.
 pub(crate) async fn session<T, C, P>(
     rpc: Client<T>,
     mut state: watch::Receiver<LmsState>,
     screen: &mut Screen<C, P>,
-) where
+) -> End
+where
     T: Transport,
     C: Covers,
     P: Fn(UiUpdate),
@@ -163,10 +243,22 @@ pub(crate) async fn session<T, C, P>(
         cache,
         post,
         turns,
+        commands,
+        thumbs,
     } = screen;
     let mut read = pin!(Fuse::terminated());
+    // One request at a time keeps them in the order they were asked.
+    let mut perform = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
     let mut step = pin!(Fuse::terminated());
+    let mut serving = pin!(
+        async {
+            if let Some(thumbs) = thumbs {
+                thumbs.serve(cache, rpc.transport()).await;
+            }
+        }
+        .fuse()
+    );
     let mut latest = Latest::default();
     let mut last = LmsState::default();
     // The screen still shows what the previous server's session posted.
@@ -183,12 +275,11 @@ pub(crate) async fn session<T, C, P>(
         let fresh = tokio::select! {
             changed = state.changed() => {
                 if changed.is_err() {
-                    return;
+                    return End::Closed;
                 }
                 let now = state.borrow_and_update().clone();
                 if first || now.connection != last.connection {
                     post(UiUpdate::Connection(now.connection.clone()));
-                    let connected = |c: &ConnectionState| matches!(c, ConnectionState::Connected { .. });
                     if connected(&now.connection) && !connected(&last.connection) {
                         read.set(now_playing(&rpc, latest.begin()).fuse());
                     }
@@ -238,8 +329,9 @@ pub(crate) async fn session<T, C, P>(
                 }
                 None
             }
+            () = &mut serving => None,
             Some(delta) = turns.recv() => {
-                if matches!(last.connection, ConnectionState::Connected { .. }) {
+                if connected(&last.connection) {
                     notches = notches.saturating_add(delta);
                     if step.is_terminated() {
                         step.set(step_volume(&rpc, std::mem::take(&mut notches)).fuse());
@@ -252,6 +344,39 @@ pub(crate) async fn session<T, C, P>(
             () = &mut step => {
                 if notches != 0 {
                     step.set(step_volume(&rpc, std::mem::take(&mut notches)).fuse());
+                }
+                None
+            }
+            (ticket, moved, result) = &mut perform => {
+                commands.in_flight = None;
+                match &result {
+                    Err(e) => tracing::warn!(?ticket, "lms: command: {e}"),
+                    // LMS pushes no status for a seek: without a read the bar keeps counting
+                    // from the old position until the next event, maybe the end of the track.
+                    Ok(_) if moved => read.set(now_playing(&rpc, latest.begin()).fuse()),
+                    Ok(_) => {}
+                }
+                post(UiUpdate::Answer(LmsAnswer { ticket, result }));
+                None
+            }
+            // Not connected, the queue is drained and answered at once rather than kept.
+            Some(command) = commands.rx.recv(), if perform.is_terminated() || !connected(&last.connection) => {
+                match command {
+                    ToLms::Perform(request, asked) if connected(&last.connection) => {
+                        if asked.elapsed() > commands.expiry {
+                            tracing::debug!(ticket = ?request.ticket, "lms: command waited too long, dropped");
+                            post(failed(request.ticket, LmsFailure::Expired));
+                        } else {
+                            tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
+                            commands.in_flight = Some(request.ticket);
+                            perform.set(run(&rpc, request).fuse());
+                        }
+                    }
+                    ToLms::Reconnect if matches!(last.connection, ConnectionState::Retrying { .. }) => {
+                        tracing::info!("lms: reconnecting now");
+                        return End::Reconnect;
+                    }
+                    command => Commands::refuse(command, &*post),
                 }
                 None
             }
@@ -280,6 +405,10 @@ pub(crate) async fn session<T, C, P>(
     }
 }
 
+fn connected(c: &ConnectionState) -> bool {
+    matches!(c, ConnectionState::Connected { .. })
+}
+
 /// Pending forever once the screen is gone or never resizes.
 async fn resized(resizes: &mut Option<watch::Receiver<()>>) {
     if let Some(rx) = resizes
@@ -294,11 +423,6 @@ async fn resized(resizes: &mut Option<watch::Receiver<()>>) {
 /// Tags may be in NFD while the embedded glyphs only hold precomposed accents. Done here
 /// rather than on the UI thread; a string already composed keeps its buffer.
 fn composed(now: &mut NowPlaying) {
-    let compose = |s: &mut String| {
-        if !is_nfc(s) {
-            *s = s.nfc().collect();
-        }
-    };
     compose(&mut now.player_name);
     if let Some(track) = &mut now.track {
         compose(&mut track.title);
@@ -307,10 +431,31 @@ fn composed(now: &mut NowPlaying) {
     }
 }
 
+/// Browse text is shown as the server sends it, file names included. A plugin may ignore the
+/// count it was given: what no row can show is not kept, nor composed.
+fn composed_menu(page: &mut MenuPage) {
+    page.items.truncate(MENU_PAGE as usize);
+    if let Some(title) = &mut page.title {
+        compose(title);
+    }
+    for item in &mut page.items {
+        compose(&mut item.text);
+        if let Some(title) = item.input.as_mut().and_then(|i| i.title.as_mut()) {
+            compose(title);
+        }
+    }
+}
+
+fn compose(s: &mut String) {
+    if !is_nfc(s) {
+        *s = s.nfc().collect();
+    }
+}
+
 async fn now_playing<T: Transport>(
     rpc: &Client<T>,
-    ticket: Ticket,
-) -> (Ticket, Result<NowPlaying, RpcError>) {
+    ticket: ReadTicket,
+) -> (ReadTicket, Result<NowPlaying, RpcError>) {
     (ticket, rpc.now_playing().await)
 }
 
@@ -327,6 +472,22 @@ async fn fetch<T: Transport>(
         bytes,
     });
     (cover, images)
+}
+
+/// Also says whether the command was a seek, the one change LMS sends no event for.
+async fn run<T: Transport>(
+    rpc: &Client<T>,
+    request: LmsRequest,
+) -> (Ticket, bool, Result<LmsReply, LmsFailure>) {
+    let mut result = rpc.perform(&request.action).await;
+    if let Ok(LmsReply::Menu(page)) = &mut result {
+        composed_menu(page);
+    }
+    (
+        request.ticket,
+        matches!(request.action, LmsAction::Seek(_)),
+        result.map_err(|e| LmsFailure::Failed(e.to_string())),
+    )
 }
 
 /// One step in flight at most: notches turned meanwhile are summed into the next one.

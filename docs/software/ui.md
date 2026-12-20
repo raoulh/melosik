@@ -28,7 +28,8 @@ sizes.
 | Alarm ringing (Réveil qui sonne) | Répéter (amber) at the top, Arrêter (white) at the bottom | D8-A |
 | Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
-Navigation: menu from every header, back `<` on the left, contextual action on the right.
+Navigation: menu from every header, back `<` on the left, contextual action on the right
+(model: [Navigation](#navigation)).
 
 ## Screen adaptation
 
@@ -137,6 +138,50 @@ squares kept are 1896² in 4:4:4, 1712² in CMYK, and 2048² in 4:2:0 or greysca
 JPEG whose first scan holds every component decodes block by block and is never refused this
 way.
 
+### Thumbnails
+
+Lists of covers (Browse, Queue) use their own path, `melosik::thumbs`, apart from Now
+Playing's single cover:
+
+- **Keys**: a thumbnail is keyed by its `CoverRef` and the side the layout draws it at,
+  clamped to 1 to 512 px. The bytes are asked from LMS at that side through the cover cache
+  on the io thread, so two requests for one key are fetched once.
+- **Wanted window**: the screen calls `Thumbs::want` with the keys visible now; it returns at
+  once the thumbnails already decoded, and replaces the previous window. A fetch, a waiting
+  download or a preparation for a key no longer wanted is dropped: it is neither delivered
+  nor cached.
+- **Work**: the `thumbs` thread (nice 10) applies the art thread's header check and bounds,
+  decodes, shrinks and resizes to side × side, without blur. A refused or undecodable cover,
+  or a panic in the preparation, gives the missing state (`.cover.none`) and is cached as
+  such. A cover that could not be fetched (network, 404) is also delivered missing, but not
+  cached: it is asked again when wanted anew or at the next session.
+- **Hand-over**: each thumbnail goes through the UI bridge keyed by `ThumbKey`, the latest one
+  per key kept until the UI thread takes them all with `take_thumbs`, sharing the wake of the
+  other updates. The UI thread applies each one to its row; it never decodes nor copies the
+  list.
+
+The decoded cache holds at most **8 MiB**, counted as side² × 3 bytes, plus 256 bytes and
+twice the name length per entry. At 720 a list row is about 72 px (15 KiB) and a grid cell
+about 208 px (127 KiB): 8 MiB keeps about 64 grid cells, two screens of grid plus a margin.
+The least recently used thumbnail not wanted goes first. The wanted keys are never evicted, so
+`want` keeps only the first keys whose sum of bounds fits the 8 MiB; the others are ignored
+until the window shrinks.
+
+The thumbnail preparation and the art thread take one shared lock, so their peaks never add.
+Peak heap per thumbnail, above what was live before, measured by `tests/thumbs_memory.rs` and
+held under **32 MiB** by that test:
+
+| Source | side 72 | side 208 | side 512 |
+|---|---|---|---|
+| JPEG 2048², baseline | 14.0 MiB | | 14.0 MiB |
+| PNG 2048² with alpha | | 28.0 MiB | 28.0 MiB |
+| JPEG 1896², progressive 4:4:4 | | | 31.0 MiB |
+
+The peak is the decode of the source, the same as for Now Playing: the side changes little.
+The worker also holds at most three encoded covers at a time, each at most 8 MiB as the cover
+cache bounds them: the one being fetched, the one waiting for the worker and the one being
+prepared. The lock costs Now Playing at most one thumbnail preparation of delay.
+
 ### LMS controller
 
 The screens are fed by the controller on the io thread ([lms.md](lms.md#expected-behavior),
@@ -153,6 +198,191 @@ The cover is asked from LMS at the side the layout shows it (720 before the firs
 cached on disk, then handed to the art thread. A resize that changes the cover side asks it
 again at the new side: meanwhile the art thread scales the one in hand, which stays if the
 new one cannot be fetched.
+
+### Navigation
+
+`Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
+It holds a stack of pages (Clock, Now playing, Queue, Browse, Alarms, Settings) and whether
+the full-screen menu is open; the window only reads `page` (top of the stack) and `menu-open`
+back from it. `wire_navigation` connects the window callbacks to it on the UI thread; every
+step is a few vector operations, nothing waits.
+
+| Callback | Effect |
+|---|---|
+| `open-menu` | opens the menu over the current page, from the header of every view |
+| `close-menu` | closes it (the ✕ of the menu header), the page under it unchanged |
+| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes |
+| `open(page)` | a link inside a page (the queue icon of Now playing): pushes the page |
+| `back` | closes the menu if open, else pops one level; the root page is never popped |
+| `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
+
+A page that is not built yet is refused by `Navigator::built`: its menu entry and its links
+do nothing, without a log. Today Clock and Now playing are built; Queue, Browse, Alarms and
+Settings are listed in the menu and inert.
+
+Adding a screen:
+
+1. build the page as its own component, with the shared `Header` (`components.slint`):
+   `left-button: back` for a page reached by `open`, `menu` for a menu root, and
+   `right-button` for its action;
+2. place it in `app.slint` under `root.page == Page.<page>`, opaque and drawn under the menu
+   and the volume banner, which stay on top of every page;
+3. add the page to `Navigator::built`, and its menu subtitle, if any, to `Model::menu_view`;
+4. add its scenes to `scenes.rs`: the captures and the render test pick them up.
+
+The menu strings come from `Model::menu_view`: the Now playing subtitle is the current track,
+the Queue one the LMS track count (`{n} tracks`, nothing when the queue is empty), the Alarms
+one the next local alarm as on the Clock card (`Today`, `Tomorrow` or the weekday, then the
+time), or "No alarm".
+
+### Browse model
+
+`Browse` (`melosik-ui/src/browse.rs`) is the data of the Browse screen: pure Rust, no Slint,
+no screen size. The window will call it on the UI thread; every call is a few map or vector
+operations, the LMS requests leave as `UiCommand`s and the pages come back as `UiUpdate`s.
+
+The home is mapped from the LMS root menu by node id, not by label, so it does not depend on
+the server language: Library `myMusic`, Radios `radios`, Favorites `favorites`, Services
+`opmlmyapps`, Search `globalSearch`. An entry the server does not offer is hidden. Each has
+its subtitle from `text.rs`; Favorites shows `{n} items`, read with a one-entry page of the
+favorites level once the root is read. Search is listed but inert: it has no input yet.
+
+Opening an entry, in this order:
+
+- an entry with an input (a search field) does nothing yet;
+- a paged `go` pushes a level, titled with the entry's first line, shown as a grid when its
+  `mode` is `albums`, and asks its first page at once;
+- a non-paged `go` (a track's "play") runs it: the outcome is `Done { next_window }`, such as
+  `nowPlaying`, or `Failed`;
+- a node of the root menu pushes a local level made of its children, which costs no request;
+- otherwise its `do` action runs.
+
+`play` and `add` run the entry's action, inherited from the page's `base` when the entry has
+none ([lms.md](lms.md#slimbrowse-menus)). `back` pops one level and never the home.
+
+A level is read by pages of `MENU_PAGE` entries ([lms.md](lms.md#page-size)). The window
+reports the rows it shows with `set_window(first, count)`; the pages under them, plus half a
+page on each side, are read, and pages more than one page beyond those are dropped, so a long list
+keeps a bounded number of entries in memory. A row not read yet is `None`. A failed page is
+not asked again in a loop: it is asked again when the user scrolls on, presses Retry, or the
+network comes back. `status()` gives `Loading`, `Ready`, `Empty` or `Error` for a level with
+no rows to show.
+
+**One request at a time on the Browse lane.** The bridge keeps one answer per lane, the one
+with the highest `seq` ([Tickets and answers](#tickets-and-answers)): two pages asked
+together would lose one of them. Giving each page its own lane would need a lane per page
+in flight and a bridge slot each, for no gain, since the io thread performs LMS commands one
+at a time anyway. So:
+
+- the prefetches (root pages, level pages, the favorites count) come from `next_command()`,
+  which gives one only when nothing is pending; the window calls it after each change and
+  after each answer;
+- a user action (the first page of an opened level, play, add, do) is sent at once; it makes
+  a pending prefetch stale, and that page is asked again by the next `next_command()`;
+- an answer is taken only for the latest ticket; a page is also checked against the level
+  it was asked for (each level gets an id), so a page of a level left is dropped, and a root
+  page against the offset it was asked at.
+
+A `Run` (play, add, do) blocks the prefetches until its answer, so nothing is asked behind it.
+Opening a level during a `Run` makes that answer stale: it is dropped, and its switch to Now
+Playing is lost. `enter()` and `leave()` forget the pending request and any outcome not yet
+taken, so an answer arriving outside Browse changes nothing.
+
+**Pages that come back short.** A page is filed under the offset of the reply, and cut to
+`MENU_PAGE` entries. The parser skips an entry it cannot decode, and a plugin may serve fewer
+entries than asked or more: the rows of a page the server did not serve show "Unavailable"
+and do nothing, and the page counts as answered, so it is not asked again. `total` is the
+server's; it is not lowered, which would shift the rows after a short page and change the
+scroll length. An entry skipped inside a page moves the entries after it up by one, and the
+last row of that page is the unavailable one: the skipped index is unknown, so they cannot be
+put back. The entries of a node follow the server order, not the weight that Jive sorts by on
+the client. The root menu is read up to 10 pages (1000 entries), with a log warning past that.
+
+A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
+failure of what it asked.
+
+### Command path
+
+A key on a screen becomes a `UiCommand`, handed to a `CommandSink` on the UI thread. The
+sink (`CommandQueue`, `melosik/src/commands.rs`) only calls `try_send`: when a queue is full
+the key gets `Busy` back at once, and the UI thread never waits.
+
+| Command | Goes to |
+|---|---|
+| `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8) |
+| `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
+| `Setting`, `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
+
+The routing is done in the sink rather than on the io thread, so that one queue per consumer
+is enough: a backlog of LMS commands (a server slow to answer) never holds Snooze or Stop.
+
+The bound of 8: the controller performs one LMS command at a time, and a request is answered
+or failed within the 10 s command timeout. A server that answers keeps the queue nearly
+empty; eight taps waiting means LMS stopped answering, and a full queue gets `Busy`, logged
+at debug. A Snooze or Stop refused by a full alarm queue is logged as a warning: a lost one
+leaves the alarm ringing.
+
+A request that waited in the queue longer than the command timeout is not sent: it is
+answered `Expired` when the session takes it. Without this, taps made while LMS was stalled
+would all be replayed once it answers again, a Next skipping several tracks.
+
+In the session ([lms.md](lms.md#expected-behavior)):
+
+- LMS commands run through `Client::perform`, one at a time, in the order they were sent.
+  The Cometd stream, the knob volume steps and the cover fetches are other arms of the same
+  `select!`: a slow command delays none of them.
+- While the connection is not `Connected`, a command is answered `NotConnected` at once, so
+  a key never waits for a reconnection. A command already sent when the connection drops is
+  answered by its own timeout, up to 10 s later, or `NotConnected` if the session ends
+  first.
+- Each command taken from the queue is logged at debug (`lms: command`, with its ticket).
+- A `Seek` answered `Done` makes the session read the play status again: LMS pushes no
+  status for a seek, and the bar would keep counting from the old position.
+- `Reconnect` (the Retry button) ends a session that is `Retrying`: the controller follows
+  the same server again with a fresh backoff, so the next attempt is immediate. In any other
+  state it is ignored. A "No network" banner stays up during the new attempt until it
+  succeeds. Retry reconnects the controller (Cometd) only; the player (SlimProto) keeps its
+  own reconnection schedule.
+
+There is no optimistic state: the screen changes only when Cometd reports the new LMS state.
+Play/pause asks `Pause` when LMS last reported playing, `Play` otherwise. Seek is a fraction
+of the track length LMS reported; nothing is sent without a length.
+
+#### Tickets and answers
+
+Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per lane
+(`Transport`, `Browse`, `Queue`, `Alarms`); `issue()` gives the next `seq`, increasing, and
+`is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
+answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
+coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
+`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale.
+
+`result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, the same type as
+`Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`, `Failed(text)`). A
+new screen that asks LMS gets its own lane, issues its tickets with `Tickets`, sends
+`UiCommand::Lms`, and reads only the answers that are `is_latest`.
+
+Browse keeps a single request in flight on its lane, so that the bridge never drops an
+answer it still needs: [Browse model](#browse-model).
+
+Now playing keeps the failure of its latest transport request (`transport_failure`); it is
+not shown yet.
+
+### Ringing screen
+
+While the local alarm rings (`UiUpdate::AlarmRinging(true)`), the ring screen (D8-A) covers
+every page, the menu and the volume banner, and takes every touch; the page and the menu
+beneath are left as they were and show again when it closes. Snooze sends `UiCommand::Snooze`,
+Stop `UiCommand::StopAlarm`: both go to the alarm's own queue, so they work with LMS down or
+the session queue full. The screen closes only when the alarm posts
+`UiUpdate::AlarmRinging(false)`, never on the tap itself: a key refused by a full queue leaves
+the alarm ringing, and the screen must stay up for it to be tapped again. The resume time is
+the wall time plus `alarm.snooze_min`, modulo 24 h; a clock change during the snooze is not
+foreseen. The header shows "Alarm" alone: the alarm source is not in the UI data yet.
+
+The ring state comes from the alarm task, which runs on the io thread's runtime: a stalled io
+thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is
+busy opens the screen at its next take.
 
 ## States
 
@@ -224,18 +454,48 @@ The glyphs are pre-rendered at build time (D-27). What is embedded, per size, is
 - the ASCII letters and digits, the space and `'!"#$%&()*+,-./:;<=>?@\[]{}^_|~` (the
   backtick is not in this list), plus `●` and `…`, always added by the Slint compiler;
 - every character of a string literal of the `.slint` files: the labels, and the `glyph-set`
-  string of `app.slint`: the Latin-1 Supplement letters except `ÌÐÒÝÞìðòýþ`, plus `œ`, `Œ`,
-  `Ÿ` and `ẞ`, the quotes, dashes, `¡`, `¿`, `€`, `£`, `¥`, `©`, `®`, `™`, `°`, `×`, `·`,
-  `•` and U+00A0.
+  string of `app.slint`:
+  - the Latin-1 Supplement letters except `ÌÐÒÝÞìðòýþ`, plus `œ`, `Œ`, `Ÿ` and `ẞ`, the
+    quotes, dashes, `¡`, `¿`, `€`, `£`, `¥`, `©`, `®`, `™`, `°`, `×`, `·`, `•` and U+00A0;
+  - every letter Cantarell has in U+0100..U+024F, U+0370..U+03FF and U+0400..U+04FF
+    (checked on the font's cmap): Latin Extended-A except `Ĳ ĳ ŉ ſ` (124 of 128), Greek
+    with the tonos (74), Cyrillic (178), and only 78 of the 208 letters of Latin
+    Extended-B (`Ə ƒ Ơ ơ Ư ư`, `Ǆ ǅ ǆ Ǉ ǈ ǉ Ǌ ǋ ǌ`, `Ǎ`…`ǜ`, `Ǧ ǧ Ǫ ǫ`, `Ǻ`…`ǿ`, `Ȁ`…`ȗ`, `Ș ș Ț ț`, `Ȫ`…`ȳ`, `ȷ`).
 
-The English and French strings of `text.rs` are checked against this set by a test. A
-runtime string from LMS (track title, artist, album, station, menu) may hold anything else:
-Greek, Cyrillic, CJK, Arabic, emoji, Latin letters outside the list (`ł`, `ő`, `ğ`, `ș`…),
-or a decomposed accent (`e` followed by U+0301, as in titles tagged in NFD). The software
-renderer of Slint 1.19 draws nothing for such a character and moves the pen by one font
-size: a blank one em wide where the character should be, so a title in Cyrillic shows as a
-row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`), not on a screenshot. No
-remedy is chosen.
+The English and French strings of `text.rs` and samples of each added script are checked
+against this set by a test, with the per-block counts of the set. The tags LMS sends may be
+in NFD (`e` + U+0301): the io thread composes them to NFC once, before posting
+(`controller.rs`, `composed`), so title, artist, album and player name reach every screen
+(Now Playing, the Clock "Playing" card, the menu subtitle) already composed, and the UI
+crate does not normalise. SlimBrowse pages are composed there too (`composed_menu`): the
+page title, each entry's text and its input title. The next-alarm source is always empty today and the server host
+comes from the config; neither is normalised.
+
+A runtime string from LMS (track title, artist, album, station, menu) may still hold
+characters outside the set: CJK, Arabic, Hebrew, emoji, the 130 Latin Extended-B letters
+Cantarell lacks, polytonic Greek (U+1F00..U+1FFF, in Cantarell but left out by choice), Latin
+Extended Additional (U+1EA0..U+1EFF, same: Vietnamese is only partly covered, `Ơ ơ Ư ư` are
+embedded and `ạ ố ữ` are not), and a mark with no composed form (`x` + U+0301).
+The software renderer of Slint 1.19 draws nothing for such a character and moves the pen by
+one font size: a blank one em wide where the character should be, so a title in Japanese
+shows as a row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`).
+The three Now Playing captures `now-playing-greek`, `now-playing-cyrillic` and
+`now-playing-latin-ext` (720×720) show a Greek, a Cyrillic and a Latin Extended title
+(`Żółć, ő, ğ, ș, ț`, with the album `Café Crème`) with no blank.
+
+### Glyph subsets
+
+Some font sizes carry only the glyphs of a few catalogue strings (D-39), so that a size
+used by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSETS`
+(size at 720, weight, strings in every language of the catalogue), rasterizes them from
+the same Cantarell file at each screen side, and writes a `BitmapFont` per subset under its
+own family (`Cantarell Label` for the 48 px Snooze and Stop labels). `melosik_ui::new_window`
+registers them with the software renderer before the window is created. A `.slint` text in
+that family must hold one of those strings: any other character is not drawn. A test checks
+that each subset holds exactly the characters of its strings. Adding a size means adding a
+`Subset` and its strings, and using the family in the `.slint` file. `BitmapFont` is reached
+through Slint's `private_unstable_api`, which the exact Slint pin (`=1.19.1`) keeps stable: a
+Slint upgrade must check its fields again.
 
 ## Measurements
 
@@ -308,26 +568,76 @@ armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 | `melosik-bench-sysfonts` | 24.6 MB | 17.7 MB |
 | `melosik` | 23.2 MB | 16.7 MB |
 
-The pre-rendered glyphs cost about 14 MB at five sizes and three scales.
+In `melosik-bench`, which embeds only the ASCII and Latin-1 set, the pre-rendered glyphs cost
+about 14 MB at five sizes and three scales.
 
-Once `melosik` runs the `melosik-ui` screens (2026-12-19, armv7 release, measured with
-`size -A` and `nm -S` on the host):
+Once `melosik` runs the `melosik-ui` screens (2026-12-20, armv7 release; MB = 10^6 bytes;
+"before" is the tree without Greek, Cyrillic and Latin Extended (D-36), "after" with them):
 
-| Part | Size |
-|---|---|
-| `melosik` file (release, not stripped) | 77.0 MB |
-| sections (`size -A` total) | 64.4 MB |
-| `.rodata` | 45.0 MB |
-| embedded glyphs (`GLYPHS` symbols of the generated `AppWindow`) | 42.6 MB |
-| `.text` | 17.0 MB |
+| Part | Before | After |
+|---|---|---|
+| `melosik` file (release, not stripped) | 77.1 MB | 218.3 MB |
+| same, `arm-linux-gnueabihf-strip` | 64.4 MB | 199.6 MB |
+| `.rodata` | 45.0 MB | 179.1 MB |
+| embedded glyphs (`SLINT_EMBEDDED_RESOURCE_*` symbols, `nm -S`) | 40.9 MB | 175.7 MB |
+| `.text` | 17.1 MB | 17.1 MB |
+| stripped file in a squashfs (`mksquashfs -comp zstd`, default level and block size) | 13.7 MB | 22.6 MB |
+| unstripped file in the same squashfs | 15.8 MB | 25.2 MB |
+| `rootfs.img` of `bin/build --target image` (profile `image`: strip and LTO) | 17.2 MiB | 29.4 MiB |
+| clean armv7 release build (354 and 355 crates, empty target dir) | 47 s | 75 s |
+
+The squashfs pays 8.9 MB more for the stripped file (9.4 MB for the unstripped one), the
+image 12.2 MiB more, against slots of 512 MiB ([system.md](system.md#pico-ultra-w-image)).
+The strip removes only 18 MB: the glyphs are in `.rodata`. The 4 embedded Cantarell weights
+each hold all 21 sizes: 628 characters per font after, 177 before.
+
+Where the glyph bytes are (after, 174.6 MB of pixel data parsed from the generated
+`app.rs`, all 4 weights; the figures are tied to the pixel area, so the size column grows
+with the square of the size):
+
+| Range | MB | | Size (px) | MB | | Side | MB |
+|---|---|---|---|---|---|---|---|
+| ASCII | 20.1 | | 12 to 36 | 0.16 to 1.21 | | 400 (15, 17, 20, 44, 111) | 13.7 |
+| Latin-1 | 17.7 | | 42 to 54 | 1.65 to 2.66 | | 480 (18, 21, 24, 53, 133) | 19.6 |
+| Latin Extended-A | 36.7 | | 80 | 5.7 | | 720 (28, 32, 36, 80, 200) | 43.6 |
+| Latin Extended-B | 27.8 | | 111, 120, 133 | 11.0, 12.8, 15.7 | | 1080 (42, 48, 54, 120, 300) | 97.6 |
+| Greek | 19.2 | | 200 | 34.9 | | | |
+| Cyrillic | 51.4 | | 300 | 78.4 | | | |
+| punctuation, other | 1.6 | | | | | | |
+
+The new ranges are about 135 MB of the 174.6. The four clock-digit sizes (111, 133, 200,
+300) are 140 MB, 80 % of the glyphs, and they carry the whole set although the clock shows
+only digits.
+
+Options, measured on the stripped armv7 file (zstd squashfs) when a rebuild was run, else
+estimated at 0.055 MB of squashfs per MB of glyphs (the slope between the two builds):
+
+| Option | Stripped | zstd | Lost |
+|---|---|---|---|
+| keep everything (chosen, D-38) | 199.6 MB | 22.6 MB | nothing |
+| drop the 1080 px side (measured) | 101.6 MB | 17.2 MB | 1080×1080 and above drawn from the 720 px glyphs |
+| no 300 px size (estimate) | 121.1 MB | 18.3 MB | the clock digits at 1080 px |
+| clock digits at 200 px only (estimate) | 94.5 MB | 16.8 MB | the digits at 400, 480 and 1080 px |
+| new ranges only at LMS-text sizes | not possible | | Slint 1.19.1 embeds one set of characters per font, for every size |
+| SDF fonts | not measured | | see below |
+
+Slint builds one `character_map` per font and embeds it at every pixel size
+(`i-slint-compiler` `embed_glyphs.rs`), so the characters cannot depend on the size. SDF
+fonts (`CompilerConfiguration::with_sdf_fonts(true)`, feature `sdf-fonts` of `slint-build`,
+software renderer supported) need `fdsm`, `fdsm-ttf-parser`, `nalgebra` and `rayon`, absent
+from `Cargo.lock`: `bin/build` builds with `--locked` and the lock could not be extended
+from the build tools, so size and rendering were not measured.
+
+Memory: in a test process that renders the Clock scenes at 720×720 then 1080×1080 (a
+coverage build, other tests running, so the anonymous figure is not usable), the file-backed
+resident memory goes from 18.9 MB at start to 27.5 MB, then 29.2 MB, for a 250 MB binary:
+the glyphs stay demand-paged `.rodata`, only the pages drawn are loaded.
 
 The glyphs are embedded at the five SPEC font sizes times four short screen sides (400, 480,
-720 and 1080 px), 20 sizes in all, up to 300 px for the clock digits at 1080 px. They cover
-the capture sizes 480×480, 720×720, 800×480 (480 px short side), 1280×400 (400 px) and
-1080×1080. They are
-read-only pages of the binary, mapped on demand: only the sizes the current scale draws are
-paged in. Dropping the sides a product does not ship, or the 1080 px side, is the lever
-if the flash or the page cache gets tight; not yet measured on the board.
+720 and 1080 px), 20 sizes plus the 12 px of the compiler, up to 300 px for the clock digits
+at 1080 px. They cover the capture sizes 480×480, 720×720, 800×480 (480 px short side),
+1280×400 (400 px) and 1080×1080. Dropping the sides a product does not ship is the lever if
+the flash or the page cache gets tight; not yet measured on the board.
 
 ### Protocol on the board (human)
 

@@ -18,6 +18,7 @@ use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlyS
 use symphonia::core::meta::MetadataOptions;
 
 use crate::adts::Frames;
+use crate::flac::{self, Scan};
 use crate::ogg::Pages;
 use crate::source::StreamConsumer;
 
@@ -115,6 +116,65 @@ fn lock(walk: &Mutex<Walk>) -> std::sync::MutexGuard<'_, Walk> {
     walk.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Bytes the stream lacks, read before it.
+struct Prefixed {
+    head: Vec<u8>,
+    at: usize,
+    rest: Capped,
+}
+
+impl Read for Prefixed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = &self.head[self.at..];
+        if left.is_empty() {
+            return self.rest.read(buf);
+        }
+        let n = left.len().min(buf.len());
+        buf[..n].copy_from_slice(&left[..n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+/// The header of a FLAC stream that LMS sent from a frame after a seek, empty when the stream
+/// has its own or is no bare FLAC. libFLAC, under squeezelite, reads such a stream the same way.
+fn flac_head(src: &Shared) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    let mut chunk = [0; READ_CAP];
+    let mut from = 0;
+    loop {
+        let n = src.clone().read(&mut chunk).map_err(|e| e.to_string())?;
+        buf.extend_from_slice(&chunk[..n]);
+        if buf.len() < 4 && n > 0 {
+            continue;
+        }
+        if [&b"fLaC"[..], b"ID3", b"OggS"]
+            .iter()
+            .any(|m| buf.starts_with(m))
+        {
+            src.with(StreamConsumer::rewind);
+            return Ok(Vec::new());
+        }
+        match flac::find(&buf, from)? {
+            Scan::At(_, frame) => {
+                // symphonia skips what precedes the frame on its own.
+                src.with(StreamConsumer::rewind);
+                return Ok(flac::stream_info(&frame));
+            }
+            Scan::More(next) => from = next,
+        }
+        if n == 0 {
+            return Err("no FLAC frame header in the stream".into());
+        }
+        if buf.len() >= flac::SCAN {
+            return Err(format!(
+                "no FLAC frame header in the first {} KiB",
+                flac::SCAN / 1024
+            ));
+        }
+    }
+}
+
 pub(crate) enum Progress {
     /// Possibly none, when a corrupt packet was skipped.
     Samples,
@@ -194,6 +254,11 @@ impl Decoder {
             }
         }
         src.with(StreamConsumer::rewind);
+        let head = if format == StreamFormat::Flac {
+            flac_head(src)?
+        } else {
+            Vec::new()
+        };
         // An AAC stream in MP4 is no ADTS: its walk gets lost and the bound holds.
         let walk = match format {
             StreamFormat::Vorbis | StreamFormat::Opus => Some(Walk::Pages(Box::default())),
@@ -202,7 +267,11 @@ impl Decoder {
         }
         .map(|w| Arc::new(Mutex::new(w)));
         let mss = MediaSourceStream::new(
-            Box::new(ReadOnlySource::new(Capped(src.clone(), walk.clone()))),
+            Box::new(ReadOnlySource::new(Prefixed {
+                head,
+                at: 0,
+                rest: Capped(src.clone(), walk.clone()),
+            })),
             MediaSourceStreamOptions::default(),
         );
         // Every container is told by its first bytes: an extension hint changes nothing.

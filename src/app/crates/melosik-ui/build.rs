@@ -1,4 +1,10 @@
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use swash::FontRef;
+use swash::scale::{Render, ScaleContext, Source};
+use swash::zeno::Format;
 
 // Font sizes of the SPEC tokens (px at 720×720) and the planned scales: 400 px (centered
 // square of 1280×400), 480 px (480×480 and 800×480), 720 and 1080 px. A size computed at run
@@ -6,9 +12,35 @@ use std::path::PathBuf;
 const BASE_SIZES: [f32; 5] = [28.0, 32.0, 36.0, 80.0, 200.0];
 const SIDES: [f32; 4] = [400.0, 480.0, 720.0, 1080.0];
 
+const FONT: &str = "fonts/Cantarell-VF.otf";
+
+// A size only a few catalog strings use, embedded with just their glyphs (D-39). Each one is a
+// font family of its own: the sizes of one bitmap font share one character map. A string drawn
+// at that size that is missing here has blank glyphs; the host tests check the catalog.
+struct Subset {
+    name: &'static str,
+    family: &'static str,
+    size: f32,
+    weight: u16,
+    texts: &'static [&'static str],
+}
+
+const SUBSETS: &[Subset] = &[Subset {
+    name: "LABEL",
+    family: "Cantarell Label",
+    size: 48.0,
+    weight: 600,
+    texts: &["Snooze", "Répéter", "Stop", "Arrêter"],
+}];
+
+// Every subset also carries the ellipsis Slint draws when a label overflows its box.
+const ELLIPSIS: char = '\u{2026}';
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
+    let out = PathBuf::from(std::env::var("OUT_DIR")?);
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed={FONT}");
     let sizes: Vec<String> = SIDES
         .iter()
         .flat_map(|side| {
@@ -27,5 +59,102 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_edition((1, 19))
         .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer);
     slint_build::compile_with_config(manifest.join("ui/app.slint"), config)?;
+    let font = std::fs::read(manifest.join(FONT))?;
+    write_subsets(&font, &out.join("glyph_subsets.rs"))
+}
+
+// Advance and metrics are truncated to integers, so a subset glyph lines up with the same text
+// drawn from the embedded sizes.
+fn write_subsets(data: &[u8], path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let font = FontRef::from_index(data, 0).ok_or("cannot parse the embedded font")?;
+    let mut ctx = ScaleContext::new();
+    let mut code = String::new();
+    for subset in SUBSETS {
+        let coords: Vec<i16> = font
+            .variations()
+            .normalized_coords([(*b"wght", f32::from(subset.weight))].iter())
+            .collect();
+        let metrics = font.metrics(&coords);
+        let glyph_metrics = font.glyph_metrics(&coords);
+        let charmap = font.charmap();
+        let chars: BTreeSet<char> = subset
+            .texts
+            .iter()
+            .flat_map(|t| t.chars())
+            .chain([ELLIPSIS])
+            .collect();
+        let mut tables = String::new();
+        for side in SIDES {
+            let px = (subset.size * side / 720.0) as i16;
+            let scale = f32::from(px) / f32::from(metrics.units_per_em);
+            let mut glyphs = String::new();
+            for &c in &chars {
+                let id = charmap.map(c);
+                if id == 0 {
+                    return Err(format!("{c:?} is not in the embedded font").into());
+                }
+                let advance = (glyph_metrics.advance_width(id) * scale * 64.0) as i64;
+                let mut scaler = ctx
+                    .builder(font)
+                    .size(f32::from(px))
+                    .normalized_coords(&coords)
+                    .build();
+                let image = Render::new(&[Source::Outline])
+                    .format(Format::Alpha)
+                    .render(&mut scaler, id);
+                let (x, y, w, h, bytes) = match image {
+                    Some(img) => (
+                        img.placement.left * 64,
+                        (img.placement.top - img.placement.height as i32) * 64,
+                        img.placement.width,
+                        img.placement.height,
+                        img.data,
+                    ),
+                    None => (0, 0, 0, 0, Vec::new()),
+                };
+                write!(
+                    glyphs,
+                    "BitmapGlyph {{ x: {x}, y: {y}, width: {w}, height: {h}, x_advance: {}, data: Slice::from_slice(b\"",
+                    i16::try_from(advance)?,
+                )?;
+                for b in bytes {
+                    write!(glyphs, "\\x{b:02x}")?;
+                }
+                glyphs.push_str("\") },\n");
+            }
+            write!(
+                tables,
+                "BitmapGlyphs {{ pixel_size: {px}, glyph_data: Slice::from_slice(&[\n{glyphs}]) }},\n"
+            )?;
+        }
+        let map: Vec<String> = chars.iter().map(|c| format!("{c:?}")).collect();
+        write!(
+            code,
+            "pub static {}: BitmapFont = BitmapFont {{\n\
+             family_name: Slice::from_slice(b{:?}),\n\
+             character_map: Slice::from_slice(&[{}]),\n\
+             units_per_em: {:?}f32, ascent: {:?}f32, descent: {:?}f32,\n\
+             x_height: {:?}f32, cap_height: {:?}f32,\n\
+             glyphs: Slice::from_slice(&[\n{tables}]),\n\
+             weight: {}, italic: false, sdf: false,\n}};\n",
+            subset.name,
+            subset.family,
+            map.join(", "),
+            f32::from(metrics.units_per_em),
+            metrics.ascent,
+            // Slint takes the descent below the baseline as negative; swash returns it positive.
+            -metrics.descent,
+            metrics.x_height,
+            metrics.cap_height,
+            subset.weight,
+        )?;
+    }
+    let names: Vec<String> = SUBSETS.iter().map(|s| format!("&{}", s.name)).collect();
+    writeln!(
+        code,
+        "pub static ALL: &[&BitmapFont] = &[{}];",
+        names.join(", ")
+    )?;
+    std::fs::write(path, code)?;
     Ok(())
 }

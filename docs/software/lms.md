@@ -66,11 +66,30 @@ without specific code.
   the base actions of its parent.
 - The client follows these actions without knowing the plugins. It hard-codes only access to
   the alarms, the settings and the queue.
-- Long lists: pagination by `<start> <count>`, loaded on scroll.
+- Long lists: pagination by `<start> <count>`, loaded on scroll, one page at a time
+  ([ui.md](ui.md#browse-model)).
 - Cover art: `/music/<coverid>/cover_<W>x<H>_m`, resized by the server (`_m`: fit inside,
   keep the ratio) so as not to decode large images on the board. The requested size follows
   the UI scale ([ui.md](ui.md)). External plugin images: `/imageproxy/<url-encoded
   url>/image_<W>x<H>_m`; server icons: the suffix `_<W>x<H>_m` before the extension.
+
+### Page size
+
+A page is `MENU_PAGE` = 100 entries (`melosik-core/src/lms.rs`). Its bound is the JSON-RPC
+reply size, `MAX_REPLY` = 4 MiB (`melosik-net/src/transport.rs`): a larger reply is refused,
+and the page with it.
+
+Measured on the bench LMS 9.1.2 (`browses_the_albums_by_pages_under_the_reply_bound`,
+2026-12-20), on the albums level of a library of 244 albums whose titles are long and
+accented: the largest page of 100 entries is 61,742 bytes, 617 bytes per entry. The bound
+holds 67 such pages, about 6,800 entries of that weight. The test fails if a page passes an
+eighth of the bound, which leaves room for entries eight times heavier than the bench's
+(plugin entries carrying long image URLs and several actions) before a page is refused.
+
+The page is not larger because the screen shows at most a few dozen rows, and the time to
+read and parse a page on the single board core grows with it; nor smaller, because each page
+is one round trip and a fast scroll would wait on more of them. Not yet measured on the
+board, nor on a plugin level (Qobuz, radios) of a real server.
 
 ## Commands per screen
 
@@ -125,6 +144,10 @@ JSON decoding.
 - A knob turn sends `mixer volume ±n` to the player; notches turned while a step is in
   flight are sent as one. Notches turned before the player is connected to a server are
   dropped, so they never move the volume of a server joined later.
+- Screen commands go through `Client::perform`, one at a time and in order; while the
+  connection is down they are answered `NotConnected` at once. `perform` returns
+  `melosik_core::LmsReply`, re-exported as `melosik_lms::Reply`, so the answer reaches the
+  screen unchanged ([ui.md](ui.md#command-path)).
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
 
 ## Alarms
@@ -317,5 +340,8 @@ format decodes, and the MP4 files LMS transcodes anyway: [audio.md](audio.md#for
   afterwards, the app's player, with squeezelite remaining for sync tests.
 - Contract tests: JSON responses recorded from this server and replayed, so the unit tests do
   not depend on the container.
+- Browse: `melosik/tests/browse.rs` drives the Browse model with the recorded home, albums,
+  tracks and radios replies; the bench pages the albums level by `MENU_PAGE`, measures the
+  largest reply ([Page size](#page-size)) and plays an album from its entry.
 - On the board: manual protocol (play, pause, volume, a plugin menu, network loss and return),
   described in the task file.

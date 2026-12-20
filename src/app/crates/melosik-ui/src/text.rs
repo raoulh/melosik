@@ -11,6 +11,10 @@ pub enum Lang {
     Fr,
 }
 
+impl Lang {
+    pub const ALL: [Lang; 2] = [Lang::En, Lang::Fr];
+}
+
 /// A label of the Clock, Now Playing and Menu screens (SPEC §9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Label {
@@ -26,7 +30,30 @@ pub enum Label {
     Browse,
     Retry,
     Menu,
+    Clock,
+    NowPlaying,
+    Queue,
+    Alarms,
+    Settings,
+    Library,
+    LibraryHint,
+    Radios,
+    RadiosHint,
+    Favorites,
+    Services,
+    ServicesHint,
+    Search,
+    SearchHint,
+    Unavailable,
+    Alarm,
+    Snooze,
+    Stop,
+    StopDetail,
 }
+
+/// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
+/// string drawn in the "Cantarell Label" family must be listed here, or it draws blank glyphs.
+pub const AT_LABEL_SIZE: [Label; 2] = [Label::Snooze, Label::Stop];
 
 impl Lang {
     pub fn label(self, label: Label) -> &'static str {
@@ -56,6 +83,86 @@ impl Lang {
             (Lang::Fr, Retry) => "Réessayer",
             (Lang::En, Menu) => "Menu",
             (Lang::Fr, Menu) => "Menu",
+            (Lang::En, Clock) => "Clock",
+            (Lang::Fr, Clock) => "Horloge",
+            (Lang::En, NowPlaying) => "Now playing",
+            (Lang::Fr, NowPlaying) => "Lecture en cours",
+            (Lang::En, Queue) => "Queue",
+            (Lang::Fr, Queue) => "File d'attente",
+            (Lang::En, Alarms) => "Alarms",
+            (Lang::Fr, Alarms) => "Réveils",
+            (Lang::En, Settings) => "Settings",
+            (Lang::Fr, Settings) => "Réglages",
+            (Lang::En, Library) => "Library",
+            (Lang::Fr, Library) => "Bibliothèque",
+            (Lang::En, LibraryHint) => "Albums, artists, genres",
+            (Lang::Fr, LibraryHint) => "Albums, artistes, genres",
+            (Lang::En, Radios) => "Radios",
+            (Lang::Fr, Radios) => "Radios",
+            (Lang::En, RadiosHint) => "Internet radios",
+            (Lang::Fr, RadiosHint) => "Radios Internet",
+            (Lang::En, Favorites) => "Favorites",
+            (Lang::Fr, Favorites) => "Favoris",
+            (Lang::En, Services) => "Services",
+            (Lang::Fr, Services) => "Services",
+            (Lang::En, ServicesHint) => "Qobuz, Deezer…",
+            (Lang::Fr, ServicesHint) => "Qobuz, Deezer…",
+            (Lang::En, Search) => "Search",
+            (Lang::Fr, Search) => "Rechercher",
+            (Lang::En, SearchHint) => "Tracks, albums, artists",
+            (Lang::Fr, SearchHint) => "Titres, albums, artistes",
+            (Lang::En, Unavailable) => "Unavailable",
+            (Lang::Fr, Unavailable) => "Indisponible",
+            (Lang::En, Alarm) => "Alarm",
+            (Lang::Fr, Alarm) => "Réveil",
+            (Lang::En, Snooze) => "Snooze",
+            (Lang::Fr, Snooze) => "Répéter",
+            (Lang::En, Stop) => "Stop",
+            (Lang::Fr, Stop) => "Arrêter",
+            (Lang::En, StopDetail) => "Turns this alarm off",
+            (Lang::Fr, StopDetail) => "Éteint ce réveil",
+        }
+    }
+
+    /// "{n} tracks", singular for one.
+    pub fn tracks(self, n: u32) -> String {
+        match (self, n) {
+            (Lang::En, 1) => "1 track".to_owned(),
+            (Lang::Fr, 1) => "1 titre".to_owned(),
+            (Lang::En, _) => format!("{n} tracks"),
+            (Lang::Fr, _) => format!("{n} titres"),
+        }
+    }
+
+    /// "{n} items", the Favorites subtitle; singular for one.
+    pub fn items(self, n: u32) -> String {
+        match (self, n) {
+            (Lang::En, 1) => "1 item".to_owned(),
+            (Lang::Fr, 1) => "1 élément".to_owned(),
+            (Lang::En, _) => format!("{n} items"),
+            (Lang::Fr, _) => format!("{n} éléments"),
+        }
+    }
+
+    /// "Tomorrow {time}": the day of an alarm and its time, without the source.
+    pub fn alarm_when(self, day: AlarmDay, time: &str) -> String {
+        format!("{} {time}", self.day(day))
+    }
+
+    /// "Alarm · {station}", or "Alarm" alone while the station is not known.
+    pub fn ringing_header(self, station: Option<&str>) -> String {
+        let alarm = self.label(Label::Alarm);
+        match station {
+            Some(name) if !name.is_empty() => format!("{alarm} · {name}"),
+            _ => alarm.to_owned(),
+        }
+    }
+
+    /// "{n} min · resumes at {time}"
+    pub fn snooze_detail(self, minutes: u32, time: &str) -> String {
+        match self {
+            Lang::En => format!("{minutes} min · resumes at {time}"),
+            Lang::Fr => format!("{minutes} min · reprend à {time}"),
         }
     }
 
@@ -152,17 +259,21 @@ impl Lang {
 
     /// "Tomorrow · {source}", or the day alone for the local sound.
     pub fn alarm_label(self, day: AlarmDay, source: &str) -> String {
-        let day = match (self, day) {
+        let day = self.day(day);
+        if source.is_empty() {
+            day.to_owned()
+        } else {
+            format!("{day} · {source}")
+        }
+    }
+
+    fn day(self, day: AlarmDay) -> &'static str {
+        match (self, day) {
             (Lang::En, AlarmDay::Today) => "Today",
             (Lang::Fr, AlarmDay::Today) => "Aujourd’hui",
             (Lang::En, AlarmDay::Tomorrow) => "Tomorrow",
             (Lang::Fr, AlarmDay::Tomorrow) => "Demain",
             (_, AlarmDay::Weekday(d)) => self.weekday(d),
-        };
-        if source.is_empty() {
-            day.to_owned()
-        } else {
-            format!("{day} · {source}")
         }
     }
 }
@@ -187,7 +298,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 12] = [
+    const LABELS: [Label; 31] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -200,6 +311,25 @@ mod tests {
         Label::Browse,
         Label::Retry,
         Label::Menu,
+        Label::Clock,
+        Label::NowPlaying,
+        Label::Queue,
+        Label::Alarms,
+        Label::Settings,
+        Label::Library,
+        Label::LibraryHint,
+        Label::Radios,
+        Label::RadiosHint,
+        Label::Favorites,
+        Label::Services,
+        Label::ServicesHint,
+        Label::Search,
+        Label::SearchHint,
+        Label::Unavailable,
+        Label::Alarm,
+        Label::Snooze,
+        Label::Stop,
+        Label::StopDetail,
     ];
 
     #[test]
@@ -208,8 +338,15 @@ mod tests {
             let en = Lang::En.label(label);
             let fr = Lang::Fr.label(label);
             assert!(!en.is_empty() && !fr.is_empty());
-            // The SPEC keeps the same word for the menu title.
-            if label != Label::Menu {
+            // The SPEC keeps these words in French.
+            if ![
+                Label::Menu,
+                Label::Radios,
+                Label::Services,
+                Label::ServicesHint,
+            ]
+            .contains(&label)
+            {
                 assert_ne!(en, fr, "{label:?}");
             }
         }
@@ -235,6 +372,20 @@ mod tests {
         assert_eq!(Lang::Fr.retrying_in(12), "Nouvelle tentative dans 12 s");
         assert_eq!(Lang::En.percent(35), "35%");
         assert_eq!(Lang::Fr.percent(35), "35\u{a0}%");
+        assert_eq!(Lang::En.ringing_header(None), "Alarm");
+        assert_eq!(Lang::Fr.ringing_header(Some("")), "Réveil");
+        assert_eq!(
+            Lang::Fr.ringing_header(Some("Radio Nova")),
+            "Réveil · Radio Nova"
+        );
+        assert_eq!(
+            Lang::En.snooze_detail(9, "06:54"),
+            "9 min · resumes at 06:54"
+        );
+        assert_eq!(
+            Lang::Fr.snooze_detail(9, "06:54"),
+            "9 min · reprend à 06:54"
+        );
     }
 
     #[test]
@@ -271,16 +422,47 @@ mod tests {
         );
     }
 
+    #[test]
+    fn menu_subtitles() {
+        assert_eq!(Lang::En.tracks(12), "12 tracks");
+        assert_eq!(Lang::Fr.tracks(12), "12 titres");
+        assert_eq!(Lang::En.tracks(1), "1 track");
+        assert_eq!(Lang::Fr.tracks(1), "1 titre");
+        assert_eq!(Lang::En.items(12), "12 items");
+        assert_eq!(Lang::Fr.items(12), "12 éléments");
+        assert_eq!(Lang::En.items(1), "1 item");
+        assert_eq!(Lang::Fr.items(1), "1 élément");
+        assert_eq!(
+            Lang::En.alarm_when(AlarmDay::Tomorrow, "07:00"),
+            "Tomorrow 07:00"
+        );
+        assert_eq!(
+            Lang::Fr.alarm_when(AlarmDay::Today, "06:45"),
+            "Aujourd’hui 06:45"
+        );
+        assert_eq!(
+            Lang::Fr.alarm_when(AlarmDay::Weekday(2), "08:15"),
+            "Mercredi 08:15"
+        );
+    }
+
     /// Glyphs are pre-rendered: a character missing from the glyph set is not drawn.
     #[test]
     fn every_string_has_its_glyphs() {
         let ui = crate::offscreen_window().unwrap();
         let set = ui.get_glyph_set();
-        for lang in [Lang::En, Lang::Fr] {
+        for lang in Lang::ALL {
             let mut all: Vec<String> = LABELS.iter().map(|l| lang.label(*l).into()).collect();
             all.push(lang.percent(35));
             all.push(lang.unreachable_host("lms", 5));
             all.push(lang.retrying_in(5));
+            all.push(lang.tracks(1));
+            all.push(lang.tracks(2));
+            all.push(lang.items(1));
+            all.push(lang.items(2));
+            all.push(lang.alarm_when(AlarmDay::Today, "x"));
+            all.push(lang.ringing_header(Some("x")));
+            all.push(lang.snooze_detail(9, "x"));
             for i in 0..12 {
                 all.push(lang.date(i, 1, i + 1));
                 all.push(lang.alarm_label(AlarmDay::Weekday(i), "x"));
@@ -290,6 +472,72 @@ mod tests {
             for c in all.concat().chars() {
                 assert!(c.is_ascii() || set.contains(c), "{c:?} ({:?})", lang);
             }
+        }
+    }
+
+    /// The labels set at `fs-label` are drawn from a subset: every glyph of every language is
+    /// there with an image at each embedded size, and the subset holds nothing else.
+    #[test]
+    fn label_size_has_its_glyphs() {
+        let font = &crate::fonts::LABEL;
+        let map = font.character_map.as_slice();
+        let mut wanted: Vec<char> = Lang::ALL
+            .iter()
+            .flat_map(|lang| AT_LABEL_SIZE.iter().flat_map(|l| lang.label(*l).chars()))
+            .chain(['\u{2026}'])
+            .collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        assert_eq!(map, wanted.as_slice());
+        assert_eq!(font.family_name.as_slice(), b"Cantarell Label");
+        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+        assert_eq!(sizes, [26, 32, 48, 72]);
+        for size in font.glyphs.iter() {
+            assert_eq!(size.glyph_data.len(), map.len());
+            for (c, glyph) in map.iter().zip(size.glyph_data.iter()) {
+                assert!(
+                    c.is_whitespace() || !glyph.data.is_empty(),
+                    "{c:?} at {} px",
+                    size.pixel_size
+                );
+                assert!(glyph.x_advance > 0, "{c:?} at {} px", size.pixel_size);
+            }
+        }
+    }
+
+    #[test]
+    fn scripts_are_in_the_glyph_set() {
+        let ui = crate::offscreen_window().unwrap();
+        let set = ui.get_glyph_set();
+        let samples = [
+            "Łódź Őrség Ğ ș ț Ž ű Ŋ Ǎ",
+            "Μουσική Ελληνικά ΩΣ ά ώ ΐ",
+            "Мультфильмы Ёлка Їжак Ђ Џ Ґ Ә Ө",
+        ];
+        for c in samples
+            .concat()
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_ascii())
+        {
+            assert!(set.contains(c), "{c:?}");
+        }
+        // Per block: a character dropped from the set shows here, not only on a screenshot.
+        for (range, count) in [
+            (0x100..=0x17f, 124),
+            (0x180..=0x24f, 78),
+            (0x370..=0x3ff, 74),
+            (0x400..=0x4ff, 178),
+        ] {
+            let distinct: std::collections::BTreeSet<char> = set.chars().collect();
+            let n = distinct
+                .iter()
+                .filter(|c| range.contains(&(**c as u32)))
+                .count();
+            assert_eq!(n, count, "{range:?}");
+        }
+        // Still outside the set: CJK, Arabic, Hebrew, polytonic Greek.
+        for c in ['日', 'ع', 'א', 'ἀ'] {
+            assert!(!set.contains(c), "{c:?}");
         }
     }
 

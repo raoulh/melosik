@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use melosik_config::{Backend, Display};
-use melosik_core::{ButtonId, HalEvent, UiUpdate};
+use melosik_core::{ButtonId, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, Ticket, UiUpdate};
 use melosik_hal::InputSource;
 use melosik_testkit::fake::FakeInput;
 use melosik_ui::{Lang, Model};
@@ -148,6 +148,58 @@ fn a_burst_costs_one_wake_and_keeps_the_latest_of_each_kind() {
     assert_eq!(wakes.load(Relaxed), 2);
 }
 
+/// The alarm posts from the io thread while the UI thread is busy elsewhere: the ring waits in
+/// the bridge, beside a burst from the controller, and opens the screen at the next take.
+#[test]
+fn a_ring_posted_while_the_ui_is_busy_opens_the_screen_at_the_next_take() {
+    let (bridge, wakes) = counting();
+    let io = bridge.clone();
+    std::thread::spawn(move || {
+        for v in 0..50 {
+            io.post(UiUpdate::Volume(v));
+        }
+        io.post(UiUpdate::AlarmRinging(true));
+        io.post(UiUpdate::Network(false));
+    })
+    .join()
+    .unwrap();
+    assert_eq!(wakes.load(Relaxed), 1);
+    let mut model = Model::new(Lang::En, "lms");
+    for update in bridge.take() {
+        model.apply(&update, Duration::ZERO);
+    }
+    assert!(model.ringing());
+}
+
+fn answer(lane: Lane, seq: u64) -> UiUpdate {
+    UiUpdate::Answer(LmsAnswer {
+        ticket: Ticket { lane, seq },
+        result: if seq.is_multiple_of(2) {
+            Ok(LmsReply::Done)
+        } else {
+            Err(LmsFailure::NotConnected)
+        },
+    })
+}
+
+#[test]
+fn answers_keep_the_latest_of_each_lane() {
+    let (bridge, _wakes) = counting();
+    bridge.post(answer(Lane::Transport, 2));
+    bridge.post(answer(Lane::Browse, 1));
+    bridge.post(answer(Lane::Transport, 3));
+    bridge.post(answer(Lane::Transport, 1));
+    bridge.post(UiUpdate::Volume(10));
+    assert_eq!(
+        bridge.take(),
+        [
+            answer(Lane::Transport, 3),
+            answer(Lane::Browse, 1),
+            UiUpdate::Volume(10)
+        ]
+    );
+}
+
 fn pixels(side: u32) -> melosik_ui::CoverPixels {
     let buffer = || slint::SharedPixelBuffer::new(side, side);
     melosik_ui::CoverPixels {
@@ -172,6 +224,29 @@ fn the_cover_keeps_only_the_latest_and_shares_the_wake() {
     bridge.post_cover(None);
     assert_eq!(wakes.load(Relaxed), 2);
     assert!(bridge.take_cover().unwrap().is_none());
+}
+
+#[test]
+fn thumbnails_keep_the_latest_of_each_key_apart_from_the_cover() {
+    let (bridge, wakes) = counting();
+    let key = |id: &str| ThumbKey {
+        cover: melosik_core::CoverRef::Artwork(id.into()),
+        side: 72,
+    };
+    assert!(bridge.take_thumbs().is_empty());
+    bridge.post_thumb(key("a"), None);
+    bridge.post_cover(Some(pixels(4)));
+    bridge.post_thumb(key("b"), None);
+    bridge.post_thumb(key("a"), Some(slint::SharedPixelBuffer::new(6, 6)));
+    assert_eq!(wakes.load(Relaxed), 1);
+    let thumbs = bridge.take_thumbs();
+    assert_eq!(thumbs.len(), 2);
+    assert_eq!(thumbs[&key("a")].as_ref().map(|t| t.width()), Some(6));
+    assert!(thumbs[&key("b")].is_none());
+    assert!(bridge.take_thumbs().is_empty());
+    assert_eq!(bridge.take_cover().unwrap().unwrap().cover.width(), 4);
+    bridge.post_thumb(key("a"), None);
+    assert_eq!(wakes.load(Relaxed), 2);
 }
 
 #[test]
@@ -423,4 +498,108 @@ async fn the_card_day_changes_at_midnight_without_a_new_deadline() {
     );
     drop(tx);
     task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_alarm_list_and_the_ring_reach_the_screen() {
+    let (bridge, _) = counting();
+    let alarm = melosik_alarm::LocalAlarm {
+        id: "a".into(),
+        time_s: 7 * 3600,
+        days: vec![1, 2],
+        enabled: true,
+        repeat: true,
+        volume: None,
+        url: Some("radio://x".into()),
+    };
+    let (list, alarms) = watch::channel(vec![alarm.clone()]);
+    let (ring, ringing) = watch::channel(false);
+    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
+    tokio::task::yield_now().await;
+    let mut got = bridge.take();
+    got.sort_by_key(|u| matches!(u, UiUpdate::AlarmRinging(_)));
+    assert_eq!(
+        got,
+        [
+            UiUpdate::Alarms(vec![melosik_core::LmsAlarm::from(&alarm)]),
+            UiUpdate::AlarmRinging(false)
+        ]
+    );
+    ring.send_replace(true);
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(true)]);
+    list.send_replace(Vec::new());
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::Alarms(Vec::new())]);
+    drop(list);
+    task.await.unwrap();
+    drop(ring);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_alarm() {
+    let (bridge, _) = counting();
+    let (_list, alarms) = watch::channel(Vec::new());
+    let (ring, ringing) = watch::channel(false);
+    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
+    tokio::task::yield_now().await;
+    bridge.take();
+    ring.send_replace(true);
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(true)]);
+    ring.send_replace(false);
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(false)]);
+    drop(ring);
+    task.await.unwrap();
+}
+
+#[test]
+fn only_an_accepted_alarm_change_reads_the_alarms_again() {
+    let answer = |lane, result| {
+        UiUpdate::Answer(LmsAnswer {
+            ticket: Ticket { lane, seq: 1 },
+            result,
+        })
+    };
+    assert!(alarms_changed(&answer(Lane::Alarms, Ok(LmsReply::Done))));
+    assert!(alarms_changed(&answer(
+        Lane::Alarms,
+        Ok(LmsReply::AlarmId("a".into()))
+    )));
+    assert!(!alarms_changed(&answer(
+        Lane::Alarms,
+        Ok(LmsReply::Alarms(Vec::new()))
+    )));
+    assert!(!alarms_changed(&answer(
+        Lane::Alarms,
+        Err(LmsFailure::NotConnected)
+    )));
+    assert!(!alarms_changed(&answer(
+        Lane::Transport,
+        Ok(LmsReply::Done)
+    )));
+    assert!(!alarms_changed(&UiUpdate::AlarmRinging(true)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_screen() {
+    let (bridge, _) = counting();
+    let resync = Arc::new(tokio::sync::Notify::new());
+    let post = post_with_resync(bridge.clone(), resync.clone());
+    post(UiUpdate::AlarmRinging(true));
+    let woken = tokio::time::timeout(Duration::from_millis(50), resync.notified()).await;
+    assert!(woken.is_err());
+    let done = UiUpdate::Answer(LmsAnswer {
+        ticket: Ticket {
+            lane: Lane::Alarms,
+            seq: 2,
+        },
+        result: Ok(LmsReply::Done),
+    });
+    post(done.clone());
+    tokio::time::timeout(Duration::from_secs(1), resync.notified())
+        .await
+        .expect("the alarm sync is woken");
+    assert_eq!(bridge.take(), vec![UiUpdate::AlarmRinging(true), done]);
 }

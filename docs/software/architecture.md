@@ -137,12 +137,12 @@ pub enum PlayerEvent {            // audio thread → io thread
     OutputUnderrun, StreamStarved, LocalSoundEnded, OutputError(String),
 }
 pub enum UiCommand {              // UI thread → io thread
-    Lms(LmsAction), Alarm(AlarmEdit), Setting(SettingChange),
+    Lms(LmsRequest), Setting(SettingChange),
     Snooze, StopAlarm, Standby(bool), Backlight(u8), …
 }
 pub enum UiUpdate {               // io thread → UI thread
     Connection(ConnectionState), NowPlaying(NowPlaying), Menu(MenuPage), Queue(QueuePage),
-    Alarms(Vec<AlarmView>), Settings(SettingsView), Battery(Option<BatteryView>),
+    Alarms(Vec<LmsAlarm>), Settings(SettingsView), Battery(Option<BatteryView>),
     Ambient(AmbientView), AlarmRinging(bool), …
 }
 pub enum HalEvent {               // adapters → io thread
@@ -405,6 +405,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | io | tokio current-thread runtime: SlimProto, HTTP stream, the LMS controller (JSON-RPC, Cometd, cover downloads and their cache, [lms.md](lms.md#expected-behavior)), discovery, input sources, sensor polling, alarm timer, state writes | normal |
 | audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
+| thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 

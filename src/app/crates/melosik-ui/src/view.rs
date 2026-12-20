@@ -3,10 +3,16 @@
 
 use std::time::Duration;
 
-use melosik_core::{ConnectionState, NextAlarm, NowPlaying, PlayMode, UiUpdate};
+use melosik_core::{
+    ConnectionState, Lane, LmsAction, LmsAnswer, LmsFailure, LmsRequest, NextAlarm, NowPlaying,
+    PlayMode, Tickets, UiCommand, UiUpdate,
+};
 
 use crate::text::{self, Label, Lang};
-use crate::{ClockData, NowData, NowState, PlayCard};
+use crate::{ClockData, MenuData, NowData, NowState, PlayCard, RingingData};
+
+/// The snooze length when the config gives none, as in the alarm config.
+pub const DEFAULT_SNOOZE_MIN: u32 = 9;
 
 /// The volume overlay stays this long after the last change.
 pub const VOLUME_HIDE_AFTER: Duration = Duration::from_secs(2);
@@ -23,6 +29,16 @@ pub struct WallClock {
     pub minute: u8,
 }
 
+/// A key of the Now Playing transport row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TransportKey {
+    Toggle,
+    Previous,
+    Next,
+    /// Fraction of the track, from the start of the progress bar.
+    Seek(f32),
+}
+
 #[derive(Clone, Debug)]
 pub struct Model {
     lang: Lang,
@@ -36,6 +52,10 @@ pub struct Model {
     volume: u8,
     volume_at: Option<Duration>,
     next_alarm: Option<NextAlarm>,
+    transport: Tickets,
+    transport_failure: Option<LmsFailure>,
+    ringing: bool,
+    snooze_min: u32,
 }
 
 impl Model {
@@ -52,6 +72,80 @@ impl Model {
             volume: 0,
             volume_at: None,
             next_alarm: None,
+            transport: Tickets::new(Lane::Transport),
+            transport_failure: None,
+            ringing: false,
+            snooze_min: DEFAULT_SNOOZE_MIN,
+        }
+    }
+
+    /// The snooze length of the alarm config, for the resume time the ring screen shows.
+    pub fn with_snooze_min(mut self, minutes: u32) -> Self {
+        self.snooze_min = minutes;
+        self
+    }
+
+    /// Whether the ring screen covers everything else.
+    pub fn ringing(&self) -> bool {
+        self.ringing
+    }
+
+    /// The ring screen at `wall`. The resume time is the wall time plus the snooze length: a
+    /// clock change during the snooze is not foreseen.
+    pub fn ringing_view(&self, wall: &WallClock) -> RingingData {
+        let lang = self.lang;
+        const DAY: u32 = 24 * 60;
+        let minutes =
+            (u32::from(wall.hour) * 60 + u32::from(wall.minute) + self.snooze_min % DAY) % DAY;
+        let resume = text::clock_time((minutes / 60) as u8, (minutes % 60) as u8);
+        RingingData {
+            header: lang.ringing_header(None).into(),
+            time: text::clock_time(wall.hour, wall.minute).into(),
+            snooze: lang.label(Label::Snooze).into(),
+            snooze_detail: lang.snooze_detail(self.snooze_min, &resume).into(),
+            stop: lang.label(Label::Stop).into(),
+            stop_detail: lang.label(Label::StopDetail).into(),
+        }
+    }
+
+    /// The request for a transport key, from what LMS last reported; None when the key has
+    /// nothing to act on. The screen keeps showing what LMS reports until it moves.
+    pub fn transport(&mut self, key: TransportKey) -> Option<UiCommand> {
+        let action = match key {
+            TransportKey::Toggle => match self.now.as_ref().map(|n| n.mode) {
+                Some(PlayMode::Play) => LmsAction::Pause,
+                _ => LmsAction::Play,
+            },
+            TransportKey::Previous => LmsAction::Previous,
+            TransportKey::Next => LmsAction::Next,
+            TransportKey::Seek(fraction) => {
+                let total = self.track()?.duration?;
+                // mul_f32 panics on NaN.
+                let fraction = fraction.is_finite().then(|| fraction.clamp(0.0, 1.0))?;
+                LmsAction::Seek(total.mul_f32(fraction))
+            }
+        };
+        self.transport_failure = None;
+        Some(UiCommand::Lms(LmsRequest {
+            ticket: self.transport.issue(),
+            action,
+        }))
+    }
+
+    /// Why the latest transport request failed; not shown yet.
+    pub fn transport_failure(&self) -> Option<&LmsFailure> {
+        self.transport_failure.as_ref()
+    }
+
+    /// The queue to the io thread was full: the latest request will get no answer.
+    pub fn transport_refused(&mut self) {
+        self.transport_failure = Some(LmsFailure::Busy);
+    }
+
+    /// An answer to an older request than the lane's latest is dropped.
+    fn answer(&mut self, answer: &LmsAnswer) {
+        if self.transport.is_latest(answer.ticket) {
+            self.transport_failure = answer.result.as_ref().err().cloned();
         }
     }
 
@@ -76,6 +170,11 @@ impl Model {
             }
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
+            UiUpdate::AlarmRinging(on) => self.ringing = *on,
+            UiUpdate::Answer(answer) => {
+                self.answer(answer);
+                return false;
+            }
             _ => return false,
         }
         true
@@ -226,12 +325,37 @@ impl Model {
         data.has_cover = self.has_cover;
         data
     }
+
+    pub fn menu_view(&self) -> MenuData {
+        let lang = self.lang;
+        let tracks = self.now.as_ref().map_or(0, |n| n.tracks);
+        let alarms_sub = match &self.next_alarm {
+            Some(next) => lang.alarm_when(next.day, &text::clock_time(next.hour, next.minute)),
+            None => lang.label(Label::NoAlarm).to_owned(),
+        };
+        MenuData {
+            title: lang.label(Label::Menu).into(),
+            clock: lang.label(Label::Clock).into(),
+            now: lang.label(Label::NowPlaying).into(),
+            now_sub: self.track().map(|t| t.title.as_str()).unwrap_or("").into(),
+            queue: lang.label(Label::Queue).into(),
+            queue_sub: if tracks == 0 {
+                Default::default()
+            } else {
+                lang.tracks(tracks).into()
+            },
+            browse: lang.label(Label::Browse).into(),
+            alarms: lang.label(Label::Alarms).into(),
+            alarms_sub: alarms_sub.into(),
+            settings: lang.label(Label::Settings).into(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melosik_core::{AlarmDay, Track};
+    use melosik_core::{AlarmDay, LmsReply, Ticket, Track};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
 
@@ -243,6 +367,46 @@ mod tests {
             hour: 6,
             minute: 42,
         }
+    }
+
+    #[test]
+    fn the_ring_screen_follows_the_alarm_and_resumes_after_the_snooze() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert!(!m.ringing());
+        assert!(m.apply(&UiUpdate::AlarmRinging(true), S(1)));
+        assert!(m.ringing());
+        let ring = m.ringing_view(&wall());
+        assert_eq!(ring.header, "Alarm");
+        assert_eq!(ring.time, "06:42");
+        assert_eq!(ring.snooze, "Snooze");
+        assert_eq!(ring.snooze_detail, "9 min · resumes at 06:51");
+        assert_eq!(ring.stop, "Stop");
+        assert_eq!(ring.stop_detail, "Turns this alarm off");
+        let late = WallClock {
+            hour: 23,
+            minute: 58,
+            ..wall()
+        };
+        assert_eq!(
+            m.ringing_view(&late).snooze_detail,
+            "9 min · resumes at 00:07"
+        );
+        let m = Model::new(Lang::Fr, "lms").with_snooze_min(30);
+        let ring = m.ringing_view(&late);
+        assert_eq!(ring.snooze_detail, "30 min · reprend à 00:28");
+        assert_eq!(
+            (ring.snooze.as_str(), ring.stop.as_str()),
+            ("Répéter", "Arrêter")
+        );
+        let day = Model::new(Lang::En, "lms").with_snooze_min(24 * 60 + 5);
+        assert_eq!(
+            day.ringing_view(&wall()).snooze_detail,
+            "1445 min · resumes at 06:47"
+        );
+        let mut m = m;
+        m.apply(&UiUpdate::AlarmRinging(true), S(1));
+        m.apply(&UiUpdate::AlarmRinging(false), S(2));
+        assert!(!m.ringing());
     }
 
     fn playing(mode: PlayMode, volume: u8, track: Option<Track>) -> UiUpdate {
@@ -509,9 +673,194 @@ mod tests {
     }
 
     #[test]
+    fn menu_entries_and_subtitles() {
+        let mut m = Model::new(Lang::En, "lms");
+        let d = m.menu_view();
+        assert_eq!(d.title, "Menu");
+        assert_eq!(d.clock, "Clock");
+        assert_eq!(d.now, "Now playing");
+        assert_eq!(d.queue, "Queue");
+        assert_eq!(d.browse, "Browse");
+        assert_eq!(d.alarms, "Alarms");
+        assert_eq!(d.settings, "Settings");
+        assert_eq!(d.now_sub, "");
+        assert_eq!(d.queue_sub, "");
+        assert_eq!(d.alarms_sub, "No alarm");
+
+        m.apply(
+            &UiUpdate::NowPlaying(NowPlaying {
+                tracks: 12,
+                track: Some(track("Massive Attack", None)),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let next = |day| NextAlarm {
+            hour: 7,
+            minute: 0,
+            day,
+            source: "Radio Nova".into(),
+        };
+        m.apply(&UiUpdate::NextAlarm(Some(next(AlarmDay::Tomorrow))), S(0));
+        let d = m.menu_view();
+        assert_eq!(d.now_sub, "Teardrop");
+        assert_eq!(d.queue_sub, "12 tracks");
+        assert_eq!(d.alarms_sub, "Tomorrow 07:00");
+
+        m.apply(&UiUpdate::NextAlarm(Some(next(AlarmDay::Today))), S(0));
+        assert_eq!(m.menu_view().alarms_sub, "Today 07:00");
+        m.apply(&UiUpdate::NextAlarm(Some(next(AlarmDay::Weekday(3)))), S(0));
+        assert_eq!(m.menu_view().alarms_sub, "Thursday 07:00");
+
+        m.apply(
+            &UiUpdate::NowPlaying(NowPlaying {
+                tracks: 1,
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let d = m.menu_view();
+        assert_eq!(d.queue_sub, "1 track");
+        assert_eq!(d.now_sub, "");
+    }
+
+    #[test]
+    fn menu_in_french() {
+        let mut m = Model::new(Lang::Fr, "lms");
+        let d = m.menu_view();
+        assert_eq!(d.clock, "Horloge");
+        assert_eq!(d.now, "Lecture en cours");
+        assert_eq!(d.queue, "File d'attente");
+        assert_eq!(d.browse, "Parcourir");
+        assert_eq!(d.alarms, "Réveils");
+        assert_eq!(d.settings, "Réglages");
+        assert_eq!(d.alarms_sub, "Aucun réveil");
+        m.apply(
+            &UiUpdate::NowPlaying(NowPlaying {
+                tracks: 3,
+                ..Default::default()
+            }),
+            S(0),
+        );
+        assert_eq!(m.menu_view().queue_sub, "3 titres");
+    }
+
+    #[test]
     fn unrelated_updates_change_nothing() {
         let mut m = Model::new(Lang::En, "lms");
-        assert!(!m.apply(&UiUpdate::AlarmRinging(true), S(0)));
+        assert!(!m.apply(&UiUpdate::Alarms(Vec::new()), S(0)));
         assert!(m.apply(&UiUpdate::Connection(ConnectionState::Connecting), S(0)));
+    }
+
+    fn action(command: Option<UiCommand>) -> (u64, LmsAction) {
+        match command {
+            Some(UiCommand::Lms(LmsRequest { ticket, action })) => {
+                assert_eq!(ticket.lane, Lane::Transport);
+                (ticket.seq, action)
+            }
+            other => panic!("not a transport request: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn transport_keys_ask_lms_from_what_it_last_reported() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(
+            action(m.transport(TransportKey::Toggle)),
+            (1, LmsAction::Play)
+        );
+        let song = Some(track("Massive Attack", Some(S(200))));
+        m.apply(&playing(PlayMode::Play, 30, song.clone()), S(0));
+        assert_eq!(
+            action(m.transport(TransportKey::Toggle)),
+            (2, LmsAction::Pause)
+        );
+        assert!(m.now_view(S(0)).playing, "no optimistic state");
+        m.apply(&playing(PlayMode::Pause, 30, song.clone()), S(0));
+        assert_eq!(
+            action(m.transport(TransportKey::Toggle)),
+            (3, LmsAction::Play)
+        );
+        m.apply(&playing(PlayMode::Stop, 30, song), S(0));
+        assert_eq!(
+            action(m.transport(TransportKey::Toggle)),
+            (4, LmsAction::Play)
+        );
+        assert_eq!(
+            action(m.transport(TransportKey::Previous)),
+            (5, LmsAction::Previous)
+        );
+        assert_eq!(
+            action(m.transport(TransportKey::Next)),
+            (6, LmsAction::Next)
+        );
+    }
+
+    #[test]
+    fn seek_is_a_fraction_of_the_track_kept_on_the_bar() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(
+            m.transport(TransportKey::Seek(0.5)),
+            None,
+            "nothing playing"
+        );
+        m.apply(&playing(PlayMode::Play, 30, Some(track("A", None))), S(0));
+        assert_eq!(
+            m.transport(TransportKey::Seek(0.5)),
+            None,
+            "a radio has no length"
+        );
+        m.apply(
+            &playing(PlayMode::Play, 30, Some(track("A", Some(S(200))))),
+            S(0),
+        );
+        let seek = |m: &mut Model, f: f32| action(m.transport(TransportKey::Seek(f))).1;
+        assert_eq!(seek(&mut m, 0.25), LmsAction::Seek(S(50)));
+        assert_eq!(seek(&mut m, 1.5), LmsAction::Seek(S(200)));
+        assert_eq!(seek(&mut m, -0.5), LmsAction::Seek(S(0)));
+        assert_eq!(m.transport(TransportKey::Seek(f32::NAN)), None);
+        assert_eq!(m.transport(TransportKey::Seek(f32::INFINITY)), None);
+    }
+
+    #[test]
+    fn only_the_latest_transport_answer_counts() {
+        let mut m = Model::new(Lang::En, "lms");
+        let answer = |seq, result| {
+            UiUpdate::Answer(LmsAnswer {
+                ticket: Ticket {
+                    lane: Lane::Transport,
+                    seq,
+                },
+                result,
+            })
+        };
+        m.transport(TransportKey::Next);
+        m.transport(TransportKey::Next);
+        assert!(!m.apply(&answer(1, Err(LmsFailure::NotConnected)), S(0)));
+        assert_eq!(m.transport_failure(), None, "an older answer is stale");
+        let other = UiUpdate::Answer(LmsAnswer {
+            ticket: Ticket {
+                lane: Lane::Queue,
+                seq: 2,
+            },
+            result: Err(LmsFailure::NotConnected),
+        });
+        m.apply(&other, S(0));
+        assert_eq!(m.transport_failure(), None, "another lane's answer");
+        m.apply(&answer(2, Err(LmsFailure::Failed("no".into()))), S(0));
+        assert_eq!(
+            m.transport_failure(),
+            Some(&LmsFailure::Failed("no".into()))
+        );
+        m.apply(&answer(2, Ok(LmsReply::Done)), S(0));
+        assert_eq!(m.transport_failure(), None);
+        m.transport_refused();
+        assert_eq!(m.transport_failure(), Some(&LmsFailure::Busy));
+        m.transport(TransportKey::Previous);
+        assert_eq!(
+            m.transport_failure(),
+            None,
+            "a new request clears the last failure"
+        );
     }
 }

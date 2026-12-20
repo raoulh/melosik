@@ -1,9 +1,3 @@
-// Placeholders: filled by the alarm scheduler.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AlarmEdit;
-#[derive(Clone, Debug, PartialEq)]
-pub struct AlarmView;
-
 /// Day of the next alarm, relative to the local date.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AlarmDay {

@@ -1,15 +1,20 @@
 //! Slint UI: theme, screens, the models bound to them, scale and layout choice.
 
 pub mod art;
+pub mod browse;
+pub mod nav;
 pub mod render;
 pub mod scale;
 pub mod scenes;
 pub mod text;
 pub mod view;
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+use melosik_core::{CommandSink, UiCommand};
+use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -18,10 +23,39 @@ mod generated {
 }
 pub use generated::*;
 
+/// Fonts embedded beside the ones the Slint compiler embeds: sizes that carry only the glyphs
+/// of a few catalog strings (see build.rs).
+pub mod fonts {
+    use slint::private_unstable_api::re_exports::{BitmapFont, BitmapGlyph, BitmapGlyphs, Slice};
+
+    include!(concat!(env!("OUT_DIR"), "/glyph_subsets.rs"));
+
+    /// Registers the subset fonts with the software renderer of this thread; registering twice
+    /// is harmless.
+    pub fn register() {
+        let renderer: &dyn slint::platform::Renderer =
+            &slint::platform::software_renderer::SoftwareRenderer::new();
+        for font in ALL {
+            renderer.register_bitmap_font(font);
+        }
+    }
+}
+
+/// Creates the window with the subset fonts registered: a text in an unregistered family is
+/// drawn from the default font instead.
+pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
+    // After the window: its generated code registers the compiler's fonts first, so a request
+    // that matches no family never falls back on a subset (first font wins a weight tie).
+    let ui = AppWindow::new()?;
+    fonts::register();
+    Ok(ui)
+}
+
+pub use nav::Navigator;
 pub use render::{Capture, CaptureError, offscreen_window, render_capture};
 pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
 pub use text::Lang;
-pub use view::{Model, WallClock};
+pub use view::{Model, TransportKey, WallClock};
 
 /// Sets the theme scale for a screen; returns the layout and the scale.
 pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
@@ -33,7 +67,77 @@ pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (L
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
-    ui.set_menu_title(model.label(text::Label::Menu).into());
+    ui.set_menu(model.menu_view());
+    let ringing = model.ringing();
+    // The ring view is read only while the screen is up; one more set closes it.
+    if ringing || ui.get_ringing() {
+        ui.set_ring(model.ringing_view(wall));
+    }
+    ui.set_ringing(ringing);
+}
+
+/// Hands the window's navigation callbacks to `nav`, which then owns the page shown.
+pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
+    show_navigation(ui, &nav);
+    let nav = Rc::new(RefCell::new(nav));
+    let weak = ui.as_weak();
+    let step = move |change: &dyn Fn(&mut Navigator) -> bool| {
+        let mut nav = nav.borrow_mut();
+        if let (true, Some(ui)) = (change(&mut nav), weak.upgrade()) {
+            show_navigation(&ui, &nav);
+        }
+    };
+    let s = step.clone();
+    ui.on_open_menu(move || s(&Navigator::open_menu));
+    let s = step.clone();
+    ui.on_close_menu(move || s(&Navigator::close_menu));
+    let s = step.clone();
+    ui.on_back(move || s(&Navigator::back));
+    let s = step.clone();
+    ui.on_choose(move |page| s(&|n| n.choose(page)));
+    let s = step.clone();
+    ui.on_open(move |page| s(&|n| n.open(page)));
+    ui.on_slide(move |page| step(&|n| n.slide(page)));
+}
+
+/// Sends what the Now Playing keys ask to `sink`, built from what `model` last showed.
+pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {
+    let send_sink = sink.clone();
+    let send = move |key: TransportKey| {
+        let Some(command) = model.borrow_mut().transport(key) else {
+            return;
+        };
+        if send_sink.send(command).is_err() {
+            model.borrow_mut().transport_refused();
+        }
+    };
+    let s = send.clone();
+    ui.on_toggle(move || s(TransportKey::Toggle));
+    let s = send.clone();
+    ui.on_previous(move || s(TransportKey::Previous));
+    let s = send.clone();
+    ui.on_next(move || s(TransportKey::Next));
+    ui.on_seek(move |fraction| send(TransportKey::Seek(fraction)));
+    // While retrying, the session empties the queue at once: it is full only when the io
+    // thread lags, and then the tap is lost and can be repeated.
+    let s = sink.clone();
+    ui.on_retry(move || {
+        let _ = s.send(UiCommand::Reconnect);
+    });
+    // The screen stays up until the alarm posts that it stopped ringing, so a refused key can
+    // be tapped again.
+    let s = sink.clone();
+    ui.on_snooze(move || {
+        let _ = s.send(UiCommand::Snooze);
+    });
+    ui.on_stop_alarm(move || {
+        let _ = sink.send(UiCommand::StopAlarm);
+    });
+}
+
+fn show_navigation(ui: &AppWindow, nav: &Navigator) {
+    ui.set_page(nav.page());
+    ui.set_menu_open(nav.menu_open());
 }
 
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
@@ -120,8 +224,13 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
         .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
-    ui.set_page(scene.page);
-    ui.set_menu_open(scene.menu);
+    if let Some(menu) = &scene.menu_text {
+        ui.set_menu(menu.clone());
+    }
+    if let Some(ring) = &scene.ring_text {
+        ui.set_ring(ring.clone());
+    }
+    wire_navigation(ui, Navigator::at(scene.page, scene.menu));
 }
 
 #[cfg(test)]
@@ -256,7 +365,8 @@ mod tests {
     fn the_menu_title_follows_the_language() {
         let ui = offscreen_window().unwrap();
         capture_of(&ui, "menu-fr");
-        assert_eq!(ui.get_menu_title(), text::Lang::Fr.label(text::Label::Menu));
+        assert_eq!(ui.get_menu().title, text::Lang::Fr.label(text::Label::Menu));
+        assert_eq!(ui.get_menu().clock, "Horloge");
         assert!(ui.get_menu_open());
     }
 
@@ -278,20 +388,47 @@ mod tests {
             .find(|s| s.name == "now-playing")
             .unwrap();
         show_scene(&ui, &scene, 720, 720);
-        render_capture(&ui, 720, 720).unwrap();
-        tap(&ui, 60.0, 44.0);
+        let toggles = std::rc::Rc::new(std::cell::Cell::new(0));
+        let t = toggles.clone();
+        ui.on_toggle(move || t.set(t.get() + 1));
+        // Renders between taps so the menu items exist before they are hit.
+        let tap_at = |x: f32, y: f32| {
+            render_capture(&ui, 720, 720).unwrap();
+            tap(&ui, x, y);
+        };
+        tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
-        render_capture(&ui, 720, 720).unwrap();
-        tap(&ui, 360.0, 620.0);
-        assert!(ui.get_menu_open(), "the page under the menu took a tap");
-        tap(&ui, 60.0, 44.0);
+        // The Settings row lies over play/pause; it is not built, so the menu stays.
+        tap_at(360.0, 620.0);
+        assert!(ui.get_menu_open());
+        assert_eq!(toggles.get(), 0, "the page under the menu took a tap");
+        tap_at(660.0, 44.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
-        tap(&ui, 660.0, 44.0);
-        assert!(
-            ui.get_menu_open(),
-            "the queue icon leads to the menu screen"
-        );
+        tap_at(660.0, 44.0);
+        assert!(!ui.get_menu_open(), "the queue screen is not built yet");
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+
+        tap_at(60.0, 44.0);
+        tap_at(360.0, 150.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::Clock);
+        tap_at(60.0, 44.0);
+        assert!(ui.get_menu_open(), "the clock opens the menu too");
+        tap_at(360.0, 253.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+
+        tap_at(60.0, 44.0);
+        for y in [356.0, 459.0, 562.0] {
+            tap_at(360.0, y);
+            assert!(ui.get_menu_open(), "row at {y} is not built yet");
+        }
+        ui.invoke_back();
+        assert!(!ui.get_menu_open());
+        ui.invoke_back();
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::NowPlaying);
     }
 
     #[test]
@@ -325,5 +462,160 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
         drag(100.0, 600.0);
         assert_eq!(ui.get_page(), Page::Clock);
+    }
+
+    #[derive(Default)]
+    struct Sink {
+        sent: RefCell<Vec<UiCommand>>,
+        full: std::cell::Cell<bool>,
+    }
+
+    impl CommandSink for Sink {
+        fn send(&self, cmd: UiCommand) -> Result<(), melosik_core::Busy> {
+            if self.full.get() {
+                return Err(melosik_core::Busy);
+            }
+            self.sent.borrow_mut().push(cmd);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn transport_keys_reach_the_sink() {
+        use melosik_core::{LmsAction, LmsFailure, LmsRequest, NowPlaying, PlayMode, Track};
+        let ui = offscreen_window().unwrap();
+        let mut model = Model::new(Lang::En, "lms");
+        let song = NowPlaying {
+            mode: PlayMode::Play,
+            track: Some(Track {
+                duration: Some(Duration::from_secs(100)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        model.apply(&melosik_core::UiUpdate::NowPlaying(song), Duration::ZERO);
+        let model = Rc::new(RefCell::new(model));
+        let sink = Rc::new(Sink::default());
+        wire_commands(&ui, model.clone(), sink.clone());
+
+        ui.invoke_toggle();
+        ui.invoke_previous();
+        ui.invoke_next();
+        ui.invoke_seek(0.5);
+        ui.invoke_retry();
+        let actions: Vec<_> = sink
+            .sent
+            .borrow()
+            .iter()
+            .map(|c| match c {
+                UiCommand::Lms(LmsRequest { ticket, action }) => Some((ticket.seq, action.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                Some((1, LmsAction::Pause)),
+                Some((2, LmsAction::Previous)),
+                Some((3, LmsAction::Next)),
+                Some((4, LmsAction::Seek(Duration::from_secs(50)))),
+                None,
+            ]
+        );
+        assert_eq!(sink.sent.borrow()[4], UiCommand::Reconnect);
+        assert_eq!(model.borrow().transport_failure(), None);
+
+        sink.full.set(true);
+        ui.invoke_next();
+        ui.invoke_retry();
+        assert_eq!(sink.sent.borrow().len(), 5);
+        assert_eq!(model.borrow().transport_failure(), Some(&LmsFailure::Busy));
+    }
+
+    /// The ring screen is opaque: whatever lies beneath, it draws the same pixels, and the
+    /// page and the menu are left as they were.
+    #[test]
+    fn the_ring_screen_covers_every_page_the_menu_and_the_volume() {
+        let ui = offscreen_window().unwrap();
+        let mut rung = Vec::new();
+        for name in [
+            "clock-day",
+            "now-playing",
+            "menu",
+            "menu-volume",
+            "now-error-banner",
+        ] {
+            let below = capture_of(&ui, name);
+            let (page, menu) = (ui.get_page(), ui.get_menu_open());
+            ui.set_ringing(true);
+            let over = render_capture(&ui, 720, 720).unwrap().pixels;
+            assert_ne!(below, over, "{name}");
+            assert_eq!((ui.get_page(), ui.get_menu_open()), (page, menu), "{name}");
+            rung.push(over);
+            ui.set_ringing(false);
+            let after = render_capture(&ui, 720, 720).unwrap().pixels;
+            assert_eq!(below, after, "{name} after the ring");
+        }
+        assert!(rung.windows(2).all(|w| w[0] == w[1]));
+    }
+
+    #[test]
+    fn the_ring_screen_swallows_the_touches_of_the_page() {
+        assert_eq!(taps_through("ringing-fr"), 0);
+    }
+
+    #[test]
+    fn snooze_and_stop_reach_the_sink_and_the_alarm_closes_the_screen() {
+        let ui = offscreen_window().unwrap();
+        let mut model = Model::new(Lang::En, "lms");
+        model.apply(&melosik_core::UiUpdate::AlarmRinging(true), Duration::ZERO);
+        let wall = scenes::all()[0].wall;
+        present(&ui, &model, &wall, Duration::ZERO);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(ui.get_ringing());
+        let model = Rc::new(RefCell::new(model));
+        let sink = Rc::new(Sink::default());
+        wire_commands(&ui, model.clone(), sink.clone());
+        // Centers of the Snooze and Stop blocks at scale 1.
+        tap(&ui, 360.0, 360.0);
+        tap(&ui, 360.0, 588.0);
+        assert_eq!(
+            *sink.sent.borrow(),
+            [UiCommand::Snooze, UiCommand::StopAlarm]
+        );
+        assert_eq!(ui.get_page(), Page::Clock);
+        assert!(
+            ui.get_ringing(),
+            "the alarm, not the tap, closes the screen"
+        );
+
+        sink.full.set(true);
+        tap(&ui, 360.0, 360.0);
+        tap(&ui, 360.0, 588.0);
+        assert_eq!(sink.sent.borrow().len(), 2);
+        assert!(ui.get_ringing());
+
+        model
+            .borrow_mut()
+            .apply(&melosik_core::UiUpdate::AlarmRinging(false), Duration::ZERO);
+        present(&ui, &model.borrow(), &wall, Duration::ZERO);
+        assert!(!ui.get_ringing());
+    }
+
+    #[test]
+    fn a_key_with_nothing_to_act_on_sends_nothing() {
+        let ui = offscreen_window().unwrap();
+        let model = Rc::new(RefCell::new(Model::new(Lang::En, "lms")));
+        let sink = Rc::new(Sink {
+            full: std::cell::Cell::new(true),
+            ..Default::default()
+        });
+        wire_commands(&ui, model.clone(), sink.clone());
+        ui.invoke_seek(0.5);
+        assert_eq!(
+            model.borrow().transport_failure(),
+            None,
+            "no request was refused"
+        );
     }
 }

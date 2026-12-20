@@ -1,6 +1,7 @@
 //! What the screen needs from the rest of the app: the backend, the screen size, the updates
 //! from the io thread and the volume the knob shows.
 
+use std::collections::HashMap;
 use std::mem::discriminant;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::AcqRel, Ordering::Release};
@@ -9,11 +10,13 @@ use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use melosik_alarm::Upcoming;
+use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
-use melosik_core::{AlarmDay, HalEvent, NextAlarm, UiUpdate};
+use melosik_core::{AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsReply, NextAlarm, UiUpdate};
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
+
+use crate::thumbs::{Thumb, ThumbKey};
 
 /// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
 pub const DRI: &str = "/dev/dri";
@@ -116,6 +119,8 @@ pub struct Bridge {
     pending: Mutex<Vec<UiUpdate>>,
     /// `Some(None)`: the track has no cover to show.
     cover: Mutex<Option<Option<CoverPixels>>>,
+    /// The latest of each thumbnail posted since the UI took them.
+    thumbs: Mutex<HashMap<ThumbKey, Thumb>>,
     scheduled: AtomicBool,
     wake: Box<dyn Fn() + Send + Sync>,
 }
@@ -126,6 +131,7 @@ impl Bridge {
         Arc::new(Self {
             pending: Mutex::default(),
             cover: Mutex::default(),
+            thumbs: Mutex::default(),
             scheduled: AtomicBool::new(false),
             wake: Box::new(wake),
         })
@@ -134,10 +140,8 @@ impl Bridge {
     pub fn post(&self, update: UiUpdate) {
         {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
-            match pending
-                .iter_mut()
-                .find(|u| discriminant(*u) == discriminant(&update))
-            {
+            match pending.iter_mut().find(|u| same_slot(u, &update)) {
+                Some(kept) if older(kept, &update) => {}
                 Some(slot) => *slot = update,
                 None => pending.push(update),
             }
@@ -147,6 +151,14 @@ impl Bridge {
 
     pub fn post_cover(&self, cover: Option<CoverPixels>) {
         *self.cover.lock().unwrap_or_else(PoisonError::into_inner) = Some(cover);
+        self.schedule();
+    }
+
+    pub fn post_thumb(&self, key: ThumbKey, thumb: Thumb) {
+        self.thumbs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, thumb);
         self.schedule();
     }
 
@@ -169,6 +181,11 @@ impl Bridge {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
+    }
+
+    pub fn take_thumbs(&self) -> HashMap<ThumbKey, Thumb> {
+        self.scheduled.store(false, Release);
+        std::mem::take(&mut *self.thumbs.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
@@ -293,6 +310,73 @@ pub async fn next_alarm_card(
             changed = upcoming.changed() => if changed.is_err() { return },
             _ = tick.tick(), if shown => {}
         }
+    }
+}
+
+/// Posts the alarm list and the ringing state from the local alarm, so that the ring screen
+/// shows and the list is up to date without the network or the controller.
+pub async fn alarm_screen(
+    mut alarms: watch::Receiver<Vec<LocalAlarm>>,
+    mut ringing: watch::Receiver<bool>,
+    bridge: Arc<Bridge>,
+) {
+    alarms.mark_changed();
+    ringing.mark_changed();
+    loop {
+        tokio::select! {
+            changed = alarms.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let list = alarms.borrow_and_update().iter().map(LmsAlarm::from).collect();
+                bridge.post(UiUpdate::Alarms(list));
+            }
+            changed = ringing.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let on = *ringing.borrow_and_update();
+                bridge.post(UiUpdate::AlarmRinging(on));
+            }
+        }
+    }
+}
+
+/// A change made from the Alarms screen and accepted by LMS: the local copy must be read
+/// again, since LMS sends no event for it.
+pub fn alarms_changed(update: &UiUpdate) -> bool {
+    matches!(
+        update,
+        UiUpdate::Answer(LmsAnswer {
+            ticket,
+            result: Ok(LmsReply::Done | LmsReply::AlarmId(_)),
+        }) if ticket.lane == Lane::Alarms
+    )
+}
+
+/// What the LMS controller posts to the screen, waking the alarm sync after an alarm change.
+pub fn post_with_resync(bridge: Arc<Bridge>, resync: Arc<Notify>) -> impl Fn(UiUpdate) + Send {
+    move |update| {
+        if alarms_changed(&update) {
+            resync.notify_one();
+        }
+        bridge.post(update);
+    }
+}
+
+/// One pending update of each kind, and one answer per lane.
+fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
+    match (a, b) {
+        (UiUpdate::Answer(a), UiUpdate::Answer(b)) => a.ticket.lane == b.ticket.lane,
+        _ => discriminant(a) == discriminant(b),
+    }
+}
+
+/// A screen only reads the latest answer of its lane: an older one never replaces it.
+fn older(kept: &UiUpdate, update: &UiUpdate) -> bool {
+    match (kept, update) {
+        (UiUpdate::Answer(kept), UiUpdate::Answer(new)) => new.ticket.seq < kept.ticket.seq,
+        _ => false,
     }
 }
 

@@ -323,6 +323,43 @@ Deviations from squeezelite 1.9.9:
 - The elapsed time sent to LMS is a 32-bit count of milliseconds: it stops at about 49.7
   days of one stream and stays there instead of wrapping to 0.
 
+### Seek
+
+On a `time` request inside a track, LMS opens a new stream that starts at a byte offset of
+the file, after the head its format module builds (`Slim/Player/Protocols/File.pm` and
+`Slim/Formats/*.pm`, LMS 9.1.2). LMS adds the seek point to the elapsed time the player
+reports, so the player counts from 0 at the start of the new stream, as for any track.
+
+| Format | What LMS sends | Player |
+|---|---|---|
+| FLAC | frames from a frame boundary, no `fLaC` nor STREAMINFO | plays |
+| MP3 | the first frame of the file (often the Xing or LAME frame), then frames from the seek point | plays |
+| AAC ADTS | frames from the first `FF F1` sync word after the offset, no head | plays |
+| AAC in MP4, ALAC | an `ftyp` and `moov` rebuilt by Audio::Scan, then the `mdat` from the seek point | refused |
+| Ogg Vorbis, Opus | the header pages, then pages from the one holding the seek point | plays |
+| WAV | the header with its data size cut to what is sent, then the data | plays |
+| AIFF | the header with its SSND size cut, then the data | plays |
+
+- FLAC: as in squeezelite, which drives libFLAC without metadata, the decoder takes the
+  stream parameters from the first frame header and builds a STREAMINFO from it. A cut inside
+  a frame resyncs on the next frame header whose CRC-8 holds. A frame header that leaves the
+  rate or the sample size to the STREAMINFO is refused (libFLAC refuses it too), and so is a
+  stream with no frame header in its first 64 KiB.
+- MP3: the decoder trims the encoder delay of the Info frame again at the seek point, as mad
+  does in squeezelite. The first frames after the cut lean on the bit reservoir of frames not
+  sent, so the host test compares from the tenth frame on.
+- AAC: the decoder seeds its noise generator per stream, so a sought AAC stream is not
+  bit-identical to the same samples decoded from the start; the host test checks its length
+  and its tone.
+- Opus: the pre-skip of the header is applied again at the start of the sought stream,
+  312 samples at 48 kHz.
+- AIFF: LMS cuts the SSND size by the bytes skipped but leaves out its 8 bytes of offset and
+  block size, so the last 2 frames of a 16-bit stereo track are not played.
+- MP4: the header Audio::Scan rebuilds for the test files is 16 bytes short of its own box
+  sizes: the `mdat` header ends up inside the `moov` and the chunk offsets point 16 bytes past
+  the first sample. Such a stream is refused with a decode error and LMS moves to the next
+  track, as before. Host fixtures: `sine-aac-sought.m4a`, `sine-alac-sought.m4a`.
+
 ### Rate conversion
 
 A track whose rate is missing from `audio.rates` is converted by the player

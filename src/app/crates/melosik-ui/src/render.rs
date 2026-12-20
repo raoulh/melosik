@@ -58,7 +58,7 @@ pub fn offscreen_window() -> Result<AppWindow, CaptureError> {
     // Already set on this thread: the window below still comes from it, or from another
     // platform, which render_capture reports as NoWindow.
     let _ = slint::platform::set_platform(Box::new(Offscreen));
-    Ok(AppWindow::new()?)
+    Ok(crate::new_window()?)
 }
 
 /// Renders the last window created on this thread at `width`×`height`.

@@ -224,6 +224,7 @@ State as of 2026-12-20.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
+- SQ-63: Browse data and model, no Slint yet (SQ-19 group 2, first part).
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
 
 ## Next launchable tasks

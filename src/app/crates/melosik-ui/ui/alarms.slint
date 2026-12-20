@@ -60,13 +60,14 @@ export component AlarmsPage inherits Rectangle {
         for row[i] in root.data.rows: Rectangle {
             y: i * Theme.al-row-pitch;
             height: Theme.al-row-h;
+            opacity: row.enabled ? 1 : Theme.al-off;
             Text {
                 x: Theme.al-time-x;
                 y: Theme.al-time-y;
                 width: Theme.al-time-w;
                 height: Theme.lh-time;
                 text: row.time;
-                color: row.enabled ? Theme.fg : Theme.fg-off;
+                color: Theme.fg;
                 font-family: "Cantarell Time";
                 font-size: Theme.fs-time;
                 font-weight: 600;
@@ -78,7 +79,6 @@ export component AlarmsPage inherits Rectangle {
                 width: Theme.al-lbl-w;
                 height: Theme.al-lbl-h;
                 text: row.label;
-                color: row.enabled ? Theme.fg : Theme.fg-off;
                 horizontal-alignment: left;
             }
             Switch {

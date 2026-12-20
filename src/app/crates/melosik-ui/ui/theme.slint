@@ -11,8 +11,6 @@ export global Theme {
     out property <color> bands: #000000;
     out property <color> fg: #ffffff;
     out property <color> fg-dim: #ffffffeb;
-    // Text of a switched-off alarm: 4.6:1 over the brightest cover art of SPEC §6.
-    out property <color> fg-off: #ffffffd6;
     out property <color> card: #0000004d;
     out property <color> card-solid: #1f1618;
     out property <color> inset: #ffffff59;
@@ -206,6 +204,7 @@ export global Theme {
     // Drawn from the glyph subset of build.rs: digits and the colon only.
     out property <length> fs-time: 56px * scale;
     out property <length> lh-time: 80px * scale;
+    out property <float> al-off: 0.6;
     out property <length> al-row-pitch: 124px * scale;
     out property <length> al-row-h: 120px * scale;
     // The list ends one gap above the button, or above the banner when it shows.

@@ -15,14 +15,11 @@ use embassy_rp::gpio::{Input, Level, Output, Pull};
 use embassy_rp::i2c::{self, I2c};
 use embassy_rp::multicore::{Stack, spawn_core1};
 use embassy_rp::peripherals::{DMA_CH0, I2C1, PIO0, PIO1, USB};
-use embassy_rp::pio::{
-    Common, Config as PioConfig, Direction, FifoJoin, Pio, PioPin, ShiftConfig, ShiftDirection,
-    StateMachine,
-};
+use embassy_rp::pio::{Pio, StateMachine};
 use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::usb::{self, Driver, Endpoint, In, Out};
 use embassy_rp::watchdog::{ResetReason, Watchdog};
-use embassy_rp::{Peri, bind_interrupts, clocks, dma, pio};
+use embassy_rp::{bind_interrupts, clocks, dma, pio};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
@@ -46,6 +43,8 @@ use melosik_bridge_core::uac::{self, Change, Controls, Setup};
 use melosik_bridge_core::{RING_FRAMES, target_frames, volume};
 use smart_leds::RGB8;
 use static_cell::StaticCell;
+
+mod i2s;
 
 bind_interrupts!(struct Irqs {
     USBCTRL_IRQ => usb::InterruptHandler<USB>;
@@ -123,9 +122,20 @@ async fn main(spawner: Spawner) {
     let error = Input::new(p.PIN_10, Pull::Up);
 
     let Pio {
-        mut common, sm0, ..
+        mut common,
+        mut sm0,
+        ..
     } = Pio::new(p.PIO0, Irqs);
-    let i2s = i2s_out(&mut common, sm0, p.PIN_2, p.PIN_3, p.PIN_4, sys_hz);
+    i2s::start(
+        &mut common,
+        &mut sm0,
+        p.PIN_2,
+        p.PIN_3,
+        p.PIN_4,
+        sys_hz,
+        DEFAULT_RATE,
+    );
+    let i2s = sm0;
     static CORE1_STACK: StaticCell<Stack<4096>> = StaticCell::new();
     spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
         feed_i2s(i2s)
@@ -258,49 +268,6 @@ fn panic_count(watchdog: &mut Watchdog) -> u32 {
     };
     watchdog.set_scratch(0, n);
     n
-}
-
-/// Standard I2S on 32-bit slots, 64 BCLK per frame. DATA changes on the falling BCLK edge
-/// and LRCLK one bit before the MSB. Side-set bit 0 is BCLK, bit 1 is LRCLK.
-fn i2s_out(
-    common: &mut Common<'static, PIO0>,
-    mut sm: StateMachine<'static, PIO0, 0>,
-    data: Peri<'static, impl PioPin>,
-    bclk: Peri<'static, impl PioPin>,
-    lrclk: Peri<'static, impl PioPin>,
-    sys_hz: u32,
-) -> StateMachine<'static, PIO0, 0> {
-    let prg = pio::program::pio_asm!(
-        ".side_set 2",
-        "    set x, 30          side 0b01",
-        "left_data:",
-        "    out pins, 1        side 0b00",
-        "    jmp x-- left_data  side 0b01",
-        "    out pins, 1        side 0b10",
-        "    set x, 30          side 0b11",
-        "right_data:",
-        "    out pins, 1        side 0b10",
-        "    jmp x-- right_data side 0b11",
-        "    out pins, 1        side 0b00",
-    );
-    let loaded = common.load_program(&prg.program);
-    let data = common.make_pio_pin(data);
-    let bclk = common.make_pio_pin(bclk);
-    let lrclk = common.make_pio_pin(lrclk);
-    let mut cfg = PioConfig::default();
-    cfg.use_program(&loaded, &[&bclk, &lrclk]);
-    cfg.set_out_pins(&[&data]);
-    cfg.clock_divider = FixedU32::from_bits(format::pio_divider_q8(sys_hz, DEFAULT_RATE));
-    cfg.shift_out = ShiftConfig {
-        threshold: 32,
-        direction: ShiftDirection::Left,
-        auto_fill: true,
-    };
-    cfg.fifo_join = FifoJoin::TxOnly;
-    sm.set_config(&cfg);
-    sm.set_pin_dirs(Direction::Out, &[&data, &bclk, &lrclk]);
-    sm.set_enable(true);
-    sm
 }
 
 /// Busy-polls the TX FIFO on core 1, which has nothing else to do. Silence goes out

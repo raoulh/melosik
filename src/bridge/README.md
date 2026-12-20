@@ -278,3 +278,33 @@ and, for an empty bus, the scan part:
 - `MA12070P 0x20: [0x7c]=...`: shown when one of 0x20 to 0x23 answers. The registers are the
   ones the bridge reads: ERRORS_LIVE 0x7c, I2S_FORMAT 0x35, I2S_CONFIG 0x36, VOL_DB 0x40,
   VOL_LSB 0x41.
+
+After the scan, when an MA12070P answered, the report runs an I2S phase at 48000 Hz and
+again at 44100 Hz. It starts the bridge's I2S clocks (same PIO program, 64 BCLK per frame,
+data held at 0, GP2 data, GP3 BCLK, GP4 LRCLK), reads the error register, applies the
+bridge's power-up writes, then reads back the registers the bridge checks. The clocks stop
+before the next phase. Without an amp the phase is replaced by
+`I2S phase skipped: no MA12070P answered at 0x20 to 0x23`.
+
+    I2S 48000 Hz, 64 BCLK per frame, data 0
+      50 ms after the clocks start: [0x7c]=0x04 (bit 2 PLL error)
+      10 ms after the power-up writes: [0x7c]=0x04 (bit 2 PLL error)
+        [0x36] wrote 0x81, read 0x01 mismatch
+        [0x35] wrote 0x08, read 0x08
+        [0x40] wrote 0x36, read 0x36
+        [0x41] wrote 0x00, read 0x00
+        judge: Fault, the error register is not zero
+      100 ms after the power-up writes: ...
+      500 ms after the power-up writes: ...
+
+- `50 ms after the clocks start`: ERRORS_LIVE 0x7c with the clocks running and nothing
+  written yet. Bits (MA12070P datasheet V1.1, table 8-14): 0 flying capacitor
+  over-voltage, 1 over-current, 2 PLL error, 3 PVDD under-voltage, 4 over-temperature
+  warning, 5 over-temperature error, 6 pin-to-pin low impedance, 7 DC protection.
+- `after the power-up writes`: the same register read at about 10, 100 and 500 ms after the
+  bridge's writes. Each written register shows the value written and the value read;
+  `mismatch` means they differ.
+- `judge`: what the bridge's own check concludes from that reading: `Done` (it would run),
+  `Failed` (an I2C read failed), `Reset` (registers differ from the writes), `Fault` (the
+  error register is not zero). A bridge in Fault with a non-zero 0x7c here, or a mismatch,
+  names the cause.

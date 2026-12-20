@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod amp;
+pub mod clocks;
 pub mod control;
 pub mod feedback;
 pub mod format;

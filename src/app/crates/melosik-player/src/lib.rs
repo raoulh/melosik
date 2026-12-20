@@ -4,6 +4,7 @@
 mod adts;
 mod decode;
 mod engine;
+mod flac;
 mod ogg;
 mod resample;
 mod session;

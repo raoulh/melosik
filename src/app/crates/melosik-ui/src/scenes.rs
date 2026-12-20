@@ -7,7 +7,7 @@ use melosik_core::{AlarmDay, ConnectionState, NextAlarm, NowPlaying, PlayMode, T
 use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, WallClock};
-use crate::{MenuData, Page};
+use crate::{MenuData, Page, RingingData};
 
 /// Generated cover art: no picture file in the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +73,8 @@ pub struct Scene {
     pub menu: bool,
     /// Replaces the menu strings of the model, to check longer labels.
     pub menu_text: Option<MenuData>,
+    /// Replaces the ring screen strings of the model, to check longer texts.
+    pub ring_text: Option<RingingData>,
 }
 
 const HOST: &str = "lms.local";
@@ -144,6 +146,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         art,
         menu: false,
         menu_text: None,
+        ring_text: None,
     }
 }
 
@@ -160,6 +163,10 @@ pub fn all() -> Vec<Scene> {
     let volume = || {
         let mut m = playing(Lang::En);
         m.apply(&UiUpdate::Volume(42), T);
+        m
+    };
+    let ring = |mut m: Model| {
+        m.apply(&UiUpdate::AlarmRinging(true), T);
         m
     };
     let mut error = playing(Lang::En);
@@ -320,6 +327,16 @@ pub fn all() -> Vec<Scene> {
             menu_text: Some(long_menu()),
             ..scene("menu-long", Now, playing(Lang::En), Some(Art::Warm))
         },
+        scene("ringing", Clock, ring(playing(Lang::En)), Some(Art::Warm)),
+        scene("ringing-fr", Now, ring(playing(Lang::Fr)), Some(Art::Warm)),
+        Scene {
+            menu: true,
+            ..scene("ringing-over-menu", Now, ring(volume()), Some(Art::Warm))
+        },
+        Scene {
+            ring_text: Some(long_ring()),
+            ..scene("ringing-long", Clock, ring(playing(Lang::En)), None)
+        },
     ]
 }
 
@@ -336,5 +353,18 @@ fn long_menu() -> MenuData {
         alarms: "Scheduled alarms".into(),
         alarms_sub: "Tomorrow morning 06:45".into(),
         settings: "Alarm clock settings".into(),
+    }
+}
+
+/// The texts of the mockup's +30 % ring screen at 28 px. The 48 px labels stay those of the
+/// catalog: that size carries only their glyphs.
+fn long_ring() -> RingingData {
+    RingingData {
+        header: "Morning alarm · Radio Nova".into(),
+        time: "06:42".into(),
+        snooze: "Snooze".into(),
+        snooze_detail: "9 min · resumes at 06:51 on Radio Nova".into(),
+        stop: "Stop".into(),
+        stop_detail: "Turns this alarm off for today".into(),
     }
 }

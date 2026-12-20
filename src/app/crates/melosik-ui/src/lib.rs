@@ -23,6 +23,29 @@ mod generated {
 }
 pub use generated::*;
 
+/// Fonts embedded beside the ones the Slint compiler embeds: sizes that carry only the glyphs
+/// of a few catalog strings (see build.rs).
+pub mod fonts {
+    use slint::private_unstable_api::re_exports::{BitmapFont, BitmapGlyph, BitmapGlyphs, Slice};
+
+    include!(concat!(env!("OUT_DIR"), "/glyph_subsets.rs"));
+
+    /// Registers the subset fonts with the software renderer of this thread; registering twice
+    /// is harmless.
+    pub fn register() {
+        let renderer: &dyn slint::platform::Renderer =
+            &slint::platform::software_renderer::SoftwareRenderer::new();
+        renderer.register_bitmap_font(&LABEL);
+    }
+}
+
+/// Creates the window with the subset fonts registered: a text in an unregistered family is
+/// drawn from the default font instead.
+pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
+    fonts::register();
+    AppWindow::new()
+}
+
 pub use nav::Navigator;
 pub use render::{Capture, CaptureError, offscreen_window, render_capture};
 pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
@@ -40,6 +63,8 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
     ui.set_menu(model.menu_view());
+    ui.set_ringing(model.ringing());
+    ui.set_ring(model.ringing_view(wall));
 }
 
 /// Hands the window's navigation callbacks to `nav`, which then owns the page shown.
@@ -86,8 +111,18 @@ pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Com
     ui.on_seek(move |fraction| send(TransportKey::Seek(fraction)));
     // While retrying, the session empties the queue at once: it is full only when the io
     // thread lags, and then the tap is lost and can be repeated.
+    let s = sink.clone();
     ui.on_retry(move || {
-        let _ = sink.send(UiCommand::Reconnect);
+        let _ = s.send(UiCommand::Reconnect);
+    });
+    // The screen stays up until the alarm posts that it stopped ringing, so a refused key can
+    // be tapped again.
+    let s = sink.clone();
+    ui.on_snooze(move || {
+        let _ = s.send(UiCommand::Snooze);
+    });
+    ui.on_stop_alarm(move || {
+        let _ = sink.send(UiCommand::StopAlarm);
     });
 }
 
@@ -182,6 +217,9 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
     present(ui, &scene.model, &scene.wall, scene.at);
     if let Some(menu) = &scene.menu_text {
         ui.set_menu(menu.clone());
+    }
+    if let Some(ring) = &scene.ring_text {
+        ui.set_ring(ring.clone());
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
 }
@@ -483,6 +521,73 @@ mod tests {
         ui.invoke_retry();
         assert_eq!(sink.sent.borrow().len(), 5);
         assert_eq!(model.borrow().transport_failure(), Some(&LmsFailure::Busy));
+    }
+
+    /// The ring screen is opaque: whatever lies beneath, it draws the same pixels, and the
+    /// page and the menu are left as they were.
+    #[test]
+    fn the_ring_screen_covers_every_page_the_menu_and_the_volume() {
+        let ui = offscreen_window().unwrap();
+        let mut rung = Vec::new();
+        for name in [
+            "clock-day",
+            "now-playing",
+            "menu",
+            "menu-volume",
+            "now-error-banner",
+        ] {
+            let below = capture_of(&ui, name);
+            let (page, menu) = (ui.get_page(), ui.get_menu_open());
+            ui.set_ringing(true);
+            let over = render_capture(&ui, 720, 720).unwrap().pixels;
+            assert_ne!(below, over, "{name}");
+            assert_eq!((ui.get_page(), ui.get_menu_open()), (page, menu), "{name}");
+            rung.push(over);
+        }
+        assert!(rung.windows(2).all(|w| w[0] == w[1]));
+    }
+
+    #[test]
+    fn the_ring_screen_swallows_the_touches_of_the_page() {
+        assert_eq!(taps_through("ringing-fr"), 0);
+    }
+
+    #[test]
+    fn snooze_and_stop_reach_the_sink_and_the_alarm_closes_the_screen() {
+        let ui = offscreen_window().unwrap();
+        let mut model = Model::new(Lang::En, "lms");
+        model.apply(&melosik_core::UiUpdate::AlarmRinging(true), Duration::ZERO);
+        let wall = scenes::all()[0].wall;
+        present(&ui, &model, &wall, Duration::ZERO);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(ui.get_ringing());
+        let model = Rc::new(RefCell::new(model));
+        let sink = Rc::new(Sink::default());
+        wire_commands(&ui, model.clone(), sink.clone());
+        // Centers of the Snooze and Stop blocks at scale 1.
+        tap(&ui, 360.0, 360.0);
+        tap(&ui, 360.0, 588.0);
+        assert_eq!(
+            *sink.sent.borrow(),
+            [UiCommand::Snooze, UiCommand::StopAlarm]
+        );
+        assert_eq!(ui.get_page(), Page::Clock);
+        assert!(
+            ui.get_ringing(),
+            "the alarm, not the tap, closes the screen"
+        );
+
+        sink.full.set(true);
+        tap(&ui, 360.0, 360.0);
+        tap(&ui, 360.0, 588.0);
+        assert_eq!(sink.sent.borrow().len(), 2);
+        assert!(ui.get_ringing());
+
+        model
+            .borrow_mut()
+            .apply(&melosik_core::UiUpdate::AlarmRinging(false), Duration::ZERO);
+        present(&ui, &model.borrow(), &wall, Duration::ZERO);
+        assert!(!ui.get_ringing());
     }
 
     #[test]

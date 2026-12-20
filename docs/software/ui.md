@@ -368,6 +368,18 @@ answer it still needs: [Browse model](#browse-model).
 Now playing keeps the failure of its latest transport request (`transport_failure`); it is
 not shown yet.
 
+### Ringing screen
+
+While the local alarm rings (`UiUpdate::AlarmRinging(true)`), the ring screen (D8-A) covers
+every page, the menu and the volume banner, and takes every touch; the page and the menu
+beneath are left as they were and show again when it closes. Snooze sends `UiCommand::Snooze`,
+Stop `UiCommand::StopAlarm`: both go to the alarm's own queue, so they work with LMS down or
+the session queue full. The screen closes only when the alarm posts
+`UiUpdate::AlarmRinging(false)`, never on the tap itself: a key refused by a full queue leaves
+the alarm ringing, and the screen must stay up for it to be tapped again. The resume time is
+the wall time plus `alarm.snooze_min`, modulo 24 h; a clock change during the snooze is not
+foreseen. The header shows "Alarm" alone: the alarm source is not in the UI data yet.
+
 ## States
 
 Loading (skeletons and indicator, never an empty screen), empty list (icon, title, action),
@@ -466,6 +478,20 @@ shows as a row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`).
 The three Now Playing captures `now-playing-greek`, `now-playing-cyrillic` and
 `now-playing-latin-ext` (720×720) show a Greek, a Cyrillic and a Latin Extended title
 (`Żółć, ő, ğ, ș, ț`, with the album `Café Crème`) with no blank.
+
+### Glyph subsets
+
+Some font sizes carry only the glyphs of a few catalogue strings (D-39), so that a size
+used by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSETS`
+(size at 720, weight, strings in every language of the catalogue), rasterizes them from
+the same Cantarell file at each screen side, and writes a `BitmapFont` per subset under its
+own family (`Cantarell Label` for the 48 px Snooze and Stop labels). `melosik_ui::new_window`
+registers them with the software renderer before the window is created. A `.slint` text in
+that family must hold one of those strings: any other character is not drawn. A test checks
+that each subset holds exactly the characters of its strings. Adding a size means adding a
+`Subset` and its strings, and using the family in the `.slint` file. `BitmapFont` is reached
+through Slint's `private_unstable_api`, which the exact Slint pin (`=1.19.1`) keeps stable: a
+Slint upgrade must check its fields again.
 
 ## Measurements
 

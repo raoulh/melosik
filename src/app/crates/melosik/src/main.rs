@@ -331,7 +331,8 @@ fn run(
     let model = Model::new(
         Lang::default(),
         config.server.host.clone().unwrap_or_default(),
-    );
+    )
+    .with_snooze_min(config.alarm.snooze_min);
     // A panic in the UI must not take the player and the local alarm down with it.
     let shown = panic::catch_unwind(AssertUnwindSafe(|| {
         show(
@@ -365,7 +366,7 @@ fn open(display: &Display, backend: Option<&str>) -> Result<AppWindow, slint::Pl
         selector = selector.backend_name(name.into());
     }
     selector.select()?;
-    let window = AppWindow::new()?;
+    let window = melosik_ui::new_window()?;
     if let Some((width, height)) = display.size {
         window
             .window()

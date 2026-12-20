@@ -173,8 +173,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     it its own enum;
   - the binary has no language setting (`Lang::default()`): the French menu is checked on the
     captures only (Settings group of SQ-19);
-  - no physical button calls back or opens the menu;
-  - `bin/lib/check_slint.py` reads `x: … ? -parent.width : 0` as a zero width (P-3).
+  - no physical button calls back or opens the menu.
+- check_slint after P-3 (review in `scratch/P-3/`):
+  - a ternary on a bare name (`x: c ? -width : 0;`) is still read as a binding: a new
+    proposal if the case comes up;
+  - the comment above `SIZE` also holds for `GEOMETRY` (`bin/lib/check_slint.py`).
 - Browse data, left out of SQ-63 (reviews in `scratch/SQ-63/`), with SQ-60 or on the board:
   - a reply without `offset` is parsed as 0 and filed at page 0, where it replaces the first
     page and leaves the asked page "Unavailable": make `MenuPage::offset` optional or fall

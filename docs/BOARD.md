@@ -28,7 +28,6 @@ task file goes to `archive/tasks/`.
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
-| [SQ-64](tasks/SQ-64.md) | UI: thumbnail path for lists of covers | sq-64-thumbnails | SQ-51, SQ-48 | implementer | reviewer, embedded-reviewer | 🔨 | implementer at work |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | paused by the human on 2026-12-19; to resume: pin mapping (GP8, GP9, GP10, GP11) and the /ENABLE, /MUTE and /ERROR doc errors found at the AMP Pro bench |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
@@ -177,6 +176,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     captures only (Settings group of SQ-19);
   - no physical button calls back or opens the menu;
   - `bin/lib/check_slint.py` reads `x: … ? -parent.width : 0` as a zero width (P-3).
+- Thumbnails, left out of SQ-64 (reviews in `scratch/SQ-64/`), to settle before SQ-60 shows them:
+  - `software/ui.md` (Thumbnails) says Now playing waits at most one thumbnail preparation:
+    the std `Mutex` is not fair and the worker can take the lock again first (`art.rs`);
+  - each thumbnail stored in the cover cache costs two fsyncs and a full directory scan, and
+    can evict Now playing's cover (`cover.rs`);
+  - the bridge's thumbnail map is bounded only if the screen calls `take_thumbs` at each
+    wake: write it as the screen contract;
+  - the worst RAM peak with the art thread (about 90 to 100 MiB) is written nowhere; a store
+    detached after a cancel makes a fourth cover in flight (`cover.rs`);
+  - `want()` and the LRU insert test membership on a `Vec`: quadratic under the lock, on the
+    UI thread for `want()`, when the side is small; `deliver` runs under the state lock;
+  - a transient network error leaves a thumbnail missing until the window changes (`failed`
+    cleared only when `serve` starts);
+  - no direct test of a request cancelled before its fetch; a 20 ms sleep is a negative test;
+  - `lms_controller` takes 8 parameters under `allow(clippy::too_many_arguments)`: group
+    art, thumbs and bridge in a struct;
+  - the six board checks at the end of `review-embedded-c0b05f7.md`, once a screen shows
+    thumbnails.
 - Command path, left out of SQ-62 (reviews in `scratch/SQ-62/`):
   - the failure of the latest transport request (`transport_failure`, `melosik-ui/src/lib.rs`)
     is kept but never shown: a task with the SPEC's error display;

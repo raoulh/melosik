@@ -107,6 +107,10 @@ State as of 2026-12-20.
   A seek inside a track keeps playing (SQ-65): FLAC, MP3, AAC ADTS, Ogg Vorbis, Opus, WAV and
   AIFF play from the seek point; AAC in MP4 and ALAC are refused, the header LMS 9.1.2
   rebuilds being 16 bytes short: [software/audio.md](software/audio.md#seek).
+  The thumbnail path for lists of covers is merged (SQ-64): covers asked by key and side,
+  decoded and resized off the UI thread without blur, kept in an 8 MiB cache, dropped when
+  they leave the visible window; no screen uses it yet:
+  [software/ui.md](software/ui.md#thumbnails).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -228,7 +232,6 @@ State as of 2026-12-20.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
-- SQ-64: thumbnail path for lists of covers (Browse, then Queue).
 
 ## Next launchable tasks
 - Code: SQ-61 (Alarms), SQ-63 (Browse data), SQ-64 (thumbnails); then SQ-60 (Browse screen)

@@ -3,7 +3,7 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
-## P-3 — `check_slint.py` reads a ternary offset as a width    state: proposed
+## P-3 — `check_slint.py` reads a ternary offset as a width    state: approved 2026-12-20
 - Repository: melosik
 - Revealed by: SQ-59, implementer, `bin/lib/check_slint.py`, 2026-12-20
 - Gap: the `SIZE` pattern (line 28) only refuses a word character or a dash before

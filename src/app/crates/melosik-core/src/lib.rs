@@ -3,6 +3,7 @@
 
 pub mod alarm;
 pub mod clock;
+pub mod command;
 pub mod hal;
 pub mod identity;
 pub mod lms;
@@ -11,6 +12,7 @@ pub mod ui;
 
 pub use alarm::*;
 pub use clock::*;
+pub use command::*;
 pub use hal::*;
 pub use identity::*;
 pub use lms::*;

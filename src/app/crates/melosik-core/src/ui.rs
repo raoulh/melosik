@@ -1,5 +1,6 @@
 use crate::{
-    AlarmEdit, AlarmView, ConnectionState, LmsAction, MenuPage, NextAlarm, NowPlaying, QueuePage,
+    AlarmEdit, AlarmView, ConnectionState, LmsAnswer, LmsRequest, MenuPage, NextAlarm, NowPlaying,
+    QueuePage,
 };
 
 // Placeholders: filled by the UI.
@@ -15,7 +16,9 @@ pub struct AmbientView;
 /// UI thread → io thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiCommand {
-    Lms(LmsAction),
+    Lms(LmsRequest),
+    /// Retry on "Server unreachable": skip the rest of the reconnect wait.
+    Reconnect,
     Alarm(AlarmEdit),
     Setting(SettingChange),
     Snooze,
@@ -42,6 +45,7 @@ pub enum UiUpdate {
     Network(bool),
     /// Volume changed on the device (knob, keys), before LMS confirms it.
     Volume(u8),
+    Answer(LmsAnswer),
 }
 
 /// The command queue is full: the UI drops the command rather than block.

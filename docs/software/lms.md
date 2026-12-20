@@ -125,6 +125,10 @@ JSON decoding.
 - A knob turn sends `mixer volume ±n` to the player; notches turned while a step is in
   flight are sent as one. Notches turned before the player is connected to a server are
   dropped, so they never move the volume of a server joined later.
+- Screen commands go through `Client::perform`, one at a time and in order; while the
+  connection is down they are answered `NotConnected` at once. `perform` returns
+  `melosik_core::LmsReply`, re-exported as `melosik_lms::Reply`, so the answer reaches the
+  screen unchanged ([ui.md](ui.md#command-path)).
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
 
 ## Alarms

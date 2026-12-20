@@ -22,6 +22,7 @@ fn seven(volume: Option<u8>) -> LocalAlarm {
         enabled: true,
         repeat: true,
         volume,
+        url: None,
     }
 }
 
@@ -53,6 +54,7 @@ struct Rig {
     status: Arc<EngineStatus>,
     ringing: watch::Receiver<bool>,
     upcoming: watch::Receiver<Option<Upcoming>>,
+    alarms: watch::Receiver<Vec<LocalAlarm>>,
     rtc: FakeRtc,
     dir: TempDir,
     task: JoinHandle<()>,
@@ -117,6 +119,7 @@ async fn rig_with(
     let (server, server_rx) = watch::channel(None);
     let (ringing_tx, ringing) = watch::channel(false);
     let (upcoming_tx, upcoming) = watch::channel(None);
+    let (alarms_tx, alarms) = watch::channel(Vec::new());
     let status = Arc::new(EngineStatus::default());
     let fake = rtc
         .as_ref()
@@ -136,6 +139,7 @@ async fn rig_with(
         tz: TimeZone::UTC,
         saves,
         upcoming: upcoming_tx,
+        alarms: alarms_tx,
         tell: Arc::new(move |ip, snooze| {
             told.lock().unwrap().push((ip, snooze));
             Box::pin(std::future::pending())
@@ -165,6 +169,7 @@ async fn rig_with(
         status,
         ringing,
         upcoming,
+        alarms,
         rtc: fake,
         dir,
         task,
@@ -435,6 +440,7 @@ async fn alarm_rings_locally_at_its_volume_without_a_server() {
     };
     assert_eq!(sound.gain, alarm_gain(40));
     assert_eq!(sound.samples, built_in_sound(&[], true).samples);
+    assert_eq!(*r.alarms.borrow(), vec![seven(Some(40))]);
     // The occurrence that rang is saved: a restart does not ring it again.
     r.until("saved", |r| load_saved(&r.path()).0.last_fired.is_some())
         .await;
@@ -512,6 +518,7 @@ async fn alarms_from_the_server_arm_the_rtc_and_are_saved() {
     r.until("armed", |r| r.rtc.wake() == Some(at)).await;
     r.until("saved", |r| r.path().exists()).await;
     assert_eq!(load_saved(&r.path()).0.alarms, vec![seven(None)]);
+    assert_eq!(*r.alarms.borrow(), vec![seven(None)]);
     r.task.abort();
 }
 
@@ -597,6 +604,7 @@ async fn sync_reads_at_each_connection_and_every_period() {
             }
         },
         tx,
+        Arc::new(Notify::new()),
     ));
     tokio::time::sleep(SYNC_PERIOD * 2).await;
     assert_eq!(calls.load(Relaxed), 0);
@@ -628,11 +636,35 @@ async fn sync_ends_when_the_alarm_is_gone() {
     let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
     let (tx, got) = mpsc::channel(4);
     drop(got);
-    let task = tokio::spawn(sync(rx, |_| async { Ok(vec![]) }, tx));
+    let task = tokio::spawn(sync(
+        rx,
+        |_| async { Ok(vec![]) },
+        tx,
+        Arc::new(Notify::new()),
+    ));
     tokio::time::timeout(TICK, task)
         .await
         .expect("sync ends with the alarm")
         .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn sync_reads_again_at_once_when_told() {
+    let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
+    let (tx, mut got) = mpsc::channel(4);
+    let resync = Arc::new(Notify::new());
+    let task = tokio::spawn(sync(
+        rx,
+        |_| async { Ok(vec![lms("x")]) },
+        tx,
+        resync.clone(),
+    ));
+    assert!(matches!(got.recv().await, Some(AlarmInput::Synced(_))));
+    resync.notify_one();
+    tokio::time::timeout(TICK, got.recv())
+        .await
+        .expect("read again before the period");
+    task.abort();
 }
 
 async fn serve_once(body: &'static str) -> u16 {
@@ -1069,6 +1101,7 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         tz: TimeZone::UTC,
         saves,
         upcoming: watch::channel(None).0,
+        alarms: watch::channel(Vec::new()).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
         start_timeout: Duration::from_millis(200),
     };
@@ -1124,6 +1157,7 @@ async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
         engine,
         status: Arc::default(),
         server: watched,
+        resync: Arc::new(Notify::new()),
     };
     // Ends the hung read even when an assert fails: the runtime waits for it at shutdown.
     struct Unblock(PathBuf);

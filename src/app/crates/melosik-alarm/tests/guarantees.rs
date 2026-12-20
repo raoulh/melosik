@@ -36,6 +36,7 @@ fn alarm(id: &str, h: u32, m: u32, volume: u8) -> LocalAlarm {
         enabled: true,
         repeat: true,
         volume: Some(volume),
+        url: None,
     }
 }
 

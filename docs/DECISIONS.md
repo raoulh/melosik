@@ -4,6 +4,21 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-40 — Browse root header: Menu key (2026-12-20): decided
+At the root of Browse the header shows the Menu key, as on every other first-level screen;
+the Back arrow appears from the second level. Reason: the human's choice, which follows the
+navigation rule that a page opened from the menu shows the Menu key; the mockup draws the
+Back arrow at the root too.
+
+## D-39 — Alarm screen font sizes as glyph subsets (2026-12-20): decided
+Exception to D-38. The alarm screens add three font sizes that carry only the glyphs they
+draw: 56 px (alarm list times) and 120 px (alarm editor digits) with the digits and ":", 48 px
+(Snooze and Stop) with the EN and FR catalogue labels, texts that never come from LMS. The
+ringing time keeps the 200 px clock size of the SPEC (the mockup draws 190). Reason: the
+human's choice (option B), against reusing the 36 and 80 px sizes or adding the new sizes
+with every glyph; the subsets are estimated at under 0.5 MB of binary, not measured yet. A
+host test checks that each subset covers the catalogue strings drawn at its size.
+
 ## D-38 — Glyph set kept whole at every size (2026-12-20): decided
 Completes D-36. Every embedded glyph (Latin-1, Latin Extended-A and B, Greek, Cyrillic) is
 kept at every font size and every screen side, clock digit sizes included: the armv7 binary is

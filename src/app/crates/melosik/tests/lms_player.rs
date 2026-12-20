@@ -2484,6 +2484,7 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
             }
         },
         turns,
+        commands: melosik::controller::Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
     };
     let server = Server {
         host: bench.host().to_owned(),
@@ -2519,4 +2520,147 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
     assert_eq!(cached, 1, "the cover is cached under cache_dir");
     let written = std::fs::read_dir(cache.path()).unwrap().count();
     assert_eq!(written, 1, "nothing written beside the cover folder");
+}
+
+/// Waits until the last Now Playing posted to the screen matches `pred`.
+async fn shown(
+    last: &std::cell::RefCell<Option<NowPlaying>>,
+    what: &str,
+    timeout: Duration,
+    pred: impl Fn(&NowPlaying) -> bool,
+) -> NowPlaying {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(np) = last.borrow().as_ref().filter(|np| pred(np)) {
+            return np.clone();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no {what} after {timeout:?}: {:?}",
+            last.borrow()
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// The transport keys go from the screen model through the command queue and the controller
+/// session to LMS, and come back only through Cometd.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
+    use melosik::commands::{COMMAND_QUEUE, CommandQueue};
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik_core::{CommandSink, LmsAnswer, LmsReply, UiUpdate};
+    use melosik_ui::{Lang, Model, TransportKey};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // A track sought to 80 % of 30 s ends within this; played from its start, it would not.
+    const SEEK_TIMEOUT: Duration = Duration::from_secs(12);
+
+    let bench = bench();
+    // The controller is under test, not the player: the reference seeks within a FLAC file,
+    // a stream the Melosik player refuses as an unknown format.
+    let player = ReferencePlayer::start(&bench, reference_mac(73), PLAYER_TIMEOUT).unwrap();
+    let mac = player.mac();
+    let c = client(&bench, mac);
+    seen(&c).await;
+    request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/03.flac"]).await;
+    until(&c, "playback", EVENT_TIMEOUT, playing).await;
+
+    let cache = tempfile::tempdir().unwrap();
+    let model = Rc::new(RefCell::new(Model::new(Lang::En, bench.host())));
+    let last = Rc::new(RefCell::new(None));
+    let answers = Rc::new(RefCell::new(Vec::<LmsAnswer>::new()));
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let (to_lms, commands) = tokio::sync::mpsc::channel(COMMAND_QUEUE);
+    let (to_alarm, _alarm) = tokio::sync::mpsc::channel(1);
+    let sink = CommandQueue::new(to_lms, to_alarm);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
+        post: {
+            let (model, last, answers) = (model.clone(), last.clone(), answers.clone());
+            move |u: UiUpdate| {
+                match &u {
+                    UiUpdate::NowPlaying(np) => *last.borrow_mut() = Some(np.clone()),
+                    UiUpdate::Answer(a) => answers.borrow_mut().push(a.clone()),
+                    _ => {}
+                }
+                model.borrow_mut().apply(&u, Duration::ZERO);
+            }
+        },
+        turns,
+        commands: Commands::new(commands, RPC_TIMEOUT),
+    };
+    let server = Server {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(Some(server), joined, 0, connect, mac, screen);
+    let press = |key| {
+        let command = model.borrow_mut().transport(key).expect("a request");
+        sink.send(command).expect("room in the queue");
+    };
+    let script = async {
+        let mode = |m: PlayMode| move |np: &NowPlaying| np.mode == m;
+        shown(&last, "playback", EVENT_TIMEOUT, mode(PlayMode::Play)).await;
+        press(TransportKey::Toggle);
+        shown(&last, "pause", EVENT_TIMEOUT, mode(PlayMode::Pause)).await;
+        press(TransportKey::Toggle);
+        let before = shown(&last, "play", EVENT_TIMEOUT, mode(PlayMode::Play)).await;
+        let next = before.index.unwrap() + 1;
+        press(TransportKey::Next);
+        let np = shown(&last, "next track", EVENT_TIMEOUT, |np| {
+            np.index == Some(next)
+        })
+        .await;
+        let total = np.track.and_then(|t| t.duration).expect("a track length");
+        assert!(
+            total >= SEEK_TIMEOUT * 2,
+            "{total:?} too short to tell a seek"
+        );
+        until(&c, "the next track playing", EVENT_TIMEOUT, |np| {
+            np.index == Some(next) && playing(np)
+        })
+        .await;
+        // LMS pushes no status for the seek itself: the controller reads it, and the screen
+        // shows the new position while the sought track still plays.
+        press(TransportKey::Seek(0.8));
+        let sought = shown(&last, "the sought position", EVENT_TIMEOUT, |np| {
+            np.index == Some(next) && np.elapsed >= total.mul_f64(0.7)
+        })
+        .await;
+        assert!(sought.elapsed < total, "{sought:?}");
+        shown(&last, "end of the sought track", SEEK_TIMEOUT, |np| {
+            np.index == Some(next + 1)
+        })
+        .await;
+        let deadline = Instant::now() + EVENT_TIMEOUT;
+        while answers.borrow().len() < 4 {
+            assert!(Instant::now() < deadline, "answers {:?}", answers.borrow());
+            tokio::time::sleep(POLL).await;
+        }
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
+    let answers = answers.borrow();
+    let seqs: Vec<_> = answers.iter().map(|a| a.ticket.seq).collect();
+    assert_eq!(seqs, [1, 2, 3, 4], "answered in the order asked");
+    assert!(
+        answers.iter().all(|a| a.result == Ok(LmsReply::Done)),
+        "{answers:?}"
+    );
 }

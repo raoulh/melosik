@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use melosik_core::{CommandSink, UiCommand};
 use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
@@ -25,7 +26,7 @@ pub use nav::Navigator;
 pub use render::{Capture, CaptureError, offscreen_window, render_capture};
 pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
 pub use text::Lang;
-pub use view::{Model, WallClock};
+pub use view::{Model, TransportKey, WallClock};
 
 /// Sets the theme scale for a screen; returns the layout and the scale.
 pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
@@ -62,6 +63,31 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     let s = step.clone();
     ui.on_open(move |page| s(&|n| n.open(page)));
     ui.on_slide(move |page| step(&|n| n.slide(page)));
+}
+
+/// Sends what the Now Playing keys ask to `sink`, built from what `model` last showed.
+pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {
+    let send_sink = sink.clone();
+    let send = move |key: TransportKey| {
+        let Some(command) = model.borrow_mut().transport(key) else {
+            return;
+        };
+        if send_sink.send(command).is_err() {
+            model.borrow_mut().transport_refused();
+        }
+    };
+    let s = send.clone();
+    ui.on_toggle(move || s(TransportKey::Toggle));
+    let s = send.clone();
+    ui.on_previous(move || s(TransportKey::Previous));
+    let s = send.clone();
+    ui.on_next(move || s(TransportKey::Next));
+    ui.on_seek(move |fraction| send(TransportKey::Seek(fraction)));
+    // While retrying, the session empties the queue at once: it is full only when the io
+    // thread lags, and then the tap is lost and can be repeated.
+    ui.on_retry(move || {
+        let _ = sink.send(UiCommand::Reconnect);
+    });
 }
 
 fn show_navigation(ui: &AppWindow, nav: &Navigator) {
@@ -388,5 +414,90 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
         drag(100.0, 600.0);
         assert_eq!(ui.get_page(), Page::Clock);
+    }
+
+    #[derive(Default)]
+    struct Sink {
+        sent: RefCell<Vec<UiCommand>>,
+        full: std::cell::Cell<bool>,
+    }
+
+    impl CommandSink for Sink {
+        fn send(&self, cmd: UiCommand) -> Result<(), melosik_core::Busy> {
+            if self.full.get() {
+                return Err(melosik_core::Busy);
+            }
+            self.sent.borrow_mut().push(cmd);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn transport_keys_reach_the_sink() {
+        use melosik_core::{LmsAction, LmsFailure, LmsRequest, NowPlaying, PlayMode, Track};
+        let ui = offscreen_window().unwrap();
+        let mut model = Model::new(Lang::En, "lms");
+        let song = NowPlaying {
+            mode: PlayMode::Play,
+            track: Some(Track {
+                duration: Some(Duration::from_secs(100)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        model.apply(&melosik_core::UiUpdate::NowPlaying(song), Duration::ZERO);
+        let model = Rc::new(RefCell::new(model));
+        let sink = Rc::new(Sink::default());
+        wire_commands(&ui, model.clone(), sink.clone());
+
+        ui.invoke_toggle();
+        ui.invoke_previous();
+        ui.invoke_next();
+        ui.invoke_seek(0.5);
+        ui.invoke_retry();
+        let actions: Vec<_> = sink
+            .sent
+            .borrow()
+            .iter()
+            .map(|c| match c {
+                UiCommand::Lms(LmsRequest { ticket, action }) => Some((ticket.seq, action.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                Some((1, LmsAction::Pause)),
+                Some((2, LmsAction::Previous)),
+                Some((3, LmsAction::Next)),
+                Some((4, LmsAction::Seek(Duration::from_secs(50)))),
+                None,
+            ]
+        );
+        assert_eq!(sink.sent.borrow()[4], UiCommand::Reconnect);
+        assert_eq!(model.borrow().transport_failure(), None);
+
+        sink.full.set(true);
+        ui.invoke_next();
+        ui.invoke_retry();
+        assert_eq!(sink.sent.borrow().len(), 5);
+        assert_eq!(model.borrow().transport_failure(), Some(&LmsFailure::Busy));
+    }
+
+    #[test]
+    fn a_key_with_nothing_to_act_on_sends_nothing() {
+        let ui = offscreen_window().unwrap();
+        let model = Rc::new(RefCell::new(Model::new(Lang::En, "lms")));
+        let sink = Rc::new(Sink {
+            full: std::cell::Cell::new(true),
+            ..Default::default()
+        });
+        wire_commands(&ui, model.clone(), sink.clone());
+        ui.invoke_seek(0.5);
+        assert_eq!(
+            model.borrow().transport_failure(),
+            None,
+            "no request was refused"
+        );
     }
 }

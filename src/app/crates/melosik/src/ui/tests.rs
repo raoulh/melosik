@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use melosik_config::{Backend, Display};
-use melosik_core::{ButtonId, HalEvent, UiUpdate};
+use melosik_core::{ButtonId, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, Ticket, UiUpdate};
 use melosik_hal::InputSource;
 use melosik_testkit::fake::FakeInput;
 use melosik_ui::{Lang, Model};
@@ -146,6 +146,35 @@ fn a_burst_costs_one_wake_and_keeps_the_latest_of_each_kind() {
     assert!(bridge.take().is_empty());
     bridge.post(UiUpdate::Volume(14));
     assert_eq!(wakes.load(Relaxed), 2);
+}
+
+fn answer(lane: Lane, seq: u64) -> UiUpdate {
+    UiUpdate::Answer(LmsAnswer {
+        ticket: Ticket { lane, seq },
+        result: if seq.is_multiple_of(2) {
+            Ok(LmsReply::Done)
+        } else {
+            Err(LmsFailure::NotConnected)
+        },
+    })
+}
+
+#[test]
+fn answers_keep_the_latest_of_each_lane() {
+    let (bridge, _wakes) = counting();
+    bridge.post(answer(Lane::Transport, 2));
+    bridge.post(answer(Lane::Browse, 1));
+    bridge.post(answer(Lane::Transport, 3));
+    bridge.post(answer(Lane::Transport, 1));
+    bridge.post(UiUpdate::Volume(10));
+    assert_eq!(
+        bridge.take(),
+        [
+            answer(Lane::Transport, 3),
+            answer(Lane::Browse, 1),
+            UiUpdate::Volume(10)
+        ]
+    );
 }
 
 fn pixels(side: u32) -> melosik_ui::CoverPixels {

@@ -3,7 +3,10 @@
 
 use std::time::Duration;
 
-use melosik_core::{ConnectionState, NextAlarm, NowPlaying, PlayMode, UiUpdate};
+use melosik_core::{
+    ConnectionState, Lane, LmsAction, LmsAnswer, LmsFailure, LmsRequest, NextAlarm, NowPlaying,
+    PlayMode, Tickets, UiCommand, UiUpdate,
+};
 
 use crate::text::{self, Label, Lang};
 use crate::{ClockData, MenuData, NowData, NowState, PlayCard};
@@ -23,6 +26,16 @@ pub struct WallClock {
     pub minute: u8,
 }
 
+/// A key of the Now Playing transport row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TransportKey {
+    Toggle,
+    Previous,
+    Next,
+    /// Fraction of the track, from the start of the progress bar.
+    Seek(f32),
+}
+
 #[derive(Clone, Debug)]
 pub struct Model {
     lang: Lang,
@@ -36,6 +49,8 @@ pub struct Model {
     volume: u8,
     volume_at: Option<Duration>,
     next_alarm: Option<NextAlarm>,
+    transport: Tickets,
+    transport_failure: Option<LmsFailure>,
 }
 
 impl Model {
@@ -52,6 +67,49 @@ impl Model {
             volume: 0,
             volume_at: None,
             next_alarm: None,
+            transport: Tickets::new(Lane::Transport),
+            transport_failure: None,
+        }
+    }
+
+    /// The request for a transport key, from what LMS last reported; None when the key has
+    /// nothing to act on. The screen keeps showing what LMS reports until it moves.
+    pub fn transport(&mut self, key: TransportKey) -> Option<UiCommand> {
+        let action = match key {
+            TransportKey::Toggle => match self.now.as_ref().map(|n| n.mode) {
+                Some(PlayMode::Play) => LmsAction::Pause,
+                _ => LmsAction::Play,
+            },
+            TransportKey::Previous => LmsAction::Previous,
+            TransportKey::Next => LmsAction::Next,
+            TransportKey::Seek(fraction) => {
+                let total = self.track()?.duration?;
+                // mul_f32 panics on NaN.
+                let fraction = fraction.is_finite().then(|| fraction.clamp(0.0, 1.0))?;
+                LmsAction::Seek(total.mul_f32(fraction))
+            }
+        };
+        self.transport_failure = None;
+        Some(UiCommand::Lms(LmsRequest {
+            ticket: self.transport.issue(),
+            action,
+        }))
+    }
+
+    /// Why the latest transport request failed; not shown yet.
+    pub fn transport_failure(&self) -> Option<&LmsFailure> {
+        self.transport_failure.as_ref()
+    }
+
+    /// The queue to the io thread was full: the latest request will get no answer.
+    pub fn transport_refused(&mut self) {
+        self.transport_failure = Some(LmsFailure::Busy);
+    }
+
+    /// An answer to an older request than the lane's latest is dropped.
+    fn answer(&mut self, answer: &LmsAnswer) {
+        if self.transport.is_latest(answer.ticket) {
+            self.transport_failure = answer.result.as_ref().err().cloned();
         }
     }
 
@@ -76,6 +134,10 @@ impl Model {
             }
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
+            UiUpdate::Answer(answer) => {
+                self.answer(answer);
+                return false;
+            }
             _ => return false,
         }
         true
@@ -256,7 +318,7 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melosik_core::{AlarmDay, Track};
+    use melosik_core::{AlarmDay, LmsReply, Ticket, Track};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
 
@@ -611,5 +673,117 @@ mod tests {
         let mut m = Model::new(Lang::En, "lms");
         assert!(!m.apply(&UiUpdate::AlarmRinging(true), S(0)));
         assert!(m.apply(&UiUpdate::Connection(ConnectionState::Connecting), S(0)));
+    }
+
+    fn action(command: Option<UiCommand>) -> (u64, LmsAction) {
+        match command {
+            Some(UiCommand::Lms(LmsRequest { ticket, action })) => {
+                assert_eq!(ticket.lane, Lane::Transport);
+                (ticket.seq, action)
+            }
+            other => panic!("not a transport request: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn transport_keys_ask_lms_from_what_it_last_reported() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(
+            action(m.transport(TransportKey::Toggle)),
+            (1, LmsAction::Play)
+        );
+        let song = Some(track("Massive Attack", Some(S(200))));
+        m.apply(&playing(PlayMode::Play, 30, song.clone()), S(0));
+        assert_eq!(
+            action(m.transport(TransportKey::Toggle)),
+            (2, LmsAction::Pause)
+        );
+        assert!(m.now_view(S(0)).playing, "no optimistic state");
+        m.apply(&playing(PlayMode::Pause, 30, song.clone()), S(0));
+        assert_eq!(
+            action(m.transport(TransportKey::Toggle)),
+            (3, LmsAction::Play)
+        );
+        m.apply(&playing(PlayMode::Stop, 30, song), S(0));
+        assert_eq!(
+            action(m.transport(TransportKey::Toggle)),
+            (4, LmsAction::Play)
+        );
+        assert_eq!(
+            action(m.transport(TransportKey::Previous)),
+            (5, LmsAction::Previous)
+        );
+        assert_eq!(
+            action(m.transport(TransportKey::Next)),
+            (6, LmsAction::Next)
+        );
+    }
+
+    #[test]
+    fn seek_is_a_fraction_of_the_track_kept_on_the_bar() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(
+            m.transport(TransportKey::Seek(0.5)),
+            None,
+            "nothing playing"
+        );
+        m.apply(&playing(PlayMode::Play, 30, Some(track("A", None))), S(0));
+        assert_eq!(
+            m.transport(TransportKey::Seek(0.5)),
+            None,
+            "a radio has no length"
+        );
+        m.apply(
+            &playing(PlayMode::Play, 30, Some(track("A", Some(S(200))))),
+            S(0),
+        );
+        let seek = |m: &mut Model, f: f32| action(m.transport(TransportKey::Seek(f))).1;
+        assert_eq!(seek(&mut m, 0.25), LmsAction::Seek(S(50)));
+        assert_eq!(seek(&mut m, 1.5), LmsAction::Seek(S(200)));
+        assert_eq!(seek(&mut m, -0.5), LmsAction::Seek(S(0)));
+        assert_eq!(m.transport(TransportKey::Seek(f32::NAN)), None);
+        assert_eq!(m.transport(TransportKey::Seek(f32::INFINITY)), None);
+    }
+
+    #[test]
+    fn only_the_latest_transport_answer_counts() {
+        let mut m = Model::new(Lang::En, "lms");
+        let answer = |seq, result| {
+            UiUpdate::Answer(LmsAnswer {
+                ticket: Ticket {
+                    lane: Lane::Transport,
+                    seq,
+                },
+                result,
+            })
+        };
+        m.transport(TransportKey::Next);
+        m.transport(TransportKey::Next);
+        assert!(!m.apply(&answer(1, Err(LmsFailure::NotConnected)), S(0)));
+        assert_eq!(m.transport_failure(), None, "an older answer is stale");
+        let other = UiUpdate::Answer(LmsAnswer {
+            ticket: Ticket {
+                lane: Lane::Queue,
+                seq: 2,
+            },
+            result: Err(LmsFailure::NotConnected),
+        });
+        m.apply(&other, S(0));
+        assert_eq!(m.transport_failure(), None, "another lane's answer");
+        m.apply(&answer(2, Err(LmsFailure::Failed("no".into()))), S(0));
+        assert_eq!(
+            m.transport_failure(),
+            Some(&LmsFailure::Failed("no".into()))
+        );
+        m.apply(&answer(2, Ok(LmsReply::Done)), S(0));
+        assert_eq!(m.transport_failure(), None);
+        m.transport_refused();
+        assert_eq!(m.transport_failure(), Some(&LmsFailure::Busy));
+        m.transport(TransportKey::Previous);
+        assert_eq!(
+            m.transport_failure(),
+            None,
+            "a new request clears the last failure"
+        );
     }
 }

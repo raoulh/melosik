@@ -24,8 +24,9 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59); split groups 2 to 4 now, 5 and 6 after SQ-16 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path merged (SQ-62); next SQ-61 (group 4), SQ-63 and SQ-64, then SQ-60 (group 2) and Queue (group 3, after SQ-64); 5 and 6 after SQ-16 |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
+| [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | paused by the human on 2026-12-19; to resume: pin mapping (GP8, GP9, GP10, GP11) and the /ENABLE, /MUTE and /ERROR doc errors found at the AMP Pro bench |
@@ -138,9 +139,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   that need no mockup are SQ-58):
   - when no server is found, discovery shows Loading with no end: show a "no server" state
     after a bound, once SQ-16 draws it;
-  - the stale-page guard covers Clock and Now Playing only: extend it to Browse (SQ-19);
+  - the stale-page guard covers Clock and Now Playing only: extend it to Browse (SQ-63);
   - the cover preparation time is not measured on the host;
-  - the 4 MiB bound on a JSON-RPC reply is not checked against a large SlimBrowse page (SQ-19);
+  - the 4 MiB bound on a JSON-RPC reply is not checked against a large SlimBrowse page (SQ-63);
   - LMS's imageproxy resizes every cover it serves, so the 2048 px and 8 MiB bounds are
     proven on the host only.
 - LMS controller and covers, left out of SQ-58 (reviews in `scratch/SQ-58/`):
@@ -176,6 +177,17 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     captures only (Settings group of SQ-19);
   - no physical button calls back or opens the menu;
   - `bin/lib/check_slint.py` reads `x: … ? -parent.width : 0` as a zero width (P-3).
+- Command path, left out of SQ-62 (reviews in `scratch/SQ-62/`):
+  - the failure of the latest transport request (`transport_failure`, `melosik-ui/src/lib.rs`)
+    is kept but never shown: a task with the SPEC's error display;
+  - Snooze and StopAlarm are sent by no screen yet (the ringing screen, SQ-19);
+  - Retry restarts Cometd only, not SlimProto: if step 6 of the protocol shows Play failing
+    just after Retry, restart the player connection too;
+  - the DNS resolver lock is shared across lookups (`melosik-net/src/transport.rs`);
+  - the bench test of the command path drives the reference squeezelite: switch it to the
+    Melosik player once SQ-65 is merged;
+  - `docs/software/ui.md:251` is 102 characters wide; an alarm command refused on a full
+    queue logs both the debug and the warn line (`melosik/src/commands.rs`).
 - `/data` guard, left out of SQ-56:
   - the `image` test is not in the CI list (`SQ_TESTS`), and its `blkid` cases run the host's
     util-linux `blkid`, not BusyBox's; the build checks that the BusyBox fragment took effect;
@@ -250,7 +262,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the server snooze pref is not read: after a snooze the server re-rings on its own
     duration, with no local cover for that second ring;
   - the knob does not change the volume during a local ring; the UI ring screen
-    (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) is not wired (SQ-19);
+    (`AlarmHandle.ringing`, `UiUpdate::AlarmRinging`) is not wired (SQ-61);
     `zone_missing` has no reader and the SPEC has no state for it;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;

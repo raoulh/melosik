@@ -191,6 +191,70 @@ the Queue one the LMS track count (`{n} tracks`, nothing when the queue is empty
 one the next local alarm as on the Clock card (`Today`, `Tomorrow` or the weekday, then the
 time), or "No alarm".
 
+### Command path
+
+A key on a screen becomes a `UiCommand`, handed to a `CommandSink` on the UI thread. The
+sink (`CommandQueue`, `melosik/src/commands.rs`) only calls `try_send`: when a queue is full
+the key gets `Busy` back at once, and the UI thread never waits.
+
+| Command | Goes to |
+|---|---|
+| `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8) |
+| `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
+| `Alarm`, `Setting`, `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
+
+The routing is done in the sink rather than on the io thread, so that one queue per consumer
+is enough: a backlog of LMS commands (a server slow to answer) never holds Snooze or Stop.
+
+The bound of 8: the controller performs one LMS command at a time, and a request is answered
+or failed within the 10 s command timeout. A server that answers keeps the queue nearly
+empty; eight taps waiting means LMS stopped answering, and a full queue gets `Busy`, logged
+at debug. A Snooze or Stop refused by a full alarm queue is logged as a warning: a lost one
+leaves the alarm ringing.
+
+A request that waited in the queue longer than the command timeout is not sent: it is
+answered `Expired` when the session takes it. Without this, taps made while LMS was stalled
+would all be replayed once it answers again, a Next skipping several tracks.
+
+In the session ([lms.md](lms.md#expected-behavior)):
+
+- LMS commands run through `Client::perform`, one at a time, in the order they were sent.
+  The Cometd stream, the knob volume steps and the cover fetches are other arms of the same
+  `select!`: a slow command delays none of them.
+- While the connection is not `Connected`, a command is answered `NotConnected` at once, so
+  a key never waits for a reconnection. A command already sent when the connection drops is
+  answered by its own timeout, up to 10 s later, or `NotConnected` if the session ends
+  first.
+- Each command taken from the queue is logged at debug (`lms: command`, with its ticket).
+- A `Seek` answered `Done` makes the session read the play status again: LMS pushes no
+  status for a seek, and the bar would keep counting from the old position.
+- `Reconnect` (the Retry button) ends a session that is `Retrying`: the controller follows
+  the same server again with a fresh backoff, so the next attempt is immediate. In any other
+  state it is ignored. A "No network" banner stays up during the new attempt until it
+  succeeds. Retry reconnects the controller (Cometd) only; the player (SlimProto) keeps its
+  own reconnection schedule.
+
+There is no optimistic state: the screen changes only when Cometd reports the new LMS state.
+Play/pause asks `Pause` when LMS last reported playing, `Play` otherwise. Seek is a fraction
+of the track length LMS reported; nothing is sent without a length.
+
+#### Tickets and answers
+
+Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per lane
+(`Transport`, `Browse`, `Queue`, `Alarms`); `issue()` gives the next `seq`, increasing, and
+`is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
+answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
+coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
+`is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale.
+
+`result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, the same type as
+`Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`, `Failed(text)`). A
+new screen that asks LMS gets its own lane, issues its tickets with `Tickets`, sends
+`UiCommand::Lms`, and reads only the answers that are `is_latest`.
+
+Now playing keeps the failure of its latest transport request (`transport_failure`); it is
+not shown yet.
+
 ## States
 
 Loading (skeletons and indicator, never an empty screen), empty list (icon, title, action),

@@ -1,0 +1,120 @@
+//! Requests from the screens to LMS and their answers: docs/software/ui.md, "Command path".
+
+use crate::{LmsAction, LmsAlarm, MenuPage, QueuePage};
+
+/// Who asked: each lane has its own ticket sequence and keeps one pending answer at most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Lane {
+    Transport,
+    Browse,
+    Queue,
+    Alarms,
+}
+
+/// Given by the sender, increasing within its lane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Ticket {
+    pub lane: Lane,
+    pub seq: u64,
+}
+
+/// One lane's ticket counter, held by the screen that sends on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tickets {
+    lane: Lane,
+    last: u64,
+}
+
+impl Tickets {
+    pub fn new(lane: Lane) -> Self {
+        Self { lane, last: 0 }
+    }
+
+    pub fn issue(&mut self) -> Ticket {
+        self.last += 1;
+        Ticket {
+            lane: self.lane,
+            seq: self.last,
+        }
+    }
+
+    /// Whether `ticket` is this lane's latest request; any older answer is stale.
+    pub fn is_latest(&self, ticket: Ticket) -> bool {
+        ticket.lane == self.lane && ticket.seq == self.last && self.last != 0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LmsRequest {
+    pub ticket: Ticket,
+    pub action: LmsAction,
+}
+
+/// What a successful request brings back.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LmsReply {
+    Done,
+    Menu(MenuPage),
+    Queue(QueuePage),
+    Alarms(Vec<LmsAlarm>),
+    AlarmId(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum LmsFailure {
+    /// No server, or not connected to it: never queued for a later one.
+    #[error("not connected to LMS")]
+    NotConnected,
+    /// Set by the screen when the command queue refused the request; never answered.
+    #[error("command queue full")]
+    Busy,
+    /// Waited in the queue past the command timeout: dropped rather than performed late.
+    #[error("waited too long for LMS, not sent")]
+    Expired,
+    #[error("LMS request failed: {0}")]
+    Failed(String),
+}
+
+/// Every request the queue accepted gets exactly one answer, carrying its ticket.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LmsAnswer {
+    pub ticket: Ticket,
+    pub result: Result<LmsReply, LmsFailure>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_latest_ticket_of_the_lane_is_current() {
+        let mut transport = Tickets::new(Lane::Transport);
+        let first = transport.issue();
+        assert!(!Tickets::new(Lane::Transport).is_latest(first));
+        assert!(transport.is_latest(first));
+        let second = transport.issue();
+        assert!(second.seq > first.seq);
+        assert!(!transport.is_latest(first));
+        assert!(transport.is_latest(second));
+
+        let mut browse = Tickets::new(Lane::Browse);
+        let other = browse.issue();
+        assert_eq!(other.seq, first.seq);
+        assert!(!transport.is_latest(other));
+        assert!(!browse.is_latest(first));
+    }
+
+    #[test]
+    fn failures_say_why() {
+        assert_eq!(LmsFailure::NotConnected.to_string(), "not connected to LMS");
+        assert_eq!(LmsFailure::Busy.to_string(), "command queue full");
+        assert_eq!(
+            LmsFailure::Expired.to_string(),
+            "waited too long for LMS, not sent"
+        );
+        assert_eq!(
+            LmsFailure::Failed("timeout".into()).to_string(),
+            "LMS request failed: timeout"
+        );
+    }
+}

@@ -198,20 +198,82 @@ sectors, file) for the Luckfox flash tools.
 Rootfs: squashfs with zstd, mounted read-only by the kernel (`root=/dev/mmcblk0p6 ro`).
 Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistake, it is about
 half the size, and RAUC writes a whole image per slot anyway. Writable state lives on `/data`:
-- `S00data` formats `/data` only when the partition holds no ext4 superblock at all, neither
-  the primary nor the backups at blocks 32768, 98304 and 163840, read directly since BusyBox
-  `blkid` only knows the primary. Every check runs `e2fsck -p` first; when it gives up
-  (exit 4 or more), `e2fsck -fy` on the same superblock. The device has no administrator to
-  run that by hand, and `-y` keeps more of `/data` than a tmpfs at every boot; files it
-  detaches go to `lost+found`, and `/run/data-repaired` tells the app that a `-y` repair
-  happened. A damaged primary is restored from the first backup that `-p` or `-fy` can repair.
-  When a superblock exists but nothing repairs it, or the partition cannot be read, the
-  partition is left as is and a tmpfs takes `/data` until the next boot, so that the system
-  and the alarm still start. When even `-y` cannot repair from the primary, `/data` is mounted
-  read-only. In both cases `/run/data-unavailable` says why, for the app, and it wins over
-  `/run/data-repaired` when both exist. Every decision goes to the kernel log, with the first
-  20 lines of each e2fsck run; the full output is in `/run/data-fsck.log`. Then, unless
-  `/data` is read-only, it creates `/data/etc`, `/data/var` and `/data/melosik`. fstab mounts `/data` with `errors=remount-ro`;
+- `S00data` checks `/dev/mmcblk0p8` at every boot, in this order:
+  1. An ext4 primary superblock: `e2fsck -p` first; when it gives up (exit 4 or more),
+     `e2fsck -fy`. The device has no administrator to run that by hand, and `-y` keeps more of
+     `/data` than a tmpfs at every boot; files it detaches go to `lost+found`, and
+     `/run/data-repaired` tells the app that a `-y` repair happened.
+  2. No primary superblock: BusyBox `blkid` runs first, and a foreign signature wins over
+     everything else. The types it recognizes are exactly the `FEATURE_VOLUMEID_*` lines of the
+     BusyBox fragment and of its defaults: EXT (ext2/3/4), FAT, exFAT, NTFS, btrfs, XFS, f2fs,
+     erofs, squashfs, minix, ubifs, Linux swap and LUKS (swap and LUKS are off in Buildroot's
+     BusyBox, the fragment turns them on). The kernel log names the type
+     (`holds a filesystem of type vfat, not formatting it`) and a tmpfs takes `/data`: a FAT
+     written over an old ext4 is neither repaired nor formatted. Without `blkid` in the
+     image the partition is not formatted either.
+  3. No signature: the backup superblocks at blocks 32768, 98304 and 163840 are read
+     directly (BusyBox `blkid` only knows the primary). A damaged primary is restored from the
+     first backup that `-p` or `-fy` can repair. When a backup exists but nothing repairs it,
+     the partition is left as is.
+  4. Nothing recognized: the partition is formatted, `mkfs.ext4` running with stdin from
+     `/dev/null`. This includes bytes with no known signature and the head an interrupted
+     first `mkfs.ext4` leaves (see below): refusing a non-blank head would keep `/data` on a
+     tmpfs for good after a power cut during that first format.
+
+  Why `blkid` must know swap and LUKS: measured with e2fsprogs 1.46.5 in a container (the
+  image has 1.47.4), `mke2fs -q -t ext4` with stdin not a terminal overwrote a swap header
+  and a LUKS header without asking and returned 0. On a terminal it probes the signatures and
+  asks "Proceed anyway?" with no timeout, which would hold the boot on the serial console;
+  hence stdin from `/dev/null`, and `blkid` as the only guard.
+
+  Interrupted first format. mke2fs 1.47.4 on a 6 GiB image was stopped before each of the
+  1191 writes it issues (an `LD_PRELOAD` interposer on `pwrite64`), N = 1, 2, 8, 9, 20, 38,
+  39, 300, 800, 1170, 1173, 1174, 1176 to 1178, 1184, 1190 and 1191. Cuts before the first
+  backup superblock (up to N = 1176) leave a non-zero head with no superblock anywhere: the
+  next boot formats again and gets a clean ext4 (`e2fsck -fn`). Cuts from N = 1177 leave a
+  backup: the next boot restores the primary from it with `e2fsck`. N = 1191 is complete. The
+  harness is not a host test (it needs the e2fsprogs sources and a preload library built
+  against them); `bin/test <worktree> image` instead reproduces the state it leaves (case
+  `interrupted-mkfs`).
+
+  Residual risks. A signature at the end of the device (RAID 0.90 metadata, some ZFS labels)
+  is not looked for, and data that BusyBox does not recognize (HFS, UDF, ISO 9660, JFS,
+  ReiserFS, RAID members, bcachefs, unknown bytes) is formatted. BusyBox `blkid` returns 0
+  whatever happens and skips a device it cannot read, so a read failure looks like "no
+  signature": the `dd` of the primary superblock narrows that (an unreadable partition goes
+  to the tmpfs), no more. The host test runs util-linux `blkid`, not BusyBox's: it proves the
+  script's logic. That every line of the BusyBox fragment is in the built BusyBox `.config`
+  is checked by `build-image.sh` (a dropped line fails the build, as `bin/test <worktree>
+  image_check` does on a built image: Kconfig dropped `FEATURE_VOLUMEID_SQUASHFS` without
+  `FEATURE_BLKID_TYPE`); that BusyBox really reports swap and LUKS is measured on the board.
+
+  Every decision goes to the kernel log, with the first 20 lines of each e2fsck run; the full
+  output is in `/run/data-fsck.log`. When a superblock exists but nothing repairs it, a
+  foreign signature is found, or the partition cannot be read, the
+  partition is left as is and a tmpfs takes `/data` at every boot until /data is
+  reformatted by hand (`mkfs.ext4 -F`, see the recovery below), so that the system and the alarm still start. When even `-y` cannot repair from the
+  primary, `/data` is mounted read-only. In all cases `/run/data-unavailable` says why, for
+  the app, and it wins over `/run/data-repaired` when both exist. Then, unless `/data` is
+  read-only, `S00data` creates `/data/etc`, `/data/var` and `/data/melosik`. fstab mounts
+  `/data` with `errors=remount-ro`.
+
+  Recovery, once the content of the partition is known to be disposable (`/data` is the
+  partition 8 of the table above, `/dev/mmcblk0p8`, the end of the disk): from the serial
+  console, first `mount | grep /data`. On a tmpfs (the partition is not mounted),
+  `umount /data` is harmless. On a mounted ext4, the partition is in use: `umount` fails
+  while the app runs, so `/etc/init.d/S99melosik stop` first, and never format it while
+  mounted. Then
+  `mkfs.ext4 -F -q -L data /dev/mmcblk0p8` (the options of `S00data`; `-F` is the human's
+  deliberate overwrite) and `reboot`. The next boot finds a healthy ext4: neither repaired nor
+  tmpfs. Erasing offsets by hand is not a recovery: the backup superblocks sit at places that
+  depend on the partition size, and one left behind is restored by the next boot. Zeroing the
+  head (`dd if=/dev/zero of=/dev/mmcblk0p8 bs=1M count=1`) only serves to test the first
+  formatting on a blank partition, and only when no backup superblock is left (a
+  freshly flashed board, or after a `mkfs.vfat` on a partition that never held an ext4). The
+  flash set has no image for `data` (`partitions.txt` lists it without a file): a first flash over the
+  original Luckfox image may leave an old filesystem there: one `blkid` recognizes is kept off
+  `/data` on a tmpfs, anything else is formatted. Whether the flash tool erases that partition is not checked; the
+  on-board protocol runs the recovery on it before the first boot of a new layout.
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
   image;
@@ -237,7 +299,8 @@ Board config: `src/system/melosik/enclosure-a.toml`, installed as
 `/etc/melosik/melosik.toml`. Its audio output is `null` until the USB audio bridge exists.
 
 Wi-Fi firmware: the AIC8800DC firmware comes from the SDK driver tree, which carries no
-license file for it. To be settled before an image is distributed.
+license file for it. Images are published with it as the SDK ships it (D-35,
+[DECISIONS.md](../DECISIONS.md)).
 
 Boot time and image size: not measured yet; the build prints the size of `boot.img` and
 `rootfs.img`, the on-board protocol measures the boot.

@@ -5,13 +5,17 @@
 | `bin/build <worktree> [-jN] [--target host\|aarch64\|armv7\|image]…` | release build of `src/app` in the Rust container; without `--target`, the three Rust targets: `host` (`<arch>-unknown-linux-gnu` of the machine), `aarch64` (`aarch64-unknown-linux-gnu`), `armv7` (`armv7-unknown-linux-gnueabihf`, hard-float). Full log in `scratch/logs/`; on screen: `file` of each binary, the float ABI of the armv7 one and the highest glibc symbol version it needs, the number of crates compiled, or the filtered errors (60 lines max) and the log path. Fails (rc 2) if the armv7 binary is not hard-float or needs a glibc above the board's (`SQ_ARMV7_GLIBC_MAX` in `bin/lib/rust.sh`, with its source). `image`, never by default, refused (rc 2, before any container) on a shallow clone, whose commit count would make a wrong version: the armv7 binary in the `image` profile (stripped, LTO), then `src/system/board/pico-ultra-w/build-image.sh` in the SDK container (`src/system/container/Dockerfile`, tag from its hash, `bin/lib/image.sh`): kernel, U-Boot (with the patches of `board/pico-ultra-w/uboot/`, a patch that no longer applies fails the build) and Wi-Fi modules from the pinned Luckfox SDK, Buildroot rootfs, flash set in `scratch/cache/image/<worktree>/flash/`, the decompiled board device tree `board.dts` and the kernel's `input-event-codes.h` next to it; at most 16 jobs under `nice -n 19`; on screen the flash path and the boot and rootfs sizes. Then the RAUC bundle `scratch/cache/image/<worktree>/melosik.raucb` (verity, `boot.img` and `rootfs.img`, version `0.<commit count>.0+g<hash>`, `.dirty` with uncommitted changes, also written as the image's `min-bundle-version`), made by `src/system/scripts/bundle.sh` in the RAUC container and signed with the development key `scratch/keys/rauc-dev/` (created on first use, never versioned, `SQ_RAUC_KEYS` overrides the directory; its certificate is copied to `scratch/cache/image/<worktree>/keyring.pem` and goes in the image as the keyring); on screen the bundle path, size and version |
 | `bin/test <worktree> [test…]` | all tests, or the named ones; same display, plus the summary |
 | `bin/fmt <worktree>` | `cargo fmt` of `src/app`, in place; `bin/test` only checks it |
-| `bin/verify <worktree>` | build, tests, advisories and mutants on the committed SHA; one-page `scratch/verify/melosik-<sha>/summary.md` whose rows are build, binaries, tests, coverage, LMS bench, advisories, mutants, cargo-mutants on the diff; does nothing if this SHA is already verified; refuses a tree with uncommitted changes |
+| `bin/verify <worktree>` | build, tests, advisories and mutants on the committed SHA; one-page `scratch/verify/melosik-<sha>/summary.md` whose rows are build, binaries, tests, UI captures (count and path, or why there are none; not a failure), coverage, LMS bench, advisories, mutants, cargo-mutants on the diff; does nothing if this SHA is already verified; refuses a tree with uncommitted changes |
 
 Exit codes: 0 ok, 1 failing tests, 2 broken build or usage, 3 nothing to do locally. For
 `bin/verify`, 3 also means INCOMPLETE: everything else passed but the advisory database could
 not be fetched (network); that result is not cached, the next run redoes the SHA.
 
 Binaries: `scratch/cache/target/<worktree>/<triple>/release/melosik`.
+
+UI captures: `bin/test` writes them to `scratch/cache/target/<worktree>/captures/`, where the
+next run overwrites them. `bin/verify` copies that folder to
+`scratch/verify/melosik-<sha>/captures/`, the stable path for a given commit.
 
 ## Rust container
 

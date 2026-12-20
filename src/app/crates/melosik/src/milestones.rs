@@ -9,6 +9,9 @@ pub const AUDIO_OPEN: &str = "audio_open";
 pub const LMS_CONNECTED: &str = "lms_connected";
 /// Reached by itself once the output is open and the server has answered.
 pub const PLAYER_READY: &str = "player_ready";
+/// The io runtime, the alarm and the display (or its absence) answer: the supervisor stops
+/// waiting, even without audio or LMS, so that the local alarm can ring.
+pub const RUNNING: &str = "running";
 
 pub struct Milestones {
     started: Instant,

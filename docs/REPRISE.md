@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-19.
+State as of 2026-12-20.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -67,7 +67,8 @@ State as of 2026-12-19.
   and on `main`: about 27 minutes cold, 13 warm (images and caches restored). The tests that
   failed on its 2-core runner wait on a deadline or measure again (SQ-45); a bench test that
   finds the host too loaded is run again alone, twice at most, and a sync defect stays red on
-  the first try (SQ-50): [software/tests.md](software/tests.md).
+  the first try (SQ-50): [software/tests.md](software/tests.md). `bin/verify` keeps the UI
+  captures of its SHA in its output folder (SQ-55).
   First run on the board on 2026-12-17, stock Luckfox image with a glibc bundle: the app
   shows its window and joins LMS; the Slint bench holds 40.6 to 50 fps, idle and while
   playing a FLAC. RV1106 kept and pre-rendered glyphs (D-26, D-27):
@@ -76,17 +77,27 @@ State as of 2026-12-19.
   per screen size, captures in English and French rendered by `bin/test`. The binary runs
   them (SQ-47): pages slid by touch, the volume banner from LMS and the knob on every page,
   inputs reopened, and the player and the alarm kept running headless when the display fails.
-  The art thread (SQ-51), the next-alarm card (SQ-52), then the LMS controller and the covers
-  (SQ-48) follow: [software/ui.md](software/ui.md).
+  The Next alarm card on the Clock screen is fed by the local alarm (SQ-52): the next due time
+  in local time, "No alarm" when none is enabled. The art thread (SQ-51), then the LMS
+  controller and the covers (SQ-48) follow: [software/ui.md](software/ui.md).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
   A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB. Built and
   checked on the host only: [software/system.md](software/system.md#pico-ultra-w-image).
+  A `/data` holding another filesystem is never formatted (SQ-56): BusyBox `blkid` runs
+  before any repair, and a signature it knows (FAT, exFAT, NTFS, swap, LUKS…) puts a tmpfs
+  on `/data` until the partition is reformatted by hand; unknown bytes and the head of an
+  interrupted first format are formatted.
   The board controls and sensors are merged (SQ-17): buttons on two ADC inputs, the encoder
   read by the app, the INA219 gauge and the BH1750 light sensor on I2C, the RTC set from NTP,
   and a U-Boot patch so a held knob click no longer stops the boot in download mode. Built
   and checked on the host only: [hardware/controls.md](hardware/controls.md).
+  The app confirms its slot (SQ-53): once it is running and healthy (io, alarm, first frame
+  or headless, audio opened, the configured screen drawing) and holds so for a minute,
+  `system.healthy_command` runs, three tries at most, with no shell; `supervise` takes the
+  app as ready on its `running` milestone, so the local alarm never waits for audio or LMS:
+  [software/architecture.md](software/architecture.md).
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
@@ -141,7 +152,14 @@ State as of 2026-12-19.
   1 to 10) once the board image (SQ-4) is flashed.
 - SQ-17: board controls merged; on-board protocol in `scratch/SQ-17/notes.md` once the board
   image (SQ-4) is flashed, wiring checks first (R10 removed, UPS I2C at 3.3 V, no RTC cell
-  until its type is known); the BH1750 module (GY-302, €2.40) is still to buy.
+  until its type is known); the BH1750 module (GY-302, €2.40) is approved, to order.
+- SQ-52: the Next alarm card merged; on-board check in `scratch/SQ-52/notes.md` (steps 1 to
+  9) once the board image (SQ-4) is flashed.
+- SQ-53: slot confirmation merged; on-board protocol in `scratch/SQ-53/notes.md` (cases 1
+  to 9) once the SQ-9 image exists.
+- SQ-56: `/data` guard merged; on-board protocol in `scratch/SQ-56/notes.md`, step 0 at the
+  first flash over the Luckfox image, then steps 1 to 14.
+- SQ-42: paused by the human on 2026-12-19, to resume later.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -153,10 +171,13 @@ State as of 2026-12-19.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
-- SQ-42: USB to I2S bridge on an RP2040 (D-30).
+- SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
+- SQ-51 (art thread): review fixes, round 4. SQ-9 (RAUC): approved, merges next. SQ-54
+  (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, then the
+  human picks the size option.
 
 ## Next launchable tasks
-- Code: SQ-48 once SQ-51 is merged; SQ-51, SQ-52, SQ-53, SQ-9 and SQ-42 are in progress.
+- Code: SQ-48 once SQ-51 is merged; SQ-51 and SQ-9 are in progress, SQ-42 is paused.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

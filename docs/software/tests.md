@@ -372,10 +372,12 @@ Rendered headless by the software renderer, with the same fonts as the board
 
 | Size | Layout | Check |
 |---|---|---|
-| 720×720 | `Square` | compared with the reference capture, tolerance set by SQ-7 |
+| 720×720 | `Square` | read by ui-reviewer; no pixel comparison yet |
 | 480×480 | `Square` | no overflow: no text clipped, no element outside the screen |
 | 1080×1080 | `Square` | no overflow |
 | 1280×400 | `CenteredSquare` until the strip exists | no crash |
 | 800×480 | `CenteredSquare` | no crash |
 
-Reference captures are committed; a change to one is reviewed by ui-reviewer.
+No reference capture is committed until a pixel comparison with a tolerance is decided.
+ui-reviewer reads the captures of a commit in `scratch/verify/melosik-<sha>/captures/`, written
+by `bin/verify`.

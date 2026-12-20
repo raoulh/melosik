@@ -331,4 +331,28 @@ bench_case() {
 }
 bench_case log-two-done 0 'RETRY t_load: try 1 of 2' 2 "a load verdict is run again, every binary having run"
 bench_case log-one-binary 1 '' 1 "a binary that never ran: no retry"
+
+# Captures kept by bin/verify: the copy and its summary.md cell, with and without PNGs.
+CP=$SCRATCH/tmp/bin-contract-caps-$(basename "$WT")
+CPW=$CP/wt-caps-$(basename "$WT")
+CPS=$SCRATCH/cache/target/$(basename "$CPW")/captures
+rm -rf "$CP" "$CPS" && mkdir -p "$CP/out" "$CPS/sub"
+expect 0 '^none \(step ui_captures skipped or failed\)$' "captures: no folder" \
+    sq_keep_captures "$CPW" "$CP/out"
+[ ! -e "$CP/out/captures" ] || { echo "FAIL captures: folder created without captures"; failed=1; }
+printf 'a' >"$CPS/home-720x720.png"
+printf 'b' >"$CPS/sub/queue-480x480.png"
+expect 0 "^2 PNG files in $CP/out/captures\$" "captures: copied and counted" \
+    sq_keep_captures "$CPW" "$CP/out"
+if [ -f "$CP/out/captures/home-720x720.png" ] && [ -f "$CP/out/captures/sub/queue-480x480.png" ]; then
+    echo "ok   captures: files are in the output folder"
+else
+    echo "FAIL captures: files missing from $CP/out/captures"
+    failed=1
+fi
+rm -rf "$CPS" && mkdir -p "$CPS"
+expect 0 '^none \(step ui_captures skipped or failed\)$' "captures: empty folder" \
+    sq_keep_captures "$CPW" "$CP/out"
+[ ! -e "$CP/out/captures" ] || { echo "FAIL captures: stale files kept under none"; failed=1; }
+rm -rf "$CP" "$SCRATCH/cache/target/$(basename "$CPW")"
 [ $failed -eq 0 ] || exit 1

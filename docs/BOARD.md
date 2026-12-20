@@ -333,10 +333,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     does with it;
   - the bench checks the volume on the server side only: add a sample-level check (RMS of
     the file output);
-  - the "writes only in the data partition" invariant is proven for the state files only:
-    extend it to the cover cache when the binary uses it (SQ-48);
-  - the controller's DNS lookup (`melosik-net/src/transport.rs`) has no timeout and no
-    single flight: fix it when the controller is wired into the binary (SQ-48);
   - the hard `RLIMIT_RTTIME` of 1 s is inherited by child processes, `healthy_command`
     included: reset it in the child;
   - `MELOSIK_FAULT` is read by the release binary (with a WARN): move it behind a cargo

@@ -729,3 +729,14 @@ fn a_cover_in_progress_when_the_worker_stops_is_not_delivered() {
     stopping.join().unwrap();
     assert!(f.delivered.try_recv().is_err());
 }
+
+#[test]
+fn the_cover_side_asked_follows_the_layout_and_stops_with_the_thread() {
+    let f = fixture();
+    let art = f.art.clone();
+    assert_eq!(art.cover_side(), Some(FIRST_COVER_SIDE));
+    art.resize(SIDES);
+    assert_eq!(art.cover_side(), Some(SIDES.cover));
+    f.finish();
+    assert_eq!(art.cover_side(), None);
+}

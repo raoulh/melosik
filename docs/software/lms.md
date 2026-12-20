@@ -93,6 +93,23 @@ JSON decoding.
 - Server unreachable: SPEC states (full-screen "Réessayer", or a banner if the screen is
   full). Reconnect with a growing, capped delay.
 - After a Cometd reconnect, resubscribe and reread the full state: events may have been lost.
+- The binary's controller runs on the io thread. It follows `server.host` when set, else the
+  server the player joined, and is replaced only when the player joins a different one. The
+  Cometd transport's timeout is the 60 s hold plus 10 s; commands keep 10 s. The name lookup
+  is bounded at 5 s and shared between concurrent requests; an IP address skips it. A
+  connection refused by an unreachable network or host shows the "network down" banner; any
+  other failure is a retry toward the "server unreachable" screen.
+- A `status` read started on connection is dropped if a Cometd event came after it began:
+  the older state never replaces the newer one.
+- Strings from LMS are NFC-normalised before display: a file tagged in NFD (macOS) shows
+  precomposed letters with the embedded glyphs.
+- Covers are asked at the side the screen shows them (720 before the first layout), cached
+  in `paths.cache_dir/covers` within `cover_cache_mb`, oldest removed first. A `.part` left by
+  a cut write is removed at start, an undecodable entry is fetched again, and a cover over
+  8 MiB is refused before the art thread sees it. A cover that cannot be cached is still
+  shown.
+- A knob turn sends `mixer volume ±n` to the player; notches turned while a step is in
+  flight are sent as one.
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
 
 ## Alarms

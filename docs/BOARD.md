@@ -29,7 +29,7 @@ task file goes to `archive/tasks/`.
 | [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | merged (PR #32) | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-66/notes.md` (steps 1 to 16) |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
-| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: bench with the AMP Pro (`scratch/SQ-42/board-flash-1.md`); then the reviews of the bench fixes, push to PR #5 |
+| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file (listening steps once a speaker is on the AMP Pro: amp supply first, then the bridge USB); decide /ENABLE and booster driven by the bridge or fixed wires |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
@@ -533,19 +533,43 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     to a second later: measure the idle CPU on the board (`scratch/SQ-47/notes.md`);
   - `reopen.rs` logs a warn on every loss of a device: rate-limit it if logs ever go to
     `/data`.
-- Bridge firmware, after the bench run (`src/bridge/README.md`): mask MA12070P 0x7C to the
-  error bits once step 16 records the values seen; TAS5756M standby around 0x0D and 0x28 and
-  in `power_down` once step 17 settles the bit; a persistent MA fault re-enables the amp every
-  8 s; no I2C bus clear (step 14 shows whether the block recovers alone); a retime whose mute
-  failed and whose divider then timed out returns `NotApplied`, not `Failed`, and leaves the
-  amp muted, and a host back at the previous rate after a `NotApplied` leaves `APPLIED_RATE`
-  at 0 until the next rate change (both need core 1 stalled 20 ms to 1 s); the armed panic
-  magic is not checked after a RUN pin, picotool or SYSRESETREQ reset (step 1); a host pause
-  that keeps alt 1 open counts an underrun (yellow flash).
+- Bridge firmware, after the bench run (`src/bridge/README.md`): TAS5756M standby around 0x0D
+  and 0x28 and in `power_down` once step 17 settles the bit; a persistent MA fault re-enables
+  the amp every 8 s; a retime whose mute failed and whose divider then timed out returns
+  `NotApplied`, not `Failed`, and leaves the amp muted, and a host back at the previous rate
+  after a `NotApplied` leaves `APPLIED_RATE` at 0 until the next rate change (both need core 1
+  stalled 20 ms to 1 s); the armed panic magic is not checked after a RUN pin, picotool or
+  SYSRESETREQ reset (step 1); a host pause that keeps alt 1 open counts an underrun (yellow
+  flash).
+- Bridge supervision: two corrupted reads in a row of one register still give Reset (about
+  one every 3 to 4 h of playback on the breadboard): count a confirmed mismatch as a failed
+  check and reset only when the next check confirms it, once a Reset counter over 1 h at
+  48 kHz on a soldered harness shows it matters; read the sticky `error_acc` 0x6D (cleared by
+  `eh_clear`, 0x2D bit 2) and use /ERROR (GP10) as a fault source; read back right after an
+  Output write; count lost iso packets and ring underruns; the I2C recovery busy-waits up to
+  about 2.4 ms on core 0 (yield between pulses or move the amp loop to a lower-priority
+  executor if board clicks line up with I2C errors); `enable_stream_endpoints()` pokes
+  USB_DPRAM through the PAC around embassy-usb 0.6 (revisit on a bump); `i2s::start` takes 8
+  arguments under an allow; the `amplifier()` doc counts "2 x (1 + registers)" transfers,
+  one error register too many for the TAS5756M.
+- Bridge, AMP-PRO V3.2 /ENABLE and booster (human decision pending: firmware or fixed wires):
+  through an external N-MOSFET or NPN with a gate pull-down (`docs/hardware/audio.md`), GP8
+  polarity inverted in firmware before any wire goes on GP8, booster first, 200 ms, then
+  /ENABLE low; measure the pin 8 pull-up first (ohmmeter pin 8 to pins 2 and 4, amp
+  unpowered). Today GP8 is driven push-pull high: never wire it to pin 8.
 - Bridge bench protocol: check the AMP Pro screw terminal polarity with the meter (minus to
   header pin 6) rather than the board marking; bound step 14's second fault (amp powered
-  within 10 s); add the Amp4 supply (jack, 12 to 24 V, polarity to check) before step 17 is
-  run on an Amp4.
+  within 10 s); step 14's "amp stops answering": move the wire in one motion at low volume,
+  and say "no START while SDA is held low"; add the Amp4 supply (jack, 12 to 24 V, polarity
+  to check) before step 17 is run on an Amp4; I2C error rate and SDA/SCL rise time with a
+  soldered harness (0.8 to 1 % of tries fail on the breadboard with the I2S clocks on); 0x7C
+  lock time at 9.0 V, after a rate change and with the 2.2 kOhm pull-ups.
+- `docs/hardware/bench-log.md`: the PLL lock run at `00b628d` used the 4.7 kOhm pull-ups and
+  the 430 us read-back holds for `a7ea089` only; "under a magnifier" and "2.2 kOhm measured"
+  are not in the bench notes; the error table counts failed tries, not failed reads; the
+  2 mA window is missing from the cycle description.
+- Concept page budget: no bridge line, 292 EUR against the bill of materials' 295 EUR
+  (republish only on request).
 - Bridge: a real pid.codes VID:PID before any distribution; the bridge buffer latency
   measured on the bench goes into the board config (SQ-5) and the group sync budget (SQ-40).
 - `bin/verify` prints the bridge advisories even when `src/app` is absent.

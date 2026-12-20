@@ -1,15 +1,18 @@
 //! Slint UI: theme, screens, the models bound to them, scale and layout choice.
 
 pub mod art;
+pub mod nav;
 pub mod render;
 pub mod scale;
 pub mod scenes;
 pub mod text;
 pub mod view;
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -18,6 +21,7 @@ mod generated {
 }
 pub use generated::*;
 
+pub use nav::Navigator;
 pub use render::{Capture, CaptureError, offscreen_window, render_capture};
 pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
 pub use text::Lang;
@@ -33,7 +37,36 @@ pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (L
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
-    ui.set_menu_title(model.label(text::Label::Menu).into());
+    ui.set_menu(model.menu_view());
+}
+
+/// Hands the window's navigation callbacks to `nav`, which then owns the page shown.
+pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
+    show_navigation(ui, &nav);
+    let nav = Rc::new(RefCell::new(nav));
+    let weak = ui.as_weak();
+    let step = move |change: &dyn Fn(&mut Navigator) -> bool| {
+        let mut nav = nav.borrow_mut();
+        if let (true, Some(ui)) = (change(&mut nav), weak.upgrade()) {
+            show_navigation(&ui, &nav);
+        }
+    };
+    let s = step.clone();
+    ui.on_open_menu(move || s(&Navigator::open_menu));
+    let s = step.clone();
+    ui.on_close_menu(move || s(&Navigator::close_menu));
+    let s = step.clone();
+    ui.on_back(move || s(&Navigator::back));
+    let s = step.clone();
+    ui.on_choose(move |page| s(&|n| n.choose(page)));
+    let s = step.clone();
+    ui.on_open(move |page| s(&|n| n.open(page)));
+    ui.on_slide(move |page| step(&|n| n.slide(page)));
+}
+
+fn show_navigation(ui: &AppWindow, nav: &Navigator) {
+    ui.set_page(nav.page());
+    ui.set_menu_open(nav.menu_open());
 }
 
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
@@ -120,8 +153,10 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
         .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
-    ui.set_page(scene.page);
-    ui.set_menu_open(scene.menu);
+    if let Some(menu) = &scene.menu_text {
+        ui.set_menu(menu.clone());
+    }
+    wire_navigation(ui, Navigator::at(scene.page, scene.menu));
 }
 
 #[cfg(test)]
@@ -256,7 +291,8 @@ mod tests {
     fn the_menu_title_follows_the_language() {
         let ui = offscreen_window().unwrap();
         capture_of(&ui, "menu-fr");
-        assert_eq!(ui.get_menu_title(), text::Lang::Fr.label(text::Label::Menu));
+        assert_eq!(ui.get_menu().title, text::Lang::Fr.label(text::Label::Menu));
+        assert_eq!(ui.get_menu().clock, "Horloge");
         assert!(ui.get_menu_open());
     }
 
@@ -278,20 +314,47 @@ mod tests {
             .find(|s| s.name == "now-playing")
             .unwrap();
         show_scene(&ui, &scene, 720, 720);
-        render_capture(&ui, 720, 720).unwrap();
-        tap(&ui, 60.0, 44.0);
+        let toggles = std::rc::Rc::new(std::cell::Cell::new(0));
+        let t = toggles.clone();
+        ui.on_toggle(move || t.set(t.get() + 1));
+        // Renders between taps so the menu items exist before they are hit.
+        let tap_at = |x: f32, y: f32| {
+            render_capture(&ui, 720, 720).unwrap();
+            tap(&ui, x, y);
+        };
+        tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
-        render_capture(&ui, 720, 720).unwrap();
-        tap(&ui, 360.0, 620.0);
-        assert!(ui.get_menu_open(), "the page under the menu took a tap");
-        tap(&ui, 60.0, 44.0);
+        // The Settings row lies over play/pause; it is not built, so the menu stays.
+        tap_at(360.0, 620.0);
+        assert!(ui.get_menu_open());
+        assert_eq!(toggles.get(), 0, "the page under the menu took a tap");
+        tap_at(660.0, 44.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
-        tap(&ui, 660.0, 44.0);
-        assert!(
-            ui.get_menu_open(),
-            "the queue icon leads to the menu screen"
-        );
+        tap_at(660.0, 44.0);
+        assert!(!ui.get_menu_open(), "the queue screen is not built yet");
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+
+        tap_at(60.0, 44.0);
+        tap_at(360.0, 150.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::Clock);
+        tap_at(60.0, 44.0);
+        assert!(ui.get_menu_open(), "the clock opens the menu too");
+        tap_at(360.0, 253.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+
+        tap_at(60.0, 44.0);
+        for y in [356.0, 459.0, 562.0] {
+            tap_at(360.0, y);
+            assert!(ui.get_menu_open(), "row at {y} is not built yet");
+        }
+        ui.invoke_back();
+        assert!(!ui.get_menu_open());
+        ui.invoke_back();
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::NowPlaying);
     }
 
     #[test]

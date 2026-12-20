@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::net::Ipv4Addr;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::process::ExitCode;
@@ -8,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
 use melosik::art::{self, ArtHandle, ArtThread};
+use melosik::controller::{self, Screen, Server};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
 use melosik::output;
@@ -16,11 +18,14 @@ use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, Watchdog};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env, LogFormat};
+use melosik_core::Mac;
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system;
+use melosik_lms::CONNECT_HOLD;
+use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tracing_subscriber::EnvFilter;
 
@@ -147,6 +152,20 @@ fn run(
         // Fails only before the event loop exists; the first refresh takes what came before.
         let _ = slint::invoke_from_event_loop(refresh);
     });
+    // Covers are optional: without the art thread they show as missing, and the rest runs.
+    let art = screen
+        .is_some()
+        .then(|| {
+            ArtThread::spawn(Box::new(art::prepare), {
+                let bridge = bridge.clone();
+                Box::new(move |cover| bridge.post_cover(cover))
+            })
+            .inspect_err(
+                |e| tracing::warn!(error = %e, "art: cannot start the thread; no cover art"),
+            )
+            .ok()
+        })
+        .flatten();
     let mut tasks = JoinSet::new();
     let (io_beats, alarm_beats) = {
         let _io = rt.enter();
@@ -163,6 +182,15 @@ fn run(
             milestones.clone(),
             started,
         );
+        let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
+        tasks.spawn(lms_controller(
+            &config,
+            server.clone(),
+            who.mac,
+            art.as_ref().map(ArtThread::handle),
+            bridge.clone(),
+            steps_rx,
+        ));
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status,
@@ -179,7 +207,7 @@ fn run(
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
-            ui::knob_to(turns),
+            ui::knob_to(vec![turns, steps]),
         ));
         (beats, handle.beats)
     };
@@ -251,6 +279,8 @@ fn run(
     });
     let Some((display, window)) = window else {
         ui_gone.store(true, Relaxed);
+        // Closes the handles too: no cover is fetched for a screen that is not there.
+        drop(art);
         rt.block_on(async {
             tokio::select! {
                 _ = melosik::serve(hw, tasks) => stop(watchdog::EXIT_STALLED),
@@ -260,13 +290,6 @@ fn run(
         return Ok(());
     };
     let keyboard = hw.keyboard.take();
-    // Covers are optional: without the art thread they show as missing, and the rest runs.
-    let art = ArtThread::spawn(Box::new(art::prepare), {
-        let bridge = bridge.clone();
-        Box::new(move |cover| bridge.post_cover(cover))
-    })
-    .inspect_err(|e| tracing::warn!(error = %e, "art: cannot start the thread; no cover art"))
-    .ok();
     let feeds = Feeds {
         bridge,
         art: art.as_ref().map(ArtThread::handle),
@@ -325,6 +348,41 @@ fn open(display: &Display, backend: Option<&str>) -> Result<AppWindow, slint::Pl
 
 /// Knob turns waiting for the volume task; more is a stuck io thread, and turns are dropped.
 const KNOB_QUEUE: usize = 16;
+
+/// A command or a cover past this counts as failed; Cometd's hold gets this much on top.
+const LMS_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Covers live in their own folder: the cache removes whatever it finds there.
+const COVERS_DIR: &str = "covers";
+
+fn lms_controller(
+    config: &Config,
+    joined: watch::Receiver<Option<Ipv4Addr>>,
+    player: Mac,
+    art: Option<ArtHandle>,
+    bridge: Arc<Bridge>,
+    turns: mpsc::Receiver<i32>,
+) -> impl Future<Output = ()> + Send + 'static {
+    let port = config.server.http_port;
+    let configured = config.server.host.clone().map(|host| Server { host, port });
+    let screen = Screen {
+        covers: art,
+        cache: CoverCache::new(
+            config.paths.cache_dir.join(COVERS_DIR),
+            config.paths.cover_cache_mb,
+            art::readable,
+        ),
+        post: move |update| bridge.post(update),
+        turns,
+    };
+    let connect = |s: &Server| {
+        (
+            HyperTransport::new(&s.host, s.port, LMS_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, CONNECT_HOLD + LMS_TIMEOUT),
+        )
+    };
+    controller::follow(configured, joined, port, connect, player, screen)
+}
 
 /// The clock minute and a resized window are picked up within this.
 const TICK: Duration = Duration::from_secs(1);

@@ -198,13 +198,16 @@ impl ShownVolume {
     }
 }
 
-/// The knob turns of an input event, for [`volume`].
-pub fn knob_to(turns: mpsc::Sender<i32>) -> impl FnMut(&HalEvent) + Send {
+/// The knob turns of an input event, to each of `turns`: the banner in [`volume`] and the
+/// steps sent to LMS.
+pub fn knob_to(turns: Vec<mpsc::Sender<i32>>) -> impl FnMut(&HalEvent) + Send {
     move |event| {
-        if let HalEvent::Knob { delta } = event
-            && turns.try_send(*delta).is_err()
-        {
-            tracing::debug!("knob: busy, turn dropped");
+        if let HalEvent::Knob { delta } = event {
+            for to in &turns {
+                if to.try_send(*delta).is_err() {
+                    tracing::debug!("knob: busy, turn dropped");
+                }
+            }
         }
     }
 }

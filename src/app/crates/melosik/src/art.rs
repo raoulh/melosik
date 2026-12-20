@@ -387,7 +387,16 @@ impl ArtThread {
     }
 }
 
+/// Asked before the first layout gives the real side: the art thread scales it down.
+pub const FIRST_COVER_SIDE: u32 = 720;
+
 impl ArtHandle {
+    /// Side to ask LMS for; None once the thread is gone, when no cover would be shown.
+    pub fn cover_side(&self) -> Option<u32> {
+        let slot = self.shared.lock();
+        (!slot.closed).then(|| slot.sides.map_or(FIRST_COVER_SIDE, |s| s.cover))
+    }
+
     /// The cover of the current track. The same cover again is ignored: one blur per track.
     pub fn request(&self, images: CoverImages) {
         let mut slot = self.shared.lock();

@@ -148,6 +148,32 @@ fn a_burst_costs_one_wake_and_keeps_the_latest_of_each_kind() {
     assert_eq!(wakes.load(Relaxed), 2);
 }
 
+fn pixels(side: u32) -> melosik_ui::CoverPixels {
+    let buffer = || slint::SharedPixelBuffer::new(side, side);
+    melosik_ui::CoverPixels {
+        cover: buffer(),
+        card: buffer(),
+        backdrop: buffer(),
+    }
+}
+
+#[test]
+fn the_cover_keeps_only_the_latest_and_shares_the_wake() {
+    let (bridge, wakes) = counting();
+    assert!(bridge.take_cover().is_none());
+    bridge.post_cover(Some(pixels(4)));
+    bridge.post(UiUpdate::Volume(10));
+    bridge.post_cover(Some(pixels(8)));
+    assert_eq!(wakes.load(Relaxed), 1);
+    assert_eq!(bridge.take(), [UiUpdate::Volume(10)]);
+    let latest = bridge.take_cover().unwrap().unwrap();
+    assert_eq!(latest.cover.width(), 8);
+    assert!(bridge.take_cover().is_none());
+    bridge.post_cover(None);
+    assert_eq!(wakes.load(Relaxed), 2);
+    assert!(bridge.take_cover().unwrap().is_none());
+}
+
 #[test]
 fn shown_volume_waits_for_lms_then_follows_the_knob() {
     let mut v = ShownVolume::default();

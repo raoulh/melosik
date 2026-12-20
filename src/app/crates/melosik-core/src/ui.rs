@@ -1,6 +1,5 @@
 use crate::{
-    AlarmEdit, AlarmView, ConnectionState, CoverImages, LmsAction, MenuPage, NextAlarm, NowPlaying,
-    QueuePage,
+    AlarmEdit, AlarmView, ConnectionState, LmsAction, MenuPage, NextAlarm, NowPlaying, QueuePage,
 };
 
 // Placeholders: filled by the UI.
@@ -36,7 +35,6 @@ pub enum UiUpdate {
     Settings(SettingsView),
     Battery(Option<BatteryView>),
     Ambient(AmbientView),
-    Cover(CoverImages),
     /// An alarm is ringing: the screen offers Snooze and Stop.
     AlarmRinging(bool),
     NextAlarm(Option<NextAlarm>),

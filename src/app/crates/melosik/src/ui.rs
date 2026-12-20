@@ -12,7 +12,7 @@ use jiff::tz::TimeZone;
 use melosik_alarm::Upcoming;
 use melosik_config::{Backend, Display};
 use melosik_core::{AlarmDay, HalEvent, NextAlarm, UiUpdate};
-use melosik_ui::{ScreenInfo, WallClock};
+use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
 
 /// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
@@ -110,9 +110,12 @@ pub fn wall_clock(now: &jiff::Zoned) -> WallClock {
 }
 
 /// The updates waiting for the UI thread, one per kind: a burst from the io thread costs one
-/// wake-up and the UI applies only the latest of each.
+/// wake-up and the UI applies only the latest of each. The cover comes apart, already as
+/// pixels: the UI thread never sees encoded art.
 pub struct Bridge {
     pending: Mutex<Vec<UiUpdate>>,
+    /// `Some(None)`: the track has no cover to show.
+    cover: Mutex<Option<Option<CoverPixels>>>,
     scheduled: AtomicBool,
     wake: Box<dyn Fn() + Send + Sync>,
 }
@@ -122,6 +125,7 @@ impl Bridge {
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             pending: Mutex::default(),
+            cover: Mutex::default(),
             scheduled: AtomicBool::new(false),
             wake: Box::new(wake),
         })
@@ -138,6 +142,15 @@ impl Bridge {
                 None => pending.push(update),
             }
         }
+        self.schedule();
+    }
+
+    pub fn post_cover(&self, cover: Option<CoverPixels>) {
+        *self.cover.lock().unwrap_or_else(PoisonError::into_inner) = Some(cover);
+        self.schedule();
+    }
+
+    fn schedule(&self) {
         if !self.scheduled.swap(true, AcqRel) {
             (self.wake)();
         }
@@ -146,6 +159,16 @@ impl Bridge {
     pub fn take(&self) -> Vec<UiUpdate> {
         self.scheduled.store(false, Release);
         std::mem::take(&mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The latest cover posted since the last call, if any. Clearing the flag here too can
+    /// only cost an extra wake-up, never a lost one.
+    pub fn take_cover(&self) -> Option<Option<CoverPixels>> {
+        self.scheduled.store(false, Release);
+        self.cover
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 

@@ -148,6 +148,29 @@ fn a_burst_costs_one_wake_and_keeps_the_latest_of_each_kind() {
     assert_eq!(wakes.load(Relaxed), 2);
 }
 
+/// The alarm posts from the io thread while the UI thread is busy elsewhere: the ring waits in
+/// the bridge, beside a burst from the controller, and opens the screen at the next take.
+#[test]
+fn a_ring_posted_while_the_ui_is_busy_opens_the_screen_at_the_next_take() {
+    let (bridge, wakes) = counting();
+    let io = bridge.clone();
+    std::thread::spawn(move || {
+        for v in 0..50 {
+            io.post(UiUpdate::Volume(v));
+        }
+        io.post(UiUpdate::AlarmRinging(true));
+        io.post(UiUpdate::Network(false));
+    })
+    .join()
+    .unwrap();
+    assert_eq!(wakes.load(Relaxed), 1);
+    let mut model = Model::new(Lang::En, "lms");
+    for update in bridge.take() {
+        model.apply(&update, Duration::ZERO);
+    }
+    assert!(model.ringing());
+}
+
 fn answer(lane: Lane, seq: u64) -> UiUpdate {
     UiUpdate::Answer(LmsAnswer {
         ticket: Ticket { lane, seq },

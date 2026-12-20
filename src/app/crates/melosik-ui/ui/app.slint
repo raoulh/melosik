@@ -4,8 +4,9 @@ import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import { VolumeOverlay, WheelArea } from "components.slint";
+import { RingingData, RingingScreen } from "ringing.slint";
 
-export { Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page }
+export { Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData }
 
 export component AppWindow inherits Window {
     // The square viewport: the whole window on a square screen, centered otherwise.
@@ -20,6 +21,8 @@ export component AppWindow inherits Window {
     in property <image> backdrop;
     in property <bool> has-backdrop;
     in property <MenuData> menu;
+    in property <bool> ringing;
+    in property <RingingData> ring;
 
     // Glyphs are pre-rendered only for ASCII and the characters of the string literals of
     // the .slint files: runtime text (translations, track titles) outside this set is not
@@ -45,6 +48,8 @@ export component AppWindow inherits Window {
     callback seek(float);
     callback retry;
     callback browse;
+    callback snooze;
+    callback stop-alarm;
     // Keys and wheel of the window, for a desktop without the board's controls.
     callback key(string, bool);
     callback wheel(length);
@@ -140,6 +145,14 @@ export component AppWindow inherits Window {
         if root.now.volume-shown: VolumeOverlay {
             volume: root.now.volume;
             label: root.now.volume-text;
+        }
+        // Above everything else: the alarm is answered before anything on the page.
+        if root.ringing: RingingScreen {
+            width: root.side;
+            height: root.side;
+            data: root.ring;
+            snooze => { root.snooze(); }
+            stop => { root.stop-alarm(); }
         }
     }
 }

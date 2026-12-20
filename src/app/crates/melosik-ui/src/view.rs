@@ -9,7 +9,10 @@ use melosik_core::{
 };
 
 use crate::text::{self, Label, Lang};
-use crate::{ClockData, MenuData, NowData, NowState, PlayCard};
+use crate::{ClockData, MenuData, NowData, NowState, PlayCard, RingingData};
+
+/// The snooze length when the config gives none, as in the alarm config.
+pub const DEFAULT_SNOOZE_MIN: u32 = 9;
 
 /// The volume overlay stays this long after the last change.
 pub const VOLUME_HIDE_AFTER: Duration = Duration::from_secs(2);
@@ -51,6 +54,8 @@ pub struct Model {
     next_alarm: Option<NextAlarm>,
     transport: Tickets,
     transport_failure: Option<LmsFailure>,
+    ringing: bool,
+    snooze_min: u32,
 }
 
 impl Model {
@@ -69,6 +74,37 @@ impl Model {
             next_alarm: None,
             transport: Tickets::new(Lane::Transport),
             transport_failure: None,
+            ringing: false,
+            snooze_min: DEFAULT_SNOOZE_MIN,
+        }
+    }
+
+    /// The snooze length of the alarm config, for the resume time the ring screen shows.
+    pub fn with_snooze_min(mut self, minutes: u32) -> Self {
+        self.snooze_min = minutes;
+        self
+    }
+
+    /// Whether the ring screen covers everything else.
+    pub fn ringing(&self) -> bool {
+        self.ringing
+    }
+
+    /// The ring screen at `wall`. The resume time is the wall time plus the snooze length: a
+    /// clock change during the snooze is not foreseen.
+    pub fn ringing_view(&self, wall: &WallClock) -> RingingData {
+        let lang = self.lang;
+        const DAY: u32 = 24 * 60;
+        let minutes =
+            (u32::from(wall.hour) * 60 + u32::from(wall.minute) + self.snooze_min % DAY) % DAY;
+        let resume = text::clock_time((minutes / 60) as u8, (minutes % 60) as u8);
+        RingingData {
+            header: lang.ringing_header(None).into(),
+            time: text::clock_time(wall.hour, wall.minute).into(),
+            snooze: lang.label(Label::Snooze).into(),
+            snooze_detail: lang.snooze_detail(self.snooze_min, &resume).into(),
+            stop: lang.label(Label::Stop).into(),
+            stop_detail: lang.label(Label::StopDetail).into(),
         }
     }
 
@@ -134,6 +170,7 @@ impl Model {
             }
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
+            UiUpdate::AlarmRinging(on) => self.ringing = *on,
             UiUpdate::Answer(answer) => {
                 self.answer(answer);
                 return false;
@@ -330,6 +367,46 @@ mod tests {
             hour: 6,
             minute: 42,
         }
+    }
+
+    #[test]
+    fn the_ring_screen_follows_the_alarm_and_resumes_after_the_snooze() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert!(!m.ringing());
+        assert!(m.apply(&UiUpdate::AlarmRinging(true), S(1)));
+        assert!(m.ringing());
+        let ring = m.ringing_view(&wall());
+        assert_eq!(ring.header, "Alarm");
+        assert_eq!(ring.time, "06:42");
+        assert_eq!(ring.snooze, "Snooze");
+        assert_eq!(ring.snooze_detail, "9 min · resumes at 06:51");
+        assert_eq!(ring.stop, "Stop");
+        assert_eq!(ring.stop_detail, "Turns this alarm off");
+        let late = WallClock {
+            hour: 23,
+            minute: 58,
+            ..wall()
+        };
+        assert_eq!(
+            m.ringing_view(&late).snooze_detail,
+            "9 min · resumes at 00:07"
+        );
+        let m = Model::new(Lang::Fr, "lms").with_snooze_min(30);
+        let ring = m.ringing_view(&late);
+        assert_eq!(ring.snooze_detail, "30 min · reprend à 00:28");
+        assert_eq!(
+            (ring.snooze.as_str(), ring.stop.as_str()),
+            ("Répéter", "Arrêter")
+        );
+        let day = Model::new(Lang::En, "lms").with_snooze_min(24 * 60 + 5);
+        assert_eq!(
+            day.ringing_view(&wall()).snooze_detail,
+            "1445 min · resumes at 06:47"
+        );
+        let mut m = m;
+        m.apply(&UiUpdate::AlarmRinging(true), S(1));
+        m.apply(&UiUpdate::AlarmRinging(false), S(2));
+        assert!(!m.ringing());
     }
 
     fn playing(mode: PlayMode, volume: u8, track: Option<Track>) -> UiUpdate {
@@ -671,7 +748,7 @@ mod tests {
     #[test]
     fn unrelated_updates_change_nothing() {
         let mut m = Model::new(Lang::En, "lms");
-        assert!(!m.apply(&UiUpdate::AlarmRinging(true), S(0)));
+        assert!(!m.apply(&UiUpdate::Alarms(Vec::new()), S(0)));
         assert!(m.apply(&UiUpdate::Connection(ConnectionState::Connecting), S(0)));
     }
 

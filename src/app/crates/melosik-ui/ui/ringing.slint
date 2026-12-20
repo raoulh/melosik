@@ -1,0 +1,129 @@
+import { Theme } from "theme.slint";
+import { AlarmIcon, MoonIcon, Shield, StopIcon, Tap } from "components.slint";
+
+export struct RingingData {
+    header: string,
+    time: string,
+    snooze: string,
+    snooze-detail: string,
+    stop: string,
+    stop-detail: string,
+}
+
+component RingBlock inherits Tap {
+    in property <string> label;
+    in property <string> detail;
+    in property <length> label-y;
+    in property <length> detail-y;
+    x: Theme.gap;
+    width: Theme.ovl-w;
+    border-radius: Theme.rg-radius;
+    Rectangle {
+        x: Theme.rg-ic-x;
+        y: (parent.height - Theme.rg-ic) / 2;
+        width: Theme.rg-ic;
+        height: Theme.rg-ic;
+        @children
+    }
+    Text {
+        x: Theme.rg-text-x;
+        y: root.label-y;
+        width: Theme.rg-text-w;
+        height: Theme.lh-label;
+        text: root.label;
+        color: Theme.rg-ink;
+        font-family: "Cantarell Label";
+        font-size: Theme.fs-label;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: Theme.rg-text-x;
+        y: root.detail-y;
+        width: Theme.rg-text-w;
+        height: Theme.lh-detail;
+        text: root.detail;
+        color: Theme.rg-ink;
+        font-size: Theme.fs-body;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Above every page and overlay while the alarm rings; the Shield keeps every touch from the
+// page beneath, which is left as it was.
+export component RingingScreen inherits Rectangle {
+    in property <RingingData> data;
+    callback snooze;
+    callback stop;
+    background: Theme.rg-bg;
+    Shield { }
+    HorizontalLayout {
+        y: Theme.rg-hdr-top;
+        height: Theme.rg-hdr-h;
+        alignment: center;
+        spacing: Theme.rg-hdr-gap;
+        VerticalLayout {
+            alignment: center;
+            AlarmIcon {
+                width: Theme.rg-hdr-ic;
+                height: Theme.rg-hdr-ic;
+                fill: Theme.fg-dim;
+            }
+        }
+        Text {
+            text: root.data.header;
+            color: Theme.fg-dim;
+            font-size: Theme.fs-body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    Text {
+        y: Theme.rg-time-top;
+        width: parent.width;
+        height: Theme.ck-time-h;
+        text: root.data.time;
+        color: Theme.fg;
+        font-size: Theme.fs-clock;
+        font-weight: 600;
+        letter-spacing: Theme.clock-spacing;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    RingBlock {
+        y: Theme.rg-snooze-y;
+        height: Theme.rg-snooze-h;
+        background: Theme.rg-snooze;
+        label: root.data.snooze;
+        detail: root.data.snooze-detail;
+        label-y: Theme.rg-snooze-label-y;
+        detail-y: Theme.rg-snooze-detail-y;
+        clicked => {
+            root.snooze();
+        }
+        MoonIcon {
+            width: Theme.rg-ic;
+            height: Theme.rg-ic;
+            fill: Theme.rg-ink;
+        }
+    }
+    RingBlock {
+        y: Theme.rg-stop-y;
+        height: Theme.rg-stop-h;
+        background: Theme.rg-stop;
+        label: root.data.stop;
+        detail: root.data.stop-detail;
+        label-y: Theme.rg-stop-label-y;
+        detail-y: Theme.rg-stop-detail-y;
+        clicked => {
+            root.stop();
+        }
+        StopIcon {
+            width: Theme.rg-ic;
+            height: Theme.rg-ic;
+            fill: Theme.rg-ink;
+        }
+    }
+}

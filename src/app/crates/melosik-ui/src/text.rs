@@ -11,6 +11,10 @@ pub enum Lang {
     Fr,
 }
 
+impl Lang {
+    pub const ALL: [Lang; 2] = [Lang::En, Lang::Fr];
+}
+
 /// A label of the Clock, Now Playing and Menu screens (SPEC §9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Label {
@@ -41,7 +45,15 @@ pub enum Label {
     Search,
     SearchHint,
     Unavailable,
+    Alarm,
+    Snooze,
+    Stop,
+    StopDetail,
 }
+
+/// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
+/// string drawn in the "Cantarell Label" family must be listed here, or it draws blank glyphs.
+pub const AT_LABEL_SIZE: [Label; 2] = [Label::Snooze, Label::Stop];
 
 impl Lang {
     pub fn label(self, label: Label) -> &'static str {
@@ -101,6 +113,14 @@ impl Lang {
             (Lang::Fr, SearchHint) => "Titres, albums, artistes",
             (Lang::En, Unavailable) => "Unavailable",
             (Lang::Fr, Unavailable) => "Indisponible",
+            (Lang::En, Alarm) => "Alarm",
+            (Lang::Fr, Alarm) => "Réveil",
+            (Lang::En, Snooze) => "Snooze",
+            (Lang::Fr, Snooze) => "Répéter",
+            (Lang::En, Stop) => "Stop",
+            (Lang::Fr, Stop) => "Arrêter",
+            (Lang::En, StopDetail) => "Turns this alarm off",
+            (Lang::Fr, StopDetail) => "Éteint ce réveil",
         }
     }
 
@@ -127,6 +147,23 @@ impl Lang {
     /// "Tomorrow {time}": the day of an alarm and its time, without the source.
     pub fn alarm_when(self, day: AlarmDay, time: &str) -> String {
         format!("{} {time}", self.day(day))
+    }
+
+    /// "Alarm · {station}", or "Alarm" alone while the station is not known.
+    pub fn ringing_header(self, station: Option<&str>) -> String {
+        let alarm = self.label(Label::Alarm);
+        match station {
+            Some(name) if !name.is_empty() => format!("{alarm} · {name}"),
+            _ => alarm.to_owned(),
+        }
+    }
+
+    /// "{n} min · resumes at {time}"
+    pub fn snooze_detail(self, minutes: u32, time: &str) -> String {
+        match self {
+            Lang::En => format!("{minutes} min · resumes at {time}"),
+            Lang::Fr => format!("{minutes} min · reprend à {time}"),
+        }
     }
 
     /// "{host} · retrying in {n} s"
@@ -261,7 +298,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 27] = [
+    const LABELS: [Label; 31] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -289,6 +326,10 @@ mod tests {
         Label::Search,
         Label::SearchHint,
         Label::Unavailable,
+        Label::Alarm,
+        Label::Snooze,
+        Label::Stop,
+        Label::StopDetail,
     ];
 
     #[test]
@@ -331,6 +372,20 @@ mod tests {
         assert_eq!(Lang::Fr.retrying_in(12), "Nouvelle tentative dans 12 s");
         assert_eq!(Lang::En.percent(35), "35%");
         assert_eq!(Lang::Fr.percent(35), "35\u{a0}%");
+        assert_eq!(Lang::En.ringing_header(None), "Alarm");
+        assert_eq!(Lang::Fr.ringing_header(Some("")), "Réveil");
+        assert_eq!(
+            Lang::Fr.ringing_header(Some("Radio Nova")),
+            "Réveil · Radio Nova"
+        );
+        assert_eq!(
+            Lang::En.snooze_detail(9, "06:54"),
+            "9 min · resumes at 06:54"
+        );
+        assert_eq!(
+            Lang::Fr.snooze_detail(9, "06:54"),
+            "9 min · reprend à 06:54"
+        );
     }
 
     #[test]
@@ -396,7 +451,7 @@ mod tests {
     fn every_string_has_its_glyphs() {
         let ui = crate::offscreen_window().unwrap();
         let set = ui.get_glyph_set();
-        for lang in [Lang::En, Lang::Fr] {
+        for lang in Lang::ALL {
             let mut all: Vec<String> = LABELS.iter().map(|l| lang.label(*l).into()).collect();
             all.push(lang.percent(35));
             all.push(lang.unreachable_host("lms", 5));
@@ -406,6 +461,8 @@ mod tests {
             all.push(lang.items(1));
             all.push(lang.items(2));
             all.push(lang.alarm_when(AlarmDay::Today, "x"));
+            all.push(lang.ringing_header(Some("x")));
+            all.push(lang.snooze_detail(9, "x"));
             for i in 0..12 {
                 all.push(lang.date(i, 1, i + 1));
                 all.push(lang.alarm_label(AlarmDay::Weekday(i), "x"));
@@ -414,6 +471,36 @@ mod tests {
             all.push(lang.alarm_label(AlarmDay::Tomorrow, "x"));
             for c in all.concat().chars() {
                 assert!(c.is_ascii() || set.contains(c), "{c:?} ({:?})", lang);
+            }
+        }
+    }
+
+    /// The labels set at `fs-label` are drawn from a subset: every glyph of every language is
+    /// there with an image at each embedded size, and the subset holds nothing else.
+    #[test]
+    fn label_size_has_its_glyphs() {
+        let font = &crate::fonts::LABEL;
+        let map = font.character_map.as_slice();
+        let mut wanted: Vec<char> = Lang::ALL
+            .iter()
+            .flat_map(|lang| AT_LABEL_SIZE.iter().flat_map(|l| lang.label(*l).chars()))
+            .chain(['\u{2026}'])
+            .collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        assert_eq!(map, wanted.as_slice());
+        assert_eq!(font.family_name.as_slice(), b"Cantarell Label");
+        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+        assert_eq!(sizes, [26, 32, 48, 72]);
+        for size in font.glyphs.iter() {
+            assert_eq!(size.glyph_data.len(), map.len());
+            for (c, glyph) in map.iter().zip(size.glyph_data.iter()) {
+                assert!(
+                    c.is_whitespace() || !glyph.data.is_empty(),
+                    "{c:?} at {} px",
+                    size.pixel_size
+                );
+                assert!(glyph.x_advance > 0, "{c:?} at {} px", size.pixel_size);
             }
         }
     }

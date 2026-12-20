@@ -2674,6 +2674,7 @@ dependencies = [
  "melosik-core",
  "slint",
  "slint-build",
+ "swash",
  "thiserror 2.0.21",
  "tracing",
 ]

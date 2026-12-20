@@ -20,6 +20,8 @@ slint = { version = "=1.19.1", default-features = false, features = [
 
 [build-dependencies]
 slint-build = "=1.19.1"
+# Rasterizes the glyph subsets of build.rs; already in the tree through slint-build.
+swash = "0.2.11"
 
 [lints]
 workspace = true

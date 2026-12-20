@@ -78,8 +78,10 @@ State as of 2026-12-20.
   them (SQ-47): pages slid by touch, the volume banner from LMS and the knob on every page,
   inputs reopened, and the player and the alarm kept running headless when the display fails.
   The Next alarm card on the Clock screen is fed by the local alarm (SQ-52): the next due time
-  in local time, "No alarm" when none is enabled. The art thread (SQ-51), then the LMS
-  controller and the covers (SQ-48) follow: [software/ui.md](software/ui.md).
+  in local time, "No alarm" when none is enabled. The art thread is merged (SQ-51): the
+  cover is checked from its header, decoded, resized, blurred and darkened off the UI thread,
+  within 31 MiB per cover; a cover refused or undecodable shows the missing state. The LMS
+  controller and the covers (SQ-48) follow: [software/ui.md](software/ui.md#art-thread).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -157,6 +159,9 @@ State as of 2026-12-20.
   9) once the board image (SQ-4) is flashed.
 - SQ-53: slot confirmation merged; on-board protocol in `scratch/SQ-53/notes.md` (cases 1
   to 9) once the SQ-9 image exists.
+- SQ-51: art thread merged; on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13) once
+  the board image (SQ-4) is flashed: fps while a cover is prepared, memory per cover type,
+  hostile covers.
 - SQ-56: `/data` guard merged; on-board protocol in `scratch/SQ-56/notes.md`, step 0 at the
   first flash over the Luckfox image, then steps 1 to 14.
 - SQ-42: paused by the human on 2026-12-19, to resume later.
@@ -172,12 +177,12 @@ State as of 2026-12-20.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
-- SQ-51 (art thread): review fixes, round 4. SQ-9 (RAUC): approved, merges next. SQ-54
+- SQ-9 (RAUC): approved, main being merged into it, merges next. SQ-54
   (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, then the
   human picks the size option.
 
 ## Next launchable tasks
-- Code: SQ-48 once SQ-51 is merged; SQ-51 and SQ-9 are in progress, SQ-42 is paused.
+- Code: SQ-48 (SQ-51 is merged); SQ-9 and SQ-54 are in progress, SQ-42 is paused.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

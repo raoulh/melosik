@@ -26,6 +26,7 @@ task file goes to `archive/tasks/`.
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59); split groups 2 to 4 now, 5 and 6 after SQ-16 |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
+| [P-2](tasks/P-2.md) | Subagent hooks: false positives on edit scripts and reads | p2-hook-false-positives (claude-config) | — | implementer-light | reviewer | 🔨 | implementer-light at work; merged locally into claude-config, the human pushes it |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | paused by the human on 2026-12-19; to resume: pin mapping (GP8, GP9, GP10, GP11) and the /ENABLE, /MUTE and /ERROR doc errors found at the AMP Pro bench |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
@@ -225,7 +226,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   `tests.sh` fixes it, but conflicts with the item above: decide both together.
 - The Bash hook of the agents refuses any command containing "mut" and a few harmless words,
   so agents edit `mut.json` with Edit and write commit messages through `git commit -F`:
-  narrow the pattern of the hook (P-2 in `docs/PROPOSALS.md`, waiting for the human).
+  narrow the pattern of the hook (P-2, approved on 2026-12-20, in progress).
 - `bin/verify` UI captures (SQ-55): a partial render counts as complete on the `UI captures`
   line of `summary.md`; the captures path is written in three places (`bin/lib/common.sh`,
   `bin/verify`, `bin/lib/tests.sh`); the removal of old captures is not checked.

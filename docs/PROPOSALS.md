@@ -13,7 +13,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   one case in `bin/lib/test_check_slint.py`.
 - Impact: no task blocked; a false red on a valid binding costs a workaround.
 
-## P-2 — Subagent hooks: false positives on edit scripts and reads    state: proposed
+## P-2 — Subagent hooks: false positives on edit scripts and reads    state: approved 2026-12-20
 - Repository: claude-config
 - Revealed by: SQ-52 and SQ-53, implementer-light and embedded-reviewer, hooks
   `no_busy_wait` and `subagent_sandbox`, 2026-12-19

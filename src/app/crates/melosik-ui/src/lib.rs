@@ -1,6 +1,7 @@
 //! Slint UI: theme, screens, the models bound to them, scale and layout choice.
 
 pub mod art;
+pub mod browse;
 pub mod nav;
 pub mod render;
 pub mod scale;

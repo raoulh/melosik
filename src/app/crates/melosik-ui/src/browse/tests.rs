@@ -1,0 +1,643 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use super::*;
+use melosik_core::MenuInput;
+
+fn command(cmd: &str, params: &[(&str, &str)], paged: bool) -> MenuCommand {
+    MenuCommand {
+        cmd: cmd.split(' ').map(String::from).collect(),
+        params: params
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        paged,
+        next_window: None,
+    }
+}
+
+fn entry(id: &str, node: &str, actions: Vec<(ActionKind, MenuCommand)>) -> MenuItem {
+    MenuItem {
+        id: Some(id.to_owned()),
+        text: id.to_owned(),
+        node: Some(node.to_owned()),
+        actions,
+        ..MenuItem::default()
+    }
+}
+
+fn root(total: u32) -> MenuPage {
+    let albums = command("browselibrary items", &[("mode", "albums")], true);
+    let items = vec![
+        MenuItem {
+            is_node: true,
+            ..entry("myMusic", "home", vec![])
+        },
+        entry("myMusicAlbums", "myMusic", vec![(ActionKind::Go, albums)]),
+        entry("myMusicGenres", "myMusic", vec![]),
+        entry(
+            "radios",
+            "home",
+            vec![(
+                ActionKind::Go,
+                command("radios", &[("menu", "radio")], true),
+            )],
+        ),
+        entry(
+            "favorites",
+            "home",
+            vec![(ActionKind::Go, command("favorites items", &[], true))],
+        ),
+        MenuItem {
+            input: Some(MenuInput::default()),
+            ..entry("globalSearch", "home", vec![])
+        },
+        entry(
+            "playerpower",
+            "settings",
+            vec![(ActionKind::Do, command("power 0", &[], false))],
+        ),
+    ];
+    MenuPage {
+        title: None,
+        offset: 0,
+        total,
+        items,
+    }
+}
+
+fn track(i: u32) -> MenuItem {
+    let mut play = command("playlistcontrol", &[("cmd", "load")], false);
+    play.next_window = Some("nowPlaying".into());
+    MenuItem {
+        text: format!("Track {i}\nArtist {i}"),
+        icon: Some(CoverRef::Artwork(format!("{i}"))),
+        actions: vec![
+            (ActionKind::Go, command("trackinfo items", &[], true)),
+            (ActionKind::Play, play),
+            (
+                ActionKind::Add,
+                command("playlistcontrol", &[("cmd", "add")], false),
+            ),
+        ],
+        ..MenuItem::default()
+    }
+}
+
+fn page(offset: u32, total: u32) -> MenuPage {
+    let end = total.min(offset + MENU_PAGE);
+    MenuPage {
+        title: None,
+        offset,
+        total,
+        items: (offset..end).map(track).collect(),
+    }
+}
+
+fn ticket(cmd: &UiCommand) -> Ticket {
+    match cmd {
+        UiCommand::Lms(request) => request.ticket,
+        other => panic!("not an LMS request: {other:?}"),
+    }
+}
+
+fn action_of(cmd: &UiCommand) -> &LmsAction {
+    match cmd {
+        UiCommand::Lms(request) => &request.action,
+        other => panic!("not an LMS request: {other:?}"),
+    }
+}
+
+/// `(start, count)` of a paged request, and its command's first word.
+fn asked(cmd: &UiCommand) -> (String, u32, u32) {
+    match action_of(cmd) {
+        LmsAction::RootMenu { start, count } => ("menu".into(), *start, *count),
+        LmsAction::Menu {
+            command,
+            start,
+            count,
+            ..
+        } => (command.cmd[0].clone(), *start, *count),
+        other => panic!("not a menu request: {other:?}"),
+    }
+}
+
+fn answer(b: &mut Browse, cmd: &UiCommand, result: Result<LmsReply, LmsFailure>) -> bool {
+    b.apply(&UiUpdate::Answer(LmsAnswer {
+        ticket: ticket(cmd),
+        result,
+    }))
+}
+
+fn menu_answer(b: &mut Browse, cmd: &UiCommand, page: MenuPage) -> bool {
+    answer(b, cmd, Ok(LmsReply::Menu(page)))
+}
+
+/// Browse entered, its root menu read and the Favorites count answered with `favorites`.
+fn at_home(favorites: u32) -> Browse {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    assert_eq!(asked(&cmd), ("menu".into(), 0, MENU_PAGE));
+    assert!(menu_answer(&mut b, &cmd, root(7)));
+    let count = b.next_command().unwrap();
+    assert_eq!(asked(&count), ("favorites".into(), 0, 1));
+    menu_answer(&mut b, &count, page(0, favorites));
+    assert_eq!(b.next_command(), None);
+    b
+}
+
+/// The Radios level opened and its first page answered, out of `total` entries.
+fn in_radios(total: u32) -> Browse {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    assert_eq!(asked(&cmd), ("radios".into(), 0, MENU_PAGE));
+    menu_answer(&mut b, &cmd, page(0, total));
+    b
+}
+
+#[test]
+fn the_home_shows_what_the_server_offers() {
+    let b = at_home(12);
+    let home = b.home();
+    let entries: Vec<HomeEntry> = home.iter().map(|r| r.entry).collect();
+    assert_eq!(
+        entries,
+        [
+            HomeEntry::Library,
+            HomeEntry::Radios,
+            HomeEntry::Favorites,
+            HomeEntry::Search
+        ]
+    );
+    assert_eq!(home[0].title, "Library");
+    assert_eq!(home[0].subtitle, "Albums, artists, genres");
+    assert_eq!(home[2].subtitle, "12 items");
+    assert!(home[2].enabled);
+    assert!(!home[3].enabled);
+    assert_eq!(b.status(), Status::Ready);
+    assert_eq!(b.title(), "Browse");
+    assert_eq!(b.depth(), 0);
+    assert_eq!(b.style(), Style::List);
+    assert_eq!(b.total(), 0);
+    assert_eq!(b.row(0), None);
+    assert!(b.loaded_pages().is_empty());
+}
+
+#[test]
+fn the_home_is_french_in_french() {
+    let mut b = Browse::new(Lang::Fr);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, root(7));
+    let count = b.next_command().unwrap();
+    menu_answer(&mut b, &count, page(0, 1));
+    let home = b.home();
+    assert_eq!(home[0].title, "Bibliothèque");
+    assert_eq!(home[2].subtitle, "1 élément");
+    assert_eq!(b.title(), "Parcourir");
+}
+
+#[test]
+fn nothing_is_asked_outside_browse() {
+    let mut b = Browse::new(Lang::En);
+    assert_eq!(b.next_command(), None);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    b.leave();
+    menu_answer(&mut b, &cmd, root(7));
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn the_root_menu_is_read_by_pages() {
+    let mut b = Browse::new(Lang::En);
+    assert_eq!(b.status(), Status::Loading);
+    b.enter();
+    let first = b.next_command().unwrap();
+    menu_answer(&mut b, &first, page(0, 150));
+    let second = b.next_command().unwrap();
+    assert_eq!(asked(&second), ("menu".into(), MENU_PAGE, MENU_PAGE));
+    menu_answer(&mut b, &second, root(150));
+    // Favorites came with the second page: its count is asked next.
+    let count = b.next_command().unwrap();
+    assert_eq!(asked(&count).0, "favorites");
+}
+
+#[test]
+fn an_empty_root_page_ends_the_root_menu() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    let first = b.next_command().unwrap();
+    menu_answer(
+        &mut b,
+        &first,
+        MenuPage {
+            total: 300,
+            ..MenuPage::default()
+        },
+    );
+    // No Favorites entry: no count either.
+    assert_eq!(b.next_command(), None);
+    assert!(b.home().is_empty());
+    assert_eq!(b.status(), Status::Empty);
+}
+
+#[test]
+fn entering_again_reads_the_root_menu_again() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    let first = b.next_command().unwrap();
+    menu_answer(&mut b, &first, root(150));
+    let second = b.next_command().unwrap();
+    b.enter();
+    // The second page belongs to the read before `enter`.
+    assert!(!menu_answer(&mut b, &second, page(100, 150)));
+    let again = b.next_command().unwrap();
+    assert_eq!(asked(&again), ("menu".into(), 0, MENU_PAGE));
+    // The entries already read stay on screen until the new ones come.
+    assert_eq!(b.home().len(), 4);
+}
+
+#[test]
+fn a_go_entry_opens_a_level_read_by_pages() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    assert_eq!(b.status(), Status::Loading);
+    assert_eq!(b.title(), "Radios");
+    assert_eq!(b.depth(), 1);
+    assert_eq!(b.style(), Style::List);
+    assert!(menu_answer(&mut b, &cmd, page(0, 250)));
+    assert_eq!(b.status(), Status::Ready);
+    assert_eq!(b.total(), 250);
+    let row = b.row(0).unwrap();
+    assert_eq!((row.title, row.subtitle), ("Track 0", "Artist 0"));
+    assert_eq!(row.cover, Some(&CoverRef::Artwork("0".into())));
+    assert!(row.opens && row.play && row.add);
+    assert!(b.row(99).is_some());
+    // Not loaded yet: a placeholder.
+    assert_eq!(b.row(100), None);
+    assert_eq!(b.next_command(), None);
+
+    b.set_window(90, 8);
+    let second = b.next_command().unwrap();
+    assert_eq!(asked(&second), ("radios".into(), MENU_PAGE, MENU_PAGE));
+    assert_eq!(b.next_command(), None);
+    menu_answer(&mut b, &second, page(100, 250));
+    assert_eq!(b.row(100).unwrap().title, "Track 100");
+
+    // The last page is partial.
+    b.set_window(242, 8);
+    let last = b.next_command().unwrap();
+    assert_eq!(asked(&last), ("radios".into(), 200, MENU_PAGE));
+    menu_answer(&mut b, &last, page(200, 250));
+    assert_eq!(b.row(249).unwrap().title, "Track 249");
+    assert_eq!(b.row(250), None);
+    assert_eq!(b.next_command(), None);
+    assert_eq!(b.loaded_pages(), [0, 1, 2]);
+
+    // Back at the top, a page away from the window is dropped.
+    b.set_window(0, 8);
+    assert_eq!(b.loaded_pages(), [0, 1]);
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn a_window_moved_before_the_first_answer_reads_its_page() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    answer(&mut b, &cmd, Err(LmsFailure::NotConnected));
+    b.retry();
+    b.set_window(300, 8);
+    let cmd = b.next_command().unwrap();
+    assert_eq!(asked(&cmd), ("radios".into(), 200, MENU_PAGE));
+}
+
+#[test]
+fn an_empty_level_says_so() {
+    let mut b = in_radios(0);
+    assert_eq!(b.status(), Status::Empty);
+    assert_eq!(b.total(), 0);
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn a_level_that_shrank_drops_its_pages_past_the_end() {
+    let mut b = in_radios(250);
+    b.set_window(150, 8);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(100, 90));
+    assert_eq!(b.loaded_pages(), [0]);
+    assert_eq!(b.total(), 90);
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn a_library_node_lists_its_children_without_asking() {
+    let mut b = at_home(3);
+    assert_eq!(b.open_home(HomeEntry::Library), None);
+    assert_eq!(b.title(), "Library");
+    assert_eq!(b.total(), 2);
+    assert_eq!(b.row(0).unwrap().title, "myMusicAlbums");
+    assert!(b.row(0).unwrap().opens);
+    assert!(!b.row(1).unwrap().opens);
+    assert_eq!(b.next_command(), None);
+    b.set_window(0, 8);
+    assert_eq!(b.loaded_pages(), [0]);
+
+    // Albums open as a grid; the header toggles it.
+    let cmd = b.open(0).unwrap();
+    assert_eq!(asked(&cmd), ("browselibrary".into(), 0, MENU_PAGE));
+    assert_eq!(b.style(), Style::Grid);
+    assert_eq!(b.title(), "myMusicAlbums");
+    b.toggle_style();
+    assert_eq!(b.style(), Style::List);
+    b.toggle_style();
+    assert_eq!(b.style(), Style::Grid);
+    assert!(b.back());
+    assert!(b.back());
+    assert!(!b.back());
+    b.toggle_style();
+    assert_eq!(b.style(), Style::List);
+}
+
+#[test]
+fn an_empty_node_is_an_empty_level() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    let mut menu = root(1);
+    menu.items.truncate(1);
+    menu_answer(&mut b, &cmd, menu);
+    assert_eq!(b.open_home(HomeEntry::Library), None);
+    assert_eq!(b.status(), Status::Empty);
+}
+
+#[test]
+fn search_and_entries_with_input_do_nothing() {
+    let mut b = at_home(3);
+    assert_eq!(b.open_home(HomeEntry::Search), None);
+    assert_eq!(b.open_home(HomeEntry::Services), None);
+    assert_eq!(b.depth(), 0);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut answered = page(0, 2);
+    answered.items[1].input = Some(MenuInput::default());
+    menu_answer(&mut b, &cmd, answered);
+    assert!(!b.row(1).unwrap().opens);
+    assert_eq!(b.open(1), None);
+    assert_eq!(b.open(7), None);
+    assert_eq!(b.play(7), None);
+}
+
+#[test]
+fn play_runs_the_entry_action_and_reports_its_outcome() {
+    let mut b = in_radios(5);
+    let cmd = b.play(2).unwrap();
+    let LmsAction::Menu { command, .. } = action_of(&cmd) else {
+        panic!()
+    };
+    assert_eq!(command.cmd, ["playlistcontrol"]);
+    assert_eq!(command.params, [("cmd".to_owned(), "load".to_owned())]);
+    assert_eq!(b.take_outcome(), None);
+    assert!(answer(&mut b, &cmd, Ok(LmsReply::Done)));
+    assert_eq!(
+        b.take_outcome(),
+        Some(Outcome::Done {
+            next_window: Some("nowPlaying".into())
+        })
+    );
+    assert_eq!(b.take_outcome(), None);
+
+    let cmd = b.add(2).unwrap();
+    answer(&mut b, &cmd, Err(LmsFailure::Expired));
+    assert_eq!(b.take_outcome(), Some(Outcome::Failed(LmsFailure::Expired)));
+}
+
+#[test]
+fn a_go_that_is_not_paged_is_run() {
+    let mut b = in_radios(5);
+    let cmd = b.open_home(HomeEntry::Favorites).unwrap();
+    let mut answered = page(0, 1);
+    answered.items[0].actions[0].1.paged = false;
+    menu_answer(&mut b, &cmd, answered);
+    let depth = b.depth();
+    let run = b.open(0).unwrap();
+    assert_eq!(b.depth(), depth);
+    answer(&mut b, &run, Ok(LmsReply::Done));
+    assert_eq!(b.take_outcome(), Some(Outcome::Done { next_window: None }));
+}
+
+#[test]
+fn a_do_entry_is_run() {
+    let mut b = in_radios(1);
+    let cmd = b.open(0).unwrap();
+    let mut answered = page(0, 1);
+    answered.items[0].actions = vec![(ActionKind::Do, command("power 0", &[], false))];
+    menu_answer(&mut b, &cmd, answered);
+    assert!(!b.row(0).unwrap().play);
+    assert_eq!(b.play(0), None);
+    let run = b.open(0).unwrap();
+    assert_eq!(
+        action_of(&run),
+        &menu(&command("power 0", &[], false), 0, 0)
+    );
+}
+
+#[test]
+fn an_answer_to_an_older_request_is_dropped() {
+    let mut b = at_home(3);
+    let radios = b.open_home(HomeEntry::Radios).unwrap();
+    assert!(b.back());
+    let favorites = b.open_home(HomeEntry::Favorites).unwrap();
+    assert!(!menu_answer(&mut b, &radios, page(0, 40)));
+    assert_eq!(b.status(), Status::Loading);
+    assert!(menu_answer(&mut b, &favorites, page(0, 3)));
+    assert_eq!(b.total(), 3);
+    // Answered twice: the second is no longer awaited.
+    assert!(!menu_answer(&mut b, &favorites, page(0, 3)));
+}
+
+#[test]
+fn a_page_of_a_level_left_is_dropped() {
+    let mut b = in_radios(250);
+    b.set_window(150, 8);
+    let second = b.next_command().unwrap();
+    assert!(b.back());
+    // The latest request, but its level is gone.
+    assert!(!menu_answer(&mut b, &second, page(100, 250)));
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    assert!(!menu_answer(&mut b, &second, page(100, 250)));
+    assert_eq!(b.status(), Status::Loading);
+    menu_answer(&mut b, &cmd, page(0, 250));
+    assert_eq!(b.loaded_pages(), [0]);
+}
+
+#[test]
+fn a_page_far_from_the_window_is_not_kept() {
+    let mut b = in_radios(500);
+    b.set_window(150, 8);
+    let second = b.next_command().unwrap();
+    b.set_window(450, 8);
+    menu_answer(&mut b, &second, page(100, 500));
+    assert!(b.loaded_pages().is_empty());
+    let cmd = b.next_command().unwrap();
+    assert_eq!(asked(&cmd), ("radios".into(), 400, MENU_PAGE));
+    menu_answer(&mut b, &cmd, page(400, 500));
+    // Read again on the way back.
+    b.set_window(0, 8);
+    let cmd = b.next_command().unwrap();
+    assert_eq!(asked(&cmd), ("radios".into(), 0, MENU_PAGE));
+}
+
+#[test]
+fn a_page_of_a_lower_level_is_kept_without_redraw() {
+    let mut b = in_radios(250);
+    b.set_window(150, 8);
+    let second = b.next_command().unwrap();
+    // A level opened without a request keeps the page in flight the latest.
+    let cmd = b.open_home(HomeEntry::Library);
+    assert_eq!(cmd, None);
+    assert!(!menu_answer(&mut b, &second, page(100, 250)));
+    assert!(b.back());
+    assert_eq!(b.loaded_pages(), [0, 1]);
+}
+
+#[test]
+fn a_failure_without_rows_is_shown_until_retry() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    assert!(answer(&mut b, &cmd, Err(LmsFailure::Failed("boom".into()))));
+    assert_eq!(b.status(), Status::Error(LmsFailure::Failed("boom".into())));
+    assert_eq!(b.next_command(), None);
+    b.retry();
+    let again = b.next_command().unwrap();
+    assert_eq!(asked(&again), ("radios".into(), 0, MENU_PAGE));
+    assert!(answer(&mut b, &again, Ok(LmsReply::Done)));
+    assert_eq!(
+        b.status(),
+        Status::Error(LmsFailure::Failed("not a menu".into()))
+    );
+}
+
+#[test]
+fn a_failure_over_rows_keeps_them() {
+    let mut b = in_radios(250);
+    b.set_window(150, 8);
+    let second = b.next_command().unwrap();
+    answer(&mut b, &second, Err(LmsFailure::Expired));
+    assert_eq!(b.status(), Status::Ready);
+    assert_eq!(b.failure(), Some(&LmsFailure::Expired));
+    assert_eq!(b.next_command(), None);
+    // Scrolling on asks again.
+    b.set_window(250, 8);
+    assert_eq!(b.failure(), None);
+    assert!(b.next_command().is_some());
+}
+
+#[test]
+fn a_root_failure_is_shown_at_the_home() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    answer(&mut b, &cmd, Err(LmsFailure::NotConnected));
+    assert_eq!(b.status(), Status::Error(LmsFailure::NotConnected));
+    assert_eq!(b.failure(), Some(&LmsFailure::NotConnected));
+    assert_eq!(b.next_command(), None);
+    // The controller connecting again asks again.
+    let connected = UiUpdate::Connection(ConnectionState::Connected {
+        version: "9".into(),
+    });
+    assert!(!b.apply(&connected));
+    assert!(b.next_command().is_some());
+}
+
+#[test]
+fn a_failed_count_leaves_the_subtitle_empty() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, root(7));
+    let count = b.next_command().unwrap();
+    answer(&mut b, &count, Err(LmsFailure::Expired));
+    assert_eq!(b.home()[2].subtitle, "");
+    assert_eq!(b.next_command(), None);
+    b.retry();
+    assert_eq!(asked(&b.next_command().unwrap()).0, "favorites");
+}
+
+#[test]
+fn a_full_queue_is_a_busy_failure() {
+    let mut b = at_home(3);
+    b.open_home(HomeEntry::Radios).unwrap();
+    b.refused();
+    assert_eq!(b.status(), Status::Error(LmsFailure::Busy));
+    b.refused();
+    let cmd = b.play(0);
+    assert_eq!(cmd, None);
+}
+
+#[test]
+fn the_network_banner_keeps_the_rows() {
+    let mut b = in_radios(250);
+    assert!(b.apply(&UiUpdate::Network(false)));
+    assert!(!b.apply(&UiUpdate::Network(false)));
+    assert!(b.network_banner());
+    assert_eq!(b.status(), Status::Ready);
+    b.set_window(150, 8);
+    assert_eq!(b.next_command(), None);
+    assert!(b.apply(&UiUpdate::Network(true)));
+    assert!(!b.network_banner());
+    assert!(b.next_command().is_some());
+    assert!(!b.apply(&UiUpdate::Volume(3)));
+}
+
+#[test]
+fn services_show_their_hint() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    // At the home there is no level to page.
+    b.set_window(400, 8);
+    let cmd = b.next_command().unwrap();
+    let mut menu = root(8);
+    menu.items.push(entry(
+        "opmlmyapps",
+        "home",
+        vec![(ActionKind::Go, command("myapps items", &[], true))],
+    ));
+    menu_answer(&mut b, &cmd, menu);
+    let services = b
+        .home()
+        .into_iter()
+        .find(|r| r.entry == HomeEntry::Services)
+        .unwrap();
+    assert_eq!(services.title, "Services");
+    assert_eq!(services.subtitle, "Qobuz, Deezer…");
+}
+
+#[test]
+fn a_node_scrolled_keeps_its_children() {
+    let mut b = at_home(3);
+    b.open_home(HomeEntry::Library);
+    b.set_window(400, 8);
+    assert_eq!(b.loaded_pages(), [0]);
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn a_failed_page_of_a_level_left_is_dropped() {
+    let mut b = in_radios(250);
+    b.set_window(150, 8);
+    let second = b.next_command().unwrap();
+    assert!(b.back());
+    answer(&mut b, &second, Err(LmsFailure::Expired));
+    assert_eq!(b.failure(), None);
+    assert_eq!(b.status(), Status::Ready);
+}
+
+#[test]
+fn a_refused_play_is_a_failed_outcome() {
+    let mut b = in_radios(5);
+    b.play(0).unwrap();
+    b.refused();
+    assert_eq!(b.take_outcome(), Some(Outcome::Failed(LmsFailure::Busy)));
+    assert_eq!(b.take_outcome(), None);
+}

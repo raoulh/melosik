@@ -48,3 +48,18 @@ for n in 1 2 3 4 5; do
     rm -f "$out/signals/$n.wav"
 done
 rm -f "$whole"
+# A shelf of one-track albums, more than one page of the Browse screen, with long titles so
+# that a page of albums weighs at least what a real library sends.
+shelf="Ensemble Ørjan Núñez"
+mkdir -p "$out/shelf"
+blank=$out/shelf/blank.wav
+sox -n -r 44100 -c 2 -b 16 "$blank" trim 0 0.1
+i=1
+while [ $i -le 240 ]; do
+    n=$(printf %03d $i)
+    title="Shelf $n — Variations sur un thème de Zürich pour cordes, chœur et piano préparé"
+    flac -s -f --no-utf8-convert -o "$out/shelf/$n.flac" -T "TITLE=Étude $n" \
+        -T "ARTIST=$shelf" -T "ALBUM=$title" -T "TRACKNUMBER=1" "$blank"
+    i=$((i + 1))
+done
+rm -f "$blank"

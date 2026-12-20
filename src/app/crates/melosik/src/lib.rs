@@ -17,6 +17,7 @@ pub mod milestones;
 pub mod output;
 pub mod player;
 pub mod reopen;
+pub mod thumbs;
 pub mod ui;
 pub mod watchdog;
 

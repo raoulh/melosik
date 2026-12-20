@@ -161,6 +161,7 @@ fn commanded(
         },
         turns,
         commands: Commands::new(commands, EXPIRY),
+        thumbs: None,
     };
     (screen, posted, (turns_tx, commands_tx))
 }
@@ -1070,4 +1071,50 @@ fn abandoning_answers_the_command_in_flight_once() {
     commands.abandon(&post);
     commands.abandon(&post);
     assert_eq!(answers(&posted), [(4, Err(LmsFailure::NotConnected))]);
+}
+
+#[tokio::test]
+async fn the_session_fetches_the_thumbnails_the_screen_wants() {
+    use crate::thumbs::{Thumb, ThumbKey, ThumbThread};
+
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (deliver, delivered) = std::sync::mpsc::channel();
+    let thread = ThumbThread::spawn(
+        Box::new(|bytes: &[u8], side: u32| {
+            (!bytes.is_empty()).then(|| slint::SharedPixelBuffer::new(side, side))
+        }),
+        Box::new(move |key, thumb: Thumb| {
+            let _ = deliver.send((key, thumb.map(|t| t.width())));
+        }),
+    )
+    .unwrap();
+    let (mut screen, _posted, _inputs) = commanded(dir.path(), Shown::default());
+    screen.thumbs = Some(thread.handle());
+    let key = ThumbKey {
+        cover: CoverRef::Artwork("t1".into()),
+        side: 72,
+    };
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            thread.handle().want([key.clone()]);
+            let got = tokio::task::spawn_blocking(move || {
+                delivered.recv_timeout(Duration::from_secs(10)).unwrap()
+            });
+            assert_eq!(got.await.unwrap(), (key, Some(72)));
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    assert!(
+        lms.gets
+            .borrow()
+            .contains(&"/music/t1/cover_72x72_m".to_owned())
+    );
 }

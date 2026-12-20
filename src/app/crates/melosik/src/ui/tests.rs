@@ -204,6 +204,29 @@ fn the_cover_keeps_only_the_latest_and_shares_the_wake() {
 }
 
 #[test]
+fn thumbnails_keep_the_latest_of_each_key_apart_from_the_cover() {
+    let (bridge, wakes) = counting();
+    let key = |id: &str| ThumbKey {
+        cover: melosik_core::CoverRef::Artwork(id.into()),
+        side: 72,
+    };
+    assert!(bridge.take_thumbs().is_empty());
+    bridge.post_thumb(key("a"), None);
+    bridge.post_cover(Some(pixels(4)));
+    bridge.post_thumb(key("b"), None);
+    bridge.post_thumb(key("a"), Some(slint::SharedPixelBuffer::new(6, 6)));
+    assert_eq!(wakes.load(Relaxed), 1);
+    let thumbs = bridge.take_thumbs();
+    assert_eq!(thumbs.len(), 2);
+    assert_eq!(thumbs[&key("a")].as_ref().map(|t| t.width()), Some(6));
+    assert!(thumbs[&key("b")].is_none());
+    assert!(bridge.take_thumbs().is_empty());
+    assert_eq!(bridge.take_cover().unwrap().unwrap().cover.width(), 4);
+    bridge.post_thumb(key("a"), None);
+    assert_eq!(wakes.load(Relaxed), 2);
+}
+
+#[test]
 fn shown_volume_waits_for_lms_then_follows_the_knob() {
     let mut v = ShownVolume::default();
     assert_eq!(v.turn(1), None);

@@ -138,6 +138,50 @@ squares kept are 1896² in 4:4:4, 1712² in CMYK, and 2048² in 4:2:0 or greysca
 JPEG whose first scan holds every component decodes block by block and is never refused this
 way.
 
+### Thumbnails
+
+Lists of covers (Browse, Queue) use their own path, `melosik::thumbs`, apart from Now
+Playing's single cover:
+
+- **Keys**: a thumbnail is keyed by its `CoverRef` and the side the layout draws it at,
+  clamped to 1 to 512 px. The bytes are asked from LMS at that side through the cover cache
+  on the io thread, so two requests for one key are fetched once.
+- **Wanted window**: the screen calls `Thumbs::want` with the keys visible now; it returns at
+  once the thumbnails already decoded, and replaces the previous window. A fetch, a waiting
+  download or a preparation for a key no longer wanted is dropped: it is neither delivered
+  nor cached.
+- **Work**: the `thumbs` thread (nice 10) applies the art thread's header check and bounds,
+  decodes, shrinks and resizes to side × side, without blur. A refused or undecodable cover,
+  or a panic in the preparation, gives the missing state (`.cover.none`) and is cached as
+  such. A cover that could not be fetched (network, 404) is also delivered missing, but not
+  cached: it is asked again when wanted anew or at the next session.
+- **Hand-over**: each thumbnail goes through the UI bridge keyed by `ThumbKey`, the latest one
+  per key kept until the UI thread takes them all with `take_thumbs`, sharing the wake of the
+  other updates. The UI thread applies each one to its row; it never decodes nor copies the
+  list.
+
+The decoded cache holds at most **8 MiB**, counted as side² × 3 bytes, plus 256 bytes and
+twice the name length per entry. At 720 a list row is about 72 px (15 KiB) and a grid cell
+about 208 px (127 KiB): 8 MiB keeps about 64 grid cells, two screens of grid plus a margin.
+The least recently used thumbnail not wanted goes first. The wanted keys are never evicted, so
+`want` keeps only the first keys whose sum of bounds fits the 8 MiB; the others are ignored
+until the window shrinks.
+
+The thumbnail preparation and the art thread take one shared lock, so their peaks never add.
+Peak heap per thumbnail, above what was live before, measured by `tests/thumbs_memory.rs` and
+held under **32 MiB** by that test:
+
+| Source | side 72 | side 208 | side 512 |
+|---|---|---|---|
+| JPEG 2048², baseline | 14.0 MiB | | 14.0 MiB |
+| PNG 2048² with alpha | | 28.0 MiB | 28.0 MiB |
+| JPEG 1896², progressive 4:4:4 | | | 31.0 MiB |
+
+The peak is the decode of the source, the same as for Now Playing: the side changes little.
+The worker also holds at most three encoded covers at a time, each at most 8 MiB as the cover
+cache bounds them: the one being fetched, the one waiting for the worker and the one being
+prepared. The lock costs Now Playing at most one thumbnail preparation of delay.
+
 ### LMS controller
 
 The screens are fed by the controller on the io thread ([lms.md](lms.md#expected-behavior),

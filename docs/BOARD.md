@@ -176,6 +176,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     captures only (Settings group of SQ-19);
   - no physical button calls back or opens the menu;
   - `bin/lib/check_slint.py` reads `x: … ? -parent.width : 0` as a zero width (P-3).
+- Thumbnails, left out of SQ-64 (reviews in `scratch/SQ-64/`), to settle before SQ-60 shows them:
+  - `software/ui.md` (Thumbnails) says Now playing waits at most one thumbnail preparation:
+    the std `Mutex` is not fair and the worker can take the lock again first (`art.rs`);
+  - each thumbnail stored in the cover cache costs two fsyncs and a full directory scan, and
+    can evict Now playing's cover (`cover.rs`);
+  - the bridge's thumbnail map is bounded only if the screen calls `take_thumbs` at each
+    wake: write it as the screen contract;
+  - the worst RAM peak with the art thread (about 90 to 100 MiB) is written nowhere; a store
+    detached after a cancel makes a fourth cover in flight (`cover.rs`);
+  - `want()` and the LRU insert test membership on a `Vec`: quadratic under the lock, on the
+    UI thread for `want()`, when the side is small; `deliver` runs under the state lock;
+  - a transient network error leaves a thumbnail missing until the window changes (`failed`
+    cleared only when `serve` starts);
+  - no direct test of a request cancelled before its fetch; a 20 ms sleep is a negative test;
+  - `lms_controller` takes 8 parameters under `allow(clippy::too_many_arguments)`: group
+    art, thumbs and bridge in a struct;
+  - the six board checks at the end of `review-embedded-c0b05f7.md`, once a screen shows
+    thumbnails.
 - Command path, left out of SQ-62 (reviews in `scratch/SQ-62/`):
   - the failure of the latest transport request (`transport_failure`, `melosik-ui/src/lib.rs`)
     is kept but never shown: a task with the SPEC's error display;

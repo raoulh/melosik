@@ -39,6 +39,12 @@
 		status = "disabled";
 	};
 
+	watchdog@ff5a0000 {
+		compatible = "rockchip,rv1106-wdt\0snps,dw-wdt";
+		reg = <0xff5a0000 0x100>;
+		status = "okay";
+	};
+
 	pinctrl {
 		compatible = "rockchip,rv1106-pinctrl";
 		pinctrl-names = "default";

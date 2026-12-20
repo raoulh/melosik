@@ -386,8 +386,8 @@ SDK device tree and nothing would feed it. Arming it means enabling the node, a 
 stops when the app is stuck, and a test on the board that a reset from it counts as a boot
 try; until then a hung kernel without a panic stays hung.
 
-The app's `mark-good` is wired by the app side; without it, no slot is ever confirmed: a
-freshly flashed board stays on A (single slot, no guard reboot) and never installs an update
+The app confirms the slot through `system.healthy_command` (architecture.md, "Watchdog and app
+alive"); without it no slot is ever confirmed: a freshly flashed board stays on A (single slot, no guard reboot) and never installs an update
 (see below).
 
 ### Download and install

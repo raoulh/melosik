@@ -557,7 +557,12 @@ def check_config(tree, ref, p):
     if cmd and not cmd[0].startswith("/"):
         p.error(f"config: system.healthy_command runs {cmd[0]}, not an absolute path")
     elif cmd and not os.path.isfile(target_path(tree, cmd[0])):
-        p.warn(f"config: system.healthy_command runs {cmd[0]}, absent from the image")
+        # With a RAUC system.conf the command is what confirms a slot: absent, no update ever sticks.
+        msg = f"config: system.healthy_command runs {cmd[0]}, absent from the image"
+        if os.path.isfile(os.path.join(tree, "etc/rauc/system.conf")):
+            p.error(msg)
+        else:
+            p.warn(msg)
 
 
 class Node:

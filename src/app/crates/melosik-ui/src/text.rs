@@ -33,6 +33,11 @@ pub enum Label {
     Browse,
     Retry,
     Menu,
+    Clock,
+    NowPlaying,
+    Queue,
+    Alarms,
+    Settings,
 }
 
 impl Lang {
@@ -63,7 +68,32 @@ impl Lang {
             (Lang::Fr, Retry) => "Réessayer",
             (Lang::En, Menu) => "Menu",
             (Lang::Fr, Menu) => "Menu",
+            (Lang::En, Clock) => "Clock",
+            (Lang::Fr, Clock) => "Horloge",
+            (Lang::En, NowPlaying) => "Now playing",
+            (Lang::Fr, NowPlaying) => "Lecture en cours",
+            (Lang::En, Queue) => "Queue",
+            (Lang::Fr, Queue) => "File d'attente",
+            (Lang::En, Alarms) => "Alarms",
+            (Lang::Fr, Alarms) => "Réveils",
+            (Lang::En, Settings) => "Settings",
+            (Lang::Fr, Settings) => "Réglages",
         }
+    }
+
+    /// "{n} tracks", singular for one.
+    pub fn tracks(self, n: u32) -> String {
+        match (self, n) {
+            (Lang::En, 1) => "1 track".to_owned(),
+            (Lang::Fr, 1) => "1 titre".to_owned(),
+            (Lang::En, _) => format!("{n} tracks"),
+            (Lang::Fr, _) => format!("{n} titres"),
+        }
+    }
+
+    /// "Tomorrow {time}": the day of an alarm and its time, without the source.
+    pub fn alarm_when(self, day: AlarmDay, time: &str) -> String {
+        format!("{} {time}", self.day(day))
     }
 
     /// "{host} · retrying in {n} s"
@@ -159,17 +189,21 @@ impl Lang {
 
     /// "Tomorrow · {source}", or the day alone for the local sound.
     pub fn alarm_label(self, day: AlarmDay, source: &str) -> String {
-        let day = match (self, day) {
+        let day = self.day(day);
+        if source.is_empty() {
+            day.to_owned()
+        } else {
+            format!("{day} · {source}")
+        }
+    }
+
+    fn day(self, day: AlarmDay) -> &'static str {
+        match (self, day) {
             (Lang::En, AlarmDay::Today) => "Today",
             (Lang::Fr, AlarmDay::Today) => "Aujourd’hui",
             (Lang::En, AlarmDay::Tomorrow) => "Tomorrow",
             (Lang::Fr, AlarmDay::Tomorrow) => "Demain",
             (_, AlarmDay::Weekday(d)) => self.weekday(d),
-        };
-        if source.is_empty() {
-            day.to_owned()
-        } else {
-            format!("{day} · {source}")
         }
     }
 }
@@ -194,7 +228,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 12] = [
+    const LABELS: [Label; 17] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -207,6 +241,11 @@ mod tests {
         Label::Browse,
         Label::Retry,
         Label::Menu,
+        Label::Clock,
+        Label::NowPlaying,
+        Label::Queue,
+        Label::Alarms,
+        Label::Settings,
     ];
 
     #[test]
@@ -278,6 +317,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn menu_subtitles() {
+        assert_eq!(Lang::En.tracks(12), "12 tracks");
+        assert_eq!(Lang::Fr.tracks(12), "12 titres");
+        assert_eq!(Lang::En.tracks(1), "1 track");
+        assert_eq!(Lang::Fr.tracks(1), "1 titre");
+        assert_eq!(
+            Lang::En.alarm_when(AlarmDay::Tomorrow, "07:00"),
+            "Tomorrow 07:00"
+        );
+        assert_eq!(
+            Lang::Fr.alarm_when(AlarmDay::Today, "06:45"),
+            "Aujourd’hui 06:45"
+        );
+        assert_eq!(
+            Lang::Fr.alarm_when(AlarmDay::Weekday(2), "08:15"),
+            "Mercredi 08:15"
+        );
+    }
+
     /// Glyphs are pre-rendered: a character missing from the glyph set is not drawn.
     #[test]
     fn every_string_has_its_glyphs() {
@@ -288,6 +347,9 @@ mod tests {
             all.push(lang.percent(35));
             all.push(lang.unreachable_host("lms", 5));
             all.push(lang.retrying_in(5));
+            all.push(lang.tracks(1));
+            all.push(lang.tracks(2));
+            all.push(lang.alarm_when(AlarmDay::Today, "x"));
             for i in 0..12 {
                 all.push(lang.date(i, 1, i + 1));
                 all.push(lang.alarm_label(AlarmDay::Weekday(i), "x"));

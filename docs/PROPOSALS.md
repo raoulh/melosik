@@ -3,7 +3,35 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
-## P-1 — Where UI captures go                       state: proposed
+## P-3 — `check_slint.py` reads a ternary offset as a width    state: proposed
+- Repository: melosik
+- Revealed by: SQ-59, implementer, `bin/lib/check_slint.py`, 2026-12-20
+- Gap: the `SIZE` pattern (line 28) only refuses a word character or a dash before
+  `width`, so in `x: page == now-playing ? -parent.width : 0;` it reads `width : 0` as a
+  zero width and fails `ui_slint`; the implementer kept the other order of the ternary.
+- Proposal: refuse a dot before the property name too (`(?<![\w.-])`, as `ASSIGN` does);
+  one case in `bin/lib/test_check_slint.py`.
+- Impact: no task blocked; a false red on a valid binding costs a workaround.
+
+## P-2 — Subagent hooks: false positives on edit scripts and reads    state: approved 2026-12-20
+- Repository: claude-config
+- Revealed by: SQ-52 and SQ-53, implementer-light and embedded-reviewer, hooks
+  `no_busy_wait` and `subagent_sandbox`, 2026-12-19
+- Gap: `no_busy_wait` reads the heredoc body of `python3 -` as shell and refuses it when the
+  edited text holds `while` or `until` and `sleep`; `subagent_sandbox` refuses a read-only
+  `grep` of `bin/test` and `bin/verify` because a word such as `verify` is in its arguments;
+  it also refuses a `git commit -m` whose message cites a `scratch/verify/…` path or names
+  coverage or mutation tools, and an inline Python script holding the word `verify` (SQ-55).
+  Agents lose turns and switch to Edit, Write and `git commit -F`.
+- Proposal: `hooks/no_busy_wait.py`: a heredoc fed to a non-shell interpreter (python, perl,
+  node) is checked for that language's waiting loop (`while …:` with `time.sleep(`), not for
+  shell keywords; `hooks/subagent_sandbox.py`: the heavy words count in command position
+  (`bin/verify`, `cargo llvm-cov`, `cargo mutants`), not as arguments of a reader (grep, rg,
+  cat, sed -n, git grep) nor inside a quoted commit message or heredoc body; one case for
+  each in `tests/run_hook_tests.py`.
+- Impact: no task blocked; each false positive costs an agent a few turns and a workaround.
+
+## P-1 — Where UI captures go                       state: applied 2026-12-19 f2257f2
 - Repository: melosik
 - Revealed by: SQ-7, implementer, 2026-12-19
 - Gap: `bin/README.md` says nothing about where screenshots land, nor how ui-reviewer finds

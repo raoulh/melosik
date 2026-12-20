@@ -76,18 +76,17 @@ Nodes to write or enable, per board:
 - GT911 touch on I2C, with its interrupt and reset pins.
 - I2S0, amp codec on I2C, `simple-audio-card` sound card (SQ-5). Check that I2S0 pins 64 to 71
   are not taken by the RGB screen.
-- I2C for the INA219 gauge of the UPS module and the light sensor (reference to be chosen).
-- Inputs, two routes, to be chosen in SQ-17:
-  - kernel drivers: `gpio-keys` for the snooze bar, the standby button and the encoder click,
-    `rotary-encoder` for the A and B channels; the app reads evdev devices; presence of these
-    drivers in the SDK kernel config to be checked;
-  - GPIO lines left free in the DT and read by the app through the kernel character
-    interface, with debouncing and encoder decoding in the app.
-
-  In both cases: external 3.3 kΩ pull-ups, and the board config tells the app which route is
-  used.
-- RTC: the SoC's or an external module, to be confirmed. The UPS module keeps the board
-  powered during a power cut, as long as the battery lasts.
+- I2C2 (header 1, pins 3 and 5) for the INA219 gauge of the UPS module (0x41) and the BH1750
+  light sensor (0x23): [power.md](../hardware/power.md#gauge) and
+  [controls.md](../hardware/controls.md#light-sensor).
+- Inputs: the encoder A and B channels are GPIO lines read by the app (debounce and
+  quadrature in the app); the encoder click, the snooze bar and the standby button are
+  `adc-keys` on the SARADC, read by the app as evdev devices. Pins, levels and pull-ups:
+  [controls.md](../hardware/controls.md#pins).
+- U-Boot ignores its download key, which shares SARADC_IN0 with the knob click:
+  [controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc).
+- RTC: the SoC's (`/dev/rtc0`), set from NTP: [cpu-display.md](../hardware/cpu-display.md#rtc).
+  The UPS module keeps the board powered during a power cut, as long as the battery lasts.
 
 ## eMMC partitions
 
@@ -106,9 +105,14 @@ RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
 
 - Signed bundles. The private key never goes in the repository; only the public key is in the
   rootfs.
-- Background download, installation in the inactive slot, switch at reboot.
+- Background download, installation in the inactive slot, switch at reboot. Mechanism, service
+  and signing: [A/B update](#ab-update).
 - Automatic rollback: U-Boot decrements a try counter; the new system marks itself "good" once
-  the app has started and the network is seen. Otherwise, back to the previous slot.
+  the app is alive, by the criterion of
+  [architecture.md](architecture.md#watchdog-and-app-alive): first frame rendered, audio
+  output open, io runtime answering. The network is not required. Otherwise, back to the
+  previous slot: [Confirmation and fallback](#confirmation-and-fallback).
+- Never an older bundle: [Versions and anti-rollback](#versions-and-anti-rollback).
 - The reboot of an update never happens during an alarm or in the hour before it.
 
 ## Boot
@@ -150,6 +154,12 @@ Sources, pinned:
   `BoardConfig-EMMC-Buildroot-RV1106_Luckfox_Pico_Ultra-IPC.mk`.
 - Buildroot 2026.11, tarball checked by its sha256.
 
+Patches: `board/pico-ultra-w/uboot/*.patch` are applied in order to a copy of the SDK U-Boot;
+a patch that no longer applies fails the build. `0001` makes U-Boot ignore its download key,
+which shares SARADC_IN0 with the knob click
+([controls.md](../hardware/controls.md#buttons-adc-keys-on-the-saradc)). `0002` makes it
+load the FIT from the partition named by `boot_part`, set by the A/B boot script.
+
 Toolchain: Buildroot builds its own glibc toolchain (Cortex-A7, NEON-VFPv4, hard-float, kernel
 headers 5.10). The app is not built by Buildroot: the Rust container cross-builds it for
 `armv7-unknown-linux-gnueabihf` in the `image` profile (stripped, fat LTO), and the `melosik`
@@ -180,28 +190,91 @@ Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
 | rootfs, rootfs_b | p6, p7 | 512 MiB each | squashfs |
 | data | p8 | rest of the 8 GB | ext4 |
 
-Only slot A is written; slot B and the U-Boot switch between slots come with RAUC (SQ-9).
+The flash set fills slot A; slot B is written by the first update: [A/B update](#ab-update).
 `post-image.sh` writes the flash set in `flash/`: `download.bin`, `env.img`, `idblock.img`,
 `uboot.img`, `boot.img`, `rootfs.img`, and `partitions.txt` (name, first sector, size in
-sectors, file) for the Luckfox flash tools.
+sectors, file) for the Luckfox flash tools. With the RAUC update stack, built on the host:
+`boot.img` 3818 KiB, `rootfs.img` 26192 KiB (26820608 bytes), `melosik.raucb` 30063 KiB.
 
 Rootfs: squashfs with zstd, mounted read-only by the kernel (`root=/dev/mmcblk0p6 ro`).
 Squashfs rather than ext4 read-only: it cannot be remounted read-write by mistake, it is about
 half the size, and RAUC writes a whole image per slot anyway. Writable state lives on `/data`:
-- `S00data` formats `/data` only when the partition holds no ext4 superblock at all, neither
-  the primary nor the backups at blocks 32768, 98304 and 163840, read directly since BusyBox
-  `blkid` only knows the primary. Every check runs `e2fsck -p` first; when it gives up
-  (exit 4 or more), `e2fsck -fy` on the same superblock. The device has no administrator to
-  run that by hand, and `-y` keeps more of `/data` than a tmpfs at every boot; files it
-  detaches go to `lost+found`, and `/run/data-repaired` tells the app that a `-y` repair
-  happened. A damaged primary is restored from the first backup that `-p` or `-fy` can repair.
-  When a superblock exists but nothing repairs it, or the partition cannot be read, the
-  partition is left as is and a tmpfs takes `/data` until the next boot, so that the system
-  and the alarm still start. When even `-y` cannot repair from the primary, `/data` is mounted
-  read-only. In both cases `/run/data-unavailable` says why, for the app, and it wins over
-  `/run/data-repaired` when both exist. Every decision goes to the kernel log, with the first
-  20 lines of each e2fsck run; the full output is in `/run/data-fsck.log`. Then, unless
-  `/data` is read-only, it creates `/data/etc`, `/data/var` and `/data/melosik`. fstab mounts `/data` with `errors=remount-ro`;
+- `S00data` checks `/dev/mmcblk0p8` at every boot, in this order:
+  1. An ext4 primary superblock: `e2fsck -p` first; when it gives up (exit 4 or more),
+     `e2fsck -fy`. The device has no administrator to run that by hand, and `-y` keeps more of
+     `/data` than a tmpfs at every boot; files it detaches go to `lost+found`, and
+     `/run/data-repaired` tells the app that a `-y` repair happened.
+  2. No primary superblock: BusyBox `blkid` runs first, and a foreign signature wins over
+     everything else. The types it recognizes are exactly the `FEATURE_VOLUMEID_*` lines of the
+     BusyBox fragment and of its defaults: EXT (ext2/3/4), FAT, exFAT, NTFS, btrfs, XFS, f2fs,
+     erofs, squashfs, minix, ubifs, Linux swap and LUKS (swap and LUKS are off in Buildroot's
+     BusyBox, the fragment turns them on). The kernel log names the type
+     (`holds a filesystem of type vfat, not formatting it`) and a tmpfs takes `/data`: a FAT
+     written over an old ext4 is neither repaired nor formatted. Without `blkid` in the
+     image the partition is not formatted either.
+  3. No signature: the backup superblocks at blocks 32768, 98304 and 163840 are read
+     directly (BusyBox `blkid` only knows the primary). A damaged primary is restored from the
+     first backup that `-p` or `-fy` can repair. When a backup exists but nothing repairs it,
+     the partition is left as is.
+  4. Nothing recognized: the partition is formatted, `mkfs.ext4` running with stdin from
+     `/dev/null`. This includes bytes with no known signature and the head an interrupted
+     first `mkfs.ext4` leaves (see below): refusing a non-blank head would keep `/data` on a
+     tmpfs for good after a power cut during that first format.
+
+  Why `blkid` must know swap and LUKS: measured with e2fsprogs 1.46.5 in a container (the
+  image has 1.47.4), `mke2fs -q -t ext4` with stdin not a terminal overwrote a swap header
+  and a LUKS header without asking and returned 0. On a terminal it probes the signatures and
+  asks "Proceed anyway?" with no timeout, which would hold the boot on the serial console;
+  hence stdin from `/dev/null`, and `blkid` as the only guard.
+
+  Interrupted first format. mke2fs 1.47.4 on a 6 GiB image was stopped before each of the
+  1191 writes it issues (an `LD_PRELOAD` interposer on `pwrite64`), N = 1, 2, 8, 9, 20, 38,
+  39, 300, 800, 1170, 1173, 1174, 1176 to 1178, 1184, 1190 and 1191. Cuts before the first
+  backup superblock (up to N = 1176) leave a non-zero head with no superblock anywhere: the
+  next boot formats again and gets a clean ext4 (`e2fsck -fn`). Cuts from N = 1177 leave a
+  backup: the next boot restores the primary from it with `e2fsck`. N = 1191 is complete. The
+  harness is not a host test (it needs the e2fsprogs sources and a preload library built
+  against them); `bin/test <worktree> image` instead reproduces the state it leaves (case
+  `interrupted-mkfs`).
+
+  Residual risks. A signature at the end of the device (RAID 0.90 metadata, some ZFS labels)
+  is not looked for, and data that BusyBox does not recognize (HFS, UDF, ISO 9660, JFS,
+  ReiserFS, RAID members, bcachefs, unknown bytes) is formatted. BusyBox `blkid` returns 0
+  whatever happens and skips a device it cannot read, so a read failure looks like "no
+  signature": the `dd` of the primary superblock narrows that (an unreadable partition goes
+  to the tmpfs), no more. The host test runs util-linux `blkid`, not BusyBox's: it proves the
+  script's logic. That every line of the BusyBox fragment is in the built BusyBox `.config`
+  is checked by `build-image.sh` (a dropped line fails the build, as `bin/test <worktree>
+  image_check` does on a built image: Kconfig dropped `FEATURE_VOLUMEID_SQUASHFS` without
+  `FEATURE_BLKID_TYPE`); that BusyBox really reports swap and LUKS is measured on the board.
+
+  Every decision goes to the kernel log, with the first 20 lines of each e2fsck run; the full
+  output is in `/run/data-fsck.log`. When a superblock exists but nothing repairs it, a
+  foreign signature is found, or the partition cannot be read, the
+  partition is left as is and a tmpfs takes `/data` at every boot until /data is
+  reformatted by hand (`mkfs.ext4 -F`, see the recovery below), so that the system and the alarm still start. When even `-y` cannot repair from the
+  primary, `/data` is mounted read-only. In all cases `/run/data-unavailable` says why, for
+  the app, and it wins over `/run/data-repaired` when both exist. Then, unless `/data` is
+  read-only, `S00data` creates `/data/etc`, `/data/var` and `/data/melosik`. fstab mounts
+  `/data` with `errors=remount-ro`.
+
+  Recovery, once the content of the partition is known to be disposable (`/data` is the
+  partition 8 of the table above, `/dev/mmcblk0p8`, the end of the disk): from the serial
+  console, first `mount | grep /data`. On a tmpfs (the partition is not mounted),
+  `umount /data` is harmless. On a mounted ext4, the partition is in use: `umount` fails
+  while the app runs, so `/etc/init.d/S99melosik stop` first, and never format it while
+  mounted. Then
+  `mkfs.ext4 -F -q -L data /dev/mmcblk0p8` (the options of `S00data`; `-F` is the human's
+  deliberate overwrite) and `reboot`. The next boot finds a healthy ext4: neither repaired nor
+  tmpfs. Erasing offsets by hand is not a recovery: the backup superblocks sit at places that
+  depend on the partition size, and one left behind is restored by the next boot. Zeroing the
+  head (`dd if=/dev/zero of=/dev/mmcblk0p8 bs=1M count=1`) only serves to test the first
+  formatting on a blank partition, and only when no backup superblock is left (a
+  freshly flashed board, or after a `mkfs.vfat` on a partition that never held an ext4). The
+  flash set has no image for `data` (`partitions.txt` lists it without a file): a first flash over the
+  original Luckfox image may leave an old filesystem there: one `blkid` recognizes is kept off
+  `/data` on a tmpfs, anything else is formatted. Whether the flash tool erases that partition is not checked; the
+  on-board protocol runs the recovery on it before the first boot of a new layout.
 - `/etc/localtime`, `/etc/timezone`, `/etc/dropbear` (host keys), `/root/.ssh` and the seedrng
   seed are links into `/data`; the time zone defaults to `Etc/UTC`, the zone files are in the
   image;
@@ -227,7 +300,250 @@ Board config: `src/system/melosik/enclosure-a.toml`, installed as
 `/etc/melosik/melosik.toml`. Its audio output is `null` until the USB audio bridge exists.
 
 Wi-Fi firmware: the AIC8800DC firmware comes from the SDK driver tree, which carries no
-license file for it. To be settled before an image is distributed.
+license file for it. Images are published with it as the SDK ships it (D-35,
+[DECISIONS.md](../DECISIONS.md)).
 
 Boot time and image size: not measured yet; the build prints the size of `boot.img` and
 `rootfs.img`, the on-board protocol measures the boot.
+
+## A/B update
+
+RAUC 1.15 from Buildroot, without its D-Bus service: `rauc install` and `rauc status` run
+directly as root. Built and checked on the host only; the on-board protocol is in the task
+notes.
+
+### Slots and boot selection
+
+| RAUC slot | Partition | Boot name | Parent |
+|---|---|---|---|
+| `rootfs.0` | p6 `rootfs` | A | |
+| `rootfs.1` | p7 `rootfs_b` | B | |
+| `boot.0` | p4 `boot` | | `rootfs.0` |
+| `boot.1` | p5 `boot_b` | | `rootfs.1` |
+
+The SDK U-Boot has no `bootcount` and no `boot_fit` argument for the partition: it reads the
+FIT image from the partition named `boot`. Two changes make it A/B:
+- a one-line patch (`board/pico-ultra-w/uboot/0001-…`) reads the partition from the env
+  variable `boot_part` when it is set; recovery mode still uses `recovery`;
+- `bootcmd` lives in the env partition (`env.txt`) instead of the U-Boot binary, so that
+  RAUC's variables sit next to it. The SDK only reads and saves the variables listed in
+  `CONFIG_ENVF_LIST`; the fragment `uboot/melosik.config` adds `bootcmd`, `BOOT_ORDER`,
+  `BOOT_A_LEFT` and `BOOT_B_LEFT`, and `setexpr`.
+
+A freshly flashed env has `BOOT_ORDER=A`: slot B is empty, so it is not in the order and never
+boots. It enters the order only when `rauc install` writes it, first with 3 tries
+(`boot-attempts-primary`); `rauc status mark-bad` takes a slot out of it.
+
+At each boot, the script walks `BOOT_ORDER` and takes the first listed slot with tries left; a
+slot not listed never boots, whatever its counter. It decrements that counter, saves the env,
+then boots the slot's FIT with `root=` and `rauc.slot=` set in `sys_bootargs`. The counter is
+saved before the kernel starts: a slot that hangs or is cut off during its boot has used its
+try. When every listed slot is out of tries, the counters go back to 3 and the board resets
+on the first slot of the order: a device whose slots failed three times each keeps trying
+rather than stopping, since an alarm clock that stops booting is worse than one that loops.
+An order that names no known slot (damaged env) is set back to `A`.
+`rauc status mark-good` sets the booted slot's counter back to 3 (`boot-attempts`).
+
+Both bootargs carry `panic=5`: the SDK kernel has `CONFIG_PANIC_TIMEOUT=0`, so without it a
+kernel panic (rootfs that does not mount, init that dies) would hang the board instead of
+resetting it into the next try.
+
+Env layout, changed from the SDK default: two copies of 16 KiB in the 32 KiB env partition
+(`CONFIG_ENV_OFFSET_REDUND`). The script writes the env on every boot; a power cut during
+that write leaves the other copy, which U-Boot reads when the first fails its CRC. Linux
+writes the first copy only (`/etc/fw_env.config`): if that write is cut, U-Boot boots on the
+second copy, which has the previous counters.
+
+`build-image.sh` checks that every line of the U-Boot and kernel fragments reached the
+`.config`: a dropped line (unmet dependency) would change the env layout without an error.
+`image.py check` compares `system.conf`, the boot script and `fw_env.config` to the
+partition table, both env copies and their CRC, checks that `BOOT_ORDER` starts as `A`, that
+the script only boots listed slots and that both bootargs carry `panic=`, and fails on any
+private key (PEM, encrypted PEM or DER) in the rootfs or in `boot.img`.
+
+### Confirmation and fallback
+
+A slot is confirmed when the app, once alive, runs `rauc status mark-good` (its
+`system.healthy_command`, [architecture.md](architecture.md#watchdog-and-app-alive)). U-Boot
+alone only catches a slot that does not reach Linux; a slot whose kernel boots but whose app
+never comes up would stay forever. `S94confirm` closes that gap: five minutes after the boot,
+`/usr/libexec/melosik/confirm-guard` checks the booted slot and, when it is not confirmed and
+another slot of `BOOT_ORDER` has tries left, logs it and reboots. Each such reboot uses one of
+the 3 tries, so a broken slot falls back to the other one after about 15 minutes.
+
+The guard never reboots a board that has a single slot in its order, or whose other slot is
+out of tries: there is nothing to fall back to, and a freshly flashed board whose app does
+not confirm would otherwise reboot every five minutes.
+
+"Confirmed since this boot" is read from the env, without a state file: U-Boot decrements the
+counter at each boot and `mark-good` writes it back to `boot-attempts`, so the booted slot is
+confirmed when its counter equals `boot-attempts`. RAUC writes the counter in hex; the shell
+compares it as decimal, which holds while `boot-attempts` stays below 10. `image.py` checks
+that `boot-attempts` and `boot-attempts-primary` are equal, between 1 and 9, and equal to the
+value the boot script resets the counters to.
+
+The app confirms the slot through `system.healthy_command` ([architecture.md](architecture.md),
+"Watchdog and app alive"); without it no slot is ever confirmed: a freshly flashed board stays
+on A (single slot, no guard reboot) and never installs an update (see below).
+
+### Hardware watchdog
+
+The RV1106 watchdog (`watchdog@ff5a0000`, `snps,dw-wdt`) is enabled in the board DT and its
+driver `CONFIG_DW_WATCHDOG` is built in. BusyBox `watchdog -F -T 22 -t 5 /dev/watchdog0`
+feeds it, started by `S00-watchdog`: it sorts before `S00data` (BusyBox has no locale, so the
+init glob is in byte order), so a kernel or scheduler hang while `/data` is checked or repaired
+resets the board, and `rcK` stops it last. A userland loop does not: an `e2fsck` that spins
+keeps the daemon scheduled and fed, so no reset. The daemon runs with `oom_score_adj` -1000,
+set by the script before it starts it. The app does not feed it: a stuck app is handled by its own watchdog
+and by `supervise` ([architecture.md](architecture.md#watchdog-and-app-alive)), and a crash
+loop must not turn into a reboot loop that hides the board from SSH.
+
+Timeout: 22.37 s. The driver only knows 16 periods of 2^16 to 2^31 cycles of its clock and
+rounds a request up to the next one; the clock is the 24 MHz `xin24m`. 2^29 cycles give
+22.37 s, the next period (2^30) 44.74 s, the longest (2^31) 89.48 s. 22 is the longest under
+the 30 s cap; the feed period, 5 s, stays under a quarter of it. Sources, in the SDK kernel
+(`sysdrv/source/kernel`):
+- `arch/arm/boot/dts/rv1106.dtsi:1107-1114`: the node, `status = "disabled"`, clocks
+  `TCLK_WDT_NS` and `PCLK_WDT_NS`, no `resets`; lines 91-95: `xin24m` at 24000000 Hz.
+- `drivers/clk/rockchip/clk-rv1106.c:701`: `TCLK_WDT_NS` fed by `xin24m`.
+- `drivers/watchdog/dw_wdt.c`: periods `1 << (16 + i)` (lines 52-65), rounding up in
+  `dw_wdt_find_best_top` (124-143), timeout set in `dw_wdt_set_timeout` (199-241).
+- `arch/arm/configs/luckfox_rv1106_linux_defconfig:316-317`: `CONFIG_WATCHDOG`,
+  `CONFIG_DW_WATCHDOG`; `CONFIG_WATCHDOG_NOWAYOUT` is not set.
+
+Stopping: without a reset line in the node the driver cannot stop the hardware once started
+(`dw_wdt.c:286-298`). On TERM, BusyBox `watchdog` writes the magic `V` and closes the device;
+the watchdog core then feeds the hardware itself until the restart
+(`drivers/watchdog/watchdog_dev.c`, `watchdog_need_worker`). A KILL or a STOP leaves it unfed
+("watchdog did not stop!") and the board resets after the timeout. `S00-watchdog stop` uses
+KILL on purpose, and waits up to 5 s for the daemon to exit so a following `start` does not
+find the device busy. A clean `reboot` goes
+through the CRU global reset (`drivers/clk/rockchip/clk.c`, `rockchip_restart_handler`,
+registered before the watchdog's handler of equal priority), not through a watchdog timeout.
+U-Boot does not arm it (`CONFIG_WDT` and `CONFIG_SPL_WATCHDOG_SUPPORT` are not set).
+
+Effect on a stuck shutdown: `rcK` stops the daemon last with KILL, so from that point the
+board resets about 22 s later unless the restart comes first. A hang in `umount -a -r` or in
+a driver shutdown therefore ends in a reset instead of a dead board with a silent alarm.
+
+`poweroff` and `halt` cannot leave the board off: there is no PMIC to cut the supply, so the
+kernel halts, nothing feeds the watchdog any more, and the board restarts about 22 s after
+"reboot: Power down" (5 s through `panic=5` if init itself exits). Powering it off means
+removing the supply.
+
+What it does not cover:
+- an app stuck while its process still runs: the app's own watchdog and `supervise` handle it;
+- a hang before `S00-watchdog` starts (kernel boot): the device is not yet open;
+- a userland loop that stays schedulable, `e2fsck` included;
+- a userland that still schedules a normal-priority daemon every 5 s but does nothing useful.
+
+`image.py check` fails when no init script runs `watchdog` on `/dev/watchdog0`, when that
+script sorts after `S00data`, when the applet is missing, when `-T` gives a hardware period
+above 30 s (rounded up as the driver does) or `-t` is above a quarter of it, and when the DT
+has no enabled `snps,dw-wdt` node. It
+also fails when the script does not stop the daemon with KILL or does not set
+`oom_score_adj` to -1000.
+
+Not yet checked on the board: the measured delay of a reset, the watchdog state left by the
+boot ROM, and that a watchdog reset counts as a boot try (`BOOT_B_LEFT` goes down) like any
+other reset.
+
+### Download and install
+
+RAUC streaming rather than a download to `/data`: the bundle never needs 25 MiB of free
+space on `/data`, the signature is checked before any byte is written to a slot, and the
+HTTP client runs as `nobody` (`[streaming] sandbox-user`) with certificates checked against
+`/etc/ssl/certs/ca-certificates.crt`. Bundles are `verity` only (`bundle-formats=-plain`):
+every block read during the install is checked against the signed hash tree. The kernel
+gets device mapper, verity, loop and NBD for that.
+
+`S95update` starts `/usr/libexec/melosik/update` under `nice -n 19`. Five minutes after the
+boot and then every `interval` seconds, it reads `url` from `/etc/melosik/update.conf`, then
+from `/data/melosik/update.conf`, line by line, never sourced. An empty URL disables updates;
+only `https://` is accepted, and a URL with a blank or a control character is refused. While
+the booted slot is not confirmed it only logs that it waits: installing then would overwrite
+the other slot, the only one known to work; it does the same while `/run/data-unavailable`
+exists, because the install record is on `/data` and a tmpfs stand-in loses it at every boot.
+Otherwise it runs `rauc info` on the URL (300 s
+at most), and `rauc install` (an hour at most) when the bundle version is strictly newer than
+`/etc/melosik/version` and is not the last version it installed, recorded in
+`/data/melosik/update.installed`. That record outlives a fallback: a bundle that never got
+confirmed is not installed again, a newer one is. URL and version go to `rauc` as arguments
+after `--`, never through a shell. It never reboots: the app chooses the moment, away from an
+alarm. The service runs as root because RAUC without its D-Bus service needs root to write
+the slots; only the HTTP client, RAUC's helper, faces the network, as `nobody`.
+
+### Versions and anti-rollback
+
+`bin/build` versions the image `0.<commits on HEAD>.0+g<12-char hash>`, with `.dirty` appended
+when the tree has uncommitted changes. It is a semantic version, so RAUC and the update script
+can order it: the commit count orders it, the `+` part only names the build.
+`post-build.sh` writes it to `/etc/melosik/version`, to the bundle manifest, and as
+`min-bundle-version` in the `[system]` section of `system.conf` (RAUC 1.12 and later). RAUC
+then refuses, during the install, a bundle whose version is lower than the running image's:
+"Version mismatch: Expected at least …". An equal version passes, and the `+` part is
+ignored; the update script already skips both. `rauc install --ignore-version-limit` lifts the
+check by hand, for a deliberate downgrade.
+
+The script refuses a URL that is not `https://`, but RAUC's HTTP client follows redirects, to
+`http://` too. A redirected bundle still has to carry a valid signature and pass
+`min-bundle-version`, so it cannot install anything older or unsigned; the redirect only shows
+the bundle's path and version to the network.
+
+`bin/build --target image` refuses a shallow clone: the commit count of a shallow history is
+not the real one (`0.1.0` on a depth-1 checkout), and `min-bundle-version` would then let an
+older image in. The Rust targets build from a shallow clone as before.
+
+RAUC checks the limit after it has mounted the bundle, so the host tests cover the script's
+refusal and `image.py` checks that the image's `min-bundle-version` equals its version; RAUC's
+own refusal is part of the on-board protocol.
+
+This adds a line to `system.conf`, which an error can make un-updatable without a reflash. The
+human agreed to it with the rest of the update config on 2026-12-19 (D-37): redundant env of
+2 × 16 KiB, 3 tries per slot reset to 3, older bundles refused, full reflash to install.
+
+Pitfalls of the commit count: it counts the commits reachable from the built head, so a build
+from a branch with more commits than `main` outranks the next `main` builds until `main`
+catches up, and a board that ran it refuses them. Boards that receive updates take only
+`main` builds. A `.dirty` build has the same rank as its commit.
+
+### Signing
+
+- Development: `bin/build <worktree> --target image` creates a key and a self-signed
+  certificate in `scratch/keys/rauc-dev/` on first use (never versioned, `scratch/` is
+  ignored), puts the certificate in the image as `/etc/rauc/keyring.pem`, and signs
+  `scratch/cache/image/<worktree>/melosik.raucb` with the key. A board flashed with a
+  development image accepts only bundles signed by that key.
+- Production: the key stays with the human, off the build host. The image is built with the
+  production certificate as keyring (the second argument of `build-image.sh`; `bin/build`
+  always passes the development one), then the development bundle is re-signed on the
+  machine that holds the key:
+  `rauc resign --cert=prod.cert.pem --key=prod.key.pem --keyring=prod.cert.pem in.raucb out.raucb`.
+  A board with the development keyring refuses production bundles and the reverse; moving a
+  board from one to the other means a reflash, or an intermediate bundle whose rootfs carries
+  the new keyring, signed with the old key.
+
+### `/data` across updates
+
+`/data` is never touched by an install. Its format is a number in `/data/.format`; at boot,
+`S00data` runs `/usr/libexec/melosik/migrate-data`, which runs
+`/usr/libexec/melosik/migrations/<n>` for each format above the recorded one and records each
+step (write, `sync`, rename). A power cut redoes at most the interrupted step, so a migration
+must be safe to run twice. After a fallback to the older slot, `/data` may hold a newer format:
+it is left as is, so a migration must keep what the previous format reads. Format 1 is the
+first one and has no migration.
+
+### Pitfalls
+
+- With both env copies lost, U-Boot uses its built-in env: no `blkdevparts`, no root, no
+  boot. Reflash `env.img`.
+- `rauc info` checks the signature of a bundle, not its payload: a payload altered after
+  signing is caught by verity during the install.
+- The partition layout and `system.conf` cannot change through an update: a new layout needs
+  a reflash.
+- The confirm guard can reboot the board during an alarm, when the app of a new slot does
+  not confirm. The app catches up a missed alarm at its next start
+  ([alarm.md](alarm.md)), not yet checked across a reboot.
+- Not yet checked on the board: the patch, the env layout, `fw_setenv` on the first copy,
+  streaming through NBD, RAUC's handling of a FIT boot partition as a raw slot, `panic=5`,
+  the confirm guard, and RAUC's `min-bundle-version` refusal.

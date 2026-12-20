@@ -51,7 +51,7 @@ const MIN_GAP: Duration = Duration::from_millis(100);
 /// A blocking name lookup, run on the blocking pool.
 pub type Resolver = fn(&str, u16) -> io::Result<Vec<SocketAddr>>;
 
-fn system_resolver(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+pub(crate) fn system_resolver(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     Ok((host, port).to_socket_addrs()?.collect())
 }
 

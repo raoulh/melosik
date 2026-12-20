@@ -1,26 +1,25 @@
 import { Theme } from "theme.slint";
 import { ClockData, ClockPage, PlayCard } from "clock.slint";
 import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
-import { MenuScreen } from "menu.slint";
+import { MenuData, MenuScreen } from "menu.slint";
+import { Page } from "page.slint";
 import { VolumeOverlay, WheelArea } from "components.slint";
 
-export { Theme, ClockData, PlayCard, NowData, NowState }
-
-export enum Page { clock, now-playing }
+export { Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page }
 
 export component AppWindow inherits Window {
     // The square viewport: the whole window on a square screen, centered otherwise.
     in property <length> side: min(self.width, self.height);
-    // Both also move from a swipe, a header tap or back, without the app.
-    in-out property <Page> page: Page.clock;
-    in-out property <bool> menu-open;
+    // Set by the app's navigator, which the navigation callbacks below drive.
+    in property <Page> page: Page.clock;
+    in property <bool> menu-open;
     in property <ClockData> clock;
     in property <NowData> now;
     in property <image> cover;
     in property <image> clock-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
-    in property <string> menu-title;
+    in property <MenuData> menu;
 
     // Glyphs are pre-rendered only for ASCII and the characters of the string literals of
     // the .slint files: runtime text (translations, track titles) outside this set is not
@@ -30,8 +29,13 @@ export component AppWindow inherits Window {
     out property <string> glyph-set: "\u{a0}àâäæçéèêëîïôöœùûüÿÀÂÄÆÇÉÈÊËÎÏÔÖŒÙÛÜŸáíóúñÁÍÓÚÑãõÃÕåøÅØßẞ¡¿«»‹›‘’‚“”„–—·•…°×€£¥©®™"
         + "ĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦħĨĩĪīĬĭĮįİıĴĵĶķĸĹĺĻļĽľĿŀŁłŃńŅņŇňŊŋŌōŎŏŐőŒœŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžƏƒƠơƯưǄǅǆǇǈǉǊǋǌǍǎǏǐǑǒǓǔǕǖǗǘǙǚǛǜǦǧǪǫǺǻǼǽǾǿȀȁȂȃȄȅȆȇȈȉȊȋȌȍȎȏȐȑȒȓȔȕȖȗȘșȚțȪȫȬȭȰȱȲȳȷ͵ͺ΄΅ΆΈΉΊΌΎΏΐΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩΪΫάέήίΰαβγδεζηθικλμνξοπρςστυφχψωϊϋόύώϗЀЁЂЃЄЅІЇЈЉЊЋЌЍЎЏАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюяѐёђѓєѕіїјљњћќѝўџѢѣѪѫѲѳѴѵҐґҒғҔҕҖҗҘҙҚқҜҝҠҡҢңҤҥҪҫҮүҰұҲҳҶҷҸҹҺһӀӁӂӋӌӏӐӑӒӓӔӕӖӗӘәӜӝӞӟӢӣӤӥӦӧӨөӮӯӰӱӲӳӴӵӶӷӸӹ";
 
-    callback menu;
-    callback queue;
+    callback open-menu;
+    callback close-menu;
+    // A menu entry; a link to a page under the current one; the touch slide.
+    callback choose(Page);
+    callback open(Page);
+    callback slide(Page);
+    callback back;
     callback open-alarms;
     callback add-alarm;
     callback open-playing;
@@ -78,8 +82,8 @@ export component AppWindow inherits Window {
             handle-swipe-left: root.page == Page.clock;
             handle-swipe-right: root.page == Page.now-playing;
             swiped => {
-                root.page = self.current-position.x < self.pressed-position.x
-                    ? Page.now-playing : Page.clock;
+                root.slide(self.current-position.x < self.pressed-position.x
+                    ? Page.now-playing : Page.clock);
             }
             Rectangle {
                 x: root.page == Page.clock ? 0 : -parent.width;
@@ -100,7 +104,7 @@ export component AppWindow inherits Window {
                     open-alarms => { root.open-alarms(); }
                     add-alarm => { root.add-alarm(); }
                     open-playing => {
-                        root.page = Page.now-playing;
+                        root.slide(Page.now-playing);
                         root.open-playing();
                     }
                 }
@@ -113,10 +117,7 @@ export component AppWindow inherits Window {
                     backdrop: root.backdrop;
                     has-backdrop: root.has-backdrop;
                     menu => { root.open-menu(); }
-                    queue => {
-                        root.menu-open = true;
-                        root.queue();
-                    }
+                    queue => { root.open(Page.queue); }
                     toggle => { root.toggle(); }
                     previous => { root.previous(); }
                     next => { root.next(); }
@@ -129,18 +130,16 @@ export component AppWindow inherits Window {
         if root.menu-open: MenuScreen {
             width: root.side;
             height: root.side;
-            title: root.menu-title;
-            back => { root.menu-open = false; }
+            data: root.menu;
+            backdrop: root.backdrop;
+            has-backdrop: root.has-backdrop;
+            close => { root.close-menu(); }
+            choose(page) => { root.choose(page); }
         }
         // Above every page and the menu: the knob turns the volume whatever is shown.
         if root.now.volume-shown: VolumeOverlay {
             volume: root.now.volume;
             label: root.now.volume-text;
         }
-    }
-
-    function open-menu() {
-        root.menu-open = true;
-        root.menu();
     }
 }

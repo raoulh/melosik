@@ -4,10 +4,10 @@ use std::time::Duration;
 
 use melosik_core::{AlarmDay, ConnectionState, NextAlarm, NowPlaying, PlayMode, Track, UiUpdate};
 
-use crate::Page;
 use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, WallClock};
+use crate::{MenuData, Page};
 
 /// Generated cover art: no picture file in the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +71,8 @@ pub struct Scene {
     pub art: Option<Art>,
     /// The menu screen over the page.
     pub menu: bool,
+    /// Replaces the menu strings of the model, to check longer labels.
+    pub menu_text: Option<MenuData>,
 }
 
 const HOST: &str = "lms.local";
@@ -101,6 +103,7 @@ fn now(track: Option<Track>, volume: u8) -> UiUpdate {
         mode: PlayMode::Play,
         volume,
         elapsed: Duration::from_secs(80),
+        tracks: if track.is_some() { 12 } else { 0 },
         track,
         ..Default::default()
     })
@@ -140,6 +143,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         at: T,
         art,
         menu: false,
+        menu_text: None,
     }
 }
 
@@ -299,5 +303,39 @@ pub fn all() -> Vec<Scene> {
             menu: true,
             ..scene("menu-volume", Now, volume(), Some(Art::Warm))
         },
+        Scene {
+            menu: true,
+            ..scene("menu-clock", Clock, playing(Lang::En), Some(Art::Warm))
+        },
+        Scene {
+            menu: true,
+            ..scene(
+                "menu-no-alarm",
+                Clock,
+                model(Lang::En, &[now(None, 35)], false),
+                None,
+            )
+        },
+        Scene {
+            menu: true,
+            menu_text: Some(long_menu()),
+            ..scene("menu-long", Now, playing(Lang::En), Some(Art::Warm))
+        },
     ]
+}
+
+/// The labels of the mockup's +30 % menu screen.
+fn long_menu() -> MenuData {
+    MenuData {
+        title: "Main menu".into(),
+        clock: "Clock and standby".into(),
+        now: "Playing right now".into(),
+        now_sub: "Teardrop".into(),
+        queue: "Playback queue".into(),
+        queue_sub: "12 tracks waiting".into(),
+        browse: "Browse music".into(),
+        alarms: "Scheduled alarms".into(),
+        alarms_sub: "Tomorrow morning 06:45".into(),
+        settings: "Alarm clock settings".into(),
+    }
 }

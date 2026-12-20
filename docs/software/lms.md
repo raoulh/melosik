@@ -93,6 +93,38 @@ JSON decoding.
 - Server unreachable: SPEC states (full-screen "Réessayer", or a banner if the screen is
   full). Reconnect with a growing, capped delay.
 - After a Cometd reconnect, resubscribe and reread the full state: events may have been lost.
+- The binary's controller runs on the io thread. It follows `server.host` when set, else the
+  server the player joined, and is replaced only when the player joins a different one. The
+  Cometd transport's timeout is the 60 s hold plus 10 s; commands keep 10 s. The name lookup
+  is bounded at 5 s and shared between concurrent requests; an IP address skips it. Only a
+  connection that fails with "network unreachable" or "network down" shows the "network down"
+  banner. "Host unreachable" is a LAN server that is off (no ARP answer) while the Wi-Fi
+  works, so it counts as the server, like a refused connection: a retry toward the "server
+  unreachable" screen. A failed or timed-out name lookup asks the kernel for a route out (a
+  UDP `connect` to a documentation address, nothing sent): no route, "network unreachable",
+  is the "network down" banner; a route is a DNS fault, so "server unreachable". On a LAN
+  with no default route, a lookup failure therefore shows "network down".
+- A `status` read started on connection is dropped if a Cometd event came after it began:
+  the older state never replaces the newer one.
+- Strings from LMS are NFC-normalised on the io thread, before the update is posted to the
+  UI: a file tagged in NFD (macOS) shows precomposed letters with the embedded glyphs, and a
+  string already in NFC is not copied.
+- Covers are asked at the side the screen shows them (720 before the first layout), cached
+  in `paths.cache_dir/covers` within `cover_cache_mb` and a quarter of the filesystem,
+  oldest removed first ([config.md](config.md#paths)). A `.part` in flight is neither
+  counted nor evicted; one left by a cut write is removed at start, and the folder trimmed.
+  An undecodable entry is fetched again: a JPEG without its end marker, a PNG without its
+  `IEND` chunk. A cover over 8 MiB is refused as soon as its body passes 8 MiB, before the
+  art thread sees it; a body of no length never reserves past the bound. A write started is
+  finished and the folder trimmed even when the cover is no longer wanted. A cover that
+  cannot be cached is still shown. When the layout changes the cover side, the current cover
+  is asked again at the new side; the one shown stays, rescaled, until it comes, and stays
+  if it does not.
+- A JSON-RPC or Cometd reply over 4 MiB is an error: the transport stops reading at the
+  bound.
+- A knob turn sends `mixer volume ±n` to the player; notches turned while a step is in
+  flight are sent as one. Notches turned before the player is connected to a server are
+  dropped, so they never move the volume of a server joined later.
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
 
 ## Alarms

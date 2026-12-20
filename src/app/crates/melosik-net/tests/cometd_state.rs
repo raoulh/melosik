@@ -34,7 +34,7 @@ impl Transport for Gated {
         next.unwrap_or(Err(TransportError::Connect("script closed".into())))
     }
 
-    async fn get(&self, _path: &str) -> Reply {
+    async fn get(&self, _path: &str, _limit: usize) -> Reply {
         Err(TransportError::Status(404))
     }
 }

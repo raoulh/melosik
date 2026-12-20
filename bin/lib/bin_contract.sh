@@ -108,24 +108,50 @@ expect 2 'above the board' "build: armv7 glibc above the board" \
     env SQ_ARMV7_GLIBC_MAX=2.0 "$SQ_BIN/build" "$FX" --target armv7
 
 # --target image alone, on a fake docker that only records its calls: one cargo build in the
-# image profile, then the image script; no default triples.
-mkdir -p "$FX/fakebin" "$FX/src/system/container"
+# image profile, the image script with the keyring, then the signed bundle; no default
+# triples. A fixture key directory keeps the real development key out of the test.
+mkdir -p "$FX/fakebin" "$FX/src/system/container/rauc" "$FX/keys"
 cp "$WT/src/system/container/Dockerfile" "$FX/src/system/container/Dockerfile"
+cp "$WT/src/system/container/rauc/Dockerfile" "$FX/src/system/container/rauc/Dockerfile"
+echo fixture >"$FX/keys/cert.pem"
 printf '#!/bin/sh\necho "docker $*" >>"%s"\n' "$FX/docker.log" >"$FX/fakebin/docker"
 chmod +x "$FX/fakebin/docker"
 : >"$FX/docker.log"
-expect 0 '' "build: --target image alone" env PATH="$FX/fakebin:$PATH" "$SQ_BIN/build" "$FX" --target image
+expect 0 '' "build: --target image alone" \
+    env PATH="$FX/fakebin:$PATH" SQ_RAUC_KEYS="$FX/keys" "$SQ_BIN/build" "$FX" --target image
+img=/cache/image/$(basename "$FX")
 if [ "$(grep -c 'cargo build' "$FX/docker.log")" -eq 1 ] &&
     grep -q -- '--profile image --locked --target=armv7-unknown-linux-gnueabihf$' "$FX/docker.log" &&
-    grep -q 'build-image.sh /cache/target/.*/armv7-unknown-linux-gnueabihf/image/melosik$' "$FX/docker.log"; then
-    echo "ok   build: --target image runs the image profile and the image script"
+    grep -q "build-image.sh /cache/target/.*/armv7-unknown-linux-gnueabihf/image/melosik $img/keyring.pem [^ ]*\$" "$FX/docker.log" &&
+    grep -q -- "--network none .*-v $FX/keys:/keys:ro .*bundle.sh $img/flash [^ ]* /keys/cert.pem /keys/key.pem $img/melosik.raucb\$" "$FX/docker.log" &&
+    cmp -s "$FX/keys/cert.pem" "$SCRATCH$img/keyring.pem"; then
+    echo "ok   build: --target image runs the image profile, the image script and the bundle"
 else
     echo "FAIL build: --target image docker calls:"
     cat "$FX/docker.log"
     failed=1
 fi
-# sq_sdk makes the image output directory before the fake docker runs; it stays empty.
-rmdir "$SCRATCH/cache/image/$(basename "$FX")" 2>/dev/null
+# The image output directory exists before the fake docker runs; it holds only the keyring.
+rm -f "$SCRATCH$img/keyring.pem"
+rmdir "$SCRATCH$img" 2>/dev/null
+
+# A shallow clone refuses the image before any container runs; the Rust targets still build.
+fxgit() { git -C "$FX" -c user.name=fixture -c user.email=fixture@invalid "$@" >/dev/null; }
+rm -rf "$FX/.git"
+fxgit init -q -b main
+fxgit commit -q --allow-empty -m one
+fxgit commit -q --allow-empty -m two
+git -C "$FX" rev-parse HEAD >"$FX/.git/shallow"
+: >"$FX/docker.log"
+expect 2 'needs the full git history' "build: --target image refused on a shallow clone" \
+    env PATH="$FX/fakebin:$PATH" SQ_RAUC_KEYS="$FX/keys" "$SQ_BIN/build" "$FX" --target image
+if [ -s "$FX/docker.log" ]; then
+    echo "FAIL build: a shallow clone still ran docker"
+    failed=1
+fi
+expect 0 'release/melosik: +ELF' "build: --target host on a shallow clone" \
+    "$SQ_BIN/build" "$FX" --target host
+rm -rf "$FX/.git"
 
 lib "$GOOD"
 mkdir -p "$FX/docs/tasks"
@@ -148,7 +174,6 @@ pub fn triple(x: i32) -> i32 {
 }
 '
 rm -rf "$FX/.git"
-fxgit() { git -C "$FX" -c user.name=fixture -c user.email=fixture@invalid "$@" >/dev/null; }
 lib 'pub fn base() {}
 '
 fxgit init -q -b main && fxgit add src/app/Cargo.toml src/app/Cargo.lock src/app/src &&
@@ -306,4 +331,28 @@ bench_case() {
 }
 bench_case log-two-done 0 'RETRY t_load: try 1 of 2' 2 "a load verdict is run again, every binary having run"
 bench_case log-one-binary 1 '' 1 "a binary that never ran: no retry"
+
+# Captures kept by bin/verify: the copy and its summary.md cell, with and without PNGs.
+CP=$SCRATCH/tmp/bin-contract-caps-$(basename "$WT")
+CPW=$CP/wt-caps-$(basename "$WT")
+CPS=$SCRATCH/cache/target/$(basename "$CPW")/captures
+rm -rf "$CP" "$CPS" && mkdir -p "$CP/out" "$CPS/sub"
+expect 0 '^none \(step ui_captures skipped or failed\)$' "captures: no folder" \
+    sq_keep_captures "$CPW" "$CP/out"
+[ ! -e "$CP/out/captures" ] || { echo "FAIL captures: folder created without captures"; failed=1; }
+printf 'a' >"$CPS/home-720x720.png"
+printf 'b' >"$CPS/sub/queue-480x480.png"
+expect 0 "^2 PNG files in $CP/out/captures\$" "captures: copied and counted" \
+    sq_keep_captures "$CPW" "$CP/out"
+if [ -f "$CP/out/captures/home-720x720.png" ] && [ -f "$CP/out/captures/sub/queue-480x480.png" ]; then
+    echo "ok   captures: files are in the output folder"
+else
+    echo "FAIL captures: files missing from $CP/out/captures"
+    failed=1
+fi
+rm -rf "$CPS" && mkdir -p "$CPS"
+expect 0 '^none \(step ui_captures skipped or failed\)$' "captures: empty folder" \
+    sq_keep_captures "$CPW" "$CP/out"
+[ ! -e "$CP/out/captures" ] || { echo "FAIL captures: stale files kept under none"; failed=1; }
+rm -rf "$CP" "$SCRATCH/cache/target/$(basename "$CPW")"
 [ $failed -eq 0 ] || exit 1

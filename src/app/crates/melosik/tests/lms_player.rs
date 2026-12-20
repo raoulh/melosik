@@ -2400,3 +2400,87 @@ async fn two_grouped_references_read_in_sync_on_their_stamps() {
         lateness.join(", ")
     );
 }
+
+#[derive(Clone, Default)]
+struct Shown(std::rc::Rc<std::cell::RefCell<Vec<melosik_core::CoverImages>>>);
+
+impl melosik::controller::Covers for Shown {
+    fn side(&self) -> Option<u32> {
+        Some(300)
+    }
+    fn resizes(&self) -> Option<tokio::sync::watch::Receiver<()>> {
+        None
+    }
+    fn show(&self, images: melosik_core::CoverImages) {
+        self.0.borrow_mut().push(images);
+    }
+    fn clear(&self) {}
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
+    use melosik::controller::{Screen, Server, follow};
+    use melosik_core::UiUpdate;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let bench = bench();
+    let player = Player::start(&bench, 72);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+    until(&c, "playback", EVENT_TIMEOUT, playing).await;
+
+    let cache = tempfile::tempdir().unwrap();
+    let titles = Rc::new(RefCell::new(Vec::new()));
+    let shown = Shown::default();
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let screen = Screen {
+        covers: shown.clone(),
+        cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
+        post: {
+            let titles = titles.clone();
+            move |u| {
+                if let UiUpdate::NowPlaying(np) = u {
+                    titles.borrow_mut().push(title(&np).to_owned());
+                }
+            }
+        },
+        turns,
+    };
+    let server = Server {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(Some(server), joined, 0, connect, player.mac, screen);
+    let shown_both = async {
+        let deadline = Instant::now() + EVENT_TIMEOUT;
+        while titles.borrow().is_empty() || shown.0.borrow().is_empty() {
+            assert!(Instant::now() < deadline, "titles {:?}", titles.borrow());
+            tokio::time::sleep(POLL).await;
+        }
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = shown_both => {}
+    }
+    assert_eq!(titles.borrow().last().unwrap(), "Première lueur");
+    let cover = &shown.0.borrow()[0];
+    assert_eq!(cover.size, 300);
+    assert!(melosik::art::readable(&cover.bytes), "{:?}", cover.cover);
+    let cached = std::fs::read_dir(cache.path().join("covers"))
+        .unwrap()
+        .count();
+    assert_eq!(cached, 1, "the cover is cached under cache_dir");
+    let written = std::fs::read_dir(cache.path()).unwrap().count();
+    assert_eq!(written, 1, "nothing written beside the cover folder");
+}

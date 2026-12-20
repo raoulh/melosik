@@ -26,6 +26,9 @@ pub use status::{alarms_from_result, now_playing_from_status, queue_from_status}
 pub enum TransportError {
     #[error("cannot connect to LMS: {0}")]
     Connect(String),
+    /// The host has no route to the server: the network is down, not LMS.
+    #[error("no network: {0}")]
+    NoNetwork(String),
     #[error("LMS did not answer in time")]
     Timeout,
     #[error("LMS answered HTTP {0}")]
@@ -35,6 +38,9 @@ pub enum TransportError {
     Empty,
     #[error("HTTP error: {0}")]
     Http(String),
+    /// The reply body passed the caller's limit; it was not read further.
+    #[error("LMS reply over {0} bytes")]
+    TooLarge(usize),
 }
 
 /// HTTP to the LMS server. Implemented by melosik-net; tests use a fake.
@@ -44,5 +50,10 @@ pub trait Transport {
         path: &str,
         body: Vec<u8>,
     ) -> impl Future<Output = Result<Vec<u8>, TransportError>>;
-    fn get(&self, path: &str) -> impl Future<Output = Result<Vec<u8>, TransportError>>;
+    /// A reply body over `limit` bytes is [`TransportError::TooLarge`].
+    fn get(
+        &self,
+        path: &str,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<u8>, TransportError>>;
 }

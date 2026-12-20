@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config image_check ui_slint ui_captures bin_contract lms_ctl"
+SQ_TESTS="hw_plan docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps app_config image_check update_scripts rauc_bundle ui_slint ui_captures bin_contract lms_ctl"
 
 t_hw_plan()    { python3 -I "$1/hw/enclosure-a/plan.py" --check; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
@@ -79,7 +79,7 @@ t_ui_slint() {
 }
 
 # Every screen state at every size, rendered headless: a state that fails to render is red.
-# The PNGs stay in the task cache for ui-reviewer.
+# The PNGs stay in the task cache; the verify run keeps them per SHA.
 t_ui_captures() {
     local wt=$1 name triple out tool expected got
     name=$(basename "$wt")
@@ -236,10 +236,31 @@ t_lms_long() {
 # Not in SQ_TESTS: needs the image of bin/build --target image, 27 min of Buildroot cold
 # (measured on 2026-12-19).
 t_image() {
-    local out
+    local out bb n
     out=$SCRATCH/cache/image/$(basename "$1")
     [ -d "$out/rootfs-tree" ] || { echo "FAILED: no image in $out, run bin/build --target image"; return 1; }
+    # A stale build tree of another BusyBox version would be compared by mistake: refuse.
+    n=$(ls "$out"/buildroot/build/busybox-*/.config 2>/dev/null | wc -l)
+    [ "$n" -le 1 ] || { echo "FAILED: $n BusyBox build trees in $out/buildroot/build, remove the stale ones"; return 1; }
+    bb=$(ls "$out"/buildroot/build/busybox-*/.config 2>/dev/null)
     python3 -I "$1/src/system/scripts/image.py" check --tree "$out/rootfs-tree" \
         --listing "$out/rootfs.list" --env "$out/flash/env.img" --flash "$out/flash" \
-        --config-ref "$1/src/system/melosik/enclosure-a.toml"
+        --config-ref "$1/src/system/melosik/enclosure-a.toml" --dts "$out/board.dts" \
+        --input-codes "$out/input-event-codes.h" --kernel-config "$out/kernel/.config" \
+        --busybox-fragment "$1/src/system/board/pico-ultra-w/busybox.fragment" \
+        --busybox-config "${bb:-$out/buildroot/build/busybox/.config}"
+}
+
+# The RAUC container is built once (a few minutes cold), then the run takes seconds.
+t_rauc_bundle() {
+    # shellcheck source=rauc.sh
+    . "$SQ_LIB/rauc.sh"
+    sq_rauc "$1" none sh /work/src/system/scripts/test_bundle.sh
+}
+
+# Debian's dash in the RAUC container rather than the host's sh: closer to the board's ash.
+t_update_scripts() {
+    # shellcheck source=rauc.sh
+    . "$SQ_LIB/rauc.sh"
+    sq_rauc "$1" none sh /work/src/system/scripts/test_update.sh
 }

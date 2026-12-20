@@ -45,13 +45,27 @@ repair() {
 	echo "$at" >>/run/data-repaired
 }
 
-# BusyBox blkid only knows ext4 by its primary superblock, so the backups are read directly:
-# mkfs runs only when no superblock is left at all, never on an ext4 that e2fsck gave up on.
+# A format cannot be undone, a tmpfs can: a partition carrying a signature blkid knows is
+# never formatted.
+# BusyBox blkid only knows ext4 by its primary superblock, so the backups are read directly, but
+# only after blkid has ruled out a foreign signature written over an old ext4.
 prepare() {
 	case $(magic 1080) in
 		53ef) return 0 ;;
 		"") log "cannot read $DEV"; return 1 ;;
 	esac
+	# BusyBox blkid returns 0 whatever happens and skips a device it cannot read: a read error
+	# looks like "no signature" and ends in a format. magic() above is the only read check.
+	if ! command -v blkid >/dev/null; then
+		log "blkid is missing, not formatting $DEV"
+		return 1
+	fi
+	found=$(blkid "$DEV" 2>/dev/null)
+	if [ -n "$found" ]; then
+		type=$(echo "$found" | sed -n 's/.* TYPE="\([^"]*\)".*/\1/p')
+		log "$DEV holds a filesystem of type ${type:-unknown}, not formatting it"
+		return 1
+	fi
 	seen=
 	for sb in $BACKUPS; do
 		case $(magic $((sb * 4096 + 56))) in
@@ -69,14 +83,18 @@ prepare() {
 		log "$DEV holds an ext4 that no backup superblock repairs, not formatting it"
 		return 1
 	fi
-	log "no superblock on $DEV, formatting it"
-	mkfs.ext4 -q -L data "$DEV"
+	log "no filesystem on $DEV, formatting it"
+	# On the console mke2fs asks before overwriting a signature it knows; boot cannot wait for it.
+	# Data without a signature blkid knows is formatted: an interrupted mke2fs leaves such
+	# data (blocks written, no superblock yet) and must not leave /data on a tmpfs for good.
+	mkfs.ext4 -q -L data "$DEV" </dev/null
 }
 
-# The system and the alarm must still start: a tmpfs stands in for /data until the next boot,
-# and the marker tells the app that nothing it writes there will survive.
+# The system and the alarm must still start: a tmpfs stands in for /data at every boot until
+# /data is reformatted by hand (`mkfs.ext4 -F`, see docs/software/system.md), and the marker
+# tells the app that nothing it writes there will survive.
 unavailable() {
-	log "$*, /data is a tmpfs until the next boot"
+	log "$*, /data is a tmpfs"
 	echo "$*" >/run/data-unavailable
 	mount -t tmpfs -o size=16m,mode=755 tmpfs /data
 }
@@ -104,6 +122,8 @@ start() {
 		unavailable "$DEV cannot be mounted"
 	fi
 	populate
+	# Not on a stand-in: the format belongs to the partition.
+	[ -e /run/data-unavailable ] || /usr/libexec/melosik/migrate-data
 }
 
 case "$1" in

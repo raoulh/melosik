@@ -5,10 +5,14 @@ use std::mem::discriminant;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::AcqRel, Ordering::Release};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use melosik_alarm::Upcoming;
 use melosik_config::{Backend, Display};
-use melosik_core::{HalEvent, UiUpdate};
-use melosik_ui::{ScreenInfo, WallClock};
+use melosik_core::{AlarmDay, HalEvent, NextAlarm, UiUpdate};
+use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
 
 /// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
@@ -106,9 +110,12 @@ pub fn wall_clock(now: &jiff::Zoned) -> WallClock {
 }
 
 /// The updates waiting for the UI thread, one per kind: a burst from the io thread costs one
-/// wake-up and the UI applies only the latest of each.
+/// wake-up and the UI applies only the latest of each. The cover comes apart, already as
+/// pixels: the UI thread never sees encoded art.
 pub struct Bridge {
     pending: Mutex<Vec<UiUpdate>>,
+    /// `Some(None)`: the track has no cover to show.
+    cover: Mutex<Option<Option<CoverPixels>>>,
     scheduled: AtomicBool,
     wake: Box<dyn Fn() + Send + Sync>,
 }
@@ -118,6 +125,7 @@ impl Bridge {
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             pending: Mutex::default(),
+            cover: Mutex::default(),
             scheduled: AtomicBool::new(false),
             wake: Box::new(wake),
         })
@@ -134,6 +142,15 @@ impl Bridge {
                 None => pending.push(update),
             }
         }
+        self.schedule();
+    }
+
+    pub fn post_cover(&self, cover: Option<CoverPixels>) {
+        *self.cover.lock().unwrap_or_else(PoisonError::into_inner) = Some(cover);
+        self.schedule();
+    }
+
+    fn schedule(&self) {
         if !self.scheduled.swap(true, AcqRel) {
             (self.wake)();
         }
@@ -142,6 +159,16 @@ impl Bridge {
     pub fn take(&self) -> Vec<UiUpdate> {
         self.scheduled.store(false, Release);
         std::mem::take(&mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The latest cover posted since the last call, if any. Clearing the flag here too can
+    /// only cost an extra wake-up, never a lost one.
+    pub fn take_cover(&self) -> Option<Option<CoverPixels>> {
+        self.scheduled.store(false, Release);
+        self.cover
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 
@@ -171,13 +198,16 @@ impl ShownVolume {
     }
 }
 
-/// The knob turns of an input event, for [`volume`].
-pub fn knob_to(turns: mpsc::Sender<i32>) -> impl FnMut(&HalEvent) + Send {
+/// The knob turns of an input event, to each of `turns`: the banner in [`volume`] and the
+/// steps sent to LMS.
+pub fn knob_to(turns: Vec<mpsc::Sender<i32>>) -> impl FnMut(&HalEvent) + Send {
     move |event| {
-        if let HalEvent::Knob { delta } = event
-            && turns.try_send(*delta).is_err()
-        {
-            tracing::debug!("knob: busy, turn dropped");
+        if let HalEvent::Knob { delta } = event {
+            for to in &turns {
+                if to.try_send(*delta).is_err() {
+                    tracing::debug!("knob: busy, turn dropped");
+                }
+            }
         }
     }
 }
@@ -211,6 +241,57 @@ pub async fn volume(
         };
         if let Some(v) = show {
             bridge.post(UiUpdate::Volume(v));
+        }
+    }
+}
+
+/// The card for a ring at `at`, in the zone the deadline was computed in; its day is
+/// relative to the local date of `now`.
+fn next_alarm(at: SystemTime, now: SystemTime, zone: &TimeZone) -> Option<NextAlarm> {
+    let at = Timestamp::try_from(at).ok()?.to_zoned(zone.clone());
+    let today = Timestamp::try_from(now).ok()?.to_zoned(zone.clone()).date();
+    let day = match (at.date() - today).get_days() {
+        ..=0 => AlarmDay::Today,
+        1 => AlarmDay::Tomorrow,
+        _ => AlarmDay::Weekday(at.weekday().to_monday_zero_offset().try_into().ok()?),
+    };
+    // Calendar fields of a valid time: both fit in a u8.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some(NextAlarm {
+        hour: at.hour() as u8,
+        minute: at.minute() as u8,
+        day,
+        source: String::new(),
+    })
+}
+
+/// How often the card is recomputed: the day it shows changes at midnight, and the alarm
+/// loop publishes nothing then.
+const NEXT_ALARM_REFRESH: Duration = Duration::from_secs(60);
+
+/// Posts the next-alarm card when the alarm loop moves its deadline and when the relative
+/// day changes; no alarm hides the card.
+pub async fn next_alarm_card(
+    mut upcoming: watch::Receiver<Option<Upcoming>>,
+    bridge: Arc<Bridge>,
+    clock: impl Fn() -> SystemTime,
+) {
+    let mut tick = tokio::time::interval(NEXT_ALARM_REFRESH);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut posted: Option<Option<NextAlarm>> = None;
+    loop {
+        // Cloned so the alarm loop is never held up by the computation below.
+        let next = upcoming.borrow_and_update().clone();
+        let card = next.and_then(|u| next_alarm(u.at, clock(), &u.zone));
+        if posted.as_ref() != Some(&card) {
+            bridge.post(UiUpdate::NextAlarm(card.clone()));
+            posted = Some(card);
+        }
+        // Without a card there is no day to refresh: no wake-up.
+        let shown = matches!(posted, Some(Some(_)));
+        tokio::select! {
+            changed = upcoming.changed() => if changed.is_err() { return },
+            _ = tick.tick(), if shown => {}
         }
     }
 }

@@ -66,9 +66,39 @@ pub fn set_realtime(priority: u8) -> io::Result<()> {
     }
 }
 
+/// Sets the nice value of the calling thread. On Linux the nice value belongs to the thread,
+/// and `PRIO_PROCESS` with no pid names the caller only. Lowering it needs `CAP_SYS_NICE`.
+pub fn set_nice(nice: i32) -> io::Result<()> {
+    rustix::process::setpriority_process(None, nice)?;
+    Ok(())
+}
+
+/// The nice value of the calling thread.
+pub fn nice() -> io::Result<i32> {
+    Ok(rustix::process::getpriority_process(None)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nice_applies_to_the_calling_thread_only() {
+        let before = nice().unwrap();
+        if before >= 19 {
+            eprintln!("skipped: the test already runs at nice {before}, nothing to raise");
+            return;
+        }
+        let raised = (before + 3).min(19);
+        let inside = std::thread::spawn(move || {
+            set_nice(raised).unwrap();
+            nice().unwrap()
+        })
+        .join()
+        .unwrap();
+        assert_eq!(inside, raised);
+        assert_eq!(nice().unwrap(), before);
+    }
 
     #[test]
     fn the_host_name_is_not_empty() {

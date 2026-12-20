@@ -80,8 +80,8 @@ the board.
 | 3 unprotected 18650 cells, 67 mm at most | about €18 (estimated) | module + cells budgeted at €46 |
 | 12.6 V 2 A mains adapter, 5.5 × 2.1 plug | €10 (estimated) | model not chosen |
 | 40-pin 0.5 mm pitch FFC ribbon, 150 mm | estimated in the wiring line | contact direction to be checked |
-| Ambient light sensor | estimated in the wiring line | model to be chosen |
-| 3.3 kΩ resistors, wires, Dupont connectors | estimated in the wiring line | |
+| Ambient light sensor: BH1750 on a GY-302 module (proposed, not bought) | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
+| 3.3 kΩ (×2) and 820 Ω (×2) resistors, wires, Dupont connectors | estimated in the wiring line | [controls.md](controls.md#pins) |
 | 2 × 4.7 kΩ I2C pull-ups, level shifter | estimated in the wiring line | only if the AMP Pro check asks for them ([audio.md](audio.md#usb-to-i2s-bridge)) |
 | M3 screws for the DMA105-PR, M3 inserts | estimated | |
 | PETG or ASA filament, front panel fabric | €15 (estimated) | |
@@ -119,3 +119,4 @@ AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
 - Raspberry Pi Pico: https://www.raspberrypi.com/products/raspberry-pi-pico/
 - RP2040-Zero: https://www.waveshare.com/rp2040-zero.htm (original); AYWHP pack of 3 bought:
   https://www.amazon.fr/dp/B0H3ZXGPP2
+- BH1750 GY-302: https://www.berrybase.de/en/bh1750-digital-light-sensor

@@ -1,1 +1,621 @@
+//! Slint UI: theme, screens, the models bound to them, scale and layout choice.
 
+pub mod art;
+pub mod browse;
+pub mod nav;
+pub mod render;
+pub mod scale;
+pub mod scenes;
+pub mod text;
+pub mod view;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use melosik_core::{CommandSink, UiCommand};
+use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer};
+
+// The code Slint generates unwraps internally; the workspace lints are for hand-written code.
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod generated {
+    slint::include_modules!();
+}
+pub use generated::*;
+
+/// Fonts embedded beside the ones the Slint compiler embeds: sizes that carry only the glyphs
+/// of a few catalog strings (see build.rs).
+pub mod fonts {
+    use slint::private_unstable_api::re_exports::{BitmapFont, BitmapGlyph, BitmapGlyphs, Slice};
+
+    include!(concat!(env!("OUT_DIR"), "/glyph_subsets.rs"));
+
+    /// Registers the subset fonts with the software renderer of this thread; registering twice
+    /// is harmless.
+    pub fn register() {
+        let renderer: &dyn slint::platform::Renderer =
+            &slint::platform::software_renderer::SoftwareRenderer::new();
+        for font in ALL {
+            renderer.register_bitmap_font(font);
+        }
+    }
+}
+
+/// Creates the window with the subset fonts registered: a text in an unregistered family is
+/// drawn from the default font instead.
+pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
+    // After the window: its generated code registers the compiler's fonts first, so a request
+    // that matches no family never falls back on a subset (first font wins a weight tie).
+    let ui = AppWindow::new()?;
+    fonts::register();
+    Ok(ui)
+}
+
+pub use nav::Navigator;
+pub use render::{Capture, CaptureError, offscreen_window, render_capture};
+pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
+pub use text::Lang;
+pub use view::{Model, TransportKey, WallClock};
+
+/// Sets the theme scale for a screen; returns the layout and the scale.
+pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
+    let scale = scale_for(screen, forced);
+    ui.global::<Theme>().set_scale(scale);
+    (layout_for(screen.width_px, screen.height_px), scale)
+}
+
+pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
+    ui.set_clock(model.clock_view(wall, at));
+    ui.set_now(model.now_view(at));
+    ui.set_menu(model.menu_view());
+    let ringing = model.ringing();
+    // The ring view is read only while the screen is up; one more set closes it.
+    if ringing || ui.get_ringing() {
+        ui.set_ring(model.ringing_view(wall));
+    }
+    ui.set_ringing(ringing);
+}
+
+/// Hands the window's navigation callbacks to `nav`, which then owns the page shown.
+pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
+    show_navigation(ui, &nav);
+    let nav = Rc::new(RefCell::new(nav));
+    let weak = ui.as_weak();
+    let step = move |change: &dyn Fn(&mut Navigator) -> bool| {
+        let mut nav = nav.borrow_mut();
+        if let (true, Some(ui)) = (change(&mut nav), weak.upgrade()) {
+            show_navigation(&ui, &nav);
+        }
+    };
+    let s = step.clone();
+    ui.on_open_menu(move || s(&Navigator::open_menu));
+    let s = step.clone();
+    ui.on_close_menu(move || s(&Navigator::close_menu));
+    let s = step.clone();
+    ui.on_back(move || s(&Navigator::back));
+    let s = step.clone();
+    ui.on_choose(move |page| s(&|n| n.choose(page)));
+    let s = step.clone();
+    ui.on_open(move |page| s(&|n| n.open(page)));
+    ui.on_slide(move |page| step(&|n| n.slide(page)));
+}
+
+/// Sends what the Now Playing keys ask to `sink`, built from what `model` last showed.
+pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {
+    let send_sink = sink.clone();
+    let send = move |key: TransportKey| {
+        let Some(command) = model.borrow_mut().transport(key) else {
+            return;
+        };
+        if send_sink.send(command).is_err() {
+            model.borrow_mut().transport_refused();
+        }
+    };
+    let s = send.clone();
+    ui.on_toggle(move || s(TransportKey::Toggle));
+    let s = send.clone();
+    ui.on_previous(move || s(TransportKey::Previous));
+    let s = send.clone();
+    ui.on_next(move || s(TransportKey::Next));
+    ui.on_seek(move |fraction| send(TransportKey::Seek(fraction)));
+    // While retrying, the session empties the queue at once: it is full only when the io
+    // thread lags, and then the tap is lost and can be repeated.
+    let s = sink.clone();
+    ui.on_retry(move || {
+        let _ = s.send(UiCommand::Reconnect);
+    });
+    // The screen stays up until the alarm posts that it stopped ringing, so a refused key can
+    // be tapped again.
+    let s = sink.clone();
+    ui.on_snooze(move || {
+        let _ = s.send(UiCommand::Snooze);
+    });
+    ui.on_stop_alarm(move || {
+        let _ = sink.send(UiCommand::StopAlarm);
+    });
+}
+
+fn show_navigation(ui: &AppWindow, nav: &Navigator) {
+    ui.set_page(nav.page());
+    ui.set_menu_open(nav.menu_open());
+}
+
+/// The decoded cover of the current track, sized for the screen, and its backdrop.
+pub type CoverSet = art::Derived;
+
+/// Pixel sides of the playing cover and of the clock card cover at the current theme scale.
+pub fn cover_sides(ui: &AppWindow) -> (u32, u32) {
+    let theme = ui.global::<Theme>();
+    let px = |l: f32| l.round().max(1.0) as u32;
+    (px(theme.get_pl_cover()), px(theme.get_card_cover()))
+}
+
+/// The sizes a cover is prepared at for a window of `width`×`height` at the current scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoverSides {
+    pub cover: u32,
+    pub card: u32,
+    /// Side of the square backdrop.
+    pub viewport: u32,
+}
+
+pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
+    let (cover, card) = cover_sides(ui);
+    CoverSides {
+        cover,
+        card,
+        viewport: scale::viewport_side(width, height),
+    }
+}
+
+/// A cover ready to show. The buffers are shared: handing them to the window copies nothing.
+#[derive(Clone)]
+pub struct CoverPixels {
+    pub cover: SharedPixelBuffer<Rgb8Pixel>,
+    pub card: SharedPixelBuffer<Rgb8Pixel>,
+    pub backdrop: SharedPixelBuffer<Rgb8Pixel>,
+}
+
+impl From<&CoverSet> for CoverPixels {
+    fn from(set: &CoverSet) -> Self {
+        let buffer = |img: &art::RgbImage| {
+            SharedPixelBuffer::clone_from_slice(&img.pixels, img.width, img.height)
+        };
+        Self {
+            cover: buffer(&set.cover),
+            card: buffer(&set.card),
+            backdrop: buffer(&set.backdrop),
+        }
+    }
+}
+
+pub fn set_cover(ui: &AppWindow, covers: Option<&CoverSet>) {
+    set_cover_pixels(ui, covers.map(CoverPixels::from).as_ref());
+}
+
+pub fn set_cover_pixels(ui: &AppWindow, covers: Option<&CoverPixels>) {
+    match covers {
+        Some(c) => {
+            ui.set_cover(Image::from_rgb8(c.cover.clone()));
+            ui.set_clock_cover(Image::from_rgb8(c.card.clone()));
+            ui.set_backdrop(Image::from_rgb8(c.backdrop.clone()));
+            ui.set_has_backdrop(true);
+        }
+        None => {
+            ui.set_cover(Image::default());
+            ui.set_clock_cover(Image::default());
+            ui.set_backdrop(Image::default());
+            ui.set_has_backdrop(false);
+        }
+    }
+}
+
+/// Puts a simulated scene on the window, sized for `width`×`height`.
+pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32) {
+    let screen = ScreenInfo {
+        width_px: width,
+        height_px: height,
+        diagonal_mm: None,
+    };
+    set_screen(ui, screen, None);
+    let sides = cover_sizes(ui, width, height);
+    let covers = scene
+        .art
+        .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
+    set_cover(ui, covers.as_ref());
+    present(ui, &scene.model, &scene.wall, scene.at);
+    if let Some(menu) = &scene.menu_text {
+        ui.set_menu(menu.clone());
+    }
+    if let Some(ring) = &scene.ring_text {
+        ui.set_ring(ring.clone());
+    }
+    wire_navigation(ui, Navigator::at(scene.page, scene.menu));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZES: [(u32, u32); 5] = [
+        (720, 720),
+        (480, 480),
+        (1080, 1080),
+        (1280, 400),
+        (800, 480),
+    ];
+
+    fn luma(p: slint::Rgb8Pixel) -> u32 {
+        u32::from(p.r) + u32::from(p.g) + u32::from(p.b)
+    }
+
+    /// Every scene renders at every size; the square viewport is centered and the bands
+    /// around it stay black.
+    #[test]
+    fn every_scene_renders_at_every_size() {
+        let ui = offscreen_window().unwrap();
+        for scene in scenes::all() {
+            for (w, h) in SIZES {
+                show_scene(&ui, &scene, w, h);
+                let cap = render_capture(&ui, w, h).unwrap();
+                assert_eq!(cap.pixels.len(), (w * h) as usize);
+                let side = w.min(h);
+                let (x0, y0) = ((w - side) / 2, (h - side) / 2);
+                let lit = cap.pixels.iter().filter(|p| luma(**p) > 0).count();
+                assert!(lit > (side * side / 4) as usize, "{} {w}x{h}", scene.name);
+                if x0 > 0 {
+                    assert_eq!(luma(cap.pixel(x0 / 2, h / 2)), 0, "{} {w}x{h}", scene.name);
+                }
+                if y0 > 0 {
+                    assert_eq!(luma(cap.pixel(w / 2, y0 / 2)), 0, "{} {w}x{h}", scene.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn screen_sets_the_theme_scale() {
+        let ui = offscreen_window().unwrap();
+        let screen = ScreenInfo {
+            width_px: 1080,
+            height_px: 1080,
+            diagonal_mm: None,
+        };
+        assert_eq!(set_screen(&ui, screen, None), (Layout::Square, 1.5));
+        assert_eq!(ui.global::<Theme>().get_scale(), 1.5);
+        assert_eq!(set_screen(&ui, screen, Some(2.0)).1, 2.0);
+    }
+
+    #[test]
+    fn covers_are_sized_for_the_scale() {
+        let ui = offscreen_window().unwrap();
+        ui.global::<Theme>().set_scale(1.5);
+        assert_eq!(cover_sides(&ui), (450, 180));
+        let sides = cover_sizes(&ui, 1280, 1080);
+        assert_eq!((sides.cover, sides.card, sides.viewport), (450, 180, 1080));
+        let set = art::derive(&scenes::Art::Dark.render(64), 450, 180, 1080).unwrap();
+        assert_eq!(set.backdrop.width, 1080);
+        assert_eq!(scenes::Art::Light.render(0).width, 1);
+    }
+
+    /// The page slides: the playing screen and the clock do not draw the same pixels.
+    #[test]
+    fn pages_differ() {
+        let ui = offscreen_window().unwrap();
+        let all = scenes::all();
+        let day = all.iter().find(|s| s.name == "clock-day").unwrap();
+        show_scene(&ui, day, 720, 720);
+        let clock = render_capture(&ui, 720, 720).unwrap().pixels;
+        ui.set_page(Page::NowPlaying);
+        let now = render_capture(&ui, 720, 720).unwrap().pixels;
+        assert_ne!(clock, now);
+        set_cover(&ui, None);
+        assert!(!ui.get_has_backdrop());
+    }
+
+    /// Taps on previous and play/pause; counts what reached the app.
+    fn taps_through(name: &str) -> u32 {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        use std::{cell::Cell, rc::Rc};
+        let ui = offscreen_window().unwrap();
+        let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
+        show_scene(&ui, &scene, 720, 720);
+        render_capture(&ui, 720, 720).unwrap();
+        let hits = Rc::new(Cell::new(0));
+        let h = hits.clone();
+        ui.on_toggle(move || h.set(h.get() + 1));
+        let h = hits.clone();
+        ui.on_previous(move || h.set(h.get() + 1));
+        // Centers of the previous and play/pause controls at scale 1.
+        for (x, y) in [(212.0, 620.0), (360.0, 620.0)] {
+            let position = slint::LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            ui.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            ui.window()
+                .dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+        hits.get()
+    }
+
+    #[test]
+    fn banner_and_volume_overlay_swallow_touches() {
+        assert_eq!(taps_through("now-playing"), 2);
+        assert_eq!(taps_through("now-network-down"), 0);
+        assert_eq!(taps_through("now-playing-volume"), 0);
+    }
+
+    fn capture_of(ui: &AppWindow, name: &str) -> Vec<slint::Rgb8Pixel> {
+        let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
+        show_scene(ui, &scene, 720, 720);
+        render_capture(ui, 720, 720).unwrap().pixels
+    }
+
+    #[test]
+    fn the_volume_banner_shows_on_every_page_and_over_the_menu() {
+        let ui = offscreen_window().unwrap();
+        assert_ne!(
+            capture_of(&ui, "clock-day"),
+            capture_of(&ui, "clock-volume")
+        );
+        assert_ne!(capture_of(&ui, "menu"), capture_of(&ui, "menu-volume"));
+    }
+
+    #[test]
+    fn the_menu_title_follows_the_language() {
+        let ui = offscreen_window().unwrap();
+        capture_of(&ui, "menu-fr");
+        assert_eq!(ui.get_menu().title, text::Lang::Fr.label(text::Label::Menu));
+        assert_eq!(ui.get_menu().clock, "Horloge");
+        assert!(ui.get_menu_open());
+    }
+
+    fn tap(ui: &AppWindow, x: f32, y: f32) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let position = slint::LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        ui.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        ui.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+
+    #[test]
+    fn header_menu_opens_and_back_returns_to_the_page() {
+        let ui = offscreen_window().unwrap();
+        let scene = scenes::all()
+            .into_iter()
+            .find(|s| s.name == "now-playing")
+            .unwrap();
+        show_scene(&ui, &scene, 720, 720);
+        let toggles = std::rc::Rc::new(std::cell::Cell::new(0));
+        let t = toggles.clone();
+        ui.on_toggle(move || t.set(t.get() + 1));
+        // Renders between taps so the menu items exist before they are hit.
+        let tap_at = |x: f32, y: f32| {
+            render_capture(&ui, 720, 720).unwrap();
+            tap(&ui, x, y);
+        };
+        tap_at(60.0, 44.0);
+        assert!(ui.get_menu_open());
+        // The Settings row lies over play/pause; it is not built, so the menu stays.
+        tap_at(360.0, 620.0);
+        assert!(ui.get_menu_open());
+        assert_eq!(toggles.get(), 0, "the page under the menu took a tap");
+        tap_at(660.0, 44.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+        tap_at(660.0, 44.0);
+        assert!(!ui.get_menu_open(), "the queue screen is not built yet");
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+
+        tap_at(60.0, 44.0);
+        tap_at(360.0, 150.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::Clock);
+        tap_at(60.0, 44.0);
+        assert!(ui.get_menu_open(), "the clock opens the menu too");
+        tap_at(360.0, 253.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+
+        tap_at(60.0, 44.0);
+        for y in [356.0, 459.0, 562.0] {
+            tap_at(360.0, y);
+            assert!(ui.get_menu_open(), "row at {y} is not built yet");
+        }
+        ui.invoke_back();
+        assert!(!ui.get_menu_open());
+        ui.invoke_back();
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+    }
+
+    #[test]
+    fn a_drag_slides_between_pages() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let ui = offscreen_window().unwrap();
+        let scene = scenes::all()
+            .into_iter()
+            .find(|s| s.name == "clock-day")
+            .unwrap();
+        show_scene(&ui, &scene, 720, 720);
+        render_capture(&ui, 720, 720).unwrap();
+        let button = PointerEventButton::Left;
+        let drag = |from: f32, to: f32| {
+            let at = |x: f32| slint::LogicalPosition::new(x, 360.0);
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: at(from),
+                button,
+            });
+            for step in 1..=10_u8 {
+                let x = from + (to - from) * f32::from(step) / 10.0;
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position: at(x) });
+            }
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: at(to),
+                button,
+            });
+        };
+        drag(600.0, 100.0);
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+        drag(100.0, 600.0);
+        assert_eq!(ui.get_page(), Page::Clock);
+    }
+
+    #[derive(Default)]
+    struct Sink {
+        sent: RefCell<Vec<UiCommand>>,
+        full: std::cell::Cell<bool>,
+    }
+
+    impl CommandSink for Sink {
+        fn send(&self, cmd: UiCommand) -> Result<(), melosik_core::Busy> {
+            if self.full.get() {
+                return Err(melosik_core::Busy);
+            }
+            self.sent.borrow_mut().push(cmd);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn transport_keys_reach_the_sink() {
+        use melosik_core::{LmsAction, LmsFailure, LmsRequest, NowPlaying, PlayMode, Track};
+        let ui = offscreen_window().unwrap();
+        let mut model = Model::new(Lang::En, "lms");
+        let song = NowPlaying {
+            mode: PlayMode::Play,
+            track: Some(Track {
+                duration: Some(Duration::from_secs(100)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        model.apply(&melosik_core::UiUpdate::NowPlaying(song), Duration::ZERO);
+        let model = Rc::new(RefCell::new(model));
+        let sink = Rc::new(Sink::default());
+        wire_commands(&ui, model.clone(), sink.clone());
+
+        ui.invoke_toggle();
+        ui.invoke_previous();
+        ui.invoke_next();
+        ui.invoke_seek(0.5);
+        ui.invoke_retry();
+        let actions: Vec<_> = sink
+            .sent
+            .borrow()
+            .iter()
+            .map(|c| match c {
+                UiCommand::Lms(LmsRequest { ticket, action }) => Some((ticket.seq, action.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                Some((1, LmsAction::Pause)),
+                Some((2, LmsAction::Previous)),
+                Some((3, LmsAction::Next)),
+                Some((4, LmsAction::Seek(Duration::from_secs(50)))),
+                None,
+            ]
+        );
+        assert_eq!(sink.sent.borrow()[4], UiCommand::Reconnect);
+        assert_eq!(model.borrow().transport_failure(), None);
+
+        sink.full.set(true);
+        ui.invoke_next();
+        ui.invoke_retry();
+        assert_eq!(sink.sent.borrow().len(), 5);
+        assert_eq!(model.borrow().transport_failure(), Some(&LmsFailure::Busy));
+    }
+
+    /// The ring screen is opaque: whatever lies beneath, it draws the same pixels, and the
+    /// page and the menu are left as they were.
+    #[test]
+    fn the_ring_screen_covers_every_page_the_menu_and_the_volume() {
+        let ui = offscreen_window().unwrap();
+        let mut rung = Vec::new();
+        for name in [
+            "clock-day",
+            "now-playing",
+            "menu",
+            "menu-volume",
+            "now-error-banner",
+        ] {
+            let below = capture_of(&ui, name);
+            let (page, menu) = (ui.get_page(), ui.get_menu_open());
+            ui.set_ringing(true);
+            let over = render_capture(&ui, 720, 720).unwrap().pixels;
+            assert_ne!(below, over, "{name}");
+            assert_eq!((ui.get_page(), ui.get_menu_open()), (page, menu), "{name}");
+            rung.push(over);
+            ui.set_ringing(false);
+            let after = render_capture(&ui, 720, 720).unwrap().pixels;
+            assert_eq!(below, after, "{name} after the ring");
+        }
+        assert!(rung.windows(2).all(|w| w[0] == w[1]));
+    }
+
+    #[test]
+    fn the_ring_screen_swallows_the_touches_of_the_page() {
+        assert_eq!(taps_through("ringing-fr"), 0);
+    }
+
+    #[test]
+    fn snooze_and_stop_reach_the_sink_and_the_alarm_closes_the_screen() {
+        let ui = offscreen_window().unwrap();
+        let mut model = Model::new(Lang::En, "lms");
+        model.apply(&melosik_core::UiUpdate::AlarmRinging(true), Duration::ZERO);
+        let wall = scenes::all()[0].wall;
+        present(&ui, &model, &wall, Duration::ZERO);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(ui.get_ringing());
+        let model = Rc::new(RefCell::new(model));
+        let sink = Rc::new(Sink::default());
+        wire_commands(&ui, model.clone(), sink.clone());
+        // Centers of the Snooze and Stop blocks at scale 1.
+        tap(&ui, 360.0, 360.0);
+        tap(&ui, 360.0, 588.0);
+        assert_eq!(
+            *sink.sent.borrow(),
+            [UiCommand::Snooze, UiCommand::StopAlarm]
+        );
+        assert_eq!(ui.get_page(), Page::Clock);
+        assert!(
+            ui.get_ringing(),
+            "the alarm, not the tap, closes the screen"
+        );
+
+        sink.full.set(true);
+        tap(&ui, 360.0, 360.0);
+        tap(&ui, 360.0, 588.0);
+        assert_eq!(sink.sent.borrow().len(), 2);
+        assert!(ui.get_ringing());
+
+        model
+            .borrow_mut()
+            .apply(&melosik_core::UiUpdate::AlarmRinging(false), Duration::ZERO);
+        present(&ui, &model.borrow(), &wall, Duration::ZERO);
+        assert!(!ui.get_ringing());
+    }
+
+    #[test]
+    fn a_key_with_nothing_to_act_on_sends_nothing() {
+        let ui = offscreen_window().unwrap();
+        let model = Rc::new(RefCell::new(Model::new(Lang::En, "lms")));
+        let sink = Rc::new(Sink {
+            full: std::cell::Cell::new(true),
+            ..Default::default()
+        });
+        wire_commands(&ui, model.clone(), sink.clone());
+        ui.invoke_seek(0.5);
+        assert_eq!(
+            model.borrow().transport_failure(),
+            None,
+            "no request was refused"
+        );
+    }
+}

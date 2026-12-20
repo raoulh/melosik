@@ -1,12 +1,24 @@
 //! Start-up of the melosik binary, kept out of main.rs so that it is tested on the host.
 
+// The UI loop and the art thread catch panics so that the player and the alarm outlive them.
+#[cfg(panic = "abort")]
+compile_error!("melosik relies on catching panics: build it with panic = \"unwind\"");
+
 pub mod alarm;
+pub mod art;
+pub mod battery;
+pub mod commands;
+pub mod controller;
 pub mod hardware;
+pub mod healthy;
 pub mod identity;
 pub mod keys;
 pub mod milestones;
 pub mod output;
 pub mod player;
+pub mod reopen;
+pub mod thumbs;
+pub mod ui;
 pub mod watchdog;
 
 use std::fmt::Debug;
@@ -113,8 +125,15 @@ pub async fn serve(mut hw: Hardware, mut tasks: tokio::task::JoinSet<()>) -> Pan
     }
     if let Some((gauge, period)) = hw.gauge.take() {
         let gauge = Blocking::new(gauge, READ_TIMEOUT, |g| g.read());
-        tasks.spawn(poll("battery", period, gauge, |reading| {
+        let mut smoothed = battery::Smoothed::default();
+        let mut shown = None;
+        tasks.spawn(poll("battery", period, gauge, move |reading| {
             tracing::debug!(?reading, "battery");
+            let percent = smoothed.push(&reading);
+            if percent != shown {
+                shown = percent;
+                tracing::info!(percent, "battery");
+            }
         }));
     }
     tasks.spawn(watch(std::mem::take(&mut hw.inputs), |event| {

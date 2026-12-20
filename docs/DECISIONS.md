@@ -4,6 +4,62 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-40 — Browse root header: Menu key (2026-12-20): decided
+At the root of Browse the header shows the Menu key, as on every other first-level screen;
+the Back arrow appears from the second level. Reason: the human's choice, which follows the
+navigation rule that a page opened from the menu shows the Menu key; the mockup draws the
+Back arrow at the root too.
+
+## D-39 — Alarm screen font sizes as glyph subsets (2026-12-20): decided
+Exception to D-38. The alarm screens add three font sizes that carry only the glyphs they
+draw: 56 px (alarm list times) and 120 px (alarm editor digits) with the digits and ":", 48 px
+(Snooze and Stop) with the EN and FR catalogue labels, texts that never come from LMS. The
+ringing time keeps the 200 px clock size of the SPEC (the mockup draws 190). Reason: the
+human's choice (option B), against reusing the 36 and 80 px sizes or adding the new sizes
+with every glyph; the subsets are estimated at under 0.5 MB of binary, not measured yet. A
+host test checks that each subset covers the catalogue strings drawn at its size.
+
+## D-38 — Glyph set kept whole at every size (2026-12-20): decided
+Completes D-36. Every embedded glyph (Latin-1, Latin Extended-A and B, Greek, Cyrillic) is
+kept at every font size and every screen side, clock digit sizes included: the armv7 binary is
+199.6 MB stripped, 22.6 MB in the zstd squashfs, and `rootfs.img` goes from 17.2 to 29.4 MiB,
+well inside the 512 MiB slots of D-34. Reason: the human's choice (option a of the table in
+[software/ui.md](software/ui.md)), against dropping the 1080 px side or the largest digit
+sizes; the glyphs are demand-paged `.rodata`, so RAM holds only the pages drawn. Dropping the
+sides a product does not ship stays the lever if the flash or the page cache gets tight.
+
+## D-37 — A/B update: U-Boot environment and boot tries (2026-12-19): decided
+Approved by the human for SQ-9. The U-Boot environment keeps its 32 KiB partition as two
+16 KiB copies, so a power cut during a write always leaves one valid copy. Each slot has three
+boot tries; when no slot in the boot order has any left, the counters go back to three.
+Bundles older than the running system are refused: going back means rebuilding the old
+version with a higher number, or reflashing. The first flash with this layout is a full
+reflash. Reason: nothing is on the board yet, so the layout costs nothing to change now.
+Also approved: a fresh flash boots with `BOOT_ORDER=A` only; both bootargs carry `panic=5`;
+five minutes after boot, an unconfirmed slot reboots only when another slot of the order has
+tries left; bundles carry the compatible `melosik-pico-ultra-w`. Details:
+[software/system.md](software/system.md#pico-ultra-w-image).
+
+## D-36 — Glyphs beyond Latin-1 (2026-12-19): decided
+Amends D-27. The embedded glyphs add Latin Extended-A and B, Greek and Cyrillic, as far as
+the embedded font covers them; the binary grows. CJK, Arabic, Hebrew and emoji still show
+blanks. Reason: the human's choice, against a visible substitute or run-time rendering, which
+costs RAM and CPU on the Cortex-A7 (SQ-54).
+
+## D-35 — Images published with the Wi-Fi firmware (2026-12-19): decided
+Images are published with the AIC8800DC Wi-Fi firmware as the Luckfox SDK ships it, without a
+license file. Reason: the human's choice; the board has no other network.
+
+## D-34 — Board image: app built outside Buildroot, eMMC layout (2026-12-19): decided
+The app is cross-built for armv7 in the Rust container, as `bin/build` does for CI, and the
+Buildroot package only installs the binary. The image's glibc toolchain is built by Buildroot
+and must stay at or above the glibc the binary is limited to (`SQ_ARMV7_GLIBC_MAX`). eMMC
+layout: boot A and B 32 MiB each, rootfs A and B 512 MiB each (squashfs), `/data` ext4 the
+rest; changing it later erases `/data`. The only image is the development one (dropbear,
+root without password on the serial console); a release image drops both. Reason: one Rust
+toolchain and one set of checks for CI and the image; the 17 MB rootfs leaves RAUC room in
+512 MiB slots on the 8 GB eMMC.
+
 ## D-33 — Bridge firmware in Rust on embassy (2026-12-19): decided
 The RP2040 bridge of D-30 runs a Rust firmware on embassy-rp and embassy-usb: a USB Audio
 Class 1 device written on embassy-usb's isochronous endpoints, with an asynchronous feedback

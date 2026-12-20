@@ -1,0 +1,83 @@
+//! Screenless rendering with the software renderer: the screenshots and the UI tests.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Platform, WindowAdapter};
+use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
+
+use crate::AppWindow;
+
+/// Long enough for every page slide and fade to end before the frame is taken.
+const SETTLE: Duration = Duration::from_secs(10);
+
+thread_local! {
+    static WINDOW: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+    static NOW: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+struct Offscreen;
+
+impl Platform for Offscreen {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        WINDOW.with(|w| *w.borrow_mut() = Some(window.clone()));
+        Ok(window)
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        NOW.with(Cell::get)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CaptureError {
+    #[error("offscreen platform: {0}")]
+    Platform(#[from] PlatformError),
+    #[error("the window was not created by the offscreen platform")]
+    NoWindow,
+}
+
+pub struct Capture {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<Rgb8Pixel>,
+}
+
+impl Capture {
+    pub fn pixel(&self, x: u32, y: u32) -> Rgb8Pixel {
+        self.pixels[(y * self.width + x) as usize]
+    }
+}
+
+/// A window drawn into memory. Slint keeps one platform per thread: the first call on a
+/// thread installs it, the next ones reuse it.
+pub fn offscreen_window() -> Result<AppWindow, CaptureError> {
+    // Already set on this thread: the window below still comes from it, or from another
+    // platform, which render_capture reports as NoWindow.
+    let _ = slint::platform::set_platform(Box::new(Offscreen));
+    Ok(crate::new_window()?)
+}
+
+/// Renders the last window created on this thread at `width`×`height`.
+pub fn render_capture(ui: &AppWindow, width: u32, height: u32) -> Result<Capture, CaptureError> {
+    let window = WINDOW
+        .with(|w| w.borrow().clone())
+        .ok_or(CaptureError::NoWindow)?;
+    window.set_size(PhysicalSize::new(width, height));
+    ui.show()?;
+    NOW.with(|n| n.set(n.get() + SETTLE));
+    slint::platform::update_timers_and_animations();
+    window.request_redraw();
+    let mut pixels = vec![Rgb8Pixel::default(); width as usize * height as usize];
+    window.draw_if_needed(|r| {
+        r.render(&mut pixels, width as usize);
+    });
+    Ok(Capture {
+        width,
+        height,
+        pixels,
+    })
+}

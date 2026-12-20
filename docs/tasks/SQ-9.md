@@ -77,3 +77,25 @@ The eMMC already has its A and B slots, and `/data` (SQ-4).
 - RAUC documentation: https://rauc.readthedocs.io/
 - Luckfox Pico SDK (U-Boot): https://github.com/LuckfoxTECH/luckfox-pico
 - Skills `luckfox-bsp` and `docker-builds`
+
+## Notes at merge
+- Merged by PR #20 on 2026-12-20, after SQ-53 (slot confirmation) and SQ-56 (`/data`
+  guard). Boot and update choices: D-37, approved by the human on 2026-12-19.
+- As merged (`../software/system.md`, "A/B update"):
+  - RAUC 1.15 without its D-Bus service, slots A and B, try counter in a redundant U-Boot
+    environment (2 × 16 KiB);
+  - bundles signed by `bin/build` with a development key generated in the scratch;
+  - `min-bundle-version` is the image's own version, and the update service installs only a
+    strictly newer bundle, streamed from the configured HTTPS URL, once the booted slot is
+    confirmed, never while `/data` is a tmpfs stand-in, and never reboots by itself;
+  - the app confirms the slot through `system.healthy_command`
+    (`["/usr/bin/rauc", "status", "mark-good"]`), and a confirm guard reboots a slot that
+    stays unconfirmed;
+  - `/data` is kept across updates, with a versioned migration hook.
+- Reviews: reviewer and security-auditor, in `scratch/SQ-9/`. Last reviewer pass on the
+  merge of `main` (`1d387bc`) approved; its tmpfs remark is fixed in `28db8a5`.
+- Sizes at merge: `boot.img` 3820 KiB, `rootfs.img` 26076 KiB, `melosik.raucb` 29951 KiB.
+- The hardware watchdog is not armed (new task to open); the other debts are on the board,
+  under "RAUC update, left out of SQ-9".
+- Status stays `todo` until the human runs the on-board protocol in `scratch/SQ-9/notes.md`
+  (sections 0 to 7, with 5b) on an image built from `main`.

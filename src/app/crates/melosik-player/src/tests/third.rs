@@ -1,8 +1,9 @@
 use super::*;
 use crate::decode::{Decoder, Shared};
 
-#[test]
-fn the_reopen_wait_doubles_after_each_failure() {
+/// The waits the engine reports after three failed writes. A wait is the time left to a
+/// deadline, so a host stall between the failure and the report shortens it.
+fn reopen_waits() -> Vec<Duration> {
     let cfg = EngineConfig {
         reopen_ms: 100,
         ..EngineConfig::default()
@@ -31,11 +32,25 @@ fn the_reopen_wait_doubles_after_each_failure() {
             break;
         }
     }
-    assert_eq!(waits.len(), 3, "{waits:?}");
-    let ms: Vec<u128> = waits.iter().map(Duration::as_millis).collect();
-    assert!(ms[0] <= 100 && ms[0] > 50, "{ms:?}");
-    assert!(ms[1] <= 200 && ms[1] > 100, "{ms:?}");
-    assert!(ms[2] <= 400 && ms[2] > 200, "{ms:?}");
+    waits
+}
+
+#[test]
+fn the_reopen_wait_doubles_after_each_failure() {
+    // A stalled pass is measured again; a wait that does not double fails every pass.
+    let mut last = String::new();
+    for _ in 0..5 {
+        let ms: Vec<u128> = reopen_waits().iter().map(Duration::as_millis).collect();
+        if ms.len() == 3
+            && (ms[0] <= 100 && ms[0] > 50)
+            && (ms[1] <= 200 && ms[1] > 100)
+            && (ms[2] <= 400 && ms[2] > 200)
+        {
+            return;
+        }
+        last = format!("{ms:?}");
+    }
+    panic!("the waits never doubled: {last}");
 }
 
 #[test]

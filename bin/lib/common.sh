@@ -25,6 +25,21 @@ sq_log() {  # sq_log <worktree> <step>
     echo "$SCRATCH/logs/$(basename "$1")-$2-$(date +%Y%m%d-%H%M%S).log"
 }
 
+# sq_keep_captures <worktree> <out>: copies the UI captures of bin/test into <out>/captures and
+# prints the summary.md cell. A missing or empty folder is a result, not an error.
+sq_keep_captures() {
+    local src=$SCRATCH/cache/target/$(basename "$1")/captures n=0
+    rm -rf "$2/captures"
+    [ -d "$src" ] && n=$(find "$src" -name '*.png' | wc -l)
+    if [ "$n" -eq 0 ]; then
+        echo "none (step ui_captures skipped or failed)"
+        return 0
+    fi
+    mkdir -p "$2/captures" && cp -a "$src/." "$2/captures/" ||
+        { echo "none (copy from $src failed)"; return 0; }
+    echo "$n PNG files in $2/captures"
+}
+
 # run_step <name> <log> <cmd…>: full output to the log, a filtered excerpt on screen.
 run_step() {
     local name=$1 log=$2 rc

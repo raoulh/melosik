@@ -1,0 +1,2 @@
+# In RAM only: the log ring is read with logread, nothing is written to the eMMC.
+SYSLOGD_ARGS="-C128"

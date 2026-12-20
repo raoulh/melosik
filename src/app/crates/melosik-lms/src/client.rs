@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use melosik_core::{AlarmSpec, LmsAction, LmsAlarm, Mac, MenuPage, NowPlaying, QueuePage};
+use melosik_core::{AlarmSpec, LmsAction, Mac, NowPlaying};
 use serde_json::{Value, json};
 
 use crate::slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
@@ -30,15 +30,8 @@ pub enum RpcError {
     InvalidAlarm,
 }
 
-/// Result of [`Client::perform`].
-#[derive(Clone, Debug, PartialEq)]
-pub enum Reply {
-    Done,
-    Menu(MenuPage),
-    Queue(QueuePage),
-    Alarms(Vec<LmsAlarm>),
-    AlarmId(String),
-}
+/// Result of [`Client::perform`]; defined in core so that the screens can read it.
+pub use melosik_core::LmsReply as Reply;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
@@ -266,7 +259,11 @@ mod tests {
             ready(reply)
         }
 
-        fn get(&self, _path: &str) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
+        fn get(
+            &self,
+            _path: &str,
+            _limit: usize,
+        ) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
             ready(Err(TransportError::Status(404)))
         }
     }
@@ -583,7 +580,7 @@ mod tests {
             Err(RpcError::Malformed(_))
         ));
         assert_eq!(
-            block(client.transport().get("/x")),
+            block(client.transport().get("/x", 1)),
             Err(TransportError::Status(404))
         );
     }

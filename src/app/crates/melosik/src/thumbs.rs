@@ -1,0 +1,441 @@
+//! Thumbnails for lists of covers: fetched through the cover cache on the io thread, prepared on
+//! their own worker, kept decoded in memory under a byte bound. Only the keys the screen wants
+//! now are fetched, prepared and kept. Bounds: docs/software/ui.md, "Thumbnails".
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+
+use melosik_core::CoverRef;
+use melosik_lms::Transport;
+use melosik_net::{CoverCache, CoverError};
+use slint::{Rgb8Pixel, SharedPixelBuffer};
+use tokio::sync::Notify;
+
+use crate::art;
+
+/// Decoded thumbnails kept in memory; the reasoning is in ui.md.
+pub const CACHE_BYTES: usize = 8 << 20;
+
+/// A side asked over this is fetched and prepared at this side, and drawn scaled up.
+pub const MAX_SIDE: u32 = 512;
+
+/// What an entry costs besides its pixels and its name, which is stored twice.
+const ENTRY_OVERHEAD: usize = 256;
+
+/// As the art thread: a thumbnail may wait, a sound gap or a stalled socket may not.
+const NICE: i32 = 10;
+
+pub type ThumbPixels = SharedPixelBuffer<Rgb8Pixel>;
+/// None: the missing state.
+pub type Thumb = Option<ThumbPixels>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ThumbKey {
+    pub cover: CoverRef,
+    /// The side the layout draws it at, in pixels.
+    pub side: u32,
+}
+
+impl ThumbKey {
+    /// The side it is fetched and prepared at.
+    fn side(&self) -> u32 {
+        self.side.clamp(1, MAX_SIDE)
+    }
+
+    fn name_len(&self) -> usize {
+        match &self.cover {
+            CoverRef::Artwork(name) | CoverRef::Remote(name) | CoverRef::Server(name) => name.len(),
+        }
+    }
+
+    /// The most its entry may cost in the cache.
+    fn cost_bound(&self) -> usize {
+        let side = self.side() as usize;
+        ENTRY_OVERHEAD + 2 * self.name_len() + side * side * 3
+    }
+}
+
+fn cost(key: &ThumbKey, thumb: &Thumb) -> usize {
+    let pixels = thumb
+        .as_ref()
+        .map_or(0, |p| p.width() as usize * p.height() as usize * 3);
+    ENTRY_OVERHEAD + 2 * key.name_len() + pixels
+}
+
+/// A thumbnail at `side`; None, logged, shows the missing state. It waits for a cover being
+/// prepared by the art thread, so that the two peaks never add up.
+pub fn prepare(bytes: &[u8], side: u32) -> Thumb {
+    let _turn = art::preparing();
+    let source = art::decode(bytes)
+        .inspect_err(|e| tracing::warn!("thumbnail: {e}"))
+        .ok()?;
+    let thumb = melosik_ui::art::thumbnail(source, side)?;
+    Some(SharedPixelBuffer::clone_from_slice(
+        &thumb.pixels,
+        thumb.width,
+        thumb.height,
+    ))
+}
+
+pub type Prepare = Box<dyn Fn(&[u8], u32) -> Thumb + Send>;
+pub type Deliver = Box<dyn Fn(ThumbKey, Thumb) + Send + Sync>;
+
+/// The worker's owner: dropping it stops the worker and waits for the thumbnail in progress,
+/// so it must not be dropped during the UI event loop.
+pub struct ThumbThread {
+    shared: Arc<Shared>,
+    worker: Option<JoinHandle<()>>,
+}
+
+/// One fetch and one preparation at a time, with a single slot between them: the work never
+/// queues past what the screen wants now. A call never waits for a fetch or a preparation.
+#[derive(Clone)]
+pub struct Thumbs {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    /// Wakes the worker.
+    work: Condvar,
+    /// Wakes the fetches on the io thread.
+    fetch: Notify,
+    deliver: Deliver,
+}
+
+struct State {
+    /// In the order the screen asked them, the visible rows first.
+    wanted: Vec<ThumbKey>,
+    kept: Lru,
+    /// Not fetched for a reason that may pass: asked again once the screen wants them anew.
+    failed: HashSet<ThumbKey>,
+    /// Fetched, waiting for the worker.
+    fetched: Option<(ThumbKey, Vec<u8>)>,
+    preparing: Option<ThumbKey>,
+    closed: bool,
+}
+
+impl State {
+    fn wants(&self, key: &ThumbKey) -> bool {
+        self.wanted.contains(key)
+    }
+
+    fn next_fetch(&self) -> Option<ThumbKey> {
+        if self.fetched.is_some() {
+            return None;
+        }
+        self.wanted
+            .iter()
+            .find(|k| {
+                !self.kept.contains(k)
+                    && !self.failed.contains(*k)
+                    && self.preparing.as_ref() != Some(*k)
+            })
+            .cloned()
+    }
+
+    fn keep(&mut self, key: ThumbKey, thumb: Thumb) {
+        self.kept.insert(key, thumb, &self.wanted);
+    }
+}
+
+impl ThumbThread {
+    pub fn spawn(prepare: Prepare, deliver: Deliver) -> std::io::Result<Self> {
+        Self::with_budget(prepare, deliver, CACHE_BYTES)
+    }
+
+    fn with_budget(prepare: Prepare, deliver: Deliver, budget: usize) -> std::io::Result<Self> {
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                wanted: Vec::new(),
+                kept: Lru::new(budget),
+                failed: HashSet::new(),
+                fetched: None,
+                preparing: None,
+                closed: false,
+            }),
+            work: Condvar::new(),
+            fetch: Notify::new(),
+            deliver,
+        });
+        let worker = std::thread::Builder::new()
+            .name("melosik-thumbs".into())
+            .spawn({
+                let shared = shared.clone();
+                move || {
+                    if let Err(e) = melosik_linux::system::set_nice(NICE) {
+                        tracing::warn!("thumbnail thread: nice {NICE}: {e}");
+                    }
+                    run(&shared, &prepare);
+                }
+            })?;
+        Ok(Self {
+            shared,
+            worker: Some(worker),
+        })
+    }
+
+    pub fn handle(&self) -> Thumbs {
+        Thumbs {
+            shared: self.shared.clone(),
+        }
+    }
+}
+
+impl Drop for ThumbThread {
+    fn drop(&mut self) {
+        let mut state = self.shared.lock();
+        state.closed = true;
+        // Handles may outlive the worker: they must keep neither pixels nor encoded bytes.
+        state.wanted.clear();
+        state.fetched = None;
+        state.kept.clear();
+        drop(state);
+        self.shared.work.notify_one();
+        self.shared.fetch.notify_one();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Thumbs {
+    /// The keys the screen shows or is about to, the visible ones first. A key it no longer
+    /// names is dropped, fetched or not, and keys past what the cache holds are ignored.
+    /// Returns those already in memory; the others are delivered once ready.
+    pub fn want(&self, keys: impl IntoIterator<Item = ThumbKey>) -> Vec<(ThumbKey, Thumb)> {
+        let mut state = self.shared.lock();
+        if state.closed {
+            return Vec::new();
+        }
+        let mut wanted: Vec<ThumbKey> = Vec::new();
+        // The wanted keys are never evicted: together they must fit, or they would push each
+        // other out and be fetched again in turn.
+        let mut room = state.kept.budget;
+        for key in keys {
+            if wanted.contains(&key) {
+                continue;
+            }
+            let Some(left) = room.checked_sub(key.cost_bound()) else {
+                break;
+            };
+            room = left;
+            wanted.push(key);
+        }
+        let hits = wanted
+            .iter()
+            .filter_map(|k| state.kept.get(k).map(|thumb| (k.clone(), thumb)))
+            .collect();
+        state.failed.retain(|k| wanted.contains(k));
+        if state
+            .fetched
+            .as_ref()
+            .is_some_and(|(k, _)| !wanted.contains(k))
+        {
+            state.fetched = None;
+        }
+        state.wanted = wanted;
+        drop(state);
+        self.shared.fetch.notify_one();
+        hits
+    }
+
+    /// Fetches the wanted thumbnails one at a time through `cache`, until the thread is gone.
+    /// A fetch whose key the screen no longer wants is dropped where it stands.
+    pub async fn serve<T: Transport>(&self, cache: &CoverCache, transport: &T) {
+        // Another server, or the same one back: what failed may be there now.
+        self.shared.lock().failed.clear();
+        loop {
+            let wake = self.shared.fetch.notified();
+            let (closed, next) = {
+                let state = self.shared.lock();
+                (state.closed, state.next_fetch())
+            };
+            if closed {
+                return;
+            }
+            let Some(key) = next else {
+                wake.await;
+                continue;
+            };
+            drop(wake);
+            let result = tokio::select! {
+                result = cache.fetch(transport, &key.cover, key.side()) => Some(result),
+                () = self.dropped(&key) => None,
+            };
+            self.fetched(key, result);
+        }
+    }
+
+    async fn dropped(&self, key: &ThumbKey) {
+        loop {
+            let wake = self.shared.fetch.notified();
+            let wanted = self.shared.lock().wants(key);
+            if !wanted {
+                return;
+            }
+            wake.await;
+        }
+    }
+
+    fn fetched(&self, key: ThumbKey, result: Option<Result<Vec<u8>, CoverError>>) {
+        let mut state = self.shared.lock();
+        let Some(result) = result.filter(|_| state.wants(&key)) else {
+            tracing::debug!(?key, "thumbnail: no longer wanted, fetch dropped");
+            return;
+        };
+        match result {
+            Ok(bytes) => {
+                state.fetched = Some((key, bytes));
+                self.shared.work.notify_one();
+            }
+            Err(e) => {
+                tracing::warn!(?key, "thumbnail: {e}");
+                // Bytes refused by the cache would be refused again: the missing state stays.
+                if matches!(e, CoverError::Unreadable | CoverError::TooLarge(_)) {
+                    state.keep(key.clone(), None);
+                } else {
+                    state.failed.insert(key.clone());
+                }
+                (self.shared.deliver)(key, None);
+            }
+        }
+    }
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn run(shared: &Shared, prepare: &Prepare) {
+    let mut state = shared.lock();
+    loop {
+        if state.closed {
+            return;
+        }
+        let Some((key, bytes)) = state.fetched.take() else {
+            state = shared
+                .work
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+            continue;
+        };
+        state.preparing = Some(key.clone());
+        drop(state);
+        shared.fetch.notify_one();
+        // A decoder bug on a hostile file must not end the thread; the lock is not held here.
+        let thumb = panic::catch_unwind(AssertUnwindSafe(|| prepare(&bytes, key.side())))
+            .unwrap_or_else(|_| {
+                tracing::warn!(
+                    ?key,
+                    "thumbnail: the preparation panicked; shown as missing"
+                );
+                None
+            });
+        drop(bytes);
+        state = shared.lock();
+        state.preparing = None;
+        shared.fetch.notify_one();
+        // Delivered under the lock, so a screen that stopped wanting the key in the meantime
+        // never gets it after that.
+        if state.wants(&key) {
+            state.keep(key.clone(), thumb.clone());
+            (shared.deliver)(key, thumb);
+        } else {
+            tracing::debug!(?key, "thumbnail: no longer wanted, preparation dropped");
+        }
+    }
+}
+
+/// Least recently used out first, but never a wanted key.
+struct Lru {
+    entries: HashMap<ThumbKey, Entry>,
+    /// Last use to key, oldest first.
+    order: BTreeMap<u64, ThumbKey>,
+    tick: u64,
+    bytes: usize,
+    budget: usize,
+}
+
+struct Entry {
+    thumb: Thumb,
+    used: u64,
+    cost: usize,
+}
+
+impl Lru {
+    fn new(budget: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: BTreeMap::new(),
+            tick: 0,
+            bytes: 0,
+            budget,
+        }
+    }
+
+    fn contains(&self, key: &ThumbKey) -> bool {
+        self.entries.contains_key(key)
+    }
+
+    fn get(&mut self, key: &ThumbKey) -> Option<Thumb> {
+        let entry = self.entries.get_mut(key)?;
+        self.tick += 1;
+        self.order.remove(&entry.used);
+        self.order.insert(self.tick, key.clone());
+        entry.used = self.tick;
+        Some(entry.thumb.clone())
+    }
+
+    fn insert(&mut self, key: ThumbKey, thumb: Thumb, pinned: &[ThumbKey]) {
+        self.remove(&key);
+        self.tick += 1;
+        let cost = cost(&key, &thumb);
+        self.bytes += cost;
+        self.order.insert(self.tick, key.clone());
+        self.entries.insert(
+            key,
+            Entry {
+                thumb,
+                used: self.tick,
+                cost,
+            },
+        );
+        let mut bytes = self.bytes;
+        let mut out = Vec::new();
+        for key in self.order.values() {
+            if bytes <= self.budget {
+                break;
+            }
+            if let Some(entry) = self.entries.get(key)
+                && !pinned.contains(key)
+            {
+                bytes -= entry.cost;
+                out.push(key.clone());
+            }
+        }
+        for key in out {
+            self.remove(&key);
+        }
+    }
+
+    fn remove(&mut self, key: &ThumbKey) {
+        if let Some(entry) = self.entries.remove(key) {
+            self.order.remove(&entry.used);
+            self.bytes -= entry.cost;
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.bytes = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests;

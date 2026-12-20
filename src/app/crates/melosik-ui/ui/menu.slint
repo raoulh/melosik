@@ -1,0 +1,109 @@
+import { Theme } from "theme.slint";
+import { Page } from "page.slint";
+import {
+    AlarmIcon,
+    ClockIcon,
+    FolderIcon,
+    GearIcon,
+    Header,
+    HeaderRight,
+    MenuRow,
+    NoteIcon,
+    QueueIcon,
+    Shield,
+} from "components.slint";
+
+// Fixed entries rather than a model: the texts are set again on every tick, and a new model
+// each time would rebuild the rows.
+export struct MenuData {
+    title: string,
+    clock: string,
+    now: string,
+    now-sub: string,
+    queue: string,
+    queue-sub: string,
+    browse: string,
+    alarms: string,
+    alarms-sub: string,
+    settings: string,
+}
+
+// Opaque, so that it covers the page it was opened from without blending over it.
+export component MenuScreen inherits Rectangle {
+    in property <MenuData> data;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    callback close;
+    callback choose(Page);
+    background: Theme.base;
+    clip: true;
+    if root.has-backdrop: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    Rectangle {
+        background: Theme.menu-shade;
+    }
+    // Takes the taps and swipes meant for the page underneath.
+    Shield { }
+    Header {
+        title: root.data.title;
+        right-button: HeaderRight.close;
+        right-clicked => {
+            root.close();
+        }
+    }
+    MenuRow {
+        y: Theme.row-top;
+        label: root.data.clock;
+        clicked => {
+            root.choose(Page.clock);
+        }
+        ClockIcon { }
+    }
+    MenuRow {
+        y: Theme.row-top + Theme.row-pitch;
+        label: root.data.now;
+        sub: root.data.now-sub;
+        clicked => {
+            root.choose(Page.now-playing);
+        }
+        NoteIcon { }
+    }
+    MenuRow {
+        y: Theme.row-top + 2 * Theme.row-pitch;
+        label: root.data.queue;
+        sub: root.data.queue-sub;
+        clicked => {
+            root.choose(Page.queue);
+        }
+        QueueIcon { }
+    }
+    MenuRow {
+        y: Theme.row-top + 3 * Theme.row-pitch;
+        label: root.data.browse;
+        clicked => {
+            root.choose(Page.browse);
+        }
+        FolderIcon { }
+    }
+    MenuRow {
+        y: Theme.row-top + 4 * Theme.row-pitch;
+        label: root.data.alarms;
+        sub: root.data.alarms-sub;
+        clicked => {
+            root.choose(Page.alarms);
+        }
+        AlarmIcon { }
+    }
+    MenuRow {
+        y: Theme.row-top + 5 * Theme.row-pitch;
+        label: root.data.settings;
+        clicked => {
+            root.choose(Page.settings);
+        }
+        GearIcon { }
+    }
+}

@@ -1,0 +1,691 @@
+//! The Browse screen's model: the home entries, the levels opened from them and their pages.
+//! The rules are in docs/software/ui.md, "Browse".
+
+use std::collections::BTreeMap;
+
+use melosik_core::{
+    ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
+    LmsRequest, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Ticket, Tickets, UiCommand, UiUpdate,
+};
+
+use crate::text::{Label, Lang};
+
+/// The entries of the Browse home, in the order shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HomeEntry {
+    Library,
+    Radios,
+    Favorites,
+    Services,
+    Search,
+}
+
+impl HomeEntry {
+    pub const ALL: [HomeEntry; 5] = [
+        HomeEntry::Library,
+        HomeEntry::Radios,
+        HomeEntry::Favorites,
+        HomeEntry::Services,
+        HomeEntry::Search,
+    ];
+
+    /// The id of the entry in the server's home menu.
+    pub fn node(self) -> &'static str {
+        match self {
+            HomeEntry::Library => "myMusic",
+            HomeEntry::Radios => "radios",
+            HomeEntry::Favorites => "favorites",
+            HomeEntry::Services => "opmlmyapps",
+            HomeEntry::Search => "globalSearch",
+        }
+    }
+
+    fn title(self) -> Label {
+        match self {
+            HomeEntry::Library => Label::Library,
+            HomeEntry::Radios => Label::Radios,
+            HomeEntry::Favorites => Label::Favorites,
+            HomeEntry::Services => Label::Services,
+            HomeEntry::Search => Label::Search,
+        }
+    }
+
+    /// None for Favorites, whose subtitle is its count.
+    fn hint(self) -> Option<Label> {
+        match self {
+            HomeEntry::Library => Some(Label::LibraryHint),
+            HomeEntry::Radios => Some(Label::RadiosHint),
+            HomeEntry::Favorites => None,
+            HomeEntry::Services => Some(Label::ServicesHint),
+            HomeEntry::Search => Some(Label::SearchHint),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HomeRow {
+    pub entry: HomeEntry,
+    pub title: &'static str,
+    pub subtitle: String,
+    /// Search is shown but does nothing until it has its input screen.
+    pub enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    List,
+    Grid,
+}
+
+/// What the current level shows in place of its rows; a failure over kept rows is `failure()`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    Loading,
+    Ready,
+    Empty,
+    Error(LmsFailure),
+}
+
+/// How the latest `play`, `add` or `do` ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// `next_window` is the entry's hint, such as "nowPlaying".
+    Done {
+        next_window: Option<String>,
+    },
+    Failed(LmsFailure),
+}
+
+/// One entry of a level; `None` from `Browse::row` is a row not loaded yet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Row<'a> {
+    pub title: &'a str,
+    pub subtitle: &'a str,
+    pub cover: Option<&'a CoverRef>,
+    /// False for a row the server never served: it shows "unavailable" and does nothing.
+    pub available: bool,
+    pub opens: bool,
+    pub play: bool,
+    pub add: bool,
+}
+
+struct Level {
+    /// Unique in the model's life: a page answered for a level left is dropped by it.
+    id: u64,
+    title: String,
+    /// None for a node of the home menu, whose entries all come with the root menu.
+    command: Option<MenuCommand>,
+    style: Style,
+    total: Option<u32>,
+    pages: BTreeMap<u32, Vec<MenuItem>>,
+    /// First and last page to keep loaded.
+    wanted: (u32, u32),
+    failure: Option<LmsFailure>,
+}
+
+impl Level {
+    fn missing(&self) -> Option<u32> {
+        let last = match self.total {
+            None => return Some(self.wanted.0),
+            Some(0) => return None,
+            Some(total) => (total - 1) / MENU_PAGE,
+        };
+        (self.wanted.0..=self.wanted.1.min(last)).find(|p| !self.pages.contains_key(p))
+    }
+
+    fn keeps(&self, page: u32) -> bool {
+        self.command.is_none() || (page + 1 >= self.wanted.0 && page <= self.wanted.1 + 1)
+    }
+}
+
+/// The root menu is read up to this many pages; the home needs a handful of its entries.
+const ROOT_PAGES: u32 = 10;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fetch {
+    Root(u32),
+    Page { level: u64, page: u32 },
+    Count,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Want {
+    Fetch(Fetch),
+    Run,
+}
+
+/// Lives on the UI thread: it parses nothing and copies one page per answer.
+pub struct Browse {
+    lang: Lang,
+    tickets: Tickets,
+    /// The latest request on the lane, the only answer read; see docs/software/ui.md.
+    pending: Option<(Ticket, Want)>,
+    active: bool,
+    network_up: bool,
+    root: Vec<MenuItem>,
+    /// Offset of the next root page to ask; None once the root menu is whole.
+    root_next: Option<u32>,
+    root_failure: Option<LmsFailure>,
+    favorites: Option<u32>,
+    count_due: bool,
+    levels: Vec<Level>,
+    next_id: u64,
+    run_window: Option<String>,
+    outcome: Option<Outcome>,
+}
+
+impl Browse {
+    pub fn new(lang: Lang) -> Self {
+        Self {
+            lang,
+            tickets: Tickets::new(Lane::Browse),
+            pending: None,
+            active: false,
+            network_up: true,
+            root: Vec::new(),
+            root_next: Some(0),
+            root_failure: None,
+            favorites: None,
+            count_due: true,
+            levels: Vec::new(),
+            next_id: 0,
+            run_window: None,
+            outcome: None,
+        }
+    }
+
+    /// Browse is shown: back to its home, whose entries are read again from the server.
+    pub fn enter(&mut self) {
+        self.active = true;
+        self.forget_requests();
+        self.levels.clear();
+        self.root_next = Some(0);
+        self.root_failure = None;
+        self.count_due = true;
+    }
+
+    /// Browse is left: nothing more is asked, and an answer still on its way is dropped.
+    pub fn leave(&mut self) {
+        self.active = false;
+        self.forget_requests();
+        self.levels.clear();
+    }
+
+    /// Without `pending`, the answer of a request sent before is not the latest any more.
+    fn forget_requests(&mut self) {
+        self.pending = None;
+        self.outcome = None;
+        self.run_window = None;
+    }
+
+    pub fn depth(&self) -> usize {
+        self.levels.len()
+    }
+
+    /// The header title: the opened entry, or "Browse" at the home.
+    pub fn title(&self) -> &str {
+        self.levels
+            .last()
+            .map_or(self.lang.label(Label::Browse), |l| &l.title)
+    }
+
+    pub fn home(&self) -> Vec<HomeRow> {
+        HomeEntry::ALL
+            .into_iter()
+            .filter(|e| self.home_item(*e).is_some())
+            .map(|entry| HomeRow {
+                entry,
+                title: self.lang.label(entry.title()),
+                subtitle: match entry.hint() {
+                    Some(hint) => self.lang.label(hint).to_owned(),
+                    None => self
+                        .favorites
+                        .map(|n| self.lang.items(n))
+                        .unwrap_or_default(),
+                },
+                enabled: entry != HomeEntry::Search,
+            })
+            .collect()
+    }
+
+    fn home_item(&self, entry: HomeEntry) -> Option<&MenuItem> {
+        self.root
+            .iter()
+            .find(|i| i.id.as_deref() == Some(entry.node()))
+    }
+
+    /// Opens a home entry; the command, if any, is for the io thread.
+    pub fn open_home(&mut self, entry: HomeEntry) -> Option<UiCommand> {
+        if entry == HomeEntry::Search {
+            return None;
+        }
+        let item = self.home_item(entry)?.clone();
+        let title = self.lang.label(entry.title()).to_owned();
+        self.open_item(&item, title)
+    }
+
+    /// Opens the entry at `index` of the current level: a new level, or its action run.
+    pub fn open(&mut self, index: u32) -> Option<UiCommand> {
+        let item = self.item(index)?.clone();
+        let title = first_line(&item.text).to_owned();
+        self.open_item(&item, title)
+    }
+
+    fn open_item(&mut self, item: &MenuItem, title: String) -> Option<UiCommand> {
+        if item.input.is_some() {
+            return None;
+        }
+        if let Some(go) = action(item, ActionKind::Go) {
+            if !go.paged {
+                return Some(self.run(go));
+            }
+            let albums = go.params.iter().any(|(k, v)| k == "mode" && v == "albums");
+            let style = if albums { Style::Grid } else { Style::List };
+            let level = self.push(title, Some(go.clone()), style);
+            // At once, whatever is in flight: the tap must not wait behind a prefetch.
+            return Some(self.send(
+                Want::Fetch(Fetch::Page { level, page: 0 }),
+                menu(go, 0, MENU_PAGE),
+            ));
+        }
+        if item.is_node
+            && let Some(id) = item.id.as_deref()
+        {
+            let children: Vec<MenuItem> = self
+                .root
+                .iter()
+                .filter(|i| i.node.as_deref() == Some(id))
+                .cloned()
+                .collect();
+            let level = self.push(title, None, Style::List);
+            let level = self.levels.iter_mut().find(|l| l.id == level)?;
+            level.total = Some(u32::try_from(children.len()).unwrap_or(u32::MAX));
+            let mut page = 0;
+            let mut rest = children.into_iter().peekable();
+            while rest.peek().is_some() {
+                level
+                    .pages
+                    .insert(page, rest.by_ref().take(MENU_PAGE as usize).collect());
+                page += 1;
+            }
+            return None;
+        }
+        action(item, ActionKind::Do).map(|cmd| self.run(cmd))
+    }
+
+    fn push(&mut self, title: String, command: Option<MenuCommand>, style: Style) -> u64 {
+        self.next_id += 1;
+        self.levels.push(Level {
+            id: self.next_id,
+            title,
+            command,
+            style,
+            total: None,
+            pages: BTreeMap::new(),
+            wanted: (0, 0),
+            failure: None,
+        });
+        self.next_id
+    }
+
+    pub fn play(&mut self, index: u32) -> Option<UiCommand> {
+        self.act(index, ActionKind::Play)
+    }
+
+    pub fn add(&mut self, index: u32) -> Option<UiCommand> {
+        self.act(index, ActionKind::Add)
+    }
+
+    fn act(&mut self, index: u32, kind: ActionKind) -> Option<UiCommand> {
+        let command = action(self.item(index)?, kind)?.clone();
+        Some(self.run(&command))
+    }
+
+    fn run(&mut self, command: &MenuCommand) -> UiCommand {
+        self.outcome = None;
+        self.run_window = command.next_window.clone();
+        self.send(Want::Run, menu(command, 0, 0))
+    }
+
+    /// Takes the outcome of the latest `play`, `add` or `do`, once.
+    pub fn take_outcome(&mut self) -> Option<Outcome> {
+        self.outcome.take()
+    }
+
+    /// Returns false at the home, which has no level to close.
+    pub fn back(&mut self) -> bool {
+        self.levels.pop().is_some()
+    }
+
+    /// The rows shown, `first` to `first + count`: pages around them are read, those far
+    /// from them are dropped.
+    pub fn set_window(&mut self, first: u32, count: u32) {
+        let Some(level) = self.levels.last_mut() else {
+            return;
+        };
+        let half = MENU_PAGE / 2;
+        let wanted = (
+            first.saturating_sub(half) / MENU_PAGE,
+            first.saturating_add(count).saturating_add(half) / MENU_PAGE,
+        );
+        if wanted == level.wanted {
+            return;
+        }
+        level.wanted = wanted;
+        if level.command.is_some() {
+            let (lo, hi) = wanted;
+            level.pages.retain(|p, _| *p + 1 >= lo && *p <= hi + 1);
+        }
+        // A page that failed is asked again when the user scrolls on, not in a loop.
+        if level.total.is_some() {
+            level.failure = None;
+        }
+    }
+
+    /// The next page to read, if nothing is in flight. To call after each change.
+    pub fn next_command(&mut self) -> Option<UiCommand> {
+        if !self.active || !self.network_up || self.pending.is_some() {
+            return None;
+        }
+        if self.root_failure.is_none()
+            && let Some(start) = self.root_next
+        {
+            let action = LmsAction::RootMenu {
+                start,
+                count: MENU_PAGE,
+            };
+            return Some(self.send(Want::Fetch(Fetch::Root(start)), action));
+        }
+        if let Some(level) = self.levels.last()
+            && level.failure.is_none()
+            && let Some(command) = &level.command
+            && let Some(page) = level.missing()
+        {
+            let action = menu(command, page * MENU_PAGE, MENU_PAGE);
+            let want = Want::Fetch(Fetch::Page {
+                level: level.id,
+                page,
+            });
+            return Some(self.send(want, action));
+        }
+        if self.count_due && self.root_next.is_none() {
+            self.count_due = false;
+            let go = self
+                .home_item(HomeEntry::Favorites)
+                .and_then(|i| action(i, ActionKind::Go))
+                .filter(|go| go.paged)?
+                .clone();
+            return Some(self.send(Want::Fetch(Fetch::Count), menu(&go, 0, 1)));
+        }
+        None
+    }
+
+    fn send(&mut self, want: Want, action: LmsAction) -> UiCommand {
+        let ticket = self.tickets.issue();
+        self.pending = Some((ticket, want));
+        UiCommand::Lms(LmsRequest { ticket, action })
+    }
+
+    /// The command queue was full: the latest request will get no answer.
+    pub fn refused(&mut self) {
+        if let Some((_, want)) = self.pending.take() {
+            self.fail(want, LmsFailure::Busy);
+        }
+    }
+
+    /// Asks again what failed.
+    pub fn retry(&mut self) {
+        self.root_failure = None;
+        for level in &mut self.levels {
+            level.failure = None;
+        }
+        self.count_due |= self.favorites.is_none();
+    }
+
+    /// Returns whether the update changes the screen.
+    pub fn apply(&mut self, update: &UiUpdate) -> bool {
+        match update {
+            UiUpdate::Answer(answer) => self.answer(answer),
+            UiUpdate::Network(up) => {
+                let changed = self.network_up != *up;
+                self.network_up = *up;
+                if changed && *up {
+                    self.retry();
+                }
+                changed
+            }
+            UiUpdate::Connection(ConnectionState::Connected { .. }) => {
+                self.retry();
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn answer(&mut self, answer: &LmsAnswer) -> bool {
+        let Some((ticket, want)) = self.pending.filter(|_| self.active) else {
+            return false;
+        };
+        if !self.tickets.is_latest(answer.ticket) || ticket != answer.ticket {
+            return false;
+        }
+        self.pending = None;
+        let fetch = match want {
+            Want::Fetch(fetch) => fetch,
+            Want::Run => {
+                self.outcome = Some(match &answer.result {
+                    Ok(_) => Outcome::Done {
+                        next_window: self.run_window.take(),
+                    },
+                    Err(f) => Outcome::Failed(f.clone()),
+                });
+                return true;
+            }
+        };
+        let page = match &answer.result {
+            Ok(LmsReply::Menu(page)) => page,
+            Ok(_) => {
+                self.fail(want, LmsFailure::Failed("not a menu".into()));
+                return true;
+            }
+            Err(f) => {
+                self.fail(want, f.clone());
+                return true;
+            }
+        };
+        match fetch {
+            Fetch::Root(start) => self.root_page(start, page),
+            Fetch::Page { level, page: index } => self.level_page(level, index, page),
+            Fetch::Count => {
+                self.favorites = Some(page.total);
+                true
+            }
+        }
+    }
+
+    fn fail(&mut self, want: Want, failure: LmsFailure) {
+        match want {
+            Want::Fetch(Fetch::Root(_)) => self.root_failure = Some(failure),
+            Want::Fetch(Fetch::Page { level, .. }) => {
+                if let Some(level) = self.levels.iter_mut().find(|l| l.id == level) {
+                    level.failure = Some(failure);
+                }
+            }
+            Want::Fetch(Fetch::Count) => {}
+            Want::Run => self.outcome = Some(Outcome::Failed(failure)),
+        }
+    }
+
+    fn root_page(&mut self, start: u32, page: &MenuPage) -> bool {
+        // An answer from before `enter`, which starts the root menu over.
+        if self.root_next != Some(start) {
+            return false;
+        }
+        if start == 0 {
+            self.root.clear();
+        }
+        self.root
+            .extend(page.items.iter().take(MENU_PAGE as usize).cloned());
+        let next = start.saturating_add(MENU_PAGE);
+        let more = next < page.total && !page.items.is_empty();
+        if more && next / MENU_PAGE >= ROOT_PAGES {
+            tracing::warn!(
+                "lms: root menu cut after {ROOT_PAGES} pages of {}",
+                page.total
+            );
+        }
+        self.root_next = (more && next / MENU_PAGE < ROOT_PAGES).then_some(next);
+        true
+    }
+
+    fn level_page(&mut self, id: u64, index: u32, page: &MenuPage) -> bool {
+        let Some(level) = self.levels.iter_mut().find(|l| l.id == id) else {
+            return false;
+        };
+        level.total = Some(page.total);
+        level.failure = None;
+        // The page is filed where the server says it starts, and kept as long as it is: a
+        // short page leaves its last rows unavailable, the rows after it keep their place.
+        let at = if page.offset.is_multiple_of(MENU_PAGE) {
+            page.offset / MENU_PAGE
+        } else {
+            index
+        };
+        if level.keeps(at) {
+            let items = page
+                .items
+                .iter()
+                .take(MENU_PAGE as usize)
+                .cloned()
+                .collect();
+            level.pages.insert(at, items);
+        }
+        // Asked and not served: answered, so it is not asked again.
+        if at != index && level.keeps(index) {
+            level.pages.entry(index).or_default();
+        }
+        level.pages.retain(|p, _| p * MENU_PAGE < page.total);
+        level.id == self.levels.last().map_or(0, |l| l.id)
+    }
+
+    pub fn status(&self) -> Status {
+        let Some(level) = self.levels.last() else {
+            return if !self.home().is_empty() {
+                Status::Ready
+            } else if let Some(f) = &self.root_failure {
+                Status::Error(f.clone())
+            } else if self.root_next.is_some() {
+                Status::Loading
+            } else {
+                Status::Empty
+            };
+        };
+        match (level.total, &level.failure) {
+            (Some(0), _) => Status::Empty,
+            (Some(_), _) => Status::Ready,
+            (None, Some(f)) => Status::Error(f.clone()),
+            (None, None) => Status::Loading,
+        }
+    }
+
+    /// A failure while rows are kept on screen.
+    pub fn failure(&self) -> Option<&LmsFailure> {
+        match self.levels.last() {
+            Some(level) => level.failure.as_ref(),
+            None => self.root_failure.as_ref(),
+        }
+    }
+
+    /// "No network" over whatever the level keeps.
+    pub fn network_banner(&self) -> bool {
+        !self.network_up
+    }
+
+    pub fn style(&self) -> Style {
+        self.levels.last().map_or(Style::List, |l| l.style)
+    }
+
+    /// The header toggle between list and grid; the home stays a list.
+    pub fn toggle_style(&mut self) {
+        if let Some(level) = self.levels.last_mut() {
+            level.style = match level.style {
+                Style::List => Style::Grid,
+                Style::Grid => Style::List,
+            };
+        }
+    }
+
+    /// Rows of the current level, loaded or not; at the home, see `home`.
+    pub fn total(&self) -> u32 {
+        self.levels.last().and_then(|l| l.total).unwrap_or(0)
+    }
+
+    /// Pages held by the current level, for the window and its bound.
+    pub fn loaded_pages(&self) -> Vec<u32> {
+        self.levels
+            .last()
+            .map(|l| l.pages.keys().copied().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn row(&self, index: u32) -> Option<Row<'_>> {
+        let Some(item) = self.item(index) else {
+            return self.unavailable(index);
+        };
+        let (title, subtitle) = item.text.split_once('\n').unwrap_or((&item.text, ""));
+        let has = |kind| action(item, kind).is_some();
+        Some(Row {
+            title,
+            subtitle,
+            cover: item.icon.as_ref(),
+            available: true,
+            opens: item.input.is_none() && (has(ActionKind::Go) || item.is_node),
+            play: has(ActionKind::Play),
+            add: has(ActionKind::Add),
+        })
+    }
+
+    /// A row inside the total whose page was answered without it.
+    fn unavailable(&self, index: u32) -> Option<Row<'_>> {
+        let level = self.levels.last()?;
+        let answered = level.pages.contains_key(&(index / MENU_PAGE));
+        (answered && index < level.total?).then(|| Row {
+            title: self.lang.label(Label::Unavailable),
+            subtitle: "",
+            cover: None,
+            available: false,
+            opens: false,
+            play: false,
+            add: false,
+        })
+    }
+
+    fn item(&self, index: u32) -> Option<&MenuItem> {
+        let level = self.levels.last()?;
+        let page = level.pages.get(&(index / MENU_PAGE))?;
+        page.get((index % MENU_PAGE) as usize)
+    }
+}
+
+fn action(item: &MenuItem, kind: ActionKind) -> Option<&MenuCommand> {
+    item.actions
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map(|(_, c)| c)
+}
+
+fn menu(command: &MenuCommand, start: u32, count: u32) -> LmsAction {
+    LmsAction::Menu {
+        command: command.clone(),
+        input: None,
+        start,
+        count,
+    }
+}
+
+fn first_line(text: &str) -> &str {
+    text.split_once('\n').map_or(text, |(first, _)| first)
+}
+
+#[cfg(test)]
+mod tests;

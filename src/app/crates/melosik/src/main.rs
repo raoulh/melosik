@@ -1,44 +1,44 @@
+use std::cell::RefCell;
+use std::net::Ipv4Addr;
+use std::panic::{self, AssertUnwindSafe};
+use std::path::Path;
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant, SystemTime};
 
+use melosik::art::{self, ArtHandle, ArtThread};
+use melosik::commands::{COMMAND_QUEUE, CommandQueue, ToLms};
+use melosik::controller::{self, Commands, Screen, Server};
+use melosik::healthy;
 use melosik::milestones::{self, Milestones};
 use melosik::output;
 use melosik::player::{self, Fault};
+use melosik::thumbs::{self, ThumbThread, Thumbs};
+use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, Watchdog};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
-use melosik_config::{Backend, Config, Display, Env, LogFormat};
+use melosik_config::{Config, Display, Env, LogFormat};
+use melosik_core::{Mac, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system;
+use melosik_lms::CONNECT_HOLD;
+use melosik_net::{CoverCache, HyperTransport};
+use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tracing_subscriber::EnvFilter;
 
-slint::slint! {
-    #[edition = "1.19"]
-    export component MainWindow inherits Window {
-        title: "Melosik";
-        // A colour no default style uses: the board test can tell the app from a blank screen.
-        background: #008080;
-        callback key(string, bool);
-        callback wheel(float);
-        TouchArea {
-            scroll-event(event) => {
-                root.wheel(event.delta-y / 1px);
-                return accept;
-            }
-        }
-        FocusScope {
-            key-pressed(event) => {
-                root.key(event.text, true);
-                return accept;
-            }
-            key-released(event) => {
-                root.key(event.text, false);
-                return accept;
-            }
-        }
+thread_local! {
+    /// Set once the window exists; the io thread reaches it through `invoke_from_event_loop`.
+    static REFRESH: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+fn refresh() {
+    if let Some(f) = REFRESH.with_borrow(Clone::clone) {
+        f();
     }
 }
 
@@ -95,6 +95,33 @@ fn run(
     started: Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Launch { config, cli_name } = launch;
+    let env = |name| std::env::var(name).ok();
+    // A screen that cannot be opened leaves the player and the local alarm running headless.
+    let screen = config.display.as_ref().and_then(|display| {
+        let backend = env("SLINT_BACKEND");
+        let slint = ui::SlintEnv {
+            backend: backend.as_deref(),
+            drm_device: env("SLINT_DRM_DEVICE").is_some(),
+            linuxfb: env("SLINT_BACKEND_LINUXFB").is_some(),
+        };
+        match ui::backend(display, slint, Path::new(ui::DRI)) {
+            Ok(name) => Some((display, name)),
+            Err(e) => {
+                tracing::error!("{e}; running without a screen");
+                None
+            }
+        }
+    });
+    if let Some((display, _)) = screen
+        && let Some(rotation) = ui::kms_rotation(display, env("SLINT_KMS_ROTATION").as_deref())
+    {
+        // SAFETY: no other thread exists yet, so none can read the environment meanwhile;
+        // the io runtime, the audio and the watchdog threads all start below.
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::set_var("SLINT_KMS_ROTATION", rotation);
+        }
+    }
     let fault = Fault::parse(std::env::var(player::FAULT_VAR).ok().as_deref());
     let rt = melosik::io_runtime(melosik::blocking_threads(&config))?;
     let mut hw: Hardware = {
@@ -123,14 +150,45 @@ fn run(
     let audio_beats = engine.status.clone();
     let alarm_engine = engine.commands.clone();
 
+    let bridge = Bridge::new(|| {
+        // Fails only before the event loop exists; the first refresh takes what came before.
+        let _ = slint::invoke_from_event_loop(refresh);
+    });
+    // Covers are optional: without the art thread they show as missing, and the rest runs.
+    let art = screen
+        .is_some()
+        .then(|| {
+            ArtThread::spawn(Box::new(art::prepare), {
+                let bridge = bridge.clone();
+                Box::new(move |cover| bridge.post_cover(cover))
+            })
+            .inspect_err(
+                |e| tracing::warn!(error = %e, "art: cannot start the thread; no cover art"),
+            )
+            .ok()
+        })
+        .flatten();
+    let thumbs = screen
+        .is_some()
+        .then(|| {
+            ThumbThread::spawn(Box::new(thumbs::prepare), {
+                let bridge = bridge.clone();
+                Box::new(move |key, thumb| bridge.post_thumb(key, thumb))
+            })
+            .inspect_err(
+                |e| tracing::warn!(error = %e, "thumbnails: cannot start the thread; none shown"),
+            )
+            .ok()
+        })
+        .flatten();
     let mut tasks = JoinSet::new();
-    let (io_beats, alarm_beats) = {
+    let (io_beats, alarm_beats, commands) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
             tasks.spawn(async { panic!("injected io fault") });
         }
         let status = engine.status.clone();
-        let (beats, server) = player::spawn_io(
+        let (beats, server, lms_volume) = player::spawn_io(
             &mut tasks,
             &config,
             &who,
@@ -139,17 +197,45 @@ fn run(
             milestones.clone(),
             started,
         );
+        let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
+        let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
+        let resync = Arc::new(Notify::new());
+        tasks.spawn(lms_controller(
+            &config,
+            server.clone(),
+            who.mac,
+            art.as_ref().map(ArtThread::handle),
+            thumbs.as_ref().map(ThumbThread::handle),
+            ui::post_with_resync(bridge.clone(), resync.clone()),
+            steps_rx,
+            to_lms_rx,
+        ));
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status,
             server,
+            resync,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let commands = CommandQueue::new(to_lms, handle.inputs.clone());
+        let (turns, knob) = mpsc::channel(KNOB_QUEUE);
+        tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
+        tasks.spawn(ui::next_alarm_card(
+            handle.upcoming,
+            bridge.clone(),
+            SystemTime::now,
+        ));
+        tasks.spawn(ui::alarm_screen(
+            handle.alarms,
+            handle.ringing,
+            bridge.clone(),
+        ));
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
+            ui::knob_to(vec![turns, steps]),
         ));
-        (beats, handle.beats)
+        (beats, handle.beats, commands)
     };
 
     let now = Instant::now();
@@ -157,11 +243,48 @@ fn run(
     let mut dog = Watchdog::new(limit);
     dog.watch("audio", move || audio_beats.beats.load(Relaxed), now);
     dog.watch("io", move || io_beats.load(Relaxed), now);
-    dog.watch("alarm", move || alarm_beats.load(Relaxed), now);
+    let alarm_dog = alarm_beats.clone();
+    dog.watch("alarm", move || alarm_dog.load(Relaxed), now);
     let ui_beats = Arc::new(AtomicU64::new(0));
-    if config.display.is_some() {
-        let ui = ui_beats.clone();
-        dog.watch("ui", move || ui.load(Relaxed), now);
+    let ui_gone = Arc::new(AtomicBool::new(false));
+    {
+        let signals = healthy::Signals::new(
+            config.display.as_ref(),
+            ui_gone.clone(),
+            ui_beats.clone(),
+            alarm_beats.clone(),
+            milestones.clone(),
+        );
+        let plan = healthy::Plan::new(
+            config.system.healthy_command.clone(),
+            tokio::time::Instant::from_std(started),
+            config.system.watchdog_s,
+        );
+        let ms = milestones.clone();
+        let _io = rt.enter();
+        tasks.spawn(async move {
+            healthy::confirm(
+                &plan,
+                || signals.snapshot(),
+                || ms.reach(milestones::RUNNING),
+            )
+            .await;
+        });
+    }
+    if screen.is_some() {
+        let (ui, gone) = (ui_beats.clone(), ui_gone.clone());
+        // Once the window has failed nothing beats for it, and the rest must keep running.
+        dog.watch(
+            "ui",
+            move || {
+                if gone.load(Relaxed) {
+                    ui.fetch_add(1, Relaxed) + 1
+                } else {
+                    ui.load(Relaxed)
+                }
+            },
+            now,
+        );
     }
     std::thread::Builder::new()
         .name("melosik-watchdog".into())
@@ -173,7 +296,18 @@ fn run(
             stop(watchdog::EXIT_STALLED)
         })?;
 
-    let Some(display) = &config.display else {
+    let window = screen.and_then(|(display, name)| match open(display, name) {
+        Ok(window) => Some((display, window)),
+        Err(e) => {
+            tracing::error!(error = %e, "display: cannot open the window; running without a screen");
+            None
+        }
+    });
+    let Some((display, window)) = window else {
+        ui_gone.store(true, Relaxed);
+        // Closes the handles too: no cover is fetched for a screen that is not there.
+        drop(art);
+        drop(thumbs);
         rt.block_on(async {
             tokio::select! {
                 _ = melosik::serve(hw, tasks) => stop(watchdog::EXIT_STALLED),
@@ -183,38 +317,139 @@ fn run(
         return Ok(());
     };
     let keyboard = hw.keyboard.take();
-    std::thread::Builder::new()
+    let feeds = Feeds {
+        bridge,
+        art: art.as_ref().map(ArtThread::handle),
+        commands,
+    };
+    let io = std::thread::Builder::new()
         .name("melosik-io".into())
         .spawn(move || {
             rt.block_on(melosik::serve(hw, tasks));
             stop(watchdog::EXIT_STALLED)
         })?;
-    show(display, keyboard, &ui_beats, &milestones)?;
+    let model = Model::new(
+        Lang::default(),
+        config.server.host.clone().unwrap_or_default(),
+    )
+    .with_snooze_min(config.alarm.snooze_min);
+    // A panic in the UI must not take the player and the local alarm down with it.
+    let shown = panic::catch_unwind(AssertUnwindSafe(|| {
+        show(
+            &window,
+            display,
+            keyboard,
+            &ui_beats,
+            &milestones,
+            feeds,
+            model,
+        )
+    }));
+    match shown {
+        Ok(Ok(())) => tracing::info!("display: the window closed; running without a screen"),
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "display: the window failed; running without a screen")
+        }
+        Err(_) => tracing::error!("display: the window panicked; running without a screen"),
+    }
+    ui_gone.store(true, Relaxed);
+    // Headless from here on, so no cover is wanted; the io join only returns if io panics.
+    drop(art);
+    drop(thumbs);
+    io.join().map_err(|_| "the io thread panicked")?;
     Ok(())
 }
 
-fn show(
-    display: &Display,
-    keyboard: Option<KeyboardSink>,
-    beats: &Arc<AtomicU64>,
-    milestones: &Arc<Milestones>,
-) -> Result<(), slint::PlatformError> {
+fn open(display: &Display, backend: Option<&str>) -> Result<AppWindow, slint::PlatformError> {
     let mut selector = slint::BackendSelector::new().renderer_name("software".into());
-    match display.backend {
-        Backend::Auto => {}
-        Backend::Linuxkms => selector = selector.backend_name("linuxkms".into()),
-        Backend::Winit => selector = selector.backend_name("winit".into()),
+    if let Some(name) = backend {
+        selector = selector.backend_name(name.into());
     }
     selector.select()?;
-    let window = MainWindow::new()?;
+    let window = melosik_ui::new_window()?;
     if let Some((width, height)) = display.size {
         window
             .window()
             .set_size(slint::PhysicalSize::new(width, height));
     }
     window.window().set_fullscreen(display.fullscreen);
+    Ok(window)
+}
+
+/// Knob turns waiting for the volume task; more is a stuck io thread, and turns are dropped.
+const KNOB_QUEUE: usize = 16;
+
+/// A command or a cover past this counts as failed; Cometd's hold gets this much on top.
+const LMS_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Covers live in their own folder: every file in it counts in the bound and is evicted
+/// oldest first, except a `.part` being written, which its writer renames or removes.
+const COVERS_DIR: &str = "covers";
+
+#[allow(clippy::too_many_arguments)]
+fn lms_controller(
+    config: &Config,
+    joined: watch::Receiver<Option<Ipv4Addr>>,
+    player: Mac,
+    art: Option<ArtHandle>,
+    thumbs: Option<Thumbs>,
+    post: impl Fn(UiUpdate) + Send + 'static,
+    turns: mpsc::Receiver<i32>,
+    commands: mpsc::Receiver<ToLms>,
+) -> impl Future<Output = ()> + Send + 'static {
+    let port = config.server.http_port;
+    let configured = config.server.host.clone().map(|host| Server { host, port });
+    let screen = Screen {
+        covers: art,
+        cache: CoverCache::new(
+            config.paths.cache_dir.join(COVERS_DIR),
+            config.paths.cover_cache_mb,
+            art::readable,
+        ),
+        post,
+        turns,
+        commands: Commands::new(commands, LMS_TIMEOUT),
+        thumbs,
+    };
+    let connect = |s: &Server| {
+        (
+            HyperTransport::new(&s.host, s.port, LMS_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, CONNECT_HOLD + LMS_TIMEOUT),
+        )
+    };
+    controller::follow(configured, joined, port, connect, player, screen)
+}
+
+/// The clock minute and a resized window are picked up within this.
+const TICK: Duration = Duration::from_secs(1);
+
+/// The other threads' side of the screen: their updates, the cover art worker if it runs, and
+/// where the screen's commands go.
+struct Feeds {
+    bridge: Arc<Bridge>,
+    art: Option<ArtHandle>,
+    commands: CommandQueue,
+}
+
+fn show(
+    window: &AppWindow,
+    display: &Display,
+    keyboard: Option<KeyboardSink>,
+    beats: &Arc<AtomicU64>,
+    milestones: &Arc<Milestones>,
+    feeds: Feeds,
+    model: Model,
+) -> Result<(), slint::PlatformError> {
+    let Feeds {
+        bridge,
+        art,
+        commands,
+    } = feeds;
+    let model = Rc::new(RefCell::new(model));
+    melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
+    melosik_ui::wire_commands(window, model.clone(), Rc::new(commands));
     if let Some(sink) = keyboard {
-        let sink = std::rc::Rc::new(sink);
+        let sink = Rc::new(sink);
         let keys_sink = sink.clone();
         window.on_key(move |text: slint::SharedString, pressed| {
             if let Some(name) = keys::from_text(&text) {
@@ -228,6 +463,46 @@ fn show(
             }
         });
     }
+
+    let started = Instant::now();
+    let weak = window.as_weak();
+    let display = display.clone();
+    let fit = RefCell::new(Fit::default());
+    let hide = slint::Timer::default();
+    // Resolved once: reading the zone each second is file I/O on the UI thread. A zone
+    // changed while running shows after a restart.
+    let zone = jiff::tz::TimeZone::system();
+    let update: Rc<dyn Fn()> = Rc::new(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let at = started.elapsed();
+        let model = &mut *model.borrow_mut();
+        let fit = &mut *fit.borrow_mut();
+        for u in bridge.take() {
+            model.apply(&u, at);
+        }
+        if let Some(cover) = bridge.take_cover() {
+            model.set_has_cover(cover.is_some());
+            melosik_ui::set_cover_pixels(&ui, cover.as_ref());
+        }
+        let size = ui.window().size();
+        if fit.changed(size.width, size.height) {
+            let (screen, forced) = ui::screen(&display, size.width, size.height);
+            let (layout, scale) = melosik_ui::set_screen(&ui, screen, forced);
+            tracing::info!(?layout, scale, size.width, size.height, "screen");
+            if let Some(art) = &art {
+                art.resize(melosik_ui::cover_sizes(&ui, size.width, size.height));
+            }
+        }
+        let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
+        melosik_ui::present(&ui, model, &wall, at);
+        if let Some(when) = model.volume_hide_at().filter(|t| *t > at) {
+            hide.start(slint::TimerMode::SingleShot, when - at, refresh);
+        }
+    });
+    REFRESH.with_borrow_mut(|r| *r = Some(update));
+    let tick = slint::Timer::default();
+    tick.start(slint::TimerMode::Repeated, TICK, refresh);
+
     let beats = beats.clone();
     let beat = slint::Timer::default();
     beat.start(slint::TimerMode::Repeated, watchdog::PERIOD, move || {
@@ -236,6 +511,9 @@ fn show(
     // Fires on the first turn of the event loop, assumed to follow the first frame; not yet
     // checked on the board. A start-up figure, not a vsync timestamp.
     let shown = milestones.clone();
-    slint::Timer::single_shot(Duration::ZERO, move || shown.reach(milestones::FIRST_FRAME));
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        refresh();
+        shown.reach(milestones::FIRST_FRAME);
+    });
     window.run()
 }

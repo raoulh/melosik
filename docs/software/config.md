@@ -136,12 +136,12 @@ stream and to the local alarm sound.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `backend` | string `auto`, `linuxkms`, `winit` | `auto` | Slint backend; `auto` follows `SLINT_BACKEND`, then Slint's choice |
+| `backend` | string `auto`, `linuxkms`, `winit` | `auto` | Slint backend; `auto` follows `SLINT_BACKEND`, then Slint's choice. `linuxkms` is refused when `/dev/dri` has no `card*` and neither `SLINT_DRM_DEVICE` nor `SLINT_BACKEND_LINUXFB` is set; a window that cannot open is logged as an error and the player and the alarm run without a screen |
 | `size` | string `WxH` | screen size | window size on a desktop; ignored by `linuxkms` |
 | `fullscreen` | bool | false | full screen on a desktop |
 | `diagonal_mm` | float | absent | screen diagonal, for the scale ([architecture.md](architecture.md#adaptable-ui-d-16)) |
 | `scale` | float 0.5–3 | computed | forces the scale |
-| `rotation` | int 0, 90, 180, 270 | 0 | screen rotation (Slint `SLINT_KMS_ROTATION` on `linuxkms`, to be checked by SQ-7) |
+| `rotation` | int 0, 90, 180, 270 | 0 | screen rotation on `linuxkms`, passed as `SLINT_KMS_ROTATION` unless that variable is already set; no effect on `winit` |
 
 ### `[backlight]` (absent: no brightness control)
 
@@ -180,11 +180,13 @@ stream and to the local alarm sound.
 ### `[inputs.<control>]` (absent: control missing)
 
 Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary encoder) and
-`knob_button` (encoder push). Each one picks a `source`:
+`knob_button` (encoder push). Each one picks a `source`. An `evdev` or `gpio` device that is
+missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a wrong setting
+(unknown key or code, bad line) disables the control.
 
 | `source` | Keys | Meaning |
 |---|---|---|
-| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder) or any input device |
+| `evdev` | `device` (path) or `device_name` (string); `code` (key name, `KEY_…` or `BTN_…`) for a button; `axis` (`REL_…`) for the knob | a kernel driver (gpio-keys, rotary-encoder) or any input device. `/dev/input/eventN` may be renumbered on replug: prefer `device_name` or a `/dev/input/by-path/…` or `by-id/…` path |
 | `gpio` | `chip` (path or label); `line` (int) or `line_name` (string); `active_low` (bool, false); `debounce_ms` (int, 20); knob: `line_a`, `line_b`, `steps_per_notch` (int, 4) | GPIO lines read through the kernel character device, debounced and decoded in the app |
 | `keyboard` | `key` (string, Slint key name); knob: `keys = ["Up", "Down"]` | keys of the window, desktop only; needs `[display]` |
 
@@ -194,7 +196,15 @@ Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary enco
 |---|---|---|---|
 | `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity; the board config sets `/data/melosik` |
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
-| `cover_cache_mb` | int | 32 | size limit of the cover art cache |
+| `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims the folder to the bound. Every write is followed by a trim, a cancelled one included. The bound is cut to a quarter of the filesystem's size, and a cover is not written when it would leave less than 2 MiB free on it: see below |
+
+The cover cache shares its filesystem with the alarm copy, the identity and the settings,
+a few KiB together. On the board, `/data` falls back to a 16 MiB tmpfs when the partition
+cannot be mounted (see [system.md](system.md#pico-ultra-w-image)): a quarter is 4 MiB, a
+dozen covers at 720 px, and the 2 MiB reserve keeps room for the state files, whose atomic
+write needs a second copy while it is renamed. On a desktop or the eMMC partition the
+quarter is far above 32 MiB and `cover_cache_mb` decides. A cover refused by these bounds is
+still shown, only not cached.
 
 ### `[log]`
 
@@ -210,7 +220,7 @@ Controls: `snooze` (snooze bar), `standby` (standby button), `knob` (rotary enco
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `healthy_command` | list of string | absent | command run once when the app is alive (board: `["rauc", "status", "mark-good"]`). Not run yet |
+| `healthy_command` | list of string | absent | command run once the app is healthy and has stayed so for `max(60 s, 2 x watchdog_s)` after the start (board: `["/usr/bin/rauc", "status", "mark-good"]`); no shell, 3 attempts; see architecture, "Watchdog and app alive" |
 | `watchdog_s` | int ≥ 3 | 10 | internal watchdog, checked every second: a thread (audio, io, UI) stuck longer stops the app with code 70 |
 
 ## Command-line options
@@ -402,7 +412,7 @@ cache_dir = "/data/melosik/cache"
 level = "info"
 
 [system]
-healthy_command = ["rauc", "status", "mark-good"]
+healthy_command = ["/usr/bin/rauc", "status", "mark-good"]
 ```
 
 The pack voltages follow the 3S battery of [../hardware/power.md](../hardware/power.md) (to be

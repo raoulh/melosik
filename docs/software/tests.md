@@ -18,6 +18,13 @@ green in CI.
   [LMS bench](#lms-bench). When the LMS container does not start, they fail; they are never
   skipped silently.
 - Tests use a fake `Clock` (`melosik-testkit`): no test sleeps to wait for a timer.
+- Waiting in tests: a test waits for an event with a poll and a deadline, never with one
+  sleep sized for an idle machine, because the CI runner is slow and shared. The deadline is
+  short enough (tens of seconds) that a real hang fails well before the CI job's timeout. A
+  check that something does not happen keeps a fixed window after the last event: a slow host
+  cannot make a regression pass, it can only make the check fail spuriously. A bound on the host's own timing (such as the sync control's lateness) is
+  never loosened for a slow host: the test measures again and fails saying the host is too
+  loaded.
 - Large audio, such as the LMS bench library, is generated at test time in the bench image,
   so no large binary sits in git. Decoder fixtures are a quarter second of sine wave, under
   50 KB each: encoded once in the bench image (`sox`, `flac`, `lame`), or with ffmpeg from a
@@ -57,7 +64,9 @@ Its exit code is red if any step is red.
   `src/app/crates/melosik-net/tests/lms_bench.rs`; the player tests, which run the `melosik`
   binary against the bench, are in `src/app/crates/melosik/tests/lms_player.rs`, the sync
   group test included; the offset between two members is measured on
-  [stamped captures](#stamped-captures).
+  [stamped captures](#stamped-captures). `browses_the_albums_by_pages_under_the_reply_bound`
+  is a client test against a real LMS, in `lms_bench.rs`: it checks the page size against the
+  reply bound, not the `Browse` model.
 
 The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its own container.
 
@@ -74,7 +83,9 @@ step as its "LMS bench" row.
   a "Bench signals" album with one 6 s 440 Hz tone cut in two tracks for the gapless test,
   a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, and the tone for one second
   at 44.1 kHz then one second at 48 kHz for the rate conversion test), adds the AAC (MP4 and
-  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/` (`SONGS` tracks in all, set in
+  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, a shelf of 240 one-track
+  albums of 0.1 s of silence with long accented titles, so that the albums level spans
+  several Browse pages ([lms.md](lms.md#page-size)) (`SONGS` tracks in all, set in
   `lms_bench.sh`), starts `lmscommunity/lyrionmusicserver` pinned by digest
   on an `--internal` network (no way out), waits until the library is scanned, then starts the
   control loop. Names and the `melosik.bench.run` label carry the worktree name and a hash of
@@ -86,6 +97,11 @@ step as its "LMS bench" row.
   which every Rust container mounts: the LMS config and library, recreated on every `up`, the
   loop's private work folder and logs, and a copy of `lms_bench.sh` and `common.sh` that the
   loop and its actions run, so a test cannot change the code the host executes.
+- LMS's own log: `SQ_BENCH_LMS_LOG` sets its categories and levels, as its `--logging` option
+  takes them (`player.sync=debug,player.source=info`); a value outside that form fails `up`.
+  `down` copies LMS's `server.log` to `SQ_BENCH_LOGS` (default `scratch/logs`) as
+  `<worktree>-lms-server-<date>.log` and prints the path, so the log of a run survives the next
+  `up`. Example: `SQ_BENCH_LMS_LOG=player.sync=debug bin/test <worktree> lms_bench`.
 - The tests run in the Rust container on that network, with `MELOSIK_BENCH_LMS=lms:9000` and
   `MELOSIK_BENCH_CTL` pointing at the control folder, mounted from
   `scratch/bench/<worktree>/ctl`, the only bench folder a test sees; the worktree is mounted
@@ -194,11 +210,26 @@ not the players, and its offset is not read. The control run tries up to three p
 each window, asserts the first valid pass and fails as "host too loaded" when none is valid. If
 that failure comes back, the number of passes goes up, never the 1 ms bound.
 
+Every verdict of this kind starts its panic message with `[bench-load]`: the control run, the
+long run when no quiet window comes, a start offset measured on late windows, and a group that
+does not settle while windows late by more than 1 ms account for the missing clicks and LMS
+has not moved the group for the settle time (a window broken by a schedule restart, or a click
+not finished, is not late and does not count). The long run's "never quiet" also counts LMS
+moves, so a real oscillation goes through the two reruns before it turns red. `bin/test
+lms_bench` and `lms_long` run every test binary (`--no-fail-fast`), then run such a test again,
+alone, by its exact name, with the same environment and `--test-threads=1`: at most 2 more
+times, and none starting 1500 s after the first try. A rerun is only made when every test
+binary of the run printed its result: a binary that never ran or died without a result keeps
+the run red. Each retry prints `RETRY <test>: try n of 2 after: <reason>` in the step log and
+a `summary:` line that `bin/verify` copies to summary.md. A failure without the marker, or a
+retry that fails without it, ends red at once; a test still loaded after two retries ends red. The thresholds
+(6 ms, 1 ms, the settle time, the quiet minute) are the same on every try.
+
 The lead is one page in steady state. After a short pass (the silence of a timed start, a
 pause, a skip, the end of a track) squeezelite holds less than a page in the pipe for about
 one page duration, while the lead taken off is the fullest pipe of the run: a click in that
-span reads early by up to the missing part. SQ-40 checks that LMS made no adjustment during
-the measurement.
+span reads early by up to the missing part. The group measurements start past the last jump
+of either capture, so a move by LMS never falls inside a measured window.
 
 The control run (`two_grouped_references_read_in_sync_on_their_stamps`: two reference
 squeezelites in one LMS sync group on the click track) proves the zero of the method between
@@ -211,6 +242,83 @@ budget; one pass with a window lateness of 3.71 ms read -3.24 ms, outside it: th
 validity rule discards. The threshold of 6 ms on the corrected offset between two members is
 kept: with the budget it stays under LMS's 10 ms correction floor. Not covered on the bench:
 the real ALSA latency and crystal drift, which are measured on the board.
+
+### Group offset
+
+`melosik_and_the_reference_play_together_in_one_sync_group` (in `lms_bench`) puts Melosik in
+the reference player's group on the click track and measures the corrected offset:
+
+- at the start, within 6 ms of 0;
+- `DELAY_CHECK_NS` (3 s) after a play delay of 50 ms is set on Melosik, and 2 s after LMS's
+  last move: within 13 ms of -50 ms, Melosik ahead by the delay; set back to 0, within 13 ms
+  of 0;
+- after a pause and a resume of the group, `RESUME_CHECK_NS` (4 s) after the resume, past
+  LMS's first check, and 2 s after its last move: within 13 ms of 0.
+
+13 ms is the bound once a side has moved (below). On the bench (2026-12-19, LMS 9.1.2,
+`player.sync` at debug):
+
+| Step | Corrected offset (Melosik minus the reference, negative when Melosik plays ahead) |
+|---|---|
+| start | -0.18 to -2.21 ms |
+| play delay 50 ms | -50.4 ms: LMS skipped Melosik 49 ms ahead, 1.6 s after the change |
+| play delay back to 0 | -1.2 ms: LMS skipped the reference 52 ms ahead |
+| after the resume | -0.68 ms from 4 s to 26 s: Melosik restarted about 45 ms ahead, LMS skipped the reference 45 ms ahead 2.3 s after the resume |
+
+Before Melosik announced `AccuratePlayPoints`, the same steps gave -22 to -48 ms after the
+resume and no move within 30 s for the play delay. The LMS log showed why: LMS published no
+play point for Melosik until 8 of its statuses agreed, 8 to 10 s after any change, and made
+no sync check meanwhile ("bailing as no playPoint"); it then corrected the resume 8.2 s late.
+`_Resume` gave both members the same start time in every run, so LMS does not hold Melosik
+back at a resume: it restarts ahead by itself, and LMS corrects it at the first check
+([group sync](lms.md#group-sync)).
+
+`melosik_holds_its_group_offset_over_minutes` is the long run: five minutes kept in one group.
+It is outside `lms_bench`, `bin/verify` runs it after it, and it prints its offsets even when it
+passes:
+
+```
+bin/test <worktree> lms_long
+```
+
+Each minute it prints, per side, how many times its audio moved (a step of more than `JUMP_NS`
+between two clicks: a skip, a timed pause, audio added or lost), how far it slid without
+moving, and how often its stamping schedule restarted. The reference's pacer restarts its
+schedule when its pipe stays empty past a tick, and Melosik's `file:` output when its buffer
+runs dry: the audio after a restart is heard that much later, for good. The restarts are
+taken out of each step before it is called a move. The reference's steps are mostly such
+restarts, 1.7 to 7 ms each, up to three a minute on an idle host; Melosik's schedule did not
+restart in any run.
+
+LMS sees such a step late, or not at all. Both players announce `AccuratePlayPoints`, so LMS
+takes each one's position from its last status (`playPoint` in `Slim/Player/Squeezebox2.pm`),
+one a second; `_CheckSync` (`Slim/Player/StreamingController.pm`) checks about once a second
+and moves the lagging player only past 10 ms. A restart of a stamping schedule is audio heard
+later than the player reports, which no status shows. Measured 2 s after a step, the offset
+holds a deviation LMS has not corrected: on the CI runner (run 50506938890) two restarts of
+the reference, 20.2 ms in all, were measured as -20.2 ms before LMS reacted, when Melosik
+still waited for 8 agreeing statuses (`publishPlayPoint` in `Slim/Player/Player.pm`).
+
+So each minute is measured once both sides have been quiet for `QUIET_NS` (10 s): no move and
+no restart. The bound is 6 ms until a side moves or restarts, then 13 ms (LMS's 10 ms floor
+plus the stamping budget): from then on the offset is where LMS's view leaves it, and LMS does
+not correct under 10 ms. A minute with no quiet window within 60 s is printed as host too
+loaded and not counted, and another minute is run, so the run takes about six minutes and up
+to sixteen. Past three such minutes the run fails; its message names the side that moved or
+restarted last in each of them, and it is a loaded host unless that side is Melosik's.
+
+Melosik itself is held tighter than the reference: LMS may move it at most `OWN_MOVES_MAX`
+(1) time in the run beyond its own restarts, since LMS moves it only once it plays 10 ms
+behind; and its slide must stay within 6 ms.
+
+Runs on 2026-12-19 (LMS 9.1.2): two on an idle host, offsets from -8.4 to +1.0 ms, and one under
+32 busy loops on the 64-core host, offsets from -8.1 to -0.1 ms; no minute left out. Every
+offset past 6 ms came after restarts of the reference. Under 64 busy loops, as many as the
+cores, the start measurement itself gives up as host too loaded, as the stamped captures do.
+
+Its slide, 0.000 ms in every run, holds by construction: the `file:` output stamps its audio
+on its own schedule, paced on `CLOCK_MONOTONIC`, so it only proves that no audio was added or
+lost and that the schedule did not restart; it says nothing of a real device clock.
 
 ## Coverage
 
@@ -268,10 +376,12 @@ Rendered headless by the software renderer, with the same fonts as the board
 
 | Size | Layout | Check |
 |---|---|---|
-| 720×720 | `Square` | compared with the reference capture, tolerance set by SQ-7 |
+| 720×720 | `Square` | read by ui-reviewer; no pixel comparison yet |
 | 480×480 | `Square` | no overflow: no text clipped, no element outside the screen |
 | 1080×1080 | `Square` | no overflow |
 | 1280×400 | `CenteredSquare` until the strip exists | no crash |
 | 800×480 | `CenteredSquare` | no crash |
 
-Reference captures are committed; a change to one is reviewed by ui-reviewer.
+No reference capture is committed until a pixel comparison with a tolerance is decided.
+ui-reviewer reads the captures of a commit in `scratch/verify/melosik-<sha>/captures/`, written
+by `bin/verify`.

@@ -139,6 +139,10 @@ pub struct MenuItem {
     pub actions: Vec<(ActionKind, MenuCommand)>,
 }
 
+/// Entries asked per SlimBrowse page: sized against the JSON-RPC reply bound in
+/// docs/software/lms.md, "Page size".
+pub const MENU_PAGE: u32 = 100;
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct MenuPage {
     pub title: Option<String>,

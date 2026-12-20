@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run by ntpd -S with its event in $1. The kernel copies the time to the RTC every 11 minutes,
+# but only once ntpd has cleared its unsync flag: writing it on a step or stratum change, the
+# first sync included, lets the local alarm keep the right time across a power cut that comes
+# sooner.
+case "$1" in
+	step | stratum) exec /sbin/hwclock -w -u ;;
+esac

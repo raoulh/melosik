@@ -137,13 +137,13 @@ pub enum PlayerEvent {            // audio thread → io thread
     OutputUnderrun, StreamStarved, LocalSoundEnded, OutputError(String),
 }
 pub enum UiCommand {              // UI thread → io thread
-    Lms(LmsAction), Alarm(AlarmEdit), Setting(SettingChange),
+    Lms(LmsRequest), Setting(SettingChange),
     Snooze, StopAlarm, Standby(bool), Backlight(u8), …
 }
 pub enum UiUpdate {               // io thread → UI thread
     Connection(ConnectionState), NowPlaying(NowPlaying), Menu(MenuPage), Queue(QueuePage),
-    Alarms(Vec<AlarmView>), Settings(SettingsView), Battery(Option<BatteryView>),
-    Ambient(AmbientView), Cover(CoverImages), AlarmRinging(bool), …
+    Alarms(Vec<LmsAlarm>), Settings(SettingsView), Battery(Option<BatteryView>),
+    Ambient(AmbientView), AlarmRinging(bool), …
 }
 pub enum HalEvent {               // adapters → io thread
     Button { id: ButtonId, pressed: bool }, Knob { delta: i32 },
@@ -402,9 +402,10 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | Thread | Contents | Priority |
 |---|---|---|
 | main (UI) | Slint event loop: rendering, touch, keyboard on a desktop. Nothing else. | normal |
-| io | tokio current-thread runtime: SlimProto, HTTP stream, JSON-RPC, Cometd, discovery, cover downloads, input sources, sensor polling, alarm timer, state writes | normal |
+| io | tokio current-thread runtime: SlimProto, HTTP stream, the LMS controller (JSON-RPC, Cometd, cover downloads and their cache, [lms.md](lms.md#expected-behavior)), discovery, input sources, sensor polling, alarm timer, state writes | normal |
 | audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
-| art | cover art: decoding, resizing, blur once per track, cache | nice 10 |
+| art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
+| thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
@@ -452,8 +453,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
 | audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns, starvations), read on each STAT | — |
 | audio → io, events | `sync_channel(64)`, `try_send`; the `audio-events` thread reads it with `recv` and forwards to io over a tokio `mpsc` | `DecodeComplete` and `PlaybackEnded` are held (up to 16) and sent again on the next steps; any other event is dropped, counted in `events_dropped`, and `events_lost` makes the session send a STAT at once; the audio thread never waits |
-| io → art | one-slot mailbox (`Mutex<Option<ArtRequest>>` + `Condvar`): each send overwrites the slot and notifies | a pending request is replaced, the latest track wins; io never waits (the lock is only held to swap the slot) |
-| art → UI | `slint::invoke_from_event_loop` with the ready images | — |
+| io → art | `ArtHandle`, a clonable handle on a one-slot mailbox (`Mutex<Slot>` + `Condvar`, `melosik::art`): `request` overwrites the slot and notifies, `clear` shows the missing state at once, `resize` is called by the UI on a scale change | a pending request is replaced, the latest track wins; a caller never waits for a preparation, only for a delivery in progress (the bridge post, done under the lock so a stale result cannot overwrite a newer clear) |
+| art → UI | the UI bridge: one cover slot, sharing the wake (`invoke_from_event_loop`) of the io updates; a result whose track changed meanwhile is dropped by art | the latest cover replaces a pending one |
 | any → watchdog | one heartbeat counter per thread (atomic) | — |
 
 ### Watchdog and "app alive"
@@ -475,10 +476,26 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - The audio output is built on its own thread: a missing or busy device logs a `WARN` naming
   `audio.output` and is retried every 5 s, never an exit. Until it opens, a track fails to
   open (STMn) and the volume stays in software.
-- The app is "alive" for SQ-9 when, within 30 s of the start: the first frame is rendered (or
-  headless), the audio output has opened, and the io runtime answers.
-  It then runs `system.healthy_command` once (on the board: `rauc status mark-good`). Without
-  this key, nothing is run.
+- Two levels, decided in `healthy.rs`:
+  - **running**: the io runtime and the local alarm task answer, and the display has beaten
+    once (`ui_beats > 0`, the first-frame timer alone fires before the first render) or has
+    failed and the app runs headless. Audio is not required. The milestone `running` is then
+    logged, and the supervisor stops waiting: without a screen and without LMS the app is not
+    killed in a loop, so the local alarm rings.
+  - **healthy**: running, the audio output open and, when a display is configured, a working
+    one. A configured display that failed and fell back to headless never confirms: a release
+    that breaks the screen rolls back. No display is needed only when the config declares none.
+- Stability: the healthy criteria must be met within 30 s of the process start (an `Instant`
+  taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)` after that
+  start: the UI and alarm counters keep advancing, the audio output stays open. A criterion
+  that drops gives a `WARN` naming it and no confirmation. A counter is stalled when it has
+  not moved for `max(5 s, system.watchdog_s)`: what the watchdog would kill for, so the hold
+  never refuses a slot the watchdog accepts. The audio criterion is the
+  sticky `audio_open` milestone: a later loss of the device is not seen.
+- It then runs `system.healthy_command` (on the board: `rauc status mark-good`): no shell,
+  stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
+  3 attempts 10 s apart (rauc or D-Bus may not be ready at boot), then a `WARN`. Without this
+  key, nothing is run, but `running` is still reported.
 
 ## Player and controller
 
@@ -507,7 +524,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | Settings changed from the UI | TOML `settings.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Local alarms | TOML `alarms.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
 | Player identity (MAC, name renamed by LMS) | TOML `identity.toml` | `/data/melosik/` | `$XDG_DATA_HOME/melosik/` |
-| Cover art cache | JPEG as served by LMS, blurred background as raw RGB | `/data/melosik/cache/` | `$XDG_CACHE_HOME/melosik/` |
+| Cover art cache | image as served by LMS (JPEG or PNG), at the side shown, bounded by `cover_cache_mb` ([config.md](config.md)) | `/data/melosik/cache/covers/` | `$XDG_CACHE_HOME/melosik/covers/` |
 
 - The board config sets `paths.data_dir = "/data/melosik"`; the desktop uses the XDG defaults
   (`~/.local/share`, `~/.cache` when the variables are unset). The app writes nowhere else.
@@ -539,9 +556,10 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   `log.filter` or `MELOSIK_LOG`.
 - **Boot time**: one `INFO` line per milestone with the time since the process start and the
   system uptime (`/proc/uptime`): `config_loaded`, `first_frame`, `audio_open`,
-  `lms_connected`, `player_ready`. SQ-3 and SQ-9 read them. `player_ready` is logged once both
-  `audio_open` and `lms_connected` are reached. `first_frame` is taken from a single-shot
-  Slint timer armed before the loop starts, so it is close to, not exactly, the first render.
+  `lms_connected`, `player_ready`, `running`. SQ-3 and SQ-9 read them. `player_ready` is
+  logged once both `audio_open` and `lms_connected` are reached. `first_frame` is taken from a
+  single-shot Slint timer armed before the loop starts, so it is close to, not exactly, the
+  first render.
 - **Frames per second**: with `log.metrics = true`, every `log.metrics_interval_s` (default
   10 s): frames rendered, minimum and average fps over 1 s windows, longest frame time. The
   Slint hook used to count frames is chosen by SQ-7 (to be checked).
@@ -638,6 +656,8 @@ through LMS transcoding rules, to be checked by SQ-35 and SQ-36).
 - Stable Rust, pinned, in a container image: nothing is installed on the host (SQ-2).
 - CI builds x86_64 and cross-builds `aarch64-unknown-linux-gnu` and
   `armv7-unknown-linux-gnueabihf` (tier 2 with host tools).
-- Board image: Buildroot builds the app with a glibc toolchain it builds itself (proposed;
-  musl as an alternative, `armv7-unknown-linux-musleabihf` is tier 2). The uClibc toolchain of
-  the RV1106 SDK is rejected: `armv7-unknown-linux-uclibceabihf` is tier 3. SQ-4 confirms.
+- Board image: Buildroot builds a glibc toolchain for the rootfs; the app is cross-built by
+  the Rust container for `armv7-unknown-linux-gnueabihf` and installed as a binary. The uClibc
+  toolchain of the RV1106 SDK is kept for the kernel and U-Boot only:
+  `armv7-unknown-linux-uclibceabihf` is tier 3
+  ([system.md](system.md#pico-ultra-w-image)).

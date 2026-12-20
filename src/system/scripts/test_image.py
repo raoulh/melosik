@@ -1,0 +1,718 @@
+#!/usr/bin/env python3
+"""image.py on a fixture rootfs built from the real overlay, env.txt, post-build.sh and board
+config: the good tree passes, each broken copy fails on its own message."""
+import contextlib
+import io
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SYSTEM = os.path.dirname(HERE)
+BOARD = os.path.join(SYSTEM, "board/pico-ultra-w")
+CONFIG = os.path.join(SYSTEM, "melosik/enclosure-a.toml")
+with open(os.path.join(HERE, "testdata/board.dts")) as _f:
+    DTS = _f.read()
+CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
+#define KEY_SLEEP\t\t142
+#define KEY_PLAYPAUSE\t\t164
+#define KEY_MUTE\t\t113
+#define KEY_MIN_INTERESTING\tKEY_MUTE
+"""
+KCONFIG = "CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
+sys.path.insert(0, HERE)
+import image  # noqa: E402
+
+LIBS = ["libasound.so.2", "libinput.so.10", "libxkbcommon.so.0", "libudev.so.1", "libgcc_s.so.1",
+        "libm.so.6", "libc.so.6", "ld-linux-armhf.so.3"]
+
+
+def fake_elf(needed, machine=40):
+    strtab = b"\0" + b"".join(n.encode() + b"\0" for n in needed)
+    offsets, pos = [], 1
+    for n in needed:
+        offsets.append(pos)
+        pos += len(n) + 1
+    base, phoff, dynoff = 0x10000, 52, 52 + 2 * 32
+    dyn_entries = [(1, o) for o in offsets]
+    strtab_off = dynoff + (len(dyn_entries) + 2) * 8
+    dyn_entries += [(5, base + strtab_off), (0, 0)]
+    dyn = b"".join(struct.pack("<iI", t, v) for t, v in dyn_entries)
+    size = strtab_off + len(strtab)
+    ident = b"\x7fELF\x01\x01\x01" + b"\0" * 9
+    header = ident + struct.pack("<HHIIIIIHHHHHH", 3, machine, 1, 0, phoff, 0, 0x5000400, 52, 32,
+                                 2, 40, 0, 0)
+    load = struct.pack("<IIIIIIII", 1, 0, base, base, size, size, 5, 0x1000)
+    dynamic = struct.pack("<IIIIIIII", 2, dynoff, base + dynoff, base + dynoff, len(dyn),
+                          len(dyn), 6, 4)
+    return header + load + dynamic + dyn + strtab
+
+
+def make_tree(root):
+    tree = os.path.join(root, "tree")
+    shutil.copytree(os.path.join(BOARD, "rootfs-overlay"), tree, symlinks=True)
+    for d in ("lib", "usr/lib", "usr/bin", "var/lib", "root", "tmp", "run", "data"):
+        os.makedirs(os.path.join(tree, d), exist_ok=True)
+    # The Buildroot skeleton's own links to the tmpfs mounts.
+    os.symlink("../tmp", os.path.join(tree, "var/log"))
+    os.symlink("../tmp", os.path.join(tree, "var/tmp"))
+    os.symlink("../run", os.path.join(tree, "var/run"))
+    os.symlink("../tmp/resolv.conf", os.path.join(tree, "etc/resolv.conf"))
+    for lib in LIBS:
+        open(os.path.join(tree, "lib", lib), "w").close()
+    for tool in image.TOOLS:
+        open(os.path.join(tree, "usr/bin", tool), "w").close()
+    os.makedirs(os.path.join(tree, "sbin"))
+    os.symlink("../usr/bin/timeout", os.path.join(tree, "sbin/watchdog"))
+    with open(os.path.join(tree, "usr/bin/melosik"), "wb") as f:
+        f.write(fake_elf(LIBS[:-1]))
+    os.chmod(os.path.join(tree, "usr/bin/melosik"), 0o755)
+    write(os.path.join(tree, "usr/bin/rauc"), "#!/bin/sh\n")
+    os.chmod(os.path.join(tree, "usr/bin/rauc"), 0o755)
+    os.makedirs(os.path.join(tree, "etc/melosik"), exist_ok=True)
+    shutil.copy(CONFIG, os.path.join(tree, "etc/melosik/melosik.toml"))
+    kout, fw = os.path.join(root, "kout"), os.path.join(root, "fw")
+    os.makedirs(os.path.join(kout, "kmod/lib/modules/5.10.160/extra"))
+    os.makedirs(fw)
+    open(os.path.join(fw, "fmacfw_8800dc.bin"), "w").close()
+    keyring = os.path.join(root, "keyring.pem")
+    write(keyring, "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n")
+    os.makedirs(os.path.join(tree, "etc/ssl/certs"))
+    write(os.path.join(tree, "etc/ssl/certs/ca-certificates.crt"), "")
+    env = dict(os.environ, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw, MELOSIK_KEYRING=keyring,
+               MELOSIK_VERSION="0.12.0+g0123abcd.dirty")
+    subprocess.run(["sh", os.path.join(BOARD, "post-build.sh"), tree], env=env, check=True)
+    return tree
+
+
+def listing_of(tree):
+    lines = []
+    for dirpath, dirs, files in os.walk(tree):
+        for name in [""] + dirs + files:
+            path = os.path.join(dirpath, name) if name else dirpath
+            if not name and dirpath != tree:
+                continue
+            rel = os.path.relpath(path, tree)
+            rel = "" if rel == "." else "/" + rel
+            if os.path.islink(path):
+                mode = "lrwxrwxrwx"
+            elif os.path.isdir(path):
+                mode = "drwxr-xr-x"
+            else:
+                mode = "-rwxr-xr-x" if os.access(path, os.X_OK) else "-rw-r--r--"
+            lines.append(f"{mode} 0/0 0 2026-12-19 00:00 squashfs-root{rel}")
+    return "\n".join(lines) + "\n"
+
+
+def make_flash(root, parts):
+    flash = os.path.join(root, "flash")
+    os.makedirs(flash, exist_ok=True)
+    for img in list(image.FLASH.values()) + ["download.bin"]:
+        if img != "env.img":
+            with open(os.path.join(flash, img), "wb") as f:
+                f.write(b"\0" * 4096)
+    return flash
+
+
+BB_FRAGMENT = ("CONFIG_FEATURE_BLKID_TYPE=y\nCONFIG_FEATURE_VOLUMEID_SQUASHFS=y\n"
+               "# CONFIG_FEATURE_VOLUMEID_FOO is not set\n")
+BB_CONFIG = ("# CONFIG_FOO is not set\nCONFIG_FEATURE_BLKID_TYPE=y\nCONFIG_FEATURE_VOLUMEID_SQUASHFS=y\n"
+             "# CONFIG_FEATURE_VOLUMEID_FOO is not set\n")
+
+
+def run_check(root, tree, env_img, listing_text, flash, dts=DTS, kconfig=KCONFIG,
+              args_edit=None, bbconfig=BB_CONFIG):
+    listing = os.path.join(root, "rootfs.list")
+    with open(listing, "w") as f:
+        f.write(listing_text)
+    files = {}
+    for name, text in (("board.dts", dts), ("codes.h", CODES), ("kconfig", kconfig),
+                       ("bb.fragment", BB_FRAGMENT), ("bb.config", bbconfig)):
+        files[name] = os.path.join(root, name)
+        write(files[name], text)
+    args = ["check", "--tree", tree, "--env", env_img, "--listing", listing, "--flash", flash,
+            "--config-ref", CONFIG, "--dts", files["board.dts"], "--input-codes", files["codes.h"],
+            "--kernel-config", files["kconfig"], "--busybox-fragment", files["bb.fragment"],
+            "--busybox-config", files["bb.config"]]
+    if args_edit:
+        args = args_edit(args)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = image.main(args)
+    return rc, out.getvalue()
+
+
+def write(path, text, mode="w"):
+    with open(path, mode) as f:
+        f.write(text)
+
+
+def prepare_cases(root):
+    """prepare() of S00data on file images, with e2fsck and mkfs.ext4 replaced by recorders
+    that print E2FSCK and FORMATTED, so a case can say which one it must not reach."""
+    # Util-linux blkid stands in for BusyBox's here: the BusyBox config is checked by image.py.
+    tools = ("blkid", "mkfs.vfat", "mkfs.ext4", "e2fsck", "mkswap", "dd", "tr", "od")
+    missing = [t for t in tools if not shutil.which(t)]
+    if missing:
+        print(f"FAILED: prepare cases need {', '.join(missing)} on the host (dosfstools, e2fsprogs, util-linux)")
+        return 1
+    with open(os.path.join(BOARD, "rootfs-overlay/etc/init.d/S00data")) as f:
+        script = f.read()
+    body = script[:script.index('case "$1" in')]
+    size = 1024 * 1024 * 1024
+
+    def zero(img, offset, length):
+        with open(img, "r+b") as f:
+            f.seek(offset)
+            f.write(bytes(length))
+
+    def ext4_primary_zeroed(img):
+        subprocess.run(["mkfs.ext4", "-q", "-b", "4096", img], check=True, capture_output=True)
+        zero(img, 1024, 1024)
+
+    def fat_over_ext4(img):
+        subprocess.run(["mkfs.ext4", "-q", "-b", "4096", img], check=True, capture_output=True)
+        subprocess.run(["mkfs.vfat", img], check=True, capture_output=True)
+
+    def recovered(img):
+        fat_over_ext4(img)
+        # The console recovery of system.md, with the options of S00data.
+        subprocess.run(["mkfs.ext4", "-F", "-q", "-L", "data", img], check=True, capture_output=True,
+                       stdin=subprocess.DEVNULL)
+        subprocess.run(["e2fsck", "-fn", img], check=True, capture_output=True)
+
+    def swap(img):
+        subprocess.run(["mkswap", img], check=True, capture_output=True)
+
+    def luks(img):
+        with open(img, "r+b") as f:
+            f.write(b"LUKS\xba\xbe\x00\x01" + b"\x01" * 4096)
+
+    def interrupted_mkfs(img):
+        # What a cut mke2fs leaves: blocks 2 to 31 and the inode tables written, no superblock
+        # anywhere (block 0, the group descriptors and every backup still zero).
+        subprocess.run(["mkfs.ext4", "-q", "-b", "4096", img], check=True, capture_output=True)
+        zero(img, 0, 2 * 4096)
+        for sb in (32768, 98304, 163840, 229376):
+            zero(img, sb * 4096, 2 * 4096)
+
+    def unknown_header(img):
+        with open(img, "r+b") as f:
+            f.seek(65536)
+            f.write(b"\x01" * 512)
+
+    # name, prepare the image, blkid absent, expected rc, expected text, forbidden text
+    cases = [
+        ("blank", lambda i: None, False, 0, "FORMATTED", ""),
+        ("fat", lambda i: subprocess.run(["mkfs.vfat", i], check=True, capture_output=True), False,
+         1, "holds a filesystem of type vfat", "FORMATTED"),
+        ("ext4", lambda i: subprocess.run(["mkfs.ext4", "-q", "-b", "4096", i], check=True,
+                                          capture_output=True), False, 0, "", "FORMATTED"),
+        ("ext4-primary-zeroed", ext4_primary_zeroed, False, 0, "E2FSCK -p -b 32768", "FORMATTED"),
+        ("fat-over-ext4", fat_over_ext4, False, 1, "holds a filesystem of type vfat",
+         "FORMATTED E2FSCK"),
+        ("recovered", recovered, False, 0, "", "FORMATTED E2FSCK"),
+        ("swap", swap, False, 1, "holds a filesystem of type", "FORMATTED"),
+        ("luks", luks, False, 1, "not formatting it", "FORMATTED"),
+        ("unknown-header", unknown_header, False, 0, "FORMATTED", "E2FSCK"),
+        ("interrupted-mkfs", interrupted_mkfs, False, 0, "FORMATTED", "E2FSCK"),
+        ("blkid-absent", lambda i: None, True, 1, "blkid is missing", "FORMATTED"),
+    ]
+    # dash rejects a function named mkfs.ext4, so the stubs are executables found through PATH.
+    stubs = os.path.join(root, "stubs")
+    os.makedirs(stubs, exist_ok=True)
+    for stub, text in (("mkfs.ext4", "echo FORMATTED"), ("e2fsck", 'echo "E2FSCK $*"')):
+        write(os.path.join(stubs, stub), f"#!/bin/sh\n{text}\n")
+        os.chmod(os.path.join(stubs, stub), 0o755)
+    # The driver runs under dash when present: it is the sh of the CI runner, BusyBox ash the board's.
+    shell = shutil.which("dash") or shutil.which("sh")
+    failures = 0
+    for name, make, no_blkid, want_rc, want_out, forbidden in cases:
+        img = os.path.join(root, f"prepare-{name}.img")
+        with open(img, "wb") as f:
+            f.truncate(size)
+        make(img)
+        # command -v must not find blkid: a function would still be found, so the PATH is cut.
+        env = dict(os.environ)
+        env["PATH"] = stubs + os.pathsep + env.get("PATH", "")
+        if no_blkid:
+            bindir = os.path.join(root, "bin-without-blkid")
+            os.makedirs(bindir, exist_ok=True)
+            for t in tools:
+                if t not in ("blkid", "mkfs.ext4", "e2fsck") and not os.path.exists(os.path.join(bindir, t)):
+                    os.symlink(shutil.which(t), os.path.join(bindir, t))
+            for t in ("sed", "head", "wc", "cat", "rm", "echo"):
+                if shutil.which(t) and not os.path.exists(os.path.join(bindir, t)):
+                    os.symlink(shutil.which(t), os.path.join(bindir, t))
+            for t in os.listdir(stubs):
+                if not os.path.exists(os.path.join(bindir, t)):
+                    os.symlink(os.path.join(stubs, t), os.path.join(bindir, t))
+            env["PATH"] = bindir
+        driver = (body + f'DEV={img}\nFSCK_LOG={img}.fsck\nFSCK_TMP={img}.tmp\nlog() {{ echo "$*"; }}\n'
+                  'prepare\n')
+        proc = subprocess.run([shell, "-c", driver], capture_output=True, text=True, env=env)
+        out = proc.stdout + proc.stderr
+        bad = [w for w in forbidden.split() if w in out]
+        if name == "fat-over-ext4":
+            bad = [w for w in ("FORMATTED", "E2FSCK") if w in out]
+        if proc.returncode != want_rc or want_out not in out or bad:
+            print(f"FAILED: prepare {name}: rc {proc.returncode}, expected {want_rc} and "
+                  f"'{want_out}', forbidden {bad}\n{out}")
+            failures += 1
+    return failures
+
+
+def main():
+    failures = 0
+    with tempfile.TemporaryDirectory() as root:
+        envdir = os.path.join(root, "flash")
+        image.main(["env", os.path.join(BOARD, "env.txt"), envdir])
+        env_img = os.path.join(envdir, "env.img")
+        with open(env_img, "rb") as f:
+            env = image.read_env_image(f.read())
+        parts = image.parse_parts(env["blkdevparts"])
+        flash = make_flash(root, parts)
+        with open(os.path.join(envdir, "partitions.txt")) as f:
+            table = f.read()
+        if "rootfs 132672 1048576 rootfs.img" not in table or "data " not in table:
+            print(f"FAILED: partitions.txt:\n{table}")
+            failures += 1
+
+        good = make_tree(os.path.join(root, "good"))
+        rc, out = run_check(root, good, env_img, listing_of(good), flash)
+        if rc != 0 or "image check: ok" not in out:
+            print(f"FAILED: good fixture\n{out}")
+            failures += 1
+
+        def broken(name, expect, mutate, listing_edit=None, env_override=None, dts=DTS,
+                   kconfig=KCONFIG, args_edit=None, bbconfig=BB_CONFIG):
+            nonlocal failures
+            base = os.path.join(root, name)
+            tree = make_tree(base)
+            mutate(tree)
+            text = listing_of(tree)
+            if listing_edit:
+                text = listing_edit(text)
+            e = env_img
+            if env_override:
+                e = os.path.join(base, "env.img")
+                write(e, env_override, "wb")
+            rc, out = run_check(base, tree, e, text, flash, dts, kconfig, args_edit, bbconfig)
+            if rc == 0 or expect not in out:
+                print(f"FAILED: {name}: expected '{expect}'\n{out}")
+                failures += 1
+
+        def sub(path, old, new):
+            def f(tree):
+                p = os.path.join(tree, path)
+                with open(p) as fh:
+                    s = fh.read()
+                assert old in s, (path, old)
+                write(p, s.replace(old, new))
+            return f
+
+        def env_with(**changes):
+            e = dict(env)
+            e.update(changes)
+            return image.env_image(e)
+
+        broken("busybox-squashfs-dropped",
+               "busybox: CONFIG_FEATURE_VOLUMEID_SQUASHFS=y is in the fragment but not in the built",
+               lambda tree: None,
+               bbconfig="CONFIG_FEATURE_BLKID_TYPE=y\n# CONFIG_FEATURE_VOLUMEID_SQUASHFS is not set\n")
+        broken("busybox-not-set-turned-on",
+               "busybox: # CONFIG_FEATURE_VOLUMEID_FOO is not set is in the fragment but not in the built",
+               lambda tree: None,
+               bbconfig=BB_CONFIG.replace("# CONFIG_FEATURE_VOLUMEID_FOO is not set", "CONFIG_FEATURE_VOLUMEID_FOO=y"))
+        broken("root-rw", "fstab: / must be squashfs ro", sub("etc/fstab", "squashfs\tro", "squashfs\trw"))
+        broken("data-p7", "fstab: /data must be ext4 rw", sub("etc/fstab", "mmcblk0p8", "mmcblk0p7"))
+        broken("tmpfs-unbounded", "fstab: tmpfs /tmp has no size", sub("etc/fstab", "mode=1777,size=32m", "mode=1777"))
+        broken("init-writes-etc", "writes: /etc/init.d/S49ntp writes to /etc/ntp.drift",
+               sub("etc/init.d/S49ntp", "-p pool", ">/etc/ntp.drift -p pool"))
+        broken("supervise-var", "writes: /usr/libexec/melosik/supervise writes to /var/lib/melosik",
+               sub("usr/libexec/melosik/supervise", "RUN=/run/melosik", "RUN=/var/lib/melosik"))
+        broken("unresolved", "not resolved", sub("etc/init.d/S00data", ">/data/etc/timezone", ">$TZFILE"))
+        broken("localtime-in-rootfs", "writes: /etc/localtime resolves",
+               lambda t: (os.remove(os.path.join(t, "etc/localtime")),
+                          os.symlink("../usr/share/zoneinfo/UTC", os.path.join(t, "etc/localtime"))))
+        broken("no-alsa", "app: libasound.so.2 not in /lib",
+               lambda t: os.remove(os.path.join(t, "lib/libasound.so.2")))
+        broken("not-arm", "not an ARM binary",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), fake_elf(LIBS[:-1], 62), "wb"))
+        broken("no-asound-link", "does not link libasound.so.2",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), fake_elf(LIBS[1:-1]), "wb"))
+        broken("no-config", "config: /etc/melosik/melosik.toml missing",
+               lambda t: os.remove(os.path.join(t, "etc/melosik/melosik.toml")))
+        broken("config-differs", "differs from", sub("etc/melosik/melosik.toml", 'output = "null"', 'output = "hw:0"'))
+        broken("healthy-absent", "healthy_command runs /usr/bin/rauc, absent from the image",
+               lambda t: os.remove(os.path.join(t, "usr/bin/rauc")))
+        # Without a RAUC system.conf the missing command is only a warning (the error is the conf).
+        broken("healthy-absent-no-rauc", "WARNING: config: system.healthy_command runs /usr/bin/rauc, absent",
+               lambda t: (os.remove(os.path.join(t, "usr/bin/rauc")),
+                          os.remove(os.path.join(t, "etc/rauc/system.conf"))))
+        broken("healthy-relative", "healthy_command runs rauc, not an absolute path",
+               sub("etc/melosik/melosik.toml", '"/usr/bin/rauc"', '"rauc"'))
+        broken("cache-in-rootfs", "paths.cache_dir = /var/cache/melosik",
+               sub("etc/melosik/melosik.toml", '"/data/melosik/cache"', '"/var/cache/melosik"'))
+        broken("world-writable", "listing: /etc/fstab is world-writable", lambda t: None,
+               lambda s: s.replace("-rw-r--r-- 0/0 0 2026-12-19 00:00 squashfs-root/etc/fstab",
+                                   "-rw-rw-rw- 0/0 0 2026-12-19 00:00 squashfs-root/etc/fstab"))
+        broken("not-root", "owned by 1000/1000", lambda t: None,
+               lambda s: s.replace("0/0 0 2026-12-19 00:00 squashfs-root/usr/bin/melosik",
+                                   "1000/1000 0 2026-12-19 00:00 squashfs-root/usr/bin/melosik"))
+        broken("init-not-exec", "listing: /etc/init.d/S99melosik is not executable",
+               lambda t: os.chmod(os.path.join(t, "etc/init.d/S99melosik"), 0o644))
+        broken("env-crc", "env image CRC mismatch", lambda t: None,
+               env_override=env_with()[:-1] + b"\1")
+        broken("env-root", "sys_bootargs must have root=/dev/mmcblk0p6", lambda t: None,
+               env_override=env_with(sys_bootargs="root=/dev/mmcblk0p7 rootfstype=squashfs ro"))
+        broken("env-order", "env: partitions", lambda t: None,
+               env_override=env_with(blkdevparts=env["blkdevparts"].replace(
+                   "32M(boot),32M(boot_b)", "32M(boot_b),32M(boot)")))
+        broken("env-data-bounded", "must take the rest of the disk", lambda t: None,
+               env_override=env_with(blkdevparts=env["blkdevparts"].replace("-(data)", "1G(data)")))
+        size = image.ENV_SIZE
+        broken("env-crc-first", "env image CRC mismatch in copy 1", lambda t: None,
+               env_override=b"\1" + env_with()[1:])
+        broken("env-copies-differ", "env image copies differ", lambda t: None,
+               env_override=env_with()[:size] + env_with(BOOT_ORDER="B A")[size:])
+        cmd = env["bootcmd"]
+
+        def bootcmd(old, new, tail=""):
+            assert old in cmd, old
+            return env_with(bootcmd=cmd.replace(old, new) + tail)
+        broken("bootcmd-root-b", "slot B boots boot_b root=/dev/mmcblk0p6", lambda t: None,
+               env_override=bootcmd("root=/dev/mmcblk0p7", "root=/dev/mmcblk0p6"))
+        broken("bootcmd-kernel-b", "slot B boots boot root=/dev/mmcblk0p7", lambda t: None,
+               env_override=bootcmd("setenv boot_part boot_b", "setenv boot_part boot"))
+        broken("bootcmd-rw", "slot A bootargs must have ro", lambda t: None,
+               env_override=bootcmd("squashfs ro rootwait panic=5 rauc.slot=A", "squashfs rw rootwait panic=5 rauc.slot=A"))
+        broken("bootcmd-one-slot", "expected ['A', 'B']", lambda t: None,
+               env_override=bootcmd("rauc.slot=B", "rauc.slot=A"))
+        broken("bootcmd-no-slot", "without rauc.slot", lambda t: None,
+               env_override=bootcmd(" rauc.slot=B", ""))
+        broken("bootcmd-save-late", "must saveenv before boot_fit", lambda t: None,
+               env_override=bootcmd("saveenv; if", "if", "; saveenv"))
+        broken("bootcmd-attempts", "differs from the bootcmd reset value", lambda t: None,
+               env_override=bootcmd("setenv BOOT_A_LEFT 3; setenv BOOT_B_LEFT 3; saveenv",
+                                    "setenv BOOT_A_LEFT 5; setenv BOOT_B_LEFT 5; saveenv"))
+        broken("bootcmd-no-order", "bootcmd does not use BOOT_ORDER", lambda t: None,
+               env_override=env_with(bootcmd=cmd.replace("BOOT_ORDER", "ORDER")))
+        broken("env-order-ab", "BOOT_ORDER starts as 'A B'", lambda t: None,
+               env_override=env_with(BOOT_ORDER="A B"))
+        broken("env-no-panic", "sys_bootargs must have panic", lambda t: None,
+               env_override=env_with(sys_bootargs=env["sys_bootargs"].replace("panic=5", "panic=0")))
+        broken("bootcmd-no-panic", "slot B bootargs must have panic", lambda t: None,
+               env_override=bootcmd("panic=5 rauc.slot=B", "rauc.slot=B"))
+        broken("bootcmd-fixed-list", "bootcmd must walk BOOT_ORDER", lambda t: None,
+               env_override=bootcmd('for BOOT_SLOT in "${BOOT_ORDER}"; do', "for BOOT_SLOT in A B; do"))
+        broken("bootcmd-wrong-counter", "take slot B only from BOOT_ORDER", lambda t: None,
+               env_override=bootcmd("test ${BOOT_B_LEFT} -gt 0", "test ${BOOT_A_LEFT} -gt 0"))
+        broken("bootcmd-unlisted-fallback", "take slot B only from BOOT_ORDER", lambda t: None,
+               env_override=bootcmd("if test -z \"${known}\"", "setenv slot B; if test -z \"${known}\""))
+        broken("bootcmd-default-ab", "reset BOOT_ORDER to A, not ['\"A']", lambda t: None,
+               env_override=bootcmd("then setenv BOOT_ORDER A; fi; if test -z \"${BOOT_A_LEFT}\"",
+                                    "then setenv BOOT_ORDER \"A B\"; fi; if test -z \"${BOOT_A_LEFT}\""))
+        conf = "etc/rauc/system.conf"
+        broken("rauc-missing", "rauc: /etc/rauc/system.conf missing",
+               lambda t: os.remove(os.path.join(t, conf)))
+        broken("rauc-garbled", "rauc: system.conf:", sub(conf, "[keyring]", "keyring]"))
+        broken("rauc-device", "rauc: rootfs.1 device /dev/mmcblk0p8",
+               sub(conf, "device=/dev/mmcblk0p7", "device=/dev/mmcblk0p8"))
+        broken("rauc-bootname", "rauc: rootfs.1 bootname must be B", sub(conf, "bootname=B", "bootname=A"))
+        broken("rauc-parent", "rauc: boot.1 parent must be rootfs.1",
+               sub(conf, "parent=rootfs.1", "parent=rootfs.0"))
+        broken("rauc-attempts", "rauc: boot-attempts 5 differs",
+               sub(conf, "boot-attempts=3", "boot-attempts=5"))
+        broken("rauc-compatible", "rauc: compatible must be", sub(conf, "=melosik-pico-ultra-w", "=other"))
+        broken("rauc-bootloader", "rauc: bootloader must be uboot", sub(conf, "=uboot", "=barebox"))
+        broken("rauc-data-dir", "data-directory must be under /data",
+               sub(conf, "=/data/rauc", "=/var/lib/rauc"))
+        broken("rauc-no-keyring", "rauc: keyring /etc/rauc/keyring.pem missing",
+               lambda t: os.remove(os.path.join(t, "etc/rauc/keyring.pem")))
+        broken("rauc-no-verify", "rauc: [streaming] tls-no-verify weakens verification",
+               sub(conf, "sandbox-user=nobody", "sandbox-user=nobody\ntls-no-verify=true"))
+        broken("rauc-partial-chain", "allow-partial-chain weakens",
+               sub(conf, "[keyring]", "[keyring]\nallow-partial-chain=true"))
+        broken("rauc-root-sandbox", "sandbox-user must not be root",
+               sub(conf, "sandbox-user=nobody", "sandbox-user=root"))
+        broken("rauc-no-ca", "rauc: streaming tls-ca /etc/ssl/certs/ca-certificates.crt missing",
+               lambda t: os.remove(os.path.join(t, "etc/ssl/certs/ca-certificates.crt")))
+        broken("rauc-extra-slot", "rauc: slots", lambda t: write(
+            os.path.join(t, conf), "\n[slot.data.0]\ndevice=/dev/mmcblk0p8\n", "a"))
+        broken("fw-env-size", "fw_env: expected one entry", sub("etc/fw_env.config", "0x4000", "0x8000"))
+        broken("fw-env-missing", "fw_env: /etc/fw_env.config missing",
+               lambda t: os.remove(os.path.join(t, "etc/fw_env.config")))
+        broken("private-key", "keys: /etc/rauc/dev.key holds a private key", lambda t: write(
+            os.path.join(t, "etc/rauc/dev.key"),
+            "-----BEGIN PRIVATE KEY-----\n" + "MIIJQgIBADANBgkqhkiG9w0BAQEFAASC\n" * 3))
+
+        broken("private-key-encrypted", "keys: /etc/rauc/dev.key holds a private key", lambda t: write(
+            os.path.join(t, "etc/rauc/dev.key"),
+            "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n"
+            "DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\n"
+            + "MIIJQgIBADANBgkqhkiG9w0BAQEFAASC\n" * 3))
+        broken("private-key-der", "keys: /etc/rauc/dev.der holds a private key", lambda t: write(
+            os.path.join(t, "etc/rauc/dev.der"),
+            b"\x30\x82\x04\xbe\x02\x01\x00\x30\x0d\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01"
+            b"\x01\x05\x00\x04\x82\x04\xa8" + b"\0" * 64, "wb"))
+        broken("private-key-der-ec", "keys: /etc/rauc/ec.der holds a private key", lambda t: write(
+            os.path.join(t, "etc/rauc/ec.der"),
+            b"\x30\x81\x87\x02\x01\x00\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08"
+            b"\x2a\x86\x48\xce\x3d\x03\x01\x07\x04\x6d" + b"\0" * 64, "wb"))
+        broken("rauc-no-min-version", "rauc: min-bundle-version must be this system's version",
+               sub(conf, "min-bundle-version=", "# min-bundle-version="))
+        broken("rauc-attempts-primary", "boot-attempts-primary must be one equal digit",
+               sub(conf, "boot-attempts-primary=3", "boot-attempts-primary=2"))
+        broken("rauc-attempts-hex", "boot-attempts-primary must be one equal digit",
+               lambda t: [sub(conf, f"{k}=3", f"{k}=10")(t)
+                          for k in ("boot-attempts-primary", "boot-attempts")])
+        broken("version-not-semver", "is not MAJOR.MINOR.PATCH[+build]",
+               lambda t: write(os.path.join(t, "etc/melosik/version"), "1379853-dirty\n"))
+        broken("no-timeout", "tools: timeout missing from the image",
+               lambda t: os.remove(os.path.join(t, "usr/bin/timeout")))
+        wd = "etc/init.d/S00-watchdog"
+        broken("watchdog-no-script", "watchdog: no init script runs watchdog on /dev/watchdog0",
+               lambda t: os.remove(os.path.join(t, wd)))
+        broken("watchdog-other-device", "watchdog: no init script runs watchdog on /dev/watchdog0",
+               sub(wd, "/dev/watchdog0", "/dev/watchdog"))
+        broken("watchdog-after-data", "watchdog: /etc/init.d/S01watchdog runs after /etc/init.d/S00data",
+               lambda t: os.rename(os.path.join(t, wd), os.path.join(t, "etc/init.d/S01watchdog")))
+        # "S00watchdog" reads as first but sorts after "S00data" in byte order.
+        broken("watchdog-same-number", "watchdog: /etc/init.d/S00watchdog runs after /etc/init.d/S00data",
+               lambda t: os.rename(os.path.join(t, wd), os.path.join(t, "etc/init.d/S00watchdog")))
+        broken("watchdog-no-applet", "watchdog: /sbin/watchdog missing from the image",
+               lambda t: os.remove(os.path.join(t, "sbin/watchdog")))
+        broken("watchdog-dangling-applet", "watchdog: /sbin/watchdog missing from the image",
+               lambda t: os.remove(os.path.join(t, "usr/bin/timeout")))
+        broken("watchdog-rounded-up", "watchdog: -T 23 gives a hardware period of 44.7 s, above 30 s",
+               sub(wd, "-T 22 -t 5", "-T 23 -t 5"))
+        broken("watchdog-default-timeout", "watchdog: -T 60 gives a hardware period of 89.5 s",
+               sub(wd, "-T 22 -t 5", "-t 5"))
+        broken("watchdog-ms", "watchdog: -T 44 gives a hardware period of 44.7 s",
+               sub(wd, "-T 22 -t 5", "-T 44000ms -t 5"))
+        broken("watchdog-slow-feed", "watchdog: fed every 6 s, more than a quarter of -T 22",
+               sub(wd, "-t 5", "-t 6"))
+        broken("watchdog-default-feed", "watchdog: fed every 11 s, more than a quarter of -T 22",
+               sub(wd, " -t 5", ""))
+        broken("watchdog-garbled", "watchdog: /etc/init.d/S00-watchdog: unreadable or null -T or -t",
+               sub(wd, "-T 22", "-T 22s"))
+        broken("watchdog-ms-truncated", "watchdog: -T 44 gives a hardware period of 44.7 s",
+               sub(wd, "-T 22 -t 5", "-T 44999ms -t 5"))
+        broken("watchdog-ms-zero", "unreadable or null -T or -t", sub(wd, "-T 22", "-T 999ms"))
+        broken("watchdog-stop-term", "must stop the daemon with KILL",
+               sub(wd, "-K -q -s KILL", "-K -q -s TERM"))
+        broken("watchdog-no-oom-adj", "must set oom_score_adj to -1000",
+               sub(wd, "-1000 >", "-500 >"))
+        if image.seconds("22999ms") != 22 or image.seconds("999ms") != 0:
+            print("FAILED: seconds() does not truncate milliseconds like BusyBox")
+            failures += 1
+        broken("no-confirm-guard", "listing: /usr/libexec/melosik/confirm-guard is not executable",
+               lambda t: os.chmod(os.path.join(t, "usr/libexec/melosik/confirm-guard"), 0o644))
+
+        keyed = os.path.join(root, "keyed-flash")
+        shutil.copytree(flash, keyed)
+        write(os.path.join(keyed, "boot.img"),
+              b"\0" * 512 + b"-----BEGIN PRIVATE KEY-----\n" + b"MIIJQgIBADANBgkqhkiG9w0BAQEFAASC\n" * 3,
+              "wb")
+        rc, out = run_check(keyed, good, env_img, listing_of(good), keyed)
+        if rc == 0 or "keys: boot.img holds a private key" not in out:
+            print(f"FAILED: boot-img-key: expected 'keys: boot.img holds a private key'\n{out}")
+            failures += 1
+
+        def script(*lines):
+            def f(tree):
+                path = os.path.join(tree, "etc/init.d/S10extra")
+                write(path, "#!/bin/sh\n" + "\n".join(lines) + "\n")
+                os.chmod(path, 0o755)
+            return f
+
+        def run_green(name, mutate, listing_edit=lambda s: s):
+            nonlocal failures
+            base = os.path.join(root, name)
+            tree = make_tree(base)
+            mutate(tree)
+            rc, out = run_check(base, tree, env_img, listing_edit(listing_of(tree)), flash)
+            if rc != 0:
+                print(f"FAILED: {name}: expected a pass\n{out}")
+                failures += 1
+
+        run_green("reads-and-tmpfs-writes",
+                  script('sysctl -p /etc/sysctl.conf', 'cp /etc/a /data/b', 'mv /tmp/a /run/b',
+                         'echo 1 | tee /tmp/x', 'dd if=/etc/x of=/dev/null bs=1',
+                         "sed -i 's/a/b/' /data/x"),
+                  lambda s: s + "drwxr-xr-x 33/33 0 2026-12-19 00:00 squashfs-root/var/www\n")
+        def key_header_constant(t):
+            os.makedirs(os.path.join(t, "usr/share/blob"), exist_ok=True)
+            write(os.path.join(t, "usr/share/blob/parser"),
+                  b"\0-----BEGIN RSA PRIVATE KEY-----\0-----BEGIN OPENSSH PRIVATE KEY-----\n\0", "wb")
+
+        run_green("key-header-constant", key_header_constant)
+        for case, line in [("pidfile", "start-stop-daemon -S -m -p /etc/x.pid -x /bin/true"),
+                           ("install", "install -m 644 /tmp/a /etc/x"),
+                           ("ln", "ln -sf /tmp/a /etc/x"),
+                           ("mkfifo", "mkfifo /etc/x"),
+                           ("cp", "cp -a /tmp/a /etc/x"),
+                           ("mv", "mv /tmp/a /etc/x"),
+                           ("tee", "echo 1 | tee -a /etc/x"),
+                           ("dd", "dd if=/dev/zero of=/etc/x count=1"),
+                           ("sed", "sed -i 's/a/b/' /etc/x")]:
+            broken(f"writes-{case}", "/etc/init.d/S10extra writes to /etc/x", script(line))
+        broken("writes-root-default", "/etc/init.d/S10extra writes to /etc/x",
+               script("ROOT=${MELOSIK_ROOT:-}", "X=$ROOT/etc/x", 'echo 1 >"$X"'))
+        broken("writes-unknown-variable", "/etc/init.d/S10extra writes to $/x, not resolved",
+               script('echo 1 >"$NOWHERE/x"'))
+        broken("elf-truncated", "app: /usr/bin/melosik: unreadable ELF",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), fake_elf(LIBS[:-1])[:60], "wb"))
+        broken("elf-magic-only", "app: /usr/bin/melosik: unreadable ELF",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), b"\x7fELF", "wb"))
+        broken("not-elf", "not a 32-bit little-endian ELF",
+               lambda t: write(os.path.join(t, "usr/bin/melosik"), "#!/bin/sh\n"))
+        broken("no-binary", "app: /usr/bin/melosik missing",
+               lambda t: os.remove(os.path.join(t, "usr/bin/melosik")))
+        # Absolute links point into the host when followed naively; /bin/sh exists there.
+        broken("binary-host-link", "app: /usr/bin/melosik missing",
+               lambda t: (os.remove(os.path.join(t, "usr/bin/melosik")),
+                          os.symlink("/bin/sh", os.path.join(t, "usr/bin/melosik"))))
+        broken("lib-host-link", "app: libasound.so.2 not in /lib",
+               lambda t: (os.remove(os.path.join(t, "lib/libasound.so.2")),
+                          os.symlink("/bin/sh", os.path.join(t, "lib/libasound.so.2"))))
+        broken("no-supervise", "listing: /usr/libexec/melosik/supervise missing",
+               lambda t: os.remove(os.path.join(t, "usr/libexec/melosik/supervise")))
+        broken("env-no-ro", "sys_bootargs must have ro", lambda t: None,
+               env_override=env_with(sys_bootargs="root=/dev/mmcblk0p6 rootfstype=squashfs rw"))
+        broken("env-no-squashfs", "sys_bootargs must have rootfstype=squashfs", lambda t: None,
+               env_override=env_with(sys_bootargs="root=/dev/mmcblk0p6 rootfstype=ext4 ro"))
+        broken("env-overlap", "partition uboot overlaps", lambda t: None,
+               env_override=env_with(blkdevparts=env["blkdevparts"].replace(
+                   "256K(uboot)", "256K@256K(uboot)")))
+        broken("env-unaligned", "partition env not sector aligned", lambda t: None,
+               env_override=env_with(blkdevparts=env["blkdevparts"].replace("32K(env)", "1000(env)")))
+        def dts_sub(old, new, count=1):
+            assert DTS.count(old) == count, old
+            return DTS.replace(old, new)
+
+        nothing = lambda t: None
+        for case, expect, dts in [
+            ("sdk-adc-keys", "read the same ADC channel",
+             dts_sub("\tpanel-keys {", "\tadc-keys {\n\t\tcompatible = \"adc-keys\";\n"
+                     "\t\tio-channels = <0x7a 0x00>;\n\t};\n\n\tpanel-keys {")),
+            ("adc-disabled", "reads an ADC that is missing or disabled",
+             dts_sub("#io-channel-cells = <0x01>;", "#io-channel-cells = <0x01>;\n"
+                     "\t\tstatus = \"disabled\";")),
+            ("no-panel-keys", "inputs.snooze: 0 input nodes named panel-keys",
+             dts_sub("\tpanel-keys {", "\tother-keys {")),
+            ("panel-keys-disabled", "inputs.standby: 0 input nodes named panel-keys",
+             dts_sub("<0x7a 0x01>;", "<0x7a 0x01>;\n\t\tstatus = \"disabled\";")),
+            ("wrong-code", "inputs.knob_button: knob-keys has no key with KEY_PLAYPAUSE",
+             dts_sub("<0xa4>", "<0xa5>")),
+            ("knob-not-muxed", "inputs.knob: gpio1 line 9 is not muxed as a GPIO",
+             dts_sub("0x01 0x09 0x00 0x71>", "0x01 0x0a 0x00 0x71>")),
+            ("knob-taken", "inputs.knob: gpio1 line 8 is taken by /serial@ff4e0000",
+             dts_sub('pinctrl-0 = <0x50>;\n\t\tstatus = "disabled";', "pinctrl-0 = <0x50>;")),
+            ("knob-pulled-down", "inputs.knob: gpio1 line 8 is pulled down",
+             dts_sub("<0x01 0x08 0x00 0x71", "<0x01 0x08 0x00 0x72")),
+            ("no-bank", "inputs.knob: no enabled GPIO bank behind the alias gpio1",
+             dts_sub('gpio1 = "/pinctrl/gpio@ff530000";', 'gpio0 = "/pinctrl/gpio@ff530000";')),
+            ("no-ina219", "battery.hwmon_name = ina219: no enabled node",
+             dts_sub('"ti,ina219"', '"ti,ina226"')),
+            ("bus-disabled", "battery.hwmon_name = ina219: no enabled node",
+             dts_sub('status = "okay";\n\t\tpinctrl-names', 'status = "disabled";\n\t\tpinctrl-names')),
+            ("no-shunt", "has no shunt-resistor", dts_sub("\t\t\tshunt-resistor = <0x2710>;\n", "")),
+            ("no-bh1750", "udev links /run/sensors/light to bh1750, no enabled node",
+             dts_sub('"rohm,bh1750"', '"rohm,bh1721"')),
+            ("same-address", "share I2C address 0x41", dts_sub("reg = <0x23>;", "reg = <0x41>;")),
+            ("unbalanced", "dts: no root node or unbalanced braces", DTS[:DTS.rindex("};")]),
+            ("watchdog-disabled", "dts: no enabled snps,dw-wdt watchdog node",
+             dts_sub('reg = <0xff5a0000 0x100>;\n\t\tstatus = "okay";',
+                     'reg = <0xff5a0000 0x100>;\n\t\tstatus = "disabled";')),
+            ("power-not-farthest", "standby is KEY_POWER but another key sits farther from rest",
+             dts_sub("press-threshold-microvolt = <0xdbba0>;", "press-threshold-microvolt = <0x00>;")
+             .replace("label = \"standby\";\n\t\t\tlinux,code = <0x74>;\n"
+                      "\t\t\tpress-threshold-microvolt = <0x00>;",
+                      "label = \"standby\";\n\t\t\tlinux,code = <0x74>;\n"
+                      "\t\t\tpress-threshold-microvolt = <0xdbba0>;")),
+            ("shared-threshold", "share a threshold",
+             dts_sub("press-threshold-microvolt = <0xdbba0>;", "press-threshold-microvolt = <0x00>;")),
+            ("threshold-above-rest", "snooze threshold is not below the rest level",
+             dts_sub("press-threshold-microvolt = <0xdbba0>;",
+                     "press-threshold-microvolt = <0x1b7740>;")),
+            ("no-press-threshold", "snooze has no press-threshold-microvolt",
+             dts_sub("\t\t\tlinux,code = <0x8e>;\n\t\t\tpress-threshold-microvolt = <0xdbba0>;\n",
+                     "\t\t\tlinux,code = <0x8e>;\n")),
+            ("no-keyup", "panel-keys has no keyup-threshold-microvolt",
+             dts_sub("\t\tkeyup-threshold-microvolt = <0x1b7740>;\n\t\tpoll-interval = <0x28>;"
+                     "\n\n\t\tstandby", "\t\tpoll-interval = <0x28>;\n\n\t\tstandby")),
+            ("gpio-keys-label", "inputs.snooze: 0 input nodes named panel-keys",
+             dts_sub("\tpanel-keys {\n\t\tcompatible = \"adc-keys\";",
+                     "\tpanel-keys {\n\t\tcompatible = \"gpio-keys\";\n\t\tlabel = \"buttons\";")),
+            ("gpio-keys-polled-label", "inputs.snooze: 0 input nodes named panel-keys",
+             dts_sub("\tpanel-keys {\n\t\tcompatible = \"adc-keys\";",
+                     "\tpanel-keys {\n\t\tcompatible = \"gpio-keys-polled\";\n"
+                     "\t\tlabel = \"buttons\";")),
+        ]:
+            broken(f"dts-{case}", expect, nothing, dts=dts)
+        broken("dts-no-driver", "kernel: /i2c@ff450000/light-sensor@23 is rohm,bh1750 but CONFIG_BH1750",
+               nothing, kconfig=KCONFIG.replace("CONFIG_BH1750=y", "# CONFIG_BH1750 is not set"))
+        broken("dts-no-watchdog-driver",
+               "kernel: /watchdog@ff5a0000 is snps,dw-wdt but CONFIG_DW_WATCHDOG is not set", nothing,
+               kconfig=KCONFIG.replace("CONFIG_DW_WATCHDOG=y\n", ""))
+        broken("dts-no-udev-rule", "light_sensor.path = /run/sensors/light: no udev rule creates it",
+               lambda t: os.remove(os.path.join(t, "etc/udev/rules.d/60-melosik-sensors.rules")))
+        broken("dts-unknown-code", "inputs.snooze: unknown code KEY_SNOOZE",
+               sub("etc/melosik/melosik.toml", '"KEY_SLEEP"', '"KEY_SNOOZE"'))
+        broken("dts-bad-toml", "config: /etc/melosik/melosik.toml: Expected", sub("etc/melosik/melosik.toml", "[inputs.snooze]",
+                                                 "[inputs.snooze"))
+
+        def swap(opt, value):
+            def f(args):
+                i = args.index(opt)
+                return args[:i] + args[i + 2:] if value is None else \
+                    args[:i + 1] + [value] + args[i + 2:]
+            return f
+        missing = os.path.join(root, "missing")
+        for opt in ("--dts", "--input-codes", "--kernel-config"):
+            broken(f"unreadable{opt}", f"dts: {opt} {missing} is not readable", nothing,
+                   args_edit=swap(opt, missing))
+        broken("no-input-codes", "dts: --input-codes is missing, it is needed with --dts", nothing,
+               args_edit=swap("--input-codes", None))
+        rc, out = run_check(root, good, env_img, listing_of(good), flash,
+                            args_edit=swap("--kernel-config", None))
+        if rc != 0 or "image check: ok" not in out:
+            print(f"FAILED: check without --kernel-config\n{out}")
+            failures += 1
+        named = os.path.join(root, "named")
+        rc, out = run_check(named, make_tree(named), env_img, listing_of(good), flash,
+                            dts=DTS.replace("\tpanel-keys {\n\t\tcompatible = \"adc-keys\";",
+                                            "\tbuttons {\n\t\tcompatible = \"gpio-keys\";\n"
+                                            "\t\tlabel = \"panel-keys\";", 1),
+                            kconfig=KCONFIG + "CONFIG_KEYBOARD_GPIO=y\n")
+        if rc != 0 or "image check: ok" not in out:
+            print(f"FAILED: gpio-keys named by its label\n{out}")
+            failures += 1
+        for img in ("rootfs.img", "download.bin"):
+            partial = os.path.join(root, f"no-{img}")
+            shutil.copytree(flash, partial)
+            os.remove(os.path.join(partial, img))
+            rc, out = run_check(root, good, env_img, listing_of(good), partial)
+            if rc == 0 or f"flash: {img} missing" not in out:
+                print(f"FAILED: flash without {img}\n{out}")
+                failures += 1
+        big = os.path.join(root, "big-flash")
+        shutil.copytree(flash, big)
+        with open(os.path.join(big, "boot.img"), "wb") as f:
+            f.truncate(33 * 1024 * 1024)
+        rc, out = run_check(root, good, env_img, listing_of(good), big)
+        if rc == 0 or "flash: boot.img is larger than partition boot" not in out:
+            print(f"FAILED: oversized boot.img\n{out}")
+            failures += 1
+        failures += prepare_cases(root)
+    print(f"image check fixtures: {'FAILED' if failures else 'ok'}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

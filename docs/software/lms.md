@@ -66,11 +66,30 @@ without specific code.
   the base actions of its parent.
 - The client follows these actions without knowing the plugins. It hard-codes only access to
   the alarms, the settings and the queue.
-- Long lists: pagination by `<start> <count>`, loaded on scroll.
+- Long lists: pagination by `<start> <count>`, loaded on scroll, one page at a time
+  ([ui.md](ui.md#browse-model)).
 - Cover art: `/music/<coverid>/cover_<W>x<H>_m`, resized by the server (`_m`: fit inside,
   keep the ratio) so as not to decode large images on the board. The requested size follows
   the UI scale ([ui.md](ui.md)). External plugin images: `/imageproxy/<url-encoded
   url>/image_<W>x<H>_m`; server icons: the suffix `_<W>x<H>_m` before the extension.
+
+### Page size
+
+A page is `MENU_PAGE` = 100 entries (`melosik-core/src/lms.rs`). Its bound is the JSON-RPC
+reply size, `MAX_REPLY` = 4 MiB (`melosik-net/src/transport.rs`): a larger reply is refused,
+and the page with it.
+
+Measured on the bench LMS 9.1.2 (`browses_the_albums_by_pages_under_the_reply_bound`,
+2026-12-20), on the albums level of a library of 244 albums whose titles are long and
+accented: the largest page of 100 entries is 61,742 bytes, 617 bytes per entry. The bound
+holds 67 such pages, about 6,800 entries of that weight. The test fails if a page passes an
+eighth of the bound, which leaves room for entries eight times heavier than the bench's
+(plugin entries carrying long image URLs and several actions) before a page is refused.
+
+The page is not larger because the screen shows at most a few dozen rows, and the time to
+read and parse a page on the single board core grows with it; nor smaller, because each page
+is one round trip and a fast scroll would wait on more of them. Not yet measured on the
+board, nor on a plugin level (Qobuz, radios) of a real server.
 
 ## Commands per screen
 
@@ -93,6 +112,42 @@ JSON decoding.
 - Server unreachable: SPEC states (full-screen "Réessayer", or a banner if the screen is
   full). Reconnect with a growing, capped delay.
 - After a Cometd reconnect, resubscribe and reread the full state: events may have been lost.
+- The binary's controller runs on the io thread. It follows `server.host` when set, else the
+  server the player joined, and is replaced only when the player joins a different one. The
+  Cometd transport's timeout is the 60 s hold plus 10 s; commands keep 10 s. The name lookup
+  is bounded at 5 s and shared between concurrent requests; an IP address skips it. Only a
+  connection that fails with "network unreachable" or "network down" shows the "network down"
+  banner. "Host unreachable" is a LAN server that is off (no ARP answer) while the Wi-Fi
+  works, so it counts as the server, like a refused connection: a retry toward the "server
+  unreachable" screen. A failed or timed-out name lookup asks the kernel for a route out (a
+  UDP `connect` to a documentation address, nothing sent): no route, "network unreachable",
+  is the "network down" banner; a route is a DNS fault, so "server unreachable". On a LAN
+  with no default route, a lookup failure therefore shows "network down".
+- A `status` read started on connection is dropped if a Cometd event came after it began:
+  the older state never replaces the newer one.
+- Strings from LMS are NFC-normalised on the io thread, before the update is posted to the
+  UI: a file tagged in NFD (macOS) shows precomposed letters with the embedded glyphs, and a
+  string already in NFC is not copied.
+- Covers are asked at the side the screen shows them (720 before the first layout), cached
+  in `paths.cache_dir/covers` within `cover_cache_mb` and a quarter of the filesystem,
+  oldest removed first ([config.md](config.md#paths)). A `.part` in flight is neither
+  counted nor evicted; one left by a cut write is removed at start, and the folder trimmed.
+  An undecodable entry is fetched again: a JPEG without its end marker, a PNG without its
+  `IEND` chunk. A cover over 8 MiB is refused as soon as its body passes 8 MiB, before the
+  art thread sees it; a body of no length never reserves past the bound. A write started is
+  finished and the folder trimmed even when the cover is no longer wanted. A cover that
+  cannot be cached is still shown. When the layout changes the cover side, the current cover
+  is asked again at the new side; the one shown stays, rescaled, until it comes, and stays
+  if it does not.
+- A JSON-RPC or Cometd reply over 4 MiB is an error: the transport stops reading at the
+  bound.
+- A knob turn sends `mixer volume ±n` to the player; notches turned while a step is in
+  flight are sent as one. Notches turned before the player is connected to a server are
+  dropped, so they never move the volume of a server joined later.
+- Screen commands go through `Client::perform`, one at a time and in order; while the
+  connection is down they are answered `NotConnected` at once. `perform` returns
+  `melosik_core::LmsReply`, re-exported as `melosik_lms::Reply`, so the answer reaches the
+  screen unchanged ([ui.md](ui.md#command-path)).
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
 
 ## Alarms
@@ -195,7 +250,8 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   frames written behind the stream), holds it there until the audio catches up, then runs on from
   there. An alarm sound in another format than the stream closes the output: the stream audio still
   buffered there is lost although elapsed already counted it, and elapsed goes on from there without
-  going back. An output that cannot tell its delay moves it at each chunk only. The position and the
+  going back. A chunk whose output delay cannot be read (ALSA around an xrun) leaves it where it
+  was: taken as 0, the delay would count the whole output as heard. The position and the
   time it was taken are stored as one word, so a `STAT` never pairs the position of one chunk with
   the time of another.
 - `serv`: after the 4-byte address, a payload of exactly 10 ASCII letters or digits is the
@@ -216,11 +272,42 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
   member off by at least max(10 ms, `minSyncAdjust`): its timed pauses and skips move it by the
   correction asked, once, and a pause with a timed resume keeps it on the frames played. The drift
   of a real output is not measured yet.
-- Not measured yet: the offset between two members and its drift over minutes need captures
-  stamped on one clock. Bench: `bin/test <wt> lms_bench` puts Melosik in the reference
-  player's group; LMS starts both with a timed unpause, which Melosik's log shows aimed ahead
-  of its clock, pauses and resumes them, and both play the clicks. The group is undone even
-  when the test fails.
+- `AccuratePlayPoints=1` in the `HELO` capabilities, as squeezelite sends it. Without it LMS
+  (`Slim/Player/SqueezePlay.pm:280`) only publishes a play point once 8 `STAT`s in a row agree
+  within 15 ms (`Slim/Networking/Slimproto.pm:865-877`, `Slim/Player/Player.pm:998-1028`): on the
+  bench it had none for Melosik for 8 to 10 s after a resume or a play delay change, and made no
+  check meanwhile. With it, `SqueezePlay::playPoint` (`SqueezePlay.pm:282-288`) calls
+  `Squeezebox2::playPoint` (`Slim/Player/Squeezebox2.pm:1072-1091`), which takes the jiffies and
+  elapsed of the last `STAT` alone (`Slimproto.pm:881-884`): the status time is the jiffies on
+  LMS's clock (`Player.pm:987-996`, the epoch tracked from each `STAT`'s arrival,
+  `Player.pm:932-985`), the apparent start is that time minus elapsed, and an elapsed of 0 gives
+  no play point. Its readers act on that one `STAT`: `_CheckSync`
+  (`Slim/Player/StreamingController.pm:485-560`) compares the apparent starts plus `playDelay`
+  and moves the members behind the most advanced one, and `_Resume` (same file, 1620-1655)
+  delays a member's start by its elapsed minus the position paused at. The player therefore
+  commits to two things in every `STAT`: jiffies read when it is sent, and elapsed equal to the
+  audio heard at those jiffies. Melosik takes both at one instant (`Session::stat`), and elapsed
+  is the frames heard (above): it runs on over the audio still in the output after a pause and
+  holds once it is heard, holds during a timed start, jumps over a skip once it is heard, stops
+  at the end of the audio written when the engine or the output stalls, holds while the alarm
+  sounds, and does not move when there is no output, since nothing is written. A write whose
+  delay cannot be read leaves elapsed where it was rather than count the whole output as heard.
+  Host tests: `sync_pause.rs` (each `STAT` and the `STMp` across a pause and a resume, timed or
+  not, against the frames heard; the failed delay read), with `sync_elapsed.rs`,
+  `sync_edges.rs` and `sync_drift.rs` for the stall, skip, alarm and drift cases.
+- Offset between two members, measured on stamped captures against the reference squeezelite ([group
+  offset](tests.md#group-offset)): Melosik plays 0.2 to 2.2 ms ahead at the start of a group, under
+  the 6 ms threshold. A group resume restarts both members at the same time, and Melosik about
+  45 ms ahead; LMS corrects it at its first check, 2.3 s after the resume, and it then plays
+  within 1 ms. Why it restarts ahead and squeezelite does not is not settled: the lead is how
+  each counts the audio still in its output at the pause, not yet measured on the board. A play
+  delay of 50 ms set on Melosik makes LMS skip it 50 ms ahead 1.6 s later; set back to 0, the
+  reference skips the same amount. LMS corrects no offset under max(10 ms, `minSyncAdjust`),
+  so that floor bounds what a check can fix. `minSyncAdjust` defaults to 10 ms for Melosik and
+  squeezelite in LMS 9.1.2: `Slim/Player/Squeezebox2.pm:50` overrides the 30 ms of
+  `Slim/Player/Player.pm:68`, and `Slim/Player/SqueezePlay.pm` inherits from Squeezebox2. The
+  pref ranges from 5 to 1000 ms (`Slim/Utils/Prefs.pm:327`). Bench: `bin/test <wt> lms_bench`, long run `bin/test <wt> lms_long`;
+  the group is undone even when a test fails.
 
 ## Stream formats
 
@@ -253,5 +340,8 @@ format decodes, and the MP4 files LMS transcodes anyway: [audio.md](audio.md#for
   afterwards, the app's player, with squeezelite remaining for sync tests.
 - Contract tests: JSON responses recorded from this server and replayed, so the unit tests do
   not depend on the container.
+- Browse: `melosik/tests/browse.rs` drives the Browse model with the recorded home, albums,
+  tracks and radios replies; the bench pages the albums level by `MENU_PAGE`, measures the
+  largest reply ([Page size](#page-size)) and plays an album from its entry.
 - On the board: manual protocol (play, pause, volume, a plugin menu, network loss and return),
   described in the task file.

@@ -18,6 +18,8 @@ sq_image_tag() {  # sq_image_tag <worktree>
 # cache must keep.
 sq_current_images() {  # sq_current_images <worktree>
     sq_image_tag "$1" || return 2
+    # shellcheck source=rauc.sh
+    (. "$SQ_LIB/rauc.sh" && sq_rauc_image_tag "$1") || return 2
     bash "$SQ_LIB/lms_bench.sh" "$1" _images
 }
 

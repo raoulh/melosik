@@ -1,0 +1,384 @@
+//! What the screen needs from the rest of the app: the backend, the screen size, the updates
+//! from the io thread and the volume the knob shows.
+
+use std::collections::HashMap;
+use std::mem::discriminant;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::AcqRel, Ordering::Release};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
+
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use melosik_alarm::{LocalAlarm, Upcoming};
+use melosik_config::{Backend, Display};
+use melosik_core::{AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsReply, NextAlarm, UiUpdate};
+use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
+use tokio::sync::{Notify, mpsc, watch};
+
+use crate::thumbs::{Thumb, ThumbKey};
+
+/// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
+pub const DRI: &str = "/dev/dri";
+
+/// The variables Slint reads to pick and open its backend.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SlintEnv<'a> {
+    /// `SLINT_BACKEND`.
+    pub backend: Option<&'a str>,
+    /// `SLINT_DRM_DEVICE` is set: Slint opens that device, not one under [`DRI`].
+    pub drm_device: bool,
+    /// `SLINT_BACKEND_LINUXFB` is set: Slint draws to the framebuffer, without DRM.
+    pub linuxfb: bool,
+}
+
+/// The Slint backend to ask for; `None` lets Slint pick, reading `SLINT_BACKEND` itself.
+/// linuxkms without a DRM card fails inside Slint with an unclear error: it is refused here.
+pub fn backend(
+    display: &Display,
+    env: SlintEnv<'_>,
+    dri: &Path,
+) -> Result<Option<&'static str>, String> {
+    let wanted = match display.backend {
+        Backend::Auto => None,
+        Backend::Linuxkms => Some("linuxkms"),
+        Backend::Winit => Some("winit"),
+    };
+    let kms = match wanted {
+        Some(name) => name == "linuxkms",
+        None => env.backend.is_some_and(|e| e.starts_with("linuxkms")),
+    };
+    if kms && !env.drm_device && !env.linuxfb && !has_drm_card(dri) {
+        return Err(format!(
+            "display: linuxkms needs a DRM device, there is none in {}",
+            dri.display()
+        ));
+    }
+    Ok(wanted)
+}
+
+fn has_drm_card(dri: &Path) -> bool {
+    std::fs::read_dir(dri).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("card"))
+    })
+}
+
+/// The `SLINT_KMS_ROTATION` to set for the configured rotation; one already set wins.
+pub fn kms_rotation(display: &Display, env: Option<&str>) -> Option<String> {
+    (display.rotation != 0 && env.is_none()).then(|| display.rotation.to_string())
+}
+
+/// The screen for the theme scale, and the forced scale, from the window size in pixels.
+pub fn screen(display: &Display, width_px: u32, height_px: u32) -> (ScreenInfo, Option<f32>) {
+    // A diagonal in millimetres and a scale factor: f32 is plenty.
+    #[allow(clippy::cast_possible_truncation)]
+    let info = ScreenInfo {
+        width_px,
+        height_px,
+        diagonal_mm: display.diagonal_mm.map(|d| d as f32),
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    (info, display.scale.map(|s| s as f32))
+}
+
+/// Tells when the window size changed, so that the layout is picked again.
+#[derive(Default)]
+pub struct Fit {
+    size: Option<(u32, u32)>,
+}
+
+impl Fit {
+    pub fn changed(&mut self, width_px: u32, height_px: u32) -> bool {
+        let size = Some((width_px, height_px));
+        let changed = width_px > 0 && height_px > 0 && self.size != size;
+        if changed {
+            self.size = size;
+        }
+        changed
+    }
+}
+
+pub fn wall_clock(now: &jiff::Zoned) -> WallClock {
+    // Calendar fields of a valid date: all fit in a u8.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    WallClock {
+        weekday: now.weekday().to_monday_zero_offset() as u8,
+        day: now.day() as u8,
+        month: now.month() as u8,
+        hour: now.hour() as u8,
+        minute: now.minute() as u8,
+    }
+}
+
+/// The updates waiting for the UI thread, one per kind: a burst from the io thread costs one
+/// wake-up and the UI applies only the latest of each. The cover comes apart, already as
+/// pixels: the UI thread never sees encoded art.
+pub struct Bridge {
+    pending: Mutex<Vec<UiUpdate>>,
+    /// `Some(None)`: the track has no cover to show.
+    cover: Mutex<Option<Option<CoverPixels>>>,
+    /// The latest of each thumbnail posted since the UI took them.
+    thumbs: Mutex<HashMap<ThumbKey, Thumb>>,
+    scheduled: AtomicBool,
+    wake: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Bridge {
+    /// `wake` asks the UI thread to call [`Bridge::take`]; it must not block.
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            pending: Mutex::default(),
+            cover: Mutex::default(),
+            thumbs: Mutex::default(),
+            scheduled: AtomicBool::new(false),
+            wake: Box::new(wake),
+        })
+    }
+
+    pub fn post(&self, update: UiUpdate) {
+        {
+            let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+            match pending.iter_mut().find(|u| same_slot(u, &update)) {
+                Some(kept) if older(kept, &update) => {}
+                Some(slot) => *slot = update,
+                None => pending.push(update),
+            }
+        }
+        self.schedule();
+    }
+
+    pub fn post_cover(&self, cover: Option<CoverPixels>) {
+        *self.cover.lock().unwrap_or_else(PoisonError::into_inner) = Some(cover);
+        self.schedule();
+    }
+
+    pub fn post_thumb(&self, key: ThumbKey, thumb: Thumb) {
+        self.thumbs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, thumb);
+        self.schedule();
+    }
+
+    fn schedule(&self) {
+        if !self.scheduled.swap(true, AcqRel) {
+            (self.wake)();
+        }
+    }
+
+    pub fn take(&self) -> Vec<UiUpdate> {
+        self.scheduled.store(false, Release);
+        std::mem::take(&mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The latest cover posted since the last call, if any. Clearing the flag here too can
+    /// only cost an extra wake-up, never a lost one.
+    pub fn take_cover(&self) -> Option<Option<CoverPixels>> {
+        self.scheduled.store(false, Release);
+        self.cover
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    pub fn take_thumbs(&self) -> HashMap<ThumbKey, Thumb> {
+        self.scheduled.store(false, Release);
+        std::mem::take(&mut *self.thumbs.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// Volume points per knob notch, shown at once; LMS still sets the volume that plays.
+pub const KNOB_STEP: i32 = 2;
+
+/// The volume the banner shows: the last one LMS set, moved by the knob until LMS answers.
+#[derive(Default)]
+pub struct ShownVolume {
+    level: Option<u8>,
+}
+
+impl ShownVolume {
+    /// Returns the volume to show; the first one LMS sends at connection is not shown.
+    pub fn lms(&mut self, volume: u8) -> Option<u8> {
+        let show = self.level.is_some_and(|l| l != volume);
+        self.level = Some(volume);
+        show.then_some(volume)
+    }
+
+    /// Nothing to show before LMS has told the volume.
+    pub fn turn(&mut self, notches: i32) -> Option<u8> {
+        let level = i32::from(self.level?);
+        let next = u8::try_from((level + notches * KNOB_STEP).clamp(0, 100)).ok()?;
+        self.level = Some(next);
+        Some(next)
+    }
+}
+
+/// The knob turns of an input event, to each of `turns`: the banner in [`volume`] and the
+/// steps sent to LMS.
+pub fn knob_to(turns: Vec<mpsc::Sender<i32>>) -> impl FnMut(&HalEvent) + Send {
+    move |event| {
+        if let HalEvent::Knob { delta } = event {
+            for to in &turns {
+                if to.try_send(*delta).is_err() {
+                    tracing::debug!("knob: busy, turn dropped");
+                }
+            }
+        }
+    }
+}
+
+/// Posts the volume banner when LMS changes the volume or the knob turns.
+pub async fn volume(
+    mut lms: watch::Receiver<Option<u8>>,
+    mut turns: mpsc::Receiver<i32>,
+    bridge: Arc<Bridge>,
+) {
+    let mut shown = ShownVolume::default();
+    let mut lms_open = true;
+    // With no input configured or opened, the turns close at start: LMS still moves the volume.
+    let mut turns_open = true;
+    while lms_open || turns_open {
+        let show = tokio::select! {
+            changed = lms.changed(), if lms_open => match changed {
+                Ok(()) => (*lms.borrow_and_update()).and_then(|v| shown.lms(v)),
+                Err(_) => {
+                    lms_open = false;
+                    None
+                }
+            },
+            turn = turns.recv(), if turns_open => match turn {
+                Some(notches) => shown.turn(notches),
+                None => {
+                    turns_open = false;
+                    None
+                }
+            },
+        };
+        if let Some(v) = show {
+            bridge.post(UiUpdate::Volume(v));
+        }
+    }
+}
+
+/// The card for a ring at `at`, in the zone the deadline was computed in; its day is
+/// relative to the local date of `now`.
+fn next_alarm(at: SystemTime, now: SystemTime, zone: &TimeZone) -> Option<NextAlarm> {
+    let at = Timestamp::try_from(at).ok()?.to_zoned(zone.clone());
+    let today = Timestamp::try_from(now).ok()?.to_zoned(zone.clone()).date();
+    let day = match (at.date() - today).get_days() {
+        ..=0 => AlarmDay::Today,
+        1 => AlarmDay::Tomorrow,
+        _ => AlarmDay::Weekday(at.weekday().to_monday_zero_offset().try_into().ok()?),
+    };
+    // Calendar fields of a valid time: both fit in a u8.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some(NextAlarm {
+        hour: at.hour() as u8,
+        minute: at.minute() as u8,
+        day,
+        source: String::new(),
+    })
+}
+
+/// How often the card is recomputed: the day it shows changes at midnight, and the alarm
+/// loop publishes nothing then.
+const NEXT_ALARM_REFRESH: Duration = Duration::from_secs(60);
+
+/// Posts the next-alarm card when the alarm loop moves its deadline and when the relative
+/// day changes; no alarm hides the card.
+pub async fn next_alarm_card(
+    mut upcoming: watch::Receiver<Option<Upcoming>>,
+    bridge: Arc<Bridge>,
+    clock: impl Fn() -> SystemTime,
+) {
+    let mut tick = tokio::time::interval(NEXT_ALARM_REFRESH);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut posted: Option<Option<NextAlarm>> = None;
+    loop {
+        // Cloned so the alarm loop is never held up by the computation below.
+        let next = upcoming.borrow_and_update().clone();
+        let card = next.and_then(|u| next_alarm(u.at, clock(), &u.zone));
+        if posted.as_ref() != Some(&card) {
+            bridge.post(UiUpdate::NextAlarm(card.clone()));
+            posted = Some(card);
+        }
+        // Without a card there is no day to refresh: no wake-up.
+        let shown = matches!(posted, Some(Some(_)));
+        tokio::select! {
+            changed = upcoming.changed() => if changed.is_err() { return },
+            _ = tick.tick(), if shown => {}
+        }
+    }
+}
+
+/// Posts the alarm list and the ringing state from the local alarm, so that the ring screen
+/// shows and the list is up to date without the network or the controller.
+pub async fn alarm_screen(
+    mut alarms: watch::Receiver<Vec<LocalAlarm>>,
+    mut ringing: watch::Receiver<bool>,
+    bridge: Arc<Bridge>,
+) {
+    alarms.mark_changed();
+    ringing.mark_changed();
+    loop {
+        tokio::select! {
+            changed = alarms.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let list = alarms.borrow_and_update().iter().map(LmsAlarm::from).collect();
+                bridge.post(UiUpdate::Alarms(list));
+            }
+            changed = ringing.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let on = *ringing.borrow_and_update();
+                bridge.post(UiUpdate::AlarmRinging(on));
+            }
+        }
+    }
+}
+
+/// A change made from the Alarms screen and accepted by LMS: the local copy must be read
+/// again, since LMS sends no event for it.
+pub fn alarms_changed(update: &UiUpdate) -> bool {
+    matches!(
+        update,
+        UiUpdate::Answer(LmsAnswer {
+            ticket,
+            result: Ok(LmsReply::Done | LmsReply::AlarmId(_)),
+        }) if ticket.lane == Lane::Alarms
+    )
+}
+
+/// What the LMS controller posts to the screen, waking the alarm sync after an alarm change.
+pub fn post_with_resync(bridge: Arc<Bridge>, resync: Arc<Notify>) -> impl Fn(UiUpdate) + Send {
+    move |update| {
+        if alarms_changed(&update) {
+            resync.notify_one();
+        }
+        bridge.post(update);
+    }
+}
+
+/// One pending update of each kind, and one answer per lane.
+fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
+    match (a, b) {
+        (UiUpdate::Answer(a), UiUpdate::Answer(b)) => a.ticket.lane == b.ticket.lane,
+        _ => discriminant(a) == discriminant(b),
+    }
+}
+
+/// A screen only reads the latest answer of its lane: an older one never replaces it.
+fn older(kept: &UiUpdate, update: &UiUpdate) -> bool {
+    match (kept, update) {
+        (UiUpdate::Answer(kept), UiUpdate::Answer(new)) => new.ticket.seq < kept.ticket.seq,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests;

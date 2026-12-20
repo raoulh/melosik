@@ -32,8 +32,14 @@ LMS_IMAGE=lmscommunity/lyrionmusicserver:9.1.2@sha256:260891cfdd507d67eff7da38bb
 TTL=${SQ_BENCH_TTL:-3600}
 REQ_TIMEOUT=${SQ_BENCH_REQ_TIMEOUT:-120}
 READY_TIMEOUT=${SQ_BENCH_READY_TIMEOUT:-90}
+# LMS log levels, as its --logging option takes them: "player.sync=debug,player.source=info".
+LMS_LOG=${SQ_BENCH_LMS_LOG:-}
+LOG_ITEM='[a-z][a-z0-9._]*(=(debug|info|warn|error|fatal|off))?'
+LMS_LOG_RE="^$LOG_ITEM(,$LOG_ITEM)*\$"
+# Where `down` keeps LMS's own log, beside the step logs.
+LOGS=${SQ_BENCH_LOGS:-$SCRATCH/logs}
 # The generated library and the decoder fixtures copied by `up`.
-SONGS=14
+SONGS=255
 ACTION=
 MAC_RE='^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'
 # Options of the reference squeezelite after the MAC, in this order: output sample width and
@@ -285,7 +291,12 @@ stop_loop() {
 }
 
 up() {
-    local tag
+    local tag logging=()
+    if [ -n "$LMS_LOG" ]; then
+        [[ $LMS_LOG =~ $LMS_LOG_RE ]] ||
+            { echo "FAILED: bad SQ_BENCH_LMS_LOG: $LMS_LOG" >&2; return 2; }
+        logging=(--logging "$LMS_LOG")
+    fi
     stop_loop || return 2
     cleanup || return 2
     mkdir -p -- "$BENCH" && chmod 700 -- "$BENCH" || return 2
@@ -303,6 +314,10 @@ up() {
         make-library /out || { echo "FAILED: library generation" >&2; return 2; }
     # The bench image has no AAC, Vorbis or Opus encoder: these formats come from the
     # committed decoder fixtures.
+    # A folder cover, so the controller has album art to fetch.
+    mkdir -p -- "$BENCH/music/album" &&
+        cp -- "$WT/src/app/crates/melosik/tests/fixtures/progressive-420-2048.jpg" \
+            "$BENCH/music/album/cover.jpg" || return 2
     mkdir -- "$BENCH/music/codecs" || return 2
     for f in sine-aac.m4a sine.aac sine-alac.m4a sine.ogg sine.opus; do
         cp -- "$WT/src/app/crates/melosik-player/tests/fixtures/$f" "$BENCH/music/codecs/" ||
@@ -313,7 +328,7 @@ up() {
         --network "$NET" --network-alias lms \
         -e HOME=/config -v "$BENCH/config:/config" -v "$BENCH/music:/music:ro" \
         --entrypoint /usr/bin/perl "$LMS_IMAGE" /lms/slimserver.pl --prefsdir /config/prefs \
-        --logdir /config/logs --cachedir /config/cache --httpport 9000 >/dev/null ||
+        --logdir /config/logs --cachedir /config/cache --httpport 9000 "${logging[@]}" >/dev/null ||
         { echo "FAILED: cannot start LMS ($LMS_IMAGE)" >&2; return 2; }
     wait_ready || { echo "FAILED: LMS did not become ready" >&2; return 2; }
     SQ_BENCH_DIR=$BENCH SQ_BENCH_RUN=$RUN \
@@ -322,10 +337,19 @@ up() {
     echo "summary: LMS bench up: network $NET, LMS $LMS, ctl $CTL"
 }
 
+# The next `up` recreates the config folder: LMS's log is copied out once LMS has stopped.
+keep_lms_log() {
+    local src=$BENCH/config/logs/server.log dst
+    [ -f "$src" ] && [ ! -L "$src" ] || return 0
+    mkdir -p -- "$LOGS" && dst=$LOGS/$NAME-lms-server-$(date +%Y%m%d-%H%M%S).log &&
+        cp -- "$src" "$dst" && echo "summary: LMS log: $dst"
+}
+
 down() {
     local rc=0 left
     stop_loop || rc=1
     cleanup || { echo "FAILED: cleanup of run $RUN" >&2; rc=1; }
+    keep_lms_log || { echo "FAILED: cannot keep the LMS log" >&2; rc=1; }
     rm -rf -- "$CTL" "$WORK"
     left=$("$DOCKER" ps -aq --filter "label=$LABEL" --filter "label=$RUN_LABEL")
     left+=$("$DOCKER" network ls -q --filter "label=$LABEL" --filter "label=$RUN_LABEL")

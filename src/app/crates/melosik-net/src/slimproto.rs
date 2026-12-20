@@ -51,7 +51,7 @@ const MIN_GAP: Duration = Duration::from_millis(100);
 /// A blocking name lookup, run on the blocking pool.
 pub type Resolver = fn(&str, u16) -> io::Result<Vec<SocketAddr>>;
 
-fn system_resolver(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+pub(crate) fn system_resolver(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     Ok((host, port).to_socket_addrs()?.collect())
 }
 
@@ -97,6 +97,8 @@ pub struct PlayerLink {
     pub name: watch::Sender<String>,
     /// The server's address once it has spoken on the current connection, `None` when it ends.
     pub connected: watch::Sender<Option<Ipv4Addr>>,
+    /// The player volume, 0 to 100, as LMS last set it.
+    pub volume: watch::Sender<Option<u8>>,
 }
 
 /// Runs until `link.events` closes. `session` must share `link.status`.
@@ -507,6 +509,9 @@ impl Runner {
                 Action::CloseStream => self.stream = None,
                 Action::Rename(name) => {
                     self.link.name.send_replace(name);
+                }
+                Action::Volume(v) => {
+                    self.link.volume.send_replace(Some(v));
                 }
                 Action::Reconnect(ip) if ip == SQUEEZENETWORK => {
                     tracing::warn!("move to SqueezeNetwork ignored");

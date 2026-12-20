@@ -17,19 +17,25 @@ melosik-linux.workspace = true
 melosik-lms.workspace = true
 melosik-net.workspace = true
 melosik-player.workspace = true
+melosik-ui.workspace = true
 serde.workspace = true
 toml.workspace = true
-tokio = { workspace = true, features = ["rt", "time", "sync", "signal", "macros"] }
+tokio = { workspace = true, features = ["rt", "time", "sync", "signal", "macros", "process"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 futures-util.workspace = true
+image.workspace = true
+zune-jpeg.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
 # Software renderer only: the RV1106 has no GPU. winit on a desktop, linuxkms on the board;
-# noseat opens the DRM device and input directly, without a seat manager.
+# without libseat, the DRM device and libinput are opened directly, without a seat manager.
 slint = { version = "=1.19.1", default-features = false, features = [
     "std",
     "compat-1-18",
     "backend-winit",
-    "backend-linuxkms-noseat",
+    "backend-linuxkms",
+    "backend-linuxkms-libinput",
     "renderer-software",
 ] }
 # Only for its feature: libfontconfig is loaded at run time when present instead of linked, so

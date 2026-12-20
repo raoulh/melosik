@@ -95,6 +95,8 @@ which is the reference for the catalogue.
 | Clock, card title | Next alarm | Prochain réveil |
 | Clock, card title | Playing | En lecture |
 | Clock, next alarm day | Tomorrow · {station} | Demain · {station} |
+| Clock, next alarm day (same day, added 2026-12-19) | Today · {station} | Aujourd’hui · {station} |
+| Clock, next alarm day (later, added 2026-12-19) | {weekday} · {station} (Monday … Sunday) | {weekday} · {station} (Lundi … Dimanche) |
 | Clock, no alarm | No alarm | Aucun réveil |
 | Clock, nothing playing | Nothing playing | Rien en lecture |
 | Clock, server unreachable | Server unreachable | Serveur injoignable |
@@ -106,9 +108,13 @@ which is the reference for the catalogue.
 | Menu, entry | Now playing | Lecture en cours |
 | Menu, entry | Queue | File d'attente |
 | Menu, queue subtitle | {n} tracks | {n} titres |
+| Menu, queue subtitle (one track, added 2026-12-20) | 1 track | 1 titre |
 | Menu, entry | Browse | Parcourir |
 | Menu, entry | Alarms | Réveils |
 | Menu, alarms subtitle | Tomorrow {time} | Demain {time} |
+| Menu, alarms subtitle (same day, added 2026-12-20) | Today {time} | Aujourd’hui {time} |
+| Menu, alarms subtitle (later, added 2026-12-20) | {weekday} {time} (Monday … Sunday) | {weekday} {time} (Lundi … Dimanche) |
+| Menu, alarms subtitle (no alarm, added 2026-12-20) | No alarm | Aucun réveil |
 | Menu, entry | Settings | Réglages |
 | Now playing, loading | Loading… | Chargement… |
 | Now playing, empty title | Nothing playing | Rien en lecture |

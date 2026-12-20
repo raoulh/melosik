@@ -44,6 +44,11 @@ jobs:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
+      # The board image tests build FAT and ext4 images with the host tools; ubuntu-24.04 ships
+      # e2fsprogs and util-linux, not dosfstools always.
+      - name: Image test tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dosfstools
+
       # Only main saves a cache (below); a PR restores main's.
       - name: Restore caches
         id: cache
@@ -66,6 +71,11 @@ jobs:
           done
           true
 
+      # A PR never saves the cache, so the tars only take disk next to the loaded images.
+      - name: Drop the image tars
+        if: github.event_name == 'pull_request'
+        run: rm -f scratch/cache/images/*.tar
+
       # A branch sq-<n>-… is task SQ-<n>: bin/verify reads its mutation flag. Elsewhere
       # (push on main) there is no task and the mutant rows say "not run".
       - name: bin/verify
@@ -74,6 +84,10 @@ jobs:
         run: |
           if [[ $HEAD_REF =~ ^sq-([0-9]+)- ]]; then export SQ_TASK_ID="SQ-${BASH_REMATCH[1]}"; fi
           bin/verify "$GITHUB_WORKSPACE"
+
+      - name: Disk usage
+        if: always()
+        run: df -h /
 
       - name: Upload the verify logs
         if: failure() || cancelled()

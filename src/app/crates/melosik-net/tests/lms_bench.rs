@@ -4,11 +4,17 @@
 // The helpers outside #[test] functions are not covered by clippy.toml.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
-use melosik_core::{ConnectionState, LmsAction, Mac, PlayMode};
+use melosik_core::{
+    ActionKind, ConnectionState, LmsAction, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuPage,
+    PlayMode,
+};
 use melosik_lms::client::Reply;
-use melosik_lms::{Backoff, Client};
+use melosik_lms::{Backoff, Client, Transport, TransportError};
+use melosik_net::transport::MAX_REPLY;
 use melosik_net::{HyperTransport, LmsState, run_cometd};
 use melosik_testkit::{LmsBench, ReferencePlayer};
 use tokio::sync::watch;
@@ -219,4 +225,141 @@ async fn root_menu_is_not_empty() {
     assert!(!page.items.is_empty(), "{page:?}");
     assert!(page.total as usize >= page.items.len());
     assert!(page.items.iter().all(|i| !i.text.is_empty()), "{page:?}");
+}
+
+/// Keeps the size of the largest JSON-RPC reply since the last `take`.
+struct Measured {
+    inner: HyperTransport,
+    largest: Rc<Cell<usize>>,
+}
+
+impl Transport for Measured {
+    async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
+        let reply = self.inner.post(path, body).await;
+        if let Ok(bytes) = &reply {
+            self.largest.set(self.largest.get().max(bytes.len()));
+        }
+        reply
+    }
+
+    async fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, TransportError> {
+        self.inner.get(path, limit).await
+    }
+}
+
+async fn menu_page<T: Transport>(c: &Client<T>, action: LmsAction) -> MenuPage {
+    match c.perform(&action).await {
+        Ok(Reply::Menu(page)) => page,
+        other => panic!("{action:?}: not a menu: {other:?}"),
+    }
+}
+
+fn command(item: &MenuItem, kind: ActionKind) -> MenuCommand {
+    let found = item.actions.iter().find(|(k, _)| *k == kind);
+    found
+        .unwrap_or_else(|| panic!("no {kind:?} in {item:?}"))
+        .1
+        .clone()
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn browses_the_albums_by_pages_under_the_reply_bound() {
+    let bench = bench();
+    let player = player(&bench, 6);
+    let largest = Rc::new(Cell::new(0));
+    let measured = Measured {
+        inner: HyperTransport::new(bench.host(), bench.http_port(), RPC_TIMEOUT),
+        largest: largest.clone(),
+    };
+    let c = Client::new(measured, player.mac());
+    let root = menu_page(
+        &c,
+        LmsAction::RootMenu {
+            start: 0,
+            count: MENU_PAGE,
+        },
+    )
+    .await;
+    let albums = root
+        .items
+        .iter()
+        .find(|i| i.id.as_deref() == Some("myMusicAlbums"))
+        .unwrap_or_else(|| panic!("no albums entry in {root:?}"));
+    let go = command(albums, ActionKind::Go);
+
+    let mut entries = Vec::new();
+    let mut heaviest = 0;
+    loop {
+        let start = u32::try_from(entries.len()).unwrap();
+        largest.set(0);
+        let page = menu_page(
+            &c,
+            LmsAction::Menu {
+                command: go.clone(),
+                input: None,
+                start,
+                count: MENU_PAGE,
+            },
+        )
+        .await;
+        heaviest = heaviest.max(largest.get());
+        assert_eq!(page.offset, start);
+        assert!(page.items.len() <= MENU_PAGE as usize);
+        assert!(
+            !page.items.is_empty(),
+            "empty page at {start} of {}",
+            page.total
+        );
+        entries.extend(page.items);
+        if entries.len() >= page.total as usize {
+            assert_eq!(entries.len(), page.total as usize);
+            break;
+        }
+    }
+    assert!(
+        entries.len() > 2 * MENU_PAGE as usize,
+        "{} albums",
+        entries.len()
+    );
+    let per_entry = heaviest / MENU_PAGE as usize;
+    eprintln!(
+        "albums: {} entries; largest page of {MENU_PAGE}: {heaviest} bytes, {per_entry} per \
+         entry; bound {MAX_REPLY}: {}x the page, {} entries at most",
+        entries.len(),
+        MAX_REPLY / heaviest,
+        MAX_REPLY / per_entry.max(1),
+    );
+    // Room for entries several times heavier than the bench's before a page is refused.
+    assert!(heaviest * 8 <= MAX_REPLY, "{heaviest} bytes");
+
+    let album = entries
+        .iter()
+        .find(|i| i.text.starts_with("Été à Zürich"))
+        .unwrap_or_else(|| panic!("no bench album among {} entries", entries.len()));
+    let play = command(album, ActionKind::Play);
+    let reply = c
+        .perform(&LmsAction::Menu {
+            command: play,
+            input: None,
+            start: 0,
+            count: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!(reply, Reply::Done);
+    let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+    loop {
+        let np = c.now_playing().await.unwrap();
+        let album = np.track.as_ref().map(|t| t.album.as_str());
+        if np.mode == PlayMode::Play && album == Some("Été à Zürich") {
+            assert_eq!(np.tracks, 4);
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "not playing the album: {np:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
 }

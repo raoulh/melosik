@@ -185,9 +185,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     just after Retry, restart the player connection too;
   - the DNS resolver lock is shared across lookups (`melosik-net/src/transport.rs`);
   - the bench test of the command path drives the reference squeezelite: switch it to the
-    Melosik player once SQ-65 is merged;
+    Melosik player, which plays a sought FLAC since SQ-65;
   - `docs/software/ui.md:251` is 102 characters wide; an alarm command refused on a full
     queue logs both the debug and the warn line (`melosik/src/commands.rs`).
+- Seek, left out of SQ-65 (review in `scratch/SQ-65/`):
+  - AAC in MP4 and ALAC refuse a seek: the header Audio::Scan rebuilds (LMS 9.1.2) is
+    16 bytes short of its box sizes and LMS skips the track; rebuild the offsets in the
+    player or fix it upstream;
+  - Opus applies its pre-skip again after a seek: 312 samples at 48 kHz dropped;
+  - LMS `AIFF.pm` leaves the 8 bytes of offset and block size out of the cut SSND size: the
+    last 2 frames of a sought AIFF are not played (upstream);
+  - the codec bench fixtures last 0.25 s, too short to seek: bench seek tests exist for FLAC
+    and MP3 only;
+  - FLAC head scan (`melosik-player/src/flac.rs`): past offset 0, a false sync read as
+    `Unknown` refuses the stream, one accepted on the CRC-8 alone sets the STREAMINFO, and a
+    short candidate in the last 10 bytes stops the scan; LMS cuts on a frame header, so only
+    an offset 0 match is expected. A seek onto the last, shorter frame is not tested;
+  - the bench seek tests prove the stream is accepted and keeps playing; that the samples
+    start at the seek point is proven by the host tests only.
 - `/data` guard, left out of SQ-56:
   - the `image` test is not in the CI list (`SQ_TESTS`), and its `blkid` cases run the host's
     util-linux `blkid`, not BusyBox's; the build checks that the BusyBox fragment took effect;

@@ -26,6 +26,12 @@
 &i2c4 { status = "disabled"; };
 
 /*
+ * Fed by BusyBox watchdog from the first init script. Without a reset line in the node the
+ * driver cannot stop it once started; after a clean close the kernel feeds it until restart.
+ */
+&wdt { status = "okay"; };
+
+/*
  * Controls and sensors. Pin table and wiring: docs/hardware/controls.md. With the RGB screen
  * fitted, the only free lines are GPIO1_A0/A1 (I2C2), GPIO1_B0/B1 and the two SARADC inputs.
  * The adc-keys node names become the evdev device names that the board config matches.

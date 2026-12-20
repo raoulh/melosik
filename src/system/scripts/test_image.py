@@ -22,7 +22,7 @@ CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
 #define KEY_MUTE\t\t113
 #define KEY_MIN_INTERESTING\tKEY_MUTE
 """
-KCONFIG = "CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\n"
+KCONFIG = "CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
 sys.path.insert(0, HERE)
 import image  # noqa: E402
 
@@ -65,6 +65,8 @@ def make_tree(root):
         open(os.path.join(tree, "lib", lib), "w").close()
     for tool in image.TOOLS:
         open(os.path.join(tree, "usr/bin", tool), "w").close()
+    os.makedirs(os.path.join(tree, "sbin"))
+    os.symlink("../usr/bin/timeout", os.path.join(tree, "sbin/watchdog"))
     with open(os.path.join(tree, "usr/bin/melosik"), "wb") as f:
         f.write(fake_elf(LIBS[:-1]))
     os.chmod(os.path.join(tree, "usr/bin/melosik"), 0o755)
@@ -472,7 +474,33 @@ def main():
                lambda t: write(os.path.join(t, "etc/melosik/version"), "1379853-dirty\n"))
         broken("no-timeout", "tools: timeout missing from the image",
                lambda t: os.remove(os.path.join(t, "usr/bin/timeout")))
-        broken("no-confirm-guard", "listing: /usr/libexec/melosik/confirm-guard is not executable",
+        wd = "etc/init.d/S00-watchdog"
+        broken("watchdog-no-script", "watchdog: no init script runs watchdog on /dev/watchdog0",
+               lambda t: os.remove(os.path.join(t, wd)))
+        broken("watchdog-other-device", "watchdog: no init script runs watchdog on /dev/watchdog0",
+               sub(wd, "/dev/watchdog0", "/dev/watchdog"))
+        broken("watchdog-after-data", "watchdog: /etc/init.d/S01watchdog runs after /etc/init.d/S00data",
+               lambda t: os.rename(os.path.join(t, wd), os.path.join(t, "etc/init.d/S01watchdog")))
+        # "S00watchdog" reads as first but sorts after "S00data" in byte order.
+        broken("watchdog-same-number", "watchdog: /etc/init.d/S00watchdog runs after /etc/init.d/S00data",
+               lambda t: os.rename(os.path.join(t, wd), os.path.join(t, "etc/init.d/S00watchdog")))
+        broken("watchdog-no-applet", "watchdog: /sbin/watchdog missing from the image",
+               lambda t: os.remove(os.path.join(t, "sbin/watchdog")))
+        broken("watchdog-dangling-applet", "watchdog: /sbin/watchdog missing from the image",
+               lambda t: os.remove(os.path.join(t, "usr/bin/timeout")))
+        broken("watchdog-rounded-up", "watchdog: -T 23 gives a hardware period of 44.7 s, above 30 s",
+               sub(wd, "-T 22 -t 5", "-T 23 -t 5"))
+        broken("watchdog-default-timeout", "watchdog: -T 60 gives a hardware period of 89.5 s",
+               sub(wd, "-T 22 -t 5", "-t 5"))
+        broken("watchdog-ms", "watchdog: -T 44 gives a hardware period of 44.7 s",
+               sub(wd, "-T 22 -t 5", "-T 44000ms -t 5"))
+        broken("watchdog-slow-feed", "watchdog: fed every 6 s, more than a quarter of -T 22",
+               sub(wd, "-t 5", "-t 6"))
+        broken("watchdog-default-feed", "watchdog: fed every 11 s, more than a quarter of -T 22",
+               sub(wd, " -t 5", ""))
+        broken("watchdog-garbled", "watchdog: /etc/init.d/S00-watchdog: unreadable -T or -t",
+               sub(wd, "-T 22", "-T 22s"))
+        broken("no-confirm-guard","listing: /usr/libexec/melosik/confirm-guard is not executable",
                lambda t: os.chmod(os.path.join(t, "usr/libexec/melosik/confirm-guard"), 0o644))
 
         keyed = os.path.join(root, "keyed-flash")
@@ -588,6 +616,9 @@ def main():
              dts_sub('"rohm,bh1750"', '"rohm,bh1721"')),
             ("same-address", "share I2C address 0x41", dts_sub("reg = <0x23>;", "reg = <0x41>;")),
             ("unbalanced", "dts: no root node or unbalanced braces", DTS[:DTS.rindex("};")]),
+            ("watchdog-disabled", "dts: no enabled snps,dw-wdt watchdog node",
+             dts_sub('reg = <0xff5a0000 0x100>;\n\t\tstatus = "okay";',
+                     'reg = <0xff5a0000 0x100>;\n\t\tstatus = "disabled";')),
             ("power-not-farthest", "standby is KEY_POWER but another key sits farther from rest",
              dts_sub("press-threshold-microvolt = <0xdbba0>;", "press-threshold-microvolt = <0x00>;")
              .replace("label = \"standby\";\n\t\t\tlinux,code = <0x74>;\n"
@@ -616,6 +647,9 @@ def main():
             broken(f"dts-{case}", expect, nothing, dts=dts)
         broken("dts-no-driver", "kernel: /i2c@ff450000/light-sensor@23 is rohm,bh1750 but CONFIG_BH1750",
                nothing, kconfig=KCONFIG.replace("CONFIG_BH1750=y", "# CONFIG_BH1750 is not set"))
+        broken("dts-no-watchdog-driver",
+               "kernel: /watchdog@ff5a0000 is snps,dw-wdt but CONFIG_DW_WATCHDOG is not set", nothing,
+               kconfig=KCONFIG.replace("CONFIG_DW_WATCHDOG=y\n", ""))
         broken("dts-no-udev-rule", "light_sensor.path = /run/sensors/light: no udev rule creates it",
                lambda t: os.remove(os.path.join(t, "etc/udev/rules.d/60-melosik-sensors.rules")))
         broken("dts-unknown-code", "inputs.snooze: unknown code KEY_SNOOZE",

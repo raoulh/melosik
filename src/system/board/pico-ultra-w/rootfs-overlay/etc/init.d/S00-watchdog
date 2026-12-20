@@ -1,0 +1,12 @@
+#!/bin/sh
+# Sorts before S00data so a hang while /data is checked or repaired resets the board.
+# 22 s is the longest hardware period under 30 s: 2^29 cycles of the 24 MHz watchdog clock;
+# the next one is 44.7 s. A TERM makes watchdog close the device cleanly and the kernel then
+# feeds it until restart; a KILL or a STOP leaves it unfed and the board resets.
+PID=/run/watchdog.pid
+
+case "$1" in
+	start) start-stop-daemon -S -q -b -m -p "$PID" -x /sbin/watchdog -- -F -T 22 -t 5 /dev/watchdog0 ;;
+	stop) start-stop-daemon -K -q -p "$PID"; rm -f "$PID" ;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

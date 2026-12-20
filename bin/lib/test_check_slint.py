@@ -237,6 +237,19 @@ class CheckSlint(unittest.TestCase):
                                   "export component Shade inherits Rectangle { t := TouchArea { } }\nexport component Label"),
                              "Shade has a TouchArea but no min-width")
 
+    def test_a_member_read_in_a_ternary_is_not_a_binding(self):
+        files = edit("screen.slint", "    Wide {", "    Tap { x: root.shown ? -parent.width : 0; width: Theme.touch; height: Theme.touch; }\n    Wide {")
+        self.assertEqual(check_slint.check(files), [])
+
+    def test_a_member_read_in_a_touch_area_is_not_geometry(self):
+        files = edit("components.slint", "    TouchArea {", "    TouchArea { opacity: root.shown ? parent.x : 0; }\n    TouchArea {")
+        self.assertEqual(check_slint.check(files), [])
+
+    def test_still_rejects_a_real_zero_size(self):
+        for prop in ("width", "min-width"):
+            with self.subTest(prop=prop):
+                self.assert_rejected(edit("screen.slint", "    Wide {", "    Tap { %s: 0; }\n    Wide {" % prop), "Tap " + prop)
+
     def test_rejects_a_missing_theme(self):
         files = dict(GOOD)
         del files["theme.slint"]

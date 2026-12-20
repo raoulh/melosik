@@ -25,10 +25,11 @@ FONT_ALIAS = re.compile(r"<=>\s*[\w.-]*\bfont-size\b")
 LENGTH_ALIAS = re.compile(r"\bproperty\s*<\s*length\s*>\s*[\w-]+\s*<=>")
 COMPONENT = re.compile(r"\bcomponent\s+([\w-]+)(?:\s+inherits\s+([\w-]+))?")
 SIZE_NAME = r"(?:min-|max-)?(?:width|height)"
-SIZE = re.compile(r"(?<![\w-])(" + SIZE_NAME + r")\s*" + OP + r"\s*([^;]+);")
+# A dot before the name is a member read (`a ? -parent.width : 0`), not a binding.
+SIZE = re.compile(r"(?<![\w.-])(" + SIZE_NAME + r")\s*" + OP + r"\s*([^;]+);")
 ASSIGN = re.compile(r"(?<![\w.-])(?:self\.)?(" + SIZE_NAME + r")\s*([-+*/]?=(?!=))\s*([^;]+);")
 HANDLER = re.compile(r"(?:=>|\bfunction\b[^{;]*)\s*\{")
-GEOMETRY = re.compile(r"(?<![\w-])(x|y|" + SIZE_NAME + r")\s*(:|<=>)")
+GEOMETRY = re.compile(r"(?<![\w.-])(x|y|" + SIZE_NAME + r")\s*(:|<=>)")
 IMPORT = re.compile(r"\b(?:import|export)\s*((?:\{[^}]*\}|\*)\s*from\s*)?\"([^\"]*)\"")
 # Tap and Text rules know components by name: a renamed one would escape them.
 RENAME = re.compile(r"\b(?:import|export)\s*\{[^}]*\bas\b")

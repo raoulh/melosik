@@ -92,8 +92,9 @@ height of its underside components (2.46 mm from the STEP).
   standoffs included.
 - On the AMP Pro: measured on the V3.2 in hand, it has no I2C pull-ups (SDA and SCL float at
   about 1.15 V, header pin 1 at 0 V and not needed), so 2.2 kΩ pull-ups to the RP2040 3V3 are
-  fitted; it stays off until /ENABLE is low and the booster high (bench log
-  `scratch/SQ-42/board-flash-1.md`, 2026-12-19 and 2026-12-20). Still to be measured: the
+  fitted; it stays off until /ENABLE is low and the booster high (bench log:
+  [header and enable current](bench-log.md#amp-pro-header-voltages-and-enable-current),
+  2026-12-19; [pull-ups](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20). Still to be measured: the
   value of the /ENABLE pull-up (ohmmeter from pin 8 to pin 2 or 4, amp unpowered), and the
   I2C error rate and rise time on a soldered harness. See
   [audio.md](audio.md#usb-to-i2s-bridge).

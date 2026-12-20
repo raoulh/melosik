@@ -71,9 +71,10 @@ The audio leaves the Luckfox over USB to an RP2040 that drives the amp (D-30, se
 
 The WS2812 LED of the RP2040-Zero is powered at 3.3 V, below the 4.5 to 5.5 V of its
 datasheet; it is only a status light. It lights correctly at 3.3 V with the GRB order (D-30)
-on the AYWHP board: red blinking for "no amp found" (2026-12-19), then the blue and green
-cycle of the bridge at `a7ea089` with no red flash (2026-12-20) (bench log
-`scratch/SQ-42/board-flash-1.md`).
+on the AYWHP board: red blinking for "no amp found" (2026-12-19,
+[bench log](bench-log.md#led-colour-order)), then the blue and green cycle of the bridge at
+`a7ea089` with no red flash (2026-12-20,
+[bench log](bench-log.md#led-run-with-the-bridge-firmware)).
 
 ## To choose or to buy elsewhere
 

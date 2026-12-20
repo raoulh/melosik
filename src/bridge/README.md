@@ -26,7 +26,7 @@ The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C sc
 | Volume | feature unit master volume, -100 to 0 dB in 1 dB steps, and mute, both mapped to the amp's digital volume and mute; on the MA12070P, -64 dB and below is muted (errata 1.4) |
 | Mute | the amp's digital mute at power-up, while no stream runs, at stop and across a rate change; the I2S sends zeros when idle |
 | Rate change | amp muted, ring flushed, then the I2S divider changes with the ring idle; the amp unmutes once the ring plays again |
-| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; any other failure or a reset drives the amp safe and retries with a backoff |
+| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last power-up or passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; any other failure or a reset drives the amp safe and retries with a backoff |
 | Watchdog | 1 s, fed only while both the I2S feeder and the amp task make progress |
 
 The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
@@ -39,7 +39,7 @@ proportional only, so the ring settles off its target by the clock offset: about
 | State | RP2040-Zero (WS2812) | Pico (GP25) |
 |---|---|---|
 | no amp found on I2C | red, blinking at 1 Hz | blinking at 1 Hz |
-| amp fault, until a check passes: error register non-zero (bit 2 alone only once 15 s have passed since the power-up or rate change), registers lost again right after a power-up, or /ERROR low | solid red | blinking at 5 Hz |
+| amp fault, until a check passes: error register non-zero (bit 2 alone only once 15 s have passed since the power-up or rate change, 60 s at most), registers lost again right after a power-up, or /ERROR low | solid red | blinking at 5 Hz |
 | amp ready, no USB host | dim grey | off |
 | USB configured, not playing | blue | 0.1 s blip every 2 s |
 | playing | green | on |
@@ -64,11 +64,14 @@ task folder.
 What is wired: one short GND wire next to the I2S wires, the I2C lines with the pull-ups of
 step 0, and on the AMP Pro header a jumper from pin 8 (/ENABLE) to GND (pin 14) and a wire from
 the bridge 3V3 to pin 11 (booster). Without pin 8 low and pin 11 high the MA12070P stays off
-and nothing answers at 0x20. Pin 8 is pulled up to 4.2 V on the board, above what an RP2040 pin
-takes (3.6 V): never wire it straight to GP8. GP8 to GP10 stay unconnected, and the amp faults
-show only through I2C. On the measured setup the pin 8 jumper went in after the amp supply was
-on; starting with it already in place is not yet checked. Load: one RS100-4 driver on one output and a
-4 Ohm resistor of at least 25 W on the other; swap them to listen to the other channel.
+and nothing answers at 0x20. Pin 8 is pulled up to 4.2 V on the board, above the RP2040 IO
+absolute maximum (IOVDD + 0.5 V, 3.8 V, RP2040 datasheet table 643): never wire it to GP8,
+directly or through a resistor; driving it needs an external switch (see
+[docs/hardware/audio.md](../../docs/hardware/audio.md#usb-to-i2s-bridge)). GP8 to GP10 stay
+unconnected, and the amp faults show only through I2C. On the measured setup the pin 8 jumper
+went in after the amp supply was on; starting with it already in place is not yet checked.
+Load: one RS100-4 driver on one output and a 4 Ohm resistor of at least 25 W on the other; swap
+them to listen to the other channel.
 
 Power order, every time: the amp supply first, then the bridge USB; unplug the USB first, then
 the amp supply. The bridge drives the I2S lines as soon as it has USB power, and an unpowered
@@ -181,7 +184,15 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
     - start the bridge with the amp supply off, play, then power the amp: it plays at the
       volume set;
     - short SDA to GND for 1 s through 100 Ohm, then SCL the same way: the bridge recovers
-      without a reset (no panic blink), the amp plays again, muted first then unmuted.
+      without a reset (no panic blink), the amp plays again, muted first then unmuted;
+    - the amp stops answering while the bridge stays on the bus: move the bridge end of the
+      wire to AMP header pin 3 (SDA) from the GP6 row to a GND row for 30 s, then put it back.
+      The bridge keeps its pull-up and reads NACKs; the amp sees SDA held low, so no stray
+      START. Expected: three failed checks (300 ms apart), then the amp is dropped: the LED
+      shows "no amp found" (red blinking at 1 Hz); the probes then back off from 0.25 s,
+      doubling up to 8 s. The sound may keep playing: GP8 to GP10 are unwired, so the bridge
+      cannot silence an amp that does not answer. Once the wire is back, the amp is found
+      within 8 s, powered up muted, then plays at -30 dB, not louder; no panic blink.
 15. Suspend and resume: `systemctl suspend` with the bridge playing. The amp powers down while
     suspended (no hiss, the supply current drops); on resume the playback restarts muted,
     then unmutes. No panic blink.
@@ -193,12 +204,14 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
     (datasheet V1.1, Table 8-14 p.26): bit 0 flying capacitor over-voltage, 1 over-current,
     2 PLL error, 3 PVDD under-voltage, 4 over-temperature warning, 5 over-temperature error,
     6 pin-to-pin low impedance, 7 DC protection. Bit 2 alone shows a fault on the LED only if
-    still set 15 s after the power-up or the switch (60 s in total since the last passing check); any other set bit shows it at once. Bit 4
-    is only a warning, so note whether the amp still plays while the LED shows it.
-17. Amp4 (TAS5756M), wired the same way: steps 0, 1, 4, 7, 8 and 9. The decoded I2C shows
-    `0x0D` (PLL reference) at `0x10` (BCK; SCK is not wired), `0x28` at `0x03`, `0x02` at
-    `0x00`, and `0x3D`, `0x3E` following the volume; the amp plays without SCK. Then stop the
-    stream and note the idle supply current: the bridge does not put the TAS5756M in standby.
+    still set 15 s after the power-up or the switch (60 s in total since the last power-up or
+    passing check); any other set bit shows it at once. Bit 4 is only a warning, so note
+    whether the amp still plays while the LED shows it.
+17. Amp4 (TAS5756M), I2S, I2C and GND wired as above, without the AMP Pro jumper and booster
+    wire: steps 0, 1, 4, 7, 8 and 9. The decoded I2C shows `0x0D` (PLL reference) at `0x10`
+    (BCK; SCK is not wired), `0x28` at `0x03`, `0x02` at `0x00`, and `0x3D`, `0x3E` following
+    the volume; the amp plays without SCK. Then stop the stream and note the idle supply
+    current: the bridge does not put the TAS5756M in standby.
     The datasheet puts the standby request at `0x02` bit 5, the Linux driver at bit 4:
     - take the bridge off the bus: amp supply on, unplug the bridge's SDA and SCL wires and
       leave its USB plugged, so the I2S clocks keep running. The LED shows "no amp found";
@@ -318,8 +331,8 @@ before the next phase. Without an amp the phase is replaced by
   `mismatch` means they differ.
 - `judge`: what the bridge's own check concludes from that reading: `Done` (it would run),
   `Failed` (an I2C read failed), `Reset` (registers differ from the writes), `Settling` (only
-  bit 2 set: checked again for 15 s after the power-up or rate change, a fault past
-  that), `Fault` (any other bit set). A bridge in Fault with a non-zero 0x7c here, or a
+  bit 2 set: checked again for 15 s after the power-up or rate change, 60 s at most, a fault
+  past that), `Fault` (any other bit set). A bridge in Fault with a non-zero 0x7c here, or a
   mismatch, names the cause.
 
 After the I2S phases comes a watch phase: the error register `0x7C` is read every 5 ms

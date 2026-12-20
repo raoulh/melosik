@@ -144,26 +144,28 @@ the Raspberry Pi Pico datasheet: https://datasheets.raspberrypi.com/pico/pico-da
 AMP Pro header, "HIFI AMP PRO User Manual V1.2" p.4, section 3.2, in
 https://github.com/INNO-MAKER/AMP-Pro, for pins 3, 5, 12, 35 and 40. Pins 8, 10, 11 and 16:
 the `merus-amp` overlay the AMP Pro readme asks for (GPIO14 enable, GPIO15 mute, GPIO17
-booster, GPIO23 error), and the voltages measured on the AMP-PRO V3.2 in hand (bench log
-`scratch/SQ-42/board-flash-1.md`, "Board photos", 2026-12-19). The V1.2 manual is wrong for
-V3.2: it shows these four pins unconnected and 4.7 kΩ I2C pull-ups (R4, R6), where the V3.2
-board carries 22 Ω series resistors (R4, R6, R7 marked "220"). Pin 6 as GND follows the
-Raspberry Pi 40-pin header; pin 14 as GND was used on the bench (same log); the AMP Pro
+booster, GPIO23 error), and the voltages measured on the AMP-PRO V3.2 in hand
+([bench log](bench-log.md#amp-pro-header-voltages-and-enable-current), 2026-12-19). The V1.2
+manual is wrong for V3.2: it shows these four pins unconnected and 4.7 kΩ I2C pull-ups (R4,
+R6), where the V3.2 board carries 22 Ω series resistors (R4, R6, R7 marked "220"). Pin 6 as
+GND follows the Raspberry Pi 40-pin header; pin 14 as GND was used on the bench (same
+[bench log](bench-log.md#amp-pro-header-voltages-and-enable-current) entry); the AMP Pro
 manual does not list its ground pins.
 
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
   (datasheet p.5); how the AMP Pro feeds it is not published (oscillator or derived from
   BCLK). On the bench it reports a PLL error (bit 2 of `0x7C`) for several seconds after the
-  clocks start, then clears it: the bridge checks that bit again for 15 s after a
-  power-up or a rate change before calling a fault (60 s in total since the last passing
-  check, however often rate changes restart the window). The lock time is not published. First
-  bench value, at 12.0 V: `0x7C` read `0x04` through the first scan cycles and `0x00` from
-  about t = 13 s after the scan tool started, with and without clocks (scan tool at
-  `00b628d`, bench log `scratch/SQ-42/board-flash-1.md`, 2026-12-20). The single-read `0x01`
-  (FCOV, not tolerated: a non-zero read is confirmed by a second read) seen with the clocks running was gone on a re-read 430 µs later every time (scan
-  tool at `a7ea089`, 0 of 9 confirmed, same log, 2026-12-20). The lock time at 9.0 V and
-  after a rate change: **to be measured** with the i2c-scan watch phase.
+  clocks start, then clears it: the bridge checks that bit again for 15 s after a power-up or
+  a rate change before calling a fault (60 s in total since the last power-up or passing
+  check, however often rate changes restart the window). The lock time is not published.
+  First bench value, at 12.0 V: `0x7C` read `0x04` through the first scan cycles and `0x00`
+  from about t = 13 s after the scan tool started, with and without clocks (scan tool at
+  `00b628d`, [bench log](bench-log.md#pll-lock), 2026-12-20). The single-read `0x01` (FCOV,
+  not tolerated: a non-zero read is confirmed by a second read) seen with the clocks running
+  was gone on a re-read 430 µs later every time (scan tool at `a7ea089`, 0 of 9 confirmed,
+  [bench log](bench-log.md#pll-lock), 2026-12-20). The lock time at 9.0 V and after a rate
+  change: **to be measured** with the i2c-scan watch phase.
 - Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
   RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
@@ -175,14 +177,14 @@ Wiring rules and open points:
   RP2040-Zero pin 21), fitted on the bridge side; SDA and SCL are wired directly, without a
   level shifter. The AMP-PRO V3.2 has no I2C pull-ups: with the amp powered alone, SDA and SCL
   float at about 1.15 V and header pin 1 reads 0 V, and R4, R6 and R7 are 22 Ω series
-  resistors (bench log `scratch/SQ-42/board-flash-1.md`, "AMP Pro step 0" and "Board photos",
+  resistors ([bench log](bench-log.md#amp-pro-header-voltages-and-enable-current),
   2026-12-19). Header pin 1 is therefore not needed. Why 2.2 kΩ: 1.5 mA at 3.3 V, under the
   3 mA sink of standard mode, and a faster rise than the 5 kΩ the MA12070P datasheet asks
   for (V1.1, p.23). The RP2040 internal pull-ups, which the firmware enables, are 50 to
   80 kΩ (RP2040 datasheet table 646, p.592): too weak on their own. Measured on a breadboard
-  harness (same log, 2026-12-20): 0 read errors in 1600 with the clocks off; with the clocks
-  running, 0.87 % with 2.2 kΩ against 1.73 % with 4.7 kΩ, and 0.81 to 1.00 % at
-  `a7ea089`, absorbed by the firmware retries. The rest is attributed to coupling between the
+  harness ([bench log](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20): 0 read
+  errors in 1600 with the clocks off; with the clocks running, 0.87 % with 2.2 kΩ against
+  1.73 % with 4.7 kΩ, and 0.81 to 1.00 % at `a7ea089`, absorbed by the firmware retries. The rest is attributed to coupling between the
   breadboard wires, not proven: the error rate on a soldered harness (pass: 0 failures over a
   watch run at 48 and 44.1 kHz) and the SDA and SCL rise time (under 1 µs, MA12070P datasheet
   V1.1, Table 8-13 p.25) are **to be measured**. On another board revision, measure SDA and
@@ -193,23 +195,30 @@ Wiring rules and open points:
   not answer on I2C at `0x20`. With the AMP-PRO V3.2 powered alone, pin 8 reads 4.2 V
   (/ENABLE pulled high: disabled), pin 10 0.2 V (/MUTE pulled low), pin 11 0 V and pin 16
   3 V (/ERROR, open drain, pulled up). Pin 11 at 3.3 V with pin 8 to GND took the amp supply
-  from 0.000 A to 0.020 A and the amp answered (bench log `scratch/SQ-42/board-flash-1.md`,
-  "Board photos" 2026-12-19, "Root cause found" 2026-12-20). Current wiring: a jumper from
-  pin 8 to GND (pin 14) and a wire from pin 11 to the bridge 3V3. On the bench pin 8 was
-  grounded after power-up; the `merus-amp` driver sets the booster, waits 200 ms "until
-  stable PVDD", then pulls /ENABLE low (`ma120x0p.c`, probe). Starting with pin 8 already
+  from 0.000 A to 0.020 A and the amp answered (bench log:
+  [enable current](bench-log.md#amp-pro-header-voltages-and-enable-current), 2026-12-19;
+  [first contact](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20). Current wiring: a
+  jumper from pin 8 to GND (pin 14) and a wire from pin 11 to the bridge 3V3. On the bench
+  pin 8 was grounded after power-up; the `merus-amp` driver sets the booster, waits 200 ms
+  "until stable PVDD", then pulls /ENABLE low (`ma120x0p.c`, probe). Starting with pin 8 already
   grounded at power-up: **to be measured**. Pin 10 is left unwired, pulled low by the board;
   whether the amp plays sound that way: **to be measured** at the first listening test.
-- Pin 8 must not be wired straight to GP8: its pull-up goes to a rail above 3.6 V (4.2 V
-  read), beyond the RP2040 IO absolute maximum (IOVDD + 0.3 V, table 646). Driving /ENABLE
-  from the bridge needs GP8 as an open drain or through a series resistor sized on the pull-up
-  value. That value and its rail are **to be measured**: ohmmeter from pin 8 to pin 2 or 4,
-  amp unpowered. Firmware control of /ENABLE and of the booster waits for that measurement and
-  a decision; GP8 to GP10 stay reserved and unwired, the firmware muting through the amp's I2C
-  register.
+- Pin 8 must not be wired to GP8: its pull-up goes to a rail above 3.6 V (4.2 V read),
+  beyond the RP2040 IO absolute maximum (IOVDD + 0.5 V, 3.8 V, RP2040 datasheet table 643).
+  Neither an open drain nor a series resistor is enough: released, in reset, in BOOTSEL or
+  with the bridge unpowered (the amp is powered first), the pin would still see the 4.2 V,
+  and the RP2040 datasheet gives no injection current limit to size a resistor against.
+  Driving /ENABLE from the bridge needs an external switch that keeps the 4.2 V off the
+  RP2040 pin: an N-MOSFET (2N7002 class) or an NPN pulling pin 8 to GND, its gate or base
+  driven by GP8, with a pull-down so that the amp stays disabled while the bridge is in reset
+  or unpowered. The choice is made in the follow-up task, once the pull-up value and its rail
+  are measured (**to be measured**: ohmmeter from pin 8 to pin 2 or 4, amp unpowered). The
+  firmware drives GP8 push-pull high today; with the switch the polarity is inverted (switch
+  on = /ENABLE low), so that line must change before any wire goes on GP8. Until then GP8 to
+  GP10 stay reserved and unwired, the firmware muting through the amp's I2C register.
 - The WS2812 of the RP2040-Zero runs at 3.3 V, below its rated supply; the standard WS2812B
   order is GRB (Worldsemi datasheet p.5). The AYWHP RP2040-Zero shows the right colours with
-  the GRB image (measured on the board, 2026-12-19: "no amp found" blinks red with GRB, green
+  the GRB image ([bench log](bench-log.md#led-colour-order), 2026-12-19: "no amp found" blinks red with GRB, green
   with the `led-rgb` image). The colour order of the Waveshare original is not verified: the
   human reports it as RGB, while third-party examples found online use GRB; Waveshare's wiki
   was unreachable on 2026-12-19. The `led-rgb` build is for a board wired that way. The

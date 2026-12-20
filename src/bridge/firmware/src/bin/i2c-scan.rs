@@ -165,7 +165,7 @@ async fn i2s_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8, rate: u32) -> Phas
         out.lrclk.reborrow(),
         clocks::clk_sys_freq(),
         rate,
-        4,
+        || Drive::_4mA,
     );
     // Keeps the FIFO fed with silence for far longer than a phase lasts; dropping it aborts.
     let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
@@ -254,7 +254,7 @@ async fn watch_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8) -> [Stats; WINDO
             out.lrclk.reborrow(),
             sys_hz,
             watch::FIRST_RATE,
-            4,
+            || Drive::_4mA,
         );
         {
             let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);
@@ -283,7 +283,7 @@ async fn watch_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8) -> [Stats; WINDO
             out.lrclk.reborrow(),
             sys_hz,
             watch::FIRST_RATE,
-            2,
+            || Drive::_2mA,
         );
         {
             let _zeros = sm0.tx().dma_push_zeros::<u32>(&mut out.dma, 1 << 22);

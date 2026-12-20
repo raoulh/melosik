@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, AtomicU32, Ordering};
 
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either, select};
-use embassy_rp::gpio::{Input, Level, Output, Pull};
+use embassy_rp::gpio::{Drive, Input, Level, Output, Pull};
 use embassy_rp::i2c;
 use embassy_rp::multicore::{Stack, spawn_core1};
 use embassy_rp::peripherals::{DMA_CH0, I2C1, PIO0, PIO1, USB};
@@ -118,7 +118,9 @@ async fn main(spawner: Spawner) {
     let sys_hz = clocks::clk_sys_freq();
     FEEDBACK.store(feedback::seed(sys_hz, DEFAULT_RATE), Ordering::Relaxed);
 
-    // Active-low lines: the amplifier stays disabled and muted until it is set up.
+    // Active-low lines. GP8 is driven push-pull high: never wire it straight to pin 8 of the
+    // AMP-PRO V3.2 (4.2 V pull-up); it needs an external switch, with inverted polarity.
+    // See `docs/hardware/audio.md`, "USB to I2S bridge".
     let enable = Output::new(p.PIN_8, Level::High);
     let mute = Output::new(p.PIN_9, Level::Low);
     let error = Input::new(p.PIN_10, Pull::Up);
@@ -136,7 +138,7 @@ async fn main(spawner: Spawner) {
         p.PIN_4,
         sys_hz,
         DEFAULT_RATE,
-        4,
+        || Drive::_4mA,
     );
     let i2s = sm0;
     static CORE1_STACK: StaticCell<Stack<4096>> = StaticCell::new();
@@ -611,8 +613,9 @@ fn now_ms() -> u64 {
 }
 
 /// Brings the amplifier to the state the USB side last published, and keeps checking
-/// that it stays there. Every I2C transfer is bounded (two attempts and a recovery, about
-/// 41 ms at worst), so a stuck bus cannot stall it past the watchdog.
+/// that it stays there. A check makes at most 2 x (1 + registers) transfers of about 42 ms
+/// each, plus the `CONFIRM_MS` pauses: about 0.43 s for the MA12070P, 0.5 s for the TAS5756M,
+/// under the 0.9 s the heartbeat allows. A register added is weighed against the watchdog.
 async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
     let mut sup = Supervisor::new(DEFAULT_RATE);
     let mut found: Option<(Amp, u8)> = None;

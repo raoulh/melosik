@@ -11,7 +11,8 @@ use melosik_bridge_core::format;
 
 /// Standard I2S on 32-bit slots, 64 BCLK per frame. DATA changes on the falling BCLK edge
 /// and LRCLK one bit before the MSB. Side-set bit 0 is BCLK, bit 1 is LRCLK. The pads are
-/// set to `drive_ma` (2, 4, 8 or 12; anything else panics); embassy leaves them at 4 mA with a slow slew.
+/// set to `drive()`, a closure because `Drive` is neither `Copy` nor `Clone`; embassy leaves
+/// them at 4 mA with a slow slew.
 #[allow(
     clippy::too_many_arguments,
     reason = "the pins and clocks are passed one by one; a struct would only wrap them"
@@ -24,7 +25,7 @@ pub fn start<'d, T: Instance>(
     lrclk: Peri<'d, impl PioPin + 'd>,
     sys_hz: u32,
     rate: u32,
-    drive_ma: u8,
+    drive: impl Fn() -> Drive,
 ) {
     let prg = embassy_rp::pio::program::pio_asm!(
         ".side_set 2",
@@ -44,7 +45,7 @@ pub fn start<'d, T: Instance>(
     let mut bclk = common.make_pio_pin(bclk);
     let mut lrclk = common.make_pio_pin(lrclk);
     for pin in [&mut data, &mut bclk, &mut lrclk] {
-        pin.set_drive_strength(pad(drive_ma));
+        pin.set_drive_strength(drive());
     }
     let mut cfg = Config::default();
     cfg.use_program(&loaded, &[&bclk, &lrclk]);
@@ -75,14 +76,4 @@ pub fn reset_pad_drive<'d, T: Instance>(
         common.make_pio_pin(bclk),
         common.make_pio_pin(lrclk),
     );
-}
-
-fn pad(drive_ma: u8) -> Drive {
-    match drive_ma {
-        2 => Drive::_2mA,
-        4 => Drive::_4mA,
-        8 => Drive::_8mA,
-        12 => Drive::_12mA,
-        _ => panic!("RP2040 pads drive 2, 4, 8 or 12 mA"),
-    }
 }

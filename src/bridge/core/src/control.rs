@@ -123,9 +123,8 @@ pub const WAIT_MAX_MS: u32 = 100;
 pub const CHECK_MS: u64 = 300;
 /// Consecutive failed checks before the amplifier is dropped. On a long or loose I2C wiring
 /// some checks still fail after the retry (rate in `docs/hardware/audio.md`, "USB to I2S
-/// bridge"); dropping the amplifier mutes and
-/// power-cycles it, an audible gap, while the next check usually passes. Three in a row is
-/// about a second at `CHECK_MS`.
+/// bridge"); dropping the amplifier mutes and power-cycles it, an audible gap, while the
+/// next check usually passes. Three in a row is about a second at `CHECK_MS`.
 pub const CHECK_FAILS_MAX: u8 = 3;
 pub const BACKOFF_MIN_MS: u32 = 250;
 pub const BACKOFF_MAX_MS: u32 = 8000;
@@ -230,7 +229,6 @@ impl Supervisor {
         match (action, outcome) {
             (Action::Wait(_), _) | (_, Outcome::NotApplied) => false,
             (Action::Check { .. }, Outcome::Reset) if !self.fresh => {
-                self.check_fails = 0;
                 self.powered = false;
                 self.out = None;
                 true

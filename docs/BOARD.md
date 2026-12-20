@@ -23,7 +23,7 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61) and thumbnails (SQ-64) merged; next SQ-63 (Browse data); then SQ-66 (ringing), SQ-67 (Alarms list) and SQ-68 (alarm editor), one after the other, and SQ-60 (group 2) and Queue (group 3); 5 and 6 after SQ-16 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64) and Browse data (SQ-63) merged; next SQ-66 (ringing), SQ-67 (Alarms list) and SQ-68 (alarm editor), one after the other, and SQ-60 (group 2) and Queue (group 3); 5 and 6 after SQ-16 |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
@@ -138,9 +138,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   that need no mockup are SQ-58):
   - when no server is found, discovery shows Loading with no end: show a "no server" state
     after a bound, once SQ-16 draws it;
-  - the stale-page guard covers Clock and Now Playing only: extend it to Browse (SQ-63);
   - the cover preparation time is not measured on the host;
-  - the 4 MiB bound on a JSON-RPC reply is not checked against a large SlimBrowse page (SQ-63);
   - LMS's imageproxy resizes every cover it serves, so the 2048 px and 8 MiB bounds are
     proven on the host only.
 - LMS controller and covers, left out of SQ-58 (reviews in `scratch/SQ-58/`):
@@ -179,6 +177,27 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a ternary on a bare name (`x: c ? -width : 0;`) is still read as a binding: a new
     proposal if the case comes up;
   - the comment above `SIZE` also holds for `GEOMETRY` (`bin/lib/check_slint.py`).
+- Browse data, left out of SQ-63 (reviews in `scratch/SQ-63/`), with SQ-60 or on the board:
+  - a reply without `offset` is parsed as 0 and filed at page 0, where it replaces the first
+    page and leaves the asked page "Unavailable": make `MenuPage::offset` optional or fall
+    back to the asked start; LMS 9.1.2 always sends it (`slimbrowse.rs`, `browse.rs`);
+  - `software/ui.md` ("Pages that come back short") says the skipped index is unknown: the
+    parser knows and logs it, only the model does not get it; an inert placeholder entry
+    would keep the rows after it in place; rename
+    `a_page_missing_an_entry_keeps_the_rows_after_it_in_place` to what it checks;
+  - the level stack has no depth bound, each level keeping its window of pages: cap the
+    depth or drop the pages of the levels under the top one, after the RSS check on the board;
+  - each answered page is cloned on the UI thread (at most 100 entries): take the update by
+    value when SQ-60 wires the bridge; `status()` allocates the home rows at each refresh;
+  - Browse prefetches share the single io queue with every screen: a Now Playing key can
+    wait behind a slow plugin page;
+  - the page reply size logged by the bench is not shown: `lms_bench` runs without
+    `--nocapture` (a change to `bin/`, through a proposal);
+  - the "Unavailable" row label (FR "Indisponible") is not in the SPEC: add it with SQ-60;
+  - with SQ-60, the six board checks at the end of `review-embedded-37173fc.md` (page time on
+    the RV1106, a plugin level's reply size, RSS 10 to 30 levels deep, fast scroll over 1,000
+    albums, LMS restart and network drop mid-request, a Now Playing key during a slow
+    prefetch).
 - Alarm data, left out of SQ-61 (reviews in `scratch/SQ-61/`):
   - the alarm `url` comes from LMS and is copied into `alarms.toml` with no bound on its
     length: check that the controller bounds the response body, or bound the field;
@@ -500,8 +519,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the page cache and the start-up time on the board; dropping the 1080 px side is the
     lever (`software/ui.md`, "Text outside the embedded glyphs");
 - Glyphs, left out of SQ-54 (reviews in `scratch/SQ-54/`):
-  - LMS menu entries do not go through the io-thread NFC yet: compose them when SlimBrowse
-    reaches the UI (SQ-63);
   - the alarm source (`NextAlarm.source`) is empty today: compose it on the io thread once a
     station fills it;
   - the server host shown in the UI comes from the config and is not composed;

@@ -146,6 +146,9 @@ pub enum AlarmInput {
     },
     /// The alarms as the server has them now.
     Synced(Vec<LocalAlarm>),
+    /// `(url, station)` pairs from the server's sound list; only fills alarms of that URL
+    /// that have no name yet, so a stale answer never touches anything else.
+    Named(Vec<(String, String)>),
     Snooze,
     Stop,
     /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
@@ -296,6 +299,7 @@ impl Scheduler {
             }
             AlarmInput::Server { connected } => self.connected = connected,
             AlarmInput::Synced(alarms) => self.sync(alarms, &mut out),
+            AlarmInput::Named(names) => self.name(&names),
             AlarmInput::Snooze => self.snooze(now, &mut out),
             AlarmInput::Stop => self.stop(&mut out),
             AlarmInput::RtcFailed => {
@@ -325,7 +329,28 @@ impl Scheduler {
         }
     }
 
-    fn sync(&mut self, alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
+    fn name(&mut self, names: &[(String, String)]) {
+        for a in self.alarms.iter_mut().filter(|a| a.station.is_none()) {
+            let found = a
+                .url
+                .as_deref()
+                .and_then(|u| names.iter().find(|(n, _)| n == u));
+            if let Some((_, name)) = found {
+                a.station = Some(name.clone());
+                self.dirty = true;
+            }
+        }
+    }
+
+    fn sync(&mut self, mut alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
+        // The stored copy keeps the names the server list no longer (or not yet) gives.
+        for a in alarms.iter_mut().filter(|a| a.station.is_none()) {
+            a.station = a
+                .url
+                .as_deref()
+                .and_then(|u| station_for(&self.alarms, u))
+                .map(str::to_owned);
+        }
         if alarms == self.alarms {
             return;
         }

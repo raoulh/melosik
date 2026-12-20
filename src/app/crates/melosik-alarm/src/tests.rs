@@ -862,3 +862,53 @@ fn the_next_ring_and_the_ringing_alarm_carry_their_station() {
     let after = s.upcoming(at(2026, 6, 1, 7, 30)).unwrap();
     assert_eq!(after.station, None);
 }
+
+fn nova(id: &str, station: Option<&str>) -> LocalAlarm {
+    LocalAlarm {
+        url: Some("http://radio.example/nova".into()),
+        station: station.map(str::to_owned),
+        ..alarm(id, 7, 0)
+    }
+}
+
+#[test]
+fn a_sync_without_names_keeps_the_stored_ones() {
+    let now = at(2026, 6, 1, 3, 0);
+    let mut s = booted(vec![nova("a", Some("Radio Nova"))], now);
+    assert!(s.on_input(Synced(vec![nova("a", None)]), now).is_empty());
+    assert_eq!(s.alarms[0].station.as_deref(), Some("Radio Nova"));
+}
+
+#[test]
+fn names_fill_only_unnamed_alarms_of_their_url() {
+    let now = at(2026, 6, 1, 3, 0);
+    let mut other = nova("b", None);
+    other.url = Some("http://radio.example/fip".into());
+    let mut s = booted(vec![nova("a", None), nova("c", Some("Kept")), other], now);
+    let pair = (
+        "http://radio.example/nova".to_owned(),
+        "Radio Nova".to_owned(),
+    );
+    let out = s.on_input(Named(vec![pair.clone()]), now);
+    assert!(out.contains(&Persist));
+    assert_eq!(s.alarms[0].station.as_deref(), Some("Radio Nova"));
+    assert_eq!(s.alarms[1].station.as_deref(), Some("Kept"));
+    assert_eq!(s.alarms[2].station, None);
+    assert!(!s.on_input(Named(vec![pair]), now).contains(&Persist));
+}
+
+#[test]
+fn names_arriving_after_a_switch_keep_the_new_state() {
+    let now = at(2026, 6, 1, 3, 0);
+    let mut s = booted(vec![nova("a", None)], now);
+    let mut off = nova("a", None);
+    off.enabled = false;
+    s.on_input(Synced(vec![off]), now);
+    let pair = (
+        "http://radio.example/nova".to_owned(),
+        "Radio Nova".to_owned(),
+    );
+    s.on_input(Named(vec![pair]), now);
+    assert!(!s.alarms[0].enabled);
+    assert_eq!(s.alarms[0].station.as_deref(), Some("Radio Nova"));
+}

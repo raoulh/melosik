@@ -635,6 +635,55 @@ mod tests {
         assert_eq!(rows.row_count(), 4);
     }
 
+    /// A deleted alarm shrinks the model already shown instead of replacing it.
+    #[test]
+    fn a_deleted_alarm_shrinks_the_rows_in_place() {
+        let (ui, model, _sink) = alarms_with_sink("alarms");
+        let wall = scenes::all()[0].wall;
+        present(&ui, &model.borrow(), &wall, Duration::ZERO);
+        let rows = ui.get_alarms().rows;
+        let before: Vec<_> = rows.iter().collect();
+        let mut alarms = scenes::alarm_list("Radio Nova", "Morning playlist");
+        alarms.retain(|a| a.id != "2");
+        model
+            .borrow_mut()
+            .apply(&melosik_core::UiUpdate::Alarms(alarms), Duration::ZERO);
+        present(&ui, &model.borrow(), &wall, Duration::from_secs(1));
+        assert!(ui.get_alarms().rows == rows);
+        assert_eq!(rows.row_count(), before.len() - 1);
+        let left: Vec<_> = rows.iter().collect();
+        assert!(before.iter().any(|r| r.time.contains("8:30")));
+        assert!(!left.iter().any(|r| r.time.contains("8:30")));
+        assert!(left.iter().all(|r| before.contains(r)));
+    }
+
+    /// A row that changes while the count stays the same redraws that row only: a filter
+    /// over the model re-runs for every row when the model is reset, once when one changes.
+    #[test]
+    fn a_changed_row_leaves_the_others_untouched() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        let (ui, model, _sink) = alarms_with_sink("alarms");
+        let wall = scenes::all()[0].wall;
+        present(&ui, &model.borrow(), &wall, Duration::ZERO);
+        let calls = Rc::new(Cell::new(0_usize));
+        let seen = calls.clone();
+        let watcher = slint::FilterModel::new(ui.get_alarms().rows, move |_| {
+            seen.set(seen.get() + 1);
+            true
+        });
+        assert_eq!(watcher.row_count(), 3);
+        calls.set(0);
+        let mut alarms = scenes::alarm_list("Radio Nova", "Morning playlist");
+        alarms[0].spec.enabled = false;
+        model
+            .borrow_mut()
+            .apply(&melosik_core::UiUpdate::Alarms(alarms), Duration::ZERO);
+        present(&ui, &model.borrow(), &wall, Duration::from_secs(1));
+        assert_eq!(watcher.row_count(), 3);
+        assert_eq!(calls.get(), 1);
+    }
+
     #[test]
     fn a_drag_slides_between_pages() {
         use slint::platform::{PointerEventButton, WindowEvent};

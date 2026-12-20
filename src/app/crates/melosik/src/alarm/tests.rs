@@ -723,11 +723,12 @@ async fn named(
     let mut names = vec![Vec::new(); reads as usize];
     let end = start + SYNC_PERIOD * (reads - 1) + SYNC_PERIOD / 2;
     while let Ok(Some(input)) = tokio::time::timeout_at(end, got.recv()).await {
-        let AlarmInput::Synced(alarms) = input else {
-            panic!("not a sync");
-        };
         let read = (start.elapsed().as_secs() / SYNC_PERIOD.as_secs()) as usize;
-        names[read].push(alarms.into_iter().map(|a| a.station).collect());
+        names[read].push(match input {
+            AlarmInput::Synced(alarms) => alarms.into_iter().map(|a| a.station).collect(),
+            AlarmInput::Named(pairs) => pairs.into_iter().map(|(_, n)| Some(n)).collect(),
+            other => panic!("unexpected {other:?}"),
+        });
     }
     task.abort();
     (names, asked.load(Relaxed))
@@ -754,7 +755,7 @@ async fn sync_names_an_alarm_url_from_the_alarm_sounds() {
     .await;
     assert_eq!(
         names,
-        [[vec![None, None], vec![Some("Radio Nova".to_owned()), None]]]
+        [[vec![None, None], vec![Some("Radio Nova".to_owned())]]]
     );
     assert_eq!(asked, 1);
 }

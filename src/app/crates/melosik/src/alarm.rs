@@ -447,8 +447,9 @@ pub async fn sync<F, Fut, N, NFut>(
                                     .filter(|u| !sounds.iter().any(|(s, _)| s == *u))
                                     .cloned(),
                             );
-                            if name_from_sounds(&mut alarms, &sounds)
-                                && inputs.send(AlarmInput::Synced(alarms)).await.is_err()
+                            let found = sound_names(&alarms, &sounds);
+                            if !found.is_empty()
+                                && inputs.send(AlarmInput::Named(found)).await.is_err()
                             {
                                 return;
                             }
@@ -459,6 +460,8 @@ pub async fn sync<F, Fut, N, NFut>(
                         }
                         Err(_) => {}
                     }
+                } else {
+                    names_failing = false;
                 }
             }
             Err(e) if !failing => {
@@ -496,19 +499,18 @@ fn unnamed(alarms: &[LocalAlarm]) -> impl Iterator<Item = &str> {
         .filter_map(|a| a.url.as_deref())
 }
 
-/// Whether any alarm got a name.
-fn name_from_sounds(alarms: &mut [LocalAlarm], sounds: &[(String, String)]) -> bool {
-    let mut named = false;
-    for a in alarms.iter_mut().filter(|a| a.station.is_none()) {
-        if let Some(url) = &a.url {
-            a.station = sounds
-                .iter()
-                .find(|(u, _)| u == url)
-                .map(|(_, name)| name.clone());
-            named |= a.station.is_some();
+/// The `(url, name)` pairs of the unnamed alarms' URLs that the sound list knows.
+fn sound_names(alarms: &[LocalAlarm], sounds: &[(String, String)]) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    for url in unnamed(alarms) {
+        if found.iter().any(|(u, _)| u == url) {
+            continue;
+        }
+        if let Some(pair) = sounds.iter().find(|(u, _)| u == url) {
+            found.push(pair.clone());
         }
     }
-    named
+    found
 }
 
 /// The player's alarms, all disabled when its switch for all alarms is off.

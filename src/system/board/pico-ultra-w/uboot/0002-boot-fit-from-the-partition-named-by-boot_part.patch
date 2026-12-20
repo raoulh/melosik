@@ -1,0 +1,14 @@
+Load the FIT from the partition named by boot_part, which the A/B boot script sets.
+
+--- a/u-boot/arch/arm/mach-rockchip/fit.c
++++ b/u-boot/arch/arm/mach-rockchip/fit.c
+@@ -142,7 +142,8 @@
+ {
+ 	__maybe_unused int conf_noffset;
+ 	disk_partition_t part;
+-	char *part_name = PART_BOOT;
++	/* Set by the A/B boot script; recovery mode below still wins. */
++	char *part_name = env_get("boot_part") ?: PART_BOOT;
+ 	void *fit, *fdt;
+ 	int blk_num;
+ 

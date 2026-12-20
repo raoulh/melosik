@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|image]…
 # Release build of src/app in the Rust container; without --target, the three Rust targets.
-# image (never by default): the board image, Buildroot and the Luckfox SDK in their container.
+# image (never by default): the board image, Buildroot and the Luckfox SDK in their container,
+# and its RAUC bundle signed with the development key.
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/rust.sh
@@ -23,6 +24,11 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ ${#triples[@]} -gt 0 ] || [ -n "${image:-}" ] || triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
+# A shallow clone counts only the commits it holds: the bundle version would fall to 0.1.0
+# and min-bundle-version would no longer refuse an older image.
+if [ -n "${image:-}" ] && [ "$(git -C "$WT" rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then
+    die "--target image needs the full git history (shallow or missing clone): git fetch --unshallow"
+fi
 # On an aarch64 host, host and aarch64 are the same triple.
 [ ${#triples[@]} -eq 0 ] || mapfile -t triples < <(printf '%s\n' "${triples[@]}" | awk '!seen[$0]++')
 
@@ -59,11 +65,23 @@ build() {
 }
 
 # The image profile strips and links with LTO: the release one stays fast for tests.
+# The bundle is signed with the development key of scratch/keys; the image carries only its
+# certificate.
 image() {
-    local arm=armv7-unknown-linux-gnueabihf
+    local arm=armv7-unknown-linux-gnueabihf version out=/cache/image/$wtname
+    # Semver for RAUC's min-bundle-version: the commit count orders the builds of main, the
+    # hash after "+" only names them.
+    version=$(git -C "$WT" rev-list --count HEAD) &&
+        version=0.$version.0+g$(git -C "$WT" rev-parse --short=12 HEAD) || return 2
+    git -C "$WT" diff --quiet HEAD -- || version=$version.dirty
     sq_rust "$WT" cargo build --profile image --locked --target=$arm || return 2
+    sq_rauc_keys "$WT" "$SCRATCH$out/keyring.pem" || return 2
     sq_sdk "$WT" bash board/pico-ultra-w/build-image.sh \
-        "/cache/target/$wtname/$arm/image/melosik" | sed "s#/cache/#$SCRATCH/cache/#"
+        "/cache/target/$wtname/$arm/image/melosik" "$out/keyring.pem" "$version" |
+        sed "s#/cache/#$SCRATCH/cache/#"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || return 2
+    sq_rauc "$WT" ro sh /work/src/system/scripts/bundle.sh "$out/flash" "$version" \
+        /keys/cert.pem /keys/key.pem "$out/melosik.raucb" | sed "s#/cache/#$SCRATCH/cache/#"
     [ "${PIPESTATUS[0]}" -eq 0 ] || return 2
 }
 
@@ -72,6 +90,8 @@ run_step build "$log" build || exit 2
 if [ -n "${image:-}" ]; then
     # shellcheck source=lib/image.sh
     . "$SQ_LIB/image.sh"
+    # shellcheck source=lib/rauc.sh
+    . "$SQ_LIB/rauc.sh"
     ilog=$(sq_log "$WT" image)
     run_step image "$ilog" image || exit 2
 fi

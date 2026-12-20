@@ -21,13 +21,13 @@ task file goes to `archive/tasks/`.
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
 | [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | merged (PR #19) | SQ-47 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
-| [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | sq-48-ui-lms-controller | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | 🔨 | implementer at work |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 and SQ-48 are merged |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | sq-42-usb-i2s-bridge | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | paused by the human on 2026-12-19; to resume: pin mapping (GP8, GP9, GP10, GP11) and the /ENABLE, /MUTE and /ERROR doc errors found at the AMP Pro bench |
-| [SQ-9](tasks/SQ-9.md) | RAUC A/B update | sq-9-rauc | SQ-4 | implementer | reviewer, security-auditor | 👀 | approved (`f526668`); merge after SQ-56, with SQ-53's `config.md` text kept |
-| [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), with the SQ-9 image |
+| [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
+| [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
@@ -50,7 +50,7 @@ thread and SQ-52 (merged) the next-alarm card; SQ-48 wires the LMS controller an
 SQ-4 (merged) builds the board image with Buildroot: SDK kernel and U-Boot, glibc
 toolchain, squashfs rootfs, ext4 `/data` checked and repaired at boot, A/B eMMC layout (D-34).
 Flashing it and its on-board protocol come first: the player protocols wait for it and the
-amp (SQ-5). SQ-17 (controls) and SQ-9 (RAUC) build on it.
+amp (SQ-5). SQ-17 (controls) and SQ-9 (RAUC A/B update) are merged and build on it.
 
 SQ-25 (merged) created every crate and split the shared ones into one module file per owner.
 The basic player (SQ-20, SQ-27, SQ-28, SQ-29) is merged and host-tested; its on-board protocol
@@ -133,7 +133,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - `/data` guard, left out of SQ-56:
   - the `image` test is not in the CI list (`SQ_TESTS`), and its `blkid` cases run the host's
     util-linux `blkid`, not BusyBox's; the build checks that the BusyBox fragment took effect;
-  - SQ-9 also adds a BusyBox fragment check to `build-image.sh`: keep one at its merge;
   - the `bin/build` log does not capture the output of `build-image.sh`;
   - two image builds on the same cache collided once: one image build at a time;
   - `S00data` line 28 is 104 columns wide.
@@ -347,10 +346,35 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a failing command whose pipes stay open loses its output at the deadline: keep what
     was read before;
   - once the hold is over, a stall goes unseen for up to `watchdog_s` (10 s) instead of 5 s;
-  - for SQ-9 (`scratch/SQ-53/notes.md`, "Notes for SQ-9"): a `mark-good` orphaned by a
-    killed instance can run alongside the next one's; `rauc` killed while it writes the
-    U-Boot env (redundant env, `fw_setenv` locking); `rauc` is found through the init
-    `PATH`, an absolute path in the board config is more robust.
+  - a `mark-good` orphaned by a killed instance can run alongside the next one's, and `rauc`
+    can be killed while it writes the U-Boot env (`scratch/SQ-53/notes.md`, "Notes for
+    SQ-9"); the redundant env and case 5 of `scratch/SQ-9/notes.md` cover a cut write, not
+    two writers.
+- RAUC update, left out of SQ-9 (reviews in `scratch/SQ-9/`, debts in its `notes.md`):
+  - hardware watchdog: the RV1106 node is disabled in the SDK device tree and nothing feeds
+    it; a hung kernel stays hung until a power cycle: new task;
+  - the confirm guard can reboot during an alarm window, and an alarm due across that reboot
+    is not checked to ring;
+  - RAUC follows an https to http redirect: the signature and `min-bundle-version` hold, the
+    URL path and version leak; the update URL must not redirect;
+  - the development signing key is mounted into the build of any branch: an unreviewed
+    branch can copy it into the cache; sign outside the branch's code, or one key per
+    worktree;
+  - the app and the update service run as root: a dedicated user with the audio, input and
+    video groups;
+  - a production image does not refuse the development certificate (`bin/lib/rauc.sh`,
+    `bin/build`): to add with a production build target;
+  - RAUC takes an equal version with another build hash; `rauc info` then `rauc install`
+    download twice, so the bundle can change in between (the signature and
+    `min-bundle-version` still hold);
+  - `fw_setenv` with both env copies lost falls back to the built-in env, which boots
+    nothing: reflash;
+  - `rootfs.img` grew from 22 264 KiB to 26 076 KiB at the merge of `main`, unexplained:
+    compare the rootfs file lists of both builds; `usr/bin/melosik` alone is 60.7 MB.
+- Bench control `two_grouped_references_read_in_sync_on_their_stamps` failed once in CI
+  (run 50561080397, first attempt): two reference squeezelites 3.25 ms apart on all four
+  clicks, over the stamping budget of about 3 ms, with no load verdict; passed on the
+  re-run. Measure the spread of that offset on the runner before widening the budget.
 - UI, left out of SQ-7:
   - the "Playing" card of Now Playing wraps on two lines (cosmetic);
   - the Next alarm card shows no station: `LocalAlarm` keeps no station name (SQ-52);

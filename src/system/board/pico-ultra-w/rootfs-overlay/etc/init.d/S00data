@@ -122,6 +122,8 @@ start() {
 		unavailable "$DEV cannot be mounted"
 	fi
 	populate
+	# Not on a stand-in: the format belongs to the partition.
+	[ -e /run/data-unavailable ] || /usr/libexec/melosik/migrate-data
 }
 
 case "$1" in

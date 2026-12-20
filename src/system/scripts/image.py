@@ -9,13 +9,16 @@ usage: image.py env <env.txt> <outdir>
                       [--busybox-fragment <file> --busybox-config <.config>]
 """
 import argparse
+import configparser
 import os
 import re
 import struct
 import sys
 import zlib
 
-ENV_SIZE = 32 * 1024
+# Two copies in the 32 KiB env partition (U-Boot ENV_SIZE and ENV_OFFSET_REDUND).
+ENV_SIZE = 16 * 1024
+ENV_COPIES = 2
 SECTOR = 512
 PARTS = ["env", "idblock", "uboot", "boot", "boot_b", "rootfs", "rootfs_b", "data"]
 FLASH = {"env": "env.img", "idblock": "idblock.img", "uboot": "uboot.img", "boot": "boot.img",
@@ -26,6 +29,13 @@ WRITABLE = ("/data", "/tmp", "/run", "/dev", "/proc", "/sys")
 STATE = ["/etc/localtime", "/etc/timezone", "/etc/dropbear", "/root/.ssh", "/var/lib/seedrng",
          "/etc/resolv.conf", "/var/log", "/var/tmp", "/var/run"]
 WATCHED = ["etc/init.d", "usr/libexec/melosik"]
+# RAUC slot -> (partition, bootname); the boot partition follows its rootfs.
+SLOTS = {"rootfs.0": ("rootfs", "A"), "rootfs.1": ("rootfs_b", "B"),
+         "boot.0": ("boot", None), "boot.1": ("boot_b", None)}
+BOOT_PART = {"A": ("boot", "rootfs"), "B": ("boot_b", "rootfs_b")}
+COMPATIBLE = "melosik-pico-ultra-w"
+# What RAUC's min-bundle-version compares; pre-release versions are not used.
+SEMVER = re.compile(r"\d+\.\d+\.\d+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
 UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
 
 
@@ -41,33 +51,43 @@ class Problems:
 
 
 def parse_env_txt(path):
-    env = {}
+    env, pending = {}, ""
     with open(path) as f:
         for line in f:
             line = line.rstrip("\n")
-            if not line.strip() or line.lstrip().startswith("#"):
+            if not pending and (not line.strip() or line.lstrip().startswith("#")):
                 continue
+            if line.endswith("\\"):
+                pending += line[:-1].strip() + " "
+                continue
+            line, pending = pending + (line.strip() if pending else line), ""
             key, sep, value = line.partition("=")
             if not sep:
                 raise ValueError(f"{path}: not key=value: {line}")
             env[key] = value
+    if pending:
+        raise ValueError(f"{path}: continuation at end of file")
     return env
 
 
 def env_image(env):
     body = b"".join(f"{k}={v}".encode() + b"\0" for k, v in env.items()) + b"\0"
     if len(body) > ENV_SIZE - 4:
-        raise ValueError("env does not fit in 32K")
+        raise ValueError(f"env does not fit in {ENV_SIZE // 1024}K")
     body = body.ljust(ENV_SIZE - 4, b"\0")
-    return struct.pack("<I", zlib.crc32(body)) + body
+    return (struct.pack("<I", zlib.crc32(body)) + body) * ENV_COPIES
 
 
 def read_env_image(data):
-    if len(data) != ENV_SIZE:
-        raise ValueError(f"env image is {len(data)} bytes, not {ENV_SIZE}")
-    crc, body = struct.unpack("<I", data[:4])[0], data[4:]
-    if zlib.crc32(body) != crc:
-        raise ValueError("env image CRC mismatch")
+    if len(data) != ENV_SIZE * ENV_COPIES:
+        raise ValueError(f"env image is {len(data)} bytes, not {ENV_SIZE * ENV_COPIES}")
+    copies = [data[i * ENV_SIZE:(i + 1) * ENV_SIZE] for i in range(ENV_COPIES)]
+    for i, copy in enumerate(copies):
+        if zlib.crc32(copy[4:]) != struct.unpack("<I", copy[:4])[0]:
+            raise ValueError(f"env image CRC mismatch in copy {i + 1}")
+    if any(c != copies[0] for c in copies):
+        raise ValueError("env image copies differ")
+    body = copies[0][4:]
     env = {}
     for entry in body.split(b"\0\0", 1)[0].split(b"\0"):
         key, _, value = entry.decode().partition("=")
@@ -140,7 +160,173 @@ def check_env(env, p):
     for word in ("rootfstype=squashfs", "ro"):
         if word not in args:
             p.error(f"env: sys_bootargs must have {word}")
+    if not panics(args):
+        p.error("env: sys_bootargs must have panic=<seconds>")
+    if env.get("BOOT_ORDER") != "A":
+        p.error(f"env: BOOT_ORDER starts as {env.get('BOOT_ORDER')!r}, expected 'A': slot B is empty")
+    check_bootcmd(env.get("bootcmd", ""), names, p)
     return parts
+
+
+def check_bootcmd(cmd, names, p):
+    """Each slot boots its own kernel with its own rootfs, after the counter is saved."""
+    found = re.findall(r'setenv boot_part (\w+); setenv sys_bootargs "([^"]*)"', cmd)
+    slots = {}
+    for part, args in found:
+        words = args.split()
+        slot = next((w.split("=", 1)[1] for w in words if w.startswith("rauc.slot=")), None)
+        root = next((w for w in words if w.startswith("root=")), None)
+        if slot not in BOOT_PART:
+            p.error(f"env: bootcmd boots {part} without rauc.slot=A or B")
+            continue
+        boot, rootfs = BOOT_PART[slot]
+        want = f"root=/dev/mmcblk0p{names.index(rootfs) + 1}" if rootfs in names else None
+        if part != boot or root != want:
+            p.error(f"env: bootcmd slot {slot} boots {part} {root}, expected {boot} {want}")
+        for word in ("rootfstype=squashfs", "ro"):
+            if word not in words:
+                p.error(f"env: bootcmd slot {slot} bootargs must have {word}")
+        if not panics(words):
+            p.error(f"env: bootcmd slot {slot} bootargs must have panic=<seconds>")
+        slots[slot] = part
+    if sorted(slots) != ["A", "B"]:
+        p.error(f"env: bootcmd boots slots {sorted(slots)}, expected ['A', 'B']")
+    save, boot = cmd.rfind("saveenv"), cmd.find("boot_fit")
+    if save < 0 or boot < 0 or save > boot:
+        p.error("env: bootcmd must saveenv before boot_fit")
+    for var in ("BOOT_ORDER", "BOOT_A_LEFT", "BOOT_B_LEFT"):
+        if var not in cmd:
+            p.error(f"env: bootcmd does not use {var}")
+    if 'for BOOT_SLOT in "${BOOT_ORDER}"; do' not in cmd:
+        p.error("env: bootcmd must walk BOOT_ORDER")
+    # A slot missing from BOOT_ORDER may be empty or half written: it never boots.
+    for slot in BOOT_PART:
+        take = (f'test "x${{BOOT_SLOT}}" = "x{slot}"; then setenv known 1; '
+                f'if test -z "${{slot}}" && test ${{BOOT_{slot}_LEFT}} -gt 0; then '
+                f'setexpr BOOT_{slot}_LEFT ${{BOOT_{slot}_LEFT}} - 1; setenv slot {slot};')
+        if take not in cmd or cmd.count(f"setenv slot {slot}") != 1:
+            p.error(f"env: bootcmd must take slot {slot} only from BOOT_ORDER, on its own counter")
+    orders = set(re.findall(r"setenv BOOT_ORDER ([^;\s]+)", cmd))
+    if orders != {"A"}:
+        p.error(f"env: bootcmd may only reset BOOT_ORDER to A, not {sorted(orders - {'A'})}")
+
+
+def panics(words):
+    """panic=0 (the SDK kernel default) hangs on a panic instead of rebooting to the
+    next try."""
+    return any(re.fullmatch(r"panic=[1-9]\d*", w) for w in words)
+
+
+def read_text(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def attempts(cmd):
+    return set(re.findall(r"setenv BOOT_[AB]_LEFT (\d+)", cmd))
+
+
+def check_rauc(tree, env, parts, p):
+    path = os.path.join(tree, "etc/rauc/system.conf")
+    if not os.path.isfile(path):
+        p.error("rauc: /etc/rauc/system.conf missing")
+        return
+    conf = configparser.ConfigParser(interpolation=None)
+    try:
+        conf.read(path)
+    except configparser.Error as e:
+        p.error(f"rauc: system.conf: {e}")
+        return
+    get = lambda sec, key: conf.get(sec, key, fallback=None)
+    if get("system", "compatible") != COMPATIBLE:
+        p.error(f"rauc: compatible must be {COMPATIBLE}")
+    if get("system", "bootloader") != "uboot":
+        p.error("rauc: bootloader must be uboot")
+    data = get("system", "data-directory") or ""
+    if not data.startswith("/data/"):
+        p.error("rauc: data-directory must be under /data")
+    tries = get("system", "boot-attempts")
+    if attempts(env.get("bootcmd", "")) != {tries}:
+        p.error(f"rauc: boot-attempts {tries} differs from the bootcmd reset value")
+    # slot.sh reads a slot as confirmed when RAUC has set its counter back to boot-attempts,
+    # written in hex.
+    if not re.fullmatch(r"[1-9]", tries or "") or get("system", "boot-attempts-primary") != tries:
+        p.error("rauc: boot-attempts and boot-attempts-primary must be one equal digit")
+    version = read_text(os.path.join(tree, "etc/melosik/version")).strip()
+    if not SEMVER.fullmatch(version):
+        p.error(f"rauc: /etc/melosik/version {version!r} is not MAJOR.MINOR.PATCH[+build]")
+    if get("system", "min-bundle-version") != version:
+        p.error(f"rauc: min-bundle-version must be this system's version {version!r}")
+    keyring = get("keyring", "path")
+    if not keyring or not os.path.isfile(target_path(tree, keyring)):
+        p.error(f"rauc: keyring {keyring} missing from the image")
+    for sec in conf.sections():
+        for key in conf[sec]:
+            if "no-verify" in key or "allow-partial-chain" in key:
+                p.error(f"rauc: [{sec}] {key} weakens verification")
+    ca = get("streaming", "tls-ca")
+    if not ca or not os.path.isfile(target_path(tree, ca)):
+        p.error(f"rauc: streaming tls-ca {ca} missing from the image")
+    if get("streaming", "sandbox-user") in (None, "root", "0"):
+        p.error("rauc: streaming sandbox-user must not be root")
+    names = [n for n, _, _ in parts]
+    slots = {s[len("slot."):] for s in conf.sections() if s.startswith("slot.")}
+    if slots != set(SLOTS):
+        p.error(f"rauc: slots {sorted(slots)}, expected {sorted(SLOTS)}")
+    for slot, (part, bootname) in SLOTS.items():
+        sec = f"slot.{slot}"
+        if sec not in conf:
+            continue
+        want = f"/dev/mmcblk0p{names.index(part) + 1}" if part in names else None
+        if get(sec, "device") != want:
+            p.error(f"rauc: {slot} device {get(sec, 'device')}, partition {part} is {want}")
+        if bootname and get(sec, "bootname") != bootname:
+            p.error(f"rauc: {slot} bootname must be {bootname}")
+        if not bootname and get(sec, "parent") != f"rootfs.{slot[-1]}":
+            p.error(f"rauc: {slot} parent must be rootfs.{slot[-1]}")
+
+
+def check_fw_env(tree, parts, p):
+    """fw_setenv writes the first copy only: U-Boot falls back to the second on a torn write."""
+    path = os.path.join(tree, "etc/fw_env.config")
+    if not os.path.isfile(path):
+        p.error("fw_env: /etc/fw_env.config missing")
+        return
+    with open(path) as f:
+        lines = [l.split() for l in f if l.strip() and not l.lstrip().startswith("#")]
+    env = next(((off, size) for n, off, size in parts if n == "env"), None)
+    want = [["/dev/mmcblk0", hex(env[0]), hex(ENV_SIZE)]] if env else None
+    if lines != want:
+        p.error(f"fw_env: expected one entry {want}, got {lines}")
+
+
+# A PEM header followed by a base64 body, encrypted or not: dropbear and GLib carry the bare
+# header as a parsing constant, which is not a key. In DER, the start of a PKCS#8 RSA or EC key.
+PRIVATE_KEY = [
+    re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----\r?\n(?:[A-Za-z-]+: [^\r\n]*\r?\n)*"
+               rb"\r?\n?[A-Za-z0-9+/=\r\n]{64}"),
+    re.compile(rb"\x02\x01\x00\x30\x0d\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01\x05\x00\x04"),
+    re.compile(rb"\x02\x01\x00\x30[\x10-\x20]\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06"),
+]
+
+
+def holds_private_key(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    return any(rx.search(data) for rx in PRIVATE_KEY)
+
+
+def check_no_private_key(tree, p):
+    for root, _, files in os.walk(tree):
+        for name in files:
+            path = os.path.join(root, name)
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            if holds_private_key(path):
+                p.error(f"keys: /{os.path.relpath(path, tree)} holds a private key")
 
 
 def check_flash(flash, parts, p):
@@ -151,6 +337,8 @@ def check_flash(flash, parts, p):
             p.error(f"flash: {img} missing")
         elif sizes.get(name) is not None and os.path.getsize(path) > sizes[name]:
             p.error(f"flash: {img} is larger than partition {name}")
+        elif name == "boot" and holds_private_key(path):
+            p.error(f"keys: {img} holds a private key")
     if not os.path.isfile(os.path.join(flash, "download.bin")):
         p.error("flash: download.bin missing")
 
@@ -210,7 +398,8 @@ WRITE_RE = [
     re.compile(r"\bmkfifo\s+\"?([$/][\w./${}-]+)"),
     # Pid files; "sysctl -p" reads its argument.
     re.compile(r"^(?!.*\bsysctl\b).*\s-[pP]\s+\"?([$/][\w./${}-]+)"),
-    re.compile(r"\binstall\s+(?:-\w+\s+\S+\s+)*\S+\s+\"?([$/][\w./${}-]+)"),
+    # "rauc install" takes a bundle, it writes a slot.
+    re.compile(r"(?<!rauc )\binstall\s+(?:-\w+\s+\S+\s+)*\S+\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\bln\s+-s\w*\s+\S+\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\btouch\s+\"?([$/][\w./${}-]+)"),
     re.compile(r"\b(?:cp|mv)\s+(?:-\w+\s+)*\S+\s+\"?([$/][\w./${}-]+)"),
@@ -218,6 +407,15 @@ WRITE_RE = [
     re.compile(r"\bdd\b.*\bof=\"?([$/][\w./${}-]+)"),
     re.compile(r"\bsed\s+(?:-\w+\s+)*-i\S*\s+(?:'[^']*'|\"[^\"]*\"|\S+)\s+\"?([$/][\w./${}-]+)"),
 ]
+
+
+def expand(word, variables, depth=0):
+    """Shell variables of the script, ${NAME:-default} taken as its default (the board value)."""
+    word = re.sub(r"\$\{[A-Z_]+:-([^}]*)\}", r"\1", word)
+    if depth > 4:
+        return word
+    return re.sub(r"\$\{?([A-Z_]+)\}?", lambda v: expand(variables[v.group(1)], variables, depth + 1)
+                  if v.group(1) in variables else "$", word)
 
 
 def write_targets(text):
@@ -228,7 +426,7 @@ def write_targets(text):
         for rx in WRITE_RE:
             for m in rx.finditer(code):
                 for word in m.group(1).replace('"', " ").split():
-                    word = re.sub(r"\$\{?([A-Z_]+)\}?", lambda v: variables.get(v.group(1), "$"), word)
+                    word = expand(word, variables)
                     if word.startswith("/"):
                         targets.append(word)
                     elif not word.startswith("$"):
@@ -324,6 +522,17 @@ def bin_exists(tree, name):
                for d in ("/bin", "/sbin", "/usr/bin", "/usr/sbin"))
 
 
+# Run by the update scripts and by RAUC's U-Boot backend.
+TOOLS = ("fw_printenv", "fw_setenv", "timeout", "logger", "reboot", "sync",
+         "start-stop-daemon")
+
+
+def check_tools(tree, p):
+    for name in TOOLS:
+        if not bin_exists(tree, name):
+            p.error(f"tools: {name} missing from the image")
+
+
 def check_config(tree, ref, p):
     import tomllib
     path = os.path.join(tree, "etc/melosik/melosik.toml")
@@ -345,8 +554,15 @@ def check_config(tree, ref, p):
         if not writable(resolve(tree, value)):
             p.error(f"config: paths.{key} = {value} is inside the read-only rootfs")
     cmd = cfg.get("system", {}).get("healthy_command")
-    if cmd and not bin_exists(tree, cmd[0]):
-        p.warn(f"config: system.healthy_command runs {cmd[0]}, absent from the image")
+    if cmd and not cmd[0].startswith("/"):
+        p.error(f"config: system.healthy_command runs {cmd[0]}, not an absolute path")
+    elif cmd and not os.path.isfile(target_path(tree, cmd[0])):
+        # With a RAUC system.conf the command is what confirms a slot: absent, no update ever sticks.
+        msg = f"config: system.healthy_command runs {cmd[0]}, absent from the image"
+        if os.path.isfile(os.path.join(tree, "etc/rauc/system.conf")):
+            p.error(msg)
+        else:
+            p.warn(msg)
 
 
 class Node:
@@ -597,7 +813,9 @@ def udev_links(tree):
 
 
 LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-root(/\S*)?")
-EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise", "/usr/libexec/melosik/ntp-rtc")
+EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise", "/usr/libexec/melosik/ntp-rtc",
+               "/usr/libexec/melosik/update", "/usr/libexec/melosik/migrate-data",
+               "/usr/libexec/melosik/confirm-guard")
 
 
 # Buildroot's device table gives the web root to www-data; read-only, nothing runs as it.
@@ -655,11 +873,15 @@ def cmd_check(args):
         p.error(f"env: {e}")
         env = {}
     parts = check_env(env, p) if env else []
+    check_rauc(args.tree, env, parts, p)
+    check_fw_env(args.tree, parts, p)
+    check_no_private_key(args.tree, p)
     if args.flash:
         check_flash(args.flash, parts, p)
     check_fstab(args.tree, parts, p)
     check_writes(args.tree, p)
     check_app(args.tree, p)
+    check_tools(args.tree, p)
     check_config(args.tree, args.config_ref, p)
     if args.listing:
         check_listing(args.listing, p)

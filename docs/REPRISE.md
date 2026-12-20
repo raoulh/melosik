@@ -104,6 +104,9 @@ State as of 2026-12-20.
   blocking the UI thread, LMS commands performed one at a time in order, answered with a
   ticket, a stale command dropped; the Now Playing transport keys and Retry work:
   [software/ui.md](software/ui.md#command-path).
+  A seek inside a track keeps playing (SQ-65): FLAC, MP3, AAC ADTS, Ogg Vorbis, Opus, WAV and
+  AIFF play from the seek point; AAC in MP4 and ALAC are refused, the header LMS 9.1.2
+  rebuilds being 16 bytes short: [software/audio.md](software/audio.md#seek).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),

@@ -39,7 +39,7 @@ LMS_LOG_RE="^$LOG_ITEM(,$LOG_ITEM)*\$"
 # Where `down` keeps LMS's own log, beside the step logs.
 LOGS=${SQ_BENCH_LOGS:-$SCRATCH/logs}
 # The generated library and the decoder fixtures copied by `up`.
-SONGS=254
+SONGS=255
 ACTION=
 MAC_RE='^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'
 # Options of the reference squeezelite after the MAC, in this order: output sample width and

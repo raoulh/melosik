@@ -22,7 +22,7 @@ task file goes to `archive/tasks/`.
 | [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | merged (PR #19) | SQ-47 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
-| [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | sq-58-controller-followups | SQ-48 | implementer | reviewer, embedded-reviewer | 🔨 | implementer at work |
+| [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | split when SQ-16 is merged |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
@@ -141,6 +141,19 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the 4 MiB bound on a JSON-RPC reply is not checked against a large SlimBrowse page (SQ-19);
   - LMS's imageproxy resizes every cover it serves, so the 2048 px and 8 MiB bounds are
     proven on the host only.
+- LMS controller and covers, left out of SQ-58 (reviews in `scratch/SQ-58/`):
+  - the route probe sees routes, not the carrier: with the access point lost and wlan0 still
+    up, linkdown routes stay and the screen shows "Server unreachable"; step 4 of the
+    protocol decides; if confirmed, a system task (`ignore_routes_with_linkdown`);
+  - a lookup that returns no address skips the route probe;
+  - a failed store (storage full) does not trim, so the cache stays full until a restart
+    (older than SQ-58);
+  - a second cover request may happen at startup when LMS answers before the first layout:
+    measure on the board;
+  - the route probe test depends on the host's routes and its failure message says nothing;
+  - `remove_file` is duplicated in `cover.rs`;
+  - a comment in `controller.rs` ("Done here rather…") reads as history;
+  - the truncated PNG is proven at the art level only, with no controller test end to end.
 - `/data` guard, left out of SQ-56:
   - the `image` test is not in the CI list (`SQ_TESTS`), and its `blkid` cases run the host's
     util-linux `blkid`, not BusyBox's; the build checks that the BusyBox fragment took effect;

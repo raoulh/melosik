@@ -88,6 +88,10 @@ State as of 2026-12-20.
   event is dropped; LMS strings are normalized to NFC; the knob sends the volume to LMS.
   Checked on the host and on the bench LMS:
   [software/ui.md](software/ui.md#lms-controller).
+  What SQ-48 left is merged (SQ-58): a server given by host name shows the "No network"
+  banner when no route leads out; the cover cache keeps its bound across a cancelled fetch
+  and a body without a length; NFC runs on the io thread; a resize asks the cover again at
+  the new side.
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -188,6 +192,8 @@ State as of 2026-12-20.
 - SQ-48: LMS controller and covers merged; on-board protocol in `scratch/SQ-48/notes.md`
   (steps 1 to 13) once the board image (SQ-4) is flashed: cover of the playing track, server
   cut and return, network cut and return, local alarm without the server.
+- SQ-58: on-board steps in `scratch/SQ-58/notes.md` (server by host name, Wi-Fi link down
+  and back, access point off), with SQ-48's protocol.
 - SQ-56: `/data` guard merged; on-board protocol in `scratch/SQ-56/notes.md`, step 0 at the
   first flash over the Luckfox image, then steps 1 to 14.
 - SQ-42: paused by the human on 2026-12-19, to resume later.
@@ -203,12 +209,11 @@ State as of 2026-12-20.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
-- SQ-58: what SQ-48 left in the LMS controller and the covers, implementer at work.
 - SQ-54 (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, the
   human picks the size option.
 
 ## Next launchable tasks
-- Code: none; SQ-58 and SQ-54 are in progress, SQ-42 is paused, SQ-19 waits for SQ-16.
+- Code: none; SQ-54 is in progress, SQ-42 is paused, SQ-19 waits for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

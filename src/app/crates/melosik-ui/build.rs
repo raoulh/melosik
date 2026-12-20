@@ -33,6 +33,9 @@ const SUBSETS: &[Subset] = &[Subset {
     texts: &["Snooze", "Répéter", "Stop", "Arrêter"],
 }];
 
+// Every subset also carries the ellipsis Slint draws when a label overflows its box.
+const ELLIPSIS: char = '\u{2026}';
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let out = PathBuf::from(std::env::var("OUT_DIR")?);
@@ -60,8 +63,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     write_subsets(&font, &out.join("glyph_subsets.rs"))
 }
 
-// Rasterized as the Slint compiler does for its own embedded sizes, so a subset glyph lines up
-// with the same text drawn from the full font.
+// Advance and metrics are truncated to integers, so a subset glyph lines up with the same text
+// drawn from the embedded sizes.
 fn write_subsets(data: &[u8], path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let font = FontRef::from_index(data, 0).ok_or("cannot parse the embedded font")?;
     let mut ctx = ScaleContext::new();
@@ -74,7 +77,12 @@ fn write_subsets(data: &[u8], path: &Path) -> Result<(), Box<dyn std::error::Err
         let metrics = font.metrics(&coords);
         let glyph_metrics = font.glyph_metrics(&coords);
         let charmap = font.charmap();
-        let chars: BTreeSet<char> = subset.texts.iter().flat_map(|t| t.chars()).collect();
+        let chars: BTreeSet<char> = subset
+            .texts
+            .iter()
+            .flat_map(|t| t.chars())
+            .chain([ELLIPSIS])
+            .collect();
         let mut tables = String::new();
         for side in SIDES {
             let px = (subset.size * side / 720.0) as i16;
@@ -141,6 +149,12 @@ fn write_subsets(data: &[u8], path: &Path) -> Result<(), Box<dyn std::error::Err
             subset.weight,
         )?;
     }
+    let names: Vec<String> = SUBSETS.iter().map(|s| format!("&{}", s.name)).collect();
+    writeln!(
+        code,
+        "pub static ALL: &[&BitmapFont] = &[{}];",
+        names.join(", ")
+    )?;
     std::fs::write(path, code)?;
     Ok(())
 }

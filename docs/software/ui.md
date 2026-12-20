@@ -380,6 +380,10 @@ the alarm ringing, and the screen must stay up for it to be tapped again. The re
 the wall time plus `alarm.snooze_min`, modulo 24 h; a clock change during the snooze is not
 foreseen. The header shows "Alarm" alone: the alarm source is not in the UI data yet.
 
+The ring state comes from the alarm task, which runs on the io thread's runtime: a stalled io
+thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is
+busy opens the screen at its next take.
+
 ## States
 
 Loading (skeletons and indicator, never an empty screen), empty list (icon, title, action),

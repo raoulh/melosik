@@ -35,15 +35,20 @@ pub mod fonts {
     pub fn register() {
         let renderer: &dyn slint::platform::Renderer =
             &slint::platform::software_renderer::SoftwareRenderer::new();
-        renderer.register_bitmap_font(&LABEL);
+        for font in ALL {
+            renderer.register_bitmap_font(font);
+        }
     }
 }
 
 /// Creates the window with the subset fonts registered: a text in an unregistered family is
 /// drawn from the default font instead.
 pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
+    // After the window: its generated code registers the compiler's fonts first, so a request
+    // that matches no family never falls back on a subset (first font wins a weight tie).
+    let ui = AppWindow::new()?;
     fonts::register();
-    AppWindow::new()
+    Ok(ui)
 }
 
 pub use nav::Navigator;
@@ -63,8 +68,12 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
     ui.set_menu(model.menu_view());
-    ui.set_ringing(model.ringing());
-    ui.set_ring(model.ringing_view(wall));
+    let ringing = model.ringing();
+    // The ring view is read only while the screen is up; one more set closes it.
+    if ringing || ui.get_ringing() {
+        ui.set_ring(model.ringing_view(wall));
+    }
+    ui.set_ringing(ringing);
 }
 
 /// Hands the window's navigation callbacks to `nav`, which then owns the page shown.
@@ -543,6 +552,9 @@ mod tests {
             assert_ne!(below, over, "{name}");
             assert_eq!((ui.get_page(), ui.get_menu_open()), (page, menu), "{name}");
             rung.push(over);
+            ui.set_ringing(false);
+            let after = render_capture(&ui, 720, 720).unwrap().pixels;
+            assert_eq!(below, after, "{name} after the ring");
         }
         assert!(rung.windows(2).all(|w| w[0] == w[1]));
     }

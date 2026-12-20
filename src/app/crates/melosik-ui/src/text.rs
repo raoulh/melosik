@@ -11,6 +11,10 @@ pub enum Lang {
     Fr,
 }
 
+impl Lang {
+    pub const ALL: [Lang; 2] = [Lang::En, Lang::Fr];
+}
+
 /// A label of the Clock, Now Playing and Menu screens (SPEC §9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Label {
@@ -47,7 +51,8 @@ pub enum Label {
     StopDetail,
 }
 
-/// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs).
+/// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
+/// string drawn in the "Cantarell Label" family must be listed here, or it draws blank glyphs.
 pub const AT_LABEL_SIZE: [Label; 2] = [Label::Snooze, Label::Stop];
 
 impl Lang {
@@ -446,7 +451,7 @@ mod tests {
     fn every_string_has_its_glyphs() {
         let ui = crate::offscreen_window().unwrap();
         let set = ui.get_glyph_set();
-        for lang in [Lang::En, Lang::Fr] {
+        for lang in Lang::ALL {
             let mut all: Vec<String> = LABELS.iter().map(|l| lang.label(*l).into()).collect();
             all.push(lang.percent(35));
             all.push(lang.unreachable_host("lms", 5));
@@ -476,9 +481,10 @@ mod tests {
     fn label_size_has_its_glyphs() {
         let font = &crate::fonts::LABEL;
         let map = font.character_map.as_slice();
-        let mut wanted: Vec<char> = [Lang::En, Lang::Fr]
+        let mut wanted: Vec<char> = Lang::ALL
             .iter()
             .flat_map(|lang| AT_LABEL_SIZE.iter().flat_map(|l| lang.label(*l).chars()))
+            .chain(['\u{2026}'])
             .collect();
         wanted.sort_unstable();
         wanted.dedup();

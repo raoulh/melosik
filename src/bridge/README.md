@@ -61,9 +61,13 @@ Run by hand on a desktop Linux PC, a Raspberry Pi Pico and the AMP Pro wired as 
 then on the Amp4 and the RP2040-Zero (steps 17 and 20). Note each result with the date in the
 task folder.
 
-What is wired: one short GND wire next to the I2S wires, and the I2C lines with the pull-ups
-of step 0. The AMP Pro header has no /ENABLE, /MUTE or /ERROR, so GP8 to GP10 stay
-unconnected and its faults show only through I2C. Load: one RS100-4 driver on one output and a
+What is wired: one short GND wire next to the I2S wires, the I2C lines with the pull-ups of
+step 0, and on the AMP Pro header a jumper from pin 8 (/ENABLE) to GND (pin 14) and a wire from
+the bridge 3V3 to pin 11 (booster). Without pin 8 low and pin 11 high the MA12070P stays off
+and nothing answers at 0x20. Pin 8 is pulled up to 4.2 V on the board, above what an RP2040 pin
+takes (3.6 V): never wire it straight to GP8. GP8 to GP10 stay unconnected, and the amp faults
+show only through I2C. On the measured setup the pin 8 jumper went in after the amp supply was
+on; starting with it already in place is not yet checked. Load: one RS100-4 driver on one output and a
 4 Ohm resistor of at least 25 W on the other; swap them to listen to the other channel.
 
 Power order, every time: the amp supply first, then the bridge USB; unplug the USB first, then
@@ -89,20 +93,26 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
 `aplay` takes the format from the WAV header: do not pass `-f` with these files. Below,
 `hw:...` is `hw:CARD=bridge,DEV=0` and `N` is the card number from `aplay -l`.
 
-0. I2C pull-ups, before wiring SDA and SCL. Power the AMP Pro alone and measure SDA and SCL
-   against GND:
-   - about 3.3 V (3.0 to 3.6 V): wire them directly;
+0. I2C pull-ups and amp enable, before wiring SDA and SCL. Power the AMP Pro alone and
+   measure SDA and SCL against GND:
+   - about 3.3 V (3.0 to 3.6 V): the board has its pull-ups; wire them directly;
    - above 3.6 V: stop, the RP2040 pins are not 5 V tolerant; fit a level shifter;
-   - about 0 V or floating: the AMP Pro has no pull-ups; fit 4.7 kOhm from SDA and from SCL
-     to the RP2040 3V3 (Pico pin 36, RP2040-Zero pin 21). The RP2040 internal pull-ups, which
-     the firmware enables, are 50 to 80 kOhm: too weak for 100 kHz on their own.
+   - about 0 V or floating: the AMP Pro has no pull-ups; fit 2.2 kOhm from SDA and from SCL
+     to the RP2040 3V3 (Pico pin 36, RP2040-Zero pin 21): 1.5 mA at 3.3 V, under the 3 mA of
+     standard mode, and a faster rise than the 5 kOhm of the MA12070P datasheet. The RP2040
+     internal pull-ups, which the firmware enables, are 50 to 80 kOhm: too weak on their own.
 
-   Header pin 1 (3V3): with the AMP Pro powered alone and nothing else connected, first measure
-   pin 1 against GND. If it carries a voltage, never wire it: the AMP Pro drives it, and the
-   SDA and SCL reading of bench step 0 tells whether it also powers the pull-ups. Only at about
-   0 V, check with the meter the continuity from pin 1 to the EEPROM VCC and to the pull-ups,
-   then wire it to the RP2040 3V3 as a seventh wire. Once wired, the SCL rise time on the scope
-   stays under 1 us (MA12070P datasheet V1.1, Table 8-13 p.25: SDA and SCL rise time max 1 us).
+   Measured on an AMP-PRO V3.2, 2026-12-19: SDA and SCL float at about 1.15 V, so 2.2 kOhm
+   are fitted; header pin 1 reads 0 V and is not needed. On that board the amp also needs pin 8
+   jumpered to GND and pin 11 wired to the bridge 3V3 (see "What is wired"), or 0x20 does not
+   answer whatever the pull-ups. Before ever driving pin 8 from the bridge, measure its pull-up
+   with an ohmmeter from pin 8 to pin 2 or 4, amp unpowered.
+
+   Once wired, the SCL rise time on the scope stays under 1 us (MA12070P datasheet V1.1,
+   Table 8-13 p.25: SDA and SCL rise time max 1 us), not yet measured. On a breadboard, with
+   the clocks running, about 1 % of the I2C reads fail and are absorbed by the firmware
+   retries (measured on an AMP-PRO V3.2, 2026-12-20); a soldered harness should give none,
+   not yet checked. Sources and figures: docs/hardware/audio.md.
 1. Flash: hold BOOTSEL, plug the USB, copy `melosik-bridge-grb.uf2` to the `RPI-RP2` drive.
    With the amp supplied, the LED shows "USB configured" (see the LED table); with the amp
    supply off, "no amp found". The panic blink (magenta, or the Pico LED inverted for 0.3 s
@@ -218,7 +228,8 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
 
 A bench tool, not part of the product: `melosik-i2c-scan` looks at the amplifier I2C bus
 (GP6 SDA, GP7 SCL) and tells why the bridge's probe gets no answer. It leaves GP8 to GP11
-as inputs without pull.
+as inputs without pull: the pin 8 jumper to GND and the pin 11 wire to 3V3 of the bench wiring
+must be in place, or the AMP Pro stays off and 0x20 does not answer.
 
 1. Flash: hold BOOTSEL, plug the USB, copy `melosik-i2c-scan-grb.uf2` (or `-rgb.uf2`, same
    rule as the bridge) to the RPI-RP2 drive.

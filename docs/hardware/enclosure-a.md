@@ -62,9 +62,11 @@ height of its underside components (2.46 mm from the STEP).
 - Amp: battery output of the module to its power terminal.
 - Luckfox to amp, through the USB to I2S bridge (D-30): a USB cable from the Luckfox USB-A port
   to the RP2040-Zero, which takes its power from it; then from the RP2040-Zero to the amp
-  header, I2S (data, bit clock, word clock), I2C (SDA, SCL) and ground, plus /ENABLE, /MUTE
-  and /ERROR on an amp that brings them out; 3.3 V as a seventh wire only if the pull-up check
-  asks for it. No 5 V between the bridge and the amp. One GND wire, short, next to the I2S
+  header, I2S (data, bit clock, word clock), I2C (SDA, SCL), ground and the bridge 3.3 V to
+  the booster line (header pin 11), with 2.2 kΩ I2C pull-ups to 3.3 V on the bridge side and a
+  jumper from the amp /ENABLE (header pin 8) to ground: without them the AMP-PRO V3.2 stays
+  off. No 5 V between the bridge and the amp, and pin 8 never wired straight to the bridge (its
+  pull-up reads 4.2 V). One GND wire, short, next to the I2S
   wires: with the USB ground and the battery ground shared by the amp and the board, it closes
   a loop; if a hum shows at idle, note it. Pin table and open points:
   [audio.md](audio.md#usb-to-i2s-bridge). The bridge is not on the drawings
@@ -88,14 +90,13 @@ height of its underside components (2.46 mm from the STEP).
   the back moves the radiator back.
 - The footprint of the AMP Pro if it replaces the Amp4: the middle level leaves 31 mm,
   standoffs included.
-- On the AMP Pro, powered alone, before wiring it to the bridge: the idle voltage of SDA and
-  SCL. About 3.3 V (3.0 to 3.6 V): wire them directly; above 3.6 V: a level shifter, the RP2040
-  pins are not 5 V tolerant; about 0 V or floating: 4.7 kΩ pull-ups to the RP2040 3V3. Header pin
-  1 (3V3): with the AMP Pro powered alone and nothing else connected, first measure pin 1 against
-  GND. If it carries a voltage, never wire it: the AMP Pro drives it, and the SDA and SCL reading
-  of bench step 0 tells whether it also powers the pull-ups. Only at about 0 V, check with the
-  meter the continuity from pin 1 to the EEPROM VCC and to the pull-ups, then wire it to the
-  RP2040 3V3 as a seventh wire.
+- On the AMP Pro: measured on the V3.2 in hand, it has no I2C pull-ups (SDA and SCL float at
+  about 1.15 V, header pin 1 at 0 V and not needed), so 2.2 kΩ pull-ups to the RP2040 3V3 are
+  fitted; it stays off until /ENABLE is low and the booster high (bench log
+  `scratch/SQ-42/board-flash-1.md`, 2026-12-19 and 2026-12-20). Still to be measured: the
+  value of the /ENABLE pull-up (ohmmeter from pin 8 to pin 2 or 4, amp unpowered), and the
+  I2C error rate and rise time on a soldered harness. See
+  [audio.md](audio.md#usb-to-i2s-bridge).
 - On the AMP Pro wired to the bridge: how its MA12070P gets its clock without MCLK on the
   header, and whether it plays at 9.0 V (9 V minimum in its readme, 12 V in its manual). See
   [audio.md](audio.md#usb-to-i2s-bridge).

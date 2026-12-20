@@ -67,11 +67,13 @@ The audio leaves the Luckfox over USB to an RP2040 that drives the amp (D-30, se
 | Item | Price | Note |
 |---|---|---|
 | Raspberry Pi Pico | from $4 (raspberrypi.com, read 2026-12-19) | already in hand; bench only |
-| AYWHP RP2040-Zero | €9.90 for a pack of 3, i.e. €3.30 a board (price paid, Amazon.fr ASIN B0H3ZXGPP2, reported 2026-12-19) | already in hand; in the enclosure. 2 MB flash, no headers. Clone of the Waveshare RP2040-Zero ($3.99 to $4.99 on waveshare.com, read 2026-12-19), the human reports its LED red and green swapped compared with the Waveshare (not verified); measured 2026-12-19: it takes the standard GRB image |
+| AYWHP RP2040-Zero | €9.90 for a pack of 3, i.e. €3.30 a board (price paid, Amazon.fr ASIN B0H3ZXGPP2, reported 2026-12-19) | already in hand; in the enclosure. 2 MB flash per the Amazon.fr listing ASIN B0H3ZXGPP2 (read date not recorded; flash chip marking not checked), no headers. Clone of the Waveshare RP2040-Zero ($3.99 to $4.99 on waveshare.com, read 2026-12-19), the human reports its LED red and green swapped compared with the Waveshare (not verified); measured 2026-12-19: it takes the standard GRB image |
 
 The WS2812 LED of the RP2040-Zero is powered at 3.3 V, below the 4.5 to 5.5 V of its
-datasheet: it is only a status light, and whether it lights correctly is **to be checked** on
-the board.
+datasheet; it is only a status light. It lights correctly at 3.3 V with the GRB order (D-30)
+on the AYWHP board: red blinking for "no amp found" (2026-12-19), then the blue and green
+cycle of the bridge at `a7ea089` with no red flash (2026-12-20) (bench log
+`scratch/SQ-42/board-flash-1.md`).
 
 ## To choose or to buy elsewhere
 
@@ -82,7 +84,7 @@ the board.
 | 40-pin 0.5 mm pitch FFC ribbon, 150 mm | estimated in the wiring line | contact direction to be checked |
 | Ambient light sensor: BH1750 on a GY-302 module (proposed, not bought) | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
 | 3.3 kΩ (×2) and 820 Ω (×2) resistors, wires, Dupont connectors | estimated in the wiring line | [controls.md](controls.md#pins) |
-| 2 × 4.7 kΩ I2C pull-ups, level shifter | estimated in the wiring line | only if the AMP Pro check asks for them ([audio.md](audio.md#usb-to-i2s-bridge)) |
+| 2 × 2.2 kΩ I2C pull-ups, a jumper and a wire for the AMP Pro /ENABLE and booster | estimated in the wiring line | mandatory: the AMP-PRO V3.2 has no I2C pull-ups and stays off without /ENABLE low and the booster high; no level shifter ([audio.md](audio.md#usb-to-i2s-bridge)) |
 | M3 screws for the DMA105-PR, M3 inserts | estimated | |
 | PETG or ASA filament, front panel fabric | €15 (estimated) | |
 

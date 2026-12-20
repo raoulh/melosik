@@ -58,3 +58,22 @@ docker run --rm -e OWNER="$(id -u):$(id -g)" -v "$PWD:/out" -w /out \
   ff -c:a libopus -b:a 96k -page_duration 50000 sine.opus &&
   chown "$OWNER" sine-aac.m4a sine.aac sine-alac.m4a sine.ogg sine-moov-end.m4a sine.opus'
 ```
+
+`sine-aac-sought.m4a` and `sine-alac-sought.m4a` are what LMS sends for a seek to 100 ms in
+`sine-aac.m4a` and `sine-alac.m4a`: the MP4 header Audio::Scan rebuilds for the seek point,
+then the file from the offset it returns (`Slim/Formats/Movie.pm`). The header is 16 bytes
+short of its box sizes, so they are not decodable as sent. They come from the bench
+LMS image, from this directory:
+
+```
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/f" -w /f --entrypoint perl \
+  lmscommunity/lyrionmusicserver:9.1.2@sha256:260891cfdd507d67eff7da38bb4bf012fdb2c5a2f7700916760c6bdba7e53b38 \
+  -I/lms/CPAN/arch/5.36/x86_64-linux-thread-multi -I/lms/CPAN/arch/5.36 -I/lms/CPAN -e '
+  use Audio::Scan;
+  for my $n ("sine-aac", "sine-alac") {
+    open(my $fh, "<", "$n.m4a") or die;
+    my $i = Audio::Scan->find_frame_fh_return_info(mp4 => $fh, 100);
+    seek($fh, $i->{seek_offset}, 0); local $/; my $rest = <$fh>;
+    open(my $o, ">", "$n-sought.m4a") or die; binmode $o; print $o $i->{seek_header}, $rest;
+  }'
+```

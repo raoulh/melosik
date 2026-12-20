@@ -48,3 +48,9 @@ for n in 1 2 3 4 5; do
     rm -f "$out/signals/$n.wav"
 done
 rm -f "$whole"
+# An MP3 long enough to seek into: LMS seeks inside an MP3 by its own frame index.
+mkdir -p "$out/seek"
+sox -n -r 44100 -c 2 -b 16 "$out/seek/1.wav" synth 30 sine 440 vol 0.2
+lame --quiet -b 128 --tt "Seek MP3" --ta "$artist" --tl "Bench seek" --tn 1 \
+    "$out/seek/1.wav" "$out/seek/01.mp3"
+rm -f "$out/seek/1.wav"

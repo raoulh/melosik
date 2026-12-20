@@ -239,6 +239,21 @@ at a time anyway. So:
   it was asked for (each level gets an id), so a page of a level left is dropped, and a root
   page against the offset it was asked at.
 
+A `Run` (play, add, do) blocks the prefetches until its answer, so nothing is asked behind it.
+Opening a level during a `Run` makes that answer stale: it is dropped, and its switch to Now
+Playing is lost. `enter()` and `leave()` forget the pending request and any outcome not yet
+taken, so an answer arriving outside Browse changes nothing.
+
+**Pages that come back short.** A page is filed under the offset of the reply, and cut to
+`MENU_PAGE` entries. The parser skips an entry it cannot decode, and a plugin may serve fewer
+entries than asked or more: the rows of a page the server did not serve show "Unavailable"
+and do nothing, and the page counts as answered, so it is not asked again. `total` is the
+server's; it is not lowered, which would shift the rows after a short page and change the
+scroll length. An entry skipped inside a page moves the entries after it up by one, and the
+last row of that page is the unavailable one: the skipped index is unknown, so they cannot be
+put back. The entries of a node follow the server order, not the weight that Jive sorts by on
+the client. The root menu is read up to 10 pages (1000 entries), with a log warning past that.
+
 A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
 failure of what it asked.
 

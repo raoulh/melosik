@@ -40,8 +40,7 @@ pub enum Label {
     ServicesHint,
     Search,
     SearchHint,
-    NoFavorites,
-    AddFavorites,
+    Unavailable,
 }
 
 impl Lang {
@@ -100,10 +99,8 @@ impl Lang {
             (Lang::Fr, Search) => "Rechercher",
             (Lang::En, SearchHint) => "Tracks, albums, artists",
             (Lang::Fr, SearchHint) => "Titres, albums, artistes",
-            (Lang::En, NoFavorites) => "No favorites",
-            (Lang::Fr, NoFavorites) => "Aucun favori",
-            (Lang::En, AddFavorites) => "Add some from the server",
-            (Lang::Fr, AddFavorites) => "Ajoutez-en depuis le serveur",
+            (Lang::En, Unavailable) => "Unavailable",
+            (Lang::Fr, Unavailable) => "Indisponible",
         }
     }
 
@@ -264,7 +261,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 28] = [
+    const LABELS: [Label; 27] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -291,8 +288,7 @@ mod tests {
         Label::ServicesHint,
         Label::Search,
         Label::SearchHint,
-        Label::NoFavorites,
-        Label::AddFavorites,
+        Label::Unavailable,
     ];
 
     #[test]

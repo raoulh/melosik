@@ -102,6 +102,8 @@ pub struct Row<'a> {
     pub title: &'a str,
     pub subtitle: &'a str,
     pub cover: Option<&'a CoverRef>,
+    /// False for a row the server never served: it shows "unavailable" and does nothing.
+    pub available: bool,
     pub opens: bool,
     pub play: bool,
     pub add: bool,
@@ -135,6 +137,9 @@ impl Level {
         self.command.is_none() || (page + 1 >= self.wanted.0 && page <= self.wanted.1 + 1)
     }
 }
+
+/// The root menu is read up to this many pages; the home needs a handful of its entries.
+const ROOT_PAGES: u32 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fetch {
@@ -192,6 +197,7 @@ impl Browse {
     /// Browse is shown: back to its home, whose entries are read again from the server.
     pub fn enter(&mut self) {
         self.active = true;
+        self.forget_requests();
         self.levels.clear();
         self.root_next = Some(0);
         self.root_failure = None;
@@ -201,7 +207,15 @@ impl Browse {
     /// Browse is left: nothing more is asked, and an answer still on its way is dropped.
     pub fn leave(&mut self) {
         self.active = false;
+        self.forget_requests();
         self.levels.clear();
+    }
+
+    /// Without `pending`, the answer of a request sent before is not the latest any more.
+    fn forget_requests(&mut self) {
+        self.pending = None;
+        self.outcome = None;
+        self.run_window = None;
     }
 
     pub fn depth(&self) -> usize {
@@ -449,7 +463,7 @@ impl Browse {
     }
 
     fn answer(&mut self, answer: &LmsAnswer) -> bool {
-        let Some((ticket, want)) = self.pending else {
+        let Some((ticket, want)) = self.pending.filter(|_| self.active) else {
             return false;
         };
         if !self.tickets.is_latest(answer.ticket) || ticket != answer.ticket {
@@ -510,9 +524,17 @@ impl Browse {
         if start == 0 {
             self.root.clear();
         }
-        self.root.extend(page.items.iter().cloned());
-        let next = start + MENU_PAGE;
-        self.root_next = (next < page.total && !page.items.is_empty()).then_some(next);
+        self.root
+            .extend(page.items.iter().take(MENU_PAGE as usize).cloned());
+        let next = start.saturating_add(MENU_PAGE);
+        let more = next < page.total && !page.items.is_empty();
+        if more && next / MENU_PAGE >= ROOT_PAGES {
+            tracing::warn!(
+                "lms: root menu cut after {ROOT_PAGES} pages of {}",
+                page.total
+            );
+        }
+        self.root_next = (more && next / MENU_PAGE < ROOT_PAGES).then_some(next);
         true
     }
 
@@ -522,8 +544,25 @@ impl Browse {
         };
         level.total = Some(page.total);
         level.failure = None;
-        if level.keeps(index) {
-            level.pages.insert(index, page.items.clone());
+        // The page is filed where the server says it starts, and kept as long as it is: a
+        // short page leaves its last rows unavailable, the rows after it keep their place.
+        let at = if page.offset.is_multiple_of(MENU_PAGE) {
+            page.offset / MENU_PAGE
+        } else {
+            index
+        };
+        if level.keeps(at) {
+            let items = page
+                .items
+                .iter()
+                .take(MENU_PAGE as usize)
+                .cloned()
+                .collect();
+            level.pages.insert(at, items);
+        }
+        // Asked and not served: answered, so it is not asked again.
+        if at != index && level.keeps(index) {
+            level.pages.entry(index).or_default();
         }
         level.pages.retain(|p, _| p * MENU_PAGE < page.total);
         level.id == self.levels.last().map_or(0, |l| l.id)
@@ -590,16 +629,34 @@ impl Browse {
     }
 
     pub fn row(&self, index: u32) -> Option<Row<'_>> {
-        let item = self.item(index)?;
+        let Some(item) = self.item(index) else {
+            return self.unavailable(index);
+        };
         let (title, subtitle) = item.text.split_once('\n').unwrap_or((&item.text, ""));
         let has = |kind| action(item, kind).is_some();
         Some(Row {
             title,
             subtitle,
             cover: item.icon.as_ref(),
+            available: true,
             opens: item.input.is_none() && (has(ActionKind::Go) || item.is_node),
             play: has(ActionKind::Play),
             add: has(ActionKind::Add),
+        })
+    }
+
+    /// A row inside the total whose page was answered without it.
+    fn unavailable(&self, index: u32) -> Option<Row<'_>> {
+        let level = self.levels.last()?;
+        let answered = level.pages.contains_key(&(index / MENU_PAGE));
+        (answered && index < level.total?).then(|| Row {
+            title: self.lang.label(Label::Unavailable),
+            subtitle: "",
+            cover: None,
+            available: false,
+            opens: false,
+            play: false,
+            add: false,
         })
     }
 

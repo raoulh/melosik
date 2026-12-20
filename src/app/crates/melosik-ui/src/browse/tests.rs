@@ -641,3 +641,123 @@ fn a_refused_play_is_a_failed_outcome() {
     assert_eq!(b.take_outcome(), Some(Outcome::Failed(LmsFailure::Busy)));
     assert_eq!(b.take_outcome(), None);
 }
+
+/// A page as the model gets it when the parser skipped some entries or the server was short.
+fn page_of(offset: u32, total: u32, items: impl Iterator<Item = u32>) -> MenuPage {
+    MenuPage {
+        title: None,
+        offset,
+        total,
+        items: items.map(track).collect(),
+    }
+}
+
+#[test]
+fn a_page_missing_an_entry_keeps_the_rows_after_it_in_place() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    menu_answer(&mut b, &cmd, page_of(0, 250, (0..100).filter(|i| *i != 40)));
+    assert_eq!(b.row(98).unwrap().title, "Track 99");
+    let last = b.row(99).unwrap();
+    assert!(!last.available && !last.opens && !last.play && !last.add);
+    assert_eq!(last.title, "Unavailable");
+    assert_eq!(b.open(99), None);
+    assert_eq!(b.play(99), None);
+    // The next page is still its own: its rows do not move up to fill the gap.
+    assert_eq!(b.row(100), None);
+    b.set_window(90, 8);
+    let second = b.next_command().unwrap();
+    assert_eq!(asked(&second), ("radios".into(), MENU_PAGE, MENU_PAGE));
+    menu_answer(&mut b, &second, page(100, 250));
+    assert_eq!(b.row(100).unwrap().title, "Track 100");
+    // The short page is answered: it is not asked again.
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn a_short_page_that_is_not_the_last_is_answered() {
+    let mut b = in_radios(300);
+    b.set_window(100, 8);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page_of(100, 300, 100..150));
+    assert_eq!(b.row(149).unwrap().title, "Track 149");
+    assert!(!b.row(150).unwrap().available);
+    assert!(!b.row(199).unwrap().available);
+    assert_eq!(b.row(200), None);
+    assert_eq!(b.total(), 300);
+    assert_eq!(b.next_command(), None);
+    b.set_window(200, 8);
+    let last = b.next_command().unwrap();
+    assert_eq!(asked(&last), ("radios".into(), 200, MENU_PAGE));
+}
+
+#[test]
+fn an_empty_page_in_the_middle_is_answered() {
+    let mut b = in_radios(300);
+    b.set_window(100, 8);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page_of(100, 300, 0..0));
+    assert!(!b.row(100).unwrap().available);
+    assert_eq!(b.status(), Status::Ready);
+    assert_eq!(b.next_command(), None);
+    assert_eq!(b.row(300), None);
+}
+
+#[test]
+fn a_page_longer_than_the_bound_is_cut() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    menu_answer(&mut b, &cmd, page_of(0, 250, 0..130));
+    assert_eq!(b.row(99).unwrap().title, "Track 99");
+    // Row 100 belongs to the next page, not to the surplus of the first.
+    assert_eq!(b.row(100), None);
+}
+
+#[test]
+fn a_page_is_filed_where_the_reply_says_it_starts() {
+    let mut b = in_radios(300);
+    b.set_window(100, 8);
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, page(200, 300));
+    assert_eq!(b.row(200).unwrap().title, "Track 200");
+    // What was asked was not served: answered, not asked again.
+    assert!(!b.row(100).unwrap().available);
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn a_play_tapped_before_leaving_does_not_come_back() {
+    let mut b = in_radios(5);
+    let cmd = b.play(0).unwrap();
+    b.leave();
+    assert!(!answer(&mut b, &cmd, Ok(LmsReply::Done)));
+    b.enter();
+    assert_eq!(b.take_outcome(), None);
+
+    // An outcome nobody took is not kept across a visit either.
+    let mut b = in_radios(5);
+    let cmd = b.play(0).unwrap();
+    answer(&mut b, &cmd, Ok(LmsReply::Done));
+    b.leave();
+    b.enter();
+    assert_eq!(b.take_outcome(), None);
+}
+
+#[test]
+fn the_root_menu_is_read_up_to_a_bound() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    let mut asked_pages = 0;
+    while let Some(cmd) = b.next_command() {
+        let (_, start, _) = asked(&cmd);
+        asked_pages += 1;
+        assert!(asked_pages <= 20, "the root menu is read without end");
+        menu_answer(
+            &mut b,
+            &cmd,
+            page_of(start, u32::MAX, start..start + MENU_PAGE),
+        );
+    }
+    assert_eq!(asked_pages, ROOT_PAGES);
+    assert_eq!(b.status(), Status::Empty);
+}

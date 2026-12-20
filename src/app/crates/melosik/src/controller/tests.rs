@@ -3,7 +3,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
-use melosik_core::{AlarmSpec, Lane, MenuItem, Track};
+use melosik_core::{AlarmSpec, Lane, MENU_PAGE, MenuItem, MenuPage, Track};
 use melosik_lms::TransportError;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -689,6 +689,16 @@ fn a_menu_title_is_composed() {
     composed_menu(&mut page);
     assert_eq!(page.title.as_deref(), Some("R\u{e9}cents"));
     assert_eq!(page.items[0].text, "Ni\u{f1}o");
+}
+
+#[test]
+fn a_menu_page_over_the_page_size_is_cut() {
+    let mut page = MenuPage {
+        items: vec![MenuItem::default(); MENU_PAGE as usize + 5],
+        ..MenuPage::default()
+    };
+    composed_menu(&mut page);
+    assert_eq!(page.items.len(), MENU_PAGE as usize);
 }
 
 fn ask(seq: u64, action: LmsAction) -> ToLms {

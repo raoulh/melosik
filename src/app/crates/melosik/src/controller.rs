@@ -11,7 +11,7 @@ use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture};
 use melosik_core::{
     ConnectionState, CoverImages, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest,
-    Mac, MenuPage, NowPlaying, Ticket, UiUpdate,
+    MENU_PAGE, Mac, MenuPage, NowPlaying, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, LmsState, run_cometd};
@@ -418,8 +418,10 @@ fn composed(now: &mut NowPlaying) {
     }
 }
 
-/// Browse text is shown as the server sends it, file names included.
+/// Browse text is shown as the server sends it, file names included. A plugin may ignore the
+/// count it was given: what no row can show is not kept, nor composed.
 fn composed_menu(page: &mut MenuPage) {
+    page.items.truncate(MENU_PAGE as usize);
     if let Some(title) = &mut page.title {
         compose(title);
     }

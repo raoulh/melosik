@@ -64,7 +64,9 @@ Its exit code is red if any step is red.
   `src/app/crates/melosik-net/tests/lms_bench.rs`; the player tests, which run the `melosik`
   binary against the bench, are in `src/app/crates/melosik/tests/lms_player.rs`, the sync
   group test included; the offset between two members is measured on
-  [stamped captures](#stamped-captures).
+  [stamped captures](#stamped-captures). `browses_the_albums_by_pages_under_the_reply_bound`
+  is a client test against a real LMS, in `lms_bench.rs`: it checks the page size against the
+  reply bound, not the `Browse` model.
 
 The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its own container.
 

@@ -80,7 +80,7 @@ reply size, `MAX_REPLY` = 4 MiB (`melosik-net/src/transport.rs`): a larger reply
 and the page with it.
 
 Measured on the bench LMS 9.1.2 (`browses_the_albums_by_pages_under_the_reply_bound`,
-2026-12-20), on the albums level of a library of 243 albums whose titles are long and
+2026-12-20), on the albums level of a library of 244 albums whose titles are long and
 accented: the largest page of 100 entries is 61,742 bytes, 617 bytes per entry. The bound
 holds 67 such pages, about 6,800 entries of that weight. The test fails if a page passes an
 eighth of the bound, which leaves room for entries eight times heavier than the bench's

@@ -2408,6 +2408,9 @@ impl melosik::controller::Covers for Shown {
     fn side(&self) -> Option<u32> {
         Some(300)
     }
+    fn resizes(&self) -> Option<tokio::sync::watch::Receiver<()>> {
+        None
+    }
     fn show(&self, images: melosik_core::CoverImages) {
         self.0.borrow_mut().push(images);
     }

@@ -12,6 +12,7 @@ use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Li
 use melosik_core::{CoverImages, CoverRef};
 use melosik_ui::art::{MAX_SOURCE_SIDE, RgbImage, derive_owned};
 use melosik_ui::{CoverPixels, CoverSides};
+use tokio::sync::watch;
 use zune_jpeg::SampleRatios;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::options::DecoderOptions;
@@ -52,6 +53,8 @@ pub enum ArtError {
     Unreadable(#[from] ImageError),
     #[error("JPEG cut short: no end marker")]
     Truncated,
+    #[error("PNG cut short: no end chunk")]
+    PngTruncated,
     #[error("JPEG without a frame header")]
     NoFrame,
     #[error("JPEG coding process 0xFF{0:02X} not supported")]
@@ -115,8 +118,30 @@ fn checked_header(header: ImageReader<Cursor<&[u8]>>, bytes: &[u8]) -> Result<bo
     }
     if jpeg {
         check_jpeg(bytes)?;
+    } else {
+        check_png(bytes)?;
     }
     Ok(jpeg)
+}
+
+/// A PNG cut after its header still gives its size; the chunk walk finds the cut without
+/// inflating anything.
+fn check_png(bytes: &[u8]) -> Result<(), ArtError> {
+    let mut at = 8usize;
+    while let Some(head) = bytes.get(at..at + 8) {
+        let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let Some(end) = length.checked_add(12).and_then(|n| n.checked_add(at)) else {
+            break;
+        };
+        if end > bytes.len() {
+            break;
+        }
+        if &head[4..] == b"IEND" {
+            return Ok(());
+        }
+        at = end;
+    }
+    Err(ArtError::PngTruncated)
 }
 
 fn check_jpeg(bytes: &[u8]) -> Result<(), ArtError> {
@@ -345,13 +370,15 @@ struct Shared {
     slot: Mutex<Slot>,
     wake: Condvar,
     deliver: Deliver,
+    side: watch::Sender<()>,
 }
 
 #[derive(Default)]
 struct Slot {
     /// Bumped by every change that makes a result in progress stale.
     generation: u64,
-    current: Option<(CoverRef, Arc<Vec<u8>>)>,
+    /// The cover, the side it was fetched at, and its bytes.
+    current: Option<(CoverRef, u32, Arc<Vec<u8>>)>,
     sides: Option<CoverSides>,
     pending: bool,
     closed: bool,
@@ -363,6 +390,7 @@ impl ArtThread {
             slot: Mutex::default(),
             wake: Condvar::new(),
             deliver,
+            side: watch::channel(()).0,
         });
         let worker = std::thread::Builder::new()
             .name("melosik-art".into())
@@ -398,19 +426,25 @@ impl ArtHandle {
         (!slot.closed).then(|| slot.sides.map_or(FIRST_COVER_SIDE, |s| s.cover))
     }
 
-    /// The cover of the current track. The same cover again is ignored: one blur per track.
+    /// Marked changed when [`ArtHandle::cover_side`] changes.
+    pub fn side_changes(&self) -> watch::Receiver<()> {
+        self.shared.side.subscribe()
+    }
+
+    /// The cover of the current track. The same cover at the same side again is ignored: one
+    /// blur per track and screen size.
     pub fn request(&self, images: CoverImages) {
         let mut slot = self.shared.lock();
         if slot.closed
             || slot
                 .current
                 .as_ref()
-                .is_some_and(|(key, _)| *key == images.cover)
+                .is_some_and(|(key, size, _)| *key == images.cover && *size == images.size)
         {
             return;
         }
         slot.generation += 1;
-        slot.current = Some((images.cover, Arc::new(images.bytes)));
+        slot.current = Some((images.cover, images.size, Arc::new(images.bytes)));
         slot.pending = true;
         self.shared.wake.notify_one();
     }
@@ -431,11 +465,18 @@ impl ArtHandle {
         if slot.sides == Some(sides) {
             return;
         }
+        let side = |s: Option<CoverSides>| s.map_or(FIRST_COVER_SIDE, |s| s.cover);
+        let asked = side(slot.sides);
         slot.sides = Some(sides);
+        // The cover in hand is prepared again at once, so it stays shown until the one fetched
+        // at the new side replaces it.
         if slot.current.is_some() {
             slot.generation += 1;
             slot.pending = true;
             self.shared.wake.notify_one();
+        }
+        if side(slot.sides) != asked {
+            self.shared.side.send_replace(());
         }
     }
 }
@@ -469,7 +510,7 @@ fn run(shared: &Shared, prepare: &Prepare) {
             return;
         }
         let job = match (&slot.current, slot.sides) {
-            (Some((_, bytes)), Some(sides)) if slot.pending => {
+            (Some((_, _, bytes)), Some(sides)) if slot.pending => {
                 Some((slot.generation, bytes.clone(), sides))
             }
             _ => None,

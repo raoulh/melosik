@@ -30,7 +30,7 @@ pub enum CoverError {
     Transport(#[from] TransportError),
     #[error("cover cache: {0}")]
     Cache(#[from] io::Error),
-    #[error("cover of {0} bytes is over the bound")]
+    #[error("cover over {0} bytes")]
     TooLarge(usize),
     #[error("cover cannot be decoded")]
     Unreadable,
@@ -87,12 +87,16 @@ impl CoverCache {
 
     /// Removes the `.part` files a power cut left, then trims the folder to its bound.
     pub async fn clean(&self) -> io::Result<()> {
-        for (path, ..) in self.entries(true).await? {
-            if path.extension().is_some_and(|e| e == PART) {
-                remove(&path).await?;
+        let (dir, budget, disk) = (self.dir.clone(), self.budget, self.disk);
+        let clean = tokio::task::spawn_blocking(move || {
+            for (path, ..) in entries(&dir, true)? {
+                if is_part(&path) {
+                    remove(&path)?;
+                }
             }
-        }
-        self.trim(None).await
+            trim(&dir, budget, disk, None)
+        });
+        clean.await.map_err(io::Error::other)?
     }
 
     /// The cover at `size`, from the cache when already fetched.
@@ -108,7 +112,10 @@ impl CoverCache {
             // An empty entry is what a lost write leaves: the rename below replaces it, and
             // removing it here could delete the cover a concurrent fetch just renamed.
             Ok(bytes) if bytes.is_empty() => {}
-            Ok(_) => remove(&path).await?,
+            Ok(_) => match tokio::fs::remove_file(&path).await {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            },
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
@@ -123,76 +130,79 @@ impl CoverCache {
             return Err(CoverError::Unreadable);
         }
         // A blocking task runs to its end even when this fetch is dropped mid-write, so
-        // the `.part` is always renamed or removed.
-        let (dir, disk) = (self.dir.clone(), self.disk);
+        // the `.part` is always renamed or removed and the folder trimmed.
+        let (dir, budget, disk) = (self.dir.clone(), self.budget, self.disk);
         let write = tokio::task::spawn_blocking(move || {
-            let stored = store(&dir, &path, &bytes, disk);
-            (bytes, path, stored)
+            // The cover still shows when the data partition is full or broken.
+            if let Err(e) = store(&dir, &path, &bytes, disk) {
+                tracing::warn!(error = %e, "cover not cached");
+            } else if let Err(e) = trim(&dir, budget, disk, Some(&path)) {
+                tracing::warn!(error = %e, "cover cache not trimmed");
+            }
+            bytes
         });
-        let (bytes, path, stored) = write.await.map_err(io::Error::other)?;
-        // The cover still shows when the data partition is full or broken.
-        if let Err(e) = stored {
-            tracing::warn!(error = %e, "cover not cached");
-        } else if let Err(e) = self.trim(Some(&path)).await {
-            tracing::warn!(error = %e, "cover cache not trimmed");
-        }
-        Ok(bytes)
-    }
-
-    /// The configured bound, cut to a share of the filesystem it lives on.
-    async fn bound(&self) -> u64 {
-        let (dir, space) = (self.dir.clone(), self.disk.space);
-        match tokio::task::spawn_blocking(move || space(&dir)).await {
-            Ok(Ok(space)) => self.budget.min(space.size / FS_SHARE),
-            _ => self.budget,
-        }
-    }
-
-    async fn entries(&self, parts: bool) -> io::Result<Vec<(PathBuf, u64, SystemTime)>> {
-        let mut dir = match tokio::fs::read_dir(&self.dir).await {
-            Ok(dir) => dir,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(e),
-        };
-        let mut found = Vec::new();
-        while let Some(entry) = dir.next_entry().await? {
-            let path = entry.path();
-            // A `.part` is a fetch in flight: never evicted, only cleaned at start.
-            if !parts && path.extension().is_some_and(|e| e == PART) {
-                continue;
-            }
-            let meta = entry.metadata().await?;
-            if meta.is_file() {
-                found.push((path, meta.len(), meta.modified()?));
-            }
-        }
-        Ok(found)
-    }
-
-    /// Evicts the oldest entries until the folder fits, never `keep`, just written.
-    async fn trim(&self, keep: Option<&Path>) -> io::Result<()> {
-        let mut entries = self.entries(false).await?;
-        let mut total: u64 = entries.iter().map(|(_, len, _)| len).sum();
-        entries.sort_by_key(|(_, _, at)| *at);
-        let budget = self.bound().await;
-        for (path, len, _) in entries {
-            if total <= budget {
-                break;
-            }
-            if Some(path.as_path()) != keep {
-                remove(&path).await?;
-                total -= len;
-            }
-        }
-        Ok(())
+        Ok(write.await.map_err(io::Error::other)?)
     }
 }
 
-async fn remove(path: &Path) -> io::Result<()> {
-    match tokio::fs::remove_file(path).await {
+fn is_part(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == PART)
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
+}
+
+/// The configured bound, cut to a share of the filesystem it lives on.
+fn bound(dir: &Path, budget: u64, disk: Disk) -> u64 {
+    match (disk.space)(dir) {
+        Ok(space) => budget.min(space.size / FS_SHARE),
+        Err(_) => budget,
+    }
+}
+
+fn entries(dir: &Path, parts: bool) -> io::Result<Vec<(PathBuf, u64, SystemTime)>> {
+    let read = match std::fs::read_dir(dir) {
+        Ok(read) => read,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut found = Vec::new();
+    for entry in read {
+        let entry = entry?;
+        let path = entry.path();
+        // A `.part` is a write in flight, neither counted nor evicted: its writer renames
+        // or removes it, and the start removes those a power cut left.
+        if !parts && is_part(&path) {
+            continue;
+        }
+        let meta = entry.metadata()?;
+        if meta.is_file() {
+            found.push((path, meta.len(), meta.modified()?));
+        }
+    }
+    Ok(found)
+}
+
+/// Evicts the oldest covers until the folder fits, never `keep`, just written.
+fn trim(dir: &Path, budget: u64, disk: Disk, keep: Option<&Path>) -> io::Result<()> {
+    let mut entries = entries(dir, false)?;
+    let mut total: u64 = entries.iter().map(|(_, len, _)| len).sum();
+    entries.sort_by_key(|(_, _, at)| *at);
+    let budget = bound(dir, budget, disk);
+    for (path, len, _) in entries {
+        if total <= budget {
+            break;
+        }
+        if Some(path.as_path()) != keep {
+            remove(&path)?;
+            total -= len;
+        }
+    }
+    Ok(())
 }
 
 fn store(dir: &Path, path: &Path, bytes: &[u8], disk: Disk) -> io::Result<()> {
@@ -444,14 +454,17 @@ mod tests {
     }
 
     #[test]
-    fn a_fetch_dropped_mid_write_still_finishes_the_write() {
+    fn a_fetch_dropped_mid_write_still_finishes_the_write_and_the_trim() {
         let dir = temp_dir("cancel");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("old.img"), vec![b'i'; 1 << 20]).unwrap();
+        aged(&dir.join("old.img"), 1);
         let cache = CoverCache {
             disk: Disk {
                 sync_file: gated_sync,
                 ..Disk::SYSTEM
             },
-            ..CoverCache::new(&dir, 32, img)
+            ..CoverCache::new(&dir, 1, img)
         };
         let cover = CoverRef::Artwork("8a2c".into());
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -475,6 +488,33 @@ mod tests {
             b"img jpeg"
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_part_in_flight_is_neither_counted_nor_evicted() {
+        let dir = temp_dir("inflight");
+        std::fs::create_dir_all(&dir).unwrap();
+        let part = "x.img.12.0.part";
+        std::fs::write(dir.join(part), vec![b'i'; 2 << 20]).unwrap();
+        aged(&dir.join(part), 1);
+        std::fs::write(dir.join("old.img"), vec![b'i'; 1 << 20]).unwrap();
+        aged(&dir.join("old.img"), 2);
+        let cache = CoverCache::new(&dir, 2, img);
+        let cover = CoverRef::Artwork("8a2c".into());
+        cache.fetch(&replying(b"img"), &cover, 64).await.unwrap();
+        assert_eq!(
+            names(&dir),
+            [cover_cache_key(&cover, 64), "old.img".into(), part.into()]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_cover_too_large_names_its_bound() {
+        assert_eq!(
+            CoverError::TooLarge(MAX_ENCODED).to_string(),
+            "cover over 8388608 bytes"
+        );
     }
 
     #[tokio::test]

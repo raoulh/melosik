@@ -143,14 +143,16 @@ The screens are fed by the controller on the io thread ([lms.md](lms.md#expected
 [architecture.md](architecture.md#threads)), through `UiUpdate`:
 
 - the connection state: retrying with no track shown gives the full "Server unreachable"
-  screen, a track already shown stays; "network unreachable" or "network down" on connect
-  gives the "Network down" banner, content kept;
-- Now Playing, with its strings NFC-normalised;
+  screen, a track already shown stays; "network unreachable" or "network down" on connect,
+  or a failed name lookup with no route out, gives the "Network down" banner, content kept;
+  a failed lookup with a route out is "Server unreachable";
+- Now Playing, its strings already NFC-normalised on the io thread;
 - the volume: the banner shows on every change, from LMS or from the knob, on every page.
 
 The cover is asked from LMS at the side the layout shows it (720 before the first layout),
-cached on disk, then handed to the art thread. A later resize does not fetch it again: the art
-thread scales the cached one.
+cached on disk, then handed to the art thread. A resize that changes the cover side asks it
+again at the new side: meanwhile the art thread scales the one in hand, which stays if the
+new one cannot be fetched.
 
 ## States
 

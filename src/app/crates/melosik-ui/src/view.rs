@@ -4,7 +4,6 @@
 use std::time::Duration;
 
 use melosik_core::{ConnectionState, NextAlarm, NowPlaying, PlayMode, UiUpdate};
-use unicode_normalization::UnicodeNormalization;
 
 use crate::text::{self, Label, Lang};
 use crate::{ClockData, NowData, NowState, PlayCard};
@@ -68,7 +67,7 @@ impl Model {
                     self.volume_at = Some(at);
                 }
                 self.volume = now.volume;
-                self.now = Some(composed(now));
+                self.now = Some(now.clone());
                 self.now_at = at;
             }
             UiUpdate::Volume(volume) => {
@@ -227,19 +226,6 @@ impl Model {
         data.has_cover = self.has_cover;
         data
     }
-}
-
-/// Tags may be in NFD: the embedded glyphs only hold precomposed accents.
-fn composed(now: &NowPlaying) -> NowPlaying {
-    let nfc = |s: &str| s.nfc().collect::<String>();
-    let mut now = now.clone();
-    now.player_name = nfc(&now.player_name);
-    if let Some(track) = &mut now.track {
-        track.title = nfc(&track.title);
-        track.artist = nfc(&track.artist);
-        track.album = nfc(&track.album);
-    }
-    now
 }
 
 #[cfg(test)]
@@ -520,19 +506,6 @@ mod tests {
         assert_eq!(n.state, NowState::Loading);
         assert!(n.volume_shown);
         assert_eq!(n.volume, 20);
-    }
-
-    #[test]
-    fn nfd_tags_show_precomposed() {
-        let mut m = Model::new(Lang::En, "lms");
-        let mut t = track("O\u{308}rjan Nu\u{301}n\u{303}ez", None);
-        t.title = "Premie\u{300}re lueur".into();
-        t.album = "E\u{301}te\u{301} a\u{300} Zu\u{308}rich".into();
-        m.apply(&playing(PlayMode::Play, 30, Some(t)), S(1));
-        let n = m.now_view(S(1));
-        assert_eq!(n.title, "Premi\u{e8}re lueur");
-        assert_eq!(n.artist, "\u{d6}rjan N\u{fa}\u{f1}ez");
-        assert_eq!(n.album, "\u{c9}t\u{e9} \u{e0} Z\u{fc}rich");
     }
 
     #[test]

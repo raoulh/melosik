@@ -11,6 +11,7 @@ use melosik_core::{ConnectionState, CoverImages, CoverRef, LmsAction, Mac, NowPl
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket, Transport};
 use melosik_net::{CoverCache, CoverError, LmsState, run_cometd};
 use tokio::sync::{mpsc, watch};
+use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 use crate::art::ArtHandle;
 use crate::ui::KNOB_STEP;
@@ -19,6 +20,8 @@ use crate::ui::KNOB_STEP;
 pub trait Covers {
     /// Side to ask LMS for; None when no cover would be shown, so none is fetched.
     fn side(&self) -> Option<u32>;
+    /// Marked changed when [`Covers::side`] changes; None for a screen that never resizes.
+    fn resizes(&self) -> Option<watch::Receiver<()>>;
     fn show(&self, images: CoverImages);
     fn clear(&self);
 }
@@ -26,6 +29,9 @@ pub trait Covers {
 impl Covers for ArtHandle {
     fn side(&self) -> Option<u32> {
         self.cover_side()
+    }
+    fn resizes(&self) -> Option<watch::Receiver<()>> {
+        Some(self.side_changes())
     }
     fn show(&self, images: CoverImages) {
         self.request(images);
@@ -38,6 +44,9 @@ impl Covers for ArtHandle {
 impl<C: Covers> Covers for Option<C> {
     fn side(&self) -> Option<u32> {
         self.as_ref().and_then(C::side)
+    }
+    fn resizes(&self) -> Option<watch::Receiver<()>> {
+        self.as_ref().and_then(C::resizes)
     }
     fn show(&self, images: CoverImages) {
         if let Some(c) = self {
@@ -164,6 +173,11 @@ pub(crate) async fn session<T, C, P>(
     let mut first = true;
     // None until the first track is known, so that the first one always sets the cover.
     let mut shown: Option<Option<CoverRef>> = None;
+    // The side the current cover was last asked at, and whether it is on screen: a failed ask
+    // after a resize keeps it there, rescaled by the art thread.
+    let mut asked: Option<u32> = None;
+    let mut on_screen = false;
+    let mut resizes = covers.resizes();
     let mut notches = 0i32;
     loop {
         let fresh = tokio::select! {
@@ -203,11 +217,24 @@ pub(crate) async fn session<T, C, P>(
                     Ok(images) => {
                         tracing::debug!(cover = ?key, "cover: fetched");
                         covers.show(images);
+                        on_screen = true;
                     }
                     Err(e) => {
                         tracing::warn!(cover = ?key, "cover: {e}");
-                        covers.clear();
+                        if !on_screen {
+                            covers.clear();
+                        }
                     }
+                }
+                None
+            }
+            () = resized(&mut resizes) => {
+                if let (Some(Some(key)), Some(side)) = (&shown, covers.side())
+                    && asked != Some(side)
+                {
+                    tracing::debug!(cover = ?key, side, "cover: asked again at the new side");
+                    asked = Some(side);
+                    cover.set(fetch(cache, rpc.transport(), key.clone(), side).fuse());
                 }
                 None
             }
@@ -229,21 +256,54 @@ pub(crate) async fn session<T, C, P>(
                 None
             }
         };
-        let Some(np) = fresh else { continue };
+        let Some(mut np) = fresh else { continue };
         // Whatever a read in flight brings back is older than this.
         latest.cancel();
         let want = np.track.as_ref().and_then(|t| t.cover.clone());
+        composed(&mut np);
         post(UiUpdate::NowPlaying(np));
         if shown.as_ref() == Some(&want) {
             continue;
         }
         shown = Some(want.clone());
         cover.set(Fuse::terminated());
+        on_screen = false;
+        asked = None;
         match (want, covers.side()) {
-            (Some(key), Some(side)) => cover.set(fetch(cache, rpc.transport(), key, side).fuse()),
+            (Some(key), Some(side)) => {
+                asked = Some(side);
+                cover.set(fetch(cache, rpc.transport(), key, side).fuse());
+            }
             (Some(_), None) => {}
             (None, _) => covers.clear(),
         }
+    }
+}
+
+/// Pending forever once the screen is gone or never resizes.
+async fn resized(resizes: &mut Option<watch::Receiver<()>>) {
+    if let Some(rx) = resizes
+        && rx.changed().await.is_ok()
+    {
+        return;
+    }
+    *resizes = None;
+    pending().await
+}
+
+/// Tags may be in NFD while the embedded glyphs only hold precomposed accents. Done here
+/// rather than on the UI thread; a string already composed keeps its buffer.
+fn composed(now: &mut NowPlaying) {
+    let compose = |s: &mut String| {
+        if !is_nfc(s) {
+            *s = s.nfc().collect();
+        }
+    };
+    compose(&mut now.player_name);
+    if let Some(track) = &mut now.track {
+        compose(&mut track.title);
+        compose(&mut track.artist);
+        compose(&mut track.album);
     }
 }
 

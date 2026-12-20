@@ -54,7 +54,7 @@ fn png_header(width: u32) -> Vec<u8> {
 
 #[test]
 fn a_side_over_the_limit_is_refused_from_the_header_alone() {
-    // With no pixel data, a decode would fail as unreadable: TooLarge proves that none ran.
+    // With no pixel data, a decode would fail as cut short: TooLarge proves that none ran.
     assert!(matches!(
         decode(&png_header(4096)),
         Err(ArtError::TooLarge {
@@ -64,7 +64,7 @@ fn a_side_over_the_limit_is_refused_from_the_header_alone() {
     ));
     assert!(matches!(
         decode(&png_header(64)),
-        Err(ArtError::Unreadable(_))
+        Err(ArtError::PngTruncated)
     ));
     assert!(matches!(
         decode(&jpeg(8, MAX_SOURCE_SIDE + 1)),
@@ -178,6 +178,24 @@ fn a_cached_cover_is_judged_from_its_header() {
     assert!(!readable(&png_header(4096)));
     assert!(!readable(b"<html>not found</html>"));
     assert!(!readable(b""));
+}
+
+#[test]
+fn a_png_cut_after_a_valid_header_is_not_readable() {
+    let png = png_rgba(64, 64);
+    let iend = png.len() - 12;
+    for cut in [8 + 25, iend - 1, iend, png.len() - 1] {
+        assert!(!readable(&png[..cut]), "cut at {cut} of {}", png.len());
+    }
+    assert!(matches!(decode(&png[..iend]), Err(ArtError::PngTruncated)));
+    let mut padded = png.clone();
+    padded.extend([0; 16]);
+    assert!(readable(&padded));
+    // A chunk length near u32::MAX must not wrap the walk past the end.
+    let mut huge = png[..8 + 25].to_vec();
+    huge.extend(u32::MAX.to_be_bytes());
+    huge.extend(b"IDAT");
+    assert!(!readable(&huge));
 }
 
 #[test]
@@ -739,4 +757,44 @@ fn the_cover_side_asked_follows_the_layout_and_stops_with_the_thread() {
     assert_eq!(art.cover_side(), Some(SIDES.cover));
     f.finish();
     assert_eq!(art.cover_side(), None);
+}
+
+#[test]
+fn a_change_of_the_cover_side_is_signalled_and_other_sizes_are_not() {
+    let f = fixture();
+    let mut changes = f.art.side_changes();
+    f.art.resize(CoverSides {
+        cover: FIRST_COVER_SIDE,
+        ..SIDES
+    });
+    assert!(!changes.has_changed().unwrap());
+    f.art.resize(SIDES);
+    assert!(changes.has_changed().unwrap());
+    changes.mark_unchanged();
+    f.art.resize(CoverSides {
+        viewport: 1080,
+        ..SIDES
+    });
+    assert!(!changes.has_changed().unwrap());
+    f.finish();
+}
+
+#[test]
+fn the_same_cover_at_a_new_side_replaces_the_one_in_hand() {
+    let f = fixture();
+    f.open(8);
+    f.art.resize(SIDES);
+    let at = |size, bytes: &str| CoverImages {
+        size,
+        bytes: bytes.into(),
+        ..images("a")
+    };
+    f.art.request(at(300, "a"));
+    assert_eq!(f.delivered.recv().unwrap().1, Some(1));
+    f.art.request(at(450, "a450"));
+    assert_eq!(f.delivered.recv().unwrap().1, Some(4));
+    f.art.request(at(450, "again"));
+    let (started, delivered) = f.finish();
+    assert_eq!(started, ["a", "a450"]);
+    assert!(delivered.is_empty());
 }

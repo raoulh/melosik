@@ -27,6 +27,19 @@ pub const MAX_REPLY: usize = 4 << 20;
 
 type Lookup = JoinHandle<io::Result<Vec<SocketAddr>>>;
 
+/// Whether the host has a route out, asked when a name lookup fails.
+pub type RouteProbe = fn() -> io::Result<()>;
+
+/// A UDP `connect` only looks the route up and sends nothing: with the link down it fails
+/// with "network unreachable", the error a TCP connect to an address would give. The
+/// targets are documentation addresses (RFC 5737, RFC 3849), never reached.
+pub fn system_route() -> io::Result<()> {
+    let v6 = std::net::UdpSocket::bind("[::]:0").and_then(|s| s.connect("[2001:db8::1]:9"));
+    let v4 = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect("192.0.2.1:9"));
+    // Without IPv6 in the kernel, its error says nothing of the link.
+    v6.or(v4)
+}
+
 #[derive(Clone, Debug)]
 pub struct HyperTransport {
     authority: String,
@@ -35,6 +48,7 @@ pub struct HyperTransport {
     timeout: Duration,
     resolver: Resolver,
     lookup_timeout: Duration,
+    route: RouteProbe,
     /// Shared by the clones. getaddrinfo cannot be cancelled: a lookup past its timeout
     /// keeps its pool thread, so the next request waits on it instead of starting another.
     lookup: Arc<Mutex<Option<Lookup>>>,
@@ -59,6 +73,7 @@ impl HyperTransport {
             timeout,
             resolver: system_resolver,
             lookup_timeout: LOOKUP_TIMEOUT,
+            route: system_route,
             lookup: Arc::default(),
         }
     }
@@ -67,6 +82,23 @@ impl HyperTransport {
         self.resolver = resolver;
         self.lookup_timeout = lookup_timeout;
         self
+    }
+
+    pub fn with_route(mut self, route: RouteProbe) -> Self {
+        self.route = route;
+        self
+    }
+
+    /// A failed lookup says nothing of the network: with the link down getaddrinfo
+    /// fails or times out like with a dead DNS server.
+    fn lookup_failed(&self, err: TransportError) -> TransportError {
+        match (self.route)() {
+            Err(e) => match connect_error(e) {
+                no_network @ TransportError::NoNetwork(_) => no_network,
+                _ => err,
+            },
+            Ok(()) => err,
+        }
     }
 
     async fn addrs(&self) -> Result<Vec<SocketAddr>, TransportError> {
@@ -90,9 +122,11 @@ impl HyperTransport {
                 "{}: no address",
                 self.host
             ))),
-            Ok(Ok(Err(e))) => Err(TransportError::Connect(format!("{}: {e}", self.host))),
+            Ok(Ok(Err(e))) => {
+                Err(self.lookup_failed(TransportError::Connect(format!("{}: {e}", self.host))))
+            }
             Ok(Err(e)) => Err(TransportError::Connect(e.to_string())),
-            Err(_) => Err(TransportError::Timeout),
+            Err(_) => Err(self.lookup_failed(TransportError::Timeout)),
         }
     }
 
@@ -173,6 +207,13 @@ where
         if let Ok(data) = frame.map_err(http_error)?.into_data() {
             if data.len() > limit - out.len() {
                 return Err(TransportError::TooLarge(limit));
+            }
+            // Vec doubles its capacity: unbounded, a body of no length just under the
+            // limit would reserve twice it.
+            let needed = out.len() + data.len();
+            if needed > out.capacity() {
+                let grown = needed.max(out.capacity() * 2).min(limit);
+                out.reserve_exact(grown - out.len());
             }
             out.extend_from_slice(&data);
         }
@@ -425,7 +466,8 @@ mod tests {
     async fn a_hung_lookup_times_out_and_is_not_started_twice() {
         let (port, _server) = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
         let t = HyperTransport::new("lms.invalid", port, Duration::from_secs(5))
-            .with_resolver(slow_resolver, Duration::from_millis(50));
+            .with_resolver(slow_resolver, Duration::from_millis(50))
+            .with_route(routed);
         let clone = t.clone();
         assert_eq!(t.get("/", 2).await, Err(TransportError::Timeout));
         assert_eq!(clone.get("/", 2).await, Err(TransportError::Timeout));
@@ -444,16 +486,98 @@ mod tests {
         Ok(Vec::new())
     }
 
+    fn routed() -> io::Result<()> {
+        Ok(())
+    }
+
+    fn link_down() -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::NetworkUnreachable))
+    }
+
+    fn probe_refused() -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::PermissionDenied))
+    }
+
     #[tokio::test]
     async fn lookup_failures_are_connect_errors() {
         for resolver in [failing_resolver as Resolver, empty_resolver] {
             let t = HyperTransport::new("lms.invalid", 9000, Duration::from_secs(5))
-                .with_resolver(resolver, Duration::from_secs(5));
+                .with_resolver(resolver, Duration::from_secs(5))
+                .with_route(routed);
             assert!(matches!(
                 t.get("/", 2).await,
                 Err(TransportError::Connect(_))
             ));
         }
+    }
+
+    #[tokio::test]
+    async fn a_lookup_failure_with_no_route_out_is_no_network() {
+        let t = HyperTransport::new("lms.invalid", 9000, Duration::from_secs(5))
+            .with_resolver(failing_resolver, Duration::from_secs(5))
+            .with_route(link_down);
+        assert!(matches!(
+            t.get("/", 2).await,
+            Err(TransportError::NoNetwork(_))
+        ));
+        // A probe that cannot tell keeps the lookup error.
+        let t = t.with_route(probe_refused);
+        assert!(matches!(
+            t.get("/", 2).await,
+            Err(TransportError::Connect(_))
+        ));
+    }
+
+    fn hung_resolver(_: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+        std::thread::sleep(Duration::from_millis(200));
+        Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))])
+    }
+
+    #[tokio::test]
+    async fn a_lookup_timeout_with_no_route_out_is_no_network() {
+        let t = HyperTransport::new("lms.invalid", 9000, Duration::from_secs(5))
+            .with_resolver(hung_resolver, Duration::from_millis(20))
+            .with_route(link_down);
+        assert!(matches!(
+            t.get("/", 2).await,
+            Err(TransportError::NoNetwork(_))
+        ));
+    }
+
+    #[test]
+    fn the_system_route_is_found_or_reported_unreachable() {
+        // A host test runs with or without a network: both answers are valid, never
+        // another error.
+        if let Err(e) = system_route() {
+            assert!(
+                matches!(connect_error(e), TransportError::NoNetwork(_)),
+                "unexpected probe error"
+            );
+        }
+    }
+
+    /// A body of no announced length, served in the given chunks.
+    struct Chunks(std::collections::VecDeque<Bytes>);
+
+    impl hyper::body::Body for Chunks {
+        type Data = Bytes;
+        type Error = hyper::Error;
+
+        fn poll_frame(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, hyper::Error>>> {
+            std::task::Poll::Ready(self.0.pop_front().map(|b| Ok(hyper::body::Frame::data(b))))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_body_of_no_length_never_reserves_past_the_limit() {
+        let chunk = Bytes::from(vec![b'x'; 3000]);
+        let body = Chunks(std::iter::repeat_n(chunk, 3).collect());
+        let out = read_bounded(body, 10_000).await.unwrap();
+        assert_eq!(out.len(), 9000);
+        assert!(out.capacity() <= 10_000, "capacity {}", out.capacity());
     }
 
     #[test]

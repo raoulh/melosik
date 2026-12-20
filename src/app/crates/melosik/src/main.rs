@@ -353,7 +353,7 @@ const KNOB_QUEUE: usize = 16;
 const LMS_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Covers live in their own folder: every file in it counts in the bound and is evicted
-/// oldest first.
+/// oldest first, except a `.part` being written, which its writer renames or removes.
 const COVERS_DIR: &str = "covers";
 
 fn lms_controller(

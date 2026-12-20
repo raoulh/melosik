@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
@@ -20,7 +20,7 @@ struct Lms {
     sent: Rc<RefCell<Vec<Vec<String>>>>,
     gets: Rc<RefCell<Vec<String>>>,
     gate: Rc<Semaphore>,
-    no_covers: bool,
+    no_covers: Rc<Cell<bool>>,
 }
 
 impl Default for Lms {
@@ -30,7 +30,7 @@ impl Default for Lms {
             sent: Rc::default(),
             gets: Rc::default(),
             gate: Rc::new(Semaphore::new(0)),
-            no_covers: false,
+            no_covers: Rc::default(),
         }
     }
 }
@@ -77,7 +77,7 @@ impl Transport for Lms {
         _limit: usize,
     ) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
         self.gets.borrow_mut().push(path.to_owned());
-        let reply = if self.no_covers {
+        let reply = if self.no_covers.get() {
             Err(TransportError::Status(404))
         } else {
             Ok(path.as_bytes().to_vec())
@@ -86,12 +86,37 @@ impl Transport for Lms {
     }
 }
 
-#[derive(Clone, Default)]
-struct Shown(Rc<RefCell<Vec<String>>>);
+/// What was shown, the cover side the screen asks for, and its change signal.
+#[derive(Clone)]
+struct Shown(
+    Rc<RefCell<Vec<String>>>,
+    Rc<Cell<u32>>,
+    Rc<watch::Sender<()>>,
+);
+
+impl Default for Shown {
+    fn default() -> Self {
+        Self(
+            Rc::default(),
+            Rc::new(Cell::new(300)),
+            Rc::new(watch::channel(()).0),
+        )
+    }
+}
+
+impl Shown {
+    fn resize(&self, side: u32) {
+        self.1.set(side);
+        self.2.send_replace(());
+    }
+}
 
 impl Covers for Shown {
     fn side(&self) -> Option<u32> {
-        Some(300)
+        Some(self.1.get())
+    }
+    fn resizes(&self) -> Option<watch::Receiver<()>> {
+        Some(self.2.subscribe())
     }
     fn show(&self, images: CoverImages) {
         let what = format!("show {:?} {}", images.cover, images.size);
@@ -229,10 +254,8 @@ async fn the_read_on_connect_shows_the_track_when_no_event_came_first() {
 #[tokio::test(start_paused = true)]
 async fn the_banner_follows_the_network_and_a_track_without_cover_clears_it() {
     let dir = tempfile::tempdir().unwrap();
-    let lms = Lms {
-        no_covers: true,
-        ..Lms::open()
-    };
+    let lms = Lms::open();
+    lms.no_covers.set(true);
     let shown = Shown::default();
     let (mut screen, posted, _turns) = screen(dir.path(), shown.clone());
     let (state_tx, state) = watch::channel(LmsState::default());
@@ -486,9 +509,115 @@ fn screen_again(
 fn no_screen_fetches_no_cover() {
     let none: Option<Shown> = None;
     assert_eq!(none.side(), None);
+    assert!(none.resizes().is_none());
     none.clear();
     let some = Some(Shown::default());
     assert_eq!(some.side(), Some(300));
+    assert!(some.resizes().is_some());
     some.clear();
     assert_eq!(*some.as_ref().unwrap().0.borrow(), ["clear"]);
+}
+
+/// A session that shows `c1` at side 300, then runs `then` before it ends.
+async fn playing_c1(lms: &Lms, shown: &Shown, then: impl AsyncFnOnce()) -> Posted {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut screen, posted, _turns) = screen(dir.path(), shown.clone());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(Some(playing("A", Some("c1")))));
+            settle().await;
+            then().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    posted
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_resize_asks_the_cover_again_at_the_new_side_and_keeps_the_old_one_meanwhile() {
+    let lms = Lms::default();
+    let shown = Shown::default();
+    playing_c1(&lms, &shown, async || {
+        // A signal with the side unchanged asks nothing.
+        shown.resize(300);
+        settle().await;
+        shown.resize(450);
+        settle().await;
+    })
+    .await;
+    assert_eq!(
+        *shown.0.borrow(),
+        ["show Artwork(\"c1\") 300", "show Artwork(\"c1\") 450"]
+    );
+    let gets = lms.gets.borrow();
+    assert_eq!(gets.len(), 2);
+    assert!(gets[1].contains("450"), "{gets:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cover_not_found_at_the_new_side_keeps_the_one_shown() {
+    let lms = Lms::default();
+    let shown = Shown::default();
+    playing_c1(&lms, &shown, async || {
+        lms.no_covers.set(true);
+        shown.resize(450);
+        settle().await;
+    })
+    .await;
+    assert_eq!(*shown.0.borrow(), ["show Artwork(\"c1\") 300"]);
+    assert_eq!(lms.gets.borrow().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_update_leaving_the_io_thread_is_already_composed() {
+    let lms = Lms::open();
+    let shown = Shown::default();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut screen, posted, _turns) = screen(dir.path(), shown.clone());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    let mut np = playing("Premie\u{300}re lueur", None);
+    np.player_name = "Cuisine\u{301}".into();
+    let track = np.track.as_mut().unwrap();
+    track.artist = "O\u{308}rjan Nu\u{301}n\u{303}ez".into();
+    track.album = "E\u{301}te\u{301} a\u{300} Zu\u{308}rich".into();
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(Some(np)));
+            settle().await;
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    let posted = posted.borrow();
+    let Some(UiUpdate::NowPlaying(np)) =
+        posted.iter().find(|u| matches!(u, UiUpdate::NowPlaying(_)))
+    else {
+        panic!("no now playing in {posted:?}");
+    };
+    let track = np.track.as_ref().unwrap();
+    assert_eq!(np.player_name, "Cuisin\u{e9}");
+    assert_eq!(track.title, "Premi\u{e8}re lueur");
+    assert_eq!(track.artist, "\u{d6}rjan N\u{fa}\u{f1}ez");
+    assert_eq!(track.album, "\u{c9}t\u{e9} \u{e0} Z\u{fc}rich");
+}
+
+#[test]
+fn a_string_already_composed_is_not_copied() {
+    let mut np = playing("Premi\u{e8}re lueur", None);
+    let before = np.track.as_ref().unwrap().title.as_ptr();
+    composed(&mut np);
+    assert_eq!(np.track.as_ref().unwrap().title.as_ptr(), before);
+    let mut np = NowPlaying::default();
+    composed(&mut np);
+    assert_eq!(np, NowPlaying::default());
 }

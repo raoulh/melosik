@@ -2529,6 +2529,7 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+ "unicode-normalization",
  "zune-jpeg",
 ]
 
@@ -2674,7 +2675,6 @@ dependencies = [
  "slint",
  "slint-build",
  "thiserror 2.0.21",
- "unicode-normalization",
 ]
 
 [[package]]

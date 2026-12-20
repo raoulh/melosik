@@ -138,10 +138,11 @@ impl Model {
             )
         } else if let Some(track) = self.track() {
             data.has_cover = self.has_cover;
+            let title = text::compose(&track.title);
             let label = if track.artist.is_empty() {
-                track.title.clone()
+                title
             } else {
-                format!("{} · {}", track.title, track.artist)
+                format!("{title} · {}", text::compose(&track.artist))
             };
             (PlayCard::Track, label)
         } else {
@@ -168,7 +169,7 @@ impl Model {
             (
                 NowState::Unreachable,
                 lang.label(Label::ServerUnreachable),
-                lang.unreachable_host(&self.server_host, secs),
+                lang.unreachable_host(&text::compose(&self.server_host), secs),
                 Some(Label::Retry),
             )
         } else if self.now.is_none() {
@@ -304,6 +305,42 @@ mod tests {
         assert_eq!(c.alarm_label, "Tomorrow · Radio Nova");
         m.apply(&UiUpdate::NextAlarm(None), S(0));
         assert!(!m.clock_view(&wall(), S(0)).has_alarm);
+    }
+
+    #[test]
+    fn decomposed_text_is_composed_in_every_view() {
+        let mut m = Model::new(Lang::En, "cafe\u{301}.lan");
+        let nfd = Track {
+            title: "Cafe\u{301}".into(),
+            artist: "Ame\u{301}lie".into(),
+            album: "Cre\u{300}me".into(),
+            ..track("", None)
+        };
+        m.apply(&playing(PlayMode::Play, 30, Some(nfd)), S(0));
+        let n = m.now_view(S(0));
+        assert_eq!(n.title, "Caf\u{e9}");
+        assert_eq!(n.artist, "Am\u{e9}lie");
+        assert_eq!(n.album, "Cr\u{e8}me");
+        assert_eq!(
+            m.clock_view(&wall(), S(0)).play_text,
+            "Caf\u{e9} · Am\u{e9}lie"
+        );
+
+        let next = NextAlarm {
+            hour: 7,
+            minute: 5,
+            day: AlarmDay::Today,
+            source: "Fre\u{301}quence".into(),
+        };
+        m.apply(&UiUpdate::NextAlarm(Some(next)), S(0));
+        assert_eq!(
+            m.clock_view(&wall(), S(0)).alarm_label,
+            "Today · Fr\u{e9}quence"
+        );
+
+        m.apply(&UiUpdate::NowPlaying(NowPlaying::default()), S(0));
+        m.apply(&retrying(5), S(0));
+        assert!(m.now_view(S(0)).state_sub.contains("caf\u{e9}.lan"));
     }
 
     #[test]

@@ -316,6 +316,20 @@ mod tests {
         {
             assert!(set.contains(c), "{c:?}");
         }
+        // Per block: a character dropped from the set shows here, not only on a screenshot.
+        for (range, count) in [
+            (0x100..=0x17f, 124),
+            (0x180..=0x24f, 78),
+            (0x370..=0x3ff, 74),
+            (0x400..=0x4ff, 178),
+        ] {
+            let distinct: std::collections::BTreeSet<char> = set.chars().collect();
+            let n = distinct
+                .iter()
+                .filter(|c| range.contains(&(**c as u32)))
+                .count();
+            assert_eq!(n, count, "{range:?}");
+        }
         // Still outside the set: CJK, Arabic, Hebrew, polytonic Greek.
         for c in ['日', 'ع', 'א', 'ἀ'] {
             assert!(!set.contains(c), "{c:?}");

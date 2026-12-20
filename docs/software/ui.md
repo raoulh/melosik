@@ -139,20 +139,24 @@ The glyphs are pre-rendered at build time (D-27). What is embedded, per size, is
   - every letter Cantarell has in U+0100..U+024F, U+0370..U+03FF and U+0400..U+04FF
     (checked on the font's cmap): Latin Extended-A except `Ĳ ĳ ŉ ſ` (124 of 128), Greek
     with the tonos (74), Cyrillic (178), and only 78 of the 208 letters of Latin
-    Extended-B (`Ə ƒ Ơ ơ Ư ư`, `Ǎ`…`ǜ`, `Ǧ ǧ Ǫ ǫ`, `Ǻ`…`ǿ`, `Ȁ`…`ȗ`, `Ș ș Ț ț`, `Ȫ`…`ȳ`, `ȷ`).
+    Extended-B (`Ə ƒ Ơ ơ Ư ư`, `Ǆ ǅ ǆ Ǉ ǈ ǉ Ǌ ǋ ǌ`, `Ǎ`…`ǜ`, `Ǧ ǧ Ǫ ǫ`, `Ǻ`…`ǿ`, `Ȁ`…`ȗ`, `Ș ș Ț ț`, `Ȫ`…`ȳ`, `ȷ`).
 
 The English and French strings of `text.rs` and samples of each added script are checked
-against this set by a test. Titles, artists and albums from LMS, and the source of the next
-alarm, go through `text::compose` (canonical composition, NFC) before display, so `e` + U+0301
-shows as `é`.
+against this set by a test. Titles, artists and albums from LMS (Now Playing and the Clock "Playing" card), the
+source of the next alarm and the server host in the unreachable message go through
+`text::compose` (canonical composition, NFC) before display, so `e` + U+0301 shows as `é`. A
+test feeds NFD text to every one of these views. `melosik-ui` has no LMS menu entries yet;
+they will have to compose too.
 
 A runtime string from LMS (track title, artist, album, station, menu) may still hold
-characters outside the set: CJK, Arabic, Hebrew, emoji, polytonic Greek (`ἀ`), the 130
-Latin Extended-B letters Cantarell lacks, and a mark with no composed form (`x` + U+0301).
+characters outside the set: CJK, Arabic, Hebrew, emoji, the 130 Latin Extended-B letters
+Cantarell lacks, polytonic Greek (U+1F00..U+1FFF, in Cantarell but left out by choice), Latin
+Extended Additional (U+1EA0..U+1EFF, same: Vietnamese is only partly covered, `Ơ ơ Ư ư` are
+embedded and `ạ ố ữ` are not), and a mark with no composed form (`x` + U+0301).
 The software renderer of Slint 1.19 draws nothing for such a character and moves the pen by
 one font size: a blank one em wide where the character should be, so a title in Japanese
-shows as a row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`). Menus and
-other strings that do not go through `text::compose` still show an NFD accent as a blank.
+shows as a row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`). Any string that
+does not go through `text::compose` still shows an NFD accent as a blank.
 The three Now Playing captures `now-playing-greek`, `now-playing-cyrillic` and
 `now-playing-latin-ext` (720×720) show a Greek, a Cyrillic and a Latin Extended title
 (`Żółć, ő, ğ, ș, ț`, with an NFD album `Café Crème`) with no blank.
@@ -230,32 +234,73 @@ armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
 The pre-rendered glyphs cost about 14 MB at five sizes and three scales.
 
-Once `melosik` runs the `melosik-ui` screens (2026-12-19, armv7 release, measured with
-`size -A` and `nm -S` on the host; MB = 10^6 bytes; the glyph figure is the sum of the sizes
-of the `GLYPHS` symbols named `SLINT_EMBEDDED_RESOURCE_*`, so it differs from the earlier
-42.6 MB, whose unit and filter were not recorded). "Before" is without Greek, Cyrillic and
-Latin Extended (D-36), "after" with them:
+Once `melosik` runs the `melosik-ui` screens (2026-12-20, armv7 release; MB = 10^6 bytes;
+"before" is the tree without Greek, Cyrillic and Latin Extended (D-36), "after" with them):
 
 | Part | Before | After |
 |---|---|---|
-| `melosik` file (release, not stripped) | 77.0 MB | 218.3 MB |
+| `melosik` file (release, not stripped) | 77.1 MB | 218.3 MB |
+| same, `arm-linux-gnueabihf-strip` | 64.4 MB | 199.6 MB |
 | `.rodata` | 45.0 MB | 179.1 MB |
-| embedded glyphs (`GLYPHS` symbols of the generated `AppWindow`) | 40.9 MB | 175.7 MB |
+| embedded glyphs (`SLINT_EMBEDDED_RESOURCE_*` symbols, `nm -S`) | 40.9 MB | 175.7 MB |
 | `.text` | 17.1 MB | 17.1 MB |
-| same file in a squashfs, `mksquashfs -comp zstd` (default level and block size) | 15.8 MB | 25.2 MB |
+| stripped file in a squashfs (`mksquashfs -comp zstd`, default level and block size) | 13.7 MB | 22.6 MB |
+| unstripped file in the same squashfs | 15.8 MB | 25.2 MB |
+| `rootfs.img` of `bin/build --target image` (profile `image`: strip and LTO) | 17.2 MiB | 29.4 MiB |
+| clean armv7 release build (354 and 355 crates, empty target dir) | 47 s | 75 s |
 
-The compressed figure is what the rootfs pays: 9.3 MB more, against slots of 512 MiB
-([system.md](system.md#pico-ultra-w-image)). It is for the unstripped file; the image holds
-a stripped one. Flash and RAM: `.rodata` is mapped from the squashfs and only the pages of
-the glyphs drawn are loaded.
+The squashfs pays 8.9 MB more for the stripped file (9.4 MB for the unstripped one), the
+image 12.2 MiB more, against slots of 512 MiB ([system.md](system.md#pico-ultra-w-image)).
+The strip removes only 18 MB: the glyphs are in `.rodata`. The 4 embedded Cantarell weights
+each hold all 21 sizes: 628 characters per font after, 177 before.
+
+Where the glyph bytes are (after, 174.6 MB of pixel data parsed from the generated
+`app.rs`, all 4 weights; the figures are tied to the pixel area, so the size column grows
+with the square of the size):
+
+| Range | MB | | Size (px) | MB | | Side | MB |
+|---|---|---|---|---|---|---|---|
+| ASCII | 20.1 | | 12 to 36 | 0.16 to 1.21 | | 400 (15, 17, 20, 44, 111) | 13.7 |
+| Latin-1 | 17.7 | | 42 to 54 | 1.65 to 2.66 | | 480 (18, 21, 24, 53, 133) | 19.6 |
+| Latin Extended-A | 36.7 | | 80 | 5.7 | | 720 (28, 32, 36, 80, 200) | 43.6 |
+| Latin Extended-B | 27.8 | | 111, 120, 133 | 11.0, 12.8, 15.7 | | 1080 (42, 48, 54, 120, 300) | 97.6 |
+| Greek | 19.2 | | 200 | 34.9 | | | |
+| Cyrillic | 51.4 | | 300 | 78.4 | | | |
+| punctuation, other | 1.6 | | | | | | |
+
+The new ranges are about 135 MB of the 174.6. The four clock-digit sizes (111, 133, 200,
+300) are 140 MB, 80 % of the glyphs, and they carry the whole set although the clock shows
+only digits.
+
+Options, measured on the stripped armv7 file (zstd squashfs) when a rebuild was run, else
+estimated at 0.055 MB of squashfs per MB of glyphs (the slope between the two builds):
+
+| Option | Stripped | zstd | Lost |
+|---|---|---|---|
+| keep everything | 199.6 MB | 22.6 MB | nothing |
+| drop the 1080 px side (measured) | 101.6 MB | 17.2 MB | 1080×1080 and above drawn from the 720 px glyphs |
+| no 300 px size (estimate) | 121.1 MB | 18.3 MB | the clock digits at 1080 px |
+| clock digits at 200 px only (estimate) | 94.5 MB | 16.8 MB | the digits at 400, 480 and 1080 px |
+| new ranges only at LMS-text sizes | not possible | | Slint 1.19.1 embeds one set of characters per font, for every size |
+| SDF fonts | not measured | | see below |
+
+Slint builds one `character_map` per font and embeds it at every pixel size
+(`i-slint-compiler` `embed_glyphs.rs`), so the characters cannot depend on the size. SDF
+fonts (`CompilerConfiguration::with_sdf_fonts(true)`, feature `sdf-fonts` of `slint-build`,
+software renderer supported) need `fdsm`, `fdsm-ttf-parser`, `nalgebra` and `rayon`, absent
+from `Cargo.lock`: `bin/build` builds with `--locked` and the lock could not be extended
+from the build tools, so size and rendering were not measured.
+
+Memory: in a test process that renders the Clock scenes at 720×720 then 1080×1080 (a
+coverage build, other tests running, so the anonymous figure is not usable), the file-backed
+resident memory goes from 18.9 MB at start to 27.5 MB, then 29.2 MB, for a 250 MB binary:
+the glyphs stay demand-paged `.rodata`, only the pages drawn are loaded.
 
 The glyphs are embedded at the five SPEC font sizes times four short screen sides (400, 480,
-720 and 1080 px), 20 sizes in all, up to 300 px for the clock digits at 1080 px. They cover
-the capture sizes 480×480, 720×720, 800×480 (480 px short side), 1280×400 (400 px) and
-1080×1080. They are
-read-only pages of the binary, mapped on demand: only the sizes the current scale draws are
-paged in. Dropping the sides a product does not ship, or the 1080 px side, is the lever
-if the flash or the page cache gets tight; not yet measured on the board.
+720 and 1080 px), 20 sizes plus the 12 px of the compiler, up to 300 px for the clock digits
+at 1080 px. They cover the capture sizes 480×480, 720×720, 800×480 (480 px short side),
+1280×400 (400 px) and 1080×1080. Dropping the sides a product does not ship is the lever if
+the flash or the page cache gets tight; not yet measured on the board.
 
 ### Protocol on the board (human)
 

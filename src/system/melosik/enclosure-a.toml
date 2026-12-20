@@ -76,4 +76,4 @@ cache_dir = "/data/melosik/cache"
 level = "info"
 
 [system]
-healthy_command = ["rauc", "status", "mark-good"]
+healthy_command = ["/usr/bin/rauc", "status", "mark-good"]

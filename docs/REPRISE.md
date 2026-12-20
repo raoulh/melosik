@@ -85,7 +85,7 @@ State as of 2026-12-20.
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
-  A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB. Built and
+  A/B eMMC layout with slot A filled; `boot.img` 3.7 MiB, `rootfs.img` 17.2 MiB at SQ-4. Built and
   checked on the host only: [software/system.md](software/system.md#pico-ultra-w-image).
   A `/data` holding another filesystem is never formatted (SQ-56): BusyBox `blkid` runs
   before any repair, and a signature it knows (FAT, exFAT, NTFS, swap, LUKS…) puts a tmpfs
@@ -100,6 +100,13 @@ State as of 2026-12-20.
   `system.healthy_command` runs, three tries at most, with no shell; `supervise` takes the
   app as ready on its `running` milestone, so the local alarm never waits for audio or LMS:
   [software/architecture.md](software/architecture.md).
+  A/B updates are merged (SQ-9, D-37): RAUC 1.15 with the try counter in a redundant U-Boot
+  environment, signed bundles built by `bin/build` with a development key kept in the
+  scratch, an update service that streams a strictly newer bundle from the configured HTTPS
+  URL once the booted slot is confirmed and never reboots by itself, and `/data` kept across
+  updates with a versioned migration hook; `rootfs.img` is 25.5 MiB with the update stack.
+  Built and checked on the host only:
+  [software/system.md](software/system.md#ab-update).
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
@@ -157,8 +164,11 @@ State as of 2026-12-20.
   until its type is known); the BH1750 module (GY-302, €2.40) is approved, to order.
 - SQ-52: the Next alarm card merged; on-board check in `scratch/SQ-52/notes.md` (steps 1 to
   9) once the board image (SQ-4) is flashed.
+- SQ-9: A/B updates merged; build the image from `main`, flash the full set (`env.img`
+  changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7,
+  with 5b: update A to B, broken bundle back to A, older bundle refused, power cuts).
 - SQ-53: slot confirmation merged; on-board protocol in `scratch/SQ-53/notes.md` (cases 1
-  to 9) once the SQ-9 image exists.
+  to 9), on the same image as SQ-9's protocol.
 - SQ-51: art thread merged; on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13) once
   the board image (SQ-4) is flashed: fps while a cover is prepared, memory per cover type,
   hostile covers.
@@ -177,12 +187,12 @@ State as of 2026-12-20.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
-- SQ-9 (RAUC): approved, main being merged into it, merges next. SQ-54
-  (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, then the
+- SQ-48: LMS controller and covers in the binary, implementer at work.
+- SQ-54 (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, the
   human picks the size option.
 
 ## Next launchable tasks
-- Code: SQ-48 (SQ-51 is merged); SQ-9 and SQ-54 are in progress, SQ-42 is paused.
+- Code: none; SQ-48 and SQ-54 are in progress, SQ-42 is paused.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

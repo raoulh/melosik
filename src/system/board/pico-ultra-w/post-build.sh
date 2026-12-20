@@ -4,6 +4,7 @@
 set -eu
 t=$1
 : "${MELOSIK_KERNEL_OUT:?run through build-image.sh}" "${MELOSIK_WIFI_FW:?}"
+: "${MELOSIK_KEYRING:?}" "${MELOSIK_VERSION:?}"
 mkdir -p "$t/lib/modules" "$t/lib/firmware/aic8800dc"
 cp -a "$MELOSIK_KERNEL_OUT/kmod/lib/modules/." "$t/lib/modules/"
 find "$t/lib/modules" -maxdepth 2 \( -name build -o -name source \) -type l -exec rm -f {} +
@@ -15,3 +16,16 @@ link /data/etc/timezone /etc/timezone
 link /data/etc/dropbear /etc/dropbear
 link /data/etc/ssh-root /root/.ssh
 link /data/var/lib/seedrng /var/lib/seedrng
+
+# Public certificate only: the signing key never enters the build tree.
+install -D -m 0644 "$MELOSIK_KEYRING" "$t/etc/rauc/keyring.pem"
+mkdir -p "$t/etc/melosik"
+printf '%s\n' "$MELOSIK_VERSION" >"$t/etc/melosik/version"
+# RAUC refuses a bundle older than the running system (semver, the part after "+" ignored).
+case $MELOSIK_VERSION in
+    *[!0-9A-Za-z.+-]*) echo "bad version: $MELOSIK_VERSION" >&2; exit 1 ;;
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) echo "bad version: $MELOSIK_VERSION" >&2; exit 1 ;;
+esac
+sed -i -e '/^min-bundle-version=/d' -e "/^\[system\]\$/a min-bundle-version=$MELOSIK_VERSION" \
+    "$t/etc/rauc/system.conf"

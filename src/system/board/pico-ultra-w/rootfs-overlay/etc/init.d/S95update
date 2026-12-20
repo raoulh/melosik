@@ -1,0 +1,8 @@
+#!/bin/sh
+PID=/run/melosik-update.pid
+
+case "$1" in
+	start) nice -n 19 start-stop-daemon -S -q -b -m -p "$PID" -x /usr/libexec/melosik/update ;;
+	stop) start-stop-daemon -K -q -p "$PID"; rm -f "$PID" ;;
+	*) echo "usage: $0 start|stop"; exit 1 ;;
+esac

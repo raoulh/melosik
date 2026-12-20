@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# usage: build-image.sh <armv7 melosik binary>
+# usage: build-image.sh <armv7 melosik binary> <RAUC keyring certificate> <version>
 # Runs in the SDK container: kernel, U-Boot and Wi-Fi modules with the SDK toolchain, then the
 # Buildroot rootfs, then the flash set in $MELOSIK_OUT/flash.
 set -euo pipefail
-bin=$1
+bin=$1 keyring=$2 version=$3
 : "${MELOSIK_OUT:?}" "${MELOSIK_SDK:?}" "${MELOSIK_BUILDROOT:?}"
 jobs=${MELOSIK_JOBS:-16}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,6 +12,7 @@ sdk=$MELOSIK_SDK/sysdrv
 cross=$MELOSIK_SDK/tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf/bin/arm-rockchip830-linux-uclibcgnueabihf-
 dts=rv1106g-melosik-pico-ultra-w
 [ -f "$bin" ] || { echo "no binary: $bin" >&2; exit 2; }
+[ -f "$keyring" ] || { echo "no keyring: $keyring" >&2; exit 2; }
 mkdir -p "$MELOSIK_OUT"
 cd "$MELOSIK_OUT"
 export CCACHE_DIR=${BR_CACHE_DIR:-$MELOSIK_OUT/ccache}
@@ -22,6 +23,9 @@ cp "$here/$dts.dts" kernel-src/arch/arm/boot/dts/
 cp "$here/melosik.config" kernel-src/arch/arm/configs/
 kmake() { make -C kernel-src O="$MELOSIK_OUT/kernel" ARCH=arm CROSS_COMPILE="$cross" "$@"; }
 kmake luckfox_rv1106_linux_defconfig rv1106-bt.config melosik.config
+grep '^CONFIG_' "$here/melosik.config" | while read -r opt; do
+    grep -qxF "$opt" kernel/.config || { echo "kernel .config lacks $opt" >&2; exit 1; }
+done
 kmake -j"$jobs" "$dts.img" BOOT_ITS="$MELOSIK_OUT/kernel-src/boot.its"
 # For the host check of the device tree against the board config.
 kernel/scripts/dtc/dtc -q -I dtb -O dts "kernel/arch/arm/boot/dts/$dts.dtb" >board.dts
@@ -35,11 +39,19 @@ rsync -a --delete "$sdk/source/uboot/" uboot-src/
 # rsync has just put back any file an earlier build patched.
 for p in "$here"/uboot/*.patch; do
     [ -e "$p" ] || continue
-    patch -p1 -s --no-backup-if-mismatch -d uboot-src <"$p"
+    patch -p1 -s --fuzz=0 --no-backup-if-mismatch -d uboot-src <"$p"
 done
+# Without this patch U-Boot boots the same slot whatever BOOT_ORDER says.
+grep -qF 'env_get("boot_part")' uboot-src/u-boot/arch/arm/mach-rockchip/fit.c ||
+    { echo "U-Boot lacks the boot_part patch" >&2; exit 1; }
 (
     cd uboot-src/u-boot
-    make luckfox_rv1106_uboot_defconfig rk-emmc.config rv1106-luckfox-rgb-reset.config
+    cp "$here/uboot/melosik.config" configs/melosik.config
+    make luckfox_rv1106_uboot_defconfig rk-emmc.config rv1106-luckfox-rgb-reset.config melosik.config
+    # A fragment line that Kconfig drops (unmet dependency) would change the env layout silently.
+    grep '^CONFIG_' "$here/uboot/melosik.config" | while read -r opt; do
+        grep -qxF "$opt" .config || { echo "U-Boot .config lacks $opt" >&2; exit 1; }
+    done
     ./make.sh --spl-new CROSS_COMPILE="$cross"
 )
 
@@ -60,9 +72,10 @@ br melosik-dirclean
 # Buildroot does not regenerate an existing BusyBox .config when the fragment changes.
 br busybox-dirclean
 br BR2_JLEVEL="$jobs" MELOSIK_BINARY="$bin" MELOSIK_KERNEL_OUT="$MELOSIK_OUT" \
-    MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw"
+    MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw" MELOSIK_KEYRING="$keyring" \
+    MELOSIK_VERSION="$version"
 
-# Kconfig silently drops a fragment line whose dependency is off; S00data relies on these.
+# Kconfig silently drops a fragment line whose dependency is off; the board's init scripts rely on these.
 bbcfg=$(ls buildroot/build/busybox-*/.config)
 [ "$(echo "$bbcfg" | wc -l)" = 1 ] || { echo "not exactly one BusyBox .config: $bbcfg" >&2; exit 1; }
 while IFS= read -r line; do

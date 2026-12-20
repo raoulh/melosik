@@ -6,7 +6,7 @@ use std::time::Duration;
 use melosik_core::{ConnectionState, NextAlarm, NowPlaying, PlayMode, UiUpdate};
 
 use crate::text::{self, Label, Lang};
-use crate::{ClockData, NowData, NowState, PlayCard};
+use crate::{ClockData, MenuData, NowData, NowState, PlayCard};
 
 /// The volume overlay stays this long after the last change.
 pub const VOLUME_HIDE_AFTER: Duration = Duration::from_secs(2);
@@ -225,6 +225,31 @@ impl Model {
         data.playing = now.mode == PlayMode::Play;
         data.has_cover = self.has_cover;
         data
+    }
+
+    pub fn menu_view(&self) -> MenuData {
+        let lang = self.lang;
+        let tracks = self.now.as_ref().map_or(0, |n| n.tracks);
+        let alarms_sub = match &self.next_alarm {
+            Some(next) => lang.alarm_when(next.day, &text::clock_time(next.hour, next.minute)),
+            None => lang.label(Label::NoAlarm).to_owned(),
+        };
+        MenuData {
+            title: lang.label(Label::Menu).into(),
+            clock: lang.label(Label::Clock).into(),
+            now: lang.label(Label::NowPlaying).into(),
+            now_sub: self.track().map(|t| t.title.as_str()).unwrap_or("").into(),
+            queue: lang.label(Label::Queue).into(),
+            queue_sub: if tracks == 0 {
+                Default::default()
+            } else {
+                lang.tracks(tracks).into()
+            },
+            browse: lang.label(Label::Browse).into(),
+            alarms: lang.label(Label::Alarms).into(),
+            alarms_sub: alarms_sub.into(),
+            settings: lang.label(Label::Settings).into(),
+        }
     }
 }
 
@@ -506,6 +531,79 @@ mod tests {
         assert_eq!(n.state, NowState::Loading);
         assert!(n.volume_shown);
         assert_eq!(n.volume, 20);
+    }
+
+    #[test]
+    fn menu_entries_and_subtitles() {
+        let mut m = Model::new(Lang::En, "lms");
+        let d = m.menu_view();
+        assert_eq!(d.title, "Menu");
+        assert_eq!(d.clock, "Clock");
+        assert_eq!(d.now, "Now playing");
+        assert_eq!(d.queue, "Queue");
+        assert_eq!(d.browse, "Browse");
+        assert_eq!(d.alarms, "Alarms");
+        assert_eq!(d.settings, "Settings");
+        assert_eq!(d.now_sub, "");
+        assert_eq!(d.queue_sub, "");
+        assert_eq!(d.alarms_sub, "No alarm");
+
+        m.apply(
+            &UiUpdate::NowPlaying(NowPlaying {
+                tracks: 12,
+                track: Some(track("Massive Attack", None)),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let next = |day| NextAlarm {
+            hour: 7,
+            minute: 0,
+            day,
+            source: "Radio Nova".into(),
+        };
+        m.apply(&UiUpdate::NextAlarm(Some(next(AlarmDay::Tomorrow))), S(0));
+        let d = m.menu_view();
+        assert_eq!(d.now_sub, "Teardrop");
+        assert_eq!(d.queue_sub, "12 tracks");
+        assert_eq!(d.alarms_sub, "Tomorrow 07:00");
+
+        m.apply(&UiUpdate::NextAlarm(Some(next(AlarmDay::Today))), S(0));
+        assert_eq!(m.menu_view().alarms_sub, "Today 07:00");
+        m.apply(&UiUpdate::NextAlarm(Some(next(AlarmDay::Weekday(3)))), S(0));
+        assert_eq!(m.menu_view().alarms_sub, "Thursday 07:00");
+
+        m.apply(
+            &UiUpdate::NowPlaying(NowPlaying {
+                tracks: 1,
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let d = m.menu_view();
+        assert_eq!(d.queue_sub, "1 track");
+        assert_eq!(d.now_sub, "");
+    }
+
+    #[test]
+    fn menu_in_french() {
+        let mut m = Model::new(Lang::Fr, "lms");
+        let d = m.menu_view();
+        assert_eq!(d.clock, "Horloge");
+        assert_eq!(d.now, "Lecture en cours");
+        assert_eq!(d.queue, "File d'attente");
+        assert_eq!(d.browse, "Parcourir");
+        assert_eq!(d.alarms, "Réveils");
+        assert_eq!(d.settings, "Réglages");
+        assert_eq!(d.alarms_sub, "Aucun réveil");
+        m.apply(
+            &UiUpdate::NowPlaying(NowPlaying {
+                tracks: 3,
+                ..Default::default()
+            }),
+            S(0),
+        );
+        assert_eq!(m.menu_view().queue_sub, "3 titres");
     }
 
     #[test]

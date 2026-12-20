@@ -3,6 +3,16 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-3 — `check_slint.py` reads a ternary offset as a width    state: proposed
+- Repository: melosik
+- Revealed by: SQ-59, implementer, `bin/lib/check_slint.py`, 2026-12-20
+- Gap: the `SIZE` pattern (line 28) only refuses a word character or a dash before
+  `width`, so in `x: page == now-playing ? -parent.width : 0;` it reads `width : 0` as a
+  zero width and fails `ui_slint`; the implementer kept the other order of the ternary.
+- Proposal: refuse a dot before the property name too (`(?<![\w.-])`, as `ASSIGN` does);
+  one case in `bin/lib/test_check_slint.py`.
+- Impact: no task blocked; a false red on a valid binding costs a workaround.
+
 ## P-2 — Subagent hooks: false positives on edit scripts and reads    state: proposed
 - Repository: claude-config
 - Revealed by: SQ-52 and SQ-53, implementer-light and embedded-reviewer, hooks

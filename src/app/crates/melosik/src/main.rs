@@ -404,6 +404,7 @@ fn show(
     model: Model,
 ) -> Result<(), slint::PlatformError> {
     let Feeds { bridge, art } = feeds;
+    melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     if let Some(sink) = keyboard {
         let sink = Rc::new(sink);
         let keys_sink = sink.clone();

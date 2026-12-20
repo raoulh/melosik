@@ -92,6 +92,10 @@ State as of 2026-12-20.
   banner when no route leads out; the cover cache keeps its bound across a cancelled fetch
   and a body without a length; NFC runs on the io thread; a resize asks the cover again at
   the new side.
+  The full-screen menu and the page navigation are merged (SQ-59): a page stack, the menu
+  opened from every header, back never empties the stack, the Queue and Alarms subtitles
+  from LMS and the local alarm; the entries of screens not built yet are inert:
+  [software/ui.md](software/ui.md).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -194,6 +198,8 @@ State as of 2026-12-20.
   cut and return, network cut and return, local alarm without the server.
 - SQ-58: on-board steps in `scratch/SQ-58/notes.md` (server by host name, Wi-Fi link down
   and back, access point off), with SQ-48's protocol.
+- SQ-59: on-board steps in `scratch/SQ-59/notes.md`: the menu from each page, back, the knob
+  over the menu, CPU with the menu open, smoothness with the SQ-3 protocol.
 - SQ-56: `/data` guard merged; on-board protocol in `scratch/SQ-56/notes.md`, step 0 at the
   first flash over the Luckfox image, then steps 1 to 14.
 - SQ-42: paused by the human on 2026-12-19, to resume later.
@@ -213,7 +219,8 @@ State as of 2026-12-20.
   human picks the size option.
 
 ## Next launchable tasks
-- Code: none; SQ-54 is in progress, SQ-42 is paused, SQ-19 waits for SQ-16.
+- Code: SQ-19 groups 2 to 4, to split; SQ-54 is in progress, SQ-42 is paused; groups 5 and 6
+  wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

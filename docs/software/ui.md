@@ -28,7 +28,8 @@ sizes.
 | Alarm ringing (Réveil qui sonne) | Répéter (amber) at the top, Arrêter (white) at the bottom | D8-A |
 | Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
-Navigation: menu from every header, back `<` on the left, contextual action on the right.
+Navigation: menu from every header, back `<` on the left, contextual action on the right
+(model: [Navigation](#navigation)).
 
 ## Screen adaptation
 
@@ -153,6 +154,42 @@ The cover is asked from LMS at the side the layout shows it (720 before the firs
 cached on disk, then handed to the art thread. A resize that changes the cover side asks it
 again at the new side: meanwhile the art thread scales the one in hand, which stays if the
 new one cannot be fetched.
+
+### Navigation
+
+`Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
+It holds a stack of pages (Clock, Now playing, Queue, Browse, Alarms, Settings) and whether
+the full-screen menu is open; the window only reads `page` (top of the stack) and `menu-open`
+back from it. `wire_navigation` connects the window callbacks to it on the UI thread; every
+step is a few vector operations, nothing waits.
+
+| Callback | Effect |
+|---|---|
+| `open-menu` | opens the menu over the current page, from the header of every view |
+| `close-menu` | closes it (the ✕ of the menu header), the page under it unchanged |
+| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes |
+| `open(page)` | a link inside a page (the queue icon of Now playing): pushes the page |
+| `back` | closes the menu if open, else pops one level; the root page is never popped |
+| `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
+
+A page that is not built yet is refused by `Navigator::built`: its menu entry and its links
+do nothing, without a log. Today Clock and Now playing are built; Queue, Browse, Alarms and
+Settings are listed in the menu and inert.
+
+Adding a screen:
+
+1. build the page as its own component, with the shared `Header` (`components.slint`):
+   `left-button: back` for a page reached by `open`, `menu` for a menu root, and
+   `right-button` for its action;
+2. place it in `app.slint` under `root.page == Page.<page>`, opaque and drawn under the menu
+   and the volume banner, which stay on top of every page;
+3. add the page to `Navigator::built`, and its menu subtitle, if any, to `Model::menu_view`;
+4. add its scenes to `scenes.rs`: the captures and the render test pick them up.
+
+The menu strings come from `Model::menu_view`: the Now playing subtitle is the current track,
+the Queue one the LMS track count (`{n} tracks`, nothing when the queue is empty), the Alarms
+one the next local alarm as on the Clock card (`Today`, `Tomorrow` or the weekday, then the
+time), or "No alarm".
 
 ## States
 

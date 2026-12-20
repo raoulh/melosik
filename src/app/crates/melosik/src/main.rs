@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
 
+use melosik::art::{self, ArtHandle, ArtThread};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
 use melosik::output;
@@ -259,6 +260,17 @@ fn run(
         return Ok(());
     };
     let keyboard = hw.keyboard.take();
+    // Covers are optional: without the art thread they show as missing, and the rest runs.
+    let art = ArtThread::spawn(Box::new(art::prepare), {
+        let bridge = bridge.clone();
+        Box::new(move |cover| bridge.post_cover(cover))
+    })
+    .inspect_err(|e| tracing::warn!(error = %e, "art: cannot start the thread; no cover art"))
+    .ok();
+    let feeds = Feeds {
+        bridge,
+        art: art.as_ref().map(ArtThread::handle),
+    };
     let io = std::thread::Builder::new()
         .name("melosik-io".into())
         .spawn(move || {
@@ -277,7 +289,7 @@ fn run(
             keyboard,
             &ui_beats,
             &milestones,
-            bridge,
+            feeds,
             model,
         )
     }));
@@ -289,6 +301,8 @@ fn run(
         Err(_) => tracing::error!("display: the window panicked; running without a screen"),
     }
     ui_gone.store(true, Relaxed);
+    // Headless from here on, so no cover is wanted; the io join only returns if io panics.
+    drop(art);
     io.join().map_err(|_| "the io thread panicked")?;
     Ok(())
 }
@@ -315,15 +329,22 @@ const KNOB_QUEUE: usize = 16;
 /// The clock minute and a resized window are picked up within this.
 const TICK: Duration = Duration::from_secs(1);
 
+/// The other threads' side of the screen: their updates, and the cover art worker if it runs.
+struct Feeds {
+    bridge: Arc<Bridge>,
+    art: Option<ArtHandle>,
+}
+
 fn show(
     window: &AppWindow,
     display: &Display,
     keyboard: Option<KeyboardSink>,
     beats: &Arc<AtomicU64>,
     milestones: &Arc<Milestones>,
-    bridge: Arc<Bridge>,
+    feeds: Feeds,
     model: Model,
 ) -> Result<(), slint::PlatformError> {
+    let Feeds { bridge, art } = feeds;
     if let Some(sink) = keyboard {
         let sink = Rc::new(sink);
         let keys_sink = sink.clone();
@@ -355,11 +376,18 @@ fn show(
         for u in bridge.take() {
             model.apply(&u, at);
         }
+        if let Some(cover) = bridge.take_cover() {
+            model.set_has_cover(cover.is_some());
+            melosik_ui::set_cover_pixels(&ui, cover.as_ref());
+        }
         let size = ui.window().size();
         if fit.changed(size.width, size.height) {
             let (screen, forced) = ui::screen(&display, size.width, size.height);
             let (layout, scale) = melosik_ui::set_screen(&ui, screen, forced);
             tracing::info!(?layout, scale, size.width, size.height, "screen");
+            if let Some(art) = &art {
+                art.resize(melosik_ui::cover_sizes(&ui, size.width, size.height));
+            }
         }
         let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
         melosik_ui::present(&ui, model, &wall, at);

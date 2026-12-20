@@ -63,6 +63,80 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - Cover art resized once to the sizes used at the current scale, then cached: scrolling only
   does opaque copies.
 
+### Art thread
+
+Now Playing's cover is prepared by the `art` thread (`melosik::art`, nice 10), never on the UI
+thread:
+
+- **Input**: the encoded bytes and the track key. A newer request replaces the waiting one, so
+  at most one cover is pending; a cover whose track changed while it was prepared is dropped.
+  The same key again is not prepared twice. A screen size change prepares the current cover
+  again at the new sizes; nothing is prepared before the first size is known.
+- **Refusals**: a side over 2048 px is refused from the header, before any decode. The pixel
+  buffers are capped at 16 MiB of allocation, which refuses a 16-bit PNG at the limit. The PNG
+  decoder's own allocations (ICC profile, text and EXIF chunks) are capped at 2 MiB, apart from
+  the pixels: a profile that inflates past it is dropped, as covers are shown without colour
+  management, while a compressed iCCP chunk, a text or an EXIF chunk over 2 MiB refuses the
+  cover. A JPEG must end with its end marker (zero padding after it is accepted): the decoder
+  fills a cut file with grey instead of failing. A progressive JPEG too costly to decode is
+  refused from its frame header, and so is a JPEG whose headers the decoder reads otherwise
+  (below). A refused, cut or undecodable cover shows the missing state.
+- **Failure**: a panic in the preparation is caught; the cover shows the missing state, a
+  warning is logged, and the thread takes the next cover. If the thread cannot start, the app
+  runs without covers, like a headless display.
+- **Work**: decode to RGB, shrink, then cover, card and blurred, darkened backdrop at the
+  current scale's sizes, once per track.
+- **Hand-over**: the three pixel buffers go through the UI bridge, which keeps only the latest
+  and shares the wake of the other updates. The UI thread only swaps the images; the old cover
+  stays shown until the new one is ready.
+
+Peak heap per cover, above what was live before, measured by `tests/art_memory.rs` and held
+under **32 MiB** by that test:
+
+| Source | viewport 720 | viewport 1080 |
+|---|---|---|
+| JPEG 2048², baseline | 14.0 MiB | 21.3 MiB |
+| JPEG 2048², baseline CMYK | 12.8 MiB | 21.3 MiB |
+| PNG 2048² with alpha | 28 MiB | 28 MiB |
+| JPEG 2048², progressive 4:2:0 | | 24.3 MiB |
+| JPEG 1896², progressive 4:4:4 | | 31.0 MiB |
+| JPEG 1712², progressive CMYK | | 30.9 MiB |
+| JPEG 1896², baseline, one scan per component | | 31.0 MiB |
+| PNG 2048² with alpha and a 1 MiB ICC profile | | 28 MiB |
+| PNG 2048² with alpha and a 15 MiB ICC profile | | 28 MiB |
+| PNG 1×1 with a 64 MiB ICC profile | 8.3 MiB | |
+
+The PNG peak is the decoded RGBA buffer and its RGB copy, both alive for a moment; the JPEG peak
+at 1080 is the source plus the backdrop's float buffer. The covers kept for the screen take
+(cover² + card² + viewport²) × 3 bytes: 4.0 MiB at 1080, 1.8 MiB at 720. The bound assumes a
+viewport of 1080 or less; a larger desktop window costs more.
+
+A progressive JPEG keeps the 16-bit coefficients of every component for the whole image until
+its last scan, then writes the RGB output while they are still alive. So does a baseline JPEG
+whose first scan lacks a component, as `cjpeg -scans` can write one: the decoder keeps every
+coefficient until the other scans come. The peak of both is
+
+    Σ over components (MCUs × 64 × Hi × Vi × 2) + 3 × width × height + 2 × the encoded size
+
+with the MCUs padded as the decoder does (a single component counts as 1×1). The encoded size
+counts twice: the decoder holds a copy of the input, plus copies of its EXIF, XMP and ICC
+segments, which no allocation limit sees. This matches the measurements within 0.1 MiB: at
+2048², 36.2 MiB in 4:4:4 and 44.2 MiB in CMYK, over the bound. The art thread finds the frame
+header by the decoder's own marker walk, so that a dummy segment cannot hide it, and reads its
+type, size, sampling factors and the number of components in the first scan. The decoder's
+header pass must then report the same size, component count, progressive flag and largest
+sampling factors, or the cover is refused: a segment the two walks skip differently, such as
+an APP0 of length 6, of which the decoder reads a byte too many, cannot show the check a dummy
+frame. The decoder reports neither the factors of each component nor the number of components
+in the first scan, so those come from the walk alone, which mirrors the decoder's version
+(pinned for that reason). Only baseline, extended and progressive Huffman frames (SOF0 to SOF2)
+are accepted; the other coding processes, which the decoder cannot decode, are
+refused. A progressive JPEG, or a baseline one whose first scan lacks a component, whose sum is
+over 31 MiB is refused, the last MiB being left to the decoder's small buffers. The largest
+squares kept are 1896² in 4:4:4, 1712² in CMYK, and 2048² in 4:2:0 or greyscale. A baseline
+JPEG whose first scan holds every component decodes block by block and is never refused this
+way.
+
 ## States
 
 Loading (skeletons and indicator, never an empty screen), empty list (icon, title, action),

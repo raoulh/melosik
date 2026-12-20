@@ -1,6 +1,11 @@
 //! Start-up of the melosik binary, kept out of main.rs so that it is tested on the host.
 
+// The UI loop and the art thread catch panics so that the player and the alarm outlive them.
+#[cfg(panic = "abort")]
+compile_error!("melosik relies on catching panics: build it with panic = \"unwind\"");
+
 pub mod alarm;
+pub mod art;
 pub mod battery;
 pub mod hardware;
 pub mod healthy;

@@ -225,6 +225,7 @@ State as of 2026-12-20.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
+- SQ-64: thumbnail path for lists of covers (Browse, then Queue).
 
 ## Next launchable tasks
 - Code: SQ-61 (Alarms), SQ-63 (Browse data), SQ-64 (thumbnails); then SQ-60 (Browse screen)

@@ -217,10 +217,13 @@ State as of 2026-12-20.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
 - SQ-54 (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, the
   human picks the size option.
+- SQ-62: command path from the UI to the io thread, first of the Browse split (SQ-19 group 2);
+  SQ-61 (Alarms), SQ-63 (Browse data) and SQ-64 (thumbnails) wait for it.
 
 ## Next launchable tasks
-- Code: SQ-19 groups 2 to 4, to split; SQ-54 is in progress, SQ-42 is paused; groups 5 and 6
-  wait for SQ-16.
+- Code: none; SQ-62 and SQ-54 are in progress, SQ-42 is paused. After SQ-62: SQ-61 (Alarms),
+  SQ-63 (Browse data), SQ-64 (thumbnails); then SQ-60 (Browse screen) and Queue. SQ-19
+  groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

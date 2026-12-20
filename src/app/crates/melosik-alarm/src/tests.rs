@@ -51,6 +51,7 @@ fn alarm(id: &str, h: u32, m: u32) -> LocalAlarm {
         enabled: true,
         repeat: true,
         volume: Some(70),
+        url: None,
     }
 }
 
@@ -719,8 +720,27 @@ fn server_alarm_converts_to_a_local_alarm() {
             enabled: true,
             repeat: false,
             volume: Some(100),
+            url: None,
         }
     );
+}
+
+#[test]
+fn a_local_alarm_gives_back_the_server_alarm_with_its_url() {
+    let lms = LmsAlarm {
+        id: "x2".into(),
+        spec: AlarmSpec {
+            time: Duration::from_secs(7 * 3600 + 15 * 60),
+            days: vec![1, 2, 3, 4, 5],
+            enabled: false,
+            repeat: true,
+            volume: None,
+            url: Some("http://radio.example/nova".into()),
+        },
+    };
+    let local = LocalAlarm::from(&lms);
+    assert_eq!(local.url.as_deref(), Some("http://radio.example/nova"));
+    assert_eq!(LmsAlarm::from(&local), lms);
 }
 
 #[test]

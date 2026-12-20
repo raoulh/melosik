@@ -111,6 +111,10 @@ State as of 2026-12-20.
   decoded and resized off the UI thread without blur, kept in an 8 MiB cache, dropped when
   they leave the visible window; no screen uses it yet:
   [software/ui.md](software/ui.md#thumbnails).
+  The alarm data for the Alarms screens is merged (SQ-61): the local alarm posts its copy of
+  the alarms and its ring state to the UI, with LMS down too; an alarm change LMS accepts is
+  read back at once rather than within 60 s; each alarm keeps its URL:
+  [software/alarm.md](software/alarm.md).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -235,8 +239,8 @@ State as of 2026-12-20.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
 
 ## Next launchable tasks
-- Code: SQ-61 (Alarms), SQ-63 (Browse data), SQ-64 (thumbnails); then SQ-60 (Browse screen)
-  and Queue. SQ-42 is paused; SQ-19 groups 5 and 6 wait for SQ-16.
+- Code: SQ-63 (Browse data); then SQ-66, SQ-67 and SQ-68 (alarm screens), SQ-60 (Browse
+  screen) and Queue. SQ-42 is paused; SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

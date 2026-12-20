@@ -27,7 +27,7 @@ use melosik_lms::client::Reply;
 use melosik_net::HyperTransport;
 use melosik_player::{EngineCommand, EngineStatus, beeps, convert_sound, decode_sound, sound_rate};
 use serde::Deserialize;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 
 use crate::{Blocking, READ_TIMEOUT};
@@ -73,6 +73,8 @@ pub struct AlarmLink {
     pub status: Arc<EngineStatus>,
     /// The server's address while it is connected.
     pub server: watch::Receiver<Option<Ipv4Addr>>,
+    /// Reads the server alarms again at once: LMS sends no event when they change.
+    pub resync: Arc<Notify>,
 }
 
 pub struct AlarmHandle {
@@ -81,6 +83,8 @@ pub struct AlarmHandle {
     pub ringing: watch::Receiver<bool>,
     /// The next ring, republished after every change; `None` when nothing is due.
     pub upcoming: watch::Receiver<Option<Upcoming>>,
+    /// The local copy of the server alarms, republished after every change.
+    pub alarms: watch::Receiver<Vec<LocalAlarm>>,
     /// No system time zone: alarms ring at the time of the last zone known, UTC at the start.
     pub zone_missing: watch::Receiver<bool>,
     /// Advanced at each tick, for the watchdog.
@@ -99,12 +103,14 @@ pub fn spawn(
     let (inputs, received) = mpsc::channel(16);
     let (ringing, rung) = watch::channel(false);
     let (upcoming, next) = watch::channel(None);
+    let (alarms, list) = watch::channel(Vec::new());
     let beats = Arc::new(AtomicU64::new(0));
     let port = config.server.http_port;
     tasks.spawn(sync(
         link.server.clone(),
         move |ip| fetch_alarms(ip, port, mac),
         inputs.clone(),
+        link.resync.clone(),
     ));
     let tz = system_zone();
     if tz.is_none() {
@@ -131,6 +137,7 @@ pub fn spawn(
         tz: tz.unwrap_or(TimeZone::UTC),
         saves,
         upcoming,
+        alarms,
         tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port, mac, snooze))),
         start_timeout: START_TIMEOUT,
     };
@@ -145,6 +152,7 @@ pub fn spawn(
         inputs,
         ringing: rung,
         upcoming: next,
+        alarms: list,
         zone_missing,
         beats,
     }
@@ -377,12 +385,14 @@ pub fn load_saved(path: &Path) -> (Saved, bool) {
     (loaded.value, true)
 }
 
-/// Reads the alarms of the connected server at each connection and every [`SYNC_PERIOD`].
+/// Reads the alarms of the connected server at each connection, every [`SYNC_PERIOD`] and
+/// when `resync` is notified.
 /// Logs only when the reads start or stop failing.
 pub async fn sync<F, Fut>(
     mut server: watch::Receiver<Option<Ipv4Addr>>,
     fetch: F,
     inputs: mpsc::Sender<AlarmInput>,
+    resync: Arc<Notify>,
 ) where
     F: Fn(Ipv4Addr) -> Fut,
     Fut: Future<Output = Result<Vec<LmsAlarm>, String>>,
@@ -412,6 +422,7 @@ pub async fn sync<F, Fut>(
         }
         tokio::select! {
             () = tokio::time::sleep(SYNC_PERIOD) => {}
+            () = resync.notified() => {}
             changed = server.changed() => if changed.is_err() { return },
         }
     }
@@ -538,6 +549,7 @@ pub struct Setup {
     pub saves: watch::Sender<Option<Saved>>,
     /// A watch: nobody has to be listening, and readers only borrow it briefly.
     pub upcoming: watch::Sender<Option<Upcoming>>,
+    pub alarms: watch::Sender<Vec<LocalAlarm>>,
     pub tell: Teller,
     /// See [`START_TIMEOUT`].
     pub start_timeout: Duration,
@@ -558,6 +570,7 @@ pub struct Alarm {
     saves: watch::Sender<Option<Saved>>,
     writable: bool,
     upcoming: watch::Sender<Option<Upcoming>>,
+    alarms: watch::Sender<Vec<LocalAlarm>>,
     tell: Teller,
     server: Option<Ipv4Addr>,
 }
@@ -611,6 +624,7 @@ impl Alarm {
             saves: setup.saves,
             writable,
             upcoming: setup.upcoming,
+            alarms: setup.alarms,
             tell: setup.tell,
             server: None,
         }
@@ -698,6 +712,14 @@ impl Alarm {
             let changed = *current != upcoming;
             if changed {
                 *current = upcoming;
+            }
+            changed
+        });
+        let alarms = self.scheduler.alarms();
+        self.alarms.send_if_modified(|current| {
+            let changed = current.as_slice() != alarms;
+            if changed {
+                *current = alarms.to_vec();
             }
             changed
         });

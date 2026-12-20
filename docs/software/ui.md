@@ -311,7 +311,7 @@ the key gets `Busy` back at once, and the UI thread never waits.
 |---|---|
 | `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8) |
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
-| `Alarm`, `Setting`, `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
+| `Setting`, `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
 
 The routing is done in the sink rather than on the io thread, so that one queue per consumer
 is enough: a backlog of LMS commands (a server slow to answer) never holds Snooze or Stop.

@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (58 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (69 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -22,6 +22,9 @@ next to them; section 9 is the complete table.
 | D9 | Three night themes on #000: amber #b8741a, dimmed white #8a8a8a, dark red #a01818 | Chosen in settings, preview included |
 | D10-C | Cantarell font | Human's choice |
 | Q1-C | Nothing more on the home screen | See constraint below |
+| D12-A | Ringing screen on the built-in sound: same layout, header says "Server unreachable · built-in sound" | Same gestures whatever the source |
+| D13-C | Deleting an alarm: swipe the row left to reveal a white Delete key, then a confirm screen | No delete key in the list at rest, confirm before any loss |
+| D14-C | Alarm source: a "Source" row in the editor opens a "Pick a source" screen (Built-in sound, Favorites, Playlists, Albums, Folders) | Keeps the editor short, works offline for the built-in sound |
 
 Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Browse, Favorites, radio).
 
@@ -29,7 +32,7 @@ Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C
 Screen names are the section names of the mockup (the French name in parentheses).
 - Clock (Horloge) (10): day, no alarm or playback, LMS unreachable, network down (banner), 3 nights, night without alarm, French translation, +30%.
 - Now playing (Lecture) (12): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
-- Menu (3), Queue (File d'attente) (4), Browse (Parcourir) (11), Alarms (Réveils) (9, including D7-B editing), Ringing alarm (Réveil qui sonne) (3), Settings (Réglages) (6, including night theme choice).
+- Menu (3), Queue (File d'attente) (4), Browse (Parcourir) (11), Alarms (Réveils) (17, including D7-B editing, source row, swiped row, delete confirm, Pick a source), Ringing alarm (Réveil qui sonne) (6, including the built-in sound variant), Settings (Réglages) (6, including night theme choice).
 Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`).
 
 ## 3. Kit and tokens (`kit/kit.css`)
@@ -46,6 +49,9 @@ Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual a
 - Long texts: title 2 lines then ellipsis; never permanent automatic scrolling. Missing cover art: `.cover.none` square with a note.
 - Long press ▲▼: fast scroll (hint shown under the days).
 - Ringing alarm: black background, time 200 px, amber Snooze (duration and resume time), white Stop.
+- Ringing alarm on the built-in sound (server or network unreachable): same screen, header "Alarm · Built-in sound" or "Server unreachable · built-in sound".
+- Delete: swiping a row left by 128 px reveals a 128×120 white "Delete" key (`i-trash`); it opens "Delete this alarm?" with Cancel and Delete. Nothing is deleted without that confirmation.
+- Browse in selection mode (from "Pick a source"): the same lists, tapping an entry picks it as the alarm source and goes back to the editor.
 - Night: #000, time + date + next alarm only, color of the chosen theme.
 
 ## 5. Rendering rules without a GPU
@@ -64,19 +70,20 @@ Background rendered without text, WCAG ratio with the real text. Thresholds: 4.5
 | Dark `.art-k` (before correction) | >= 15 | >= 15 | >= 15 | >= 15 (20.6 in pure white) |
 | Colored `.art-a`, after correction | 14.4 | 13.7 | 11.8 | 15.6 |
 Correction applied: `--shade` .5 to .6 and `--fg-dim` .86 to .92. Dim remeasured at .92 on the white cover art: 5.16 (4.75 with .86, previous value). Dark: 17.4; colored: 11.8.
+The screens added with D12 to D14 sit on black or on `--card-solid` #1f1618, not on cover art: white on #1f1618 17.7:1, dim #ebebeb 14.9:1, amber #f0a030 on black 9.8:1, black text on the amber or white key 9.8:1 and 21:1 (computed from the tokens).
 Not measured: text on the other screens (lists, grids: backgrounds darkened the same way), night themes (text on #000).
 
 ## 7. Checks
-Done: 58 screens at 720×720 with no overflow, no target under 88 px, no text under 28 px (headless DOM check); the only intended exception is the 2-line clamp of long texts; labels +30% and the French translation on the main screens; one capture looked at per section.
+Done: 69 screens at 720×720 with no overflow, no target under 88 px, no text under 28 px (headless DOM check); the only intended exception is the 2-line clamp of long texts; labels +30% and the French translation on the main screens; one capture looked at per section.
 Not done: rendering on the Cortex-A7 target, real Slint/LVGL fonts (Cantarell to be embedded), real LMS data, animation performance.
 
 ## 8. Open questions
-1. Amber Snooze #f0a030 on the dark red night theme: not decided, the rendering stays as mocked up (bright amber on the ringing screen whatever the theme). To be decided: keep it, or tint the button per theme.
-2. Alarm when LMS or the network is unreachable at the time: local fallback sound? Not mocked up.
-3. Deleting an alarm, choosing the sound or the station: not mocked up.
-4. Queue and Settings: built with the locked components, no variants.
-5. Full theme preview and language choice screens: not mocked up.
-6. Extra points listed in DECISIONS.md.
+Round 5 (`round-5.html`) puts these to the human; until then current.html shows the first variant or the current rendering.
+1. D11, no server found at start-up: mix of B (status screen) and C (clock with banner and two rows), two variants drawn.
+2. D15, alarm volume next to the source in the editor: inline keys, inline slider or a full "Alarm volume" screen.
+3. Amber Snooze #f0a030 on the dark red night theme: keep it or tint the key per theme.
+4. Language choice screen: list with radio rows or two pills in the Settings row.
+5. Full night theme preview: postponed to round 6.
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.
@@ -166,4 +173,16 @@ which is the reference for the catalogue.
 | Settings, row | Language | Langue |
 | Settings, language value | English | Français |
 | Night theme, title | Night theme | Thème de nuit |
+| Alarm editing, row | Source | Source |
+| Pick a source, title | Pick a source | Choisir une source |
+| Pick a source, entries | Built-in sound / Favorites / Playlists / Albums / Folders | Son intégré / Favoris / Playlists / Albums / Dossiers |
+| Pick a source, built-in detail | Built-in, works without network | Intégré, fonctionne sans réseau |
+| Pick a source, browse | Browse… | Parcourir… |
+| Alarm sound, title | Alarm sound | Son du réveil |
+| Ringing, header (built-in sound) | Alarm · Built-in sound | Réveil · Son intégré |
+| Ringing, header (fallback) | Server unreachable · built-in sound | Serveur injoignable · son intégré |
+| Alarms, swipe key | Delete | Supprimer |
+| Delete, title | Delete this alarm? | Supprimer ce réveil ? |
+| Delete, buttons | Cancel / Delete | Annuler / Supprimer |
+| Delete, header | Delete alarm | Supprimer le réveil |
 | Night theme, preview text | Preview: time, date and next alarm on black. | Aperçu : heure, date et prochain réveil sur fond noir. |

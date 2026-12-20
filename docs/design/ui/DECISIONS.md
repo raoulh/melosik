@@ -53,9 +53,41 @@ D10: C; D7: B; D8: A; Q1: C
 - D10 A Titillium Web, B Red Hat Display. D7 A wheels, C numeric keypad. D8 B touch/swipe, C two discs.
 - Q1 A Favoris card on the clock, B Favoris line in the menu. No reason given.
 
+## Round 4 feedback (copied as is)
+```
+## Retour Melosik UI — round 4
+- D11 (No server found at start-up (discovery bounded)) : melange de C et de B
+- D12 (Ringing screen when the fallback sound plays) : A
+- D13 (Deleting an alarm: entry point) : C
+- D14 (Choosing the sound or station of an alarm) : C — il manmque aussi le reglage du volume du reveil en plus de la source, comme sur les Squeezebox
+```
+
+## Locked (R4)
+- D12-A the ringing screen says "Built-in sound" in its header when the fallback sound plays.
+  Reason not given.
+- D13-C swipe a row of the Alarms list to reveal a trash tile; no delete control in the editor.
+  Reason not given.
+- D14-C the source of an alarm is picked in the Browse hierarchy, in selection mode. Reason not given.
+  The human adds that the alarm volume is missing next to the source, as on the Squeezebox:
+  carried to round 5 as D15.
+
+## Rejected (R4)
+- D12 B banner card above Snooze, C second header line. No reason given.
+- D13 A trash icon in the editor header, B delete button at the bottom of the editor. No reason given.
+- D14 A full-screen flat list with radio buttons, B overlay list of favorites plus Browse.
+  No reason given.
+
+## Open (R4)
+- D11 (no server found at start-up): "a mix of C and B", not precise enough to lock.
+  Round 5 proposes mixes, each saying what it takes from B (clock kept, search restarted with a
+  countdown, access to Settings) and from C (status screen, two action rows).
+
+## Postponed to round 6
+- Task point 5: full preview of the night theme (all screens in the three night colors).
+
 ## Open (final)
 - Question left unanswered: the amber Répéter key (#f0a030) of D8-A when the night theme is
-  dark red. Not decided; rendering kept as mocked up, carried into SPEC.md as an open question.
+  dark red. Not decided; rendering kept as mocked up, carried into SPEC.md as an open question. Put to the human in round 5, point Q1.
 
 ## Fixes after the final
 - kit.css: `--shade` .5 to .6 and `--fg-dim` .86 to .92. Reason: AA on white cover art (`.art-w`), worst case.

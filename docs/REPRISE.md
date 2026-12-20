@@ -107,6 +107,11 @@ State as of 2026-12-20.
   updates with a versioned migration hook; `rootfs.img` is 25.5 MiB with the update stack.
   Built and checked on the host only:
   [software/system.md](software/system.md#ab-update).
+  The hardware watchdog is armed (SQ-57): BusyBox `watchdog` feeds the RV1106 watchdog from
+  the first init script, every 5 s for a 22 s period, so a hung kernel resets the board and
+  the reset counts as a boot try of the slot; the app does not feed it, a blocked shutdown
+  ends in a reset, and `poweroff` restarts the board about 22 s later. Built and checked on
+  the host only: [software/system.md](software/system.md#hardware-watchdog).
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
@@ -169,6 +174,8 @@ State as of 2026-12-20.
   with 5b: update A to B, broken bundle back to A, older bundle refused, power cuts).
 - SQ-53: slot confirmation merged; on-board protocol in `scratch/SQ-53/notes.md` (cases 1
   to 9), on the same image as SQ-9's protocol.
+- SQ-57: hardware watchdog merged; on-board protocol in `scratch/SQ-57/notes.md` (sections 1
+  to 8), on the same image as SQ-9's protocol.
 - SQ-51: art thread merged; on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13) once
   the board image (SQ-4) is flashed: fps while a cover is prepared, memory per cover type,
   hostile covers.
@@ -188,7 +195,6 @@ State as of 2026-12-20.
   pause accounting at a group resume, after board measurements.
 - SQ-42: USB to I2S bridge on an RP2040 (D-30), paused.
 - SQ-48: LMS controller and covers in the binary, implementer at work.
-- SQ-57: hardware watchdog fed by a BusyBox daemon from early init, implementer at work.
 - SQ-54 (glyphs for Latin Extended, Greek and Cyrillic, D-36): binary size measured, the
   human picks the size option.
 

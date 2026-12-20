@@ -345,9 +345,12 @@ fn a_jpeg_without_a_whole_frame_header_is_refused() {
         )));
     }
     let full = header(BASELINE, 64, &FULL);
-    for cut in [3, 5, 9, 14, 16] {
+    for cut in [3, 5, 9, 14, 16, 31] {
         assert!(no_frame(&full[..cut]), "{cut}");
     }
+    let mut empty_scan = full[..27].to_vec();
+    empty_scan.extend([0xff, 0xda, 0, 2, 0xff, 0xd9]);
+    assert!(no_frame(&empty_scan));
     let mut short = full.clone();
     short[11] = 5;
     assert!(no_frame(&short));
@@ -553,7 +556,8 @@ impl Fixture {
         }
     }
 
-    /// Stops the worker, then returns every preparation and delivery it made.
+    /// Stops the worker, then returns every preparation and delivery it made. Call it with the
+    /// worker idle: a preparation still running races the stop.
     fn finish(self) -> (Vec<String>, Vec<Option<u32>>) {
         self.open(8);
         drop(self.thread);

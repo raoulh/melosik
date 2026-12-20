@@ -49,7 +49,9 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 melosik-alarm = { path = "crates/melosik-alarm" }
 # Cover art: JPEG and PNG only, the formats LMS serves.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
-# The decoder under image's JPEG codec, for its header pass: same version, so one copy.
+# The decoder under image's JPEG codec, for its header pass. `=`: the art thread mirrors this
+# version's header walk and first-scan rule, which the cross-check does not fully compare;
+# re-check them before an upgrade.
 zune-jpeg = { version = "=0.5.15", default-features = false }
 
 [workspace.lints.rust]

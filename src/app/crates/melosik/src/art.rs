@@ -163,7 +163,8 @@ impl Frame {
 
 /// The frame as the JPEG decoder reads it, with image's options. Its header walk and
 /// `jpeg_frame` must agree: a segment the two skip differently would show the cost check a
-/// dummy frame. It does not give the sampling factors of each component, only the largest.
+/// dummy frame. It gives neither the sampling factors of each component, only the largest,
+/// nor the number of components in the first scan: those come from `jpeg_frame` alone.
 fn decoder_frame(bytes: &[u8]) -> Option<Summary> {
     let options = DecoderOptions::default()
         .set_strict_mode(false)

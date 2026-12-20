@@ -127,9 +127,10 @@ type, size, sampling factors and the number of components in the first scan. The
 header pass must then report the same size, component count, progressive flag and largest
 sampling factors, or the cover is refused: a segment the two walks skip differently, such as
 an APP0 of length 6, of which the decoder reads a byte too many, cannot show the check a dummy
-frame. The decoder does not report the factors of each component, so those come from the walk
-alone. Only baseline, extended and progressive Huffman frames (SOF0
-to SOF2) are accepted; the other coding processes, which the decoder cannot decode, are
+frame. The decoder reports neither the factors of each component nor the number of components
+in the first scan, so those come from the walk alone, which mirrors the decoder's version
+(pinned for that reason). Only baseline, extended and progressive Huffman frames (SOF0 to SOF2)
+are accepted; the other coding processes, which the decoder cannot decode, are
 refused. A progressive JPEG, or a baseline one whose first scan lacks a component, whose sum is
 over 31 MiB is refused, the last MiB being left to the decoder's small buffers. The largest
 squares kept are 1896² in 4:4:4, 1712² in CMYK, and 2048² in 4:2:0 or greyscale. A baseline

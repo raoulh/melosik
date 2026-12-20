@@ -39,7 +39,6 @@ task file goes to `archive/tasks/`.
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
-| [P-3](tasks/P-3.md) | `check_slint.py` reads a ternary offset as a width | sq-p3-check-slint | — | implementer-light | reviewer | 🔨 | approved by the human on 2026-12-20; implementer |
 | [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
 
 SQ-10, SQ-11 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept
@@ -175,8 +174,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     it its own enum;
   - the binary has no language setting (`Lang::default()`): the French menu is checked on the
     captures only (Settings group of SQ-19);
-  - no physical button calls back or opens the menu;
-  - `bin/lib/check_slint.py` reads `x: … ? -parent.width : 0` as a zero width (P-3).
+  - no physical button calls back or opens the menu.
+- check_slint after P-3 (review in `scratch/P-3/`):
+  - a ternary on a bare name (`x: c ? -width : 0;`) is still read as a binding: a new
+    proposal if the case comes up;
+  - the comment above `SIZE` also holds for `GEOMETRY` (`bin/lib/check_slint.py`).
 - Alarm data, left out of SQ-61 (reviews in `scratch/SQ-61/`):
   - the alarm `url` comes from LMS and is copied into `alarms.toml` with no bound on its
     length: check that the controller bounds the response body, or bound the field;

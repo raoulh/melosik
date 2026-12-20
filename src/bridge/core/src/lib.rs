@@ -8,6 +8,7 @@ pub mod feedback;
 pub mod format;
 pub mod indicator;
 pub mod ring;
+pub mod scan;
 pub mod uac;
 pub mod volume;
 

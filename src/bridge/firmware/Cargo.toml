@@ -11,6 +11,12 @@ name = "melosik-bridge"
 test = false
 bench = false
 
+[[bin]]
+name = "melosik-i2c-scan"
+path = "src/bin/i2c-scan.rs"
+test = false
+bench = false
+
 [features]
 # WS2812 colour order RGB; the default is GRB, which the AYWHP RP2040-Zero needs.
 led-rgb = []

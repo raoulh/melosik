@@ -38,6 +38,15 @@ pub const PROBE: [(Amp, u8); 8] = [
     (Amp::Tas5756m, 0x4F),
 ];
 
+/// MA12070P registers the firmware reads and writes, in the order the I2C scan tool shows them.
+pub const MA12070P_REGS: [u8; 5] = [
+    ma::ERRORS_LIVE,
+    ma::I2S_FORMAT,
+    ma::I2S_CONFIG,
+    ma::VOL_DB,
+    ma::VOL_LSB,
+];
+
 mod ma {
     pub const I2S_FORMAT: u8 = 0x35;
     /// I2S, with the audio processor on: the volume registers are bypassed without it.

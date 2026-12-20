@@ -13,6 +13,7 @@ snd-usb-audio, no driver is needed.
 Build: `bin/build <worktree> --target bridge` writes `melosik-bridge-grb.uf2` (standard WS2812B
 order: the AYWHP RP2040-Zero, measured 2026-12-19; the Pico has no WS2812, so both images
 behave the same there) and `melosik-bridge-rgb.uf2` (for a board whose LED is wired RGB).
+The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C scan tool below.
 
 ## Device
 
@@ -211,3 +212,41 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
     If the board does not show up after the UF2 copy (no card in `aplay -l`, LED off), note
     the marking of its flash chip: the image starts with the W25Q080 boot stage, and the
     flash chip of this clone is not documented.
+
+## I2C scan tool
+
+A bench tool, not part of the product: `melosik-i2c-scan` looks at the amplifier I2C bus
+(GP6 SDA, GP7 SCL) and tells why the bridge's probe gets no answer. It leaves GP8 to GP11
+as inputs without pull.
+
+1. Flash: hold BOOTSEL, plug the USB, copy `melosik-i2c-scan-grb.uf2` (or `-rgb.uf2`, same
+   rule as the bridge) to the RPI-RP2 drive.
+2. Read: a serial port `Melosik I2C scan` (1209:0002) appears. `cat /dev/ttyACM0`, after
+   `stty -F /dev/ttyACM0 raw` if the terminal mangles the lines. A report comes every 2 s.
+3. Return to the bridge: BOOTSEL again and copy `melosik-bridge-grb.uf2`.
+
+LED: blue if at least one address answered in the last scan, red otherwise.
+
+Report, for an empty bus:
+
+    t=4012 ms
+    idle lines (no pull): SDA high, SCL high
+    scan 0x08-0x77, 100 kHz, 1-byte read: nothing answered
+      no ack 0, arbitration lost 0, timeout 0, other 0
+    bridge probe (write_read [0x00]): 0x20 no ack; 0x21 no ack; 0x22 no ack; 0x23 no ack;
+
+- `t`: milliseconds since boot.
+- `idle lines`: SDA and SCL read as plain inputs, no pull, just before the scan. A line low
+  here is held by a device or a short; both low with nothing wired means the pull-ups are
+  missing or the pins are swapped.
+- `SDA low at idle: 9 SCL pulses sent, ...`: a device held SDA low, nine clock pulses were
+  sent to release it and the lines were read again.
+- `scan`: addresses that acknowledged a 1-byte read, at 100 kHz with the internal pull-ups on
+  as a backstop. The next line counts the failures: no ack (nobody there), arbitration lost
+  (another master or a line stuck), timeout (no end of transfer, e.g. clock stretching held),
+  other.
+- `bridge probe`: the bridge's own probe (`write_read` of register 0x00) at 0x20 to 0x23 and
+  its result: a value, or the failure class.
+- `MA12070P 0x20: [0x7c]=...`: shown when one of 0x20 to 0x23 answers. The registers are the
+  ones the bridge reads: ERRORS_LIVE 0x7c, I2S_FORMAT 0x35, I2S_CONFIG 0x36, VOL_DB 0x40,
+  VOL_LSB 0x41.

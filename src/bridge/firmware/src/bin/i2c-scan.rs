@@ -1,0 +1,241 @@
+//! Bench tool: scans the amplifier I2C bus and reports over USB serial and the LED.
+//!
+//! It is not part of the product. Wiring is the bridge's: GP6 SDA, GP7 SCL, I2C1.
+
+#![no_std]
+#![no_main]
+
+use embassy_executor::Spawner;
+use embassy_rp::gpio::{Flex, Input, Pull};
+use embassy_rp::i2c::{self, I2c};
+use embassy_rp::peripherals::{DMA_CH0, I2C1, PIN_6, PIN_7, PIO1, USB};
+use embassy_rp::pio::{self, Pio};
+use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
+use embassy_rp::usb::{self, Driver};
+use embassy_rp::{Peri, bind_interrupts, dma};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
+use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
+use embassy_usb::{Builder, UsbDevice};
+use melosik_bridge_core::amp;
+use melosik_bridge_core::scan::{
+    self, Buf, Issue, Lines, MA_ADDRS, MaRegs, RECOVERY_PULSES, Report, Tally,
+};
+use smart_leds::RGB8;
+use static_cell::StaticCell;
+
+bind_interrupts!(struct Irqs {
+    USBCTRL_IRQ => usb::InterruptHandler<USB>;
+    PIO1_IRQ_0 => pio::InterruptHandler<PIO1>;
+    I2C1_IRQ => i2c::InterruptHandler<I2C1>;
+    DMA_IRQ_0 => dma::InterruptHandler<DMA_CH0>;
+});
+
+#[cfg(feature = "led-rgb")]
+type LedOrder = embassy_rp::pio_programs::ws2812::Rgb;
+#[cfg(not(feature = "led-rgb"))]
+type LedOrder = embassy_rp::pio_programs::ws2812::Grb;
+
+// pid.codes test PID, next to the bridge's 0x0001.
+const USB_VID: u16 = 0x1209;
+const USB_PID: u16 = 0x0002;
+const PACKET: usize = 64;
+
+const I2C_TIMEOUT: Duration = Duration::from_millis(20);
+const WRITE_TIMEOUT: Duration = Duration::from_millis(100);
+const PERIOD: Duration = Duration::from_secs(2);
+
+struct Bus {
+    i2c: Peri<'static, I2C1>,
+    scl: Peri<'static, PIN_7>,
+    sda: Peri<'static, PIN_6>,
+}
+
+impl Bus {
+    /// Idle levels with no pull, so a bus the target holds low reads low.
+    async fn lines(&mut self) -> Lines {
+        let sda = Input::new(self.sda.reborrow(), Pull::None);
+        let scl = Input::new(self.scl.reborrow(), Pull::None);
+        Timer::after_micros(100).await;
+        Lines {
+            sda: sda.is_high(),
+            scl: scl.is_high(),
+        }
+    }
+
+    /// SCL is only ever driven low or released: the pull-ups raise it.
+    async fn pulse_scl(&mut self) {
+        let mut scl = Flex::new(self.scl.reborrow());
+        scl.set_low();
+        for _ in 0..RECOVERY_PULSES {
+            scl.set_as_output();
+            Timer::after_micros(10).await;
+            scl.set_as_input();
+            Timer::after_micros(10).await;
+        }
+    }
+
+    /// A fresh controller per transfer: after a timeout the previous one may be mid-transfer.
+    fn open(&mut self) -> I2c<'_, I2C1, i2c::Async> {
+        let mut cfg = i2c::Config::default();
+        cfg.frequency = 100_000;
+        // Backstop only, as in the bridge: the amplifier board or external resistors pull up.
+        cfg.sda_pullup = true;
+        cfg.scl_pullup = true;
+        I2c::new_async(
+            self.i2c.reborrow(),
+            self.scl.reborrow(),
+            self.sda.reborrow(),
+            Irqs,
+            cfg,
+        )
+    }
+
+    async fn read(&mut self, addr: u8) -> Result<(), Issue> {
+        let mut b = [0u8];
+        let mut i2c = self.open();
+        outcome(with_timeout(I2C_TIMEOUT, i2c.read_async(addr, &mut b)).await)
+    }
+
+    async fn write_read(&mut self, addr: u8, reg: u8) -> Result<u8, Issue> {
+        let mut b = [0u8];
+        let mut i2c = self.open();
+        outcome(with_timeout(I2C_TIMEOUT, i2c.write_read_async(addr, [reg], &mut b)).await)
+            .map(|()| b[0])
+    }
+}
+
+fn outcome<T>(r: Result<Result<T, i2c::Error>, embassy_time::TimeoutError>) -> Result<T, Issue> {
+    match r {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(i2c::Error::Abort(i2c::AbortReason::NoAcknowledge))) => Err(Issue::NoAck),
+        Ok(Err(i2c::Error::Abort(i2c::AbortReason::ArbitrationLoss))) => {
+            Err(Issue::ArbitrationLoss)
+        }
+        Ok(Err(_)) => Err(Issue::Other),
+        Err(_) => Err(Issue::Timeout),
+    }
+}
+
+async fn scan_once(bus: &mut Bus) -> Report {
+    let idle = bus.lines().await;
+    let recovered = if idle.needs_recovery() {
+        bus.pulse_scl().await;
+        Some(bus.lines().await)
+    } else {
+        None
+    };
+
+    let mut tally = Tally::default();
+    for addr in scan::FIRST..=scan::LAST {
+        tally.record(addr, bus.read(addr).await);
+    }
+
+    let mut bridge_probe = [Err(Issue::NoAck); MA_ADDRS.len()];
+    let mut ma = [None; MA_ADDRS.len()];
+    for (i, addr) in MA_ADDRS.into_iter().enumerate() {
+        bridge_probe[i] = bus.write_read(addr, 0).await;
+        if tally.found().any(|a| a == addr) {
+            let mut values = [Err(Issue::NoAck); amp::MA12070P_REGS.len()];
+            for (v, reg) in values.iter_mut().zip(amp::MA12070P_REGS) {
+                *v = bus.write_read(addr, reg).await;
+            }
+            ma[i] = Some(MaRegs { addr, values });
+        }
+    }
+
+    Report {
+        uptime_ms: Instant::now().as_millis(),
+        idle,
+        recovered,
+        tally,
+        bridge_probe,
+        ma,
+    }
+}
+
+#[embassy_executor::task]
+async fn run_usb(mut usb: UsbDevice<'static, Driver<'static, USB>>) -> ! {
+    usb.run().await
+}
+
+#[embassy_executor::main]
+async fn main(spawner: Spawner) {
+    let p = embassy_rp::init(Default::default());
+
+    // The amplifier board may pull these up to 4.2 V: never drive them.
+    let _hands_off = (
+        Input::new(p.PIN_8, Pull::None),
+        Input::new(p.PIN_9, Pull::None),
+        Input::new(p.PIN_10, Pull::None),
+        Input::new(p.PIN_11, Pull::None),
+    );
+
+    let Pio {
+        mut common, sm0, ..
+    } = Pio::new(p.PIO1, Irqs);
+    let program = PioWs2812Program::new(&mut common);
+    let mut ws: PioWs2812<'static, PIO1, 0, 1, LedOrder> =
+        PioWs2812::with_color_order(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_16, &program);
+
+    let mut config = embassy_usb::Config::new(USB_VID, USB_PID);
+    config.manufacturer = Some("Melosik");
+    config.product = Some("Melosik I2C scan");
+    config.max_power = 100;
+    config.composite_with_iads = true;
+    config.device_class = 0xEF;
+    config.device_sub_class = 0x02;
+    config.device_protocol = 0x01;
+
+    static CONFIG_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+    static BOS_DESC: StaticCell<[u8; 32]> = StaticCell::new();
+    static CONTROL_BUF: StaticCell<[u8; 64]> = StaticCell::new();
+    static CDC_STATE: StaticCell<State> = StaticCell::new();
+    let mut builder = Builder::new(
+        Driver::new(p.USB, Irqs),
+        config,
+        CONFIG_DESC.init([0; 256]),
+        BOS_DESC.init([0; 32]),
+        &mut [],
+        CONTROL_BUF.init([0; 64]),
+    );
+    let mut serial = CdcAcmClass::new(&mut builder, CDC_STATE.init(State::new()), PACKET as u16);
+    spawner.spawn(run_usb(builder.build()).unwrap());
+
+    let mut bus = Bus {
+        i2c: p.I2C1,
+        scl: p.PIN_7,
+        sda: p.PIN_6,
+    };
+    let mut text = Buf::<1024>::new();
+    loop {
+        let report = scan_once(&mut bus).await;
+        let [r, g, b] = report.tally.led();
+        ws.write(&[RGB8::new(r, g, b)]).await;
+
+        text.clear();
+        // The buffer drops what does not fit; the report is a few hundred bytes.
+        let _ = report.write(&mut text);
+        send(&mut serial, text.as_bytes()).await;
+        Timer::after(PERIOD).await;
+    }
+}
+
+/// Gives up on a host that is not reading, so the scan keeps running with nobody attached.
+async fn send(serial: &mut CdcAcmClass<'static, Driver<'static, USB>>, data: &[u8]) {
+    for chunk in data.chunks(PACKET) {
+        if !matches!(
+            with_timeout(WRITE_TIMEOUT, serial.write_packet(chunk)).await,
+            Ok(Ok(()))
+        ) {
+            return;
+        }
+    }
+    if data.len().is_multiple_of(PACKET) {
+        let _ = with_timeout(WRITE_TIMEOUT, serial.write_packet(&[])).await;
+    }
+}
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    cortex_m::peripheral::SCB::sys_reset()
+}

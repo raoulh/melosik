@@ -155,12 +155,13 @@ Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
   (datasheet p.5); how the AMP Pro feeds it is not published (oscillator or derived from
   BCLK). On the bench it reports a PLL error (bit 2 of `0x7C`) for several seconds after the
-  clocks start, then clears it: the bridge checks bits 0 and 2 again for 15 s after a
-  power-up or a rate change before calling a fault. The lock time is not published. First
+  clocks start, then clears it: the bridge checks that bit again for 15 s after a
+  power-up or a rate change before calling a fault (60 s in total since the last passing
+  check, however often rate changes restart the window). The lock time is not published. First
   bench value, at 12.0 V: `0x7C` read `0x04` through the first scan cycles and `0x00` from
   about t = 13 s after the scan tool started, with and without clocks (scan tool at
   `00b628d`, bench log `scratch/SQ-42/board-flash-1.md`, 2026-12-20). The single-read `0x01`
-  (FCOV) seen with the clocks running was gone on a re-read 430 µs later every time (scan
+  (FCOV, not tolerated: a non-zero read is confirmed by a second read) seen with the clocks running was gone on a re-read 430 µs later every time (scan
   tool at `a7ea089`, 0 of 9 confirmed, same log, 2026-12-20). The lock time at 9.0 V and
   after a rate change: **to be measured** with the i2c-scan watch phase.
 - Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the

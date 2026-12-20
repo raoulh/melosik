@@ -26,7 +26,7 @@ The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C sc
 | Volume | feature unit master volume, -100 to 0 dB in 1 dB steps, and mute, both mapped to the amp's digital volume and mute; on the MA12070P, -64 dB and below is muted (errata 1.4) |
 | Mute | the amp's digital mute at power-up, while no stream runs, at stop and across a rate change; the I2S sends zeros when idle |
 | Rate change | amp muted, ring flushed, then the I2S divider changes with the ring idle; the amp unmutes once the ring plays again |
-| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error or a flying capacitor over-voltage alone (bits 2 and 0) is checked again instead of a fault; a non-zero `0x7C` is read a second time about 1 ms later and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; any other failure or a reset drives the amp safe and retries with a backoff |
+| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; any other failure or a reset drives the amp safe and retries with a backoff |
 | Watchdog | 1 s, fed only while both the I2S feeder and the amp task make progress |
 
 The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
@@ -39,7 +39,7 @@ proportional only, so the ring settles off its target by the clock offset: about
 | State | RP2040-Zero (WS2812) | Pico (GP25) |
 |---|---|---|
 | no amp found on I2C | red, blinking at 1 Hz | blinking at 1 Hz |
-| amp fault, until a check passes: error register non-zero (bits 0 and 2 only once 15 s have passed since the power-up or rate change), registers lost again right after a power-up, or /ERROR low | solid red | blinking at 5 Hz |
+| amp fault, until a check passes: error register non-zero (bit 2 alone only once 15 s have passed since the power-up or rate change), registers lost again right after a power-up, or /ERROR low | solid red | blinking at 5 Hz |
 | amp ready, no USB host | dim grey | off |
 | USB configured, not playing | blue | 0.1 s blip every 2 s |
 | playing | green | on |
@@ -192,8 +192,8 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
     reads non-zero, note its value and which bits are set. The MA12070P defines all eight
     (datasheet V1.1, Table 8-14 p.26): bit 0 flying capacitor over-voltage, 1 over-current,
     2 PLL error, 3 PVDD under-voltage, 4 over-temperature warning, 5 over-temperature error,
-    6 pin-to-pin low impedance, 7 DC protection. Bits 0 and 2 show a fault on the LED only if
-    still set 15 s after the power-up or the switch; any other set bit shows it at once. Bit 4
+    6 pin-to-pin low impedance, 7 DC protection. Bit 2 alone shows a fault on the LED only if
+    still set 15 s after the power-up or the switch (60 s in total since the last passing check); any other set bit shows it at once. Bit 4
     is only a warning, so note whether the amp still plays while the LED shows it.
 17. Amp4 (TAS5756M), wired the same way: steps 0, 1, 4, 7, 8 and 9. The decoded I2C shows
     `0x0D` (PLL reference) at `0x10` (BCK; SCK is not wired), `0x28` at `0x03`, `0x02` at
@@ -318,7 +318,7 @@ before the next phase. Without an amp the phase is replaced by
   `mismatch` means they differ.
 - `judge`: what the bridge's own check concludes from that reading: `Done` (it would run),
   `Failed` (an I2C read failed), `Reset` (registers differ from the writes), `Settling` (only
-  bits 0 or 2 set: checked again for 15 s after the power-up or rate change, a fault past
+  bit 2 set: checked again for 15 s after the power-up or rate change, a fault past
   that), `Fault` (any other bit set). A bridge in Fault with a non-zero 0x7c here, or a
   mismatch, names the cause.
 

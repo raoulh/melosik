@@ -3,13 +3,6 @@
 use std::time::Duration;
 
 use melosik_core::AlarmDay;
-use unicode_normalization::UnicodeNormalization;
-
-/// Text from LMS in canonical composed form: the glyph set holds `é`, not `e` + U+0301. A
-/// mark with no composed form stays decomposed and shows a blank.
-pub fn compose(s: &str) -> String {
-    s.nfc().collect()
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -396,14 +389,6 @@ mod tests {
         for c in ['日', 'ع', 'א', 'ἀ'] {
             assert!(!set.contains(c), "{c:?}");
         }
-    }
-
-    #[test]
-    fn decomposed_accents_are_composed() {
-        assert_eq!(compose("Cafe\u{301}"), "Café");
-        assert_eq!(compose("Ελληνικα\u{301}"), "Ελληνικά");
-        assert_eq!(compose("plain"), "plain");
-        assert_eq!(compose("x\u{301}"), "x\u{301}");
     }
 
     #[test]

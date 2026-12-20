@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 melosik-core.workspace = true
 thiserror.workspace = true
-unicode-normalization.workspace = true
 # No backend here: the binary picks winit or linuxkms, the captures use their own platform.
 slint = { version = "=1.19.1", default-features = false, features = [
     "std",

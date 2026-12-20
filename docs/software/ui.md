@@ -270,11 +270,12 @@ The glyphs are pre-rendered at build time (D-27). What is embedded, per size, is
     Extended-B (`Ə ƒ Ơ ơ Ư ư`, `Ǆ ǅ ǆ Ǉ ǈ ǉ Ǌ ǋ ǌ`, `Ǎ`…`ǜ`, `Ǧ ǧ Ǫ ǫ`, `Ǻ`…`ǿ`, `Ȁ`…`ȗ`, `Ș ș Ț ț`, `Ȫ`…`ȳ`, `ȷ`).
 
 The English and French strings of `text.rs` and samples of each added script are checked
-against this set by a test. Titles, artists and albums from LMS (Now Playing and the Clock "Playing" card), the
-source of the next alarm and the server host in the unreachable message go through
-`text::compose` (canonical composition, NFC) before display, so `e` + U+0301 shows as `é`. A
-test feeds NFD text to every one of these views. `melosik-ui` has no LMS menu entries yet;
-they will have to compose too.
+against this set by a test, with the per-block counts of the set. The tags LMS sends may be
+in NFD (`e` + U+0301): the io thread composes them to NFC once, before posting
+(`controller.rs`, `composed`), so title, artist, album and player name reach every screen
+(Now Playing, the Clock "Playing" card, the menu subtitle) already composed, and the UI
+crate does not normalise. The next-alarm source is always empty today and the server host
+comes from the config; neither is normalised.
 
 A runtime string from LMS (track title, artist, album, station, menu) may still hold
 characters outside the set: CJK, Arabic, Hebrew, emoji, the 130 Latin Extended-B letters
@@ -283,11 +284,11 @@ Extended Additional (U+1EA0..U+1EFF, same: Vietnamese is only partly covered, `�
 embedded and `ạ ố ữ` are not), and a mark with no composed form (`x` + U+0301).
 The software renderer of Slint 1.19 draws nothing for such a character and moves the pen by
 one font size: a blank one em wide where the character should be, so a title in Japanese
-shows as a row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`). Any string that
-does not go through `text::compose` still shows an NFD accent as a blank.
+shows as a row of blanks. Seen in the renderer source (`fonts/pixelfont.rs`). A string that
+never goes through the io thread (menu entries from LMS) still shows an NFD accent as a blank.
 The three Now Playing captures `now-playing-greek`, `now-playing-cyrillic` and
 `now-playing-latin-ext` (720×720) show a Greek, a Cyrillic and a Latin Extended title
-(`Żółć, ő, ğ, ș, ț`, with an NFD album `Café Crème`) with no blank.
+(`Żółć, ő, ğ, ș, ț`, with the album `Café Crème`) with no blank.
 
 ## Measurements
 
@@ -360,7 +361,8 @@ armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 | `melosik-bench-sysfonts` | 24.6 MB | 17.7 MB |
 | `melosik` | 23.2 MB | 16.7 MB |
 
-The pre-rendered glyphs cost about 14 MB at five sizes and three scales.
+In `melosik-bench`, which embeds only the ASCII and Latin-1 set, the pre-rendered glyphs cost
+about 14 MB at five sizes and three scales.
 
 Once `melosik` runs the `melosik-ui` screens (2026-12-20, armv7 release; MB = 10^6 bytes;
 "before" is the tree without Greek, Cyrillic and Latin Extended (D-36), "after" with them):
@@ -405,7 +407,7 @@ estimated at 0.055 MB of squashfs per MB of glyphs (the slope between the two bu
 
 | Option | Stripped | zstd | Lost |
 |---|---|---|---|
-| keep everything | 199.6 MB | 22.6 MB | nothing |
+| keep everything (chosen, D-38) | 199.6 MB | 22.6 MB | nothing |
 | drop the 1080 px side (measured) | 101.6 MB | 17.2 MB | 1080×1080 and above drawn from the 720 px glyphs |
 | no 300 px size (estimate) | 121.1 MB | 18.3 MB | the clock digits at 1080 px |
 | clock digits at 200 px only (estimate) | 94.5 MB | 16.8 MB | the digits at 400, 480 and 1080 px |

@@ -228,7 +228,6 @@ pub fn all() -> Vec<Scene> {
             ),
             Some(Art::Warm),
         ),
-        // The album is in NFD, as some taggers write it.
         scene(
             "now-playing-latin-ext",
             Now,
@@ -238,7 +237,7 @@ pub fn all() -> Vec<Scene> {
                     Some(track(
                         "Żółć, ő, ğ, ș, ț",
                         "Łukasz Gołębiowski",
-                        "Cafe\u{301} Cre\u{300}me",
+                        "Café Crème",
                     )),
                     35,
                 )],

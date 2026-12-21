@@ -178,9 +178,9 @@ held under **32 MiB** by that test:
 | JPEG 1896², progressive 4:4:4 | | | 31.0 MiB |
 
 The peak is the decode of the source, the same as for Now Playing: the side changes little.
-The worker also holds at most three encoded covers at a time, each at most 8 MiB as the cover
-cache bounds them: the one being fetched, the one waiting for the worker and the one being
-prepared. The lock costs Now Playing at most one thumbnail preparation of delay.
+The worker also holds at most three encoded covers at a time, each at most 8 MiB, the bound of
+a cover read: the one being fetched, the one waiting for the worker and the one being prepared.
+The lock costs Now Playing at most one thumbnail preparation of delay.
 
 #### Worst case of the cover paths
 
@@ -192,15 +192,19 @@ term at its bound (not yet checked on the board):
 | Decoded thumbnail cache | 8 MiB |
 | Encoded covers in the thumbnail worker: three of 8 MiB | 24 MiB |
 | One preparation, thumbnail or art (one lock) | 31 MiB |
-| Encoded cover of the art thread, bounded by the cover cache | 8 MiB |
+| Encoded covers of the art thread: the one prepared and the one waiting, two of 8 MiB | 16 MiB |
+| Encoded cover of the next track, being read on the io thread | 8 MiB |
 | Now Playing covers kept, old and new set during the swap: 2 × 4.0 MiB | 8 MiB |
 | Browse images, shared with the thumbnail cache | 0 |
 | Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
-| **Total** | **about 87 MiB** |
+| **Total** | **under 96 MiB** |
 
-The Browse images are the thumbnail cache's own buffers, so they add nothing. On the 256 MB
-of the RV1106 this leaves room for the player's buffers and the system, but no second cover
-path may be added beside these without taking from this sum.
+Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads the next
+track's cover while the art thread still prepares one and holds another waiting, so the three
+can be alive at once; handing it over drops the one waiting. The Browse images are the
+thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106 this leaves
+room for the player's buffers and the system, but no second cover path may be added beside
+these without taking from this sum.
 
 ### LMS controller
 
@@ -324,8 +328,9 @@ placeholder: its row shows "Unavailable" at its own index and does nothing, and 
 it keep their place. A plugin may also serve fewer entries than asked or more: the rows it did
 not serve at the end of a page show "Unavailable" too, and the page counts as answered, so it
 is not asked again. `total` is the server's; it is not lowered, which would shift the rows
-after a short page and change the scroll length. The entries of a node follow the server order, not the weight that Jive sorts by on
-the client. The root menu is read up to 10 pages (1000 entries), with a log warning past that.
+after a short page and change the scroll length. The entries of a node follow the server
+order, not the weight that Jive sorts by on the client. The root menu is read up to 10 pages
+(1000 entries), with a log warning past that.
 
 A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
 failure of what it asked. A failure is logged with the server's text; the screen never shows

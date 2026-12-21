@@ -97,6 +97,8 @@ pub struct NowPlaying {
     pub elapsed: Duration,
     pub index: Option<u32>,
     pub tracks: u32,
+    /// Changes whenever the playlist does, its length kept or not.
+    pub playlist_timestamp: Option<f64>,
     pub track: Option<Track>,
 }
 

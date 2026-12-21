@@ -391,7 +391,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 44] = [
+    const LABELS: [Label; 46] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,

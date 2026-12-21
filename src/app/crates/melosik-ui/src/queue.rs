@@ -83,7 +83,8 @@ impl Queue {
     pub fn enter(&mut self) {
         self.active = true;
         self.forget();
-        self.rows.set_window(self.current.unwrap_or(0), FIRST_WINDOW);
+        self.rows
+            .set_window(self.current.unwrap_or(0), FIRST_WINDOW);
         self.generation += 1;
     }
 
@@ -146,8 +147,7 @@ impl Queue {
 
     /// The next page to read, if nothing is in flight. To call after each change.
     pub fn next_command(&mut self) -> Option<UiCommand> {
-        if !self.active || !self.network_up || self.pending.is_some() || self.failure.is_some()
-        {
+        if !self.active || !self.network_up || self.pending.is_some() || self.failure.is_some() {
             return None;
         }
         // The first page read is the current track's: the list opens on it.
@@ -205,8 +205,9 @@ impl Queue {
                 changed
             }
             UiUpdate::Connection(ConnectionState::Connected { .. }) => {
+                let failed = self.failure.is_some();
                 self.retry();
-                false
+                failed
             }
             _ => false,
         }
@@ -292,11 +293,9 @@ impl Queue {
 
     /// A row inside the total whose page was answered without it.
     pub fn unavailable(&self, index: u32) -> bool {
-        self.rows.get(index).is_none()
-            && self.rows.answered(index)
-            && index < self.total()
+        self.rows.get(index).is_none() && self.rows.answered(index) && index < self.total()
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

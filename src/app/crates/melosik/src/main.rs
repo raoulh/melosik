@@ -519,7 +519,10 @@ fn show(
         queue.set_server(&ui, unreachable);
         let thumbs = bridge.take_thumbs();
         if !thumbs.is_empty() {
-            let arrived: Vec<_> = thumbs.into_iter().map(|(k, t)| (k.cover, k.side, t)).collect();
+            let arrived: Vec<_> = thumbs
+                .into_iter()
+                .map(|(k, t)| (k.cover, k.side, t))
+                .collect();
             browse.thumbs(&ui, arrived.clone());
             queue.thumbs(&ui, arrived);
         }

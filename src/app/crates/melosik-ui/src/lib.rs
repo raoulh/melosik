@@ -636,7 +636,13 @@ mod tests {
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
         tap_at(660.0, 44.0);
-        assert!(!ui.get_menu_open(), "the queue screen is not built yet");
+        assert_eq!(ui.get_page(), Page::Queue);
+        assert!(
+            ui.get_page_over(),
+            "opened over Now Playing, the header has back"
+        );
+        tap_at(60.0, 44.0);
+        assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
@@ -650,10 +656,8 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        for y in [356.0, 665.0] {
-            tap_at(360.0, y);
-            assert!(ui.get_menu_open(), "row at {y} is not built yet");
-        }
+        tap_at(360.0, 665.0);
+        assert!(ui.get_menu_open(), "the settings row is not built yet");
         ui.invoke_back();
         assert!(!ui.get_menu_open());
         ui.invoke_back();
@@ -670,6 +674,14 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
+        tap_at(360.0, 356.0);
+        assert_eq!(ui.get_page(), Page::Queue);
+        assert!(
+            !ui.get_page_over(),
+            "chosen from the menu, the header has the menu key"
+        );
+        tap_at(60.0, 44.0);
+        assert!(ui.get_menu_open());
         tap_at(360.0, 459.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::Browse);

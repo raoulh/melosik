@@ -114,7 +114,8 @@ impl QueueScreen {
         }
         self.server = detail;
         let unreachable = Some(&LmsFailure::NotConnected);
-        if self.shown && (self.queue.failure() == unreachable || self.failed.as_ref() == unreachable)
+        if self.shown
+            && (self.queue.failure() == unreachable || self.failed.as_ref() == unreachable)
         {
             self.show(ui);
         }
@@ -172,10 +173,7 @@ impl QueueScreen {
     }
 
     fn play(&mut self, ui: &AppWindow, index: i32) {
-        let Some(command) = u32::try_from(index)
-            .ok()
-            .and_then(|i| self.queue.play(i))
-        else {
+        let Some(command) = u32::try_from(index).ok().and_then(|i| self.queue.play(i)) else {
             return;
         };
         self.failed = None;

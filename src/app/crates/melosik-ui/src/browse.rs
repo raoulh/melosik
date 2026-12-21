@@ -546,7 +546,10 @@ impl Browse {
         level.failure = None;
         // An entry the parser could not read is in the page, so the next ones keep theirs.
         if let Some(at) = level.rows.file(index, page.offset, page.total, page.items) {
-            level.covers |= level.rows.page(at).is_some_and(|items| items.iter().any(|i| i.icon.is_some()));
+            level.covers |= level
+                .rows
+                .page(at)
+                .is_some_and(|items| items.iter().any(|i| i.icon.is_some()));
         }
         level.id == self.levels.last().map_or(0, |l| l.id)
     }

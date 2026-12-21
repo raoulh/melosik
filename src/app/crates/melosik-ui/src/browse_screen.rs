@@ -38,6 +38,8 @@ pub struct BrowseScreen {
     /// First row in view and how many.
     visible: (u32, u32),
     level: i32,
+    /// The level `rows` was filled for.
+    rows_level: i32,
     favorites: bool,
     wanted: (Vec<CoverRef>, u32),
     /// Covers of the rows in the window only.
@@ -60,6 +62,7 @@ impl BrowseScreen {
             shown: false,
             visible: (0, FIRST_WINDOW),
             level: 0,
+            rows_level: 0,
             favorites: false,
             wanted: (Vec::new(), 0),
             images: HashMap::new(),
@@ -230,10 +233,12 @@ impl BrowseScreen {
             return;
         }
         self.visible = (first, count);
-        let before = (self.browse.status(), self.browse.failure().cloned());
+        // `show` draws a failure from its kind only, never from its text.
+        let state = |b: &Browse| (b.status(), b.failure().map(std::mem::discriminant));
+        let before = state(&self.browse);
         self.browse.set_window(first, count);
         self.pump();
-        if (self.browse.status(), self.browse.failure().cloned()) == before {
+        if state(&self.browse) == before {
             self.show_rows(ui);
         } else {
             self.show(ui);
@@ -360,7 +365,8 @@ impl BrowseScreen {
     /// The window holds a screen of rows on each side of those in view, so a fling draws
     /// rows already set; covers are asked for the rows in view only. Its length depends on
     /// the count in view and the total only: a new length rebuilds every row, and a finger
-    /// held on one loses its press.
+    /// held on one loses its press. A new level rebuilds them too, so a press held across it
+    /// does not open the row the new level puts under the finger.
     fn show_rows(&mut self, ui: &AppWindow) {
         let b = &self.browse;
         let total = b.total().min(MAX_ROWS);
@@ -386,14 +392,16 @@ impl BrowseScreen {
             .collect();
         self.images.retain(|c, _| window.contains(c));
         let rows: Vec<BrowseRow> = (first..end).map(|i| self.row(i)).collect();
-        if self.rows.row_count() == rows.len() {
+        if self.rows.row_count() == rows.len() && self.rows_level == self.level {
             for (i, row) in rows.into_iter().enumerate() {
+                // `Image` equality compares the buffer pointers, not the pixels.
                 if self.rows.row_data(i).as_ref() != Some(&row) {
                     self.rows.set_row_data(i, row);
                 }
             }
         } else {
             self.rows.set_vec(rows);
+            self.rows_level = self.level;
         }
         if ui.get_browse_first() != first as i32 {
             ui.set_browse_first(first as i32);

@@ -388,6 +388,53 @@ fn a_row_held_while_the_window_moves_near_the_top_still_opens() {
     assert_eq!(command.cmd, ["playlistcontrol"]);
 }
 
+/// Back arrives from a key while a finger rests on row 2: the level under the finger is no
+/// longer the one it pressed, so its release opens nothing.
+#[test]
+fn a_row_held_while_back_changes_the_level_opens_nothing() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let genre = |i: u32| MenuItem {
+        text: format!("Genre {i}"),
+        actions: vec![(
+            ActionKind::Go,
+            command("radios items", &[("item_id", &i.to_string())], true),
+        )],
+        ..MenuItem::default()
+    };
+    let rig = Rig::new();
+    rig.home();
+    rig.ui.invoke_browse_open_home(1);
+    rig.settle(3, &|start| MenuPage {
+        items: (start..300.min(start + MENU_PAGE)).map(genre).collect(),
+        ..page(start, 300)
+    });
+    rig.ui.invoke_browse_open(0);
+    rig.settle(3, &|start| page(start, 300));
+    assert_eq!(rig.screen.borrow().browse().depth(), 2);
+    crate::render_capture(&rig.ui, 720, 720).unwrap();
+    let theme = rig.ui.global::<Theme>();
+    let y = theme.get_row_top() + 2.5 * theme.get_row_pitch();
+    let position = slint::LogicalPosition::new(360.0, y);
+    let button = PointerEventButton::Left;
+    rig.ui
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    crate::render_capture(&rig.ui, 720, 720).unwrap();
+    rig.ui.invoke_browse_back();
+    assert_eq!(rig.rows().len(), 24, "same window length as the level left");
+    let sent = rig.sink.sent.borrow().len();
+    rig.ui
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(
+        rig.sink.sent.borrow().len(),
+        sent,
+        "the release opened a row"
+    );
+    assert_eq!(rig.screen.borrow().browse().depth(), 1);
+    assert_eq!(rig.rows()[2].title, "Genre 2");
+}
+
 #[test]
 fn a_refused_request_shows_the_error_and_retry_asks_again() {
     let rig = Rig::new();

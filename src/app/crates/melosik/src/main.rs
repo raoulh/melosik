@@ -20,11 +20,12 @@ use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, Watchdog};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env, LogFormat};
-use melosik_core::{Mac, UiUpdate};
+use melosik_core::{CommandSink, Lane, Mac, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system;
 use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
+use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
 use tokio::sync::{Notify, mpsc, watch};
@@ -322,6 +323,7 @@ fn run(
     let feeds = Feeds {
         bridge,
         art: art.as_ref().map(ArtThread::handle),
+        thumbs: thumbs.as_ref().map(ThumbThread::handle),
         commands,
     };
     let io = std::thread::Builder::new()
@@ -436,6 +438,7 @@ const TICK: Duration = Duration::from_secs(1);
 struct Feeds {
     bridge: Arc<Bridge>,
     art: Option<ArtHandle>,
+    thumbs: Option<Thumbs>,
     commands: CommandQueue,
 }
 
@@ -451,11 +454,15 @@ fn show(
     let Feeds {
         bridge,
         art,
+        thumbs,
         commands,
     } = feeds;
+    let commands: Rc<dyn CommandSink> = Rc::new(commands);
     let model = Rc::new(RefCell::new(model));
+    let thumbs = thumbs.map(|t| Rc::new(t) as Rc<dyn Thumbnails>);
+    let browse = wire_browse(window, BrowseScreen::new(Lang::default(), commands.clone(), thumbs));
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
-    melosik_ui::wire_commands(window, model.clone(), Rc::new(commands));
+    melosik_ui::wire_commands(window, model.clone(), commands);
     if let Some(sink) = keyboard {
         let sink = Rc::new(sink);
         let keys_sink = sink.clone();
@@ -485,9 +492,22 @@ fn show(
         let at = started.elapsed();
         let model = &mut *model.borrow_mut();
         let fit = &mut *fit.borrow_mut();
+        let mut browse = browse.borrow_mut();
         for u in bridge.take() {
-            model.apply(&u, at);
+            match u {
+                UiUpdate::Answer(a) if a.ticket.lane == Lane::Browse => browse.answer(&ui, a),
+                u => {
+                    browse.apply(&ui, &u);
+                    model.apply(&u, at);
+                }
+            }
         }
+        let thumbs = bridge.take_thumbs();
+        if !thumbs.is_empty() {
+            let arrived = thumbs.into_iter().map(|(k, t)| (k.cover, k.side, t));
+            browse.thumbs(&ui, arrived.collect());
+        }
+        drop(browse);
         if let Some(cover) = bridge.take_cover() {
             model.set_has_cover(cover.is_some());
             melosik_ui::set_cover_pixels(&ui, cover.as_ref());

@@ -187,6 +187,16 @@ impl ThumbThread {
     }
 }
 
+impl melosik_ui::browse_screen::Thumbnails for Thumbs {
+    fn want(&self, covers: Vec<CoverRef>, side: u32) -> Vec<(CoverRef, Thumb)> {
+        let keys = covers.into_iter().map(|cover| ThumbKey { cover, side });
+        Thumbs::want(self, keys)
+            .into_iter()
+            .map(|(key, thumb)| (key.cover, thumb))
+            .collect()
+    }
+}
+
 impl Drop for ThumbThread {
     fn drop(&mut self) {
         let mut state = self.shared.lock();

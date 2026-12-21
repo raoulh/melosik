@@ -2,6 +2,7 @@
 
 pub mod art;
 pub mod browse;
+pub mod browse_screen;
 pub mod nav;
 pub mod render;
 pub mod scale;
@@ -97,6 +98,8 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     ui.on_choose(move |page| s(&|n| n.choose(page)));
     let s = step.clone();
     ui.on_open(move |page| s(&|n| n.open(page)));
+    let s = step.clone();
+    ui.on_browse(move || s(&|n| n.choose(Page::Browse)));
     ui.on_slide(move |page| step(&|n| n.slide(page)));
 }
 
@@ -138,6 +141,7 @@ pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Com
 fn show_navigation(ui: &AppWindow, nav: &Navigator) {
     ui.set_page(nav.page());
     ui.set_menu_open(nav.menu_open());
+    ui.invoke_page_shown(nav.page());
 }
 
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
@@ -420,7 +424,7 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        for y in [356.0, 459.0, 562.0] {
+        for y in [356.0, 562.0] {
             tap_at(360.0, y);
             assert!(ui.get_menu_open(), "row at {y} is not built yet");
         }
@@ -429,6 +433,11 @@ mod tests {
         ui.invoke_back();
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
+
+        tap_at(60.0, 44.0);
+        tap_at(360.0, 459.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::Browse);
     }
 
     #[test]

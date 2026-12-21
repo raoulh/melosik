@@ -1,0 +1,402 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::cell::Cell;
+
+use melosik_core::{
+    ActionKind, Busy, LmsAction, LmsReply, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Ticket,
+};
+
+use super::*;
+use crate::{Navigator, offscreen_window, wire_navigation};
+
+#[derive(Default)]
+struct Sink {
+    sent: RefCell<Vec<UiCommand>>,
+    full: Cell<bool>,
+}
+
+impl CommandSink for Sink {
+    fn send(&self, cmd: UiCommand) -> Result<(), Busy> {
+        if self.full.get() {
+            return Err(Busy);
+        }
+        self.sent.borrow_mut().push(cmd);
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Thumbs {
+    asked: RefCell<Vec<(Vec<CoverRef>, u32)>>,
+    ready: RefCell<Vec<CoverRef>>,
+}
+
+impl Thumbnails for Thumbs {
+    fn want(&self, covers: Vec<CoverRef>, side: u32) -> Vec<(CoverRef, Option<ThumbPixels>)> {
+        let ready = self.ready.borrow();
+        let out = covers
+            .iter()
+            .filter(|c| ready.contains(c))
+            .map(|c| (c.clone(), Some(ThumbPixels::new(side, side))))
+            .collect();
+        self.asked.borrow_mut().push((covers, side));
+        out
+    }
+}
+
+fn command(cmd: &str, params: &[(&str, &str)], paged: bool) -> MenuCommand {
+    MenuCommand {
+        cmd: cmd.split(' ').map(String::from).collect(),
+        params: params
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        paged,
+        next_window: None,
+    }
+}
+
+fn entry(id: &str, node: &str, actions: Vec<(ActionKind, MenuCommand)>) -> MenuItem {
+    MenuItem {
+        id: Some(id.to_owned()),
+        text: id.to_owned(),
+        node: Some(node.to_owned()),
+        actions,
+        ..MenuItem::default()
+    }
+}
+
+fn root() -> MenuPage {
+    let items = vec![
+        MenuItem {
+            is_node: true,
+            ..entry("myMusic", "home", vec![])
+        },
+        entry(
+            "myMusicAlbums",
+            "myMusic",
+            vec![(
+                ActionKind::Go,
+                command("browselibrary items", &[("mode", "albums")], true),
+            )],
+        ),
+        entry(
+            "radios",
+            "home",
+            vec![(ActionKind::Go, command("radios", &[], true))],
+        ),
+        entry(
+            "favorites",
+            "home",
+            vec![(ActionKind::Go, command("favorites items", &[], true))],
+        ),
+        MenuItem {
+            input: Some(melosik_core::MenuInput::default()),
+            ..entry("globalSearch", "home", vec![])
+        },
+    ];
+    MenuPage {
+        title: None,
+        offset: 0,
+        total: 5,
+        items,
+    }
+}
+
+/// A station: it plays, it does not open.
+fn station(i: u32) -> MenuItem {
+    let mut play = command("playlistcontrol", &[("cmd", "load")], false);
+    play.next_window = Some("nowPlaying".into());
+    MenuItem {
+        text: format!("Station {i}\nCity {i}"),
+        icon: Some(CoverRef::Artwork(format!("{i}"))),
+        actions: vec![(ActionKind::Play, play)],
+        ..MenuItem::default()
+    }
+}
+
+fn page(offset: u32, total: u32) -> MenuPage {
+    MenuPage {
+        title: None,
+        offset,
+        total,
+        items: (offset..total.min(offset + MENU_PAGE)).map(station).collect(),
+    }
+}
+
+fn ticket(cmd: &UiCommand) -> Ticket {
+    match cmd {
+        UiCommand::Lms(request) => request.ticket,
+        other => panic!("not an LMS request: {other:?}"),
+    }
+}
+
+struct Rig {
+    ui: AppWindow,
+    sink: Rc<Sink>,
+    thumbs: Rc<Thumbs>,
+    screen: Rc<RefCell<BrowseScreen>>,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let ui = offscreen_window().unwrap();
+        wire_navigation(&ui, Navigator::default());
+        let sink = Rc::new(Sink::default());
+        let thumbs = Rc::new(Thumbs::default());
+        let screen = wire_browse(
+            &ui,
+            BrowseScreen::new(Lang::En, sink.clone(), Some(thumbs.clone())),
+        );
+        Self {
+            ui,
+            sink,
+            thumbs,
+            screen,
+        }
+    }
+
+    fn last(&self) -> UiCommand {
+        self.sink.sent.borrow().last().cloned().unwrap()
+    }
+
+    fn reply(&self, cmd: &UiCommand, result: Result<LmsReply, LmsFailure>) {
+        let answer = LmsAnswer {
+            ticket: ticket(cmd),
+            result,
+        };
+        self.screen.borrow_mut().answer(&self.ui, answer);
+    }
+
+    /// Answers each request until the screen asks nothing more, the Favorites count with
+    /// `favorites` entries.
+    fn settle(&self, favorites: u32, level: &dyn Fn(u32) -> MenuPage) {
+        let mut done = 0;
+        while self.sink.sent.borrow().len() > done {
+            let cmd = self.sink.sent.borrow()[done].clone();
+            done += 1;
+            let UiCommand::Lms(request) = &cmd else {
+                continue;
+            };
+            let page = match &request.action {
+                LmsAction::RootMenu { .. } => root(),
+                LmsAction::Menu { command, start, .. } if command.cmd[0] == "favorites" => {
+                    MenuPage {
+                        offset: *start,
+                        ..page(0, favorites)
+                    }
+                }
+                LmsAction::Menu { start, .. } => level(*start),
+                _ => continue,
+            };
+            self.reply(&cmd, Ok(LmsReply::Menu(page)));
+        }
+    }
+
+    fn home(&self) {
+        self.ui.invoke_choose(Page::Browse);
+        self.settle(3, &|_| page(0, 0));
+    }
+
+    fn radios(&self, total: u32) {
+        self.home();
+        self.ui.invoke_browse_open_home(1);
+        self.settle(3, &|start| page(start, total));
+    }
+
+    fn data(&self) -> BrowseData {
+        self.ui.get_browse_data()
+    }
+
+    fn rows(&self) -> Vec<BrowseRow> {
+        self.ui.get_browse_rows().iter().collect()
+    }
+}
+
+#[test]
+fn the_home_shows_the_menu_key_and_its_entries() {
+    let rig = Rig::new();
+    rig.ui.invoke_choose(Page::Browse);
+    assert_eq!(rig.data().state, BrowseState::Loading);
+    rig.settle(12, &|_| page(0, 0));
+    let data = rig.data();
+    assert!(data.home);
+    assert_eq!(data.title, "Browse");
+    let home: Vec<BrowseHome> = rig.ui.get_browse_home().iter().collect();
+    let titles: Vec<&str> = home.iter().map(|h| h.title.as_str()).collect();
+    assert_eq!(titles, ["Library", "Radios", "Favorites", "Search"]);
+    assert_eq!(home[2].subtitle, "12 items");
+    assert_eq!(home[2].icon, BrowseIcon::Favorites);
+    assert!(!home[3].enabled);
+}
+
+#[test]
+fn a_level_shows_back_its_rows_and_the_toggle() {
+    let rig = Rig::new();
+    rig.radios(30);
+    let data = rig.data();
+    assert!(!data.home);
+    assert_eq!(data.title, "Radios");
+    assert_eq!(data.state, BrowseState::Ready);
+    assert_eq!(data.total, 30);
+    assert!(data.can_toggle);
+    assert!(!data.grid);
+    let rows = rig.rows();
+    assert_eq!(rows.len(), 16, "the view and a screen below it");
+    assert_eq!(rows[0].title, "Station 0");
+    assert_eq!(rows[0].subtitle, "City 0");
+    assert!(rows[0].loaded && rows[0].available && !rows[0].opens);
+
+    rig.ui.invoke_browse_toggle();
+    assert!(rig.data().grid);
+    rig.ui.invoke_browse_back();
+    assert!(rig.data().home);
+    assert!(!rig.data().can_toggle);
+}
+
+#[test]
+fn a_level_read_from_the_root_menu_opens_without_a_request() {
+    let rig = Rig::new();
+    rig.home();
+    let sent = rig.sink.sent.borrow().len();
+    rig.ui.invoke_browse_open_home(0);
+    assert_eq!(rig.sink.sent.borrow().len(), sent);
+    let data = rig.data();
+    assert_eq!((data.home, data.state, data.total), (false, BrowseState::Ready, 1));
+    assert!(!data.can_toggle, "a level without covers stays a list");
+    assert!(rig.rows()[0].opens);
+}
+
+#[test]
+fn only_the_covers_in_view_are_asked_and_one_arrived_lands_on_its_row() {
+    let rig = Rig::new();
+    rig.thumbs.ready.borrow_mut().push(CoverRef::Artwork("1".into()));
+    rig.radios(300);
+    let (covers, side) = rig.thumbs.asked.borrow().last().cloned().unwrap();
+    assert_eq!(side, 72);
+    let expected: Vec<CoverRef> = (0..8).map(|i| CoverRef::Artwork(format!("{i}"))).collect();
+    assert_eq!(covers, expected);
+    assert!(rig.rows()[1].has_cover, "a cover already prepared shows at once");
+    assert!(!rig.rows()[2].has_cover);
+
+    let mut screen = rig.screen.borrow_mut();
+    let px = || Some(ThumbPixels::new(72, 72));
+    screen.thumbs(
+        &rig.ui,
+        vec![
+            (CoverRef::Artwork("2".into()), 72, px()),
+            (CoverRef::Artwork("3".into()), 208, px()),
+            (CoverRef::Artwork("40".into()), 72, px()),
+            (CoverRef::Artwork("4".into()), 72, None),
+        ],
+    );
+    drop(screen);
+    let rows = rig.rows();
+    let shown: Vec<bool> = rows[..6].iter().map(|r| r.has_cover).collect();
+    assert_eq!(shown, [false, true, true, false, false, false]);
+
+    rig.ui.invoke_browse_toggle();
+    assert_eq!(rig.thumbs.asked.borrow().last().unwrap().1, 208);
+}
+
+#[test]
+fn the_window_follows_the_scroll_and_asks_the_next_page() {
+    let rig = Rig::new();
+    rig.radios(300);
+    let sent = rig.sink.sent.borrow().len();
+    rig.ui.invoke_browse_scrolled(150, 8);
+    assert_eq!(rig.data().first, 142);
+    let rows = rig.rows();
+    assert_eq!(rows.len(), 24);
+    assert!(!rows[8].loaded, "page 1 is not answered yet");
+    assert_eq!(rig.sink.sent.borrow().len(), sent + 1);
+    rig.settle(3, &|start| page(start, 300));
+    assert_eq!(rig.rows()[8].title, "Station 150");
+    let (covers, _) = rig.thumbs.asked.borrow().last().cloned().unwrap();
+    assert_eq!(covers[0], CoverRef::Artwork("150".into()));
+}
+
+#[test]
+fn a_refused_request_shows_the_error_and_retry_asks_again() {
+    let rig = Rig::new();
+    rig.home();
+    rig.sink.full.set(true);
+    rig.ui.invoke_browse_open_home(1);
+    let data = rig.data();
+    assert_eq!(data.state, BrowseState::Error);
+    assert_eq!(data.state_title, "Server unreachable");
+    assert_eq!(data.state_action, "Retry");
+    rig.sink.full.set(false);
+    rig.ui.invoke_browse_retry();
+    assert_eq!(rig.data().state, BrowseState::Loading);
+    rig.settle(3, &|start| page(start, 5));
+    assert_eq!(rig.data().state, BrowseState::Ready);
+}
+
+#[test]
+fn empty_favorites_and_an_empty_level_say_so() {
+    let rig = Rig::new();
+    rig.home();
+    rig.ui.invoke_browse_open_home(2);
+    rig.settle(0, &|_| page(0, 0));
+    let data = rig.data();
+    assert_eq!(data.state, BrowseState::Empty);
+    assert!(data.favorites);
+    assert_eq!(data.state_title, "No favorites");
+    assert_eq!(data.state_sub, "Add some from the server");
+    rig.ui.invoke_browse_back();
+    rig.ui.invoke_browse_open_home(1);
+    rig.settle(0, &|_| page(0, 0));
+    let data = rig.data();
+    assert!(!data.favorites);
+    assert_eq!(data.state_title, "Nothing here");
+}
+
+#[test]
+fn a_played_station_goes_to_now_playing_and_a_failure_shows_a_banner() {
+    let rig = Rig::new();
+    rig.radios(5);
+    rig.ui.invoke_browse_open(2);
+    let play = rig.last();
+    rig.reply(&play, Err(LmsFailure::Busy));
+    let data = rig.data();
+    assert_eq!(data.state, BrowseState::Ready);
+    assert!(data.banner);
+    assert_eq!(data.banner_title, "Server unreachable");
+
+    rig.ui.invoke_browse_open(2);
+    let play = rig.last();
+    rig.reply(&play, Ok(LmsReply::Done));
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+    assert!(rig.rows().is_empty(), "the screen let go of its rows");
+    assert_eq!(rig.thumbs.asked.borrow().last().unwrap().0, []);
+
+    // An answer for the screen left changes nothing.
+    rig.reply(&play, Ok(LmsReply::Done));
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+}
+
+#[test]
+fn the_network_down_shows_its_banner_over_the_content() {
+    let rig = Rig::new();
+    rig.radios(5);
+    rig.screen
+        .borrow_mut()
+        .apply(&rig.ui, &UiUpdate::Network(false));
+    let data = rig.data();
+    assert!(data.banner);
+    assert_eq!(data.banner_title, "No network");
+    assert_eq!(data.state, BrowseState::Ready);
+    rig.screen
+        .borrow_mut()
+        .apply(&rig.ui, &UiUpdate::Network(true));
+    assert!(!rig.data().banner);
+}
+
+#[test]
+fn the_shown_total_is_clamped() {
+    let rig = Rig::new();
+    rig.radios(MAX_ROWS + 10);
+    assert_eq!(rig.data().total, MAX_ROWS as i32);
+    assert_eq!(rig.screen.borrow().browse().total(), MAX_ROWS + 10);
+}

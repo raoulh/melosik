@@ -275,6 +275,18 @@ fn the_wanted_keys_must_fit_the_cache() {
     assert_eq!(wide.cost_bound(), ENTRY_OVERHEAD + 2 * 8 + 3);
 }
 
+#[test]
+fn the_screen_asks_its_covers_at_one_side() {
+    use melosik_ui::browse_screen::Thumbnails;
+    let rig = rig(CACHE_BYTES);
+    rig.thumbs.shared.lock().keep(key("a"), None);
+    let covers = vec![CoverRef::Artwork("a".into()), CoverRef::Artwork("b".into())];
+    let hits = Thumbnails::want(&rig.thumbs, covers, 72);
+    let hits: Vec<_> = hits.into_iter().map(|(c, t)| (c, t.is_some())).collect();
+    assert_eq!(hits, [(CoverRef::Artwork("a".into()), false)]);
+    assert_eq!(rig.thumbs.shared.lock().wanted, [key("a"), key("b")]);
+}
+
 #[tokio::test]
 async fn a_closed_thread_serves_and_keeps_nothing() {
     let rig = rig(CACHE_BYTES);

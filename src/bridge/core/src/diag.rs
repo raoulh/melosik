@@ -1,0 +1,1011 @@
+//! Diagnostics over the bridge's USB serial port: status lines, amplifier events, register
+//! dumps and the one-letter commands. The line fields are described in the bridge README.
+
+use core::fmt::{self, Write};
+
+use crate::amp::{Amp, Regs};
+use crate::control::{Action, Outcome};
+use crate::format::SampleFormat;
+use crate::indicator::{AmpState, Status};
+
+/// Registers read per dump note, so that the amplifier task serves a dump in short bursts
+/// between its checks.
+pub const DUMP_CHUNK: usize = 8;
+/// Longest command line kept; a longer one is refused whole.
+pub const COMMAND_MAX: usize = 16;
+/// Capacity of one line of text.
+pub const TEXT_BYTES: usize = 1024;
+
+/// "no error", or the names of the set bits; a bit beyond `names` is "unknown".
+pub fn decode_bits(v: u8, names: &[&str], out: &mut impl Write) -> fmt::Result {
+    if v == 0 {
+        return write!(out, "no error");
+    }
+    let mut sep = "";
+    for bit in 0..8 {
+        if v >> bit & 1 == 1 {
+            let name = names.get(bit).copied().unwrap_or("unknown");
+            write!(out, "{sep}bit {bit} {name}")?;
+            sep = ", ";
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    Dump,
+    Clear,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Unknown,
+    TooLong,
+    NotPowered,
+    NoAccumulator,
+    ErrorActive,
+}
+
+/// Splits the serial input into command lines, ended by CR or LF.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CommandReader {
+    line: [u8; COMMAND_MAX],
+    len: usize,
+    too_long: bool,
+}
+
+impl CommandReader {
+    pub const fn new() -> CommandReader {
+        CommandReader {
+            line: [0; COMMAND_MAX],
+            len: 0,
+            too_long: false,
+        }
+    }
+
+    /// The command a line ends with; an empty line, as CR LF leaves, gives none.
+    pub fn push(&mut self, b: u8) -> Option<Result<Command, Refusal>> {
+        if b != b'\r' && b != b'\n' {
+            if self.len < COMMAND_MAX {
+                self.line[self.len] = b;
+                self.len += 1;
+            } else {
+                self.too_long = true;
+            }
+            return None;
+        }
+        let line = &self.line[..self.len];
+        let r = if self.too_long {
+            Some(Err(Refusal::TooLong))
+        } else {
+            parse(line)
+        };
+        self.len = 0;
+        self.too_long = false;
+        r
+    }
+}
+
+fn parse(line: &[u8]) -> Option<Result<Command, Refusal>> {
+    match line.trim_ascii() {
+        b"" => None,
+        b"d" => Some(Ok(Command::Dump)),
+        b"c" => Some(Ok(Command::Clear)),
+        _ => Some(Err(Refusal::Unknown)),
+    }
+}
+
+/// One register as last read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Read {
+    Unread,
+    Failed,
+    Value(u8),
+}
+
+impl From<Option<u8>> for Read {
+    fn from(v: Option<u8>) -> Read {
+        v.map_or(Read::Failed, Read::Value)
+    }
+}
+
+/// What the last check read: the error register and each written register. A register read
+/// twice to confirm a value keeps the second read, the one the check judges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Readings {
+    error_reg: Option<u8>,
+    error: Read,
+    regs: [(u8, u8, Read); Regs::CAPACITY],
+    len: usize,
+}
+
+impl Default for Readings {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Readings {
+    pub const fn new() -> Readings {
+        Readings {
+            error_reg: None,
+            error: Read::Unread,
+            regs: [(0, 0, Read::Unread); Regs::CAPACITY],
+            len: 0,
+        }
+    }
+
+    /// A check is about to read `error_reg` then the `expected` registers.
+    pub fn start(&mut self, error_reg: Option<u8>, expected: &[(u8, u8)]) {
+        *self = Readings::new();
+        self.error_reg = error_reg;
+        for &(reg, want) in expected.iter().take(Regs::CAPACITY) {
+            self.regs[self.len] = (reg, want, Read::Unread);
+            self.len += 1;
+        }
+    }
+
+    pub fn record(&mut self, reg: u8, v: Option<u8>) {
+        if self.error_reg == Some(reg) {
+            self.error = v.into();
+        } else if let Some(r) = self.regs[..self.len].iter_mut().find(|r| r.0 == reg) {
+            r.2 = v.into();
+        }
+    }
+
+    /// The live error register, `None` when the amplifier has none.
+    pub fn error(&self) -> Option<Read> {
+        self.error_reg.map(|_| self.error)
+    }
+
+    fn write_regs(&self, out: &mut impl Write) -> fmt::Result {
+        let mut sep = "";
+        for &(reg, want, read) in &self.regs[..self.len] {
+            write!(out, "{sep}{reg:#04x}=")?;
+            match read {
+                Read::Value(v) if v == want => write!(out, "{v:#04x} ok")?,
+                Read::Value(v) => write!(out, "{v:#04x} want {want:#04x}")?,
+                Read::Failed => write!(out, "failed")?,
+                Read::Unread => write!(out, "unread")?,
+            }
+            sep = ", ";
+        }
+        Ok(())
+    }
+}
+
+/// Something the amplifier task did that a line reports at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    Found,
+    PowerUp,
+    PowerDown,
+    Rate(u32),
+    CheckOk,
+    Settling,
+    Fault,
+    Reset,
+    /// An I2C transfer of this action failed and the amplifier was dropped or made safe.
+    Failed(Action),
+}
+
+/// Turns supervision results into events, each change reported once.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tracker {
+    ok: bool,
+    settling: bool,
+}
+
+impl Tracker {
+    pub const fn new() -> Tracker {
+        Tracker {
+            ok: false,
+            settling: false,
+        }
+    }
+
+    /// `safe` is what `Supervisor::report` returned for this action.
+    pub fn on(&mut self, action: Action, outcome: Outcome, safe: bool) -> Option<Event> {
+        let was_ok = self.ok;
+        let was_settling = self.settling;
+        if !matches!(
+            action,
+            Action::Check { .. } | Action::Wait(_) | Action::Output { .. }
+        ) {
+            // A new cycle: the next clean check is news again.
+            self.ok = false;
+            self.settling = false;
+        }
+        match (action, outcome) {
+            (Action::Wait(_), _) | (_, Outcome::NotApplied) => None,
+            (Action::Retime { rate }, _) => Some(Event::Rate(rate)),
+            (Action::Probe, Outcome::Failed) => None,
+            (Action::Check { .. }, Outcome::Failed) if !safe => None,
+            (_, Outcome::Failed) => {
+                self.ok = false;
+                Some(Event::Failed(action))
+            }
+            (Action::Probe, _) => Some(Event::Found),
+            (Action::PowerUp { .. }, _) => Some(Event::PowerUp),
+            (Action::PowerDown, _) => Some(Event::PowerDown),
+            (Action::Output { .. }, _) => None,
+            (Action::Check { .. }, Outcome::Done) => {
+                self.ok = true;
+                self.settling = false;
+                (!was_ok).then_some(Event::CheckOk)
+            }
+            (Action::Check { .. }, Outcome::Settling) if !safe => {
+                self.ok = false;
+                self.settling = true;
+                (!was_settling).then_some(Event::Settling)
+            }
+            (Action::Check { .. }, Outcome::Reset) => {
+                self.ok = false;
+                Some(Event::Reset)
+            }
+            (Action::Check { .. }, _) => {
+                self.ok = false;
+                Some(Event::Fault)
+            }
+        }
+    }
+}
+
+/// What the amplifier task publishes for the status line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmpView {
+    /// Model and I2C address, once found.
+    pub amp: Option<(Amp, u8)>,
+    pub readings: Readings,
+    pub accumulator: Read,
+}
+
+impl AmpView {
+    pub const fn new() -> AmpView {
+        AmpView {
+            amp: None,
+            readings: Readings::new(),
+            accumulator: Read::Unread,
+        }
+    }
+}
+
+impl Default for AmpView {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Everything a status line shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct View {
+    pub uptime_ms: u64,
+    pub amp: AmpView,
+    /// What supervision reports, before the error line is taken into account.
+    pub reported: AmpState,
+    pub error_line_low: bool,
+    /// What the LED shows; its `amp` takes the error line into account.
+    pub led: Status,
+    /// Zero while the rate changes.
+    pub rate: u32,
+    /// `None` while the host streams nothing.
+    pub format: Option<SampleFormat>,
+    pub volume: i16,
+    pub mute: bool,
+    pub i2c_failed: u32,
+    pub recoveries: u32,
+    pub check_fails: u8,
+    /// Lines lost since power-up because the host did not read them.
+    pub dropped: u32,
+}
+
+/// The LED colour and why it has it.
+pub fn led_reason(v: &View) -> &'static str {
+    match (v.led.amp, v.reported, v.error_line_low) {
+        (AmpState::Missing, ..) => "red blinking: no amplifier answers",
+        (AmpState::Fault, AmpState::Fault, true) => {
+            "red: amplifier reports an error, error line low"
+        }
+        (AmpState::Fault, AmpState::Fault, false) => {
+            "red: amplifier reports an error or keeps resetting"
+        }
+        (AmpState::Fault, ..) => "red: error line low",
+        (AmpState::Ok, ..) if v.led.playing => "green: playing",
+        (AmpState::Ok, ..) if v.led.usb => "blue: host connected, not playing",
+        (AmpState::Ok, ..) => "grey: no host",
+    }
+}
+
+fn state_name(s: AmpState) -> &'static str {
+    match s {
+        AmpState::Missing => "missing",
+        AmpState::Fault => "fault",
+        AmpState::Ok => "ok",
+    }
+}
+
+fn action_name(a: Action) -> &'static str {
+    match a {
+        Action::Probe => "probe",
+        Action::PowerUp { .. } => "power-up",
+        Action::PowerDown => "power-down",
+        Action::Retime { .. } => "rate change",
+        Action::Output { .. } => "volume",
+        Action::Check { .. } => "check",
+        Action::Wait(_) => "wait",
+    }
+}
+
+fn write_event(e: Event, out: &mut impl Write) -> fmt::Result {
+    match e {
+        Event::Found => write!(out, "found"),
+        Event::PowerUp => write!(out, "power-up"),
+        Event::PowerDown => write!(out, "power-down"),
+        Event::Rate(r) => write!(out, "rate {r}"),
+        Event::CheckOk => write!(out, "check passed"),
+        Event::Settling => write!(out, "PLL settling"),
+        Event::Fault => write!(out, "fault"),
+        Event::Reset => write!(out, "amplifier reset"),
+        Event::Failed(a) => write!(out, "I2C failed during {}", action_name(a)),
+    }
+}
+
+fn write_errors(r: Option<Read>, amp: Option<Amp>, out: &mut impl Write) -> fmt::Result {
+    match r {
+        None => write!(out, "none"),
+        Some(Read::Unread) => write!(out, "unread"),
+        Some(Read::Failed) => write!(out, "failed"),
+        Some(Read::Value(v)) => {
+            write!(out, "{v:#04x} (")?;
+            match amp {
+                Some(Amp::Ma12070p) => decode_bits(v, &crate::amp::MA12070P_ERROR_BITS, out)?,
+                _ => decode_bits(v, &[], out)?,
+            }
+            write!(out, ")")
+        }
+    }
+}
+
+/// Volume in 1/256 dB, as the host sets it, to the hundredth of a dB.
+fn write_volume(v: i16, out: &mut impl Write) -> fmt::Result {
+    let a = i32::from(v).unsigned_abs();
+    let sign = if v < 0 { "-" } else { "" };
+    write!(out, "{sign}{}.{:02}dB", a / 256, a % 256 * 100 / 256)
+}
+
+/// One status line, ended by a newline; `event` names what made it, when not the period.
+pub fn write_line(v: &View, event: Option<Event>, out: &mut impl Write) -> fmt::Result {
+    write!(out, "t={}.{:03}", v.uptime_ms / 1000, v.uptime_ms % 1000)?;
+    if let Some(e) = event {
+        write!(out, " event=")?;
+        write_event(e, out)?;
+    }
+    let model = v.amp.amp.map(|(a, _)| a);
+    match v.amp.amp {
+        Some((a, addr)) => write!(out, " amp={}@{addr:#04x}", a.name())?,
+        None => write!(out, " amp=none")?,
+    }
+    write!(
+        out,
+        " state={} led={}",
+        state_name(v.reported),
+        led_reason(v)
+    )?;
+    write!(
+        out,
+        " error-line={}",
+        if v.error_line_low { "low" } else { "high" }
+    )?;
+    write!(out, " errors=")?;
+    write_errors(v.amp.readings.error(), model, out)?;
+    write!(out, " accumulated=")?;
+    let acc = model.and_then(Amp::accumulator).map(|_| v.amp.accumulator);
+    write_errors(acc, model, out)?;
+    write!(out, " regs=[")?;
+    v.amp.readings.write_regs(out)?;
+    write!(out, "]")?;
+    match v.rate {
+        0 => write!(out, " rate=changing")?,
+        r => write!(out, " rate={r}")?,
+    }
+    match v.format {
+        Some(f) => write!(out, " format={}-bit", f.bit_resolution())?,
+        None => write!(out, " format=idle")?,
+    }
+    write!(out, " volume=")?;
+    write_volume(v.volume, out)?;
+    writeln!(
+        out,
+        " mute={} underruns={} overruns={} resets={} i2c-failed={} i2c-recoveries={} \
+         failed-checks={} dropped={}",
+        if v.mute { "yes" } else { "no" },
+        v.led.underruns,
+        v.led.overruns,
+        v.led.panics,
+        v.i2c_failed,
+        v.recoveries,
+        v.check_fails,
+        v.dropped,
+    )
+}
+
+/// What the amplifier task sends to the serial port besides the periodic line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Note {
+    Event(Event),
+    /// Registers of a dump, in order; `last` closes it.
+    Dump {
+        regs: [(u8, Read); DUMP_CHUNK],
+        len: usize,
+        last: bool,
+    },
+    /// The accumulator read after it was cleared.
+    Cleared(Read),
+    Refused(Refusal),
+}
+
+/// Splits a dump of `regs` into notes, one per call of `next`.
+#[derive(Clone, Copy, Debug)]
+pub struct Dump {
+    regs: &'static [u8],
+    next: usize,
+}
+
+impl Dump {
+    pub const fn new(regs: &'static [u8]) -> Dump {
+        Dump { regs, next: 0 }
+    }
+
+    /// Registers to read for the next note; empty once the dump is done.
+    pub fn chunk(&self) -> &'static [u8] {
+        let end = (self.next + DUMP_CHUNK).min(self.regs.len());
+        &self.regs[self.next..end]
+    }
+
+    /// The note for the chunk just read, `values` in the order of `chunk`.
+    pub fn note(&mut self, values: &[Option<u8>]) -> Note {
+        let chunk = self.chunk();
+        let mut regs = [(0, Read::Unread); DUMP_CHUNK];
+        for (i, &reg) in chunk.iter().enumerate() {
+            let v = values.get(i).copied().map_or(Read::Unread, Read::from);
+            regs[i] = (reg, v);
+        }
+        self.next += chunk.len();
+        Note::Dump {
+            regs,
+            len: chunk.len(),
+            last: self.next >= self.regs.len(),
+        }
+    }
+}
+
+/// Text of a note, ended by a newline. Event notes are full status lines: see `write_line`.
+pub fn write_note(n: &Note, out: &mut impl Write) -> fmt::Result {
+    match *n {
+        Note::Event(_) => Ok(()),
+        Note::Dump { regs, len, last } => {
+            write!(out, "dump")?;
+            for &(reg, v) in &regs[..len.min(DUMP_CHUNK)] {
+                match v {
+                    Read::Value(v) => write!(out, " {reg:#04x}={v:#04x}")?,
+                    Read::Failed => write!(out, " {reg:#04x}=failed")?,
+                    Read::Unread => write!(out, " {reg:#04x}=unread")?,
+                }
+            }
+            if last {
+                write!(out, " end")?;
+            }
+            writeln!(out)
+        }
+        Note::Cleared(r) => {
+            write!(out, "cleared accumulated=")?;
+            write_errors(Some(r), Some(Amp::Ma12070p), out)?;
+            writeln!(out)
+        }
+        Note::Refused(r) => writeln!(
+            out,
+            "refused: {}",
+            match r {
+                Refusal::Unknown =>
+                    "unknown command; d dumps the registers, c clears the accumulator",
+                Refusal::TooLong => "line too long",
+                Refusal::NotPowered => "amplifier not powered",
+                Refusal::NoAccumulator => "this amplifier has no error accumulator",
+                Refusal::ErrorActive =>
+                    "amplifier reports an error (0x7C not zero): clearing could restart a shut-down power stage",
+            }
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::amp::MA12070P_ERROR_BITS;
+    use crate::scan::Buf;
+
+    fn text(f: impl FnOnce(&mut Buf<TEXT_BYTES>) -> fmt::Result) -> String {
+        let mut b = Buf::<TEXT_BYTES>::new();
+        f(&mut b).unwrap();
+        assert!(!b.truncated());
+        String::from_utf8(b.as_bytes().to_vec()).unwrap()
+    }
+
+    fn bits(v: u8, names: &[&str]) -> String {
+        text(|b| decode_bits(v, names, b))
+    }
+
+    #[test]
+    fn each_error_bit_has_its_name() {
+        assert_eq!(bits(0, &MA12070P_ERROR_BITS), "no error");
+        for (bit, name) in MA12070P_ERROR_BITS.iter().enumerate() {
+            assert_eq!(
+                bits(1 << bit, &MA12070P_ERROR_BITS),
+                format!("bit {bit} {name}")
+            );
+        }
+        assert_eq!(
+            bits(0x05, &MA12070P_ERROR_BITS),
+            "bit 0 flying capacitor over-voltage, bit 2 PLL error"
+        );
+    }
+
+    #[test]
+    fn bits_without_a_name_are_unknown() {
+        assert_eq!(bits(0x81, &["a"]), "bit 0 a, bit 7 unknown");
+        assert_eq!(bits(0x02, &[]), "bit 1 unknown");
+    }
+
+    fn feed(r: &mut CommandReader, s: &[u8], want: &[Result<Command, Refusal>]) {
+        let got: Vec<_> = s.iter().filter_map(|b| r.push(*b)).collect();
+        assert_eq!(got, want, "{:?}", String::from_utf8_lossy(s));
+    }
+
+    const UNKNOWN: Result<Command, Refusal> = Err(Refusal::Unknown);
+
+    #[test]
+    fn commands_are_one_letter_lines() {
+        let mut r = CommandReader::new();
+        feed(&mut r, b"d\n", &[Ok(Command::Dump)]);
+        feed(&mut r, b"c\r\n", &[Ok(Command::Clear)]);
+        feed(&mut r, b" d \r", &[Ok(Command::Dump)]);
+        feed(&mut r, b"x\nD\ndc\n", &[UNKNOWN; 3]);
+    }
+
+    #[test]
+    fn empty_lines_are_ignored() {
+        let mut r = CommandReader::new();
+        feed(&mut r, b"\n\r\n  \n", &[]);
+    }
+
+    #[test]
+    fn a_too_long_line_is_refused_whole() {
+        let mut r = CommandReader::new();
+        feed(&mut r, &[b'd'; COMMAND_MAX], &[]);
+        feed(&mut r, b"\n", &[UNKNOWN]);
+        let mut long = vec![b'c'; COMMAND_MAX + 1];
+        long.push(b'\n');
+        feed(&mut r, &long, &[Err(Refusal::TooLong)]);
+        feed(&mut r, b"c\n", &[Ok(Command::Clear)]);
+    }
+
+    #[test]
+    fn readings_keep_the_confirming_read() {
+        let mut r = Readings::new();
+        assert_eq!(r.error(), None);
+        r.start(Some(0x7C), &[(0x35, 0x08), (0x36, 0x01), (0x40, 0x2C)]);
+        assert_eq!(r.error(), Some(Read::Unread));
+        r.record(0x7C, Some(0x04));
+        r.record(0x7C, Some(0));
+        r.record(0x35, Some(0x08));
+        r.record(0x36, Some(0x81));
+        r.record(0x36, Some(0x81));
+        r.record(0x6D, Some(0xFF));
+        assert_eq!(r.error(), Some(Read::Value(0)));
+        assert_eq!(
+            text(|b| r.write_regs(b)),
+            "0x35=0x08 ok, 0x36=0x81 want 0x01, 0x40=unread"
+        );
+        r.record(0x40, None);
+        assert_eq!(
+            text(|b| r.write_regs(b)),
+            "0x35=0x08 ok, 0x36=0x81 want 0x01, 0x40=failed"
+        );
+        r.start(None, &[(0x3D, 0x30)]);
+        r.record(0x3D, Some(0x30));
+        assert_eq!(r.error(), None);
+        assert_eq!(text(|b| r.write_regs(b)), "0x3d=0x30 ok");
+    }
+
+    #[test]
+    fn readings_hold_every_expected_register() {
+        let mut r = Readings::new();
+        let regs: Vec<(u8, u8)> = (0..Regs::CAPACITY as u8 + 2).map(|i| (i, i)).collect();
+        r.start(Some(0x7C), &regs);
+        for (reg, v) in &regs {
+            r.record(*reg, Some(*v));
+        }
+        assert_eq!(
+            text(|b| r.write_regs(b)).matches(" ok").count(),
+            Regs::CAPACITY
+        );
+        for amp in [Amp::Ma12070p, Amp::Tas5756m] {
+            let e = amp.expected(0, false);
+            r.start(amp.error_register(), e.as_slice());
+            assert_eq!(r.len, e.as_slice().len());
+        }
+    }
+
+    const CHECK: Action = Action::Check {
+        volume: 0,
+        mute: false,
+    };
+
+    #[test]
+    fn a_passing_check_is_reported_once_per_cycle() {
+        let mut t = Tracker::new();
+        assert_eq!(
+            t.on(Action::Probe, Outcome::Done, false),
+            Some(Event::Found)
+        );
+        assert_eq!(
+            t.on(Action::PowerUp { volume: 0 }, Outcome::Done, false),
+            Some(Event::PowerUp)
+        );
+        assert_eq!(t.on(CHECK, Outcome::Done, false), Some(Event::CheckOk));
+        assert_eq!(t.on(CHECK, Outcome::Done, false), None);
+        let out = Action::Output {
+            volume: 0,
+            mute: true,
+        };
+        assert_eq!(t.on(out, Outcome::Done, false), None);
+        assert_eq!(t.on(Action::Wait(100), Outcome::Done, false), None);
+        assert_eq!(t.on(CHECK, Outcome::Done, false), None);
+        assert_eq!(
+            t.on(Action::Retime { rate: 44_100 }, Outcome::Done, false),
+            Some(Event::Rate(44_100))
+        );
+        assert_eq!(t.on(CHECK, Outcome::Done, false), Some(Event::CheckOk));
+        assert_eq!(
+            t.on(Action::PowerDown, Outcome::Done, false),
+            Some(Event::PowerDown)
+        );
+        assert_eq!(
+            t.on(Action::PowerUp { volume: 0 }, Outcome::Done, false),
+            Some(Event::PowerUp)
+        );
+        assert_eq!(t.on(CHECK, Outcome::Done, false), Some(Event::CheckOk));
+    }
+
+    #[test]
+    fn settling_is_reported_once_then_the_pass_or_the_fault() {
+        let mut t = Tracker::new();
+        assert_eq!(t.on(CHECK, Outcome::Settling, false), Some(Event::Settling));
+        assert_eq!(t.on(CHECK, Outcome::Settling, false), None);
+        assert_eq!(t.on(CHECK, Outcome::Done, false), Some(Event::CheckOk));
+        assert_eq!(t.on(CHECK, Outcome::Settling, false), Some(Event::Settling));
+        assert_eq!(t.on(CHECK, Outcome::Settling, true), Some(Event::Fault));
+        assert_eq!(t.on(CHECK, Outcome::Done, false), Some(Event::CheckOk));
+    }
+
+    #[test]
+    fn faults_and_resets_are_reported_each_time() {
+        let mut t = Tracker::new();
+        t.on(CHECK, Outcome::Done, false);
+        assert_eq!(t.on(CHECK, Outcome::Fault, true), Some(Event::Fault));
+        assert_eq!(t.on(CHECK, Outcome::Fault, true), Some(Event::Fault));
+        assert_eq!(t.on(CHECK, Outcome::Reset, true), Some(Event::Reset));
+        assert_eq!(t.on(CHECK, Outcome::Done, false), Some(Event::CheckOk));
+    }
+
+    #[test]
+    fn failed_transfers_are_reported_when_they_act() {
+        let mut t = Tracker::new();
+        t.on(CHECK, Outcome::Done, false);
+        assert_eq!(t.on(CHECK, Outcome::Failed, false), None);
+        assert_eq!(t.on(CHECK, Outcome::Done, false), None);
+        assert_eq!(
+            t.on(CHECK, Outcome::Failed, true),
+            Some(Event::Failed(CHECK))
+        );
+        assert_eq!(t.on(CHECK, Outcome::Done, false), Some(Event::CheckOk));
+        assert_eq!(t.on(Action::Probe, Outcome::Failed, false), None);
+        let up = Action::PowerUp { volume: 0 };
+        assert_eq!(t.on(up, Outcome::Failed, true), Some(Event::Failed(up)));
+        assert_eq!(
+            t.on(Action::Retime { rate: 48_000 }, Outcome::Failed, true),
+            Some(Event::Rate(48_000))
+        );
+        assert_eq!(
+            t.on(Action::Retime { rate: 48_000 }, Outcome::NotApplied, false),
+            None
+        );
+    }
+
+    fn view() -> View {
+        let mut readings = Readings::new();
+        readings.start(Some(0x7C), &[(0x35, 0x08), (0x36, 0x01)]);
+        readings.record(0x7C, Some(0x04));
+        readings.record(0x35, Some(0x08));
+        readings.record(0x36, Some(0x81));
+        View {
+            uptime_ms: 12_345,
+            amp: AmpView {
+                amp: Some((Amp::Ma12070p, 0x20)),
+                readings,
+                accumulator: Read::Value(0x84),
+            },
+            reported: AmpState::Ok,
+            error_line_low: false,
+            led: Status {
+                usb: true,
+                playing: true,
+                amp: AmpState::Ok,
+                panics: 1,
+                underruns: 2,
+                overruns: 3,
+            },
+            rate: 48_000,
+            format: Some(SampleFormat::S24),
+            volume: -20 * 256 - 64,
+            mute: false,
+            i2c_failed: 4,
+            recoveries: 5,
+            check_fails: 1,
+            dropped: 6,
+        }
+    }
+
+    fn line(v: &View, e: Option<Event>) -> String {
+        text(|b| write_line(v, e, b))
+    }
+
+    #[test]
+    fn a_status_line_shows_every_field() {
+        assert_eq!(
+            line(&view(), None),
+            "t=12.345 amp=MA12070P@0x20 state=ok led=green: playing error-line=high \
+             errors=0x04 (bit 2 PLL error) \
+             accumulated=0x84 (bit 2 PLL error, bit 7 DC protection) \
+             regs=[0x35=0x08 ok, 0x36=0x81 want 0x01] rate=48000 format=24-bit \
+             volume=-20.25dB mute=no underruns=2 overruns=3 resets=1 i2c-failed=4 \
+             i2c-recoveries=5 failed-checks=1 dropped=6\n"
+        );
+    }
+
+    #[test]
+    fn an_event_line_names_the_event() {
+        let cases = [
+            (Event::Found, "found"),
+            (Event::PowerUp, "power-up"),
+            (Event::PowerDown, "power-down"),
+            (Event::Rate(44_100), "rate 44100"),
+            (Event::CheckOk, "check passed"),
+            (Event::Settling, "PLL settling"),
+            (Event::Fault, "fault"),
+            (Event::Reset, "amplifier reset"),
+            (Event::Failed(Action::Probe), "I2C failed during probe"),
+            (
+                Event::Failed(Action::PowerDown),
+                "I2C failed during power-down",
+            ),
+            (
+                Event::Failed(Action::Retime { rate: 1 }),
+                "I2C failed during rate change",
+            ),
+            (
+                Event::Failed(Action::Output {
+                    volume: 0,
+                    mute: false,
+                }),
+                "I2C failed during volume",
+            ),
+            (Event::Failed(Action::Wait(1)), "I2C failed during wait"),
+        ];
+        for (e, name) in cases {
+            let l = line(&view(), Some(e));
+            assert!(l.starts_with(&format!("t=12.345 event={name} amp=")), "{l}");
+        }
+    }
+
+    #[test]
+    fn the_dropped_count_is_shown() {
+        let mut v = view();
+        v.dropped = 0;
+        assert!(line(&v, None).ends_with(" dropped=0\n"));
+        v.dropped = u32::MAX;
+        assert!(line(&v, None).ends_with(" dropped=4294967295\n"));
+    }
+
+    #[test]
+    fn a_missing_amplifier_has_no_registers() {
+        let mut v = view();
+        v.amp = AmpView::new();
+        v.reported = AmpState::Missing;
+        v.led.amp = AmpState::Missing;
+        v.rate = 0;
+        v.format = None;
+        v.mute = true;
+        let l = line(&v, None);
+        assert!(
+            l.contains(
+                " amp=none state=missing led=red blinking: no amplifier answers \
+                 error-line=high errors=none accumulated=none regs=[] rate=changing \
+                 format=idle volume=-20.25dB mute=yes "
+            ),
+            "{l}"
+        );
+    }
+
+    #[test]
+    fn a_tas5756m_has_no_error_registers() {
+        let mut v = view();
+        v.amp.amp = Some((Amp::Tas5756m, 0x4D));
+        v.amp.readings.start(None, &[(0x3D, 0x30)]);
+        v.amp.readings.record(0x3D, Some(0x30));
+        v.format = Some(SampleFormat::S16);
+        let l = line(&v, None);
+        assert!(
+            l.contains(
+                " amp=TAS5756M@0x4d state=ok led=green: playing error-line=high \
+                 errors=none accumulated=none regs=[0x3d=0x30 ok] rate=48000 format=16-bit "
+            ),
+            "{l}"
+        );
+    }
+
+    #[test]
+    fn error_reads_that_did_not_complete() {
+        let mut v = view();
+        v.amp.readings.start(Some(0x7C), &[]);
+        v.amp.accumulator = Read::Failed;
+        assert!(line(&v, None).contains(" errors=unread accumulated=failed regs=[] "));
+        v.amp.readings.record(0x7C, None);
+        v.amp.accumulator = Read::Unread;
+        assert!(line(&v, None).contains(" errors=failed accumulated=unread "));
+    }
+
+    #[test]
+    fn volume_to_the_hundredth_of_a_db() {
+        let vol = |v| text(|b| write_volume(v, b));
+        assert_eq!(vol(0), "0.00dB");
+        assert_eq!(vol(-128), "-0.50dB");
+        assert_eq!(vol(-1), "-0.00dB");
+        assert_eq!(vol(-100 * 256), "-100.00dB");
+        assert_eq!(vol(i16::MIN), "-128.00dB");
+        assert_eq!(vol(256 + 64), "1.25dB");
+    }
+
+    fn reason(amp: AmpState, reported: AmpState, low: bool, usb: bool, playing: bool) -> String {
+        let mut v = view();
+        v.led.amp = amp;
+        v.reported = reported;
+        v.error_line_low = low;
+        v.led.usb = usb;
+        v.led.playing = playing;
+        led_reason(&v).to_string()
+    }
+
+    #[test]
+    fn the_led_colour_has_its_reason() {
+        use AmpState::*;
+        assert_eq!(
+            reason(Missing, Missing, true, true, true),
+            "red blinking: no amplifier answers"
+        );
+        assert_eq!(
+            reason(Fault, Fault, false, true, true),
+            "red: amplifier reports an error or keeps resetting"
+        );
+        assert_eq!(
+            reason(Fault, Fault, true, true, true),
+            "red: amplifier reports an error, error line low"
+        );
+        assert_eq!(reason(Fault, Ok, true, true, true), "red: error line low");
+        assert_eq!(reason(Ok, Ok, false, true, true), "green: playing");
+        assert_eq!(
+            reason(Ok, Ok, false, true, false),
+            "blue: host connected, not playing"
+        );
+        assert_eq!(reason(Ok, Ok, false, false, false), "grey: no host");
+        let v = view();
+        assert!(line(&v, None).contains(" state=ok led=green: playing "));
+        let mut v = view();
+        v.reported = Fault;
+        v.led.amp = Fault;
+        assert!(line(&v, None).contains(" state=fault led=red: amplifier reports"));
+    }
+
+    fn note(n: &Note) -> String {
+        text(|b| write_note(n, b))
+    }
+
+    #[test]
+    fn a_dump_is_split_into_chunks() {
+        let mut d = Dump::new(Amp::Ma12070p.dump_registers());
+        let mut lines = vec![];
+        while !d.chunk().is_empty() {
+            let values: Vec<Option<u8>> = d.chunk().iter().map(|r| Some(*r ^ 0xFF)).collect();
+            lines.push(note(&d.note(&values)));
+        }
+        assert_eq!(lines.len(), 128 / DUMP_CHUNK);
+        assert_eq!(
+            lines[0],
+            "dump 0x00=0xff 0x01=0xfe 0x02=0xfd 0x03=0xfc 0x04=0xfb 0x05=0xfa 0x06=0xf9 0x07=0xf8\n"
+        );
+        assert!(lines[15].starts_with("dump 0x78=0x87 "));
+        assert!(lines[15].ends_with(" 0x7f=0x80 end\n"));
+        assert!(lines[..15].iter().all(|l| !l.contains("end")));
+    }
+
+    #[test]
+    fn a_short_dump_ends_in_one_note() {
+        let mut d = Dump::new(Amp::Tas5756m.dump_registers());
+        assert_eq!(d.chunk().len(), 6);
+        let n = d.note(&[Some(0), None, Some(0x10)]);
+        assert_eq!(
+            note(&n),
+            "dump 0x00=0x00 0x02=failed 0x0d=0x10 0x28=unread 0x3d=unread 0x3e=unread end\n"
+        );
+        assert!(d.chunk().is_empty());
+    }
+
+    #[test]
+    fn notes_have_their_text() {
+        assert_eq!(note(&Note::Event(Event::Found)), "");
+        assert_eq!(
+            note(&Note::Cleared(Read::Value(0))),
+            "cleared accumulated=0x00 (no error)\n"
+        );
+        assert_eq!(
+            note(&Note::Cleared(Read::Failed)),
+            "cleared accumulated=failed\n"
+        );
+        let refused = |r| note(&Note::Refused(r));
+        assert_eq!(
+            refused(Refusal::Unknown),
+            "refused: unknown command; d dumps the registers, c clears the accumulator\n"
+        );
+        assert_eq!(refused(Refusal::TooLong), "refused: line too long\n");
+        assert_eq!(
+            refused(Refusal::NotPowered),
+            "refused: amplifier not powered\n"
+        );
+        assert_eq!(
+            refused(Refusal::NoAccumulator),
+            "refused: this amplifier has no error accumulator\n"
+        );
+        assert_eq!(
+            refused(Refusal::ErrorActive),
+            "refused: amplifier reports an error (0x7C not zero): clearing could restart a shut-down power stage\n"
+        );
+    }
+
+    #[test]
+    fn a_status_line_fits_its_buffer() {
+        let mut v = view();
+        let regs: Vec<(u8, u8)> = (0..Regs::CAPACITY as u8).map(|i| (i, 0xFF)).collect();
+        v.amp.readings.start(Some(0x7C), &regs);
+        v.amp.readings.record(0x7C, Some(0xFF));
+        for (r, _) in &regs {
+            v.amp.readings.record(*r, Some(0));
+        }
+        v.amp.accumulator = Read::Value(0xFF);
+        v.reported = AmpState::Fault;
+        v.led.amp = AmpState::Fault;
+        v.error_line_low = true;
+        v.volume = i16::MIN;
+        v.uptime_ms = u64::MAX;
+        v.i2c_failed = u32::MAX;
+        v.recoveries = u32::MAX;
+        v.dropped = u32::MAX;
+        v.led.underruns = u32::MAX;
+        v.led.overruns = u32::MAX;
+        v.led.panics = u32::MAX;
+        v.check_fails = u8::MAX;
+        let mut b = Buf::<TEXT_BYTES>::new();
+        write_line(&v, Some(Event::Failed(Action::PowerDown)), &mut b).unwrap();
+        assert!(!b.truncated(), "{} bytes", b.as_bytes().len());
+    }
+}

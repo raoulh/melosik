@@ -94,6 +94,11 @@ async fn confirmed<B: ErrorBus>(bus: &mut B, reg: u8, is_bad: impl Fn(u8) -> boo
     bus.read_reg(reg).await
 }
 
+/// Reads an error register, a non-zero value confirmed as a check does.
+pub async fn read_errors<B: ErrorBus>(bus: &mut B, reg: u8) -> Option<u8> {
+    confirmed(bus, reg, |v| v != 0).await
+}
+
 /// One check: the error register (when the amp has one), then the registers the amplifier
 /// must still hold. Each value that looks wrong is confirmed by a second read.
 pub async fn check<B: ErrorBus>(
@@ -102,7 +107,7 @@ pub async fn check<B: ErrorBus>(
     expected: &[(u8, u8)],
 ) -> Outcome {
     let error = match error_reg {
-        Some(reg) => match confirmed(bus, reg, |v| v != 0).await {
+        Some(reg) => match read_errors(bus, reg).await {
             Some(v) => Some(v),
             None => return Outcome::Failed,
         },
@@ -173,6 +178,11 @@ impl Supervisor {
 
     pub fn powered(&self) -> bool {
         self.powered
+    }
+
+    /// Checks failed in a row, below `CHECK_FAILS_MAX`.
+    pub fn check_fails(&self) -> u8 {
+        self.check_fails
     }
 
     /// Set by an error the amplifier reports, or by a reset it cannot recover from;
@@ -611,13 +621,15 @@ mod tests {
         let mut now = settle(&mut s, &mut amp, &w, 0);
         for fails in 1..CHECK_FAILS_MAX {
             now += CHECK_MS;
-            for _ in 0..fails {
+            for n in 0..fails {
                 assert!(!due_check(&mut s, &w, now, Outcome::Failed));
                 assert!(s.powered());
+                assert_eq!(s.check_fails(), n + 1);
                 now += CHECK_MS;
             }
             assert!(!due_check(&mut s, &w, now, Outcome::Done));
             assert!(s.powered());
+            assert_eq!(s.check_fails(), 0);
         }
     }
 
@@ -633,6 +645,7 @@ mod tests {
         }
         assert!(due_check(&mut s, &w, now, Outcome::Failed));
         assert!(!s.powered());
+        assert_eq!(s.check_fails(), 0);
     }
 
     #[test]
@@ -1005,6 +1018,33 @@ mod tests {
     }
 
     const REGS: [(u8, u8); 2] = [(0x36, 0x01), (0x40, 0x18)];
+
+    fn errors(reads: &[Option<u8>]) -> (Option<u8>, Vec<u8>, Vec<u32>) {
+        let mut bus = Script {
+            reads: reads.to_vec(),
+            asked: vec![],
+            pauses: vec![],
+        };
+        let v = {
+            let mut fut = pin!(read_errors(&mut bus, 0x6D));
+            let Poll::Ready(v) = fut.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
+                panic!("the scripted bus never waits");
+            };
+            v
+        };
+        (v, bus.asked, bus.pauses)
+    }
+
+    #[test]
+    fn a_non_zero_error_register_is_read_again() {
+        assert_eq!(errors(&[Some(0)]), (Some(0), vec![0x6D], vec![]));
+        assert_eq!(
+            errors(&[Some(0x10), Some(0)]),
+            (Some(0), vec![0x6D, 0x6D], vec![CONFIRM_MS])
+        );
+        assert_eq!(errors(&[Some(0x10), None]).0, None);
+        assert_eq!(errors(&[None]), (None, vec![0x6D], vec![]));
+    }
 
     #[test]
     fn a_clean_check_reads_each_register_once() {

@@ -26,6 +26,7 @@ task file goes to `archive/tasks/`.
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66), Alarms list (SQ-67), alarm editor (SQ-68), Browse (SQ-60) and Queue (SQ-69) merged; 5 and 6 after SQ-16 |
 | [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
+| [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
 | [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | merged (PR #32) | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-66/notes.md` (steps 1 to 16) |
@@ -600,8 +601,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Bridge supervision: two corrupted reads in a row of one register still give Reset (about
   one every 3 to 4 h of playback on the breadboard): count a confirmed mismatch as a failed
   check and reset only when the next check confirms it, once a Reset counter over 1 h at
-  48 kHz on a soldered harness shows it matters; read the sticky `error_acc` 0x6D (cleared by
-  `eh_clear`, 0x2D bit 2) and use /ERROR (GP10) as a fault source; read back right after an
+  48 kHz on a soldered harness shows it matters; use the sticky `error_acc` 0x6D (read once a
+  second for the serial line) and /ERROR (GP10) as fault sources; read back right after an
   Output write; count lost iso packets and ring underruns; the I2C recovery busy-waits up to
   about 2.4 ms on core 0 (yield between pulses or move the amp loop to a lower-priority
   executor if board clicks line up with I2C errors); `enable_stream_endpoints()` pokes
@@ -631,6 +632,17 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   goes into LMS `playDelay` (`software/audio.md#output-delay`) and the group sync budget
   (SQ-40).
 - `bin/verify` prints the bridge advisories even when `src/app` is absent.
+- Bridge serial diagnostics, left out of SQ-70 (reviews in `scratch/SQ-70/`):
+  - `CONFIG_USB_ACM` in the board kernel, so `/dev/ttyACM0` exists on the Luckfox and the app
+    can log amp faults (luckfox-bsp);
+  - move the `c` sequence and its `0x7C` guard into the core behind `ErrorBus` with a write,
+    tested on the fake bus (read failure, raise or release failure, refusal): today removing
+    the guard keeps CI green;
+  - also refuse `c` while `0x6D` bit 7 (`dc_prot`) is set, unless board check 5 shows `0x7C`
+    keeps bit 7 while a DC shutdown is latched;
+  - a distinct answer when `c` wrote nothing (a read failed) and when a write failed;
+  - DTR is polled every 250 ms: `control_changed` would give the event;
+  - `a_status_line_fits_its_buffer` without the leading `\n` of a line after a cut one.
 - Audio on the board, left out of SQ-5 (reviews in `scratch/SQ-5/`):
   - output delay as a board config key (`audio.output_delay_ms`, added to the delay the player
     reports) once bridge step 11 gives the value: LMS `playDelay` is lost with a new server or

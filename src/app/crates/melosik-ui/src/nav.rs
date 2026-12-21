@@ -40,7 +40,7 @@ impl Navigator {
     pub fn built(page: Page) -> bool {
         matches!(
             page,
-            Page::Clock | Page::NowPlaying | Page::Browse | Page::Alarms
+            Page::Clock | Page::NowPlaying | Page::Queue | Page::Browse | Page::Alarms
         )
     }
 
@@ -150,18 +150,17 @@ mod tests {
 
     #[test]
     fn an_entry_without_its_screen_does_nothing() {
-        for page in [Page::Queue, Page::Settings] {
-            assert!(!Navigator::built(page));
-            let mut nav = Navigator::at(Page::NowPlaying, true);
-            assert!(!nav.choose(page));
-            assert!(!nav.open(page));
-            assert_eq!(
-                (nav.page(), nav.depth(), nav.menu_open()),
-                (Page::NowPlaying, 1, true)
-            );
-        }
+        assert!(!Navigator::built(Page::Settings));
+        let mut nav = Navigator::at(Page::NowPlaying, true);
+        assert!(!nav.choose(Page::Settings));
+        assert!(!nav.open(Page::Settings));
+        assert_eq!(
+            (nav.page(), nav.depth(), nav.menu_open()),
+            (Page::NowPlaying, 1, true)
+        );
         assert!(Navigator::built(Page::Clock));
         assert!(Navigator::built(Page::NowPlaying));
+        assert!(Navigator::built(Page::Queue));
         assert!(Navigator::built(Page::Browse));
         assert!(Navigator::built(Page::Alarms));
         let mut nav = Navigator::at(Page::NowPlaying, true);
@@ -170,6 +169,18 @@ mod tests {
             (nav.page(), nav.depth(), nav.menu_open()),
             (Page::Browse, 1, false)
         );
+    }
+
+    #[test]
+    fn the_queue_opens_from_the_menu_alone_or_over_now_playing() {
+        let mut nav = Navigator::at(Page::NowPlaying, true);
+        assert!(nav.choose(Page::Queue));
+        assert_eq!((nav.page(), nav.depth()), (Page::Queue, 1));
+        let mut nav = Navigator::at(Page::NowPlaying, false);
+        assert!(nav.open(Page::Queue));
+        assert_eq!((nav.page(), nav.depth()), (Page::Queue, 2));
+        assert!(nav.back());
+        assert_eq!((nav.page(), nav.depth()), (Page::NowPlaying, 1));
     }
 
     #[test]

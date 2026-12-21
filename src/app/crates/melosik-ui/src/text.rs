@@ -44,6 +44,8 @@ pub enum Label {
     NoFavorites,
     AddFavorites,
     NothingHere,
+    QueueEmpty,
+    AddFromBrowse,
     CouldntLoad,
     CouldntPlay,
     CouldntAct,
@@ -128,6 +130,10 @@ impl Lang {
             (Lang::Fr, NoFavorites) => "Aucun favori",
             (Lang::En, AddFavorites) => "Add some from the server",
             (Lang::Fr, AddFavorites) => "Ajoutez-en depuis le serveur",
+            (Lang::En, QueueEmpty) => "Queue is empty",
+            (Lang::Fr, QueueEmpty) => "File vide",
+            (Lang::En, AddFromBrowse) => "Add tracks from Browse",
+            (Lang::Fr, AddFromBrowse) => "Ajoutez des titres depuis Parcourir",
             (Lang::En, NothingHere) => "Nothing here",
             (Lang::Fr, NothingHere) => "Rien ici",
             (Lang::En, CouldntLoad) => "Couldn’t load this list",
@@ -385,7 +391,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 44] = [
+    const LABELS: [Label; 46] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -416,6 +422,8 @@ mod tests {
         Label::NoFavorites,
         Label::AddFavorites,
         Label::NothingHere,
+        Label::QueueEmpty,
+        Label::AddFromBrowse,
         Label::CouldntLoad,
         Label::CouldntPlay,
         Label::CouldntAct,

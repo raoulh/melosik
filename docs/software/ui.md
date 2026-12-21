@@ -29,7 +29,8 @@ sizes.
 | Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
 Navigation: menu from every header, back `<` on the left, contextual action on the right
-(model: [Navigation](#navigation)).
+(model: [Navigation](#navigation)). The left key follows how the page was opened (D-40): a page
+chosen from the menu shows the menu key, a page pushed from another shows back.
 
 ## Screen adaptation
 
@@ -236,18 +237,20 @@ step is a few vector operations, nothing waits.
 | `open-menu` | opens the menu over the current page, from the header of every view |
 | `close-menu` | closes it (the ✕ of the menu header), the page under it unchanged |
 | `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes; Alarms, whose header has back, goes over the root page (Clock or Now playing) instead |
-| `open(page)` | a link inside a page (the queue icon of Now playing): pushes the page |
+| `open(page)` | a link inside a page (the queue key of Now playing): pushes the page, whose header then shows back |
 | `back` | closes the menu if open, else pops one level; the root page is never popped |
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
 
 A page that is not built yet is refused by `Navigator::built`: its menu entry and its links
-do nothing, without a log. Today Clock, Now playing, Browse and Alarms are built; Queue and
-Settings are listed in the menu and inert.
+do nothing, without a log. Today Clock, Now playing, Queue, Browse and Alarms are built;
+Settings is listed in the menu and inert.
 
-A screen that holds resources while shown (Browse: its rows, covers and prefetches) learns
-the page change through `page-shown(Page)`, called by `show_navigation` after every
-navigation. It is a single Slint callback: a second screen that needs it shares its
-handler.
+A screen that holds resources while shown (Browse and Queue: their rows, covers and
+requests) learns the page change through `page-shown(Page)`, called by `show_navigation`
+after every navigation. It is a single Slint callback, set by `wire_pages`: every screen that
+needs it is added there. It may be raised from an answer handled inside the tick, so it
+borrows each screen with `try_borrow_mut` and never the `Model`; the screen left is told
+first, so that its cover wants are dropped before those of the screen entered.
 
 Adding a screen:
 
@@ -372,6 +375,47 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
 Memory: the rows of the window (three screens of rows) and their images, shared with the
 8 MiB thumbnail cache. The worst case of the cover paths together is summed under
 [Thumbnails](#worst-case-of-the-cover-paths).
+
+### Queue screen
+
+`QueueScreen` (`melosik-ui/src/queue_screen.rs`) draws `QueuePage` in `queue.slint` (Queue
+of the mockups) over the model `Queue` (`melosik-ui/src/queue.rs`), on the UI thread. It
+reads the player's playlist with `LmsAction::QueuePage` (`status <start> 100`) on the
+`Queue` lane and plays a track with `QueuePlay(index)`. The binary routes to it the answers
+of that lane, the player state, the network and server updates, and its thumbnails.
+
+- **Opening**: from the menu entry (header: the menu key) or from Now Playing's queue key
+  (header: back, since the page goes over Now Playing; `page-over` in the window), as D-40
+  rules for every page; captures `queue-from-menu` and `queue`. The first
+  page read is the current track's, and the list scrolls to the current track once the
+  length is known; when the player state has no index yet, the first answer gives it.
+- **Window**: the rows window and the page bookkeeping are Browse's, shared in
+  `melosik-ui/src/window.rs` (`Paged`, `rows_around`): three screens of rows, a repeater
+  whose length depends only on the count in view and the total, so a press held while
+  scrolling still plays. One request at a time; an answer for an older request, or after
+  the page was left, is dropped. A page answered shorter than the total (tracks removed
+  while it was read) shows its missing rows as "Unavailable".
+- **Queue changes**: the player state carries LMS's `playlist_timestamp`. A new timestamp or
+  track count while the page is shown reads the window again in place, the scroll position
+  kept and clamped to the new length; the rows are rebuilt, so a press held across the
+  change plays nothing. A new current index only moves the play mark: no request, the rows
+  kept.
+- **Tap**: sends `QueuePlay(index)` and slides to Now Playing when LMS accepts it; a refusal
+  or a full command queue keeps the rows and shows the "Couldn’t play" banner.
+- **States**: skeleton rows while loading; "Queue is empty" with a Browse button that opens
+  Browse; on error a full-screen panel with Retry, "Server unreachable" with the host and
+  countdown when no server answers (`NotConnected`), "Couldn’t load this list" when a server
+  answered and refused. A page failing over rows already shown gives the same strings as a
+  banner, and the "No network" banner covers the list as on the other pages. No error text
+  from LMS reaches the screen. A failed page is asked again on Retry, on a scroll, or when
+  the server connects again.
+- **Covers**: asked from `Thumbnails` for the rows in view only, at the row side; dropped
+  with the rows that leave the window. A missing cover shows the note tile.
+- **Leaving**: the request in flight is forgotten, and the rows, images and wanted covers
+  are released. The player state is still followed, for the next opening.
+
+Memory: as Browse, the rows of the window and their images, shared with the 8 MiB thumbnail
+cache.
 
 ### Command path
 
@@ -883,6 +927,6 @@ pre-rendered glyphs (D-27).
 - Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
 - Source of the waveform: LMS plugin, or computed by the built-in player, which already
   decodes the stream; otherwise a plain bar.
-- Queue and Settings: built with the locked components, without variants.
+- Settings: built with the locked components, without variants.
 - Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

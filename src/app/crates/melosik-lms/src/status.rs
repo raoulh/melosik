@@ -74,6 +74,10 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
         elapsed: seconds(result.get("time")).unwrap_or_default(),
         index,
         tracks: field_u32(result, "playlist_tracks").unwrap_or(0),
+        playlist_timestamp: result
+            .get("playlist_timestamp")
+            .and_then(as_f64)
+            .filter(|t| t.is_finite()),
         track,
     })
 }
@@ -199,6 +203,7 @@ mod tests {
         assert!(np.player_connected);
         assert_eq!(np.tracks, 3);
         assert_eq!(np.index, Some(0));
+        assert_eq!(np.playlist_timestamp, Some(1797405554.3024));
         let t = np.track.unwrap();
         assert_eq!(t.album, "Bench Album");
         assert_eq!(t.duration, Some(Duration::from_secs(20)));
@@ -217,6 +222,7 @@ mod tests {
         let np = now_playing_from_status(&events[1]["data"]).unwrap();
         assert_eq!(np.volume, 37);
         assert_eq!(np.mode, PlayMode::Stop);
+        assert_eq!(np.playlist_timestamp, Some(1797405554.3024));
     }
 
     #[test]
@@ -230,11 +236,16 @@ mod tests {
         .unwrap();
         assert_eq!(np.mode, PlayMode::Pause);
         assert_eq!(np.volume, 30);
+        assert_eq!(np.playlist_timestamp, None);
         assert_eq!(np.elapsed, Duration::from_millis(12500));
         let t = np.track.unwrap();
         assert_eq!(t.title, "Café");
         assert_eq!(t.cover, Some(CoverRef::Artwork("ab12cd34".into())));
-        let play = now_playing_from_status(&json!({"mode": "play", "time": -1})).unwrap();
+        let play = now_playing_from_status(&json!({
+            "mode": "play", "time": -1, "playlist_timestamp": "1797405560.5"
+        }))
+        .unwrap();
+        assert_eq!(play.playlist_timestamp, Some(1797405560.5));
         assert_eq!(
             (play.mode, play.elapsed, play.track),
             (PlayMode::Play, Duration::ZERO, None)

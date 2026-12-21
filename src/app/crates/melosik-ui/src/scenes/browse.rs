@@ -11,6 +11,7 @@ use slint::{Model as _, ModelRc, VecModel};
 
 use super::Art;
 use crate::browse_screen::{BrowseScreen, ThumbPixels, Thumbnails, wire_browse};
+use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::text::Lang;
 use crate::{AppWindow, BrowseHome, Page};
 
@@ -50,8 +51,8 @@ impl BrowseScene {
 }
 
 #[derive(Default)]
-struct Sink {
-    sent: RefCell<Vec<UiCommand>>,
+pub(super) struct Sink {
+    pub(super) sent: RefCell<Vec<UiCommand>>,
 }
 
 impl CommandSink for Sink {
@@ -62,8 +63,8 @@ impl CommandSink for Sink {
 }
 
 /// Every cover is ready at once, but `missing`.
-struct Covers {
-    missing: Option<CoverRef>,
+pub(super) struct Covers {
+    pub(super) missing: Option<CoverRef>,
 }
 
 impl Thumbnails for Covers {
@@ -251,7 +252,8 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
         ui,
         BrowseScreen::new(scene.lang, sink.clone(), Some(covers)),
     );
-    crate::wire_pages(ui, screen.clone());
+    let queue = wire_queue(ui, QueueScreen::new(scene.lang, sink.clone(), None));
+    crate::wire_pages(ui, screen.clone(), queue);
     ui.invoke_page_shown(Page::Browse);
     screen
         .borrow_mut()

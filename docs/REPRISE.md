@@ -141,6 +141,11 @@ State as of 2026-12-21.
   and goes to Now Playing, a `do` runs on one tap; Loading, Empty, Error with Retry and the
   banners; the worst case of the cover paths is under 96 MiB, not yet checked on the board:
   [software/ui.md](software/ui.md).
+  The Queue screen is merged (SQ-69): opened from Now Playing (back) or the menu (menu key),
+  on the current track, rows read by pages with the window shared with Browse; a queue change
+  reloads the rows in place, a track end moves the play mark without a request; a tap plays
+  the track and goes to Now Playing. A hidden screen never asks for covers, and Browse asks
+  a failed page again when the server is back: [software/ui.md](software/ui.md).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -265,6 +270,9 @@ State as of 2026-12-21.
   96 MiB worst case, a held row across a page and across back, prefetch stopped on leaving,
   LMS restart and network drop. To confirm: the list / grid toggle kept for the session only,
   a `do` row run on one tap.
+- SQ-69: the 10 board checks in [tasks/SQ-69.md](tasks/SQ-69.md#notes-at-merge), steps in
+  `scratch/SQ-69/notes.md`: open on the current track, fling fps, queue changed from the web
+  interface, a held row across a change, LMS restart and Wi-Fi blips with covers, RSS.
 - SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
   wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
@@ -282,7 +290,7 @@ State as of 2026-12-21.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: the Queue screen (SQ-19 group 3).
+- Code: audio on the board (SQ-5), SQ-42 being merged; validated on the board by the human.
   SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.

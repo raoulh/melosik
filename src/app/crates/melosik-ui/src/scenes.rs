@@ -1,6 +1,7 @@
 //! Simulated states of the screens, for the screenshots and the UI tests.
 
 pub mod browse;
+pub mod queue;
 
 use std::time::Duration;
 
@@ -83,6 +84,8 @@ pub struct Scene {
     pub ring_text: Option<RingingData>,
     /// The Browse screen state, reached by driving the screen.
     pub browse: Option<browse::BrowseScene>,
+    /// The Queue screen state, reached by driving the screen.
+    pub queue: Option<queue::QueueScene>,
     /// Replaces the Alarms screen strings of the model, to check longer labels.
     pub alarms_text: Option<AlarmsData>,
     /// Replaces the alarm editor strings of the model, to check longer labels.
@@ -194,6 +197,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         menu_text: None,
         ring_text: None,
         browse: None,
+        queue: None,
         alarms_text: None,
         editor_text: None,
     }
@@ -584,7 +588,56 @@ pub fn all() -> Vec<Scene> {
         ),
     ];
     scenes.extend(browse_scenes(playing(Lang::En)));
+    scenes.extend(queue_scenes(playing(Lang::En)));
     scenes
+}
+
+fn queue_scenes(model: Model) -> Vec<Scene> {
+    use queue::{Kind, QueueScene};
+    let fr_of = |kind| QueueScene {
+        lang: Lang::Fr,
+        ..QueueScene::new(kind)
+    };
+    let long = |kind| QueueScene {
+        long_labels: true,
+        ..QueueScene::new(kind)
+    };
+    let from_menu = QueueScene {
+        from_menu: true,
+        ..QueueScene::new(Kind::Tracks)
+    };
+    [
+        ("queue", QueueScene::new(Kind::Tracks)),
+        ("queue-fr", fr_of(Kind::Tracks)),
+        ("queue-long", long(Kind::Tracks)),
+        ("queue-long-text", QueueScene::new(Kind::LongText)),
+        ("queue-long-text-fr", fr_of(Kind::LongText)),
+        ("queue-empty", QueueScene::new(Kind::Empty)),
+        ("queue-empty-fr", fr_of(Kind::Empty)),
+        ("queue-empty-long", long(Kind::Empty)),
+        ("queue-loading", QueueScene::new(Kind::Loading)),
+        ("queue-loading-fr", fr_of(Kind::Loading)),
+        ("queue-loading-long", long(Kind::Loading)),
+        ("queue-refused", QueueScene::new(Kind::Refused)),
+        ("queue-refused-fr", fr_of(Kind::Refused)),
+        ("queue-error", QueueScene::new(Kind::ServerDown)),
+        ("queue-error-fr", fr_of(Kind::ServerDown)),
+        ("queue-from-menu", from_menu),
+        ("queue-refused-long", long(Kind::Refused)),
+        ("queue-error-long", long(Kind::ServerDown)),
+        ("queue-network-down", QueueScene::new(Kind::NetworkDown)),
+        ("queue-network-down-fr", fr_of(Kind::NetworkDown)),
+        ("queue-network-down-long", long(Kind::NetworkDown)),
+        ("queue-play-refused", QueueScene::new(Kind::PlayRefused)),
+        ("queue-play-refused-fr", fr_of(Kind::PlayRefused)),
+        ("queue-play-refused-long", long(Kind::PlayRefused)),
+    ]
+    .into_iter()
+    .map(|(name, q)| Scene {
+        queue: Some(q),
+        ..scene(name, Page::NowPlaying, model.clone(), None)
+    })
+    .collect()
 }
 
 fn browse_scenes(model: Model) -> Vec<Scene> {

@@ -1,14 +1,13 @@
 //! The Browse screen's model: the home entries, the levels opened from them and their pages.
 //! The rules are in docs/software/ui.md, "Browse".
 
-use std::collections::BTreeMap;
-
 use melosik_core::{
     ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
     LmsRequest, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Ticket, Tickets, UiCommand, UiUpdate,
 };
 
 use crate::text::{Label, Lang};
+use crate::window::Paged;
 
 /// The entries of the Browse home, in the order shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,26 +120,8 @@ struct Level {
     /// An albums level, or one with a cover read: only then can the style be switched. An
     /// album without art still has its cell, drawn as a missing cover.
     covers: bool,
-    total: Option<u32>,
-    pages: BTreeMap<u32, Vec<MenuItem>>,
-    /// First and last page to keep loaded.
-    wanted: (u32, u32),
+    rows: Paged<MenuItem>,
     failure: Option<LmsFailure>,
-}
-
-impl Level {
-    fn missing(&self) -> Option<u32> {
-        let last = match self.total {
-            None => return Some(self.wanted.0),
-            Some(0) => return None,
-            Some(total) => (total - 1) / MENU_PAGE,
-        };
-        (self.wanted.0..=self.wanted.1.min(last)).find(|p| !self.pages.contains_key(p))
-    }
-
-    fn keeps(&self, page: u32) -> bool {
-        self.command.is_none() || (page + 1 >= self.wanted.0 && page <= self.wanted.1 + 1)
-    }
 }
 
 /// The root menu is read up to this many pages; the home needs a handful of its entries.
@@ -317,12 +298,14 @@ impl Browse {
                 .collect();
             let level = self.push(title, None, Style::List);
             let level = self.levels.iter_mut().find(|l| l.id == level)?;
-            level.total = Some(u32::try_from(children.len()).unwrap_or(u32::MAX));
+            level
+                .rows
+                .set_total(u32::try_from(children.len()).unwrap_or(u32::MAX));
             let mut page = 0;
             let mut rest = children.into_iter().peekable();
             while rest.peek().is_some() {
                 level
-                    .pages
+                    .rows
                     .insert(page, rest.by_ref().take(MENU_PAGE as usize).collect());
                 page += 1;
             }
@@ -333,15 +316,18 @@ impl Browse {
 
     fn push(&mut self, title: String, command: Option<MenuCommand>, style: Style) -> u64 {
         self.next_id += 1;
+        let rows = if command.is_some() {
+            Paged::bounded()
+        } else {
+            Paged::whole()
+        };
         self.levels.push(Level {
             id: self.next_id,
             title,
             command,
             style,
             covers: false,
-            total: None,
-            pages: BTreeMap::new(),
-            wanted: (0, 0),
+            rows,
             failure: None,
         });
         self.next_id
@@ -382,21 +368,11 @@ impl Browse {
         let Some(level) = self.levels.last_mut() else {
             return;
         };
-        let half = MENU_PAGE / 2;
-        let wanted = (
-            first.saturating_sub(half) / MENU_PAGE,
-            first.saturating_add(count).saturating_add(half) / MENU_PAGE,
-        );
-        if wanted == level.wanted {
+        if !level.rows.set_window(first, count) {
             return;
         }
-        level.wanted = wanted;
-        if level.command.is_some() {
-            let (lo, hi) = wanted;
-            level.pages.retain(|p, _| *p + 1 >= lo && *p <= hi + 1);
-        }
         // A page that failed is asked again when the user scrolls on, not in a loop.
-        if level.total.is_some() {
+        if level.rows.total().is_some() {
             level.failure = None;
         }
     }
@@ -418,7 +394,7 @@ impl Browse {
         if let Some(level) = self.levels.last()
             && level.failure.is_none()
             && let Some(command) = &level.command
-            && let Some(page) = level.missing()
+            && let Some(page) = level.rows.missing()
         {
             let action = menu(command, page * MENU_PAGE, MENU_PAGE);
             let want = Want::Fetch(Fetch::Page {
@@ -473,8 +449,10 @@ impl Browse {
                 changed
             }
             UiUpdate::Connection(ConnectionState::Connected { .. }) => {
+                let failed =
+                    self.root_failure.is_some() || self.levels.iter().any(|l| l.failure.is_some());
                 self.retry();
-                false
+                failed
             }
             _ => false,
         }
@@ -567,27 +545,14 @@ impl Browse {
         let Some(level) = self.levels.iter_mut().find(|l| l.id == id) else {
             return false;
         };
-        level.total = Some(page.total);
         level.failure = None;
-        // The page is filed where the server says it starts, and kept as long as it is: a
-        // short page leaves its last rows unavailable, the rows after it keep their place.
         // An entry the parser could not read is in the page, so the next ones keep theirs.
-        let at = if page.offset.is_multiple_of(MENU_PAGE) {
-            page.offset / MENU_PAGE
-        } else {
-            index
-        };
-        if level.keeps(at) {
-            let mut items = page.items;
-            items.truncate(MENU_PAGE as usize);
-            level.covers |= items.iter().any(|i| i.icon.is_some());
-            level.pages.insert(at, items);
+        if let Some(at) = level.rows.file(index, page.offset, page.total, page.items) {
+            level.covers |= level
+                .rows
+                .page(at)
+                .is_some_and(|items| items.iter().any(|i| i.icon.is_some()));
         }
-        // Asked and not served: answered, so it is not asked again.
-        if at != index && level.keeps(index) {
-            level.pages.entry(index).or_default();
-        }
-        level.pages.retain(|p, _| p * MENU_PAGE < page.total);
         level.id == self.levels.last().map_or(0, |l| l.id)
     }
 
@@ -603,7 +568,7 @@ impl Browse {
                 Status::Empty
             };
         };
-        match (level.total, &level.failure) {
+        match (level.rows.total(), &level.failure) {
             (Some(0), _) => Status::Empty,
             (Some(_), _) => Status::Ready,
             (None, Some(f)) => Status::Error(f.clone()),
@@ -651,14 +616,14 @@ impl Browse {
 
     /// Rows of the current level, loaded or not; at the home, see `home`.
     pub fn total(&self) -> u32 {
-        self.levels.last().and_then(|l| l.total).unwrap_or(0)
+        self.levels.last().and_then(|l| l.rows.total()).unwrap_or(0)
     }
 
     /// Pages held by the current level, for the window and its bound.
     pub fn loaded_pages(&self) -> Vec<u32> {
         self.levels
             .last()
-            .map(|l| l.pages.keys().copied().collect())
+            .map(|l| l.rows.loaded_pages())
             .unwrap_or_default()
     }
 
@@ -684,8 +649,7 @@ impl Browse {
     /// A row inside the total whose page was answered without it.
     fn unavailable(&self, index: u32) -> Option<Row<'_>> {
         let level = self.levels.last()?;
-        let answered = level.pages.contains_key(&(index / MENU_PAGE));
-        (answered && index < level.total?).then(|| Row {
+        (level.rows.answered(index) && index < level.rows.total()?).then(|| Row {
             title: self.lang.label(Label::Unavailable),
             subtitle: "",
             cover: None,
@@ -697,9 +661,10 @@ impl Browse {
     }
 
     fn item(&self, index: u32) -> Option<&MenuItem> {
-        let level = self.levels.last()?;
-        let page = level.pages.get(&(index / MENU_PAGE))?;
-        page.get((index % MENU_PAGE) as usize)
+        self.levels
+            .last()?
+            .rows
+            .get(index)
             .filter(|i| !i.unreadable)
     }
 }

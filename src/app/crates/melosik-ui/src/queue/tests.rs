@@ -68,7 +68,7 @@ fn opened(current: u32, total: u32) -> Queue {
 #[test]
 fn the_recorded_status_page_gives_the_rows_and_the_current_track() {
     let mut q = Queue::new();
-    q.now_playing(&playing(0, 3, 1_797_405_554.3024));
+    q.now_playing(&playing(0, 3, 1_797_405_554.302_4));
     q.enter();
     assert_eq!(q.status(), Status::Loading);
     let (t, _) = sent(q.next_command());

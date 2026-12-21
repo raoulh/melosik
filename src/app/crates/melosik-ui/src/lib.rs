@@ -461,6 +461,9 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
     if let Some(browse) = scene.browse {
         scenes::browse::show(ui, browse);
     }
+    if let Some(queue) = scene.queue {
+        scenes::queue::show(ui, queue);
+    }
 }
 
 #[cfg(test)]

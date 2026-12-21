@@ -150,16 +150,14 @@ mod tests {
 
     #[test]
     fn an_entry_without_its_screen_does_nothing() {
-        for page in [Page::Settings] {
-            assert!(!Navigator::built(page));
-            let mut nav = Navigator::at(Page::NowPlaying, true);
-            assert!(!nav.choose(page));
-            assert!(!nav.open(page));
-            assert_eq!(
-                (nav.page(), nav.depth(), nav.menu_open()),
-                (Page::NowPlaying, 1, true)
-            );
-        }
+        assert!(!Navigator::built(Page::Settings));
+        let mut nav = Navigator::at(Page::NowPlaying, true);
+        assert!(!nav.choose(Page::Settings));
+        assert!(!nav.open(Page::Settings));
+        assert_eq!(
+            (nav.page(), nav.depth(), nav.menu_open()),
+            (Page::NowPlaying, 1, true)
+        );
         assert!(Navigator::built(Page::Clock));
         assert!(Navigator::built(Page::NowPlaying));
         assert!(Navigator::built(Page::Queue));

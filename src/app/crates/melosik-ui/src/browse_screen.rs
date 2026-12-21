@@ -150,7 +150,7 @@ impl BrowseScreen {
             self.browse.leave();
             self.images.clear();
             self.rows.set_vec(Vec::new());
-            self.want(Vec::new(), 0);
+            self.ask(Vec::new(), 0);
         }
         self.show(ui);
     }
@@ -421,10 +421,16 @@ impl BrowseScreen {
         }
     }
 
+    /// The thumbnail path holds one wanted set for every screen: a hidden screen asking would
+    /// replace the covers of the one shown.
     fn want(&mut self, covers: Vec<CoverRef>, side: u32) {
-        if self.wanted.0 == covers && self.wanted.1 == side {
+        if !self.shown || (self.wanted.0 == covers && self.wanted.1 == side) {
             return;
         }
+        self.ask(covers, side);
+    }
+
+    fn ask(&mut self, covers: Vec<CoverRef>, side: u32) {
         self.wanted = (covers.clone(), side);
         let Some(thumbs) = &self.thumbs else {
             return;

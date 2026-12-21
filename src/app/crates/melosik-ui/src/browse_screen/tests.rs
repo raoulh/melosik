@@ -3,10 +3,13 @@
 use std::cell::Cell;
 
 use melosik_core::{
-    ActionKind, Busy, LmsAction, LmsReply, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Ticket,
+    ActionKind, Busy, ConnectionState, LmsAction, LmsReply, MENU_PAGE, MenuCommand, MenuItem,
+    MenuPage, Ticket,
 };
 
 use super::*;
+use crate::queue::tests::{page as queue_page, playing};
+use crate::queue_screen::{QueueScreen, wire_queue};
 use crate::{Navigator, offscreen_window, wire_navigation};
 
 #[derive(Default)]
@@ -138,6 +141,7 @@ struct Rig {
     sink: Rc<Sink>,
     thumbs: Rc<Thumbs>,
     screen: Rc<RefCell<BrowseScreen>>,
+    queue: Rc<RefCell<QueueScreen>>,
 }
 
 impl Rig {
@@ -150,17 +154,41 @@ impl Rig {
             &ui,
             BrowseScreen::new(Lang::En, sink.clone(), Some(thumbs.clone())),
         );
-        let queue = crate::queue_screen::wire_queue(
+        let queue = wire_queue(
             &ui,
-            crate::queue_screen::QueueScreen::new(Lang::En, sink.clone(), None),
+            QueueScreen::new(Lang::En, sink.clone(), Some(thumbs.clone())),
         );
-        crate::wire_pages(&ui, screen.clone(), queue);
+        crate::wire_pages(&ui, screen.clone(), queue.clone());
         Self {
             ui,
             sink,
             thumbs,
             screen,
+            queue,
         }
+    }
+
+    /// Answers the Queue's page requests from a queue of `total` tracks playing the fifth.
+    fn settle_queue(&self, total: u32) {
+        let mut done = 0;
+        while self.sink.sent.borrow().len() > done {
+            let cmd = self.sink.sent.borrow()[done].clone();
+            done += 1;
+            let UiCommand::Lms(request) = &cmd else {
+                continue;
+            };
+            if let LmsAction::QueuePage { start, .. } = request.action {
+                let answer = LmsAnswer {
+                    ticket: request.ticket,
+                    result: Ok(LmsReply::Queue(queue_page(start, total, Some(4)))),
+                };
+                self.queue.borrow_mut().answer(&self.ui, answer);
+            }
+        }
+    }
+
+    fn asked(&self) -> Vec<(Vec<CoverRef>, u32)> {
+        self.thumbs.asked.borrow().clone()
     }
 
     fn last(&self) -> UiCommand {
@@ -660,4 +688,83 @@ fn the_shown_total_is_clamped() {
     rig.radios(MAX_ROWS + 10);
     assert_eq!(rig.data().total, MAX_ROWS as i32);
     assert_eq!(rig.screen.borrow().browse().total(), MAX_ROWS + 10);
+}
+
+#[test]
+fn a_hidden_screen_leaves_the_covers_of_the_shown_one() {
+    let rig = Rig::new();
+    let to_queue = |u: UiUpdate| rig.queue.borrow_mut().apply(&rig.ui, &u);
+    let to_browse = |u: UiUpdate| rig.screen.borrow_mut().apply(&rig.ui, &u);
+    let blip = |to: &dyn Fn(UiUpdate)| {
+        to(UiUpdate::Network(false));
+        to(UiUpdate::Network(true));
+    };
+    rig.radios(300);
+    let browse_covers = rig.asked().last().cloned().unwrap();
+    assert!(browse_covers.0.contains(&CoverRef::Artwork("0".into())));
+    // The Queue, never opened, follows the player and the network all the same.
+    let asked = rig.asked().len();
+    blip(&to_queue);
+    to_queue(UiUpdate::NowPlaying(playing(4, 300, 1.0)));
+    rig.ui.invoke_queue_scrolled(20, 8);
+    assert_eq!(rig.asked().len(), asked);
+
+    rig.ui.invoke_choose(Page::Queue);
+    rig.settle_queue(300);
+    let queue_covers = rig.asked().last().cloned().unwrap();
+    assert!(queue_covers.0.contains(&CoverRef::Artwork("c4".into())));
+    let asked = rig.asked().len();
+    blip(&to_browse);
+    rig.ui.invoke_browse_scrolled(10, 8);
+    assert_eq!(rig.asked().len(), asked);
+
+    rig.radios(300);
+    assert_eq!(rig.asked().last(), Some(&browse_covers));
+    let asked = rig.asked().len();
+    blip(&to_queue);
+    rig.ui.invoke_queue_scrolled(30, 8);
+    to_queue(UiUpdate::NowPlaying(playing(4, 300, 2.0)));
+    assert_eq!(rig.asked().len(), asked);
+
+    // Shown again, the Queue asks its covers again although its own set did not change.
+    rig.ui.invoke_choose(Page::Queue);
+    rig.settle_queue(300);
+    assert_eq!(rig.asked().last(), Some(&queue_covers));
+}
+
+#[test]
+fn browse_never_opened_leaves_the_queue_covers() {
+    let rig = Rig::new();
+    let update = UiUpdate::NowPlaying(playing(4, 300, 1.0));
+    rig.queue.borrow_mut().apply(&rig.ui, &update);
+    rig.ui.invoke_choose(Page::Queue);
+    rig.settle_queue(300);
+    let asked = rig.asked().len();
+    let to_browse = |u: UiUpdate| rig.screen.borrow_mut().apply(&rig.ui, &u);
+    to_browse(UiUpdate::Network(false));
+    to_browse(UiUpdate::Network(true));
+    rig.ui.invoke_browse_scrolled(10, 8);
+    assert_eq!(rig.asked().len(), asked);
+}
+
+#[test]
+fn the_server_back_asks_again_the_page_that_failed() {
+    let rig = Rig::new();
+    rig.radios(300);
+    rig.ui.invoke_browse_scrolled(150, 8);
+    let fetch = rig.last();
+    rig.reply(&fetch, Err(LmsFailure::NotConnected));
+    assert!(rig.data().banner);
+    let sent = rig.sink.sent.borrow().len();
+    let connected = UiUpdate::Connection(ConnectionState::Connected {
+        version: "9".into(),
+    });
+    rig.screen.borrow_mut().apply(&rig.ui, &connected);
+    assert_eq!(rig.sink.sent.borrow().len(), sent + 1);
+    let again = rig.last();
+    let (UiCommand::Lms(before), UiCommand::Lms(after)) = (&fetch, &again) else {
+        panic!("not LMS requests: {fetch:?} {again:?}");
+    };
+    assert_eq!(before.action, after.action);
+    assert!(!rig.data().banner);
 }

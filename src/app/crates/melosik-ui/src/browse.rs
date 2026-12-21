@@ -449,8 +449,10 @@ impl Browse {
                 changed
             }
             UiUpdate::Connection(ConnectionState::Connected { .. }) => {
+                let failed =
+                    self.root_failure.is_some() || self.levels.iter().any(|l| l.failure.is_some());
                 self.retry();
-                false
+                failed
             }
             _ => false,
         }

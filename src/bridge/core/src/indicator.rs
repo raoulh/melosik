@@ -10,6 +10,15 @@ pub enum AmpState {
     Ok,
 }
 
+/// State the LED shows: what supervision reports, or a fault while the amplifier pulls its
+/// error line.
+pub fn amp_state(reported: AmpState, error_line_low: bool) -> AmpState {
+    match reported {
+        AmpState::Ok if error_line_low => AmpState::Fault,
+        s => s,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Status {
     pub usb: bool,
@@ -111,6 +120,14 @@ mod tests {
 
     fn board(v: &[Show]) -> Vec<bool> {
         v.iter().map(|s| s.board).collect()
+    }
+
+    #[test]
+    fn a_low_error_line_turns_ok_into_a_fault() {
+        assert_eq!(amp_state(AmpState::Ok, false), AmpState::Ok);
+        assert_eq!(amp_state(AmpState::Ok, true), AmpState::Fault);
+        assert_eq!(amp_state(AmpState::Fault, false), AmpState::Fault);
+        assert_eq!(amp_state(AmpState::Missing, true), AmpState::Missing);
     }
 
     #[test]

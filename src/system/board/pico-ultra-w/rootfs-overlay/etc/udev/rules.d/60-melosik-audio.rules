@@ -1,0 +1,3 @@
+# The card number of a USB sound card follows probe order, and its default id follows the USB
+# product string: the board config names the bridge by this id, tied to its VID:PID.
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="card*", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", ATTR{id}="bridge"

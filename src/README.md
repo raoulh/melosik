@@ -25,6 +25,10 @@ src/
 │   │   └── capture/            melosik-capture, headless screenshots
 │   └── config/
 │       └── desktop.toml        example config for a desktop without hardware
+├── bridge/                 Cargo workspace of the RP2040 USB to I2S bridge
+│   ├── core/                   melosik-bridge-core: UAC1, feedback, ring, amp
+│   │                           registers; no hardware, tested on the host
+│   └── firmware/               melosik-bridge: embassy firmware, thumbv6m-none-eabi
 └── system/                 Buildroot external tree: defconfigs, app package,
     │                       rootfs overlays, device trees, RAUC configuration
     └── melosik/
@@ -35,6 +39,8 @@ src/
 - `app/`: Rust (D-14), portable to any Linux (D-15). Nothing specific to Rockchip or to a
   board: no `/dev` path, GPIO number or sound card name in the code. Everything is tested on
   the host and in CI, without a board ([tests.md](../docs/software/tests.md)).
+- `bridge/`: firmware of the RP2040 that turns the board's USB audio into I2S for the amp
+  (D-30). Wiring, build and the bench protocol: [bridge/README.md](bridge/README.md).
 - Configs: schema and examples in [config.md](../docs/software/config.md). Both example
   files are parsed by the tests of `melosik-config`.
 - `system/`: the only Rockchip-specific place. Built in a container only. The kernel and

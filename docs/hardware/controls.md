@@ -73,7 +73,8 @@ Mechanical principle:
 
 ## Pins
 
-With the RGB screen fitted (it takes I2S0, GPIO2_A0 to A7, and the LCD pins) and the debug
+With the RGB screen fitted (it takes I2S0, GPIO2_A0 to A7, and the LCD pins; see
+[cpu-display.md](cpu-display.md#audio-output)) and the debug
 console on UART2, the Luckfox Pico Ultra W leaves six usable lines: GPIO1_A0/A1, GPIO1_B0/B1
 and the two SARADC inputs. Three buttons and an encoder need five, plus an I2C bus for the
 gauge and the light sensor, so the three buttons share the two ADC inputs.

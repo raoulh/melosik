@@ -1,0 +1,42 @@
+[package]
+name = "melosik-bridge"
+description = "USB audio to I2S bridge firmware for an RP2040 board"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "melosik-bridge"
+test = false
+bench = false
+
+[[bin]]
+name = "melosik-i2c-scan"
+path = "src/bin/i2c-scan.rs"
+test = false
+bench = false
+
+[features]
+# WS2812 colour order RGB; the default is GRB, which the AYWHP RP2040-Zero needs.
+led-rgb = []
+
+[dependencies]
+melosik-bridge-core = { path = "../core" }
+cortex-m = { version = "0.7.7", features = ["inline-asm"] }
+cortex-m-rt = "0.7.5"
+embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread"] }
+embassy-futures = "0.1.2"
+embassy-rp = { version = "0.10.0", features = ["rp2040", "time-driver", "critical-section-impl", "boot2-w25q080", "unstable-pac"] }
+embassy-sync = "0.8.0"
+embassy-time = "0.5.1"
+embassy-usb = { version = "0.6.0", default-features = false, features = ["max-interface-count-2", "max-handler-count-1"] }
+fixed = "1.28.0"
+pio = "0.3"
+# The Cortex-M0+ has no compare-and-swap; static_cell needs it emulated.
+portable-atomic = { version = "1.15.0", features = ["critical-section"] }
+smart-leds = "0.4.0"
+static_cell = "2.1.0"
+
+[lints]
+workspace = true

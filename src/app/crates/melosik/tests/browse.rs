@@ -1,9 +1,7 @@
 //! The Browse model fed with SlimBrowse replies recorded from a real server.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use melosik_core::{
-    LmsAction, LmsAnswer, LmsReply, MENU_PAGE, MenuCommand, MenuPage, UiCommand, UiUpdate,
-};
+use melosik_core::{LmsAction, LmsAnswer, LmsReply, MENU_PAGE, MenuCommand, MenuPage, UiCommand};
 use melosik_lms::{menu_args, menu_from_slimbrowse};
 use melosik_ui::Lang;
 use melosik_ui::browse::{Browse, HomeEntry, Outcome, Status, Style};
@@ -19,7 +17,7 @@ fn home_menu() -> Value {
 }
 
 fn page(result: &Value) -> MenuPage {
-    menu_from_slimbrowse(result).unwrap()
+    menu_from_slimbrowse(result, 0).unwrap()
 }
 
 fn action(cmd: &UiCommand) -> &LmsAction {
@@ -51,10 +49,10 @@ fn reply(b: &mut Browse, cmd: &UiCommand, result: LmsReply) -> bool {
     let UiCommand::Lms(request) = cmd else {
         panic!("not an LMS request: {cmd:?}");
     };
-    b.apply(&UiUpdate::Answer(LmsAnswer {
+    b.answer(LmsAnswer {
         ticket: request.ticket,
         result: Ok(result),
-    }))
+    })
 }
 
 /// Browse entered on `root`, with `favorites` entries behind Favorites.
@@ -144,11 +142,11 @@ fn albums_open_as_a_grid_and_a_track_plays() {
             "mode:albums"
         ]
     );
-    assert_eq!(b.style(), Style::Grid);
     let recorded_albums = recorded(include_str!(
         "../../melosik-lms/fixtures/browse_albums.json"
     ));
     assert!(reply(&mut b, &cmd, LmsReply::Menu(page(&recorded_albums))));
+    assert_eq!(b.style(), Style::Grid);
     let album = b.row(0).unwrap();
     assert_eq!(
         (album.title, album.subtitle),

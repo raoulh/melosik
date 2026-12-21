@@ -108,6 +108,8 @@ struct Shared {
 struct State {
     /// In the order the screen asked them, the visible rows first.
     wanted: Vec<ThumbKey>,
+    /// The same keys, for membership: a screen names a few hundred of them.
+    wanted_set: HashSet<ThumbKey>,
     kept: Lru,
     /// Not fetched for a reason that may pass: asked again once the screen wants them anew.
     failed: HashSet<ThumbKey>,
@@ -119,7 +121,7 @@ struct State {
 
 impl State {
     fn wants(&self, key: &ThumbKey) -> bool {
-        self.wanted.contains(key)
+        self.wanted_set.contains(key)
     }
 
     fn next_fetch(&self) -> Option<ThumbKey> {
@@ -137,7 +139,7 @@ impl State {
     }
 
     fn keep(&mut self, key: ThumbKey, thumb: Thumb) {
-        self.kept.insert(key, thumb, &self.wanted);
+        self.kept.insert(key, thumb, &self.wanted_set);
     }
 }
 
@@ -150,6 +152,7 @@ impl ThumbThread {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 wanted: Vec::new(),
+                wanted_set: HashSet::new(),
                 kept: Lru::new(budget),
                 failed: HashSet::new(),
                 fetched: None,
@@ -190,6 +193,7 @@ impl Drop for ThumbThread {
         state.closed = true;
         // Handles may outlive the worker: they must keep neither pixels nor encoded bytes.
         state.wanted.clear();
+        state.wanted_set.clear();
         state.fetched = None;
         state.kept.clear();
         drop(state);
@@ -211,32 +215,35 @@ impl Thumbs {
             return Vec::new();
         }
         let mut wanted: Vec<ThumbKey> = Vec::new();
+        let mut set: HashSet<ThumbKey> = HashSet::new();
         // The wanted keys are never evicted: together they must fit, or they would push each
         // other out and be fetched again in turn.
         let mut room = state.kept.budget;
         for key in keys {
-            if wanted.contains(&key) {
+            if set.contains(&key) {
                 continue;
             }
             let Some(left) = room.checked_sub(key.cost_bound()) else {
                 break;
             };
             room = left;
+            set.insert(key.clone());
             wanted.push(key);
         }
         let hits = wanted
             .iter()
             .filter_map(|k| state.kept.get(k).map(|thumb| (k.clone(), thumb)))
             .collect();
-        state.failed.retain(|k| wanted.contains(k));
+        state.failed.retain(|k| set.contains(k));
         if state
             .fetched
             .as_ref()
-            .is_some_and(|(k, _)| !wanted.contains(k))
+            .is_some_and(|(k, _)| !set.contains(k))
         {
             state.fetched = None;
         }
         state.wanted = wanted;
+        state.wanted_set = set;
         drop(state);
         self.shared.fetch.notify_one();
         hits
@@ -391,7 +398,7 @@ impl Lru {
         Some(entry.thumb.clone())
     }
 
-    fn insert(&mut self, key: ThumbKey, thumb: Thumb, pinned: &[ThumbKey]) {
+    fn insert(&mut self, key: ThumbKey, thumb: Thumb, pinned: &HashSet<ThumbKey>) {
         self.remove(&key);
         self.tick += 1;
         let cost = cost(&key, &thumb);

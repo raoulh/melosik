@@ -204,9 +204,11 @@ fn run(
             &config,
             server.clone(),
             who.mac,
-            art.as_ref().map(ArtThread::handle),
-            thumbs.as_ref().map(ThumbThread::handle),
-            ui::post_with_resync(bridge.clone(), resync.clone()),
+            ToScreen {
+                art: art.as_ref().map(ArtThread::handle),
+                thumbs: thumbs.as_ref().map(ThumbThread::handle),
+                post: ui::post_with_resync(bridge.clone(), resync.clone()),
+            },
             steps_rx,
             to_lms_rx,
         ));
@@ -386,19 +388,25 @@ const LMS_TIMEOUT: Duration = Duration::from_secs(10);
 /// oldest first, except a `.part` being written, which its writer renames or removes.
 const COVERS_DIR: &str = "covers";
 
-#[allow(clippy::too_many_arguments)]
-fn lms_controller(
+/// What the controller feeds the screen through: the cover workers, if they run, and the
+/// bridge to the UI thread.
+struct ToScreen<P> {
+    art: Option<ArtHandle>,
+    thumbs: Option<Thumbs>,
+    post: P,
+}
+
+fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
     config: &Config,
     joined: watch::Receiver<Option<Ipv4Addr>>,
     player: Mac,
-    art: Option<ArtHandle>,
-    thumbs: Option<Thumbs>,
-    post: impl Fn(UiUpdate) + Send + 'static,
+    to_screen: ToScreen<P>,
     turns: mpsc::Receiver<i32>,
     commands: mpsc::Receiver<ToLms>,
 ) -> impl Future<Output = ()> + Send + 'static {
     let port = config.server.http_port;
     let configured = config.server.host.clone().map(|host| Server { host, port });
+    let ToScreen { art, thumbs, post } = to_screen;
     let screen = Screen {
         covers: art,
         cache: CoverCache::new(

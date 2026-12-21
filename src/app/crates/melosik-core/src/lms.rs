@@ -137,6 +137,8 @@ pub struct MenuItem {
     pub icon: Option<CoverRef>,
     pub input: Option<MenuInput>,
     pub actions: Vec<(ActionKind, MenuCommand)>,
+    /// An entry the parser could not decode, kept so the entries after it keep their index.
+    pub unreadable: bool,
 }
 
 /// Entries asked per SlimBrowse page: sized against the JSON-RPC reply bound in

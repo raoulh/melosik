@@ -23,15 +23,16 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66), Alarms list (SQ-67), alarm editor (SQ-68) and Browse (SQ-60) merged; next Queue (group 3); 5 and 6 after SQ-16 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66), Alarms list (SQ-67), alarm editor (SQ-68), Browse (SQ-60) and Queue (SQ-69) merged; 5 and 6 after SQ-16 |
 | [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
+| [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
 | [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | merged (PR #32) | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-66/notes.md` (steps 1 to 16) |
 | [SQ-67](tasks/SQ-67.md) | UI: Alarms list | merged (PR #33) | SQ-61, SQ-66 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 12 in `scratch/SQ-67/notes.md` and the 11 board checks in the task file |
 | [SQ-68](tasks/SQ-68.md) | UI: alarm editor | merged (PR #35) | SQ-67 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 8 in `scratch/SQ-68/notes.md` and the 9 board checks in the task file |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
-| [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
+| [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | launch (SQ-42 merged) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file (listening steps once a speaker is on the AMP Pro: amp supply first, then the bridge USB); decide /ENABLE and booster driven by the bridge or fixed wires |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
@@ -208,7 +209,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the contrast of the Retry and Browse button borders against AA 3:1 is not measured;
   - the UI thread takes the `Thumbs` lock when the covers in view change: measure the wait on
     the board (task file check 7);
-  - `wire_pages` takes the Browse screen only: the Queue screen extends it;
   - the held-row test across back does not assert the window length before back; `scrolled`
     still clones the failure text while the level is in error;
   - `software/ui.md` (worst case of the cover paths) says "next track" for the track that has
@@ -222,6 +222,27 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     221,455 frames for 220,500) and `two_grouped_references_read_in_sync_on_their_stamps`
     (two references only) each failed once without a "host too loaded" verdict: an underrun
     during the overlap, or load not detected?
+- Queue screen, left out of SQ-69 (reviews in `scratch/SQ-69/`):
+  - `Theme.hairline` (`1px * scale`, `theme.slint`) falls under one physical pixel below
+    scale 1: the row rules of Browse and Queue vanish at 1280×400 and 480×480, as the menu
+    hairline of SQ-67; `alarms.slint` works around it with
+    `max(Theme.hairline, Theme.hairline / Theme.scale)`: floor the token itself;
+  - the `want`/`ask` guard is copied in both screens: a third screen with covers could bring
+    back a hidden screen replacing the shared wanted set; share it (`queue_screen.rs`,
+    `browse_screen.rs`);
+  - `wire_pages` notifies the screen left before the one entered through an
+    `if page == Page::Queue` naming both: notify every screen other than `page` first
+    (`lib.rs`);
+  - the UI thread takes the `Thumbs` lock for the Queue too (the SQ-60 item);
+  - a burst of playlist changes queues one `status` page per change, only the last useful
+    (`queue.rs`);
+  - `Browse::leave` does not clear `root_failure`: a `Connected` can run `show()` on a hidden
+    Browse, with no effect today (`browse.rs`);
+  - the `PlayRefused` scene driver uses `if let` with no else: a command not sent gives a
+    capture without the banner and no red test (`scenes/queue.rs`);
+  - Browse sets `covers` after the retain: a level never goes back to a list once a cover is
+    seen (`browse.rs`);
+  - the UI tests copy the LMS status page by hand, melosik-ui not depending on melosik-lms.
 - Alarm editor, left out of SQ-68 (reviews in `scratch/SQ-68/`):
   - each repeat step rebuilds the whole `EditorData` at up to 20 Hz: measure on the board
     (task file check 5) before changing it;

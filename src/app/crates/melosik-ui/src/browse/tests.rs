@@ -597,8 +597,10 @@ fn a_root_failure_is_shown_at_the_home() {
     let connected = UiUpdate::Connection(ConnectionState::Connected {
         version: "9".into(),
     });
-    assert!(!b.apply(&connected));
+    assert!(b.apply(&connected));
     assert!(b.next_command().is_some());
+    // Nothing failed: nothing to ask again.
+    assert!(!b.apply(&connected));
 }
 
 #[test]

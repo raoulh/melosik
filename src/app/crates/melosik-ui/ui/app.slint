@@ -7,11 +7,13 @@ import { VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage } from "alarms.slint";
+import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 
 export {
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
+    QueueData, QueueRow, QueueState,
 }
 
 export component AppWindow inherits Window {
@@ -19,6 +21,8 @@ export component AppWindow inherits Window {
     in property <length> side: min(self.width, self.height);
     // Set by the app's navigator, which the navigation callbacks below drive.
     in property <Page> page: Page.clock;
+    // The page is opened over another one, which Back returns to.
+    in property <bool> page-over;
     in property <bool> menu-open;
     in property <ClockData> clock;
     in property <NowData> now;
@@ -35,6 +39,9 @@ export component AppWindow inherits Window {
     in property <[BrowseHome]> browse-home;
     in property <[BrowseRow]> browse-rows;
     in property <int> browse-first;
+    in property <QueueData> queue-data;
+    in property <[QueueRow]> queue-rows;
+    in property <int> queue-first;
 
     // Glyphs are pre-rendered only for ASCII and the characters of the string literals of
     // the .slint files: runtime text (translations, track titles) outside this set is not
@@ -79,6 +86,9 @@ export component AppWindow inherits Window {
     callback browse-toggle;
     callback browse-retry;
     callback browse-scrolled(int, int);
+    callback queue-play(int);
+    callback queue-retry;
+    callback queue-scrolled(int, int);
     callback snooze;
     callback stop-alarm;
     // Keys and wheel of the window, for a desktop without the board's controls.
@@ -180,6 +190,22 @@ export component AppWindow inherits Window {
             open-home(i) => { root.browse-open-home(i); }
             open(i) => { root.browse-open(i); }
             scrolled(first, count) => { root.browse-scrolled(first, count); }
+        }
+        if root.page == Page.queue: QueuePage {
+            width: root.side;
+            height: root.side;
+            data: root.queue-data;
+            rows: root.queue-rows;
+            first: root.queue-first;
+            backdrop: root.backdrop;
+            has-backdrop: root.has-backdrop;
+            over: root.page-over;
+            menu => { root.open-menu(); }
+            back => { root.back(); }
+            retry => { root.queue-retry(); }
+            browse => { root.choose(Page.browse); }
+            play(i) => { root.queue-play(i); }
+            scrolled(first, count) => { root.queue-scrolled(first, count); }
         }
         if root.page == Page.alarms: AlarmsPage {
             width: root.side;

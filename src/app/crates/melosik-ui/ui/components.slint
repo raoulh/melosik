@@ -500,6 +500,7 @@ export component StatePanel inherits VerticalLayout {
     in property <bool> note;
     in property <bool> star;
     in property <bool> alarm;
+    in property <bool> queue;
     in property <bool> spinner;
     in property <string> title;
     in property <string> subtitle;
@@ -528,6 +529,11 @@ export component StatePanel inherits VerticalLayout {
             opacity: Theme.icon-state;
         }
         if root.alarm: AlarmIcon {
+            width: Theme.ic-state;
+            height: Theme.ic-state;
+            opacity: Theme.icon-state;
+        }
+        if root.queue: QueueIcon {
             width: Theme.ic-state;
             height: Theme.ic-state;
             opacity: Theme.icon-state;

@@ -1,0 +1,201 @@
+import { Theme } from "theme.slint";
+import { Banner, Header, HeaderLeft, PlayIcon, Shield, StatePanel, Tap } from "components.slint";
+import { SkeletonRow, Thumb } from "browse.slint";
+
+export enum QueueState { ready, loading, empty, error }
+
+// `loaded` false: a row whose page is not read yet, drawn as a skeleton.
+export struct QueueRow {
+    title: string,
+    artist: string,
+    cover: image,
+    has-cover: bool,
+    loaded: bool,
+    available: bool,
+    current: bool,
+}
+
+export struct QueueData {
+    title: string,
+    state: QueueState,
+    state-title: string,
+    state-sub: string,
+    state-action: string,
+    banner: bool,
+    banner-title: string,
+    banner-sub: string,
+    // Rows of the queue, clamped.
+    total: int,
+    // The row to bring into view each time `jump` changes: the current track on opening.
+    start: int,
+    jump: int,
+}
+
+component QueueRowView inherits Tap {
+    in property <QueueRow> data;
+    in property <int> index;
+    height: Theme.row-h;
+    property <length> label-w: root.data.current ? Theme.qu-lbl-cur-w : Theme.br-lbl-w;
+    if !root.data.loaded: SkeletonRow {
+        step: root.index;
+    }
+    if root.data.loaded: Thumb {
+        x: Theme.row-ic-x;
+        y: Theme.br-cover-y;
+        width: Theme.br-cover;
+        height: Theme.br-cover;
+        source: root.data.cover;
+        present: root.data.has-cover;
+        opacity: root.data.available ? 1 : Theme.chev-opacity;
+    }
+    if root.data.loaded: Text {
+        x: Theme.br-lbl-x;
+        y: (root.height - 2 * Theme.lh-body) / 2;
+        width: root.label-w;
+        height: Theme.lh-body;
+        text: root.data.title;
+        color: root.data.available ? Theme.fg : Theme.fg-dim;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.data.loaded: Text {
+        x: Theme.br-lbl-x;
+        y: root.height / 2;
+        width: root.label-w;
+        height: Theme.lh-body;
+        text: root.data.artist;
+        color: Theme.fg-dim;
+        font-weight: 300;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.data.current: PlayIcon {
+        x: root.width - Theme.qu-play-r - Theme.ic-s;
+        y: Theme.row-chev-y;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+    }
+    Rectangle {
+        y: root.height - Theme.hairline;
+        height: Theme.hairline;
+        background: Theme.rule;
+    }
+}
+
+// Opaque, so that it covers the pages that slide underneath.
+export component QueuePage inherits Rectangle {
+    in property <QueueData> data;
+    in property <[QueueRow]> rows;
+    // Index of `rows[0]`, apart from `data` so a scroll does not set the whole screen.
+    in property <int> first;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    // Opened over another page: Back returns to it; opened from the menu: the menu key.
+    in property <bool> over;
+    callback menu;
+    callback back;
+    callback retry;
+    callback browse;
+    callback play(int);
+    // The rows in view, for the pages to read and the covers to prepare.
+    callback scrolled(int, int);
+    background: Theme.base;
+    clip: true;
+    if root.has-backdrop: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    Shield { }
+
+    property <length> pitch: Theme.row-pitch;
+    function report() {
+        root.scrolled(floor(-list.viewport-y / root.pitch), ceil(list.height / root.pitch) + 1);
+    }
+    // Kept within the list when it shrinks under the finger.
+    function clamp-view() {
+        list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
+        root.report();
+    }
+    property <int> jump: root.data.jump;
+    property <int> total: root.data.total;
+    changed jump => {
+        list.viewport-y = -clamp(root.data.start * root.pitch, 0,
+            max(0, list.viewport-height - list.height));
+        root.report();
+    }
+    changed total => { root.clamp-view(); }
+    changed pitch => { root.clamp-view(); }
+
+    Header {
+        title: root.data.title;
+        left-button: root.over ? HeaderLeft.back : HeaderLeft.menu;
+        left-clicked => {
+            if root.over {
+                root.back();
+            } else {
+                root.menu();
+            }
+        }
+    }
+
+    list := Flickable {
+        y: Theme.row-top;
+        height: root.height - Theme.row-top;
+        visible: root.data.state == QueueState.ready;
+        viewport-height: root.data.total * root.pitch;
+        changed viewport-y => { root.report(); }
+        for r[i] in root.rows: Rectangle {
+            property <int> index: root.first + i;
+            y: self.index * root.pitch;
+            height: root.pitch;
+            QueueRowView {
+                y: 0;
+                data: r;
+                index: parent.index;
+                clicked => { root.play(parent.index); }
+            }
+        }
+    }
+
+    if root.data.state == QueueState.loading: Rectangle {
+        y: Theme.row-top;
+        height: root.height - Theme.row-top;
+        for i in 6: SkeletonRow {
+            y: i * Theme.row-pitch;
+            height: Theme.row-h;
+            step: i;
+        }
+    }
+
+    if root.data.state == QueueState.empty || root.data.state == QueueState.error: StatePanel {
+        y: Theme.qu-state-top;
+        width: parent.width;
+        warn: root.data.state == QueueState.error;
+        queue: root.data.state == QueueState.empty;
+        title: root.data.state-title;
+        subtitle: root.data.state-sub;
+        action: root.data.state-action;
+        act => {
+            if root.data.state == QueueState.empty {
+                root.browse();
+            } else {
+                root.retry();
+            }
+        }
+    }
+
+    if root.data.banner: Banner {
+        x: Theme.gap;
+        width: root.width - 2 * Theme.gap;
+        y: Theme.ovl-y;
+        height: Theme.err-h;
+        icon-y: Theme.err-icon-y;
+        text-y: Theme.err-text-y;
+        text-h: Theme.err-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+}

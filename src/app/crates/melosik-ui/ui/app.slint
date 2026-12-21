@@ -7,10 +7,11 @@ import { VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage } from "alarms.slint";
+import { DayPill, EditorData, EditorScreen } from "editor.slint";
 
 export {
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
-    BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData,
+    BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
 }
 
 export component AppWindow inherits Window {
@@ -27,6 +28,7 @@ export component AppWindow inherits Window {
     in property <bool> has-backdrop;
     in property <MenuData> menu;
     in property <AlarmsData> alarms;
+    in property <EditorData> editor;
     in property <bool> ringing;
     in property <RingingData> ring;
     in property <BrowseData> browse-data;
@@ -49,10 +51,19 @@ export component AppWindow inherits Window {
     callback open(Page);
     callback slide(Page);
     callback back;
-    callback open-alarms;
+    // "Add an alarm": the editor on a new alarm.
     callback add-alarm;
     // The switch of a row of the alarm list, in the order shown.
     callback alarm-toggle(int);
+    // The rest of the row: the editor on that alarm.
+    callback alarm-open(int);
+    callback editor-back;
+    callback editor-ok;
+    // A ▲▼ key held (field 0 the hour, 1 the minute; delta ±1), then let go.
+    callback editor-press(int, int);
+    callback editor-release;
+    // A day pill, Monday first.
+    callback editor-day(int);
     callback open-playing;
     callback toggle;
     callback previous;
@@ -126,8 +137,11 @@ export component AppWindow inherits Window {
                     backdrop: root.backdrop;
                     has-backdrop: root.has-backdrop;
                     menu => { root.open-menu(); }
-                    open-alarms => { root.open-alarms(); }
-                    add-alarm => { root.add-alarm(); }
+                    open-alarms => { root.open(Page.alarms); }
+                    add-alarm => {
+                        root.open(Page.alarms);
+                        root.add-alarm();
+                    }
                     open-playing => {
                         root.slide(Page.now-playing);
                         root.open-playing();
@@ -175,7 +189,20 @@ export component AppWindow inherits Window {
             has-backdrop: root.has-backdrop;
             back => { root.back(); }
             toggle(i) => { root.alarm-toggle(i); }
+            open(i) => { root.alarm-open(i); }
             add => { root.add-alarm(); }
+        }
+        if root.editor.open: EditorScreen {
+            width: root.side;
+            height: root.side;
+            data: root.editor;
+            backdrop: root.backdrop;
+            has-backdrop: root.has-backdrop;
+            back => { root.editor-back(); }
+            ok => { root.editor-ok(); }
+            press(field, delta) => { root.editor-press(field, delta); }
+            release => { root.editor-release(); }
+            day(i) => { root.editor-day(i); }
         }
         if root.menu-open: MenuScreen {
             width: root.side;

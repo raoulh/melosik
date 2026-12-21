@@ -9,8 +9,12 @@ use melosik_core::{
 };
 use slint::{ModelRc, VecModel};
 
+use crate::editor::{Editor, Field};
 use crate::text::{self, Label, Lang};
-use crate::{AlarmRow, AlarmsData, ClockData, MenuData, NowData, NowState, PlayCard, RingingData};
+use crate::{
+    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, MenuData, NowData, NowState, PlayCard,
+    RingingData,
+};
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -64,6 +68,9 @@ pub struct Model {
     switched: Vec<(String, bool)>,
     /// The latest alarm change has no answer yet: a list posted meanwhile predates it.
     switch_pending: bool,
+    editor: Option<Editor>,
+    /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
+    editor_opened: u64,
 }
 
 impl Model {
@@ -88,6 +95,8 @@ impl Model {
             alarm_lane: Tickets::new(Lane::Alarms),
             switched: Vec::new(),
             switch_pending: false,
+            editor: None,
+            editor_opened: 0,
         }
     }
 
@@ -205,6 +214,83 @@ impl Model {
         self.switch_pending = false;
     }
 
+    /// Opens the editor on the row at `index`; false when there is no such row.
+    pub fn editor_open(&mut self, index: usize) -> bool {
+        let Some(alarm) = self.alarm_rows().get(index).copied() else {
+            return false;
+        };
+        // A switch the server took but has not read back yet: OK must not undo it.
+        let mut alarm = alarm.clone();
+        alarm.spec.enabled = self.shown_enabled(&alarm);
+        self.show_editor(Editor::existing(&alarm));
+        true
+    }
+
+    pub fn editor_new(&mut self) {
+        self.show_editor(Editor::new_alarm());
+    }
+
+    fn show_editor(&mut self, editor: Editor) {
+        self.editor = Some(editor);
+        self.editor_opened += 1;
+    }
+
+    /// Which editor is open: a different value means it closed or another one opened.
+    pub fn editor_generation(&self) -> Option<u64> {
+        self.editor.as_ref().map(|_| self.editor_opened)
+    }
+
+    /// Leaves without saving.
+    pub fn editor_close(&mut self) {
+        self.editor = None;
+    }
+
+    pub fn editor_is_open(&self) -> bool {
+        self.editor.is_some()
+    }
+
+    /// False when nothing changed: the editor is closed or waits for the answer to OK.
+    pub fn editor_step(&mut self, field: Field, delta: i32) -> bool {
+        let Some(editor) = self.editor.as_mut().filter(|e| !e.saving) else {
+            return false;
+        };
+        editor.step(field, delta);
+        true
+    }
+
+    /// `index` counts from Monday.
+    pub fn editor_day(&mut self, index: usize) {
+        if let Some(editor) = self.editor.as_mut().filter(|e| !e.saving) {
+            editor.toggle_day(index);
+        }
+    }
+
+    /// The request OK sends; None without a day, without the server, or while the previous
+    /// one has no answer. The editor closes on its answer.
+    pub fn editor_ok(&mut self) -> Option<UiCommand> {
+        if !self.alarms_editable() {
+            return None;
+        }
+        let editor = self.editor.as_mut().filter(|e| !e.saving)?;
+        let action = editor.action()?;
+        editor.saving = true;
+        editor.failure = None;
+        self.switch_pending = true;
+        Some(UiCommand::Lms(LmsRequest {
+            ticket: self.alarm_lane.issue(),
+            action,
+        }))
+    }
+
+    /// The queue to the io thread was full: OK gets no answer.
+    pub fn editor_refused(&mut self) {
+        self.switch_pending = false;
+        if let Some(editor) = self.editor.as_mut() {
+            editor.saving = false;
+            editor.failure = Some(LmsFailure::Busy);
+        }
+    }
+
     /// An answer to an older request than the lane's latest is dropped.
     fn answer(&mut self, answer: &LmsAnswer) {
         if self.transport.is_latest(answer.ticket) {
@@ -213,6 +299,18 @@ impl Model {
             self.switch_pending = false;
             if answer.result.is_err() {
                 self.switched.clear();
+            }
+            if self.editor.as_ref().is_some_and(|e| e.saving) {
+                match answer.result.as_ref().err() {
+                    None => self.editor = None,
+                    Some(failure) => {
+                        tracing::warn!(%failure, "alarm not saved");
+                        if let Some(editor) = self.editor.as_mut() {
+                            editor.saving = false;
+                            editor.failure = Some(failure.clone());
+                        }
+                    }
+                }
             }
         }
     }
@@ -478,6 +576,56 @@ impl Model {
             data.banner = true;
             data.banner_title = lang.label(Label::ServerUnreachable).into();
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
+        }
+        data
+    }
+
+    /// The editor, or a closed one.
+    pub fn editor_view(&self, at: Duration) -> EditorData {
+        let Some(editor) = &self.editor else {
+            return EditorData::default();
+        };
+        let lang = self.lang;
+        let days: Vec<DayPill> = lang
+            .short_days()
+            .into_iter()
+            .zip(editor.days())
+            .map(|(name, on)| DayPill {
+                name: name.into(),
+                on,
+            })
+            .collect();
+        let mut data = EditorData {
+            open: true,
+            title: lang.label(Label::Alarm).into(),
+            ok: lang.label(Label::Ok).into(),
+            ok_enabled: self.alarms_editable() && !editor.saving && editor.action().is_some(),
+            editable: !editor.saving,
+            hour: format!("{:02}", editor.hour()).into(),
+            minute: format!("{:02}", editor.minute()).into(),
+            days_label: lang.label(Label::Days).into(),
+            days: ModelRc::new(VecModel::from(days)),
+            hint: lang.label(Label::LongPressHint).into(),
+            ..Default::default()
+        };
+        // As on the list, the network before the server; a failed save last. The server's own
+        // text goes to the log only.
+        if !self.network_up {
+            data.banner = true;
+            data.banner_title = lang.label(Label::NoNetwork).into();
+            data.banner_sub = lang.label(Label::WifiLost).into();
+        } else if let Some(secs) = self.retry_secs(at) {
+            data.banner = true;
+            data.banner_title = lang.label(Label::ServerUnreachable).into();
+            data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
+        } else if let Some(failure) = &editor.failure {
+            data.banner = true;
+            if *failure == LmsFailure::NotConnected {
+                data.banner_title = lang.label(Label::ServerUnreachable).into();
+                data.banner_sub = self.server_host.as_str().into();
+            } else {
+                data.banner_title = lang.label(Label::SaveFailed).into();
+            }
         }
         data
     }
@@ -1197,5 +1345,230 @@ mod tests {
             rows(&connected(Lang::En)),
             "nothing moved on screen"
         );
+    }
+
+    fn days_shown(m: &Model) -> Vec<(String, bool)> {
+        use slint::Model as _;
+        m.editor_view(S(0))
+            .days
+            .iter()
+            .map(|d| (d.name.to_string(), d.on))
+            .collect()
+    }
+
+    #[test]
+    fn the_editor_opens_on_the_row_and_sends_only_time_and_days() {
+        let mut m = connected(Lang::En);
+        assert!(!m.editor_view(S(0)).open);
+        assert!(!m.editor_step(Field::Hour, 1), "closed");
+        assert!(!m.editor_open(3), "no such row");
+        assert!(m.editor_open(0));
+        let v = m.editor_view(S(0));
+        assert!(v.open && v.ok_enabled && !v.banner);
+        assert_eq!(
+            (
+                v.title.as_str(),
+                v.ok.as_str(),
+                v.hour.as_str(),
+                v.minute.as_str()
+            ),
+            ("Alarm", "OK", "06", "30")
+        );
+        assert_eq!(
+            (v.days_label.as_str(), v.hint.as_str()),
+            ("Days", "Long press: fast scroll")
+        );
+        let on: Vec<bool> = days_shown(&m).into_iter().map(|(_, on)| on).collect();
+        assert_eq!(on, [true, true, true, true, true, false, false]);
+        assert_eq!(days_shown(&m)[0].0, "Mon");
+        assert!(m.editor_step(Field::Hour, 1));
+        assert!(m.editor_step(Field::Minute, -31));
+        m.editor_day(0);
+        m.editor_day(5);
+        m.editor_day(9);
+        let v = m.editor_view(S(0));
+        assert_eq!(
+            (v.hour.as_str(), v.minute.as_str()),
+            ("07", "59"),
+            "no carry"
+        );
+        let (seq, id, spec) = update(m.editor_ok());
+        assert_eq!((seq, id.as_str()), (1, "b"));
+        let mut expected = alarms()[2].spec.clone();
+        expected.time = S(7 * 3600 + 59 * 60);
+        expected.days = vec![2, 3, 4, 5, 6];
+        assert_eq!(spec, expected, "url, volume, repeat and enabled unchanged");
+        assert!(!m.editor_view(S(0)).ok_enabled, "saving");
+        assert_eq!(m.editor_ok(), None, "one request at a time");
+        assert!(m.apply(&alarm_answer(1, Ok(LmsReply::Done)), S(0)));
+        assert!(!m.editor_is_open(), "closes on the answer");
+    }
+
+    /// What was sent is what the screen shows until the answer.
+    #[test]
+    fn the_editor_ignores_edits_while_saving() {
+        let mut m = connected(Lang::En);
+        m.editor_open(0);
+        let (seq, _, _) = update(m.editor_ok());
+        assert!(!m.editor_step(Field::Hour, 1));
+        m.editor_day(5);
+        let v = m.editor_view(S(0));
+        assert!(!v.editable, "keys and days dimmed");
+        assert_eq!((v.hour.as_str(), v.minute.as_str()), ("06", "30"));
+        let on: Vec<bool> = days_shown(&m).into_iter().map(|(_, on)| on).collect();
+        assert_eq!(on, [true, true, true, true, true, false, false]);
+        m.apply(&alarm_answer(seq, Err(LmsFailure::Expired)), S(0));
+        assert!(m.editor_view(S(0)).editable);
+        assert!(
+            m.editor_step(Field::Hour, 1),
+            "editable again after a failure"
+        );
+        m.editor_day(5);
+        assert!(days_shown(&m)[5].1);
+    }
+
+    #[test]
+    fn each_editor_opened_has_its_own_generation() {
+        let mut m = connected(Lang::En);
+        assert_eq!(m.editor_generation(), None);
+        m.editor_open(0);
+        let first = m.editor_generation();
+        assert!(first.is_some());
+        m.editor_step(Field::Hour, 1);
+        assert_eq!(m.editor_generation(), first, "an edit keeps the editor");
+        m.editor_close();
+        assert_eq!(m.editor_generation(), None);
+        m.editor_new();
+        assert!(m.editor_generation().is_some_and(|g| Some(g) != first));
+    }
+
+    #[test]
+    fn the_editor_keeps_a_switch_not_read_back_yet() {
+        let mut m = connected(Lang::En);
+        update(m.alarm_toggle(1));
+        m.apply(&alarm_answer(1, Ok(LmsReply::Done)), S(0));
+        assert!(m.editor_open(1));
+        let (_, id, spec) = update(m.editor_ok());
+        assert_eq!(id, "a");
+        assert!(spec.enabled, "the switch the user moved");
+    }
+
+    #[test]
+    fn a_new_alarm_is_added_at_seven_on_weekdays() {
+        let mut m = connected(Lang::Fr);
+        m.editor_new();
+        let v = m.editor_view(S(0));
+        assert_eq!((v.hour.as_str(), v.minute.as_str()), ("07", "00"));
+        assert_eq!(
+            (v.title.as_str(), v.days_label.as_str()),
+            ("Réveil", "Jours")
+        );
+        assert_eq!(days_shown(&m)[6], ("Dim".to_owned(), false));
+        match m.editor_ok() {
+            Some(UiCommand::Lms(LmsRequest {
+                ticket,
+                action: LmsAction::AlarmAdd(spec),
+            })) => {
+                assert_eq!(ticket.lane, Lane::Alarms);
+                assert_eq!(spec.time, S(7 * 3600));
+                assert_eq!(spec.days, [1, 2, 3, 4, 5]);
+                assert!(spec.enabled && spec.repeat);
+            }
+            other => panic!("not an alarm add: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ok_without_a_day_or_the_server_sends_nothing() {
+        let mut m = connected(Lang::En);
+        assert_eq!(m.editor_ok(), None, "closed");
+        m.editor_new();
+        for day in 0..5 {
+            m.editor_day(day);
+        }
+        assert!(!m.editor_view(S(0)).ok_enabled);
+        assert_eq!(m.editor_ok(), None, "no day");
+        m.editor_day(6);
+        m.apply(&UiUpdate::Network(false), S(0));
+        assert_eq!(m.editor_ok(), None, "no network");
+        let v = m.editor_view(S(0));
+        assert!(v.banner && !v.ok_enabled);
+        assert_eq!(v.banner_title, "No network");
+        m.apply(&UiUpdate::Network(true), S(0));
+        m.apply(
+            &UiUpdate::Connection(ConnectionState::Retrying {
+                attempt: 1,
+                delay: S(5),
+            }),
+            S(10),
+        );
+        assert_eq!(m.editor_ok(), None, "no server");
+        let v = m.editor_view(S(12));
+        assert_eq!(
+            (v.banner_title.as_str(), v.banner_sub.as_str()),
+            ("Server unreachable", "lms.local · retrying in 3 s")
+        );
+        assert!(m.editor_is_open(), "the edit is kept");
+        m.editor_close();
+        assert!(!m.editor_is_open());
+    }
+
+    /// A reachable server that refuses the save is not reported as unreachable, and its own
+    /// text is not shown.
+    #[test]
+    fn a_refused_save_says_the_alarm_was_not_saved() {
+        let failures = [
+            LmsFailure::Failed("Invalid time".into()),
+            LmsFailure::Expired,
+        ];
+        for (lang, title) in [
+            (Lang::En, "Couldn't save the alarm"),
+            (Lang::Fr, "Impossible d'enregistrer le réveil"),
+        ] {
+            for failure in failures.clone() {
+                let mut m = connected(lang);
+                m.editor_open(0);
+                let (seq, _, _) = update(m.editor_ok());
+                m.apply(&alarm_answer(seq, Err(failure)), S(0));
+                assert!(m.editor_is_open());
+                let v = m.editor_view(S(0));
+                assert_eq!(
+                    (v.banner, v.banner_title.as_str(), v.banner_sub.as_str()),
+                    (true, title, "")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_editor_with_a_banner() {
+        let mut m = connected(Lang::En);
+        m.editor_open(0);
+        update(m.editor_ok());
+        m.apply(&alarm_answer(1, Err(LmsFailure::NotConnected)), S(0));
+        assert!(m.editor_is_open());
+        let v = m.editor_view(S(0));
+        assert!(v.banner && v.ok_enabled);
+        assert_eq!(
+            (v.banner_title.as_str(), v.banner_sub.as_str()),
+            ("Server unreachable", "lms.local")
+        );
+        let (seq, _, _) = update(m.editor_ok());
+        assert!(!m.editor_view(S(0)).banner, "tried again");
+        m.editor_refused();
+        let v = m.editor_view(S(0));
+        assert_eq!(
+            (v.banner, v.banner_title.as_str(), v.banner_sub.as_str()),
+            (true, "Couldn't save the alarm", ""),
+            "the queue was full"
+        );
+        m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+        assert!(m.editor_is_open(), "no request in flight");
+        // A switch answered while the editor is open does not close it.
+        m.editor_close();
+        update(m.alarm_toggle(0));
+        m.editor_open(0);
+        m.apply(&alarm_answer(seq + 1, Ok(LmsReply::Done)), S(0));
+        assert!(m.editor_is_open());
     }
 }

@@ -101,6 +101,12 @@ export component ChevronIcon inherits Icon {
     commands: "M8.5 3.5L7 5.3 13.4 12 7 18.7l1.5 1.8L17 12z";
 }
 
+export component UpIcon inherits Icon {
+    commands: "M3.5 15.5L5.3 17 12 10.6 18.7 17l1.8-1.5L12 7z";
+}
+export component DownIcon inherits Icon {
+    commands: "M20.5 8.5L18.7 7 12 13.4 5.3 7l-1.8 1.5L12 17z";
+}
 export component CloseIcon inherits Icon {
     commands: "M5.6 4L4 5.6 10.4 12 4 18.4 5.6 20 12 13.6 18.4 20 20 18.4 13.6 12 20 5.6 18.4 4 12 10.4z";
 }
@@ -121,6 +127,24 @@ export component Tap inherits Rectangle {
     TouchArea {
         clicked => {
             root.clicked();
+        }
+    }
+}
+
+// A key that repeats while held. Pointer events rather than `pressed`: they arrive at once,
+// and a cancelled touch ends the repeat too.
+export component RepeatTap inherits Rectangle {
+    callback pressed;
+    callback released;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.pressed();
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                root.released();
+            }
         }
     }
 }
@@ -156,13 +180,15 @@ export component MenuButton inherits Tap {
 }
 
 export enum HeaderLeft { none, menu, back }
-export enum HeaderRight { none, close, grid, list }
+export enum HeaderRight { none, close, text, grid, list }
 
 // Header of a screen: menu or back on the left, the title, an optional action on the right.
 export component Header inherits Rectangle {
     in property <string> title;
     in property <HeaderLeft> left-button;
     in property <HeaderRight> right-button;
+    in property <string> right-text;
+    in property <bool> right-dim;
     callback left-clicked;
     callback right-clicked;
     y: 0;
@@ -197,7 +223,7 @@ export component Header inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if root.right-button != HeaderRight.none: Tap {
+    if root.right-button == HeaderRight.close: Tap {
         x: root.width - Theme.hdr-side - Theme.touch;
         y: 0;
         width: Theme.touch;
@@ -205,7 +231,7 @@ export component Header inherits Rectangle {
         clicked => {
             root.right-clicked();
         }
-        if root.right-button == HeaderRight.close: CloseIcon {
+        CloseIcon {
             width: Theme.ic;
             height: Theme.ic;
         }
@@ -216,6 +242,27 @@ export component Header inherits Rectangle {
         if root.right-button == HeaderRight.list: MenuIcon {
             width: Theme.ic;
             height: Theme.ic;
+        }
+    }
+    if root.right-button == HeaderRight.text: Tap {
+        x: root.width - Theme.hdr-side - Theme.ed-ok-w;
+        y: 0;
+        width: Theme.ed-ok-w;
+        height: Theme.touch;
+        clicked => {
+            root.right-clicked();
+        }
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.right-text;
+            color: Theme.fg;
+            opacity: root.right-dim ? Theme.al-off : 1;
+            font-size: Theme.fs-title;
+            font-weight: 600;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 }
@@ -434,7 +481,8 @@ export component Banner inherits Rectangle {
             font-weight: 600;
             overflow: elide;
         }
-        Text {
+        // A hidden Text would still take its line and push a lone title off centre.
+        if root.subtitle != "": Text {
             text: root.subtitle;
             color: Theme.fg-dim;
             font-size: Theme.fs-body;

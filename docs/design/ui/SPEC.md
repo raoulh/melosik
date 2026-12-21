@@ -159,6 +159,7 @@ which is the reference for the catalogue.
 | Alarm editing, section | Days | Jours |
 | Alarm editing, days | Mon Tue Wed Thu Fri Sat Sun | Lun Mar Mer Jeu Ven Sam Dim |
 | Alarm editing, hint | Long press: fast scroll | Appui long : défilement rapide |
+| Alarm editing, save refused (added 2026-12-21) | Couldn't save the alarm | Impossible d'enregistrer le réveil |
 | Ringing, header | Alarm · {station} | Réveil · {station} |
 | Ringing, amber block | Snooze | Répéter |
 | Ringing, amber detail | {n} min · resumes at {time} | {n} min · reprend à {time} |

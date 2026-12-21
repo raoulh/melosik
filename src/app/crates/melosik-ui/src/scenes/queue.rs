@@ -26,6 +26,8 @@ pub enum Kind {
     /// No server answers.
     ServerDown,
     NetworkDown,
+    /// The list loaded, then the track touched refused.
+    PlayRefused,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +36,8 @@ pub struct QueueScene {
     pub lang: Lang,
     /// The screen's own strings 30 % longer, in English.
     pub long_labels: bool,
+    /// Chosen from the menu rather than pushed over Now Playing.
+    pub from_menu: bool,
 }
 
 impl QueueScene {
@@ -42,6 +46,7 @@ impl QueueScene {
             kind,
             lang: Lang::En,
             long_labels: false,
+            from_menu: false,
         }
     }
 }
@@ -79,7 +84,8 @@ fn playlist(long: bool) -> Vec<Track> {
         .collect()
 }
 
-/// Drives a fresh Queue screen to `scene`, opened over Now Playing as from its queue key.
+/// Drives a fresh Queue screen to `scene`, opened over Now Playing as from its queue key
+/// unless chosen from the menu.
 pub fn show(ui: &AppWindow, scene: QueueScene) {
     let sink = Rc::new(Sink::default());
     let covers = Rc::new(Covers { missing: None });
@@ -102,7 +108,11 @@ pub fn show(ui: &AppWindow, scene: QueueScene) {
     queue
         .borrow_mut()
         .set_server(ui, scene.lang.unreachable_host("lms.local", 5));
-    ui.invoke_open(Page::Queue);
+    if scene.from_menu {
+        ui.invoke_choose(Page::Queue);
+    } else {
+        ui.invoke_open(Page::Queue);
+    }
     let mut done = 0;
     while sink.sent.borrow().len() > done {
         let cmd = sink.sent.borrow()[done].clone();
@@ -133,14 +143,46 @@ pub fn show(ui: &AppWindow, scene: QueueScene) {
     if scene.kind == Kind::NetworkDown {
         queue.borrow_mut().apply(ui, &UiUpdate::Network(false));
     }
+    if scene.kind == Kind::PlayRefused {
+        ui.invoke_queue_play(2);
+        let cmd = sink.sent.borrow().last().cloned();
+        if let Some(UiCommand::Lms(request)) = cmd {
+            let answer = LmsAnswer {
+                ticket: request.ticket,
+                result: Err(LmsFailure::Failed("track not found".into())),
+            };
+            queue.borrow_mut().answer(ui, answer);
+        }
+    }
     if scene.long_labels {
-        let mut data = ui.get_queue_data();
-        data.title = "Play queue".into();
-        if scene.kind == Kind::Empty {
+        lengthen(ui, scene.kind);
+    }
+}
+
+/// The screen's own strings about 30 % longer; a host name or a track is not the screen's.
+fn lengthen(ui: &AppWindow, kind: Kind) {
+    let mut data = ui.get_queue_data();
+    data.title = "Play queue".into();
+    match kind {
+        Kind::Empty => {
             data.state_title = "The queue is empty now".into();
             data.state_sub = "Add some tracks from the Browse screen".into();
             data.state_action = "Open Browse".into();
         }
-        ui.set_queue_data(data);
+        Kind::Refused => {
+            data.state_title = "Couldn’t load this list for now".into();
+            data.state_action = "Try again".into();
+        }
+        Kind::ServerDown => {
+            data.state_title = "The server is unreachable".into();
+            data.state_action = "Try again".into();
+        }
+        Kind::NetworkDown => {
+            data.banner_title = "No network found".into();
+            data.banner_sub = "Wi-Fi connection lost · the time stays on display".into();
+        }
+        Kind::PlayRefused => data.banner_title = "Couldn’t play that".into(),
+        Kind::Tracks | Kind::LongText | Kind::Loading => {}
     }
+    ui.set_queue_data(data);
 }

@@ -30,7 +30,7 @@ Screen names are the section names of the mockup (the French name in parentheses
 - Clock (Horloge) (10): day, no alarm or playback, LMS unreachable, network down (banner), 3 nights, night without alarm, French translation, +30%.
 - Now playing (Lecture) (12): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
 - Menu (3), Queue (File d'attente) (4), Browse (Parcourir) (11), Alarms (Réveils) (9, including D7-B editing), Ringing alarm (Réveil qui sonne) (3), Settings (Réglages) (6, including night theme choice).
-Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`).
+Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`). The left key follows how the page was opened (D-40): opened from the menu, the header shows the menu key; pushed from another page, it shows back `<`. The Queue shows the menu key when chosen from the menu and back when opened from Now playing's queue key (added 2026-12-21).
 
 ## 3. Kit and tokens (`kit/kit.css`)
 - Targets: `--touch` 88 px; rows `.row.m` 100 px, `.row.l` 120 px.

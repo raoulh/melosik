@@ -602,6 +602,10 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         long_labels: true,
         ..QueueScene::new(kind)
     };
+    let from_menu = QueueScene {
+        from_menu: true,
+        ..QueueScene::new(Kind::Tracks)
+    };
     [
         ("queue", QueueScene::new(Kind::Tracks)),
         ("queue-fr", fr_of(Kind::Tracks)),
@@ -618,7 +622,15 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         ("queue-refused-fr", fr_of(Kind::Refused)),
         ("queue-error", QueueScene::new(Kind::ServerDown)),
         ("queue-error-fr", fr_of(Kind::ServerDown)),
+        ("queue-from-menu", from_menu),
+        ("queue-refused-long", long(Kind::Refused)),
+        ("queue-error-long", long(Kind::ServerDown)),
         ("queue-network-down", QueueScene::new(Kind::NetworkDown)),
+        ("queue-network-down-fr", fr_of(Kind::NetworkDown)),
+        ("queue-network-down-long", long(Kind::NetworkDown)),
+        ("queue-play-refused", QueueScene::new(Kind::PlayRefused)),
+        ("queue-play-refused-fr", fr_of(Kind::PlayRefused)),
+        ("queue-play-refused-long", long(Kind::PlayRefused)),
     ]
     .into_iter()
     .map(|(name, q)| Scene {

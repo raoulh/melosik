@@ -29,7 +29,8 @@ sizes.
 | Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
 Navigation: menu from every header, back `<` on the left, contextual action on the right
-(model: [Navigation](#navigation)).
+(model: [Navigation](#navigation)). The left key follows how the page was opened (D-40): a page
+chosen from the menu shows the menu key, a page pushed from another shows back.
 
 ## Screen adaptation
 
@@ -384,7 +385,8 @@ reads the player's playlist with `LmsAction::QueuePage` (`status <start> 100`) o
 of that lane, the player state, the network and server updates, and its thumbnails.
 
 - **Opening**: from the menu entry (header: the menu key) or from Now Playing's queue key
-  (header: back, since the page goes over Now Playing; `page-over` in the window). The first
+  (header: back, since the page goes over Now Playing; `page-over` in the window), as D-40
+  rules for every page; captures `queue-from-menu` and `queue`. The first
   page read is the current track's, and the list scrolls to the current track once the
   length is known; when the player state has no index yet, the first answer gives it.
 - **Window**: the rows window and the page bookkeeping are Browse's, shared in

@@ -610,18 +610,6 @@ mod tests {
         assert_ne!(titled, untitled);
     }
 
-    /// The compiler's fonts are registered before the subsets: a text in no family falls back
-    /// on the first font of its weight, and a subset would draw its letters blank.
-    #[test]
-    fn a_text_in_no_family_is_not_drawn_from_a_subset() {
-        let _ui = offscreen_window().unwrap();
-        let probe = FontProbe::new().unwrap();
-        let shot = render_capture(&probe, 200, 100).unwrap();
-        let base = shot.pixel(199, 99);
-        let lit = shot.pixels.iter().filter(|p| **p != base).count();
-        assert!(lit > 100, "{lit} pixels drawn");
-    }
-
     fn scene_named(name: &str) -> scenes::Scene {
         scenes::all().into_iter().find(|s| s.name == name).unwrap()
     }

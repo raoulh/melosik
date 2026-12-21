@@ -376,7 +376,8 @@ sorted by time: the time in the 56 px subset "Cantarell Time" (digits and `:` on
 the days from Monday ("Mon–Fri", "Sat–Sun", "Mon, Wed, Fri", "Once" for an alarm that does
 not repeat) and the station name, on two lines at most, then the switch. The list scrolls
 under a fixed header and a fixed "Add an alarm" button; with no alarm, the empty state shows
-instead. A row tap and Add do nothing yet: they open the editor.
+instead. A row tap opens the editor on that alarm, Add on a new one. On the Clock screen the
+Next alarm card opens this list, and its add button opens the editor over it.
 
 A switch tap sends `alarm update` with the alarm's whole spec and only `enabled` flipped, on
 the `Alarms` lane, and the switch moves at once (`set_row_data` on that row alone). The moved
@@ -391,6 +392,26 @@ while the network is down the "No network" banner shows, while the connection re
 inert. Before the first connection (disconnected, connecting) they are inert without a
 banner. The banner sits above the button and may cover the last visible row, which the list
 scrolls out from under it.
+
+### Alarm editor
+
+The editor (SPEC D7-B, `ui/editor.slint`, model `editor.rs`) covers the Alarms page: the hour
+and the minute in the 120 px subset "Cantarell Digits" (digits and `:` only, D-39), a ▲ and a
+▼ key over and under each, seven day pills from Monday, and the hint "Long press: fast
+scroll". A new alarm starts at 07:00, Monday to Friday. A step wraps within its field and never
+carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once, waits 400 ms, then
+repeats every 150 ms ten times and every 50 ms after that, on a 50 ms UI timer; the count of
+repeats comes from the time held, so a late tick catches up instead of jumping. The repeat
+stops on release, on Back, and when the editor closes under the finger.
+
+OK sends, on the `Alarms` lane, `alarm update` with the alarm's spec and only the time and the
+days changed (a switch the server took but has not read back yet is kept), or `alarm add` for
+a new one: enabled, repeating, no URL. OK does nothing, and shows dimmed, with no day
+selected, while the server cannot take it (the list's "No network" and "Music server
+unreachable" banners show in place of the hint, the edits staying until Back) and while the
+previous OK has no answer. The editor closes on the answer and the list shows the read-back
+that follows; an error answer, or a queue to the io thread that is full, keeps the editor with
+the edits and a "Server unreachable" banner. Back leaves without sending anything.
 
 ### Ringing screen
 
@@ -510,17 +531,22 @@ The three Now Playing captures `now-playing-greek`, `now-playing-cyrillic` and
 
 ### Glyph subsets
 
-Some font sizes carry only the glyphs of a few catalogue strings (D-39), so that a size
-used by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSETS`
-(size at 720, weight, strings in every language of the catalogue), rasterizes them from
-the same Cantarell file at each screen side, and writes a `BitmapFont` per subset under its
-own family (`Cantarell Label` for the 48 px Snooze and Stop labels). `melosik_ui::new_window`
-registers them with the software renderer before the window is created. A `.slint` text in
-that family must hold one of those strings: any other character is not drawn. A test checks
-that each subset holds exactly the characters of its strings. Adding a size means adding a
-`Subset` and its strings, and using the family in the `.slint` file. `BitmapFont` is reached
-through Slint's `private_unstable_api`, which the exact Slint pin (`=1.19.1`) keeps stable: a
-Slint upgrade must check its fields again.
+Some font sizes carry only the glyphs of a few catalogue strings (D-39), so that a size used
+by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSETS` (size at
+720, weight, strings in every language of the catalogue), rasterizes them from the same
+Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
+(`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
+times, `Cantarell Digits` for the 120 px editor digits). `melosik_ui::new_window` registers
+them with the software renderer just after the window is created: its generated code registers
+the compiler's fonts first, so a text whose family matches no font falls back on a full font
+rather than on a subset of the same weight. No test guards that order yet: a probe window
+without a default family makes the compiler embed a whole system font (about 54 MB), and the
+probes that keep the `Cantarell` family stayed green with the order reversed. A
+`.slint` text in a subset family must hold one of those strings: any other character is not
+drawn. A test checks that each subset holds exactly the characters of its strings. Adding a
+size means adding a `Subset` and its strings, and using the family in the `.slint` file.
+`BitmapFont` is reached through Slint's `private_unstable_api`, which the exact Slint pin
+(`=1.19.1`) keeps stable: a Slint upgrade must check its fields again.
 
 ## Measurements
 

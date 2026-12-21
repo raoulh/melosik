@@ -401,16 +401,21 @@ and the minute in the 120 px subset "Cantarell Digits" (digits and `:` only, D-3
 scroll". A new alarm starts at 07:00, Monday to Friday. A step wraps within its field and never
 carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once, waits 400 ms, then
 repeats every 150 ms ten times and every 50 ms after that, on a 50 ms UI timer; the count of
-repeats comes from the time held, so a late tick catches up instead of jumping. The repeat
-stops on release, on Back, and when the editor closes under the finger.
+repeats follows the timer ticks, so a late tick slows the scroll down rather than making it
+jump. The repeat stops when the finger lifts, wherever it lifts, on Back, and when the editor
+closes under the finger, even if another editor opens before the next tick. The two time
+columns are fixed instances, not a repeater over the editor's data: a repeater would rebuild
+its keys at every step and drop the touch the held key took.
 
 OK sends, on the `Alarms` lane, `alarm update` with the alarm's spec and only the time and the
 days changed (a switch the server took but has not read back yet is kept), or `alarm add` for
 a new one: enabled, repeating, no URL, which LMS stores as `CURRENT_PLAYLIST`: the alarm plays
 the current playlist (checked on the bench LMS by `lms_bench`). OK does nothing, and shows dimmed, with no day
 selected, while the server cannot take it (the list's "No network" and "Music server
-unreachable" banners show in place of the hint, the edits staying until Back) and while the
-previous OK has no answer. The editor closes on the answer and the list shows the read-back
+unreachable" banners show in place of the hint, with the time left before the next try as
+it stands when the editor opens, the edits staying until Back) and while the
+previous OK has no answer; while that answer is awaited the ▲▼ keys and the day pills show
+dimmed and do nothing, so the time and the days stay what was sent. The editor closes on the answer and the list shows the read-back
 that follows. An answer other than success keeps the editor with the edits and a banner: "Server
 unreachable" with the host when the server is not connected; "Couldn't save the alarm" when the
 server refused the command, when the command expired or when the queue to the io thread was

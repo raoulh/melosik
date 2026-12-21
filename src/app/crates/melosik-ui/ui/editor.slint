@@ -22,6 +22,8 @@ export struct EditorData {
     ok: string,
     // Whether OK would send anything: a day is set and the server can take it.
     ok-enabled: bool,
+    // False while OK waits for its answer: the time and the days stay what was sent.
+    editable: bool,
     hour: string,
     minute: string,
     days-label: string,
@@ -30,6 +32,66 @@ export struct EditorData {
     banner: bool,
     banner-title: string,
     banner-sub: string,
+}
+
+// The ▲ key, the value and the ▼ key of one time field.
+component TimeColumn inherits Rectangle {
+    in property <string> value;
+    in property <bool> editable;
+    callback press(int);
+    callback release;
+    width: Theme.ed-col-w;
+    RepeatTap {
+        x: 0;
+        y: Theme.ed-up-y;
+        width: Theme.ed-col-w;
+        height: Theme.touch;
+        background: Theme.card-solid;
+        border-radius: Theme.radius;
+        opacity: root.editable ? 1 : Theme.al-off;
+        pressed => {
+            root.press(1);
+        }
+        released => {
+            root.release();
+        }
+        UpIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+    Text {
+        x: 0;
+        y: Theme.ed-num-y;
+        width: Theme.ed-col-w;
+        height: Theme.ed-num-h;
+        text: root.value;
+        color: Theme.fg;
+        font-family: "Cantarell Digits";
+        font-size: Theme.fs-digits;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    RepeatTap {
+        x: 0;
+        y: Theme.ed-down-y;
+        width: Theme.ed-col-w;
+        height: Theme.touch;
+        background: Theme.card-solid;
+        border-radius: Theme.radius;
+        opacity: root.editable ? 1 : Theme.al-off;
+        pressed => {
+            root.press(-1);
+        }
+        released => {
+            root.release();
+        }
+        DownIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
 }
 
 // Field 0 is the hour, 1 the minute.
@@ -64,58 +126,32 @@ export component EditorScreen inherits Rectangle {
             root.ok();
         }
     }
-    for field[f] in [
-        { x: Theme.ed-col-h-x, value: root.data.hour },
-        { x: Theme.ed-col-m-x, value: root.data.minute },
-    ]: Rectangle {
-        RepeatTap {
-            x: field.x;
-            y: Theme.ed-up-y;
-            width: Theme.ed-col-w;
-            height: Theme.touch;
-            background: Theme.card-solid;
-            border-radius: Theme.radius;
-            pressed => {
-                root.press(f, 1);
-            }
-            released => {
-                root.release();
-            }
-            UpIcon {
-                width: Theme.ic;
-                height: Theme.ic;
-            }
+    // Two fixed instances: a repeater over a model read from `data` would rebuild them at
+    // every step and drop the touch the held key took.
+    TimeColumn {
+        x: Theme.ed-col-h-x;
+        y: 0;
+        height: parent.height;
+        value: root.data.hour;
+        editable: root.data.editable;
+        press(delta) => {
+            root.press(0, delta);
         }
-        Text {
-            x: field.x;
-            y: Theme.ed-num-y;
-            width: Theme.ed-col-w;
-            height: Theme.ed-num-h;
-            text: field.value;
-            color: Theme.fg;
-            font-family: "Cantarell Digits";
-            font-size: Theme.fs-digits;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        release => {
+            root.release();
         }
-        RepeatTap {
-            x: field.x;
-            y: Theme.ed-down-y;
-            width: Theme.ed-col-w;
-            height: Theme.touch;
-            background: Theme.card-solid;
-            border-radius: Theme.radius;
-            pressed => {
-                root.press(f, -1);
-            }
-            released => {
-                root.release();
-            }
-            DownIcon {
-                width: Theme.ic;
-                height: Theme.ic;
-            }
+    }
+    TimeColumn {
+        x: Theme.ed-col-m-x;
+        y: 0;
+        height: parent.height;
+        value: root.data.minute;
+        editable: root.data.editable;
+        press(delta) => {
+            root.press(1, delta);
+        }
+        release => {
+            root.release();
         }
     }
     Text {
@@ -150,6 +186,7 @@ export component EditorScreen inherits Rectangle {
         background: day.on ? Theme.fg : Theme.card-solid;
         border-width: day.on ? 0 : Theme.line;
         border-color: Theme.inset;
+        opacity: root.data.editable ? 1 : Theme.al-off;
         clicked => {
             root.day(i);
         }

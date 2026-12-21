@@ -126,8 +126,14 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     ui.on_slide(move |page| step(&|n| n.slide(page)));
 }
 
-/// Sends what the Now Playing keys ask to `sink`, built from what `model` last showed.
-pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {
+/// Sends what the Now Playing keys ask to `sink`, built from what `model` last showed. `clock`
+/// is the monotonic time `present` is given.
+pub fn wire_commands(
+    ui: &AppWindow,
+    model: Rc<RefCell<Model>>,
+    sink: Rc<dyn CommandSink>,
+    clock: impl Fn() -> Duration + 'static,
+) {
     let send_sink = sink.clone();
     let alarm_model = model.clone();
     let send = move |key: TransportKey| {
@@ -164,7 +170,7 @@ pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Com
             ui.get_alarms().rows.set_row_data(index, row);
         }
     });
-    wire_editor(ui, alarm_model, sink.clone());
+    wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
     // thread lags, and then the tap is lost and can be repeated.
     let s = sink.clone();
@@ -184,13 +190,20 @@ pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Com
 
 /// The alarm editor: opened from a row or from Add, a held ▲▼ key repeating on a timer of the
 /// UI thread, OK sent to `sink`.
-fn wire_editor(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {
+fn wire_editor(
+    ui: &AppWindow,
+    model: Rc<RefCell<Model>>,
+    sink: Rc<dyn CommandSink>,
+    clock: impl Fn() -> Duration + 'static,
+) {
     let weak = ui.as_weak();
+    let shared = model.clone();
+    let clock = Rc::new(clock);
     let change = move |edit: &dyn Fn(&mut Model) -> bool| -> bool {
         let mut model = model.borrow_mut();
         let changed = edit(&mut model);
         if let (true, Some(ui)) = (changed, weak.upgrade()) {
-            show_editor(&ui, &model);
+            show_editor(&ui, &model, clock());
         }
         changed
     };
@@ -214,7 +227,7 @@ fn wire_editor(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSi
             true
         });
     });
-    let held: Rc<RefCell<Option<Repeat>>> = Rc::default();
+    let held: Rc<RefCell<Option<Held>>> = Rc::default();
     let timer = Rc::new(slint::Timer::default());
     let (c, h, t) = (change.clone(), held.clone(), timer.clone());
     ui.on_editor_back(move || {
@@ -253,36 +266,52 @@ fn wire_editor(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSi
         if !change(&|m| m.editor_step(field, delta)) {
             return;
         }
-        held.replace(Some(Repeat::new(field, delta)));
-        let (c, h, weak_timer) = (change.clone(), held.clone(), weak_timer.clone());
+        let Some(editor) = shared.borrow().editor_generation() else {
+            return;
+        };
+        held.replace(Some(Held {
+            repeat: Repeat::new(field, delta),
+            editor,
+        }));
+        let (c, h, m, weak_timer) = (
+            change.clone(),
+            held.clone(),
+            shared.clone(),
+            weak_timer.clone(),
+        );
         timer.start(slint::TimerMode::Repeated, REPEAT_TICK, move || {
-            let Some((steps, field, delta)) = h
+            let Some((steps, editor)) = h
                 .borrow_mut()
                 .as_mut()
-                .map(|r| (r.tick(), r.field, r.delta))
+                .map(|held| (held.repeat.tick(), held.editor))
             else {
                 return;
             };
-            // The editor closed under the finger: an answer from the server or Back.
-            if steps > 0 && !c(&|m| (0..steps).all(|_| m.editor_step(field, delta))) {
+            // The editor closed under the finger, an answer or Back, and may have reopened
+            // since: the key no longer exists.
+            if m.borrow().editor_generation() != Some(editor) {
                 h.take();
                 if let Some(timer) = weak_timer.upgrade() {
                     timer.stop();
                 }
+                return;
+            }
+            if steps > 0 {
+                c(&|m| (0..steps).all(|_| m.editor_step(field, delta)));
             }
         });
     });
 }
 
-/// The editor after a tap: the retry countdown, which only the refresh tick knows the time
-/// for, is kept as shown.
-fn show_editor(ui: &AppWindow, model: &Model) {
-    let shown = ui.get_editor();
-    let mut fresh = model.editor_view(Duration::ZERO);
-    if shown.banner && fresh.banner && shown.banner_title == fresh.banner_title {
-        fresh.banner_sub = shown.banner_sub;
-    }
-    fresh.days = kept_rows(shown.days, fresh.days);
+/// A held ▲▼ key and the editor it belongs to.
+struct Held {
+    repeat: Repeat,
+    editor: u64,
+}
+
+fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
+    let mut fresh = model.editor_view(at);
+    fresh.days = kept_rows(ui.get_editor().days, fresh.days);
     ui.set_editor(fresh);
 }
 
@@ -651,13 +680,19 @@ mod tests {
     const ADD: (f32, f32) = (360.0, 640.0);
 
     fn alarms_with_sink(name: &str) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+        alarms_later(name, Duration::ZERO)
+    }
+
+    /// The scene, its taps seen `later` than it was shown.
+    fn alarms_later(name: &str, later: Duration) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
         let ui = offscreen_window().unwrap();
         let scene = scene_named(name);
         show_scene(&ui, &scene, 720, 720);
         render_capture(&ui, 720, 720).unwrap();
         let model = Rc::new(RefCell::new(scene.model));
         let sink = Rc::new(Sink::default());
-        wire_commands(&ui, model.clone(), sink.clone());
+        let at = scene.at + later;
+        wire_commands(&ui, model.clone(), sink.clone(), move || at);
         (ui, model, sink)
     }
 
@@ -749,10 +784,16 @@ mod tests {
         assert_eq!(id, "1");
         assert_eq!(spec.time, Duration::from_secs(7 * 3600 + 44 * 60));
         assert_eq!(spec.days, [1, 2, 3, 4, 5, 6]);
-        // Open until the server answers; a second OK sends nothing more.
+        // Open until the server answers; a second OK sends nothing more, and the time and the
+        // days stay what was sent.
         tap(&ui, OK.0, OK.1);
         assert!(ui.get_editor().open);
         assert_eq!(sink.sent.borrow().len(), 1);
+        assert!(!ui.get_editor().editable);
+        tap(&ui, HOUR_UP.0, HOUR_UP.1);
+        tap(&ui, pill(0).0, pill(0).1);
+        assert_eq!(shown_time(&ui), "07:44");
+        assert!(days_on(&ui)[0]);
     }
 
     #[test]
@@ -799,6 +840,21 @@ mod tests {
         }
     }
 
+    /// The countdown is the time left when the editor opens, not the whole delay.
+    #[test]
+    fn the_editor_opens_on_the_retry_time_left() {
+        let (ui, _model, _sink) = alarms_later("alarms-unreachable", Duration::from_secs(2));
+        assert!(ui.get_alarms().banner_sub.ends_with("retrying in 5 s"));
+        tap(&ui, ROW.0, ROW.1);
+        let editor = ui.get_editor();
+        assert!(editor.open && editor.banner);
+        assert!(
+            editor.banner_sub.ends_with("retrying in 3 s"),
+            "{}",
+            editor.banner_sub
+        );
+    }
+
     #[test]
     fn a_refused_ok_keeps_the_editor_with_a_banner() {
         let (ui, _model, sink) = alarms_with_sink("alarms");
@@ -811,16 +867,17 @@ mod tests {
         assert!(editor.ok_enabled, "OK can be tried again");
     }
 
+    fn held_for(ms: u64) {
+        for _ in 0..ms / 50 {
+            render::advance_clock(Duration::from_millis(50));
+        }
+    }
+
     /// A held key waits, repeats, speeds up, and stops on release.
     #[test]
     fn a_held_key_scrolls_faster_and_stops_on_release() {
         let (ui, _model, _sink) = alarms_with_sink("alarms");
         tap(&ui, ROW.0, ROW.1);
-        let held_for = |ms: u64| {
-            for _ in 0..ms / 50 {
-                render::advance_clock(Duration::from_millis(50));
-            }
-        };
         press(&ui, MINUTE_UP);
         assert_eq!(shown_time(&ui), "06:46");
         held_for(350);
@@ -840,11 +897,6 @@ mod tests {
     /// A held key stops when the editor closes under the finger: an answer or Back.
     #[test]
     fn closing_the_editor_stops_a_held_key() {
-        let held_for = |ms: u64| {
-            for _ in 0..ms / 50 {
-                render::advance_clock(Duration::from_millis(50));
-            }
-        };
         type Close = fn(&AppWindow, &RefCell<Model>);
         let closes: [Close; 2] = [
             |_, model| model.borrow_mut().editor_close(),
@@ -860,6 +912,37 @@ mod tests {
             held_for(500);
             assert_eq!(model.borrow().editor_view(Duration::ZERO).hour, "06");
         }
+    }
+
+    /// The key keeps the touch it took on press: lifting the finger elsewhere still ends
+    /// the repeat.
+    #[test]
+    fn a_held_key_stops_when_the_finger_slides_off_before_lifting() {
+        use slint::platform::WindowEvent;
+        let (ui, _model, _sink) = alarms_with_sink("alarms");
+        tap(&ui, ROW.0, ROW.1);
+        press(&ui, HOUR_UP);
+        assert_eq!(shown_time(&ui), "07:45");
+        let colon = (360.0, 268.0);
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(colon.0, colon.1),
+        });
+        release(&ui, colon);
+        held_for(2000);
+        assert_eq!(shown_time(&ui), "07:45");
+    }
+
+    /// A key held while an answer closes the editor leaves the next one alone, even one
+    /// opened before the repeat starts.
+    #[test]
+    fn a_held_key_leaves_a_reopened_editor_alone() {
+        let (ui, model, _sink) = alarms_with_sink("alarms");
+        tap(&ui, ROW.0, ROW.1);
+        press(&ui, HOUR_UP);
+        model.borrow_mut().editor_close();
+        model.borrow_mut().editor_open(0);
+        held_for(2000);
+        assert_eq!(model.borrow().editor_view(Duration::ZERO).hour, "06");
     }
 
     #[test]
@@ -1049,7 +1132,7 @@ mod tests {
         model.apply(&melosik_core::UiUpdate::NowPlaying(song), Duration::ZERO);
         let model = Rc::new(RefCell::new(model));
         let sink = Rc::new(Sink::default());
-        wire_commands(&ui, model.clone(), sink.clone());
+        wire_commands(&ui, model.clone(), sink.clone(), || Duration::ZERO);
 
         ui.invoke_toggle();
         ui.invoke_previous();
@@ -1131,7 +1214,7 @@ mod tests {
         assert!(ui.get_ringing());
         let model = Rc::new(RefCell::new(model));
         let sink = Rc::new(Sink::default());
-        wire_commands(&ui, model.clone(), sink.clone());
+        wire_commands(&ui, model.clone(), sink.clone(), || Duration::ZERO);
         // Centers of the Snooze and Stop blocks at scale 1.
         tap(&ui, 360.0, 360.0);
         tap(&ui, 360.0, 588.0);
@@ -1166,7 +1249,7 @@ mod tests {
             full: std::cell::Cell::new(true),
             ..Default::default()
         });
-        wire_commands(&ui, model.clone(), sink.clone());
+        wire_commands(&ui, model.clone(), sink.clone(), || Duration::ZERO);
         ui.invoke_seek(0.5);
         assert_eq!(
             model.borrow().transport_failure(),

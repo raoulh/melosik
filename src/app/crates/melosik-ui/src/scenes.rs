@@ -595,6 +595,7 @@ fn long_editor() -> EditorData {
         title: "Morning alarm".into(),
         ok: "Confirm".into(),
         ok_enabled: true,
+        editable: true,
         hour: "06".into(),
         minute: "45".into(),
         days_label: "Repeat days".into(),

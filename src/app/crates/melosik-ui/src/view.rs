@@ -69,6 +69,8 @@ pub struct Model {
     /// The latest alarm change has no answer yet: a list posted meanwhile predates it.
     switch_pending: bool,
     editor: Option<Editor>,
+    /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
+    editor_opened: u64,
 }
 
 impl Model {
@@ -94,6 +96,7 @@ impl Model {
             switched: Vec::new(),
             switch_pending: false,
             editor: None,
+            editor_opened: 0,
         }
     }
 
@@ -219,12 +222,22 @@ impl Model {
         // A switch the server took but has not read back yet: OK must not undo it.
         let mut alarm = alarm.clone();
         alarm.spec.enabled = self.shown_enabled(&alarm);
-        self.editor = Some(Editor::existing(&alarm));
+        self.show_editor(Editor::existing(&alarm));
         true
     }
 
     pub fn editor_new(&mut self) {
-        self.editor = Some(Editor::new_alarm());
+        self.show_editor(Editor::new_alarm());
+    }
+
+    fn show_editor(&mut self, editor: Editor) {
+        self.editor = Some(editor);
+        self.editor_opened += 1;
+    }
+
+    /// Which editor is open: a different value means it closed or another one opened.
+    pub fn editor_generation(&self) -> Option<u64> {
+        self.editor.as_ref().map(|_| self.editor_opened)
     }
 
     /// Leaves without saving.
@@ -236,9 +249,9 @@ impl Model {
         self.editor.is_some()
     }
 
-    /// False when the editor is closed.
+    /// False when nothing changed: the editor is closed or waits for the answer to OK.
     pub fn editor_step(&mut self, field: Field, delta: i32) -> bool {
-        let Some(editor) = self.editor.as_mut() else {
+        let Some(editor) = self.editor.as_mut().filter(|e| !e.saving) else {
             return false;
         };
         editor.step(field, delta);
@@ -247,7 +260,7 @@ impl Model {
 
     /// `index` counts from Monday.
     pub fn editor_day(&mut self, index: usize) {
-        if let Some(editor) = self.editor.as_mut() {
+        if let Some(editor) = self.editor.as_mut().filter(|e| !e.saving) {
             editor.toggle_day(index);
         }
     }
@@ -579,6 +592,7 @@ impl Model {
             title: lang.label(Label::Alarm).into(),
             ok: lang.label(Label::Ok).into(),
             ok_enabled: self.alarms_editable() && !editor.saving && editor.action().is_some(),
+            editable: !editor.saving,
             hour: format!("{:02}", editor.hour()).into(),
             minute: format!("{:02}", editor.minute()).into(),
             days_label: lang.label(Label::Days).into(),
@@ -1368,6 +1382,44 @@ mod tests {
         assert_eq!(m.editor_ok(), None, "one request at a time");
         assert!(m.apply(&alarm_answer(1, Ok(LmsReply::Done)), S(0)));
         assert!(!m.editor_is_open(), "closes on the answer");
+    }
+
+    /// What was sent is what the screen shows until the answer.
+    #[test]
+    fn the_editor_ignores_edits_while_saving() {
+        let mut m = connected(Lang::En);
+        m.editor_open(0);
+        let (seq, _, _) = update(m.editor_ok());
+        assert!(!m.editor_step(Field::Hour, 1));
+        m.editor_day(5);
+        let v = m.editor_view(S(0));
+        assert!(!v.editable, "keys and days dimmed");
+        assert_eq!((v.hour.as_str(), v.minute.as_str()), ("06", "30"));
+        let on: Vec<bool> = days_shown(&m).into_iter().map(|(_, on)| on).collect();
+        assert_eq!(on, [true, true, true, true, true, false, false]);
+        m.apply(&alarm_answer(seq, Err(LmsFailure::Expired)), S(0));
+        assert!(m.editor_view(S(0)).editable);
+        assert!(
+            m.editor_step(Field::Hour, 1),
+            "editable again after a failure"
+        );
+        m.editor_day(5);
+        assert!(days_shown(&m)[5].1);
+    }
+
+    #[test]
+    fn each_editor_opened_has_its_own_generation() {
+        let mut m = connected(Lang::En);
+        assert_eq!(m.editor_generation(), None);
+        m.editor_open(0);
+        let first = m.editor_generation();
+        assert!(first.is_some());
+        m.editor_step(Field::Hour, 1);
+        assert_eq!(m.editor_generation(), first, "an edit keeps the editor");
+        m.editor_close();
+        assert_eq!(m.editor_generation(), None);
+        m.editor_new();
+        assert!(m.editor_generation().is_some_and(|g| Some(g) != first));
     }
 
     #[test]

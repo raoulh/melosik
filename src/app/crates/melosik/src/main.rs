@@ -505,6 +505,7 @@ fn show(
                 }
             }
         }
+        browse.set_server(&ui, model.unreachable_detail(at));
         let thumbs = bridge.take_thumbs();
         if !thumbs.is_empty() {
             let arrived = thumbs.into_iter().map(|(k, t)| (k.cover, k.side, t));

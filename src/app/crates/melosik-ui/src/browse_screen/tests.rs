@@ -335,7 +335,7 @@ fn a_refused_request_shows_the_error_and_retry_asks_again() {
     rig.ui.invoke_browse_open_home(1);
     let data = rig.data();
     assert_eq!(data.state, BrowseState::Error);
-    assert_eq!(data.state_title, "Server unreachable");
+    assert_eq!(data.state_title, "Couldn’t load this list");
     assert_eq!(data.state_action, "Retry");
     rig.sink.full.set(false);
     rig.ui.invoke_browse_retry();
@@ -373,7 +373,7 @@ fn a_played_station_goes_to_now_playing_and_a_failure_shows_a_banner() {
     let data = rig.data();
     assert_eq!(data.state, BrowseState::Ready);
     assert!(data.banner);
-    assert_eq!(data.banner_title, "Server unreachable");
+    assert_eq!(data.banner_title, "Couldn’t play");
 
     rig.ui.invoke_browse_open(2);
     let play = rig.last();
@@ -385,6 +385,100 @@ fn a_played_station_goes_to_now_playing_and_a_failure_shows_a_banner() {
     // An answer for the screen left changes nothing.
     rig.reply(&play, Ok(LmsReply::Done));
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+}
+
+#[test]
+fn what_a_reachable_server_says_stays_off_the_screen() {
+    let rig = Rig::new();
+    rig.home();
+    rig.ui.invoke_browse_open_home(1);
+    let fetch = rig.last();
+    rig.reply(
+        &fetch,
+        Err(LmsFailure::Failed("Mysql: table locked".into())),
+    );
+    let data = rig.data();
+    assert_eq!(data.state, BrowseState::Error);
+    assert_eq!(
+        (data.state_title.as_str(), data.state_sub.as_str()),
+        ("Couldn’t load this list", "")
+    );
+    assert_eq!(data.state_action, "Retry");
+
+    rig.ui.invoke_browse_retry();
+    rig.settle(3, &|start| page(start, 5));
+    rig.ui.invoke_browse_open(2);
+    rig.reply(
+        &rig.last(),
+        Err(LmsFailure::Failed("Mysql: table locked".into())),
+    );
+    let data = rig.data();
+    assert_eq!(
+        (data.banner_title.as_str(), data.banner_sub.as_str()),
+        ("Couldn’t play", "")
+    );
+
+    // A later page refused over the kept rows.
+    let rig = Rig::new();
+    rig.radios(300);
+    rig.ui.invoke_browse_scrolled(150, 8);
+    rig.reply(&rig.last(), Err(LmsFailure::Expired));
+    let data = rig.data();
+    assert_eq!(data.state, BrowseState::Ready);
+    assert_eq!(
+        (data.banner_title.as_str(), data.banner_sub.as_str()),
+        ("Couldn’t load this list", "")
+    );
+}
+
+#[test]
+fn an_entry_action_that_fails_is_named_as_such() {
+    let rig = Rig::new();
+    rig.home();
+    rig.ui.invoke_browse_open_home(1);
+    rig.settle(3, &|_| MenuPage {
+        title: None,
+        offset: 0,
+        total: 1,
+        items: vec![MenuItem {
+            text: "Power off".into(),
+            actions: vec![(ActionKind::Go, command("power 0", &[], false))],
+            ..MenuItem::default()
+        }],
+    });
+    rig.ui.invoke_browse_open(0);
+    rig.reply(&rig.last(), Err(LmsFailure::Busy));
+    assert_eq!(rig.data().banner_title, "Couldn’t do that");
+}
+
+#[test]
+fn server_unreachable_shows_the_host_and_its_countdown() {
+    let rig = Rig::new();
+    rig.home();
+    rig.ui.invoke_browse_open_home(1);
+    let fetch = rig.last();
+    let detail = |n: u32| format!("lms.local · retrying in {n} s");
+    rig.screen.borrow_mut().set_server(&rig.ui, detail(5));
+    rig.reply(&fetch, Err(LmsFailure::NotConnected));
+    let data = rig.data();
+    assert_eq!(data.state, BrowseState::Error);
+    assert_eq!(data.state_title, "Server unreachable");
+    assert_eq!(data.state_sub, detail(5).as_str());
+    rig.screen.borrow_mut().set_server(&rig.ui, detail(4));
+    assert_eq!(rig.data().state_sub, detail(4).as_str());
+
+    rig.ui.invoke_browse_retry();
+    rig.settle(3, &|start| page(start, 5));
+    rig.ui.invoke_browse_open(1);
+    rig.reply(&rig.last(), Err(LmsFailure::NotConnected));
+    let data = rig.data();
+    assert_eq!(data.state, BrowseState::Ready);
+    assert_eq!(
+        (data.banner_title.as_str(), data.banner_sub.as_str()),
+        ("Server unreachable", detail(4).as_str())
+    );
+    rig.screen.borrow_mut().set_server(&rig.ui, detail(3));
+    assert_eq!(rig.data().banner_sub, detail(3).as_str());
 }
 
 #[test]

@@ -454,7 +454,13 @@ fn play_runs_the_entry_action_and_reports_its_outcome() {
 
     let cmd = b.add(2).unwrap();
     answer(&mut b, &cmd, Err(LmsFailure::Expired));
-    assert_eq!(b.take_outcome(), Some(Outcome::Failed(LmsFailure::Expired)));
+    assert_eq!(
+        b.take_outcome(),
+        Some(Outcome::Failed {
+            action: ActionKind::Add,
+            failure: LmsFailure::Expired
+        })
+    );
 }
 
 #[test]
@@ -683,7 +689,13 @@ fn a_refused_play_is_a_failed_outcome() {
     let mut b = in_radios(5);
     b.play(0).unwrap();
     b.refused();
-    assert_eq!(b.take_outcome(), Some(Outcome::Failed(LmsFailure::Busy)));
+    assert_eq!(
+        b.take_outcome(),
+        Some(Outcome::Failed {
+            action: ActionKind::Play,
+            failure: LmsFailure::Busy
+        })
+    );
     assert_eq!(b.take_outcome(), None);
 }
 

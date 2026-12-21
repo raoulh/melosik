@@ -349,9 +349,9 @@ pub fn all() -> Vec<Scene> {
 
 fn browse_scenes(model: Model) -> Vec<Scene> {
     use browse::{BrowseScene, Level};
-    let fr = BrowseScene {
+    let fr_of = |level| BrowseScene {
         lang: Lang::Fr,
-        ..BrowseScene::new(Level::Home)
+        ..BrowseScene::new(level)
     };
     let grid = |level| BrowseScene {
         grid: true,
@@ -362,7 +362,7 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
         ..grid(Level::Albums)
     };
     [
-        ("browse-fr", fr),
+        ("browse-fr", fr_of(Level::Home)),
         ("browse", BrowseScene::new(Level::Home)),
         ("browse-long", BrowseScene::new(Level::HomeLong)),
         ("browse-albums-list", BrowseScene::new(Level::Albums)),
@@ -378,6 +378,9 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
             BrowseScene::new(Level::EmptyFavorites),
         ),
         ("browse-error", BrowseScene::new(Level::ServerError)),
+        ("browse-error-fr", fr_of(Level::ServerError)),
+        ("browse-refused", BrowseScene::new(Level::Refused)),
+        ("browse-refused-fr", fr_of(Level::Refused)),
         ("browse-network-down", down),
     ]
     .into_iter()

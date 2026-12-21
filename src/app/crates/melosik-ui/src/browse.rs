@@ -90,10 +90,12 @@ pub enum Status {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// `next_window` is the entry's hint, such as "nowPlaying".
-    Done {
-        next_window: Option<String>,
+    Done { next_window: Option<String> },
+    /// `action` is what was asked: the screen names it.
+    Failed {
+        action: ActionKind,
+        failure: LmsFailure,
     },
-    Failed(LmsFailure),
 }
 
 /// One entry of a level; `None` from `Browse::row` is a row not loaded yet.
@@ -154,7 +156,7 @@ enum Fetch {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Want {
     Fetch(Fetch),
-    Run,
+    Run(ActionKind),
 }
 
 /// Lives on the UI thread: it parses nothing and copies one page per answer.
@@ -284,11 +286,11 @@ impl Browse {
         if item.track
             && let Some(play) = action(item, ActionKind::Play)
         {
-            return Some(self.run(play));
+            return Some(self.run(ActionKind::Play, play));
         }
         if let Some(go) = action(item, ActionKind::Go) {
             if !go.paged {
-                return Some(self.run(go));
+                return Some(self.run(ActionKind::Go, go));
             }
             let albums = go.params.iter().any(|(k, v)| k == "mode" && v == "albums");
             let style = self
@@ -326,7 +328,7 @@ impl Browse {
             }
             return None;
         }
-        action(item, ActionKind::Do).map(|cmd| self.run(cmd))
+        action(item, ActionKind::Do).map(|cmd| self.run(ActionKind::Do, cmd))
     }
 
     fn push(&mut self, title: String, command: Option<MenuCommand>, style: Style) -> u64 {
@@ -355,13 +357,13 @@ impl Browse {
 
     fn act(&mut self, index: u32, kind: ActionKind) -> Option<UiCommand> {
         let command = action(self.item(index)?, kind)?.clone();
-        Some(self.run(&command))
+        Some(self.run(kind, &command))
     }
 
-    fn run(&mut self, command: &MenuCommand) -> UiCommand {
+    fn run(&mut self, kind: ActionKind, command: &MenuCommand) -> UiCommand {
         self.outcome = None;
         self.run_window = command.next_window.clone();
-        self.send(Want::Run, menu(command, 0, 0))
+        self.send(Want::Run(kind), menu(command, 0, 0))
     }
 
     /// Takes the outcome of the latest `play`, `add` or `do`, once.
@@ -490,13 +492,15 @@ impl Browse {
         self.pending = None;
         let fetch = match want {
             Want::Fetch(fetch) => fetch,
-            Want::Run => {
-                self.outcome = Some(match &answer.result {
-                    Ok(_) => Outcome::Done {
-                        next_window: self.run_window.take(),
-                    },
-                    Err(f) => Outcome::Failed(f.clone()),
-                });
+            Want::Run(_) => {
+                match answer.result {
+                    Ok(_) => {
+                        self.outcome = Some(Outcome::Done {
+                            next_window: self.run_window.take(),
+                        });
+                    }
+                    Err(f) => self.fail(want, f),
+                }
                 return true;
             }
         };
@@ -522,6 +526,8 @@ impl Browse {
     }
 
     fn fail(&mut self, want: Want, failure: LmsFailure) {
+        // The server's text stays in the log: the screen shows catalogue strings only.
+        tracing::warn!(?want, %failure, "browse request failed");
         match want {
             Want::Fetch(Fetch::Root(_)) => self.root_failure = Some(failure),
             Want::Fetch(Fetch::Page { level, .. }) => {
@@ -530,7 +536,7 @@ impl Browse {
                 }
             }
             Want::Fetch(Fetch::Count) => {}
-            Want::Run => self.outcome = Some(Outcome::Failed(failure)),
+            Want::Run(action) => self.outcome = Some(Outcome::Failed { action, failure }),
         }
     }
 

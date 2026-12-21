@@ -255,10 +255,14 @@ favorites level once the root is read. Search is listed but inert: it has no inp
 Opening an entry, in this order:
 
 - an entry with an input (a search field) does nothing yet;
+- a track (`type: audio`) with a `play` action plays: LMS 9.1.2 gives a track a `go` that
+  opens its context menu or its track info (`goAction: playControl`) or repeats `play`, and a
+  tap plays it, as on the Squeezebox Radio. Recorded: `browse_tracks.json` (album),
+  `browse_tracks_artist.json`, `browse_tracks_search.json`, `favorites_track.json`;
 - a paged `go` pushes a level, titled with the entry's first line, shown as a grid when its
   `mode` is `albums`, and asks its first page at once;
-- a non-paged `go` (a track's "play") runs it: the outcome is `Done { next_window }`, such as
-  `nowPlaying`, or `Failed`;
+- a non-paged `go` runs it: the outcome is `Done { next_window }`, such as `nowPlaying`, or
+  `Failed { action, failure }`, `action` naming what was asked (play, add, go, do);
 - a node of the root menu pushes a local level made of its children, which costs no request;
 - otherwise its `do` action runs.
 
@@ -304,7 +308,8 @@ put back. The entries of a node follow the server order, not the weight that Jiv
 the client. The root menu is read up to 10 pages (1000 entries), with a log warning past that.
 
 A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
-failure of what it asked.
+failure of what it asked. A failure is logged with the server's text; the screen never shows
+that text, only catalogue strings.
 
 ### Browse screen
 
@@ -325,8 +330,13 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   them (row or grid cell); an image is kept for the rows of the window and dropped with them.
   A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
 - **States**: a level with no rows shows skeletons while loading, "No favorites" (Favorites)
-  or "Nothing here" when empty, and on error the server unreachable panel with the failure
-  and Retry. A failed play, add or action shows the "Server unreachable" banner. The
+  or "Nothing here" when empty, and on error a panel with Retry. "Server unreachable" is kept
+  for no server answering (`NotConnected`), with the host and the retry countdown of Now
+  Playing (`Model::unreachable_detail`, pushed each tick with `set_server`). A server that
+  answered and refused (`Failed`, `Expired`, a full queue) shows "Couldn’t load this list".
+  A page failing over rows already shown, or a refused play or action, shows a banner:
+  "Couldn’t load this list", "Couldn’t play" or "Couldn’t do that", or "Server unreachable"
+  when no server answers. The screen has no add key, so it has no add string. The
   "No network" banner covers the list as on the other pages.
 - **Leaving**: when another page is shown, `Browse::leave` drops the pending request, and the
   rows, the images and the wanted covers are released; nothing is prefetched outside

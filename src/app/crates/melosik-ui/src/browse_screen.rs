@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use melosik_core::{CommandSink, CoverRef, LmsAnswer, LmsFailure, UiCommand, UiUpdate};
+use melosik_core::{ActionKind, CommandSink, CoverRef, LmsAnswer, LmsFailure, UiCommand, UiUpdate};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 use crate::browse::{Browse, HomeEntry, Outcome, Status, Style};
@@ -44,7 +44,10 @@ pub struct BrowseScreen {
     wanted: (Vec<CoverRef>, u32),
     /// Covers of the rows in the window only.
     images: HashMap<CoverRef, Image>,
-    failed: Option<LmsFailure>,
+    /// The latest play, add or action, when it failed.
+    failed: Option<(ActionKind, LmsFailure)>,
+    /// Under "Server unreachable": the host and the next attempt.
+    server: String,
 }
 
 impl BrowseScreen {
@@ -64,6 +67,7 @@ impl BrowseScreen {
             wanted: (Vec::new(), 0),
             images: HashMap::new(),
             failed: None,
+            server: String::new(),
         }
     }
 
@@ -87,7 +91,7 @@ impl BrowseScreen {
                     return;
                 }
             }
-            Some(Outcome::Failed(failure)) => self.failed = Some(failure),
+            Some(Outcome::Failed { action, failure }) => self.failed = Some((action, failure)),
             None => {}
         }
         self.pump();
@@ -98,6 +102,21 @@ impl BrowseScreen {
     pub fn apply(&mut self, ui: &AppWindow, update: &UiUpdate) {
         if self.browse.apply(update) {
             self.pump();
+            self.show(ui);
+        }
+    }
+
+    /// Called each tick: the countdown under "Server unreachable" moves.
+    pub fn set_server(&mut self, ui: &AppWindow, detail: String) {
+        if detail == self.server {
+            return;
+        }
+        self.server = detail;
+        let unreachable = Some(&LmsFailure::NotConnected);
+        if self.shown
+            && (self.browse.failure() == unreachable
+                || self.failed.as_ref().map(|(_, f)| f) == unreachable)
+        {
             self.show(ui);
         }
     }
@@ -242,6 +261,15 @@ impl BrowseScreen {
         }
     }
 
+    /// "Server unreachable" only when no server answers; a server that answered and
+    /// refused gets `refused`.
+    fn failure_text(&self, failure: &LmsFailure, refused: Label) -> (String, String) {
+        match failure {
+            LmsFailure::NotConnected => (self.label(Label::ServerUnreachable), self.server.clone()),
+            _ => (self.label(refused), String::new()),
+        }
+    }
+
     fn label(&self, label: Label) -> String {
         self.lang.label(label).to_owned()
     }
@@ -274,18 +302,23 @@ impl BrowseScreen {
                 String::new(),
                 String::new(),
             ),
-            Status::Error(f) => (
-                BrowseState::Error,
-                self.label(Label::ServerUnreachable),
-                f.to_string(),
-                self.label(Label::Retry),
-            ),
+            Status::Error(f) => {
+                let (title, sub) = self.failure_text(f, Label::CouldntLoad);
+                (BrowseState::Error, title, sub, self.label(Label::Retry))
+            }
         };
         let kept = b.failure().filter(|_| status == Status::Ready);
         let (banner_title, banner_sub) = if b.network_banner() {
             (self.label(Label::NoNetwork), self.label(Label::WifiLost))
-        } else if let Some(f) = kept.or(self.failed.as_ref()) {
-            (self.label(Label::ServerUnreachable), f.to_string())
+        } else if let Some(f) = kept {
+            self.failure_text(f, Label::CouldntLoad)
+        } else if let Some((action, f)) = &self.failed {
+            let label = if *action == ActionKind::Play {
+                Label::CouldntPlay
+            } else {
+                Label::CouldntAct
+            };
+            self.failure_text(f, label)
         } else {
             (String::new(), String::new())
         };

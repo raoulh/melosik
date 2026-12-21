@@ -48,6 +48,9 @@ pub enum Label {
     NoFavorites,
     AddFavorites,
     NothingHere,
+    CouldntLoad,
+    CouldntPlay,
+    CouldntAct,
     Alarm,
     Snooze,
     Stop,
@@ -122,6 +125,12 @@ impl Lang {
             (Lang::Fr, AddFavorites) => "Ajoutez-en depuis le serveur",
             (Lang::En, NothingHere) => "Nothing here",
             (Lang::Fr, NothingHere) => "Rien ici",
+            (Lang::En, CouldntLoad) => "Couldn’t load this list",
+            (Lang::Fr, CouldntLoad) => "Impossible de charger cette liste",
+            (Lang::En, CouldntPlay) => "Couldn’t play",
+            (Lang::Fr, CouldntPlay) => "Lecture impossible",
+            (Lang::En, CouldntAct) => "Couldn’t do that",
+            (Lang::Fr, CouldntAct) => "Action impossible",
             (Lang::En, Alarm) => "Alarm",
             (Lang::Fr, Alarm) => "Réveil",
             (Lang::En, Snooze) => "Snooze",
@@ -307,7 +316,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 34] = [
+    const LABELS: [Label; 37] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -338,6 +347,9 @@ mod tests {
         Label::NoFavorites,
         Label::AddFavorites,
         Label::NothingHere,
+        Label::CouldntLoad,
+        Label::CouldntPlay,
+        Label::CouldntAct,
         Label::Alarm,
         Label::Snooze,
         Label::Stop,

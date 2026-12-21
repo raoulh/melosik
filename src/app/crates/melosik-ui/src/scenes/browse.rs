@@ -24,7 +24,10 @@ pub enum Level {
     /// Albums whose page is not answered yet.
     Loading,
     EmptyFavorites,
+    /// No server answers.
     ServerError,
+    /// A server answered and refused the page.
+    Refused,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,11 +249,15 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
         BrowseScreen::new(scene.lang, sink.clone(), Some(covers)),
     );
     ui.invoke_page_shown(Page::Browse);
+    screen
+        .borrow_mut()
+        .set_server(ui, scene.lang.unreachable_host("lms.local", 5));
     settle(&screen, ui, &sink, &|_| None);
     let total = if long { 4 } else { 40 };
     let level = |start| match scene.level {
         Level::Loading => None,
         Level::ServerError => Some(Err(LmsFailure::NotConnected)),
+        Level::Refused => Some(Err(LmsFailure::Failed("table locked".into()))),
         _ => Some(Ok(albums(start, total, long))),
     };
     match scene.level {
@@ -260,7 +267,11 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
             ui.invoke_browse_open_home(2);
             settle(&screen, ui, &sink, &level);
         }
-        Level::Albums | Level::AlbumsLong | Level::Loading | Level::ServerError => {
+        Level::Albums
+        | Level::AlbumsLong
+        | Level::Loading
+        | Level::ServerError
+        | Level::Refused => {
             ui.invoke_browse_open_home(0);
             ui.invoke_browse_open(0);
             settle(&screen, ui, &sink, &level);

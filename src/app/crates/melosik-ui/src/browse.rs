@@ -281,6 +281,11 @@ impl Browse {
         if item.input.is_some() {
             return None;
         }
+        if item.track
+            && let Some(play) = action(item, ActionKind::Play)
+        {
+            return Some(self.run(play));
+        }
         if let Some(go) = action(item, ActionKind::Go) {
             if !go.paged {
                 return Some(self.run(go));
@@ -662,7 +667,9 @@ impl Browse {
             subtitle,
             cover: item.icon.as_ref(),
             available: true,
-            opens: item.input.is_none() && (has(ActionKind::Go) || item.is_node),
+            opens: item.input.is_none()
+                && (has(ActionKind::Go) || item.is_node)
+                && !(item.track && has(ActionKind::Play)),
             play: has(ActionKind::Play),
             add: has(ActionKind::Add),
         })

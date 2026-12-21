@@ -102,6 +102,7 @@ fn item_from(item: &Value, base: Option<&Map<String, Value>>) -> Result<MenuItem
         input,
         actions,
         unreadable: false,
+        track: obj.get("type").and_then(Value::as_str) == Some("audio"),
     })
 }
 
@@ -219,6 +220,9 @@ mod tests {
             "menu_home" => include_str!("../fixtures/menu_home.json"),
             "browse_albums" => include_str!("../fixtures/browse_albums.json"),
             "browse_tracks" => include_str!("../fixtures/browse_tracks.json"),
+            "browse_tracks_artist" => include_str!("../fixtures/browse_tracks_artist.json"),
+            "browse_tracks_search" => include_str!("../fixtures/browse_tracks_search.json"),
+            "favorites_track" => include_str!("../fixtures/favorites_track.json"),
             _ => include_str!("../fixtures/radios.json"),
         };
         let v: Value = serde_json::from_str(text).unwrap();
@@ -319,6 +323,41 @@ mod tests {
         assert_eq!(args[0], "playlistcontrol");
         assert!(args.contains(&"cmd:load".to_owned()));
         assert!(args.contains(&"play_index:0".to_owned()));
+    }
+
+    #[test]
+    fn tracks_are_marked_and_keep_their_play_action() {
+        // Outside the albums path, the `go` of a track opens a context menu.
+        for (name, first) in [
+            (
+                "browse_tracks_artist",
+                ["playlistcontrol", "cmd:load", "play_index:0"],
+            ),
+            (
+                "browse_tracks_search",
+                ["playlistcontrol", "cmd:load", "track_id:4"],
+            ),
+            (
+                "favorites_track",
+                ["favorites", "item_id:4165ab27.0", "menu:favorites"],
+            ),
+        ] {
+            let page = menu_from_slimbrowse(&fixture(name), 0).unwrap();
+            let track = &page.items[0];
+            assert!(track.track, "{name}");
+            let play = action(track, ActionKind::Play);
+            assert_ne!(action(track, ActionKind::Go).cmd, play.cmd, "{name}");
+            assert_eq!(play.next_window.as_deref(), Some("nowPlaying"), "{name}");
+            let args = menu_args(play, 0, 0, None).unwrap();
+            assert_eq!(args[0], first[0], "{name}");
+            for arg in &first[1..] {
+                assert!(args.contains(&(*arg).to_owned()), "{name}: {args:?}");
+            }
+        }
+        let albums = menu_from_slimbrowse(&fixture("browse_albums"), 0).unwrap();
+        assert!(!albums.items[0].track);
+        let tracks = menu_from_slimbrowse(&fixture("browse_tracks"), 0).unwrap();
+        assert!(tracks.items.iter().all(|t| t.track));
     }
 
     #[test]

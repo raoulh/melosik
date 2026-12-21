@@ -698,6 +698,34 @@ fn page_of(offset: u32, total: u32, items: impl Iterator<Item = u32>) -> MenuPag
 }
 
 #[test]
+fn a_track_plays_on_a_tap_instead_of_opening_its_go() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut tracks = page(0, 3);
+    tracks.items[1].track = true;
+    menu_answer(&mut b, &cmd, tracks);
+    assert!(b.row(0).unwrap().opens);
+    let row = b.row(1).unwrap();
+    assert!(!row.opens && row.play);
+    let cmd = b.open(1).unwrap();
+    assert_eq!(asked(&cmd).0, "playlistcontrol");
+    assert_eq!(b.depth(), 1);
+    // Without a play action, the track's go is all there is.
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut tracks = page(0, 3);
+    tracks.items[1].track = true;
+    tracks.items[1]
+        .actions
+        .retain(|(k, _)| *k == ActionKind::Go);
+    menu_answer(&mut b, &cmd, tracks);
+    assert!(b.row(1).unwrap().opens);
+    let cmd = b.open(1).unwrap();
+    assert_eq!(asked(&cmd).0, "trackinfo");
+    assert_eq!(b.depth(), 2);
+}
+
+#[test]
 fn an_unreadable_entry_is_unavailable_and_the_rows_after_it_keep_their_place() {
     let mut b = at_home(3);
     let cmd = b.open_home(HomeEntry::Radios).unwrap();

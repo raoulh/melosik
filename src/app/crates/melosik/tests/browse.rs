@@ -185,6 +185,46 @@ fn albums_open_as_a_grid_and_a_track_plays() {
     assert_eq!(b.depth(), 3);
 }
 
+/// Off the albums path a track's `go` opens a context menu: a tap must still play it.
+#[test]
+fn a_tap_on_a_track_plays_it_wherever_it_is_listed() {
+    let cases = [
+        (
+            include_str!("../../melosik-lms/fixtures/browse_tracks_artist.json"),
+            vec!["playlistcontrol", "cmd:load", "play_index:0"],
+        ),
+        (
+            include_str!("../../melosik-lms/fixtures/browse_tracks_search.json"),
+            vec!["playlistcontrol", "cmd:load", "track_id:4"],
+        ),
+        (
+            include_str!("../../melosik-lms/fixtures/favorites_track.json"),
+            vec!["favorites", "playlist", "play", "item_id:4165ab27.0"],
+        ),
+    ];
+    for (text, expected) in cases {
+        let mut b = at_home(&home_menu(), 1);
+        let cmd = b.open_home(HomeEntry::Favorites).unwrap();
+        reply(&mut b, &cmd, LmsReply::Menu(page(&recorded(text))));
+        let row = b.row(0).unwrap();
+        assert!(!row.opens && row.play, "{expected:?}");
+        let cmd = b.open(0).unwrap();
+        let asked = args(&cmd);
+        assert_eq!(asked[0], expected[0]);
+        for arg in &expected[1..] {
+            assert!(asked.contains(&(*arg).to_owned()), "{asked:?}");
+        }
+        assert_eq!(b.depth(), 1, "{asked:?}");
+        reply(&mut b, &cmd, LmsReply::Done);
+        assert_eq!(
+            b.take_outcome(),
+            Some(Outcome::Done {
+                next_window: Some("nowPlaying".into())
+            })
+        );
+    }
+}
+
 #[test]
 fn a_radio_level_shorter_than_a_page_is_read_once() {
     let mut b = at_home(&home_menu(), 0);

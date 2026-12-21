@@ -371,6 +371,14 @@ impl Model {
         self.now.as_ref().and_then(|n| n.track.as_ref())
     }
 
+    /// What error panels show under "Server unreachable".
+    pub fn unreachable_detail(&self, at: Duration) -> String {
+        match self.retry_secs(at) {
+            Some(secs) => self.lang.unreachable_host(&self.server_host, secs),
+            None => self.server_host.clone(),
+        }
+    }
+
     fn retry_secs(&self, at: Duration) -> Option<u64> {
         match self.connection {
             ConnectionState::Retrying { delay, .. } => {
@@ -855,6 +863,18 @@ mod tests {
         assert_eq!(n.state_action, "Browse");
 
         assert!(!n.error_shown);
+    }
+
+    #[test]
+    fn the_unreachable_detail_counts_down_while_retrying() {
+        let mut m = Model::new(Lang::En, "lms.local");
+        assert_eq!(m.unreachable_detail(S(0)), "lms.local");
+        m.apply(&retrying(5), S(0));
+        assert_eq!(m.unreachable_detail(S(1)), "lms.local · retrying in 4 s");
+        assert_eq!(
+            m.unreachable_detail(S(1)),
+            m.now_view(S(1)).state_sub.as_str()
+        );
     }
 
     #[test]

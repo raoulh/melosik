@@ -122,10 +122,10 @@ fn asked(cmd: &UiCommand) -> (String, u32, u32) {
 }
 
 fn answer(b: &mut Browse, cmd: &UiCommand, result: Result<LmsReply, LmsFailure>) -> bool {
-    b.apply(&UiUpdate::Answer(LmsAnswer {
+    b.answer(LmsAnswer {
         ticket: ticket(cmd),
         result,
-    }))
+    })
 }
 
 fn menu_answer(b: &mut Browse, cmd: &UiCommand, page: MenuPage) -> bool {
@@ -344,11 +344,15 @@ fn a_library_node_lists_its_children_without_asking() {
     b.set_window(0, 8);
     assert_eq!(b.loaded_pages(), [0]);
 
-    // Albums open as a grid; the header toggles it.
+    // Albums open as a grid before any cover is read; the header toggles it.
     let cmd = b.open(0).unwrap();
     assert_eq!(asked(&cmd), ("browselibrary".into(), 0, MENU_PAGE));
-    assert_eq!(b.style(), Style::Grid);
     assert_eq!(b.title(), "myMusicAlbums");
+    assert!(b.can_toggle());
+    assert_eq!(b.style(), Style::Grid);
+    menu_answer(&mut b, &cmd, page(0, 30));
+    assert!(b.can_toggle());
+    assert_eq!(b.style(), Style::Grid);
     b.toggle_style();
     assert_eq!(b.style(), Style::List);
     b.toggle_style();
@@ -356,8 +360,49 @@ fn a_library_node_lists_its_children_without_asking() {
     assert!(b.back());
     assert!(b.back());
     assert!(!b.back());
+    assert!(!b.can_toggle());
     b.toggle_style();
     assert_eq!(b.style(), Style::List);
+}
+
+#[test]
+fn the_last_toggle_carries_to_the_next_levels_with_covers() {
+    let mut b = at_home(3);
+    b.open_home(HomeEntry::Library);
+    let cmd = b.open(0).unwrap();
+    menu_answer(&mut b, &cmd, page(0, 30));
+    b.toggle_style();
+    assert_eq!(b.style(), Style::List);
+    // The next albums level opens as the list chosen, not as its own grid.
+    b.back();
+    let cmd = b.open(0).unwrap();
+    menu_answer(&mut b, &cmd, page(0, 30));
+    assert_eq!(b.style(), Style::List);
+    // A level of tracks opened after a switch to grid shows the grid too.
+    b.toggle_style();
+    let cmd = b.open(0).unwrap();
+    assert_eq!(asked(&cmd), ("trackinfo".into(), 0, MENU_PAGE));
+    menu_answer(&mut b, &cmd, page(0, 5));
+    assert_eq!(b.style(), Style::Grid);
+    // Leaving Browse keeps the choice for the session.
+    b.leave();
+    b.enter();
+    assert_eq!(b.choice, Some(Style::Grid));
+}
+
+#[test]
+fn a_level_without_covers_has_no_toggle() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut bare = page(0, 3);
+    for item in &mut bare.items {
+        item.icon = None;
+    }
+    menu_answer(&mut b, &cmd, bare);
+    assert!(!b.can_toggle());
+    b.toggle_style();
+    assert_eq!(b.style(), Style::List);
+    assert_eq!(b.choice, None);
 }
 
 #[test]
@@ -409,7 +454,13 @@ fn play_runs_the_entry_action_and_reports_its_outcome() {
 
     let cmd = b.add(2).unwrap();
     answer(&mut b, &cmd, Err(LmsFailure::Expired));
-    assert_eq!(b.take_outcome(), Some(Outcome::Failed(LmsFailure::Expired)));
+    assert_eq!(
+        b.take_outcome(),
+        Some(Outcome::Failed {
+            action: ActionKind::Add,
+            failure: LmsFailure::Expired
+        })
+    );
 }
 
 #[test]
@@ -638,7 +689,13 @@ fn a_refused_play_is_a_failed_outcome() {
     let mut b = in_radios(5);
     b.play(0).unwrap();
     b.refused();
-    assert_eq!(b.take_outcome(), Some(Outcome::Failed(LmsFailure::Busy)));
+    assert_eq!(
+        b.take_outcome(),
+        Some(Outcome::Failed {
+            action: ActionKind::Play,
+            failure: LmsFailure::Busy
+        })
+    );
     assert_eq!(b.take_outcome(), None);
 }
 
@@ -653,16 +710,52 @@ fn page_of(offset: u32, total: u32, items: impl Iterator<Item = u32>) -> MenuPag
 }
 
 #[test]
-fn a_page_missing_an_entry_keeps_the_rows_after_it_in_place() {
+fn a_track_plays_on_a_tap_instead_of_opening_its_go() {
     let mut b = at_home(3);
     let cmd = b.open_home(HomeEntry::Radios).unwrap();
-    menu_answer(&mut b, &cmd, page_of(0, 250, (0..100).filter(|i| *i != 40)));
-    assert_eq!(b.row(98).unwrap().title, "Track 99");
-    let last = b.row(99).unwrap();
-    assert!(!last.available && !last.opens && !last.play && !last.add);
-    assert_eq!(last.title, "Unavailable");
-    assert_eq!(b.open(99), None);
-    assert_eq!(b.play(99), None);
+    let mut tracks = page(0, 3);
+    tracks.items[1].track = true;
+    menu_answer(&mut b, &cmd, tracks);
+    assert!(b.row(0).unwrap().opens);
+    let row = b.row(1).unwrap();
+    assert!(!row.opens && row.play);
+    let cmd = b.open(1).unwrap();
+    assert_eq!(asked(&cmd).0, "playlistcontrol");
+    assert_eq!(b.depth(), 1);
+    // Without a play action, the track's go is all there is.
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut tracks = page(0, 3);
+    tracks.items[1].track = true;
+    tracks.items[1]
+        .actions
+        .retain(|(k, _)| *k == ActionKind::Go);
+    menu_answer(&mut b, &cmd, tracks);
+    assert!(b.row(1).unwrap().opens);
+    let cmd = b.open(1).unwrap();
+    assert_eq!(asked(&cmd).0, "trackinfo");
+    assert_eq!(b.depth(), 2);
+}
+
+#[test]
+fn an_unreadable_entry_is_unavailable_and_the_rows_after_it_keep_their_place() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut first = page(0, 250);
+    first.items[40] = MenuItem {
+        unreadable: true,
+        ..MenuItem::default()
+    };
+    menu_answer(&mut b, &cmd, first);
+    assert_eq!(b.row(39).unwrap().title, "Track 39");
+    assert_eq!(b.row(41).unwrap().title, "Track 41");
+    assert_eq!(b.row(99).unwrap().title, "Track 99");
+    let bad = b.row(40).unwrap();
+    assert!(!bad.available && !bad.opens && !bad.play && !bad.add);
+    assert_eq!(bad.title, "Unavailable");
+    assert_eq!(b.open(40), None);
+    assert_eq!(b.play(40), None);
+    assert_eq!(b.add(40), None);
     // The next page is still its own: its rows do not move up to fill the gap.
     assert_eq!(b.row(100), None);
     b.set_window(90, 8);
@@ -670,7 +763,7 @@ fn a_page_missing_an_entry_keeps_the_rows_after_it_in_place() {
     assert_eq!(asked(&second), ("radios".into(), MENU_PAGE, MENU_PAGE));
     menu_answer(&mut b, &second, page(100, 250));
     assert_eq!(b.row(100).unwrap().title, "Track 100");
-    // The short page is answered: it is not asked again.
+    // Every page asked is answered: none is asked again.
     assert_eq!(b.next_command(), None);
 }
 

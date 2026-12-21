@@ -142,6 +142,11 @@ which is the reference for the catalogue.
 | Favorites, title | Favorites | Favoris |
 | Favorites, empty title | No favorites | Aucun favori |
 | Favorites, empty text | Add some from the server | Ajoutez-en depuis le serveur |
+| Browse, empty level (added 2026-12-21) | Nothing here | Rien ici |
+| Browse, row the server did not serve (added 2026-12-21) | Unavailable | Indisponible |
+| Browse, list refused by the server (added 2026-12-21) | Couldn’t load this list | Impossible de charger cette liste |
+| Browse, play refused (added 2026-12-21) | Couldn’t play | Lecture impossible |
+| Browse, action refused (added 2026-12-21) | Couldn’t do that | Action impossible |
 | Alarms, title | Alarms | Réveils |
 | Alarms, repeat days | Mon–Fri · {station} | Lun–Ven · {station} |
 | Alarms, repeat days | Sat–Sun · {station} | Sam–Dim · {station} |

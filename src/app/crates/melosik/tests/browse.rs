@@ -1,9 +1,7 @@
 //! The Browse model fed with SlimBrowse replies recorded from a real server.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use melosik_core::{
-    LmsAction, LmsAnswer, LmsReply, MENU_PAGE, MenuCommand, MenuPage, UiCommand, UiUpdate,
-};
+use melosik_core::{LmsAction, LmsAnswer, LmsReply, MENU_PAGE, MenuCommand, MenuPage, UiCommand};
 use melosik_lms::{menu_args, menu_from_slimbrowse};
 use melosik_ui::Lang;
 use melosik_ui::browse::{Browse, HomeEntry, Outcome, Status, Style};
@@ -19,7 +17,7 @@ fn home_menu() -> Value {
 }
 
 fn page(result: &Value) -> MenuPage {
-    menu_from_slimbrowse(result).unwrap()
+    menu_from_slimbrowse(result, 0).unwrap()
 }
 
 fn action(cmd: &UiCommand) -> &LmsAction {
@@ -51,10 +49,10 @@ fn reply(b: &mut Browse, cmd: &UiCommand, result: LmsReply) -> bool {
     let UiCommand::Lms(request) = cmd else {
         panic!("not an LMS request: {cmd:?}");
     };
-    b.apply(&UiUpdate::Answer(LmsAnswer {
+    b.answer(LmsAnswer {
         ticket: request.ticket,
         result: Ok(result),
-    }))
+    })
 }
 
 /// Browse entered on `root`, with `favorites` entries behind Favorites.
@@ -144,11 +142,11 @@ fn albums_open_as_a_grid_and_a_track_plays() {
             "mode:albums"
         ]
     );
-    assert_eq!(b.style(), Style::Grid);
     let recorded_albums = recorded(include_str!(
         "../../melosik-lms/fixtures/browse_albums.json"
     ));
     assert!(reply(&mut b, &cmd, LmsReply::Menu(page(&recorded_albums))));
+    assert_eq!(b.style(), Style::Grid);
     let album = b.row(0).unwrap();
     assert_eq!(
         (album.title, album.subtitle),
@@ -185,6 +183,68 @@ fn albums_open_as_a_grid_and_a_track_plays() {
         })
     );
     assert_eq!(b.depth(), 3);
+}
+
+/// Off the albums path a track's `go` opens a context menu: a tap must still play it.
+#[test]
+fn a_tap_on_a_track_plays_it_wherever_it_is_listed() {
+    let cases = [
+        (
+            include_str!("../../melosik-lms/fixtures/browse_tracks_artist.json"),
+            vec!["playlistcontrol", "cmd:load", "play_index:0"],
+        ),
+        (
+            include_str!("../../melosik-lms/fixtures/browse_tracks_search.json"),
+            vec!["playlistcontrol", "cmd:load", "track_id:4"],
+        ),
+        (
+            include_str!("../../melosik-lms/fixtures/favorites_track.json"),
+            vec!["favorites", "playlist", "play", "item_id:4165ab27.0"],
+        ),
+    ];
+    for (text, expected) in cases {
+        let mut b = at_home(&home_menu(), 1);
+        let cmd = b.open_home(HomeEntry::Favorites).unwrap();
+        reply(&mut b, &cmd, LmsReply::Menu(page(&recorded(text))));
+        let row = b.row(0).unwrap();
+        assert!(!row.opens && row.play, "{expected:?}");
+        let cmd = b.open(0).unwrap();
+        let asked = args(&cmd);
+        assert_eq!(asked[0], expected[0]);
+        for arg in &expected[1..] {
+            assert!(asked.contains(&(*arg).to_owned()), "{asked:?}");
+        }
+        assert_eq!(b.depth(), 1, "{asked:?}");
+        reply(&mut b, &cmd, LmsReply::Done);
+        assert_eq!(
+            b.take_outcome(),
+            Some(Outcome::Done {
+                next_window: Some("nowPlaying".into())
+            })
+        );
+    }
+}
+
+/// The root menu's "Turn Off" entry has a `do` and nothing else: a tap runs it in place.
+#[test]
+fn a_row_with_only_a_do_runs_it() {
+    let mut b = at_home(&home_menu(), 1);
+    let cmd = b.open_home(HomeEntry::Favorites).unwrap();
+    let root = page(&home_menu());
+    let index = root
+        .items
+        .iter()
+        .position(|i| i.id.as_deref() == Some("playerpower"))
+        .unwrap();
+    reply(&mut b, &cmd, LmsReply::Menu(root));
+    let index = u32::try_from(index).unwrap();
+    let row = b.row(index).unwrap();
+    assert!(!row.play);
+    let cmd = b.open(index).unwrap();
+    assert_eq!(args(&cmd)[..2], ["power", "0"]);
+    assert_eq!(b.depth(), 1);
+    reply(&mut b, &cmd, LmsReply::Done);
+    assert_eq!(b.take_outcome(), Some(Outcome::Done { next_window: None }));
 }
 
 #[test]

@@ -150,9 +150,11 @@ impl<T: Transport> Client<T> {
         let args = action_args(action)?;
         let result = self.player_request(args).await?;
         Ok(match action {
-            LmsAction::RootMenu { .. } => Reply::Menu(menu_from_slimbrowse(&result)?),
-            LmsAction::Menu { command, .. } if command.paged => {
-                Reply::Menu(menu_from_slimbrowse(&result)?)
+            LmsAction::RootMenu { start, .. } => {
+                Reply::Menu(menu_from_slimbrowse(&result, *start)?)
+            }
+            LmsAction::Menu { command, start, .. } if command.paged => {
+                Reply::Menu(menu_from_slimbrowse(&result, *start)?)
             }
             LmsAction::QueuePage { .. } => Reply::Queue(queue_from_status(&result)?),
             LmsAction::Alarms => Reply::Alarms(alarms_from_result(&result)?),

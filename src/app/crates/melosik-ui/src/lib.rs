@@ -2,6 +2,7 @@
 
 pub mod art;
 pub mod browse;
+pub mod browse_screen;
 pub mod editor;
 pub mod nav;
 pub mod render;
@@ -123,6 +124,8 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     ui.on_choose(move |page| s(&|n| n.choose(page)));
     let s = step.clone();
     ui.on_open(move |page| s(&|n| n.open(page)));
+    let s = step.clone();
+    ui.on_browse(move || s(&|n| n.choose(Page::Browse)));
     ui.on_slide(move |page| step(&|n| n.slide(page)));
 }
 
@@ -318,6 +321,23 @@ fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
 fn show_navigation(ui: &AppWindow, nav: &Navigator) {
     ui.set_page(nav.page());
     ui.set_menu_open(nav.menu_open());
+    ui.invoke_page_shown(nav.page());
+}
+
+/// Tells each screen that follows the page shown which one it is.
+pub fn wire_pages(ui: &AppWindow, browse: Rc<RefCell<browse_screen::BrowseScreen>>) {
+    let weak = ui.as_weak();
+    // Reached from an answer inside the tick, which holds the `Model` and the screen: it must
+    // not borrow the `Model`, and a busy screen has already followed the page itself.
+    ui.on_page_shown(move |page| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        match browse.try_borrow_mut() {
+            Ok(mut browse) => browse.page_shown(&ui, page),
+            Err(_) => tracing::debug!("page {page:?} shown while the Browse screen is busy"),
+        }
+    });
 }
 
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
@@ -417,6 +437,9 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
         ui.set_editor(editor.clone());
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
+    if let Some(browse) = scene.browse {
+        scenes::browse::show(ui, browse);
+    }
 }
 
 #[cfg(test)]
@@ -606,7 +629,7 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        for y in [356.0, 459.0] {
+        for y in [356.0, 665.0] {
             tap_at(360.0, y);
             assert!(ui.get_menu_open(), "row at {y} is not built yet");
         }
@@ -624,6 +647,11 @@ mod tests {
         tap_at(60.0, 44.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
+
+        tap_at(60.0, 44.0);
+        tap_at(360.0, 459.0);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::Browse);
     }
 
     /// A title at weight 600 in a script no subset carries still lights pixels: it is not

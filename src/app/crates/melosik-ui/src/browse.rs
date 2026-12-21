@@ -90,10 +90,12 @@ pub enum Status {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// `next_window` is the entry's hint, such as "nowPlaying".
-    Done {
-        next_window: Option<String>,
+    Done { next_window: Option<String> },
+    /// `action` is what was asked: the screen names it.
+    Failed {
+        action: ActionKind,
+        failure: LmsFailure,
     },
-    Failed(LmsFailure),
 }
 
 /// One entry of a level; `None` from `Browse::row` is a row not loaded yet.
@@ -116,6 +118,9 @@ struct Level {
     /// None for a node of the home menu, whose entries all come with the root menu.
     command: Option<MenuCommand>,
     style: Style,
+    /// An albums level, or one with a cover read: only then can the style be switched. An
+    /// album without art still has its cell, drawn as a missing cover.
+    covers: bool,
     total: Option<u32>,
     pages: BTreeMap<u32, Vec<MenuItem>>,
     /// First and last page to keep loaded.
@@ -151,7 +156,7 @@ enum Fetch {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Want {
     Fetch(Fetch),
-    Run,
+    Run(ActionKind),
 }
 
 /// Lives on the UI thread: it parses nothing and copies one page per answer.
@@ -172,6 +177,8 @@ pub struct Browse {
     next_id: u64,
     run_window: Option<String>,
     outcome: Option<Outcome>,
+    /// The latest toggle, applied to the levels with covers opened after it.
+    choice: Option<Style>,
 }
 
 impl Browse {
@@ -191,6 +198,7 @@ impl Browse {
             next_id: 0,
             run_window: None,
             outcome: None,
+            choice: None,
         }
     }
 
@@ -275,13 +283,23 @@ impl Browse {
         if item.input.is_some() {
             return None;
         }
+        if item.track
+            && let Some(play) = action(item, ActionKind::Play)
+        {
+            return Some(self.run(ActionKind::Play, play));
+        }
         if let Some(go) = action(item, ActionKind::Go) {
             if !go.paged {
-                return Some(self.run(go));
+                return Some(self.run(ActionKind::Go, go));
             }
             let albums = go.params.iter().any(|(k, v)| k == "mode" && v == "albums");
-            let style = if albums { Style::Grid } else { Style::List };
+            let style = self
+                .choice
+                .unwrap_or(if albums { Style::Grid } else { Style::List });
             let level = self.push(title, Some(go.clone()), style);
+            if let Some(pushed) = self.levels.last_mut() {
+                pushed.covers = albums;
+            }
             // At once, whatever is in flight: the tap must not wait behind a prefetch.
             return Some(self.send(
                 Want::Fetch(Fetch::Page { level, page: 0 }),
@@ -310,7 +328,7 @@ impl Browse {
             }
             return None;
         }
-        action(item, ActionKind::Do).map(|cmd| self.run(cmd))
+        action(item, ActionKind::Do).map(|cmd| self.run(ActionKind::Do, cmd))
     }
 
     fn push(&mut self, title: String, command: Option<MenuCommand>, style: Style) -> u64 {
@@ -320,6 +338,7 @@ impl Browse {
             title,
             command,
             style,
+            covers: false,
             total: None,
             pages: BTreeMap::new(),
             wanted: (0, 0),
@@ -338,13 +357,13 @@ impl Browse {
 
     fn act(&mut self, index: u32, kind: ActionKind) -> Option<UiCommand> {
         let command = action(self.item(index)?, kind)?.clone();
-        Some(self.run(&command))
+        Some(self.run(kind, &command))
     }
 
-    fn run(&mut self, command: &MenuCommand) -> UiCommand {
+    fn run(&mut self, kind: ActionKind, command: &MenuCommand) -> UiCommand {
         self.outcome = None;
         self.run_window = command.next_window.clone();
-        self.send(Want::Run, menu(command, 0, 0))
+        self.send(Want::Run(kind), menu(command, 0, 0))
     }
 
     /// Takes the outcome of the latest `play`, `add` or `do`, once.
@@ -442,10 +461,9 @@ impl Browse {
         self.count_due |= self.favorites.is_none();
     }
 
-    /// Returns whether the update changes the screen.
+    /// Returns whether the update changes the screen; answers go to `answer`.
     pub fn apply(&mut self, update: &UiUpdate) -> bool {
         match update {
-            UiUpdate::Answer(answer) => self.answer(answer),
             UiUpdate::Network(up) => {
                 let changed = self.network_up != *up;
                 self.network_up = *up;
@@ -462,7 +480,9 @@ impl Browse {
         }
     }
 
-    fn answer(&mut self, answer: &LmsAnswer) -> bool {
+    /// Takes the answer by value: the page moves into its level without a copy on the UI
+    /// thread. Returns whether it changes the screen.
+    pub fn answer(&mut self, answer: LmsAnswer) -> bool {
         let Some((ticket, want)) = self.pending.filter(|_| self.active) else {
             return false;
         };
@@ -472,24 +492,26 @@ impl Browse {
         self.pending = None;
         let fetch = match want {
             Want::Fetch(fetch) => fetch,
-            Want::Run => {
-                self.outcome = Some(match &answer.result {
-                    Ok(_) => Outcome::Done {
-                        next_window: self.run_window.take(),
-                    },
-                    Err(f) => Outcome::Failed(f.clone()),
-                });
+            Want::Run(_) => {
+                match answer.result {
+                    Ok(_) => {
+                        self.outcome = Some(Outcome::Done {
+                            next_window: self.run_window.take(),
+                        });
+                    }
+                    Err(f) => self.fail(want, f),
+                }
                 return true;
             }
         };
-        let page = match &answer.result {
+        let page = match answer.result {
             Ok(LmsReply::Menu(page)) => page,
             Ok(_) => {
                 self.fail(want, LmsFailure::Failed("not a menu".into()));
                 return true;
             }
             Err(f) => {
-                self.fail(want, f.clone());
+                self.fail(want, f);
                 return true;
             }
         };
@@ -504,6 +526,8 @@ impl Browse {
     }
 
     fn fail(&mut self, want: Want, failure: LmsFailure) {
+        // The server's text stays in the log: the screen shows catalogue strings only.
+        tracing::warn!(?want, %failure, "browse request failed");
         match want {
             Want::Fetch(Fetch::Root(_)) => self.root_failure = Some(failure),
             Want::Fetch(Fetch::Page { level, .. }) => {
@@ -512,11 +536,11 @@ impl Browse {
                 }
             }
             Want::Fetch(Fetch::Count) => {}
-            Want::Run => self.outcome = Some(Outcome::Failed(failure)),
+            Want::Run(action) => self.outcome = Some(Outcome::Failed { action, failure }),
         }
     }
 
-    fn root_page(&mut self, start: u32, page: &MenuPage) -> bool {
+    fn root_page(&mut self, start: u32, page: MenuPage) -> bool {
         // An answer from before `enter`, which starts the root menu over.
         if self.root_next != Some(start) {
             return false;
@@ -524,10 +548,11 @@ impl Browse {
         if start == 0 {
             self.root.clear();
         }
+        let more = !page.items.is_empty();
         self.root
-            .extend(page.items.iter().take(MENU_PAGE as usize).cloned());
+            .extend(page.items.into_iter().take(MENU_PAGE as usize));
         let next = start.saturating_add(MENU_PAGE);
-        let more = next < page.total && !page.items.is_empty();
+        let more = more && next < page.total;
         if more && next / MENU_PAGE >= ROOT_PAGES {
             tracing::warn!(
                 "lms: root menu cut after {ROOT_PAGES} pages of {}",
@@ -538,7 +563,7 @@ impl Browse {
         true
     }
 
-    fn level_page(&mut self, id: u64, index: u32, page: &MenuPage) -> bool {
+    fn level_page(&mut self, id: u64, index: u32, page: MenuPage) -> bool {
         let Some(level) = self.levels.iter_mut().find(|l| l.id == id) else {
             return false;
         };
@@ -546,18 +571,16 @@ impl Browse {
         level.failure = None;
         // The page is filed where the server says it starts, and kept as long as it is: a
         // short page leaves its last rows unavailable, the rows after it keep their place.
+        // An entry the parser could not read is in the page, so the next ones keep theirs.
         let at = if page.offset.is_multiple_of(MENU_PAGE) {
             page.offset / MENU_PAGE
         } else {
             index
         };
         if level.keeps(at) {
-            let items = page
-                .items
-                .iter()
-                .take(MENU_PAGE as usize)
-                .cloned()
-                .collect();
+            let mut items = page.items;
+            items.truncate(MENU_PAGE as usize);
+            level.covers |= items.iter().any(|i| i.icon.is_some());
             level.pages.insert(at, items);
         }
         // Asked and not served: answered, so it is not asked again.
@@ -601,17 +624,28 @@ impl Browse {
         !self.network_up
     }
 
+    /// A level without covers is a list, whatever was chosen.
     pub fn style(&self) -> Style {
-        self.levels.last().map_or(Style::List, |l| l.style)
+        self.levels
+            .last()
+            .filter(|l| l.covers)
+            .map_or(Style::List, |l| l.style)
     }
 
-    /// The header toggle between list and grid; the home stays a list.
+    /// The header shows the toggle only on a level with covers; the home stays a list.
+    pub fn can_toggle(&self) -> bool {
+        self.levels.last().is_some_and(|l| l.covers)
+    }
+
+    /// Switches the level between list and grid; the choice carries to the levels opened
+    /// after it, for the session.
     pub fn toggle_style(&mut self) {
-        if let Some(level) = self.levels.last_mut() {
+        if let Some(level) = self.levels.last_mut().filter(|l| l.covers) {
             level.style = match level.style {
                 Style::List => Style::Grid,
                 Style::Grid => Style::List,
             };
+            self.choice = Some(level.style);
         }
     }
 
@@ -639,7 +673,9 @@ impl Browse {
             subtitle,
             cover: item.icon.as_ref(),
             available: true,
-            opens: item.input.is_none() && (has(ActionKind::Go) || item.is_node),
+            opens: item.input.is_none()
+                && (has(ActionKind::Go) || item.is_node)
+                && !(item.track && has(ActionKind::Play)),
             play: has(ActionKind::Play),
             add: has(ActionKind::Add),
         })
@@ -664,6 +700,7 @@ impl Browse {
         let level = self.levels.last()?;
         let page = level.pages.get(&(index / MENU_PAGE))?;
         page.get((index % MENU_PAGE) as usize)
+            .filter(|i| !i.unreadable)
     }
 }
 

@@ -1,4 +1,6 @@
-//! Simulated screen states, for the screenshots and the UI tests.
+//! Simulated states of the screens, for the screenshots and the UI tests.
+
+pub mod browse;
 
 use std::time::Duration;
 
@@ -79,6 +81,8 @@ pub struct Scene {
     pub menu_text: Option<MenuData>,
     /// Replaces the ring screen strings of the model, to check longer texts.
     pub ring_text: Option<RingingData>,
+    /// The Browse screen state, reached by driving the screen.
+    pub browse: Option<browse::BrowseScene>,
     /// Replaces the Alarms screen strings of the model, to check longer labels.
     pub alarms_text: Option<AlarmsData>,
     /// Replaces the alarm editor strings of the model, to check longer labels.
@@ -189,6 +193,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         menu: false,
         menu_text: None,
         ring_text: None,
+        browse: None,
         alarms_text: None,
         editor_text: None,
     }
@@ -249,7 +254,7 @@ pub fn all() -> Vec<Scene> {
         m
     };
     use Page::{Alarms, Clock, NowPlaying as Now};
-    vec![
+    let mut scenes = vec![
         scene("clock-day", Clock, playing(Lang::En), Some(Art::Warm)),
         scene(
             "clock-no-alarm",
@@ -577,7 +582,53 @@ pub fn all() -> Vec<Scene> {
             editing(Lang::En, UiUpdate::Network(false)),
             None,
         ),
+    ];
+    scenes.extend(browse_scenes(playing(Lang::En)));
+    scenes
+}
+
+fn browse_scenes(model: Model) -> Vec<Scene> {
+    use browse::{BrowseScene, Level};
+    let fr_of = |level| BrowseScene {
+        lang: Lang::Fr,
+        ..BrowseScene::new(level)
+    };
+    let grid = |level| BrowseScene {
+        grid: true,
+        ..BrowseScene::new(level)
+    };
+    let down = BrowseScene {
+        network_down: true,
+        ..grid(Level::Albums)
+    };
+    [
+        ("browse-fr", fr_of(Level::Home)),
+        ("browse", BrowseScene::new(Level::Home)),
+        ("browse-long", BrowseScene::new(Level::HomeLong)),
+        ("browse-albums-list", BrowseScene::new(Level::Albums)),
+        (
+            "browse-albums-list-long",
+            BrowseScene::new(Level::AlbumsLong),
+        ),
+        ("browse-albums-grid", grid(Level::Albums)),
+        ("browse-grid-long", grid(Level::AlbumsLong)),
+        ("browse-loading", BrowseScene::new(Level::Loading)),
+        (
+            "browse-empty-favorites",
+            BrowseScene::new(Level::EmptyFavorites),
+        ),
+        ("browse-error", BrowseScene::new(Level::ServerError)),
+        ("browse-error-fr", fr_of(Level::ServerError)),
+        ("browse-refused", BrowseScene::new(Level::Refused)),
+        ("browse-refused-fr", fr_of(Level::Refused)),
+        ("browse-network-down", down),
     ]
+    .into_iter()
+    .map(|(name, b)| Scene {
+        browse: Some(b),
+        ..scene(name, Page::Browse, model.clone(), None)
+    })
+    .collect()
 }
 
 /// The labels of the mockup's +30 % editor screen. The digits stay those of the subset.

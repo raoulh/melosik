@@ -178,9 +178,33 @@ held under **32 MiB** by that test:
 | JPEG 1896², progressive 4:4:4 | | | 31.0 MiB |
 
 The peak is the decode of the source, the same as for Now Playing: the side changes little.
-The worker also holds at most three encoded covers at a time, each at most 8 MiB as the cover
-cache bounds them: the one being fetched, the one waiting for the worker and the one being
-prepared. The lock costs Now Playing at most one thumbnail preparation of delay.
+The worker also holds at most three encoded covers at a time, each at most 8 MiB, the bound of
+a cover read: the one being fetched, the one waiting for the worker and the one being prepared.
+The lock costs Now Playing at most one thumbnail preparation of delay.
+
+#### Worst case of the cover paths
+
+Heap held at once while Browse shows a grid at 1080 and Now Playing's cover is replaced, each
+term at its bound (not yet checked on the board):
+
+| Term | Bound |
+|---|---|
+| Decoded thumbnail cache | 8 MiB |
+| Encoded covers in the thumbnail worker: three of 8 MiB | 24 MiB |
+| One preparation, thumbnail or art (one lock) | 31 MiB |
+| Encoded covers of the art thread: the one prepared and the one waiting, two of 8 MiB | 16 MiB |
+| Encoded cover of the next track, being read on the io thread | 8 MiB |
+| Now Playing covers kept, old and new set during the swap: 2 × 4.0 MiB | 8 MiB |
+| Browse images, shared with the thumbnail cache | 0 |
+| Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
+| **Total** | **under 96 MiB** |
+
+Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads the next
+track's cover while the art thread still prepares one and holds another waiting, so the three
+can be alive at once; handing it over drops the one waiting. The Browse images are the
+thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106 this leaves
+room for the player's buffers and the system, but no second cover path may be added beside
+these without taking from this sum.
 
 ### LMS controller
 
@@ -217,8 +241,13 @@ step is a few vector operations, nothing waits.
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
 
 A page that is not built yet is refused by `Navigator::built`: its menu entry and its links
-do nothing, without a log. Today Clock, Now playing and Alarms are built; Queue, Browse and
+do nothing, without a log. Today Clock, Now playing, Browse and Alarms are built; Queue and
 Settings are listed in the menu and inert.
+
+A screen that holds resources while shown (Browse: its rows, covers and prefetches) learns
+the page change through `page-shown(Page)`, called by `show_navigation` after every
+navigation. It is a single Slint callback: a second screen that needs it shares its
+handler.
 
 Adding a screen:
 
@@ -250,12 +279,17 @@ favorites level once the root is read. Search is listed but inert: it has no inp
 Opening an entry, in this order:
 
 - an entry with an input (a search field) does nothing yet;
+- a track (`type: audio`) with a `play` action plays: LMS 9.1.2 gives a track a `go` that
+  opens its context menu or its track info (`goAction: playControl`) or repeats `play`, and a
+  tap plays it, as on the Squeezebox Radio. Recorded: `browse_tracks.json` (album),
+  `browse_tracks_artist.json`, `browse_tracks_search.json`, `favorites_track.json`;
 - a paged `go` pushes a level, titled with the entry's first line, shown as a grid when its
   `mode` is `albums`, and asks its first page at once;
-- a non-paged `go` (a track's "play") runs it: the outcome is `Done { next_window }`, such as
-  `nowPlaying`, or `Failed`;
+- a non-paged `go` runs it: the outcome is `Done { next_window }`, such as `nowPlaying`, or
+  `Failed { action, failure }`, `action` naming what was asked (play, add, go, do);
 - a node of the root menu pushes a local level made of its children, which costs no request;
-- otherwise its `do` action runs.
+- otherwise its `do` action runs, on one tap and without a confirmation, as on the
+  Squeezebox Radio (Jive): the root menu's "Turn Off" is such an entry.
 
 `play` and `add` run the entry's action, inherited from the page's `base` when the entry has
 none ([lms.md](lms.md#slimbrowse-menus)). `back` pops one level and never the home.
@@ -289,17 +323,55 @@ Playing is lost. `enter()` and `leave()` forget the pending request and any outc
 taken, so an answer arriving outside Browse changes nothing.
 
 **Pages that come back short.** A page is filed under the offset of the reply, and cut to
-`MENU_PAGE` entries. The parser skips an entry it cannot decode, and a plugin may serve fewer
-entries than asked or more: the rows of a page the server did not serve show "Unavailable"
-and do nothing, and the page counts as answered, so it is not asked again. `total` is the
-server's; it is not lowered, which would shift the rows after a short page and change the
-scroll length. An entry skipped inside a page moves the entries after it up by one, and the
-last row of that page is the unavailable one: the skipped index is unknown, so they cannot be
-put back. The entries of a node follow the server order, not the weight that Jive sorts by on
-the client. The root menu is read up to 10 pages (1000 entries), with a log warning past that.
+`MENU_PAGE` entries. An entry the parser cannot decode is kept in the page as an unreadable
+placeholder: its row shows "Unavailable" at its own index and does nothing, and the rows after
+it keep their place. A plugin may also serve fewer entries than asked or more: the rows it did
+not serve at the end of a page show "Unavailable" too, and the page counts as answered, so it
+is not asked again. `total` is the server's; it is not lowered, which would shift the rows
+after a short page and change the scroll length. The entries of a node follow the server
+order, not the weight that Jive sorts by on the client. The root menu is read up to 10 pages
+(1000 entries), with a log warning past that.
 
 A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
-failure of what it asked.
+failure of what it asked. A failure is logged with the server's text; the screen never shows
+that text, only catalogue strings.
+
+### Browse screen
+
+`BrowseScreen` (`melosik-ui/src/browse_screen.rs`) draws `Browse` in `browse.slint`
+(Browse D4-C of the mockups) and lives on the UI thread. The binary routes to it the
+answers of the Browse lane, the network and server updates, and the thumbnails taken with
+`take_thumbs`; its commands leave through the same `CommandSink` as Now Playing's.
+
+- **Root and levels**: the home is a list of the LMS entries with their subtitles; the header
+  shows the menu key at the home and back from the first level down (D-40). A row taps open
+  when it opens a level, otherwise it plays, and a row with only a `do` (the root menu's
+  "Turn Off") runs it: to Now Playing when its `nextWindow` says so, else it stays on the
+  level; a level of albums opens as a grid, and the
+  list / grid key switches any level with covers, the choice kept for the session.
+- **Window**: the Slint list holds the rows of one screen above and one below the view,
+  rebuilt when the view leaves them; `set_window` gets the rows in view, so the pages read
+  follow the scroll. A level of more than 50,000 rows (`MAX_ROWS`) shows the first 50,000:
+  past that the viewport height leaves what Slint lays out reliably.
+- **Covers**: asked from `Thumbnails` for the rows in view only, at the side the layout draws
+  them (row or grid cell); an image is kept for the rows of the window and dropped with them.
+  A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
+- **States**: a level with no rows shows skeletons while loading, "No favorites" (Favorites)
+  or "Nothing here" when empty, and on error a panel with Retry. "Server unreachable" is kept
+  for no server answering (`NotConnected`), with the host and the retry countdown of Now
+  Playing (`Model::unreachable_detail`, pushed each tick with `set_server`). A server that
+  answered and refused (`Failed`, `Expired`, a full queue) shows "Couldn’t load this list".
+  A page failing over rows already shown, or a refused play or action, shows a banner:
+  "Couldn’t load this list", "Couldn’t play" or "Couldn’t do that", or "Server unreachable"
+  when no server answers. The screen has no add key, so it has no add string. The
+  "No network" banner covers the list as on the other pages.
+- **Leaving**: when another page is shown, `Browse::leave` drops the pending request, and the
+  rows, the images and the wanted covers are released; nothing is prefetched outside
+  Browse. Coming back reads the current level again.
+
+Memory: the rows of the window (three screens of rows) and their images, shared with the
+8 MiB thumbnail cache. The worst case of the cover paths together is summed under
+[Thumbnails](#worst-case-of-the-cover-paths).
 
 ### Command path
 

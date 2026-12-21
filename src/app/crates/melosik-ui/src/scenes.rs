@@ -11,7 +11,7 @@ use slint::{ModelRc, VecModel};
 use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, WallClock};
-use crate::{AlarmRow, AlarmsData, MenuData, Page, RingingData};
+use crate::{AlarmRow, AlarmsData, DayPill, EditorData, MenuData, Page, RingingData};
 
 /// Generated cover art: no picture file in the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +81,8 @@ pub struct Scene {
     pub ring_text: Option<RingingData>,
     /// Replaces the Alarms screen strings of the model, to check longer labels.
     pub alarms_text: Option<AlarmsData>,
+    /// Replaces the alarm editor strings of the model, to check longer labels.
+    pub editor_text: Option<EditorData>,
 }
 
 const HOST: &str = "lms.local";
@@ -188,6 +190,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         menu_text: None,
         ring_text: None,
         alarms_text: None,
+        editor_text: None,
     }
 }
 
@@ -224,6 +227,26 @@ pub fn all() -> Vec<Scene> {
             local_alarm("6", 22, 30, &[1, 2, 3, 4, 5, 6, 0], "Radio Nova"),
         ]);
         all
+    };
+    // The first alarm of the list, Mon–Fri at 06:45.
+    let editing = |lang, state: UiUpdate| {
+        let mut m = alarms(lang, list(), state);
+        m.editor_open(0);
+        m
+    };
+    let no_day = || {
+        let mut m = alarms(Lang::En, list(), connected());
+        m.editor_new();
+        for day in 0..5 {
+            m.editor_day(day);
+        }
+        m
+    };
+    let failed = |lang| {
+        let mut m = editing(lang, connected());
+        m.editor_ok();
+        m.editor_refused();
+        m
     };
     use Page::{Alarms, Clock, NowPlaying as Now};
     vec![
@@ -519,7 +542,69 @@ pub fn all() -> Vec<Scene> {
             alarms(Lang::En, six(), connected()),
             Some(Art::Warm),
         ),
+        scene(
+            "alarm-edit",
+            Alarms,
+            editing(Lang::En, connected()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarm-edit-fr",
+            Alarms,
+            editing(Lang::Fr, connected()),
+            Some(Art::Warm),
+        ),
+        Scene {
+            editor_text: Some(long_editor()),
+            ..scene(
+                "alarm-edit-30",
+                Alarms,
+                editing(Lang::En, connected()),
+                None,
+            )
+        },
+        scene("alarm-edit-no-day", Alarms, no_day(), None),
+        scene(
+            "alarm-edit-error",
+            Alarms,
+            failed(Lang::En),
+            Some(Art::Warm),
+        ),
+        scene("alarm-edit-error-fr", Alarms, failed(Lang::Fr), None),
+        scene(
+            "alarm-edit-network-down",
+            Alarms,
+            editing(Lang::En, UiUpdate::Network(false)),
+            None,
+        ),
     ]
+}
+
+/// The labels of the mockup's +30 % editor screen. The digits stay those of the subset.
+fn long_editor() -> EditorData {
+    let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| DayPill {
+            name: name.into(),
+            on: i < 5,
+        })
+        .collect::<Vec<_>>();
+    EditorData {
+        open: true,
+        title: "Morning alarm".into(),
+        ok: "Confirm".into(),
+        ok_enabled: true,
+        editable: true,
+        hour: "06".into(),
+        minute: "45".into(),
+        days_label: "Repeat days".into(),
+        days: ModelRc::new(VecModel::from(days)),
+        hint: "Long press: fast scroll of the values".into(),
+        banner: false,
+        banner_title: "Music server unreachable".into(),
+        banner_sub: "lms.local · trying again in 5 s".into(),
+    }
 }
 
 /// The labels of the mockup's +30 % Alarms screens. The times keep their digits: the 56 px

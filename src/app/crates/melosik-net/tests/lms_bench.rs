@@ -9,8 +9,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, ConnectionState, LmsAction, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuPage,
-    PlayMode,
+    ActionKind, AlarmSpec, ConnectionState, LmsAction, MENU_PAGE, Mac, MenuCommand, MenuItem,
+    MenuPage, PlayMode,
 };
 use melosik_lms::client::Reply;
 use melosik_lms::{Backoff, Client, Transport, TransportError};
@@ -380,4 +380,36 @@ async fn names_the_alarm_sounds() {
         sounds.iter().any(|(u, _)| u == "randomplay://track"),
         "{sounds:?}"
     );
+}
+
+// The alarm editor adds an alarm without a URL, counting on LMS to play the current playlist.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn an_alarm_without_url_plays_the_current_playlist() {
+    let bench = bench();
+    let player = player(&bench, 10);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let spec = AlarmSpec {
+        time: Duration::from_secs(7 * 3600),
+        days: vec![1, 2, 3, 4, 5],
+        enabled: true,
+        repeat: true,
+        volume: None,
+        url: None,
+    };
+    let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
+        panic!("no alarm id");
+    };
+    let args = ["alarms", "0", "100", "filter:all"]
+        .map(String::from)
+        .to_vec();
+    let raw = c.player_request(args).await.unwrap();
+    let alarms = raw["alarms_loop"].as_array().cloned().unwrap_or_default();
+    let stored = alarms.iter().find(|a| a["id"] == id.as_str());
+    c.perform(&LmsAction::AlarmDelete { id: id.clone() })
+        .await
+        .unwrap();
+    let stored = stored.unwrap_or_else(|| panic!("{id} not read back: {raw}"));
+    assert_eq!(stored["url"], "CURRENT_PLAYLIST", "{stored}");
 }

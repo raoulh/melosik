@@ -125,6 +125,12 @@ State as of 2026-12-21.
   alarm with only `enabled` changed and follows the read-back; with the server unreachable a
   tap changes nothing; the 56 px times are a glyph subset (D-39):
   [software/ui.md](software/ui.md#alarms-screen).
+  The alarm editor is merged (SQ-68): a row tap or "Add an alarm" opens it on the alarm's
+  time and days (a new one at 07:00 Mon–Fri); ▲▼ step hours and minutes with no carry and
+  repeat on a long press; OK sends the alarm with only its time and days changed, or adds one
+  without a URL that plays the current playlist; with the server unreachable OK sends
+  nothing; the 120 px digits are a glyph subset (D-39):
+  [software/ui.md](software/ui.md#alarm-editor).
   The Browse data is merged (SQ-63): a model of the Browse levels with no Slint, read from LMS
   by pages of 100 entries around the visible window, one request at a time, stale answers
   dropped, rows a server did not serve shown "Unavailable"; no screen uses it yet:
@@ -244,6 +250,10 @@ State as of 2026-12-21.
 - SQ-67: on-board steps 1 to 12 in `scratch/SQ-67/notes.md` and the 11 board checks in
   [tasks/SQ-67.md](tasks/SQ-67.md#notes-at-merge): switches seen on LMS, LMS stopped, no
   write to `alarms.toml` at boot, a toggle during the first sync, smoothness with six alarms.
+- SQ-68: on-board steps 1 to 8 in `scratch/SQ-68/notes.md` and the 9 board checks in
+  [tasks/SQ-68.md](tasks/SQ-68.md#notes-at-merge): an alarm added and edited seen on LMS,
+  ringing at the new time without network, a held ▲ for 5 s, slide-off and touch cancel,
+  LMS stopped while editing.
 - SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
   wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
@@ -263,7 +273,7 @@ State as of 2026-12-21.
   Q5).
 
 ## Next launchable tasks
-- Code: SQ-68 (alarm editor), SQ-60 (Browse screen) and Queue.
+- Code: SQ-60 (Browse screen, review fixes in progress) and Queue.
   SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11 and SQ-12; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.

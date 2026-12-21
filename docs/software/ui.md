@@ -182,6 +182,26 @@ The worker also holds at most three encoded covers at a time, each at most 8 MiB
 cache bounds them: the one being fetched, the one waiting for the worker and the one being
 prepared. The lock costs Now Playing at most one thumbnail preparation of delay.
 
+#### Worst case of the cover paths
+
+Heap held at once while Browse shows a grid at 1080 and Now Playing's cover is replaced, each
+term at its bound (not yet checked on the board):
+
+| Term | Bound |
+|---|---|
+| Decoded thumbnail cache | 8 MiB |
+| Encoded covers in the thumbnail worker: three of 8 MiB | 24 MiB |
+| One preparation, thumbnail or art (one lock) | 31 MiB |
+| Encoded cover of the art thread, bounded by the cover cache | 8 MiB |
+| Now Playing covers kept, old and new set during the swap: 2 × 4.0 MiB | 8 MiB |
+| Browse images, shared with the thumbnail cache | 0 |
+| Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
+| **Total** | **about 87 MiB** |
+
+The Browse images are the thumbnail cache's own buffers, so they add nothing. On the 256 MB
+of the RV1106 this leaves room for the player's buffers and the system, but no second cover
+path may be added beside these without taking from this sum.
+
 ### LMS controller
 
 The screens are fed by the controller on the io thread ([lms.md](lms.md#expected-behavior),
@@ -264,7 +284,8 @@ Opening an entry, in this order:
 - a non-paged `go` runs it: the outcome is `Done { next_window }`, such as `nowPlaying`, or
   `Failed { action, failure }`, `action` naming what was asked (play, add, go, do);
 - a node of the root menu pushes a local level made of its children, which costs no request;
-- otherwise its `do` action runs.
+- otherwise its `do` action runs, on one tap and without a confirmation, as on the
+  Squeezebox Radio (Jive): the root menu's "Turn Off" is such an entry.
 
 `play` and `add` run the entry's action, inherited from the page's `base` when the entry has
 none ([lms.md](lms.md#slimbrowse-menus)). `back` pops one level and never the home.
@@ -298,13 +319,12 @@ Playing is lost. `enter()` and `leave()` forget the pending request and any outc
 taken, so an answer arriving outside Browse changes nothing.
 
 **Pages that come back short.** A page is filed under the offset of the reply, and cut to
-`MENU_PAGE` entries. The parser skips an entry it cannot decode, and a plugin may serve fewer
-entries than asked or more: the rows of a page the server did not serve show "Unavailable"
-and do nothing, and the page counts as answered, so it is not asked again. `total` is the
-server's; it is not lowered, which would shift the rows after a short page and change the
-scroll length. An entry skipped inside a page moves the entries after it up by one, and the
-last row of that page is the unavailable one: the skipped index is unknown, so they cannot be
-put back. The entries of a node follow the server order, not the weight that Jive sorts by on
+`MENU_PAGE` entries. An entry the parser cannot decode is kept in the page as an unreadable
+placeholder: its row shows "Unavailable" at its own index and does nothing, and the rows after
+it keep their place. A plugin may also serve fewer entries than asked or more: the rows it did
+not serve at the end of a page show "Unavailable" too, and the page counts as answered, so it
+is not asked again. `total` is the server's; it is not lowered, which would shift the rows
+after a short page and change the scroll length. The entries of a node follow the server order, not the weight that Jive sorts by on
 the client. The root menu is read up to 10 pages (1000 entries), with a log warning past that.
 
 A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
@@ -344,9 +364,9 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   rows, the images and the wanted covers are released; nothing is prefetched outside
   Browse. Coming back reads the current level again.
 
-Memory: the rows of the window (three screens of rows) and their
-images, shared with the 8 MiB thumbnail cache. While a cover is prepared, the thumbnail
-thread or the art thread peaks at 31 MiB, never both at once (one lock).
+Memory: the rows of the window (three screens of rows) and their images, shared with the
+8 MiB thumbnail cache. The worst case of the cover paths together is summed under
+[Thumbnails](#worst-case-of-the-cover-paths).
 
 ### Command path
 

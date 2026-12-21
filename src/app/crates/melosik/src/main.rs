@@ -464,6 +464,7 @@ fn show(
         window,
         BrowseScreen::new(Lang::default(), commands.clone(), thumbs),
     );
+    melosik_ui::wire_pages(window, browse.clone());
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     melosik_ui::wire_commands(window, model.clone(), commands);
     if let Some(sink) = keyboard {

@@ -39,9 +39,8 @@ export struct BrowseData {
     banner: bool,
     banner-title: string,
     banner-sub: string,
-    // Rows of the level, clamped; `first` is the index of `rows[0]`.
+    // Rows of the level, clamped.
     total: int,
-    first: int,
     // Changes with each level, to bring the list back to its top.
     level: int,
 }
@@ -235,6 +234,8 @@ export component BrowsePage inherits Rectangle {
     in property <BrowseData> data;
     in property <[BrowseHome]> home-rows;
     in property <[BrowseRow]> rows;
+    // Index of `rows[0]`, apart from `data` so a scroll does not set the whole screen.
+    in property <int> first;
     callback menu;
     callback back;
     callback toggle;
@@ -293,8 +294,8 @@ export component BrowsePage inherits Rectangle {
         viewport-height: ceil(root.data.total / root.per-line) * root.pitch;
         changed viewport-y => { root.report(); }
         for r[i] in root.rows: Rectangle {
-            property <int> index: root.data.first + i;
-            x: root.data.grid ? Theme.br-cell-x + mod(self.index, 3) * Theme.br-cell-pitch : 0;
+            property <int> index: root.first + i;
+            x: root.data.grid ? Theme.br-cell-x + mod(self.index, root.per-line) * Theme.br-cell-pitch : 0;
             y: floor(self.index / root.per-line) * root.pitch;
             width: root.data.grid ? Theme.br-cell : list.width;
             height: root.pitch;

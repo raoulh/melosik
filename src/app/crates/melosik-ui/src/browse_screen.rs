@@ -37,8 +37,6 @@ pub struct BrowseScreen {
     shown: bool,
     /// First row in view and how many.
     visible: (u32, u32),
-    /// Index of `rows[0]`.
-    first: u32,
     level: i32,
     favorites: bool,
     wanted: (Vec<CoverRef>, u32),
@@ -61,7 +59,6 @@ impl BrowseScreen {
             rows: Rc::new(VecModel::default()),
             shown: false,
             visible: (0, FIRST_WINDOW),
-            first: 0,
             level: 0,
             favorites: false,
             wanted: (Vec::new(), 0),
@@ -85,7 +82,7 @@ impl BrowseScreen {
             Some(Outcome::Done { next_window }) => {
                 self.failed = None;
                 if next_window.as_deref() == Some("nowPlaying") {
-                    // Left here: the navigator's page callback finds the screen borrowed.
+                    // Left here: the page dispatcher finds the screen borrowed.
                     self.page_shown(ui, Page::NowPlaying);
                     ui.invoke_choose(Page::NowPlaying);
                     return;
@@ -136,7 +133,8 @@ impl BrowseScreen {
         }
     }
 
-    fn page_shown(&mut self, ui: &AppWindow, page: Page) {
+    /// The page now on screen: entering Browse asks the home, leaving it drops the rows.
+    pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
         let shown = page == Page::Browse;
         if shown == self.shown {
             return;
@@ -232,9 +230,14 @@ impl BrowseScreen {
             return;
         }
         self.visible = (first, count);
+        let before = (self.browse.status(), self.browse.failure().cloned());
         self.browse.set_window(first, count);
         self.pump();
-        self.show(ui);
+        if (self.browse.status(), self.browse.failure().cloned()) == before {
+            self.show_rows(ui);
+        } else {
+            self.show(ui);
+        }
     }
 
     fn new_level(&mut self) {
@@ -335,7 +338,6 @@ impl BrowseScreen {
             banner_title: banner_title.into(),
             banner_sub: banner_sub.into(),
             total: b.total().min(MAX_ROWS) as i32,
-            first: 0,
             level: self.level,
         };
         let home: Vec<BrowseHome> = b
@@ -356,15 +358,16 @@ impl BrowseScreen {
     }
 
     /// The window holds a screen of rows on each side of those in view, so a fling draws
-    /// rows already set; covers are asked for the rows in view only.
+    /// rows already set; covers are asked for the rows in view only. Its length depends on
+    /// the count in view and the total only: a new length rebuilds every row, and a finger
+    /// held on one loses its press.
     fn show_rows(&mut self, ui: &AppWindow) {
         let b = &self.browse;
         let total = b.total().min(MAX_ROWS);
         let (vis_first, vis_count) = self.visible;
-        let first = vis_first.saturating_sub(vis_count).min(total);
-        let end = vis_first
-            .saturating_add(vis_count.saturating_mul(2))
-            .min(total);
+        let len = vis_count.saturating_mul(3).min(total);
+        let first = vis_first.saturating_sub(vis_count).min(total - len);
+        let end = first + len;
         let grid = b.style() == Style::Grid;
         let theme = ui.global::<Theme>();
         let px = |l: f32| l.round().max(1.0) as u32;
@@ -392,11 +395,8 @@ impl BrowseScreen {
         } else {
             self.rows.set_vec(rows);
         }
-        if self.first != first || ui.get_browse_data().first != first as i32 {
-            self.first = first;
-            let mut data = ui.get_browse_data();
-            data.first = first as i32;
-            ui.set_browse_data(data);
+        if ui.get_browse_first() != first as i32 {
+            ui.set_browse_first(first as i32);
         }
     }
 
@@ -452,15 +452,14 @@ pub fn wire_browse(ui: &AppWindow, screen: BrowseScreen) -> Rc<RefCell<BrowseScr
     let weak = ui.as_weak();
     let with = move |f: &dyn Fn(&mut BrowseScreen, &AppWindow)| {
         if let Some(ui) = weak.upgrade() {
-            // A callback raised while the screen is borrowed, such as `choose` from an
-            // answer, finds it busy: the screen already handles what it would do.
-            if let Ok(mut s) = screen.try_borrow_mut() {
-                f(&mut s, &ui);
+            // A callback raised while the screen is borrowed finds it busy: the screen
+            // already handles what it would do.
+            match screen.try_borrow_mut() {
+                Ok(mut s) => f(&mut s, &ui),
+                Err(_) => tracing::debug!("browse callback while the screen is busy"),
             }
         }
     };
-    let w = with.clone();
-    ui.on_page_shown(move |page| w(&|s, ui| s.page_shown(ui, page)));
     let w = with.clone();
     ui.on_browse_open_home(move |i| w(&|s, ui| s.open_home(ui, i)));
     let w = with.clone();

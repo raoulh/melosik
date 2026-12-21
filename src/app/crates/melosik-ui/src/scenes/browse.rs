@@ -17,7 +17,7 @@ use crate::{AppWindow, BrowseHome, Page};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
     Home,
-    /// Home with labels 30 % longer.
+    /// Home with labels 30 % longer, the first one long enough to elide.
     HomeLong,
     Albums,
     AlbumsLong,
@@ -215,7 +215,10 @@ fn settle(
 
 fn long_home(ui: &AppWindow) {
     let long = [
-        ("Music library", "Artists, albums, genres"),
+        (
+            "Music library of the living room server and the NAS",
+            "Artists, albums, genres, years, composers and playlists",
+        ),
         ("Internet radios", "Stations and podcasts"),
         ("Saved favorites", "No items saved yet"),
         ("Search the server", ""),
@@ -248,6 +251,7 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
         ui,
         BrowseScreen::new(scene.lang, sink.clone(), Some(covers)),
     );
+    crate::wire_pages(ui, screen.clone());
     ui.invoke_page_shown(Page::Browse);
     screen
         .borrow_mut()

@@ -150,6 +150,7 @@ impl Rig {
             &ui,
             BrowseScreen::new(Lang::En, sink.clone(), Some(thumbs.clone())),
         );
+        crate::wire_pages(&ui, screen.clone());
         Self {
             ui,
             sink,
@@ -244,7 +245,7 @@ fn a_level_shows_back_its_rows_and_the_toggle() {
     assert!(data.can_toggle);
     assert!(!data.grid);
     let rows = rig.rows();
-    assert_eq!(rows.len(), 16, "the view and a screen below it");
+    assert_eq!(rows.len(), 24, "three screens, the window held at the top");
     assert_eq!(rows[0].title, "Station 0");
     assert_eq!(rows[0].subtitle, "City 0");
     assert!(rows[0].loaded && rows[0].available && !rows[0].opens);
@@ -316,7 +317,7 @@ fn the_window_follows_the_scroll_and_asks_the_next_page() {
     rig.radios(300);
     let sent = rig.sink.sent.borrow().len();
     rig.ui.invoke_browse_scrolled(150, 8);
-    assert_eq!(rig.data().first, 142);
+    assert_eq!(rig.ui.get_browse_first(), 142);
     let rows = rig.rows();
     assert_eq!(rows.len(), 24);
     assert!(!rows[8].loaded, "page 1 is not answered yet");
@@ -325,6 +326,66 @@ fn the_window_follows_the_scroll_and_asks_the_next_page() {
     assert_eq!(rig.rows()[8].title, "Station 150");
     let (covers, _) = rig.thumbs.asked.borrow().last().cloned().unwrap();
     assert_eq!(covers[0], CoverRef::Artwork("150".into()));
+    rig.ui.invoke_browse_scrolled(295, 8);
+    assert_eq!(rig.ui.get_browse_first(), 276, "held at the end");
+    assert_eq!(rig.rows().len(), 24);
+}
+
+#[test]
+fn a_key_raised_while_the_screen_is_busy_changes_nothing() {
+    let rig = Rig::new();
+    rig.radios(30);
+    let held = rig.screen.borrow_mut();
+    rig.ui.invoke_browse_back();
+    drop(held);
+    assert!(!rig.data().home);
+}
+
+#[test]
+fn a_page_refused_while_scrolling_shows_the_banner_over_the_rows() {
+    let rig = Rig::new();
+    rig.radios(300);
+    rig.ui.invoke_browse_scrolled(8, 8);
+    assert!(!rig.data().banner, "page 0 holds these rows");
+    rig.sink.full.set(true);
+    rig.ui.invoke_browse_scrolled(150, 8);
+    let data = rig.data();
+    assert_eq!(data.state, BrowseState::Ready);
+    assert!(data.banner);
+    assert_eq!(data.banner_title, "Couldn’t load this list");
+}
+
+/// The finger is on row 2 when the list reports a scroll in its first screen: the row under
+/// it must stay the same instance, or the release opens nothing.
+#[test]
+fn a_row_held_while_the_window_moves_near_the_top_still_opens() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let rig = Rig::new();
+    rig.radios(300);
+    crate::render_capture(&rig.ui, 720, 720).unwrap();
+    let theme = rig.ui.global::<Theme>();
+    let y = theme.get_row_top() + 2.5 * theme.get_row_pitch();
+    let position = slint::LogicalPosition::new(360.0, y);
+    let button = PointerEventButton::Left;
+    let sent = rig.sink.sent.borrow().len();
+    rig.ui
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    // Past the list's delay, so the press has reached the row.
+    crate::render_capture(&rig.ui, 720, 720).unwrap();
+    rig.ui.invoke_browse_scrolled(1, 8);
+    rig.ui.invoke_browse_scrolled(2, 8);
+    rig.ui
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(rig.sink.sent.borrow().len(), sent + 1, "the tap was lost");
+    let UiCommand::Lms(request) = rig.last() else {
+        panic!("no request");
+    };
+    let LmsAction::Menu { command, .. } = &request.action else {
+        panic!("not a menu command: {:?}", request.action);
+    };
+    assert_eq!(command.cmd, ["playlistcontrol"]);
 }
 
 #[test]

@@ -184,6 +184,22 @@ fn show_navigation(ui: &AppWindow, nav: &Navigator) {
     ui.invoke_page_shown(nav.page());
 }
 
+/// Tells each screen that follows the page shown which one it is.
+pub fn wire_pages(ui: &AppWindow, browse: Rc<RefCell<browse_screen::BrowseScreen>>) {
+    let weak = ui.as_weak();
+    // Reached from an answer inside the tick, which holds the `Model` and the screen: it must
+    // not borrow the `Model`, and a busy screen has already followed the page itself.
+    ui.on_page_shown(move |page| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        match browse.try_borrow_mut() {
+            Ok(mut browse) => browse.page_shown(&ui, page),
+            Err(_) => tracing::debug!("page {page:?} shown while the Browse screen is busy"),
+        }
+    });
+}
+
 /// The decoded cover of the current track, sized for the screen, and its backdrop.
 pub type CoverSet = art::Derived;
 

@@ -1,0 +1,10 @@
+[package]
+name = "melosik-bridge-core"
+description = "Logic of the USB to I2S bridge firmware that does not touch the hardware"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true

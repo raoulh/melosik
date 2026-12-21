@@ -60,6 +60,17 @@ root without password on the serial console); a release image drops both. Reason
 toolchain and one set of checks for CI and the image; the 17 MB rootfs leaves RAUC room in
 512 MiB slots on the 8 GB eMMC.
 
+## D-33 — Bridge firmware in Rust on embassy (2026-12-19): decided
+The RP2040 bridge of D-30 runs a Rust firmware on embassy-rp and embassy-usb: a USB Audio
+Class 1 device written on embassy-usb's isochronous endpoints, with an asynchronous feedback
+endpoint, I2S through PIO, and the amp set up over I2C. What needs no hardware (feedback,
+format table, volume, amp register sequences, supervision) is a `core` crate tested on the
+host with blocking coverage; `bin/build` and `bin/test` build and test the bridge in CI.
+VID:PID `1209:0001` is the pid.codes test pair, not for a product. Reason: the human's order
+(Rust if embassy carries the contract, else C with the Pico SDK and TinyUSB); the stack spike
+found no blocker, and one language keeps one toolchain and one CI for the app and the bridge.
+C stays the fallback if the bench shows a blocker.
+
 ## D-32 — `main` moves only through a PR with a green CI (2026-12-19): decided
 Amends D-31. Nothing is pushed directly to `main`, board commits included: every change
 reaches it through a PR whose CI (`bin/verify`) is green on its head, and the session merges
@@ -92,10 +103,10 @@ over USB: an RP2040 board on its USB-A port shows up as a standard USB audio car
 the amp in I2S, and sets it up over I2C. The board image needs only `snd-usb-audio`, and
 neither I2S in the device tree nor an amp driver. The app sees an ALSA card like any other
 (D-15). The human has the RP2040 boards in hand: a Raspberry Pi Pico for the bench, and for
-the enclosure an AYWHP RP2040-Zero, a clone of the Waveshare RP2040-Zero whose RGB LED has red
-and green swapped. The firmware is in Rust if embassy can carry a USB audio device with
-feedback, in C with TinyUSB otherwise; SQ-42 settles it in its first step. The bridge firmware
-is SQ-42, the board side SQ-5.
+the enclosure an AYWHP RP2040-Zero, a clone of the Waveshare RP2040-Zero; its LED takes the
+standard GRB order (measured 2026-12-19). The firmware is in Rust if embassy can carry a USB
+audio device with feedback, in C with TinyUSB otherwise; SQ-42 settles it in its first step.
+The bridge firmware is SQ-42, the board side SQ-5.
 
 ## D-29 — On-screen language (2026-12-19): decided
 The device shows English by default, with a complete French translation. Every on-screen

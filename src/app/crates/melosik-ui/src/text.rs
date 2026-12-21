@@ -51,6 +51,7 @@ pub enum Label {
     Ok,
     Days,
     LongPressHint,
+    SaveFailed,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -137,6 +138,8 @@ impl Lang {
             (Lang::Fr, Days) => "Jours",
             (Lang::En, LongPressHint) => "Long press: fast scroll",
             (Lang::Fr, LongPressHint) => "Appui long : défilement rapide",
+            (Lang::En, SaveFailed) => "Couldn't save the alarm",
+            (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
         }
     }
 
@@ -364,7 +367,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 37] = [
+    const LABELS: [Label; 38] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -402,6 +405,7 @@ mod tests {
         Label::Ok,
         Label::Days,
         Label::LongPressHint,
+        Label::SaveFailed,
     ];
 
     #[test]

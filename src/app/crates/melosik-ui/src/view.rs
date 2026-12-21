@@ -291,6 +291,7 @@ impl Model {
                 match answer.result.as_ref().err() {
                     None => self.editor = None,
                     Some(failure) => {
+                        tracing::warn!(%failure, "alarm not saved");
                         if let Some(editor) = self.editor.as_mut() {
                             editor.saving = false;
                             editor.failure = Some(failure.clone());
@@ -585,8 +586,8 @@ impl Model {
             hint: lang.label(Label::LongPressHint).into(),
             ..Default::default()
         };
-        // As on the list, the network before the server; a failed save last, the server being
-        // the likely cause: LMS refuses no spec this editor builds.
+        // As on the list, the network before the server; a failed save last. The server's own
+        // text goes to the log only.
         if !self.network_up {
             data.banner = true;
             data.banner_title = lang.label(Label::NoNetwork).into();
@@ -595,10 +596,14 @@ impl Model {
             data.banner = true;
             data.banner_title = lang.label(Label::ServerUnreachable).into();
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
-        } else if editor.failure.is_some() {
+        } else if let Some(failure) = &editor.failure {
             data.banner = true;
-            data.banner_title = lang.label(Label::ServerUnreachable).into();
-            data.banner_sub = self.server_host.as_str().into();
+            if *failure == LmsFailure::NotConnected {
+                data.banner_title = lang.label(Label::ServerUnreachable).into();
+                data.banner_sub = self.server_host.as_str().into();
+            } else {
+                data.banner_title = lang.label(Label::SaveFailed).into();
+            }
         }
         data
     }
@@ -1436,6 +1441,33 @@ mod tests {
         assert!(!m.editor_is_open());
     }
 
+    /// A reachable server that refuses the save is not reported as unreachable, and its own
+    /// text is not shown.
+    #[test]
+    fn a_refused_save_says_the_alarm_was_not_saved() {
+        let failures = [
+            LmsFailure::Failed("Invalid time".into()),
+            LmsFailure::Expired,
+        ];
+        for (lang, title) in [
+            (Lang::En, "Couldn't save the alarm"),
+            (Lang::Fr, "Impossible d'enregistrer le réveil"),
+        ] {
+            for failure in failures.clone() {
+                let mut m = connected(lang);
+                m.editor_open(0);
+                let (seq, _, _) = update(m.editor_ok());
+                m.apply(&alarm_answer(seq, Err(failure)), S(0));
+                assert!(m.editor_is_open());
+                let v = m.editor_view(S(0));
+                assert_eq!(
+                    (v.banner, v.banner_title.as_str(), v.banner_sub.as_str()),
+                    (true, title, "")
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_failed_save_keeps_the_editor_with_a_banner() {
         let mut m = connected(Lang::En);
@@ -1452,7 +1484,12 @@ mod tests {
         let (seq, _, _) = update(m.editor_ok());
         assert!(!m.editor_view(S(0)).banner, "tried again");
         m.editor_refused();
-        assert!(m.editor_view(S(0)).banner, "the queue was full");
+        let v = m.editor_view(S(0));
+        assert_eq!(
+            (v.banner, v.banner_title.as_str(), v.banner_sub.as_str()),
+            (true, "Couldn't save the alarm", ""),
+            "the queue was full"
+        );
         m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
         assert!(m.editor_is_open(), "no request in flight");
         // A switch answered while the editor is open does not close it.

@@ -406,12 +406,15 @@ stops on release, on Back, and when the editor closes under the finger.
 
 OK sends, on the `Alarms` lane, `alarm update` with the alarm's spec and only the time and the
 days changed (a switch the server took but has not read back yet is kept), or `alarm add` for
-a new one: enabled, repeating, no URL. OK does nothing, and shows dimmed, with no day
+a new one: enabled, repeating, no URL, which LMS stores as `CURRENT_PLAYLIST`: the alarm plays
+the current playlist (checked on the bench LMS by `lms_bench`). OK does nothing, and shows dimmed, with no day
 selected, while the server cannot take it (the list's "No network" and "Music server
 unreachable" banners show in place of the hint, the edits staying until Back) and while the
 previous OK has no answer. The editor closes on the answer and the list shows the read-back
-that follows; an error answer, or a queue to the io thread that is full, keeps the editor with
-the edits and a "Server unreachable" banner. Back leaves without sending anything.
+that follows. An answer other than success keeps the editor with the edits and a banner: "Server
+unreachable" with the host when the server is not connected; "Couldn't save the alarm" when the
+server refused the command, when the command expired or when the queue to the io thread was
+full, the server's text going to the log only. Back leaves without sending anything.
 
 ### Ringing screen
 

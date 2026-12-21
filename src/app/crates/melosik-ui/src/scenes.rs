@@ -242,8 +242,8 @@ pub fn all() -> Vec<Scene> {
         }
         m
     };
-    let failed = || {
-        let mut m = editing(Lang::En, connected());
+    let failed = |lang| {
+        let mut m = editing(lang, connected());
         m.editor_ok();
         m.editor_refused();
         m
@@ -564,7 +564,13 @@ pub fn all() -> Vec<Scene> {
             )
         },
         scene("alarm-edit-no-day", Alarms, no_day(), None),
-        scene("alarm-edit-error", Alarms, failed(), Some(Art::Warm)),
+        scene(
+            "alarm-edit-error",
+            Alarms,
+            failed(Lang::En),
+            Some(Art::Warm),
+        ),
+        scene("alarm-edit-error-fr", Alarms, failed(Lang::Fr), None),
         scene(
             "alarm-edit-network-down",
             Alarms,

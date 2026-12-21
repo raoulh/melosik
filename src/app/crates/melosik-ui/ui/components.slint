@@ -446,7 +446,8 @@ export component Banner inherits Rectangle {
             font-weight: 600;
             overflow: elide;
         }
-        Text {
+        // A hidden Text would still take its line and push a lone title off centre.
+        if root.subtitle != "": Text {
             text: root.subtitle;
             color: Theme.fg-dim;
             font-size: Theme.fs-body;

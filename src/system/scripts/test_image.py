@@ -22,7 +22,8 @@ CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
 #define KEY_MUTE\t\t113
 #define KEY_MIN_INTERESTING\tKEY_MUTE
 """
-KCONFIG = "CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
+KCONFIG = ("CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
+           "CONFIG_SND_USB_AUDIO=y\n")
 sys.path.insert(0, HERE)
 import image  # noqa: E402
 
@@ -63,7 +64,7 @@ def make_tree(root):
     os.symlink("../tmp/resolv.conf", os.path.join(tree, "etc/resolv.conf"))
     for lib in LIBS:
         open(os.path.join(tree, "lib", lib), "w").close()
-    for tool in image.TOOLS:
+    for tool in image.TOOLS + image.AUDIO_TOOLS:
         open(os.path.join(tree, "usr/bin", tool), "w").close()
     os.makedirs(os.path.join(tree, "sbin"))
     os.symlink("../usr/bin/timeout", os.path.join(tree, "sbin/watchdog"))
@@ -346,7 +347,7 @@ def main():
                lambda t: write(os.path.join(t, "usr/bin/melosik"), fake_elf(LIBS[1:-1]), "wb"))
         broken("no-config", "config: /etc/melosik/melosik.toml missing",
                lambda t: os.remove(os.path.join(t, "etc/melosik/melosik.toml")))
-        broken("config-differs", "differs from", sub("etc/melosik/melosik.toml", 'output = "null"', 'output = "hw:0"'))
+        broken("config-differs", "differs from", sub("etc/melosik/melosik.toml", 'mixer = "PCM"', 'mixer = "Master"'))
         broken("healthy-absent", "healthy_command runs /usr/bin/rauc, absent from the image",
                lambda t: os.remove(os.path.join(t, "usr/bin/rauc")))
         # Without a RAUC system.conf the missing command is only a warning (the error is the conf).
@@ -660,6 +661,26 @@ def main():
         broken("dts-no-watchdog-driver",
                "kernel: /watchdog@ff5a0000 is snps,dw-wdt but CONFIG_DW_WATCHDOG is not set", nothing,
                kconfig=KCONFIG.replace("CONFIG_DW_WATCHDOG=y\n", ""))
+        broken("audio-no-tool", "tools: speaker-test missing from the image",
+               lambda t: os.remove(os.path.join(t, "usr/bin/speaker-test")))
+        broken("audio-card-id", "audio: audio.output names card bridge: no udev rule sets that id",
+               sub("etc/udev/rules.d/60-melosik-audio.rules", 'ATTR{id}="bridge"', 'ATTR{id}="usb"'))
+        broken("audio-card-commented", "audio: audio.output names card bridge: no udev rule sets",
+               sub("etc/udev/rules.d/60-melosik-audio.rules", "ACTION==", "# ACTION=="))
+        broken("audio-asound-card", "audio: /etc/asound.conf defaults.ctl.card is 0, audio.output",
+               sub("etc/asound.conf", "defaults.ctl.card bridge", "defaults.ctl.card 0"))
+        broken("audio-usb-peripheral",
+               "dts: audio.output is the USB card bridge, no enabled snps,dwc3 node in host mode",
+               nothing, dts=DTS.replace('dr_mode = "host";', 'dr_mode = "peripheral";'))
+        broken("audio-usb-disabled",
+               "dts: audio.output is the USB card bridge, no enabled snps,dwc3 node in host mode",
+               nothing, dts=DTS.replace('compatible = "rockchip,rv1106-dwc3\\0rockchip,rk3399-dwc3";\n'
+                                        '\t\tstatus = "okay";',
+                                        'compatible = "rockchip,rv1106-dwc3\\0rockchip,rk3399-dwc3";\n'
+                                        '\t\tstatus = "disabled";'))
+        broken("audio-no-usb-driver",
+               "kernel: audio.output is the USB card bridge but CONFIG_SND_USB_AUDIO is not set",
+               nothing, kconfig=KCONFIG.replace("CONFIG_SND_USB_AUDIO=y\n", ""))
         broken("dts-no-udev-rule", "light_sensor.path = /run/sensors/light: no udev rule creates it",
                lambda t: os.remove(os.path.join(t, "etc/udev/rules.d/60-melosik-sensors.rules")))
         broken("dts-unknown-code", "inputs.snooze: unknown code KEY_SNOOZE",

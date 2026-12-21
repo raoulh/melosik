@@ -527,10 +527,52 @@ TOOLS = ("fw_printenv", "fw_setenv", "timeout", "logger", "reboot", "sync",
          "start-stop-daemon")
 
 
+# The board checks of the sound card (docs/software/audio.md#on-board-validation); a misspelt
+# Buildroot option is dropped without a word, so only their absence shows it.
+AUDIO_TOOLS = ("aplay", "amixer", "speaker-test")
+
+
 def check_tools(tree, p):
-    for name in TOOLS:
+    for name in TOOLS + AUDIO_TOOLS:
         if not bin_exists(tree, name):
             p.error(f"tools: {name} missing from the image")
+
+
+def output_card(cfg):
+    m = re.search(r"\bCARD=([^,]+)", cfg.get("audio", {}).get("output", ""))
+    return m[1] if m else None
+
+
+def udev_card_ids(tree):
+    """Card ids the image's udev rules set: id -> whether the rule matches a USB device."""
+    ids = {}
+    for d in ("etc/udev/rules.d", "lib/udev/rules.d", "usr/lib/udev/rules.d"):
+        full = os.path.join(tree, d)
+        for name in sorted(os.listdir(full)) if os.path.isdir(full) else []:
+            with open(os.path.join(full, name)) as f:
+                for rule in f:
+                    if rule.lstrip().startswith("#"):
+                        continue
+                    for card in re.findall(r'ATTR\{id\}="([^"]+)"', rule):
+                        ids[card] = ids.get(card, False) or "ATTRS{idVendor}" in rule
+    return ids
+
+
+def check_audio(tree, cfg, p):
+    """A card named in audio.output must keep its id whatever the probe order: the card number
+    of a USB sound card is not stable."""
+    card = output_card(cfg)
+    if not card:
+        return
+    if card not in udev_card_ids(tree):
+        p.error(f"audio: audio.output names card {card}: no udev rule sets that id")
+    path = os.path.join(tree, "etc/asound.conf")
+    if os.path.isfile(path):
+        with open(path) as f:
+            for key, value in re.findall(r"^\s*defaults\.(pcm|ctl)\.card\s+(\S+)", f.read(), re.M):
+                if value != card:
+                    p.error(f"audio: /etc/asound.conf defaults.{key}.card is {value}, "
+                            f"audio.output is card {card}")
 
 
 WATCHDOG_DEV = "/dev/watchdog0"
@@ -623,6 +665,7 @@ def check_config(tree, ref, p):
             p.error(msg)
         else:
             p.warn(msg)
+    check_audio(tree, cfg, p)
 
 
 class Node:
@@ -772,8 +815,16 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
                         p.error(f"dts: {child.path} and {seen[reg[0]]} share I2C address {reg[0]:#x}")
                     seen[reg[0]] = child.path
 
+    options = dict(re.findall(r"^CONFIG_(\w+)=(\S+)", kconfig_text or "", re.M))
+    card = output_card(cfg)
+    if udev_card_ids(tree).get(card):
+        if not any("snps,dwc3" in compat(n)
+                   and strings(n.props.get("dr_mode"))[:1] in (["host"], ["otg"]) for n in enabled):
+            p.error(f"dts: audio.output is the USB card {card}, no enabled snps,dwc3 node in host mode")
+        if kconfig_text is not None and options.get("SND_USB_AUDIO") not in ("y", "m"):
+            p.error(f"kernel: audio.output is the USB card {card} but CONFIG_SND_USB_AUDIO is not set")
+
     if kconfig_text is not None:
-        options = dict(re.findall(r"^CONFIG_(\w+)=(\S+)", kconfig_text, re.M))
         for n in enabled:
             for c in compat(n):
                 opt = DRIVERS.get(c)

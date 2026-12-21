@@ -348,8 +348,9 @@ version = 1
 name = "Melosik"
 
 [audio]
-output = "default"              # SQ-17: ALSA name of the amp output
-mixer = "Digital"               # SQ-17: mixer control of the amp, or remove for software volume
+output = "hw:CARD=bridge,DEV=0"  # USB audio bridge, card id set by a udev rule
+rates = [44100, 48000]
+mixer = "PCM"                   # bridge volume, -100 to 0 dB, and its mute switch
 realtime_priority = 45          # squeezelite default
 
 [eq]

@@ -196,11 +196,14 @@ component GridCell inherits Tap {
     in property <BrowseRow> data;
     width: Theme.br-cell;
     height: Theme.br-cell-pitch-y;
+    // Without y, a child shorter than the cell is centered in it.
     if !root.data.loaded: Skeleton {
+        y: 0;
         width: Theme.br-cell;
         height: Theme.br-cell;
     }
     if root.data.loaded: Thumb {
+        y: 0;
         width: Theme.br-cell;
         height: Theme.br-cell;
         source: root.data.cover;

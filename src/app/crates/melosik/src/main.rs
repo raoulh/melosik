@@ -460,7 +460,10 @@ fn show(
     let commands: Rc<dyn CommandSink> = Rc::new(commands);
     let model = Rc::new(RefCell::new(model));
     let thumbs = thumbs.map(|t| Rc::new(t) as Rc<dyn Thumbnails>);
-    let browse = wire_browse(window, BrowseScreen::new(Lang::default(), commands.clone(), thumbs));
+    let browse = wire_browse(
+        window,
+        BrowseScreen::new(Lang::default(), commands.clone(), thumbs),
+    );
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     melosik_ui::wire_commands(window, model.clone(), commands);
     if let Some(sink) = keyboard {

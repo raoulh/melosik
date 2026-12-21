@@ -235,6 +235,9 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
         ui.set_ring(ring.clone());
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
+    if let Some(browse) = scene.browse {
+        scenes::browse::show(ui, browse);
+    }
 }
 
 #[cfg(test)]

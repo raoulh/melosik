@@ -430,11 +430,19 @@ amp driver runs on Linux, only `snd-usb-audio`.
 | PCM | `hw:CARD=bridge,DEV=0`: S16_LE and S24_3LE, 44100 and 48000 Hz; the player opens S24_3LE, the first of its formats the card takes |
 | Volume | simple control `PCM`, -100 to 0 dB in 1 dB steps, with its mute switch; on the MA12070P, -64 dB and below is muted |
 | Default device | `/etc/asound.conf` points `aplay`, `amixer` and `speaker-test` at the bridge; card 0 is the SoC's codec, unused |
-| Board config | `[audio]` of `src/system/melosik/enclosure-a.toml`: `output`, `rates = [44100, 48000]`, `mixer = "PCM"` |
+| Board config | `[audio]` of `src/system/melosik/enclosure-a.toml`: `output`, `rates = [44100, 48000]`, `mixer = "PCM"`, `close_idle_s = 5` |
 
 The USB-A and USB-C ports share one USB connection through a switch chip, and USB-C wins
-whenever it is powered (Luckfox wiki, Pico Ultra USB page): the bridge is seen only while the
-board takes its 5 V from the pins, as in the enclosure.
+whenever it is powered
+([Luckfox wiki, Pico Ultra USB page](https://wiki.luckfox.com/Luckfox-Pico-Ultra/USB), read on
+2026-12-21): the bridge is seen only while the board takes its 5 V from the pins, as in the
+enclosure.
+
+Power order: the bench brings the amp supply up first, then plugs the USB. The enclosure
+cannot keep that order: the UPS brings both rails up together, and a nearly empty battery may
+drop the amp rail first, so the bridge can drive I2S and booster pin 11 into an unpowered
+AMP Pro. Open; the board measurement that settles it is the current into the AMP Pro 3.3 V
+logic rail with the amp unpowered and the bridge running.
 
 ### Rates
 
@@ -467,8 +475,8 @@ when idle. What that leaves to the app:
 - A pause: the app stops writing and the PCM stays open, so the stream underruns without
   stopping; the bridge keeps the amp unmuted through an underrun and plays zeros. A pause in
   the middle of loud audio is therefore a cut to silence on an unmuted amp: whether it clicks
-  is checked on the board. `close_idle_s` closes the PCM after a pause of that length, which
-  lets the bridge mute the amp.
+  is checked on the board. The board config sets `close_idle_s = 5`: the PCM closes after a
+  pause of that length, which lets the bridge mute the amp.
 
 ## Equalization
 

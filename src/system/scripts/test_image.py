@@ -669,6 +669,19 @@ def main():
                sub("etc/udev/rules.d/60-melosik-audio.rules", "ACTION==", "# ACTION=="))
         broken("audio-asound-card", "audio: /etc/asound.conf defaults.ctl.card is 0, audio.output",
                sub("etc/asound.conf", "defaults.ctl.card bridge", "defaults.ctl.card 0"))
+        broken("audio-udev-pid", "audio: audio.output names card bridge: its udev rule does not match",
+               sub("etc/udev/rules.d/60-melosik-audio.rules", 'idProduct}=="0001"', 'idProduct}=="0002"'))
+        broken("audio-udev-vid", "audio: audio.output names card bridge: its udev rule does not match",
+               sub("etc/udev/rules.d/60-melosik-audio.rules", 'idVendor}=="1209"', 'idVendor}=="1d6b"'))
+        broken("audio-no-asound", "audio: /etc/asound.conf missing",
+               lambda t: os.remove(os.path.join(t, "etc/asound.conf")))
+        broken("audio-asound-no-pcm", "audio: /etc/asound.conf has no defaults.pcm.card",
+               sub("etc/asound.conf", "defaults.pcm.card bridge\n", ""))
+        broken("audio-asound-no-ctl", "audio: /etc/asound.conf has no defaults.ctl.card",
+               sub("etc/asound.conf", "defaults.ctl.card bridge\n", ""))
+        broken("audio-usb-otg",
+               "dts: audio.output is the USB card bridge, no enabled snps,dwc3 node in host mode",
+               nothing, dts=DTS.replace('dr_mode = "host";', 'dr_mode = "otg";'))
         broken("audio-usb-peripheral",
                "dts: audio.output is the USB card bridge, no enabled snps,dwc3 node in host mode",
                nothing, dts=DTS.replace('dr_mode = "host";', 'dr_mode = "peripheral";'))

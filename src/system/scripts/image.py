@@ -543,8 +543,28 @@ def output_card(cfg):
     return m[1] if m else None
 
 
-def udev_card_ids(tree):
-    """Card ids the image's udev rules set: id -> whether the rule matches a USB device."""
+BRIDGE_MAIN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))), "bridge/firmware/src/main.rs")
+
+
+def bridge_ids():
+    """(VID, PID) of the USB audio bridge, as the firmware declares them."""
+    try:
+        with open(BRIDGE_MAIN) as f:
+            text = f.read()
+    except OSError:
+        return None
+    vid = re.search(r"const USB_VID: u16 = 0x([0-9a-fA-F]+);", text)
+    pid = re.search(r"const USB_PID: u16 = 0x([0-9a-fA-F]+);", text)
+    if not (vid and pid):
+        return None
+    return int(vid[1], 16), int(pid[1], 16)
+
+
+def udev_card_ids(tree, ids_of_bridge):
+    """Card ids the image's udev rules set: id -> "bridge" when a rule matches the bridge's
+    VID:PID, "usb" when it matches another USB device, "other" otherwise."""
+    rank = {"other": 0, "usb": 1, "bridge": 2}
     ids = {}
     for d in ("etc/udev/rules.d", "lib/udev/rules.d", "usr/lib/udev/rules.d"):
         full = os.path.join(tree, d)
@@ -553,8 +573,16 @@ def udev_card_ids(tree):
                 for rule in f:
                     if rule.lstrip().startswith("#"):
                         continue
+                    kind = "other"
+                    if "ATTRS{idVendor}" in rule:
+                        vid = re.search(r'ATTRS\{idVendor\}=="([0-9a-fA-F]+)"', rule)
+                        pid = re.search(r'ATTRS\{idProduct\}=="([0-9a-fA-F]+)"', rule)
+                        kind = "usb"
+                        if vid and pid and ids_of_bridge == (int(vid[1], 16), int(pid[1], 16)):
+                            kind = "bridge"
                     for card in re.findall(r'ATTR\{id\}="([^"]+)"', rule):
-                        ids[card] = ids.get(card, False) or "ATTRS{idVendor}" in rule
+                        if rank[kind] >= rank[ids.get(card, "other")]:
+                            ids[card] = kind
     return ids
 
 
@@ -564,15 +592,27 @@ def check_audio(tree, cfg, p):
     card = output_card(cfg)
     if not card:
         return
-    if card not in udev_card_ids(tree):
+    ids = bridge_ids()
+    if ids is None:
+        p.error(f"audio: USB_VID and USB_PID not found in {BRIDGE_MAIN}")
+    kind = udev_card_ids(tree, ids).get(card)
+    if kind is None:
         p.error(f"audio: audio.output names card {card}: no udev rule sets that id")
+    elif kind == "usb":
+        p.error(f"audio: audio.output names card {card}: its udev rule does not match the "
+                f"bridge's VID:PID")
     path = os.path.join(tree, "etc/asound.conf")
-    if os.path.isfile(path):
-        with open(path) as f:
-            for key, value in re.findall(r"^\s*defaults\.(pcm|ctl)\.card\s+(\S+)", f.read(), re.M):
-                if value != card:
-                    p.error(f"audio: /etc/asound.conf defaults.{key}.card is {value}, "
-                            f"audio.output is card {card}")
+    if not os.path.isfile(path):
+        p.error(f"audio: /etc/asound.conf missing, audio.output is card {card}")
+        return
+    with open(path) as f:
+        found = dict(re.findall(r"^\s*defaults\.(pcm|ctl)\.card\s+(\S+)", f.read(), re.M))
+    for key in ("pcm", "ctl"):
+        if key not in found:
+            p.error(f"audio: /etc/asound.conf has no defaults.{key}.card, audio.output is card {card}")
+        elif found[key] != card:
+            p.error(f"audio: /etc/asound.conf defaults.{key}.card is {found[key]}, "
+                    f"audio.output is card {card}")
 
 
 WATCHDOG_DEV = "/dev/watchdog0"
@@ -817,9 +857,10 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
 
     options = dict(re.findall(r"^CONFIG_(\w+)=(\S+)", kconfig_text or "", re.M))
     card = output_card(cfg)
-    if udev_card_ids(tree).get(card):
+    if udev_card_ids(tree, bridge_ids()).get(card) in ("bridge", "usb"):
+        # No ID pin or role switch on this port: otg would never take the host role.
         if not any("snps,dwc3" in compat(n)
-                   and strings(n.props.get("dr_mode"))[:1] in (["host"], ["otg"]) for n in enabled):
+                   and strings(n.props.get("dr_mode"))[:1] == ["host"] for n in enabled):
             p.error(f"dts: audio.output is the USB card {card}, no enabled snps,dwc3 node in host mode")
         if kconfig_text is not None and options.get("SND_USB_AUDIO") not in ("y", "m"):
             p.error(f"kernel: audio.output is the USB card {card} but CONFIG_SND_USB_AUDIO is not set")

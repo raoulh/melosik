@@ -211,13 +211,13 @@ step is a few vector operations, nothing waits.
 |---|---|
 | `open-menu` | opens the menu over the current page, from the header of every view |
 | `close-menu` | closes it (the ✕ of the menu header), the page under it unchanged |
-| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes |
+| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes; Alarms, whose header has back, goes over the root page (Clock or Now playing) instead |
 | `open(page)` | a link inside a page (the queue icon of Now playing): pushes the page |
 | `back` | closes the menu if open, else pops one level; the root page is never popped |
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
 
 A page that is not built yet is refused by `Navigator::built`: its menu entry and its links
-do nothing, without a log. Today Clock and Now playing are built; Queue, Browse, Alarms and
+do nothing, without a log. Today Clock, Now playing and Alarms are built; Queue, Browse and
 Settings are listed in the menu and inert.
 
 Adding a screen:
@@ -368,17 +368,42 @@ answer it still needs: [Browse model](#browse-model).
 Now playing keeps the failure of its latest transport request (`transport_failure`); it is
 not shown yet.
 
+### Alarms screen
+
+The list (SPEC "Alarms", `ui/alarms.slint`) shows the local alarm's copy of the LMS alarms,
+posted as `UiUpdate::Alarms`, so it stays readable with LMS or the network down. Rows are
+sorted by time: the time in the 56 px subset "Cantarell Time" (digits and `:` only, D-39),
+the days from Monday ("Mon–Fri", "Sat–Sun", "Mon, Wed, Fri", "Once" for an alarm that does
+not repeat) and the station name, on two lines at most, then the switch. The list scrolls
+under a fixed header and a fixed "Add an alarm" button; with no alarm, the empty state shows
+instead. A row tap and Add do nothing yet: they open the editor.
+
+A switch tap sends `alarm update` with the alarm's whole spec and only `enabled` flipped, on
+the `Alarms` lane, and the switch moves at once (`set_row_data` on that row alone). The moved
+value is kept over the local copy until the read-back that follows the server's answer; an
+error answer to the lane's latest request, or a queue to the io thread that is full, puts the
+switches back where the copy has them. A newer read-back during a pending request does not
+move a switch back.
+
+No alarm is changed without the server, so that the copy never goes out of step with it:
+while the network is down the "No network" banner shows, while the connection retries the
+"Music server unreachable" banner with the host and the delay, and in both the switches stay
+inert. Before the first connection (disconnected, connecting) they are inert without a
+banner. The banner sits above the button and may cover the last visible row, which the list
+scrolls out from under it.
+
 ### Ringing screen
 
-While the local alarm rings (`UiUpdate::AlarmRinging(true)`), the ring screen (D8-A) covers
+While the local alarm rings (`UiUpdate::AlarmRinging(Some(id))`), the ring screen (D8-A) covers
 every page, the menu and the volume banner, and takes every touch; the page and the menu
 beneath are left as they were and show again when it closes. Snooze sends `UiCommand::Snooze`,
 Stop `UiCommand::StopAlarm`: both go to the alarm's own queue, so they work with LMS down or
 the session queue full. The screen closes only when the alarm posts
-`UiUpdate::AlarmRinging(false)`, never on the tap itself: a key refused by a full queue leaves
+`UiUpdate::AlarmRinging(None)`, never on the tap itself: a key refused by a full queue leaves
 the alarm ringing, and the screen must stay up for it to be tapped again. The resume time is
 the wall time plus `alarm.snooze_min`, modulo 24 h; a clock change during the snooze is not
-foreseen. The header shows "Alarm" alone: the alarm source is not in the UI data yet.
+foreseen. The header shows "Alarm · {station}", the name kept with the ringing alarm, or
+"Alarm" alone when it has none.
 
 The ring state comes from the alarm task, which runs on the io thread's runtime: a stalled io
 thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is

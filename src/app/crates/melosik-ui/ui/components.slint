@@ -257,6 +257,57 @@ export component Button inherits Tap {
     }
 }
 
+// Button with a plus before its label.
+export component AddButton inherits Tap {
+    in property <string> text;
+    height: Theme.touch;
+    border-radius: Theme.radius;
+    background: Theme.card-solid;
+    border-width: Theme.line;
+    border-color: Theme.inset;
+    HorizontalLayout {
+        alignment: center;
+        spacing: Theme.btn-gap;
+        VerticalLayout {
+            alignment: center;
+            PlusIcon {
+                width: Theme.ic-s;
+                height: Theme.ic-s;
+            }
+        }
+        Text {
+            max-width: Theme.btn-text-w;
+            text: root.text;
+            color: Theme.fg;
+            font-size: Theme.fs-body;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// On/off switch: the tap area is wider and taller than the track it draws.
+export component Switch inherits Tap {
+    in property <bool> on;
+    width: Theme.sw-tap-w;
+    height: Theme.touch;
+    Rectangle {
+        width: Theme.sw-w;
+        height: Theme.sw-h;
+        border-radius: self.height / 2;
+        background: root.on ? Theme.fg : Theme.wave-off;
+        Rectangle {
+            x: root.on ? parent.width - Theme.sw-pad - Theme.sw-thumb : Theme.sw-pad;
+            y: Theme.sw-pad;
+            width: Theme.sw-thumb;
+            height: Theme.sw-thumb;
+            border-radius: self.height / 2;
+            background: root.on ? Theme.base : Theme.fg;
+        }
+    }
+}
+
 // Two-line text block: wrapped words, elided past the given height.
 export component Lines inherits Text {
     color: Theme.fg;
@@ -364,6 +415,7 @@ export component Banner inherits Rectangle {
 export component StatePanel inherits VerticalLayout {
     in property <bool> warn;
     in property <bool> note;
+    in property <bool> alarm;
     in property <bool> spinner;
     in property <string> title;
     in property <string> subtitle;
@@ -382,6 +434,11 @@ export component StatePanel inherits VerticalLayout {
             opacity: Theme.icon-state;
         }
         if root.note: NoteIcon {
+            width: Theme.ic-state;
+            height: Theme.ic-state;
+            opacity: Theme.icon-state;
+        }
+        if root.alarm: AlarmIcon {
             width: Theme.ic-state;
             height: Theme.ic-state;
             opacity: Theme.icon-state;

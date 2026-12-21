@@ -8,11 +8,16 @@ use serde_json::{Value, json};
 
 use crate::slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
 use crate::status::{
-    STATUS_TAGS, alarms_from_result, now_playing_from_status, queue_from_status, server_version,
+    STATUS_TAGS, alarm_sounds_from_result, alarms_from_result, now_playing_from_status,
+    queue_from_status, server_version,
 };
 use crate::{Transport, TransportError};
 
 pub const JSONRPC_PATH: &str = "/jsonrpc.js";
+
+const ALARM_SOUND_PAGE: usize = 100;
+/// Bounds the reading when LMS keeps announcing more entries than it sends.
+const ALARM_SOUND_PAGES: usize = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RpcError {
@@ -114,6 +119,31 @@ impl<T: Transport> Client<T> {
             .player_request(strings(&["playerpref", "alarmsEnabled", "?"]))
             .await?;
         Ok(r.get("_p2").and_then(crate::json::as_bool).unwrap_or(true))
+    }
+
+    /// URL and name of every sound LMS offers for an alarm (`alarm playlists`), the only place
+    /// it names an alarm's URL. Read by pages, at most `ALARM_SOUND_PAGES` of them.
+    pub async fn alarm_sounds(&self) -> Result<Vec<(String, String)>, RpcError> {
+        let mut sounds = Vec::new();
+        let mut start = 0usize;
+        for _ in 0..ALARM_SOUND_PAGES {
+            let r = self
+                .player_request(vec![
+                    "alarm".into(),
+                    "playlists".into(),
+                    start.to_string(),
+                    ALARM_SOUND_PAGE.to_string(),
+                ])
+                .await?;
+            // A server that sends more than asked must not grow the list past its bound.
+            let page = alarm_sounds_from_result(&r)?;
+            sounds.extend(page.sounds.into_iter().take(ALARM_SOUND_PAGE));
+            start += page.read.min(ALARM_SOUND_PAGE);
+            if page.read == 0 || start >= page.total as usize {
+                break;
+            }
+        }
+        Ok(sounds)
     }
 
     pub async fn perform(&self, action: &LmsAction) -> Result<Reply, RpcError> {
@@ -408,6 +438,87 @@ mod tests {
             client.transport().sent.borrow()[0].1["params"],
             json!([MAC.to_string(), ["playerpref", "alarmsEnabled", "?"]])
         );
+    }
+
+    #[test]
+    fn alarm_sounds_are_read_page_by_page() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        let item = |n: u32| json!({"url": format!("u{n}"), "title": format!("t{n}")});
+        let replies = [
+            json!({"count": 3, "item_loop": [item(0), item(1)]}),
+            json!({"count": 3, "item_loop": [item(2)]}),
+        ];
+        for r in replies {
+            client
+                .transport()
+                .replies
+                .borrow_mut()
+                .push_back(Ok(Some(r)));
+        }
+        let sounds = block(client.alarm_sounds()).unwrap();
+        assert_eq!(
+            sounds,
+            [("u0", "t0"), ("u1", "t1"), ("u2", "t2")].map(|(u, t)| (u.to_owned(), t.to_owned()))
+        );
+        let sent = client.transport().sent.borrow();
+        assert_eq!(
+            sent[1].1["params"],
+            json!([MAC.to_string(), ["alarm", "playlists", "2", "100"]])
+        );
+    }
+
+    #[test]
+    fn alarm_sounds_stop_on_an_empty_page_or_the_page_bound() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        client
+            .transport()
+            .replies
+            .borrow_mut()
+            .push_back(Ok(Some(json!({"count": 50, "item_loop": []}))));
+        assert!(block(client.alarm_sounds()).unwrap().is_empty());
+        assert_eq!(client.transport().sent.borrow().len(), 1);
+
+        let endless = Client::new(FakeTransport::default(), MAC);
+        for _ in 0..ALARM_SOUND_PAGES + 2 {
+            endless.transport().replies.borrow_mut().push_back(Ok(Some(
+                json!({"count": 100_000, "item_loop": [{"url": "u", "title": "t"}]}),
+            )));
+        }
+        assert_eq!(
+            block(endless.alarm_sounds()).unwrap().len(),
+            ALARM_SOUND_PAGES
+        );
+        assert_eq!(endless.transport().sent.borrow().len(), ALARM_SOUND_PAGES);
+
+        let oversized = Client::new(FakeTransport::default(), MAC);
+        let items: Vec<_> = (0..ALARM_SOUND_PAGE + 50)
+            .map(|n| json!({"url": format!("u{n}"), "title": "t"}))
+            .collect();
+        for _ in 0..ALARM_SOUND_PAGES + 2 {
+            oversized
+                .transport()
+                .replies
+                .borrow_mut()
+                .push_back(Ok(Some(
+                    json!({"count": 100_000, "item_loop": items.clone()}),
+                )));
+        }
+        assert_eq!(
+            block(oversized.alarm_sounds()).unwrap().len(),
+            ALARM_SOUND_PAGES * ALARM_SOUND_PAGE
+        );
+        assert_eq!(
+            oversized.transport().sent.borrow()[1].1["params"],
+            json!([MAC.to_string(), ["alarm", "playlists", "100", "100"]])
+        );
+
+        let malformed = Client::new(FakeTransport::default(), MAC);
+        malformed
+            .transport()
+            .replies
+            .borrow_mut()
+            .push_back(Ok(Some(json!([]))));
+        assert!(block(malformed.alarm_sounds()).is_err());
     }
 
     #[test]

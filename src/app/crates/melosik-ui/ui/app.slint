@@ -5,8 +5,9 @@ import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import { VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
+import { AlarmRow, AlarmsData, AlarmsPage } from "alarms.slint";
 
-export { Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData }
+export { Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, AlarmRow, AlarmsData }
 
 export component AppWindow inherits Window {
     // The square viewport: the whole window on a square screen, centered otherwise.
@@ -21,6 +22,7 @@ export component AppWindow inherits Window {
     in property <image> backdrop;
     in property <bool> has-backdrop;
     in property <MenuData> menu;
+    in property <AlarmsData> alarms;
     in property <bool> ringing;
     in property <RingingData> ring;
 
@@ -41,6 +43,8 @@ export component AppWindow inherits Window {
     callback back;
     callback open-alarms;
     callback add-alarm;
+    // The switch of a row of the alarm list, in the order shown.
+    callback alarm-toggle(int);
     callback open-playing;
     callback toggle;
     callback previous;
@@ -131,6 +135,16 @@ export component AppWindow inherits Window {
                     browse => { root.browse(); }
                 }
             }
+        }
+        if root.page == Page.alarms: AlarmsPage {
+            width: root.side;
+            height: root.side;
+            data: root.alarms;
+            backdrop: root.backdrop;
+            has-backdrop: root.has-backdrop;
+            back => { root.back(); }
+            toggle(i) => { root.alarm-toggle(i); }
+            add => { root.add-alarm(); }
         }
         if root.menu-open: MenuScreen {
             width: root.side;

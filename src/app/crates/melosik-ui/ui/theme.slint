@@ -199,4 +199,37 @@ export global Theme {
     out property <length> rg-ic-x: 16px * scale;
     out property <length> rg-text-x: 126px * scale;
     out property <length> rg-text-w: 520px * scale;
+
+    // Alarm list.
+    // Drawn from the glyph subset of build.rs: digits and the colon only.
+    out property <length> fs-time: 56px * scale;
+    out property <length> lh-time: 80px * scale;
+    out property <float> al-off: 0.6;
+    out property <length> al-row-pitch: 124px * scale;
+    out property <length> al-row-h: 120px * scale;
+    // The list ends one gap above the button, or above the banner when it shows.
+    out property <length> al-list-h: 476px * scale;
+    out property <length> al-list-banner-h: 332px * scale;
+    out property <length> al-time-x: 28px * scale;
+    out property <length> al-time-y: 20px * scale;
+    out property <length> al-time-w: 200px * scale;
+    out property <length> al-lbl-x: 244px * scale;
+    out property <length> al-lbl-w: 320px * scale;
+    // Two lines of fs-body: a third does not fit, so the second is elided.
+    out property <length> al-lbl-h: 72px * scale;
+    out property <length> al-sw-x: 568px * scale;
+    out property <length> al-sw-y: 16px * scale;
+    out property <length> al-banner-y: 456px * scale;
+    out property <length> al-btn-y: 600px * scale;
+    out property <length> al-state-y: 200px * scale;
+    // Without rows the banner goes under the header and the empty state below it, so that
+    // its button stays in sight.
+    out property <length> al-state-banner-y: 260px * scale;
+    out property <length> sw-tap-w: 136px * scale;
+    out property <length> sw-w: 112px * scale;
+    out property <length> sw-h: 64px * scale;
+    out property <length> sw-thumb: 48px * scale;
+    out property <length> sw-pad: 8px * scale;
+    out property <length> btn-gap: 16px * scale;
+    out property <length> btn-text-w: 560px * scale;
 }

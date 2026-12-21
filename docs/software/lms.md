@@ -161,6 +161,10 @@ JSON decoding.
   delays the local stop.
 - The fixtures `alarms_enabled_*.json` and `jivealarm_stop.json` are shaped from the LMS
   source, not recorded from the bench server yet.
+- `alarms` gives an alarm's sound as a URL only. Its name comes from `alarm playlists <start>
+  <count>` (player command, a flat `item_loop` of `category`, `title` and `url`), read by
+  pages of 100, ten at most; an entry without a URL ("Use Current Playlist") is skipped.
+  The fixture `alarm_playlists.json` is recorded from the bench server (LMS 9.1.2).
 
 ## Radios: ICY metadata and dropped streams
 

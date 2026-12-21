@@ -1,0 +1,131 @@
+import { Theme } from "theme.slint";
+import {
+    AddButton,
+    Banner,
+    Header,
+    HeaderLeft,
+    Lines,
+    Shield,
+    StatePanel,
+    Switch,
+} from "components.slint";
+
+export struct AlarmRow {
+    time: string,
+    label: string,
+    enabled: bool,
+}
+
+export struct AlarmsData {
+    title: string,
+    rows: [AlarmRow],
+    empty-title: string,
+    empty-text: string,
+    add: string,
+    banner: bool,
+    banner-title: string,
+    banner-sub: string,
+}
+
+// Opaque, so that it covers the pages that slide underneath.
+export component AlarmsPage inherits Rectangle {
+    in property <AlarmsData> data;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    callback back;
+    callback toggle(int);
+    callback add;
+    background: Theme.base;
+    clip: true;
+    if root.has-backdrop: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    // Takes the taps and swipes meant for the page underneath.
+    Shield { }
+    Header {
+        title: root.data.title;
+        left-button: HeaderLeft.back;
+        left-clicked => {
+            root.back();
+        }
+    }
+    if root.data.rows.length > 0: Flickable {
+        y: Theme.row-top;
+        width: parent.width;
+        height: root.data.banner ? Theme.al-list-banner-h : Theme.al-list-h;
+        viewport-height: root.data.rows.length * Theme.al-row-pitch;
+        for row[i] in root.data.rows: Rectangle {
+            y: i * Theme.al-row-pitch;
+            height: Theme.al-row-h;
+            opacity: row.enabled ? 1 : Theme.al-off;
+            Text {
+                x: Theme.al-time-x;
+                y: Theme.al-time-y;
+                width: Theme.al-time-w;
+                height: Theme.lh-time;
+                text: row.time;
+                color: Theme.fg;
+                font-family: "Cantarell Time";
+                font-size: Theme.fs-time;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Lines {
+                x: Theme.al-lbl-x;
+                y: (parent.height - self.height) / 2;
+                width: Theme.al-lbl-w;
+                height: Theme.al-lbl-h;
+                text: row.label;
+                horizontal-alignment: left;
+            }
+            Switch {
+                x: Theme.al-sw-x;
+                y: Theme.al-sw-y;
+                on: row.enabled;
+                clicked => {
+                    root.toggle(i);
+                }
+            }
+            // At least one physical pixel: below scale 1 a hairline would vanish.
+            Rectangle {
+                y: parent.height - self.height;
+                height: max(Theme.hairline, Theme.hairline / Theme.scale);
+                background: Theme.rule;
+            }
+        }
+    }
+    if root.data.rows.length > 0: AddButton {
+        x: Theme.gap;
+        y: Theme.al-btn-y;
+        width: Theme.ovl-w;
+        text: root.data.add;
+        clicked => {
+            root.add();
+        }
+    }
+    if root.data.rows.length == 0: StatePanel {
+        y: root.data.banner ? Theme.al-state-banner-y : Theme.al-state-y;
+        width: parent.width;
+        alarm: true;
+        title: root.data.empty-title;
+        subtitle: root.data.empty-text;
+        action: root.data.add;
+        act => {
+            root.add();
+        }
+    }
+    if root.data.banner: Banner {
+        x: Theme.gap;
+        y: root.data.rows.length > 0 ? Theme.al-banner-y : Theme.row-top;
+        width: Theme.ovl-w;
+        height: Theme.err-h;
+        icon-y: Theme.err-icon-y;
+        text-y: Theme.err-text-y;
+        text-h: Theme.err-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+}

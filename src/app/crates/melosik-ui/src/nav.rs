@@ -38,7 +38,7 @@ impl Navigator {
     /// Whether a page has its screen. A menu entry or a link to a page without one does
     /// nothing, so the entry can be shown before its screen exists.
     pub fn built(page: Page) -> bool {
-        matches!(page, Page::Clock | Page::NowPlaying)
+        matches!(page, Page::Clock | Page::NowPlaying | Page::Alarms)
     }
 
     pub fn open_menu(&mut self) -> bool {
@@ -49,12 +49,23 @@ impl Navigator {
         std::mem::replace(&mut self.menu_open, false)
     }
 
-    /// A menu entry: the page becomes the only one on the stack.
+    /// A menu entry: the page becomes the only one on the stack, or, for a page whose header
+    /// has back instead of the menu, goes over the root page so that back has a page to return to.
     pub fn choose(&mut self, page: Page) -> bool {
         if !Self::built(page) {
             return false;
         }
-        self.stack = vec![page];
+        self.stack = if matches!(page, Page::Alarms) {
+            let root = self
+                .stack
+                .first()
+                .copied()
+                .filter(|p| matches!(p, Page::Clock | Page::NowPlaying))
+                .unwrap_or(Page::Clock);
+            vec![root, page]
+        } else {
+            vec![page]
+        };
         self.menu_open = false;
         true
     }
@@ -136,7 +147,7 @@ mod tests {
 
     #[test]
     fn an_entry_without_its_screen_does_nothing() {
-        for page in [Page::Queue, Page::Browse, Page::Alarms, Page::Settings] {
+        for page in [Page::Queue, Page::Browse, Page::Settings] {
             assert!(!Navigator::built(page));
             let mut nav = Navigator::at(Page::NowPlaying, true);
             assert!(!nav.choose(page));
@@ -148,6 +159,35 @@ mod tests {
         }
         assert!(Navigator::built(Page::Clock));
         assert!(Navigator::built(Page::NowPlaying));
+        assert!(Navigator::built(Page::Alarms));
+    }
+
+    #[test]
+    fn the_alarms_entry_goes_over_the_root_page_that_back_returns_to() {
+        for (from, root) in [
+            (Page::NowPlaying, Page::NowPlaying),
+            (Page::Clock, Page::Clock),
+            (Page::Alarms, Page::Clock),
+        ] {
+            let mut nav = Navigator::at(from, true);
+            assert!(nav.choose(Page::Alarms));
+            assert_eq!(
+                (nav.page(), nav.depth(), nav.menu_open()),
+                (Page::Alarms, 2, false)
+            );
+            assert!(!nav.slide(Page::Clock));
+            assert!(nav.back());
+            assert_eq!((nav.page(), nav.depth()), (root, 1));
+        }
+        let mut nav = Navigator::at(Page::Clock, false);
+        nav.open(Page::NowPlaying);
+        nav.choose(Page::Alarms);
+        nav.back();
+        assert_eq!(
+            nav.page(),
+            Page::Clock,
+            "the page opened over the root is left"
+        );
     }
 
     #[test]

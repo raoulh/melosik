@@ -1,0 +1,186 @@
+import { Theme } from "theme.slint";
+import {
+    Banner,
+    DownIcon,
+    Header,
+    HeaderLeft,
+    HeaderRight,
+    RepeatTap,
+    Shield,
+    Tap,
+    UpIcon,
+} from "components.slint";
+
+export struct DayPill {
+    name: string,
+    on: bool,
+}
+
+export struct EditorData {
+    open: bool,
+    title: string,
+    ok: string,
+    // Whether OK would send anything: a day is set and the server can take it.
+    ok-enabled: bool,
+    hour: string,
+    minute: string,
+    days-label: string,
+    days: [DayPill],
+    hint: string,
+    banner: bool,
+    banner-title: string,
+    banner-sub: string,
+}
+
+// Field 0 is the hour, 1 the minute.
+export component EditorScreen inherits Rectangle {
+    in property <EditorData> data;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    callback back;
+    callback ok;
+    callback press(int, int);
+    callback release;
+    callback day(int);
+    background: Theme.base;
+    clip: true;
+    if root.has-backdrop: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    Shield { }
+    Header {
+        title: root.data.title;
+        left-button: HeaderLeft.back;
+        right-button: HeaderRight.text;
+        right-text: root.data.ok;
+        right-dim: !root.data.ok-enabled;
+        left-clicked => {
+            root.back();
+        }
+        right-clicked => {
+            root.ok();
+        }
+    }
+    for field[f] in [
+        { x: Theme.ed-col-h-x, value: root.data.hour },
+        { x: Theme.ed-col-m-x, value: root.data.minute },
+    ]: Rectangle {
+        RepeatTap {
+            x: field.x;
+            y: Theme.ed-up-y;
+            width: Theme.ed-col-w;
+            height: Theme.touch;
+            background: Theme.card-solid;
+            border-radius: Theme.radius;
+            pressed => {
+                root.press(f, 1);
+            }
+            released => {
+                root.release();
+            }
+            UpIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+            }
+        }
+        Text {
+            x: field.x;
+            y: Theme.ed-num-y;
+            width: Theme.ed-col-w;
+            height: Theme.ed-num-h;
+            text: field.value;
+            color: Theme.fg;
+            font-family: "Cantarell Digits";
+            font-size: Theme.fs-digits;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        RepeatTap {
+            x: field.x;
+            y: Theme.ed-down-y;
+            width: Theme.ed-col-w;
+            height: Theme.touch;
+            background: Theme.card-solid;
+            border-radius: Theme.radius;
+            pressed => {
+                root.press(f, -1);
+            }
+            released => {
+                root.release();
+            }
+            DownIcon {
+                width: Theme.ic;
+                height: Theme.ic;
+            }
+        }
+    }
+    Text {
+        x: Theme.ed-colon-x;
+        y: Theme.ed-num-y;
+        width: Theme.ed-colon-w;
+        height: Theme.ed-colon-h;
+        text: ":";
+        color: Theme.fg;
+        font-family: "Cantarell Digits";
+        font-size: Theme.fs-digits;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: Theme.ed-days-x;
+        y: Theme.ed-days-y;
+        width: Theme.ed-days-w;
+        height: Theme.lh-body;
+        text: root.data.days-label;
+        color: Theme.fg-dim;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    for day[i] in root.data.days: Tap {
+        x: Theme.ed-days-x + i * Theme.ed-pill-pitch;
+        y: Theme.ed-pill-y;
+        width: Theme.touch;
+        height: Theme.touch;
+        border-radius: self.width / 2;
+        background: day.on ? Theme.fg : Theme.card-solid;
+        border-width: day.on ? 0 : Theme.line;
+        border-color: Theme.inset;
+        clicked => {
+            root.day(i);
+        }
+        Text {
+            text: day.name;
+            color: day.on ? Theme.base : Theme.fg;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if !root.data.banner: Text {
+        x: Theme.gap;
+        y: Theme.ed-hint-y;
+        width: Theme.ovl-w;
+        height: Theme.lh-body;
+        text: root.data.hint;
+        color: Theme.fg-dim;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.data.banner: Banner {
+        x: Theme.gap;
+        y: Theme.ed-banner-y;
+        width: Theme.ovl-w;
+        height: Theme.ck-banner-h;
+        icon-y: Theme.ck-banner-icon-top;
+        text-y: Theme.ck-banner-text-top;
+        text-h: Theme.ck-banner-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+}

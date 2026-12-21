@@ -2,6 +2,7 @@
 
 pub mod art;
 pub mod browse;
+pub mod editor;
 pub mod nav;
 pub mod render;
 pub mod scale;
@@ -13,6 +14,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{CommandSink, UiCommand};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
@@ -71,6 +73,9 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     let mut alarms = model.alarms_view(at);
     alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
     ui.set_alarms(alarms);
+    let mut editor = model.editor_view(at);
+    editor.days = kept_rows(ui.get_editor().days, editor.days);
+    ui.set_editor(editor);
     let ringing = model.ringing();
     // The ring view is read only while the screen is up.
     if ringing {
@@ -79,10 +84,10 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_ringing(ringing);
 }
 
-/// The alarm list keeps one model, changed row by row: a new model each tick would make the
-/// repeater rebuild its rows and drop a touch in progress.
-fn kept_rows(kept: ModelRc<AlarmRow>, fresh: ModelRc<AlarmRow>) -> ModelRc<AlarmRow> {
-    let Some(rows) = kept.as_any().downcast_ref::<VecModel<AlarmRow>>() else {
+/// A list keeps one model, changed row by row: a new model each tick would make the repeater
+/// rebuild its rows and drop a touch in progress.
+fn kept_rows<T: Clone + PartialEq + 'static>(kept: ModelRc<T>, fresh: ModelRc<T>) -> ModelRc<T> {
+    let Some(rows) = kept.as_any().downcast_ref::<VecModel<T>>() else {
         return fresh;
     };
     if rows.row_count() == fresh.row_count() {
@@ -142,11 +147,12 @@ pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Com
     ui.on_seek(move |fraction| send(TransportKey::Seek(fraction)));
     let s = sink.clone();
     let weak = ui.as_weak();
+    let toggle_model = alarm_model.clone();
     ui.on_alarm_toggle(move |index| {
         let Ok(index) = usize::try_from(index) else {
             return;
         };
-        let mut model = alarm_model.borrow_mut();
+        let mut model = toggle_model.borrow_mut();
         let Some(command) = model.alarm_toggle(index) else {
             return;
         };
@@ -158,6 +164,7 @@ pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Com
             ui.get_alarms().rows.set_row_data(index, row);
         }
     });
+    wire_editor(ui, alarm_model, sink.clone());
     // While retrying, the session empties the queue at once: it is full only when the io
     // thread lags, and then the tap is lost and can be repeated.
     let s = sink.clone();
@@ -173,6 +180,110 @@ pub fn wire_commands(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Com
     ui.on_stop_alarm(move || {
         let _ = sink.send(UiCommand::StopAlarm);
     });
+}
+
+/// The alarm editor: opened from a row or from Add, a held ▲▼ key repeating on a timer of the
+/// UI thread, OK sent to `sink`.
+fn wire_editor(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {
+    let weak = ui.as_weak();
+    let change = move |edit: &dyn Fn(&mut Model) -> bool| -> bool {
+        let mut model = model.borrow_mut();
+        let changed = edit(&mut model);
+        if let (true, Some(ui)) = (changed, weak.upgrade()) {
+            show_editor(&ui, &model);
+        }
+        changed
+    };
+    let c = change.clone();
+    ui.on_alarm_open(move |index| {
+        c(&|m| usize::try_from(index).is_ok_and(|i| m.editor_open(i)));
+    });
+    let c = change.clone();
+    ui.on_add_alarm(move || {
+        c(&|m| {
+            m.editor_new();
+            true
+        });
+    });
+    let c = change.clone();
+    ui.on_editor_day(move |index| {
+        c(&|m| {
+            if let Ok(i) = usize::try_from(index) {
+                m.editor_day(i);
+            }
+            true
+        });
+    });
+    let held: Rc<RefCell<Option<Repeat>>> = Rc::default();
+    let timer = Rc::new(slint::Timer::default());
+    let (c, h, t) = (change.clone(), held.clone(), timer.clone());
+    ui.on_editor_back(move || {
+        h.take();
+        t.stop();
+        c(&|m| {
+            m.editor_close();
+            true
+        });
+    });
+    let c = change.clone();
+    ui.on_editor_ok(move || {
+        c(&|m| {
+            if let Some(command) = m.editor_ok()
+                && sink.send(command).is_err()
+            {
+                m.editor_refused();
+            }
+            true
+        });
+    });
+    let (h, t) = (held.clone(), timer.clone());
+    ui.on_editor_release(move || {
+        h.take();
+        t.stop();
+    });
+    let weak_timer = Rc::downgrade(&timer);
+    ui.on_editor_press(move |field, delta| {
+        let field = if field == 0 {
+            Field::Hour
+        } else {
+            Field::Minute
+        };
+        held.take();
+        timer.stop();
+        if !change(&|m| m.editor_step(field, delta)) {
+            return;
+        }
+        held.replace(Some(Repeat::new(field, delta)));
+        let (c, h, weak_timer) = (change.clone(), held.clone(), weak_timer.clone());
+        timer.start(slint::TimerMode::Repeated, REPEAT_TICK, move || {
+            let Some((steps, field, delta)) = h
+                .borrow_mut()
+                .as_mut()
+                .map(|r| (r.tick(), r.field, r.delta))
+            else {
+                return;
+            };
+            // The editor closed under the finger: an answer from the server or Back.
+            if steps > 0 && !c(&|m| (0..steps).all(|_| m.editor_step(field, delta))) {
+                h.take();
+                if let Some(timer) = weak_timer.upgrade() {
+                    timer.stop();
+                }
+            }
+        });
+    });
+}
+
+/// The editor after a tap: the retry countdown, which only the refresh tick knows the time
+/// for, is kept as shown.
+fn show_editor(ui: &AppWindow, model: &Model) {
+    let shown = ui.get_editor();
+    let mut fresh = model.editor_view(Duration::ZERO);
+    if shown.banner && fresh.banner && shown.banner_title == fresh.banner_title {
+        fresh.banner_sub = shown.banner_sub;
+    }
+    fresh.days = kept_rows(shown.days, fresh.days);
+    ui.set_editor(fresh);
 }
 
 fn show_navigation(ui: &AppWindow, nav: &Navigator) {
@@ -272,6 +383,9 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
     }
     if let Some(alarms) = &scene.alarms_text {
         ui.set_alarms(alarms.clone());
+    }
+    if let Some(editor) = &scene.editor_text {
+        ui.set_editor(editor.clone());
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
 }

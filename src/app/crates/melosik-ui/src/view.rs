@@ -9,8 +9,12 @@ use melosik_core::{
 };
 use slint::{ModelRc, VecModel};
 
+use crate::editor::{Editor, Field};
 use crate::text::{self, Label, Lang};
-use crate::{AlarmRow, AlarmsData, ClockData, MenuData, NowData, NowState, PlayCard, RingingData};
+use crate::{
+    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, MenuData, NowData, NowState, PlayCard,
+    RingingData,
+};
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -64,6 +68,7 @@ pub struct Model {
     switched: Vec<(String, bool)>,
     /// The latest alarm change has no answer yet: a list posted meanwhile predates it.
     switch_pending: bool,
+    editor: Option<Editor>,
 }
 
 impl Model {
@@ -88,6 +93,7 @@ impl Model {
             alarm_lane: Tickets::new(Lane::Alarms),
             switched: Vec::new(),
             switch_pending: false,
+            editor: None,
         }
     }
 
@@ -205,6 +211,70 @@ impl Model {
         self.switch_pending = false;
     }
 
+    /// Opens the editor on the row at `index`; false when there is no such row.
+    pub fn editor_open(&mut self, index: usize) -> bool {
+        let Some(editor) = self.alarm_rows().get(index).map(|a| Editor::existing(a)) else {
+            return false;
+        };
+        self.editor = Some(editor);
+        true
+    }
+
+    pub fn editor_new(&mut self) {
+        self.editor = Some(Editor::new_alarm());
+    }
+
+    /// Leaves without saving.
+    pub fn editor_close(&mut self) {
+        self.editor = None;
+    }
+
+    pub fn editor_is_open(&self) -> bool {
+        self.editor.is_some()
+    }
+
+    /// False when the editor is closed.
+    pub fn editor_step(&mut self, field: Field, delta: i32) -> bool {
+        let Some(editor) = self.editor.as_mut() else {
+            return false;
+        };
+        editor.step(field, delta);
+        true
+    }
+
+    /// `index` counts from Monday.
+    pub fn editor_day(&mut self, index: usize) {
+        if let Some(editor) = self.editor.as_mut() {
+            editor.toggle_day(index);
+        }
+    }
+
+    /// The request OK sends; None without a day, without the server, or while the previous
+    /// one has no answer. The editor closes on its answer.
+    pub fn editor_ok(&mut self) -> Option<UiCommand> {
+        if !self.alarms_editable() {
+            return None;
+        }
+        let editor = self.editor.as_mut().filter(|e| !e.saving)?;
+        let action = editor.action()?;
+        editor.saving = true;
+        editor.failure = None;
+        self.switch_pending = true;
+        Some(UiCommand::Lms(LmsRequest {
+            ticket: self.alarm_lane.issue(),
+            action,
+        }))
+    }
+
+    /// The queue to the io thread was full: OK gets no answer.
+    pub fn editor_refused(&mut self) {
+        self.switch_pending = false;
+        if let Some(editor) = self.editor.as_mut() {
+            editor.saving = false;
+            editor.failure = Some(LmsFailure::Busy);
+        }
+    }
+
     /// An answer to an older request than the lane's latest is dropped.
     fn answer(&mut self, answer: &LmsAnswer) {
         if self.transport.is_latest(answer.ticket) {
@@ -213,6 +283,17 @@ impl Model {
             self.switch_pending = false;
             if answer.result.is_err() {
                 self.switched.clear();
+            }
+            if self.editor.as_ref().is_some_and(|e| e.saving) {
+                match answer.result.as_ref().err() {
+                    None => self.editor = None,
+                    Some(failure) => {
+                        if let Some(editor) = self.editor.as_mut() {
+                            editor.saving = false;
+                            editor.failure = Some(failure.clone());
+                        }
+                    }
+                }
             }
         }
     }
@@ -470,6 +551,51 @@ impl Model {
             data.banner = true;
             data.banner_title = lang.label(Label::ServerUnreachable).into();
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
+        }
+        data
+    }
+
+    /// The editor, or a closed one.
+    pub fn editor_view(&self, at: Duration) -> EditorData {
+        let Some(editor) = &self.editor else {
+            return EditorData::default();
+        };
+        let lang = self.lang;
+        let days: Vec<DayPill> = lang
+            .short_days()
+            .into_iter()
+            .zip(editor.days())
+            .map(|(name, on)| DayPill {
+                name: name.into(),
+                on,
+            })
+            .collect();
+        let mut data = EditorData {
+            open: true,
+            title: lang.label(Label::Alarm).into(),
+            ok: lang.label(Label::Ok).into(),
+            ok_enabled: self.alarms_editable() && !editor.saving && editor.action().is_some(),
+            hour: format!("{:02}", editor.hour()).into(),
+            minute: format!("{:02}", editor.minute()).into(),
+            days_label: lang.label(Label::Days).into(),
+            days: ModelRc::new(VecModel::from(days)),
+            hint: lang.label(Label::LongPressHint).into(),
+            ..Default::default()
+        };
+        // As on the list, the network before the server; a failed save last, the server being
+        // the likely cause: LMS refuses no spec this editor builds.
+        if !self.network_up {
+            data.banner = true;
+            data.banner_title = lang.label(Label::NoNetwork).into();
+            data.banner_sub = lang.label(Label::WifiLost).into();
+        } else if let Some(secs) = self.retry_secs(at) {
+            data.banner = true;
+            data.banner_title = lang.label(Label::ServerUnreachable).into();
+            data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
+        } else if editor.failure.is_some() {
+            data.banner = true;
+            data.banner_title = lang.label(Label::ServerUnreachable).into();
+            data.banner_sub = self.server_host.as_str().into();
         }
         data
     }

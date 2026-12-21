@@ -10,7 +10,7 @@ complexity: medium
 review: [reviewer, embedded-reviewer]
 skills: [luckfox-bsp, docker-builds]
 mutation: false
-status: todo
+status: done
 ---
 
 # SQ-5 — Audio on the board: USB audio card, ALSA, board config
@@ -78,3 +78,39 @@ which controls to use (D-15).
   `../software/architecture.md`, D-28, D-30
 - Innomaker AMP Pro: https://github.com/INNO-MAKER/AMP-Hat-For-Raspberry-Pi
 - HiFiBerry Amp4: https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/
+
+## Notes at merge
+Merged by PR #37 after two review cycles (reviewer, embedded-reviewer: APPROVE at `10cb640`).
+- The bridge plays on the USB-A port, which the DT puts in host mode; USB-C takes that USB
+  connection whenever it is powered (switch chip, Luckfox wiki), so the board runs from its
+  5 V pins with USB-C unplugged.
+- A udev rule names the card `bridge` from the firmware's VID:PID; `asound.conf` points the
+  ALSA defaults at it; `enclosure-a.toml` plays to `hw:CARD=bridge,DEV=0` with the bridge's
+  `PCM` volume and closes the output after 5 s stopped or paused, so the bridge mutes the amp.
+- The bridge ring and the amp latency are outside the ALSA delay: once measured (bridge step
+  11), their sum goes in LMS `playDelay`, not in the board config.
+- The image check fails on a missing or partial `asound.conf`, a rule whose VID:PID is not
+  the firmware's, and a USB controller not in host mode.
+- The enclosure cannot keep the bench power order (amp supply first, then USB): open, settled
+  by the measurement of check 10.
+
+Board checks for the human (sections 0 to 10 of `scratch/SQ-5/notes.md`):
+1. Host mode and card: with USB-C unplugged, `dmesg` shows xhci and the bridge, `aplay -l`
+   lists `card 1: bridge`, `stream0` shows S16_LE and S24_3LE at 44.1 and 48 kHz.
+2. Both channels: `speaker-test` at 48 and 44.1 kHz, with and without `-D`; with one speaker,
+   swap the driver and the 4 Ohm load: each channel heard on its own output.
+3. 30 minutes at 44.1 kHz and at 48 kHz through `aplay`, the app running: no crackle, no xrun.
+4. `amixer -c bridge`: a `PCM` control from -100 to 0 dB, followed during playback; mute and
+   unmute.
+5. Pops: start, stop, gapless, a rate change, a pause in the first 5 s; after 5 s of pause the
+   amp mutes (no hiss at 30 cm); resume without a pop; note the xrun count in the app log.
+6. Replug during playback: the card comes back as `bridge`, speaker-test plays again; note
+   whether the app resumes on its own; replugged then idle: no pop, the amp restarts muted.
+7. Amp at 9 V, `PCM` at 0 dB, a dense track for 5 minutes: no shutdown, no protection cycling.
+8. The app from the image: listed in LMS, plays an album, the LMS volume and the knob move
+   `PCM` in dB, LMS volume 0 turns the `PCM` switch off, `hw_params` follows the track rate.
+9. Output delay: bridge step 11, entered as the player's `playDelay` in LMS; send the value
+   for `software/audio.md#output-delay`.
+10. Power order: Luckfox on, amp supply off, bridge plugged: the AMP Pro 3.3 V rail stays near
+    0 V (note the value), then the amp plays once powered; on the UPS as built, ten on/off
+    cycles without a pop.

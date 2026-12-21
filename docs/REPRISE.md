@@ -146,6 +146,12 @@ State as of 2026-12-21.
   reloads the rows in place, a track end moves the play mark without a request; a tap plays
   the track and goes to Now Playing. A hidden screen never asks for covers, and Browse asks
   a failed page again when the server is back: [software/ui.md](software/ui.md).
+  Audio on the board is merged (SQ-5): the RP2040 bridge on the USB-A port in host mode
+  (USB-C unplugged, or it takes the port), the card named `bridge` by a udev rule, the ALSA
+  defaults on it; the board config plays to it with its `PCM` volume and closes the output
+  after 5 s idle so the amp mutes; the image check proves the chain. The bridge and amp
+  latency goes in LMS `playDelay` once measured:
+  [software/audio.md](software/audio.md#amp-and-bridge).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -273,6 +279,9 @@ State as of 2026-12-21.
 - SQ-69: the 10 board checks in [tasks/SQ-69.md](tasks/SQ-69.md#notes-at-merge), steps in
   `scratch/SQ-69/notes.md`: open on the current track, fling fps, queue changed from the web
   interface, a held row across a change, LMS restart and Wi-Fi blips with covers, RSS.
+- SQ-5: the 10 board checks in [tasks/SQ-5.md](tasks/SQ-5.md#notes-at-merge), steps in
+  `scratch/SQ-5/notes.md`: host mode and card, both channels, 30 minutes per rate, volume,
+  pops and pause, replug, 9 V, the app, output delay, power order. USB-C unplugged.
 - SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
   wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
@@ -290,8 +299,8 @@ State as of 2026-12-21.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: audio on the board (SQ-5), SQ-42 being merged; validated on the board by the human.
-  SQ-19 groups 5 and 6 wait for SQ-16.
+- Code: none without the human. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5
+  follow-ups wait for board measurements.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

@@ -30,6 +30,10 @@ The dimensions taken from them are copied, with their source, into
 | Amp4 pinout | https://www.hifiberry.com/wp-content/uploads/2023/09/amp4-connections.jpg |
 | Innomaker AMP Pro | https://github.com/INNO-MAKER/AMP-Pro |
 | Innomaker AMP HAT (driver, overlay) | https://github.com/INNO-MAKER/AMP-Hat-For-Raspberry-Pi |
+| Infineon MA12070P | https://www.infineon.com/assets/row/public/documents/24/49/infineon-ma12070p-datasheet-en.pdf |
+| Raspberry Pi RP2040 | https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf |
+| Raspberry Pi Pico | https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf |
+| Waveshare RP2040-Zero, schematic | https://files.waveshare.com/upload/4/4c/RP2040_Zero.pdf |
 | Infineon KIT_40W_AMP_HAT_ZW, user manual | https://www.infineon.com/assets/row/public/documents/24/44/infineon-class-d-audio-amplifier-evaluation-board-kit-40w-amp-hat-zw-usermanual-en.pdf |
 | Infineon KIT_40W_AMP_HAT_ZW, application note | https://www.mouser.com/datasheet/2/196/Infineon-KIT_40W_AMP_HAT_ZW-ApplicationNotes-v01_0-1775652.pdf |
 | Waveshare UPS Module 3S | https://www.waveshare.com/wiki/UPS_Module_3S |

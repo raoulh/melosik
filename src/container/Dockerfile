@@ -1,4 +1,5 @@
-# Rust image of the app: host and cross builds, tests, coverage, mutants, licenses.
+# Rust image of the app and of the RP2040 bridge firmware: host and cross builds, tests,
+# coverage, mutants, licenses, UF2 images.
 # bin/ tags it with a hash of this file, so any change here builds a new image.
 FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
 
@@ -18,13 +19,15 @@ RUN dpkg --add-architecture arm64 && dpkg --add-architecture armhf \
  && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add rustfmt clippy llvm-tools-preview \
- && rustup target add aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf
+ && rustup target add aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf thumbv6m-none-eabi
 
 ARG CARGO_LLVM_COV=0.9.4
 ARG CARGO_MUTANTS=27.1.0
 ARG CARGO_DENY=0.22.3
+ARG ELF2UF2=2.2.0
 RUN cargo install --locked --root /usr/local \
       cargo-llvm-cov@${CARGO_LLVM_COV} cargo-mutants@${CARGO_MUTANTS} cargo-deny@${CARGO_DENY} \
+      elf2uf2-rs@${ELF2UF2} \
  && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
 
 ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \

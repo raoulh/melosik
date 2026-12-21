@@ -60,8 +60,17 @@ height of its underside components (2.46 mm from the STEP).
 
 - 5 V and I2C gauge: from the 2×4 connector of the UPS module to the Luckfox pins.
 - Amp: battery output of the module to its power terminal.
-- Luckfox to amp: I2S, I2C, 3.3 V and ground. The wires run up along the partition, where the
-  Luckfox tray ends.
+- Luckfox to amp, through the USB to I2S bridge (D-30): a USB cable from the Luckfox USB-A port
+  to the RP2040-Zero, which takes its power from it; then from the RP2040-Zero to the amp
+  header, I2S (data, bit clock, word clock), I2C (SDA, SCL), ground and the bridge 3.3 V to
+  the booster line (header pin 11), with 2.2 kΩ I2C pull-ups to 3.3 V on the bridge side and a
+  jumper from the amp /ENABLE (header pin 8) to ground: without them the AMP-PRO V3.2 stays
+  off. No 5 V between the bridge and the amp, and pin 8 never wired straight to the bridge (its
+  pull-up reads 4.2 V). One GND wire, short, next to the I2S
+  wires: with the USB ground and the battery ground shared by the amp and the board, it closes
+  a loop; if a hum shows at idle, note it. Pin table and open points:
+  [audio.md](audio.md#usb-to-i2s-bridge). The bridge is not on the drawings
+  yet: its place, the USB cable and the wires to the amp are counted when it is laid out.
 - Screen ribbon: runs up between the screen and the trays, then over the Luckfox tray. Plan on
   a 150 mm 40-pin ribbon.
 - All controls are above the electronics compartment: the chamber is pierced only for the
@@ -81,6 +90,17 @@ height of its underside components (2.46 mm from the STEP).
   the back moves the radiator back.
 - The footprint of the AMP Pro if it replaces the Amp4: the middle level leaves 31 mm,
   standoffs included.
+- On the AMP Pro: measured on the V3.2 in hand, it has no I2C pull-ups (SDA and SCL float at
+  about 1.15 V, header pin 1 at 0 V and not needed), so 2.2 kΩ pull-ups to the RP2040 3V3 are
+  fitted; it stays off until /ENABLE is low and the booster high (bench log:
+  [header and enable current](bench-log.md#amp-pro-header-voltages-and-enable-current),
+  2026-12-19; [pull-ups](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20). Still to be measured: the
+  value of the /ENABLE pull-up (ohmmeter from pin 8 to pin 2 or 4, amp unpowered), and the
+  I2C error rate and rise time on a soldered harness. See
+  [audio.md](audio.md#usb-to-i2s-bridge).
+- On the AMP Pro wired to the bridge: how its MA12070P gets its clock without MCLK on the
+  header, and whether it plays at 9.0 V (9 V minimum in its readme, 12 V in its manual). See
+  [audio.md](audio.md#usb-to-i2s-bridge).
 - The bore depth of the volume knob.
 
 After measuring: correct the constants in plan.py, rerun the script, check the clearances.

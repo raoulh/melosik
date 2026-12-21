@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|image]…
-# Release build of src/app in the Rust container; without --target, the three Rust targets.
+# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image]…
+# Release build of src/app in the Rust container, and of the RP2040 bridge firmware in
+# src/bridge; without --target, all of them but the image.
 # image (never by default): the board image, Buildroot and the Luckfox SDK in their container,
 # and its RAUC bundle signed with the development key.
 # shellcheck source=lib/common.sh
@@ -11,6 +12,7 @@ WT=$(sq_worktree "${1:-}")
 shift
 
 triples=()
+bridge=0
 while [ $# -gt 0 ]; do
     case $1 in
         -j[0-9]*) SQ_JOBS=${1#-j} ;;
@@ -18,12 +20,21 @@ while [ $# -gt 0 ]; do
         --target=host) triples+=("$(uname -m)-unknown-linux-gnu") ;;
         --target=aarch64) triples+=(aarch64-unknown-linux-gnu) ;;
         --target=armv7) triples+=(armv7-unknown-linux-gnueabihf) ;;
+        --target=bridge) bridge=1 ;;
         --target=image) image=1 ;;
-        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|image]…)" ;;
+        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image]…)" ;;
     esac
     shift
 done
-[ ${#triples[@]} -gt 0 ] || [ -n "${image:-}" ] || triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
+if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ] && [ -z "${image:-}" ]; then
+    [ ! -f "$WT/src/app/Cargo.toml" ] ||
+        triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
+    [ ! -f "$WT/src/bridge/Cargo.toml" ] || bridge=1
+    if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ]; then
+        echo "nothing to build locally: neither src/app/Cargo.toml nor src/bridge/Cargo.toml in $WT"
+        exit 3
+    fi
+fi
 # A shallow clone counts only the commits it holds: the bundle version would fall to 0.1.0
 # and min-bundle-version would no longer refuse an older image.
 if [ -n "${image:-}" ] && [ "$(git -C "$WT" rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then
@@ -32,8 +43,12 @@ fi
 # On an aarch64 host, host and aarch64 are the same triple.
 [ ${#triples[@]} -eq 0 ] || mapfile -t triples < <(printf '%s\n' "${triples[@]}" | awk '!seen[$0]++')
 
-if [ ! -f "$WT/src/app/Cargo.toml" ]; then
+if { [ ${#triples[@]} -gt 0 ] || [ -n "${image:-}" ]; } && [ ! -f "$WT/src/app/Cargo.toml" ]; then
     echo "nothing to build locally: no src/app/Cargo.toml in $WT"
+    exit 3
+fi
+if [ $bridge -eq 1 ] && [ ! -f "$WT/src/bridge/Cargo.toml" ]; then
+    echo "nothing to build locally: no src/bridge/Cargo.toml in $WT"
     exit 3
 fi
 
@@ -64,6 +79,24 @@ build() {
     fi
 }
 
+# One UF2 per LED colour order, for the bridge and the bench scan tool: the Pico-sized boards
+# wire their WS2812 as GRB, some RP2040-Zero clones as RGB.
+build_bridge() {
+    local dir=/cache/target/$wtname-bridge/thumbv6m-none-eabi/release order feat uf2
+    for order in grb rgb; do
+        feat=()
+        [ $order = grb ] || feat=(--features led-rgb)
+        SQ_RUST_DIR=bridge sq_rust "$WT" cargo build --release --locked -p melosik-bridge \
+            --target thumbv6m-none-eabi "${feat[@]}" || return 2
+        for bin in melosik-bridge melosik-i2c-scan; do
+            SQ_RUST_DIR=bridge sq_rust "$WT" elf2uf2-rs "$dir/$bin" "$dir/$bin-$order.uf2" ||
+                return 2
+            uf2=$SCRATCH/cache/target/$wtname-bridge/thumbv6m-none-eabi/release/$bin-$order.uf2
+            echo "summary: $uf2: $(stat -c %s "$uf2") bytes"
+        done
+    done
+}
+
 # The image profile strips and links with LTO: the release one stays fast for tests.
 # The bundle is signed with the development key of scratch/keys; the image carries only its
 # certificate.
@@ -85,8 +118,15 @@ image() {
     [ "${PIPESTATUS[0]}" -eq 0 ] || return 2
 }
 
-log=$(sq_log "$WT" build)
-run_step build "$log" build || exit 2
+logs=()
+if [ ${#triples[@]} -gt 0 ]; then
+    logs+=("$(sq_log "$WT" build)")
+    run_step build "${logs[-1]}" build || exit 2
+fi
+if [ $bridge -eq 1 ]; then
+    logs+=("$(sq_log "$WT" build-bridge)")
+    run_step build-bridge "${logs[-1]}" build_bridge || exit 2
+fi
 if [ -n "${image:-}" ]; then
     # shellcheck source=lib/image.sh
     . "$SQ_LIB/image.sh"
@@ -95,4 +135,5 @@ if [ -n "${image:-}" ]; then
     ilog=$(sq_log "$WT" image)
     run_step image "$ilog" image || exit 2
 fi
-echo "compiled: $(grep -c -E '^ +Compiling ' "$log") crates (log: $log)"
+[ ${#logs[@]} -eq 0 ] ||
+    echo "compiled: $(cat "${logs[@]}" | grep -c -E '^ +Compiling ') crates (log: ${logs[*]})"

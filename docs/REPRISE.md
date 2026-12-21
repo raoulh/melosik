@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-20.
+State as of 2026-12-21.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -156,8 +156,9 @@ State as of 2026-12-20.
 - Amp decided on 2026-12-19 (D-28): the AMP Pro first, the Amp4 tried when it arrives, on
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
-  the bench, an AYWHP RP2040-Zero in the enclosure; firmware in Rust if embassy carries it,
-  else C (SQ-42); board side in SQ-5.
+  the bench, an AYWHP RP2040-Zero in the enclosure; firmware in Rust on embassy (D-33), merged
+  (SQ-42); board side in SQ-5. On the bench the AMP-PRO V3.2 needs /ENABLE on GND, the booster
+  on 3V3 and 2.2 kOhm I2C pull-ups: [hardware/audio.md](hardware/audio.md#usb-to-i2s-bridge).
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated, and so are the concept page, the mockups and the drawing generator
@@ -234,8 +235,10 @@ State as of 2026-12-20.
 - SQ-66: on-board steps in `scratch/SQ-66/notes.md`: rings with and without LMS or Wi-Fi,
   Snooze and Stop on screen and from the standby button, touches while ringing, mains cut
   and RAUC rollback with `alarms.toml`, the 48 px glyphs on the panel.
-- SQ-42: on the bench with the human since 2026-12-20; the log is
-  `scratch/SQ-42/board-flash-1.md`.
+- SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
+  the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
+  wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
+  the AMP Pro /ENABLE and booster through an external transistor, or the fixed wires stay.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -247,8 +250,6 @@ State as of 2026-12-20.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
-- SQ-42: USB to I2S bridge on an RP2040 (D-30): the bridge plays; the I2S clocks disturb
-  I2C (about 1 % of tries fail), wiring under test on the bench.
 
 ## Next launchable tasks
 - Code: SQ-67 (Alarms list), then SQ-68 (alarm editor); SQ-60 (Browse screen) and Queue.

@@ -41,21 +41,24 @@ sq_image() {  # sq_image <worktree>
 sq_sha() { git -C "$1" rev-parse --short=12 HEAD 2>/dev/null || true; }
 
 # sq_rust <worktree> <cmd…>: runs in <worktree>/src/app, caches in scratch/cache/.
+# SQ_RUST_DIR=bridge runs in src/bridge instead, with its own target dir.
 # With SQ_BENCH_NET and SQ_BENCH_CTL set, joins the LMS bench network, mounts the bench's ctl
 # folder and none of its private state, and the worktree read-only: the host reads it while
 # the bench runs (bin/lib/lms_bench.sh).
 sq_rust() {
-    local wt=$1 tag name bench=() ro=
+    local wt=$1 tag name dir=${SQ_RUST_DIR:-app} target bench=() ro=
     shift
     tag=$(sq_image "$wt") || return 2
     name=$(basename "$wt")
-    mkdir -p "$SCRATCH/cache/home" "$SCRATCH/cache/cargo" "$SCRATCH/cache/target/$name"
+    target=$name
+    [ "$dir" = app ] || target=$name-$dir
+    mkdir -p "$SCRATCH/cache/home" "$SCRATCH/cache/cargo" "$SCRATCH/cache/target/$target"
     [ -z "${SQ_BENCH_NET:-}" ] || bench=(--network "$SQ_BENCH_NET" -v "$SQ_BENCH_CTL:/bench/ctl"
         -e MELOSIK_BENCH_CTL=/bench/ctl -e MELOSIK_BENCH_LMS=lms:9000) ro=:ro
     docker run --rm -u "$(id -u):$(id -g)" --label "melosik.task=$name" \
         --name "melosik-$name-$$-${SRANDOM:-$RANDOM}" "${bench[@]}" \
-        -v "$wt:/work$ro" -w /work/src/app -v "$SCRATCH/cache:/cache" \
-        -e HOME=/cache/home -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR="/cache/target/$name" \
+        -v "$wt:/work$ro" -w "/work/src/$dir" -v "$SCRATCH/cache:/cache" \
+        -e HOME=/cache/home -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR="/cache/target/$target" \
         -e CARGO_BUILD_JOBS="$SQ_JOBS" -e CARGO_TERM_COLOR=never -e MELOSIK_GIT_SHA="$(sq_sha "$wt")" \
         "$tag" "$@"
 }

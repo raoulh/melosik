@@ -45,6 +45,17 @@
 		status = "okay";
 	};
 
+	usbdrd {
+		compatible = "rockchip,rv1106-dwc3\0rockchip,rk3399-dwc3";
+		status = "okay";
+
+		usb@ffb00000 {
+			compatible = "snps,dwc3";
+			dr_mode = "host";
+			status = "okay";
+		};
+	};
+
 	pinctrl {
 		compatible = "rockchip,rv1106-pinctrl";
 		pinctrl-names = "default";

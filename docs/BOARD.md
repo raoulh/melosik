@@ -33,7 +33,7 @@ task file goes to `archive/tasks/`.
 | [SQ-67](tasks/SQ-67.md) | UI: Alarms list | merged (PR #33) | SQ-61, SQ-66 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 12 in `scratch/SQ-67/notes.md` and the 11 board checks in the task file |
 | [SQ-68](tasks/SQ-68.md) | UI: alarm editor | merged (PR #35) | SQ-67 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 8 in `scratch/SQ-68/notes.md` and the 9 board checks in the task file |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
-| [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | launch (SQ-42 merged) |
+| [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | merged (PR #37) | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-5/notes.md`; USB-C unplugged, board on its 5 V pins |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file (listening steps once a speaker is on the AMP Pro: amp supply first, then the bridge USB); decide /ENABLE and booster driven by the bridge or fixed wires |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
@@ -627,8 +627,26 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   2 mA window is missing from the cycle description.
 - Concept page budget: no bridge line, 292 EUR against the bill of materials' 295 EUR
   (republish only on request).
-- Bridge: a real pid.codes VID:PID before any distribution; the bridge buffer latency
-  measured on the bench goes into the board config (SQ-5) and the group sync budget (SQ-40).
+- Bridge: a real pid.codes VID:PID before any distribution (the udev rule and the image check
+  follow `USB_VID`/`USB_PID` of the firmware); the bridge buffer latency measured on the bench
+  goes into LMS `playDelay` (`software/audio.md#output-delay`) and the group sync budget
+  (SQ-40).
 - `bin/verify` prints the bridge advisories even when `src/app` is absent.
-- `docs/software/audio.md` (output section) still assumes I2S from the Luckfox: SQ-5 rewrites
-  it under D-30.
+- Audio on the board, left out of SQ-5 (reviews in `scratch/SQ-5/`):
+  - output delay as a board config key (`audio.output_delay_ms`, added to the delay the player
+    reports) once bridge step 11 gives the value: LMS `playDelay` is lost with a new server or
+    a player reset, and the delay belongs to the hardware (D-15);
+  - power order in the enclosure: the bridge drives I2S and booster pin 11 into an unpowered
+    AMP Pro; keep these pins in high impedance (or low) while no amp answers, or add series
+    resistors; urgency set by board check 10 of SQ-5;
+  - `image.py`: the "USB_VID and USB_PID not found" branch has no broken case and
+    `BRIDGE_MAIN` cannot be overridden (around line 595); the comment "otg would never take
+    the host role" states a board fact not checked (around line 861);
+  - "Nothing else on the board uses ALSA" (`enclosure-a.toml`) is checked nowhere: another
+    client holding the bridge while the output is closed delays the next sound, the alarm
+    included, by 5 s retries;
+  - `software/audio.md` "On-board validation" lacks the pause with `close_idle_s` and the
+    power order; `src/bridge/README.md` lines 33 and 169 are wrapped badly (one at 110
+    columns);
+  - `bin/README.md` does not list the audio image checks (tooling: through PROPOSALS);
+  - a click when pausing, before the output closes: a fade-out in the app if check 5 hears it.

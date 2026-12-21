@@ -26,6 +26,15 @@
 &i2c4 { status = "disabled"; };
 
 /*
+ * USB-A port, for the RP2040 USB audio bridge. A switch chip on the board routes the single
+ * USB 2.0 port to USB-C whenever USB-C is powered: the bridge is only seen while the board
+ * takes its 5 V from the pins. Download mode is in the boot ROM and does not depend on this.
+ */
+&usbdrd_dwc3 {
+	dr_mode = "host";
+};
+
+/*
  * Fed by BusyBox watchdog from the first init script. Without a reset line in the node the
  * driver cannot stop it once started; after a clean close the kernel feeds it until restart.
  */

@@ -250,8 +250,18 @@ impl BrowseScreen {
         let b = &self.browse;
         let status = b.status();
         let (state, state_title, state_sub, state_action) = match &status {
-            Status::Ready => (BrowseState::Ready, String::new(), String::new(), String::new()),
-            Status::Loading => (BrowseState::Loading, String::new(), String::new(), String::new()),
+            Status::Ready => (
+                BrowseState::Ready,
+                String::new(),
+                String::new(),
+                String::new(),
+            ),
+            Status::Loading => (
+                BrowseState::Loading,
+                String::new(),
+                String::new(),
+                String::new(),
+            ),
             Status::Empty if self.favorites && b.depth() == 1 => (
                 BrowseState::Empty,
                 self.label(Label::NoFavorites),

@@ -217,8 +217,13 @@ step is a few vector operations, nothing waits.
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
 
 A page that is not built yet is refused by `Navigator::built`: its menu entry and its links
-do nothing, without a log. Today Clock and Now playing are built; Queue, Browse, Alarms and
+do nothing, without a log. Today Clock, Now playing and Browse are built; Queue, Alarms and
 Settings are listed in the menu and inert.
+
+A screen that holds resources while shown (Browse: its rows, covers and prefetches) learns
+the page change through `page-shown(Page)`, called by `show_navigation` after every
+navigation. It is a single Slint callback: a second screen that needs it shares its
+handler.
 
 Adding a screen:
 
@@ -300,6 +305,36 @@ the client. The root menu is read up to 10 pages (1000 entries), with a log warn
 
 A refused request (`Busy` from a full queue) is reported with `refused()` and handled as a
 failure of what it asked.
+
+### Browse screen
+
+`BrowseScreen` (`melosik-ui/src/browse_screen.rs`) draws `Browse` in `browse.slint`
+(Browse D4-C of the mockups) and lives on the UI thread. The binary routes to it the
+answers of the Browse lane, the network and server updates, and the thumbnails taken with
+`take_thumbs`; its commands leave through the same `CommandSink` as Now Playing's.
+
+- **Root and levels**: the home is a list of the LMS entries with their subtitles; the header
+  shows the menu key at the home and back from the first level down (D-40). A row taps open
+  when it opens a level, otherwise it plays; a level of albums opens as a grid, and the
+  list / grid key switches any level with covers, the choice kept for the session.
+- **Window**: the Slint list holds the rows of one screen above and one below the view,
+  rebuilt when the view leaves them; `set_window` gets the rows in view, so the pages read
+  follow the scroll. A level of more than 50,000 rows (`MAX_ROWS`) shows the first 50,000:
+  past that the viewport height leaves what Slint lays out reliably.
+- **Covers**: asked from `Thumbnails` for the rows in view only, at the side the layout draws
+  them (row or grid cell); an image is kept for the rows of the window and dropped with them.
+  A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
+- **States**: a level with no rows shows skeletons while loading, "No favorites" (Favorites)
+  or "Nothing here" when empty, and on error the server unreachable panel with the failure
+  and Retry. A failed play, add or action shows the "Server unreachable" banner. The
+  "No network" banner covers the list as on the other pages.
+- **Leaving**: when another page is shown, `Browse::leave` drops the pending request, and the
+  rows, the images and the wanted covers are released; nothing is prefetched outside
+  Browse. Coming back reads the current level again.
+
+Memory: the rows of the window (three screens of rows) and their
+images, shared with the 8 MiB thumbnail cache. While a cover is prepared, the thumbnail
+thread or the art thread peaks at 31 MiB, never both at once (one lock).
 
 ### Command path
 

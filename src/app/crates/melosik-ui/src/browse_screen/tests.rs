@@ -120,7 +120,9 @@ fn page(offset: u32, total: u32) -> MenuPage {
         title: None,
         offset,
         total,
-        items: (offset..total.min(offset + MENU_PAGE)).map(station).collect(),
+        items: (offset..total.min(offset + MENU_PAGE))
+            .map(station)
+            .collect(),
     }
 }
 
@@ -262,7 +264,10 @@ fn a_level_read_from_the_root_menu_opens_without_a_request() {
     rig.ui.invoke_browse_open_home(0);
     assert_eq!(rig.sink.sent.borrow().len(), sent);
     let data = rig.data();
-    assert_eq!((data.home, data.state, data.total), (false, BrowseState::Ready, 1));
+    assert_eq!(
+        (data.home, data.state, data.total),
+        (false, BrowseState::Ready, 1)
+    );
     assert!(!data.can_toggle, "a level without covers stays a list");
     assert!(rig.rows()[0].opens);
 }
@@ -270,13 +275,19 @@ fn a_level_read_from_the_root_menu_opens_without_a_request() {
 #[test]
 fn only_the_covers_in_view_are_asked_and_one_arrived_lands_on_its_row() {
     let rig = Rig::new();
-    rig.thumbs.ready.borrow_mut().push(CoverRef::Artwork("1".into()));
+    rig.thumbs
+        .ready
+        .borrow_mut()
+        .push(CoverRef::Artwork("1".into()));
     rig.radios(300);
     let (covers, side) = rig.thumbs.asked.borrow().last().cloned().unwrap();
     assert_eq!(side, 72);
     let expected: Vec<CoverRef> = (0..8).map(|i| CoverRef::Artwork(format!("{i}"))).collect();
     assert_eq!(covers, expected);
-    assert!(rig.rows()[1].has_cover, "a cover already prepared shows at once");
+    assert!(
+        rig.rows()[1].has_cover,
+        "a cover already prepared shows at once"
+    );
     assert!(!rig.rows()[2].has_cover);
 
     let mut screen = rig.screen.borrow_mut();

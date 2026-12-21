@@ -170,7 +170,8 @@ impl BrowseScreen {
         self.run(ui, depth, command);
     }
 
-    /// A row that leads somewhere opens; a leaf that can play plays.
+    /// A row that leads somewhere opens; a leaf that can play plays; any other row runs its
+    /// `do`, if it has one.
     fn open(&mut self, ui: &AppWindow, index: i32) {
         let Ok(index) = u32::try_from(index) else {
             return;
@@ -179,12 +180,10 @@ impl BrowseScreen {
             return;
         };
         let depth = self.browse.depth();
-        let command = if opens {
-            self.browse.open(index)
-        } else if play {
+        let command = if play && !opens {
             self.browse.play(index)
         } else {
-            None
+            self.browse.open(index)
         };
         self.run(ui, depth, command);
     }

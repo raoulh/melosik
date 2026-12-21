@@ -225,6 +225,28 @@ fn a_tap_on_a_track_plays_it_wherever_it_is_listed() {
     }
 }
 
+/// The root menu's "Turn Off" entry has a `do` and nothing else: a tap runs it in place.
+#[test]
+fn a_row_with_only_a_do_runs_it() {
+    let mut b = at_home(&home_menu(), 1);
+    let cmd = b.open_home(HomeEntry::Favorites).unwrap();
+    let root = page(&home_menu());
+    let index = root
+        .items
+        .iter()
+        .position(|i| i.id.as_deref() == Some("playerpower"))
+        .unwrap();
+    reply(&mut b, &cmd, LmsReply::Menu(root));
+    let index = u32::try_from(index).unwrap();
+    let row = b.row(index).unwrap();
+    assert!(!row.play);
+    let cmd = b.open(index).unwrap();
+    assert_eq!(args(&cmd)[..2], ["power", "0"]);
+    assert_eq!(b.depth(), 1);
+    reply(&mut b, &cmd, LmsReply::Done);
+    assert_eq!(b.take_outcome(), Some(Outcome::Done { next_window: None }));
+}
+
 #[test]
 fn a_radio_level_shorter_than_a_page_is_read_once() {
     let mut b = at_home(&home_menu(), 0);

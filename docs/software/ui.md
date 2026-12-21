@@ -320,7 +320,9 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
 
 - **Root and levels**: the home is a list of the LMS entries with their subtitles; the header
   shows the menu key at the home and back from the first level down (D-40). A row taps open
-  when it opens a level, otherwise it plays; a level of albums opens as a grid, and the
+  when it opens a level, otherwise it plays, and a row with only a `do` (the root menu's
+  "Turn Off") runs it: to Now Playing when its `nextWindow` says so, else it stays on the
+  level; a level of albums opens as a grid, and the
   list / grid key switches any level with covers, the choice kept for the session.
 - **Window**: the Slint list holds the rows of one screen above and one below the view,
   rebuilt when the view leaves them; `set_window` gets the rows in view, so the pages read

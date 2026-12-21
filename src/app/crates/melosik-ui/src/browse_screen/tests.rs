@@ -431,24 +431,68 @@ fn what_a_reachable_server_says_stays_off_the_screen() {
     );
 }
 
+/// Shaped as the recorded "Turn Off" entry of the root menu: a `do` and nothing else.
+fn do_only(next_window: Option<&str>) -> MenuPage {
+    let mut power = command("power 0", &[], false);
+    power.next_window = next_window.map(String::from);
+    MenuPage {
+        title: None,
+        offset: 0,
+        total: 2,
+        items: vec![
+            MenuItem {
+                text: "Turn off".into(),
+                actions: vec![(ActionKind::Do, power)],
+                ..MenuItem::default()
+            },
+            MenuItem {
+                text: "Go".into(),
+                actions: vec![(ActionKind::Go, command("power 1", &[], false))],
+                ..MenuItem::default()
+            },
+        ],
+    }
+}
+
 #[test]
-fn an_entry_action_that_fails_is_named_as_such() {
+fn a_row_with_only_a_do_runs_it_on_a_tap() {
     let rig = Rig::new();
     rig.home();
     rig.ui.invoke_browse_open_home(1);
-    rig.settle(3, &|_| MenuPage {
-        title: None,
-        offset: 0,
-        total: 1,
-        items: vec![MenuItem {
-            text: "Power off".into(),
-            actions: vec![(ActionKind::Go, command("power 0", &[], false))],
-            ..MenuItem::default()
-        }],
-    });
+    rig.settle(3, &|_| do_only(None));
+    rig.ui.invoke_browse_open(0);
+    let UiCommand::Lms(request) = rig.last() else {
+        panic!("no request");
+    };
+    let LmsAction::Menu { command, .. } = &request.action else {
+        panic!("not a menu command: {:?}", request.action);
+    };
+    assert_eq!(command.cmd, ["power", "0"]);
+    rig.reply(&rig.last(), Ok(LmsReply::Done));
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+    assert_eq!(rig.data().state, BrowseState::Ready);
+    assert!(!rig.data().banner);
+
     rig.ui.invoke_browse_open(0);
     rig.reply(&rig.last(), Err(LmsFailure::Busy));
+    assert_eq!(
+        (
+            rig.data().banner_title.as_str(),
+            rig.data().banner_sub.as_str()
+        ),
+        ("Couldn’t do that", "")
+    );
+    rig.ui.invoke_browse_open(1);
+    rig.reply(&rig.last(), Err(LmsFailure::Expired));
     assert_eq!(rig.data().banner_title, "Couldn’t do that");
+
+    let rig = Rig::new();
+    rig.home();
+    rig.ui.invoke_browse_open_home(1);
+    rig.settle(3, &|_| do_only(Some("nowPlaying")));
+    rig.ui.invoke_browse_open(0);
+    rig.reply(&rig.last(), Ok(LmsReply::Done));
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
 }
 
 #[test]

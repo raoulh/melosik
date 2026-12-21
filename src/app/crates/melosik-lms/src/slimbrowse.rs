@@ -26,9 +26,10 @@ const KINDS: [(ActionKind, &str); 5] = [
 const INPUT: &str = "__INPUT__";
 const TAGGED_INPUT: &str = "__TAGGEDINPUT__";
 
-/// Decodes one page. An entry that cannot be decoded is skipped and logged: a buggy plugin must
-/// not empty the whole menu.
-pub fn menu_from_slimbrowse(result: &Value) -> Result<MenuPage, ModelError> {
+/// Decodes one page asked at `start`. An entry that cannot be decoded is logged and kept as an
+/// unreadable placeholder: a buggy plugin must not empty the whole menu, nor move the entries
+/// after it to another index.
+pub fn menu_from_slimbrowse(result: &Value, start: u32) -> Result<MenuPage, ModelError> {
     let obj = result.as_object().ok_or(ModelError::NotAnObject)?;
     let empty = Vec::new();
     let items = match obj.get("item_loop") {
@@ -44,16 +45,19 @@ pub fn menu_from_slimbrowse(result: &Value) -> Result<MenuPage, ModelError> {
         .get("window")
         .and_then(|w| field_str(w, "text"))
         .or_else(|| field_str(result, "title"));
-    let offset = field_u32(result, "offset").unwrap_or(0);
+    let offset = field_u32(result, "offset").unwrap_or(start);
     let total = field_u32(result, "count").unwrap_or(0);
     let items = items
         .iter()
         .enumerate()
-        .filter_map(|(i, item)| match item_from(item, base) {
-            Ok(it) => Some(it),
+        .map(|(i, item)| match item_from(item, base) {
+            Ok(it) => it,
             Err(why) => {
-                tracing::warn!(index = i, offset, why, "SlimBrowse entry ignored");
-                None
+                tracing::warn!(index = i, offset, why, "SlimBrowse entry unreadable");
+                MenuItem {
+                    unreadable: true,
+                    ..MenuItem::default()
+                }
             }
         })
         .collect();
@@ -97,6 +101,8 @@ fn item_from(item: &Value, base: Option<&Map<String, Value>>) -> Result<MenuItem
         icon,
         input,
         actions,
+        unreadable: false,
+        track: obj.get("type").and_then(Value::as_str) == Some("audio"),
     })
 }
 
@@ -214,6 +220,9 @@ mod tests {
             "menu_home" => include_str!("../fixtures/menu_home.json"),
             "browse_albums" => include_str!("../fixtures/browse_albums.json"),
             "browse_tracks" => include_str!("../fixtures/browse_tracks.json"),
+            "browse_tracks_artist" => include_str!("../fixtures/browse_tracks_artist.json"),
+            "browse_tracks_search" => include_str!("../fixtures/browse_tracks_search.json"),
+            "favorites_track" => include_str!("../fixtures/favorites_track.json"),
             _ => include_str!("../fixtures/radios.json"),
         };
         let v: Value = serde_json::from_str(text).unwrap();
@@ -226,7 +235,7 @@ mod tests {
 
     #[test]
     fn decodes_the_root_menu_of_a_real_server() {
-        let page = menu_from_slimbrowse(&fixture("menu_home")).unwrap();
+        let page = menu_from_slimbrowse(&fixture("menu_home"), 0).unwrap();
         assert_eq!(page.total, 51);
         assert_eq!(page.items.len(), page.total as usize);
         let music = page
@@ -274,7 +283,7 @@ mod tests {
 
     #[test]
     fn base_actions_are_merged_with_item_params() {
-        let page = menu_from_slimbrowse(&fixture("browse_albums")).unwrap();
+        let page = menu_from_slimbrowse(&fixture("browse_albums"), 0).unwrap();
         let album = &page.items[0];
         assert_eq!(album.text, "Bench Album\nMelosik Bench");
         let go = action(album, ActionKind::Go);
@@ -305,7 +314,7 @@ mod tests {
 
     #[test]
     fn action_alias_points_to_another_action() {
-        let page = menu_from_slimbrowse(&fixture("browse_tracks")).unwrap();
+        let page = menu_from_slimbrowse(&fixture("browse_tracks"), 0).unwrap();
         let track = &page.items[0];
         // goAction "play": a tap on a track plays it, from its index in the album.
         let go = action(track, ActionKind::Go);
@@ -317,8 +326,43 @@ mod tests {
     }
 
     #[test]
+    fn tracks_are_marked_and_keep_their_play_action() {
+        // Outside the albums path, the `go` of a track opens a context menu.
+        for (name, first) in [
+            (
+                "browse_tracks_artist",
+                ["playlistcontrol", "cmd:load", "play_index:0"],
+            ),
+            (
+                "browse_tracks_search",
+                ["playlistcontrol", "cmd:load", "track_id:4"],
+            ),
+            (
+                "favorites_track",
+                ["favorites", "item_id:4165ab27.0", "menu:favorites"],
+            ),
+        ] {
+            let page = menu_from_slimbrowse(&fixture(name), 0).unwrap();
+            let track = &page.items[0];
+            assert!(track.track, "{name}");
+            let play = action(track, ActionKind::Play);
+            assert_ne!(action(track, ActionKind::Go).cmd, play.cmd, "{name}");
+            assert_eq!(play.next_window.as_deref(), Some("nowPlaying"), "{name}");
+            let args = menu_args(play, 0, 0, None).unwrap();
+            assert_eq!(args[0], first[0], "{name}");
+            for arg in &first[1..] {
+                assert!(args.contains(&(*arg).to_owned()), "{name}: {args:?}");
+            }
+        }
+        let albums = menu_from_slimbrowse(&fixture("browse_albums"), 0).unwrap();
+        assert!(!albums.items[0].track);
+        let tracks = menu_from_slimbrowse(&fixture("browse_tracks"), 0).unwrap();
+        assert!(tracks.items.iter().all(|t| t.track));
+    }
+
+    #[test]
     fn decodes_a_radio_plugin_page() {
-        let page = menu_from_slimbrowse(&fixture("radios")).unwrap();
+        let page = menu_from_slimbrowse(&fixture("radios"), 0).unwrap();
         assert!(!page.items.is_empty());
         let first = &page.items[0];
         assert_eq!(
@@ -331,51 +375,62 @@ mod tests {
     }
 
     #[test]
-    fn malformed_entries_are_ignored_and_the_rest_is_kept() {
-        let page = menu_from_slimbrowse(&json!({
-            "count": "5",
-            "offset": 0,
-            "window": {"text": "Mixed"},
-            "item_loop": [
-                42,
-                {"id": "no-text"},
-                {"text": ["not", "a", "string"]},
-                {"text": "Bad cmd", "actions": {"go": {"cmd": [{"x": 1}]}}},
-                {"text": "Good", "icon": "https://img.example/a.jpg",
-                 "actions": {"go": {"cmd": ["x", "items"], "params": {"a": null, "b": 2}}}},
-                {"text": "Missing items params", "goAction": "none"}
-            ],
-            "base": {"actions": {"play": {"cmd": ["y"], "itemsParams": "absent"}}}
-        }))
+    fn malformed_entries_are_kept_unreadable_in_place() {
+        let page = menu_from_slimbrowse(
+            &json!({
+                "count": "5",
+                "offset": 0,
+                "window": {"text": "Mixed"},
+                "item_loop": [
+                    42,
+                    {"id": "no-text"},
+                    {"text": ["not", "a", "string"]},
+                    {"text": "Bad cmd", "actions": {"go": {"cmd": [{"x": 1}]}}},
+                    {"text": "Good", "icon": "https://img.example/a.jpg",
+                     "actions": {"go": {"cmd": ["x", "items"], "params": {"a": null, "b": 2}}}},
+                    {"text": "Missing items params", "goAction": "none"}
+                ],
+                "base": {"actions": {"play": {"cmd": ["y"], "itemsParams": "absent"}}}
+            }),
+            0,
+        )
         .unwrap();
         assert_eq!(page.title.as_deref(), Some("Mixed"));
         assert_eq!(page.total, 5);
         let texts: Vec<_> = page.items.iter().map(|i| i.text.as_str()).collect();
-        assert_eq!(texts, ["Bad cmd", "Good", "Missing items params"]);
-        assert!(page.items[0].actions.is_empty());
         assert_eq!(
-            page.items[1].icon,
+            texts,
+            ["", "", "", "Bad cmd", "Good", "Missing items params"]
+        );
+        let unreadable: Vec<_> = page.items.iter().map(|i| i.unreadable).collect();
+        assert_eq!(unreadable, [true, true, true, false, false, false]);
+        assert!(page.items[0].actions.is_empty() && page.items[0].id.is_none());
+        assert!(page.items[3].actions.is_empty());
+        assert_eq!(
+            page.items[4].icon,
             Some(CoverRef::Remote("https://img.example/a.jpg".into()))
         );
         assert_eq!(
-            menu_args(&page.items[1].actions[0].1, 0, 1, None).unwrap(),
+            menu_args(&page.items[4].actions[0].1, 0, 1, None).unwrap(),
             ["x", "items", "0", "1", "b:2"]
         );
-        assert!(page.items[2].actions.is_empty());
+        assert!(page.items[5].actions.is_empty());
     }
 
     #[test]
     fn rejects_a_result_that_is_not_a_menu() {
         assert_eq!(
-            menu_from_slimbrowse(&json!([])),
+            menu_from_slimbrowse(&json!([]), 0),
             Err(ModelError::NotAnObject)
         );
         assert_eq!(
-            menu_from_slimbrowse(&json!({"item_loop": 3})),
+            menu_from_slimbrowse(&json!({"item_loop": 3}), 0),
             Err(ModelError::BadField("item_loop"))
         );
-        let empty = menu_from_slimbrowse(&json!({"count": 0, "title": "Empty"})).unwrap();
+        let empty = menu_from_slimbrowse(&json!({"count": 0, "title": "Empty"}), 200).unwrap();
         assert!(empty.items.is_empty());
+        // A reply without its offset is filed where it was asked, not at the first page.
+        assert_eq!(empty.offset, 200);
         assert_eq!(empty.title.as_deref(), Some("Empty"));
     }
 
@@ -386,7 +441,7 @@ mod tests {
                           {"text": "B", "actions": {"add": {"cmd": ["z"], "nextWindow": "home"}}}],
             "base": {"actions": {"add": {"cmd": ["w"], "params": {"k": "v"}},
                                  "more": {"cmd": ["m"], "itemsParams": 7}}}
-        }))
+        }), 0)
         .unwrap();
         let a = &page.items[0];
         assert_eq!(a.icon, Some(CoverRef::Artwork("1a2b3c4d".into())));

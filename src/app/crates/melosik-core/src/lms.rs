@@ -137,6 +137,11 @@ pub struct MenuItem {
     pub icon: Option<CoverRef>,
     pub input: Option<MenuInput>,
     pub actions: Vec<(ActionKind, MenuCommand)>,
+    /// An entry the parser could not decode, kept so the entries after it keep their index.
+    pub unreadable: bool,
+    /// A track (`type: audio`): its `go` may open a context menu or track info, but a tap
+    /// plays it, as on the Squeezebox Radio.
+    pub track: bool,
 }
 
 /// Entries asked per SlimBrowse page: sized against the JSON-RPC reply bound in

@@ -5,11 +5,14 @@ import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
 import { VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
+import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage } from "alarms.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 
-export { Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, AlarmRow, AlarmsData, DayPill,
-    EditorData }
+export {
+    Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
+    BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
+}
 
 export component AppWindow inherits Window {
     // The square viewport: the whole window on a square screen, centered otherwise.
@@ -28,6 +31,10 @@ export component AppWindow inherits Window {
     in property <EditorData> editor;
     in property <bool> ringing;
     in property <RingingData> ring;
+    in property <BrowseData> browse-data;
+    in property <[BrowseHome]> browse-home;
+    in property <[BrowseRow]> browse-rows;
+    in property <int> browse-first;
 
     // Glyphs are pre-rendered only for ASCII and the characters of the string literals of
     // the .slint files: runtime text (translations, track titles) outside this set is not
@@ -64,6 +71,14 @@ export component AppWindow inherits Window {
     callback seek(float);
     callback retry;
     callback browse;
+    // Set by the navigator each time it shows a page.
+    callback page-shown(Page);
+    callback browse-open-home(int);
+    callback browse-open(int);
+    callback browse-back;
+    callback browse-toggle;
+    callback browse-retry;
+    callback browse-scrolled(int, int);
     callback snooze;
     callback stop-alarm;
     // Keys and wheel of the window, for a desktop without the board's controls.
@@ -150,6 +165,21 @@ export component AppWindow inherits Window {
                     browse => { root.browse(); }
                 }
             }
+        }
+        if root.page == Page.browse: BrowsePage {
+            width: root.side;
+            height: root.side;
+            data: root.browse-data;
+            home-rows: root.browse-home;
+            rows: root.browse-rows;
+            first: root.browse-first;
+            menu => { root.open-menu(); }
+            back => { root.browse-back(); }
+            toggle => { root.browse-toggle(); }
+            retry => { root.browse-retry(); }
+            open-home(i) => { root.browse-open-home(i); }
+            open(i) => { root.browse-open(i); }
+            scrolled(first, count) => { root.browse-scrolled(first, count); }
         }
         if root.page == Page.alarms: AlarmsPage {
             width: root.side;

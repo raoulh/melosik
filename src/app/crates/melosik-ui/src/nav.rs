@@ -38,7 +38,10 @@ impl Navigator {
     /// Whether a page has its screen. A menu entry or a link to a page without one does
     /// nothing, so the entry can be shown before its screen exists.
     pub fn built(page: Page) -> bool {
-        matches!(page, Page::Clock | Page::NowPlaying | Page::Alarms)
+        matches!(
+            page,
+            Page::Clock | Page::NowPlaying | Page::Browse | Page::Alarms
+        )
     }
 
     pub fn open_menu(&mut self) -> bool {
@@ -147,7 +150,7 @@ mod tests {
 
     #[test]
     fn an_entry_without_its_screen_does_nothing() {
-        for page in [Page::Queue, Page::Browse, Page::Settings] {
+        for page in [Page::Queue, Page::Settings] {
             assert!(!Navigator::built(page));
             let mut nav = Navigator::at(Page::NowPlaying, true);
             assert!(!nav.choose(page));
@@ -159,7 +162,14 @@ mod tests {
         }
         assert!(Navigator::built(Page::Clock));
         assert!(Navigator::built(Page::NowPlaying));
+        assert!(Navigator::built(Page::Browse));
         assert!(Navigator::built(Page::Alarms));
+        let mut nav = Navigator::at(Page::NowPlaying, true);
+        assert!(nav.choose(Page::Browse));
+        assert_eq!(
+            (nav.page(), nav.depth(), nav.menu_open()),
+            (Page::Browse, 1, false)
+        );
     }
 
     #[test]

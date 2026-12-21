@@ -135,6 +135,12 @@ State as of 2026-12-21.
   by pages of 100 entries around the visible window, one request at a time, stale answers
   dropped, rows a server did not serve shown "Unavailable"; no screen uses it yet:
   [software/ui.md](software/ui.md#browse-model).
+  The Browse screen is merged (SQ-60): the menu entry and Now Playing's empty state open it;
+  the LMS home and its levels as lists or grids of covers (the toggle kept for the session),
+  rows read by pages around the view and thumbnails for the rows in view; a track tap plays
+  and goes to Now Playing, a `do` runs on one tap; Loading, Empty, Error with Retry and the
+  banners; the worst case of the cover paths is under 96 MiB, not yet checked on the board:
+  [software/ui.md](software/ui.md).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -254,6 +260,11 @@ State as of 2026-12-21.
   [tasks/SQ-68.md](tasks/SQ-68.md#notes-at-merge): an alarm added and edited seen on LMS,
   ringing at the new time without network, a held ▲ for 5 s, slide-off and touch cancel,
   LMS stopped while editing.
+- SQ-60: the 8 board checks in [tasks/SQ-60.md](tasks/SQ-60.md#notes-at-merge), steps in
+  `scratch/SQ-60/notes.md`: fling fps in the first and last screens, peak RSS against the
+  96 MiB worst case, a held row across a page and across back, prefetch stopped on leaving,
+  LMS restart and network drop. To confirm: the list / grid toggle kept for the session only,
+  a `do` row run on one tap.
 - SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
   wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
@@ -273,7 +284,7 @@ State as of 2026-12-21.
   Q5).
 
 ## Next launchable tasks
-- Code: SQ-60 (Browse screen, review fixes in progress) and Queue.
+- Code: the Queue screen (SQ-19 group 3).
   SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11 and SQ-12; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.

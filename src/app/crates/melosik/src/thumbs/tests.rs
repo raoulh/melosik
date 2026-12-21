@@ -275,6 +275,18 @@ fn the_wanted_keys_must_fit_the_cache() {
     assert_eq!(wide.cost_bound(), ENTRY_OVERHEAD + 2 * 8 + 3);
 }
 
+#[test]
+fn the_screen_asks_its_covers_at_one_side() {
+    use melosik_ui::browse_screen::Thumbnails;
+    let rig = rig(CACHE_BYTES);
+    rig.thumbs.shared.lock().keep(key("a"), None);
+    let covers = vec![CoverRef::Artwork("a".into()), CoverRef::Artwork("b".into())];
+    let hits = Thumbnails::want(&rig.thumbs, covers, 72);
+    let hits: Vec<_> = hits.into_iter().map(|(c, t)| (c, t.is_some())).collect();
+    assert_eq!(hits, [(CoverRef::Artwork("a".into()), false)]);
+    assert_eq!(rig.thumbs.shared.lock().wanted, [key("a"), key("b")]);
+}
+
 #[tokio::test]
 async fn a_closed_thread_serves_and_keeps_nothing() {
     let rig = rig(CACHE_BYTES);
@@ -301,12 +313,12 @@ fn the_oldest_thumbnail_not_wanted_goes_first() {
     let one = cost(&key("a"), &thumb());
     let mut lru = Lru::new(3 * one);
     for id in ["a", "b", "c"] {
-        lru.insert(key(id), thumb(), &[]);
+        lru.insert(key(id), thumb(), &HashSet::new());
     }
-    lru.insert(key("c"), thumb(), &[]);
+    lru.insert(key("c"), thumb(), &HashSet::new());
     assert_eq!(lru.bytes, 3 * one);
     assert!(lru.get(&key("a")).is_some());
-    lru.insert(key("d"), thumb(), &[key("b")]);
+    lru.insert(key("d"), thumb(), &HashSet::from([key("b")]));
     let kept: Vec<bool> = ["a", "b", "c", "d"]
         .iter()
         .map(|id| lru.contains(&key(id)))
@@ -314,7 +326,7 @@ fn the_oldest_thumbnail_not_wanted_goes_first() {
     assert_eq!(kept, [true, true, false, true]);
     assert_eq!(lru.bytes, 3 * one);
     assert!(lru.get(&key("c")).is_none());
-    lru.insert(key("e"), None, &[]);
+    lru.insert(key("e"), None, &HashSet::new());
     assert!(!lru.contains(&key("b")));
     assert_eq!(lru.bytes, 2 * one + cost(&key("e"), &None));
 }

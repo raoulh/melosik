@@ -70,6 +70,33 @@ export component GearIcon inherits Icon {
     commands: "M10.5 2h3l.5 3 2 .9 2.5-1.8 2.1 2.1-1.8 2.5.9 2 3 .5v3l-3 .5-.9 2 1.8 2.5-2.1 2.1-2.5-1.8-2 .9-.5 3h-3l-.5-3-2-.9-2.5 1.8-2.1-2.1 1.8-2.5-.9-2-3-.5v-3l3-.5.9-2L3.9 7.2 6 5.1l2.5 1.8 2-.9zM12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7z";
 }
 
+export component DiscIcon inherits Icon {
+    fill-rule: evenodd;
+    commands: "M12 3a9 9 0 100 18 9 9 0 000-18zm0 7a2 2 0 110 4 2 2 0 010-4z";
+}
+
+export component RadioIcon inherits Icon {
+    fill-rule: evenodd;
+    commands: "M3 9h18v11H3zM6 4l12 4H3zM15 14.5a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z";
+}
+
+export component StarIcon inherits Icon {
+    commands: "M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.4 5.8 21l1.4-7L2 9.3l7-.8z";
+}
+
+export component CloudIcon inherits Icon {
+    commands: "M7 18a4 4 0 01-.6-8A6 6 0 0118 10a4 4 0 010 8z";
+}
+
+export component SearchIcon inherits Icon {
+    fill-rule: evenodd;
+    commands: "M10 3a7 7 0 105.2 11.7l4.6 4.6 1.4-1.4-4.6-4.6A7 7 0 0010 3zm0 2a5 5 0 110 10 5 5 0 010-10z";
+}
+
+export component GridIcon inherits Icon {
+    commands: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z";
+}
+
 export component ChevronIcon inherits Icon {
     commands: "M8.5 3.5L7 5.3 13.4 12 7 18.7l1.5 1.8L17 12z";
 }
@@ -153,7 +180,7 @@ export component MenuButton inherits Tap {
 }
 
 export enum HeaderLeft { none, menu, back }
-export enum HeaderRight { none, close, text }
+export enum HeaderRight { none, close, text, grid, list }
 
 // Header of a screen: menu or back on the left, the title, an optional action on the right.
 export component Header inherits Rectangle {
@@ -205,6 +232,14 @@ export component Header inherits Rectangle {
             root.right-clicked();
         }
         CloseIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+        if root.right-button == HeaderRight.grid: GridIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+        if root.right-button == HeaderRight.list: MenuIcon {
             width: Theme.ic;
             height: Theme.ic;
         }
@@ -463,6 +498,7 @@ export component Banner inherits Rectangle {
 export component StatePanel inherits VerticalLayout {
     in property <bool> warn;
     in property <bool> note;
+    in property <bool> star;
     in property <bool> alarm;
     in property <bool> spinner;
     in property <string> title;
@@ -482,6 +518,11 @@ export component StatePanel inherits VerticalLayout {
             opacity: Theme.icon-state;
         }
         if root.note: NoteIcon {
+            width: Theme.ic-state;
+            height: Theme.ic-state;
+            opacity: Theme.icon-state;
+        }
+        if root.star: StarIcon {
             width: Theme.ic-state;
             height: Theme.ic-state;
             opacity: Theme.icon-state;

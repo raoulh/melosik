@@ -46,7 +46,7 @@ export struct BrowseData {
 }
 
 // A cover of the list without the shadow of the playing screen: many are drawn per frame.
-component Thumb inherits Rectangle {
+export component Thumb inherits Rectangle {
     in property <image> source;
     in property <bool> present;
     border-radius: Theme.cover-radius;
@@ -117,7 +117,7 @@ component HomeRow inherits Tap {
 }
 
 // Skeleton lines shrink row after row, as in the mockup; `step` is the row's place.
-component SkeletonRow inherits Rectangle {
+export component SkeletonRow inherits Rectangle {
     in property <int> step;
     Skeleton {
         x: Theme.row-ic-x;

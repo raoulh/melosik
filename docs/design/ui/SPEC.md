@@ -127,6 +127,8 @@ which is the reference for the catalogue.
 | Queue, title | Queue | File d'attente |
 | Queue, empty title | Queue is empty | File vide |
 | Queue, empty text | Add tracks from Browse | Ajoutez des titres depuis Parcourir |
+| Queue, list refused by the server (added 2026-12-21) | Couldn’t load this list | Impossible de charger cette liste |
+| Queue, play refused (added 2026-12-21) | Couldn’t play | Lecture impossible |
 | Browse, title | Browse | Parcourir |
 | Browse, entry | Library | Bibliothèque |
 | Browse, library subtitle | Albums, artists, genres | Albums, artistes, genres |

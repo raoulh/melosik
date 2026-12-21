@@ -26,6 +26,7 @@ use melosik_linux::system;
 use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse};
+use melosik_ui::queue_screen::{QueueScreen, wire_queue};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
 use tokio::sync::{Notify, mpsc, watch};
@@ -462,9 +463,13 @@ fn show(
     let thumbs = thumbs.map(|t| Rc::new(t) as Rc<dyn Thumbnails>);
     let browse = wire_browse(
         window,
-        BrowseScreen::new(Lang::default(), commands.clone(), thumbs),
+        BrowseScreen::new(Lang::default(), commands.clone(), thumbs.clone()),
     );
-    melosik_ui::wire_pages(window, browse.clone());
+    let queue = wire_queue(
+        window,
+        QueueScreen::new(Lang::default(), commands.clone(), thumbs),
+    );
+    melosik_ui::wire_pages(window, browse.clone(), queue.clone());
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     let started = Instant::now();
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
@@ -497,22 +502,29 @@ fn show(
         let model = &mut *model.borrow_mut();
         let fit = &mut *fit.borrow_mut();
         let mut browse = browse.borrow_mut();
+        let mut queue = queue.borrow_mut();
         for u in bridge.take() {
             match u {
                 UiUpdate::Answer(a) if a.ticket.lane == Lane::Browse => browse.answer(&ui, a),
+                UiUpdate::Answer(a) if a.ticket.lane == Lane::Queue => queue.answer(&ui, a),
                 u => {
                     browse.apply(&ui, &u);
+                    queue.apply(&ui, &u);
                     model.apply(&u, at);
                 }
             }
         }
-        browse.set_server(&ui, model.unreachable_detail(at));
+        let unreachable = model.unreachable_detail(at);
+        browse.set_server(&ui, unreachable.clone());
+        queue.set_server(&ui, unreachable);
         let thumbs = bridge.take_thumbs();
         if !thumbs.is_empty() {
-            let arrived = thumbs.into_iter().map(|(k, t)| (k.cover, k.side, t));
-            browse.thumbs(&ui, arrived.collect());
+            let arrived: Vec<_> = thumbs.into_iter().map(|(k, t)| (k.cover, k.side, t)).collect();
+            browse.thumbs(&ui, arrived.clone());
+            queue.thumbs(&ui, arrived);
         }
         drop(browse);
+        drop(queue);
         if let Some(cover) = bridge.take_cover() {
             model.set_has_cover(cover.is_some());
             melosik_ui::set_cover_pixels(&ui, cover.as_ref());

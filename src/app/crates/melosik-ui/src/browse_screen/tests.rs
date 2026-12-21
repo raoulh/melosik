@@ -150,7 +150,11 @@ impl Rig {
             &ui,
             BrowseScreen::new(Lang::En, sink.clone(), Some(thumbs.clone())),
         );
-        crate::wire_pages(&ui, screen.clone());
+        let queue = crate::queue_screen::wire_queue(
+            &ui,
+            crate::queue_screen::QueueScreen::new(Lang::En, sink.clone(), None),
+        );
+        crate::wire_pages(&ui, screen.clone(), queue);
         Self {
             ui,
             sink,

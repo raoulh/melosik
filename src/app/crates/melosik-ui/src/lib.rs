@@ -5,11 +5,14 @@ pub mod browse;
 pub mod browse_screen;
 pub mod editor;
 pub mod nav;
+pub mod queue;
+pub mod queue_screen;
 pub mod render;
 pub mod scale;
 pub mod scenes;
 pub mod text;
 pub mod view;
+pub mod window;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -321,11 +324,16 @@ fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
 fn show_navigation(ui: &AppWindow, nav: &Navigator) {
     ui.set_page(nav.page());
     ui.set_menu_open(nav.menu_open());
+    ui.set_page_over(nav.depth() > 1);
     ui.invoke_page_shown(nav.page());
 }
 
 /// Tells each screen that follows the page shown which one it is.
-pub fn wire_pages(ui: &AppWindow, browse: Rc<RefCell<browse_screen::BrowseScreen>>) {
+pub fn wire_pages(
+    ui: &AppWindow,
+    browse: Rc<RefCell<browse_screen::BrowseScreen>>,
+    queue: Rc<RefCell<queue_screen::QueueScreen>>,
+) {
     let weak = ui.as_weak();
     // Reached from an answer inside the tick, which holds the `Model` and the screen: it must
     // not borrow the `Model`, and a busy screen has already followed the page itself.
@@ -333,9 +341,22 @@ pub fn wire_pages(ui: &AppWindow, browse: Rc<RefCell<browse_screen::BrowseScreen
         let Some(ui) = weak.upgrade() else {
             return;
         };
-        match browse.try_borrow_mut() {
+        let browse = || match browse.try_borrow_mut() {
             Ok(mut browse) => browse.page_shown(&ui, page),
             Err(_) => tracing::debug!("page {page:?} shown while the Browse screen is busy"),
+        };
+        let queue = || match queue.try_borrow_mut() {
+            Ok(mut queue) => queue.page_shown(&ui, page),
+            Err(_) => tracing::debug!("page {page:?} shown while the Queue screen is busy"),
+        };
+        // The screen left first: it drops the covers it wanted from the shared thumbnail
+        // path, which would otherwise drop those of the screen entered.
+        if page == Page::Queue {
+            browse();
+            queue();
+        } else {
+            queue();
+            browse();
         }
     });
 }

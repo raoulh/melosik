@@ -10,6 +10,7 @@ use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelB
 
 use crate::browse::{Browse, HomeEntry, Outcome, Status, Style};
 use crate::text::{Label, Lang};
+use crate::window::{FIRST_WINDOW, rows_around};
 use crate::{AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, Page, Theme};
 
 pub type ThumbPixels = SharedPixelBuffer<Rgb8Pixel>;
@@ -23,9 +24,6 @@ pub trait Thumbnails {
 
 /// Rows past this are not shown: the viewport height stays within what Slint lays out.
 pub const MAX_ROWS: u32 = 50_000;
-
-/// Rows shown before the list reports what is in view.
-const FIRST_WINDOW: u32 = 8;
 
 pub struct BrowseScreen {
     browse: Browse,
@@ -371,8 +369,7 @@ impl BrowseScreen {
         let b = &self.browse;
         let total = b.total().min(MAX_ROWS);
         let (vis_first, vis_count) = self.visible;
-        let len = vis_count.saturating_mul(3).min(total);
-        let first = vis_first.saturating_sub(vis_count).min(total - len);
+        let (first, len) = rows_around(self.visible, total);
         let end = first + len;
         let grid = b.style() == Style::Grid;
         let theme = ui.global::<Theme>();

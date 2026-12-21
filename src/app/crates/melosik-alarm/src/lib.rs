@@ -38,6 +38,9 @@ pub struct LocalAlarm {
     /// What the server plays; kept so that an edit from the screen does not reset it.
     #[serde(default)]
     pub url: Option<String>,
+    /// Name of `url` as LMS lists it, kept so that it shows without LMS.
+    #[serde(default)]
+    pub station: Option<String>,
 }
 
 impl From<&LmsAlarm> for LocalAlarm {
@@ -50,6 +53,7 @@ impl From<&LmsAlarm> for LocalAlarm {
             repeat: a.spec.repeat,
             volume: a.spec.volume.map(|v| v.min(100)),
             url: a.spec.url.clone(),
+            station: a.station.clone(),
         }
     }
 }
@@ -58,6 +62,7 @@ impl From<&LocalAlarm> for LmsAlarm {
     fn from(a: &LocalAlarm) -> Self {
         Self {
             id: a.id.clone(),
+            station: a.station.clone(),
             spec: AlarmSpec {
                 time: Duration::from_secs(u64::from(a.time_s)),
                 days: a.days.clone(),
@@ -70,12 +75,21 @@ impl From<&LocalAlarm> for LmsAlarm {
     }
 }
 
+/// The name a known alarm gives to `url`: a sync without the names keeps them.
+pub fn station_for<'a>(known: &'a [LocalAlarm], url: &str) -> Option<&'a str> {
+    known
+        .iter()
+        .filter(|a| a.url.as_deref() == Some(url))
+        .find_map(|a| a.station.as_deref())
+}
+
 /// The next time an alarm rings, with the zone it was computed in: the local time to show
 /// follows that zone, not the one the system has by the time the screen reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Upcoming {
     pub at: SystemTime,
     pub zone: TimeZone,
+    pub station: Option<String>,
 }
 
 /// Contents of the alarm file.
@@ -132,6 +146,9 @@ pub enum AlarmInput {
     },
     /// The alarms as the server has them now.
     Synced(Vec<LocalAlarm>),
+    /// `(url, station)` pairs from the server's sound list; only fills alarms of that URL
+    /// that have no name yet, so a stale answer never touches anything else.
+    Named(Vec<(String, String)>),
     Snooze,
     Stop,
     /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
@@ -217,10 +234,21 @@ impl Scheduler {
 
     /// The next ring, for the screen; `None` when nothing is due.
     pub fn upcoming(&self, now: SystemTime) -> Option<Upcoming> {
-        self.next_deadline(now).map(|at| Upcoming {
+        self.next_due(now).map(|(at, id)| Upcoming {
             at,
             zone: self.tz.clone(),
+            station: self.station_of(id).map(str::to_owned),
         })
+    }
+
+    /// The id of the alarm ringing, snoozes aside.
+    pub fn ringing_id(&self) -> Option<&str> {
+        self.ring.as_ref().map(|r| r.id.as_str())
+    }
+
+    fn station_of(&self, id: &str) -> Option<&str> {
+        let alarm = self.alarms.iter().find(|a| a.id == id)?;
+        alarm.station.as_deref()
     }
 
     pub fn saved(&self) -> Saved {
@@ -271,6 +299,7 @@ impl Scheduler {
             }
             AlarmInput::Server { connected } => self.connected = connected,
             AlarmInput::Synced(alarms) => self.sync(alarms, &mut out),
+            AlarmInput::Named(names) => self.name(&names),
             AlarmInput::Snooze => self.snooze(now, &mut out),
             AlarmInput::Stop => self.stop(&mut out),
             AlarmInput::RtcFailed => {
@@ -300,7 +329,28 @@ impl Scheduler {
         }
     }
 
-    fn sync(&mut self, alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
+    fn name(&mut self, names: &[(String, String)]) {
+        for a in self.alarms.iter_mut().filter(|a| a.station.is_none()) {
+            let found = a
+                .url
+                .as_deref()
+                .and_then(|u| names.iter().find(|(n, _)| n == u));
+            if let Some((_, name)) = found {
+                a.station = Some(name.clone());
+                self.dirty = true;
+            }
+        }
+    }
+
+    fn sync(&mut self, mut alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
+        // The stored copy keeps the names the server list no longer (or not yet) gives.
+        for a in alarms.iter_mut().filter(|a| a.station.is_none()) {
+            a.station = a
+                .url
+                .as_deref()
+                .and_then(|u| station_for(&self.alarms, u))
+                .map(str::to_owned);
+        }
         if alarms == self.alarms {
             return;
         }
@@ -449,15 +499,24 @@ impl Scheduler {
 
     /// The next time an alarm or a snooze rings, after `now`.
     pub fn next_deadline(&self, now: SystemTime) -> Option<SystemTime> {
+        self.next_due(now).map(|(at, _)| at)
+    }
+
+    /// The next deadline and the id of the alarm it rings.
+    fn next_due(&self, now: SystemTime) -> Option<(SystemTime, &str)> {
         let next = self
             .alarms
             .iter()
             .filter(|a| a.enabled)
-            .filter_map(|a| self.next_after(a, now))
-            .min();
-        let snooze = self.snoozed.as_ref().map(|s| s.until).filter(|t| *t > now);
+            .filter_map(|a| self.next_after(a, now).map(|at| (at, a.id.as_str())))
+            .min_by_key(|(at, _)| *at);
+        let snooze = self
+            .snoozed
+            .as_ref()
+            .filter(|s| s.until > now)
+            .map(|s| (s.until, s.id.as_str()));
         match (next, snooze) {
-            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
             (a, b) => a.or(b),
         }
     }

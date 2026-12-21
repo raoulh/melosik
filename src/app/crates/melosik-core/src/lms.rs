@@ -188,5 +188,7 @@ pub struct AlarmSpec {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LmsAlarm {
     pub id: String,
+    /// Display name of `spec.url`, which LMS does not give with the alarm; never sent back.
+    pub station: Option<String>,
     pub spec: AlarmSpec,
 }

@@ -6,10 +6,11 @@ import { Page } from "page.slint";
 import { VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
+import { AlarmRow, AlarmsData, AlarmsPage } from "alarms.slint";
 
 export {
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
-    BrowseHome, BrowseIcon, BrowseRow, BrowseState,
+    BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData,
 }
 
 export component AppWindow inherits Window {
@@ -25,6 +26,7 @@ export component AppWindow inherits Window {
     in property <image> backdrop;
     in property <bool> has-backdrop;
     in property <MenuData> menu;
+    in property <AlarmsData> alarms;
     in property <bool> ringing;
     in property <RingingData> ring;
     in property <BrowseData> browse-data;
@@ -48,6 +50,8 @@ export component AppWindow inherits Window {
     callback back;
     callback open-alarms;
     callback add-alarm;
+    // The switch of a row of the alarm list, in the order shown.
+    callback alarm-toggle(int);
     callback open-playing;
     callback toggle;
     callback previous;
@@ -160,6 +164,16 @@ export component AppWindow inherits Window {
             open-home(i) => { root.browse-open-home(i); }
             open(i) => { root.browse-open(i); }
             scrolled(first, count) => { root.browse-scrolled(first, count); }
+        }
+        if root.page == Page.alarms: AlarmsPage {
+            width: root.side;
+            height: root.side;
+            data: root.alarms;
+            backdrop: root.backdrop;
+            has-backdrop: root.has-backdrop;
+            back => { root.back(); }
+            toggle(i) => { root.alarm-toggle(i); }
+            add => { root.add-alarm(); }
         }
         if root.menu-open: MenuScreen {
             width: root.side;

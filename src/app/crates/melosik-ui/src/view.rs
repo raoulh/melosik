@@ -4,12 +4,13 @@
 use std::time::Duration;
 
 use melosik_core::{
-    ConnectionState, Lane, LmsAction, LmsAnswer, LmsFailure, LmsRequest, NextAlarm, NowPlaying,
-    PlayMode, Tickets, UiCommand, UiUpdate,
+    ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
+    NowPlaying, PlayMode, Tickets, UiCommand, UiUpdate,
 };
+use slint::{ModelRc, VecModel};
 
 use crate::text::{self, Label, Lang};
-use crate::{ClockData, MenuData, NowData, NowState, PlayCard, RingingData};
+use crate::{AlarmRow, AlarmsData, ClockData, MenuData, NowData, NowState, PlayCard, RingingData};
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -54,8 +55,15 @@ pub struct Model {
     next_alarm: Option<NextAlarm>,
     transport: Tickets,
     transport_failure: Option<LmsFailure>,
-    ringing: bool,
+    /// The id of the ringing alarm.
+    ringing: Option<String>,
     snooze_min: u32,
+    alarms: Vec<LmsAlarm>,
+    alarm_lane: Tickets,
+    /// Switches moved on screen, shown until LMS refuses them or the read-back arrives.
+    switched: Vec<(String, bool)>,
+    /// The latest alarm change has no answer yet: a list posted meanwhile predates it.
+    switch_pending: bool,
 }
 
 impl Model {
@@ -74,8 +82,12 @@ impl Model {
             next_alarm: None,
             transport: Tickets::new(Lane::Transport),
             transport_failure: None,
-            ringing: false,
+            ringing: None,
             snooze_min: DEFAULT_SNOOZE_MIN,
+            alarms: Vec::new(),
+            alarm_lane: Tickets::new(Lane::Alarms),
+            switched: Vec::new(),
+            switch_pending: false,
         }
     }
 
@@ -87,7 +99,7 @@ impl Model {
 
     /// Whether the ring screen covers everything else.
     pub fn ringing(&self) -> bool {
-        self.ringing
+        self.ringing.is_some()
     }
 
     /// The ring screen at `wall`. The resume time is the wall time plus the snooze length: a
@@ -99,7 +111,7 @@ impl Model {
             (u32::from(wall.hour) * 60 + u32::from(wall.minute) + self.snooze_min % DAY) % DAY;
         let resume = text::clock_time((minutes / 60) as u8, (minutes % 60) as u8);
         RingingData {
-            header: lang.ringing_header(None).into(),
+            header: lang.ringing_header(self.ringing_station()).into(),
             time: text::clock_time(wall.hour, wall.minute).into(),
             snooze: lang.label(Label::Snooze).into(),
             snooze_detail: lang.snooze_detail(self.snooze_min, &resume).into(),
@@ -142,14 +154,70 @@ impl Model {
         self.transport_failure = Some(LmsFailure::Busy);
     }
 
+    fn ringing_station(&self) -> Option<&str> {
+        let id = self.ringing.as_deref()?;
+        let alarm = self.alarms.iter().find(|a| a.id == id)?;
+        alarm.station.as_deref()
+    }
+
+    /// The alarms in the order of the list: by time, then by id so that equal times keep
+    /// their place from one sync to the next.
+    fn alarm_rows(&self) -> Vec<&LmsAlarm> {
+        let mut rows: Vec<&LmsAlarm> = self.alarms.iter().collect();
+        rows.sort_by(|a, b| a.spec.time.cmp(&b.spec.time).then_with(|| a.id.cmp(&b.id)));
+        rows
+    }
+
+    fn shown_enabled(&self, alarm: &LmsAlarm) -> bool {
+        self.switched
+            .iter()
+            .find(|(id, _)| *id == alarm.id)
+            .map_or(alarm.spec.enabled, |(_, on)| *on)
+    }
+
+    /// No alarm is changed without the server: the local copy would go out of step with it.
+    fn alarms_editable(&self) -> bool {
+        self.network_up && matches!(self.connection, ConnectionState::Connected { .. })
+    }
+
+    /// The request for the switch of the row at `index`, which moves at once; None when the
+    /// server cannot take it.
+    pub fn alarm_toggle(&mut self, index: usize) -> Option<UiCommand> {
+        if !self.alarms_editable() {
+            return None;
+        }
+        let alarm = *self.alarm_rows().get(index)?;
+        let id = alarm.id.clone();
+        let mut spec = alarm.spec.clone();
+        spec.enabled = !self.shown_enabled(alarm);
+        self.switched.retain(|(other, _)| *other != id);
+        self.switched.push((id.clone(), spec.enabled));
+        self.switch_pending = true;
+        Some(UiCommand::Lms(LmsRequest {
+            ticket: self.alarm_lane.issue(),
+            action: LmsAction::AlarmUpdate { id, spec },
+        }))
+    }
+
+    /// The queue to the io thread was full: the switches go back to the local copy.
+    pub fn alarm_refused(&mut self) {
+        self.switched.clear();
+        self.switch_pending = false;
+    }
+
     /// An answer to an older request than the lane's latest is dropped.
     fn answer(&mut self, answer: &LmsAnswer) {
         if self.transport.is_latest(answer.ticket) {
             self.transport_failure = answer.result.as_ref().err().cloned();
+        } else if self.alarm_lane.is_latest(answer.ticket) {
+            self.switch_pending = false;
+            if answer.result.is_err() {
+                self.switched.clear();
+            }
         }
     }
 
-    /// Returns whether the update changes one of the two screens.
+    /// Returns whether the update changes what a screen shows.
     pub fn apply(&mut self, update: &UiUpdate, at: Duration) -> bool {
         match update {
             UiUpdate::Connection(state) => {
@@ -170,10 +238,17 @@ impl Model {
             }
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
-            UiUpdate::AlarmRinging(on) => self.ringing = *on,
+            UiUpdate::AlarmRinging(id) => self.ringing = id.clone(),
+            UiUpdate::Alarms(list) => {
+                self.alarms = list.clone();
+                if !self.switch_pending {
+                    self.switched.clear();
+                }
+            }
             UiUpdate::Answer(answer) => {
                 self.answer(answer);
-                return false;
+                // Only an alarm answer can move a switch back.
+                return answer.ticket.lane == Lane::Alarms;
             }
             _ => return false,
         }
@@ -358,6 +433,54 @@ impl Model {
             settings: lang.label(Label::Settings).into(),
         }
     }
+
+    fn row(&self, alarm: &LmsAlarm) -> AlarmRow {
+        let minutes = alarm.spec.time.as_secs() / 60 % (24 * 60);
+        AlarmRow {
+            time: text::clock_time((minutes / 60) as u8, (minutes % 60) as u8).into(),
+            label: self
+                .lang
+                .alarm_row_label(
+                    &alarm.spec.days,
+                    alarm.spec.repeat,
+                    alarm.station.as_deref(),
+                )
+                .into(),
+            enabled: self.shown_enabled(alarm),
+        }
+    }
+
+    /// The row at `index` of the list, to redraw one switch without the whole page.
+    pub fn alarm_row(&self, index: usize) -> Option<AlarmRow> {
+        self.alarm_rows().get(index).map(|alarm| self.row(alarm))
+    }
+
+    pub fn alarms_view(&self, at: Duration) -> AlarmsData {
+        let lang = self.lang;
+        let rows: Vec<AlarmRow> = self
+            .alarm_rows()
+            .into_iter()
+            .map(|alarm| self.row(alarm))
+            .collect();
+        let mut data = AlarmsData {
+            title: lang.label(Label::Alarms).into(),
+            rows: ModelRc::new(VecModel::from(rows)),
+            empty_title: lang.label(Label::NoAlarm).into(),
+            empty_text: lang.label(Label::AlarmsEmpty).into(),
+            add: lang.label(Label::AddAlarm).into(),
+            ..Default::default()
+        };
+        if !self.network_up {
+            data.banner = true;
+            data.banner_title = lang.label(Label::NoNetwork).into();
+            data.banner_sub = lang.label(Label::WifiLost).into();
+        } else if let Some(secs) = self.retry_secs(at) {
+            data.banner = true;
+            data.banner_title = lang.label(Label::ServerUnreachable).into();
+            data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
+        }
+        data
+    }
 }
 
 #[cfg(test)]
@@ -381,7 +504,7 @@ mod tests {
     fn the_ring_screen_follows_the_alarm_and_resumes_after_the_snooze() {
         let mut m = Model::new(Lang::En, "lms");
         assert!(!m.ringing());
-        assert!(m.apply(&UiUpdate::AlarmRinging(true), S(1)));
+        assert!(m.apply(&UiUpdate::AlarmRinging(Some("1".into())), S(1)));
         assert!(m.ringing());
         let ring = m.ringing_view(&wall());
         assert_eq!(ring.header, "Alarm");
@@ -412,8 +535,8 @@ mod tests {
             "1445 min · resumes at 06:47"
         );
         let mut m = m;
-        m.apply(&UiUpdate::AlarmRinging(true), S(1));
-        m.apply(&UiUpdate::AlarmRinging(false), S(2));
+        m.apply(&UiUpdate::AlarmRinging(Some("1".into())), S(1));
+        m.apply(&UiUpdate::AlarmRinging(None), S(2));
         assert!(!m.ringing());
     }
 
@@ -768,7 +891,7 @@ mod tests {
     #[test]
     fn unrelated_updates_change_nothing() {
         let mut m = Model::new(Lang::En, "lms");
-        assert!(!m.apply(&UiUpdate::Alarms(Vec::new()), S(0)));
+        assert!(!m.apply(&UiUpdate::Battery(None), S(0)));
         assert!(m.apply(&UiUpdate::Connection(ConnectionState::Connecting), S(0)));
     }
 
@@ -881,6 +1004,198 @@ mod tests {
             m.transport_failure(),
             None,
             "a new request clears the last failure"
+        );
+    }
+
+    fn alarm(id: &str, h: u64, m: u64, days: &[u8], enabled: bool) -> LmsAlarm {
+        LmsAlarm {
+            id: id.into(),
+            station: None,
+            spec: melosik_core::AlarmSpec {
+                time: S(h * 3600 + m * 60),
+                days: days.to_vec(),
+                enabled,
+                repeat: true,
+                volume: Some(40),
+                url: Some(format!("http://radio/{id}")),
+            },
+        }
+    }
+
+    fn alarms() -> Vec<LmsAlarm> {
+        let mut once = alarm("c", 7, 0, &[], true);
+        once.spec.repeat = false;
+        once.station = Some("Radio Nova".into());
+        let mut weekdays = alarm("b", 6, 30, &[1, 2, 3, 4, 5], true);
+        weekdays.station = Some("France Inter".into());
+        vec![once, alarm("a", 7, 0, &[6, 0], false), weekdays]
+    }
+
+    fn connected(lang: Lang) -> Model {
+        let mut m = Model::new(lang, "lms.local");
+        m.apply(
+            &UiUpdate::Connection(ConnectionState::Connected {
+                version: "9".into(),
+            }),
+            S(0),
+        );
+        m.apply(&UiUpdate::Alarms(alarms()), S(0));
+        m
+    }
+
+    fn rows(m: &Model) -> Vec<(String, String, bool)> {
+        use slint::Model as _;
+        m.alarms_view(S(0))
+            .rows
+            .iter()
+            .map(|r| (r.time.to_string(), r.label.to_string(), r.enabled))
+            .collect()
+    }
+
+    fn row(time: &str, label: &str, enabled: bool) -> (String, String, bool) {
+        (time.into(), label.into(), enabled)
+    }
+
+    #[test]
+    fn the_alarm_list_is_in_time_order_with_days_and_station() {
+        let m = connected(Lang::En);
+        assert_eq!(
+            rows(&m),
+            [
+                row("06:30", "Mon–Fri · France Inter", true),
+                row("07:00", "Sat–Sun", false),
+                row("07:00", "Once · Radio Nova", true),
+            ]
+        );
+        let d = m.alarms_view(S(0));
+        assert_eq!(d.title, "Alarms");
+        assert_eq!(d.add, "Add an alarm");
+        assert_eq!(d.empty_title, "No alarm");
+        assert_eq!(d.empty_text, "Add one to wake up to");
+        assert!(!d.banner);
+        let m = connected(Lang::Fr);
+        assert_eq!(rows(&m)[0], row("06:30", "Lun–Ven · France Inter", true));
+        assert_eq!(rows(&m)[2].1, "Une fois · Radio Nova");
+        let d = m.alarms_view(S(0));
+        assert_eq!(
+            (d.title.as_str(), d.add.as_str(), d.empty_title.as_str()),
+            ("Réveils", "Ajouter un réveil", "Aucun réveil")
+        );
+        assert_eq!(m.alarm_row(3), None);
+    }
+
+    #[test]
+    fn the_ring_header_names_the_station_of_the_ringing_alarm() {
+        let mut m = connected(Lang::En);
+        m.apply(&UiUpdate::AlarmRinging(Some("b".into())), S(0));
+        assert_eq!(m.ringing_view(&wall()).header, "Alarm · France Inter");
+        m.apply(&UiUpdate::AlarmRinging(Some("a".into())), S(0));
+        assert_eq!(m.ringing_view(&wall()).header, "Alarm", "no station");
+        m.apply(&UiUpdate::AlarmRinging(Some("gone".into())), S(0));
+        assert_eq!(m.ringing_view(&wall()).header, "Alarm", "not in the copy");
+    }
+
+    fn update(command: Option<UiCommand>) -> (u64, String, melosik_core::AlarmSpec) {
+        match command {
+            Some(UiCommand::Lms(LmsRequest {
+                ticket,
+                action: LmsAction::AlarmUpdate { id, spec },
+            })) => {
+                assert_eq!(ticket.lane, Lane::Alarms);
+                (ticket.seq, id, spec)
+            }
+            other => panic!("not an alarm update: {other:?}"),
+        }
+    }
+
+    fn alarm_answer(seq: u64, result: Result<LmsReply, LmsFailure>) -> UiUpdate {
+        UiUpdate::Answer(LmsAnswer {
+            ticket: Ticket {
+                lane: Lane::Alarms,
+                seq,
+            },
+            result,
+        })
+    }
+
+    #[test]
+    fn the_switch_sends_the_spec_with_only_enabled_flipped_and_moves_at_once() {
+        let mut m = connected(Lang::En);
+        let (seq, id, spec) = update(m.alarm_toggle(1));
+        assert_eq!((seq, id.as_str()), (1, "a"));
+        let mut expected = alarms()[1].spec.clone();
+        expected.enabled = true;
+        assert_eq!(spec, expected, "url, volume, days and time unchanged");
+        assert!(rows(&m)[1].2, "moves before the answer");
+        assert!(m.alarm_row(1).is_some_and(|r| r.enabled));
+        // A sync that crossed the request still shows the switch where the user put it.
+        assert!(m.apply(&UiUpdate::Alarms(alarms()), S(0)));
+        assert!(rows(&m)[1].2);
+        assert!(m.apply(&alarm_answer(1, Ok(LmsReply::Done)), S(0)));
+        assert!(rows(&m)[1].2, "kept until the read-back");
+        // The read-back shows the row as LMS has it, whatever the screen showed.
+        m.apply(&UiUpdate::Alarms(alarms()), S(0));
+        assert!(!rows(&m)[1].2);
+        let mut on = alarms();
+        on[1].spec.enabled = true;
+        m.apply(&UiUpdate::Alarms(on), S(0));
+        assert!(rows(&m)[1].2);
+    }
+
+    #[test]
+    fn a_refused_switch_comes_back() {
+        let mut m = connected(Lang::En);
+        update(m.alarm_toggle(0));
+        let (seq, _, spec) = update(m.alarm_toggle(0));
+        assert!(spec.enabled, "the second tap flips what the screen shows");
+        assert_eq!(seq, 2);
+        update(m.alarm_toggle(0));
+        assert!(!rows(&m)[0].2);
+        m.apply(&alarm_answer(2, Err(LmsFailure::NotConnected)), S(0));
+        assert!(!rows(&m)[0].2, "an older answer is stale");
+        m.apply(&alarm_answer(3, Err(LmsFailure::Failed("no".into()))), S(0));
+        assert!(rows(&m)[0].2, "back to the local copy");
+        update(m.alarm_toggle(2));
+        assert!(!rows(&m)[2].2);
+        m.alarm_refused();
+        assert!(rows(&m)[2].2, "the queue was full");
+        m.apply(&UiUpdate::Alarms(alarms()), S(0));
+        assert!(rows(&m)[2].2);
+    }
+
+    #[test]
+    fn no_switch_moves_without_the_server() {
+        let mut m = connected(Lang::En);
+        assert_eq!(m.alarm_toggle(3), None, "no such row");
+        m.apply(&UiUpdate::Network(false), S(0));
+        assert_eq!(m.alarm_toggle(0), None);
+        let d = m.alarms_view(S(0));
+        assert!(d.banner);
+        assert_eq!(
+            (d.banner_title.as_str(), d.banner_sub.as_str()),
+            ("No network", "Wi-Fi lost · the time stays displayed")
+        );
+        m.apply(&UiUpdate::Network(true), S(0));
+        m.apply(
+            &UiUpdate::Connection(ConnectionState::Retrying {
+                attempt: 1,
+                delay: S(5),
+            }),
+            S(10),
+        );
+        assert_eq!(m.alarm_toggle(0), None);
+        let d = m.alarms_view(S(12));
+        assert_eq!(
+            (d.banner_title.as_str(), d.banner_sub.as_str()),
+            ("Server unreachable", "lms.local · retrying in 3 s")
+        );
+        m.apply(&UiUpdate::Connection(ConnectionState::Connecting), S(20));
+        assert_eq!(m.alarm_toggle(0), None);
+        assert!(!m.alarms_view(S(20)).banner);
+        assert_eq!(
+            rows(&m),
+            rows(&connected(Lang::En)),
+            "nothing moved on screen"
         );
     }
 }

@@ -4,12 +4,16 @@ pub mod browse;
 
 use std::time::Duration;
 
-use melosik_core::{AlarmDay, ConnectionState, NextAlarm, NowPlaying, PlayMode, Track, UiUpdate};
+use melosik_core::{
+    AlarmDay, AlarmSpec, ConnectionState, LmsAlarm, NextAlarm, NowPlaying, PlayMode, Track,
+    UiUpdate,
+};
+use slint::{ModelRc, VecModel};
 
 use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, WallClock};
-use crate::{MenuData, Page, RingingData};
+use crate::{AlarmRow, AlarmsData, MenuData, Page, RingingData};
 
 /// Generated cover art: no picture file in the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +83,8 @@ pub struct Scene {
     pub ring_text: Option<RingingData>,
     /// The Browse screen state, reached by driving the screen.
     pub browse: Option<browse::BrowseScene>,
+    /// Replaces the Alarms screen strings of the model, to check longer labels.
+    pub alarms_text: Option<AlarmsData>,
 }
 
 const HOST: &str = "lms.local";
@@ -131,6 +137,40 @@ fn retrying() -> UiUpdate {
     })
 }
 
+fn local_alarm(id: &str, hour: u64, minute: u64, days: &[u8], station: &str) -> LmsAlarm {
+    LmsAlarm {
+        id: id.into(),
+        station: Some(station.into()),
+        spec: AlarmSpec {
+            time: Duration::from_secs(hour * 3600 + minute * 60),
+            days: days.to_vec(),
+            enabled: true,
+            repeat: true,
+            volume: Some(35),
+            url: Some(format!("http://radio.example/{id}")),
+        },
+    }
+}
+
+/// The alarms of the mockup's list: a weekday radio, a weekend playlist and a one-shot
+/// alarm switched off.
+pub(crate) fn alarm_list(nova: &str, playlist: &str) -> Vec<LmsAlarm> {
+    let mut once = local_alarm("3", 7, 15, &[], nova);
+    once.spec.repeat = false;
+    once.spec.enabled = false;
+    vec![
+        local_alarm("1", 6, 45, &[1, 2, 3, 4, 5], nova),
+        local_alarm("2", 8, 30, &[6, 0], playlist),
+        once,
+    ]
+}
+
+fn connected() -> UiUpdate {
+    UiUpdate::Connection(ConnectionState::Connected {
+        version: "9.1.2".into(),
+    })
+}
+
 fn model(lang: Lang, updates: &[UiUpdate], has_cover: bool) -> Model {
     let mut m = Model::new(lang, HOST);
     for u in updates {
@@ -152,6 +192,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         menu_text: None,
         ring_text: None,
         browse: None,
+        alarms_text: None,
     }
 }
 
@@ -171,12 +212,25 @@ pub fn all() -> Vec<Scene> {
         m
     };
     let ring = |mut m: Model| {
-        m.apply(&UiUpdate::AlarmRinging(true), T);
+        m.apply(&UiUpdate::AlarmRinging(Some("1".into())), T);
         m
     };
     let mut error = playing(Lang::En);
     error.apply(&retrying(), T);
-    use Page::{Clock, NowPlaying as Now};
+    let alarms = |lang, list: Vec<LmsAlarm>, state: UiUpdate| {
+        model(lang, &[state, UiUpdate::Alarms(list)], false)
+    };
+    let list = || alarm_list("Radio Nova", "Morning playlist");
+    let six = || {
+        let mut all = list();
+        all.extend([
+            local_alarm("4", 5, 50, &[1, 3, 5], "France Inter"),
+            local_alarm("5", 9, 0, &[0], "FIP"),
+            local_alarm("6", 22, 30, &[1, 2, 3, 4, 5, 6, 0], "Radio Nova"),
+        ]);
+        all
+    };
+    use Page::{Alarms, Clock, NowPlaying as Now};
     let mut scenes = vec![
         scene("clock-day", Clock, playing(Lang::En), Some(Art::Warm)),
         scene(
@@ -342,6 +396,134 @@ pub fn all() -> Vec<Scene> {
             ring_text: Some(long_ring()),
             ..scene("ringing-long", Clock, ring(playing(Lang::En)), None)
         },
+        scene(
+            "alarms",
+            Alarms,
+            alarms(Lang::En, list(), connected()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-fr",
+            Alarms,
+            alarms(
+                Lang::Fr,
+                alarm_list("Radio Nova", "Playlist Matin"),
+                connected(),
+            ),
+            Some(Art::Warm),
+        ),
+        Scene {
+            alarms_text: Some(long_alarms(&[
+                ("06:45", "Mon–Fri · Radio Nova · volume 35%", true),
+                ("07:15", "Just once · Radio Nova", false),
+                ("08:30", "Sat–Sun · Weekend morning playlist", true),
+            ])),
+            ..scene(
+                "alarms-30",
+                Alarms,
+                alarms(Lang::En, list(), connected()),
+                None,
+            )
+        },
+        scene(
+            "alarms-long",
+            Alarms,
+            alarms(
+                Lang::En,
+                alarm_list(
+                    "Radio Nova Bordeaux South-West",
+                    "Morning playlist of the long winter weekends",
+                ),
+                connected(),
+            ),
+            None,
+        ),
+        scene(
+            "alarms-long-fr",
+            Alarms,
+            alarms(
+                Lang::Fr,
+                alarm_list(
+                    "Radio Nova Bordeaux Sud-Ouest",
+                    "Playlist du matin des longs week-ends d'hiver",
+                ),
+                connected(),
+            ),
+            None,
+        ),
+        scene(
+            "alarms-unreachable",
+            Alarms,
+            alarms(Lang::En, list(), retrying()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-unreachable-fr",
+            Alarms,
+            alarms(Lang::Fr, list(), retrying()),
+            Some(Art::Warm),
+        ),
+        Scene {
+            alarms_text: Some(AlarmsData {
+                banner: true,
+                ..long_alarms(&[
+                    ("06:45", "Mon–Fri · Radio Nova", true),
+                    ("07:15", "Just once · Radio Nova", false),
+                    ("08:30", "Sat–Sun · Morning playlist", true),
+                ])
+            }),
+            ..scene(
+                "alarms-unreachable-30",
+                Alarms,
+                alarms(Lang::En, list(), retrying()),
+                None,
+            )
+        },
+        scene(
+            "alarms-network-down",
+            Alarms,
+            alarms(Lang::En, list(), UiUpdate::Network(false)),
+            None,
+        ),
+        scene(
+            "alarms-empty",
+            Alarms,
+            alarms(Lang::En, Vec::new(), connected()),
+            None,
+        ),
+        scene(
+            "alarms-empty-fr",
+            Alarms,
+            alarms(Lang::Fr, Vec::new(), connected()),
+            None,
+        ),
+        scene(
+            "alarms-empty-network-down",
+            Alarms,
+            alarms(Lang::En, Vec::new(), UiUpdate::Network(false)),
+            None,
+        ),
+        scene(
+            "alarms-empty-network-down-fr",
+            Alarms,
+            alarms(Lang::Fr, Vec::new(), UiUpdate::Network(false)),
+            None,
+        ),
+        Scene {
+            alarms_text: Some(long_alarms(&[])),
+            ..scene(
+                "alarms-empty-30",
+                Alarms,
+                alarms(Lang::En, Vec::new(), connected()),
+                None,
+            )
+        },
+        scene(
+            "alarms-six",
+            Alarms,
+            alarms(Lang::En, six(), connected()),
+            Some(Art::Warm),
+        ),
     ];
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes
@@ -389,6 +571,29 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
         ..scene(name, Page::Browse, model.clone(), None)
     })
     .collect()
+}
+
+/// The labels of the mockup's +30 % Alarms screens. The times keep their digits: the 56 px
+/// size carries only those.
+fn long_alarms(rows: &[(&str, &str, bool)]) -> AlarmsData {
+    let rows: Vec<AlarmRow> = rows
+        .iter()
+        .map(|(time, label, enabled)| AlarmRow {
+            time: (*time).into(),
+            label: (*label).into(),
+            enabled: *enabled,
+        })
+        .collect();
+    AlarmsData {
+        title: "Scheduled alarms".into(),
+        rows: ModelRc::new(VecModel::from(rows)),
+        empty_title: "No alarm set yet".into(),
+        empty_text: "Add one to be woken up to music".into(),
+        add: "Add a new alarm".into(),
+        banner: false,
+        banner_title: "Music server unreachable".into(),
+        banner_sub: "lms.local · trying again in 5 s".into(),
+    }
 }
 
 /// The labels of the mockup's +30 % menu screen.

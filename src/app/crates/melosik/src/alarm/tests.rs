@@ -23,6 +23,7 @@ fn seven(volume: Option<u8>) -> LocalAlarm {
         repeat: true,
         volume,
         url: None,
+        station: None,
     }
 }
 
@@ -52,7 +53,7 @@ struct Rig {
     inputs: mpsc::Sender<AlarmInput>,
     server: watch::Sender<Option<Ipv4Addr>>,
     status: Arc<EngineStatus>,
-    ringing: watch::Receiver<bool>,
+    ringing: watch::Receiver<Option<String>>,
     upcoming: watch::Receiver<Option<Upcoming>>,
     alarms: watch::Receiver<Vec<LocalAlarm>>,
     rtc: FakeRtc,
@@ -117,7 +118,7 @@ async fn rig_with(
     let (engine_tx, engine) = sync_channel(queue);
     let (inputs, received) = mpsc::channel(16);
     let (server, server_rx) = watch::channel(None);
-    let (ringing_tx, ringing) = watch::channel(false);
+    let (ringing_tx, ringing) = watch::channel(None);
     let (upcoming_tx, upcoming) = watch::channel(None);
     let (alarms_tx, alarms) = watch::channel(Vec::new());
     let status = Arc::new(EngineStatus::default());
@@ -433,7 +434,7 @@ fn config_minutes_and_seconds_become_durations() {
 #[tokio::test(start_paused = true)]
 async fn alarm_rings_locally_at_its_volume_without_a_server() {
     let r = rig(Some(&toml_of(&saved(vec![seven(Some(40))]))), None, 8).await;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     let played = r.commands();
     let [PlayerCommand::PlayLocal(sound)] = played.as_slice() else {
         panic!("expected one local sound, got {played:?}");
@@ -458,7 +459,7 @@ async fn server_stream_keeps_the_local_sound_off_until_it_stops() {
     r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
     r.status.stream_playing.store(true, Relaxed);
     r.status.stream_audible.store(true, Relaxed);
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     tokio::time::sleep(cfg().fallback_delay * 2).await;
     assert_eq!(r.commands(), vec![]);
     r.status.stream_playing.store(false, Relaxed);
@@ -473,16 +474,17 @@ async fn server_stream_keeps_the_local_sound_off_until_it_stops() {
 #[tokio::test(start_paused = true)]
 async fn snooze_then_stop_from_the_inputs() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     assert!(is_play(&r.commands()[0]));
     r.inputs.send(AlarmInput::Snooze).await.unwrap();
-    r.until("snoozed", |r| !*r.ringing.borrow()).await;
+    r.until("snoozed", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
     tokio::time::sleep(cfg().snooze).await;
-    r.until("rings again", |r| *r.ringing.borrow()).await;
+    r.until("rings again", |r| r.ringing.borrow().is_some())
+        .await;
     assert!(is_play(&r.commands()[0]));
     r.inputs.send(AlarmInput::Stop).await.unwrap();
-    r.until("stopped", |r| !*r.ringing.borrow()).await;
+    r.until("stopped", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
     // Still enabled for tomorrow.
     assert!(load_saved(&r.path()).0.alarms[0].enabled);
@@ -494,9 +496,9 @@ async fn snooze_then_stop_from_the_inputs() {
 #[tokio::test(start_paused = true)]
 async fn a_full_engine_queue_gets_the_command_at_the_next_tick() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 1).await;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     r.inputs.send(AlarmInput::Stop).await.unwrap();
-    r.until("stopped", |r| !*r.ringing.borrow()).await;
+    r.until("stopped", |r| r.ringing.borrow().is_none()).await;
     // Play took the only slot; Stop waits for it.
     assert!(is_play(&r.commands()[0]));
     tokio::time::sleep(TICK * 2).await;
@@ -531,7 +533,7 @@ async fn rtc_without_wake_is_never_armed() {
         8,
     )
     .await;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     assert_eq!(r.rtc.wake(), None);
     r.task.abort();
 }
@@ -546,7 +548,7 @@ async fn refused_rtc_wake_is_retried_and_the_alarm_still_rings() {
         8,
     )
     .await;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     assert!(is_play(&r.commands()[0]));
     assert_eq!(r.rtc.wake(), None);
     // Tomorrow's 07:00 is after the RTC's time: the retry arms it.
@@ -564,7 +566,7 @@ async fn newer_alarm_file_is_never_overwritten() {
         .send(AlarmInput::Synced(vec![seven(None)]))
         .await
         .unwrap();
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     tokio::time::sleep(TICK * 2).await;
     assert_eq!(std::fs::read_to_string(r.path()).unwrap(), newer);
     r.task.abort();
@@ -573,6 +575,7 @@ async fn newer_alarm_file_is_never_overwritten() {
 fn lms(id: &str) -> LmsAlarm {
     LmsAlarm {
         id: id.into(),
+        station: None,
         spec: melosik_core::AlarmSpec {
             time: Duration::from_secs(7 * 3600),
             days: vec![1],
@@ -603,6 +606,8 @@ async fn sync_reads_at_each_connection_and_every_period() {
                 }
             }
         },
+        no_names,
+        watch::channel(Vec::new()).1,
         tx,
         Arc::new(Notify::new()),
     ));
@@ -639,6 +644,8 @@ async fn sync_ends_when_the_alarm_is_gone() {
     let task = tokio::spawn(sync(
         rx,
         |_| async { Ok(vec![]) },
+        no_names,
+        watch::channel(Vec::new()).1,
         tx,
         Arc::new(Notify::new()),
     ));
@@ -656,6 +663,8 @@ async fn sync_reads_again_at_once_when_told() {
     let task = tokio::spawn(sync(
         rx,
         |_| async { Ok(vec![lms("x")]) },
+        no_names,
+        watch::channel(Vec::new()).1,
         tx,
         resync.clone(),
     ));
@@ -665,6 +674,165 @@ async fn sync_reads_again_at_once_when_told() {
         .await
         .expect("read again before the period");
     task.abort();
+}
+
+async fn no_names(_: Ipv4Addr) -> Result<Vec<(String, String)>, String> {
+    panic!("no alarm URL to name")
+}
+
+fn on(id: &str, url: Option<&str>) -> LmsAlarm {
+    let mut a = lms(id);
+    a.spec.url = url.map(str::to_owned);
+    a
+}
+
+/// Runs `reads` reads of `alarms`, one per period, against `known`, with `sounds` as LMS
+/// lists them after `lag`; returns per read the names of each list sent, and how many times
+/// LMS was asked.
+async fn named(
+    alarms: Vec<LmsAlarm>,
+    known: Vec<LocalAlarm>,
+    sounds: Result<Vec<(String, String)>, String>,
+    lag: Duration,
+    reads: u32,
+) -> (Vec<Vec<Vec<Option<String>>>>, u32) {
+    let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
+    let (tx, mut got) = mpsc::channel(4);
+    let asked = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let counted = asked.clone();
+    let (_known, known) = watch::channel(known);
+    let start = tokio::time::Instant::now();
+    let task = tokio::spawn(sync(
+        rx,
+        move |_| {
+            let alarms = alarms.clone();
+            async move { Ok(alarms) }
+        },
+        move |_| {
+            counted.fetch_add(1, Relaxed);
+            let sounds = sounds.clone();
+            async move {
+                tokio::time::sleep(lag).await;
+                sounds
+            }
+        },
+        known,
+        tx,
+        Arc::new(Notify::new()),
+    ));
+    let mut names = vec![Vec::new(); reads as usize];
+    let end = start + SYNC_PERIOD * (reads - 1) + SYNC_PERIOD / 2;
+    while let Ok(Some(input)) = tokio::time::timeout_at(end, got.recv()).await {
+        let read = (start.elapsed().as_secs() / SYNC_PERIOD.as_secs()) as usize;
+        names[read].push(match input {
+            AlarmInput::Synced(alarms) => alarms.into_iter().map(|a| a.station).collect(),
+            AlarmInput::Named(pairs) => pairs.into_iter().map(|(_, n)| Some(n)).collect(),
+            other => panic!("unexpected {other:?}"),
+        });
+    }
+    task.abort();
+    (names, asked.load(Relaxed))
+}
+
+fn sounds(list: &[(&str, &str)]) -> Result<Vec<(String, String)>, String> {
+    Ok(list
+        .iter()
+        .map(|(u, t)| ((*u).to_owned(), (*t).to_owned()))
+        .collect())
+}
+
+/// The alarms go out at once; the name follows when LMS gives it.
+#[tokio::test(start_paused = true)]
+async fn sync_names_an_alarm_url_from_the_alarm_sounds() {
+    let nova = "http://nova.example/live";
+    let (names, asked) = named(
+        vec![on("a", Some(nova)), on("b", None)],
+        Vec::new(),
+        sounds(&[("loop://x", "Beep"), (nova, "Radio Nova")]),
+        SYNC_TIMEOUT / 2,
+        1,
+    )
+    .await;
+    assert_eq!(
+        names,
+        [[vec![None, None], vec![Some("Radio Nova".to_owned())]]]
+    );
+    assert_eq!(asked, 1);
+}
+
+/// A lookup that does not answer in time names nothing and is asked again at the next read;
+/// the alarms went out before it.
+#[tokio::test(start_paused = true)]
+async fn sync_sends_the_alarms_while_the_names_lag() {
+    let (tx, mut got) = mpsc::channel(4);
+    let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
+    let task = tokio::spawn(sync(
+        rx,
+        |_| async { Ok(vec![on("a", Some("u"))]) },
+        |_| std::future::pending(),
+        watch::channel(Vec::new()).1,
+        tx,
+        Arc::new(Notify::new()),
+    ));
+    let start = tokio::time::Instant::now();
+    assert!(matches!(got.recv().await, Some(AlarmInput::Synced(_))));
+    assert_eq!(start.elapsed(), Duration::ZERO);
+    task.abort();
+
+    let (names, asked) = named(
+        vec![on("a", Some("u"))],
+        Vec::new(),
+        sounds(&[("u", "Late")]),
+        SYNC_TIMEOUT * 2,
+        2,
+    )
+    .await;
+    assert_eq!(names, vec![vec![vec![None]]; 2]);
+    assert_eq!(asked, 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sync_does_not_ask_lms_when_every_url_has_its_name() {
+    let mut known = LocalAlarm::from(&on("old", Some("u")));
+    known.station = Some("Kept".into());
+    let (names, asked) = named(
+        vec![on("a", Some("u")), on("b", None)],
+        vec![known],
+        Err("not asked".into()),
+        Duration::ZERO,
+        2,
+    )
+    .await;
+    assert_eq!(names, vec![vec![vec![Some("Kept".to_owned()), None]]; 2]);
+    assert_eq!(asked, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sync_asks_once_for_a_url_lms_does_not_list() {
+    let (names, asked) = named(
+        vec![on("a", Some("http://unknown"))],
+        Vec::new(),
+        sounds(&[("loop://x", "Beep")]),
+        Duration::ZERO,
+        3,
+    )
+    .await;
+    assert_eq!(names, vec![vec![vec![None]]; 3]);
+    assert_eq!(asked, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sync_asks_again_after_a_failed_lookup() {
+    let (names, asked) = named(
+        vec![on("a", Some("u"))],
+        Vec::new(),
+        Err("refused".into()),
+        Duration::ZERO,
+        2,
+    )
+    .await;
+    assert_eq!(names, vec![vec![vec![None]]; 2]);
+    assert_eq!(asked, 2);
 }
 
 async fn serve_once(body: &'static str) -> u16 {
@@ -756,6 +924,28 @@ async fn alarm_answers_reach_the_server_as_jive_alarm_commands() {
 }
 
 #[tokio::test]
+async fn alarm_sound_names_are_read_over_json_rpc() {
+    let body = include_str!("../../../melosik-lms/fixtures/alarm_playlists.json");
+    let (port, mut requests) = serve(vec![body]).await;
+    let mac = Mac([2, 0, 0, 0, 0, 1]);
+    let names = fetch_sound_names(Ipv4Addr::LOCALHOST, port, mac)
+        .await
+        .unwrap();
+    assert_eq!(names.len(), 93);
+    let request = requests.recv().await.unwrap();
+    assert!(
+        request.contains(r#"["alarm","playlists","0","100"]"#),
+        "{request}"
+    );
+    let port = serve_once("not json").await;
+    assert!(
+        fetch_sound_names(Ipv4Addr::LOCALHOST, port, mac)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn unreachable_server_alarms_are_an_error() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -779,7 +969,7 @@ async fn corrupt_alarm_file_is_set_aside_and_the_alarm_still_rings() {
         .send(AlarmInput::Synced(vec![seven(Some(40))]))
         .await
         .unwrap();
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     assert!(is_play(&r.commands()[0]));
     let bad = r.dir.path().join("data").join(format!("{FILE}.bad"));
     assert_eq!(std::fs::read_to_string(bad).unwrap(), "alarms = {{ broken");
@@ -793,12 +983,13 @@ async fn corrupt_alarm_file_is_set_aside_and_the_alarm_still_rings() {
 #[tokio::test(start_paused = true)]
 async fn an_unanswered_ring_stops_after_the_maximum_duration() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     assert!(is_play(&r.commands()[0]));
     tokio::time::sleep(cfg().ring_max - Duration::from_secs(120)).await;
-    assert!(*r.ringing.borrow());
+    assert!(r.ringing.borrow().is_some());
     assert_eq!(r.commands(), vec![]);
-    r.until("ring ended", |r| !*r.ringing.borrow()).await;
+    r.until("ring ended", |r| r.ringing.borrow().is_none())
+        .await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
     r.task.abort();
 }
@@ -806,12 +997,12 @@ async fn an_unanswered_ring_stops_after_the_maximum_duration() {
 #[tokio::test(start_paused = true)]
 async fn an_alarm_disabled_while_ringing_goes_silent() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     assert!(is_play(&r.commands()[0]));
     let mut off = seven(None);
     off.enabled = false;
     r.inputs.send(AlarmInput::Synced(vec![off])).await.unwrap();
-    r.until("silent", |r| !*r.ringing.borrow()).await;
+    r.until("silent", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
     r.task.abort();
 }
@@ -849,7 +1040,7 @@ async fn the_next_deadline_is_published_at_start_and_after_each_change() {
 #[tokio::test(start_paused = true)]
 async fn the_deadline_moves_to_the_next_day_after_a_ring() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     let tomorrow = base() + Duration::from_secs(10 + 24 * 3600);
     r.until("next day", |r| upcoming_at(r) == Some(tomorrow))
@@ -877,7 +1068,7 @@ async fn the_alarm_rings_with_nobody_reading_the_deadline() {
     let mut r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
     let (_, gone) = watch::channel(None);
     r.upcoming = gone;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     r.task.abort();
 }
 
@@ -888,7 +1079,7 @@ async fn the_latest_command_wins_over_one_the_full_queue_refused() {
     r.engine_tx
         .try_send(EngineCommand::Player(PlayerCommand::Pause))
         .unwrap();
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     tokio::time::sleep(TICK / 2).await;
     assert_eq!(r.commands(), vec![PlayerCommand::Pause]);
     r.inputs.send(AlarmInput::Stop).await.unwrap();
@@ -910,16 +1101,17 @@ async fn a_save_that_never_returns_holds_neither_the_sound_nor_the_buttons() {
         Arc::new(|_, _| Box::pin(std::future::pending())),
     )
     .await;
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     assert!(is_play(&r.commands()[0]));
     r.inputs.send(AlarmInput::Snooze).await.unwrap();
-    r.until("snoozed", |r| !*r.ringing.borrow()).await;
+    r.until("snoozed", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
     tokio::time::sleep(cfg().snooze).await;
-    r.until("rings again", |r| *r.ringing.borrow()).await;
+    r.until("rings again", |r| r.ringing.borrow().is_some())
+        .await;
     assert!(is_play(&r.commands()[0]));
     r.inputs.send(AlarmInput::Stop).await.unwrap();
-    r.until("stopped", |r| !*r.ringing.borrow()).await;
+    r.until("stopped", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
     r.task.abort();
 }
@@ -977,7 +1169,7 @@ async fn muted_server_stream_gets_the_local_sound_after_the_delay() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
     r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
     r.status.stream_playing.store(true, Relaxed);
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     assert_eq!(r.commands(), vec![]);
     tokio::time::sleep(cfg().fallback_delay + TICK * 2).await;
     let played = r.commands();
@@ -990,12 +1182,12 @@ async fn muted_server_stream_gets_the_local_sound_after_the_delay() {
 async fn snooze_and_stop_are_told_to_the_server_without_waiting_for_it() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
     r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     tokio::time::sleep(cfg().fallback_delay + TICK * 2).await;
     assert!(is_play(&r.commands()[0]));
     // The recorded telling never ends: the local sound stops all the same.
     r.inputs.send(AlarmInput::Snooze).await.unwrap();
-    r.until("snoozed", |r| !*r.ringing.borrow()).await;
+    r.until("snoozed", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
     assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, true)]);
     // Stopped while snoozed: the server may still hold its own snooze.
@@ -1057,7 +1249,7 @@ async fn stuck_sound_file_gives_the_built_in_sound_and_keeps_the_saved_alarms() 
     let (mut setup, _wanted) = stuck_setup(path, Some(fifo.clone()));
     setup.rates = vec![48_000];
     let (engine, queue) = sync_channel(4);
-    let (ringing, _rung) = watch::channel(false);
+    let (ringing, _rung) = watch::channel(None);
     let mut alarm =
         tokio::time::timeout(Duration::from_secs(5), Alarm::start(setup, engine, ringing))
             .await
@@ -1114,7 +1306,7 @@ async fn stuck_alarm_file_gives_the_defaults_and_is_never_written() {
     let path = fifo(&dir, FILE);
     let (setup, wanted) = stuck_setup(path.clone(), None);
     let (engine, _queue) = sync_channel(4);
-    let (ringing, _rung) = watch::channel(false);
+    let (ringing, _rung) = watch::channel(None);
     let mut alarm =
         tokio::time::timeout(Duration::from_secs(5), Alarm::start(setup, engine, ringing))
             .await
@@ -1183,14 +1375,14 @@ async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
 async fn server_alarm_answered_on_the_server_rings_nothing_locally() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
     r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     r.status.stream_playing.store(true, Relaxed);
     r.status.stream_audible.store(true, Relaxed);
     tokio::time::advance(TICK * 3).await;
     r.status.server_stops.fetch_add(1, Relaxed);
     r.status.stream_playing.store(false, Relaxed);
     r.status.stream_audible.store(false, Relaxed);
-    r.until("answered", |r| !*r.ringing.borrow()).await;
+    r.until("answered", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![]);
     assert_eq!(r.tells(), vec![]);
     r.task.abort();
@@ -1200,14 +1392,17 @@ async fn server_alarm_answered_on_the_server_rings_nothing_locally() {
 async fn server_alarm_that_goes_silent_while_connected_gets_the_local_sound() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
     r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
-    r.until("ringing", |r| *r.ringing.borrow()).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
     r.status.stream_playing.store(true, Relaxed);
     r.status.stream_audible.store(true, Relaxed);
     tokio::time::advance(TICK * 3).await;
     r.status.stream_playing.store(false, Relaxed);
     r.status.stream_audible.store(false, Relaxed);
     tokio::time::advance(TICK * 3).await;
-    assert!(*r.ringing.borrow(), "a starved stream is no answer");
+    assert!(
+        r.ringing.borrow().is_some(),
+        "a starved stream is no answer"
+    );
     assert_eq!(r.commands(), vec![]);
     tokio::time::sleep(cfg().fallback_delay + TICK * 5).await;
     let played = r.commands();

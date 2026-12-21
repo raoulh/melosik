@@ -23,8 +23,8 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66), Alarms list (SQ-67) and alarm editor (SQ-68) merged; next SQ-60 (group 2) and Queue (group 3); 5 and 6 after SQ-16 |
-| [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | 🔧 | PR #34; review cycle 1 fixed; main (alarm editor) merged, then CI and review cycle 2 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66), Alarms list (SQ-67), alarm editor (SQ-68) and Browse (SQ-60) merged; next Queue (group 3); 5 and 6 after SQ-16 |
+| [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
 | [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | merged (PR #32) | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-66/notes.md` (steps 1 to 16) |
@@ -181,27 +181,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a ternary on a bare name (`x: c ? -width : 0;`) is still read as a binding: a new
     proposal if the case comes up;
   - the comment above `SIZE` also holds for `GEOMETRY` (`bin/lib/check_slint.py`).
-- Browse data, left out of SQ-63 (reviews in `scratch/SQ-63/`), with SQ-60 or on the board:
-  - a reply without `offset` is parsed as 0 and filed at page 0, where it replaces the first
-    page and leaves the asked page "Unavailable": make `MenuPage::offset` optional or fall
-    back to the asked start; LMS 9.1.2 always sends it (`slimbrowse.rs`, `browse.rs`);
-  - `software/ui.md` ("Pages that come back short") says the skipped index is unknown: the
-    parser knows and logs it, only the model does not get it; an inert placeholder entry
-    would keep the rows after it in place; rename
-    `a_page_missing_an_entry_keeps_the_rows_after_it_in_place` to what it checks;
+- Browse data, left out of SQ-63 (reviews in `scratch/SQ-63/`):
   - the level stack has no depth bound, each level keeping its window of pages: cap the
     depth or drop the pages of the levels under the top one, after the RSS check on the board;
-  - each answered page is cloned on the UI thread (at most 100 entries): take the update by
-    value when SQ-60 wires the bridge; `status()` allocates the home rows at each refresh;
+  - `status()` allocates the home rows at each refresh;
   - Browse prefetches share the single io queue with every screen: a Now Playing key can
     wait behind a slow plugin page;
   - the page reply size logged by the bench is not shown: `lms_bench` runs without
     `--nocapture` (a change to `bin/`, through a proposal);
-  - the "Unavailable" row label (FR "Indisponible") is not in the SPEC: add it with SQ-60;
-  - with SQ-60, the six board checks at the end of `review-embedded-37173fc.md` (page time on
-    the RV1106, a plugin level's reply size, RSS 10 to 30 levels deep, fast scroll over 1,000
-    albums, LMS restart and network drop mid-request, a Now Playing key during a slow
-    prefetch).
 - Ringing screen, left out of SQ-66 (reviews in `scratch/SQ-66/`):
   - `DEFAULT_SNOOZE_MIN` (`melosik-ui/src/view.rs`) repeats the config default; only tests
     and captures use it;
@@ -211,6 +198,30 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     snooze is not handled (documented);
   - the mockup draws the ring time at 190 px, the SPEC and the code at 200 px: align the
     mockup.
+- Browse screen, left out of SQ-60 (reviews in `scratch/SQ-60/`):
+  - long titles stay on one line in the list and the grid; the SPEC says two lines, then an
+    ellipsis;
+  - no shadow under the grid covers, which the mockup draws;
+  - the "No network" banner on Browse uses the Clock wording ("the time stays displayed");
+  - Loading shows skeletons without the SPEC spinner; check that the skeleton animates and
+    honours reduced motion;
+  - the contrast of the Retry and Browse button borders against AA 3:1 is not measured;
+  - the UI thread takes the `Thumbs` lock when the covers in view change: measure the wait on
+    the board (task file check 7);
+  - `wire_pages` takes the Browse screen only: the Queue screen extends it;
+  - the held-row test across back does not assert the window length before back; `scrolled`
+    still clones the failure text while the level is in error;
+  - `software/ui.md` (worst case of the cover paths) says "next track" for the track that has
+    just become current: "a newer track";
+  - the 31 MiB bound of a preparation counts the decoder's input copies for a progressive
+    JPEG only: a baseline JPEG near 8 MiB encoded may reach about 37 MiB (`art.rs`,
+    `check_jpeg`);
+  - the 8 MiB bound of a cover read does not cover a read from the disk cache, and during fast
+    track skips the blocking store keeps its bytes, one more cover in flight (`cover.rs`);
+  - CI: `lms_player::a_crossfade_overlaps_the_tracks_like_the_reference` (gain error 0.91,
+    221,455 frames for 220,500) and `two_grouped_references_read_in_sync_on_their_stamps`
+    (two references only) each failed once without a "host too loaded" verdict: an underrun
+    during the overlap, or load not detected?
 - Alarm editor, left out of SQ-68 (reviews in `scratch/SQ-68/`):
   - each repeat step rebuilds the whole `EditorData` at up to 20 Hz: measure on the board
     (task file check 5) before changing it;
@@ -247,24 +258,16 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     frames is never shown, which matters only for an "alarm missed" notice;
   - an accepted change while LMS is unreachable leaves one wake pending: one extra read
     after the reconnection, harmless;
-- Thumbnails, left out of SQ-64 (reviews in `scratch/SQ-64/`), to settle before SQ-60 shows them:
+- Thumbnails, left out of SQ-64 (reviews in `scratch/SQ-64/`):
   - `software/ui.md` (Thumbnails) says Now playing waits at most one thumbnail preparation:
     the std `Mutex` is not fair and the worker can take the lock again first (`art.rs`);
   - each thumbnail stored in the cover cache costs two fsyncs and a full directory scan, and
     can evict Now playing's cover (`cover.rs`);
-  - the bridge's thumbnail map is bounded only if the screen calls `take_thumbs` at each
-    wake: write it as the screen contract;
-  - the worst RAM peak with the art thread (about 90 to 100 MiB) is written nowhere; a store
-    detached after a cancel makes a fourth cover in flight (`cover.rs`);
-  - `want()` and the LRU insert test membership on a `Vec`: quadratic under the lock, on the
-    UI thread for `want()`, when the side is small; `deliver` runs under the state lock;
+  - a store detached after a cancel makes a fourth cover in flight (`cover.rs`);
+  - `deliver` runs under the state lock;
   - a transient network error leaves a thumbnail missing until the window changes (`failed`
     cleared only when `serve` starts);
   - no direct test of a request cancelled before its fetch; a 20 ms sleep is a negative test;
-  - `lms_controller` takes 8 parameters under `allow(clippy::too_many_arguments)`: group
-    art, thumbs and bridge in a struct;
-  - the six board checks at the end of `review-embedded-c0b05f7.md`, once a screen shows
-    thumbnails.
 - Command path, left out of SQ-62 (reviews in `scratch/SQ-62/`):
   - the failure of the latest transport request (`transport_failure`, `melosik-ui/src/lib.rs`)
     is kept but never shown: a task with the SPEC's error display;

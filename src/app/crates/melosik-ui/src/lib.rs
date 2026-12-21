@@ -610,6 +610,18 @@ mod tests {
         assert_ne!(titled, untitled);
     }
 
+    /// The compiler's fonts are registered before the subsets: a text in no family falls back
+    /// on the first font of its weight, and a subset would draw its letters blank.
+    #[test]
+    fn a_text_in_no_family_is_not_drawn_from_a_subset() {
+        let _ui = offscreen_window().unwrap();
+        let probe = FontProbe::new().unwrap();
+        let shot = render_capture(&probe, 200, 100).unwrap();
+        let base = shot.pixel(199, 99);
+        let lit = shot.pixels.iter().filter(|p| **p != base).count();
+        assert!(lit > 100, "{lit} pixels drawn");
+    }
+
     fn scene_named(name: &str) -> scenes::Scene {
         scenes::all().into_iter().find(|s| s.name == name).unwrap()
     }
@@ -683,12 +695,198 @@ mod tests {
         };
         assert_eq!((id.as_str(), spec.enabled), ("1", false));
         assert!(!first_row(&ui).enabled);
+    }
 
-        // The editor is not built: a row and the button do nothing.
+    /// Centers, at scale 1, of the editor keys.
+    const HOUR_UP: (f32, f32) = (202.0, 148.0);
+    const MINUTE_UP: (f32, f32) = (518.0, 148.0);
+    const MINUTE_DOWN: (f32, f32) = (518.0, 388.0);
+    const OK: (f32, f32) = (652.0, 44.0);
+    const BACK: (f32, f32) = (60.0, 44.0);
+
+    /// Center of the pill of `day`, counted from Monday.
+    fn pill(day: u8) -> (f32, f32) {
+        (72.0 + 96.0 * f32::from(day), 564.0)
+    }
+
+    fn press(ui: &AppWindow, (x, y): (f32, f32)) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: slint::LogicalPosition::new(x, y),
+            button: PointerEventButton::Left,
+        });
+    }
+
+    fn release(ui: &AppWindow, (x, y): (f32, f32)) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: slint::LogicalPosition::new(x, y),
+            button: PointerEventButton::Left,
+        });
+    }
+
+    fn shown_time(ui: &AppWindow) -> String {
+        let editor = ui.get_editor();
+        format!("{}:{}", editor.hour, editor.minute)
+    }
+
+    fn days_on(ui: &AppWindow) -> Vec<bool> {
+        ui.get_editor().days.iter().map(|d| d.on).collect()
+    }
+
+    fn sent_alarm(sink: &Sink) -> melosik_core::LmsAction {
+        use melosik_core::LmsRequest;
+        let sent = sink.sent.borrow().clone();
+        let [UiCommand::Lms(LmsRequest { action, .. })] = sent.as_slice() else {
+            panic!("{sent:?}");
+        };
+        action.clone()
+    }
+
+    #[test]
+    fn a_row_tap_opens_the_editor_and_ok_sends_the_new_time() {
+        use melosik_core::LmsAction;
+        let (ui, _model, sink) = alarms_with_sink("alarms");
         tap(&ui, ROW.0, ROW.1);
-        tap(&ui, ADD.0, ADD.1);
+        assert!(ui.get_editor().open);
+        assert_eq!(shown_time(&ui), "06:45");
+        tap(&ui, HOUR_UP.0, HOUR_UP.1);
+        tap(&ui, MINUTE_DOWN.0, MINUTE_DOWN.1);
+        tap(&ui, pill(5).0, pill(5).1);
+        assert_eq!(shown_time(&ui), "07:44");
+        tap(&ui, OK.0, OK.1);
+        let LmsAction::AlarmUpdate { id, spec } = sent_alarm(&sink) else {
+            panic!("not an update");
+        };
+        assert_eq!(id, "1");
+        assert_eq!(spec.time, Duration::from_secs(7 * 3600 + 44 * 60));
+        assert_eq!(spec.days, [1, 2, 3, 4, 5, 6]);
+        // Open until the server answers; a second OK sends nothing more.
+        tap(&ui, OK.0, OK.1);
+        assert!(ui.get_editor().open);
         assert_eq!(sink.sent.borrow().len(), 1);
+    }
+
+    #[test]
+    fn the_add_button_opens_seven_on_weekdays_and_ok_adds_it() {
+        use melosik_core::LmsAction;
+        let (ui, _model, sink) = alarms_with_sink("alarms");
+        tap(&ui, ADD.0, ADD.1);
+        assert_eq!(shown_time(&ui), "07:00");
+        assert_eq!(days_on(&ui), [true, true, true, true, true, false, false]);
+        tap(&ui, OK.0, OK.1);
+        let LmsAction::AlarmAdd(spec) = sent_alarm(&sink) else {
+            panic!("not an add");
+        };
+        assert_eq!(spec.time, Duration::from_secs(7 * 3600));
+        assert_eq!(spec.days, [1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn ok_without_a_day_and_back_send_nothing() {
+        let (ui, _model, sink) = alarms_with_sink("alarms");
+        tap(&ui, ADD.0, ADD.1);
+        for day in 0..5 {
+            tap(&ui, pill(day).0, pill(day).1);
+        }
+        assert!(!ui.get_editor().ok_enabled);
+        tap(&ui, OK.0, OK.1);
+        assert!(ui.get_editor().open);
+        tap(&ui, BACK.0, BACK.1);
+        assert!(!ui.get_editor().open);
+        assert!(sink.sent.borrow().is_empty());
         assert_eq!(ui.get_page(), Page::Alarms);
+    }
+
+    #[test]
+    fn ok_with_the_server_unreachable_sends_nothing() {
+        for name in ["alarms-unreachable", "alarms-network-down"] {
+            let (ui, _model, sink) = alarms_with_sink(name);
+            tap(&ui, ROW.0, ROW.1);
+            assert!(ui.get_editor().open, "{name}");
+            assert!(ui.get_editor().banner, "{name}");
+            assert!(!ui.get_editor().ok_enabled, "{name}");
+            tap(&ui, OK.0, OK.1);
+            assert!(sink.sent.borrow().is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_refused_ok_keeps_the_editor_with_a_banner() {
+        let (ui, _model, sink) = alarms_with_sink("alarms");
+        sink.full.set(true);
+        tap(&ui, ROW.0, ROW.1);
+        tap(&ui, OK.0, OK.1);
+        let editor = ui.get_editor();
+        assert!(editor.open);
+        assert!(editor.banner);
+        assert!(editor.ok_enabled, "OK can be tried again");
+    }
+
+    /// A held key waits, repeats, speeds up, and stops on release.
+    #[test]
+    fn a_held_key_scrolls_faster_and_stops_on_release() {
+        let (ui, _model, _sink) = alarms_with_sink("alarms");
+        tap(&ui, ROW.0, ROW.1);
+        let held_for = |ms: u64| {
+            for _ in 0..ms / 50 {
+                render::advance_clock(Duration::from_millis(50));
+            }
+        };
+        press(&ui, MINUTE_UP);
+        assert_eq!(shown_time(&ui), "06:46");
+        held_for(350);
+        assert_eq!(shown_time(&ui), "06:46", "a short press steps once");
+        held_for(50);
+        assert_eq!(shown_time(&ui), "06:47");
+        // Ten repeats over the next 1.5 s, then ten over 0.5 s; the minutes wrap alone.
+        held_for(1500);
+        assert_eq!(shown_time(&ui), "06:57");
+        held_for(500);
+        assert_eq!(shown_time(&ui), "06:07");
+        release(&ui, MINUTE_UP);
+        held_for(1000);
+        assert_eq!(shown_time(&ui), "06:07");
+    }
+
+    /// A held key stops when the editor closes under the finger: an answer or Back.
+    #[test]
+    fn closing_the_editor_stops_a_held_key() {
+        let held_for = |ms: u64| {
+            for _ in 0..ms / 50 {
+                render::advance_clock(Duration::from_millis(50));
+            }
+        };
+        type Close = fn(&AppWindow, &RefCell<Model>);
+        let closes: [Close; 2] = [
+            |_, model| model.borrow_mut().editor_close(),
+            |ui, _| ui.invoke_editor_back(),
+        ];
+        for close in closes {
+            let (ui, model, _sink) = alarms_with_sink("alarms");
+            tap(&ui, ROW.0, ROW.1);
+            press(&ui, HOUR_UP);
+            close(&ui, &model);
+            held_for(500);
+            model.borrow_mut().editor_open(0);
+            held_for(500);
+            assert_eq!(model.borrow().editor_view(Duration::ZERO).hour, "06");
+        }
+    }
+
+    #[test]
+    fn the_clock_card_opens_the_alarms_and_its_button_the_editor() {
+        let (ui, _model, _sink) = alarms_with_sink("clock-day");
+        tap(&ui, 186.0, 540.0);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!(ui.get_page(), Page::Alarms);
+        assert!(!ui.get_editor().open);
+
+        let (ui, _model, _sink) = alarms_with_sink("clock-no-alarm");
+        tap(&ui, 186.0, 594.0);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!(ui.get_page(), Page::Alarms);
+        assert_eq!(shown_time(&ui), "07:00");
     }
 
     #[test]

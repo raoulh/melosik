@@ -61,15 +61,24 @@ pub fn offscreen_window() -> Result<AppWindow, CaptureError> {
     Ok(crate::new_window()?)
 }
 
+/// Moves the clock of this thread's offscreen platform and runs the timers it makes due.
+pub fn advance_clock(by: Duration) {
+    NOW.with(|n| n.set(n.get() + by));
+    slint::platform::update_timers_and_animations();
+}
+
 /// Renders the last window created on this thread at `width`×`height`.
-pub fn render_capture(ui: &AppWindow, width: u32, height: u32) -> Result<Capture, CaptureError> {
+pub fn render_capture(
+    ui: &impl ComponentHandle,
+    width: u32,
+    height: u32,
+) -> Result<Capture, CaptureError> {
     let window = WINDOW
         .with(|w| w.borrow().clone())
         .ok_or(CaptureError::NoWindow)?;
     window.set_size(PhysicalSize::new(width, height));
     ui.show()?;
-    NOW.with(|n| n.set(n.get() + SETTLE));
-    slint::platform::update_timers_and_animations();
+    advance_clock(SETTLE);
     window.request_redraw();
     let mut pixels = vec![Rgb8Pixel::default(); width as usize * height as usize];
     window.draw_if_needed(|r| {

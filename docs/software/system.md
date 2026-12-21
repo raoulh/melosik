@@ -74,8 +74,9 @@ Nodes to write or enable, per board:
 - RGB 720×720 screen (LF40-720720-ARK timings, see the Luckfox "RGB-Screen" wiki) and PWM
   backlight.
 - GT911 touch on I2C, with its interrupt and reset pins.
-- I2S0, amp codec on I2C, `simple-audio-card` sound card (SQ-5). Check that I2S0 pins 64 to 71
-  are not taken by the RGB screen.
+- Audio: on the Pico Ultra W, I2S0 is taken by the RGB screen and the audio goes out through
+  the RP2040 USB bridge on the USB-A port (D-30): USB host mode and `snd-usb-audio`, no amp
+  node ([audio.md](audio.md#amp-and-bridge)).
 - I2C2 (header 1, pins 3 and 5) for the INA219 gauge of the UPS module (0x41) and the BH1750
   light sensor (0x23): [power.md](../hardware/power.md#gauge) and
   [controls.md](../hardware/controls.md#light-sensor).
@@ -174,10 +175,19 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
 `pinctrl` or probe error after the camera nodes are disabled.
 - **I2S0 is not free**: pins 64 to 71 (GPIO2_A0 to A7) are `lcd_d8` to `lcd_d15` of the RGB
   screen. Hence the USB audio bridge (D-30).
-- USB: `&usbdrd_dwc3` is `dr_mode = "peripheral"` in the SDK; the DWC3 controller does host
-  mode too, `dr_mode = "host"` in the board DT turns it into a host port for the RP2040 bridge
-  (SQ-5). The USB-C port then no longer serves ADB; download mode is in the boot ROM and is not
-  affected.
+- USB: `&usbdrd_dwc3` is `dr_mode = "peripheral"` in the SDK; the board DT sets
+  `dr_mode = "host"` for the RP2040 bridge on the USB-A port, and the kernel fragment
+  `melosik.config` builds in the xHCI host and `snd-usb-audio`. The USB-C port then no longer
+  serves ADB; download mode is in the boot ROM and is not affected. A switch chip routes the
+  single USB port to USB-C whenever USB-C is powered (Luckfox wiki): the bridge is seen only
+  while the board takes its 5 V from the pins.
+- Sound card: card 0 is the SoC's codec, unused. The udev rule
+  `/etc/udev/rules.d/60-melosik-audio.rules` names the bridge's card `bridge` from its VID:PID
+  (1209:0001), whatever its number, and `/etc/asound.conf` makes it the default device of
+  `aplay`, `amixer` and `speaker-test`, which the image carries (alsa-utils) for the board
+  checks. `image.py check` fails when `audio.output` names a card id no udev rule sets,
+  when `asound.conf` names another card, when one of these tools is missing, and for a USB
+  card, when no enabled `snps,dwc3` node is in host mode or `CONFIG_SND_USB_AUDIO` is off.
 
 Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
 
@@ -297,7 +307,8 @@ RAM and boot time the board does not have.
   to go) before `S00data` unmounts `/data`.
 
 Board config: `src/system/melosik/enclosure-a.toml`, installed as
-`/etc/melosik/melosik.toml`. Its audio output is `null` until the USB audio bridge exists.
+`/etc/melosik/melosik.toml`. Its audio output is the bridge, `hw:CARD=bridge,DEV=0`, with its
+`PCM` control as the mixer ([audio.md](audio.md#amp-and-bridge)).
 
 Wi-Fi firmware: the AIC8800DC firmware comes from the SDK driver tree, which carries no
 license file for it. Images are published with it as the SDK ships it (D-35,

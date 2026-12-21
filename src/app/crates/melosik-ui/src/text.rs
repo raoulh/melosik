@@ -48,6 +48,10 @@ pub enum Label {
     AddAlarm,
     AlarmsEmpty,
     Once,
+    Ok,
+    Days,
+    LongPressHint,
+    SaveFailed,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -128,6 +132,14 @@ impl Lang {
             (Lang::Fr, AlarmsEmpty) => "Ajoutez-en un pour être réveillé",
             (Lang::En, Once) => "Once",
             (Lang::Fr, Once) => "Une fois",
+            (Lang::En, Ok) => "OK",
+            (Lang::Fr, Ok) => "OK",
+            (Lang::En, Days) => "Days",
+            (Lang::Fr, Days) => "Jours",
+            (Lang::En, LongPressHint) => "Long press: fast scroll",
+            (Lang::Fr, LongPressHint) => "Appui long : défilement rapide",
+            (Lang::En, SaveFailed) => "Couldn't save the alarm",
+            (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
         }
     }
 
@@ -274,18 +286,21 @@ impl Lang {
         }
     }
 
+    /// The short day names, Monday first.
+    pub fn short_days(self) -> [&'static str; 7] {
+        match self {
+            Lang::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+            Lang::Fr => ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"],
+        }
+    }
+
     /// The days of an alarm row, Monday first: a run of two days or more is "Mon–Fri", the
     /// others are joined with ", ". `days` counts from 0 = Sunday, as LMS does.
     pub fn alarm_days(self, days: &[u8], repeat: bool) -> String {
-        const EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-        const FR: [&str; 7] = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
         if !repeat {
             return self.label(Label::Once).to_owned();
         }
-        let names = match self {
-            Lang::En => EN,
-            Lang::Fr => FR,
-        };
+        let names = self.short_days();
         let mut set = [false; 7];
         for d in days.iter().filter(|d| **d < 7) {
             set[usize::from((d + 6) % 7)] = true;
@@ -352,7 +367,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 34] = [
+    const LABELS: [Label; 38] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -387,6 +402,10 @@ mod tests {
         Label::AddAlarm,
         Label::AlarmsEmpty,
         Label::Once,
+        Label::Ok,
+        Label::Days,
+        Label::LongPressHint,
+        Label::SaveFailed,
     ];
 
     #[test]
@@ -401,6 +420,7 @@ mod tests {
                 Label::Radios,
                 Label::Services,
                 Label::ServicesHint,
+                Label::Ok,
             ]
             .contains(&label)
             {
@@ -618,6 +638,16 @@ mod tests {
         assert_eq!(sizes, [31, 37, 56, 84]);
     }
 
+    #[test]
+    fn digits_size_has_its_glyphs() {
+        let font = &crate::fonts::DIGITS;
+        let map = font.character_map.as_slice();
+        assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
+        assert_eq!(font.family_name.as_slice(), b"Cantarell Digits");
+        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+        assert_eq!(sizes, [66, 80, 120, 180]);
+    }
+
     /// Width in pixels of `text` drawn from a subset at one of its sizes; the bitmap fonts
     /// have no kerning, so it is the sum of the advances.
     fn subset_width(
@@ -648,11 +678,15 @@ mod tests {
             .iter()
             .flat_map(|lang| AT_LABEL_SIZE.iter().map(|l| lang.label(*l).to_owned()))
             .collect();
-        // Widths of the layout at scale 1 (al-time-w and rg-text-w), at the sizes of scale 1
-        // (fs-time and fs-label).
+        let two_digits: Vec<String> = (0..60).map(|n| format!("{n:02}")).collect();
+        let colon = vec![":".to_owned()];
+        // Widths of the layout at scale 1 (al-time-w, rg-text-w, ed-col-w and ed-colon-w), at
+        // the sizes of scale 1 (fs-time, fs-label and fs-digits).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::LABEL, &labels, 520.0, 48),
+            (&crate::fonts::DIGITS, &two_digits, 200.0, 120),
+            (&crate::fonts::DIGITS, &colon, 60.0, 120),
         ] {
             assert!(
                 font.glyphs.iter().any(|g| g.pixel_size == base),

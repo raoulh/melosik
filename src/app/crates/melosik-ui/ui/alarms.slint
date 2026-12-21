@@ -8,6 +8,7 @@ import {
     Shield,
     StatePanel,
     Switch,
+    Tap,
 } from "components.slint";
 
 export struct AlarmRow {
@@ -35,6 +36,7 @@ export component AlarmsPage inherits Rectangle {
     callback back;
     callback toggle(int);
     callback add;
+    callback open(int);
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -61,6 +63,11 @@ export component AlarmsPage inherits Rectangle {
             y: i * Theme.al-row-pitch;
             height: Theme.al-row-h;
             opacity: row.enabled ? 1 : Theme.al-off;
+            Tap {
+                clicked => {
+                    root.open(i);
+                }
+            }
             Text {
                 x: Theme.al-time-x;
                 y: Theme.al-time-y;

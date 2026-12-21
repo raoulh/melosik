@@ -232,4 +232,28 @@ export global Theme {
     out property <length> sw-pad: 8px * scale;
     out property <length> btn-gap: 16px * scale;
     out property <length> btn-text-w: 560px * scale;
+
+    // Alarm editor.
+    // Drawn from the glyph subset of build.rs: digits and the colon only.
+    out property <length> fs-digits: 120px * scale;
+    out property <length> ed-col-h-x: 102px * scale;
+    out property <length> ed-col-m-x: 418px * scale;
+    out property <length> ed-col-w: 200px * scale;
+    out property <length> ed-up-y: 104px * scale;
+    out property <length> ed-num-y: 196px * scale;
+    out property <length> ed-num-h: 144px * scale;
+    out property <length> ed-down-y: 344px * scale;
+    out property <length> ed-colon-x: 330px * scale;
+    out property <length> ed-colon-w: 60px * scale;
+    // Shorter than the digits: the colon sits a little above their middle.
+    out property <length> ed-colon-h: 132px * scale;
+    out property <length> ed-days-x: 28px * scale;
+    out property <length> ed-days-y: 480px * scale;
+    out property <length> ed-days-w: 664px * scale;
+    out property <length> ed-pill-y: 520px * scale;
+    out property <length> ed-pill-pitch: 96px * scale;
+    out property <length> ed-hint-y: 636px * scale;
+    out property <length> ed-ok-w: 104px * scale;
+    // The compact banner of the Clock, in place of the hint: the list's would cover the days.
+    out property <length> ed-banner-y: 618px * scale;
 }

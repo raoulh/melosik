@@ -447,7 +447,10 @@ fn show(
     } = feeds;
     let model = Rc::new(RefCell::new(model));
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
-    melosik_ui::wire_commands(window, model.clone(), Rc::new(commands));
+    let started = Instant::now();
+    melosik_ui::wire_commands(window, model.clone(), Rc::new(commands), move || {
+        started.elapsed()
+    });
     if let Some(sink) = keyboard {
         let sink = Rc::new(sink);
         let keys_sink = sink.clone();
@@ -464,7 +467,6 @@ fn show(
         });
     }
 
-    let started = Instant::now();
     let weak = window.as_weak();
     let display = display.clone();
     let fit = RefCell::new(Fit::default());

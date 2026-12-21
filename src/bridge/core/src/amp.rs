@@ -258,12 +258,16 @@ impl Amp {
         }
     }
 
-    /// Values to write, in order, to the error handler register holding `current`. The
-    /// clear flag is raised then released, as the Linux driver does: left raised, the
-    /// accumulator would stay cleared.
-    pub const fn clear_accumulator(self, current: u8) -> Option<[u8; 2]> {
+    /// Values to write, in order, to the error handler register holding `current`: the clear
+    /// flag low, high, low again. The datasheet asks for a low-to-high-to-low toggle, so the
+    /// first write makes the edge certain even when the flag was already set.
+    pub const fn clear_accumulator(self, current: u8) -> Option<[u8; 3]> {
         match self {
-            Amp::Ma12070p => Some([current | ma::EH_CLEAR, current & !ma::EH_CLEAR]),
+            Amp::Ma12070p => Some([
+                current & !ma::EH_CLEAR,
+                current | ma::EH_CLEAR,
+                current & !ma::EH_CLEAR,
+            ]),
             Amp::Tas5756m => None,
         }
     }
@@ -387,8 +391,14 @@ mod tests {
         assert_eq!(Amp::Tas5756m.accumulator(), None);
         assert_eq!(Amp::Ma12070p.error_handler(), Some(0x2D));
         assert_eq!(Amp::Tas5756m.error_handler(), None);
-        assert_eq!(Amp::Ma12070p.clear_accumulator(0x31), Some([0x35, 0x31]));
-        assert_eq!(Amp::Ma12070p.clear_accumulator(0x04), Some([0x04, 0x00]));
+        assert_eq!(
+            Amp::Ma12070p.clear_accumulator(0x31),
+            Some([0x31, 0x35, 0x31])
+        );
+        assert_eq!(
+            Amp::Ma12070p.clear_accumulator(0x04),
+            Some([0x00, 0x04, 0x00])
+        );
         assert_eq!(Amp::Tas5756m.clear_accumulator(0), None);
         let all = Amp::Ma12070p.dump_registers();
         assert_eq!(all.len(), 128);

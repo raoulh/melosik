@@ -170,7 +170,10 @@ Wiring rules and open points:
   watch phase for a 5 ms resolution. The MA12070P also keeps every error bit seen since its
   last clear in `0x6D`, cleared by setting then clearing bit 2 (`eh_clear`) of `0x2D`
   (datasheet V1.1, register map; same bit meanings as `0x7C`): the bridge shows it as
-  `accumulated` and clears it on `c`. Not yet checked on the board.
+  `accumulated` and clears it on `c`. The same toggle also clears the error register that
+  holds a DC protection shutdown and restarts the power stage (datasheet V1.1 p.17, DC
+  protection; p.26; register `0x2D` p.77), so the bridge refuses `c` while `0x7C` is non-zero.
+  Not yet checked on the board.
 - Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
   RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its

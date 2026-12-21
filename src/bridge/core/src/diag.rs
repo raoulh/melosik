@@ -44,6 +44,7 @@ pub enum Refusal {
     TooLong,
     NotPowered,
     NoAccumulator,
+    ErrorActive,
 }
 
 /// Splits the serial input into command lines, ended by CR or LF.
@@ -511,6 +512,8 @@ pub fn write_note(n: &Note, out: &mut impl Write) -> fmt::Result {
                 Refusal::TooLong => "line too long",
                 Refusal::NotPowered => "amplifier not powered",
                 Refusal::NoAccumulator => "this amplifier has no error accumulator",
+                Refusal::ErrorActive =>
+                    "amplifier reports an error (0x7C not zero): clearing could restart a shut-down power stage",
             }
         ),
     }
@@ -972,6 +975,10 @@ mod tests {
         assert_eq!(
             refused(Refusal::NoAccumulator),
             "refused: this amplifier has no error accumulator\n"
+        );
+        assert_eq!(
+            refused(Refusal::ErrorActive),
+            "refused: amplifier reports an error (0x7C not zero): clearing could restart a shut-down power stage\n"
         );
     }
 

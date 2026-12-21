@@ -54,7 +54,8 @@ The bridge reports the amplifier on its serial port, without a reflash. Read it 
 terminal with `echo d > /dev/ttyACM0`; or use `picocom /dev/ttyACM0`. Without `-echo` the
 tty sends every line back to the bridge, which refuses it as a command. The baud rate is
 ignored. Lines end with `\n` alone. Nothing is sent while no program holds the port open
-(DTR low): what happens then is not kept.
+(DTR low): what happens then is not kept. When the host stalls, a line may be cut; the next
+text then starts with a newline.
 
 One line a second, for example:
 
@@ -75,7 +76,7 @@ One line a second, for example:
 | `volume`, `mute` | what the host asked last |
 | `underruns`, `overruns` | ring underruns and overruns since power-up |
 | `resets` | panics and watchdog resets since power-on |
-| `i2c-failed` | transfers that failed after their retry, probes without an answer included: it grows every probe while no amp answers |
+| `i2c-failed` | every transfer that failed after its retry: checks, probes (it grows every probe while no amp answers), accumulator reads, dumps and `c` |
 | `i2c-recoveries` | bus releases done (SCL pulses and STOP) |
 | `failed-checks` | checks failed in a row; the third drops the amp |
 | `dropped` | lines lost while the port was open: the host read too slowly (100 ms per packet) or the queue of 16 was full |
@@ -83,7 +84,8 @@ One line a second, for example:
 A change of the amp task's state sends a line at once, with `event=` after `t`: `found`,
 `power-up`, `power-down`, `rate 44100`, `check passed` (the first one after a power-up, a
 rate change or a fault), `PLL settling` (bit 2 alone, checked again), `fault`,
-`amplifier reset` (registers differ from the writes), `I2C failed during <step>`.
+`amplifier reset` (registers differ from the writes), `I2C failed during <step>`. The other
+fields are read when the line is sent, not when the event happened.
 
 Commands, one letter then Enter:
 
@@ -91,11 +93,14 @@ Commands, one letter then Enter:
   ending in `end`. All of `0x00` to `0x7F` on the MA12070P; on the TAS5756M, the page-0
   registers the bridge uses. Read between two checks, never during a power-up or a rate
   change.
-- `c`: clear the MA12070P accumulator (`0x2D` bit 2 set then cleared), then read it again:
-  `cleared accumulated=0x00 (no error)`, or `failed` if a transfer failed.
+- `c`: clear the MA12070P accumulator (`0x2D` bit 2 written low, high, low, so there is an
+  edge even if it was set), then read it again: `cleared accumulated=0x00 (no error)`, or
+  `failed` if a transfer failed (the release write is tried anyway). The same toggle restarts
+  a power stage shut down by DC protection, hence the refusal while `0x7C` is non-zero.
 
 A command answers before the next is read. Refusals: `refused: amplifier not powered`,
 `refused: this amplifier has no error accumulator` (`c` on the TAS5756M),
+`refused: amplifier reports an error ...` (`c` while `0x7C` is non-zero),
 `refused: unknown command; ...`, `refused: line too long`.
 
 ## Wiring

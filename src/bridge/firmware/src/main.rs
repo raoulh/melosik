@@ -8,6 +8,7 @@
 #![no_main]
 
 use core::cell::Cell;
+use core::fmt::Write as _;
 use core::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, AtomicU32, Ordering};
 
 use embassy_executor::Spawner;
@@ -80,6 +81,7 @@ const SERIAL_PACKET: usize = 64;
 /// A host that holds DTR but reads nothing costs at most this per packet.
 const SERIAL_WRITE_TIMEOUT: Duration = Duration::from_millis(100);
 const LINE_PERIOD: Duration = Duration::from_secs(1);
+const DTR_POLL: Duration = Duration::from_millis(250);
 const ACCUMULATOR_MS: u64 = 1000;
 /// Core 1 serves a flush or takes a divider within one frame; these only bound a dead core,
 /// which the watchdog then resets.
@@ -906,16 +908,28 @@ impl Diag {
         let (Some(handler), Some(acc)) = (amp.error_handler(), amp.accumulator()) else {
             return Note::Refused(Refusal::NoAccumulator);
         };
+        // The datasheet says the toggle also restarts a power stage shut down by DC protection.
+        match amp.error_register() {
+            Some(reg) => match read(i2c, addr, reg).await {
+                Some(0) => {}
+                Some(_) => return Note::Refused(Refusal::ErrorActive),
+                None => return Note::Cleared(Read::Failed),
+            },
+            None => return Note::Refused(Refusal::NoAccumulator),
+        }
         let Some(values) = read(i2c, addr, handler)
             .await
             .and_then(|current| amp.clear_accumulator(current))
         else {
             return Note::Cleared(Read::Failed);
         };
+        // The release is attempted even after a failure: the flag must not stay raised.
+        let mut ok = true;
         for v in values {
-            if !write(i2c, addr, handler, v).await {
-                return Note::Cleared(Read::Failed);
-            }
+            ok &= write(i2c, addr, handler, v).await;
+        }
+        if !ok {
+            return Note::Cleared(Read::Failed);
         }
         let after = Read::from(self.read_errors(i2c, addr, acc).await);
         self.view.accumulator = after;
@@ -949,6 +963,7 @@ fn view(panics: u32) -> View {
 async fn serial_lines(mut tx: Sender<'static, Driver<'static, USB>>, panics: u32) -> ! {
     let mut text = Buf::<{ diag::TEXT_BYTES }>::new();
     let mut next = Instant::now() + LINE_PERIOD;
+    let mut cut = false;
     loop {
         let note = match select(Timer::at(next), NOTES.receive()).await {
             Either::First(()) => {
@@ -961,13 +976,18 @@ async fn serial_lines(mut tx: Sender<'static, Driver<'static, USB>>, panics: u32
             continue;
         }
         text.clear();
+        // A line cut by a stalled host must not run into the next one.
+        if cut {
+            let _ = text.write_str("\n");
+        }
         let v = view(panics);
         let _ = match &note {
             Some(Note::Event(e)) => diag::write_line(&v, Some(*e), &mut text),
             Some(n) => diag::write_note(n, &mut text),
             None => diag::write_line(&v, None, &mut text),
         };
-        if !send(&mut tx, text.as_bytes()).await {
+        cut = !send(&mut tx, text.as_bytes()).await;
+        if cut {
             bump(&DROPPED);
         }
     }
@@ -995,8 +1015,18 @@ async fn serial_commands(mut rx: Receiver<'static, Driver<'static, USB>>) -> ! {
     let mut buf = [0u8; SERIAL_PACKET];
     loop {
         rx.wait_connection().await;
-        let Ok(n) = rx.read_packet(&mut buf).await else {
-            continue;
+        // A partial command does not survive the port closing: DTR is polled because the
+        // endpoint reports nothing when the host only drops it.
+        let n = loop {
+            match select(rx.read_packet(&mut buf), Timer::after(DTR_POLL)).await {
+                Either::First(Ok(n)) => break n,
+                Either::First(Err(_)) => {
+                    reader = CommandReader::new();
+                    break 0;
+                }
+                Either::Second(()) if !rx.dtr() => reader = CommandReader::new(),
+                Either::Second(()) => {}
+            }
         };
         for &b in &buf[..n] {
             match reader.push(b) {

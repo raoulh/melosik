@@ -28,6 +28,7 @@ The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C sc
 | Rate change | amp muted, ring flushed, then the I2S divider changes with the ring idle; the amp unmutes once the ring plays again |
 | Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last power-up or passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; any other failure or a reset drives the amp safe and retries with a backoff |
 | Watchdog | 1 s, fed only while both the I2S feeder and the amp task make progress |
+| Serial port | CDC ACM next to the audio function (`/dev/ttyACM0` on Linux): amplifier diagnostics, see [Diagnostics](#diagnostics); the audio endpoints keep their addresses |
 
 The output delay to add for group sync is the ring target (3 ms) plus the amp's own latency:
 measure it with the protocol below before setting it in the board config. The feedback loop is
@@ -45,6 +46,57 @@ proportional only, so the ring settles off its target by the clock offset: about
 | playing | green | on |
 | underrun (the ring ran dry, then the host sent more without a stop or rate change in between) or overrun, one tick | yellow (underrun) or cyan (overrun) | inverted for 0.1 s |
 | at least one panic or watchdog reset since power-on | magenta for 0.1 s every 3 s | inverted for 0.3 s every 3 s |
+
+## Diagnostics
+
+The bridge reports the amplifier on its serial port, without a reflash. Read it with
+`stty -F /dev/ttyACM0 raw -echo` then `cat /dev/ttyACM0`, and send a command from another
+terminal with `echo d > /dev/ttyACM0`; or use `picocom /dev/ttyACM0`. Without `-echo` the
+tty sends every line back to the bridge, which refuses it as a command. The baud rate is
+ignored. Lines end with `\n` alone. Nothing is sent while no program holds the port open
+(DTR low): what happens then is not kept.
+
+One line a second, for example:
+
+    t=12.345 amp=MA12070P@0x20 state=ok led=green: playing error-line=high errors=0x00 (no error) accumulated=0x04 (bit 2 PLL error) regs=[0x35=0x08 ok, 0x36=0x81 ok, 0x40=0x36 ok, 0x41=0x00 ok] rate=48000 format=24-bit volume=-30.00dB mute=no underruns=0 overruns=0 resets=0 i2c-failed=0 i2c-recoveries=0 failed-checks=0 dropped=0
+
+| Field | Meaning |
+|---|---|
+| `t` | seconds since power-up |
+| `event` | only on a line sent at once, see below |
+| `amp` | model and I2C address, or `none` before the first probe answers |
+| `state` | what the amp task reports: `ok`, `fault` or `missing` |
+| `led` | the LED colour and why, as in [Status LED](#status-led) |
+| `error-line` | the /ERROR input, `low` or `high` |
+| `errors` | the error register read by the last check (MA12070P `0x7C`, live), its bits decoded; `unread` before the first check, `failed` if the read failed |
+| `accumulated` | MA12070P `0x6D`: every error bit set since the last clear, read once a second between checks; `unread` while the amp is not powered; `none` on the TAS5756M |
+| `regs` | each register the last check read back: `ok`, or the value read and the value wanted |
+| `rate`, `format` | I2S rate (`changing` during a rate change) and the host's sample format (`idle` with no stream) |
+| `volume`, `mute` | what the host asked last |
+| `underruns`, `overruns` | ring underruns and overruns since power-up |
+| `resets` | panics and watchdog resets since power-on |
+| `i2c-failed` | transfers that failed after their retry, probes without an answer included: it grows every probe while no amp answers |
+| `i2c-recoveries` | bus releases done (SCL pulses and STOP) |
+| `failed-checks` | checks failed in a row; the third drops the amp |
+| `dropped` | lines lost while the port was open: the host read too slowly (100 ms per packet) or the queue of 16 was full |
+
+A change of the amp task's state sends a line at once, with `event=` after `t`: `found`,
+`power-up`, `power-down`, `rate 44100`, `check passed` (the first one after a power-up, a
+rate change or a fault), `PLL settling` (bit 2 alone, checked again), `fault`,
+`amplifier reset` (registers differ from the writes), `I2C failed during <step>`.
+
+Commands, one letter then Enter:
+
+- `d`: dump the registers, by lines of eight: `dump 0x00=0x.. ... 0x07=0x..`, the last line
+  ending in `end`. All of `0x00` to `0x7F` on the MA12070P; on the TAS5756M, the page-0
+  registers the bridge uses. Read between two checks, never during a power-up or a rate
+  change.
+- `c`: clear the MA12070P accumulator (`0x2D` bit 2 set then cleared), then read it again:
+  `cleared accumulated=0x00 (no error)`, or `failed` if a transfer failed.
+
+A command answers before the next is read. Refusals: `refused: amplifier not powered`,
+`refused: this amplifier has no error accumulator` (`c` on the TAS5756M),
+`refused: unknown command; ...`, `refused: line too long`.
 
 ## Wiring
 
@@ -196,11 +248,14 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
 15. Suspend and resume: `systemctl suspend` with the bridge playing. The amp powers down while
     suspended (no hiss, the supply current drops); on resume the playback restarts muted,
     then unmutes. No panic blink.
-16. MA12070P registers, with a logic analyser decoding I2C on SDA and SCL. The bridge reads
+16. MA12070P registers, on the serial port ([Diagnostics](#diagnostics)). The bridge reads
     `0x7C` and the registers it wrote every 300 ms. After power-up and after each switch of
-    step 12, the LED shows no fault, `0x7C` reads `0x00` (the amp locks on BCLK at 64 fs,
-    without MCLK) and `0x35`, `0x36`, `0x40`, `0x41` read back what was written. If `0x7C`
-    reads non-zero, note its value and which bits are set. The MA12070P defines all eight
+    step 12, the LED shows no fault, `errors=0x00` (the amp locks on BCLK at 64 fs, without
+    MCLK) and `regs=` shows `ok` for `0x35`, `0x36`, `0x40`, `0x41`; the `PLL settling` and
+    `check passed` event lines give the lock time. If `errors` or `accumulated` is non-zero,
+    note the line (its bits are decoded), then `c` and watch whether `accumulated` comes back.
+    A logic analyser on SDA and SCL is needed only to see the transfers themselves. The
+    MA12070P defines all eight
     (datasheet V1.1, Table 8-14 p.26): bit 0 flying capacitor over-voltage, 1 over-current,
     2 PLL error, 3 PVDD under-voltage, 4 over-temperature warning, 5 over-temperature error,
     6 pin-to-pin low impedance, 7 DC protection. Bit 2 alone shows a fault on the LED only if
@@ -242,7 +297,10 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
 A bench tool, not part of the product: `melosik-i2c-scan` looks at the amplifier I2C bus
 (GP6 SDA, GP7 SCL) and tells why the bridge's probe gets no answer. It leaves GP8 to GP11
 as inputs without pull: the pin 8 jumper to GND and the pin 11 wire to 3V3 of the bench wiring
-must be in place, or the AMP Pro stays off and 0x20 does not answer.
+must be in place, or the AMP Pro stays off and 0x20 does not answer. To read the error
+register of an amp the bridge already drives, the bridge's own serial port
+([Diagnostics](#diagnostics)) suffices; the scan tool is for a bus that does not answer and
+for the 5 ms watch below.
 
 1. Flash: hold BOOTSEL, plug the USB, copy `melosik-i2c-scan-grb.uf2` (or `-rgb.uf2`, same
    rule as the bridge) to the RPI-RP2 drive.

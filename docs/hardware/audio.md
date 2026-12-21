@@ -165,7 +165,12 @@ Wiring rules and open points:
   not tolerated: a non-zero read is confirmed by a second read) seen with the clocks running
   was gone on a re-read 430 µs later every time (scan tool at `a7ea089`, 0 of 9 confirmed,
   [bench log](bench-log.md#pll-lock), 2026-12-20). The lock time at 9.0 V and after a rate
-  change: **to be measured** with the i2c-scan watch phase.
+  change: **to be measured** on the bridge's serial port (`PLL settling` then `check passed`
+  event lines, [Diagnostics](../../src/bridge/README.md#diagnostics)), or with the i2c-scan
+  watch phase for a 5 ms resolution. The MA12070P also keeps every error bit seen since its
+  last clear in `0x6D`, cleared by setting then clearing bit 2 (`eh_clear`) of `0x2D`
+  (datasheet V1.1, register map; same bit meanings as `0x7C`): the bridge shows it as
+  `accumulated` and clears it on `c`. Not yet checked on the board.
 - Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
   RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its

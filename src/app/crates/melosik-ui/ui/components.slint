@@ -218,6 +218,8 @@ export component Header inherits Rectangle {
             root.right-clicked();
         }
         Text {
+            width: parent.width;
+            height: parent.height;
             text: root.right-text;
             color: Theme.fg;
             opacity: root.right-dim ? Theme.al-off : 1;

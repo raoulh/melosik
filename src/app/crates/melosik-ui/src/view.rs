@@ -213,10 +213,13 @@ impl Model {
 
     /// Opens the editor on the row at `index`; false when there is no such row.
     pub fn editor_open(&mut self, index: usize) -> bool {
-        let Some(editor) = self.alarm_rows().get(index).map(|a| Editor::existing(a)) else {
+        let Some(alarm) = self.alarm_rows().get(index).copied() else {
             return false;
         };
-        self.editor = Some(editor);
+        // A switch the server took but has not read back yet: OK must not undo it.
+        let mut alarm = alarm.clone();
+        alarm.spec.enabled = self.shown_enabled(&alarm);
+        self.editor = Some(Editor::existing(&alarm));
         true
     }
 
@@ -1303,5 +1306,160 @@ mod tests {
             rows(&connected(Lang::En)),
             "nothing moved on screen"
         );
+    }
+
+    fn days_shown(m: &Model) -> Vec<(String, bool)> {
+        use slint::Model as _;
+        m.editor_view(S(0))
+            .days
+            .iter()
+            .map(|d| (d.name.to_string(), d.on))
+            .collect()
+    }
+
+    #[test]
+    fn the_editor_opens_on_the_row_and_sends_only_time_and_days() {
+        let mut m = connected(Lang::En);
+        assert!(!m.editor_view(S(0)).open);
+        assert!(!m.editor_step(Field::Hour, 1), "closed");
+        assert!(!m.editor_open(3), "no such row");
+        assert!(m.editor_open(0));
+        let v = m.editor_view(S(0));
+        assert!(v.open && v.ok_enabled && !v.banner);
+        assert_eq!(
+            (
+                v.title.as_str(),
+                v.ok.as_str(),
+                v.hour.as_str(),
+                v.minute.as_str()
+            ),
+            ("Alarm", "OK", "06", "30")
+        );
+        assert_eq!(
+            (v.days_label.as_str(), v.hint.as_str()),
+            ("Days", "Long press: fast scroll")
+        );
+        let on: Vec<bool> = days_shown(&m).into_iter().map(|(_, on)| on).collect();
+        assert_eq!(on, [true, true, true, true, true, false, false]);
+        assert_eq!(days_shown(&m)[0].0, "Mon");
+        assert!(m.editor_step(Field::Hour, 1));
+        assert!(m.editor_step(Field::Minute, -31));
+        m.editor_day(0);
+        m.editor_day(5);
+        m.editor_day(9);
+        let v = m.editor_view(S(0));
+        assert_eq!(
+            (v.hour.as_str(), v.minute.as_str()),
+            ("07", "59"),
+            "no carry"
+        );
+        let (seq, id, spec) = update(m.editor_ok());
+        assert_eq!((seq, id.as_str()), (1, "b"));
+        let mut expected = alarms()[2].spec.clone();
+        expected.time = S(7 * 3600 + 59 * 60);
+        expected.days = vec![2, 3, 4, 5, 6];
+        assert_eq!(spec, expected, "url, volume, repeat and enabled unchanged");
+        assert!(!m.editor_view(S(0)).ok_enabled, "saving");
+        assert_eq!(m.editor_ok(), None, "one request at a time");
+        assert!(m.apply(&alarm_answer(1, Ok(LmsReply::Done)), S(0)));
+        assert!(!m.editor_is_open(), "closes on the answer");
+    }
+
+    #[test]
+    fn the_editor_keeps_a_switch_not_read_back_yet() {
+        let mut m = connected(Lang::En);
+        update(m.alarm_toggle(1));
+        m.apply(&alarm_answer(1, Ok(LmsReply::Done)), S(0));
+        assert!(m.editor_open(1));
+        let (_, id, spec) = update(m.editor_ok());
+        assert_eq!(id, "a");
+        assert!(spec.enabled, "the switch the user moved");
+    }
+
+    #[test]
+    fn a_new_alarm_is_added_at_seven_on_weekdays() {
+        let mut m = connected(Lang::Fr);
+        m.editor_new();
+        let v = m.editor_view(S(0));
+        assert_eq!((v.hour.as_str(), v.minute.as_str()), ("07", "00"));
+        assert_eq!(
+            (v.title.as_str(), v.days_label.as_str()),
+            ("Réveil", "Jours")
+        );
+        assert_eq!(days_shown(&m)[6], ("Dim".to_owned(), false));
+        match m.editor_ok() {
+            Some(UiCommand::Lms(LmsRequest {
+                ticket,
+                action: LmsAction::AlarmAdd(spec),
+            })) => {
+                assert_eq!(ticket.lane, Lane::Alarms);
+                assert_eq!(spec.time, S(7 * 3600));
+                assert_eq!(spec.days, [1, 2, 3, 4, 5]);
+                assert!(spec.enabled && spec.repeat);
+            }
+            other => panic!("not an alarm add: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ok_without_a_day_or_the_server_sends_nothing() {
+        let mut m = connected(Lang::En);
+        assert_eq!(m.editor_ok(), None, "closed");
+        m.editor_new();
+        for day in 0..5 {
+            m.editor_day(day);
+        }
+        assert!(!m.editor_view(S(0)).ok_enabled);
+        assert_eq!(m.editor_ok(), None, "no day");
+        m.editor_day(6);
+        m.apply(&UiUpdate::Network(false), S(0));
+        assert_eq!(m.editor_ok(), None, "no network");
+        let v = m.editor_view(S(0));
+        assert!(v.banner && !v.ok_enabled);
+        assert_eq!(v.banner_title, "No network");
+        m.apply(&UiUpdate::Network(true), S(0));
+        m.apply(
+            &UiUpdate::Connection(ConnectionState::Retrying {
+                attempt: 1,
+                delay: S(5),
+            }),
+            S(10),
+        );
+        assert_eq!(m.editor_ok(), None, "no server");
+        let v = m.editor_view(S(12));
+        assert_eq!(
+            (v.banner_title.as_str(), v.banner_sub.as_str()),
+            ("Server unreachable", "lms.local · retrying in 3 s")
+        );
+        assert!(m.editor_is_open(), "the edit is kept");
+        m.editor_close();
+        assert!(!m.editor_is_open());
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_editor_with_a_banner() {
+        let mut m = connected(Lang::En);
+        m.editor_open(0);
+        update(m.editor_ok());
+        m.apply(&alarm_answer(1, Err(LmsFailure::NotConnected)), S(0));
+        assert!(m.editor_is_open());
+        let v = m.editor_view(S(0));
+        assert!(v.banner && v.ok_enabled);
+        assert_eq!(
+            (v.banner_title.as_str(), v.banner_sub.as_str()),
+            ("Server unreachable", "lms.local")
+        );
+        let (seq, _, _) = update(m.editor_ok());
+        assert!(!m.editor_view(S(0)).banner, "tried again");
+        m.editor_refused();
+        assert!(m.editor_view(S(0)).banner, "the queue was full");
+        m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+        assert!(m.editor_is_open(), "no request in flight");
+        // A switch answered while the editor is open does not close it.
+        m.editor_close();
+        update(m.alarm_toggle(0));
+        m.editor_open(0);
+        m.apply(&alarm_answer(seq + 1, Ok(LmsReply::Done)), S(0));
+        assert!(m.editor_is_open());
     }
 }

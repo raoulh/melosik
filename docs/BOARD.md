@@ -23,12 +23,12 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66) and Alarms list (SQ-67) merged; next SQ-68 (alarm editor), SQ-60 (group 2) and Queue (group 3); 5 and 6 after SQ-16 |
+| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66) Alarms list (SQ-67) and alarm editor (SQ-68) merged; next SQ-60 (group 2) and Queue (group 3); 5 and 6 after SQ-16 |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
 | [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | merged (PR #32) | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-66/notes.md` (steps 1 to 16) |
 | [SQ-67](tasks/SQ-67.md) | UI: Alarms list | merged (PR #33) | SQ-61, SQ-66 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 12 in `scratch/SQ-67/notes.md` and the 11 board checks in the task file |
-| [SQ-68](tasks/SQ-68.md) | UI: alarm editor | sq-68-ui-alarm-editor | SQ-67 | implementer | reviewer, embedded-reviewer, ui-reviewer | 🔨 | implementer at work |
+| [SQ-68](tasks/SQ-68.md) | UI: alarm editor | merged (PR #35) | SQ-67 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 8 in `scratch/SQ-68/notes.md` and the 9 board checks in the task file |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | sq-5-audio | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-42 (D-30) |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file (listening steps once a speaker is on the AMP Pro: amp supply first, then the bridge USB); decide /ENABLE and booster driven by the bridge or fixed wires |
@@ -210,6 +210,23 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     snooze is not handled (documented);
   - the mockup draws the ring time at 190 px, the SPEC and the code at 200 px: align the
     mockup.
+- Alarm editor, left out of SQ-68 (reviews in `scratch/SQ-68/`):
+  - each repeat step rebuilds the whole `EditorData` at up to 20 Hz: measure on the board
+    (task file check 5) before changing it;
+  - OK sends the spec read when the editor opened: a change made by another controller
+    meanwhile is overwritten; `alarm update` on an id LMS no longer has is untested on the
+    bench (add an `lms_bench` case);
+  - no test guards the font registration order (subsets after `AppWindow::new()`); a probe
+    test cost +54 MB of binary and was dropped;
+  - a one-shot LMS alarm with no day opens with no day ticked, and OK does nothing until one is;
+  - "Confirm" is elided with labels +30 %: widen the OK slot or shorten the label;
+  - OK dimmed with no day selected gives no hint why;
+  - ▲▼ are about 48 px high at 1280×400, under the 88 px touch token: shared compact
+    scaling, to check on every screen at once;
+  - the dimmed "saving" state has no screenshot: add a scene `alarm-edit-saving`;
+  - the old list shows briefly after OK, until the read-back;
+  - the shared banner now centres a title shown alone: check Clock, Alarms and Now Playing
+    with a lone title.
 - Alarms list, left out of SQ-67 (reviews in `scratch/SQ-67/`):
   - the Clock card does not open the Alarms page (`open-alarms` not wired);
   - no test guards the font registration order (subsets after `AppWindow::new()`);

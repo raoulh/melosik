@@ -29,14 +29,18 @@ which controls to use (D-15).
 - Software chain, ALSA and volume: `../software/audio.md`.
 - Board config keys (audio section): `../software/architecture.md`, section "Hardware
   configuration", as fixed by SQ-1 and SQ-22.
-- Bridge: formats, fixed latency and controls as delivered by SQ-42.
+- Bridge: formats, fixed latency and controls as delivered by SQ-42 (`src/bridge/README.md`:
+  UAC1, a `PCM` feature unit volume from -100 to 0 dB with a mute switch, the amp muted by the
+  bridge while no stream runs). The output delay is the ring target (3 ms) plus the amp's own
+  latency, not yet measured on the bench (README step 11): take the value the README gives,
+  marked "to be measured", and say where the human enters the measurement.
 
 ## Work
 1. Kernel of the SDK: USB host on the USB-A port, and `snd-usb-audio` (UAC1 and UAC2).
 2. ALSA: a stable card name whatever the USB enumeration order, and the bridge's volume
    control exposed.
 3. Board config in `/etc/melosik/`: ALSA device, hardware volume control, accepted rates,
-   and the bridge's fixed latency measured in SQ-42.
+   and the bridge's output delay.
 4. Start and stop without pop: say what the app must do between two tracks, given what the
    bridge already mutes on its own.
 
@@ -61,8 +65,9 @@ which controls to use (D-15).
   - the bridge unplugged then plugged back while playing: the card comes back under the same
     name;
   - on the battery at 9 V, at maximum volume for 5 minutes, the amp does not shut down.
-- The PR also contains a second protocol, to run once SQ-29 is merged: the app shows up as a
-  player in LMS, plays an album, and the volume set in LMS takes effect.
+- The same protocol, with the app running from the image (SQ-29 is merged): the app shows up
+  as a player in LMS, plays an album, and the volume set in LMS takes effect on the bridge's
+  `PCM` control.
 
 ## Expected tests
 - Kernel config and ALSA configuration present in the rootfs tree, board config validated.

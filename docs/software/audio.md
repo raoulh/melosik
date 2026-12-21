@@ -1,8 +1,9 @@
 # Audio
 
-Planned chain: LMS → app (built-in player) → ALSA → Luckfox I2S0 → amp → speaker.
-The hardware (amp, speaker, power supply) is described in
-[../hardware/README.md](../hardware/README.md). No amp board has been tried on a Luckfox yet.
+Chain on the board: LMS → app (built-in player) → ALSA → USB → RP2040 bridge → I2S → amp →
+speaker (D-30). The hardware (amp, bridge, speaker, power supply) is described in
+[../hardware/README.md](../hardware/README.md). The bridge has not been tried on a Luckfox
+yet.
 Roles and structure of the app: [architecture.md](architecture.md).
 
 ## Built-in player
@@ -414,33 +415,68 @@ chunks, both sides fixed). Compared:
 | samplerate | BSD-2-Clause (libsamplerate) | builds the C library with cmake for each target | none | a C build in the cross chain |
 | soxr | LGPL-2.1 binding to libsoxr | needs libsoxr built for each target | none | a C library in the image, for no gain over rubato |
 
-## Amp and driver
+## Amp and bridge
 
-| Board | Chip | Linux driver | Notes |
-|---|---|---|---|
-| HiFiBerry Amp4 (proposed) | TI TAS5756M: DAC, class D amp, DSP | the HiFiBerry DAC+ one (pcm512x codec) | TAS5756M compatibility in the SDK kernel to be checked |
-| Innomaker HiFi AMP Pro (alternative) | Infineon MA12070P | ma120x0p, Raspberry Pi kernel only | to be ported; 48 kHz at most |
+The RGB screen takes the I2S0 pins of the Pico Ultra W ([system.md](system.md)), so the audio
+leaves the board over USB (D-30): the RP2040 bridge is a USB Audio Class 1 device that drives
+the amp in I2S and sets it up over I2C ([src/bridge/README.md](../../src/bridge/README.md)).
+Both amps of D-28, the AMP Pro (MA12070P) then the Amp4 (TAS5756M), hang off the bridge: no
+amp driver runs on Linux, only `snd-usb-audio`.
 
-The amp choice is human task SQ-13. Both are controlled over I2C and receive audio over I2S:
-only I2S, I2C, 3.3 V and ground go to the Luckfox. Their power comes from the UPS module's
-battery output, never from the Luckfox. Driver, DT and ALSA: SQ-5.
+| | Board side |
+|---|---|
+| Kernel | DWC3 controller in host mode on the USB-A port, `CONFIG_SND_USB_AUDIO=y` ([system.md](system.md#pico-ultra-w-image)) |
+| Card | id `bridge`, set by a udev rule from the bridge's VID:PID, whatever the card number |
+| PCM | `hw:CARD=bridge,DEV=0`: S16_LE and S24_3LE, 44100 and 48000 Hz; the player opens S24_3LE, the first of its formats the card takes |
+| Volume | simple control `PCM`, -100 to 0 dB in 1 dB steps, with its mute switch; on the MA12070P, -64 dB and below is muted |
+| Default device | `/etc/asound.conf` points `aplay`, `amixer` and `speaker-test` at the bridge; card 0 is the SoC's codec, unused |
+| Board config | `[audio]` of `src/system/melosik/enclosure-a.toml`: `output`, `rates = [44100, 48000]`, `mixer = "PCM"`, `close_idle_s = 5` |
 
-To be checked on the board: codec I2C address, I2S clock master (does the Luckfox provide
-BCLK and LRCK, does the amp derive its internal clock from BCLK), accepted rates.
+The USB-A and USB-C ports share one USB connection through a switch chip, and USB-C wins
+whenever it is powered
+([Luckfox wiki, Pico Ultra USB page](https://wiki.luckfox.com/Luckfox-Pico-Ultra/USB), read on
+2026-12-21): the bridge is seen only while the board takes its 5 V from the pins, as in the
+enclosure.
 
-## RV1106 I2S0
+Power order: the bench brings the amp supply up first, then plugs the USB. The enclosure
+cannot keep that order: the UPS brings both rails up together, and a nearly empty battery may
+drop the amp rail first, so the bridge can drive I2S and booster pin 11 into an unpowered
+AMP Pro. Open; the board measurement that settles it is the current into the AMP Pro 3.3 V
+logic rail with the amp unpowered and the bridge running.
 
-The I2S0 bus comes out on pins 64 to 71 of the Pico Ultra W; a user has already wired a
-MAX98357 there. Check that these pins stay free once the RGB screen is wired (possible
-multiplexing conflict). Fallback: a USB DAC. The I2S node, the codec node and the
-simple-audio-card sound card are described in [system.md](system.md).
+### Rates
 
-## Resampling (AMP Pro only)
+The bridge takes 44.1 and 48 kHz, on the AMP Pro too. The board config lists both, so a track
+at either rate plays bit for bit and the player converts the others
+([rate conversion](#rate-conversion)); LMS is told 48 kHz as `MaxSampleRate`. The CPU cost
+of a conversion on the A7 core is not yet measured.
 
-The AMP Pro tops out at 48 kHz: 44.1 kHz music must be resampled. Its config lists
-`rates = [48000]` and the player converts ([rate conversion](#rate-conversion)). The CPU cost
-on the A7 core is not yet measured. The Amp4 does not have this constraint (exact rates to be
-checked).
+### Output delay
+
+The bridge keeps a ring of about 3 ms (its target) between USB and I2S, and the amp adds its
+own latency; ALSA sees neither, so the delay the player reads leaves them out. Their sum is
+**to be measured** with step 11 of the bridge README (expected 3 to 5 ms plus the amp
+latency). The app has no config key for it: the human enters it in LMS as the player's
+`playDelay` preference, in whole milliseconds (`playerpref playDelay <ms>`, or the player's
+synchronization settings), which moves the player ahead by that much in a sync group
+([tests.md](tests.md), play delay check of the group bench).
+
+### Start, stop and pops
+
+The bridge mutes the amp on its own at power-up, while no stream runs, when the host stops the
+stream and across a rate change; it unmutes once its ring plays again, and sends zeros on I2S
+when idle. What that leaves to the app:
+
+- Two tracks of one format: nothing. They share the open PCM (gapless), the stream never stops.
+- A format change: the engine lets the device drain, then closes and reopens it
+  ([track boundaries](#track-boundaries-and-replay-gain)). The close stops the stream, so the
+  bridge mutes, flushes and changes its clock, then unmutes on the new stream. No fade needed.
+- A stop: the close stops the stream and the bridge mutes.
+- A pause: the app stops writing and the PCM stays open, so the stream underruns without
+  stopping; the bridge keeps the amp unmuted through an underrun and plays zeros. A pause in
+  the middle of loud audio is therefore a cut to silence on an unmuted amp: whether it clicks
+  is checked on the board. The board config sets `close_idle_s = 5`: the PCM closes after a
+  pause of that length, which lets the bridge mute the amp.
 
 ## Equalization
 
@@ -461,8 +497,9 @@ CPU. Tool and coefficient format to be studied.
 
 - The knob sends the volume to LMS (controller side). The server sends the gain back to the
   built-in player, which applies it digitally.
-- The TAS5756M hardware volume (ALSA mixer) is a lead to keep resolution at low levels: to be
-  studied, and declared in the config if chosen.
+- On the board the player sets it on the bridge's `PCM` control (`audio.mixer`), in dB: the
+  bridge maps it to the amp's digital volume, which keeps the resolution of the samples at
+  low levels. Gain 0 sets the control's mute switch.
 - The local alarm sound, without a server, sets its own volume ([alarm.md](alarm.md)).
 
 ## Options
@@ -473,10 +510,14 @@ with the app without blocking it, or blocking the alarm sound.
 
 ## On-board validation
 
-1. `dmesg`: the codec probes without error; `aplay -l` lists the board.
-2. `i2cdetect` on the amp's bus: the codec answers at the expected address.
-3. `speaker-test` or a test file at 44.1 and 48 kHz: clean sound, no crackle.
-4. The app against the network's LMS: the player appears in LMS; play, pause, volume, track
-   chaining.
-5. UI scrolling during playback: no crackle.
-6. Battery at 9 V (end of discharge): does the amp hold? The Amp4 is rated for 12 V minimum.
+1. `aplay -l` lists `Melosik USB-I2S bridge` as card `bridge` with the RGB screen on;
+   `speaker-test -c 2 -t wav` plays on both channels.
+2. A 44.1 kHz then a 48 kHz FLAC, decoded to WAV, each played by `aplay` for 30 minutes:
+   no crackle, no `xrun`.
+3. `amixer sset PCM` changes the level; mute and unmute.
+4. No pop at start, stop or pause, from `aplay` and from the app.
+5. The bridge unplugged and plugged back while playing: the card comes back as `bridge`.
+6. On the battery at 9 V, maximum volume for 5 minutes: the amp does not shut down.
+7. The app against the network's LMS: the player appears in LMS, plays an album, and the LMS
+   volume moves the `PCM` control.
+8. UI scrolling during playback: no crackle.

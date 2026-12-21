@@ -9,10 +9,17 @@ version = 1
 name = "Melosik"
 
 [audio]
-# No sound card on the board until the USB audio bridge exists; the player still runs.
-output = "null"
-mixer = "Digital"
+# The RP2040 USB audio bridge (src/bridge/README.md); "bridge" is the card id the udev rule
+# sets. Its own ring (3 ms target) and the amp latency, to be measured (bench step 11 of
+# that README), are not in the ALSA delay the app reads: their sum goes in LMS, as the
+# player's playDelay preference in ms, or group sync plays this player late by that much.
+output = "hw:CARD=bridge,DEV=0"
+rates = [44100, 48000]
+mixer = "PCM"                   # bridge volume, -100 to 0 dB, and its mute switch
 realtime_priority = 45          # squeezelite default
+# The bridge mutes the amp only when the stream stops, and a paused open PCM underruns without
+# stopping it. Nothing else on the board uses ALSA, so closing the output costs nothing.
+close_idle_s = 5
 
 [eq]
 preamp_db = -6.0

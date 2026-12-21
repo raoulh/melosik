@@ -152,6 +152,10 @@ State as of 2026-12-21.
   after 5 s idle so the amp mutes; the image check proves the chain. The bridge and amp
   latency goes in LMS `playDelay` once measured:
   [software/audio.md](software/audio.md#amp-and-bridge).
+  The bridge reports the amp state on a USB serial port (SQ-70): one line a second while the
+  port is open, `d` dumps the amp registers, `c` clears the MA12070P error accumulator; read
+  from a desktop until the board kernel has CDC ACM:
+  [src/bridge/README.md](../src/bridge/README.md#diagnostics).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
   when `-p` gives up, formatted only when no superblock is left, tmpfs as the last resort),
@@ -282,6 +286,9 @@ State as of 2026-12-21.
 - SQ-5: the 10 board checks in [tasks/SQ-5.md](tasks/SQ-5.md#notes-at-merge), steps in
   `scratch/SQ-5/notes.md`: host mode and card, both channels, 30 minutes per rate, volume,
   pops and pause, replug, 9 V, the app, output delay, power order. USB-C unplugged.
+- SQ-70: the 8 board checks in [tasks/SQ-70.md](tasks/SQ-70.md#notes-at-merge), steps in
+  `scratch/SQ-70/notes.md`, from a desktop: enumeration, status line, 30 minutes per rate with
+  the port open, port opened and closed mid-play, `d` and `c`, PVDD cut, port left unread.
 - SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
   wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
@@ -299,8 +306,8 @@ State as of 2026-12-21.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: none without the human. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5
-  follow-ups wait for board measurements.
+- Code: the SQ-70 follow-ups (board CDC ACM, `c` in the bridge core). SQ-19 groups 5 and 6
+  wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

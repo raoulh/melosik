@@ -30,7 +30,7 @@ embassy-futures = "0.1.2"
 embassy-rp = { version = "0.10.0", features = ["rp2040", "time-driver", "critical-section-impl", "boot2-w25q080", "unstable-pac"] }
 embassy-sync = "0.8.0"
 embassy-time = "0.5.1"
-embassy-usb = { version = "0.6.0", default-features = false, features = ["max-interface-count-2", "max-handler-count-1"] }
+embassy-usb = { version = "0.6.0", default-features = false, features = ["max-interface-count-4", "max-handler-count-2"] }
 fixed = "1.28.0"
 pio = "0.3"
 # The Cortex-M0+ has no compare-and-swap; static_cell needs it emulated.

@@ -6,6 +6,7 @@ pub mod amp;
 pub mod bus;
 pub mod clocks;
 pub mod control;
+pub mod diag;
 pub mod feedback;
 pub mod format;
 pub mod indicator;

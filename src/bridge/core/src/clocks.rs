@@ -3,8 +3,9 @@
 
 use core::fmt::{self, Write};
 
-use crate::amp::Regs;
+use crate::amp::{self, Regs};
 use crate::control::{self, Outcome};
+use crate::diag;
 use crate::scan::Issue;
 
 /// Read-back times after the power-up writes, in milliseconds.
@@ -14,30 +15,8 @@ pub const SETTLE_MS: u16 = 50;
 /// Capacity of the text of one phase.
 pub const TEXT_BYTES: usize = 2048;
 
-/// MA12070P live error bits, datasheet V1.1 table 8-14.
-const ERROR_BITS: [&str; 8] = [
-    "flying capacitor over-voltage",
-    "over-current",
-    "PLL error",
-    "PVDD under-voltage",
-    "over-temperature warning",
-    "over-temperature error",
-    "pin-to-pin low impedance",
-    "DC protection",
-];
-
 pub fn decode_errors(v: u8, out: &mut impl Write) -> fmt::Result {
-    if v == 0 {
-        return write!(out, "no error");
-    }
-    let mut first = true;
-    for (bit, name) in ERROR_BITS.iter().enumerate() {
-        if v >> bit & 1 == 1 {
-            write!(out, "{}bit {bit} {name}", if first { "" } else { ", " })?;
-            first = false;
-        }
-    }
-    Ok(())
+    diag::decode_bits(v, &amp::MA12070P_ERROR_BITS, out)
 }
 
 fn issue(i: Issue) -> &'static str {

@@ -47,7 +47,44 @@ pub const MA12070P_REGS: [u8; 5] = [
     ma::VOL_LSB,
 ];
 
+/// MA12070P error bits, the same in the live register and the accumulator (datasheet V1.1,
+/// table 8-14).
+pub const MA12070P_ERROR_BITS: [&str; 8] = [
+    "flying capacitor over-voltage",
+    "over-current",
+    "PLL error",
+    "PVDD under-voltage",
+    "over-temperature warning",
+    "over-temperature error",
+    "pin-to-pin low impedance",
+    "DC protection",
+];
+
+/// Every MA12070P register, dumped on request.
+const MA12070P_ALL: [u8; 128] = {
+    let mut a = [0; 128];
+    let mut i = 0;
+    while i < a.len() {
+        a[i] = i as u8;
+        i += 1;
+    }
+    a
+};
+
+/// TAS5756M page 0 registers the bridge writes.
+const TAS5756M_USED: [u8; 6] = [
+    tas::PAGE,
+    tas::POWER,
+    tas::PLL_REF,
+    tas::FORMAT,
+    tas::VOL_LEFT,
+    tas::VOL_RIGHT,
+];
+
 mod ma {
+    pub const ERR_HANDLER: u8 = 0x2D;
+    pub const EH_CLEAR: u8 = 0x04;
+    pub const ERRORS_ACC: u8 = 0x6D;
     pub const I2S_FORMAT: u8 = 0x35;
     /// I2S, with the audio processor on: the volume registers are bypassed without it.
     pub const I2S_WITH_PROCESSOR: u8 = 0x08;
@@ -198,6 +235,51 @@ impl Amp {
         }
     }
 
+    pub const fn name(self) -> &'static str {
+        match self {
+            Amp::Ma12070p => "MA12070P",
+            Amp::Tas5756m => "TAS5756M",
+        }
+    }
+
+    /// Register that keeps every error flag raised since it was last cleared.
+    pub const fn accumulator(self) -> Option<u8> {
+        match self {
+            Amp::Ma12070p => Some(ma::ERRORS_ACC),
+            Amp::Tas5756m => None,
+        }
+    }
+
+    /// Register whose clear flag empties the accumulator.
+    pub const fn error_handler(self) -> Option<u8> {
+        match self {
+            Amp::Ma12070p => Some(ma::ERR_HANDLER),
+            Amp::Tas5756m => None,
+        }
+    }
+
+    /// Values to write, in order, to the error handler register holding `current`: the clear
+    /// flag low, high, low again. The datasheet asks for a low-to-high-to-low toggle, so the
+    /// first write makes the edge certain even when the flag was already set.
+    pub const fn clear_accumulator(self, current: u8) -> Option<[u8; 3]> {
+        match self {
+            Amp::Ma12070p => Some([
+                current & !ma::EH_CLEAR,
+                current | ma::EH_CLEAR,
+                current & !ma::EH_CLEAR,
+            ]),
+            Amp::Tas5756m => None,
+        }
+    }
+
+    /// Registers a dump reads, in order.
+    pub const fn dump_registers(self) -> &'static [u8] {
+        match self {
+            Amp::Ma12070p => &MA12070P_ALL,
+            Amp::Tas5756m => &TAS5756M_USED,
+        }
+    }
+
     /// Steps from power-up to a configured, muted amplifier. The I2S clocks must already
     /// run: the MA12070P needs its clock before it is enabled, and the TAS5756M ignores
     /// writes until its clocks have been valid for about 4 ms.
@@ -299,6 +381,38 @@ mod tests {
         }
         assert_eq!(PROBE[0], (Amp::Ma12070p, 0x20));
         assert_eq!(PROBE[1], (Amp::Tas5756m, 0x4D));
+    }
+
+    #[test]
+    fn diagnostic_registers() {
+        assert_eq!(Amp::Ma12070p.name(), "MA12070P");
+        assert_eq!(Amp::Tas5756m.name(), "TAS5756M");
+        assert_eq!(Amp::Ma12070p.accumulator(), Some(0x6D));
+        assert_eq!(Amp::Tas5756m.accumulator(), None);
+        assert_eq!(Amp::Ma12070p.error_handler(), Some(0x2D));
+        assert_eq!(Amp::Tas5756m.error_handler(), None);
+        assert_eq!(
+            Amp::Ma12070p.clear_accumulator(0x31),
+            Some([0x31, 0x35, 0x31])
+        );
+        assert_eq!(
+            Amp::Ma12070p.clear_accumulator(0x04),
+            Some([0x00, 0x04, 0x00])
+        );
+        assert_eq!(Amp::Tas5756m.clear_accumulator(0), None);
+        let all = Amp::Ma12070p.dump_registers();
+        assert_eq!(all.len(), 128);
+        assert!(all.iter().enumerate().all(|(i, r)| usize::from(*r) == i));
+        assert_eq!(
+            Amp::Tas5756m.dump_registers(),
+            [0x00, 0x02, 0x0D, 0x28, 0x3D, 0x3E]
+        );
+        // The dump covers every register the bridge writes.
+        for amp in [Amp::Ma12070p, Amp::Tas5756m] {
+            for (reg, _) in amp.expected(volume::DEFAULT, false).as_slice() {
+                assert!(amp.dump_registers().contains(reg));
+            }
+        }
     }
 
     #[test]

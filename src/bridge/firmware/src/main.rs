@@ -7,6 +7,7 @@
 #![no_std]
 #![no_main]
 
+use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, AtomicU32, Ordering};
 
 use embassy_executor::Spawner;
@@ -20,9 +21,12 @@ use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::usb::{self, Driver, Endpoint, In, Out};
 use embassy_rp::watchdog::{ResetReason, Watchdog};
 use embassy_rp::{bind_interrupts, clocks, dma, pio};
+use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
+use embassy_usb::class::cdc_acm::{self, CdcAcmClass, Receiver, Sender};
 use embassy_usb::control::{InResponse, OutResponse, Recipient, Request, RequestType};
 use embassy_usb::descriptor::{SynchronizationType, UsageType};
 use embassy_usb::driver::{
@@ -32,13 +36,18 @@ use embassy_usb::types::InterfaceNumber;
 use embassy_usb::{Builder, Handler};
 use fixed::FixedU32;
 use melosik_bridge_core::amp::{self, Amp, Line, Op, Seq};
+use melosik_bridge_core::bus::Trace;
 use melosik_bridge_core::control::{
     self, Action, Outcome, PendingDivider, Step, Supervisor, Wanted,
+};
+use melosik_bridge_core::diag::{
+    self, AmpView, Command, CommandReader, Dump, Note, Read, Readings, Refusal, Tracker, View,
 };
 use melosik_bridge_core::feedback::{self, Feedback};
 use melosik_bridge_core::format::{self, DEFAULT_RATE, SampleFormat};
 use melosik_bridge_core::indicator::{self, AmpState, Indicator, Status};
 use melosik_bridge_core::ring::Ring;
+use melosik_bridge_core::scan::Buf;
 use melosik_bridge_core::uac::{self, Change, Controls, Setup};
 use melosik_bridge_core::{RING_FRAMES, target_frames, volume};
 use smart_leds::RGB8;
@@ -67,6 +76,11 @@ const USB_VID: u16 = 0x1209;
 const USB_PID: u16 = 0x0001;
 
 const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(1);
+const SERIAL_PACKET: usize = 64;
+/// A host that holds DTR but reads nothing costs at most this per packet.
+const SERIAL_WRITE_TIMEOUT: Duration = Duration::from_millis(100);
+const LINE_PERIOD: Duration = Duration::from_secs(1);
+const ACCUMULATOR_MS: u64 = 1000;
 /// Core 1 serves a flush or takes a divider within one frame; these only bound a dead core,
 /// which the watchdog then resets.
 const FLUSH_WAIT: Duration = Duration::from_millis(10);
@@ -92,6 +106,22 @@ static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Alternate setting of the streaming interface, which selects the sample format.
 static STREAM_ALT: AtomicU8 = AtomicU8::new(0);
 static ALT_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// What the amplifier task last read, for the status line.
+static AMP_VIEW: Mutex<CriticalSectionRawMutex, Cell<AmpView>> =
+    Mutex::new(Cell::new(AmpView::new()));
+/// Bounded so that a port nobody reads never holds the amplifier task: a note that finds it
+/// full is dropped and counted.
+static NOTES: Channel<CriticalSectionRawMutex, Note, 16> = Channel::new();
+static REQUEST: Signal<CriticalSectionRawMutex, Command> = Signal::new();
+static ANSWERED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+// Counters below are written only by tasks of the core 0 executor, never by an interrupt, so
+// a load then a store cannot lose a step (thumbv6m has no atomic read-modify-write).
+static DROPPED: AtomicU32 = AtomicU32::new(0);
+static I2C_FAILED: AtomicU32 = AtomicU32::new(0);
+static I2C_RECOVERIES: AtomicU32 = AtomicU32::new(0);
+static CHECK_FAILS: AtomicU8 = AtomicU8::new(0);
+static ERROR_LOW: AtomicBool = AtomicBool::new(false);
 
 const AMP_MISSING: u8 = 0;
 const AMP_FAULT: u8 = 1;
@@ -161,15 +191,17 @@ async fn main(spawner: Spawner) {
     config.manufacturer = Some("Melosik");
     config.product = Some("Melosik USB-I2S bridge");
     config.max_power = 100;
-    config.composite_with_iads = false;
-    config.device_class = 0;
-    config.device_sub_class = 0;
-    config.device_protocol = 0;
+    // Two functions: each one gets an interface association, which needs these codes.
+    config.composite_with_iads = true;
+    config.device_class = 0xEF;
+    config.device_sub_class = 0x02;
+    config.device_protocol = 0x01;
 
     static CONFIG_DESC: StaticCell<[u8; 384]> = StaticCell::new();
     static BOS_DESC: StaticCell<[u8; 32]> = StaticCell::new();
     static CONTROL_BUF: StaticCell<[u8; 64]> = StaticCell::new();
     static HANDLER: StaticCell<UacHandler> = StaticCell::new();
+    static CDC_STATE: StaticCell<cdc_acm::State> = StaticCell::new();
     let mut builder = Builder::new(
         driver,
         config,
@@ -236,6 +268,15 @@ async fn main(spawner: Spawner) {
     }
     drop(func);
 
+    // After the audio function, so the stream keeps endpoints 0x01 and 0x81. Its handler is
+    // registered before the audio one, which refuses every class request it does not know.
+    let serial = CdcAcmClass::new(
+        &mut builder,
+        CDC_STATE.init(cdc_acm::State::new()),
+        SERIAL_PACKET as u16,
+    );
+    let (serial_tx, serial_rx) = serial.split();
+
     let handler = HANDLER.init(UacHandler {
         controls: Controls::new(control_interface, data.info().addr.into(), DEFAULT_RATE),
         sys_hz,
@@ -251,6 +292,8 @@ async fn main(spawner: Spawner) {
     spawner.spawn(stream(data, sys_hz).unwrap());
     spawner.spawn(send_feedback(fb).unwrap());
     spawner.spawn(led(ws, board_led, error, panics).unwrap());
+    spawner.spawn(serial_lines(serial_tx, panics).unwrap());
+    spawner.spawn(serial_commands(serial_rx).unwrap());
     spawner.spawn(feed_watchdog(watchdog).unwrap());
     amplifier(i2c, AmpLines { enable, mute }, sys_hz).await;
 }
@@ -502,12 +545,29 @@ impl AmpLines {
     }
 }
 
+fn bump(counter: &AtomicU32) {
+    counter.store(
+        counter.load(Ordering::Relaxed).wrapping_add(1),
+        Ordering::Relaxed,
+    );
+}
+
+fn count<T, E>((result, trace): (Result<T, E>, Trace)) -> Option<T> {
+    if result.is_err() {
+        bump(&I2C_FAILED);
+    }
+    for _ in trace.iter().filter(|f| f.recovery.is_some()) {
+        bump(&I2C_RECOVERIES);
+    }
+    result.ok()
+}
+
 async fn write(i2c: &mut Bus, addr: u8, reg: u8, val: u8) -> bool {
-    i2c.write_reg(addr, reg, val).await.0.is_ok()
+    count(i2c.write_reg(addr, reg, val).await).is_some()
 }
 
 async fn read(i2c: &mut Bus, addr: u8, reg: u8) -> Option<u8> {
-    i2c.read_reg(addr, reg).await.0.ok()
+    count(i2c.read_reg(addr, reg).await)
 }
 
 async fn run(i2c: &mut Bus, addr: u8, lines: &mut AmpLines, seq: Seq) -> Outcome {
@@ -537,11 +597,14 @@ async fn probe(i2c: &mut Bus) -> Option<(Amp, u8)> {
 struct CheckBus<'a> {
     bus: &'a mut Bus,
     addr: u8,
+    readings: &'a mut Readings,
 }
 
 impl control::ErrorBus for CheckBus<'_> {
     async fn read_reg(&mut self, reg: u8) -> Option<u8> {
-        read(self.bus, self.addr, reg).await
+        let v = read(self.bus, self.addr, reg).await;
+        self.readings.record(reg, v);
+        v
     }
 
     async fn pause_ms(&mut self, ms: u32) {
@@ -549,11 +612,24 @@ impl control::ErrorBus for CheckBus<'_> {
     }
 }
 
-async fn check(i2c: &mut Bus, amp: Amp, addr: u8, vol: i16, mute: bool) -> Outcome {
+async fn check(
+    i2c: &mut Bus,
+    readings: &mut Readings,
+    amp: Amp,
+    addr: u8,
+    vol: i16,
+    mute: bool,
+) -> Outcome {
+    let expected = amp.expected(vol, mute);
+    readings.start(amp.error_register(), expected.as_slice());
     control::check(
-        &mut CheckBus { bus: i2c, addr },
+        &mut CheckBus {
+            bus: i2c,
+            addr,
+            readings,
+        },
         amp.error_register(),
-        amp.expected(vol, mute).as_slice(),
+        expected.as_slice(),
     )
     .await
 }
@@ -619,6 +695,7 @@ fn now_ms() -> u64 {
 async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
     let mut sup = Supervisor::new(DEFAULT_RATE);
     let mut found: Option<(Amp, u8)> = None;
+    let mut diag = Diag::new();
     loop {
         AMP_BEAT.store(
             AMP_BEAT.load(Ordering::Relaxed).wrapping_add(1),
@@ -634,7 +711,10 @@ async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
         let action = sup.next(&w, now_ms());
         let outcome = match (action, found) {
             (Action::Wait(ms), _) => {
-                select(WAKE.wait(), Timer::after_millis(ms.into())).await;
+                let powered = found.filter(|_| sup.powered());
+                if !diag.serve(&mut i2c, powered).await {
+                    select(WAKE.wait(), Timer::after_millis(ms.into())).await;
+                }
                 Outcome::Done
             }
             (Action::Retime { rate }, _) => {
@@ -660,11 +740,18 @@ async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
                 run(&mut i2c, addr, &mut lines, amp.output(volume, mute)).await
             }
             (Action::Check { volume, mute }, Some((amp, addr))) => {
-                check(&mut i2c, amp, addr, volume, mute).await
+                check(&mut i2c, &mut diag.view.readings, amp, addr, volume, mute).await
             }
         };
-        if sup.report(action, outcome, now_ms()) {
+        let safe = sup.report(action, outcome, now_ms());
+        if safe {
             lines.safe();
+        }
+        diag.view.amp = found;
+        CHECK_FAILS.store(sup.check_fails(), Ordering::Relaxed);
+        AMP_VIEW.lock(|v| v.set(diag.view));
+        if let Some(e) = diag.tracker.on(action, outcome, safe) {
+            post(Note::Event(e));
         }
         let state = if sup.fault() {
             AMP_FAULT
@@ -690,19 +777,8 @@ async fn led(
     loop {
         // The error line idles high through its pull-up when the amplifier board does not
         // bring it out.
-        let amp = match AMP_STATE.load(Ordering::Relaxed) {
-            AMP_MISSING => AmpState::Missing,
-            AMP_OK if error.is_high() => AmpState::Ok,
-            _ => AmpState::Fault,
-        };
-        let show = ind.step(&Status {
-            usb: BUS.load(Ordering::Relaxed),
-            playing: RING.is_running(),
-            amp,
-            panics,
-            underruns: RING.underruns(),
-            overruns: RING.overruns(),
-        });
+        ERROR_LOW.store(error.is_low(), Ordering::Relaxed);
+        let show = ind.step(&status(panics));
         // Each write costs a DMA transfer: only a change goes out.
         if shown != Some(show.rgb) {
             let [r, g, b] = show.rgb;
@@ -711,6 +787,229 @@ async fn led(
         }
         board_led.set_level(if show.board { Level::High } else { Level::Low });
         tick.next().await;
+    }
+}
+
+fn reported_amp() -> AmpState {
+    match AMP_STATE.load(Ordering::Relaxed) {
+        AMP_MISSING => AmpState::Missing,
+        AMP_OK => AmpState::Ok,
+        _ => AmpState::Fault,
+    }
+}
+
+fn status(panics: u32) -> Status {
+    Status {
+        usb: BUS.load(Ordering::Relaxed),
+        playing: RING.is_running(),
+        amp: indicator::amp_state(reported_amp(), ERROR_LOW.load(Ordering::Relaxed)),
+        panics,
+        underruns: RING.underruns(),
+        overruns: RING.overruns(),
+    }
+}
+
+fn post(note: Note) {
+    if NOTES.try_send(note).is_err() {
+        bump(&DROPPED);
+    }
+}
+
+/// The amplifier task's side of the serial port. Each call of `serve` does one bounded piece
+/// of I2C work, so the heartbeat still advances between two pieces.
+struct Diag {
+    view: AmpView,
+    tracker: Tracker,
+    dump: Option<Dump>,
+    next_accumulator: u64,
+}
+
+impl Diag {
+    fn new() -> Diag {
+        Diag {
+            view: AmpView::new(),
+            tracker: Tracker::new(),
+            dump: None,
+            next_accumulator: 0,
+        }
+    }
+
+    /// The last note of a request also lets the serial port take the next command.
+    fn answer(note: Note) {
+        post(note);
+        ANSWERED.signal(());
+    }
+
+    /// Returns whether it touched the bus.
+    async fn serve(&mut self, i2c: &mut Bus, powered: Option<(Amp, u8)>) -> bool {
+        if let Some(cmd) = REQUEST.try_take() {
+            match (cmd, powered) {
+                (_, None) => Self::answer(Note::Refused(Refusal::NotPowered)),
+                (Command::Dump, Some((amp, _))) => {
+                    self.dump = Some(Dump::new(amp.dump_registers()));
+                }
+                (Command::Clear, Some((amp, addr))) => {
+                    let note = self.clear(i2c, amp, addr).await;
+                    Self::answer(note);
+                    return true;
+                }
+            }
+        }
+        let Some((amp, addr)) = powered else {
+            if self.dump.take().is_some() {
+                Self::answer(Note::Refused(Refusal::NotPowered));
+            }
+            self.view.accumulator = Read::Unread;
+            return false;
+        };
+        // A dump note waits for room rather than being dropped.
+        if let Some(dump) = &mut self.dump
+            && NOTES.free_capacity() > 0
+        {
+            let regs = dump.chunk();
+            let mut values = [None; diag::DUMP_CHUNK];
+            for (v, &reg) in values.iter_mut().zip(regs) {
+                *v = read(i2c, addr, reg).await;
+            }
+            let note = dump.note(&values[..regs.len()]);
+            if dump.chunk().is_empty() {
+                self.dump = None;
+                Self::answer(note);
+            } else {
+                post(note);
+            }
+            return true;
+        }
+        if let Some(reg) = amp.accumulator()
+            && now_ms() >= self.next_accumulator
+        {
+            self.next_accumulator = now_ms() + ACCUMULATOR_MS;
+            self.view.accumulator = self.read_errors(i2c, addr, reg).await.into();
+            return true;
+        }
+        false
+    }
+
+    async fn read_errors(&mut self, i2c: &mut Bus, addr: u8, reg: u8) -> Option<u8> {
+        control::read_errors(
+            &mut CheckBus {
+                bus: i2c,
+                addr,
+                readings: &mut self.view.readings,
+            },
+            reg,
+        )
+        .await
+    }
+
+    async fn clear(&mut self, i2c: &mut Bus, amp: Amp, addr: u8) -> Note {
+        let (Some(handler), Some(acc)) = (amp.error_handler(), amp.accumulator()) else {
+            return Note::Refused(Refusal::NoAccumulator);
+        };
+        let Some(values) = read(i2c, addr, handler)
+            .await
+            .and_then(|current| amp.clear_accumulator(current))
+        else {
+            return Note::Cleared(Read::Failed);
+        };
+        for v in values {
+            if !write(i2c, addr, handler, v).await {
+                return Note::Cleared(Read::Failed);
+            }
+        }
+        let after = Read::from(self.read_errors(i2c, addr, acc).await);
+        self.view.accumulator = after;
+        Note::Cleared(after)
+    }
+}
+
+fn view(panics: u32) -> View {
+    let rate = APPLIED_RATE.load(Ordering::Relaxed);
+    View {
+        uptime_ms: now_ms(),
+        amp: AMP_VIEW.lock(Cell::get),
+        reported: reported_amp(),
+        error_line_low: ERROR_LOW.load(Ordering::Relaxed),
+        led: status(panics),
+        rate,
+        format: SampleFormat::from_alt_setting(STREAM_ALT.load(Ordering::Relaxed)),
+        volume: VOLUME.load(Ordering::Relaxed),
+        mute: MUTE.load(Ordering::Relaxed),
+        i2c_failed: I2C_FAILED.load(Ordering::Relaxed),
+        recoveries: I2C_RECOVERIES.load(Ordering::Relaxed),
+        check_fails: CHECK_FAILS.load(Ordering::Relaxed),
+        dropped: DROPPED.load(Ordering::Relaxed),
+    }
+}
+
+/// A status line a second and every note, while the host holds DTR. Without DTR, or when a
+/// packet times out, the text is dropped and counted: nothing here waits on the host for
+/// long, and nothing else waits on this task.
+#[embassy_executor::task]
+async fn serial_lines(mut tx: Sender<'static, Driver<'static, USB>>, panics: u32) -> ! {
+    let mut text = Buf::<{ diag::TEXT_BYTES }>::new();
+    let mut next = Instant::now() + LINE_PERIOD;
+    loop {
+        let note = match select(Timer::at(next), NOTES.receive()).await {
+            Either::First(()) => {
+                next = Instant::now() + LINE_PERIOD;
+                None
+            }
+            Either::Second(n) => Some(n),
+        };
+        if !tx.dtr() {
+            continue;
+        }
+        text.clear();
+        let v = view(panics);
+        let _ = match &note {
+            Some(Note::Event(e)) => diag::write_line(&v, Some(*e), &mut text),
+            Some(n) => diag::write_note(n, &mut text),
+            None => diag::write_line(&v, None, &mut text),
+        };
+        if !send(&mut tx, text.as_bytes()).await {
+            bump(&DROPPED);
+        }
+    }
+}
+
+async fn send(tx: &mut Sender<'static, Driver<'static, USB>>, data: &[u8]) -> bool {
+    for chunk in data.chunks(SERIAL_PACKET) {
+        if !matches!(
+            with_timeout(SERIAL_WRITE_TIMEOUT, tx.write_packet(chunk)).await,
+            Ok(Ok(()))
+        ) {
+            return false;
+        }
+    }
+    if data.len().is_multiple_of(SERIAL_PACKET) {
+        let _ = with_timeout(SERIAL_WRITE_TIMEOUT, tx.write_packet(&[])).await;
+    }
+    true
+}
+
+/// One command at a time: the next is read once the amplifier task has answered.
+#[embassy_executor::task]
+async fn serial_commands(mut rx: Receiver<'static, Driver<'static, USB>>) -> ! {
+    let mut reader = CommandReader::new();
+    let mut buf = [0u8; SERIAL_PACKET];
+    loop {
+        rx.wait_connection().await;
+        let Ok(n) = rx.read_packet(&mut buf).await else {
+            continue;
+        };
+        for &b in &buf[..n] {
+            match reader.push(b) {
+                None => {}
+                Some(Err(refusal)) => post(Note::Refused(refusal)),
+                Some(Ok(cmd)) => {
+                    ANSWERED.reset();
+                    REQUEST.signal(cmd);
+                    WAKE.signal(());
+                    ANSWERED.wait().await;
+                }
+            }
+        }
     }
 }
 

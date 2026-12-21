@@ -37,8 +37,8 @@ pub enum UiUpdate {
     Settings(SettingsView),
     Battery(Option<BatteryView>),
     Ambient(AmbientView),
-    /// An alarm is ringing: the screen offers Snooze and Stop.
-    AlarmRinging(bool),
+    /// The id of the alarm ringing, the screen offering Snooze and Stop; `None` when none is.
+    AlarmRinging(Option<String>),
     NextAlarm(Option<NextAlarm>),
     /// The network link is up; down, the clock keeps running and shows a banner.
     Network(bool),

@@ -119,6 +119,12 @@ State as of 2026-12-21.
   local alarm rings, LMS down too, and sends Snooze and Stop to the alarm's own queue; its
   48 px labels are a glyph subset built by `build.rs` (D-39):
   [software/ui.md](software/ui.md#ringing-screen).
+  The Alarms list is merged (SQ-67): one row per local alarm in time order, days read
+  `Mon–Fri` or `Once`, the station name looked up from LMS once and kept in `alarms.toml`, so
+  the list, the Clock card and the ringing header show it with LMS down; the switch sends the
+  alarm with only `enabled` changed and follows the read-back; with the server unreachable a
+  tap changes nothing; the 56 px times are a glyph subset (D-39):
+  [software/ui.md](software/ui.md#alarms-screen).
   The Browse data is merged (SQ-63): a model of the Browse levels with no Slint, read from LMS
   by pages of 100 entries around the visible window, one request at a time, stale answers
   dropped, rows a server did not serve shown "Unavailable"; no screen uses it yet:
@@ -235,6 +241,9 @@ State as of 2026-12-21.
 - SQ-66: on-board steps in `scratch/SQ-66/notes.md`: rings with and without LMS or Wi-Fi,
   Snooze and Stop on screen and from the standby button, touches while ringing, mains cut
   and RAUC rollback with `alarms.toml`, the 48 px glyphs on the panel.
+- SQ-67: on-board steps 1 to 12 in `scratch/SQ-67/notes.md` and the 11 board checks in
+  [tasks/SQ-67.md](tasks/SQ-67.md#notes-at-merge): switches seen on LMS, LMS stopped, no
+  write to `alarms.toml` at boot, a toggle during the first sync, smoothness with six alarms.
 - SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
   wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
@@ -254,7 +263,7 @@ State as of 2026-12-21.
   Q5).
 
 ## Next launchable tasks
-- Code: SQ-67 (Alarms list), then SQ-68 (alarm editor); SQ-60 (Browse screen) and Queue.
+- Code: SQ-68 (alarm editor), SQ-60 (Browse screen) and Queue.
   SQ-19 groups 5 and 6 wait for SQ-16.
 - Hardware and design: SQ-10, SQ-11 and SQ-12; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.

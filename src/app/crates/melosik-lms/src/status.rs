@@ -117,6 +117,34 @@ pub fn alarms_from_result(result: &Value) -> Result<Vec<LmsAlarm>, ModelError> {
         .collect())
 }
 
+/// A page of `alarm playlists <start> <count>`: the URL and name of each sound that has a URL,
+/// the number of entries read and the total.
+pub fn alarm_sounds_from_result(result: &Value) -> Result<AlarmSounds, ModelError> {
+    if !result.is_object() {
+        return Err(ModelError::NotAnObject);
+    }
+    let items = result
+        .get("item_loop")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    Ok(AlarmSounds {
+        sounds: items
+            .iter()
+            .filter_map(|i| Some((field_str(i, "url")?, field_str(i, "title")?)))
+            .collect(),
+        read: items.len(),
+        total: field_u32(result, "count").unwrap_or(0),
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct AlarmSounds {
+    pub sounds: Vec<(String, String)>,
+    pub read: usize,
+    pub total: u32,
+}
+
 fn alarm_from(a: &Value) -> Option<LmsAlarm> {
     let id = field_str(a, "id")?;
     let time = Duration::from_secs(u64::from(field_u32(a, "time")?));
@@ -133,6 +161,7 @@ fn alarm_from(a: &Value) -> Option<LmsAlarm> {
     let url = field_str(a, "url").filter(|u| u != "CURRENT_PLAYLIST");
     Some(LmsAlarm {
         id,
+        station: None,
         spec: AlarmSpec {
             time,
             days,
@@ -226,6 +255,38 @@ mod tests {
         );
         let by_id = track_from(&json!({"coverart": 1, "id": 7}));
         assert_eq!(by_id.cover, Some(CoverRef::Artwork("7".into())));
+    }
+
+    #[test]
+    fn decodes_the_alarm_sounds_with_a_url() {
+        let r = fixture(include_str!("../fixtures/alarm_playlists.json"));
+        let page = alarm_sounds_from_result(&r).unwrap();
+        assert_eq!((page.read, page.total), (94, 94));
+        assert_eq!(page.sounds.len(), 93, "the current playlist has no URL");
+        assert_eq!(
+            page.sounds[0],
+            (
+                "loop://alarm/alarm-accelerating.mp3".into(),
+                "Accelerating beep".into()
+            )
+        );
+        assert!(
+            page.sounds
+                .contains(&("randomplay://album".into(), "Album Mix".into()))
+        );
+        let odd = alarm_sounds_from_result(&json!({"item_loop": [{"url": "a"}, {"title": "b"}]}));
+        assert_eq!(
+            odd.unwrap(),
+            AlarmSounds {
+                sounds: Vec::new(),
+                read: 2,
+                total: 0
+            }
+        );
+        assert_eq!(
+            alarm_sounds_from_result(&json!([])),
+            Err(ModelError::NotAnObject)
+        );
     }
 
     #[test]

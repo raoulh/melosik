@@ -180,6 +180,9 @@ fn a_changed_playlist_reloads_in_place() {
     // A shorter list keeps the window; the view clamps it.
     assert_eq!(q.now_playing(&playing(1, 120, 2.0)), Change::Reload);
     assert_eq!(q.total(), 120);
+    q.set_window(112, 8);
+    let (_, action) = sent(q.next_command());
+    assert_eq!(action, asked(0));
 }
 
 #[test]

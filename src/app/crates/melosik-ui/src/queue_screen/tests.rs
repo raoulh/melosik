@@ -346,6 +346,15 @@ fn a_new_playlist_reloads_in_place() {
     // Shorter: the window is clamped by the view, the total follows.
     rig.player(playing(1, 3, 3.0));
     assert_eq!(rig.data().total, 3);
+    rig.ui.invoke_queue_scrolled(0, 3);
+    let fresh = rig.fresh();
+    let [(ticket, LmsAction::QueuePage { start: 0, count })] = fresh.as_slice() else {
+        panic!("expected the first page only: {fresh:?}");
+    };
+    assert_eq!(*count, MENU_PAGE);
+    rig.reply(*ticket, Ok(LmsReply::Queue(page(0, 3, Some(1)))));
+    assert!(rig.fresh().is_empty());
+    assert!((0..3).all(|i| rig.row(i).loaded));
 }
 
 #[test]

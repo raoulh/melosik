@@ -233,7 +233,12 @@ fn run(
             });
         }
         let status = engine.status.clone();
-        let (beats, server, lms_volume, player_name) = player::spawn_io(
+        let player::IoLinks {
+            beats,
+            server,
+            lms_volume,
+            player_name,
+        } = player::spawn_io(
             &mut tasks,
             &config,
             &who,

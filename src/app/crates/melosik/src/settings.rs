@@ -565,8 +565,10 @@ mod tests {
         };
         is_held.recv().unwrap();
         task.change(FRENCH).await;
-        // Past the delay the write waits for the lock, on the blocking pool.
-        tokio::time::sleep(SAVE_DELAY + Duration::from_millis(1)).await;
+        // Past the delay the write waits for the lock, on the blocking pool. The paused clock
+        // does not move by itself while that pool works.
+        tokio::time::advance(SAVE_DELAY + Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
         assert!(!task.change(SettingChange::Waveform(false)).await.waveform);
         assert_eq!(file(dir.path()), "");
         release.send(()).unwrap();

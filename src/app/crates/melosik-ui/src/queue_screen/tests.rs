@@ -673,9 +673,10 @@ fn a_language_change_relabels_the_queue_on_screen() {
         rig.data().title
     };
     use melosik_core::Language::{English, French};
-    let english = change(English);
     let french = change(French);
+    let english = change(English);
     assert_ne!(english, french);
-    assert_eq!(change(French), french);
+    assert!(!english.is_empty());
     assert_eq!(change(English), english);
+    assert_eq!(change(French), french);
 }

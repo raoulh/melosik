@@ -309,8 +309,10 @@ RAM and boot time the board does not have.
 - App: `S99melosik` starts `/usr/libexec/melosik/supervise`, which runs
   `melosik --config /etc/melosik/melosik.toml`, sends its log to syslog and restarts it with a
   back-off (1 s doubling to 32 s). The app bounds its own start only once its config is read
-  and its display chosen, so the supervisor gives it 30 s to log the `running` milestone and
-  kills it otherwise. On stop, `S99melosik` waits for the app to exit (10 s, then KILL and up
+  and its display chosen, so the supervisor gives it 40 s from the launch to log the `running`
+  milestone and kills it otherwise; the app's own 30 s limit therefore ends first and logs the
+  step it is stuck at, unless `system.watchdog_s` is above 40 s, in which case the supervisor
+  cuts first. On stop, `S99melosik` waits for the app to exit (10 s, then KILL and up
   to 3 s more for the process to go) before `S00data` unmounts `/data`.
 
 Board config: `src/system/melosik/enclosure-a.toml`, installed as

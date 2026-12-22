@@ -199,3 +199,5 @@ echo 1 >"$MELOSIK_ROOT/data/.format"
 migrate && fail "a failed migration passed"
 [ "$(cat "$MELOSIK_ROOT/data/.format")" = 1 ] || fail "format moved past a failed migration"
 echo "ok: migrate-data skips a stale record, keeps a newer format, stops on a failure"
+
+sh "$here/test_supervise.sh"

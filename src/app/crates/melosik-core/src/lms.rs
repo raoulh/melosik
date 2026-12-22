@@ -81,6 +81,8 @@ pub enum CoverRef {
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Track {
+    /// LMS track id, negative for a remote track.
+    pub id: Option<i64>,
     pub title: String,
     pub artist: String,
     pub album: String,

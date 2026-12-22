@@ -4,6 +4,14 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-41 — Light sensor under the top, behind the snooze bar (2026-12-22): decided
+The light sensor sits under the top of enclosure A, window centred on X 136, Y 90: behind the
+snooze bar, left of the knob. Reason: the human's choice among the three free places, and the
+one with the most room around the module (7.8 mm against 2.8 mm); the front panel has no free
+place. Still to do before the window is drilled: measure where the chip sits on the module, and
+run the lux test, which can still refuse the place. Details:
+[hardware/enclosure-a.md](hardware/enclosure-a.md#places-for-the-light-sensor).
+
 ## D-40 — Browse root header: Menu key (2026-12-20): decided
 At the root of Browse the header shows the Menu key, as on every other first-level screen;
 the Back arrow appears from the second level. Reason: the human's choice, which follows the

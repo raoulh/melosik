@@ -9,6 +9,7 @@ pub mod identity;
 pub mod lms;
 pub mod player;
 pub mod ui;
+pub mod waveform;
 
 pub use alarm::*;
 pub use clock::*;
@@ -18,3 +19,4 @@ pub use identity::*;
 pub use lms::*;
 pub use player::*;
 pub use ui::*;
+pub use waveform::*;

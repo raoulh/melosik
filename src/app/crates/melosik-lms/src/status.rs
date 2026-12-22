@@ -26,6 +26,7 @@ fn track_from(item: &Value) -> Track {
         _ => None,
     };
     Track {
+        id: field_str(item, "id").and_then(|id| id.parse().ok()),
         title: field_str(item, "title").unwrap_or_default(),
         artist: field_str(item, "artist").unwrap_or_default(),
         album: field_str(item, "album").unwrap_or_default(),
@@ -205,6 +206,7 @@ mod tests {
         assert_eq!(np.index, Some(0));
         assert_eq!(np.playlist_timestamp, Some(1797405554.3024));
         let t = np.track.unwrap();
+        assert_eq!(t.id, Some(1));
         assert_eq!(t.album, "Bench Album");
         assert_eq!(t.duration, Some(Duration::from_secs(20)));
         assert_eq!(t.cover, None);
@@ -266,6 +268,15 @@ mod tests {
         );
         let by_id = track_from(&json!({"coverart": 1, "id": 7}));
         assert_eq!(by_id.cover, Some(CoverRef::Artwork("7".into())));
+    }
+
+    #[test]
+    fn track_id_is_kept_when_it_is_a_number() {
+        assert_eq!(track_from(&json!({"id": "7"})).id, Some(7));
+        assert_eq!(track_from(&json!({"id": -94737234})).id, Some(-94737234));
+        for other in [json!({}), json!({"id": null}), json!({"id": "x7"})] {
+            assert_eq!(track_from(&other).id, None, "{other}");
+        }
     }
 
     #[test]

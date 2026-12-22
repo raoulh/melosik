@@ -4,8 +4,9 @@ State as of 2026-12-22.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 58 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
-- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen.
+- UI mocked up and validated on 83 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D (SQ-10):
+  `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
@@ -151,6 +152,9 @@ State as of 2026-12-22.
   grid/list button drawn, a banner of 4 s when a transport key fails, and "No network" worded
   for lists:
   [software/ui.md](software/ui.md).
+  Now Playing draws the waveform of the track from 256 levels (SQ-80), tap to seek as on the
+  bar; nothing computes the levels yet, so the plain bar stays shown until SQ-81:
+  [software/ui.md](software/ui.md).
   A decoder or a rate conversion that panics ends its track as a decode error, and a stuck
   start is cut (SQ-73): the audio thread goes on with the next track and the alarm:
   [software/audio.md](software/audio.md).
@@ -221,7 +225,10 @@ State as of 2026-12-22.
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
-  into `hw/enclosure-a/plan.py`.
+  into `hw/enclosure-a/dims.py`.
+- SQ-10: 3D model merged; print the test pieces, measure what blocks each part, then print and
+  dry fit in 8 steps: [hardware/enclosure-a.md](hardware/enclosure-a.md#printing-and-dry-fit).
+  To choose: route of the USB cable, seal of the drivers, rear UPS nuts, sealant of the top.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-8: local alarm merged; on-board protocol in `scratch/SQ-8/notes.md` (21 cases), once
@@ -303,6 +310,8 @@ State as of 2026-12-22.
   stopped, rules and titles by eye.
 - SQ-76: with the steps of SQ-60 and SQ-69, the last rows of Browse and the Queue reached with the
   network cut.
+- SQ-80: step 5 of `scratch/SQ-80/notes.md`: the plain bar as before, a tap seeks. Steps 1 to 4
+  (legibility, fps of the slide, CPU) need the levels of SQ-81.
 - SQ-73: the board checks in [tasks/SQ-73.md](tasks/SQ-73.md#notes-at-merge), steps in
   `scratch/SQ-73/notes.md`: bridge plugged late, time to the armed watchdog, CPU before and
   after, a spinning audio thread, limits of the child, a corrupt radio, an alarm meanwhile.
@@ -342,13 +351,17 @@ State as of 2026-12-22.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
+- The remaining UI screens are mocked up (SQ-16): no server found, alarm volume, deletion and
+  source, language. Their code is split in SQ-82 to SQ-88; server address, player name and
+  Wi-Fi setup have no screen yet and go to mockup round 6 (SQ-86).
 
 ## Next launchable tasks
-- Covers: SQ-79 (memory and disk bounds that hold in every case) is running.
-- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back). SQ-19
-  groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
-- Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-16 waits for the human
-  (round 5). SQ-10 and SQ-15 both edit `plan.py`, one at a time.
+- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
+  progress. SQ-82 (Settings) and SQ-81 (the levels of the waveform, computed by the app from a
+  second download of the track) are launchable; SQ-87 (delete an alarm) after SQ-78, then SQ-83,
+  SQ-84 and SQ-88. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Hardware and design: SQ-12 is launchable; SQ-86 (mockup round 6) is running. SQ-15 waits for
+  the human's measurements.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

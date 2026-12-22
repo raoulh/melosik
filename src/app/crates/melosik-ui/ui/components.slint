@@ -182,13 +182,16 @@ export component MenuButton inherits Tap {
 export enum HeaderLeft { none, menu, back }
 export enum HeaderRight { none, close, text, grid, list }
 
+// Whole pixels: 1.5 draws 1 or 2 depending on where the line lands, and below scale 1 a hairline
+// would vanish.
+component Hairline inherits Rectangle {
+    height: max(1, round(Theme.scale)) * (Theme.hairline / Theme.scale);
+}
+
 // Line at the bottom of the list row it fills.
 export component Rule inherits Rectangle {
-    Rectangle {
+    Hairline {
         y: root.height - self.height;
-        // Whole pixels: 1.5 draws 1 or 2 depending on where the row lands, and below scale 1
-        // a hairline would vanish.
-        height: max(1, round(Theme.scale)) * (Theme.hairline / Theme.scale);
         background: Theme.rule;
     }
 }
@@ -579,12 +582,41 @@ export component StatePanel inherits VerticalLayout {
     }
 }
 
-// Bar fallback of the waveform (D5-B): a tap seeks to the touched fraction.
-export component SeekBar inherits Rectangle {
-    in property <float> progress;
+// The touch of the track progress, whatever draws it: a tap seeks to the touched fraction.
+component SeekArea inherits Rectangle {
     callback seek(float);
     min-width: Theme.touch;
     min-height: Theme.touch;
+    TouchArea {
+        clicked => {
+            root.seek(self.pressed-x / self.width);
+        }
+    }
+}
+
+// Track progress over its levels (D5-A). It takes the count of played bars, not the progress:
+// a property that changes every second would change every bar every second.
+export component Waveform inherits SeekArea {
+    // From 0, silence, to 1, full scale.
+    in property <[float]> heights;
+    in property <int> played;
+    Hairline {
+        y: (parent.height - self.height) / 2;
+        background: Theme.wave-mid;
+    }
+    for level[index] in root.heights: Rectangle {
+        x: index * Theme.pl-wave-pitch;
+        y: (parent.height - self.height) / 2;
+        width: Theme.pl-wave-bar;
+        height: Theme.pl-wave-min + level * (Theme.pl-wave-max - Theme.pl-wave-min);
+        border-radius: self.width / 2;
+        background: index < root.played ? Theme.wave-on : Theme.wave-off;
+    }
+}
+
+// Bar fallback of the waveform (D5-B).
+export component SeekBar inherits SeekArea {
+    in property <float> progress;
     Rectangle {
         y: (parent.height - self.height) / 2;
         height: Theme.pl-track-h;
@@ -605,11 +637,6 @@ export component SeekBar inherits Rectangle {
         background: Theme.fg;
         drop-shadow-blur: Theme.pl-track-h;
         drop-shadow-color: Theme.shadow;
-    }
-    TouchArea {
-        clicked => {
-            root.seek(self.pressed-x / self.width);
-        }
     }
 }
 

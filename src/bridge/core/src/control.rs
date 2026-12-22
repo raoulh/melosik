@@ -82,6 +82,28 @@ pub trait ErrorBus {
     async fn pause_ms(&mut self, ms: u32);
 }
 
+/// Kept apart from `ErrorBus` so that a check cannot write.
+#[allow(
+    async_fn_in_trait,
+    reason = "implemented by the firmware's one bus type"
+)]
+pub trait RegisterBus: ErrorBus {
+    /// One transfer; after a `false` the register may hold either value.
+    async fn write_reg(&mut self, reg: u8, val: u8) -> bool;
+    /// A monotonic clock, so that a command can bound its own duration.
+    fn now_ms(&self) -> u64;
+    /// The stream the amplifier plays, `None` when there is none.
+    fn stream(&self) -> Option<Stream>;
+}
+
+/// Two equal values mean that the same stream played without a gap in between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stream {
+    pub rate: u32,
+    /// Stops and underruns so far.
+    pub breaks: u32,
+}
+
 /// Reads `reg`; a value that `is_bad` is read again in a new transfer and only the second
 /// value counts, since a read can come back acknowledged but corrupted with the I2S clocks
 /// running. A failed second transfer fails the read.

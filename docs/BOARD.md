@@ -28,6 +28,7 @@ task file goes to `archive/tasks/`.
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | sq-72-ui-finish | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | 🔨 | implementer running |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
+| [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
 | [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | merged (PR #32) | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-66/notes.md` (steps 1 to 16) |
@@ -35,7 +36,7 @@ task file goes to `archive/tasks/`.
 | [SQ-68](tasks/SQ-68.md) | UI: alarm editor | merged (PR #35) | SQ-67 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 8 in `scratch/SQ-68/notes.md` and the 9 board checks in the task file |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | merged (PR #37) | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-5/notes.md`; USB-C unplugged, board on its 5 V pins |
-| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file (listening steps once a speaker is on the AMP Pro: amp supply first, then the bridge USB); decide /ENABLE and booster driven by the bridge or fixed wires |
+| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: the bench is rewired on a PCB first (no sound so far, cause open), then bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file, starting with the `t` data test of SQ-71 |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
@@ -633,17 +634,16 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   goes into LMS `playDelay` (`software/audio.md#output-delay`) and the group sync budget
   (SQ-40).
 - `bin/verify` prints the bridge advisories even when `src/app` is absent.
-- Bridge serial diagnostics, left out of SQ-70 (reviews in `scratch/SQ-70/`):
-  - `CONFIG_USB_ACM` in the board kernel, so `/dev/ttyACM0` exists on the Luckfox and the app
-    can log amp faults (luckfox-bsp);
-  - move the `c` sequence and its `0x7C` guard into the core behind `ErrorBus` with a write,
-    tested on the fake bus (read failure, raise or release failure, refusal): today removing
-    the guard keeps CI green;
-  - also refuse `c` while `0x6D` bit 7 (`dc_prot`) is set, unless board check 5 shows `0x7C`
-    keeps bit 7 while a DC shutdown is latched;
-  - a distinct answer when `c` wrote nothing (a read failed) and when a write failed;
-  - DTR is polled every 250 ms: `control_changed` would give the event;
-  - `a_status_line_fits_its_buffer` without the leading `\n` of a line after a cut one.
+- Bridge serial diagnostics, left out of SQ-70 and SQ-71 (reviews in `scratch/SQ-71/`):
+  - the app logs amp faults from `/dev/ttyACM0`, now that the board kernel has CDC ACM;
+  - `t` reads `0x7C` again after its samples: a clock or PLL error raised during the test can
+    answer `none` today (`src/bridge/core/src/command.rs:230`);
+  - `TRANSFER_MS` (43 ms, `command.rs:12`) follows `I2C_TIMEOUT` and `bus::TRIES` by a comment
+    only: a compile-time assert in the firmware, or a longer timeout lets `t` pass the
+    watchdog with green host tests;
+  - `src/bridge/README.md`: repeat a `none` or one-channel answer when `i2c-failed` grew during
+    the test; the 119-column line 59;
+  - the writes of `c` are single tries, on purpose: retry only if the bench shows failures.
 - Audio on the board, left out of SQ-5 (reviews in `scratch/SQ-5/`):
   - output delay as a board config key (`audio.output_delay_ms`, added to the delay the player
     reports) once bridge step 11 gives the value: LMS `playDelay` is lost with a new server or

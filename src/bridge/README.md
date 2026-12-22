@@ -53,8 +53,10 @@ proportional only, so the ring settles off its target by the clock offset: about
 The bridge reports the amplifier on its serial port, without a reflash. Read it with
 `stty -F /dev/ttyACM0 raw -echo` then `cat /dev/ttyACM0`, and send a command from another
 terminal with `echo d > /dev/ttyACM0`; or use `picocom /dev/ttyACM0`. Without `-echo` the
-tty sends every line back to the bridge, which refuses it as a command. The baud rate is
-ignored. Lines end with `\n` alone. Nothing is sent while no program holds the port open
+tty sends every line back to the bridge, which refuses it as a command. A command
+needs its newline (or a carriage return, what Enter sends in `picocom`): `printf d` alone gets
+no answer. What was typed without one is dropped when the port is opened, closed or
+reconfigured. The baud rate is ignored. Lines end with `\n` alone. Nothing is sent while no program holds the port open
 (DTR low): what happens then is not kept. When the host stalls, a line may be cut; the next
 text then starts with a newline.
 
@@ -77,7 +79,7 @@ One line a second, for example:
 | `volume`, `mute` | what the host asked last |
 | `underruns`, `overruns` | ring underruns and overruns since power-up |
 | `resets` | panics and watchdog resets since power-on |
-| `i2c-failed` | every transfer that failed after its retry: checks, probes (it grows every probe while no amp answers), accumulator reads, dumps and `c` |
+| `i2c-failed` | every transfer that failed after its retry: checks, probes (it grows every probe while no amp answers), accumulator reads, dumps, `c` and `t` |
 | `i2c-recoveries` | bus releases done (SCL pulses and STOP) |
 | `failed-checks` | checks failed in a row; the third drops the amp |
 | `dropped` | lines lost while the port was open: the host read too slowly (100 ms per packet) or the queue of 16 was full |
@@ -95,14 +97,66 @@ Commands, one letter then Enter:
   registers the bridge uses. Read between two checks, never during a power-up or a rate
   change.
 - `c`: clear the MA12070P accumulator (`0x2D` bit 2 written low, high, low, so there is an
-  edge even if it was set), then read it again: `cleared accumulated=0x00 (no error)`, or
-  `failed` if a transfer failed (the release write is tried anyway). The same toggle restarts
-  a power stage shut down by DC protection, hence the refusal while `0x7C` is non-zero.
+  edge even if it was set), then read it again. The same toggle restarts a power stage shut
+  down by DC protection (datasheet V1.1, p.17), hence two refusals: while `0x7C` is non-zero,
+  and while `0x6D` bit 7 (DC protection) is set, which lasts until the amp is reset: /ENABLE
+  cycled or supply cut.
+- `t`: test the I2S data, MA12070P only. See below.
 
-A command answers before the next is read. Refusals: `refused: amplifier not powered`,
-`refused: this amplifier has no error accumulator` (`c` on the TAS5756M),
-`refused: amplifier reports an error ...` (`c` while `0x7C` is non-zero),
-`refused: unknown command; ...`, `refused: line too long`.
+Answers of `c`:
+
+| Answer | Meaning |
+|---|---|
+| `cleared accumulated=0x00 (no error)` | cleared; a bit set here came back at once; `failed`: cleared, but the read after it failed |
+| `not cleared: a register was not read reliably, nothing written` | reads failed or kept changing; send it again |
+| `not cleared: a register write failed, send c again` | the flag may still be raised: `c` again writes it low first |
+
+`t` tells whether the amp receives audio, when nothing is heard. It turns the limiter of the amp
+on with its thresholds at -100 dBFS (`0x7C` in `0x47` to `0x4A`, datasheet Tables 8-9 and
+8-10), reads for about 0.2 s which channels the limiter acts on (`0x7E` bits 7 to 4), then
+writes back the values read before. The level drops during the test, never rises. The limiter
+sits after the volume: the test sees what the volume leaves. **Not yet checked on a board**: the
+limiter's attack time is not published, and no `active` has been seen yet.
+
+Failed reads are skipped. The whole command ends within 0.8 s even on a bad bus, 0.1 s less than
+the watchdog allows. `none` and the one-channel answers need at least 16 good samples, then the
+format, the limiter and the thresholds read back as written, and a stream that did not stop,
+underrun or change rate; otherwise the answer is `not tested`.
+
+| Answer | Meaning |
+|---|---|
+| `data: L+R active raw=0x30` | both channels carry audio. No sound: look at the mute and at the output (speaker, wiring) |
+| `data: L active raw=0x10` | one channel only (`R`: `raw=0x20`) |
+| `data: none (limiter saw nothing above -100 dBFS) raw=0x00` | silence, audio too quiet, or no data: see below before suspecting the wiring |
+| `data: not tested, a register was not read reliably, nothing written` | send it again |
+| `data: not tested, too many transfers failed` | send it again; if it lasts, look at the I2C wiring |
+| `data: not tested, the amplifier was reset or muted during the test` | send it again once `state=ok`; if it lasts, look at the amp's supply |
+| `data: not tested, the stream stopped or changed during the test` | send it again during a continuous sound |
+
+`none` points to the wiring of GP2 to GP4 only when all of these hold:
+
+- a continuous tone is playing, with the host volume well up;
+- /MUTE is high, measured at pin 34 of the chip: the datasheet does not say whether this pin
+  acts before the limiter, and the bridge cannot read it;
+- `t` has already answered `active` on this bench, which proves that the method works there.
+
+`raw` is every sample ORed; a channel in `raw` but not named was seen once only, which a
+corrupted read can do. `; restoring the registers failed, the bridge will write them again`
+after an answer: the thresholds are written again until it works, and the check configures the
+amp anew if `0x36` is not as it left it. How a GP2 left unconnected reads is not
+known: noise may pass for audio.
+
+A command answers before the next is read. Refusals:
+
+| Answer | Command |
+|---|---|
+| `refused: amplifier not powered` | all |
+| `refused: amplifier reports an error ...` | `c` and `t`, while `0x7C` is non-zero |
+| `refused: DC protection has tripped ...` | `c` |
+| `refused: this amplifier has no error accumulator` | `c` on the TAS5756M |
+| `refused: this amplifier has no data test` | `t` on the TAS5756M |
+| `refused: amplifier muted ...` | `t`: the bridge mutes the amp when nothing plays or the volume is too low, and the limiter then sees nothing |
+| `refused: unknown command; ...`, `refused: line too long` | |
 
 ## Wiring
 
@@ -260,6 +314,7 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
     MCLK) and `regs=` shows `ok` for `0x35`, `0x36`, `0x40`, `0x41`; the `PLL settling` and
     `check passed` event lines give the lock time. If `errors` or `accumulated` is non-zero,
     note the line (its bits are decoded), then `c` and watch whether `accumulated` comes back.
+    While a stream plays, `t` answers `data: L+R active`, and the level is the same after it.
     A logic analyser on SDA and SCL is needed only to see the transfers themselves. The
     MA12070P defines all eight
     (datasheet V1.1, Table 8-14 p.26): bit 0 flying capacitor over-voltage, 1 over-current,

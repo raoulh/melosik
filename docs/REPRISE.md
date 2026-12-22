@@ -344,8 +344,9 @@ State as of 2026-12-22.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back). SQ-19
-  groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code: SQ-77 is running (supervisor: a reboot that always happens, a supervisor that comes
+  back). SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board
+  measurements.
 - Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-16 waits for the human
   (round 5). SQ-10 and SQ-15 both edit `plan.py`, one at a time.
 

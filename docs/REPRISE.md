@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-21.
+State as of 2026-12-22.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -293,6 +293,9 @@ State as of 2026-12-21.
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
   wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
   the AMP Pro /ENABLE and booster through an external transistor, or the fixed wires stay.
+  Bench paused on 2026-12-22: the human replaces the breadboard wires with a PCB. State: the
+  amp answers, shows no error and switches, but no sound; notes in
+  `scratch/SQ-42/bench-2026-12-21/findings.md`.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -306,8 +309,8 @@ State as of 2026-12-21.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: the SQ-70 follow-ups (board CDC ACM, `c` in the bridge core). SQ-19 groups 5 and 6
-  wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code: SQ-71 (bridge), SQ-72 (UI) and SQ-73 (player) are running in parallel. SQ-19 groups 5
+  and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

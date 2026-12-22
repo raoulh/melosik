@@ -76,9 +76,13 @@ together: the limiter would have to be throttled so that peaks do not make the 5
 
 | Parameter | Value |
 |---|---|
-| Diameter, impedance, sensitivity | Ø 10 cm, 4 Ω, 87 dB |
+| Diameter, impedance, sensitivity | Ø 10 cm, 4 Ω, 87.5 dB at 2.83 V, 1 m |
 | Bandwidth | 80 Hz to 20 kHz |
 | Fs, Qts, Vas | 84.8 Hz; 0.53; 1.45 L |
+| Qes, Qms | 0.66; 2.55 |
+| Re, Le at 1 kHz, Bl | 3 Ω (2.96 in the measurement file); 0.28 mH; 3.18 T·m |
+| Mms, Cms, Sd | 4.3 g (4.25 in the measurement file); 0.83 mm/N; 35.3 cm² |
+| Rated power | 30 W RMS |
 | Xmax, Vd | 4 mm; 14.1 cm³ |
 | Flange | Ø98, 6 holes Ø4.3 on Ø90 |
 | Cutout | Ø77.2 |
@@ -87,7 +91,9 @@ together: the limiter would have to be throttled so that peaks do not make the 5
 | Terminals | 4.8 and 2.8 mm, inferred from a photo: **to be checked** |
 | Price | €47.90, Audiophonics ref 4946 (13 Dec 2026) |
 
-Source: Dayton datasheet and 3D model. The ND91-4 first planned is no longer in stock. The
+Source: Dayton datasheet and 3D model; electrical and mechanical parameters read on 22 Dec
+2026 in the datasheet and in Dayton's measurement file (links in [Sources](#sources)). The
+simulation takes the measurement file where it is more precise. The ND91-4 first planned is no longer in stock. The
 RS100-4 goes up to 20 kHz, which matters for a single full-range driver. The cheaper TCP115-4
 stops at 5 kHz and would only suit a 2-way.
 
@@ -98,19 +104,207 @@ stops at 5 kHz and would only suit a 2-way.
 | Flange | 104 mm square, 4 holes Ø3.8 on Ø128.7 (M3 screws) |
 | Cutout | Ø98 |
 | Depth | 51.9 mm with the wing nut |
-| Sd, Vd, stroke | 54.1 cm²; 48.7 cm³; about 9 mm |
-| Mass | adjustable (Dayton datasheet); mass to add given by the simulation |
+| Sd, Vd, Xmax | 54.1 cm²; 48.7 cm³; 9 mm |
+| Fs, Qms, Vas | 37.9 Hz; 7.80; 2.5 L |
+| Mms, Cms, Rms | 29.3 g without added mass; 0.60 mm/N; 0.90 kg/s |
+| Mass to add | none, see [Tuning](#tuning) |
+| Threaded rod for the mass | thread, usable length, mass per washer: not published, **to be measured** |
 | Price | €12.90, Audiophonics ref 13746, last units (13 Dec 2026) |
 
-Source: Dayton datasheet. Vd is more than three times that of the RS100-4.
+Source: Dayton datasheet, read on 22 Dec 2026. Vd is more than three times that of the RS100-4.
 
 ## Tuning
 
-Chamber of enclosure A: about 1.12 L net (see [enclosure-a.md](enclosure-a.md)). A simple
-calculation puts the tuning near 70 Hz with the DMA105-PR; sealed, without a radiator, the
-cutoff would rise to about 130 Hz. Both values are **to be confirmed by simulation** (added
-mass, losses), then by measurement. EQ first in software (CamillaDSP), before using the amp's
-DSP.
+Result of the simulation `hw/acoustics/speaker_box.py` (run and options:
+[hw/README.md](../../hw/README.md)). Nothing here is measured on the enclosure yet.
+
+### Recommendation
+
+- **Today: stay under 3.8 W, about 3.9 V RMS at the speaker** (6 dB below the
+  Amp4's 14 W, 7 dB below the AMP Pro's 18 W). The player does not apply `[eq]` yet: the section
+  is accepted and has no effect, so the speaker has no high-pass filter. At full power its cone
+  would travel 8 to 9 mm each way, for an Xmax of 4 mm.
+- **Then the filter: high-pass 60 Hz, 4th-order Butterworth, mandatory.** Below the tuning the
+  air spring no longer holds the cone. Once the filter really runs, stay under 12 W, about
+  6.9 V RMS, as long as the tuning is not measured.
+- **Then measure the tuning** ([below](#measuring-the-tuning-without-a-microphone)). If it is as
+  computed, the limit is about 22 W: the Amp4's full power fits, the AMP Pro's too but with
+  almost no margin at 12.6 V (19.8 W). With a radiator 5 or 10 g lighter than its sheet, which
+  is a real doubt, the limit drops to 16.9 or 12.8 W.
+- **Radiator: no mass added** (0 g, no washer on its rod) for a tuning at about 68 Hz in the
+  1.12 L net chamber. Add mass only if the measurement asks for it.
+- **Bass boost: only with the limiter** above about 11 W. +3 dB below 150 Hz doubles the power.
+
+With the nominal parameters and the filter, speaker limited around 114 Hz:
+
+| Amp, supply | Power into 4 Ω | Speaker, peak (Xmax 4 mm) | Radiator, peak (Xmax 9 mm) | Level at 1 m, 70 / 100 Hz |
+|---|---|---|---|---|
+| Amp4, full battery at 12.6 V | 15.4 W | 3.3 mm (8.1 without filter) | 4.0 mm | 88 / 94 dB |
+| Amp4, 12 V | 14 W | 3.2 mm (7.7) | 3.8 mm | 87 / 93 dB |
+| Amp4, battery at 9 V | 7.9 W | 2.4 mm (5.8) | 2.9 mm | 85 / 91 dB |
+| AMP Pro, full battery at 12.6 V | 19.8 W | 3.8 mm (9.2) | 4.6 mm | 89 / 95 dB |
+| AMP Pro, 12 V | 18 W | 3.6 mm (8.7) | 4.3 mm | 89 / 94 dB |
+| AMP Pro, battery at 9 V | 10.1 W | 2.7 mm (6.6) | 3.3 mm | 86 / 92 dB |
+
+The 12.6 V and 9 V powers follow from the square of the voltage. Powers are nominal: the RMS
+voltage that gives them into 4 Ω, for a sine.
+
+By ear, against a sealed 0.8 L chamber (enclosure 100 mm deep) at the same volume setting: more
+body in bass guitar, kick drum and low male voices, about +4 dB from 70 to 80 Hz, +3.5 dB at
+100 Hz, +1.6 dB at 150 Hz, no difference above 250 Hz. It is not deep bass: the level is 10 dB
+down at 69 Hz, and below about 57 Hz the sealed chamber, unfiltered, plays louder.
+
+![Level at 1 m](img/response.png)
+![Peak excursion at 14 and 18 W](img/excursion.png)
+
+### High-pass filter
+
+The equalizer belongs to the player ([software/audio.md](../software/audio.md#equalization)),
+which does not apply it yet: writing this in the config protects nothing today, and the 3.8 W
+limit stands. A 4th-order Butterworth is two cascaded 2nd-order high-pass sections:
+
+```toml
+[eq]
+filters = [
+  { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },
+  { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },
+]
+```
+
+CamillaDSP equivalent: `type: BiquadCombo`, `parameters: {type: ButterworthHighpass, freq: 60, order: 4}`.
+For an amp's DSP, the raw coefficients, normalized to a0 = 1, with
+y = b0·x + b1·x1 + b2·x2 − a1·y1 − a2·y2. Some DSPs store a1 and a2 with the opposite sign.
+
+| Rate, section | b0 = b2 | b1 | a1 | a2 |
+|---|---|---|---|---|
+| 44.1 kHz, Q 0.5412 | 0.992146079812 | −1.984292159624 | −1.984255907290 | 0.984328411958 |
+| 44.1 kHz, Q 1.3066 | 0.996721200037 | −1.993442400074 | −1.993405980568 | 0.993478819580 |
+| 48 kHz, Q 0.5412 | 0.992780954267 | −1.985561908534 | −1.985531288358 | 0.985592528709 |
+| 48 kHz, Q 1.3066 | 0.996988158272 | −1.993976316544 | −1.993945566607 | 0.994007066481 |
+
+| Filter, 0 g added | Power before Xmax | SPL at 60 / 70 / 80 / 100 Hz, 2.83 V |
+|---|---|---|
+| none | 3.8 W | 77.2 / 80.1 / 81.9 / 84.7 dB |
+| 2nd order, 60 Hz, Q 0.707 | 14.5 W | 74.2 / 78.2 / 80.7 / 84.2 dB |
+| 2nd order, 65 Hz, Q 0.707 | 18.3 W | 73.4 / 77.7 / 80.3 / 84.0 dB |
+| 2nd order, 70 Hz, Q 0.707 | 23.1 W | 72.6 / 77.1 / 79.9 / 83.8 dB |
+| 4th order, 50 Hz | 9.5 W | 76.3 / 79.8 / 81.8 / 84.7 dB |
+| 4th order, 55 Hz | 14.6 W | 75.4 / 79.5 / 81.7 / 84.7 dB |
+| **4th order, 60 Hz** | **22.1 W** | **74.2 / 79.0 / 81.5 / 84.7 dB** |
+| 4th order, 65 Hz | 22.2 W | 72.6 / 78.2 / 81.1 / 84.6 dB |
+
+A single section (70 Hz, Q 0.707) protects as well and costs 1 to 2 dB from 60 to 80 Hz.
+
+### Variants
+
+At 2.83 V, 1 m, half space. F3 and F10 are the −3 and −10 dB points, with the 60 Hz filter.
+Powers are searched from 15 Hz up. That bound sets the two unfiltered sealed ones: from 5 Hz up
+they are 4.8 W (0.8 L) and 4.2 W (1.12 L). It does not change the 3.8 W.
+
+| Chamber, mass added | Tuning | Power, no filter | Power, filter | F3 / F10 | SPL at 50 / 60 / 70 / 80 / 100 Hz, filter |
+|---|---|---|---|---|---|
+| **1.12 L, 0 g** | **68 Hz** | 3.8 W | 22.1 W | 109 / 69 Hz | 62.4 / 74.2 / 79.0 / 81.5 / 84.7 dB |
+| 1.12 L, +5 g | 63 Hz | 3.5 W | 21.0 W | 112 / 70 Hz | 65.7 / 74.8 / 78.8 / 81.2 / 84.3 dB |
+| 1.12 L, +10 g | 59 Hz | 3.2 W | 20.1 W | 114 / 71 Hz | 67.4 / 74.7 / 78.4 / 80.9 / 84.1 dB |
+| 1.12 L, +20 g | 53 Hz | 2.8 W | 19.0 W | 116 / 72 Hz | 67.9 / 74.1 / 77.9 / 80.4 / 83.8 dB |
+| 1.12 L, +30 g | 48 Hz | 2.4 W | 18.3 W | 118 / 73 Hz | 67.4 / 73.6 / 77.6 / 80.1 / 83.5 dB |
+| Sealed 0.8 L | Fc 142 Hz, Qtc 0.89 | 13.4 W | 21.8 W | 137 / 87 Hz | 61.8 / 69.3 / 73.9 / 76.9 / 81.1 dB |
+| Sealed 1.12 L | Fc 128 Hz, Qtc 0.80 | 9.9 W | 16.7 W | 129 / 80 Hz | 63.4 / 70.8 / 75.4 / 78.3 / 82.1 dB |
+
+Added mass gains 3 to 5 dB at 50 Hz, where the level is already very low, 0.6 dB at most at
+60 Hz, and costs up to 1.4 dB at 70 Hz. Washers would also eat into the 5.4 mm between the
+rod's wing nut and the speaker magnet ([enclosure-a.md](enclosure-a.md)). The "about 130 Hz"
+quoted so far for a sealed enclosure is the 1.12 L chamber; a 0.8 L one is at 142 Hz.
+
+### Assumptions and their weight
+
+Lumped model: rigid pistons, one air spring, half space, 20 °C, up to about 500 Hz. Parameters
+come from the Dayton sheets (tables above); recomputing Fs, Vas, Qes, Qts, Vd and Rms from the
+others agrees within 1 %. In the 1.12 L chamber the absolute level reads 3.1, 2.6, 2.3 and 2.2 dB
+above Dayton's own measurement (`RS100-4@0.frd`) at 200, 300, 400 and 500 Hz; in a 50 L box,
+without the chamber's own rise, 1.1 to 1.8 dB. Trust the differences between variants more than
+the levels.
+
+| Uncertain value | Taken | If wrong | Tuning | Power, 60 Hz filter | SPL at 60 / 70 Hz |
+|---|---|---|---|---|---|
+| reference | | | 68 Hz | 22.1 W | 74.2 / 79.0 dB |
+| Net volume: the radiator's own volume, wires and damping are not deducted | 1.12 L (plan.py) | −10 % | 71 Hz | 21.9 W | 73.2 / 78.3 dB |
+| | | +10 % | 66 Hz | 20.4 W | 75.0 / 79.5 dB |
+| Leakage and absorption Ql: **estimated**, a small printed box closed by a gasket | 10 | 5 | 68 Hz | 23.9 W | 73.4 / 78.2 dB |
+| | | 20 | 68 Hz | 21.2 W | 74.6 / 79.4 dB |
+| Radiator Qms | 7.80 | halved | 68 Hz | 22.5 W | 73.0 / 78.2 dB |
+| Radiator Cms | 0.60 mm/N | −20 % / +20 % | 71 / 66 Hz | 18.6 / 22.0 W | |
+| Speaker Cms | 0.83 mm/N | −20 % / +20 % | 68 Hz | 23.0 / 21.2 W | |
+| Radiator moving mass Mms | 29.3 g, "no additional mass added" | 5 g lighter | 75 Hz | 16.9 W | 72.0 / 78.6 dB |
+| | | 10 g lighter | 84 Hz | 12.8 W | 67.0 / 76.5 dB |
+
+Without a filter, the 3.8 W limit moves between 3.2 W (speaker suspension 20 % softer) and 4.6 W
+(20 % stiffer) over these cases.
+
+The radiator mass weighs most. Dayton states 29.3 g without added mass, but a
+[buyer's review](https://www.audiophonics.fr/en/loudspeakers/dayton-audio-dma105-pr-passive-radiator-1016cm-p-13746.html)
+(15 May 2021) finds that the figures match the radiator with one weight and its screw. The 5
+and 10 g steps are **estimated** to bracket that doubt. Putting the missing mass back gives
+the reference result exactly. A stiffer radiator suspension gives almost the same impedance as a
+lighter radiator, so the mass added in the measurement below corrects the tuning in both cases
+but does not tell what the radiator weighs.
+
+### Measuring the tuning without a microphone
+
+Needed: a multimeter with a 2 V AC range or millivolt resolution (the voltages to read go down to
+about 0.25 V, a 200 V range is useless), a 10 Ω 5 W resistor, a sine generator (for example
+`speaker-test -t sine -f 71`, or test files), a scale to 0.1 g. Chamber closed and sealed,
+speaker and radiator in place.
+
+1. **Set the level first, speaker disconnected.** High-pass filter and EQ off, volume at zero,
+   play a 71 Hz sine and raise the volume to 1 V AC at the amp output. A full-scale test tone
+   would give 7 to 9 V, too much for the speaker without its filter; 1 V stays far below Xmax.
+   With no signal the meter must read close to 0: some meters react to the amp's switching
+   residue.
+2. Leave the amp powered, stop the tone and, without touching the volume, wire the resistor in
+   series between one amp output and the speaker. Do not let the two output wires touch. Both
+   outputs of these amps are live: never connect one to ground, nor the ground clip of an
+   oscilloscope. Restart the tone at 71 Hz and check that Vs + Vr is about 1 V before the sweep.
+3. From 40 to 160 Hz, in 5 Hz steps, then 1 Hz steps around the extremes, note the voltage
+   across the speaker, Vs, and across the resistor, Vr. The impedance is 10 × Vs / Vr ohm.
+   Expected: a peak near **50 Hz** (about 8 Ω), a minimum near 71 Hz (about 3.5 Ω), a peak near
+   137 Hz (about 13 Ω).
+4. **Decide on the lower peak**, sharper than the minimum and almost independent of the chamber
+   volume and of leaks. Confirm with the minimum. It is flat (within 2 % from 66 to 76 Hz), so
+   rather note the two frequencies, one on each side, where the impedance is 5 Ω (Vs is half of
+   Vr), and take their midpoint.
+
+| Lower peak | Minimum | Midpoint at 5 Ω | Meaning | Action |
+|---|---|---|---|---|
+| under 48 Hz | under 70 Hz | under 77 Hz | radiator heavier or its suspension softer | add nothing |
+| 48 to 51 Hz | 69 to 73 Hz | 76 to 81 Hz | as computed (50, 71 and 78 Hz) | add nothing |
+| above 51, up to 56 Hz | 73 to 80 Hz | 80 to 85 Hz | radiator lighter (54, 77 and 83 Hz: 5 g), or its suspension stiffer | add mass, step 5 |
+| above 56 Hz | over 80 Hz | over 85 Hz | radiator much lighter (59, 86 and 89 Hz: 10 g) | add mass, step 5 |
+
+If the columns disagree, do the cross-check of step 6 first. If the speaker alone in free air is
+not near 85 Hz, its suspension shifts the lower peak: then decide on the minimum. In doubt, stay
+under 12 W once the filter really runs; until then, the limit stays 3.8 W.
+
+5. Add weighed washers **2 g at a time** and stop as soon as the lower peak is back near 50 Hz,
+   never 5 or 10 g in one go. If you decide on the minimum, stop instead when it is back near 71 Hz
+   (midpoint at 5 Ω between 76 and 81 Hz): that target does not depend on the speaker's suspension.
+   A suspension 20 % stiffer (lower peak near 52 Hz) needs only about 3 g, where a lighter radiator
+   needs all its missing mass. Either way the filtered limit is back above 21 W. Weigh the washers
+   and the nut together, and check the clearance to the speaker magnet.
+6. Cross-check: the radiator held still by hand, without pushing it in, leaves a single peak
+   near 129 Hz, and the bare speaker in free air a single peak near 85 Hz. If the first one is
+   far off, the volume or a leak is to blame, not the radiator. Peaks clearly lower in ohms than
+   expected point to a leak.
+7. Go back to the limits of the [recommendation](#recommendation). Switching `[eq]` on in the
+   config is not enough: the player does not apply it yet, so 3.8 W stays the limit. No loud
+   playback before a filter really runs, in the player or in an amp's DSP.
+
+![Impedance at the speaker terminals](img/impedance.png)
+
+Still to be measured: the tuning; the radiator's rod (thread, usable length) and its mass as
+delivered, not published; the net volume with the parts in place; the amp's real power
+at 9 and 12.6 V. The response in the room is judged by ear or with a microphone when the
+equalization is tuned.
 
 A tweeter remains possible: the amp's two channels allow a 2-way with active filtering. To be
 evaluated after listening to the full-range alone.
@@ -256,3 +450,8 @@ Wiring rules and open points:
 - Louder HAT: https://www.tindie.com/products/sonocotta/louder-raspberry-pi-hat
 - RS100-4: https://www.daytonaudio.com/images/resources/295-378-dayton-audio-rs100-4-spec-sheet-revised.pdf
 - DMA105-PR: https://www.daytonaudio.com/images/resources/295-597--dayton-audio-dma105-pr-specification-sheet.pdf
+- Copies read on 22 Dec 2026, the Dayton site refusing automated downloads:
+  RS100-4 https://docs.soundimports.eu/pdf_dayton%20audio_RS100-4_1.pdf,
+  its measurement file (DATS and frequency response, 31 Oct 2014)
+  https://docs.soundimports.eu/RS100-4%20Measurement%20File.zip,
+  DMA105-PR https://docs.soundimports.eu/DMA105-PR-Datasheet.pdf

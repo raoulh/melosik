@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Banner, Header, HeaderLeft, PlayIcon, Shield, StatePanel, Tap } from "components.slint";
+import { Banner, Header, HeaderLeft, PlayIcon, Rule, Shield, StatePanel, Tap } from "components.slint";
 import { SkeletonRow, Thumb } from "browse.slint";
 
 export enum QueueState { ready, loading, empty, error }
@@ -76,11 +76,7 @@ component QueueRowView inherits Tap {
         width: Theme.ic-s;
         height: Theme.ic-s;
     }
-    Rectangle {
-        y: root.height - Theme.hairline;
-        height: Theme.hairline;
-        background: Theme.rule;
-    }
+    Rule { }
 }
 
 // Opaque, so that it covers the pages that slide underneath.
@@ -128,6 +124,10 @@ export component QueuePage inherits Rectangle {
     }
     changed total => { root.clamp-view(); }
     changed pitch => { root.clamp-view(); }
+    // Room below the last row, so that it scrolls clear of the banner. It goes in the
+    // viewport, not the view: the list still runs under the banner.
+    property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap : 0;
+    changed reserve => { root.clamp-view(); }
 
     Header {
         title: root.data.title;
@@ -145,7 +145,7 @@ export component QueuePage inherits Rectangle {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
         visible: root.data.state == QueueState.ready;
-        viewport-height: root.data.total * root.pitch;
+        viewport-height: root.data.total * root.pitch + root.reserve;
         changed viewport-y => { root.report(); }
         for r[i] in root.rows: Rectangle {
             property <int> index: root.first + i;

@@ -2,13 +2,13 @@
 //! time.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use melosik_core::{ActionKind, CommandSink, CoverRef, LmsAnswer, LmsFailure, UiCommand, UiUpdate};
-use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
+use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 use crate::browse::{Browse, HomeEntry, Outcome, Status, Style};
+use crate::covers::Covers;
 use crate::text::{Label, Lang};
 use crate::window::{FIRST_WINDOW, rows_around};
 use crate::{AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, Page, Theme};
@@ -29,19 +29,15 @@ pub struct BrowseScreen {
     browse: Browse,
     lang: Lang,
     sink: Rc<dyn CommandSink>,
-    thumbs: Option<Rc<dyn Thumbnails>>,
+    covers: Covers,
     home: Rc<VecModel<BrowseHome>>,
     rows: Rc<VecModel<BrowseRow>>,
-    shown: bool,
     /// First row in view and how many.
     visible: (u32, u32),
     level: i32,
     /// The level `rows` was filled for.
     rows_level: i32,
     favorites: bool,
-    wanted: (Vec<CoverRef>, u32),
-    /// Covers of the rows in the window only.
-    images: HashMap<CoverRef, Image>,
     /// The latest play, add or action, when it failed.
     failed: Option<(ActionKind, LmsFailure)>,
     /// Under "Server unreachable": the host and the next attempt.
@@ -54,16 +50,13 @@ impl BrowseScreen {
             browse: Browse::new(lang),
             lang,
             sink,
-            thumbs,
+            covers: Covers::new(thumbs),
             home: Rc::new(VecModel::default()),
             rows: Rc::new(VecModel::default()),
-            shown: false,
             visible: (0, FIRST_WINDOW),
             level: 0,
             rows_level: 0,
             favorites: false,
-            wanted: (Vec::new(), 0),
-            images: HashMap::new(),
             failed: None,
             server: String::new(),
         }
@@ -111,7 +104,7 @@ impl BrowseScreen {
         }
         self.server = detail;
         let unreachable = Some(&LmsFailure::NotConnected);
-        if self.shown
+        if self.covers.shown()
             && (self.browse.failure() == unreachable
                 || self.failed.as_ref().map(|(_, f)| f) == unreachable)
         {
@@ -121,15 +114,7 @@ impl BrowseScreen {
 
     /// Covers prepared since the last call; one no longer in the window is dropped.
     pub fn thumbs(&mut self, ui: &AppWindow, arrived: Vec<(CoverRef, u32, Option<ThumbPixels>)>) {
-        let (covers, side) = &self.wanted;
-        let mut changed = false;
-        for (cover, at, pixels) in arrived {
-            if let (true, Some(pixels)) = (at == *side && covers.contains(&cover), pixels) {
-                self.images.insert(cover, Image::from_rgb8(pixels));
-                changed = true;
-            }
-        }
-        if changed {
+        if self.covers.arrived(arrived) {
             self.show_rows(ui);
         }
     }
@@ -137,20 +122,19 @@ impl BrowseScreen {
     /// The page now on screen: entering Browse asks the home, leaving it drops the rows.
     pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
         let shown = page == Page::Browse;
-        if shown == self.shown {
+        if shown == self.covers.shown() {
             return;
         }
-        self.shown = shown;
         self.failed = None;
         if shown {
+            self.covers.enter();
             self.browse.enter();
             self.new_level();
             self.pump();
         } else {
             self.browse.leave();
-            self.images.clear();
+            self.covers.leave();
             self.rows.set_vec(Vec::new());
-            self.ask(Vec::new(), 0);
         }
         self.show(ui);
     }
@@ -246,7 +230,7 @@ impl BrowseScreen {
     fn new_level(&mut self) {
         self.level = self.level.wrapping_add(1);
         self.visible = (0, FIRST_WINDOW);
-        self.images.clear();
+        self.covers.clear();
     }
 
     fn send(&mut self, command: UiCommand) {
@@ -292,7 +276,7 @@ impl BrowseScreen {
             Status::Loading => (
                 BrowseState::Loading,
                 String::new(),
-                String::new(),
+                self.label(Label::Loading),
                 String::new(),
             ),
             Status::Empty if self.favorites && b.depth() == 1 => (
@@ -314,7 +298,12 @@ impl BrowseScreen {
         };
         let kept = b.failure().filter(|_| status == Status::Ready);
         let (banner_title, banner_sub) = if b.network_banner() {
-            (self.label(Label::NoNetwork), self.label(Label::WifiLost))
+            // Nothing else is kept: the title alone then stays true.
+            let kept = match status {
+                Status::Ready => self.label(Label::WifiLostList),
+                _ => String::new(),
+            };
+            (self.label(Label::NoNetwork), kept)
         } else if let Some(f) = kept {
             self.failure_text(f, Label::CouldntLoad)
         } else if let Some((action, f)) = &self.failed {
@@ -383,11 +372,11 @@ impl BrowseScreen {
         let covers: Vec<CoverRef> = in_view
             .filter_map(|i| b.row(i).and_then(|r| r.cover.cloned()))
             .collect();
-        self.want(covers, side);
+        self.covers.want(covers, side);
         let window: Vec<CoverRef> = (first..end)
             .filter_map(|i| self.browse.row(i).and_then(|r| r.cover.cloned()))
             .collect();
-        self.images.retain(|c, _| window.contains(c));
+        self.covers.keep(&window);
         let rows: Vec<BrowseRow> = (first..end).map(|i| self.row(i)).collect();
         if self.rows.row_count() == rows.len() && self.rows_level == self.level {
             for (i, row) in rows.into_iter().enumerate() {
@@ -409,7 +398,7 @@ impl BrowseScreen {
         let Some(row) = self.browse.row(index) else {
             return BrowseRow::default();
         };
-        let image = row.cover.and_then(|c| self.images.get(c));
+        let image = row.cover.and_then(|c| self.covers.get(c));
         BrowseRow {
             title: row.title.into(),
             subtitle: row.subtitle.into(),
@@ -418,27 +407,6 @@ impl BrowseScreen {
             loaded: true,
             available: row.available,
             opens: row.opens,
-        }
-    }
-
-    /// The thumbnail path holds one wanted set for every screen: a hidden screen asking would
-    /// replace the covers of the one shown.
-    fn want(&mut self, covers: Vec<CoverRef>, side: u32) {
-        if !self.shown || (self.wanted.0 == covers && self.wanted.1 == side) {
-            return;
-        }
-        self.ask(covers, side);
-    }
-
-    fn ask(&mut self, covers: Vec<CoverRef>, side: u32) {
-        self.wanted = (covers.clone(), side);
-        let Some(thumbs) = &self.thumbs else {
-            return;
-        };
-        for (cover, pixels) in thumbs.want(covers, side) {
-            if let Some(pixels) = pixels {
-                self.images.insert(cover, Image::from_rgb8(pixels));
-            }
         }
     }
 }
@@ -486,4 +454,4 @@ pub fn wire_browse(ui: &AppWindow, screen: BrowseScreen) -> Rc<RefCell<BrowseScr
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

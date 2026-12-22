@@ -146,6 +146,14 @@ State as of 2026-12-22.
   reloads the rows in place, a track end moves the play mark without a request; a tap plays
   the track and goes to Now Playing. A hidden screen never asks for covers, and Browse asks
   a failed page again when the server is back: [software/ui.md](software/ui.md).
+  Most SPEC gaps of these screens are closed (SQ-72, the rest is on the board): row rules in
+  whole pixels at every size, two-line titles, a spinner while a Browse level loads, the
+  grid/list button drawn, a banner of 4 s when a transport key fails, and "No network" worded
+  for lists:
+  [software/ui.md](software/ui.md).
+  A decoder or a rate conversion that panics ends its track as a decode error, and a stuck
+  start is cut (SQ-73): the audio thread goes on with the next track and the alarm:
+  [software/audio.md](software/audio.md).
   Audio on the board is merged (SQ-5): the RP2040 bridge on the USB-A port in host mode
   (USB-C unplugged, or it takes the port), the card named `bridge` by a udev rule, the ALSA
   defaults on it; the board config plays to it with its `PCM` volume and closes the output
@@ -284,6 +292,16 @@ State as of 2026-12-22.
 - SQ-69: the 10 board checks in [tasks/SQ-69.md](tasks/SQ-69.md#notes-at-merge), steps in
   `scratch/SQ-69/notes.md`: open on the current track, fling fps, queue changed from the web
   interface, a held row across a change, LMS restart and Wi-Fi blips with covers, RSS.
+- SQ-72: the 3 board checks in [tasks/SQ-72.md](tasks/SQ-72.md#notes-at-merge), steps in
+  `scratch/SQ-72/notes.md`: CPU and fps with the Browse spinner, a transport key with LMS
+  stopped, rules and titles by eye.
+- SQ-76: with the steps of SQ-60 and SQ-69, the last rows of Browse and the Queue reached with the
+  network cut.
+- SQ-73: the board checks in [tasks/SQ-73.md](tasks/SQ-73.md#notes-at-merge), steps in
+  `scratch/SQ-73/notes.md`: bridge plugged late, time to the armed watchdog, CPU before and
+  after, a spinning audio thread, limits of the child, a corrupt radio, an alarm meanwhile.
+- SQ-74: steps 1 to 5 of `scratch/SQ-74/notes.md`: time to `running`, start blocked before and
+  after the config is read, an alarm due meanwhile.
 - SQ-5: the 10 board checks in [tasks/SQ-5.md](tasks/SQ-5.md#notes-at-merge), steps in
   `scratch/SQ-5/notes.md`: host mode and card, both channels, 30 minutes per rate, volume,
   pops and pause, replug, 9 V, the app, output delay, power order. USB-C unplugged.
@@ -299,6 +317,10 @@ State as of 2026-12-22.
   Bench paused on 2026-12-22: the human replaces the breadboard wires with a PCB. State: the
   amp answers, shows no error and switches, but no sound; notes in
   `scratch/SQ-42/bench-2026-12-21/findings.md`.
+- SQ-11: impedance measurement in
+  [hardware/audio.md](hardware/audio.md#measuring-the-tuning-without-a-microphone), once the
+  chamber is printed and closed. Until the app applies the high-pass filter (SQ-18), stay under
+  3.8 W, about 3.9 V RMS at the speaker.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -314,10 +336,11 @@ State as of 2026-12-22.
   Q5).
 
 ## Next launchable tasks
-- Code: SQ-72 (UI) and SQ-73 (player) are running in parallel. SQ-19 groups 5
-  and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
-- Hardware and design: SQ-11 is running; SQ-10, SQ-12 and SQ-16; SQ-10 and
-  SQ-15 both edit `plan.py`, one at a time.
+- Code: SQ-18 (equalizer and limiter, protects the speaker) and SQ-75 (supervisor follow-ups
+  of SQ-74) are in review. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5
+  follow-ups wait for board measurements.
+- Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-16 waits for the human
+  (round 5). SQ-10 and SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

@@ -6,14 +6,14 @@ pub mod queue;
 use std::time::Duration;
 
 use melosik_core::{
-    AlarmDay, AlarmSpec, ConnectionState, LmsAlarm, NextAlarm, NowPlaying, PlayMode, Track,
-    UiUpdate,
+    AlarmDay, AlarmSpec, ConnectionState, LmsAlarm, LmsAnswer, LmsFailure, NextAlarm, NowPlaying,
+    PlayMode, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
 use crate::art::RgbImage;
 use crate::text::Lang;
-use crate::view::{Model, WallClock};
+use crate::view::{Model, TransportKey, WallClock};
 use crate::{AlarmRow, AlarmsData, DayPill, EditorData, MenuData, Page, RingingData};
 
 /// Generated cover art: no picture file in the repository.
@@ -78,6 +78,8 @@ pub struct Scene {
     pub art: Option<Art>,
     /// The menu screen over the page.
     pub menu: bool,
+    /// Replaces the title and subtitle of the Now Playing banner, to check longer texts.
+    pub now_banner: Option<(&'static str, &'static str)>,
     /// Replaces the menu strings of the model, to check longer labels.
     pub menu_text: Option<MenuData>,
     /// Replaces the ring screen strings of the model, to check longer texts.
@@ -90,6 +92,23 @@ pub struct Scene {
     pub alarms_text: Option<AlarmsData>,
     /// Replaces the alarm editor strings of the model, to check longer labels.
     pub editor_text: Option<EditorData>,
+}
+
+/// A wheel turn longer than any list here, at the middle of the window.
+fn scroll_to_end(ui: &crate::AppWindow) {
+    use slint::ComponentHandle;
+
+    let size = ui.window().size();
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(
+                size.width as f32 / 2.0,
+                size.height as f32 / 2.0,
+            ),
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+        });
+    crate::render::advance_clock(Duration::from_secs(1));
 }
 
 const HOST: &str = "lms.local";
@@ -194,6 +213,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         at: T,
         art,
         menu: false,
+        now_banner: None,
         menu_text: None,
         ring_text: None,
         browse: None,
@@ -253,10 +273,28 @@ pub fn all() -> Vec<Scene> {
     };
     let failed = |lang| {
         let mut m = editing(lang, connected());
-        m.editor_ok();
+        assert!(m.editor_ok().is_some(), "a request to refuse");
         m.editor_refused();
         m
     };
+    let saving = |lang| {
+        let mut m = editing(lang, connected());
+        assert!(m.editor_ok().is_some(), "a request left without answer");
+        m
+    };
+    // The play/pause key pressed, then the answer LMS or the io thread gave.
+    let key_failed = |lang, failure| {
+        let mut m = playing(lang);
+        if let Some(UiCommand::Lms(request)) = m.transport(TransportKey::Toggle) {
+            let answer = LmsAnswer {
+                ticket: request.ticket,
+                result: Err(failure),
+            };
+            m.apply(&UiUpdate::Answer(answer), T);
+        }
+        m
+    };
+    let key_refused = |lang| key_failed(lang, LmsFailure::Failed("not allowed".into()));
     use Page::{Alarms, Clock, NowPlaying as Now};
     let mut scenes = vec![
         scene("clock-day", Clock, playing(Lang::En), Some(Art::Warm)),
@@ -289,6 +327,39 @@ pub fn all() -> Vec<Scene> {
             Some(Art::Light),
         ),
         scene("now-playing-dark", Now, playing(Lang::En), Some(Art::Dark)),
+        scene(
+            "now-key-refused",
+            Now,
+            key_refused(Lang::En),
+            Some(Art::Warm),
+        ),
+        scene(
+            "now-key-refused-fr",
+            Now,
+            key_refused(Lang::Fr),
+            Some(Art::Warm),
+        ),
+        Scene {
+            now_banner: Some(("Couldn’t do that right now", "")),
+            ..scene(
+                "now-key-refused-long",
+                Now,
+                key_refused(Lang::En),
+                Some(Art::Warm),
+            )
+        },
+        scene(
+            "now-key-unreachable",
+            Now,
+            key_failed(Lang::En, LmsFailure::NotConnected),
+            Some(Art::Warm),
+        ),
+        scene(
+            "now-key-unreachable-fr",
+            Now,
+            key_failed(Lang::Fr, LmsFailure::NotConnected),
+            Some(Art::Warm),
+        ),
         scene(
             "now-playing-long",
             Now,
@@ -513,6 +584,29 @@ pub fn all() -> Vec<Scene> {
             None,
         ),
         scene(
+            "alarms-network-down-fr",
+            Alarms,
+            alarms(Lang::Fr, list(), UiUpdate::Network(false)),
+            None,
+        ),
+        Scene {
+            alarms_text: Some(AlarmsData {
+                banner: true,
+                banner_title: "No network found".into(),
+                banner_sub: "Wi-Fi connection lost · the list stays on display".into(),
+                ..long_alarms(&[
+                    ("06:50", "Mon, Tue, Wed, Thu, Fri · FIP Radio", true),
+                    ("08:30", "Sat–Sun · Birdsong of the forest", false),
+                ])
+            }),
+            ..scene(
+                "alarms-network-down-long",
+                Alarms,
+                alarms(Lang::En, list(), UiUpdate::Network(false)),
+                None,
+            )
+        },
+        scene(
             "alarms-empty",
             Alarms,
             alarms(Lang::En, Vec::new(), connected()),
@@ -572,6 +666,26 @@ pub fn all() -> Vec<Scene> {
                 None,
             )
         },
+        scene(
+            "alarm-edit-saving",
+            Alarms,
+            saving(Lang::En),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarm-edit-saving-fr",
+            Alarms,
+            saving(Lang::Fr),
+            Some(Art::Warm),
+        ),
+        Scene {
+            editor_text: Some(EditorData {
+                ok_enabled: false,
+                editable: false,
+                ..long_editor()
+            }),
+            ..scene("alarm-edit-saving-30", Alarms, saving(Lang::En), None)
+        },
         scene("alarm-edit-no-day", Alarms, no_day(), None),
         scene(
             "alarm-edit-error",
@@ -602,6 +716,10 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         long_labels: true,
         ..QueueScene::new(kind)
     };
+    let to_end = |scene| QueueScene {
+        to_end: true,
+        ..scene
+    };
     let from_menu = QueueScene {
         from_menu: true,
         ..QueueScene::new(Kind::Tracks)
@@ -628,6 +746,18 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         ("queue-network-down", QueueScene::new(Kind::NetworkDown)),
         ("queue-network-down-fr", fr_of(Kind::NetworkDown)),
         ("queue-network-down-long", long(Kind::NetworkDown)),
+        (
+            "queue-network-down-end",
+            to_end(QueueScene::new(Kind::NetworkDown)),
+        ),
+        (
+            "queue-network-down-end-fr",
+            to_end(fr_of(Kind::NetworkDown)),
+        ),
+        (
+            "queue-network-down-end-long",
+            to_end(long(Kind::NetworkDown)),
+        ),
         ("queue-play-refused", QueueScene::new(Kind::PlayRefused)),
         ("queue-play-refused-fr", fr_of(Kind::PlayRefused)),
         ("queue-play-refused-long", long(Kind::PlayRefused)),
@@ -654,18 +784,58 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
         network_down: true,
         ..grid(Level::Albums)
     };
+    let list_down = |lang, long_labels| BrowseScene {
+        lang,
+        long_labels,
+        network_down: true,
+        ..BrowseScene::new(Level::Albums)
+    };
+    let end = |lang, long_labels, grid| BrowseScene {
+        grid,
+        to_end: true,
+        ..list_down(lang, long_labels)
+    };
+    let loading_long = BrowseScene {
+        long_labels: true,
+        ..BrowseScene::new(Level::Loading)
+    };
     [
+        ("browse-albums-list-down-end", end(Lang::En, false, false)),
+        (
+            "browse-albums-list-down-end-fr",
+            end(Lang::Fr, false, false),
+        ),
+        (
+            "browse-albums-list-down-end-long",
+            end(Lang::En, true, false),
+        ),
+        ("browse-albums-grid-down-end", end(Lang::En, false, true)),
+        ("browse-albums-grid-down-end-fr", end(Lang::Fr, false, true)),
+        (
+            "browse-albums-grid-down-end-long",
+            end(Lang::En, true, true),
+        ),
         ("browse-fr", fr_of(Level::Home)),
         ("browse", BrowseScene::new(Level::Home)),
         ("browse-long", BrowseScene::new(Level::HomeLong)),
         ("browse-albums-list", BrowseScene::new(Level::Albums)),
+        ("browse-albums-list-fr", fr_of(Level::Albums)),
         (
             "browse-albums-list-long",
             BrowseScene::new(Level::AlbumsLong),
         ),
         ("browse-albums-grid", grid(Level::Albums)),
+        (
+            "browse-albums-grid-fr",
+            BrowseScene {
+                lang: Lang::Fr,
+                ..grid(Level::Albums)
+            },
+        ),
         ("browse-grid-long", grid(Level::AlbumsLong)),
         ("browse-loading", BrowseScene::new(Level::Loading)),
+        ("browse-loading-fr", fr_of(Level::Loading)),
+        ("browse-loading-long", loading_long),
         (
             "browse-empty-favorites",
             BrowseScene::new(Level::EmptyFavorites),
@@ -675,6 +845,9 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
         ("browse-refused", BrowseScene::new(Level::Refused)),
         ("browse-refused-fr", fr_of(Level::Refused)),
         ("browse-network-down", down),
+        ("browse-network-down-list", list_down(Lang::En, false)),
+        ("browse-network-down-fr", list_down(Lang::Fr, false)),
+        ("browse-network-down-long", list_down(Lang::En, true)),
     ]
     .into_iter()
     .map(|(name, b)| Scene {

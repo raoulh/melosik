@@ -41,8 +41,9 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 evdev = { version = "0.13.2", features = ["tokio"] }
 gpiocdev = { version = "0.8.0", features = ["async_tokio"] }
 rustix = { version = "1.1.6", default-features = false, features = ["std", "system", "time", "process"] }
-tracing-subscriber = { version = "0.3.24", default-features = false, features = ["std", "fmt", "ansi", "env-filter", "json"] }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["std", "fmt", "ansi", "env-filter", "json", "tracing-log"] }
 tempfile = "3.27.0"
+log = "0.4.35"
 alsa = "0.12.2"
 libc = "0.2.191"
 # The system zone (TZ, /etc/localtime) read from the zoneinfo files; nothing bundled.
@@ -64,8 +65,9 @@ unwrap_used = "deny"
 expect_used = "deny"
 
 # Board image only: symbols cost flash, and code that LTO can drop costs both flash and the
-# 256 MB of RAM. Too slow to link for the test loop. Never `panic = "abort"`: the art thread
-# and the UI catch panics, and the melosik crate refuses to build without unwinding.
+# 256 MB of RAM. Too slow to link for the test loop. Never `panic = "abort"`: the player,
+# the art thread and the UI catch panics, and the melosik crate refuses to build without
+# unwinding.
 [profile.image]
 inherits = "release"
 strip = true

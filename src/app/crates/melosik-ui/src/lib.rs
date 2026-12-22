@@ -3,6 +3,7 @@
 pub mod art;
 pub mod browse;
 pub mod browse_screen;
+mod covers;
 pub mod editor;
 pub mod nav;
 pub mod queue;
@@ -88,6 +89,29 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_ringing(ringing);
 }
 
+/// When something shown now goes away by itself: the volume overlay, or the banner of a failed
+/// transport key. None when nothing does, so that the caller keeps no timer running.
+fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
+    // Also under the menu or the ring screen: closing them must not bring back a banner
+    // past its time.
+    let banner = model.transport_hide_at(at);
+    let volume = model.volume_hide_at().filter(|end| *end > at);
+    volume.into_iter().chain(banner).min()
+}
+
+/// Arms `timer` to run `refresh` when the next thing shown goes away, or stops it.
+pub fn arm_hide(
+    timer: &slint::Timer,
+    model: &Model,
+    at: Duration,
+    refresh: impl FnMut() + 'static,
+) {
+    match next_hide(model, at) {
+        Some(when) => timer.start(slint::TimerMode::SingleShot, when - at, refresh),
+        None => timer.stop(),
+    }
+}
+
 /// A list keeps one model, changed row by row: a new model each tick would make the repeater
 /// rebuild its rows and drop a touch in progress.
 fn kept_rows<T: Clone + PartialEq + 'static>(kept: ModelRc<T>, fresh: ModelRc<T>) -> ModelRc<T> {
@@ -108,13 +132,16 @@ fn kept_rows<T: Clone + PartialEq + 'static>(kept: ModelRc<T>, fresh: ModelRc<T>
 
 /// Hands the window's navigation callbacks to `nav`, which then owns the page shown.
 pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
-    show_navigation(ui, &nav);
+    show_navigation(ui, Shown::of(&nav));
     let nav = Rc::new(RefCell::new(nav));
     let weak = ui.as_weak();
     let step = move |change: &dyn Fn(&mut Navigator) -> bool| {
-        let mut nav = nav.borrow_mut();
-        if let (true, Some(ui)) = (change(&mut nav), weak.upgrade()) {
-            show_navigation(&ui, &nav);
+        let shown = {
+            let mut nav = nav.borrow_mut();
+            change(&mut nav).then(|| Shown::of(&nav))
+        };
+        if let (Some(shown), Some(ui)) = (shown, weak.upgrade()) {
+            show_navigation(&ui, shown);
         }
     };
     let s = step.clone();
@@ -142,13 +169,30 @@ pub fn wire_commands(
 ) {
     let send_sink = sink.clone();
     let alarm_model = model.clone();
+    let clock = Rc::new(clock);
+    let (now_clock, now_ui) = (clock.clone(), ui.as_weak());
+    let show_now = Rc::new(move |model: &Model| {
+        if let Some(ui) = now_ui.upgrade() {
+            ui.set_now(model.now_view(now_clock()));
+        }
+    });
+    let (shared, show) = (model.clone(), show_now.clone());
+    ui.on_page_changed(move || {
+        let mut model = shared.borrow_mut();
+        model.transport_dismissed();
+        show(&model);
+    });
+    let send_clock = clock.clone();
     let send = move |key: TransportKey| {
-        let Some(command) = model.borrow_mut().transport(key) else {
+        let mut model = model.borrow_mut();
+        let Some(command) = model.transport(key) else {
             return;
         };
         if send_sink.send(command).is_err() {
-            model.borrow_mut().transport_refused();
+            model.transport_refused(send_clock());
         }
+        // The banner comes and goes now, not at the next refresh.
+        show_now(&model);
     };
     let s = send.clone();
     ui.on_toggle(move || s(TransportKey::Toggle));
@@ -200,11 +244,10 @@ fn wire_editor(
     ui: &AppWindow,
     model: Rc<RefCell<Model>>,
     sink: Rc<dyn CommandSink>,
-    clock: impl Fn() -> Duration + 'static,
+    clock: Rc<impl Fn() -> Duration + 'static>,
 ) {
     let weak = ui.as_weak();
     let shared = model.clone();
-    let clock = Rc::new(clock);
     let change = move |edit: &dyn Fn(&mut Model) -> bool| -> bool {
         let mut model = model.borrow_mut();
         let changed = edit(&mut model);
@@ -321,11 +364,60 @@ fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
     ui.set_editor(fresh);
 }
 
-fn show_navigation(ui: &AppWindow, nav: &Navigator) {
-    ui.set_page(nav.page());
-    ui.set_menu_open(nav.menu_open());
-    ui.set_page_over(nav.depth() > 1);
-    ui.invoke_page_shown(nav.page());
+/// What the window shows of the `Navigator`, read before the window is changed: setting a
+/// property may run a callback that borrows the `Navigator` again.
+#[derive(Clone, Copy)]
+struct Shown {
+    page: Page,
+    menu_open: bool,
+    over: bool,
+}
+
+impl Shown {
+    fn of(nav: &Navigator) -> Self {
+        Self {
+            page: nav.page(),
+            menu_open: nav.menu_open(),
+            over: nav.depth() > 1,
+        }
+    }
+}
+
+fn show_navigation(ui: &AppWindow, shown: Shown) {
+    ui.set_page(shown.page);
+    ui.set_menu_open(shown.menu_open);
+    ui.set_page_over(shown.over);
+    ui.invoke_page_shown(shown.page);
+}
+
+/// A screen that follows the page shown.
+trait PageScreen {
+    const PAGE: Page;
+    fn page_shown(&mut self, ui: &AppWindow, page: Page);
+}
+
+impl PageScreen for browse_screen::BrowseScreen {
+    const PAGE: Page = Page::Browse;
+    fn page_shown(&mut self, ui: &AppWindow, page: Page) {
+        self.page_shown(ui, page);
+    }
+}
+
+impl PageScreen for queue_screen::QueueScreen {
+    const PAGE: Page = Page::Queue;
+    fn page_shown(&mut self, ui: &AppWindow, page: Page) {
+        self.page_shown(ui, page);
+    }
+}
+
+type Tell = Box<dyn Fn(&AppWindow, Page)>;
+
+fn follower<S: PageScreen + 'static>(screen: Rc<RefCell<S>>) -> (Page, Tell) {
+    let tell = move |ui: &AppWindow, page| match screen.try_borrow_mut() {
+        Ok(mut screen) => PageScreen::page_shown(&mut *screen, ui, page),
+        Err(_) => tracing::debug!("page {page:?} shown while the {:?} screen is busy", S::PAGE),
+    };
+    (S::PAGE, Box::new(tell))
 }
 
 /// Tells each screen that follows the page shown which one it is.
@@ -334,6 +426,10 @@ pub fn wire_pages(
     browse: Rc<RefCell<browse_screen::BrowseScreen>>,
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
 ) {
+    follow_pages(ui, vec![follower(browse), follower(queue)]);
+}
+
+fn follow_pages(ui: &AppWindow, screens: Vec<(Page, Tell)>) {
     let weak = ui.as_weak();
     // Reached from an answer inside the tick, which holds the `Model` and the screen: it must
     // not borrow the `Model`, and a busy screen has already followed the page itself.
@@ -341,22 +437,11 @@ pub fn wire_pages(
         let Some(ui) = weak.upgrade() else {
             return;
         };
-        let browse = || match browse.try_borrow_mut() {
-            Ok(mut browse) => browse.page_shown(&ui, page),
-            Err(_) => tracing::debug!("page {page:?} shown while the Browse screen is busy"),
-        };
-        let queue = || match queue.try_borrow_mut() {
-            Ok(mut queue) => queue.page_shown(&ui, page),
-            Err(_) => tracing::debug!("page {page:?} shown while the Queue screen is busy"),
-        };
-        // The screen left first: it drops the covers it wanted from the shared thumbnail
-        // path, which would otherwise drop those of the screen entered.
-        if page == Page::Queue {
-            browse();
-            queue();
-        } else {
-            queue();
-            browse();
+        // The screen entered comes last: one left drops the covers it wanted from the shared
+        // thumbnail path, which would otherwise drop those of the screen entered.
+        let (entered, left): (Vec<_>, Vec<_>) = screens.iter().partition(|(own, _)| *own == page);
+        for (_, tell) in left.into_iter().chain(entered) {
+            tell(&ui, page);
         }
     });
 }
@@ -431,20 +516,50 @@ pub fn set_cover_pixels(ui: &AppWindow, covers: Option<&CoverPixels>) {
     }
 }
 
-/// Puts a simulated scene on the window, sized for `width`×`height`.
-pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32) {
+/// The window writes into the rows it holds: given the scene's own, the next size would show
+/// the model's rows instead.
+fn copied_rows<T: Clone + 'static>(rows: &ModelRc<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(rows.iter().collect::<Vec<_>>()))
+}
+
+/// A scene's screens are new but a page already shown keeps its scroll: drop the page, so
+/// that the scene's one starts at the top. The pointer event makes Slint apply the change.
+fn discard_page(ui: &AppWindow) {
+    use slint::ComponentHandle;
+    ui.set_page(Page::Clock);
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::default(),
+        });
+}
+
+/// Puts a simulated scene on the window, sized for `width`×`height`. An error when the screens
+/// did not reach the state the scene is named after.
+pub fn show_scene(
+    ui: &AppWindow,
+    scene: &scenes::Scene,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
     let screen = ScreenInfo {
         width_px: width,
         height_px: height,
         diagonal_mm: None,
     };
     set_screen(ui, screen, None);
+    discard_page(ui);
     let sides = cover_sizes(ui, width, height);
     let covers = scene
         .art
         .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
+    if let Some((title, subtitle)) = scene.now_banner {
+        let mut now = ui.get_now();
+        now.error_title = title.into();
+        now.error_sub = subtitle.into();
+        ui.set_now(now);
+    }
     if let Some(menu) = &scene.menu_text {
         ui.set_menu(menu.clone());
     }
@@ -452,18 +567,29 @@ pub fn show_scene(ui: &AppWindow, scene: &scenes::Scene, width: u32, height: u32
         ui.set_ring(ring.clone());
     }
     if let Some(alarms) = &scene.alarms_text {
-        ui.set_alarms(alarms.clone());
+        ui.set_alarms(AlarmsData {
+            rows: copied_rows(&alarms.rows),
+            ..alarms.clone()
+        });
     }
     if let Some(editor) = &scene.editor_text {
-        ui.set_editor(editor.clone());
+        ui.set_editor(EditorData {
+            days: copied_rows(&editor.days),
+            ..editor.clone()
+        });
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
+    use slint::ComponentHandle;
+    // A scene that scrolls its list needs the layout of this size already.
+    ui.window()
+        .set_size(slint::PhysicalSize::new(width, height));
     if let Some(browse) = scene.browse {
         scenes::browse::show(ui, browse);
     }
     if let Some(queue) = scene.queue {
-        scenes::queue::show(ui, queue);
+        scenes::queue::show(ui, queue).map_err(|e| format!("{}: {e}", scene.name))?;
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -482,6 +608,21 @@ mod tests {
         u32::from(p.r) + u32::from(p.g) + u32::from(p.b)
     }
 
+    #[test]
+    fn a_scene_keeps_its_own_rows_from_one_size_to_the_next() {
+        let ui = offscreen_window().unwrap();
+        for name in ["alarms-network-down-long", "alarm-edit-30"] {
+            let scene = scene_named(name);
+            let shown = |w, h| {
+                show_scene(&ui, &scene, w, h).unwrap();
+                let labels: Vec<_> = ui.get_alarms().rows.iter().map(|r| r.label).collect();
+                let days: Vec<_> = ui.get_editor().days.iter().map(|d| d.name).collect();
+                (labels, days)
+            };
+            assert_eq!(shown(720, 720), shown(480, 480), "{name}");
+        }
+    }
+
     /// Every scene renders at every size; the square viewport is centered and the bands
     /// around it stay black.
     #[test]
@@ -489,7 +630,7 @@ mod tests {
         let ui = offscreen_window().unwrap();
         for scene in scenes::all() {
             for (w, h) in SIZES {
-                show_scene(&ui, &scene, w, h);
+                show_scene(&ui, &scene, w, h).unwrap();
                 let cap = render_capture(&ui, w, h).unwrap();
                 assert_eq!(cap.pixels.len(), (w * h) as usize);
                 let side = w.min(h);
@@ -537,7 +678,7 @@ mod tests {
         let ui = offscreen_window().unwrap();
         let all = scenes::all();
         let day = all.iter().find(|s| s.name == "clock-day").unwrap();
-        show_scene(&ui, day, 720, 720);
+        show_scene(&ui, day, 720, 720).unwrap();
         let clock = render_capture(&ui, 720, 720).unwrap().pixels;
         ui.set_page(Page::NowPlaying);
         let now = render_capture(&ui, 720, 720).unwrap().pixels;
@@ -552,7 +693,7 @@ mod tests {
         use std::{cell::Cell, rc::Rc};
         let ui = offscreen_window().unwrap();
         let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
-        show_scene(&ui, &scene, 720, 720);
+        show_scene(&ui, &scene, 720, 720).unwrap();
         render_capture(&ui, 720, 720).unwrap();
         let hits = Rc::new(Cell::new(0));
         let h = hits.clone();
@@ -580,8 +721,16 @@ mod tests {
 
     fn capture_of(ui: &AppWindow, name: &str) -> Vec<slint::Rgb8Pixel> {
         let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
-        show_scene(ui, &scene, 720, 720);
+        show_scene(ui, &scene, 720, 720).unwrap();
         render_capture(ui, 720, 720).unwrap().pixels
+    }
+
+    #[test]
+    fn a_scene_starts_at_the_top_whatever_was_shown_before() {
+        let ui = offscreen_window().unwrap();
+        let alone = capture_of(&ui, "queue-play-refused");
+        capture_of(&ui, "queue-network-down-end");
+        assert!(capture_of(&ui, "queue-play-refused") == alone);
     }
 
     #[test]
@@ -620,7 +769,7 @@ mod tests {
             .into_iter()
             .find(|s| s.name == "now-playing")
             .unwrap();
-        show_scene(&ui, &scene, 720, 720);
+        show_scene(&ui, &scene, 720, 720).unwrap();
         let toggles = std::rc::Rc::new(std::cell::Cell::new(0));
         let t = toggles.clone();
         ui.on_toggle(move || t.set(t.get() + 1));
@@ -751,7 +900,7 @@ mod tests {
     fn alarms_later(name: &str, later: Duration) -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
         let ui = offscreen_window().unwrap();
         let scene = scene_named(name);
-        show_scene(&ui, &scene, 720, 720);
+        show_scene(&ui, &scene, 720, 720).unwrap();
         render_capture(&ui, 720, 720).unwrap();
         let model = Rc::new(RefCell::new(scene.model));
         let sink = Rc::new(Sink::default());
@@ -1139,7 +1288,7 @@ mod tests {
             .into_iter()
             .find(|s| s.name == "clock-day")
             .unwrap();
-        show_scene(&ui, &scene, 720, 720);
+        show_scene(&ui, &scene, 720, 720).unwrap();
         render_capture(&ui, 720, 720).unwrap();
         let button = PointerEventButton::Left;
         let drag = |from: f32, to: f32| {
@@ -1230,6 +1379,201 @@ mod tests {
         ui.invoke_retry();
         assert_eq!(sink.sent.borrow().len(), 5);
         assert_eq!(model.borrow().transport_failure(), Some(&LmsFailure::Busy));
+        assert!(ui.get_now().error_shown);
+
+        sink.full.set(false);
+        ui.invoke_next();
+        assert!(!ui.get_now().error_shown);
+
+        // Left with its banner, the page comes back without it.
+        ui.set_page(Page::NowPlaying);
+        render_capture(&ui, 720, 720).unwrap();
+        sink.full.set(true);
+        ui.invoke_next();
+        assert!(ui.get_now().error_shown);
+        ui.set_page(Page::Clock);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(!ui.get_now().error_shown);
+        assert_eq!(model.borrow().transport_failure(), None);
+    }
+
+    #[test]
+    fn a_failed_key_banner_goes_at_its_deadline_even_after_the_menu() {
+        use melosik_core::{NowPlaying, Track, UiUpdate};
+        const S: fn(u64) -> Duration = Duration::from_secs;
+        let ui = offscreen_window().unwrap();
+        let wall = scenes::all()[0].wall;
+        let mut model = Model::new(Lang::En, "lms");
+        let song = NowPlaying {
+            track: Some(Track::default()),
+            ..Default::default()
+        };
+        model.apply(&UiUpdate::NowPlaying(song), S(0));
+        let model = Rc::new(RefCell::new(model));
+        let sink = Rc::new(Sink::default());
+        sink.full.set(true);
+        let now = Rc::new(std::cell::Cell::new(S(10)));
+        let clock = now.clone();
+        wire_commands(&ui, model.clone(), sink.clone(), move || clock.get());
+        ui.set_page(Page::NowPlaying);
+        render_capture(&ui, 720, 720).unwrap();
+        let next = |at| next_hide(&model.borrow(), at);
+        let refresh = |at| {
+            present(&ui, &model.borrow(), &wall, at);
+            ui.get_now().error_shown
+        };
+        assert_eq!(next(S(10)), None);
+
+        ui.invoke_next();
+        assert!(ui.get_now().error_shown);
+        assert_eq!(next(S(10)), Some(S(14)));
+        now.set(S(12));
+        ui.invoke_next();
+        assert_eq!(next(S(12)), Some(S(16)), "a new failure starts over");
+        assert!(refresh(S(16) - Duration::from_millis(1)));
+        assert!(!refresh(S(16)));
+        assert_eq!(next(S(16)), None);
+
+        // The earliest of the two overlays.
+        now.set(S(20));
+        ui.invoke_next();
+        model.borrow_mut().apply(&UiUpdate::Volume(40), S(21));
+        assert_eq!(next(S(21)), Some(S(23)));
+        assert_eq!(next(S(23)), Some(S(24)));
+
+        // A tick under the menu keeps the deadline: the banner is gone once it is closed.
+        ui.set_menu_open(true);
+        assert_eq!(next(S(23)), Some(S(24)), "under the menu");
+        ui.set_menu_open(false);
+        assert!(refresh(S(23)));
+        ui.set_ringing(true);
+        assert_eq!(next(S(23)), Some(S(24)), "under the ring screen");
+        assert!(!refresh(S(24)));
+        ui.set_ringing(false);
+        assert!(!ui.get_now().error_shown);
+    }
+
+    #[test]
+    fn the_hide_timer_takes_the_failed_key_banner_away() {
+        use melosik_core::{NowPlaying, Track, UiUpdate};
+        let ui = offscreen_window().unwrap();
+        let wall = scenes::all()[0].wall;
+        let mut model = Model::new(Lang::En, "lms");
+        let song = NowPlaying {
+            track: Some(Track::default()),
+            ..Default::default()
+        };
+        model.apply(&UiUpdate::NowPlaying(song), Duration::ZERO);
+        model.transport_refused(Duration::ZERO);
+        present(&ui, &model, &wall, Duration::ZERO);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(ui.get_now().error_shown);
+
+        let end = model.transport_hide_at(Duration::ZERO).unwrap();
+        let model = Rc::new(RefCell::new(model));
+        let timer = slint::Timer::default();
+        let (weak, seen) = (ui.as_weak(), model.clone());
+        arm_hide(&timer, &model.borrow(), Duration::ZERO, move || {
+            present(&weak.unwrap(), &seen.borrow(), &wall, end);
+        });
+        render::advance_clock(end - Duration::from_millis(1));
+        assert!(ui.get_now().error_shown);
+        render::advance_clock(Duration::from_millis(1));
+        assert!(!ui.get_now().error_shown);
+
+        model.borrow_mut().transport_refused(end);
+        arm_hide(&timer, &model.borrow(), end, || {});
+        assert!(timer.running());
+        model.borrow_mut().transport_dismissed();
+        arm_hide(&timer, &model.borrow(), end, || {});
+        assert!(!timer.running(), "nothing left to hide");
+    }
+
+    /// The knob turns the volume while a list is shown: a tap on the banner is not a tap on
+    /// the row under it.
+    #[test]
+    fn the_volume_banner_keeps_a_tap_off_the_alarm_row_under_it() {
+        // In the banner, over the fourth row.
+        const UNDER: (f32, f32) = (ROW.0, 570.0);
+        for shown in [false, true] {
+            let (ui, _model, sink) = alarms_with_sink("alarms-six");
+            let mut now = ui.get_now();
+            now.volume_shown = shown;
+            ui.set_now(now);
+            render_capture(&ui, 720, 720).unwrap();
+            tap(&ui, UNDER.0, UNDER.1);
+            assert_eq!(ui.get_editor().open, !shown);
+            assert!(sink.sent.borrow().is_empty());
+        }
+    }
+
+    /// Thickness of each line across most of the square, brighter than what is just above it.
+    fn rules(cap: &render::Capture) -> Vec<u32> {
+        let side = cap.width.min(cap.height);
+        let (x0, y0) = ((cap.width - side) / 2, (cap.height - side) / 2);
+        let most = |same: &dyn Fn(u32) -> bool| {
+            (x0..x0 + side).filter(|&x| same(x)).count() > side as usize * 3 / 5
+        };
+        (y0 + 1..y0 + side)
+            .filter(|&y| most(&|x| luma(cap.pixel(x, y)) > luma(cap.pixel(x, y - 1))))
+            .map(|y| {
+                (y..y0 + side)
+                    .take_while(|&below| most(&|x| cap.pixel(x, below) == cap.pixel(x, y)))
+                    .count() as u32
+            })
+            .collect()
+    }
+
+    #[test]
+    fn row_rules_are_drawn_at_every_size() {
+        let ui = offscreen_window().unwrap();
+        // The rows in view: the Add button below the alarms has lines of its own.
+        let scenes = [
+            ("menu", 6),
+            ("queue", 6),
+            ("browse", 3),
+            ("browse-albums-list", 6),
+            ("alarms", 3),
+        ];
+        for (name, rows) in scenes {
+            let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
+            for (w, h) in SIZES {
+                show_scene(&ui, &scene, w, h).unwrap();
+                let drawn = rules(&render_capture(&ui, w, h).unwrap());
+                // One design pixel in whole physical pixels, never none.
+                let expected = (w.min(h) as f32 / 720.0).round().max(1.0) as u32;
+                assert_eq!(
+                    drawn.get(..rows),
+                    Some(&vec![expected; rows][..]),
+                    "{name} {w}x{h}: {drawn:?}"
+                );
+            }
+        }
+    }
+
+    /// The spinner redraws at every frame: nothing may keep it running out of sight.
+    #[test]
+    fn the_browse_spinner_stops_out_of_sight() {
+        let ui = offscreen_window().unwrap();
+        let scene = scenes::all()
+            .into_iter()
+            .find(|s| s.name == "browse-loading")
+            .unwrap();
+        show_scene(&ui, &scene, 720, 720).unwrap();
+        let spins = || {
+            render_capture(&ui, 720, 720).unwrap();
+            ui.window().has_active_animations()
+        };
+        assert!(spins());
+        ui.set_menu_open(true);
+        assert!(!spins(), "under the menu");
+        ui.set_menu_open(false);
+        assert!(spins());
+        ui.set_ringing(true);
+        assert!(!spins(), "under the ring screen");
+        ui.set_ringing(false);
+        ui.set_page(Page::Clock);
+        assert!(!spins(), "on another page");
     }
 
     /// The ring screen is opaque: whatever lies beneath, it draws the same pixels, and the

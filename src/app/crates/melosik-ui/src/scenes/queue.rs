@@ -1,5 +1,6 @@
 //! Queue states reached through the screen itself, its pages answered from a fixed playlist.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use melosik_core::{
@@ -38,6 +39,8 @@ pub struct QueueScene {
     pub long_labels: bool,
     /// Chosen from the menu rather than pushed over Now Playing.
     pub from_menu: bool,
+    /// The list scrolled as far as it goes.
+    pub to_end: bool,
 }
 
 impl QueueScene {
@@ -47,6 +50,7 @@ impl QueueScene {
             lang: Lang::En,
             long_labels: false,
             from_menu: false,
+            to_end: false,
         }
     }
 }
@@ -86,7 +90,7 @@ fn playlist(long: bool) -> Vec<Track> {
 
 /// Drives a fresh Queue screen to `scene`, opened over Now Playing as from its queue key
 /// unless chosen from the menu.
-pub fn show(ui: &AppWindow, scene: QueueScene) {
+pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     let sink = Rc::new(Sink::default());
     let covers = Rc::new(Covers { missing: None });
     let browse = wire_browse(ui, BrowseScreen::new(scene.lang, sink.clone(), None));
@@ -144,19 +148,38 @@ pub fn show(ui: &AppWindow, scene: QueueScene) {
         queue.borrow_mut().apply(ui, &UiUpdate::Network(false));
     }
     if scene.kind == Kind::PlayRefused {
-        ui.invoke_queue_play(2);
-        let cmd = sink.sent.borrow().last().cloned();
-        if let Some(UiCommand::Lms(request)) = cmd {
-            let answer = LmsAnswer {
-                ticket: request.ticket,
-                result: Err(LmsFailure::Failed("track not found".into())),
-            };
-            queue.borrow_mut().answer(ui, answer);
-        }
+        refuse_play(ui, &queue, &sink)?;
+    }
+    // Before the longer strings, which the screen overwrites when it learns of the scroll.
+    if scene.to_end {
+        super::scroll_to_end(ui);
     }
     if scene.long_labels {
         lengthen(ui, scene.kind);
     }
+    Ok(())
+}
+
+/// Touches the third track and refuses its play. Without a command there is no banner, and the
+/// capture would show the plain list under the name of the failure.
+fn refuse_play(ui: &AppWindow, queue: &RefCell<QueueScreen>, sink: &Sink) -> Result<(), String> {
+    let before = sink.sent.borrow().len();
+    ui.invoke_queue_play(2);
+    let ticket = sink.sent.borrow()[before..]
+        .iter()
+        .find_map(|cmd| match cmd {
+            UiCommand::Lms(request) if request.action == LmsAction::QueuePlay(2) => {
+                Some(request.ticket)
+            }
+            _ => None,
+        })
+        .ok_or("the touched track sent no play command")?;
+    let answer = LmsAnswer {
+        ticket,
+        result: Err(LmsFailure::Failed("track not found".into())),
+    };
+    queue.borrow_mut().answer(ui, answer);
+    Ok(())
 }
 
 /// The screen's own strings about 30 % longer; a host name or a track is not the screen's.
@@ -179,10 +202,27 @@ fn lengthen(ui: &AppWindow, kind: Kind) {
         }
         Kind::NetworkDown => {
             data.banner_title = "No network found".into();
-            data.banner_sub = "Wi-Fi connection lost · the time stays on display".into();
+            data.banner_sub = "Wi-Fi connection lost · the list stays on display".into();
         }
         Kind::PlayRefused => data.banner_title = "Couldn’t play that".into(),
         Kind::Tracks | Kind::LongText | Kind::Loading => {}
     }
     ui.set_queue_data(data);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_play_that_sent_nothing_fails_the_scene() {
+        let ui = crate::offscreen_window().unwrap();
+        let sink = Rc::new(Sink::default());
+        let queue = wire_queue(&ui, QueueScreen::new(Lang::En, sink.clone(), None));
+        assert!(refuse_play(&ui, &queue, &sink).is_err());
+        // Entered, the queue takes the touch: the same call then goes through.
+        crate::wire_navigation(&ui, crate::Navigator::default());
+        show(&ui, QueueScene::new(Kind::PlayRefused)).unwrap();
+        assert!(ui.get_queue_data().banner);
+    }
 }

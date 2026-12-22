@@ -194,13 +194,13 @@ term at its bound (not yet checked on the board):
 | Encoded covers in the thumbnail worker: three of 8 MiB | 24 MiB |
 | One preparation, thumbnail or art (one lock) | 31 MiB |
 | Encoded covers of the art thread: the one prepared and the one waiting, two of 8 MiB | 16 MiB |
-| Encoded cover of the next track, being read on the io thread | 8 MiB |
+| Encoded cover of a newer track, being read on the io thread | 8 MiB |
 | Now Playing covers kept, old and new set during the swap: 2 × 4.0 MiB | 8 MiB |
 | Browse images, shared with the thumbnail cache | 0 |
 | Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
 | **Total** | **under 96 MiB** |
 
-Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads the next
+Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads a newer
 track's cover while the art thread still prepares one and holds another waiting, so the three
 can be alive at once; handing it over drops the one waiting. The Browse images are the
 thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106 this leaves
@@ -248,15 +248,21 @@ Settings is listed in the menu and inert.
 A screen that holds resources while shown (Browse and Queue: their rows, covers and
 requests) learns the page change through `page-shown(Page)`, called by `show_navigation`
 after every navigation. It is a single Slint callback, set by `wire_pages`: every screen that
-needs it is added there. It may be raised from an answer handled inside the tick, so it
-borrows each screen with `try_borrow_mut` and never the `Model`; the screen left is told
-first, so that its cover wants are dropped before those of the screen entered.
+needs it implements `PageScreen` and is added there. It may be raised from an answer handled
+inside the tick, so it borrows each screen with `try_borrow_mut` and never the `Model`; the
+screen entered is told last, whatever the order of the list, so that the cover wants of the
+others are dropped before it asks its own.
+
+A list screen with covers holds them in `Covers` (`melosik-ui/src/covers.rs`). The thumbnail
+path keeps one wanted set for all the screens, so `Covers` asks nothing while its page is
+hidden.
 
 Adding a screen:
 
 1. build the page as its own component, with the shared `Header` (`components.slint`):
    `left-button: back` for a page reached by `open`, `menu` for a menu root, and
-   `right-button` for its action;
+   `right-button` for its action, and `Rule` under its rows, which stays one physical pixel
+   thick when the scale goes below 1;
 2. place it in `app.slint` under `root.page == Page.<page>`, opaque and drawn under the menu
    and the volume banner, which stay on top of every page;
 3. add the page to `Navigator::built`, and its menu subtitle, if any, to `Model::menu_view`;
@@ -351,7 +357,8 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   when it opens a level, otherwise it plays, and a row with only a `do` (the root menu's
   "Turn Off") runs it: to Now Playing when its `nextWindow` says so, else it stays on the
   level; a level of albums opens as a grid, and the
-  list / grid key switches any level with covers, the choice kept for the session.
+  list / grid key, at the right of the header, switches any level with covers, the choice kept
+  for the session.
 - **Window**: the Slint list holds the rows of one screen above and one below the view,
   rebuilt when the view leaves them; `set_window` gets the rows in view, so the pages read
   follow the scroll. A level of more than 50,000 rows (`MAX_ROWS`) shows the first 50,000:
@@ -359,7 +366,15 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
 - **Covers**: asked from `Thumbnails` for the rows in view only, at the side the layout draws
   them (row or grid cell); an image is kept for the rows of the window and dropped with them.
   A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
-- **States**: a level with no rows shows skeletons while loading, "No favorites" (Favorites)
+- **Titles**: two lines then an ellipsis, in rows and under grid covers.
+- **Banner**: the bottom banner covers the end of the list instead of shrinking it. While it is
+  shown, the list and the grid scroll further by the height it covers plus the usual gap, so the
+  last row ends up whole above it; when it goes, a list scrolled to its end comes back within its
+  bounds, and one scrolled elsewhere does not move. A list shorter than the room above the banner
+  does not scroll. The home rows scroll the same way when the banner covers one. The volume
+  banner leaves by itself and no room is kept for it.
+- **States**: a level with no rows shows skeletons and the spinner while loading (the
+  skeletons alone under a banner), "No favorites" (Favorites)
   or "Nothing here" when empty, and on error a panel with Retry. "Server unreachable" is kept
   for no server answering (`NotConnected`), with the host and the retry countdown of Now
   Playing (`Model::unreachable_detail`, pushed each tick with `set_server`). A server that
@@ -367,10 +382,13 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   A page failing over rows already shown, or a refused play or action, shows a banner:
   "Couldn’t load this list", "Couldn’t play" or "Couldn’t do that", or "Server unreachable"
   when no server answers. The screen has no add key, so it has no add string. The
-  "No network" banner covers the list as on the other pages.
-- **Leaving**: when another page is shown, `Browse::leave` drops the pending request, and the
-  rows, the images and the wanted covers are released; nothing is prefetched outside
-  Browse. Coming back reads the current level again.
+  "No network" banner covers the list as on the other pages, and says that the list stays.
+- **Spinner**: it redraws at every frame, so it exists only while it can be seen: not on
+  another page, nor under the menu or the ring screen.
+- **Leaving**: when another page is shown, `Browse::leave` drops the pending request and the
+  last failure, so the server coming back asks nothing for a hidden page; the rows, the
+  images and the wanted covers are released; nothing is prefetched outside Browse. Coming
+  back reads the current level again.
 
 Memory: the rows of the window (three screens of rows) and their images, shared with the
 8 MiB thumbnail cache. The worst case of the cover paths together is summed under
@@ -406,9 +424,10 @@ of that lane, the player state, the network and server updates, and its thumbnai
   Browse; on error a full-screen panel with Retry, "Server unreachable" with the host and
   countdown when no server answers (`NotConnected`), "Couldn’t load this list" when a server
   answered and refused. A page failing over rows already shown gives the same strings as a
-  banner, and the "No network" banner covers the list as on the other pages. No error text
+  banner, and the "No network" banner covers the list with Browse's wording. No error text
   from LMS reaches the screen. A failed page is asked again on Retry, on a scroll, or when
   the server connects again.
+- **Banner**: the list keeps clear of the bottom banner as Browse's does.
 - **Covers**: asked from `Thumbnails` for the rows in view only, at the row side; dropped
   with the rows that leave the window. A missing cover shows the note tile.
 - **Leaving**: the request in flight is forgotten, and the rows, images and wanted covers
@@ -474,15 +493,22 @@ coalesces answers per lane and keeps the highest `seq`. A screen drops an answer
 `is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale.
 
 `result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, the same type as
-`Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`, `Failed(text)`). A
-new screen that asks LMS gets its own lane, issues its tickets with `Tickets`, sends
-`UiCommand::Lms`, and reads only the answers that are `is_latest`.
+`Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`,
+`Failed(text)`). A new screen that asks LMS gets its own lane, issues its tickets with
+`Tickets`, sends `UiCommand::Lms`, and reads only the answers that are `is_latest`.
 
 Browse keeps a single request in flight on its lane, so that the bridge never drops an
 answer it still needs: [Browse model](#browse-model).
 
-Now playing keeps the failure of its latest transport request (`transport_failure`); it is
-not shown yet.
+Now playing keeps the failure of its latest transport request (`transport_failure`) and shows
+it in the bottom error banner: "Server unreachable" with the host when no server answers,
+"Couldn’t do that" otherwise. The network and the reconnection banners come first. The next
+key or a success clears it, and so does leaving the page; the server connecting again clears
+"Server unreachable". The banner covers the keys, so it also goes away by itself 4 s after the
+failure (`TRANSPORT_HIDE_AFTER`), and a new failure starts the delay over. `next_hide` gives the
+binary the one instant its hide timer waits for, the end of the volume overlay or of this
+banner; it is None, and the timer stopped, when neither is shown. Under the menu, the ring
+screen or another page, this banner arms nothing.
 
 ### Alarms screen
 
@@ -502,12 +528,12 @@ error answer to the lane's latest request, or a queue to the io thread that is f
 switches back where the copy has them. A newer read-back during a pending request does not
 move a switch back.
 
-No alarm is changed without the server, so that the copy never goes out of step with it:
-while the network is down the "No network" banner shows, while the connection retries the
-"Music server unreachable" banner with the host and the delay, and in both the switches stay
-inert. Before the first connection (disconnected, connecting) they are inert without a
-banner. The banner sits above the button and may cover the last visible row, which the list
-scrolls out from under it.
+No alarm is changed without the server, so that the copy never goes out of step with it: while
+the network is down the "No network" banner shows with Browse's wording, while the connection
+retries the "Music server unreachable" banner with the host and the delay, and in both the
+switches stay inert. Before the first connection (disconnected, connecting) they are inert
+without a banner. The banner sits above the button and may cover the last visible row, which
+the list scrolls out from under it.
 
 ### Alarm editor
 

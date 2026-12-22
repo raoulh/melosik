@@ -17,12 +17,12 @@ use melosik::output;
 use melosik::player::{self, Fault};
 use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
-use melosik::watchdog::{self, Watchdog};
+use melosik::watchdog::{self, End, Watchdog};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
-use melosik_config::{Config, Display, Env, LogFormat};
+use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Lane, Mac, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
-use melosik_linux::system;
+use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse};
@@ -31,7 +31,6 @@ use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
-use tracing_subscriber::EnvFilter;
 
 thread_local! {
     /// Set once the window exists; the io thread reaches it through `invoke_from_event_loop`.
@@ -62,7 +61,7 @@ fn main() -> ExitCode {
         }
         Start::Run(launch) => launch,
     };
-    init_logs(&launch.config);
+    melosik::logs::init(&launch.config.log);
     let milestones = Arc::new(Milestones::new(started, system::uptime));
     milestones.reach(milestones::CONFIG_LOADED);
     match run(*launch, milestones, started) {
@@ -71,19 +70,6 @@ fn main() -> ExitCode {
             eprintln!("melosik: {err}");
             ExitCode::FAILURE
         }
-    }
-}
-
-fn init_logs(config: &Config) {
-    let filter = config
-        .log
-        .filter
-        .clone()
-        .unwrap_or_else(|| config.log.level.as_str().to_owned());
-    let builder = tracing_subscriber::fmt().with_env_filter(EnvFilter::new(filter));
-    match config.log.format {
-        LogFormat::Text => builder.init(),
-        LogFormat::Json => builder.json().init(),
     }
 }
 
@@ -118,14 +104,30 @@ fn run(
         && let Some(rotation) = ui::kms_rotation(display, env("SLINT_KMS_ROTATION").as_deref())
     {
         // SAFETY: no other thread exists yet, so none can read the environment meanwhile;
-        // the io runtime, the audio and the watchdog threads all start below.
+        // the watchdog, io and audio threads all start below.
         #[allow(unsafe_code)]
         unsafe {
             std::env::set_var("SLINT_KMS_ROTATION", rotation);
         }
     }
     let fault = Fault::parse(std::env::var(player::FAULT_VAR).ok().as_deref());
+    let watchdog_limit = Duration::from_secs(u64::from(config.system.watchdog_s));
+    let left = watchdog::start_left(fault.start_limit(), watchdog_limit, started.elapsed());
+    let (starting, watched) = watchdog::starting("io runtime");
+    std::thread::Builder::new()
+        .name("melosik-watchdog".into())
+        .spawn(move || {
+            let tick = || {
+                std::thread::sleep(watchdog::PERIOD);
+                Instant::now()
+            };
+            if watchdog::guard(&watched, left, tick) != End::Abandoned {
+                stop(watchdog::EXIT_STALLED)
+            }
+        })?;
+    let realtime_cpu = RealtimeCpu::current();
     let rt = melosik::io_runtime(melosik::blocking_threads(&config))?;
+    starting.step("hardware");
     let mut hw: Hardware = {
         let _io = rt.enter();
         melosik::hardware::open(&config, &Roots::default())
@@ -136,18 +138,21 @@ fn run(
         config_name: config.player.name.clone(),
         hostname: system::hostname(),
     };
+    starting.step("identity");
     let (who, stored) = identity::load(&config.paths.data_dir, &sources);
     tracing::info!(mac = %who.mac, name = who.name, "player");
 
     let spec = output::spec(&config.audio);
     let audio = config.audio.clone();
     let opened = milestones.clone();
+    starting.step("audio output");
     let out = output::start(
         &config.audio.output,
         move || output::build(&spec, &audio),
         std::thread::sleep,
         move || opened.reach(milestones::AUDIO_OPEN),
     )?;
+    starting.step("player and alarm");
     let engine = player::start_engine(out, &config.audio, fault)?;
     let audio_beats = engine.status.clone();
     let alarm_engine = engine.commands.clone();
@@ -243,8 +248,7 @@ fn run(
     };
 
     let now = Instant::now();
-    let limit = Duration::from_secs(u64::from(config.system.watchdog_s));
-    let mut dog = Watchdog::new(limit);
+    let mut dog = Watchdog::new(watchdog_limit);
     dog.watch("audio", move || audio_beats.beats.load(Relaxed), now);
     dog.watch("io", move || io_beats.load(Relaxed), now);
     let alarm_dog = alarm_beats.clone();
@@ -263,6 +267,7 @@ fn run(
             config.system.healthy_command.clone(),
             tokio::time::Instant::from_std(started),
             config.system.watchdog_s,
+            realtime_cpu,
         );
         let ms = milestones.clone();
         let _io = rt.enter();
@@ -290,15 +295,7 @@ fn run(
             now,
         );
     }
-    std::thread::Builder::new()
-        .name("melosik-watchdog".into())
-        .spawn(move || {
-            watchdog::supervise(dog, || {
-                std::thread::sleep(watchdog::PERIOD);
-                Instant::now()
-            });
-            stop(watchdog::EXIT_STALLED)
-        })?;
+    starting.done(dog);
 
     let window = screen.and_then(|(display, name)| match open(display, name) {
         Ok(window) => Some((display, window)),
@@ -543,9 +540,7 @@ fn show(
         }
         let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
         melosik_ui::present(&ui, model, &wall, at);
-        if let Some(when) = model.volume_hide_at().filter(|t| *t > at) {
-            hide.start(slint::TimerMode::SingleShot, when - at, refresh);
-        }
+        melosik_ui::arm_hide(&hide, model, at, refresh);
     });
     REFRESH.with_borrow_mut(|r| *r = Some(update));
     let tick = slint::Timer::default();

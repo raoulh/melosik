@@ -418,8 +418,12 @@ def expand(word, variables, depth=0):
                   if v.group(1) in variables else "$", word)
 
 
+def shell_variables(text):
+    return dict(re.findall(r"^\s*([A-Z_]+)=\"?([^\s\"]+)\"?\s*$", text, re.M))
+
+
 def write_targets(text):
-    variables = dict(re.findall(r"^\s*([A-Z_]+)=\"?([^\s\"]+)\"?\s*$", text, re.M))
+    variables = shell_variables(text)
     targets = []
     for line in text.splitlines():
         code = line.split("#", 1)[0] if not line.lstrip().startswith("#!") else ""
@@ -515,6 +519,25 @@ def check_app(tree, p):
     for lib in needed + ["libasound.so.2"]:
         if not any(os.path.exists(target_path(tree, f"{d}/{lib}")) for d in ("/lib", "/usr/lib")):
             p.error(f"app: {lib} not in /lib or /usr/lib")
+
+
+SUPERVISE = "/usr/libexec/melosik/supervise"
+
+
+def check_supervise(tree, p):
+    """Without the ready file, supervise kills every start of the app at its limit."""
+    path = target_path(tree, SUPERVISE)
+    if not os.path.isfile(path):
+        p.error(f"supervise: {SUPERVISE} missing")
+        return
+    text = read_text(path)
+    option = re.search(r"^[^#\n]*\s--ready-file[ =]\"?([^\s\"]+)", text, re.M)
+    if not option:
+        p.error("supervise: the app is started without --ready-file")
+        return
+    ready = expand(option.group(1), shell_variables(text))
+    if not ready.startswith("/run/"):
+        p.error(f"supervise: the ready file {ready} is not under /run")
 
 
 def bin_exists(tree, name):
@@ -970,7 +993,7 @@ def udev_links(tree):
 
 
 LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-root(/\S*)?")
-EXECUTABLES = ("/usr/bin/melosik", "/usr/libexec/melosik/supervise", "/usr/libexec/melosik/ntp-rtc",
+EXECUTABLES = ("/usr/bin/melosik", SUPERVISE, "/usr/libexec/melosik/ntp-rtc",
                "/usr/libexec/melosik/update", "/usr/libexec/melosik/migrate-data",
                "/usr/libexec/melosik/confirm-guard")
 
@@ -1038,6 +1061,7 @@ def cmd_check(args):
     check_fstab(args.tree, parts, p)
     check_writes(args.tree, p)
     check_app(args.tree, p)
+    check_supervise(args.tree, p)
     check_tools(args.tree, p)
     check_watchdog(args.tree, p)
     check_config(args.tree, args.config_ref, p)

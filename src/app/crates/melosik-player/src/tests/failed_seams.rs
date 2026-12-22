@@ -53,10 +53,10 @@ fn starts(r: &mut Rig) -> Vec<usize> {
     panic!("playback never ended");
 }
 
-/// The third track, at half the level, starts as such where `at` says.
-fn third_plays(r: &Rig, at: usize) {
+/// The third track, at half the level, runs from `at` to `end`.
+fn third_plays(r: &Rig, at: usize, end: usize) {
     let out = r.out.samples();
-    assert_eq!(out.len(), at + converted(6000), "the third track is whole");
+    assert_eq!(out.len(), end, "the third track is whole");
     assert!(all_near(&out[EDGE..at - EDGE], LEVEL), "the first track");
     assert!(
         all_near(&out[at + EDGE..out.len() - EDGE], LEVEL / 2),
@@ -86,7 +86,7 @@ fn a_track_failing_at_once_leaves_the_seams_of_a_converted_playlist_in_place() {
             let end = converted(first);
             // The failed track has no audio: it starts where the third one does.
             assert_eq!(seen, [0, end, end], "{fault} {queued}");
-            third_plays(&r, end);
+            third_plays(&r, end, end + converted(6000));
         }
     }
 }
@@ -111,7 +111,7 @@ fn a_filter_failing_on_the_next_track_leaves_no_start_past_the_queue() {
         let end = r.out.samples().len() - converted(6000);
         assert!(end < converted(3 * PACKET));
         assert_eq!(seen, [0, end, end], "{queued}");
-        third_plays(&r, end);
+        third_plays(&r, end, end + converted(6000));
     }
 }
 
@@ -152,8 +152,12 @@ fn a_filter_failing_as_the_track_ends_leaves_no_start_past_the_queue() {
 fn a_track_replaced_before_its_first_packet_leaves_the_seams_in_place() {
     let first = 3 * PACKET;
     let end = converted(first);
-    // With its decoder open, then before it is.
-    for (threshold, opens) in [(1, true), (4096, false)] {
+    // With its decoder open, then before it is: the third track then goes through the filter of
+    // the first one, and the length is rounded once for both.
+    for (threshold, opens, whole) in [
+        (1, true, end + converted(6000)),
+        (4096, false, converted(first + 6000)),
+    ] {
         let mut r = converting();
         r.stream(at(FROM, 0), &alaw(FROM, first, None), false);
         r.until(&PlayerEvent::DecodeComplete);
@@ -169,6 +173,6 @@ fn a_track_replaced_before_its_first_packet_leaves_the_seams_in_place() {
         drop(open);
         r.cmd(PlayerCommand::Unpause { at: None });
         assert_eq!(starts(&mut r), [0, end, end], "{opens}");
-        third_plays(&r, end);
+        third_plays(&r, end, whole);
     }
 }

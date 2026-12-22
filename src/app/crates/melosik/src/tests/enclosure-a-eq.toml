@@ -1,0 +1,12 @@
+# The [eq] section of src/system/melosik/enclosure-a.toml, which the tests of the app may not
+# read. bin/test image_check compares the two.
+version = 1
+
+[eq]
+preamp_db = 0.0
+filters = [
+  { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },
+  { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },
+]
+limiter.threshold_db = -2.5
+limiter.release_ms = 100

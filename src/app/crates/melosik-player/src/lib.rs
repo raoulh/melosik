@@ -5,7 +5,6 @@ mod adts;
 mod contained;
 mod decode;
 mod engine;
-#[expect(dead_code, reason = "the engine does not run it yet")]
 mod equalizer;
 mod flac;
 mod ogg;

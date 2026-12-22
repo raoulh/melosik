@@ -9,10 +9,13 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
-use melosik_config::{Audio, Config, Resample};
+use melosik_config::{Audio, Config, Equalizer, FilterKind, Resample};
 use melosik_core::{PlayerEvent, PlayerIdentity};
 use melosik_net::{PlayerLink, SlimprotoConfig, run_slimproto};
-use melosik_player::{Engine, EngineCommand, EngineConfig, EngineStatus, PlayerInfo, Session};
+use melosik_player::{
+    Engine, EngineCommand, EngineConfig, EngineStatus, EqConfig, EqFilter, EqKind, EqLimiter,
+    PlayerInfo, Session,
+};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
@@ -84,7 +87,40 @@ pub struct EngineLink {
     pub status: Arc<EngineStatus>,
 }
 
-fn engine_config(audio: &Audio) -> EngineConfig {
+fn equalizer(eq: Option<&Equalizer>) -> EqConfig {
+    let Some(eq) = eq else {
+        return EqConfig::default();
+    };
+    let kind = |k| match k {
+        FilterKind::Lowpass => EqKind::Lowpass,
+        FilterKind::Highpass => EqKind::Highpass,
+        FilterKind::Peaking => EqKind::Peaking,
+        FilterKind::Lowshelf => EqKind::Lowshelf,
+        FilterKind::Highshelf => EqKind::Highshelf,
+        FilterKind::Notch => EqKind::Notch,
+    };
+    EqConfig {
+        filters: eq
+            .filters
+            .iter()
+            .map(|f| EqFilter {
+                kind: kind(f.kind),
+                freq_hz: f.freq_hz,
+                q: f.q,
+                gain_db: f.gain_db,
+            })
+            .collect(),
+        preamp_db: eq.preamp_db,
+        limiter: eq.limiter.as_ref().and_then(|l| {
+            Some(EqLimiter {
+                threshold_db: l.threshold_db?,
+                release_ms: l.release_ms,
+            })
+        }),
+    }
+}
+
+fn engine_config(audio: &Audio, eq: Option<&Equalizer>) -> EngineConfig {
     EngineConfig {
         output_buffer_bytes: audio.output_buffer_kb as usize * 1024,
         rates: audio.rates.clone().unwrap_or_default(),
@@ -93,16 +129,22 @@ fn engine_config(audio: &Audio) -> EngineConfig {
             .filter(|s| *s > 0)
             .map(|s| Duration::from_secs(s.into())),
         resample: audio.resample == Resample::Auto,
+        eq: equalizer(eq),
         ..EngineConfig::default()
     }
 }
 
 /// Starts the engine thread and the thread that moves its events to the io runtime.
-pub fn start_engine(out: Output, audio: &Audio, fault: Fault) -> io::Result<EngineLink> {
+pub fn start_engine(
+    out: Output,
+    audio: &Audio,
+    eq: Option<&Equalizer>,
+    fault: Fault,
+) -> io::Result<EngineLink> {
     let status = Arc::new(EngineStatus::default());
     let (commands, rx) = sync_channel(COMMANDS);
     let (events_tx, events_rx) = sync_channel(EVENTS);
-    let cfg = engine_config(audio);
+    let cfg = engine_config(audio, eq);
     let priority = audio.realtime_priority;
     let beats = status.clone();
     let engine = Engine::new(out, cfg, status.clone(), events_tx);
@@ -229,8 +271,9 @@ pub async fn beat(beats: Arc<AtomicU64>) {
 mod tests {
     use std::time::Duration;
 
-    use melosik_core::Mac;
+    use melosik_core::{Gain, LocalSound, Mac, PlayerCommand};
     use melosik_linux::file_output::NullOutput;
+    use melosik_testkit::fake::MemoryOutput;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -272,7 +315,7 @@ mod tests {
 
     #[test]
     fn the_engine_takes_the_audio_settings() {
-        let cfg = engine_config(&Audio::default());
+        let cfg = engine_config(&Audio::default(), None);
         assert!(cfg.rates.is_empty());
         assert_eq!(cfg.close_idle, None);
         assert!(cfg.resample);
@@ -282,7 +325,7 @@ mod tests {
             close_idle_s: Some(30),
             ..Audio::default()
         };
-        let cfg = engine_config(&audio);
+        let cfg = engine_config(&audio, None);
         assert_eq!(cfg.rates, [48_000, 96_000]);
         assert_eq!(cfg.output_buffer_bytes, 64 * 1024);
         assert_eq!(cfg.close_idle, Some(Duration::from_secs(30)));
@@ -291,8 +334,131 @@ mod tests {
             resample: Resample::Off,
             ..Audio::default()
         };
-        let zero = engine_config(&zero);
+        let zero = engine_config(&zero, None);
         assert_eq!((zero.close_idle, zero.resample), (None, false));
+        assert_eq!(zero.eq, EqConfig::default());
+    }
+
+    fn parsed(text: &str) -> Config {
+        let env = melosik_config::Env {
+            home: Some("/home/user".into()),
+            ..melosik_config::Env::default()
+        };
+        melosik_config::parse(text, None, &env).unwrap()
+    }
+
+    #[test]
+    fn the_engine_takes_the_equalizer_settings() {
+        let config = parsed(
+            r#"
+            version = 1
+            [eq]
+            preamp_db = -3.0
+            filters = [
+              { type = "lowpass", freq_hz = 100.0, q = 0.5, gain_db = 1.0 },
+              { type = "highpass", freq_hz = 200.0, q = 0.6, gain_db = 2.0 },
+              { type = "peaking", freq_hz = 300.0, q = 0.7, gain_db = 3.0 },
+              { type = "lowshelf", freq_hz = 400.0, q = 0.8, gain_db = 4.0 },
+              { type = "highshelf", freq_hz = 500.0, q = 0.9, gain_db = 5.0 },
+              { type = "notch", freq_hz = 600.0, q = 1.0, gain_db = 6.0 },
+            ]
+            limiter.release_ms = 50
+            "#,
+        );
+        let kinds = [
+            EqKind::Lowpass,
+            EqKind::Highpass,
+            EqKind::Peaking,
+            EqKind::Lowshelf,
+            EqKind::Highshelf,
+            EqKind::Notch,
+        ];
+        let filters = kinds.iter().zip(1..).map(|(&kind, i)| EqFilter {
+            kind,
+            freq_hz: 100.0 * f64::from(i),
+            q: f64::from(4 + i) / 10.0,
+            gain_db: f64::from(i),
+        });
+        let want = EqConfig {
+            filters: filters.collect(),
+            preamp_db: -3.0,
+            limiter: None,
+        };
+        assert_eq!(engine_config(&config.audio, config.eq.as_ref()).eq, want);
+        let config = parsed("version = 1\n[eq]\nlimiter = { threshold_db = -2, release_ms = 50 }");
+        let limiter = EqLimiter {
+            threshold_db: -2.0,
+            release_ms: 50,
+        };
+        let eq = engine_config(&config.audio, config.eq.as_ref()).eq;
+        assert_eq!(eq.limiter, Some(limiter));
+    }
+
+    /// What the board plays when `mono` is the alarm sound, on both channels.
+    fn on_the_board(rate: u32, mono: &[i32]) -> Vec<f64> {
+        let config = parsed(include_str!("tests/enclosure-a-eq.toml"));
+        let out = MemoryOutput::new();
+        let heard = out.clone();
+        let (events, _rx) = sync_channel(EVENTS);
+        let cfg = engine_config(&config.audio, config.eq.as_ref());
+        let mut engine = Engine::new(out, cfg, Arc::default(), events);
+        engine.handle(EngineCommand::Player(PlayerCommand::PlayLocal(
+            LocalSound {
+                rate,
+                channels: 2,
+                samples: mono.iter().flat_map(|&v| [v, v]).collect(),
+                gain: Gain::UNITY,
+                ramp: Duration::ZERO,
+            },
+        )));
+        while heard.with(|o| o.samples.len()) < 2 * mono.len() {
+            engine.step();
+        }
+        let samples = heard.with(|o| o.samples.clone());
+        let left = samples.iter().step_by(2).take(mono.len());
+        left.map(|&v| f64::from(v) / 2_147_483_648.0).collect()
+    }
+
+    #[test]
+    fn the_board_filters_as_a_fourth_order_butterworth_at_60_hz() {
+        for rate in [44_100, 48_000] {
+            let mut impulse = vec![0; rate as usize];
+            impulse[0] = 1 << 30;
+            let out = on_the_board(rate, &impulse);
+            for hz in [20.0, 40.0, 60.0, 80.0, 120.0, 1000.0, 10_000.0] {
+                let w = std::f64::consts::TAU * hz / f64::from(rate);
+                let (re, im) = out.iter().enumerate().fold((0.0, 0.0), |(re, im), (n, v)| {
+                    let a = w * n as f64;
+                    (re + v * a.cos(), im + v * a.sin())
+                });
+                let got = 20.0 * (2.0 * f64::hypot(re, im)).log10();
+                // The bilinear transform bends the frequency axis.
+                let bent = |hz: f64| (std::f64::consts::PI * hz / f64::from(rate)).tan();
+                let ratio: f64 = bent(60.0) / bent(hz);
+                let want = -10.0 * (1.0 + ratio.powi(8)).log10();
+                assert!(
+                    (got - want).abs() < 0.01,
+                    "{hz} Hz at {rate}: {got} for {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_board_lowers_a_full_scale_40_hz_tone_and_holds_a_1_khz_one_under_12_watts() {
+        for rate in [44_100, 48_000] {
+            let peak = |hz| {
+                let mono = melosik_testkit::fixtures::sine(rate, hz, rate as usize, i32::MAX);
+                let out = on_the_board(rate, &mono);
+                // Past the attack of the high-pass filters.
+                let held = &out[out.len() / 2..];
+                20.0 * held.iter().fold(0.0, |m: f64, v| m.max(v.abs())).log10()
+            };
+            assert!(peak(40.0) < -14.0, "{}", peak(40.0));
+            // 19.8 W: the AMP Pro at full scale on a full battery (docs/hardware/audio.md).
+            let watts = 19.8 * 10f64.powf(peak(1000.0) / 10.0);
+            assert!((11.0..12.0).contains(&watts), "{watts} W");
+        }
     }
 
     #[test]
@@ -302,7 +468,7 @@ mod tests {
             ..Audio::default()
         };
         let out = Output::ready(Box::new(NullOutput::new(40)));
-        let link = start_engine(out, &audio, Fault::None).unwrap();
+        let link = start_engine(out, &audio, None, Fault::None).unwrap();
         let first = link.status.beats.load(Relaxed);
         // Each idle step waits at most 500 ms: the counter moves without any command.
         let deadline = Instant::now() + Duration::from_secs(10);

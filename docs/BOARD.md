@@ -7,6 +7,7 @@ task file goes to `archive/tasks/`.
 |---|---|---|---|---|---|---|---|
 | [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | merged (`7194f57`) | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-29/notes.md` (55 steps, includes those of SQ-27 and SQ-28), after SQ-4 and SQ-5 |
 | [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | merged (`cc62fda`) | SQ-6, SQ-22, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-8/notes.md` (21 cases), after SQ-4, SQ-5 and SQ-17 |
+| [SQ-73](tasks/SQ-73.md) | Player: a decoder panic or a stuck start never silences the alarm | sq-73-audio-panic | SQ-8, SQ-29, SQ-35 | implementer | reviewer, embedded-reviewer | 🔨 | implementer running |
 | [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | merged (`023b8a4`) | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-31/notes.md` (13 steps), after SQ-4 and SQ-5 |
 | [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | merged (`d77f585`) | SQ-34 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-35/notes.md` (A1 to A11 and N3, B1 to B7, cases 8 to 18), after SQ-4 and SQ-5 |
 | [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | merged (`73442d9`) | SQ-31 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-32/notes.md` (26 cases), after SQ-4 and SQ-5 |

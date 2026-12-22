@@ -257,7 +257,8 @@ Reason: the simplest to print and to tune. B and C wait. See
 ## D-8 — Speaker and passive radiator (2026-12): decided
 Dayton RS100-4 (the planned ND91-4 is out of stock; the TCP115-4 stops at 5 kHz) and Dayton
 DMA105-PR passive radiator. Reason: full range up to 20 kHz, in stock at Audiophonics; the
-radiator lowers the tuning to about 70 Hz (estimated, SQ-11) against 130 Hz sealed.
+radiator lowers the tuning to about 68 Hz, against 128 Hz for the same chamber sealed (computed,
+see [hardware/audio.md](hardware/audio.md#tuning)).
 
 ## D-7 — Power supply on a 3S battery (2026-12): proposed
 UPS Module 3S (Waveshare, or the same at LAFVIN) and three 18650 cells: regulated 5 V for the

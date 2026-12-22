@@ -3,6 +3,24 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-8 — `hw-designer` is compacted after 50 000 tokens of work    state: proposed
+- Repository: melosik
+- Revealed by: SQ-10, two hw-designer runs, 2026-12-22
+- Gap: `.claude/agents/hw-designer.md` sets `autoCompactWindow: 120000`. The agent starts at
+  about 38 000 tokens and is compacted at about 87 000: about 50 000 are left to work. Two
+  runs stopped for it, one without a line of code.
+- Proposal: 150000, as `implementer`. Lots and briefs stay narrow anyway.
+- Impact: the CAD lots of SQ-10 cost one agent each, some of them two.
+
+## P-7 — Skill `enclosure-cad`: old export folder and names    state: proposed
+- Repository: melosik
+- Revealed by: SQ-10, 2026-12-22
+- Gap: `.claude/skills/enclosure-cad/SKILL.md` still gives `hw/cao/build/` and French STL
+  names (`a-coque-avant`, `a-tiroir`, `a-fond-chambre`), and says that no CAD tool is chosen.
+- Proposal: `hw/cad/build/`, the English names of `hw/cad/parts.py`, build123d in the image of
+  SQ-10. Apply once SQ-10 is merged.
+- Impact: every hardware agent reads two paths that do not exist.
+
 ## P-6 — Subagent hooks: writes and listings still refused    state: proposed
 - Repository: claude-config
 - Revealed by: SQ-72 and SQ-73, implementer, hooks `no_busy_wait` and `subagent_sandbox`,
@@ -25,6 +43,9 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   half of the check failed.
 - Proposal: read again for up to 5 s, split the check in two (command line, identical copy)
   and print the command line on failure; the check stays red when the loop runs the original.
+  With it, a small one in `bin/`: `WT=$(sq_worktree …)` in `bin/test`, `bin/build` and
+  `bin/verify` goes on with an empty worktree when the argument is not a folder (seen with
+  `--help`); stop there.
 - Impact: a false red costs a CI run of about 20 minutes.
 
 ## P-4 — `bin/test` replays the acoustic model    state: proposed

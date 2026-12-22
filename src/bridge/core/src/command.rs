@@ -402,6 +402,8 @@ mod tests {
         stream: Option<Stream>,
         /// Duration of one transfer.
         transfer_us: u64,
+        /// Added for a transfer in `fail`.
+        failed_us: u64,
         noise: Option<Noise>,
         us: u64,
     }
@@ -427,6 +429,7 @@ mod tests {
                 events: vec![],
                 stream: Some(STREAM),
                 transfer_us: 0,
+                failed_us: 0,
                 noise: None,
                 us: 0,
             }
@@ -479,8 +482,10 @@ mod tests {
                 Some(n) => n.transfer(),
                 None => (true, self.transfer_us),
             };
-            self.us += us;
-            ok && !self.fail.contains(&rank)
+            let failed = self.fail.contains(&rank);
+            self.us += us + if failed { self.failed_us } else { 0 };
+            assert!(self.us < 10_000_000, "the command never ends");
+            ok && !failed
         }
 
         fn monitor(&mut self) -> u8 {
@@ -678,6 +683,27 @@ mod tests {
             };
             assert_eq!(n, expected, "{us} us");
         }
+    }
+
+    #[test]
+    fn write_retries_stay_within_the_budget() {
+        // Every write works, but only at its last try.
+        let ranks: Vec<_> = (0..TRIES * 20)
+            .filter(|i| i % TRIES != TRIES - 1)
+            .map(|i| GUARDS + i)
+            .collect();
+        let mut c = Chip::new().failing(&ranks);
+        c.failed_us = TRANSFER_MS * 1000;
+        let (n, _) = run_test(&mut c);
+        let ms = c.elapsed_ms();
+        assert!(ms <= BUDGET_MS, "{ms} ms");
+        assert!(matches!(
+            n,
+            Note::DataTest(DataTest::NotTested {
+                why: Doubt::Transfers,
+                ..
+            })
+        ));
     }
 
     #[test]

@@ -387,16 +387,21 @@ async fn a_scroll_that_drops_the_try_of_a_silent_server_waits_again() {
 
 #[tokio::test(start_paused = true)]
 async fn a_cover_that_always_fails_does_not_hold_the_others_up() {
-    let rig = rig(CACHE_BYTES);
-    let start = Instant::now();
-    rig.serving(async {
-        rig.server.fail("/", TransportError::Status(503));
-        rig.thumbs.want([key("a"), key("b")]);
-        elapse(36).await;
-    })
-    .await;
-    assert_eq!(rig.server.seconds("a", start), [0, 5, 35]);
-    assert_eq!(rig.server.seconds("b", start), [0, 15]);
+    for (error, a, b) in [
+        (TransportError::Status(503), vec![0, 5, 35], vec![0, 15]),
+        (TransportError::Timeout, vec![0, 15], vec![5, 35]),
+    ] {
+        let rig = rig(CACHE_BYTES);
+        let start = Instant::now();
+        rig.serving(async {
+            rig.server.fail("/", error.clone());
+            rig.thumbs.want([key("a"), key("b")]);
+            elapse(36).await;
+        })
+        .await;
+        assert_eq!(rig.server.seconds("a", start), a, "{error}");
+        assert_eq!(rig.server.seconds("b", start), b, "{error}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -466,6 +466,9 @@ async fn an_entry_that_hides_its_size_is_not_read_past_the_bound() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Turns a wait that would never end into a failure; no test runs that long.
+const STUCK: Duration = Duration::from_secs(60);
+
 /// Covers from their download to the end of their write.
 static ALIVE: AtomicUsize = AtomicUsize::new(0);
 static HELD: Semaphore = Semaphore::const_new(0);
@@ -499,10 +502,11 @@ fn fetches_cancelled_during_their_write_leave_one_cover_alive() {
     // A held write leaves one thread: the witness ends after all that was asked before it.
     let rt = tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(2)
+        .enable_time()
         .build()
         .unwrap();
     let _release = Release;
-    rt.block_on(async {
+    let fetches = async {
         let t = Covers {
             on_get: Some(|| {
                 assert_eq!(ALIVE.fetch_add(1, Ordering::SeqCst), 0, "two covers alive");
@@ -532,7 +536,9 @@ fn fetches_cancelled_during_their_write_leave_one_cover_alive() {
         }
         GO.add_permits(1);
         cache.fetch(&t, &cover(9), 300).await.unwrap();
-    });
+    };
+    rt.block_on(async { tokio::time::timeout(STUCK, fetches).await })
+        .expect("a fetch waits for ever");
     assert_eq!(ALIVE.load(Ordering::SeqCst), 0);
     drop(rt);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -558,7 +564,8 @@ async fn a_write_that_panics_does_not_block_the_next_ones() {
         cache.fetch(&t, &cover, 300).await,
         Err(CoverError::Cache(_))
     ));
-    assert_eq!(cache.fetch(&t, &cover, 300).await.unwrap(), b"img");
+    let next = tokio::time::timeout(STUCK, cache.fetch(&t, &cover, 300)).await;
+    assert_eq!(next.expect("the turn was not given back").unwrap(), b"img");
     assert!(names(&dir).contains(&cover_cache_key(&cover, 300)));
     std::fs::remove_dir_all(&dir).unwrap();
 }

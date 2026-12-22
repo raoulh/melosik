@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dimensioned drawings of enclosure A, drawn to scale from the part dimensions.
+"""Dimensioned drawings of enclosure A, drawn to scale from the part dimensions of dims.py.
 
 Usage: python3 hw/enclosure-a/plan.py [--check]
 Rewrites the blocks between <!-- plan-a:NAME:start --> and <!-- plan-a:NAME:end --> of
@@ -14,62 +14,15 @@ import pathlib
 import re
 import sys
 
+# Isolated mode (python3 -I) leaves the script's folder out of the module path.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from dims import (ALONG, AMP, ADAPTER, CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, H, INWARD,
+                  JACK, LF, PLATE_SCREWS, PR, SCREEN, SENSOR, SHELF1, SHELF2, SNOOZE, SPK,
+                  STANDBY, SWITCH, UPS, W, derived, face_y)
+
 PAGE = pathlib.Path(__file__).resolve().parents[2] / "docs" / "concept" / "index.html"
 
 S = 2.0  # px per mm, same scale as the other sheets of the page
-W, H, D = 210.0, 120.0, 125.0
-E = 3.0
-TILT = math.radians(9)
-SIN, COS, TAN = math.sin(TILT), math.cos(TILT), math.tan(TILT)
-ALONG = (SIN, COS)  # along the front panel, upwards, as (Y, Z)
-INWARD = (COS, -SIN)  # front panel normal, pointing inward
-
-DIV_X = (109.0, 112.0)
-
-SPK = dict(x=56.0, z=62.0, flange=98.0, flange_t=3.0, cut=77.2, basket=84.0,
-           depth=50.0, magnet=70.0, magnet_l=23.0)
-# Passive radiator depth measured from the front face of its flange, nut included.
-PR = dict(x=56.0, z=60.0, flange=104.0, flange_t=3.0, cut=98.0, cone=83.0,
-          depth=51.9, frame=20.0, nut=20.0, xmax=9.0, bolt=128.7)
-CHAMBER_DISPLACEMENT_L = 0.20  # RS100-4 envelope in its STEP file, upper bound
-
-SCREEN = dict(x=159.5, z=62.0, glass=84.0, window=74.0, thick=6.0)
-ADAPTER = dict(w=35.0, h=21.0, t=4.0)
-UPS = dict(x0=125.0, x1=185.0, y0=27.0, y1=120.0, z0=7.0, pcb=1.6, holder=21.5, under=4.0)
-SHELF1 = dict(z0=36.0, z1=39.0, y0=34.0, x0=112.0)
-AMP = dict(x0=124.0, x1=180.0, y0=54.0, y1=119.0, spacer=12.0, pcb=1.4, top=13.85, under=7.0)
-SHELF2 = dict(z0=70.0, z1=73.0, y0=66.0, x0=140.0)
-LF = dict(x0=145.0, x1=195.0, y0=70.0, y1=120.0, spacer=3.5, pcb=1.6, top=14.15, under=2.46)
-# Bourns PEC11R: the M7 bushing is only 5 mm long, hence the top thinned to 2 mm around the hole.
-ENC = dict(x=175.0, y=92.0, knob=35.0, knob_h=16.3, knob_gap=1.0, panel_local=2.0, body=6.5, body_w=13.4, pins=3.7)
-# Omron D2F-01F: plunger at most 7.5 mm above the circuit.
-SNOOZE = dict(x0=118.0, x1=176.0, y0=28.0, y1=46.0, h=6.0, sw_top=107.0 + 1.6 + 7.5, sw_pcb=107.0)
-STANDBY = dict(x=192.0, y=37.0, d=9.5, h=3.0)
-JACK = dict(x=192.0, z=24.0, d=10.9)
-SWITCH = dict(x=168.0, z=24.0, d=16.0)
-SENSOR = dict(x=200.0, z=110.0)
-
-
-def face_y(z, inner=False):
-    return TAN * z + (E / COS if inner else 0.0)
-
-
-def derived():
-    d = {}
-    d["ups_top"] = UPS["z0"] + UPS["pcb"] + UPS["holder"]
-    d["amp_pcb"] = SHELF1["z1"] + AMP["spacer"]
-    d["amp_top"] = d["amp_pcb"] + AMP["pcb"] + AMP["top"]
-    d["lf_pcb"] = SHELF2["z1"] + LF["spacer"]
-    d["lf_top"] = d["lf_pcb"] + LF["pcb"] + LF["top"]
-    d["lf_bottom"] = d["lf_pcb"] - LF["under"]
-    d["enc_mount"] = H - ENC["panel_local"]
-    d["enc_low"] = d["enc_mount"] - ENC["body"] - ENC["pins"]
-    d["knob_top"] = H + ENC["knob_gap"] + ENC["knob_h"]
-    c = (face_y(SPK["z"]), SPK["z"])
-    d["spk_face"] = c
-    d["spk_rear"] = (c[0] + SPK["depth"] * INWARD[0], c[1] + SPK["depth"] * INWARD[1])
-    d["pr_tip"] = D + PR["flange_t"] - PR["depth"]
-    return d
 
 
 def clearances(d):
@@ -484,7 +437,7 @@ def plate_top(d):
     for i in range(5):
         x = 122 + i * 7
         o.append(rect(*r.p(x + 3, 70), *r.p(x, 42), "glass", 1.5))
-    for x, z in ((118, 8), (204, 8), (118, 112), (204, 112)):
+    for x, z in PLATE_SCREWS:
         o.append(circle(*r.p(x, z), 3, "ring"))
     o.append(dim_h(r.p(W, 0)[0], r.p(0, 0)[0], r.p(0, 0)[1] + 20, f"{f(W)}"))
     L = r.p(W, 0)[0] - 14

@@ -171,6 +171,20 @@ fn a_stop_on_the_server_ends_a_pending_snooze() {
 }
 
 #[test]
+fn a_snooze_the_server_never_took_outlives_the_end_of_its_alarm() {
+    let mut s = ringing_both();
+    s.on_input(Snooze, at(7, 0, 10));
+    s.on_input(Player { playing: false }, at(7, 0, 11));
+    tell(&mut s, ServerAlarmState::Ringing, at(7, 0, 12));
+    tell(&mut s, Idle, at(7, 1, 0));
+    assert!(s.is_snoozed());
+    assert_eq!(
+        next_ring(&mut s, at(7, 1, 0), 10 * MIN),
+        Some(at(7, 0, 10) + OURS)
+    );
+}
+
+#[test]
 fn a_stop_on_the_server_ends_the_second_ring() {
     let mut s = ringing_both();
     s.on_input(Snooze, at(7, 0, 10));
@@ -275,6 +289,7 @@ fn another_alarm_of_the_server_does_not_end_our_snooze() {
     tell_next(&mut s, Snoozed, Some(unix(7, 3, 0)), at(7, 0, 6));
     // The 7:03 alarm takes the place of the snoozed one, then is stopped.
     tell(&mut s, ServerAlarmState::Ringing, at(7, 3, 0));
+    tell(&mut s, Snoozed, at(7, 3, 5));
     tell(&mut s, Idle, at(7, 3, 10));
     assert!(s.is_snoozed());
 }
@@ -441,8 +456,21 @@ fn a_one_shot_alarm_rung_early_by_the_server_still_rings_here() {
 }
 
 #[test]
+fn a_one_shot_alarm_disabled_before_the_server_says_it_rings_still_rings_here() {
+    let mut s = booted(vec![one_shot(true)]);
+    tell(&mut s, Idle, at(6, 59, 1));
+    s.on_input(Synced(vec![one_shot(false)]), at(6, 59, 50));
+    tell(&mut s, ServerAlarmState::Ringing, at(6, 59, 51));
+    assert_eq!(next_ring(&mut s, at(6, 59, 51), MIN), Some(at(7, 0, 0)));
+    s.on_input(Synced(vec![one_shot(false)]), at(7, 0, 2));
+    assert!(!s.alarms()[0].enabled);
+    assert!(s.is_ringing());
+    s.on_input(Stop, at(7, 0, 5));
+    assert_eq!(s.next_deadline(at(7, 0, 5)), None);
+}
+
+#[test]
 fn an_alarm_disabled_by_the_user_before_it_is_due_does_not_ring() {
-    let ringing = Some(ServerAlarmState::Ringing);
     let moved = LocalAlarm {
         time_s: 7 * 3600 + 60,
         ..one_shot(false)
@@ -451,48 +479,19 @@ fn an_alarm_disabled_by_the_user_before_it_is_due_does_not_ring() {
         enabled,
         ..alarm("once", 7, 0)
     };
-    for (what, state, now, from, to) in [
-        (
-            "idle",
-            Some(Idle),
-            at(6, 59, 45),
-            one_shot(true),
-            one_shot(false),
-        ),
-        (
-            "silent",
-            None,
-            at(6, 59, 45),
-            one_shot(true),
-            one_shot(false),
-        ),
-        (
-            "not due",
-            ringing,
-            at(6, 59, 29),
-            one_shot(true),
-            one_shot(false),
-        ),
-        (
-            "repeats",
-            ringing,
-            at(6, 59, 45),
-            weekly(true),
-            weekly(false),
-        ),
-        ("moved", ringing, at(6, 59, 45), one_shot(true), moved),
+    for (what, now, from, to) in [
+        ("not due", at(6, 59, 29), one_shot(true), one_shot(false)),
+        ("repeats", at(6, 59, 50), weekly(true), weekly(false)),
+        ("moved", at(6, 59, 45), one_shot(true), moved),
         (
             "already off",
-            ringing,
             at(6, 59, 45),
             one_shot(false),
             one_shot(false),
         ),
     ] {
         let mut s = booted(vec![from]);
-        if let Some(state) = state {
-            tell(&mut s, state, now);
-        }
+        tell(&mut s, ServerAlarmState::Ringing, now);
         s.on_input(Synced(vec![to]), now);
         assert_eq!(next_ring(&mut s, now, 5 * MIN), None, "{what}");
     }

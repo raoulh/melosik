@@ -414,7 +414,8 @@ impl Scheduler {
     }
 
     /// Only a change of state seen on this connection answers; what is no longer ringing or
-    /// snoozed here was answered here, and the server only repeats it.
+    /// snoozed here was answered here, and the server only repeats it. A server going from
+    /// ringing to idle may never have received a snooze taken here: it is kept.
     fn server_alarm(&mut self, alarm: &ServerAlarm, now: SystemTime, out: &mut Vec<AlarmAction>) {
         if alarm.snooze.is_some() && alarm.snooze != self.server_snooze {
             self.server_snooze = alarm.snooze;
@@ -437,9 +438,11 @@ impl Scheduler {
                 tracing::info!("alarm: snoozed on the server");
                 self.snooze(now, out);
             }
-            (ServerAlarmState::Ringing | ServerAlarmState::Snoozed, ServerAlarmState::Idle)
-                if ring || snoozed =>
-            {
+            (ServerAlarmState::Ringing, ServerAlarmState::Idle) if ring => {
+                tracing::info!("alarm: stopped on the server");
+                self.end_ring(out);
+            }
+            (ServerAlarmState::Snoozed, ServerAlarmState::Idle) if ring || snoozed => {
                 tracing::info!("alarm: ended on the server");
                 self.stop(out);
             }
@@ -448,11 +451,9 @@ impl Scheduler {
     }
 
     /// The server disables a one-shot alarm when it rings it: with a clock ahead of ours, before
-    /// it is due here.
-    fn is_rung_early(&self, a: &LocalAlarm, now: SystemTime) -> bool {
-        let rings = |t: Told| t.state == ServerAlarmState::Ringing;
+    /// it is due here, and the list may be read before the server says that it rings.
+    fn is_one_shot_about_to_ring(&self, a: &LocalAlarm, now: SystemTime) -> bool {
         !a.repeat
-            && self.told.is_some_and(rings)
             && self
                 .alarms
                 .iter()
@@ -465,7 +466,7 @@ impl Scheduler {
         let mut too_long = false;
         for a in &mut alarms {
             too_long |= a.url.take_if(|u| u.len() > MAX_URL).is_some();
-            a.enabled |= self.is_rung_early(a, now);
+            a.enabled |= self.is_one_shot_about_to_ring(a, now);
         }
         // The stored copy keeps the names the server list no longer (or not yet) gives.
         for a in alarms.iter_mut().filter(|a| a.station.is_none()) {

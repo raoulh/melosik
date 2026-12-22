@@ -311,10 +311,8 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         let (min, max) = EQ_GAIN_DB;
         between(eq.preamp_db, min, max).map_err(|e| err("eq.preamp_db", e))?;
         if let Some(l) = &eq.limiter {
-            if let Some(db) = l.threshold_db {
-                let (min, max) = EQ_THRESHOLD_DB;
-                between(db, min, max).map_err(|e| err("eq.limiter.threshold_db", e))?;
-            }
+            let (min, max) = EQ_THRESHOLD_DB;
+            between(l.threshold_db, min, max).map_err(|e| err("eq.limiter.threshold_db", e))?;
             in_range(l.release_ms, 1, 10_000).map_err(|e| err("eq.limiter.release_ms", e))?;
         }
     }

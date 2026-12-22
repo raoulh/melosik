@@ -124,11 +124,13 @@ Result of the simulation `hw/acoustics/speaker_box.py` (run and options:
   longer holds the cone. The player applies it from the board config, with a limiter
   ([below](#high-pass-filter)).
 - **With the filter running: stay under 12 W, about 6.9 V RMS,** as long as the tuning is not
-  measured. The limiter of the board config holds it. The start log tells whether both run:
-  `equalizer on, with limiter`.
-- **Without the filter: stay under 3.8 W, about 3.9 V RMS at the speaker** (6 dB below the
-  Amp4's 14 W, 7 dB below the AMP Pro's 18 W). This is any sound that does not go through the
-  player with its `[eq]` section: a bench tone (`speaker-test`, `aplay`), another player, a
+  measured. The limiter of the board config holds a sine under it. A square wave or very
+  compressed music carries up to 3 dB more at the same peak. The start log tells whether both
+  run: `equalizer on, with limiter`.
+- **Without the filter: stay under 3.8 W, about 3.9 V RMS at the speaker.** Set the bridge
+  mixer (`PCM`) at −16 dB or lower: even a full-scale sine then stays under it, whatever the
+  amp gives [at full scale](#voltage-at-full-scale). This is any sound that does not go through
+  the player with its `[eq]` section: a bench tone (`speaker-test`, `aplay`), another player, a
   config without `[eq]`. At full power the cone would travel 8 to 9 mm each way, for an Xmax of
   4 mm.
 - **Then measure the tuning** ([below](#measuring-the-tuning-without-a-microphone)). If it is as
@@ -151,7 +153,8 @@ With the nominal parameters and the filter, speaker limited around 114 Hz:
 | AMP Pro, battery at 9 V | 10.1 W | 2.7 mm (6.6) | 3.3 mm | 86 / 92 dB |
 
 The 12.6 V and 9 V powers follow from the square of the voltage. Powers are nominal: the RMS
-voltage that gives them into 4 Ω, for a sine.
+voltage that gives them into 4 Ω, for a sine. They are ceilings: what the supply allows before
+the amp clips, not what a full-scale signal gives ([below](#voltage-at-full-scale)).
 
 By ear, against a sealed 0.8 L chamber (enclosure 100 mm deep) at the same volume setting: more
 body in bass guitar, kick drum and low male voices, about +4 dB from 70 to 80 Hz, +3.5 dB at
@@ -173,19 +176,58 @@ filters = [
   { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },
   { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },
 ]
-limiter.threshold_db = -2.5
+limiter.threshold_db = -10.5
 ```
 
-The threshold keeps the speaker under 12 W while the tuning is not measured. A sine at −2.5 dBFS
-has 0.562 times the power of a full-scale one:
+The threshold keeps a sine under 12 W while the tuning is not measured. −10.5 dBFS is
+provisional: it depends on the voltage at full scale, not measured yet, and is set for the
+highest one below.
 
-| Amp, full battery at 12.6 V | Full scale | At −2.5 dBFS |
-|---|---|---|
-| AMP Pro | 19.8 W | 11.1 W |
-| Amp4 | 15.4 W | 8.7 W |
+#### Voltage at full scale
 
-This is for a sine: at the same peak a square wave carries twice the power, so heavily compressed
-music may average more. Raise the threshold once the tuning is measured as computed.
+Both amps have a fixed gain: 0 dBFS gives a voltage that does not depend on the supply. The
+supply only sets where the amp clips, at most 12.6 V peak on a full battery (8.9 V RMS for a
+sine). Neither datasheet states the voltage at 0 dBFS in full:
+
+- **AMP Pro (MA12070P)**: gain of about 25.6 dB, flat from 20 Hz to 5 kHz, the same at 1, 5 and
+  10 W (datasheet p. 38, figures 10-25 to 10-28, read on the curves). The reference is not
+  given: 1 V RMS or 1 V peak at 0 dBFS, 3 dB apart.
+- **Amp4 (TAS5756M)**: 20 or 26 dBV, typical variation ±1 dBV (datasheet p. 11), chosen by
+  resistors on the board; TI recommends 20 dBV up to 13 V of supply and 26 dBV above (p. 52).
+  HiFiBerry does not publish which one the Amp4 uses. The datasheet does not say either that
+  dBV means volts RMS for a full-scale sine: it is read that way here.
+
+A sine into 4 Ω, mixer at 0 dB, before the supply limits it, from the highest voltage to the
+lowest. The last column is
+20·log10(6.9 / V at 0 dBFS), the threshold that gives 12 W:
+
+| Amp, reading | At 0 dBFS | At −30 dBFS | At −10.5 dBFS | Threshold for 12 W |
+|---|---|---|---|---|
+| Amp4, 26 dBV + 1 | 22.4 V RMS | 0.71 V | 6.7 V, 11.2 W | −10.2 dBFS |
+| Amp4, 26 dBV | 20.0 V RMS | 0.63 V | 6.0 V, 8.9 W | −9.2 dBFS |
+| AMP Pro, 25.6 dB over 1 V RMS | 19.1 V RMS | 0.60 V | 5.7 V, 8.1 W | −8.8 dBFS |
+| AMP Pro, 25.6 dB over 1 V peak | 13.5 V RMS | 0.43 V | 4.0 V, 4.0 W | −5.8 dBFS |
+| Amp4, 20 dBV | 10.0 V RMS | 0.32 V | 3.0 V, 2.2 W | −3.2 dBFS |
+
+- The price of the lowest threshold: if the amp gives fewer volts, the alarm plays quieter than
+  it could until the voltage is measured.
+- The margin holds for a sine only. A square wave at the same peak carries twice the power, up
+  to 22 W in the first row, which is the limit with a tuning as computed and above it with a
+  lighter radiator. For 12 W with a square wave too, the threshold is 3 dB lower.
+
+**Measure it first**, before any listening, on each amp:
+
+1. Set the mixer at 0 dB: `amixer sset PCM 0dB`, then read it back with `amixer sget PCM`.
+2. Play a 1 kHz sine at −30 dBFS. Through Melosik, with LMS at full volume and no replay gain, it
+   comes out unchanged: the high-pass filter takes less than 0.001 dB at 1 kHz and the limiter
+   does not act under its threshold. `aplay` gives the same, app stopped.
+3. Read the AC voltage V between the two speaker terminals. Both are live (bridged output):
+   battery-powered meter only, never a grounded probe. The meter must be specified at 1 kHz,
+   otherwise use a 400 Hz sine.
+4. V0 = 31.6 × V is the voltage at 0 dBFS, and the threshold is 20·log10(6.9 / V0), rounded down.
+5. Put the mixer back at −16 dB or lower before anything else plays.
+
+Once the tuning too is measured as computed, the 12 W limit can rise, and the threshold with it.
 
 CamillaDSP equivalent: `type: BiquadCombo`, `parameters: {type: ButterworthHighpass, freq: 60, order: 4}`.
 For an amp's DSP, the raw coefficients, normalized to a0 = 1, with
@@ -274,7 +316,8 @@ speaker and radiator in place.
 
 1. **Set the level first, speaker disconnected.** High-pass filter and EQ off, volume at zero,
    play a 71 Hz sine and raise the volume to 1 V AC at the amp output. A full-scale test tone
-   would give 7 to 9 V, too much for the speaker without its filter; 1 V stays far below Xmax.
+   may drive the amp up to its supply, about 9 V, too much for the speaker without its filter;
+   1 V stays far below Xmax.
    With no signal the meter must read close to 0: some meters react to the amp's switching
    residue.
 2. Leave the amp powered, stop the tone and, without touching the volume, wire the resistor in
@@ -456,8 +499,10 @@ Wiring rules and open points:
   https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.12.y/arch/arm/boot/dts/overlays/merus-amp-overlay.dts;
   booster and enable order of the driver:
   https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.12.y/sound/soc/codecs/ma120x0p.c
-- MA12070P (I2C pull-ups p.23, clock p.5):
+- MA12070P (I2C pull-ups p.23, clock p.5, gain p.38):
   https://www.infineon.com/assets/row/public/documents/24/49/infineon-ma12070p-datasheet-en.pdf
+- TAS5756M (SLAS988B, gain p.11 and p.51-52):
+  https://www.ti.com/lit/ds/symlink/tas5756m.pdf
 - RP2040 (digital IO characteristics, table 646):
   https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf
 - Infineon: https://www.infineon.com/evaluation-board/KIT-40W-AMP-HAT-ZW (user manual

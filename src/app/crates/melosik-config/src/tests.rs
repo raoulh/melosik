@@ -81,7 +81,7 @@ fn a_board_config_is_valid() {
     assert_eq!(c.audio.realtime_priority, Some(45));
     let eq = c.eq.unwrap();
     assert_eq!(eq.filters[0].kind, FilterKind::Highpass);
-    assert_eq!(eq.limiter.unwrap().threshold_db, Some(-1.0));
+    assert_eq!(eq.limiter.unwrap().threshold_db, -1.0);
     assert_eq!(c.display.unwrap().backend, Backend::Linuxkms);
     assert_eq!(c.battery.as_ref().unwrap().full_mv, 12600);
     assert_eq!(c.rtc.unwrap().device, PathBuf::from("/dev/rtc0"));
@@ -159,7 +159,7 @@ full_mv = 12600
 device = "/dev/rtc"
 [eq]
 filters = [{ type = "peaking", freq_hz = 1000.0 }]
-limiter.release_ms = 50
+limiter.threshold_db = -3.0
 "#);
     assert_eq!(c.backlight.unwrap().min_percent, 5);
     let l = c.light_sensor.unwrap();
@@ -176,8 +176,8 @@ limiter.release_ms = 50
     assert_eq!(
         eq.limiter,
         Some(Limiter {
-            threshold_db: None,
-            release_ms: 50
+            threshold_db: -3.0,
+            release_ms: 100
         })
     );
     let c = ok("version = 1\n[eq]\nlimiter.threshold_db = -2.0\n");
@@ -371,13 +371,25 @@ fn an_equalizer_out_of_its_ranges_is_refused_and_the_bounds_are_taken() {
         }
     }
     for (ms, taken) in [(0, false), (1, true), (10_000, true), (10_001, false)] {
-        // Without a threshold too: the key is wrong all the same.
-        let text = format!("version = 1\n[eq]\nlimiter.release_ms = {ms}\n");
+        let limiter = format!("{{ threshold_db = -3.0, release_ms = {ms} }}");
+        let text = format!("version = 1\n[eq]\nlimiter = {limiter}\n");
         if taken {
             assert_eq!(ok(&text).eq.unwrap().limiter.unwrap().release_ms, ms);
         } else {
             assert_eq!(fail(&text).key, "eq.limiter.release_ms");
         }
+    }
+}
+
+#[test]
+fn a_limiter_without_a_threshold_is_refused() {
+    for limiter in ["limiter.release_ms = 50", "limiter = {}"] {
+        let e = fail(&format!("version = 1\n[eq]\n{limiter}\n"));
+        assert_eq!(
+            (e.key.as_str(), e.problem.as_str()),
+            ("eq.limiter.threshold_db", "required"),
+            "{limiter}"
+        );
     }
 }
 

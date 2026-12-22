@@ -111,11 +111,9 @@ fn equalizer(eq: Option<&Equalizer>) -> EqConfig {
             })
             .collect(),
         preamp_db: eq.preamp_db,
-        limiter: eq.limiter.as_ref().and_then(|l| {
-            Some(EqLimiter {
-                threshold_db: l.threshold_db?,
-                release_ms: l.release_ms,
-            })
+        limiter: eq.limiter.as_ref().map(|l| EqLimiter {
+            threshold_db: l.threshold_db,
+            release_ms: l.release_ms,
         }),
     }
 }
@@ -362,7 +360,6 @@ mod tests {
               { type = "highshelf", freq_hz = 500.0, q = 0.9, gain_db = 5.0 },
               { type = "notch", freq_hz = 600.0, q = 1.0, gain_db = 6.0 },
             ]
-            limiter.release_ms = 50
             "#,
         );
         let kinds = [
@@ -423,7 +420,8 @@ mod tests {
     fn the_board_filters_as_a_fourth_order_butterworth_at_60_hz() {
         for rate in [44_100, 48_000] {
             let mut impulse = vec![0; rate as usize];
-            impulse[0] = 1 << 30;
+            // Under the threshold of the limiter, which would bend the response.
+            impulse[0] = 1 << 29;
             let out = on_the_board(rate, &impulse);
             for hz in [20.0, 40.0, 60.0, 80.0, 120.0, 1000.0, 10_000.0] {
                 let w = std::f64::consts::TAU * hz / f64::from(rate);
@@ -431,7 +429,7 @@ mod tests {
                     let a = w * n as f64;
                     (re + v * a.cos(), im + v * a.sin())
                 });
-                let got = 20.0 * (2.0 * f64::hypot(re, im)).log10();
+                let got = 20.0 * (4.0 * f64::hypot(re, im)).log10();
                 // The bilinear transform bends the frequency axis.
                 let bent = |hz: f64| (std::f64::consts::PI * hz / f64::from(rate)).tan();
                 let ratio: f64 = bent(60.0) / bent(hz);
@@ -455,8 +453,8 @@ mod tests {
                 20.0 * held.iter().fold(0.0, |m: f64, v| m.max(v.abs())).log10()
             };
             assert!(peak(40.0) < -14.0, "{}", peak(40.0));
-            // 19.8 W: the AMP Pro at full scale on a full battery (docs/hardware/audio.md).
-            let watts = 19.8 * 10f64.powf(peak(1000.0) / 10.0);
+            // 22.4 V RMS into 4 ohms: the most a full-scale sine may give (docs/hardware/audio.md).
+            let watts = 22.4 * 22.4 / 4.0 * 10f64.powf(peak(1000.0) / 10.0);
             assert!((11.0..12.0).contains(&watts), "{watts} W");
         }
     }

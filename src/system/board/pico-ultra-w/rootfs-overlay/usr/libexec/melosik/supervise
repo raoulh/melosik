@@ -1,10 +1,14 @@
 #!/bin/sh
-# Keeps the app running: restarts it after any exit, its watchdog's included. The app's own
-# watchdog is armed only once it is up, so a start that hangs is cut here after START_BUDGET.
-APP=/usr/bin/melosik
-CONFIG=/etc/melosik/melosik.toml
-START_BUDGET=30
-RUN=/run/melosik
+# Keeps the app running: restarts it after any exit, its watchdog's included. The config is
+# read and the display chosen before that watchdog exists, so a hung start is cut here, later
+# than the app's own 30 s limit, which ends first and names the stuck step.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+APP=$ROOT/usr/bin/melosik
+CONFIG=$ROOT/etc/melosik/melosik.toml
+UPTIME=$ROOT/proc/uptime
+START_BUDGET=40
+RUN=$ROOT/run/melosik
 export NO_COLOR=1
 
 mkdir -p "$RUN"
@@ -32,9 +36,9 @@ while :; do
 	reader=$!
 	"$APP" --config "$CONFIG" >"$RUN/log" 2>&1 &
 	child=$!
-	started=$(cut -d. -f1 /proc/uptime)
+	started=$(cut -d. -f1 "$UPTIME")
 	while kill -0 $child 2>/dev/null && [ ! -e "$RUN/ready" ]; do
-		if [ $(($(cut -d. -f1 /proc/uptime) - started)) -ge $START_BUDGET ]; then
+		if [ $(($(cut -d. -f1 "$UPTIME") - started)) -ge $START_BUDGET ]; then
 			logger -t melosik-supervise "not ready after ${START_BUDGET}s, killing"
 			kill -9 $child
 			break
@@ -45,9 +49,9 @@ while :; do
 	wait $child
 	rc=$?
 	wait $reader
-	logger -t melosik-supervise "exited with $rc, restart in ${delay}s"
 	# A crash loop backs off to 32 s; a run longer than a minute resets the delay.
-	if [ $(($(cut -d. -f1 /proc/uptime) - started)) -gt 60 ]; then delay=1; fi
+	if [ $(($(cut -d. -f1 "$UPTIME") - started)) -gt 60 ]; then delay=1; fi
+	logger -t melosik-supervise "exited with $rc, restart in ${delay}s"
 	sleep $delay &
 	wait $!
 	[ $delay -lt 32 ] && delay=$((delay * 2))

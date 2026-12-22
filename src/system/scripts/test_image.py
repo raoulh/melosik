@@ -334,7 +334,7 @@ def main():
         broken("init-writes-etc", "writes: /etc/init.d/S49ntp writes to /etc/ntp.drift",
                sub("etc/init.d/S49ntp", "-p pool", ">/etc/ntp.drift -p pool"))
         broken("supervise-var", "writes: /usr/libexec/melosik/supervise writes to /var/lib/melosik",
-               sub("usr/libexec/melosik/supervise", "RUN=/run/melosik", "RUN=/var/lib/melosik"))
+               sub("usr/libexec/melosik/supervise", "RUN=$ROOT/run/melosik", "RUN=$ROOT/var/lib/melosik"))
         broken("unresolved", "not resolved", sub("etc/init.d/S00data", ">/data/etc/timezone", ">$TZFILE"))
         broken("localtime-in-rootfs", "writes: /etc/localtime resolves",
                lambda t: (os.remove(os.path.join(t, "etc/localtime")),

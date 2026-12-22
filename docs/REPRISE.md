@@ -4,7 +4,7 @@ State as of 2026-12-22.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 58 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 83 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
@@ -154,6 +154,9 @@ State as of 2026-12-22.
   A decoder or a rate conversion that panics ends its track as a decode error, and a stuck
   start is cut (SQ-73): the audio thread goes on with the next track and the alarm:
   [software/audio.md](software/audio.md).
+  The supervisor of the board reads a ready file instead of the log (SQ-75, `--ready-file`), and
+  reboots the board when the app cannot be killed:
+  [software/system.md](software/system.md#pico-ultra-w-image).
   The equalizer and the limiter are merged (SQ-18): `[eq]` shapes the server stream and the
   local alarm; the board config sets the mandatory 60 Hz high-pass and a provisional limiter at
   −10.5 dBFS: [software/audio.md](software/audio.md#equalization).
@@ -305,6 +308,8 @@ State as of 2026-12-22.
   after, a spinning audio thread, limits of the child, a corrupt radio, an alarm meanwhile.
 - SQ-74: steps 1 to 5 of `scratch/SQ-74/notes.md`: time to `running`, start blocked before and
   after the config is read, an alarm due meanwhile.
+- SQ-75: steps 1 to 4 of `scratch/SQ-75/notes.md`: normal start, `log.level` at `error`, an app
+  held, an app that cannot be killed (reboot at 5 minutes of uptime).
 - SQ-5: the 10 board checks in [tasks/SQ-5.md](tasks/SQ-5.md#notes-at-merge), steps in
   `scratch/SQ-5/notes.md`: host mode and card, both channels, 30 minutes per rate, volume,
   pops and pause, replug, 9 V, the app, output delay, power order. USB-C unplugged.
@@ -337,12 +342,16 @@ State as of 2026-12-22.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
+- The remaining UI screens are mocked up (SQ-16): no server found, alarm volume, deletion and
+  source, language. Their code is split in SQ-82 to SQ-88; server address, player name and
+  Wi-Fi setup have no screen yet and go to mockup round 6 (SQ-86).
 
 ## Next launchable tasks
-- Code: SQ-75 (supervisor follow-ups of SQ-74) is in review. SQ-19 groups 5 and 6 wait
-  for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
-- Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-16 waits for the human
-  (round 5). SQ-10 and SQ-15 both edit `plan.py`, one at a time.
+- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back). SQ-82
+  (Settings) after SQ-80, SQ-87 (delete an alarm) after SQ-78 and SQ-80, then SQ-83, SQ-84 and
+  SQ-88. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-86
+  (mockup round 6) is launchable. SQ-10 and SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

@@ -94,7 +94,7 @@
 .row{position:absolute;left:0;width:720px;box-sizing:border-box;border-bottom:1px solid var(--line)}
 .row .ic{position:absolute;left:28px}
 .row .lbl{position:absolute;left:112px;width:520px}
-.row .chev{position:absolute;right:20px}
+.row .chev{position:absolute;left:auto;right:20px}
 .row.m{height:100px}.row.m .ic{top:26px}
 .row.l{height:120px}.row.l .ic{top:36px}
 /* clock (D3-B, centered time and date) */

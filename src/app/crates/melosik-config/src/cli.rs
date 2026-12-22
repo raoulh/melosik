@@ -20,7 +20,7 @@ usage: melosik [options]
   --headless            no UI                       --backend auto|linuxkms|winit
   --size <WxH>          window size                 --scale <f>  UI scale, 0.5-3
   --log-level <level>   error|warn|info|debug|trace --log-format text|json
-  --metrics             periodic measurements
+  --metrics             periodic measurements       --ready-file <file>  there while it runs
   --check-config        print the loaded config     --print-default-config
   --version             --help";
 
@@ -39,6 +39,8 @@ pub enum Action {
 pub struct Cli {
     pub action: Action,
     pub config: Option<PathBuf>,
+    /// Only on the command line: it is agreed with whoever launches the process.
+    pub ready_file: Option<PathBuf>,
     pub set: Overrides,
 }
 
@@ -73,6 +75,7 @@ pub struct Overrides {
 const VALUE_SHORT: &[&str] = &["-n", "-m", "-s", "-o", "-a", "-b", "-r", "-p", "-V", "-C"];
 const VALUE_LONG: &[&str] = &[
     "--config",
+    "--ready-file",
     "--data-dir",
     "--cache-dir",
     "--backend",
@@ -206,6 +209,7 @@ fn apply(cli: &mut Cli, opt: &str, v: String) -> Result<(), ConfigError> {
         "-u" | "-R" => s.resample = Some(Resample::Auto),
         "-l" => cli.action = Action::ListOutputs,
         "--config" => cli.config = Some(v.into()),
+        "--ready-file" => cli.ready_file = Some(absolute(opt, v)?),
         "--data-dir" => s.data_dir = Some(absolute(opt, v)?),
         "--cache-dir" => s.cache_dir = Some(absolute(opt, v)?),
         "--headless" => s.headless = true,
@@ -504,6 +508,21 @@ mod tests {
     }
 
     #[test]
+    fn the_ready_file_is_set_only_by_its_option_and_the_last_one_wins() {
+        assert_eq!(parse(&["--headless"]).unwrap().ready_file, None);
+        for args in [
+            &["--ready-file", "/r"][..],
+            &["--ready-file=/r"],
+            &["--ready-file", "/old", "--ready-file", "/r"],
+        ] {
+            let cli = parse(args).unwrap();
+            assert_eq!(cli.ready_file, Some("/r".into()), "{args:?}");
+            assert_eq!(cli.set, Overrides::default());
+        }
+        assert!(USAGE.contains("--ready-file"));
+    }
+
+    #[test]
     fn errors_name_the_option() {
         assert_eq!(
             err(&["--scale", "7.0"]),
@@ -528,6 +547,8 @@ mod tests {
         assert!(err(&["-s", ":3483"]).ends_with("-s: empty host"));
         assert!(err(&["-s", "h:port"]).contains("not a valid number"));
         assert!(err(&["--data-dir", "rel"]).ends_with("--data-dir: must be an absolute path"));
+        assert!(err(&["--ready-file", "rel"]).ends_with("--ready-file: must be an absolute path"));
+        assert!(err(&["--ready-file"]).ends_with("--ready-file: needs a value"));
         assert!(err(&["--cache-dir", "rel"]).ends_with("--cache-dir: must be an absolute path"));
         assert!(err(&["--backend", "qt"]).contains("unknown value \"qt\""));
         assert!(err(&["--log-level", "loud"]).contains("unknown value \"loud\""));

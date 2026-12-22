@@ -106,14 +106,26 @@ STANDBY_HOLE = 9.7
 STANDBY_POSTS = [(183.6, 37.0), (192.0, 50.0)]
 STANDBY_POST_H = 8.0
 
+# Omron D2F-01F, https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf. op: height of the
+# plunger above the board when the contact switches, 5.5 above the mounting holes, themselves
+# 1.5 above the terminal face; ot: travel left after that; pt: travel before it; md: travel back
+# to the release; dx: plunger to centre of the body.
+D2F = dict(body=(12.8, 5.8, 6.5), plunger=(1.2, 2.9), dx=1.95, op=7.0, op_tol=0.3, pt=0.5, ot=0.25, md=0.12,
+           force=0.74)
+
 SNOOZE = dict(
-    pivot_y=46.0, pivot_z=121.5, knuckle=2.6, stroke=2.0,  # stroke at the front edge
+    pivot_y=46.0, pivot_z=121.5, knuckle=2.6,
+    # At the front edge, 1.26 at the plungers. With 2.0, a switch at the top of its tolerance
+    # range would eat the whole travel: 0.2 of play, 0.8 of plunger, the tab bending on top.
+    stroke=2.6,
     pcb_y=(31.0, 44.0), pcb_x=(116.5, 177.5), pcb_t=1.6, posts_x=(121.0, 173.0), post_y=37.0,
-    switches_x=(133.0, 161.0), plunger_y=37.0, switch=(12.8, 5.8),
-    pin=2.0, pin_hole=2.2, pin_len=14.0, ears_x=(124.0, 170.0), ear_t=3.0,
+    switches_x=(133.0, 161.0), plunger_y=37.0,  # axes of the plungers, not of the bodies
+    # Steel pins, tight in the bar and free in the ears of the bracket. To be set on the test piece.
+    pin=2.0, pin_tight=2.0, pin_hole=2.2, pin_len=14.0,
+    ears_x=(124.0, 170.0), ear_t=3.0, ear_play=0.4,
     bracket_y=(45.5, 60.0), bracket_t=3.0, bracket_screws=(140.0, 154.0), bracket_screw_y=55.0,
-    skin=2.0,
+    skin=2.0, corner=3.0, bevel=1.2, relief=0.6, heel_x=(136.0, 158.0), heel_gap=0.1,
     # Flexible parts, to be confirmed on the test piece.
-    tab_t=0.8, tab_w=5.0, tab_stem=3.5, tab_gap=0.2,
-    leaf_t=1.4, leaf_w=5.0, leaf_len=19.0, leaf_x=157.0, leaf_y=31.0,
+    tab_t=0.8, tab_w=4.0, tab_z=121.9, tab_stem=3.5, tab_gap=0.2,
+    leaf_t=1.0, leaf_w=5.0, leaf_len=19.0, leaf_x=157.0, leaf_y=31.0,
 )

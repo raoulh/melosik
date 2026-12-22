@@ -3,7 +3,7 @@
 import math
 from typing import Callable, NamedTuple
 
-from build123d import Box, Cone, Cylinder, Part, Plane, Polygon, Pos, Rot, Solid, extrude
+from build123d import Axis, Box, Cone, Cylinder, Part, Plane, Polygon, Pos, Rot, Solid, extrude
 
 from params import *  # noqa: F403
 from params import d
@@ -317,6 +317,79 @@ def snooze_slots():
     return [left, (2 * mid - left[1], 2 * mid - left[0])]
 
 
+def snooze_angle():
+    """Rotation of the bar from rest to its stop, in degrees."""
+    return math.degrees(math.asin(SNOOZE["stroke"] / (SNOOZE["pivot_y"] - d.SNOOZE["y0"])))
+
+
+def snooze_turn(shape, angle):
+    """The bar, or a part of it, pressed by this angle."""
+    y, z = SNOOZE["pivot_y"], SNOOZE["pivot_z"]
+    return Pos(0, y, z) * Rot(angle, 0, 0) * Pos(0, -y, -z) * shape
+
+
+def snooze_pins(dia):
+    sn, a, b = SNOOZE, d.SNOOZE["x0"], d.SNOOZE["x1"]
+    return [cyl_x(sn["pivot_y"], sn["pivot_z"], dia, *x) for x in ((a, a + sn["pin_len"]), (b - sn["pin_len"], b))]
+
+
+def snooze_beams():
+    """X ranges of the two flexible tabs, between the inner faces of the walls and of the middle rib."""
+    a, b, t = d.SNOOZE["x0"], d.SNOOZE["x1"], SNOOZE["skin"]
+    mid = (a + b) / 2
+    return [(a + t, mid - t / 2), (mid + t / 2, b - t)]
+
+
+def snooze_stems():
+    """Stems of the tabs. The round tip keeps the push on the axis of the plunger while the bar turns."""
+    sn, stems = SNOOZE, []
+    r, y = sn["tab_stem"] / 2, sn["plunger_y"]
+    tip = d.SNOOZE["sw_top"] + sn["tab_gap"] + r
+    for x in sn["switches_x"]:
+        stems.append(box(x - r, x + r, y - r, y + r, tip, sn["tab_z"] + sn["tab_t"]) + cyl_x(y, tip, 2 * r, x - r, x + r))
+    return stems
+
+
+def snooze_bar():
+    c, sn = d.SNOOZE, SNOOZE
+    a, b, y0, y1, top_z = c["x0"], c["x1"], c["y0"], c["y1"], d.H + c["h"]
+    mid, t, py, pz, k = (a + b) / 2, sn["skin"], sn["pivot_y"], sn["pivot_z"], sn["knuckle"]
+
+    s = box(a, b, y0, y1, d.H, top_z)
+    s = s.fillet(sn["corner"], s.edges().filter_by(Axis.Z))
+    # A bevel and not a fillet: this face is on the bed, a fillet would start flat over it.
+    s = s.chamfer(sn["bevel"], None, s.faces().sort_by(Axis.Z)[-1].edges())
+    rear = y1 - k
+    for x0, x1 in snooze_beams():
+        s -= box(x0, x1, y0 + t, rear, d.H - 1, top_z - t)
+    s -= box(a - 1, b + 1, rear, y1 + 1, d.H - 1, pz)
+    # The front wall lands flat on the top, the rest of the edge stays above it.
+    s -= snooze_turn(box(a - 9, b + 9, y0 - 9, y0 + t, d.H - 9, d.H), -snooze_angle())
+    s -= snooze_turn(box(a - 9, b + 9, y0 + t, y1, d.H - 9, d.H + sn["relief"]), -snooze_angle())
+
+    for x, (x0, x1) in zip(sn["ears_x"], ((a, a + sn["pin_len"] + 1), (b - sn["pin_len"] - 1, b)), strict=True):
+        s += cyl_x(py, pz, 2 * k, x0, x1)
+        out = k * math.sqrt(2)  # 45 degree flank tangent to the knuckle
+        s += prism_x([(rear, pz), (py, pz), (py + out / 2, pz + out / 2), (py + pz + out - top_z, top_z), (rear, top_z)],
+                     x0, x1)
+        w = sn["ear_t"] / 2 + sn["ear_play"]
+        s -= cyl_x(py, pz, 2 * k + 1.2, x - w, x + w)
+    # Heel on the top behind the pivot: nothing else stops the bar when the leaf spring or a hand lifts it.
+    z, flank = d.H + sn["heel_gap"], y1 - sn["bevel"] + top_z
+    s += prism_x([(rear, top_z), (flank - top_z, top_z), (flank - z, z), (py + 2.5, z), (py + 1.1, pz), (rear, pz)],
+                 *sn["heel_x"])
+
+    for (x0, x1), stem in zip(snooze_beams(), snooze_stems(), strict=True):
+        s += box(x0 - 0.5, x1 + 0.5, sn["plunger_y"] - sn["tab_w"] / 2, sn["plunger_y"] + sn["tab_w"] / 2,
+                 sn["tab_z"], sn["tab_z"] + sn["tab_t"])
+        s += stem
+    x, y = sn["leaf_x"] - sn["leaf_len"] + 2, sn["leaf_y"]
+    s += box(x - 1, x + 1, y - 1.5, y + 1.5, d.H, top_z - t)
+    for pin in snooze_pins(sn["pin_tight"]):
+        s -= pin
+    return single(s, "snooze-bar")
+
+
 def grille_pegs():
     """(dx, s) of the pegs of the grille, from the axis of the speaker."""
     r = (GRILLE["ring_in"] + GRILLE["ring_out"]) / 4
@@ -342,4 +415,5 @@ PARTS = {
     "chamber-back": Printed(chamber_back, (-90, 0, 0)),
     "top": Printed(top, (180, 0, 0)),
     "drawer": Printed(drawer, (-90, 0, 0)),
+    "snooze-bar": Printed(snooze_bar, (180, 0, 0)),
 }

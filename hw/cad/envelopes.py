@@ -117,13 +117,16 @@ def snooze_circuit():
 
 
 def snooze_switches():
-    """Micro switches up to the top of their plungers, the highest point of the datasheet."""
-    s = SNOOZE
-    z0 = d.SNOOZE["sw_pcb"] + s["pcb_t"]
-    w, h = s["switch"][0] / 2, s["switch"][1] / 2
-    left, right = (box(x - w, x + w, s["plunger_y"] - h, s["plunger_y"] + h, z0, d.SNOOZE["sw_top"])
-                   for x in s["switches_x"])
-    return left + right
+    """Micro switches, plungers free, at the highest point of the datasheet."""
+    s, (w, h, t), (pw, ph) = SNOOZE, D2F["body"], D2F["plunger"]
+    z0, y = d.SNOOZE["sw_pcb"] + s["pcb_t"], s["plunger_y"]
+    # The bodies are turned towards each other: their long side clears the posts of the circuit.
+    shape = None
+    for x, dx in zip(s["switches_x"], (D2F["dx"], -D2F["dx"]), strict=True):
+        one = box(x + dx - w / 2, x + dx + w / 2, y - h / 2, y + h / 2, z0, z0 + t)
+        one += box(x - pw / 2, x + pw / 2, y - ph / 2, y + ph / 2, z0 + t - 1, d.SNOOZE["sw_top"])
+        shape = one if shape is None else shape + one
+    return shape
 
 
 ENVELOPES = {

@@ -43,6 +43,8 @@ CONTACTS = {
     ("front-shell", "drawer"): "rear plate on the shell, rails in the pocket of the floor",
     ("chamber-back", "drawer"): "seam between the two back plates",
     ("top", "drawer"): "rear plate under the top",
+    ("snooze-bar", "top"): "stop, heel and leaf spring",
+    ("snooze-bar", "snooze-switches"): "stems on the plungers",
     ("drawer", "ups"): "board on its rails",
     ("drawer", "luckfox"): "board on its standoffs",
 }

@@ -3,6 +3,39 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-6 — Subagent hooks: writes and listings still refused    state: proposed
+- Repository: claude-config
+- Revealed by: SQ-72 and SQ-73, implementer, hooks `no_busy_wait` and `subagent_sandbox`,
+  2026-12-22
+- Gap: five of the seven refusals of these two tasks hit harmless commands: a `python3 -`
+  heredoc editing a Rust test, a `cat > notes.md` heredoc, two `ls scratch/*` whose glob
+  covers `scratch/verify`, and a `grep` naming `bin/verify`. P-2 covered part of these cases.
+- Proposal: the five commands, kept in `scratch/P-6/refused.json`, become cases of
+  `tests/run_hook_tests.py`; the two hooks let them through; the two other refusals (real
+  waits) stay refused, as cases too.
+- Impact: no task blocked; each false refusal costs an agent a few turns.
+
+## P-5 — `lms_ctl`: the "private copy" check reads the process once    state: proposed
+- Repository: melosik
+- Revealed by: SQ-73, CI run 51039548494 on edb3cfb, 2026-12-22
+- Gap: `bin/lib/test_lms_bench.sh:139` reads `/proc/<pid>/cmdline` once, right after `up`.
+  It failed once on the 2-core runner on a branch that does not touch `bin/`; six local
+  repeats pass. Cause not proven: the failure prints neither the command line read nor which
+  half of the check failed.
+- Proposal: read again for up to 5 s, split the check in two (command line, identical copy)
+  and print the command line on failure; the check stays red when the loop runs the original.
+- Impact: a false red costs a CI run of about 20 minutes.
+
+## P-4 — `bin/test` replays the acoustic model    state: proposed
+- Repository: melosik
+- Revealed by: SQ-11, orchestrator, 2026-12-22
+- Gap: `bin/test` runs `plan.py --check` but has no step for the other checks of `hw/`; the
+  task asks that the acoustic model be replayed there.
+- Proposal: one step `hw_acoustics` in `bin/lib/tests.sh`, next to `hw_plan`, running the
+  `--check` of the script in `hw/acoustics/` (standard library only), in the default list;
+  one line in `bin/README.md`.
+- Impact: SQ-11 can merge without it; the check would then only run by hand.
+
 ## P-3 — `check_slint.py` reads a ternary offset as a width    state: applied 2026-12-20 3d1d8c2
 - Repository: melosik
 - Revealed by: SQ-59, implementer, `bin/lib/check_slint.py`, 2026-12-20

@@ -192,6 +192,9 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   these tools is missing, and for a USB card, when no enabled `snps,dwc3` node is in
   `dr_mode = "host"` (no ID pin or role switch on that port: `otg` is refused) or
   `CONFIG_SND_USB_AUDIO` is off.
+- The bridge's diagnostics serial port ([bridge README](../../src/bridge/README.md#diagnostics))
+  is `/dev/ttyACM0` on the board (`CONFIG_USB_ACM=y`); the check fails when `audio.output` is the
+  bridge and the option is off.
 
 Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
 

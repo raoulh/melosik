@@ -857,13 +857,16 @@ def check_dts(text, codes_text, kconfig_text, tree, p):
 
     options = dict(re.findall(r"^CONFIG_(\w+)=(\S+)", kconfig_text or "", re.M))
     card = output_card(cfg)
-    if udev_card_ids(tree, bridge_ids()).get(card) in ("bridge", "usb"):
+    kind = udev_card_ids(tree, bridge_ids()).get(card)
+    if kind in ("bridge", "usb"):
         # No ID pin or role switch on this port: otg would never take the host role.
         if not any("snps,dwc3" in compat(n)
                    and strings(n.props.get("dr_mode"))[:1] == ["host"] for n in enabled):
             p.error(f"dts: audio.output is the USB card {card}, no enabled snps,dwc3 node in host mode")
         if kconfig_text is not None and options.get("SND_USB_AUDIO") not in ("y", "m"):
             p.error(f"kernel: audio.output is the USB card {card} but CONFIG_SND_USB_AUDIO is not set")
+        if kind == "bridge" and kconfig_text is not None and options.get("USB_ACM") not in ("y", "m"):
+            p.error("kernel: the bridge's diagnostics port has no driver, CONFIG_USB_ACM is not set")
 
     if kconfig_text is not None:
         for n in enabled:

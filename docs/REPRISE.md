@@ -5,7 +5,8 @@ State as of 2026-12-22.
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
 - UI mocked up and validated on 83 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
-- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen.
+- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D (SQ-10):
+  `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
@@ -221,7 +222,10 @@ State as of 2026-12-22.
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
-  into `hw/enclosure-a/plan.py`.
+  into `hw/enclosure-a/dims.py`.
+- SQ-10: 3D model merged; print the test pieces, measure what blocks each part, then print and
+  dry fit in 8 steps: [hardware/enclosure-a.md](hardware/enclosure-a.md#printing-and-dry-fit).
+  To choose: route of the USB cable, seal of the drivers, rear UPS nuts, sealant of the top.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-8: local alarm merged; on-board protocol in `scratch/SQ-8/notes.md` (21 cases), once
@@ -350,8 +354,8 @@ State as of 2026-12-22.
 - Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back). SQ-82
   (Settings) after SQ-80, SQ-87 (delete an alarm) after SQ-78 and SQ-80, then SQ-83, SQ-84 and
   SQ-88. SQ-49 and the SQ-5 follow-ups wait for board measurements.
-- Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-86
-  (mockup round 6) is launchable. SQ-10 and SQ-15 both edit `plan.py`, one at a time.
+- Hardware and design: SQ-12 is launchable; SQ-86 (mockup round 6) is running. SQ-15 waits for
+  the human's measurements.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

@@ -151,6 +151,12 @@ else
     cat "$FX/docker.log"
     failed=1
 fi
+# The image is there, the container fails: a red model is a failed build.
+mkdir -p "$FX/failbin"
+printf '#!/bin/sh\n[ "$1" != run ]\n' >"$FX/failbin/docker"
+chmod +x "$FX/failbin/docker"
+expect 2 '' "build: --target cad fails with its container" \
+    env PATH="$FX/failbin:$PATH" "$SQ_BIN/build" "$FX" --target cad
 rm -rf "$FX/hw"
 
 # A shallow clone refuses the image before any container runs; the Rust targets still build.

@@ -17,8 +17,23 @@ documentation (choices, dimensions, sources, bill of materials) is in
 
 [build123d](https://github.com/gumyr/build123d) (Python on OpenCASCADE, Apache-2.0), in a
 container: `bin/build <worktree> --target cad` exports, `bin/test <worktree> hw_cad` checks.
-Preferred to CadQuery, whose 2.8.0 install takes 1.8 GB (VTK, CasADi) against 0.7 GB, for the
-same kernel. The PNG views come from a small rasterizer, `cad/render.py`. x86_64 hosts only.
+Preferred to CadQuery, whose 2.8.0 install takes 1.8 GB (VTK, CasADi), for the same kernel; the
+image here holds 0.8 GB of unpacked files. The PNG views come from a small rasterizer,
+`cad/render.py`. x86_64 hosts only.
+
+Licenses, read from the metadata of the packages installed in the image. It is a build tool: the
+project distributes neither the image nor its packages, and what they export is its own.
+
+| Packages | License | With GPL-3.0-or-later |
+|---|---|---|
+| build123d, bd_materials, ocpsvg, ocp_gordon, anytree, threejs-materials, requests, asttokens | Apache-2.0 | compatible |
+| nanocct: binding | Apache-2.0 | compatible |
+| nanocct: bundled Open CASCADE | LGPL-2.1-only with the OCCT exception | compatible |
+| nanocct: bundled FreeImage | FreeImage Public License in the package | doubtful under that license alone; its authors also offer the GPL. To be settled before redistributing the wheel |
+| nanocct: other bundled libraries (FreeType, libpng, libtiff, libjpeg, zlib…) | FTL, libpng, libtiff, IJG, Zlib, BSD, MIT | compatible |
+| certifi | MPL-2.0 | compatible |
+| typing_extensions | PSF-2.0 | compatible |
+| numpy, scipy, lib3mf, ezdxf, svgpathtools, pillow, ipython and all others | MIT, BSD, ISC, or Apache-2.0 at choice | compatible |
 
 ## Coordinate system
 

@@ -51,4 +51,4 @@ The dimensions taken from them are copied, with their source, into
 | Depth of a blind insert hole (printer maker's guide, read 2026-12-22) | https://qidi3d.com/blogs/guides/heat-set-inserts-3d-prints |
 
 A dead URL is replaced here, with the date of the new reading; a dimension that changes is
-carried over into docs/hardware and plan.py.
+carried over into docs/hardware and `hw/enclosure-a/dims.py`.

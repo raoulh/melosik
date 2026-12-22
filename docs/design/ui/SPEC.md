@@ -102,6 +102,7 @@ which is the reference for the catalogue.
 | Clock, server unreachable | Server unreachable | Serveur injoignable |
 | Clock, network banner title | No network | Pas de réseau |
 | Network banner text | Wi-Fi lost · the time stays displayed | Wi-Fi perdu · l’heure reste affichée |
+| Network banner text, Browse and Queue lists (added 2026-12-22) | Wi-Fi lost · the list stays displayed | Wi-Fi perdu · la liste reste affichée |
 | Date | Monday, November 30 | Lundi 30 novembre |
 | Menu, title | Menu | Menu |
 | Menu, entry | Clock | Horloge |
@@ -124,6 +125,7 @@ which is the reference for the catalogue.
 | Error, detail | {host} · retrying in {n} s | {host} · nouvelle tentative dans {n} s |
 | Error, button | Retry | Réessayer |
 | Error banner, text | Retrying in {n} s | Nouvelle tentative dans {n} s |
+| Now playing, transport key refused or failed (added 2026-12-22) | Couldn’t do that | Action impossible |
 | Queue, title | Queue | File d'attente |
 | Queue, empty title | Queue is empty | File vide |
 | Queue, empty text | Add tracks from Browse | Ajoutez des titres depuis Parcourir |

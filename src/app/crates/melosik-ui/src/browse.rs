@@ -198,6 +198,7 @@ impl Browse {
         self.active = false;
         self.forget_requests();
         self.levels.clear();
+        self.root_failure = None;
     }
 
     /// Without `pending`, the answer of a request sent before is not the latest any more.

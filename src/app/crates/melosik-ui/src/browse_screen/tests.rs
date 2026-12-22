@@ -732,6 +732,74 @@ fn a_hidden_screen_leaves_the_covers_of_the_shown_one() {
     assert_eq!(rig.asked().last(), Some(&queue_covers));
 }
 
+/// Screens that ask as soon as they are told, without waiting for an answer: the order in
+/// which they are told is all that decides.
+#[test]
+fn the_page_entered_keeps_its_covers_whatever_the_order() {
+    for queue_first in [false, true] {
+        let ui = offscreen_window().unwrap();
+        let thumbs = Rc::new(Thumbs::default());
+        let screen = |own: Page, id: &str| -> (Page, crate::Tell) {
+            let covers = RefCell::new(Covers::new(Some(thumbs.clone())));
+            let wanted = vec![CoverRef::Artwork(id.into())];
+            let tell = move |_: &AppWindow, page| {
+                let mut covers = covers.borrow_mut();
+                if page == own {
+                    covers.enter();
+                    covers.want(wanted.clone(), 72);
+                } else {
+                    covers.leave();
+                }
+            };
+            (own, Box::new(tell))
+        };
+        let mut screens = vec![screen(Page::Browse, "b"), screen(Page::Queue, "q")];
+        if queue_first {
+            screens.reverse();
+        }
+        crate::follow_pages(&ui, screens);
+        for (page, id) in [(Page::Browse, "b"), (Page::Queue, "q"), (Page::Browse, "b")] {
+            ui.invoke_page_shown(page);
+            let last = thumbs.asked.borrow().last().cloned();
+            assert_eq!(last, Some((vec![CoverRef::Artwork(id.into())], 72)));
+        }
+    }
+}
+
+#[test]
+fn the_server_back_asks_nothing_for_a_browse_left() {
+    let rig = Rig::new();
+    rig.ui.invoke_choose(Page::Browse);
+    rig.reply(&rig.last(), Err(LmsFailure::NotConnected));
+    rig.ui.invoke_choose(Page::Clock);
+    let sent = rig.sink.sent.borrow().len();
+    let connected = UiUpdate::Connection(ConnectionState::Connected {
+        version: "9".into(),
+    });
+    rig.screen.borrow_mut().apply(&rig.ui, &connected);
+    assert_eq!(rig.sink.sent.borrow().len(), sent);
+}
+
+#[test]
+fn a_network_cut_says_that_the_list_stays() {
+    let rig = Rig::new();
+    rig.radios(300);
+    let cut = UiUpdate::Network(false);
+    rig.screen.borrow_mut().apply(&rig.ui, &cut);
+    assert_eq!(rig.data().banner_title, "No network");
+    assert_eq!(
+        rig.data().banner_sub,
+        "Wi-Fi lost · the list stays displayed"
+    );
+    rig.ui.invoke_choose(Page::Queue);
+    rig.settle_queue(300);
+    rig.queue.borrow_mut().apply(&rig.ui, &cut);
+    assert_eq!(
+        rig.ui.get_queue_data().banner_sub,
+        "Wi-Fi lost · the list stays displayed"
+    );
+}
+
 #[test]
 fn browse_never_opened_leaves_the_queue_covers() {
     let rig = Rig::new();

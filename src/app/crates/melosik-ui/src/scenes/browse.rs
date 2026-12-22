@@ -37,6 +37,8 @@ pub struct BrowseScene {
     pub lang: Lang,
     pub grid: bool,
     pub network_down: bool,
+    /// The banner and loading texts 30 % longer, in English.
+    pub long_labels: bool,
 }
 
 impl BrowseScene {
@@ -46,6 +48,7 @@ impl BrowseScene {
             lang: Lang::En,
             grid: false,
             network_down: false,
+            long_labels: false,
         }
     }
 }
@@ -289,5 +292,12 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
     ui.invoke_browse_scrolled(0, 24);
     if scene.network_down {
         screen.borrow_mut().apply(ui, &UiUpdate::Network(false));
+    }
+    if scene.long_labels {
+        let mut data = ui.get_browse_data();
+        data.state_sub = "Loading the list…".into();
+        data.banner_title = "No network found".into();
+        data.banner_sub = "Wi-Fi connection lost · the list stays on display".into();
+        ui.set_browse_data(data);
     }
 }

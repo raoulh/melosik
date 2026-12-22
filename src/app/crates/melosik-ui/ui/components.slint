@@ -182,6 +182,16 @@ export component MenuButton inherits Tap {
 export enum HeaderLeft { none, menu, back }
 export enum HeaderRight { none, close, text, grid, list }
 
+// Line at the bottom of the list row it fills.
+export component Rule inherits Rectangle {
+    Rectangle {
+        y: root.height - self.height;
+        // At least one physical pixel: below scale 1 a hairline would vanish.
+        height: max(Theme.hairline, Theme.hairline / Theme.scale);
+        background: Theme.rule;
+    }
+}
+
 // Header of a screen: menu or back on the left, the title, an optional action on the right.
 export component Header inherits Rectangle {
     in property <string> title;
@@ -211,9 +221,9 @@ export component Header inherits Rectangle {
         }
     }
     Text {
-        x: Theme.hdr-t-x;
+        x: root.right-button == HeaderRight.text ? Theme.hdr-t-text-x : Theme.hdr-t-x;
         y: 0;
-        width: Theme.hdr-t-w;
+        width: root.right-button == HeaderRight.text ? Theme.hdr-t-text-w : Theme.hdr-t-w;
         height: Theme.touch;
         text: root.title;
         color: Theme.fg;
@@ -245,15 +255,17 @@ export component Header inherits Rectangle {
         }
     }
     if root.right-button == HeaderRight.text: Tap {
-        x: root.width - Theme.hdr-side - Theme.ed-ok-w;
+        x: root.width - Theme.hdr-side - Theme.hdr-text-w;
         y: 0;
-        width: Theme.ed-ok-w;
+        width: Theme.hdr-text-w;
         height: Theme.touch;
         clicked => {
             root.right-clicked();
         }
+        // A short label stays centered where the SPEC puts it, a longer one grows to the left.
         Text {
-            width: parent.width;
+            x: parent.width - self.width;
+            width: clamp(self.preferred-width, Theme.ed-ok-w, parent.width);
             height: parent.height;
             text: root.right-text;
             color: Theme.fg;
@@ -310,11 +322,7 @@ export component MenuRow inherits Tap {
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
     }
-    Rectangle {
-        y: root.height - Theme.hairline;
-        height: Theme.hairline;
-        background: Theme.rule;
-    }
+    Rule { }
 }
 
 export component Button inherits Tap {

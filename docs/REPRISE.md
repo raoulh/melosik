@@ -330,6 +330,7 @@ State as of 2026-12-22.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
+- UI: SQ-76 (last rows under the banner) is running.
 - Code: SQ-18 (equalizer and limiter), which protects the speaker; the `supervise` limit of
   SQ-73's follow-ups. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups
   wait for board measurements.

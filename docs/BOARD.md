@@ -28,6 +28,7 @@ task file goes to `archive/tasks/`.
 | [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
+| [SQ-76](tasks/SQ-76.md) | UI: the bottom banner no longer hides the last rows | sq-76-banner-rows | SQ-72 | implementer-light | reviewer, ui-reviewer | 🔨 | running |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
@@ -48,7 +49,7 @@ task file goes to `archive/tasks/`.
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
-| [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
+| [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | sq-16-ui-mockups | — | ui-designer | human | 🧑 | human: answers on round 5 (D11, D15, Q1, Q5) |
 
 SQ-10 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept page,
 `enclosure-a.md`, `controls.md` and `bom.md`; SQ-12 writes `cpu-display.md`.

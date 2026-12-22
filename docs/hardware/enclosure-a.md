@@ -21,12 +21,12 @@ A partition (X 109 to 112) separates two compartments.
 **On the left, the sealed chamber.** The speaker screws onto the front panel (centre X 56,
 Z 62), the passive radiator onto the back (centre X 56, Z 60). Only the two speaker wires
 pass through it. Volume: 1.32 L gross, 1.12 L net after the speaker (envelope of its STEP,
-0.20 L, upper bound). The depth went from 100 to 125 mm to fit the radiator behind the speaker;
+0.20 L, upper bound); the 3D model gives 1.31 L and 1.11 L. The depth went from 100 to 125 mm to fit the radiator behind the speaker;
 without it, it would go back to 100 mm, sealed at about 0.8 L.
 
 **On the right, the screen and the drawer.** The screen is wedged against the front panel
-(centre X 159.5, Z 62). Behind it, a three-level printed drawer slides out the back with its
-plate:
+(centre X 159.5, Z 62). Behind it, a three-level printed drawer, in one piece with its
+back plate, slides out the back:
 
 | Level | Z (mm) | Part | Footprint X × Y (mm) |
 |---|---|---|---|
@@ -36,7 +36,8 @@ plate:
 | Top | 117 to 120 | controls, top thinned to 2 mm around the encoder | see [controls.md](controls.md) |
 
 Tray 1 starts at Y 34 and tray 2 at Y 66: the space in front of them lets the screen ribbon
-through. The Luckfox's RJ45 sits flush with the back plate.
+through. The USB-A and RJ45 of the Luckfox share one opening in the plate and stop 0.23 and
+0.35 mm short of its inner face (Y 122): they are recessed by about 3 mm.
 
 ## Clearances read by plan.py
 
@@ -71,21 +72,154 @@ height of its underside components (2.46 mm from the STEP).
   a loop; if a hum shows at idle, note it. Pin table and open points:
   [audio.md](audio.md#usb-to-i2s-bridge). The bridge is not on the drawings
   yet: its place, the USB cable and the wires to the amp are counted when it is laid out.
-- Screen ribbon: runs up between the screen and the trays, then over the Luckfox tray. Plan on
-  a 150 mm 40-pin ribbon.
+- Screen ribbon: runs up between the screen and the trays, then over the Luckfox tray. 150 mm
+  40-pin ribbon: its path takes 133 mm in the model, with a fold at 45°.
+- The model has no cable passage through tray 1: the open space is in front of the trays.
 - All controls are above the electronics compartment: the chamber is pierced only for the
   speaker wires.
 - 12.6 V jack and UPS module switch: on the drawer plate (15 cm cables).
 - External Wi-Fi antenna (IPEX): glued against the right wall.
-- Chamber back glued, or screwed onto an EVA foam gasket. The speaker is mounted last, from the
-  front; its 77 mm cutout lets the wadding through.
-- Front shell in one piece with the partition. M3 inserts. Each part fits on a 256 mm print bed.
-- Material: PETG or ASA.
+- Chamber back glued and screwed. The top closes the chamber too, on a seal that can be removed.
+  The speaker is mounted last, from the front; its 77 mm cutout lets the wadding through.
+
+## Printed parts
+
+PETG or ASA, walls 3 mm. Every part fits on a 256 mm bed. "Model" below means the 3D model of
+[hw/cad/](../../hw/README.md#cad-tool); `bin/build <worktree> --target cad` writes the STL files,
+already turned with the listed face on the bed. Sizes and volumes are read on these files. The
+mass is for solid PETG at 1.27 g/cm³, an upper bound: about 590 g in all.
+
+| STL | Size (mm) | Mass (g) | Face on the bed | Remark |
+|---|---|---|---|---|
+| `a-front-shell` | 210.0 × 134.6 × 120.5 | 318 | front panel | one piece with the partition |
+| `a-chamber-back` | 111.8 × 117.0 × 3.0 | 21 | outer face | carries the passive radiator |
+| `a-top` | 210.0 × 106.5 × 11.4 | 85 | outer face | also closes the chamber |
+| `a-drawer` | 97.8 × 117.0 × 98.0 | 131 | outer face of the plate | one piece with the plate, no inner rear wall |
+| `a-speaker-grille` | 105.9 × 106.0 × 15.0 | 20 | visible face | 2.4 × 2 mm bars, supple |
+| `a-screen-frame` | 90.0 × 104.6 × 3.0 | 6 | rear face | presses the screen through 1 mm of foam |
+| `a-snooze-bar` | 58.0 × 22.7 × 9.7 | 4 | top face | flexible tabs and leaf spring |
+| `a-snooze-bracket` | 49.0 × 16.6 × 16.8 | 3 | plate | its ears are loaded across the layers |
+
+## Screws and inserts
+
+30 inserts, all M3 × 5.7 heat-set in a Ø4.0 × 6.7 mm hole (RS PRO 204-0616, datasheet in
+[hw/vendor/README.md](../../hw/vendor/README.md)): 24 in the front shell, 6 under the top.
+Positions and thicknesses come from the model. The length is the thickness crossed plus 4 to
+6 mm in the insert hole.
+
+| Location | Qty | Screw | Into | Length |
+|---|---|---|---|---|
+| Speaker, Ø90 circle | 6 | ISO 4762 M3 × 8 + washer | insert, from the front | flange 3, 5 left; the washer covers the Ø4.3 hole of the flange |
+| Radiator and chamber back, X 56 ± 45.5, Z 60 ± 45.5 | 4 | ISO 4762 M3 × 12 | insert at Y 122, from the rear | flange 3 + back 3, 6 left |
+| Top, X, Y = 8, 27 · 104, 27 · 8, 108 · 117, 108 · 202, 108 · 202, 52 | 6 | ISO 10642 M3 × 8 | insert at Z 117, from above | top 3, 5 left |
+| Drawer plate, X, Z = 118, 8 · 204, 8 · 118, 112 · 204, 112 | 4 | ISO 10642 M3 × 8 | insert at Y 122, from the rear | plate 3, 5 left |
+| Screen frame, X 124 and 187 above, 124 and 195 below | 4 | ISO 10642 M3 × 8 | insert, from behind the screen | frame 3, 5 left |
+| Snooze bracket, X 140 and 154, Y 55 | 2 | ISO 4762 M3 × 8 | insert under the top | plate 3, 5 left |
+| Snooze circuit, X 121 and 173, Y 37 | 2 | ISO 4762 M3 × 6 | insert under the top | circuit 1.6, 4.4 left |
+| Standby circuit, X, Y = 183.6, 37 · 192, 50 | 2 | ISO 4762 M3 | insert under the top | to be chosen: depends on the board and on the washers that set the cap height |
+| Amp4 on tray 1, X 127.5 and 176.5, Y 57.5 and 115.5 | 8 | ISO 4762 M3 × 6 | 4 female/female M3 × 12 standoffs | tray 3, 3 left below; circuit 1.4, 4.6 left above |
+| UPS module on the drawer rails, X 132 and 178, Y 30.5 and 116.5 | 4 | ISO 10642 M3 × 10 + nut | through hole, from below | rail 4.8 + board 1.6 + nut 2.4 = 8.8 |
+| Luckfox on tray 2, X 147.5 and 192.5, Y 72.5 and 117.5 | 4 | ISO 4762 M2.5 × 12 + nut | through hole, head under the tray | tray 3 + standoff 3.5 + board 1.6 + nut 2 = 10.1 |
+
+No screw for the grille (four Ø2.8 pegs in Ø3.0 holes) nor for the bar (two steel pins Ø2 × 14).
+The encoder, the jack and the switch hold by their own nuts. The model has no fixing yet for the
+light sensor, the RP2040-Zero and the AMP Pro, whose holes are to be measured.
+
+## Assembly order
+
+1. Fit the 30 inserts, with the front shell and the top empty.
+2. Thread the two speaker wires through the partition hole (Y 60, Z 56), with enough slack to
+   come out of the speaker cutout on one side and to reach the amp with the drawer out on the
+   other. Plug the hole with sealant.
+3. Glue the chamber back on its 3 mm land, then fit the radiator from outside: its four screws
+   also clamp the back. Fill the corner where shell, back and top meet (Y 122, Z 117).
+4. From the open rear of the right compartment: screen, 1 mm foam, frame, four screws. Plug the
+   ribbon on the screen side.
+5. Prepare the top upside down on the bench:
+   - snooze bar from above, its stems and knuckles through the openings;
+   - bracket from below, two screws;
+   - the two pins, from both ends of the bar, 0.5 mm above the top: tight in the bar, free in the
+     ears; a drop of glue if one is loose;
+   - snooze circuit on its posts, then the standby circuit, the encoder and the sensor.
+6. Load the drawer in this order, each part hiding the screws of the previous one:
+   - Luckfox: heads under tray 2, nuts on the board;
+   - amp: the four standoffs screwed to it on the bench, then slid onto tray 1 from the front and
+     screwed from below;
+   - UPS module: screws under the rails, nuts on the board;
+   - jack and switch on the plate, then the wiring.
+7. Connect the speaker wires to the amp, slide the drawer in, fit the four plate screws.
+8. Plug the ribbon and the wires of the controls on the Luckfox, through the open top.
+9. Lay a seal that can be removed on the 3 mm land around the chamber (Z 117), lower the top, fit
+   its six screws. The chamber is closed only now.
+10. Through the speaker cutout: wadding, then the speaker wires on their terminals. Screw the
+    speaker with its gasket, push the grille in.
+
+To open: top, ribbon and control wires, plate screws, then the drawer, then the speaker wires.
+The ribbon has 17 mm of slack for 98 mm of travel. The seal of the top is laid again each time.
+
+## Printing and dry fit
+
+### Test pieces
+
+There is no STL for them: in the slicer, cut the zone out of the real part and keep its
+orientation. Zones are in enclosure coordinates. In the STL, X starts at the left edge of the
+part (112.2 for the drawer, 118 for the bar, 122.5 for the bracket, 0 for the others); the height
+above the bed is 125 − Y for the drawer, 120 − Z for the top, and the depth behind the front
+panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
+
+| Test | Zone to cut | Look at | If it fails |
+|---|---|---|---|
+| Ø4.0 insert hole | `a-top`, snooze bracket posts, X 134-160, Y 49-61 | insert straight and flush, boss not split, no turning when tightened | `INSERT["d"]`, `BOSS` |
+| Ø3.4 clearance hole and countersink | `a-drawer`, plate corner, X 198-210, Z 0-14 | the screw passes freely, its head is flush | `HOLE_ALLOWANCE`, `M3_HEAD` |
+| Speaker boss, insert fitted from the visible face | `a-front-shell`, around X 101, Z 62, first 12 mm of height | insert flush, visible face not deformed, the 1.3 mm of plastic behind it still closed: the chamber is on that side | `SPK_BOSS_N`, `INSERT["depth"]` |
+| Flexible tab, 0.8 × 4 × 26 mm | `a-snooze-bar`, left half, X 118-147 | tab bent 0.6 mm several hundred times: no crack, no set; bridge sagging under 0.4 mm | `SNOOZE["tab_t"]`, `SNOOZE["tab_w"]` |
+| Ø2 pins | `a-snooze-bar` near X 124, and one ear of `a-snooze-bracket` | tight in the bar (Ø2.0), free in the ear (Ø2.2) | `SNOOZE["pin_tight"]`, `SNOOZE["pin_hole"]` |
+| Luckfox standoff, wall about 0.6 mm | `a-drawer`, X 144-151, Y 69-125, Z 70-77, with its piece of plate | wall complete, M2.5 screw passes, no break when tightened | `LF_STANDOFF`, `M25` |
+| UPS rail, 95 mm tall, and its groove | `a-drawer`, X 127-137, Z 0-8, whole height; `a-front-shell`, floor, X 122-142, Z 0-6 | rail straight, slides in the pocket without forcing or rocking | `UPS_RAIL_W`, `UPS_RAIL_LIFT` |
+| Grille bars | `a-speaker-grille`, a sector with one peg | bars clean, no buzz when flicked, peg holds in its hole | `GRILLE["bar"]`, `GRILLE["face"]`, `GRILLE["peg_fit"]` |
+
+### Print order and dry fit
+
+1. **Chamber first**: `a-front-shell`, `a-chamber-back`, `a-top`. Fit the inserts, close the
+   chamber alone with the speaker, the radiator and the top on its seal, the holes of the
+   controls being outside it.
+2. Measure the tuning: [Measuring the tuning without a
+   microphone](audio.md#measuring-the-tuning-without-a-microphone), with a multimeter, a 10 Ω
+   resistor and a sine wave, the amp on the bench. Expected: lower peak near 50 Hz, minimum near
+   71 Hz. Correct leaks and radiator mass before printing the rest.
+3. Print the drawer, the screen frame, the snooze bar and bracket, the grille.
+4. Fit the rest once without glue, sealant or battery, and check:
+
+| Check | Expected (model) |
+|---|---|
+| Drawer slides in, plate flat on the shell | 1.00 mm between drawer and shell |
+| Pins under the UPS module | 1.00 mm above the floor |
+| Under the Luckfox | 1.04 mm above its tray |
+| Radiator pushed by hand to 9 mm, both ways | touches nothing |
+| Grille in front of the speaker, cone pushed out 4 mm | 1.00 mm left |
+| Snooze bar pressed at the centre and at both ends | both switches click before the stop; 0.60 mm left above the top |
+| Ribbon path, top removed | no crease, no pull on the connectors |
+| Plugs through the common USB-A and RJ45 opening | go fully in, connectors being recessed by about 3 mm |
 
 ## To be measured on receipt
 
 - The screen thickness (taken as 6 mm) and the length of its ribbon.
-- The height under the UPS module, and the diameter of the supplied jack and switch.
+- The width, thickness and fold height of the ribbon (taken as 21, 0.5 and 2 mm): they set its
+  passage over the Luckfox.
+- The height under the UPS module, its hole positions and thread, and the diameter of the
+  supplied jack and switch.
+- The depth of the switch body behind the plate (X 168, Z 24): the UPS module leaves about 2 mm,
+  a collision is likely. Fallback: on the plate above the UPS module, height to be verified.
+- The depth of the jack body (X 192, Z 24): it passes 1.55 mm beside the UPS module, and no check
+  covers it.
+- The size of the GY-302 module and the place of its chip: the model only keeps a column 5 mm
+  wide at X 200, too narrow for a centred module.
+- The rest position of the speaker cone (taken level with its flange): it sets the gap of the
+  grille. The angle of its six holes is not published either.
+- The jack of the Amp4: it reaches X 181.71 in the STEP file, 180 in the plan. The plug beside it
+  has 1.71 mm less than drawn.
+- The height of the D2F once soldered: only 0.14 mm is left with the latest switch.
+- The height of the B3F and its cap: it sets the washers under the standby circuit.
 - The real depth of the passive radiator, rod included. If it sticks out, a 5 mm ring behind
   the back moves the radiator back.
 - The footprint of the AMP Pro if it replaces the Amp4: the middle level leaves 31 mm,
@@ -103,7 +237,24 @@ height of its underside components (2.46 mm from the STEP).
   [audio.md](audio.md#usb-to-i2s-bridge).
 - The bore depth of the volume knob.
 
-After measuring: correct the constants in plan.py, rerun the script, check the clearances.
+After measuring, correct [hw/enclosure-a/dims.py](../../hw/enclosure-a/dims.py) (or
+`hw/cad/params.py` for a value of the 3D model only), then run:
+
+1. `python3 hw/enclosure-a/plan.py`: redraws the sheets and checks the clearances;
+2. `bin/test <worktree> hw_plan hw_cad`: checks the drawings and the 3D model;
+3. `bin/build <worktree> --target cad`: writes the STL files again.
+
+## Choices to confirm before printing
+
+| Choice in the model | Consequence | Alternative |
+|---|---|---|
+| Grille face 10 mm in front of the panel | visible relief, needed by the cone at full travel | none without moving the speaker back |
+| Top held by six countersunk screws | visible from above | hidden fixing, to be designed |
+| Chamber back glued and screwed | airtight, not removable | screws on a foam gasket: removable, may leak |
+| Top closes the chamber | its seal is broken and laid again to reach the ribbon | longer ribbon, or a separate ceiling for the chamber (new shape) |
+| Drawer and plate in one piece | stiff, no extra screws; printed again as a whole if a connector moves | plate screwed to the trays |
+| Ribbon unplugged before the drawer comes out | the top comes off first | longer ribbon, folded behind the screen: room to be verified |
+| 0.60 mm under the pressed snooze bar | less than the 1 mm rule, between a moving part and the top it comes down on | higher bar |
 
 ## Enclosures B and C
 

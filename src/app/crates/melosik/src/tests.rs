@@ -182,11 +182,16 @@ mod start_up {
         };
         assert_eq!(launch.config.player.name.as_deref(), Some("cli"));
         assert_eq!(launch.cli_name.as_deref(), Some("cli"));
+        assert_eq!(launch.ready_file, None);
         assert!(launch.config.display.is_some());
         let Start::Run(launch) = run(&["--config", DESKTOP]) else {
             panic!("expected a run");
         };
         assert_eq!(launch.cli_name, None);
+        let Start::Run(launch) = run(&["--config", DESKTOP, "--ready-file", "/r"]) else {
+            panic!("expected a run");
+        };
+        assert_eq!(launch.ready_file, Some("/r".into()));
     }
 
     #[test]

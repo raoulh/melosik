@@ -14,7 +14,9 @@ stub() { printf '#!/bin/sh\n%s\n' "$2" >"$t/bin/$1"; chmod 755 "$t/bin/$1"; }
 stub fw_printenv '[ "$1" = -n ] && cat "$STUB/env/$2" 2>/dev/null'
 stub logger 'shift 3; echo "$*" >>"$STUB/log"'
 stub sleep ':'
-stub sync ':'
+stub sync 'grep -q "^State:.Z" "/proc/$(cat "$STUB/feeder")/status" 2>/dev/null ||
+	! kill -0 "$(cat "$STUB/feeder")" 2>/dev/null || echo "sync while fed" >>"$STUB/log"
+echo sync >>"$STUB/log"'
 stub reboot 'echo reboot >>"$STUB/reboot"'
 stub timeout 'shift; exec "$@"'
 stub rauc 'echo "$*" >>"$STUB/rauc"
@@ -145,9 +147,14 @@ reset B "B A" 3 3
 guard
 [ -e "$STUB/reboot" ] && fail "guard rebooted a confirmed slot"
 reset B "B A" 3 2
+"$(command -p -v sleep)" 600 &
+echo $! | tee "$STUB/feeder" >"$MELOSIK_ROOT/run/watchdog.pid"
 guard
+kill $! 2>/dev/null && fail "guard rebooted with the hardware watchdog fed"
 [ -e "$STUB/reboot" ] || fail "guard kept an unconfirmed slot with a fallback"
 logged "rebooting towards slot A" "fallback"
+[ "$(tail -n 1 "$STUB/log")" = sync ] && ! grep -q "while fed" "$STUB/log" ||
+	fail "guard does not stop the feeding, then sync: $(cat "$STUB/log")"
 reset B "B A" 0 2
 guard
 [ -e "$STUB/reboot" ] && fail "guard rebooted towards a slot without tries"

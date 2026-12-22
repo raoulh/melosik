@@ -17,6 +17,7 @@ RUN=$ROOT/run/melosik
 # There while the app runs, removed by the app when it decides to end.
 READY=$RUN/ready
 export NO_COLOR=1
+. "${0%/*}/reboot.sh"
 
 mkdir -p "$RUN"
 # Empty rather than 0: `kill 0` would signal the whole process group.
@@ -98,9 +99,7 @@ end_app() {
 		look
 		[ $state != gone ] || return
 	done
-	log "rebooting"
-	in_background sync
-	reboot
+	in_background forced_reboot "rebooting"
 	# No other start: init sends TERM on its way down.
 	while :; do in_background sleep 60; done
 }

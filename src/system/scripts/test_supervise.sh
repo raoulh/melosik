@@ -16,13 +16,15 @@ fi
 shell=$1
 
 here=$(cd "$(dirname "$0")" && pwd)
+overlay=$here/../board/pico-ultra-w/rootfs-overlay
 # SUPERVISE: another copy of the script to test.
-supervise=${SUPERVISE:-$here/../board/pico-ultra-w/rootfs-overlay/usr/libexec/melosik/supervise}
+SUPERVISE=${SUPERVISE:-$overlay/usr/libexec/melosik/supervise}
+export SUPERVISE
 base=$(mktemp -d)
 t=$base
 cases=0
 sup=0
-trap '[ $sup -eq 0 ] || kill $sup 2>/dev/null || :; reap_app; rm -rf "$base"' EXIT
+trap '[ $sup -eq 0 ] || kill $sup 2>/dev/null || :; reap; rm -rf "$base"' EXIT
 
 fail() {
 	echo "FAILED: $1" >&2
@@ -97,6 +99,7 @@ for command in sync reboot; do
 	stub "$base/bin/$command" <<'END'
 #!/bin/sh
 echo "$(now) ${0##*/}" >>"$T/events"
+while [ -e "$T/${0##*/}_hangs" ]; do "$REAL_SLEEP" 0.01; done
 END
 done
 
@@ -268,12 +271,19 @@ END
 # No process outlives a real KILL here, so the supervisor's one is dropped when asked to. The
 # app then gets ready just too late, which must not save it.
 # The supervisor's own reads of the clock, not the fake apps', fail while $T/noclock is there.
-kill_function='
+# In a file with the name of the real script, as the process then has it too.
+ln -s "$overlay/usr/libexec/melosik/reboot.sh" "$base/reboot.sh"
+{ echo "#!$(command -v ${shell%% *})${shell#"${shell%% *}"}" && cat <<'END'; } | stub "$base/supervise"
 cut() {
 	[ ! -e "$T/noclock" ] || return 1
 	command cut "$@"
 }
 kill() {
+	if [ "$2" = "$(command cat "$T/run/watchdog.pid")" ]; then
+		echo "$(command now) feeding stopped" >>"$T/events"
+		[ -e "$T/always_fed" ] || command kill "$@"
+		return
+	fi
 	echo "$(command now) kill $*" >>"$T/events"
 	if [ "$1" = -9 ] && [ -e "$T/unkillable" ]; then
 		: >"$T/run/melosik/ready"
@@ -281,7 +291,8 @@ kill() {
 		command kill "$@"
 	fi
 }
-. "$0"'
+. "$SUPERVISE"
+END
 
 # Up to 30 s of real time.
 wait_for() {
@@ -303,22 +314,32 @@ reap_app() {
 	[ ! -s "$t/app.pid" ] || kill -9 "$(cat "$t/app.pid")" 2>/dev/null || :
 }
 
+reap() {
+	reap_app
+	[ ! -s "$t/run/watchdog.pid" ] || kill -9 "$(cat "$t/run/watchdog.pid")" 2>/dev/null || :
+}
+
 # In its own folder: a clock tick may outlive the supervisor that asked for it.
 start_supervisor() {  # start_supervisor <uptime> <plan> [flags]
-	reap_app
+	reap
 	cases=$((cases + 1))
 	t=$base/$cases
 	T=$t
 	export T
-	mkdir -p "$t/proc"
+	mkdir -p "$t/proc" "$t/run"
 	ln -s "$base/usr" "$t/usr"
 	for flag in ${3:-}; do : >"$t/$flag"; done
 	echo "$1.00 0.00" >"$t/proc/uptime"
 	echo "$2" >"$t/plan"
 	echo 0 >"$t/runs"
 	: >"$t/events"
-	# Not quoted: a shell may be a BusyBox applet.
-	MELOSIK_ROOT=$t PATH=$base/bin:$PATH $shell -c "$kill_function" "$supervise" &
+	"$REAL_SLEEP" 600 &
+	echo $! >"$t/run/watchdog.pid"
+	launch
+}
+
+launch() {
+	MELOSIK_ROOT=$t PATH=$base/bin:$PATH "$base/supervise" &
 	sup=$!
 }
 
@@ -437,28 +458,54 @@ echo "ok: a process name with spaces and parentheses is not taken for its state"
 
 start_supervisor 20 'stuck_start' unkillable
 wait_for 'grep -q " reboot$" "$t/events"' "an app that cannot be killed does not reboot the board"
-got=$(sed -n -e '/ melosik-supervise: /p' -e '/ kill -9 /s/ [0-9]*$//p' -e '/ sync$/p' -e '/ reboot$/p' "$t/events")
+got=$(sed -n -e '/ melosik-supervise: /p' -e '/ kill -9 /s/ [0-9]*$//p' \
+	-e '/ feeding stopped$/p' -e '/ sync$/p' -e '/ reboot$/p' "$t/events" | sed '/ feeding /,$s/^30[0-9] /300 /')
 want='60 melosik-supervise: not ready after 40s, killing
 60 kill -9
 70 melosik-supervise: still there after 10s, killing
 70 kill -9
 80 melosik-supervise: cannot be killed, rebooting once up for 300s
+300 feeding stopped
 300 melosik-supervise: rebooting
 300 sync
 300 reboot'
 [ "$got" = "$want" ] || fail "the way to the reboot is wrong"
-echo "ok: a start that cannot be killed reboots the board, synced, not before 300 s of uptime"
+! running "$(cat "$t/run/watchdog.pid")" || fail "the hardware watchdog is still fed"
+echo "ok: a start that cannot be killed reboots the board, no longer fed, synced, not before 300 s of uptime"
 reap_app
 wait_for '[ $(count " sleep 60$") -ge 3 ]' "the supervisor goes on after the reboot"
 [ "$(cat "$t/runs")" = 1 ] || fail "the app is started again while the board goes down"
 term "after the reboot"
 echo "ok: nothing is started once the reboot is asked"
 
+for command in sync reboot; do
+	start_supervisor 1000 stuck_end "unkillable ${command}_hangs"
+	wait_for 'grep -q " $command$" "$t/events"' "$command is not run"
+	! running "$(cat "$t/run/watchdog.pid")" || fail "$command hangs with the hardware watchdog still fed"
+	[ "$(cat "$t/runs")" = 1 ] || fail "the app is started again while $command hangs"
+	term "while $command hangs"
+	[ $command = reboot ] || [ "$(count ' reboot$')" -eq 0 ] || fail "a hanging sync is not waited for"
+	rm "$t/${command}_hangs"
+done
+echo "ok: a sync or a reboot that hangs leaves the board to its hardware watchdog"
+
+start_supervisor 1000 stuck_end 'unkillable always_fed'
+wait_for 'grep -q " reboot$" "$t/events"' "no reboot when the feeding cannot be stopped"
+[ "$(count 'may still be fed')" -eq 1 ] || fail "a watchdog still fed is not logged"
+[ "$(count ' sync$')" -eq 0 ] || fail "a sync that nothing would cut is run"
+term "after the reboot"
+start_supervisor 1000 stuck_end unkillable
+: >"$t/run/watchdog.pid"
+wait_for 'grep -q " reboot$" "$t/events"' "no reboot without a watchdog process"
+[ "$(count 'may still be fed')" -eq 1 ] || fail "an unknown watchdog process is not logged"
+term "after the reboot"
+echo "ok: a hardware watchdog still fed is logged, and the reboot asked all the same"
+
 for kind in stuck_end stuck_thread; do
 	start_supervisor 1000 $kind unkillable
 	wait_for 'grep -q " reboot$" "$t/events"' "$kind: no reboot"
 	[ "$(count ' kill -9 ')" -eq 1 ] || fail "$kind: not one kill"
-	[ $(($(at ' reboot') - $(at ' kill -9 '))) -eq 10 ] || fail "$kind: no reboot 10 s after the kill"
+	[ $(($(at 'feeding stopped') - $(at ' kill -9 '))) -eq 10 ] || fail "$kind: no reboot 10 s after the kill"
 	term "after the reboot"
 done
 start_supervisor 1000 stuck_end unkillable

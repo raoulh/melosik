@@ -707,6 +707,19 @@ mod tests {
     }
 
     #[test]
+    fn restore_retries_stay_within_the_budget() {
+        let mut c = Chip::new();
+        run_test(&mut c);
+        let rank = c.rank(0, |io| *io == W(0x47, 0x18));
+        let mut c = Chip::new().failing(&(rank..rank + 5 * TRIES).collect::<Vec<_>>());
+        c.failed_us = TRANSFER_MS * 1000;
+        let (_, left) = run_test(&mut c);
+        let ms = c.elapsed_ms();
+        assert!(ms <= BUDGET_MS, "{ms} ms");
+        assert!(!left.is_empty());
+    }
+
+    #[test]
     fn clear_releases_the_flag_after_a_failed_write() {
         for rank in 6..9 {
             let mut c = Chip::new().failing(&[rank]);

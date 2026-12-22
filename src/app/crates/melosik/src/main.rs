@@ -15,6 +15,7 @@ use melosik::healthy;
 use melosik::milestones::{self, Milestones};
 use melosik::output;
 use melosik::player::{self, Fault};
+use melosik::ready::{self, ReadyFile};
 use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
@@ -29,6 +30,7 @@ use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse};
 use melosik_ui::queue_screen::{QueueScreen, wire_queue};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 
@@ -64,13 +66,23 @@ fn main() -> ExitCode {
     melosik::logs::init(&launch.config.log);
     let milestones = Arc::new(Milestones::new(started, system::uptime));
     milestones.reach(milestones::CONFIG_LOADED);
-    match run(*launch, milestones, started) {
+    let ready = Arc::new(ReadyFile::new(launch.ready_file.clone()));
+    let ended = run(*launch, milestones, started, &ready);
+    ready.end();
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("melosik: {err}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// `serve` only returns when an io task has panicked.
+async fn serve_then_exit(hw: Hardware, tasks: JoinSet<()>, ready: &ReadyFile) {
+    melosik::serve(hw, tasks).await;
+    ready.end();
+    stop(watchdog::EXIT_STALLED)
 }
 
 fn stop(code: u8) -> ! {
@@ -81,8 +93,11 @@ fn run(
     launch: Launch,
     milestones: Arc<Milestones>,
     started: Instant,
+    ready: &Arc<ReadyFile>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Launch { config, cli_name } = launch;
+    let Launch {
+        config, cli_name, ..
+    } = launch;
     let env = |name| std::env::var(name).ok();
     // A screen that cannot be opened leaves the player and the local alarm running headless.
     let screen = config.display.as_ref().and_then(|display| {
@@ -113,7 +128,8 @@ fn run(
     let fault = Fault::parse(std::env::var(player::FAULT_VAR).ok().as_deref());
     let watchdog_limit = Duration::from_secs(u64::from(config.system.watchdog_s));
     let left = watchdog::start_left(fault.start_limit(), watchdog_limit, started.elapsed());
-    let (starting, watched) = watchdog::starting("io runtime");
+    let (starting, watched) = watchdog::starting("ready file");
+    let on_stall = ready.clone();
     std::thread::Builder::new()
         .name("melosik-watchdog".into())
         .spawn(move || {
@@ -121,10 +137,13 @@ fn run(
                 std::thread::sleep(watchdog::PERIOD);
                 Instant::now()
             };
-            if watchdog::guard(&watched, left, tick) != End::Abandoned {
+            if watchdog::guard(&watched, left, tick, || on_stall.end()) != End::Abandoned {
                 stop(watchdog::EXIT_STALLED)
             }
         })?;
+    ready.clear();
+    ready::on_stop_signal(ready, || stop(0));
+    starting.step("io runtime");
     let realtime_cpu = RealtimeCpu::current();
     let rt = melosik::io_runtime(melosik::blocking_threads(&config))?;
     starting.step("hardware");
@@ -193,6 +212,14 @@ fn run(
         let _io = rt.enter();
         if fault == Fault::PanicIo {
             tasks.spawn(async { panic!("injected io fault") });
+        }
+        if fault == Fault::PanicIoOnSignal {
+            // Installed before the app can be ready: an unhandled SIGUSR1 kills the process.
+            let mut usr1 = signal(SignalKind::user_defined1())?;
+            tasks.spawn(async move {
+                usr1.recv().await;
+                panic!("injected io fault");
+            });
         }
         let status = engine.status.clone();
         let (beats, server, lms_volume) = player::spawn_io(
@@ -270,12 +297,16 @@ fn run(
             realtime_cpu,
         );
         let ms = milestones.clone();
+        let ready = ready.clone();
         let _io = rt.enter();
         tasks.spawn(async move {
             healthy::confirm(
                 &plan,
                 || signals.snapshot(),
-                || ms.reach(milestones::RUNNING),
+                || {
+                    ms.reach(milestones::RUNNING);
+                    ready.create();
+                },
             )
             .await;
         });
@@ -311,8 +342,8 @@ fn run(
         drop(thumbs);
         rt.block_on(async {
             tokio::select! {
-                _ = melosik::serve(hw, tasks) => stop(watchdog::EXIT_STALLED),
-                _ = tokio::signal::ctrl_c() => {}
+                _ = serve_then_exit(hw, tasks, ready) => {}
+                _ = tokio::signal::ctrl_c() => ready.end(),
             }
         });
         return Ok(());
@@ -324,12 +355,10 @@ fn run(
         thumbs: thumbs.as_ref().map(ThumbThread::handle),
         commands,
     };
+    let on_panic = ready.clone();
     let io = std::thread::Builder::new()
         .name("melosik-io".into())
-        .spawn(move || {
-            rt.block_on(melosik::serve(hw, tasks));
-            stop(watchdog::EXIT_STALLED)
-        })?;
+        .spawn(move || rt.block_on(serve_then_exit(hw, tasks, &on_panic)))?;
     let model = Model::new(
         Lang::default(),
         config.server.host.clone().unwrap_or_default(),

@@ -49,13 +49,23 @@ clearance planned, top of knob at Z 137.3 in plan.py).
 | Price | €1.53 (TME), €1.84 (DigiKey) | read in Dec 2026 |
 | Bar | X 118 to 176, Y 28 to 46, 6 mm high | plan.py |
 | Switch circuit | at Z 107, plunger at most 7.5 mm above | plan.py |
+| Bar travel | 2.6 mm at the front edge, 1.26 mm at the plungers | model (`hw/cad/`), calculated |
+| Left before the stop once a switch has worked | 0.26 to 0.86 mm of bar travel at the plunger | model, calculated from the Omron tolerances |
+| Overtravel left with the latest switch | 0.14 mm | model, calculated |
+| Finger force at the front edge | about 1.7 N | calculated, PETG at 2000 MPa (estimated) |
+| Pivot | 2 steel pins Ø2 × 14 mm, tight in the bar, free in the bracket | model |
+
+Nothing in the "model" rows has been measured: a printed test piece of the tab comes first, see
+[enclosure-a.md](enclosure-a.md#printing-and-dry-fit).
 
 Mechanical principle:
 
 - The bar pivots on its rear edge: it does not jam when tapped at one end.
-- It presses the two micro switches through flexible printed tabs, and stops against the top:
-  the D2F only allow 0.25 mm of overtravel.
-- A printed leaf spring lifts it back.
+- It presses the two micro switches through two printed tabs, 0.8 mm thick and held at both
+  ends. The D2F only allow 0.25 mm of overtravel: the tab bends to take the rest, up to 0.61 mm
+  with the earliest switch (0.70 mm allowed), until the bar meets its stop.
+- A printed leaf spring, part of the bar, lifts it back; a heel stops it upwards.
+- The bracket that carries the pins and the switch circuit are screwed under the top.
 - The two switches are wired in parallel on a single input: the board has no second free
   input for them (see "Pins"). A dead switch is not detected; the bar still works from the
   other one.

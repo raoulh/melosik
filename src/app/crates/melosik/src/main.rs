@@ -153,7 +153,7 @@ fn run(
         move || opened.reach(milestones::AUDIO_OPEN),
     )?;
     starting.step("player and alarm");
-    let engine = player::start_engine(out, &config.audio, fault)?;
+    let engine = player::start_engine(out, &config.audio, config.eq.as_ref(), fault)?;
     let audio_beats = engine.status.clone();
     let alarm_engine = engine.commands.clone();
 

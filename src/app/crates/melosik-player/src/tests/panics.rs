@@ -3,14 +3,18 @@ use std::io;
 use melosik_core::LocalSound;
 
 use super::boundaries::{about, logged, pcm_at};
-use super::faulty::{AT_OPEN, IN_CONVERSION, IN_DECODE, IN_DROP, LEVEL, PACKET, UNUSED, alaw};
+use super::faulty::{
+    AT_OPEN, IN_BOUND, IN_CONVERSION, IN_DECODE, IN_DROP, LEVEL, PACKET, UNUSED, alaw,
+};
 use super::transitions::{A, RATE, U, times, tone, tr};
 use super::*;
 use crate::decode::{Chain, Decoder, Shared};
 use crate::decode_sound;
+use crate::resample::Resampler;
 
 const NEXT: usize = 1500;
 const ALARM: i32 = 0x1234 << 16;
+const GIVEN_UP: &str = "rate conversion of a track given up";
 
 /// Steps until `stop`, checking that elapsed only goes back where a track starts.
 fn follow(r: &mut Rig, stop: impl Fn(&PlayerEvent) -> bool) -> Vec<PlayerEvent> {
@@ -121,6 +125,16 @@ fn a_panic_at_the_opening_is_a_decode_error_and_the_next_track_plays() {
     assert!(e.starts_with("pcm decoder panicked: "), "{e}");
     assert!(e.contains("faulty header"), "{e}");
     assert_eq!(about(&lines, "pcm decoder panicked").len(), 1);
+    assert!(r.out.samples().is_empty());
+    still_plays(&mut r);
+}
+
+#[test]
+fn a_panic_over_the_size_of_the_next_packet_is_a_decode_error_and_the_next_track_plays() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let e = fails(&mut r, wav(IN_BOUND), &alaw(IN_BOUND, 3000, None));
+    assert!(e.starts_with("pcm_alaw decoder panicked: "), "{e}");
+    assert!(e.contains("faulty bound"), "{e}");
     assert!(r.out.samples().is_empty());
     still_plays(&mut r);
 }
@@ -240,23 +254,60 @@ fn an_alarm_due_during_the_failed_track_rings_at_once() {
     rings(&mut r);
 }
 
-#[test]
-fn a_panic_of_the_rate_conversion_is_a_decode_error_and_the_next_track_plays() {
+fn converting(chunk_frames: usize) -> Rig {
     let cfg = EngineConfig {
         rates: vec![RATE],
+        chunk_frames,
         ..EngineConfig::default()
     };
     let mut out = MemoryOutput::new();
     out.rates = vec![RATE];
-    let mut r = rig(cfg, out);
+    rig(cfg, out)
+}
+
+#[test]
+fn a_panic_of_the_rate_conversion_is_a_decode_error_and_the_next_track_plays() {
+    // Several chunks of the filter per packet: the failing step has already converted some.
+    const CHUNK: usize = 384;
+    let mut r = converting(CHUNK);
     let mut bytes = tone(A, 20_000);
     bytes.extend(tone(IN_CONVERSION, 20_000));
-    let e = fails(&mut r, wav(1500), &bytes);
+    let (e, lines) = logged(|| fails(&mut r, wav(1500), &bytes));
     assert_eq!(e, "rate conversion panicked: faulty conversion");
+    let given_up = about(&lines, GIVEN_UP);
+    assert_eq!(given_up.len(), 1);
+    assert_eq!(given_up[0].level, tracing::Level::DEBUG, "already said");
     // The samples of the failed step were never converted: none may reach the output.
     still_plays(&mut r);
+    // The bad run falls in the chunk that the clean samples leave unfinished.
+    let mut clean = Vec::new();
+    let mut filter = Resampler::new(1500, RATE, 1, CHUNK).unwrap();
+    filter.push(&vec![times(A, U); 20_000], &mut clean).unwrap();
+    assert!(clean.len() > 10_000);
+    assert_eq!(
+        r.out.samples().len(),
+        clean.len() + NEXT + 3 * CHUNK,
+        "what was converted before the panic is played, then the next track and the alarm"
+    );
     let raw = times(IN_CONVERSION, U);
     assert!(!r.out.samples().contains(&raw));
+}
+
+#[test]
+fn a_rate_conversion_failing_first_as_its_track_is_replaced_is_a_warning() {
+    let mut r = converting(EngineConfig::default().chunk_frames);
+    // Too few to fill the chunk of the filter: only giving up the track runs them.
+    let bytes = tone(IN_CONVERSION, 100);
+    let open = r.stream(wav(1500), &bytes, true);
+    for _ in 0..5 {
+        r.engine.step();
+    }
+    let (_, lines) = logged(|| r.stream(tr(Transition::None, 0, 0), &[], false));
+    drop(open);
+    let given_up = about(&lines, GIVEN_UP);
+    assert_eq!(given_up.len(), 1);
+    assert_eq!(given_up[0].level, tracing::Level::WARN);
+    assert!(given_up[0].message.contains("faulty conversion"));
 }
 
 #[test]

@@ -403,7 +403,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 |---|---|---|
 | main (UI) | Slint event loop: rendering, touch, keyboard on a desktop. Nothing else. | normal |
 | io | tokio current-thread runtime: SlimProto, HTTP stream, the LMS controller (JSON-RPC, Cometd, cover downloads and their cache, [lms.md](lms.md#expected-behavior)), discovery, input sources, sensor polling, alarm timer, state writes | normal |
-| audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
+| audio | engine: stream buffer → decoding → replay gain → equalizer (filters, limiter) → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
 | thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
@@ -657,8 +657,8 @@ checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the b
 Other dependencies, same date, licenses from crates.io: tokio 1.54.2 (MIT, `rt`
 current-thread; MSRV 1.85), tracing 0.1.45 and tracing-subscriber 0.3.24 (MIT); toml 1.2.3,
 serde 1.0.230, clap 4.6.10, image 0.25.10, fast_image_resize 6.2.0 (NEON on armv7 to be
-checked), rubato 5.1.1 for resampling (SQ-33), biquad 0.6.0 or own filters for the equalizer
-(SQ-18), rtrb 0.4.1 (byte chunks through `write_chunk_uninit` and `read_chunk`) (all
+checked), rubato 5.1.1 for resampling (SQ-33), own filters for the equalizer
+([audio.md](audio.md#equalization)), rtrb 0.4.1 (byte chunks through `write_chunk_uninit` and `read_chunk`) (all
 MIT/Apache-2.0); zune-jpeg 0.5.15 for JPEG (MIT/Apache-2.0/Zlib). All are compatible with
 GPL-3.0-or-later; `cargo deny check licenses` in `bin/test` (SQ-2) keeps checking the whole tree. Slint 1.19.1 is under GPL-3.0-only (or Slint's other licenses): the combined binary
 is therefore distributed under GPL-3.0, which GPL-3.0-or-later allows; see the question raised

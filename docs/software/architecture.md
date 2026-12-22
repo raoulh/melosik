@@ -472,13 +472,14 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   which a start may still confirm its slot (below): a cold flash takes a few seconds, and a
   sound card that is not there yet fails its first probe at once and is retried later. The
   config is read and the display chosen before that thread exists: on the board, the
-  supervisor bounds them ([system.md](system.md)). Its 40 s run from the launch to the
-  `running` milestone, so the watchdog's 30 s end first and name the step; with
-  `system.watchdog_s` above 40 s the supervisor cuts first. Past 30 s from the process start, a
-  start is never reported as `running`, so the supervisor ends it at 40 s even if it then
-  succeeds. The 30 s limit covers the start up to the handover to the per-thread beats; after a
-  late handover, a stall just behind it (the window opening) may be cut by the beat check or by
-  the supervisor. A start that fails by itself keeps its own exit code.
+  supervisor bounds them ([system.md](system.md)). Its 40 s run from the launch to the ready
+  file (below), so the watchdog's 30 s end first and name the step; with `system.watchdog_s`
+  above 40 s the supervisor cuts first. A start slower than 30 s that ends up running is
+  reported as `running` when it does, so the supervisor keeps it if that comes before its 40 s;
+  it never confirms its slot. The 30 s limit covers the start up to the handover to the
+  per-thread beats; after a late handover, a stall just behind it (the window opening) may be
+  cut by the beat check or by the supervisor. A start that fails by itself keeps its own exit
+  code.
 - The watchdog checks every second that the UI, io, audio and alarm counters move. If one
   stops for more than `system.watchdog_s` (default 10 s, at least 3), it logs the thread at
   `ERROR` and exits with code 70. An io task that panics, or the io runtime that returns, also
@@ -497,8 +498,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   - **running**: the io runtime and the local alarm task answer, and the display has beaten
     once (`ui_beats > 0`, the first-frame timer alone fires before the first render) or has
     failed and the app runs headless. Audio is not required. The milestone `running` is then
-    logged, and the supervisor stops waiting: without a screen and without LMS the app is not
-    killed in a loop, so the local alarm rings.
+    logged and the ready file created, and the supervisor stops waiting: without a screen and
+    without LMS the app is not killed in a loop, so the local alarm rings.
   - **healthy**: running, the audio output open and, when a display is configured, a working
     one. A configured display that failed and fell back to headless never confirms: a release
     that breaks the screen rolls back. No display is needed only when the config declares none.
@@ -513,6 +514,21 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
   3 attempts 10 s apart (rauc or D-Bus may not be ready at boot), then a `WARN`. Without this
   key, nothing is run, but `running` is still reported.
+- The **ready file** (`--ready-file <path>`, an option and not a config key: only the
+  supervisor that starts the app knows the path) tells a supervisor that the app runs. The log
+  cannot: its level, filter or format may drop or change the milestone.
+  - The app removes the file of a previous run at its start, creates it when it reaches
+    `running`, and removes it as soon as it decides to end: the watchdog's exit, an io task that
+    panics, a normal stop, `SIGTERM` or `SIGINT`. A file that is gone while the process is still
+    there therefore means an exit that does not complete, for instance a thread stuck in the
+    kernel.
+  - It is created on a thread of its own and removed without a lock or a log line, so a slow or
+    hung disk delays neither the alarm nor the watchdog. A path that cannot be written gives a
+    `WARN` naming the option and the path, and the app goes on.
+  - A process killed from outside (`SIGKILL`, `SIGXCPU`, out of memory) or that crashes leaves
+    the file: the supervisor watches the process too, and removes the file before each start.
+  - With the option, the app handles `SIGTERM` and `SIGINT` itself and exits with code 0;
+    without it, nothing changes.
 
 ## Player and controller
 

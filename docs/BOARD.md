@@ -46,6 +46,7 @@ task file goes to `archive/tasks/`.
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
 | [SQ-74](tasks/SQ-74.md) | Supervisor: let the app end its own stuck start | merged (PR #43) | SQ-73 | implementer-light | embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-74/notes.md` (steps 1 to 5), with those of SQ-73 |
+| [SQ-75](tasks/SQ-75.md) | Supervisor: ready signal outside the log, an app that cannot be killed | merged (PR #46) | SQ-74 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-75/notes.md` (steps 1 to 4), with those of SQ-73 and SQ-74 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 🔨 | running (hw-designer), the chamber first |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
@@ -522,16 +523,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no `bin/` command times a test in a release build, so the host figure is an upper bound;
   - `bin/README.md` does not say that `image_check` compares the `[eq]` of the board config with
     the test copy.
-- Supervisor, left out of SQ-74 (review in `scratch/SQ-74/`):
-  - a slow but live start is killed: the app stops looking for its `running` milestone after
-    30 s, so `supervise` ends it at 40 s even if it works by then, during an alarm too. Keep
-    looking for the milestone past the window, the system staying unconfirmed (`healthy.rs`);
-  - an app stuck in a driver does not die on `kill -9`: `supervise` waits for ever, the hardware
-    watchdog stays fed, no restart and no alarm. Bound the wait, then reboot;
-  - `log.level` above `info`, or a `log.filter` that hides the milestones, has every healthy
-    start killed in a loop: a warning in `config.md`, or a ready signal outside the log;
-  - the supervisor test runs under dash, the board under BusyBox ash: run it with both;
-  - `bin/README.md`, line of `update_scripts`: name the supervisor test.
+- Supervisor, left out of SQ-75 (reviews in `scratch/SQ-75/`; the other points are in SQ-77):
+  - a crashed app whose main thread is stuck looks alive to `supervise` as long as its ready file
+    is there;
+  - two paths of `supervise` without a test: a pid used again by another process, a second TERM
+    ignored;
+  - `check_supervise` (`image.py`): one broken case has no red proof of its own;
+  - `SUPERVISE=<script> bin/test <worktree> update_scripts` does not reach the container.
 - Slot confirmation, left out of SQ-53:
   - the audio criterion is the sticky `audio_open` milestone: an output lost later is not
     seen; an `audio_ok` flag held by the output thread would close it;

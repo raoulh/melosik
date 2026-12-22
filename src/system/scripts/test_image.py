@@ -346,6 +346,17 @@ def main():
                sub("etc/init.d/S49ntp", "-p pool", ">/etc/ntp.drift -p pool"))
         broken("supervise-var", "writes: /usr/libexec/melosik/supervise writes to /var/lib/melosik",
                sub("usr/libexec/melosik/supervise", "RUN=$ROOT/run/melosik", "RUN=$ROOT/var/lib/melosik"))
+        supervise = "usr/libexec/melosik/supervise"
+        broken("supervise-no-ready-file", "supervise: the app is started without --ready-file",
+               sub(supervise, ' --ready-file "$READY"', ""))
+        broken("supervise-ready-file-commented", "supervise: the app is started without --ready-file",
+               sub(supervise, ' --ready-file "$READY" >', ' > # --ready-file "$READY"\n#'))
+        broken("supervise-ready-file-elsewhere", "supervise: the app is started without --ready-file",
+               sub(supervise, '"$APP" --config "$CONFIG" --ready-file "$READY" >',
+                   'echo --ready-file "$READY"\n\t"$APP" --config "$CONFIG" >'))
+        broken("supervise-ready-file-on-data",
+               "supervise: the ready file /data/melosik/ready is not under /run",
+               sub(supervise, "READY=$RUN/ready", "READY=$ROOT/data/melosik/ready"))
         broken("unresolved", "not resolved", sub("etc/init.d/S00data", ">/data/etc/timezone", ">$TZFILE"))
         broken("localtime-in-rootfs", "writes: /etc/localtime resolves",
                lambda t: (os.remove(os.path.join(t, "etc/localtime")),

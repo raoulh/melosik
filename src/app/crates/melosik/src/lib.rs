@@ -18,6 +18,7 @@ pub mod logs;
 pub mod milestones;
 pub mod output;
 pub mod player;
+pub mod ready;
 pub mod reopen;
 pub mod thumbs;
 pub mod ui;
@@ -25,6 +26,7 @@ pub mod watchdog;
 
 use std::fmt::Debug;
 use std::io;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -51,6 +53,8 @@ pub struct Launch {
     /// `-n`, kept apart: it is already merged into `config.player.name`, but it alone wins over
     /// a name set from LMS.
     pub cli_name: Option<String>,
+    /// `--ready-file`.
+    pub ready_file: Option<PathBuf>,
 }
 
 pub fn start<I: IntoIterator<Item = String>>(args: I, env: &Env) -> Start {
@@ -76,6 +80,7 @@ pub fn start<I: IntoIterator<Item = String>>(args: I, env: &Env) -> Start {
     Start::Run(Box::new(Launch {
         config,
         cli_name: cli.set.name,
+        ready_file: cli.ready_file,
     }))
 }
 

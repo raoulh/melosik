@@ -154,6 +154,9 @@ State as of 2026-12-22.
   A decoder or a rate conversion that panics ends its track as a decode error, and a stuck
   start is cut (SQ-73): the audio thread goes on with the next track and the alarm:
   [software/audio.md](software/audio.md).
+  The supervisor of the board reads a ready file instead of the log (SQ-75, `--ready-file`), and
+  reboots the board when the app cannot be killed:
+  [software/system.md](software/system.md#pico-ultra-w-image).
   The equalizer and the limiter are merged (SQ-18): `[eq]` shapes the server stream and the
   local alarm; the board config sets the mandatory 60 Hz high-pass and a provisional limiter at
   −10.5 dBFS: [software/audio.md](software/audio.md#equalization).
@@ -305,6 +308,8 @@ State as of 2026-12-22.
   after, a spinning audio thread, limits of the child, a corrupt radio, an alarm meanwhile.
 - SQ-74: steps 1 to 5 of `scratch/SQ-74/notes.md`: time to `running`, start blocked before and
   after the config is read, an alarm due meanwhile.
+- SQ-75: steps 1 to 4 of `scratch/SQ-75/notes.md`: normal start, `log.level` at `error`, an app
+  held, an app that cannot be killed (reboot at 5 minutes of uptime).
 - SQ-5: the 10 board checks in [tasks/SQ-5.md](tasks/SQ-5.md#notes-at-merge), steps in
   `scratch/SQ-5/notes.md`: host mode and card, both channels, 30 minutes per rate, volume,
   pops and pause, replug, 9 V, the app, output delay, power order. USB-C unplugged.
@@ -339,10 +344,10 @@ State as of 2026-12-22.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: SQ-75 (supervisor follow-ups of SQ-74) is in review. SQ-80 (waveform drawn on Now
-  Playing) is running, then SQ-81 (its levels, computed by the app from a second download of the
-  track) after SQ-79. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5
-  follow-ups wait for board measurements.
+- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
+  review. SQ-80 (waveform drawn on Now Playing) is in review, then SQ-81 (its levels, computed
+  by the app from a second download of the track) after SQ-79. SQ-19 groups 5 and 6 wait for
+  SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-16 waits for the human
   (round 5). SQ-10 and SQ-15 both edit `plan.py`, one at a time.
 

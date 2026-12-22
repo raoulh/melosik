@@ -50,6 +50,8 @@ pub enum Fault {
     SpinAudio,
     /// An io task panics.
     PanicIo,
+    /// An io task panics on SIGUSR1, once a test has seen the state it wants to break.
+    PanicIoOnSignal,
     /// The start gets [`SHORT_START`] instead of its real limit, too long for a test.
     ShortStart,
 }
@@ -61,6 +63,7 @@ impl Fault {
             None => return Self::None,
             Some("stall-audio") => Self::StallAudio,
             Some("panic-io") => Self::PanicIo,
+            Some("panic-io-on-signal") => Self::PanicIoOnSignal,
             Some("spin-audio") => Self::SpinAudio,
             Some("short-start") => Self::ShortStart,
             Some(other) => {
@@ -285,6 +288,8 @@ mod tests {
         assert!(log.is_empty(), "{log}");
         assert_eq!(Fault::parse(Some("stall-audio")), Fault::StallAudio);
         assert_eq!(Fault::parse(Some("panic-io")), Fault::PanicIo);
+        let on_signal = Fault::parse(Some("panic-io-on-signal"));
+        assert_eq!(on_signal, Fault::PanicIoOnSignal);
         assert_eq!(Fault::parse(Some("short-start")), Fault::ShortStart);
         assert_eq!(Fault::ShortStart.start_limit(), SHORT_START);
         assert_eq!(Fault::None.start_limit(), START_LIMIT);

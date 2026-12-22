@@ -27,7 +27,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
-use embassy_usb::class::cdc_acm::{self, CdcAcmClass, Receiver, Sender};
+use embassy_usb::class::cdc_acm::{self, CdcAcmClass, ControlChanged, Receiver, Sender};
 use embassy_usb::control::{InResponse, OutResponse, Recipient, Request, RequestType};
 use embassy_usb::descriptor::{SynchronizationType, UsageType};
 use embassy_usb::driver::{
@@ -38,8 +38,9 @@ use embassy_usb::{Builder, Handler};
 use fixed::FixedU32;
 use melosik_bridge_core::amp::{self, Amp, Line, Op, Seq};
 use melosik_bridge_core::bus::Trace;
+use melosik_bridge_core::command::{self, Clear, Unrestored};
 use melosik_bridge_core::control::{
-    self, Action, Outcome, PendingDivider, Step, Supervisor, Wanted,
+    self, Action, Outcome, PendingDivider, Step, Stream, Supervisor, Wanted,
 };
 use melosik_bridge_core::diag::{
     self, AmpView, Command, CommandReader, Dump, Note, Read, Readings, Refusal, Tracker, View,
@@ -81,7 +82,6 @@ const SERIAL_PACKET: usize = 64;
 /// A host that holds DTR but reads nothing costs at most this per packet.
 const SERIAL_WRITE_TIMEOUT: Duration = Duration::from_millis(100);
 const LINE_PERIOD: Duration = Duration::from_secs(1);
-const DTR_POLL: Duration = Duration::from_millis(250);
 const ACCUMULATOR_MS: u64 = 1000;
 /// Core 1 serves a flush or takes a divider within one frame; these only bound a dead core,
 /// which the watchdog then resets.
@@ -100,6 +100,8 @@ static BUS: AtomicBool = AtomicBool::new(false);
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static VOLUME: AtomicI16 = AtomicI16::new(volume::DEFAULT);
 static MUTE: AtomicBool = AtomicBool::new(false);
+/// Ends of a stream, which leave no underrun behind them.
+static STREAM_STOPS: AtomicU32 = AtomicU32::new(0);
 static AMP_STATE: AtomicU8 = AtomicU8::new(AMP_MISSING);
 static CORE1_BEAT: AtomicU32 = AtomicU32::new(0);
 static AMP_BEAT: AtomicU32 = AtomicU32::new(0);
@@ -277,7 +279,7 @@ async fn main(spawner: Spawner) {
         CDC_STATE.init(cdc_acm::State::new()),
         SERIAL_PACKET as u16,
     );
-    let (serial_tx, serial_rx) = serial.split();
+    let (serial_tx, serial_rx, serial_control) = serial.split_with_control();
 
     let handler = HANDLER.init(UacHandler {
         controls: Controls::new(control_interface, data.info().addr.into(), DEFAULT_RATE),
@@ -295,7 +297,7 @@ async fn main(spawner: Spawner) {
     spawner.spawn(send_feedback(fb).unwrap());
     spawner.spawn(led(ws, board_led, error, panics).unwrap());
     spawner.spawn(serial_lines(serial_tx, panics).unwrap());
-    spawner.spawn(serial_commands(serial_rx).unwrap());
+    spawner.spawn(serial_commands(serial_rx, serial_control).unwrap());
     spawner.spawn(feed_watchdog(watchdog).unwrap());
     amplifier(i2c, AmpLines { enable, mute }, sys_hz).await;
 }
@@ -398,6 +400,7 @@ async fn stream(mut ep: Endpoint<'static, USB, Out>, sys_hz: u32) -> ! {
         }
         RING.request_flush();
         PLAYING.store(false, Ordering::Relaxed);
+        bump(&STREAM_STOPS);
         WAKE.signal(());
     }
 }
@@ -596,6 +599,7 @@ async fn probe(i2c: &mut Bus) -> Option<(Amp, u8)> {
     None
 }
 
+/// The bus of a check: the status line shows what the last one read, so nothing else records.
 struct CheckBus<'a> {
     bus: &'a mut Bus,
     addr: u8,
@@ -611,6 +615,41 @@ impl control::ErrorBus for CheckBus<'_> {
 
     async fn pause_ms(&mut self, ms: u32) {
         Timer::after_millis(ms.into()).await;
+    }
+}
+
+struct CommandBus<'a> {
+    bus: &'a mut Bus,
+    addr: u8,
+}
+
+impl control::ErrorBus for CommandBus<'_> {
+    async fn read_reg(&mut self, reg: u8) -> Option<u8> {
+        read(self.bus, self.addr, reg).await
+    }
+
+    async fn pause_ms(&mut self, ms: u32) {
+        Timer::after_millis(ms.into()).await;
+    }
+}
+
+impl control::RegisterBus for CommandBus<'_> {
+    async fn write_reg(&mut self, reg: u8, val: u8) -> bool {
+        write(self.bus, self.addr, reg, val).await
+    }
+
+    fn now_ms(&self) -> u64 {
+        now_ms()
+    }
+
+    fn stream(&self) -> Option<Stream> {
+        let on = PLAYING.load(Ordering::Relaxed) && RING.is_running();
+        on.then(|| Stream {
+            rate: REQ_RATE.load(Ordering::Relaxed),
+            breaks: STREAM_STOPS
+                .load(Ordering::Relaxed)
+                .wrapping_add(RING.underruns()),
+        })
     }
 }
 
@@ -824,6 +863,7 @@ struct Diag {
     tracker: Tracker,
     dump: Option<Dump>,
     next_accumulator: u64,
+    unrestored: Unrestored,
 }
 
 impl Diag {
@@ -833,6 +873,7 @@ impl Diag {
             tracker: Tracker::new(),
             dump: None,
             next_accumulator: 0,
+            unrestored: Unrestored::new(),
         }
     }
 
@@ -842,8 +883,19 @@ impl Diag {
         ANSWERED.signal(());
     }
 
-    /// Returns whether it touched the bus.
+    /// Returns whether to come back without a wait.
     async fn serve(&mut self, i2c: &mut Bus, powered: Option<(Amp, u8)>) -> bool {
+        // Ahead of the commands: a test would take the values it left for the original ones.
+        if !self.unrestored.is_empty() {
+            match powered {
+                Some((_, addr)) => {
+                    let mut bus = CommandBus { bus: i2c, addr };
+                    self.unrestored.restore(&mut bus).await;
+                    return false;
+                }
+                None => self.unrestored = Unrestored::new(),
+            }
+        }
         if let Some(cmd) = REQUEST.try_take() {
             match (cmd, powered) {
                 (_, None) => Self::answer(Note::Refused(Refusal::NotPowered)),
@@ -851,7 +903,17 @@ impl Diag {
                     self.dump = Some(Dump::new(amp.dump_registers()));
                 }
                 (Command::Clear, Some((amp, addr))) => {
-                    let note = self.clear(i2c, amp, addr).await;
+                    let mut bus = CommandBus { bus: i2c, addr };
+                    let note = command::clear(&mut bus, amp).await;
+                    if let Note::Clear(Clear::Done(after)) = note {
+                        self.view.accumulator = after;
+                    }
+                    Self::answer(note);
+                    return true;
+                }
+                (Command::DataTest, Some((amp, addr))) => {
+                    let mut bus = CommandBus { bus: i2c, addr };
+                    let note = command::data_test(&mut bus, amp, &mut self.unrestored).await;
                     Self::answer(note);
                     return true;
                 }
@@ -886,54 +948,11 @@ impl Diag {
             && now_ms() >= self.next_accumulator
         {
             self.next_accumulator = now_ms() + ACCUMULATOR_MS;
-            self.view.accumulator = self.read_errors(i2c, addr, reg).await.into();
+            let mut bus = CommandBus { bus: i2c, addr };
+            self.view.accumulator = control::read_errors(&mut bus, reg).await.into();
             return true;
         }
         false
-    }
-
-    async fn read_errors(&mut self, i2c: &mut Bus, addr: u8, reg: u8) -> Option<u8> {
-        control::read_errors(
-            &mut CheckBus {
-                bus: i2c,
-                addr,
-                readings: &mut self.view.readings,
-            },
-            reg,
-        )
-        .await
-    }
-
-    async fn clear(&mut self, i2c: &mut Bus, amp: Amp, addr: u8) -> Note {
-        let (Some(handler), Some(acc)) = (amp.error_handler(), amp.accumulator()) else {
-            return Note::Refused(Refusal::NoAccumulator);
-        };
-        // The datasheet says the toggle also restarts a power stage shut down by DC protection.
-        match amp.error_register() {
-            Some(reg) => match read(i2c, addr, reg).await {
-                Some(0) => {}
-                Some(_) => return Note::Refused(Refusal::ErrorActive),
-                None => return Note::Cleared(Read::Failed),
-            },
-            None => return Note::Refused(Refusal::NoAccumulator),
-        }
-        let Some(values) = read(i2c, addr, handler)
-            .await
-            .and_then(|current| amp.clear_accumulator(current))
-        else {
-            return Note::Cleared(Read::Failed);
-        };
-        // The release is attempted even after a failure: the flag must not stay raised.
-        let mut ok = true;
-        for v in values {
-            ok &= write(i2c, addr, handler, v).await;
-        }
-        if !ok {
-            return Note::Cleared(Read::Failed);
-        }
-        let after = Read::from(self.read_errors(i2c, addr, acc).await);
-        self.view.accumulator = after;
-        Note::Cleared(after)
     }
 }
 
@@ -1010,22 +1029,25 @@ async fn send(tx: &mut Sender<'static, Driver<'static, USB>>, data: &[u8]) -> bo
 
 /// One command at a time: the next is read once the amplifier task has answered.
 #[embassy_executor::task]
-async fn serial_commands(mut rx: Receiver<'static, Driver<'static, USB>>) -> ! {
+async fn serial_commands(
+    mut rx: Receiver<'static, Driver<'static, USB>>,
+    control: ControlChanged<'static>,
+) -> ! {
     let mut reader = CommandReader::new();
     let mut buf = [0u8; SERIAL_PACKET];
     loop {
         rx.wait_connection().await;
-        // A partial command does not survive the port closing: DTR is polled because the
-        // endpoint reports nothing when the host only drops it.
+        // A partial command does not survive the port closing, which the endpoint does not
+        // report. Any change counts, as a close and reopen during an answer shows DTR up
+        // again; it comes first, ahead of the bytes of the new opening.
         let n = loop {
-            match select(rx.read_packet(&mut buf), Timer::after(DTR_POLL)).await {
-                Either::First(Ok(n)) => break n,
-                Either::First(Err(_)) => {
+            match select(control.control_changed(), rx.read_packet(&mut buf)).await {
+                Either::First(()) => reader = CommandReader::new(),
+                Either::Second(Ok(n)) => break n,
+                Either::Second(Err(_)) => {
                     reader = CommandReader::new();
                     break 0;
                 }
-                Either::Second(()) if !rx.dtr() => reader = CommandReader::new(),
-                Either::Second(()) => {}
             }
         };
         for &b in &buf[..n] {

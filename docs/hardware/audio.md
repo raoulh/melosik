@@ -128,11 +128,15 @@ Result of the simulation `hw/acoustics/speaker_box.py` (run and options:
   compressed music carries up to 3 dB more at the same peak. The start log tells whether both
   run: `equalizer on, with limiter`.
 - **Without the filter: stay under 3.8 W, about 3.9 V RMS at the speaker.** Set the bridge
-  mixer (`PCM`) at −16 dB or lower: even a full-scale sine then stays under it, whatever the
-  amp gives [at full scale](#voltage-at-full-scale). This is any sound that does not go through
-  the player with its `[eq]` section: a bench tone (`speaker-test`, `aplay`), another player, a
-  config without `[eq]`. At full power the cone would travel 8 to 9 mm each way, for an Xmax of
-  4 mm.
+  mixer (`PCM`) at −16 dB or lower (`amixer -- sset PCM -16dB`): even a full-scale sine then
+  stays under it, whatever the amp gives [at full scale](#voltage-at-full-scale). This is any
+  sound that does not go through the player with its `[eq]` section: a bench tone
+  (`speaker-test`, `aplay`), another player, a config without `[eq]`. At full power the cone
+  would travel 8 to 9 mm each way, for an Xmax of 4 mm.
+- **The local alarm ignores that mixer level.** The player puts the mixer back at 0 dB and
+  applies the alarm volume itself, half a decibel per step below 100. With a config without
+  `[eq]`, keep every alarm volume (the server's and `alarm.volume`) at 68 (−16 dB) or lower, or
+  set no alarm.
 - **Then measure the tuning** ([below](#measuring-the-tuning-without-a-microphone)). If it is as
   computed, the limit is about 22 W: the Amp4's full power fits, the AMP Pro's too but with
   almost no margin at 12.6 V (19.8 W). With a radiator 5 or 10 g lighter than its sheet, which
@@ -225,7 +229,9 @@ lowest. The last column is
    battery-powered meter only, never a grounded probe. The meter must be specified at 1 kHz,
    otherwise use a 400 Hz sine.
 4. V0 = 31.6 × V is the voltage at 0 dBFS, and the threshold is 20·log10(6.9 / V0), rounded down.
-5. Put the mixer back at −16 dB or lower before anything else plays.
+5. Before anything else plays, put the mixer back at −16 dB or lower:
+   `amixer -- sset PCM -16dB` (without `--`, `-16dB` is read as options), then read it back
+   with `amixer sget PCM`.
 
 Once the tuning too is measured as computed, the 12 W limit can rise, and the threshold with it.
 

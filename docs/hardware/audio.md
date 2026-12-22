@@ -128,8 +128,9 @@ Result of the simulation `hw/acoustics/speaker_box.py` (run and options:
   air spring no longer holds the cone. Once the filter really runs, stay under 12 W, about
   6.9 V RMS, as long as the tuning is not measured.
 - **Then measure the tuning** ([below](#measuring-the-tuning-without-a-microphone)). If it is as
-  computed, the limit is 22 W and the amp's full power fits, up to 12.6 V. With a radiator 5 or
-  10 g lighter than its sheet, which is a real doubt, the limit drops to 16.9 or 12.8 W.
+  computed, the limit is about 22 W: the Amp4's full power fits, the AMP Pro's too but with
+  almost no margin at 12.6 V (19.8 W). With a radiator 5 or 10 g lighter than its sheet, which
+  is a real doubt, the limit drops to 16.9 or 12.8 W.
 - **Radiator: no mass added** (0 g, no washer on its rod) for a tuning at about 68 Hz in the
   1.12 L net chamber. Add mass only if the measurement asks for it.
 - **Bass boost: only with the limiter** above about 11 W. +3 dB below 150 Hz doubles the power.
@@ -260,9 +261,10 @@ speaker and radiator in place.
    would give 7 to 9 V, too much for the speaker without its filter; 1 V stays far below Xmax.
    With no signal the meter must read close to 0: some meters react to the amp's switching
    residue.
-2. Stop the tone and, without touching the volume, wire the resistor in series between one amp
-   output and the speaker. Both outputs of these amps are live: never connect one to ground, nor
-   the ground clip of an oscilloscope.
+2. Leave the amp powered, stop the tone and, without touching the volume, wire the resistor in
+   series between one amp output and the speaker. Do not let the two output wires touch. Both
+   outputs of these amps are live: never connect one to ground, nor the ground clip of an
+   oscilloscope. Restart the tone at 71 Hz and check that Vs + Vr is about 1 V before the sweep.
 3. From 40 to 160 Hz, in 5 Hz steps, then 1 Hz steps around the extremes, note the voltage
    across the speaker, Vs, and across the resistor, Vr. The impedance is 10 × Vs / Vr ohm.
    Expected: a peak near **50 Hz** (about 8 Ω), a minimum near 71 Hz (about 3.5 Ω), a peak near
@@ -276,8 +278,12 @@ speaker and radiator in place.
 |---|---|---|---|---|
 | under 48 Hz | under 70 Hz | under 77 Hz | radiator heavier or its suspension softer | add nothing |
 | 48 to 51 Hz | 69 to 73 Hz | 76 to 81 Hz | as computed (50, 71 and 78 Hz) | add nothing |
-| 52 to 56 Hz | 73 to 80 Hz | 80 to 85 Hz | radiator lighter (54, 77 and 83 Hz: 5 g), or its suspension stiffer | add mass, step 5 |
-| 57 Hz or more | over 80 Hz | over 85 Hz | radiator much lighter (59, 86 and 89 Hz: 10 g) | add mass, step 5 |
+| above 51, up to 56 Hz | 73 to 80 Hz | 80 to 85 Hz | radiator lighter (54, 77 and 83 Hz: 5 g), or its suspension stiffer | add mass, step 5 |
+| above 56 Hz | over 80 Hz | over 85 Hz | radiator much lighter (59, 86 and 89 Hz: 10 g) | add mass, step 5 |
+
+If the columns disagree, do the cross-check of step 6 first. If the speaker alone in free air is
+not near 85 Hz, its suspension shifts the lower peak: then decide on the minimum. In doubt, stay
+under 12 W once the filter really runs; until then, the limit stays 3.8 W.
 
 5. Add weighed washers **2 g at a time** and stop as soon as the lower peak is back near 50 Hz,
    never 5 or 10 g in one go. A suspension 20 % stiffer (lower peak near 52 Hz) needs only about

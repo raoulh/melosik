@@ -7,7 +7,7 @@ from build123d import FilletPolyline, Plane, Pos, Rectangle, Rot, import_step, s
 
 from params import *
 from params import d
-from parts import box, cyl_y, cyl_z, lf_standoffs, panel, panel_box, panel_cyl, ups_rails
+from parts import CEIL, box, cyl_y, cyl_z, lf_standoffs, panel, panel_box, panel_cyl, snooze_pins, ups_rails
 
 
 def speaker():
@@ -129,6 +129,20 @@ def snooze_switches():
     return shape
 
 
+def snooze_hinge_pins():
+    left, right = snooze_pins(SNOOZE["pin"])
+    return left + right
+
+
+def snooze_screws():
+    """M3 x 8 cap screws of the bracket (ISO 4762: head of 5.5 by 3)."""
+    s = SNOOZE
+    z = CEIL - INSERT["depth"] - s["bracket_t"]
+    left, right = (cyl_z(x, s["bracket_screw_y"], 5.5, z - 3, z) + cyl_z(x, s["bracket_screw_y"], 3, z, z + 8)
+                   for x in s["bracket_screws"])
+    return left + right
+
+
 ENVELOPES = {
     "speaker": speaker,
     "radiator": radiator,
@@ -141,6 +155,8 @@ ENVELOPES = {
     "encoder": encoder,
     "snooze-circuit": snooze_circuit,
     "snooze-switches": snooze_switches,
+    "snooze-pins": snooze_hinge_pins,
+    "snooze-screws": snooze_screws,
 }
 
 # Manufacturer models: path below hw/vendor/, rotation about Z, then position of the file's

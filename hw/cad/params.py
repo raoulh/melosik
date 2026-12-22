@@ -126,6 +126,6 @@ SNOOZE = dict(
     bracket_y=(45.5, 60.0), bracket_t=3.0, bracket_screws=(140.0, 154.0), bracket_screw_y=55.0,
     skin=2.0, corner=3.0, bevel=1.2, relief=0.6, heel_x=(136.0, 158.0), heel_gap=0.1,
     # Flexible parts, to be confirmed on the test piece.
-    tab_t=0.8, tab_w=4.0, tab_z=121.9, tab_stem=3.5, tab_gap=0.2,
+    tab_t=0.8, tab_w=4.0, tab_z=122.2, tab_stem=3.5, tab_gap=0.2,
     leaf_t=1.0, leaf_w=5.0, leaf_len=19.0, leaf_x=157.0, leaf_y=31.0,
 )

@@ -390,6 +390,27 @@ def snooze_bar():
     return single(s, "snooze-bar")
 
 
+def snooze_bracket():
+    """Plate under the top, with the two ears that carry the pins of the bar."""
+    sn = SNOOZE
+    (y0, y1), py, pz, k = sn["bracket_y"], sn["pivot_y"], sn["pivot_z"], sn["knuckle"]
+    z1 = CEIL - INSERT["depth"]
+    z0 = z1 - sn["bracket_t"]
+    w = sn["ear_t"] / 2
+    s = box(sn["ears_x"][0] - w, sn["ears_x"][1] + w, y0, y1, z0, z1)
+    front, rear = py - k, py + k
+    for x in sn["ears_x"]:
+        # The foot starts behind the snooze circuit, the ear leans forward above it.
+        s += prism_x([(y0, z0), (rear, z0), (rear, pz), (front, pz), (front, z1 + y0 - front), (y0, z1)], x - w, x + w)
+        s += prism_x([(rear - 1, z1 - 1), (rear + 6, z1 - 1), (rear + 6, z1), (rear, z1 + 6), (rear - 1, z1 + 6)],
+                     x - w, x + w)
+        s += cyl_x(py, pz, 2 * k, x - w, x + w)
+        s -= cyl_x(py, pz, sn["pin_hole"], x - w - 1, x + w + 1)
+    for x in sn["bracket_screws"]:
+        s -= cyl_z(x, sn["bracket_screw_y"], hole(M3), z0 - 1, z1 + 1)
+    return single(s, "snooze-bracket")
+
+
 def grille_pegs():
     """(dx, s) of the pegs of the grille, from the axis of the speaker."""
     r = (GRILLE["ring_in"] + GRILLE["ring_out"]) / 4
@@ -416,4 +437,5 @@ PARTS = {
     "top": Printed(top, (180, 0, 0)),
     "drawer": Printed(drawer, (-90, 0, 0)),
     "snooze-bar": Printed(snooze_bar, (180, 0, 0)),
+    "snooze-bracket": Printed(snooze_bracket, (0, 0, 0)),
 }

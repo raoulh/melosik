@@ -27,6 +27,7 @@ task file goes to `archive/tasks/`.
 | [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66), Alarms list (SQ-67), alarm editor (SQ-68), Browse (SQ-60) and Queue (SQ-69) merged; 5 and 6 after SQ-16 |
 | [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
+| [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
@@ -202,20 +203,21 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     snooze is not handled (documented);
   - the mockup draws the ring time at 190 px, the SPEC and the code at 200 px: align the
     mockup.
+- SPEC gaps, left out of SQ-72 (reviews in `scratch/SQ-72/`):
+  - the bottom banner covers the last rows of Browse and the Queue, and scrolling cannot clear
+    them: the viewport does not reserve its height (`browse.slint`, `queue.slint`);
+  - with labels +30 %, the last visible switch of the Alarms list is cut above the banner;
+  - "the list stays displayed" also shows over an empty Alarms list;
+  - the Browse home titles stay on one line, the SPEC says two;
+  - the first two-line row of an albums list is tight against its rule;
+  - no test of the `hide` timer wiring (`melosik/src/main.rs`), only of the time it is given.
 - Browse screen, left out of SQ-60 (reviews in `scratch/SQ-60/`):
-  - long titles stay on one line in the list and the grid; the SPEC says two lines, then an
-    ellipsis;
   - no shadow under the grid covers, which the mockup draws;
-  - the "No network" banner on Browse uses the Clock wording ("the time stays displayed");
-  - Loading shows skeletons without the SPEC spinner; check that the skeleton animates and
-    honours reduced motion;
   - the contrast of the Retry and Browse button borders against AA 3:1 is not measured;
   - the UI thread takes the `Thumbs` lock when the covers in view change: measure the wait on
     the board (task file check 7);
   - the held-row test across back does not assert the window length before back; `scrolled`
     still clones the failure text while the level is in error;
-  - `software/ui.md` (worst case of the cover paths) says "next track" for the track that has
-    just become current: "a newer track";
   - the 31 MiB bound of a preparation counts the decoder's input copies for a progressive
     JPEG only: a baseline JPEG near 8 MiB encoded may reach about 37 MiB (`art.rs`,
     `check_jpeg`);
@@ -226,23 +228,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     (two references only) each failed once without a "host too loaded" verdict: an underrun
     during the overlap, or load not detected?
 - Queue screen, left out of SQ-69 (reviews in `scratch/SQ-69/`):
-  - `Theme.hairline` (`1px * scale`, `theme.slint`) falls under one physical pixel below
-    scale 1: the row rules of Browse and Queue vanish at 1280×400 and 480×480, as the menu
-    hairline of SQ-67; `alarms.slint` works around it with
-    `max(Theme.hairline, Theme.hairline / Theme.scale)`: floor the token itself;
-  - the `want`/`ask` guard is copied in both screens: a third screen with covers could bring
-    back a hidden screen replacing the shared wanted set; share it (`queue_screen.rs`,
-    `browse_screen.rs`);
-  - `wire_pages` notifies the screen left before the one entered through an
-    `if page == Page::Queue` naming both: notify every screen other than `page` first
-    (`lib.rs`);
   - the UI thread takes the `Thumbs` lock for the Queue too (the SQ-60 item);
   - a burst of playlist changes queues one `status` page per change, only the last useful
     (`queue.rs`);
-  - `Browse::leave` does not clear `root_failure`: a `Connected` can run `show()` on a hidden
-    Browse, with no effect today (`browse.rs`);
-  - the `PlayRefused` scene driver uses `if let` with no else: a command not sent gives a
-    capture without the banner and no red test (`scenes/queue.rs`);
   - Browse sets `covers` after the retain: a level never goes back to a list once a cover is
     seen (`browse.rs`);
   - the UI tests copy the LMS status page by hand, melosik-ui not depending on melosik-lms.
@@ -255,20 +243,16 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no test guards the font registration order (subsets after `AppWindow::new()`); a probe
     test cost +54 MB of binary and was dropped;
   - a one-shot LMS alarm with no day opens with no day ticked, and OK does nothing until one is;
-  - "Confirm" is elided with labels +30 %: widen the OK slot or shorten the label;
   - OK dimmed with no day selected gives no hint why;
   - ▲▼ are about 48 px high at 1280×400, under the 88 px touch token: shared compact
     scaling, to check on every screen at once;
-  - the dimmed "saving" state has no screenshot: add a scene `alarm-edit-saving`;
   - the old list shows briefly after OK, until the read-back;
   - the shared banner now centres a title shown alone: check Clock, Alarms and Now Playing
     with a lone title.
 - Alarms list, left out of SQ-67 (reviews in `scratch/SQ-67/`):
-  - the Clock card does not open the Alarms page (`open-alarms` not wired);
   - no test guards the font registration order (subsets after `AppWindow::new()`);
   - a station renamed on LMS is never looked up again: the stored name stays;
   - the 56 px time does not grow with labels +30 %: say so in the SPEC or the task notes;
-  - the menu hairline may vanish below scale 1 (`components.slint`, about line 232);
   - the third row is cut sharply above the banner: a fade, or a whole number of rows
     (`al-list-banner-h`);
   - `alarms_view` allocates a `Vec` and a `VecModel` at each tick;
@@ -293,15 +277,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     cleared only when `serve` starts);
   - no direct test of a request cancelled before its fetch; a 20 ms sleep is a negative test;
 - Command path, left out of SQ-62 (reviews in `scratch/SQ-62/`):
-  - the failure of the latest transport request (`transport_failure`, `melosik-ui/src/lib.rs`)
-    is kept but never shown: a task with the SPEC's error display;
   - Retry restarts Cometd only, not SlimProto: if step 6 of the protocol shows Play failing
     just after Retry, restart the player connection too;
   - the DNS resolver lock is shared across lookups (`melosik-net/src/transport.rs`);
   - the bench test of the command path drives the reference squeezelite: switch it to the
     Melosik player, which plays a sought FLAC since SQ-65;
-  - `docs/software/ui.md:251` is 102 characters wide; an alarm command refused on a full
-    queue logs both the debug and the warn line (`melosik/src/commands.rs`).
+  - an alarm command refused on a full queue logs both the debug and the warn line
+    (`melosik/src/commands.rs`).
 - Seek, left out of SQ-65 (review in `scratch/SQ-65/`):
   - AAC in MP4 and ALAC refuse a seek: the header Audio::Scan rebuilds (LMS 9.1.2) is
     16 bytes short of its box sizes and LMS skips the track; rebuild the offsets in the

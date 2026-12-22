@@ -80,6 +80,9 @@ export component AppWindow inherits Window {
     callback browse;
     // Set by the navigator each time it shows a page.
     callback page-shown(Page);
+    // Deferred by Slint: unlike `page-shown`, never run while the caller holds its models.
+    callback page-changed();
+    changed page => { root.page-changed(); }
     callback browse-open-home(int);
     callback browse-open(int);
     callback browse-back;
@@ -180,6 +183,7 @@ export component AppWindow inherits Window {
             width: root.side;
             height: root.side;
             data: root.browse-data;
+            covered: root.menu-open || root.ringing;
             home-rows: root.browse-home;
             rows: root.browse-rows;
             first: root.browse-first;

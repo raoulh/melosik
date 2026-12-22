@@ -2,13 +2,13 @@
 //! time like Browse's.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use melosik_core::{CommandSink, CoverRef, LmsAnswer, LmsFailure, NowPlaying, UiUpdate};
-use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
+use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
 use crate::browse_screen::{MAX_ROWS, ThumbPixels, Thumbnails};
+use crate::covers::Covers;
 use crate::queue::{Change, Outcome, Queue, Status};
 use crate::text::{Label, Lang};
 use crate::window::{FIRST_WINDOW, rows_around};
@@ -18,16 +18,12 @@ pub struct QueueScreen {
     queue: Queue,
     lang: Lang,
     sink: Rc<dyn CommandSink>,
-    thumbs: Option<Rc<dyn Thumbnails>>,
+    covers: Covers,
     rows: Rc<VecModel<QueueRow>>,
-    shown: bool,
     /// First row in view and how many.
     visible: (u32, u32),
     /// The queue generation `rows` was filled for.
     rows_generation: u64,
-    wanted: (Vec<CoverRef>, u32),
-    /// Covers of the rows in the window only.
-    images: HashMap<CoverRef, Image>,
     /// The latest tap, when it failed.
     failed: Option<LmsFailure>,
     /// Under "Server unreachable": the host and the next attempt.
@@ -44,13 +40,10 @@ impl QueueScreen {
             queue: Queue::new(),
             lang,
             sink,
-            thumbs,
+            covers: Covers::new(thumbs),
             rows: Rc::new(VecModel::default()),
-            shown: false,
             visible: (0, FIRST_WINDOW),
             rows_generation: 0,
-            wanted: (Vec::new(), 0),
-            images: HashMap::new(),
             failed: None,
             server: String::new(),
             placed: false,
@@ -100,7 +93,7 @@ impl QueueScreen {
             Change::None => {}
             Change::Mark => self.show_rows(ui),
             Change::Reload => {
-                self.images.clear();
+                self.covers.clear();
                 self.pump();
                 self.show(ui);
             }
@@ -114,7 +107,7 @@ impl QueueScreen {
         }
         self.server = detail;
         let unreachable = Some(&LmsFailure::NotConnected);
-        if self.shown
+        if self.covers.shown()
             && (self.queue.failure() == unreachable || self.failed.as_ref() == unreachable)
         {
             self.show(ui);
@@ -123,15 +116,7 @@ impl QueueScreen {
 
     /// Covers prepared since the last call; one no longer in the window is dropped.
     pub fn thumbs(&mut self, ui: &AppWindow, arrived: Vec<(CoverRef, u32, Option<ThumbPixels>)>) {
-        let (covers, side) = &self.wanted;
-        let mut changed = false;
-        for (cover, at, pixels) in arrived {
-            if let (true, Some(pixels)) = (at == *side && covers.contains(&cover), pixels) {
-                self.images.insert(cover, Image::from_rgb8(pixels));
-                changed = true;
-            }
-        }
-        if changed {
+        if self.covers.arrived(arrived) {
             self.show_rows(ui);
         }
     }
@@ -139,21 +124,20 @@ impl QueueScreen {
     /// The page now on screen: entering Queue reads the playlist, leaving it drops the rows.
     pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
         let shown = page == Page::Queue;
-        if shown == self.shown {
+        if shown == self.covers.shown() {
             return;
         }
-        self.shown = shown;
         self.failed = None;
         self.placed = false;
         if shown {
+            self.covers.enter();
             self.queue.enter();
             self.visible = (self.queue.current().unwrap_or(0), FIRST_WINDOW);
             self.pump();
         } else {
             self.queue.leave();
-            self.images.clear();
+            self.covers.leave();
             self.rows.set_vec(Vec::new());
-            self.ask(Vec::new(), 0);
         }
         self.show(ui);
     }
@@ -258,7 +242,12 @@ impl QueueScreen {
         };
         let kept = q.failure().filter(|_| status == Status::Ready);
         let (banner_title, banner_sub) = if q.network_banner() {
-            (self.label(Label::NoNetwork), self.label(Label::WifiLost))
+            // Nothing else is kept: the title alone then stays true.
+            let kept = match status {
+                Status::Ready => self.label(Label::WifiLostList),
+                _ => String::new(),
+            };
+            (self.label(Label::NoNetwork), kept)
         } else if let Some(f) = kept {
             self.failure_text(f, Label::CouldntLoad)
         } else if let Some(f) = &self.failed {
@@ -295,9 +284,9 @@ impl QueueScreen {
         let cover = |q: &Queue, i| q.row(i).and_then(|r| r.cover.cloned());
         let in_view = vis_first..vis_first.saturating_add(vis_count).min(total);
         let covers: Vec<CoverRef> = in_view.filter_map(|i| cover(&self.queue, i)).collect();
-        self.want(covers, side);
+        self.covers.want(covers, side);
         let window: Vec<CoverRef> = (first..end).filter_map(|i| cover(&self.queue, i)).collect();
-        self.images.retain(|c, _| window.contains(c));
+        self.covers.keep(&window);
         let rows: Vec<QueueRow> = (first..end).map(|i| self.row(i)).collect();
         let generation = self.queue.generation();
         if self.rows.row_count() == rows.len() && self.rows_generation == generation {
@@ -329,7 +318,7 @@ impl QueueScreen {
         let Some(row) = self.queue.row(index) else {
             return QueueRow::default();
         };
-        let image = row.cover.and_then(|c| self.images.get(c));
+        let image = row.cover.and_then(|c| self.covers.get(c));
         QueueRow {
             title: row.title.into(),
             artist: row.artist.into(),
@@ -338,27 +327,6 @@ impl QueueScreen {
             loaded: true,
             available: true,
             current,
-        }
-    }
-
-    /// The thumbnail path holds one wanted set for every screen: a hidden screen asking would
-    /// replace the covers of the one shown.
-    fn want(&mut self, covers: Vec<CoverRef>, side: u32) {
-        if !self.shown || (self.wanted.0 == covers && self.wanted.1 == side) {
-            return;
-        }
-        self.ask(covers, side);
-    }
-
-    fn ask(&mut self, covers: Vec<CoverRef>, side: u32) {
-        self.wanted = (covers.clone(), side);
-        let Some(thumbs) = &self.thumbs else {
-            return;
-        };
-        for (cover, pixels) in thumbs.want(covers, side) {
-            if let Some(pixels) = pixels {
-                self.images.insert(cover, Image::from_rgb8(pixels));
-            }
         }
     }
 }

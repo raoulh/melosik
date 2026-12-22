@@ -604,6 +604,22 @@ fn a_root_failure_is_shown_at_the_home() {
 }
 
 #[test]
+fn a_root_failure_is_forgotten_with_the_page() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    answer(&mut b, &cmd, Err(LmsFailure::NotConnected));
+    b.leave();
+    let connected = UiUpdate::Connection(ConnectionState::Connected {
+        version: "9".into(),
+    });
+    assert!(!b.apply(&connected));
+    assert_eq!(b.next_command(), None);
+    b.enter();
+    assert!(b.next_command().is_some());
+}
+
+#[test]
 fn a_failed_count_leaves_the_subtitle_empty() {
     let mut b = Browse::new(Lang::En);
     b.enter();

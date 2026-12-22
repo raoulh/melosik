@@ -5,6 +5,7 @@ import {
     Header,
     HeaderLeft,
     Lines,
+    Rule,
     Shield,
     StatePanel,
     Switch,
@@ -96,12 +97,7 @@ export component AlarmsPage inherits Rectangle {
                     root.toggle(i);
                 }
             }
-            // At least one physical pixel: below scale 1 a hairline would vanish.
-            Rectangle {
-                y: parent.height - self.height;
-                height: max(Theme.hairline, Theme.hairline / Theme.scale);
-                background: Theme.rule;
-            }
+            Rule { }
         }
     }
     if root.data.rows.length > 0: AddButton {

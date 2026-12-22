@@ -1,0 +1,83 @@
+"""Dimensions that only the printed parts need: fasteners, printing allowances, bosses, flexible
+parts. The dimensions of the enclosure and of the bought parts are in hw/enclosure-a/dims.py.
+
+"to be measured": no published value, taken on the safe side, listed in
+docs/hardware/enclosure-a.md.
+"""
+
+import sys
+from pathlib import Path
+
+# python3 -I leaves the script's folder out of the path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "enclosure-a"))
+import dims as d  # noqa: E402
+
+BED = 256.0
+GAP = 1.0  # smallest clearance between two parts
+VOLUME_L, VOLUME_TOL = 1.12, 0.05  # docs/hardware/enclosure-a.md
+
+# Printed holes come out smaller. To be confirmed on the test piece.
+HOLE_ALLOWANCE = 0.2
+
+# M3 x 5.7 heat-set insert: hole 4.0 mm and 1.6 mm of material around it on the RS PRO 204-0616
+# page, blind depth of insert + 1 mm. The hole is not enlarged: the insert melts its way in.
+# Sources: hw/vendor/README.md. To be confirmed on the test piece.
+INSERT = dict(d=4.0, depth=6.7, wall=2.0)
+BOSS = INSERT["d"] + 2 * INSERT["wall"] + 0.6
+
+M3 = 3.4  # ISO 273, medium fit
+M3_HEAD = 6.8  # ISO 10642 countersunk head, 6.72 at most
+M25 = 2.9  # ISO 273, medium fit
+M25_HEAD = 5.7  # ISO 10642 countersunk head, 5.6 at most
+
+# --- front shell -----------------------------------------------------------------------------
+SPK_BOLT, SPK_SCREWS = 90.0, 6  # Dayton RS100-4 datasheet
+SPK_BOSS_N = 8.0  # end of the bosses, from the outside face
+WIRE_HOLE = dict(y=60.0, z=56.0, d=5.0)  # both speaker wires, sealed after assembly
+# (x, y) of the M3 screws of the top, clear of the bar, the knob and the standby cap.
+TOP_SCREWS = [(8.0, 27.0), (104.0, 27.0), (8.0, 108.0), (117.0, 108.0), (202.0, 108.0), (202.0, 52.0)]
+TOP_BLOCK_H = 10.0
+
+# The screen sits between ribs; the frame clamps it from behind.
+SCREEN_FIT = 0.5
+SCREEN_RIB = 1.6
+FRAME = dict(t=3.0, overlap=3.0, boss_s=48.0, boss_n=9.0, top_x=(124.0, 187.0), low_x=(124.0, 195.0))
+LIGHT_WINDOW = 5.0  # position of the chip on the GY-302 module: to be measured
+
+# --- grille ----------------------------------------------------------------------------------
+GRILLE = dict(gap=4.0, face=2.0, ring_in=100.0, ring_out=106.0, slot=4.0, bar=2.4,
+              peg=3.0, peg_len=5.0, peg_fit=0.2, peg_angles=(30, 150, 210, 330))
+
+# --- chamber back and drawer -------------------------------------------------------------------
+BACK_GAP = 0.2  # each side of the seam between the two back plates
+UPS_POCKET = 1.0  # the pins under the UPS module reach the floor without it
+# Hole spacing of the UPS module: Waveshare CAD. Centred on the board: to be measured.
+UPS_HOLES = (46.0, 86.0)
+UPS_RAIL_W = 7.0
+# Amp4 STEP file: 4 holes Ø3.5, 58 x 49 mm apart, along Y and X here. Placeholder: the AMP Pro
+# and the RP2040-Zero go on the same tray, their hole positions are to be measured.
+AMP4_HOLES = (49.0, 58.0)
+AMP_PRO_HOLES = []  # (x, y, diameter), to be measured
+BRIDGE_HOLES = []  # (x, y, diameter), to be measured
+LF_HOLE_INSET = 2.5  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
+DRAWER_WALL_Z0 = 14.0  # clears the lower screw blocks of the shell
+
+# --- top and snooze bar --------------------------------------------------------------------------
+ENC_BODY = (12.5, 13.4)  # Bourns PEC11R datasheet
+ENC_HOLE = 7.5
+STANDBY_HOLE = 9.7
+# Height of the B3F-4055 with its B32-1610 cap: to be measured, it sets the washers under the posts.
+STANDBY_POSTS = [(183.6, 37.0), (192.0, 50.0)]
+STANDBY_POST_H = 8.0
+
+SNOOZE = dict(
+    pivot_y=46.0, pivot_z=121.5, knuckle=2.6, stroke=2.0,  # stroke at the front edge
+    pcb_y=(31.0, 44.0), pcb_x=(116.5, 177.5), pcb_t=1.6, posts_x=(121.0, 173.0), post_y=37.0,
+    switches_x=(133.0, 161.0), plunger_y=37.0, switch=(12.8, 5.8),
+    pin=2.0, pin_hole=2.2, pin_len=14.0, ears_x=(124.0, 170.0), ear_t=3.0,
+    bracket_y=(45.5, 60.0), bracket_t=3.0, bracket_screws=(140.0, 154.0), bracket_screw_y=55.0,
+    skin=2.0,
+    # Flexible parts, to be confirmed on the test piece.
+    tab_t=0.8, tab_w=5.0, tab_stem=3.5, tab_gap=0.2,
+    leaf_t=1.4, leaf_w=5.0, leaf_len=19.0, leaf_x=157.0, leaf_y=31.0,
+)

@@ -167,20 +167,29 @@ volume for it, checked at 1 mm from every part:
 
 | Seen from the front, from the axis of the glass | Value | Source |
 |---|---|---|
-| LCD part | -18.2 to +16.5 mm | scaled on the [vendor drawing](https://www.luckfox.com/image/catalog/LCD-OLED/LF40-720720-ARK/LF40-720720-ARK-details-size.jpg), read 2026-12-22, ±0.5 mm: **to be measured** |
-| Touch part, with its chip | +16.6 to +29.8 mm | same |
-| Reserve taken | -18.7 to +30.3 mm | the two above plus 0.5 mm |
-| Front of the tail, behind the panel | 1 mm | assumed, **to be measured** |
-| Fold, below the glass | 4.5 mm | the bend radius is not published: simple reserve, assumed, **to be measured** |
+| Whole tail, on the part | -22 to +27 mm | measured by the human, 2026-12-22: 49 mm at its widest, chip included, its left edge 20 mm from that of the glass (84 mm wide); precision not given, taken as ±1 mm |
+| LCD part, on the drawing | -18.2 to +16.5 mm | scaled on the [vendor drawing](https://www.luckfox.com/image/catalog/LCD-OLED/LF40-720720-ARK/LF40-720720-ARK-details-size.jpg), read 2026-12-22, ±0.5 mm |
+| Touch part with its chip, on the drawing | +16.6 to +29.8 mm | same |
+| Reserve taken | -22.5 to +30.3 mm | the measured left edge and the right edge of the drawing, each 0.5 mm wider |
+| Front of the tail, behind the front face of the glass | 1 mm | assumed, **to be measured** |
+| Fold, below the glass | less than 1 mm | measured by the human, 2026-12-22, tail folded back |
+| Fold, reserve taken | 4.5 mm | assumed, kept above the measured value |
+
+The two sources agree on the width (49 and 48 mm) but not on the place: against the drawing, the
+measured tail is 3.8 mm further left on its left edge and 2.8 mm on its right edge, 3.3 mm on average.
+Nothing tells which one is right, so the reserve covers both. The 4.5 mm of the fold are kept because
+they cost nothing: every clearance holds with them, and the tail need not be pressed flat.
 
 The glass still rests on something from below: two ribs of the front shell, one in each lower corner,
-at -34 to -20 mm and +31.4 to +42 mm from the axis, 0.5 mm below the glass. They stop 1.1 to 1.3 mm
-from the tail. The frame then clamps the glass from behind through its foam. The lower opening of the
-frame follows the tail, -19.7 to +31.3 mm: it is off-centre too. The adapter board stays centred.
+at -34 to -24 mm and +31.4 to +42 mm from the axis, 0.5 mm below the glass. They stop 1.5 mm and
+1.1 mm from the reserve. The frame then clamps the glass from behind through its foam. The lower
+opening of the frame follows the reserve, -23.5 to +31.3 mm: it is off-centre too. The adapter board
+stays centred.
 
-The smallest clearance is 1.00 mm, tail to front shell and tail to frame: no margin. If the measured
-tail is wider or stiffer, change `TAIL` in `dims.py` and `SCREEN_LOW_RIBS` in `params.py` before
-printing the shell and the frame.
+The smallest clearance is 1.00 mm, reserve to front shell and reserve to frame. With a left edge at
+-23 mm, the 1 mm error of the measurement, 1.0 mm is left to the rib and 0.5 mm to the frame. If the
+tail is found outside the reserve, change `TAIL` in `dims.py` and `SCREEN_LOW_RIBS` in `params.py`
+before printing the shell and the frame.
 
 ## Assembly order
 
@@ -246,7 +255,7 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
 
    | Before printing | Measure or decide |
    |---|---|
-   | `a-front-shell` | screen thickness; width, position and fold of the screen tail; speaker basket and flange holes; height under the UPS module, which sets the floor pocket |
+   | `a-front-shell` | screen thickness; distance of the screen tail behind the front face of the glass; speaker basket and flange holes; height under the UPS module, which sets the floor pocket |
    | `a-chamber-back` | depth of the passive radiator |
    | `a-top` | height of the switches; bore of the volume knob |
    | `a-drawer` | height under the UPS module, which sets the rails; its free strips and holes; place and fixing of the RP2040-Zero bridge, decided; jack and switch; holes of the amp used; route of the USB cable and rear UPS nuts, decided |
@@ -259,7 +268,8 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
    microphone](audio.md#measuring-the-tuning-without-a-microphone), with a multimeter, a 10 Ω
    resistor and a sine wave, the amp on the bench. Expected: lower peak near 50 Hz, minimum near
    71 Hz. Correct leaks and radiator mass before printing the rest.
-4. Print the screen frame, once the screen tail is measured, the snooze bar and the bracket.
+4. Print the screen frame, once the distance of the screen tail behind the front face of the glass is
+   measured, the snooze bar and the bracket.
 5. Print the grille, only once the tightened gasket is measured: `GASKET` in `dims.py` sets its
    height.
 6. Print the drawer, only once the route of the USB cable is chosen and the strips under the UPS
@@ -283,9 +293,9 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
 ## To be measured on receipt
 
 - The screen thickness (taken as 6 mm) and the length of its ribbon.
-- The tail of the screen: width and position (taken as -18.7 to +30.3 mm from the axis of the glass,
-  seen from the front), distance behind the panel (1 mm), fold below the glass (4.5 mm), distance from
-  the glass to the bottom of its connector. See [Screen tail](#screen-tail).
+- The tail of the screen: distance behind the front face of the glass (taken as 1 mm), distance from
+  the glass to the bottom of its connector. Its width, position and fold are measured, see
+  [Screen tail](#screen-tail).
 - The width, thickness and fold height of the ribbon (taken as 21, 0.5 and 2 mm): they set its
   passage over the Luckfox.
 - The height under the UPS module (assumed 4 mm: it sets the floor pocket of the front shell and the

@@ -167,16 +167,21 @@ fn a_start_stuck_probing_the_output_exits_with_70() {
 }
 
 #[test]
-fn a_start_held_back_by_its_identity_runs_once_it_is_read() {
+fn a_start_slower_than_the_watchdog_but_under_its_limit_runs_normally() {
     let dir = tempfile::tempdir().unwrap();
     let identity = fifo(&dir.path().join("data/identity.toml"));
-    let mut player = Player::run_in(dir, None, 3, "null", "");
+    let watchdog_s = 3;
+    let mut player = Player::run_in(dir, None, watchdog_s, "null", "");
+    // Counted from a line of the player, so later than its own clock: a slow machine only
+    // makes the start longer, and the limit of the start is far above.
+    player.wait_lines("config_loaded", 1);
     // On its own thread: a player that never reads the identity must fail the test, not hang it.
     std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(u64::from(watchdog_s) + 1));
         let stored = "mac = \"02:aa:aa:aa:aa:aa\"\nname = \"Slow card\"\n";
         std::fs::write(identity, stored).unwrap();
     });
-    let log = player.wait_lines("LMS connection failed", 2);
+    let log = player.wait_lines("LMS connection failed", 1);
     assert!(log.contains("Slow card"), "{log}");
     assert!(player.child.try_wait().unwrap().is_none(), "{log}");
 }

@@ -63,7 +63,7 @@ END
 stub "$base/bin/sleep" <<'END'
 #!/bin/sh
 echo "$(now) sleep $1" >>"$T/events"
-"$REAL_SLEEP" 0.02
+"$REAL_SLEEP" ${PAUSE:-0.02}
 if [ -e "$T/park" ]; then
 	echo $$ >"$T/parking"
 	mv "$T/parking" "$T/parked"
@@ -76,6 +76,7 @@ END
 stub "$base/bin/mkfifo" <<'END'
 #!/bin/sh
 : >"$T/hold"
+cat "$T/proc/self/oom_score_adj" >>"$T/oom"
 [ ! -e "$T/term_at_launch" ] || kill -TERM $PPID
 exec "$REAL_MKFIFO" "$@"
 END
@@ -103,6 +104,13 @@ while [ -e "$T/${0##*/}_hangs" ]; do "$REAL_SLEEP" 0.01; done
 END
 done
 
+for command in start-stop-daemon pidof; do
+	stub "$base/bin/$command" <<'END'
+#!/bin/sh
+exec busybox ${0##*/} "$@"
+END
+done
+
 # Its main thread ends while another one stays, as when a killed app has a thread stuck in the
 # kernel.
 cat >"$base/leader.c" <<'END'
@@ -118,6 +126,7 @@ int main(void) {
 END
 gcc -pthread -o "$base/bin/leader" "$base/leader.c"
 ln -s "$REAL_SLEEP" "$base/odd/a) Z 1 (b c"
+ln -s "$REAL_SLEEP" "$base/odd/melosik"
 
 # What each run does is a word of $T/plan. The milestone lines are the app's own output with
 # NO_COLOR, in both log formats.
@@ -127,6 +136,7 @@ stub "$base/usr/bin/melosik" <<'END'
 n=$(($(cat "$T/runs") + 1))
 echo $n >"$T/runs"
 echo $$ >"$T/app.pid"
+cat "$T/proc/self/oom_score_adj" >>"$T/oom"
 kind=$(cut -d' ' -f$n "$T/plan")
 echo "run $n: $* NO_COLOR=${NO_COLOR:-}"
 ready=$4
@@ -154,7 +164,7 @@ eight_seconds() {
 	for i in 1 2 3 4 5 6 7 8; do seen 1; tick 1; done
 	seen 1
 }
-stay() { exec "$REAL_SLEEP" 600; }
+stay() { exec "$T/../odd/melosik" 600; }
 case $kind in
 	crash) exit 70 ;;
 	long)
@@ -260,6 +270,12 @@ case $kind in
 		go
 		stay
 		;;
+	polite)
+		trap 'event "ended by TERM"; exit 0' TERM
+		: >"$ready"
+		go
+		wait_until false
+		;;
 	up)
 		: >"$ready"
 		go
@@ -326,7 +342,7 @@ start_supervisor() {  # start_supervisor <uptime> <plan> [flags]
 	t=$base/$cases
 	T=$t
 	export T
-	mkdir -p "$t/proc" "$t/run"
+	mkdir -p "$t/proc/self" "$t/run"
 	ln -s "$base/usr" "$t/usr"
 	for flag in ${3:-}; do : >"$t/$flag"; done
 	echo "$1.00 0.00" >"$t/proc/uptime"
@@ -361,6 +377,27 @@ supervisor_ends() {  # supervisor_ends <when>
 term() {
 	kill -TERM $sup
 	supervisor_ends "$1"
+}
+
+dies() {
+	kill -9 $sup
+	wait $sup 2>/dev/null || :
+	sup=0
+}
+
+# With real pauses long enough for what it waits for.
+service() {
+	MELOSIK_ROOT=$t PATH=$base/bin:$PATH PAUSE=0.2 $shell "$overlay/etc/init.d/S99melosik" "$1" ||
+		fail "S99melosik $1 fails"
+}
+
+runs() { cat "$t/runs"; }
+
+# The supervisor goes on waiting, five times more.
+stays_stopped() {  # stays_stopped <runs>
+	naps=$(($(count ' sleep 1$') + 5))
+	wait_for '[ $(count " sleep 1$") -ge $naps ]' "a stopped supervisor does not wait"
+	[ "$(runs)" = "$1" ] || fail "the app is launched while stopped"
 }
 
 at() { awk -v text="$1" 'index($0, text) { print $1; exit }' "$t/events"; }
@@ -562,3 +599,109 @@ rm "$t/noclock"
 wait_for 'grep -q " reboot$" "$t/events"' "no reboot once the clock is back"
 term "after the reboot"
 echo "ok: an unreadable clock holds the reboot until it can be read"
+
+start_supervisor 1000 'up up'
+app_is up
+[ "$(tr '\n' ' ' <"$t/oom")" = "-1000 0 " ] ||
+	fail "OOM settings of the supervisor and of the app: $(tr '\n' ' ' <"$t/oom")"
+app=$(cat "$t/app.pid")
+dies
+launch
+wait_for 'grep -q "taking over the app" "$t/events"' "the app left alone is not taken over"
+looks=$(($(count ' sleep 5$') + 3))
+wait_for '[ $(count " sleep 5$") -ge $looks ]' "the app taken over is not watched"
+running "$app" || fail "the app taken over is ended"
+[ "$(runs)" = 1 ] || fail "a second app runs next to the one left alone"
+kill "$app"
+wait_for '[ "$(runs)" = 2 ]' "the app taken over is not started again once it ends"
+[ "$(count 'exited with an unknown code, restart in 1s')" -eq 1 ] || fail "the end of the app taken over is not logged"
+term "after a takeover"
+! running "$(cat "$t/app.pid")" || fail "TERM leaves the second app running"
+echo "ok: a supervisor killed leaves its app to the next one, which watches it; the OOM killer picks the app first"
+
+start_supervisor 1000 'up up'
+app_is up
+app=$(cat "$t/app.pid")
+dies
+launch
+wait_for 'grep -q "taking over the app" "$t/events"' "the app left alone is not taken over"
+term "with an app taken over"
+! running "$app" || fail "TERM leaves the app taken over running"
+start_supervisor 1000 'up'
+app_is up
+app=$(cat "$t/app.pid")
+dies
+: >"$t/run/melosik-stopped"
+launch
+stays_stopped 1
+term "while stopped"
+! running "$app" || fail "TERM before the takeover leaves the app running"
+echo "ok: TERM ends the app of a previous supervisor, taken over or not"
+
+start_supervisor 1000 'stuck_start up'
+app_is stuck_start
+dies
+launch
+wait_for '[ "$(runs)" = 2 ]' "a stuck start is not cut after a takeover"
+[ "$(count 'not ready after 40s, killing')" -eq 1 ] && [ "$(count ' kill -9 ')" -eq 1 ] ||
+	fail "a stuck start taken over is not killed once, at 40 s"
+term "after a stuck start taken over"
+echo "ok: an app taken over keeps the time limits"
+
+start_supervisor 1000 'up up'
+app_is up
+dies
+reap_app
+"$REAL_SLEEP" 600 &
+other=$!
+echo "$other 1" >"$t/run/melosik/app"
+launch
+wait_for '[ "$(runs)" = 2 ]' "a reused number is taken for the app"
+term "after a reused number"
+echo "$other 1" >"$t/run/melosik/app"
+: >"$t/run/melosik-stopped"
+launch
+stays_stopped 2
+term "while stopped"
+running $other || fail "a process that got the app's number is ended"
+kill $other
+echo "ok: a process that got the number of an ended app is left alone"
+
+start_supervisor 1000 'up up'
+app_is up
+app=$(cat "$t/app.pid")
+service stop
+supervisor_ends "from S99melosik"
+! running "$app" || fail "S99melosik stop leaves the app running"
+launch
+stays_stopped 1
+service start
+wait_for '[ "$(runs)" = 2 ]' "S99melosik start does not bring the app back"
+app_is up
+term "after a stop then a start"
+echo "ok: after S99melosik stop neither init nor the supervisor brings the app back, start does"
+
+for kind in polite deaf; do
+	start_supervisor 1000 "$kind up"
+	app_is $kind
+	app=$(cat "$t/app.pid")
+	dies
+	service stop
+	! running "$app" || fail "S99melosik stop leaves an app without supervisor running"
+	[ $kind = deaf ] || [ "$(count 'app: ended by TERM')" -eq 1 ] || fail "S99melosik stop kills the app without a TERM"
+	launch
+	stays_stopped 1
+	term "while stopped"
+done
+start_supervisor 1000 'up'
+app_is up
+app=$(cat "$t/app.pid")
+dies
+"$REAL_SLEEP" 600 &
+other=$!
+echo $other >"$t/run/melosik-supervise.pid"
+service stop
+running $other || fail "S99melosik stop ends a process that got the supervisor's number"
+! running "$app" || fail "S99melosik stop misses the app when the supervisor's number was reused"
+kill $other
+echo "ok: S99melosik stop ends an app whose supervisor is dead"

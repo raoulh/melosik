@@ -1,27 +1,38 @@
 #!/bin/sh
-PID=/run/melosik-supervise.pid
+# init runs supervise once these scripts are done, and again whenever it ends (/etc/inittab):
+# only the file below keeps the app stopped.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+PID=$ROOT/run/melosik-supervise.pid
+STOPPED=$ROOT/run/melosik-stopped
 
 # S00data unmounts /data right after: the app must be gone, not just signalled.
 stop() {
+	: >"$STOPPED"
 	pid=$(cat "$PID" 2>/dev/null)
-	start-stop-daemon -K -q -s TERM -p "$PID" || return 0
+	# By its name too: the number of a supervisor that died may be another process's.
+	if ! start-stop-daemon -K -q -s TERM -p "$PID" -n supervise; then
+		# The app is alone until init starts the next supervisor.
+		start-stop-daemon -K -q -s TERM -n melosik
+		pid=$(pidof melosik)
+		pid=${pid%% *}
+	fi
 	n=0
 	while [ -n "$pid" ] && [ -d "/proc/$pid" ] && [ $n -lt 10 ]; do
 		sleep 1
 		n=$((n + 1))
 	done
 	# KILL returns before the kernel has closed the app's files on /data.
-	start-stop-daemon -K -q -s KILL -x /usr/bin/melosik
+	start-stop-daemon -K -q -s KILL -n melosik
 	n=0
 	while pidof melosik >/dev/null && [ $n -lt 3 ]; do
 		sleep 1
 		n=$((n + 1))
 	done
-	rm -f "$PID"
 }
 
 case "$1" in
-	start) start-stop-daemon -S -q -b -m -p "$PID" -x /usr/libexec/melosik/supervise ;;
+	start) rm -f "$STOPPED" ;;
 	stop) stop ;;
 	*) echo "usage: $0 start|stop"; exit 1 ;;
 esac

@@ -2,7 +2,7 @@
 # Keeps the app running: restarts it after any exit, its watchdog's included, and reboots the
 # board when it cannot be killed. The config is read and the display chosen before that
 # watchdog exists, so a hung start is cut here, later than the app's own 30 s limit, which ends
-# first and names the stuck step.
+# first and names the stuck step. init starts it again if it ends (/etc/inittab).
 # MELOSIK_ROOT prefixes the files, for the host tests.
 ROOT=${MELOSIK_ROOT:-}
 APP=$ROOT/usr/bin/melosik
@@ -16,12 +16,20 @@ REBOOT_UPTIME=300
 RUN=$ROOT/run/melosik
 # There while the app runs, removed by the app when it decides to end.
 READY=$RUN/ready
+# The app's process, its number then its start time: it can outlive this script.
+APP_RECORD=$RUN/app
+PID=$ROOT/run/melosik-supervise.pid
+# S99melosik's: no app while it is there.
+STOPPED=$ROOT/run/melosik-stopped
 export NO_COLOR=1
 . "${0%/*}/reboot.sh"
 
+# The OOM killer must pick something else: nothing would watch the app until the next start.
+echo -1000 >"$ROOT/proc/self/oom_score_adj"
 mkdir -p "$RUN"
 # Empty rather than 0: `kill 0` would signal the whole process group.
 child=
+born=
 reader=
 nap=
 killed=
@@ -49,8 +57,9 @@ look() {
 	stat=
 	read -r stat 2>/dev/null <"/proc/$child/stat"
 	set -- ${stat##*) }
-	# Another parent: the number was reused.
-	if [ "${2:-}" != $$ ]; then
+	# An app left by a previous supervisor has another parent, but its recorded start time.
+	# Neither: the number was reused.
+	if [ "${2:-}" != $$ ] && [ "${20:-gone}" != "$born" ]; then
 		state=gone
 	elif [ "$1" = Z ]; then
 		state=zombie
@@ -74,11 +83,14 @@ kill_app() {
 	kill -9 $child
 }
 
+read_record() { read -r child born 2>/dev/null <"$APP_RECORD"; }
+
 terminate() {
 	trap '' TERM INT
 	kill $nap 2>/dev/null
+	[ -n "$child" ] || read_record
 	# Once killed, it either goes by itself or never does.
-	if [ -n "$child" ] && [ -z "$killed" ]; then
+	if [ -n "$child" ] && [ -z "$killed" ] && look && [ $state != gone ]; then
 		kill $child 2>/dev/null
 		gone_within $END_BUDGET || kill_app
 	fi
@@ -86,6 +98,8 @@ terminate() {
 	exit 0
 }
 trap terminate TERM INT
+# S99melosik signals this number: not before the trap is there.
+echo $$ >"$PID"
 
 # Returns only if the app is gone.
 end_app() {
@@ -104,15 +118,36 @@ end_app() {
 	while :; do in_background sleep 60; done
 }
 
-delay=1
-while :; do
+launch() {
 	rm -f "$READY" "$RUN/log"
 	mkfifo "$RUN/log"
 	logger -t melosik <"$RUN/log" &
 	reader=$!
-	killed=
-	"$APP" --config "$CONFIG" --ready-file "$READY" >"$RUN/log" 2>&1 &
+	(
+		echo 0 >"$ROOT/proc/self/oom_score_adj"
+		# Recorded by the process that becomes the app: this script killed at any time never
+		# leaves an app that the next one does not know.
+		read -r stat </proc/self/stat
+		pid=${stat%% *}
+		set -- ${stat##*) }
+		echo "$pid ${20}" >"$APP_RECORD"
+		exec "$APP" --config "$CONFIG" --ready-file "$READY" >"$RUN/log" 2>&1
+	) &
 	child=$!
+}
+
+delay=1
+while :; do
+	while [ -e "$STOPPED" ]; do in_background sleep 1; done
+	killed=
+	read_record
+	# Kept rather than ended: it may be ringing, and a restarted app never rings the same
+	# alarm again. Two apps would fight over the sound card.
+	if [ -n "$child" ] && look && [ $state != gone ]; then
+		log "taking over the app left by the previous supervisor"
+	else
+		launch
+	fi
 	clock
 	started=$up
 	# Ready does not wait for audio or LMS: the local alarm rings without them.
@@ -134,10 +169,13 @@ while :; do
 		in_background sleep 5
 	done
 	end_app
-	wait $child
-	rc=$?
+	rc="an unknown code"
+	if [ -n "$reader" ]; then
+		wait $child
+		rc=$?
+		wait $reader
+	fi
 	child=
-	wait $reader
 	reader=
 	# A crash loop backs off to 32 s; a run longer than a minute resets the delay.
 	clock

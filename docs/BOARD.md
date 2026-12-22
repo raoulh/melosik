@@ -46,7 +46,7 @@ task file goes to `archive/tasks/`.
 | [SQ-74](tasks/SQ-74.md) | Supervisor: let the app end its own stuck start | merged (PR #43) | SQ-73 | implementer-light | embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-74/notes.md` (steps 1 to 5), with those of SQ-73 |
 | [SQ-75](tasks/SQ-75.md) | Supervisor: ready signal outside the log, an app that cannot be killed | merged (PR #46) | SQ-74 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-75/notes.md` (steps 1 to 4), with those of SQ-73 and SQ-74 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
-| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 🔨 | running (hw-designer), the chamber first |
+| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: print and dry fit in 8 steps, `docs/hardware/enclosure-a.md` (Printing and dry fit), test pieces and measurements first; four choices to confirm before the parts they block |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
@@ -59,10 +59,8 @@ task file goes to `archive/tasks/`.
 | [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch once SQ-78 and SQ-80 are merged |
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
 
-SQ-10 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept page,
-`enclosure-a.md`, `controls.md` and `bom.md`; SQ-12 writes `cpu-display.md`.
-
-SQ-10 and SQ-15 both edit `hw/enclosure-a/plan.py`: never at the same time.
+SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
+measurements into that file.
 
 SQ-7 (merged) wrote the Clock and Now Playing screens in `melosik-ui`, with the theme, the
 scale, the layouts and the captures; SQ-47 runs them in the binary, SQ-51 (merged) adds the art
@@ -108,6 +106,16 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 
 ## Noted follow-ups
 
+- Enclosure model, left out of SQ-10 (reviews in `scratch/SQ-10/`):
+  - before the first power-on: wire gauge and fuse between the UPS module and the amp are not
+    chosen;
+  - no air outlet at the top of the electronics compartment;
+  - the feet are not modelled;
+  - the fixing of the light sensor and the cover of its window are still to design;
+  - `check_screws` misses a sideways shift of 1.5 mm or less and a hole that is too deep;
+    `check_seats` only checks minimum plays (`hw/cad/check.py`);
+  - the heights of the 40-wire ribbon are typed in `plan.py`, not computed from `dims.py`;
+  - the ribbon is not checked with the adapter board at the shifted place of the tail.
 - Acoustics (SQ-11): the concept page says 87 dB (87.5 on the sheet) and 130 Hz sealed, which
   is the 1.12 L chamber (0.8 L gives 142 Hz); the net volume of `plan.py` does not deduct the
   radiator's own volume (10 % less moves the tuning to 71 Hz); `speaker_box.py --check` runs in

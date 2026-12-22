@@ -141,7 +141,10 @@ Luckfox Core3566 (not studied).
 | Interface | parallel RGB, 40-pin 0.5 mm FPC | Luckfox |
 | Glass | 84 × 84 mm | Luckfox drawing |
 | Active area | 71.93 × 71.93 mm | Luckfox drawing |
-| Ribbon | leaves the bottom edge, 15 mm below the glass | Luckfox drawing |
+| Tail (flat cable) | leaves the bottom edge; bottom of its connector about 15 mm below the glass when flat | scaled on the Luckfox drawing, ±0.5 mm: **to be measured** |
+| Tail, width and place, on the part | 49 mm, -22 to +27 mm from the axis of the glass, seen from the front, touch part and chip included | measured by the human, 2026-12-22 |
+| Tail, width and place, on the drawing | 48 mm, -18.2 to +29.8 mm: 3.3 mm further right on average; the enclosure [covers both](enclosure-a.md#screen-tail) | scaled on the Luckfox drawing, ±0.5 mm |
+| Tail, fold below the glass | less than 1 mm, folded back | measured by the human, 2026-12-22 |
 | Adapter board | 35 × 21 mm | Luckfox drawing |
 | Mounting | no holes: the screen is wedged into the front panel | Luckfox drawing |
 | Thickness | **not published**, taken as 6 mm in plan.py | to be measured |

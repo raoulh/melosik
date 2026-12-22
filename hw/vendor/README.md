@@ -17,6 +17,7 @@ The dimensions taken from them are copied, with their source, into
 | Dayton RS100-4 | https://www.daytonaudio.com/images/resources/3D-Scans/rs100-4_and_-8_3D_Files.zip | speaker envelope, displaced volume |
 | HiFiBerry Amp4 | https://www.hifiberry.com/wp-content/uploads/2023/09/amp4.zip | board and standoff dimensions |
 | Waveshare UPS Module 3S | https://www.waveshare.com/img/devkit/accBoard/UPS-Module-3S/UPS-Module-3S-details-size.jpg | board dimensions (drawing, no STEP found) |
+| Luckfox LF40-720720-ARK screen | https://www.luckfox.com/image/catalog/LCD-OLED/LF40-720720-ARK/LF40-720720-ARK-details-size.jpg | glass, active area, adapter board; tail scaled on the drawing (no STEP found) |
 
 ## Datasheets
 
@@ -46,6 +47,9 @@ The dimensions taken from them are copied, with their source, into
 | Omron D2F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf |
 | Omron B3F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf |
 | Omron B32 | https://omronfs.omron.com/en_US/ecb/products/pdf/en-b32.pdf |
+| ruthex RX-M3x5.7 heat-set insert (candidate, vendor page, read 2026-12-22) | https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces |
+| RS PRO 204-0616 heat-set insert (hole diameter, vendor page, read 2026-12-22) | https://uk.rs-online.com/web/p/threaded-inserts/2040616 |
+| Depth of a blind insert hole (printer maker's guide, read 2026-12-22) | https://qidi3d.com/blogs/guides/heat-set-inserts-3d-prints |
 
 A dead URL is replaced here, with the date of the new reading; a dimension that changes is
-carried over into docs/hardware and plan.py.
+carried over into docs/hardware and `hw/enclosure-a/dims.py`.

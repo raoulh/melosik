@@ -195,7 +195,8 @@ pub enum Outcome {
     Failed,
     /// Running was reached, nothing to run.
     NoCommand,
-    /// The criteria were not all met within the window.
+    /// The criteria were not all met within the window. The app may still have reported that it
+    /// runs, later.
     NotAlive,
     /// A criterion fell while the app was being observed.
     Lost,
@@ -205,9 +206,9 @@ async fn nap(poll: Duration, deadline: Instant) {
     sleep_until((Instant::now() + poll).min(deadline)).await;
 }
 
-/// Calls `running` once the app runs, then, with a command, waits for the criteria within the
-/// window, watches them until the hold ends and runs the command. The io runtime answering is
-/// shown by this task running at all.
+/// Calls `running` once the app runs, however late, then, with a command, waits for the criteria
+/// within the window, watches them until the hold ends and runs the command. A start slower than
+/// the window is never confirmed. The io runtime answering is shown by this task running at all.
 pub async fn confirm(
     plan: &Plan,
     mut probe: impl FnMut() -> Snapshot,
@@ -223,16 +224,23 @@ pub async fn confirm(
         );
         Outcome::NotAlive
     };
+    let mut late = None;
     loop {
         let lacking = missing_running(&probe());
         if lacking.is_empty() {
             running();
             break;
         }
-        if Instant::now() >= by {
-            return not_alive(lacking);
+        if late.is_some() {
+            sleep(plan.poll).await;
+        } else if Instant::now() >= by {
+            late = Some(not_alive(lacking));
+        } else {
+            nap(plan.poll, by).await;
         }
-        nap(plan.poll, by).await;
+    }
+    if let Some(outcome) = late {
+        return outcome;
     }
     let Some((program, args)) = plan.command.as_deref().and_then(<[String]>::split_first) else {
         return Outcome::NoCommand;
@@ -556,17 +564,55 @@ mod tests {
         assert_eq!(out, Outcome::NoCommand);
     }
 
+    /// A start whose first alarm beat comes `first_beat` after the start of the process, on a
+    /// paused clock and with the limits of the binary. Says what came out within an hour, the
+    /// log, and when the app was reported running.
+    fn slow_start(first_beat: Option<Duration>) -> (Option<Outcome>, String, Option<Duration>) {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("good");
+        let ran = Cell::new(None);
+        let (out, log) = logged(|| {
+            rt.block_on(async {
+                let start = Instant::now();
+                let plan = Plan::new(touch(&mark), start, 10, RealtimeCpu::current());
+                let probe = || Snapshot {
+                    alarm_beats: u64::from(first_beat.is_some_and(|b| start.elapsed() >= b)),
+                    ..good()
+                };
+                let running = || ran.set(Some(start.elapsed()));
+                let hour = Duration::from_secs(3600);
+                timeout(hour, confirm(&plan, probe, running)).await.ok()
+            })
+        });
+        assert!(!mark.exists(), "the system is confirmed: {log}");
+        (out, log, ran.get())
+    }
+
     #[test]
-    fn nothing_runs_while_the_app_is_not_running() {
-        let snap = Snapshot {
-            alarm_beats: 0,
-            ..good()
-        };
-        let mut p = plan(sh("exit 0"));
-        p.window = 5 * MS;
-        let (out, log, ran) = go(&p, move || snap);
-        assert_eq!((out, ran), (Outcome::NotAlive, false));
-        assert!(log.contains(ALARM), "{log}");
+    fn a_start_slower_than_the_window_is_reported_but_never_confirmed() {
+        let (out, log, ran) = slow_start(Some(WINDOW + POLL * 9 / 2));
+        assert_eq!(out, Some(Outcome::NotAlive));
+        assert!(
+            ran.is_some_and(|at| at >= WINDOW + 4 * POLL && at <= WINDOW + 6 * POLL),
+            "{ran:?}"
+        );
+        assert_eq!(log.matches("WARN").count(), 1, "{log}");
+        assert!(
+            log.contains("not alive after 30s") && log.contains(ALARM),
+            "{log}"
+        );
+    }
+
+    #[test]
+    fn an_app_that_never_runs_is_warned_about_once_and_never_reported() {
+        let (out, log, ran) = slow_start(None);
+        assert_eq!((out, ran), (None, None));
+        assert_eq!(log.matches("WARN").count(), 1, "{log}");
     }
 
     #[test]

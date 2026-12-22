@@ -70,12 +70,19 @@ pub enum End {
     Abandoned,
 }
 
-/// Waits at most `left` for the end of the start, then supervises the threads.
-pub fn guard(started: &Started, left: Duration, tick: impl FnMut() -> Instant) -> End {
+/// Waits at most `left` for the end of the start, then supervises the threads. `ending` is
+/// called before the log line: a stuck log writer must not hold it back.
+pub fn guard(
+    started: &Started,
+    left: Duration,
+    tick: impl FnMut() -> Instant,
+    ending: impl FnOnce(),
+) -> End {
     match started.armed.recv_timeout(left) {
-        Ok(watchdog) => End::Stalled(supervise(watchdog, tick)),
+        Ok(watchdog) => End::Stalled(supervise(watchdog, tick, ending)),
         Err(RecvTimeoutError::Disconnected) => End::Abandoned,
         Err(RecvTimeoutError::Timeout) => {
+            ending();
             let step = *started.step.lock().unwrap_or_else(PoisonError::into_inner);
             tracing::error!(
                 step,
@@ -138,11 +145,17 @@ impl Watchdog {
     }
 }
 
-/// Checks after each `tick` until a thread stalls; logs it and returns its name.
-pub fn supervise(mut watchdog: Watchdog, mut tick: impl FnMut() -> Instant) -> &'static str {
+/// Checks after each `tick` until a thread stalls; calls `ending`, logs the stall and returns
+/// the name of the thread.
+pub fn supervise(
+    mut watchdog: Watchdog,
+    mut tick: impl FnMut() -> Instant,
+    ending: impl FnOnce(),
+) -> &'static str {
     loop {
         let now = tick();
         if let Some((name, still)) = watchdog.check(now) {
+            ending();
             tracing::error!(
                 thread = name,
                 "the {name} thread has not moved for {still:?}; exiting with {EXIT_STALLED}"
@@ -207,14 +220,19 @@ mod tests {
         wd.watch("ui", read, t0);
         let mut ticks = 0;
         let (name, log) = logged(|| {
-            supervise(wd, || {
-                ticks += 1;
-                t0 + Duration::from_millis(500) * ticks
-            })
+            supervise(
+                wd,
+                || {
+                    ticks += 1;
+                    t0 + Duration::from_millis(500) * ticks
+                },
+                || tracing::info!("ending"),
+            )
         });
         assert_eq!(name, "ui");
         assert_eq!(ticks, 3);
-        assert!(log.contains("ERROR"), "{log}");
+        assert!(log.contains("ending") && log.contains("ERROR"), "{log}");
+        assert!(log.find("ending") < log.find("ERROR"), "{log}");
         assert!(
             log.contains("the ui thread has not moved for 1.5s"),
             "{log}"
@@ -226,9 +244,11 @@ mod tests {
     fn a_start_past_its_limit_is_logged_with_the_step_it_is_stuck_at() {
         let (starting, started) = starting("identity");
         starting.step("audio output");
-        let (end, log) = logged(|| guard(&started, Duration::ZERO, || unreachable!()));
+        let ending = || tracing::info!("ending");
+        let (end, log) = logged(|| guard(&started, Duration::ZERO, || unreachable!(), ending));
         assert_eq!(end, End::Stalled("audio output"));
-        assert!(log.contains("ERROR"), "{log}");
+        assert!(log.contains("ending") && log.contains("ERROR"), "{log}");
+        assert!(log.find("ending") < log.find("ERROR"), "{log}");
         assert!(log.contains("stuck at \"audio output\""), "{log}");
         assert!(log.contains("exiting with 70"), "{log}");
         // Too late: the process is exiting, and the main thread must not panic meanwhile.
@@ -245,15 +265,19 @@ mod tests {
         let (starting, started) = starting("identity");
         starting.done(wd);
         // Handed over in time: a limit already passed when it is read changes nothing.
-        let end = guard(&started, Duration::ZERO, || t0 + Duration::from_secs(2));
+        let mut ended = false;
+        let tick = || t0 + Duration::from_secs(2);
+        let end = guard(&started, Duration::ZERO, tick, || ended = true);
         assert_eq!(end, End::Stalled("ui"));
+        assert!(ended);
     }
 
     #[test]
     fn a_start_that_fails_by_itself_is_not_a_stall() {
         let (starting, started) = starting("identity");
         drop(starting);
-        let (end, log) = logged(|| guard(&started, START_LIMIT, || unreachable!()));
+        let (end, log) =
+            logged(|| guard(&started, START_LIMIT, || unreachable!(), || unreachable!()));
         assert_eq!(end, End::Abandoned);
         assert!(log.is_empty(), "{log}");
     }

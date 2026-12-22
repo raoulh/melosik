@@ -28,7 +28,7 @@ task file goes to `archive/tasks/`.
 | [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
-| [SQ-76](tasks/SQ-76.md) | UI: the bottom banner no longer hides the last rows | sq-76-banner-rows | SQ-72 | implementer-light | reviewer, ui-reviewer | 🔨 | running |
+| [SQ-76](tasks/SQ-76.md) | UI: the bottom banner no longer hides the last rows | sq-76-banner-rows | SQ-72 | implementer-light | reviewer, ui-reviewer | 👀 | in review |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
@@ -43,6 +43,7 @@ task file goes to `archive/tasks/`.
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
+| [SQ-74](tasks/SQ-74.md) | Supervisor: let the app end its own stuck start | merged (PR #43) | SQ-73 | implementer-light | embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-74/notes.md` (steps 1 to 5), with those of SQ-73 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | launch: the speaker has no protection without it |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 🔨 | running (hw-designer), the chamber first |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 3.8 W until SQ-18 applies the filter |
@@ -509,9 +510,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     `set_hw_volume`), the buffer sizes computed in `player.rs`, the values of `hostname` and
     `uptime` in `melosik-linux`, and `system_resolver`.
 - Panics and stuck start, left out of SQ-73 (reviews in `scratch/SQ-73/`):
-  - `supervise` cuts a start after `START_BUDGET=30`, the same limit as the app's own: which one
-    ends a stuck start is not determined. Raise it to about 40 s and correct its header, which
-    says that the app's watchdog is armed only once it is up (`src/system/`);
   - a track that failed before its first sample still announces its start, after its error:
     check what LMS and the reference squeezelite do, then drop that start or document it
     (`engine.rs`, pinned by `tests/failed_seams.rs`);
@@ -523,10 +521,19 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     counted;
   - `short-start` test: 3 s of margin on a loaded host;
   - CPU cost of the capture per packet: measured by the on-board protocol only.
+- Supervisor, left out of SQ-74 (review in `scratch/SQ-74/`):
+  - a slow but live start is killed: the app stops looking for its `running` milestone after
+    30 s, so `supervise` ends it at 40 s even if it works by then, during an alarm too. Keep
+    looking for the milestone past the window, the system staying unconfirmed (`healthy.rs`);
+  - an app stuck in a driver does not die on `kill -9`: `supervise` waits for ever, the hardware
+    watchdog stays fed, no restart and no alarm. Bound the wait, then reboot;
+  - `log.level` above `info`, or a `log.filter` that hides the milestones, has every healthy
+    start killed in a loop: a warning in `config.md`, or a ready signal outside the log;
+  - the supervisor test runs under dash, the board under BusyBox ash: run it with both;
+  - `bin/README.md`, line of `update_scripts`: name the supervisor test.
 - Slot confirmation, left out of SQ-53:
   - the audio criterion is the sticky `audio_open` milestone: an output lost later is not
     seen; an `audio_ok` flag held by the output thread would close it;
-  - no test covers the ready pattern of `supervise` (text and JSON log formats);
   - a failing command whose pipes stay open loses its output at the deadline: keep what
     was read before;
   - once the hold is over, a stall goes unseen for up to `watchdog_s` (10 s) instead of 5 s;

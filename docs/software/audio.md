@@ -480,10 +480,9 @@ when idle. What that leaves to the app:
 
 ## Equalization
 
-Correction of the Dayton RS100-4 speaker and the passive radiator, a high-pass filter below
-the tuning (about 70 Hz from a simple calculation, to be confirmed by simulation, SQ-11), a
-limiter to protect the speaker. It runs in the player (D-23); SQ-18 builds it. The two options
-that were compared:
+Correction of the Dayton RS100-4 speaker and the passive radiator, a high-pass filter at 60 Hz,
+4th order ([hardware/audio.md](../hardware/audio.md#tuning)), a limiter to protect the speaker.
+It runs in the player (D-23); SQ-18 builds it. The two options that were compared:
 
 | Option | Pros | Cons |
 |---|---|---|

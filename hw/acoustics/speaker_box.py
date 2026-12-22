@@ -45,7 +45,7 @@ MEASURED_Z = [(40.317, 4.606), (60.408, 7.794), (69.792, 10.695), (85.43, 14.341
 
 NOMINAL_OHMS = 4.0
 SUPPLY = 12.0
-BATTERY_LOW = 9.0
+BATTERY_LOW, BATTERY_FULL = 9.0, 12.6
 AMP_POWERS = (14.0, 18.0)  # W into 4 ohms at 12 V: Amp4 datasheet, AMP Pro by calculation
 
 # Recommendation of docs/hardware/audio.md: kg on the radiator, then a Butterworth of order 4 as
@@ -87,8 +87,12 @@ def highpass(f, sections):
 
 
 def solve(f, volts=1.0, added=0.0, volume=None, sealed=False, hp=(), ql=None, le=None,
-          free_air=False, lossless=False):
-    """State of the system at f. added: kg on the radiator. hp: high-pass sections."""
+          free_air=False, lossless=False, held=False):
+    """State of the system at f. added: kg on the radiator. hp: high-pass sections.
+
+    held: radiator blocked by hand. Same chamber as with it moving, so the same leak, whereas
+    Ql of a sealed box refers to its own resonance.
+    """
     w = 2 * math.pi * f
     d = DRIVER
     volume = volume or BOX["volume"]
@@ -106,14 +110,14 @@ def solve(f, volts=1.0, added=0.0, volume=None, sealed=False, hp=(), ql=None, le
         rms = rmp = leak = 0.0
     zp = rmp + 1j * w * mp + 1 / (1j * w * cmp_)
     zd = rms + 1j * w * m + 1 / (1j * w * cms)
-    y = leak + 1j * w * cab + (0 if sealed else RADIATOR["sd"] ** 2 / zp)
+    y = leak + 1j * w * cab + (0 if sealed or held else RADIATOR["sd"] ** 2 / zp)
     load = zd if free_air else zd + d["sd"] ** 2 / y
     z = d["re"] + 1j * w * (d["le"] if le is None else le) + d["bl"] ** 2 / load
     v = volts * highpass(f, hp)
     i = v / z
     u = d["bl"] * i / load
     p = 0 if free_air else -d["sd"] * u / y
-    up = 0 if sealed or free_air else RADIATOR["sd"] * p / zp
+    up = 0 if sealed or held or free_air else RADIATOR["sd"] * p / zp
     flow = d["sd"] * u + RADIATOR["sd"] * up + leak * p
     pressure = RHO * w * abs(flow) / (2 * math.pi)
     return dict(v=v, i=i, z=z, u=u, up=up, p=p, flow=flow, rms=rms, rmp=rmp, leak=leak,
@@ -191,6 +195,15 @@ def impedance_marks(**kw):
     curve = [(f, abs(solve(f, **kw)["z"])) for f in grid(15, 250, 384)]
     found = [b for a, b, c in zip(curve, curve[1:], curve[2:]) if (b[1] - a[1]) * (c[1] - b[1]) < 0]
     return found[:3]
+
+
+def midpoint(ohms, **kw):
+    """Middle of the two frequencies where the impedance crosses this value around its minimum."""
+    curve = [(f, abs(solve(f, **kw)["z"])) for f in grid(15, 250, 384)]
+    bottom = impedance_marks(**kw)[1][0]
+    below = max(f for f, z in curve if f < bottom and z > ohms)
+    above = min(f for f, z in curve if f > bottom and z > ohms)
+    return (below + above) / 2
 
 
 def spl_cells(freqs, **kw):
@@ -281,7 +294,8 @@ def print_tables():
           + [variant("sealed 0.8 L", **SEALED), variant("sealed 1.12 L", sealed=True)])
     table("Added mass, recommended filter", VARIANT_HEADER,
           [variant("+%d g" % g, added=g * 1e-3, hp=HIGHPASS) for g in masses]
-          + [variant("sealed 0.8 L", hp=HIGHPASS, **SEALED)])
+          + [variant("sealed 0.8 L", hp=HIGHPASS, **SEALED),
+             variant("sealed 1.12 L", sealed=True, hp=HIGHPASS)])
 
     filters = [("none", ())]
     filters += [("order 2, %d Hz, Q 0.707" % f, ((f, 0.7071),)) for f in (60, 65, 70)]
@@ -290,11 +304,11 @@ def print_tables():
     table("High-pass, %g g added" % (ADDED_MASS * 1e3), VARIANT_HEADER,
           [variant(n, added=ADDED_MASS, hp=hp) for n, hp in filters])
 
-    ratio = (BATTERY_LOW / SUPPLY) ** 2
     rows = []
     for p in AMP_POWERS:
-        for supply, power in (("%g V" % SUPPLY, p), ("%g V" % BATTERY_LOW, p * ratio)):
-            row = ["%g W at 12 V" % p, supply, "%.1f" % power]
+        for supply in (BATTERY_FULL, SUPPLY, BATTERY_LOW):
+            power = p * (supply / SUPPLY) ** 2
+            row = ["%g W at 12 V" % p, "%g V" % supply, "%.1f" % power]
             for kw in (dict(added=ADDED_MASS), dict(added=ADDED_MASS, hp=HIGHPASS), SEALED):
                 for key in ("x", "xp"):
                     if key == "x" or not kw.get("sealed"):
@@ -306,6 +320,18 @@ def print_tables():
           "SPL at 70 Hz, filter (dB)"], rows)
 
     rows = []
+    for g in (0, 5e-3, 10e-3):
+        with replaced(RADIATOR, **scaled(RADIATOR, mass=1 - g / RADIATOR["mms"])):
+            for p in AMP_POWERS:
+                for supply in (BATTERY_FULL, SUPPLY):
+                    power = p * (supply / SUPPLY) ** 2
+                    rows.append(["%g g" % (g * 1e3), "%g V" % supply, "%.1f" % power]
+                                + ["%.2f" % (peak(key, volts=volts_for(power), hp=HIGHPASS)[0] * 1e3)
+                                   for key in ("x", "xp")])
+    table("Peak excursion in mm with the recommended filter, radiator lighter than its datasheet",
+          ["Missing mass", "Supply", "Power (W)", "speaker", "radiator"], rows)
+
+    rows = []
     for name, part, values, added in sensitivities():
         with replaced(part, **values):
             rows.append(variant(name, added=added, hp=HIGHPASS))
@@ -313,15 +339,15 @@ def print_tables():
 
     rows = []
     for name, part, values, added in sensitivities():
-        if part is RADIATOR and "compliance" in name:
-            continue
         with replaced(part, **values):
             marks = impedance_marks(added=added)
             rows.append([name, "%.1f" % tuning(added)]
-                        + ["%.0f Hz, %.1f ohm" % mark for mark in marks])
-    top = max((abs(solve(f, sealed=True)["z"]), f) for f in grid(60, 250, 384))
-    rows.append(["radiator held still (sealed 1.12 L)", "-", "-", "-", "%.0f Hz, %.1f ohm" % top[::-1]])
-    table("Impedance landmarks", ["Case", "Fb (Hz)", "Lower peak", "Minimum", "Upper peak"], rows)
+                        + ["%.0f Hz, %.1f ohm" % mark for mark in marks]
+                        + ["%.0f Hz" % midpoint(5.0, added=added)])
+    top = max((abs(solve(f, held=True)["z"]), f) for f in grid(60, 250, 384))
+    rows.append(["radiator held still", "-", "-", "-", "%.0f Hz, %.1f ohm" % top[::-1], "-"])
+    table("Impedance landmarks", ["Case", "Fb (Hz)", "Lower peak", "Minimum", "Upper peak",
+          "Midpoint at 5 ohm"], rows)
 
     rows = [["%g" % rate, "%g Hz, Q %.4f" % section] + ["%.12f" % c for c in biquad(*section, rate).values()]
             for rate in (44100, 48000) for section in HIGHPASS]
@@ -393,9 +419,10 @@ def run_checks():
               % ("ok  " if ok else "FAIL", name, value, expected, tolerance * 100))
     power, part, f = max_power(added=ADDED_MASS, hp=HIGHPASS)
     for p in AMP_POWERS:
+        p *= (BATTERY_FULL / SUPPLY) ** 2
         ok = power >= p
         failed += not ok
-        print("%s  %g W holds below Xmax with the recommended filter: %.1f W (%s, %.0f Hz)"
+        print("%s  %.1f W (full battery) holds below Xmax with the recommended filter: %.1f W (%s, %.0f Hz)"
               % ("ok  " if ok else "FAIL", p, power, part, f))
     print("%d failed" % failed if failed else "all checks passed")
     return 1 if failed else 0
@@ -476,7 +503,7 @@ def plot(folder):
     fig = Figure(figsize=(8, 4.8), layout="constrained")
     ax = fig.subplots()
     curve(ax, "z", 20, 300, BLUE, "in the chamber, with the radiator", **radiator)
-    curve(ax, "z", 20, 300, AQUA, "in the chamber, radiator held still", sealed=True)
+    curve(ax, "z", 20, 300, AQUA, "in the chamber, radiator held still", held=True)
     curve(ax, "z", 20, 300, MUTED, "speaker in free air", style=":", free_air=True)
     ax.plot(*zip(*MEASURED_Z), "o", color=INK, markersize=5, label="free air, measured by Dayton")
     frame(ax, "Impedance at the speaker terminals (model)", "Impedance (ohm)", (0, 18), 20, 300)

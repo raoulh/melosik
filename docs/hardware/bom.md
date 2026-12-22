@@ -104,8 +104,8 @@ shipping; "not read" means no vendor page was read, and the line is not in the b
 | Foam 1 mm thick, behind the screen | 1 | | not read |
 | Glue for the chamber back, removable sealant for the top and the wire hole | 1 each | | not read |
 
-- The model takes its insert hole from the RS PRO 204-0616 datasheet. The price page of that
-  insert could not be read. The ruthex page gives the same length (5.7 mm) and diameters of
+- The model takes its insert hole diameter from the RS PRO 204-0616 vendor page. The price of
+  that insert could not be read. The ruthex page gives the same length (5.7 mm) and diameters of
   3.9, 4.0 and 4.6 mm, but no hole: to be tried on the insert test piece before the shell is
   printed.
 - Audiophonics 6202: the page says M3 × 10 in its title and M3 × 16 in one heading, to be checked

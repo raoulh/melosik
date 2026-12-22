@@ -102,8 +102,10 @@ mass is for solid PETG at 1.27 g/cm³, an upper bound: about 590 g in all.
 
 ## Screws and inserts
 
-30 inserts, all M3 × 5.7 heat-set in a Ø4.0 × 6.7 mm hole (RS PRO 204-0616, datasheet in
-[hw/vendor/README.md](../../hw/vendor/README.md)): 24 in the front shell, 6 under the top.
+30 inserts, all M3 × 5.7 heat-set in a Ø4.0 × 6.7 mm hole: diameter from the
+RS PRO 204-0616 vendor page, depth from a printer maker's guide (insert + 1 mm), both read on
+2026-12-22 and listed in [hw/vendor/README.md](../../hw/vendor/README.md). 24 are in the front
+shell, 6 under the top.
 Positions and thicknesses come from the model. The length is the thickness crossed plus 4 to
 6 mm in the insert hole.
 

@@ -1,14 +1,28 @@
 #!/bin/sh
-# Runs the app supervisor against a fake app on a fake clock: only the supervisor's own
-# sleeps and the fake app move it. It is held from each launch to the restart unless the fake
-# app lets it go, so that a slow runner changes no result.
+# Runs the app supervisor against fake apps on a fake clock: only the supervisor's own sleeps
+# and the fake apps move it. It is held from each launch until the fake app lets it go, so that
+# a slow runner changes no result.
+# usage: test_supervise.sh [shell]; without a shell, under dash then under BusyBox's ash, which
+# the board runs.
 set -eu
 
+if [ $# -eq 0 ]; then
+	for s in dash 'busybox ash'; do
+		echo "supervise under $s"
+		sh "$0" "$s" || exit 1
+	done
+	exit 0
+fi
+shell=$1
+
 here=$(cd "$(dirname "$0")" && pwd)
-supervise=$here/../board/pico-ultra-w/rootfs-overlay/usr/libexec/melosik/supervise
-t=$(mktemp -d)
+# SUPERVISE: another copy of the script to test.
+supervise=${SUPERVISE:-$here/../board/pico-ultra-w/rootfs-overlay/usr/libexec/melosik/supervise}
+base=$(mktemp -d)
+t=$base
+cases=0
 sup=0
-trap '[ $sup -eq 0 ] || kill $sup 2>/dev/null || :; rm -rf "$t"' EXIT
+trap '[ $sup -eq 0 ] || kill $sup 2>/dev/null || :; reap_app; rm -rf "$base"' EXIT
 
 fail() {
 	echo "FAILED: $1" >&2
@@ -16,26 +30,23 @@ fail() {
 	exit 1
 }
 
-mkdir -p "$t/bin" "$t/usr/bin" "$t/proc"
+mkdir -p "$base/bin" "$base/usr/bin" "$base/odd"
 # Past the stubs a caller may have put first in PATH.
 REAL_SLEEP=$(command -p -v sleep)
 REAL_MKFIFO=$(command -p -v mkfifo)
-T=$t
-export REAL_SLEEP REAL_MKFIFO T
-echo "1000.00 0.00" >"$t/proc/uptime"
-: >"$t/events"
+export REAL_SLEEP REAL_MKFIFO
 
 stub() {
 	cat >"$1"
 	chmod +x "$1"
 }
 
-stub "$t/bin/now" <<'END'
+stub "$base/bin/now" <<'END'
 #!/bin/sh
 cut -d. -f1 "$T/proc/uptime"
 END
 
-stub "$t/bin/tick" <<'END'
+stub "$base/bin/tick" <<'END'
 #!/bin/sh
 until mkdir "$T/lock" 2>/dev/null; do
 	[ -d "$T" ] || exit 0
@@ -46,28 +57,28 @@ mv "$T/proc/next" "$T/proc/uptime"
 rmdir "$T/lock"
 END
 
-# The real pause lets the other processes run between two ticks. A parked supervisor is known
-# to be inside its sleep, not between two reads of the files it polls.
-stub "$t/bin/sleep" <<'END'
+# The real pause lets the other processes run between two ticks. A parked sleep lasts for ever.
+stub "$base/bin/sleep" <<'END'
 #!/bin/sh
 echo "$(now) sleep $1" >>"$T/events"
 "$REAL_SLEEP" 0.02
 if [ -e "$T/park" ]; then
-	: >"$T/parked"
+	echo $$ >"$T/parking"
+	mv "$T/parking" "$T/parked"
 	while [ -e "$T/park" ]; do "$REAL_SLEEP" 0.01; done
 fi
 [ -e "$T/hold" ] || tick "$1"
 END
 
 # Called by the supervisor just before each launch.
-stub "$t/bin/mkfifo" <<'END'
+stub "$base/bin/mkfifo" <<'END'
 #!/bin/sh
 : >"$T/hold"
 [ ! -e "$T/term_at_launch" ] || kill -TERM $PPID
 exec "$REAL_MKFIFO" "$@"
 END
 
-stub "$t/bin/logger" <<'END'
+stub "$base/bin/logger" <<'END'
 #!/bin/sh
 tag=$2
 shift 2
@@ -79,54 +90,168 @@ else
 fi
 END
 
-# The milestone lines are the app's own output with NO_COLOR, in both log formats.
-# A process that stays alive is exec'd: a child left behind would keep the log fifo open.
-stub "$t/usr/bin/melosik" <<'END'
+for command in sync reboot; do
+	stub "$base/bin/$command" <<'END'
 #!/bin/sh
-n=$(($(cat "$T/runs" 2>/dev/null || echo 0) + 1))
+echo "$(now) ${0##*/}" >>"$T/events"
+END
+done
+
+# Its main thread ends while another one stays, as when a killed app has a thread stuck in the
+# kernel.
+cat >"$base/leader.c" <<'END'
+#include <pthread.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+static void *stay(void *arg) { for (;;) pause(); return arg; }
+int main(void) {
+	pthread_t thread;
+	if (pthread_create(&thread, 0, stay, 0)) return 1;
+	syscall(SYS_exit, 0);
+}
+END
+gcc -pthread -o "$base/bin/leader" "$base/leader.c"
+ln -s "$REAL_SLEEP" "$base/odd/a) Z 1 (b c"
+
+# What each run does is a word of $T/plan. The milestone lines are the app's own output with
+# NO_COLOR, in both log formats.
+# A process that stays alive is exec'd: a child left behind would keep the log fifo open.
+stub "$base/usr/bin/melosik" <<'END'
+#!/bin/sh
+n=$(($(cat "$T/runs") + 1))
 echo $n >"$T/runs"
+echo $$ >"$T/app.pid"
+kind=$(cut -d' ' -f$n "$T/plan")
 echo "run $n: $* NO_COLOR=${NO_COLOR:-}"
+ready=$4
 wait_until() {
 	until eval "$1"; do
 		[ -d "$T" ] || exit 0
 		"$REAL_SLEEP" 0.01
 	done
 }
-# The log reader forwards a line only once it has acted on it.
-log_and_wait() {
-	printf '%s\n' "$1"
-	line=$1
-	wait_until 'grep -qF -- "$line" "$T/events"'
+event() { echo "$(now) app: $1" >>"$T/events"; }
+go() { event "$kind"; rm "$T/hold"; }
+hold() { : >"$T/hold"; }
+run_for() {
+	end=$(($(now) + $1))
+	wait_until '[ $(now) -ge $end ]'
 }
-ready_then_long_run() {
-	: >"$T/park"
-	wait_until '[ -e "$T/parked" ]'
-	rm "$T/parked"
-	log_and_wait "$1"
-	if [ -e "$T/run/melosik/ready" ]; then tick 100; else rm "$T/hold"; fi
-	rm "$T/park"
-	# Not ready: stays until the supervisor kills it.
-	wait_until '[ -e "$T/run/melosik/ready" ]'
-	# Leaves a supervisor that still counts the time the chance to kill the app.
-	"$REAL_SLEEP" 0.2
-	exit 0
+sleeps() { grep -c " sleep $1\$" "$T/events"; }
+# The supervisor looks at least once more: a sleep that starts now comes after a look.
+seen() {
+	want=$(($(sleeps $1) + 2))
+	wait_until '[ $(sleeps '$1') -ge $want ]'
 }
-case $n in
-	8) ready_then_long_run '2026-12-22T14:33:37.428769Z  INFO melosik::milestones: start-up milestone="running" since_start_ms=1019 uptime_s=75456.77' ;;
-	9) ready_then_long_run '{"timestamp":"2026-12-22T14:33:45.980185Z","level":"INFO","fields":{"message":"start-up","milestone":"running","since_start_ms":"1018","uptime_s":75465.32},"target":"melosik::milestones"}' ;;
-	10)
+# Drives the clock itself, so that the supervisor sees each second but no more than eight.
+eight_seconds() {
+	for i in 1 2 3 4 5 6 7 8; do seen 1; tick 1; done
+	seen 1
+}
+stay() { exec "$REAL_SLEEP" 600; }
+case $kind in
+	crash) exit 70 ;;
+	long)
+		: >"$ready"
+		go
+		run_for 100
+		hold
+		rm "$ready"
+		exit 0
+		;;
+	leaves_file)
+		: >"$ready"
+		go
+		run_for 10
+		hold
+		exit 1
+		;;
+	silent)
+		echo '2026-12-22T14:33:37.428769Z  INFO melosik::milestones: start-up milestone="running" since_start_ms=1019 uptime_s=75456.77'
+		echo '{"timestamp":"2026-12-22T14:33:45.980185Z","level":"INFO","fields":{"message":"start-up","milestone":"running","since_start_ms":"1018","uptime_s":75465.32},"target":"melosik::milestones"}'
+		go
+		stay
+		;;
+	slow_end)
+		: >"$ready"
+		go
+		run_for 10
+		hold
+		rm "$ready"
+		eight_seconds
+		exit 3
+		;;
+	slow_term)
+		asked=
+		trap 'asked=1' TERM
+		: >"$ready"
+		go
+		wait_until '[ -n "$asked" ]'
+		hold
+		eight_seconds
+		: >"$T/stopped"
+		exit 0
+		;;
+	deaf)
+		trap '' TERM
+		: >"$ready"
+		go
+		stay
+		;;
+	stuck_start)
+		trap '' TERM
+		go
+		stay
+		;;
+	stuck_end)
+		trap '' TERM
+		: >"$ready"
+		go
+		run_for 10
+		hold
+		event 'ready file gone'
+		rm "$ready"
 		rm "$T/hold"
-		echo '2026-12-22T14:33:36.425043Z  INFO melosik::milestones: start-up milestone="audio_open" since_start_ms=16 uptime_s=75455.76'
-		exec "$REAL_SLEEP" 600
+		stay
 		;;
-	11)
-		log_and_wait 'start-up milestone="running"'
-		echo $$ >"$T/app.pid"
-		exec "$REAL_SLEEP" 600
+	stuck_thread)
+		: >"$ready"
+		go
+		exec leader
 		;;
-	*) exit 70 ;;
+	late_end)
+		trap '' TERM
+		go
+		wait_until 'grep -q "cannot be killed" "$T/events"'
+		seen 5
+		hold
+		exit 5
+		;;
+	odd_name)
+		: >"$ready"
+		go
+		exec "$T/../odd/a) Z 1 (b c" 600
+		;;
+	up)
+		: >"$ready"
+		go
+		stay
+		;;
 esac
 END
+
+# No process outlives a real KILL here, so the supervisor's one is dropped when asked to. The
+# app then gets ready just too late, which must not save it.
+kill_function='
+kill() {
+	echo "$(command now) kill $*" >>"$T/events"
+	if [ "$1" = -9 ] && [ -e "$T/unkillable" ]; then
+		: >"$T/run/melosik/ready"
+	else
+		command kill "$@"
+	fi
+}
+. "$0"'
 
 # Up to 30 s of real time.
 wait_for() {
@@ -139,42 +264,77 @@ wait_for() {
 	done
 }
 
-start_supervisor() {
-	MELOSIK_ROOT=$t PATH=$t/bin:$PATH sh "$supervise" &
+# A zombie is not running, whoever has to reap it.
+running() {
+	case $(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null) in '' | Z*) return 1 ;; esac
+}
+
+reap_app() {
+	[ ! -s "$t/app.pid" ] || kill -9 "$(cat "$t/app.pid")" 2>/dev/null || :
+}
+
+# In its own folder: a clock tick may outlive the supervisor that asked for it.
+start_supervisor() {  # start_supervisor <uptime> <plan> [flag]
+	reap_app
+	cases=$((cases + 1))
+	t=$base/$cases
+	T=$t
+	export T
+	mkdir -p "$t/proc"
+	ln -s "$base/usr" "$t/usr"
+	[ -z "${3:-}" ] || : >"$t/$3"
+	echo "$1.00 0.00" >"$t/proc/uptime"
+	echo "$2" >"$t/plan"
+	echo 0 >"$t/runs"
+	: >"$t/events"
+	# Not quoted: a shell may be a BusyBox applet.
+	MELOSIK_ROOT=$t PATH=$base/bin:$PATH $shell -c "$kill_function" "$supervise" &
 	sup=$!
 }
 
-: >"$t/term_at_launch"
+# The supervisor has looked at the app since.
+app_is() {
+	kind=$1
+	wait_for 'sed "0,/ app: $kind\$/d" "$t/events" | grep -q " sleep "' \
+		"the supervisor never gets to the '$kind' app"
+}
+
+supervisor_ends() {  # supervisor_ends <when>
+	wait_for '! running $sup' "the supervisor does not end on a TERM $1"
+	rc=0
+	wait $sup || rc=$?
+	sup=0
+	[ $rc -eq 0 ] || fail "the supervisor exits with $rc on a TERM $1"
+}
+
+term() {
+	kill -TERM $sup
+	supervisor_ends "$1"
+}
+
+at() { awk -v text="$1" 'index($0, text) { print $1; exit }' "$t/events"; }
+count() { grep -c -- "$1" "$t/events" || :; }
+
 group_signalled=0
 trap 'group_signalled=1' TERM
-start_supervisor
-wait_for '! kill -0 $sup 2>/dev/null' "the supervisor ignores a TERM before the first launch"
-rc=0
-wait $sup || rc=$?
-sup=0
+start_supervisor 1000 'up' term_at_launch
+supervisor_ends "before the first launch"
 trap - TERM
 [ $group_signalled -eq 0 ] || fail "a TERM before the first launch signals the whole process group"
-[ $rc -eq 0 ] || fail "the supervisor exits with $rc on a TERM before the first launch"
-[ ! -e "$t/runs" ] || fail "the app is launched after a TERM"
-rm "$t/term_at_launch"
-: >"$t/events"
+[ "$(cat "$t/runs")" = 0 ] || fail "the app is launched after a TERM"
 echo "ok: a TERM before the first launch ends the supervisor alone"
 
-start_supervisor
-wait_for '[ -s "$t/app.pid" ]' "the eleventh start never comes"
+start_supervisor 1000 'crash crash crash crash crash crash crash long silent leaves_file silent up'
+app_is up
 app=$(cat "$t/app.pid")
-kill -TERM $sup
-wait_for '! kill -0 $sup 2>/dev/null' "the supervisor ignores TERM"
-rc=0
-wait $sup || rc=$?
-sup=0
-[ $rc -eq 0 ] || fail "the supervisor exits with $rc on TERM"
-! kill -0 "$app" 2>/dev/null || fail "TERM leaves the app running"
+term "while the app runs"
+! running "$app" || fail "TERM leaves the app running"
 echo "ok: TERM ends the app and the supervisor"
 
-grep -q "melosik: run 1: --config $t/etc/melosik/melosik.toml NO_COLOR=1$" "$t/events" ||
+grep -q "melosik: run 1: --config $t/etc/melosik/melosik.toml --ready-file $t/run/melosik/ready NO_COLOR=1$" "$t/events" ||
 	fail "the app's command line or its log is wrong"
-echo "ok: the app gets its config, its log goes to syslog without colors"
+[ "$(count 'melosik: .*milestone.*running')" -eq 4 ] || fail "log lines are lost"
+echo "ok: the app gets its config and its ready file, its log goes to syslog without colors"
 
 # One line per restart: run, exit code, announced delay, slept delay, run time.
 awk '
@@ -200,16 +360,98 @@ for d in 1 2 4 8 16 32 32; do
 done
 echo "ok: an app exiting by itself is restarted, its code logged, after 1 to 32 s"
 
-expect 8 "0 1 1" "running line in the text format"
-expect 9 "0 1 1" "running line in the JSON format"
-for n in 8 9; do
-	[ "$(awk -v n=$n '$1 == n { print ($5 >= 100) }' "$t/restarts")" = 1 ] ||
-		fail "run $n: the ready app was cut short"
-done
-echo "ok: the running milestone lifts the limit in both log formats"
-echo "ok: a run longer than a minute brings the delay back to 1 s"
+expect 8 "0 1 1" "ready for more than a minute"
+[ "$(awk '$1 == 8 { print ($5 >= 100) }' "$t/restarts")" = 1 ] || fail "the ready app was cut short"
+echo "ok: the ready file lifts the limit, a run longer than a minute brings the delay back to 1 s"
 
-expect 10 "137 2 2"
-[ "$(awk '$1 == 10 { print $5 }' "$t/restarts")" = 40 ] || fail "a stuck start is not killed at 40 s"
-[ "$(grep -c 'not ready after 40s, killing' "$t/events")" -eq 1 ] || fail "more than the stuck start was killed"
-echo "ok: a start without the milestone is killed at 40 s and restarted"
+expect 9 "137 2 2" "running line in the log, no ready file"
+expect 10 "1 4 4" "ended without removing its ready file"
+expect 11 "137 8 8" "ready file of the previous run"
+[ "$(awk '
+	$2 == "app:" { start = $1 }
+	/not ready after 40s, killing/ { print $1 - start }
+' "$t/events" | tr '\n' ' ')" = "40 40 " ] || fail "a start without a ready file is not killed at 40 s"
+[ "$(count ' kill -9 ')" -eq 2 ] || fail "more than the two stuck starts were killed"
+echo "ok: a start without its own ready file is killed at 40 s, whatever its log says"
+
+start_supervisor 1000 'slow_end up'
+app_is up
+[ "$(count 'exited with 3,')" -eq 1 ] || fail "an app that takes 8 s to end is cut short"
+[ "$(count ' kill ')" -eq 0 ] || fail "an app that takes 8 s to end is signalled"
+term "after a slow end"
+echo "ok: an app that ends 8 s after its ready file went is left alone"
+
+start_supervisor 1000 'slow_term'
+app_is slow_term
+term "with a slow app"
+[ -e "$t/stopped" ] || fail "the supervisor ends before the app it stops"
+[ "$(count ' kill -9 ')" -eq 0 ] || fail "an app that takes 8 s to stop is killed"
+echo "ok: a stop that takes 8 s is waited for, without a kill"
+
+start_supervisor 1000 'deaf'
+app_is deaf
+app=$(cat "$t/app.pid")
+term "with a deaf app"
+wait_for '! running $app' "an app deaf to TERM survives the supervisor"
+[ $(($(at ' kill -9 ') - $(at " kill $app"))) -eq 10 ] || fail "a deaf app is not killed 10 s after TERM"
+echo "ok: a stop kills after 10 s an app deaf to TERM"
+
+start_supervisor 1000 'odd_name up'
+app_is odd_name
+wait_for '[ $(count " sleep 5$") -ge 3 ]' "the name of the process is taken for its state"
+reap_app
+app_is up
+[ "$(count 'exited with 137,')" -eq 1 ] || fail "a killed app is not reported as such"
+term "after a killed app"
+echo "ok: a process name with spaces and parentheses is not taken for its state"
+
+start_supervisor 20 'stuck_start' unkillable
+wait_for 'grep -q " reboot$" "$t/events"' "an app that cannot be killed does not reboot the board"
+got=$(sed -n -e '/ melosik-supervise: /p' -e '/ kill -9 /s/ [0-9]*$//p' -e '/ sync$/p' -e '/ reboot$/p' "$t/events")
+want='60 melosik-supervise: not ready after 40s, killing
+60 kill -9
+70 melosik-supervise: still there after 10s, killing
+70 kill -9
+80 melosik-supervise: cannot be killed, rebooting once up for 300s
+300 melosik-supervise: rebooting
+300 sync
+300 reboot'
+[ "$got" = "$want" ] || fail "the way to the reboot is wrong"
+echo "ok: a start that cannot be killed reboots the board, synced, not before 300 s of uptime"
+reap_app
+wait_for '[ $(count " sleep 60$") -ge 3 ]' "the supervisor goes on after the reboot"
+[ "$(cat "$t/runs")" = 1 ] || fail "the app is started again while the board goes down"
+term "after the reboot"
+echo "ok: nothing is started once the reboot is asked"
+
+for kind in stuck_end stuck_thread; do
+	start_supervisor 1000 $kind unkillable
+	wait_for 'grep -q " reboot$" "$t/events"' "$kind: no reboot"
+	[ "$(count ' kill -9 ')" -eq 1 ] || fail "$kind: not one kill"
+	[ $(($(at ' reboot') - $(at ' kill -9 '))) -eq 10 ] || fail "$kind: no reboot 10 s after the kill"
+	term "after the reboot"
+done
+start_supervisor 1000 stuck_end unkillable
+wait_for 'grep -q " kill -9 " "$t/events"' "an app that stays without its ready file is not killed"
+after=$(($(at ' kill -9 ') - $(at 'ready file gone')))
+[ $after -ge 10 ] && [ $after -le 15 ] || fail "an app that stays without its ready file is killed after $after s"
+term "after a kill"
+echo "ok: an app that stays 10 s without its ready file is killed, then the board reboots"
+echo "ok: a thread that outlives the main one is not taken for a gone app"
+
+start_supervisor 20 'late_end up' unkillable
+app_is up
+[ "$(count 'exited with 5,')" -eq 1 ] || fail "the end of an app given up is not seen"
+[ "$(count ' reboot$')" -eq 0 ] || fail "the board reboots for an app that is gone"
+term "after a late end"
+echo "ok: an app that ends before the reboot is restarted instead"
+
+start_supervisor 20 'stuck_start' unkillable
+wait_for 'grep -q "cannot be killed" "$t/events"' "the app is not given up"
+: >"$t/park"
+wait_for '[ -e "$t/parked" ]' "no wait before the reboot"
+term "while it waits to reboot"
+nap=$(cat "$t/parked")
+wait_for '! running $nap' "a sleep outlives the supervisor"
+[ "$(count ' reboot$')" -eq 0 ] || fail "a stopped supervisor reboots the board"
+echo "ok: a TERM during the wait before the reboot ends the supervisor at once"

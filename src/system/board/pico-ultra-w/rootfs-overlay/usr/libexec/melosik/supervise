@@ -1,59 +1,136 @@
 #!/bin/sh
-# Keeps the app running: restarts it after any exit, its watchdog's included. The config is
-# read and the display chosen before that watchdog exists, so a hung start is cut here, later
-# than the app's own 30 s limit, which ends first and names the stuck step.
+# Keeps the app running: restarts it after any exit, its watchdog's included, and reboots the
+# board when it cannot be killed. The config is read and the display chosen before that
+# watchdog exists, so a hung start is cut here, later than the app's own 30 s limit, which ends
+# first and names the stuck step.
 # MELOSIK_ROOT prefixes the files, for the host tests.
 ROOT=${MELOSIK_ROOT:-}
 APP=$ROOT/usr/bin/melosik
 CONFIG=$ROOT/etc/melosik/melosik.toml
 UPTIME=$ROOT/proc/uptime
 START_BUDGET=40
+# As long as S99melosik gives a stop: a slow one is not a stuck one.
+END_BUDGET=10
+# Leaves the time to log in and look, and to install an update.
+REBOOT_UPTIME=300
 RUN=$ROOT/run/melosik
+# There while the app runs, removed by the app when it decides to end.
+READY=$RUN/ready
 export NO_COLOR=1
 
 mkdir -p "$RUN"
 # Empty rather than 0: `kill 0` would signal the whole process group.
 child=
 reader=
-# The sleeps below run in the background so that TERM is handled at once, not after them.
-trap 'kill $child $reader 2>/dev/null; wait $child; exit 0' TERM INT
+nap=
+killed=
 
-# Ready on the running milestone, not on audio or LMS: the local alarm rings without them.
-# Every line is forwarded to syslog.
-read_log() {
-	while IFS= read -r line; do
-		case $line in
-			*'milestone="running"'*|*'"milestone":"running"'*) : >"$RUN/ready" ;;
-		esac
-		printf '%s\n' "$line"
-	done | logger -t melosik
+now() { cut -d. -f1 "$UPTIME"; }
+
+log() { logger -t melosik-supervise "$1"; }
+
+# In the background so that TERM is handled at once, not after the command.
+in_background() {
+	"$@" &
+	nap=$!
+	wait $nap
+	nap=
+}
+
+# Gone means reaped, which each `wait` of this shell does for any child that has ended. A
+# zombie that stays is a main thread that ended while another is stuck in the kernel: `wait`
+# on it would hang, as on any process that KILL does not end, and `kill -0` still succeeds.
+# The name, second field, can hold spaces and parentheses.
+look() {
+	stat=
+	read -r stat 2>/dev/null <"/proc/$child/stat"
+	set -- ${stat##*) }
+	# Another parent: the number was reused.
+	if [ "${2:-}" != $$ ]; then
+		state=gone
+	elif [ "$1" = Z ]; then
+		state=zombie
+	else
+		state=alive
+	fi
+}
+
+gone_within() {
+	since=$(now)
+	while look; [ $state != gone ]; do
+		[ $(($(now) - since)) -lt "$1" ] || return 1
+		in_background sleep 1
+	done
+}
+
+kill_app() {
+	killed=1
+	kill -9 $child
+}
+
+terminate() {
+	trap '' TERM INT
+	kill $nap 2>/dev/null
+	# Once killed, it either goes by itself or never does.
+	if [ -n "$child" ] && [ -z "$killed" ]; then
+		kill $child 2>/dev/null
+		gone_within $END_BUDGET || kill_app
+	fi
+	kill $reader 2>/dev/null
+	exit 0
+}
+trap terminate TERM INT
+
+# Returns only if the app is gone.
+end_app() {
+	gone_within $END_BUDGET && return
+	log "still there after ${END_BUDGET}s, killing"
+	kill_app
+	gone_within $END_BUDGET && return
+	log "cannot be killed, rebooting once up for ${REBOOT_UPTIME}s"
+	while [ "$(now)" -lt $REBOOT_UPTIME ]; do
+		in_background sleep 5
+		look
+		[ $state != gone ] || return
+	done
+	log "rebooting"
+	in_background sync
+	reboot
+	# No other start: init sends TERM on its way down.
+	while :; do in_background sleep 60; done
 }
 
 delay=1
 while :; do
-	rm -f "$RUN/ready" "$RUN/log"
+	rm -f "$READY" "$RUN/log"
 	mkfifo "$RUN/log"
-	read_log <"$RUN/log" &
+	logger -t melosik <"$RUN/log" &
 	reader=$!
-	"$APP" --config "$CONFIG" >"$RUN/log" 2>&1 &
+	killed=
+	"$APP" --config "$CONFIG" --ready-file "$READY" >"$RUN/log" 2>&1 &
 	child=$!
-	started=$(cut -d. -f1 "$UPTIME")
-	while kill -0 $child 2>/dev/null && [ ! -e "$RUN/ready" ]; do
-		if [ $(($(cut -d. -f1 "$UPTIME") - started)) -ge $START_BUDGET ]; then
-			logger -t melosik-supervise "not ready after ${START_BUDGET}s, killing"
-			kill -9 $child
+	started=$(now)
+	# Ready does not wait for audio or LMS: the local alarm rings without them.
+	while look; [ $state = alive ] && [ ! -e "$READY" ]; do
+		if [ $(($(now) - started)) -ge $START_BUDGET ]; then
+			log "not ready after ${START_BUDGET}s, killing"
+			kill_app
 			break
 		fi
-		sleep 1 &
-		wait $!
+		in_background sleep 1
 	done
+	while look; [ -z "$killed" ] && [ $state = alive ] && [ -e "$READY" ]; do
+		in_background sleep 5
+	done
+	end_app
 	wait $child
 	rc=$?
+	child=
 	wait $reader
+	reader=
 	# A crash loop backs off to 32 s; a run longer than a minute resets the delay.
-	if [ $(($(cut -d. -f1 "$UPTIME") - started)) -gt 60 ]; then delay=1; fi
-	logger -t melosik-supervise "exited with $rc, restart in ${delay}s"
-	sleep $delay &
-	wait $!
+	if [ $(($(now) - started)) -gt 60 ]; then delay=1; fi
+	log "exited with $rc, restart in ${delay}s"
+	in_background sleep $delay
 	[ $delay -lt 32 ] && delay=$((delay * 2))
 done

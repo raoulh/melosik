@@ -1,6 +1,10 @@
 use std::io;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
+use std::process::Command;
 use std::time::Duration;
+
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
 /// The kernel's host name, the last fallback of the player name.
 pub fn hostname() -> Option<String> {
@@ -20,34 +24,53 @@ fn uptime_from(path: &Path) -> Option<Duration> {
     Duration::try_from_secs_f64(secs).ok()
 }
 
-/// Caps the CPU time a real-time thread may use without blocking: past `soft` it gets
-/// `SIGXCPU`, past `hard` `SIGKILL`, so a spinning `SCHED_FIFO` thread ends the process
-/// instead of starving the core. The limit is per process and only counts real-time threads.
-/// A hard limit already lower is kept: raising it needs `CAP_SYS_RESOURCE`.
-pub fn limit_realtime_cpu(soft: Duration, hard: Duration) -> io::Result<()> {
-    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
-    let micros = |d: Duration| u64::try_from(d.as_micros()).unwrap_or(u64::MAX);
-    let maximum = match getrlimit(Resource::Rttime).maximum {
-        Some(now) => now.min(micros(hard)),
-        None => micros(hard),
-    };
-    let current = Some(micros(soft).min(maximum));
-    setrlimit(
-        Resource::Rttime,
-        Rlimit {
-            current,
-            maximum: Some(maximum),
-        },
-    )
-    .map_err(io::Error::from)
+/// CPU time a real-time thread may use without blocking (`RLIMIT_RTTIME`): past the soft limit
+/// it gets `SIGXCPU`, past the hard one `SIGKILL`. Per process, inherited by its children.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RealtimeCpu {
+    /// `None` when unlimited, as `hard`.
+    pub soft: Option<Duration>,
+    pub hard: Option<Duration>,
 }
 
-/// The soft limit of [`limit_realtime_cpu`]; `None` when unlimited.
-pub fn realtime_cpu_limit() -> Option<Duration> {
-    use rustix::process::{Resource, getrlimit};
-    getrlimit(Resource::Rttime)
-        .current
-        .map(Duration::from_micros)
+impl RealtimeCpu {
+    pub fn current() -> Self {
+        let now = getrlimit(Resource::Rttime);
+        Self {
+            soft: now.current.map(Duration::from_micros),
+            hard: now.maximum.map(Duration::from_micros),
+        }
+    }
+
+    /// Makes the program that `command` starts run with this limit instead of the one of this
+    /// process. The child fails to start if its hard limit was lowered below this one.
+    #[allow(unsafe_code)]
+    pub fn give_to(self, command: &mut Command) {
+        let limit = self.rlimit();
+        // SAFETY: the closure runs between fork and exec, where only async-signal-safe calls
+        // are allowed: it is one system call on copied integers, and its error does not allocate.
+        unsafe {
+            command.pre_exec(move || setrlimit(Resource::Rttime, limit).map_err(io::Error::from));
+        }
+    }
+
+    fn rlimit(self) -> Rlimit {
+        let micros = |d: Duration| u64::try_from(d.as_micros()).unwrap_or(u64::MAX);
+        Rlimit {
+            current: self.soft.map(micros),
+            maximum: self.hard.map(micros),
+        }
+    }
+}
+
+/// Lowers the soft limit of [`RealtimeCpu`] to `soft`, so that a spinning `SCHED_FIFO` thread
+/// ends the process instead of starving the core: `SIGXCPU` does it alone, as nothing here
+/// handles it. The hard limit stays: once lowered, a child without `CAP_SYS_RESOURCE` could
+/// not get the original limit back.
+pub fn limit_realtime_cpu(soft: Duration) -> io::Result<()> {
+    let hard = RealtimeCpu::current().hard;
+    let soft = Some(hard.map_or(soft, |hard| soft.min(hard)));
+    setrlimit(Resource::Rttime, RealtimeCpu { soft, hard }.rlimit()).map_err(io::Error::from)
 }
 
 /// Moves the calling thread to `SCHED_FIFO` at `priority`. Without `CAP_SYS_NICE` or an
@@ -119,19 +142,30 @@ mod tests {
         assert!(uptime().is_some());
     }
 
+    /// What `/proc` says of a program started through `command`, in the kernel's own words.
+    fn limit_of(mut command: Command) -> Vec<String> {
+        let out = command.arg("/proc/self/limits").output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let line = text.lines().find(|l| l.starts_with("Max realtime timeout"));
+        let values = line.unwrap().trim_start_matches("Max realtime timeout");
+        values.split_whitespace().map(str::to_owned).collect()
+    }
+
     #[test]
-    fn the_real_time_cpu_limit_is_set_below_its_hard_limit() {
-        use rustix::process::{Resource, getrlimit};
-        limit_realtime_cpu(Duration::from_millis(500), Duration::from_secs(1)).unwrap();
-        assert_eq!(realtime_cpu_limit(), Some(Duration::from_millis(500)));
-        assert_eq!(getrlimit(Resource::Rttime).maximum, Some(1_000_000));
-        // A soft limit above the hard one is brought down to it; the hard limit never rises.
-        limit_realtime_cpu(Duration::from_secs(5), Duration::from_secs(2)).unwrap();
-        let set = getrlimit(Resource::Rttime);
-        assert_eq!(
-            (set.current, set.maximum),
-            (Some(1_000_000), Some(1_000_000))
-        );
+    fn a_child_gets_back_the_real_time_cpu_limit_that_this_process_lowered() {
+        let original = RealtimeCpu::current();
+        let started_with = limit_of(Command::new("cat"));
+        limit_realtime_cpu(Duration::from_millis(500)).unwrap();
+        let lowered = RealtimeCpu {
+            soft: Some(Duration::from_millis(500)),
+            hard: original.hard,
+        };
+        assert_eq!(RealtimeCpu::current(), lowered);
+        assert_eq!(limit_of(Command::new("cat"))[0], "500000");
+        let mut child = Command::new("cat");
+        original.give_to(&mut child);
+        assert_eq!(limit_of(child), started_with);
+        assert_eq!(RealtimeCpu::current(), lowered);
     }
 
     #[test]

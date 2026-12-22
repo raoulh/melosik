@@ -39,6 +39,8 @@ pub struct QueueScene {
     pub long_labels: bool,
     /// Chosen from the menu rather than pushed over Now Playing.
     pub from_menu: bool,
+    /// The list scrolled as far as it goes.
+    pub to_end: bool,
 }
 
 impl QueueScene {
@@ -48,6 +50,7 @@ impl QueueScene {
             lang: Lang::En,
             long_labels: false,
             from_menu: false,
+            to_end: false,
         }
     }
 }
@@ -146,6 +149,10 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     }
     if scene.kind == Kind::PlayRefused {
         refuse_play(ui, &queue, &sink)?;
+    }
+    // Before the longer strings, which the screen overwrites when it learns of the scroll.
+    if scene.to_end {
+        super::scroll_to_end(ui);
     }
     if scene.long_labels {
         lengthen(ui, scene.kind);

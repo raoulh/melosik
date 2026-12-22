@@ -910,3 +910,261 @@ fn back_to_a_level_with_the_covers_just_shown_draws_them_again() {
     assert_eq!(rig.rows()[0].title, "Folder 0");
     assert!(rig.rows().iter().all(|r| r.has_cover));
 }
+
+/// A point of the square viewport, in the SPEC's 720×720 coordinates.
+pub(crate) fn at(ui: &AppWindow, size: (u32, u32), x: f32, y: f32) -> slint::LogicalPosition {
+    let (width, height) = (size.0 as f32, size.1 as f32);
+    let side = width.min(height);
+    let scale = ui.global::<Theme>().get_scale();
+    slint::LogicalPosition::new(
+        (width - side) / 2.0 + x * scale,
+        (height - side) / 2.0 + y * scale,
+    )
+}
+
+/// Scrolls by `by` SPEC pixels, further than the list goes when large.
+pub(crate) fn drag(ui: &AppWindow, size: (u32, u32), by: f32) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let window = ui.window();
+    let button = PointerEventButton::Left;
+    let from = 400.0;
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: at(ui, size, 300.0, from),
+        button,
+    });
+    for step in [0.1, 0.5, 1.0, 1.0] {
+        crate::render::advance_clock(std::time::Duration::from_millis(200));
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: at(ui, size, 300.0, from - by * step),
+        });
+    }
+    crate::render::advance_clock(std::time::Duration::from_millis(200));
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: at(ui, size, 300.0, from - by),
+        button,
+    });
+    crate::render_capture(ui, size.0, size.1).unwrap();
+    crate::render_capture(ui, size.0, size.1).unwrap();
+}
+
+/// A rig on a window of `width`×`height`.
+struct Sized {
+    rig: Rig,
+    size: (u32, u32),
+}
+
+impl Sized {
+    fn new(width: u32, height: u32) -> Self {
+        let rig = Rig::new();
+        let screen = crate::ScreenInfo {
+            width_px: width,
+            height_px: height,
+            diagonal_mm: None,
+        };
+        crate::set_screen(&rig.ui, screen, None);
+        let sized = Self {
+            rig,
+            size: (width, height),
+        };
+        sized.draw();
+        sized
+    }
+
+    fn draw(&self) -> crate::Capture {
+        crate::render_capture(&self.rig.ui, self.size.0, self.size.1).unwrap()
+    }
+
+    /// Stations told apart by their play command.
+    fn list(&self, total: u32, grid: bool) {
+        self.rig.home();
+        self.rig.ui.invoke_browse_open_home(1);
+        self.rig.settle(3, &|start| numbered(start, total));
+        if grid {
+            self.rig.ui.invoke_browse_toggle();
+        }
+        self.draw();
+    }
+
+    fn network(&self, up: bool) {
+        self.rig
+            .screen
+            .borrow_mut()
+            .apply(&self.rig.ui, &UiUpdate::Network(up));
+        self.draw();
+    }
+
+    fn at(&self, x: f32, y: f32) -> slint::LogicalPosition {
+        at(&self.rig.ui, self.size, x, y)
+    }
+
+    fn scroll(&self, by: f32) {
+        drag(&self.rig.ui, self.size, by);
+    }
+
+    fn tap(&self, x: f32, y: f32) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let position = self.at(x, y);
+        let button = PointerEventButton::Left;
+        let window = self.rig.ui.window();
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        self.draw();
+    }
+
+    /// The number of the station a tap starts, if it starts one.
+    fn station_at(&self, x: f32, y: f32) -> Option<u32> {
+        let sent = self.rig.sink.sent.borrow().len();
+        self.tap(x, y);
+        let sent = self.rig.sink.sent.borrow()[sent..].to_vec();
+        sent.iter().find_map(|cmd| match cmd {
+            UiCommand::Lms(request) => match &request.action {
+                LmsAction::Menu { command, .. } => command
+                    .params
+                    .iter()
+                    .find(|p| p.0 == "item")?
+                    .1
+                    .parse()
+                    .ok(),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// The pixels between the header and the gap above the banner.
+    fn above_banner(&self) -> Vec<slint::Rgb8Pixel> {
+        let (top, bottom) = (self.at(0.0, 100.0).y, self.at(0.0, BANNER - GAP).y);
+        let cap = self.draw();
+        (top.ceil() as u32..bottom as u32)
+            .flat_map(|y| (0..self.size.0).map(move |x| (x, y)))
+            .map(|(x, y)| cap.pixel(x, y))
+            .collect()
+    }
+}
+
+fn numbered(start: u32, total: u32) -> MenuPage {
+    let mut level = page(start, total);
+    for (i, item) in (start..).zip(level.items.iter_mut()) {
+        for (_, command) in &mut item.actions {
+            command.params.push(("item".to_owned(), i.to_string()));
+        }
+    }
+    level
+}
+
+pub(crate) const SIZES: [(u32, u32); 5] = [
+    (720, 720),
+    (480, 480),
+    (1080, 1080),
+    (1280, 400),
+    (800, 480),
+];
+// SPEC values at 720×720: the banner's top, the gap, the bottom of the screen.
+pub(crate) const BANNER: f32 = 548.0;
+pub(crate) const GAP: f32 = 24.0;
+pub(crate) const BOTTOM: f32 = 720.0;
+/// List and grid: the column of the 30th station, and the room under it in its row.
+const VIEWS: [(bool, f32, f32); 2] = [(false, 300.0, 3.0), (true, 576.0, 6.0)];
+
+#[test]
+fn with_the_banner_the_last_row_scrolls_clear_of_it() {
+    for (width, height) in SIZES {
+        for (grid, x, under) in VIEWS {
+            let at = format!("{width}x{height} grid {grid}");
+            let screen = Sized::new(width, height);
+            screen.list(30, grid);
+            screen.network(false);
+            screen.scroll(20_000.0);
+            let last = screen.station_at(x, BANNER - GAP - under - 2.0);
+            assert_eq!(last, Some(29), "{at}");
+        }
+    }
+}
+
+#[test]
+fn the_banner_going_brings_a_list_at_its_end_back_to_the_bottom() {
+    for (width, height) in SIZES {
+        for (grid, x, under) in VIEWS {
+            let at = format!("{width}x{height} grid {grid}");
+            let screen = Sized::new(width, height);
+            screen.list(30, grid);
+            screen.network(false);
+            screen.scroll(20_000.0);
+            let last = screen.station_at(x, BANNER - GAP - under - 2.0);
+            assert_eq!(last, Some(29), "{at}");
+            screen.network(true);
+            let last = screen.station_at(x, BOTTOM - under - 2.0);
+            assert_eq!(last, Some(29), "{at}");
+        }
+    }
+}
+
+#[test]
+fn a_long_grid_at_its_end_stays_at_the_bottom_when_shown_as_a_list() {
+    for (width, height) in SIZES {
+        let at = format!("{width}x{height}");
+        let screen = Sized::new(width, height);
+        screen.list(300, true);
+        let load = || {
+            screen.draw();
+            screen.rig.settle(3, &|start| numbered(start, 300));
+            screen.draw();
+        };
+        screen.scroll(100_000.0);
+        load();
+        screen.rig.ui.invoke_browse_toggle();
+        load();
+        let last = screen.station_at(300.0, BOTTOM - 3.0 - 2.0);
+        assert_eq!(last, Some(299), "{at}");
+    }
+}
+
+#[test]
+fn a_list_scrolled_to_its_middle_does_not_move_with_the_banner() {
+    for (width, height) in SIZES {
+        for (grid, _, _) in VIEWS {
+            let at = format!("{width}x{height} grid {grid}");
+            let screen = Sized::new(width, height);
+            screen.list(30, grid);
+            let top = screen.above_banner();
+            screen.scroll(700.0);
+            let middle = screen.above_banner();
+            assert!(top != middle, "not scrolled, {at}");
+            screen.network(false);
+            assert!(screen.above_banner() == middle, "banner come, {at}");
+            screen.network(true);
+            assert!(screen.above_banner() == middle, "banner gone, {at}");
+        }
+    }
+}
+
+#[test]
+fn a_list_shorter_than_the_room_above_the_banner_does_not_scroll() {
+    for (width, height) in SIZES {
+        let screen = Sized::new(width, height);
+        screen.list(4, false);
+        screen.network(false);
+        let still = screen.above_banner();
+        screen.scroll(300.0);
+        assert!(screen.above_banner() == still, "{width}x{height}");
+    }
+}
+
+#[test]
+fn a_home_row_under_the_banner_scrolls_into_reach() {
+    for (width, height) in SIZES {
+        let at = format!("{width}x{height}");
+        let screen = Sized::new(width, height);
+        screen.rig.home();
+        let still = screen.above_banner();
+        screen.scroll(300.0);
+        assert!(screen.above_banner() == still, "nothing hidden, {at}");
+        screen.network(false);
+        screen.scroll(300.0);
+        assert!(screen.above_banner() != still, "not scrolled, {at}");
+        // Favorites, where Radios stands before the scroll.
+        screen.tap(300.0, 290.0);
+        screen.rig.settle(3, &|_| page(0, 0));
+        assert_eq!(screen.rig.data().title, "Favorites", "{at}");
+    }
+}

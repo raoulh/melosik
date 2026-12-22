@@ -454,4 +454,4 @@ pub fn wire_browse(ui: &AppWindow, screen: BrowseScreen) -> Rc<RefCell<BrowseScr
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -103,6 +103,7 @@ which is the reference for the catalogue.
 | Clock, network banner title | No network | Pas de réseau |
 | Network banner text | Wi-Fi lost · the time stays displayed | Wi-Fi perdu · l’heure reste affichée |
 | Network banner text, Browse, Queue and Alarms lists (added 2026-12-22) | Wi-Fi lost · the list stays displayed | Wi-Fi perdu · la liste reste affichée |
+| Network banner text, Alarms with no alarm listed (added 2026-12-22) | Wi-Fi lost | Wi-Fi perdu |
 | Date | Monday, November 30 | Lundi 30 novembre |
 | Menu, title | Menu | Menu |
 | Menu, entry | Clock | Horloge |

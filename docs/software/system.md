@@ -305,8 +305,8 @@ RAM and boot time the board does not have.
   boot.
 - App: `S99melosik` starts `/usr/libexec/melosik/supervise`, which runs
   `melosik --config /etc/melosik/melosik.toml`, sends its log to syslog and restarts it with a
-  back-off (1 s doubling to 32 s). The app arms its own watchdog only once started, so the
-  supervisor gives the start 30 s to log its first milestone and kills it otherwise. On stop,
+  back-off (1 s doubling to 32 s). The app bounds its own start only once its config
+  is read, so the supervisor gives it 30 s to log its first milestone and kills it otherwise. On stop,
   `S99melosik` waits for the app to exit (10 s, then KILL and up to 3 s more for the process
   to go) before `S00data` unmounts `/data`.
 

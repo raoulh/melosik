@@ -24,13 +24,13 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
-| [SQ-79](tasks/SQ-79.md) | Covers: memory and disk bounds that hold in every case | sq-79-cover-bounds | SQ-58, SQ-64 | implementer | reviewer, embedded-reviewer | 🔨 | running (implementer) |
+| [SQ-79](tasks/SQ-79.md) | Covers: memory and disk bounds that hold in every case | merged (PR #51) | SQ-58, SQ-64 | implementer | reviewer, embedded-reviewer | ⏸ | human: parts A to D of `scratch/SQ-79/notes.md` on the board |
 | [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
 | [SQ-76](tasks/SQ-76.md) | UI: the bottom banner no longer hides the last rows | merged (PR #47) | SQ-72 | implementer-light | reviewer, ui-reviewer | ⏸ | human: with the steps of SQ-60 and SQ-69, scroll to the last row of Browse and the Queue with the network cut |
 | [SQ-80](tasks/SQ-80.md) | UI: the waveform on Now Playing, drawn from given levels | merged (PR #52) | SQ-7, SQ-72 | implementer | reviewer, ui-reviewer | ⏸ | human: step 5 of `scratch/SQ-80/notes.md` now, steps 1 to 4 once SQ-81 computes the levels |
-| [SQ-81](tasks/SQ-81.md) | Waveform levels computed from the track, in the background | sq-81-waveform-levels | SQ-79, SQ-80 | implementer | reviewer, embedded-reviewer | 📋 | launch once SQ-79 is merged |
+| [SQ-81](tasks/SQ-81.md) | Waveform levels computed from the track, in the background | sq-81-waveform-levels | SQ-79, SQ-80 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
@@ -174,12 +174,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     up, linkdown routes stay and the screen shows "Server unreachable"; step 4 of the
     protocol decides; if confirmed, a system task (`ignore_routes_with_linkdown`);
   - a lookup that returns no address skips the route probe;
-  - a failed store (storage full) does not trim, so the cache stays full until a restart
-    (older than SQ-58);
   - a second cover request may happen at startup when LMS answers before the first layout:
     measure on the board;
   - the route probe test depends on the host's routes and its failure message says nothing;
-  - `remove_file` is duplicated in `cover.rs`;
   - a comment in `controller.rs` ("Done here rather…") reads as history;
   - the truncated PNG is proven at the art level only, with no controller test end to end.
 - Menu and navigation, left out of SQ-59 (reviews in `scratch/SQ-59/`):
@@ -231,11 +228,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the board (task file check 7);
   - the held-row test across back does not assert the window length before back; `scrolled`
     still clones the failure text while the level is in error;
-  - the 31 MiB bound of a preparation counts the decoder's input copies for a progressive
-    JPEG only: a baseline JPEG near 8 MiB encoded may reach about 37 MiB (`art.rs`,
-    `check_jpeg`);
-  - the 8 MiB bound of a cover read does not cover a read from the disk cache, and during fast
-    track skips the blocking store keeps its bytes, one more cover in flight (`cover.rs`);
   - CI: `lms_player::a_crossfade_overlaps_the_tracks_like_the_reference` (gain error 0.91,
     221,455 frames for 220,500) and `two_grouped_references_read_in_sync_on_their_stamps`
     (two references only) each failed without a "host too loaded" verdict: an underrun during
@@ -276,15 +268,21 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     frames is never shown, which matters only for an "alarm missed" notice;
   - an accepted change while LMS is unreachable leaves one wake pending: one extra read
     after the reconnection, harmless;
+- Covers, left out of SQ-79 (reviews in `scratch/SQ-79/`):
+  - a reply cut in the middle of its body is not asked again (`Http` errors, `thumbs.rs`);
+  - while a silent server is waited for, the thumbnails already in the disk cache wait too; and a
+    disk hit counts as an answer of the server;
+  - a fetch dropped by a scroll before its timeout teaches nothing: at first, a silent server
+    gets one request per scroll step;
+  - the header check of a large JPEG runs on the io thread: 25 to 40 ms estimated on the board;
+  - eviction goes by the wall clock: covers stored before the clock is set look oldest or newest;
+  - the start lists the folder twice; a long eviction runs under the write turn; a write that
+    hangs logs nothing;
+  - `cover_cache_mb = 0` still writes each cover before it evicts it;
+  - `clean()` removes the `.part` files of another cache on the same folder;
+  - the `art_memory` tests take about 65 s in a debug build.
 - Thumbnails, left out of SQ-64 (reviews in `scratch/SQ-64/`):
-  - `software/ui.md` (Thumbnails) says Now playing waits at most one thumbnail preparation:
-    the std `Mutex` is not fair and the worker can take the lock again first (`art.rs`);
-  - each thumbnail stored in the cover cache costs two fsyncs and a full directory scan, and
-    can evict Now playing's cover (`cover.rs`);
-  - a store detached after a cancel makes a fourth cover in flight (`cover.rs`);
   - `deliver` runs under the state lock;
-  - a transient network error leaves a thumbnail missing until the window changes (`failed`
-    cleared only when `serve` starts);
   - no direct test of a request cancelled before its fetch; a 20 ms sleep is a negative test;
 - Command path, left out of SQ-62 (reviews in `scratch/SQ-62/`):
   - Retry restarts Cometd only, not SlimProto: if step 6 of the protocol shows Play failing

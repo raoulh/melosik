@@ -25,7 +25,10 @@ reader=
 nap=
 killed=
 
-now() { cut -d. -f1 "$UPTIME"; }
+# Seconds since boot in $up, empty when they cannot be read. An empty value must never reach a
+# comparison: it would kill or reboot, so every user of $up waits instead.
+up=
+clock() { up=$(cut -d. -f1 "$UPTIME"); }
 
 log() { logger -t melosik-supervise "$1"; }
 
@@ -56,9 +59,11 @@ look() {
 }
 
 gone_within() {
-	since=$(now)
+	since=
 	while look; [ $state != gone ]; do
-		[ $(($(now) - since)) -lt "$1" ] || return 1
+		clock
+		since=${since:-$up}
+		[ -z "$up" ] || [ $((up - since)) -lt "$1" ] || return 1
 		in_background sleep 1
 	done
 }
@@ -88,7 +93,7 @@ end_app() {
 	kill_app
 	gone_within $END_BUDGET && return
 	log "cannot be killed, rebooting once up for ${REBOOT_UPTIME}s"
-	while [ "$(now)" -lt $REBOOT_UPTIME ]; do
+	while clock; [ -z "$up" ] || [ "$up" -lt $REBOOT_UPTIME ]; do
 		in_background sleep 5
 		look
 		[ $state != gone ] || return
@@ -109,10 +114,13 @@ while :; do
 	killed=
 	"$APP" --config "$CONFIG" --ready-file "$READY" >"$RUN/log" 2>&1 &
 	child=$!
-	started=$(now)
+	clock
+	started=$up
 	# Ready does not wait for audio or LMS: the local alarm rings without them.
 	while look; [ $state = alive ] && [ ! -e "$READY" ]; do
-		if [ $(($(now) - started)) -ge $START_BUDGET ]; then
+		clock
+		started=${started:-$up}
+		if [ -n "$up" ] && [ $((up - started)) -ge $START_BUDGET ]; then
 			log "not ready after ${START_BUDGET}s, killing"
 			kill_app
 			break
@@ -129,7 +137,8 @@ while :; do
 	wait $reader
 	reader=
 	# A crash loop backs off to 32 s; a run longer than a minute resets the delay.
-	if [ $(($(now) - started)) -gt 60 ]; then delay=1; fi
+	clock
+	if [ -n "$up" ] && [ -n "$started" ] && [ $((up - started)) -gt 60 ]; then delay=1; fi
 	log "exited with $rc, restart in ${delay}s"
 	in_background sleep $delay
 	[ $delay -lt 32 ] && delay=$((delay * 2))

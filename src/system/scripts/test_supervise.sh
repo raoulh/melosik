@@ -83,7 +83,10 @@ stub "$base/bin/logger" <<'END'
 tag=$2
 shift 2
 if [ $# -gt 0 ]; then
-	case $* in 'exited with '*) rm -f "$T/hold" ;; esac
+	case $* in
+		'exited with '*) rm -f "$T/hold" ;;
+		'cannot be killed'*) [ ! -e "$T/noclock_at_giveup" ] || : >"$T/noclock" ;;
+	esac
 	echo "$(now) $tag: $*" >>"$T/events"
 else
 	while IFS= read -r line; do echo "$(now) $tag: $line" >>"$T/events"; done
@@ -232,6 +235,14 @@ case $kind in
 		go
 		exec "$T/../odd/a) Z 1 (b c" 600
 		;;
+	late_ready)
+		seen 1
+		rm "$T/noclock"
+		seen 1
+		: >"$ready"
+		go
+		stay
+		;;
 	up)
 		: >"$ready"
 		go
@@ -242,7 +253,12 @@ END
 
 # No process outlives a real KILL here, so the supervisor's one is dropped when asked to. The
 # app then gets ready just too late, which must not save it.
+# The supervisor's own reads of the clock, not the fake apps', fail while $T/noclock is there.
 kill_function='
+cut() {
+	[ ! -e "$T/noclock" ] || return 1
+	command cut "$@"
+}
 kill() {
 	echo "$(command now) kill $*" >>"$T/events"
 	if [ "$1" = -9 ] && [ -e "$T/unkillable" ]; then
@@ -274,7 +290,7 @@ reap_app() {
 }
 
 # In its own folder: a clock tick may outlive the supervisor that asked for it.
-start_supervisor() {  # start_supervisor <uptime> <plan> [flag]
+start_supervisor() {  # start_supervisor <uptime> <plan> [flags]
 	reap_app
 	cases=$((cases + 1))
 	t=$base/$cases
@@ -282,7 +298,7 @@ start_supervisor() {  # start_supervisor <uptime> <plan> [flag]
 	export T
 	mkdir -p "$t/proc"
 	ln -s "$base/usr" "$t/usr"
-	[ -z "${3:-}" ] || : >"$t/$3"
+	for flag in ${3:-}; do : >"$t/$flag"; done
 	echo "$1.00 0.00" >"$t/proc/uptime"
 	echo "$2" >"$t/plan"
 	echo 0 >"$t/runs"
@@ -455,3 +471,18 @@ nap=$(cat "$t/parked")
 wait_for '! running $nap' "a sleep outlives the supervisor"
 [ "$(count ' reboot$')" -eq 0 ] || fail "a stopped supervisor reboots the board"
 echo "ok: a TERM during the wait before the reboot ends the supervisor at once"
+
+start_supervisor 1000 'late_ready' noclock
+app_is late_ready
+[ "$(count ' kill ')" -eq 0 ] || fail "an app is killed because the clock could not be read at its launch"
+term "after an unreadable clock"
+echo "ok: a clock unreadable at a launch does not cut the start short"
+
+start_supervisor 20 'stuck_start' 'unkillable noclock_at_giveup'
+# 350 s of waits, past the 300 s.
+wait_for '[ $(count " sleep 5$") -ge 70 ]' "the wait before the reboot ends without a clock"
+[ "$(count ' reboot$')" -eq 0 ] || fail "the board reboots on an unreadable clock"
+rm "$t/noclock"
+wait_for 'grep -q " reboot$" "$t/events"' "no reboot once the clock is back"
+term "after the reboot"
+echo "ok: an unreadable clock holds the reboot until it can be read"

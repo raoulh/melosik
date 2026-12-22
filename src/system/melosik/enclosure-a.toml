@@ -1,8 +1,8 @@
 # Enclosure A board, installed as /etc/melosik/melosik.toml.
 # The audio output and mixer, the rotation, the gauge current sign and the knob steps per notch
 # are expected values, not yet checked on the board. The input and sensor names come from the
-# board device tree; pins and wiring: docs/hardware/controls.md. The EQ is a plain high-pass
-# until the speaker is measured.
+# board device tree; pins and wiring: docs/hardware/controls.md. docs/hardware/audio.md says
+# where the [eq] values come from.
 version = 1
 
 [player]
@@ -21,12 +21,18 @@ realtime_priority = 45          # squeezelite default
 # stopping it. Nothing else on the board uses ALSA, so closing the output costs nothing.
 close_idle_s = 5
 
+# Speaker protection. Both high-pass sections make one 4th-order Butterworth: without it the cone
+# travels past its Xmax below the tuning. The threshold holds the speaker under 12 W, the limit
+# as long as the tuning is not measured: it caps a sine at 11.1 W with the AMP Pro on a full
+# battery (19.8 W at full scale). It may rise once the tuning is measured.
 [eq]
-preamp_db = -6.0
+preamp_db = 0.0
 filters = [
-  { type = "highpass", freq_hz = 70.0, q = 0.707, gain_db = 0.0 },
+  { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },
+  { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },
 ]
-limiter.threshold_db = -1.0
+limiter.threshold_db = -2.5
+limiter.release_ms = 100
 
 [display]
 backend = "linuxkms"

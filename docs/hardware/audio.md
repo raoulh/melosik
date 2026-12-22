@@ -120,13 +120,17 @@ Result of the simulation `hw/acoustics/speaker_box.py` (run and options:
 
 ### Recommendation
 
-- **Today: stay under 3.8 W, about 3.9 V RMS at the speaker** (6 dB below the
-  Amp4's 14 W, 7 dB below the AMP Pro's 18 W). The player does not apply `[eq]` yet: the section
-  is accepted and has no effect, so the speaker has no high-pass filter. At full power its cone
-  would travel 8 to 9 mm each way, for an Xmax of 4 mm.
-- **Then the filter: high-pass 60 Hz, 4th-order Butterworth, mandatory.** Below the tuning the
-  air spring no longer holds the cone. Once the filter really runs, stay under 12 W, about
-  6.9 V RMS, as long as the tuning is not measured.
+- **High-pass 60 Hz, 4th-order Butterworth, mandatory.** Below the tuning the air spring no
+  longer holds the cone. The player applies it from the board config, with a limiter
+  ([below](#high-pass-filter)).
+- **With the filter running: stay under 12 W, about 6.9 V RMS,** as long as the tuning is not
+  measured. The limiter of the board config holds it. The start log tells whether both run:
+  `equalizer on, with limiter`.
+- **Without the filter: stay under 3.8 W, about 3.9 V RMS at the speaker** (6 dB below the
+  Amp4's 14 W, 7 dB below the AMP Pro's 18 W). This is any sound that does not go through the
+  player with its `[eq]` section: a bench tone (`speaker-test`, `aplay`), another player, a
+  config without `[eq]`. At full power the cone would travel 8 to 9 mm each way, for an Xmax of
+  4 mm.
 - **Then measure the tuning** ([below](#measuring-the-tuning-without-a-microphone)). If it is as
   computed, the limit is about 22 W: the Amp4's full power fits, the AMP Pro's too but with
   almost no margin at 12.6 V (19.8 W). With a radiator 5 or 10 g lighter than its sheet, which
@@ -160,8 +164,8 @@ down at 69 Hz, and below about 57 Hz the sealed chamber, unfiltered, plays loude
 ### High-pass filter
 
 The equalizer belongs to the player ([software/audio.md](../software/audio.md#equalization)),
-which does not apply it yet: writing this in the config protects nothing today, and the 3.8 W
-limit stands. A 4th-order Butterworth is two cascaded 2nd-order high-pass sections:
+which applies it to everything it plays, the alarm sound included. A 4th-order Butterworth is two
+cascaded 2nd-order high-pass sections:
 
 ```toml
 [eq]
@@ -169,7 +173,19 @@ filters = [
   { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },
   { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },
 ]
+limiter.threshold_db = -2.5
 ```
+
+The threshold keeps the speaker under 12 W while the tuning is not measured. A sine at −2.5 dBFS
+has 0.562 times the power of a full-scale one:
+
+| Amp, full battery at 12.6 V | Full scale | At −2.5 dBFS |
+|---|---|---|
+| AMP Pro | 19.8 W | 11.1 W |
+| Amp4 | 15.4 W | 8.7 W |
+
+This is for a sine: at the same peak a square wave carries twice the power, so heavily compressed
+music may average more. Raise the threshold once the tuning is measured as computed.
 
 CamillaDSP equivalent: `type: BiquadCombo`, `parameters: {type: ButterworthHighpass, freq: 60, order: 4}`.
 For an amp's DSP, the raw coefficients, normalized to a0 = 1, with
@@ -283,7 +299,7 @@ speaker and radiator in place.
 
 If the columns disagree, do the cross-check of step 6 first. If the speaker alone in free air is
 not near 85 Hz, its suspension shifts the lower peak: then decide on the minimum. In doubt, stay
-under 12 W once the filter really runs; until then, the limit stays 3.8 W.
+under 12 W with the filter running, 3.8 W without it.
 
 5. Add weighed washers **2 g at a time** and stop as soon as the lower peak is back near 50 Hz,
    never 5 or 10 g in one go. If you decide on the minimum, stop instead when it is back near 71 Hz
@@ -295,9 +311,8 @@ under 12 W once the filter really runs; until then, the limit stays 3.8 W.
    near 129 Hz, and the bare speaker in free air a single peak near 85 Hz. If the first one is
    far off, the volume or a leak is to blame, not the radiator. Peaks clearly lower in ohms than
    expected point to a leak.
-7. Go back to the limits of the [recommendation](#recommendation). Switching `[eq]` on in the
-   config is not enough: the player does not apply it yet, so 3.8 W stays the limit. No loud
-   playback before a filter really runs, in the player or in an amp's DSP.
+7. Put the high-pass filter and the limiter back, check the start log, then go back to the limits
+   of the [recommendation](#recommendation). No loud playback without the filter.
 
 ![Impedance at the speaker terminals](img/impedance.png)
 

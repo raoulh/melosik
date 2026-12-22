@@ -9,11 +9,13 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.dirname(HERE)
 BOARD = os.path.join(SYSTEM, "board/pico-ultra-w")
 CONFIG = os.path.join(SYSTEM, "melosik/enclosure-a.toml")
+APP_EQ = os.path.join(SYSTEM, "../app/crates/melosik/src/tests/enclosure-a-eq.toml")
 with open(os.path.join(HERE, "testdata/board.dts")) as _f:
     DTS = _f.read()
 CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
@@ -266,8 +268,17 @@ def prepare_cases(root):
     return failures
 
 
+def eq_of(path):
+    with open(path, "rb") as f:
+        return tomllib.load(f).get("eq")
+
+
 def main():
     failures = 0
+    # The response of the speaker filter is tested in the app, on its own copy of the section.
+    if eq_of(CONFIG) is None or eq_of(CONFIG) != eq_of(APP_EQ):
+        print(f"FAILED: [eq] of {CONFIG} and {APP_EQ} differ: change both")
+        failures += 1
     with tempfile.TemporaryDirectory() as root:
         envdir = os.path.join(root, "flash")
         image.main(["env", os.path.join(BOARD, "env.txt"), envdir])

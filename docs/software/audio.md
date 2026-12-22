@@ -491,7 +491,69 @@ when idle. What that leaves to the app:
 
 Correction of the Dayton RS100-4 speaker and the passive radiator, a high-pass filter at 60 Hz,
 4th order ([hardware/audio.md](../hardware/audio.md#tuning)), a limiter to protect the speaker.
-It runs in the player (D-23); SQ-18 builds it. The two options that were compared:
+It runs in the player (D-23), from the `[eq]` section of the config
+([config.md](config.md#eq-absent-no-equalizer)). Without that section, or with an empty one, the
+samples are not touched.
+
+### Chain
+
+On the audio thread, for the server stream and for the local alarm sound, at the rate the output
+is opened at (after the [rate conversion](#rate-conversion)):
+
+replay gain × preamp → filters, in the order of the config → limiter → volume
+
+The limiter comes after everything that can raise the level: a replay gain above unity or a
+boosted band is held at the threshold instead of clipping. The volume comes last, in software or
+on `audio.mixer`, and only lowers: with an equalizer, a software gain above unity counts as
+unity. No sample leaves above the threshold, at any volume.
+
+- **Filters**: the six types of the
+  [Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/), in `f64`. At 48 kHz a 60 Hz
+  section in `f32` leaves a noise floor of −85 to −103 dBFS and moves the response by up to
+  0.006 dB; in `f64` the floor is under −245 dBFS, far below a 24-bit track.
+- **Limiter**: on sample peaks, one gain for both channels, so the stereo image does not move.
+  No look-ahead, so nothing is added to the output delay: the gain drops on the very sample that
+  goes over, then comes back with the time constant `limiter.release_ms`. The price is a bent
+  first wave. For a tone 6 dB over the threshold and a 100 ms release:
+
+  | Tone | Distortion, first wave | Distortion, held |
+  |---|---|---|
+  | 60 Hz | 13.4 % | 2.1 % |
+  | 100 Hz | 13.7 % | 1.4 % |
+  | 1 kHz | 14.4 % | 0.2 % |
+
+  Clipping the same tone at the threshold gives 23 % (computed) for as long as it lasts. The
+  peaks between two samples, rebuilt by the DAC, are not measured: they may pass the threshold.
+
+### Continuity
+
+A filter remembers the last samples. Forgetting them in the middle of a sound clicks, and so does
+keeping them across a silence they did not hear.
+
+| Event | Filters |
+|---|---|
+| Gapless track change, crossfade, volume change, skip | go on; a crossfade is filtered once mixed |
+| Alarm sound starting or stopping over a stream in the same format | go on |
+| Pause, stop or underrun long enough for the output to run dry | start again from silence |
+| Same, but the output still held sound when the next block comes | go on |
+| Timed silence (`PauseFor`, group sync) | go on through the silence: the tail rings out |
+| Output opened again: rate change, error, `close_idle_s` | start again, coefficients recomputed |
+
+A pause cuts the sound where it is, as it does without an equalizer. When the output takes only
+part of a block of the alarm sound, the rest is sent again as it is, not filtered twice.
+
+### Limits
+
+- Without `audio.rates`, a filter at or above half the rate of a track is left out of it, with a
+  warning: the cookbook formulas are not stable there.
+- The start log says what runs: the number of filters, the preamp and the limiter, or that there
+  is no equalizer.
+- A value that is not a number never stays in a filter, and the filters settle at zero after a
+  sound: denormal numbers would cost CPU time.
+- No memory is taken per block. CPU cost on the board: to be measured there. The filters are
+  scalar VFP code on a Cortex-A7, whose NEON unit has no `f64`.
+
+### Options compared
 
 | Option | Pros | Cons |
 |---|---|---|

@@ -82,8 +82,9 @@ thread:
   cover. A JPEG must end with its end marker (zero padding after it is accepted): the decoder
   fills a cut file with grey instead of failing. A JPEG too costly to decode, by its pixels or
   by its metadata, is refused from its headers, and so is a JPEG whose headers the decoder reads
-  otherwise (below). A cover up to 2048² and 3 MiB is not refused for its weight, except a
-  progressive one in 4:4:4 or CMYK over the sides given below. A refused, cut or undecodable cover shows the missing state.
+  otherwise (below). A cover up to 2048² and about 3 MiB, metadata included, is not refused for
+  its weight, except a progressive one in 4:4:4 or CMYK over the sides given below. A refused,
+  cut or undecodable cover shows the missing state.
 - **Failure**: a panic in the preparation is caught; the cover shows the missing state, a
   warning is logged, and the thread takes the next cover. If the thread cannot start, the app
   runs without covers, like a headless display.
@@ -174,9 +175,9 @@ Playing's single cover:
   one delay for the whole worker, and one request at its end: the others follow only if it
   succeeds. During the delay, the covers never asked are fetched at once if the server answers
   (HTTP 5xx, closed without a reply); if it does not (no connection, no network, timeout), they
-  wait for the same deadline. A try dropped by a scroll while the server is silent waits 5 s
-  again. Any other failure, a 404 for one, is asked again when wanted anew or at the next
-  session. No timer runs when nothing wanted is left to ask again.
+  wait for the same deadline. A try dropped by a scroll while the server is silent waits the
+  current delay again, without lengthening it. Any other failure, a 404 for one, is asked again
+  when wanted anew or at the next session. No timer runs when nothing wanted is left to ask again.
 - **Hand-over**: each thumbnail goes through the UI bridge keyed by `ThumbKey`, the latest one
   per key kept until the UI thread takes them all with `take_thumbs`, sharing the wake of the
   other updates. The UI thread applies each one to its row; it never decodes nor copies the

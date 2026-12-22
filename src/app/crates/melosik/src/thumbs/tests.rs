@@ -386,6 +386,46 @@ async fn a_scroll_that_drops_the_try_of_a_silent_server_waits_again() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_dropped_try_waits_the_current_delay_without_lengthening_it() {
+    let rig = rig(CACHE_BYTES);
+    let start = Instant::now();
+    rig.serving(async {
+        rig.server.fail("/a/", TransportError::Timeout);
+        rig.thumbs.want([key("a")]);
+        elapse(6).await;
+        rig.thumbs.want([key("held")]);
+        elapse(10).await;
+        rig.thumbs.want([key("b")]);
+        elapse(11).await;
+    })
+    .await;
+    assert_eq!(rig.server.seconds("held", start), [15]);
+    assert_eq!(rig.server.seconds("b", start), [26]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_answering_errors_is_asked_each_thumbnail_once_then_one_per_deadline() {
+    let rig = rig(CACHE_BYTES);
+    let start = Instant::now();
+    rig.serving(async {
+        rig.server.fail("/", TransportError::Status(503));
+        rig.thumbs.want((0..60).map(|n| key(&format!("n{n}"))));
+        elapse(70).await;
+    })
+    .await;
+    let asked: Vec<_> = rig
+        .server
+        .times
+        .borrow()
+        .iter()
+        .map(|at| (*at - start).as_secs())
+        .collect();
+    let mut expected = vec![0; 60];
+    expected.extend([5, 15, 35]);
+    assert_eq!(asked, expected);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_cover_that_always_fails_does_not_hold_the_others_up() {
     for (error, a, b) in [
         (TransportError::Status(503), vec![0, 5, 35], vec![0, 15]),

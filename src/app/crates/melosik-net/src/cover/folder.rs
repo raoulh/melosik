@@ -27,11 +27,13 @@ pub(super) struct Space {
     pub(super) free: u64,
 }
 
-/// The calls a test replaces to reach the failure paths of a write.
+/// The calls a test replaces to reach the failure paths of the folder.
 #[derive(Clone, Copy)]
 pub(super) struct Disk {
     pub(super) sync_file: fn(&std::fs::File) -> io::Result<()>,
     pub(super) space: fn(&Path) -> io::Result<Space>,
+    pub(super) remove: fn(&Path) -> io::Result<()>,
+    pub(super) metadata: fn(&std::fs::DirEntry) -> io::Result<std::fs::Metadata>,
 }
 
 impl Disk {
@@ -44,6 +46,8 @@ impl Disk {
                 free: st.f_bavail.saturating_mul(st.f_frsize),
             })
         },
+        remove,
+        metadata: std::fs::DirEntry::metadata,
     };
 }
 
@@ -89,7 +93,19 @@ impl Folder {
         };
         let mut written = self.write(path, bytes);
         if matches!(&written, Err(e) if e.kind() == io::ErrorKind::StorageFull) {
-            total = self.evict(None, |_| matches!(self.fits(bytes), Ok(false)))?;
+            // Room for the covers to come too, or each of them would read the folder again.
+            let margin = self.bound() / MARGIN;
+            let mut spare = 0;
+            // Refused with the room there is: a filesystem out of inodes, one file has to go.
+            let forced = matches!(self.fits(bytes, 0), Ok(true));
+            let mut before = None;
+            total = self.evict(None, |total| {
+                let short = matches!(self.fits(bytes, spare), Ok(false));
+                if short {
+                    spare = margin;
+                }
+                (forced && total == *before.get_or_insert(total)) || short
+            })?;
             written = self.write(path, bytes);
         }
         if written.is_ok() {
@@ -111,8 +127,9 @@ impl Folder {
         }
     }
 
-    fn fits(&self, bytes: &[u8]) -> io::Result<bool> {
-        Ok((self.disk.space)(&self.dir)?.free >= size(bytes).saturating_add(RESERVE))
+    fn fits(&self, bytes: &[u8], spare: u64) -> io::Result<bool> {
+        let need = size(bytes).saturating_add(RESERVE).saturating_add(spare);
+        Ok((self.disk.space)(&self.dir)?.free >= need)
     }
 
     /// Cuts a folder over its bound below it, never `keep`, just written.
@@ -138,9 +155,14 @@ impl Folder {
             if !over(total) {
                 break;
             }
-            if Some(path.as_path()) != keep {
-                remove(&path)?;
-                total -= len;
+            if Some(path.as_path()) == keep {
+                continue;
+            }
+            match (self.disk.remove)(&path) {
+                Ok(()) => total -= len,
+                Err(e) => {
+                    tracing::warn!(error = %e, path = %path.display(), "cover not evicted");
+                }
             }
         }
         Ok(total)
@@ -161,7 +183,11 @@ impl Folder {
             if !parts && is_part(&path) {
                 continue;
             }
-            let meta = entry.metadata()?;
+            let meta = match (self.disk.metadata)(&entry) {
+                // Removed since the folder was listed.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                meta => meta?,
+            };
             if meta.is_file() {
                 found.push((path, meta.len(), meta.modified()?));
             }
@@ -171,7 +197,7 @@ impl Folder {
 
     fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
-        if !self.fits(bytes)? {
+        if !self.fits(bytes, 0)? {
             return Err(io::Error::new(
                 io::ErrorKind::StorageFull,
                 "cover would leave the filesystem without its reserve",

@@ -141,6 +141,8 @@ enum Next {
 /// The delay before the thumbnails not fetched are asked again, one for all of them.
 struct Pause {
     backoff: Backoff,
+    /// The last delay the backoff gave.
+    step: Duration,
     until: Option<Instant>,
     /// The server gave no answer to the last fetch that ended.
     silent: bool,
@@ -177,6 +179,7 @@ impl Pause {
     fn new() -> Self {
         Self {
             backoff: Backoff::new(RETRY_FIRST, RETRY_CAP),
+            step: RETRY_FIRST,
             until: None,
             silent: false,
         }
@@ -193,12 +196,13 @@ impl Pause {
         let reason = match result {
             // Otherwise each step of a scroll would send one more request to a silent server.
             None if self.silent => {
-                self.until = Some(now + RETRY_FIRST);
+                self.until = Some(now + self.step);
                 return;
             }
             None => return,
             Some(Ok(_)) => {
                 self.backoff.success();
+                self.step = RETRY_FIRST;
                 self.silent = false;
                 self.until = self.until.map(|until| until.min(now + RETRY_FIRST));
                 return;
@@ -208,7 +212,8 @@ impl Pause {
         self.silent = matches!(reason, Some(Passing::Silent));
         // A failure during a pause does not push its end back.
         if reason.is_some() && self.until.is_none() {
-            self.until = Some(now + self.backoff.failure());
+            self.step = self.backoff.failure();
+            self.until = Some(now + self.step);
         }
     }
 }

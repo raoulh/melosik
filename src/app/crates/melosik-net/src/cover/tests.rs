@@ -570,7 +570,7 @@ async fn a_write_that_panics_does_not_block_the_next_ones() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A filesystem of 8 MiB that holds the folder and nothing else.
+/// A filesystem of 64 MiB, 8 of them free for an empty folder.
 fn shared_fs(dir: &Path) -> io::Result<Space> {
     let used: u64 = std::fs::read_dir(dir)?
         .map(|e| e.unwrap().metadata().unwrap())
@@ -608,10 +608,11 @@ async fn a_cover_without_room_evicts_the_oldest_until_it_fits() {
     };
     let cache = CoverCache::on(disk, &dir, 32, img);
     let cover = CoverRef::Artwork("8a2c".into());
-    // 3 MiB are free: two covers have to go to write 3 MiB and keep the reserve.
+    // 3 MiB are free: two covers have to go to write 3 MiB and keep the reserve, two more for
+    // the margin.
     cache.fetch(&img_of(3 << 20), &cover, 300).await.unwrap();
     let key = cover_cache_key(&cover, 300);
-    let mut left = ["c.img", "d.img", "e.img", "other", &key];
+    let mut left = ["e.img", "other", &key];
     left.sort_unstable();
     assert_eq!(names(&dir), left);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -637,13 +638,15 @@ async fn a_cover_that_never_fits_is_tried_twice_and_touches_only_covers() {
                 free: 8 << 20,
             })
         },
+        ..Disk::SYSTEM
     };
     let cover = CoverRef::Artwork("8a2c".into());
     let cache = CoverCache::on(disk, &dir, 32, img);
     let shown = cache.fetch(&replying(b"img"), &cover, 300).await.unwrap();
     assert_eq!(shown, b"img");
     assert_eq!(TRIES.load(Ordering::Relaxed), 2);
-    assert_eq!(names(&dir), ["a.img", "b.img", "other"]);
+    // A full write with the room there is costs the oldest cover.
+    assert_eq!(names(&dir), ["b.img", "other"]);
 
     let full = Disk {
         space: full_fs,
@@ -705,5 +708,46 @@ async fn covers_removed_by_hand_do_not_lower_the_bound() {
         cache.fetch(&img_of(1 << 20), &cover, 300).await.unwrap();
     }
     assert_eq!(names(&dir).len(), 4, "nothing evicted below the bound");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_cover_that_cannot_be_removed_does_not_stop_the_eviction() {
+    let dir = temp_dir("stuck");
+    covers_of_a_mib(&dir, &["a.img", "b.img", "c.img", "d.img"]);
+    let disk = Disk {
+        remove: |path| {
+            if path.ends_with("a.img") {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            super::folder::remove(path)
+        },
+        ..Disk::SYSTEM
+    };
+    let cache = CoverCache::on(disk, &dir, 4, img);
+    let cover = CoverRef::Artwork("8a2c".into());
+    cache.fetch(&img_of(1 << 20), &cover, 300).await.unwrap();
+    let key = cover_cache_key(&cover, 300);
+    let mut expected = ["a.img", "d.img", &key];
+    expected.sort_unstable();
+    assert_eq!(names(&dir), expected);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_cover_gone_since_the_folder_was_listed_is_ignored() {
+    let dir = temp_dir("gone");
+    covers_of_a_mib(&dir, &["a.img", "b.img"]);
+    let disk = Disk {
+        metadata: |entry| {
+            if entry.file_name() == "a.img" {
+                std::fs::remove_file(entry.path())?;
+            }
+            entry.metadata()
+        },
+        ..Disk::SYSTEM
+    };
+    CoverCache::on(disk, &dir, 32, img).clean().await.unwrap();
+    assert_eq!(names(&dir), ["b.img"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }

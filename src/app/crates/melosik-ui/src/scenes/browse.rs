@@ -293,6 +293,11 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
     if scene.network_down {
         screen.borrow_mut().apply(ui, &UiUpdate::Network(false));
     }
+    if ui.get_browse_data().can_toggle && (long || scene.long_labels) {
+        let mut data = ui.get_browse_data();
+        data.title = "Recently added albums of the whole library".into();
+        ui.set_browse_data(data);
+    }
     if scene.long_labels {
         let mut data = ui.get_browse_data();
         data.state_sub = "Loading the list…".into();

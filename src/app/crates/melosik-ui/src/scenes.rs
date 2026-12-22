@@ -567,6 +567,29 @@ pub fn all() -> Vec<Scene> {
             None,
         ),
         scene(
+            "alarms-network-down-fr",
+            Alarms,
+            alarms(Lang::Fr, list(), UiUpdate::Network(false)),
+            None,
+        ),
+        Scene {
+            alarms_text: Some(AlarmsData {
+                banner: true,
+                banner_title: "No network found".into(),
+                banner_sub: "Wi-Fi connection lost · the list stays on display".into(),
+                ..long_alarms(&[
+                    ("06:50", "Mon, Tue, Wed, Thu, Fri · FIP Radio", true),
+                    ("08:30", "Sat–Sun · Birdsong of the forest", false),
+                ])
+            }),
+            ..scene(
+                "alarms-network-down-long",
+                Alarms,
+                alarms(Lang::En, list(), UiUpdate::Network(false)),
+                None,
+            )
+        },
+        scene(
             "alarms-empty",
             Alarms,
             alarms(Lang::En, Vec::new(), connected()),
@@ -743,11 +766,19 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
         ("browse", BrowseScene::new(Level::Home)),
         ("browse-long", BrowseScene::new(Level::HomeLong)),
         ("browse-albums-list", BrowseScene::new(Level::Albums)),
+        ("browse-albums-list-fr", fr_of(Level::Albums)),
         (
             "browse-albums-list-long",
             BrowseScene::new(Level::AlbumsLong),
         ),
         ("browse-albums-grid", grid(Level::Albums)),
+        (
+            "browse-albums-grid-fr",
+            BrowseScene {
+                lang: Lang::Fr,
+                ..grid(Level::Albums)
+            },
+        ),
         ("browse-grid-long", grid(Level::AlbumsLong)),
         ("browse-loading", BrowseScene::new(Level::Loading)),
         ("browse-loading-fr", fr_of(Level::Loading)),

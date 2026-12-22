@@ -89,6 +89,16 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_ringing(ringing);
 }
 
+/// When something shown now goes away by itself: the volume overlay, or the banner of a failed
+/// transport key while Now Playing is in sight. None when nothing does, so that the caller
+/// keeps no timer running.
+pub fn next_hide(ui: &AppWindow, model: &Model, at: Duration) -> Option<Duration> {
+    let in_sight = ui.get_page() == Page::NowPlaying && !ui.get_menu_open() && !ui.get_ringing();
+    let banner = model.transport_hide_at(at).filter(|_| in_sight);
+    let volume = model.volume_hide_at().filter(|end| *end > at);
+    volume.into_iter().chain(banner).min()
+}
+
 /// A list keeps one model, changed row by row: a new model each tick would make the repeater
 /// rebuild its rows and drop a touch in progress.
 fn kept_rows<T: Clone + PartialEq + 'static>(kept: ModelRc<T>, fresh: ModelRc<T>) -> ModelRc<T> {
@@ -159,13 +169,14 @@ pub fn wire_commands(
         model.transport_dismissed();
         show(&model);
     });
+    let send_clock = clock.clone();
     let send = move |key: TransportKey| {
         let mut model = model.borrow_mut();
         let Some(command) = model.transport(key) else {
             return;
         };
         if send_sink.send(command).is_err() {
-            model.transport_refused();
+            model.transport_refused(send_clock());
         }
         // The banner comes and goes now, not at the next refresh.
         show_now(&model);
@@ -492,6 +503,12 @@ pub fn set_cover_pixels(ui: &AppWindow, covers: Option<&CoverPixels>) {
     }
 }
 
+/// The window writes into the rows it holds: given the scene's own, the next size would show
+/// the model's rows instead.
+fn copied_rows<T: Clone + 'static>(rows: &ModelRc<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(rows.iter().collect::<Vec<_>>()))
+}
+
 /// Puts a simulated scene on the window, sized for `width`×`height`. An error when the screens
 /// did not reach the state the scene is named after.
 pub fn show_scene(
@@ -525,10 +542,16 @@ pub fn show_scene(
         ui.set_ring(ring.clone());
     }
     if let Some(alarms) = &scene.alarms_text {
-        ui.set_alarms(alarms.clone());
+        ui.set_alarms(AlarmsData {
+            rows: copied_rows(&alarms.rows),
+            ..alarms.clone()
+        });
     }
     if let Some(editor) = &scene.editor_text {
-        ui.set_editor(editor.clone());
+        ui.set_editor(EditorData {
+            days: copied_rows(&editor.days),
+            ..editor.clone()
+        });
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     if let Some(browse) = scene.browse {
@@ -558,6 +581,21 @@ mod tests {
 
     /// Every scene renders at every size; the square viewport is centered and the bands
     /// around it stay black.
+    #[test]
+    fn a_scene_keeps_its_own_rows_from_one_size_to_the_next() {
+        let ui = offscreen_window().unwrap();
+        for name in ["alarms-network-down-long", "alarm-edit-30"] {
+            let scene = scene_named(name);
+            let shown = |w, h| {
+                show_scene(&ui, &scene, w, h).unwrap();
+                let labels: Vec<_> = ui.get_alarms().rows.iter().map(|r| r.label).collect();
+                let days: Vec<_> = ui.get_editor().days.iter().map(|d| d.name).collect();
+                (labels, days)
+            };
+            assert_eq!(shown(720, 720), shown(480, 480), "{name}");
+        }
+    }
+
     #[test]
     fn every_scene_renders_at_every_size() {
         let ui = offscreen_window().unwrap();
@@ -1320,6 +1358,61 @@ mod tests {
         render_capture(&ui, 720, 720).unwrap();
         assert!(!ui.get_now().error_shown);
         assert_eq!(model.borrow().transport_failure(), None);
+    }
+
+    #[test]
+    fn a_failed_key_banner_arms_the_hide_only_while_it_is_in_sight() {
+        use melosik_core::{NowPlaying, Track, UiUpdate};
+        const S: fn(u64) -> Duration = Duration::from_secs;
+        let ui = offscreen_window().unwrap();
+        let wall = scenes::all()[0].wall;
+        let mut model = Model::new(Lang::En, "lms");
+        let song = NowPlaying {
+            track: Some(Track::default()),
+            ..Default::default()
+        };
+        model.apply(&UiUpdate::NowPlaying(song), S(0));
+        let model = Rc::new(RefCell::new(model));
+        let sink = Rc::new(Sink::default());
+        sink.full.set(true);
+        let now = Rc::new(std::cell::Cell::new(S(10)));
+        let clock = now.clone();
+        wire_commands(&ui, model.clone(), sink.clone(), move || clock.get());
+        ui.set_page(Page::NowPlaying);
+        render_capture(&ui, 720, 720).unwrap();
+        let next = |at| next_hide(&ui, &model.borrow(), at);
+        let refresh = |at| {
+            present(&ui, &model.borrow(), &wall, at);
+            ui.get_now().error_shown
+        };
+        assert_eq!(next(S(10)), None);
+
+        ui.invoke_next();
+        assert!(ui.get_now().error_shown);
+        assert_eq!(next(S(10)), Some(S(14)));
+        now.set(S(12));
+        ui.invoke_next();
+        assert_eq!(next(S(12)), Some(S(16)), "a new failure starts over");
+        assert!(refresh(S(16) - Duration::from_millis(1)));
+        assert!(!refresh(S(16)));
+        assert_eq!(next(S(16)), None);
+
+        // The earliest of the two overlays.
+        now.set(S(20));
+        ui.invoke_next();
+        model.borrow_mut().apply(&UiUpdate::Volume(40), S(21));
+        assert_eq!(next(S(21)), Some(S(23)));
+        assert_eq!(next(S(23)), Some(S(24)));
+
+        ui.set_menu_open(true);
+        assert_eq!(next(S(23)), None, "under the menu");
+        ui.set_menu_open(false);
+        ui.set_ringing(true);
+        assert_eq!(next(S(23)), None, "under the ring screen");
+        ui.set_ringing(false);
+        assert_eq!(next(S(23)), Some(S(24)));
+        ui.set_page(Page::Clock);
+        assert_eq!(next(S(23)), None, "on another page");
     }
 
     /// Lines across most of the square, brighter than what is just above them.

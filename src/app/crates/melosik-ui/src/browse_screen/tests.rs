@@ -289,6 +289,49 @@ fn a_level_shows_back_its_rows_and_the_toggle() {
     assert!(!rig.data().can_toggle);
 }
 
+/// The pixels of the header's right button that differ from its background.
+fn header_button(rig: &Rig) -> Vec<(u32, u32)> {
+    let theme = rig.ui.global::<Theme>();
+    let (touch, side) = (theme.get_touch() as u32, theme.get_hdr_side() as u32);
+    let cap = crate::render_capture(&rig.ui, 720, 720).unwrap();
+    let left = 720 - side - touch;
+    let background = cap.pixel(left, 0);
+    (0..touch)
+        .flat_map(|y| (left..left + touch).map(move |x| (x, y)))
+        .filter(|&(x, y)| cap.pixel(x, y) != background)
+        .collect()
+}
+
+#[test]
+fn the_header_button_is_drawn_and_a_tap_switches_list_and_grid() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let rig = Rig::new();
+    rig.home();
+    assert!(header_button(&rig).is_empty(), "nothing to switch at home");
+    rig.radios(30);
+    let theme = rig.ui.global::<Theme>();
+    let tap = || {
+        let position = slint::LogicalPosition::new(
+            720.0 - theme.get_hdr_side() - theme.get_touch() / 2.0,
+            theme.get_touch() / 2.0,
+        );
+        let button = PointerEventButton::Left;
+        let window = rig.ui.window();
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    let to_grid = header_button(&rig);
+    assert!(!to_grid.is_empty(), "no button on a list");
+    tap();
+    assert!(rig.data().grid);
+    let to_list = header_button(&rig);
+    assert!(!to_list.is_empty(), "no button on a grid");
+    assert_ne!(to_grid, to_list, "each view has its own icon");
+    tap();
+    assert!(!rig.data().grid);
+    assert_eq!(header_button(&rig), to_grid);
+}
+
 #[test]
 fn a_level_read_from_the_root_menu_opens_without_a_request() {
     let rig = Rig::new();

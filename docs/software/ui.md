@@ -357,7 +357,8 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   when it opens a level, otherwise it plays, and a row with only a `do` (the root menu's
   "Turn Off") runs it: to Now Playing when its `nextWindow` says so, else it stays on the
   level; a level of albums opens as a grid, and the
-  list / grid key switches any level with covers, the choice kept for the session.
+  list / grid key, at the right of the header, switches any level with covers, the choice kept
+  for the session.
 - **Window**: the Slint list holds the rows of one screen above and one below the view,
   rebuilt when the view leaves them; `set_window` gets the rows in view, so the pages read
   follow the scroll. A level of more than 50,000 rows (`MAX_ROWS`) shows the first 50,000:
@@ -496,7 +497,11 @@ Now playing keeps the failure of its latest transport request (`transport_failur
 it in the bottom error banner: "Server unreachable" with the host when no server answers,
 "Couldn’t do that" otherwise. The network and the reconnection banners come first. The next
 key or a success clears it, and so does leaving the page; the server connecting again clears
-"Server unreachable".
+"Server unreachable". The banner covers the keys, so it also goes away by itself 4 s after the
+failure (`TRANSPORT_HIDE_AFTER`), and a new failure starts the delay over. `next_hide` gives the
+binary the one instant its hide timer waits for, the end of the volume overlay or of this
+banner; it is None, and the timer stopped, when neither is shown. Under the menu, the ring
+screen or another page, this banner arms nothing.
 
 ### Alarms screen
 
@@ -517,7 +522,7 @@ switches back where the copy has them. A newer read-back during a pending reques
 move a switch back.
 
 No alarm is changed without the server, so that the copy never goes out of step with it:
-while the network is down the "No network" banner shows, while the connection retries the
+while the network is down the "No network" banner shows with Browse's wording, while the connection retries the
 "Music server unreachable" banner with the host and the delay, and in both the switches stay
 inert. Before the first connection (disconnected, connecting) they are inert without a
 banner. The banner sits above the button and may cover the last visible row, which the list

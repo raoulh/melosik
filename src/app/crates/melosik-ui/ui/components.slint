@@ -233,7 +233,8 @@ export component Header inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if root.right-button == HeaderRight.close: Tap {
+    if root.right-button == HeaderRight.close || root.right-button == HeaderRight.grid
+        || root.right-button == HeaderRight.list: Tap {
         x: root.width - Theme.hdr-side - Theme.touch;
         y: 0;
         width: Theme.touch;
@@ -241,7 +242,7 @@ export component Header inherits Rectangle {
         clicked => {
             root.right-clicked();
         }
-        CloseIcon {
+        if root.right-button == HeaderRight.close: CloseIcon {
             width: Theme.ic;
             height: Theme.ic;
         }

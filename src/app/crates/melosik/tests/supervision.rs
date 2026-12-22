@@ -41,6 +41,29 @@ impl Player {
         output: &str,
         extra: &str,
     ) -> Self {
+        let log = format!("level = \"info\"\n{extra}");
+        Self::spawn(dir, fault, watchdog_s, output, &log, &[])
+    }
+
+    /// With `--ready-file` at the path returned, null outputs and the `[log]` table given.
+    fn with_ready_file(fault: Option<&str>, watchdog_s: u32, log: &str) -> (Self, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let ready = dir.path().join("ready");
+        // What a killed run leaves behind: it must say nothing of this one.
+        std::fs::write(&ready, "stale").unwrap();
+        let args = ["--ready-file", ready.to_str().unwrap()];
+        let player = Self::spawn(dir, fault, watchdog_s, "null", log, &args);
+        (player, ready)
+    }
+
+    fn spawn(
+        dir: TempDir,
+        fault: Option<&str>,
+        watchdog_s: u32,
+        output: &str,
+        log: &str,
+        args: &[&str],
+    ) -> Self {
         // A port nobody listens on: every connection attempt is refused at once.
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .unwrap()
@@ -51,7 +74,7 @@ impl Player {
         let text = format!(
             "version = 1\n[server]\nhost = \"127.0.0.1\"\nslimproto_port = {port}\n\
              [audio]\noutput = {output:?}\n[paths]\ndata_dir = {:?}\ncache_dir = {:?}\n\
-             [system]\nwatchdog_s = {watchdog_s}\n[log]\nlevel = \"info\"\n{extra}",
+             [system]\nwatchdog_s = {watchdog_s}\n[log]\n{log}",
             dir.path().join("data"),
             dir.path().join("cache"),
         );
@@ -60,6 +83,7 @@ impl Player {
         command
             .arg("--config")
             .arg(&config)
+            .args(args)
             .env_remove("MELOSIK_FAULT")
             .env_remove("RUST_LOG")
             .env_remove("SLINT_BACKEND")
@@ -111,6 +135,22 @@ impl Player {
             log.push('\n');
         }
         (status, log)
+    }
+
+    /// The file of this run is empty, unlike the stale one.
+    fn wait_ready(&mut self, ready: &Path) {
+        let deadline = Instant::now() + BOUND;
+        while !std::fs::read(ready).is_ok_and(|text| text.is_empty()) {
+            assert!(Instant::now() < deadline, "no ready file");
+            assert!(self.child.try_wait().unwrap().is_none(), "the player ended");
+            std::thread::park_timeout(Duration::from_millis(20));
+        }
+    }
+
+    fn signal(&self, name: &str) {
+        let pid = self.child.id().to_string();
+        let sent = Command::new("kill").args(["-s", name, &pid]).status();
+        assert!(sent.unwrap().success());
     }
 
     fn wait_lines(&self, needle: &str, count: usize) -> String {
@@ -242,5 +282,65 @@ fn linuxkms_without_a_drm_device_leaves_the_player_running() {
     let log = player.wait_lines("running without a screen", 1);
     assert!(log.contains("linuxkms needs a DRM device"), "{log}");
     std::thread::sleep(Duration::from_secs(5));
+    assert!(player.child.try_wait().unwrap().is_none(), "{log}");
+}
+
+#[test]
+fn the_ready_file_does_not_depend_on_what_the_log_shows() {
+    for log in [
+        "level = \"error\"\n",
+        "level = \"info\"\nfilter = \"warn,melosik::milestones=off\"\n",
+    ] {
+        let (mut player, ready) = Player::with_ready_file(None, 10, log);
+        player.wait_ready(&ready);
+        player.signal("TERM");
+        let (_, text) = player.wait_exit();
+        assert!(!text.contains("running"), "{log}: {text}");
+    }
+}
+
+#[test]
+fn the_ready_file_is_gone_after_a_stop() {
+    for name in ["TERM", "INT"] {
+        let (mut player, ready) = Player::with_ready_file(None, 10, "");
+        player.wait_ready(&ready);
+        player.signal(name);
+        let (status, log) = player.wait_exit();
+        assert_eq!(status.code(), Some(0), "{name}: {log}");
+        assert!(!ready.exists(), "{name}: {log}");
+    }
+}
+
+#[test]
+fn the_ready_file_is_gone_after_the_exit_of_the_watchdog() {
+    let (mut player, ready) = Player::with_ready_file(Some("stall-audio"), 10, "");
+    player.wait_ready(&ready);
+    let (status, log) = player.wait_exit();
+    assert_eq!(status.code(), Some(70), "{log}");
+    assert!(!ready.exists(), "{log}");
+}
+
+#[test]
+fn the_ready_file_is_gone_after_an_io_panic() {
+    let (mut player, ready) = Player::with_ready_file(Some("panic-io-on-signal"), 10, "");
+    player.wait_ready(&ready);
+    player.signal("USR1");
+    let (status, log) = player.wait_exit();
+    assert_eq!(status.code(), Some(70), "{log}");
+    assert!(!ready.exists(), "{log}");
+}
+
+#[test]
+fn a_ready_file_that_cannot_be_written_leaves_the_player_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing/ready");
+    let args = ["--ready-file", path.to_str().unwrap()];
+    let mut player = Player::spawn(dir, None, 10, "null", "", &args);
+    let log = player.wait_lines("--ready-file", 1);
+    assert!(
+        log.contains("WARN") && log.contains("missing/ready"),
+        "{log}"
+    );
+    player.wait_lines("LMS connection failed", 1);
     assert!(player.child.try_wait().unwrap().is_none(), "{log}");
 }

@@ -9,11 +9,13 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.dirname(HERE)
 BOARD = os.path.join(SYSTEM, "board/pico-ultra-w")
 CONFIG = os.path.join(SYSTEM, "melosik/enclosure-a.toml")
+APP_EQ = os.path.join(SYSTEM, "../app/crates/melosik/src/tests/enclosure-a-eq.toml")
 with open(os.path.join(HERE, "testdata/board.dts")) as _f:
     DTS = _f.read()
 CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
@@ -266,8 +268,17 @@ def prepare_cases(root):
     return failures
 
 
+def eq_of(path):
+    with open(path, "rb") as f:
+        return tomllib.load(f).get("eq")
+
+
 def main():
     failures = 0
+    # The response of the speaker filter is tested in the app, on its own copy of the section.
+    if eq_of(CONFIG) is None or eq_of(CONFIG) != eq_of(APP_EQ):
+        print(f"FAILED: [eq] of {CONFIG} and {APP_EQ} differ: change both")
+        failures += 1
     with tempfile.TemporaryDirectory() as root:
         envdir = os.path.join(root, "flash")
         image.main(["env", os.path.join(BOARD, "env.txt"), envdir])
@@ -335,6 +346,17 @@ def main():
                sub("etc/init.d/S49ntp", "-p pool", ">/etc/ntp.drift -p pool"))
         broken("supervise-var", "writes: /usr/libexec/melosik/supervise writes to /var/lib/melosik",
                sub("usr/libexec/melosik/supervise", "RUN=$ROOT/run/melosik", "RUN=$ROOT/var/lib/melosik"))
+        supervise = "usr/libexec/melosik/supervise"
+        broken("supervise-no-ready-file", "supervise: the app is started without --ready-file",
+               sub(supervise, ' --ready-file "$READY"', ""))
+        broken("supervise-ready-file-commented", "supervise: the app is started without --ready-file",
+               sub(supervise, ' --ready-file "$READY" >', ' > # --ready-file "$READY"\n#'))
+        broken("supervise-ready-file-elsewhere", "supervise: the app is started without --ready-file",
+               sub(supervise, '"$APP" --config "$CONFIG" --ready-file "$READY" >',
+                   'echo --ready-file "$READY"\n\t"$APP" --config "$CONFIG" >'))
+        broken("supervise-ready-file-on-data",
+               "supervise: the ready file /data/melosik/ready is not under /run",
+               sub(supervise, "READY=$RUN/ready", "READY=$ROOT/data/melosik/ready"))
         broken("unresolved", "not resolved", sub("etc/init.d/S00data", ">/data/etc/timezone", ">$TZFILE"))
         broken("localtime-in-rootfs", "writes: /etc/localtime resolves",
                lambda t: (os.remove(os.path.join(t, "etc/localtime")),

@@ -60,6 +60,11 @@ impl Resampler {
         self.ch
     }
 
+    /// The filter panicked earlier, which was reported then.
+    pub(crate) fn discarded(&self) -> bool {
+        self.fft.discarded()
+    }
+
     /// Whether a track at `from` Hz with `ch` channels can go on through this filter.
     pub(crate) fn takes(&self, from: u32, to: u32, ch: usize) -> bool {
         (self.from, self.to, self.ch) == (from, to, ch)

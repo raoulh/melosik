@@ -163,7 +163,29 @@ pub fn load_with(cli: &Cli, env: &Env) -> Result<Config, ConfigError> {
     };
     apply_env(&mut config, env);
     apply_cli(&mut config, &cli.set);
+    // Not in `parse`: `-r` may replace the rates of the file.
+    check_eq_under_half_rate(&config)?;
     Ok(config)
+}
+
+fn check_eq_under_half_rate(c: &Config) -> Result<(), ConfigError> {
+    let lowest = c.audio.rates.iter().flatten().min();
+    let (Some(eq), Some(&lowest)) = (&c.eq, lowest) else {
+        return Ok(());
+    };
+    for (i, f) in eq.filters.iter().enumerate() {
+        if f.freq_hz * 2.0 >= f64::from(lowest) {
+            return Err(ConfigError::key(
+                c.file.clone(),
+                &format!("eq.filters[{i}].freq_hz"),
+                format!(
+                    "{} must be under half the lowest rate of audio.rates ({lowest})",
+                    f.freq_hz
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn locate(cli: &Cli, env: &Env) -> Option<PathBuf> {
@@ -278,8 +300,20 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
     }
     if let Some(eq) = &raw.eq {
         for (i, f) in eq.filters.iter().enumerate() {
-            above_zero(f.freq_hz).map_err(|e| err(&format!("eq.filters[{i}].freq_hz"), e))?;
-            above_zero(f.q).map_err(|e| err(&format!("eq.filters[{i}].q"), e))?;
+            for (name, value, (min, max)) in [
+                ("freq_hz", f.freq_hz, EQ_FREQ_HZ),
+                ("q", f.q, EQ_Q),
+                ("gain_db", f.gain_db, EQ_GAIN_DB),
+            ] {
+                between(value, min, max).map_err(|e| err(&format!("eq.filters[{i}].{name}"), e))?;
+            }
+        }
+        let (min, max) = EQ_GAIN_DB;
+        between(eq.preamp_db, min, max).map_err(|e| err("eq.preamp_db", e))?;
+        if let Some(l) = &eq.limiter {
+            let (min, max) = EQ_THRESHOLD_DB;
+            between(l.threshold_db, min, max).map_err(|e| err("eq.limiter.threshold_db", e))?;
+            in_range(l.release_ms, 1, 10_000).map_err(|e| err("eq.limiter.release_ms", e))?;
         }
     }
     if let Some(b) = &raw.battery {
@@ -519,11 +553,19 @@ pub(crate) fn at_least(v: u32, min: u32) -> Result<(), String> {
     }
 }
 
-fn above_zero(v: f64) -> Result<(), String> {
-    if v > 0.0 && v.is_finite() {
+/// The upper bound is that of the highest rate, 768 kHz: half the rate in use is a tighter one.
+const EQ_FREQ_HZ: (f64, f64) = (1.0, 384_000.0);
+/// Past the upper bound, a filter rings for seconds after the sound.
+const EQ_Q: (f64, f64) = (0.1, 100.0);
+const EQ_GAIN_DB: (f64, f64) = (-24.0, 24.0);
+const EQ_THRESHOLD_DB: (f64, f64) = (-60.0, 0.0);
+
+/// Refuses a NaN, which TOML can write.
+fn between(v: f64, min: f64, max: f64) -> Result<(), String> {
+    if (min..=max).contains(&v) {
         Ok(())
     } else {
-        Err(format!("{v} must be above 0"))
+        Err(format!("{v} is outside [{min}, {max}]"))
     }
 }
 

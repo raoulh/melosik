@@ -83,3 +83,39 @@ here is a datasheet figure.
   sampled every 10 s after the first minute.
 - Values: blue, green, blue, green on each cycle, no red flash. Rate 48005 Hz (+104 ppm) and
   44101 Hz (+23 ppm), steady.
+
+## 2026-12-21
+
+### No sound from the AMP-PRO V3.2
+
+- Setup: AMP-PRO V3.2 on the breadboard wiring of 2026-12-20, 2.2 kΩ pull-ups, bridge
+  firmware `4b67a4f` with the GRB order, header pin 10 (/MUTE) wired to 3.3 V.
+- Method: a 200 Hz sine at -6 dBFS peak, 48 kHz, 16-bit, host volume -23 dB, so -29 dBFS after
+  the volume. Status lines and register dumps (`d`) read on the bridge's serial port; `t` is
+  the time since its power-up. For the pin 10 run, a dump every 3 s while pin 10 was measured on
+  the header, then its 3.3 V wire unplugged and plugged back; the time of the unplugging was
+  not noted.
+- Values: no sound. Header pin 10 at 3.3 V.
+- Values, error registers: after the power-up `0x7C` = `0x00` and `0x6D` = `0x4C` (bits 2, 3
+  and 6). After one `c`, `0x6D` read `0x00` for the 34 s left of the playback, apart from
+  failed reads.
+- Values, monitors, the same while playing and idle:
+
+  | Register | Value |
+  |---|---|
+  | `0x60`, `0x64` | `0xC1` |
+  | `0x61`, `0x65` | `0x3E` |
+  | `0x62`, `0x66` (modulation index) | `0x04` |
+  | `0x68` | `0xC0` |
+  | `0x74` | `0x10` |
+  | `0x75` | `0x01` |
+  | `0x7E` | `0x00` |
+
+  `0x35` = `0x08`; `0x36` = `0x01` while playing, `0x81` while idle.
+- Values, pin 10 run: `0x61` and `0x65` read `0x3E` from t = 4780 s to 4906 s, except two
+  single reads, `0x7D` (`0x65`) and `0x3F` (`0x61`), back at `0x3E` in the next dump. At
+  t = 4909.7 s the bridge found the amp reset, `0x7C` = `0x04` and `0x6D` back at `0x4C`; then
+  I2C failures, `0x7C` = `0x09` (bits 0 and 3) from t = 4944.8 s to 4985.1 s, and the bridge in fault.
+- Not proven: that the chip does not see header pin 10, and what reset the amp (a wire moved
+  during the measurement is possible). Missing or zero I2S data would give the same fixed
+  modulation index.

@@ -5,6 +5,7 @@
 pub mod amp;
 pub mod bus;
 pub mod clocks;
+pub mod command;
 pub mod control;
 pub mod diag;
 pub mod feedback;

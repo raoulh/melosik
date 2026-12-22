@@ -567,6 +567,10 @@ pub fn show_scene(
         });
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
+    use slint::ComponentHandle;
+    // A scene that scrolls its list needs the layout of this size already.
+    ui.window()
+        .set_size(slint::PhysicalSize::new(width, height));
     if let Some(browse) = scene.browse {
         scenes::browse::show(ui, browse);
     }

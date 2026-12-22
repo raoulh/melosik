@@ -367,6 +367,12 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   them (row or grid cell); an image is kept for the rows of the window and dropped with them.
   A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
 - **Titles**: two lines then an ellipsis, in rows and under grid covers.
+- **Banner**: the bottom banner covers the end of the list instead of shrinking it. While it is
+  shown, the list and the grid scroll further by the height it covers plus the usual gap, so the
+  last row ends up whole above it; when it goes, a list scrolled to its end comes back within its
+  bounds, and one scrolled elsewhere does not move. A list shorter than the room above the banner
+  does not scroll. The home rows scroll the same way when the banner covers one. The volume
+  banner leaves by itself and no room is kept for it.
 - **States**: a level with no rows shows skeletons and the spinner while loading (the
   skeletons alone under a banner), "No favorites" (Favorites)
   or "Nothing here" when empty, and on error a panel with Retry. "Server unreachable" is kept
@@ -421,6 +427,7 @@ of that lane, the player state, the network and server updates, and its thumbnai
   banner, and the "No network" banner covers the list with Browse's wording. No error text
   from LMS reaches the screen. A failed page is asked again on Retry, on a scroll, or when
   the server connects again.
+- **Banner**: the list keeps clear of the bottom banner as Browse's does.
 - **Covers**: asked from `Thumbnails` for the rows in view only, at the row side; dropped
   with the rows that leave the window. A missing cover shows the note tile.
 - **Leaving**: the request in flight is forgotten, and the rows, images and wanted covers

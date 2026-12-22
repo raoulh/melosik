@@ -1,13 +1,14 @@
 """Space taken by the bought parts, at full travel, from the dimensions of dims.py.
 
-The jack, the panel switch and the light sensor are missing: their depth is not published.
+Missing here, so not checked: the jack and the panel switch, whose depth is not published; the
+light sensor, whose board size is known but not the place of its chip on it; the standby circuit,
+whose height is to be measured.
 """
 
 from build123d import FilletPolyline, Plane, Pos, Rectangle, Rot, import_step, sweep
 
 from params import *
-from params import d
-from parts import CEIL, box, cyl_y, cyl_z, lf_standoffs, panel, panel_box, panel_cyl, snooze_pins, ups_rails
+from parts import CEIL, box, cyl_y, cyl_z, panel, panel_box, panel_cyl, snooze_pins
 
 
 def speaker():
@@ -15,19 +16,21 @@ def speaker():
     # The published basket diameter (84) is larger than the published cutout (77.2). The
     # cutout is what the basket has to go through, so it bounds the body here.
     body = min(s["basket"], s["cut"])
+    back = s["depth"] - d.GASKET
     at = s["x"], s["z"], 0, 0
-    return (panel_cyl(*at, s["flange"], -s["flange_t"], 0)
-            + panel_cyl(*at, s["cut"], -s["flange_t"] - s["xmax"], -s["flange_t"])
-            + panel_cyl(*at, body, 0, s["depth"] - s["magnet_l"])
-            + panel_cyl(*at, s["magnet"], s["depth"] - s["magnet_l"], s["depth"]))
+    return (panel_cyl(*at, s["flange"], -s["flange_t"] - d.GASKET, -d.GASKET)
+            + panel_cyl(*at, s["cut"], -s["flange_t"] - s["xmax"] - d.GASKET, -s["flange_t"] - d.GASKET)
+            + panel_cyl(*at, body, -d.GASKET, back - s["magnet_l"])
+            + panel_cyl(*at, s["magnet"], back - s["magnet_l"], back))
 
 
 def radiator():
     """Swept volume of the passive radiator, cone and nut at full excursion."""
     p, x, z, half = d.PR, d.PR["x"], d.PR["z"], d.PR["flange"] / 2
-    inner = d.D - p["frame"]
-    return (box(x - half, x + half, d.D, d.D + p["flange_t"], z - half, z + half)
-            + cyl_y(x, z, p["cut"], inner, d.D)
+    seat = d.D + d.GASKET
+    inner = seat - p["frame"]
+    return (box(x - half, x + half, seat, seat + p["flange_t"], z - half, z + half)
+            + cyl_y(x, z, p["cut"], inner, seat)
             + cyl_y(x, z, p["cone"], inner - 2 - p["xmax"], inner)
             + cyl_y(x, z, p["nut"], d.derived()["pr_tip"] - p["xmax"], inner))
 
@@ -47,12 +50,20 @@ def screen_adapter():
     return panel_box(s["x"], s["z"], 0, adapter_top() - a["h"] / 2, a["w"], a["h"], n, n + a["t"])
 
 
+def ups_under():
+    """Pins and parts under the UPS module, out of the two strips taken as free."""
+    u = d.UPS
+    s = box(u["x0"], u["x1"], u["y0"], u["y1"], u["z0"] - u["under"], u["z0"])
+    for side in (-1, 1):
+        x = (u["x0"] + u["x1"] + side * UPS_HOLES[0]) / 2
+        s -= box(x - UPS_FREE_W / 2, x + UPS_FREE_W / 2, u["y0"] - 1, u["y1"] + 1, u["z0"] - u["under"] - 1, u["z0"] + 1)
+    return s
+
+
 def ups():
-    """The pins and parts under the board leave room for the rails that carry it."""
     u = d.UPS
     at = u["x0"], u["x1"], u["y0"], u["y1"]
-    return (box(*at, u["z0"], d.derived()["ups_top"])
-            + (box(*at, u["z0"] - u["under"], u["z0"]) - ups_rails()))
+    return box(*at, u["z0"], d.derived()["ups_top"]) + ups_under()
 
 
 def amp():
@@ -60,22 +71,38 @@ def amp():
     return box(a["x0"], a["x1"], a["y0"], a["y1"], v["amp_pcb"] - a["under"], v["amp_top"])
 
 
+def luckfox_under():
+    """Parts under the Luckfox, out of the zones left free around its four holes."""
+    a, v, tails, front = d.LF, d.derived(), LF_TAILS, LF_FREE["front"]
+    s = box(a["x0"], a["x1"], a["y0"], a["y1"], v["lf_bottom"], v["lf_pcb"])
+    for edge, side in ((a["x0"], 1), (a["x1"], -1)):
+        for w, y0, y1, top in ((front, -1, tails["inner"][1], 1),
+                               (tails["inner"][0], -1, tails["outer_y"], 1),
+                               (front, -1, front, -tails["down"]),
+                               (LF_FREE["rear"], LF_REAR_PARTS, a["y1"] - a["y0"] + 1, 1)):
+            s -= box(*sorted((edge - side, edge + side * w)), a["y0"] + y0, a["y0"] + y1,
+                     v["lf_bottom"] - 1, v["lf_pcb"] + top)
+    return s
+
+
 def luckfox():
-    """The parts under the board leave room for its standoffs, those above it for the ribbon."""
+    """The parts above the board leave room for the ribbon."""
     a, v, fpc = d.LF, d.derived(), LF_FPC
+    low = v["lf_face"] + LF_LOW["top"]
     at = a["x0"], a["x1"], a["y0"], a["y1"]
     x, y, half = a["x0"] + fpc["x"], a["y0"] + fpc["y"], RIBBON["w"] / 2 + GAP
     above = (box(*at, v["lf_pcb"], v["lf_top"])
-             - box(a["x0"] - 1, a["x1"] + 1, a["y0"] - 1, a["y0"] + LF_LOW["y"], LF_LOW["top"], v["lf_top"] + 1)
-             - box(x - fpc["w"] / 2, x + fpc["w"] / 2, y - half, y + half, fpc["top"], LF_LOW["top"] + 1))
-    return above + (box(*at, v["lf_bottom"], v["lf_pcb"]) - lf_standoffs())
+             - box(a["x0"] - 1, a["x1"] + 1, a["y0"] - 1, a["y0"] + LF_LOW["y"], low, v["lf_top"] + 1)
+             - box(x - fpc["w"] / 2, x + fpc["w"] / 2, y - half, y + half, v["lf_face"] + fpc["top"], low + 1))
+    return above + luckfox_under()
 
 
 def ribbon_path():
     """Centre lines of the two legs of the screen ribbon, on each side of its 45 degree fold."""
     r, scr = RIBBON, d.SCREEN
     # Lowest pass over the pin headers of the Luckfox.
-    z = LF_LOW["top"] + GAP + r["fold"] / 2
+    board = d.derived()["lf_face"]
+    z = board + LF_LOW["top"] + GAP + r["fold"] / 2
     s, n = adapter_top(), d.E + scr["thick"] + d.ADAPTER["t"] / 2
     face = panel(scr["x"], scr["z"])
     start = (face * Pos(0, -s, n)).position
@@ -83,7 +110,7 @@ def ribbon_path():
     turn = start + up * ((z - start.Z) / up.Z)
     x, y = d.LF["x0"] + LF_FPC["x"], d.LF["y0"] + LF_FPC["y"]
     return ((start, turn, (scr["x"], y, z)),
-            ((scr["x"], y, z), (x, y, z), (x, y, LF_FPC["top"])))
+            ((scr["x"], y, z), (x, y, z), (x, y, board + LF_FPC["top"])))
 
 
 def screen_ribbon(end=0.0):
@@ -162,8 +189,8 @@ ENVELOPES = {
 # Manufacturer models: path below hw/vendor/, rotation about Z, then position of the file's
 # origin: a corner of the board on its top face (luckfox), its centre on the underside (amp).
 VENDOR = {
-    "luckfox": ("luckfox/luckfox-pico-ultra_w.stp", 180, (d.LF["x1"], d.LF["y1"], 78.1)),
-    "amp": ("hifiberry/amp4/amp4.step", 90, (152, 86.5, 51)),
+    "luckfox": ("luckfox/luckfox-pico-ultra_w.stp", 180, (d.LF["x1"], d.LF["y1"], d.derived()["lf_face"])),
+    "amp": ("hifiberry/amp4/amp4.step", 90, ((d.AMP["x0"] + d.AMP["x1"]) / 2, (d.AMP["y0"] + d.AMP["y1"]) / 2, d.derived()["amp_pcb"])),
 }
 
 

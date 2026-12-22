@@ -18,9 +18,12 @@ DIV_X = (109.0, 112.0)
 # Xmax: Dayton RS100-4 datasheet.
 SPK = dict(x=56.0, z=62.0, flange=98.0, flange_t=3.0, cut=77.2, basket=84.0,
            depth=50.0, magnet=70.0, magnet_l=23.0, xmax=4.0)
-# From the front of the flange to the grille. The rest position of the cone and surround is to be
-# measured: they are taken level with the front of the flange.
-GRILLE_GAP = SPK["xmax"] + GAP
+# EVA gasket under the flange of the speaker and of the radiator, 3 mm before compression. Its
+# thickness once screwed is assumed: to be measured, it sets the grille and both screws.
+GASKET = 1.5
+# From the front of the flange, taken without its gasket, to the grille. The rest position of the
+# cone and surround is to be measured: they are taken level with the front of the flange.
+GRILLE_GAP = SPK["xmax"] + GAP + GASKET
 # Passive radiator depth measured from the front face of its flange, nut included.
 PR = dict(x=56.0, z=60.0, flange=104.0, flange_t=3.0, cut=98.0, cone=83.0,
           depth=51.9, frame=20.0, nut=20.0, xmax=9.0, bolt=128.7)
@@ -36,11 +39,16 @@ LF = dict(x0=145.0, x1=195.0, y0=70.0, y1=120.0, spacer=3.5, pcb=1.6, top=14.15,
 # Bourns PEC11R: the M7 bushing is only 5 mm long, hence the top thinned to 2 mm around the hole.
 ENC = dict(x=175.0, y=92.0, knob=35.0, knob_h=16.3, knob_gap=1.0, panel_local=2.0, body=6.5, body_w=13.4, pins=3.7)
 # Omron D2F-01F: plunger at most 7.5 mm above the circuit.
-SNOOZE = dict(x0=118.0, x1=176.0, y0=28.0, y1=46.0, h=6.0, sw_top=107.0 + 1.6 + 7.5, sw_pcb=107.0)
+SNOOZE = dict(x0=118.0, x1=176.0, y0=28.0, y1=46.0, h=6.0, sw_pcb=107.0, pcb_t=1.6)
+SNOOZE["sw_top"] = SNOOZE["sw_pcb"] + SNOOZE["pcb_t"] + 7.5
 STANDBY = dict(x=192.0, y=37.0, d=9.5, h=3.0)
 JACK = dict(x=192.0, z=24.0, d=10.9)
 SWITCH = dict(x=168.0, z=24.0, d=16.0)
+# Provisional: the place of the chip on the GY-302 module is to be measured, then its window is
+# drilled by hand. Nothing is printed for it.
 SENSOR = dict(x=200.0, z=110.0)
+# Slots of the rear plate, from the first one.
+VENTS = dict(x0=122.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
 PLATE_SCREWS = ((118, 8), (204, 8), (118, 112), (204, 112))  # (x, z)
 
 
@@ -54,6 +62,7 @@ def derived():
     d["amp_pcb"] = SHELF1["z1"] + AMP["spacer"]
     d["amp_top"] = d["amp_pcb"] + AMP["pcb"] + AMP["top"]
     d["lf_pcb"] = SHELF2["z1"] + LF["spacer"]
+    d["lf_face"] = d["lf_pcb"] + LF["pcb"]
     d["lf_top"] = d["lf_pcb"] + LF["pcb"] + LF["top"]
     d["lf_bottom"] = d["lf_pcb"] - LF["under"]
     d["enc_mount"] = H - ENC["panel_local"]
@@ -61,6 +70,6 @@ def derived():
     d["knob_top"] = H + ENC["knob_gap"] + ENC["knob_h"]
     c = (face_y(SPK["z"]), SPK["z"])
     d["spk_face"] = c
-    d["spk_rear"] = (c[0] + SPK["depth"] * INWARD[0], c[1] + SPK["depth"] * INWARD[1])
-    d["pr_tip"] = D + PR["flange_t"] - PR["depth"]
+    d["spk_rear"] = (c[0] + (SPK["depth"] - GASKET) * INWARD[0], c[1] + (SPK["depth"] - GASKET) * INWARD[1])
+    d["pr_tip"] = D + GASKET + PR["flange_t"] - PR["depth"]
     return d

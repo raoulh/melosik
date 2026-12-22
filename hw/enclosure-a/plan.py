@@ -16,9 +16,13 @@ import sys
 
 # Isolated mode (python3 -I) leaves the script's folder out of the module path.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from dims import (ALONG, AMP, ADAPTER, CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, GRILLE_GAP,
-                  H, INWARD, JACK, LF, PLATE_SCREWS, PR, SCREEN, SENSOR, SHELF1, SHELF2, SNOOZE,
-                  SPK, STANDBY, SWITCH, UPS, W, derived, face_y)
+from dims import (ALONG, AMP, ADAPTER, CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, GASKET,
+                  GRILLE_GAP, H, INWARD, JACK, LF, PLATE_SCREWS, PR, SCREEN, SENSOR, SHELF1, SHELF2, SNOOZE,
+                  SPK, STANDBY, SWITCH, UPS, VENTS, W, derived, face_y)
+
+# Openings drawn for the ports of the Luckfox, from the upper face of its board.
+RJ45_Z = (-1.1, 15.9)
+USB_Z = (0.9, 14.9)
 
 PAGE = pathlib.Path(__file__).resolve().parents[2] / "docs" / "concept" / "index.html"
 
@@ -209,9 +213,9 @@ def plate_overview(d):
     o.append(path(f"M{f(sv.p(*g0)[0])},{f(sv.p(*g0)[1])} L{f(sv.p(*g1)[0])},{f(sv.p(*g1)[1])}", "glassline"))
     o.append(rect(*sv.p(UPS["y0"], UPS["z0"] - UPS["under"]), *sv.p(UPS["y1"], d["ups_top"]), "hid", 3))
     o.append(rect(*sv.p(SHELF1["y0"], SHELF1["z0"]), *sv.p(D - E, d["lf_top"]), "hid", 3))
-    o.append(rect(*sv.p(D, PR["z"] - PR["flange"] / 2), *sv.p(D + PR["flange_t"], PR["z"] + PR["flange"] / 2), "part", 1))
-    o.append(rect(*sv.p(D - PR["frame"], PR["z"] - PR["cut"] / 2), *sv.p(D, PR["z"] + PR["cut"] / 2), "hid"))
-    o.append(rect(*sv.p(D, 77), *sv.p(D + 1.5, 94), "part"))
+    o.append(rect(*sv.p(D + GASKET, PR["z"] - PR["flange"] / 2), *sv.p(D + GASKET + PR["flange_t"], PR["z"] + PR["flange"] / 2), "part", 1))
+    o.append(rect(*sv.p(D + GASKET - PR["frame"], PR["z"] - PR["cut"] / 2), *sv.p(D, PR["z"] + PR["cut"] / 2), "hid"))
+    o.append(rect(*sv.p(D, d["lf_face"] + RJ45_Z[0]), *sv.p(D + 1.5, d["lf_face"] + RJ45_Z[1]), "part"))
     o.append(rect(*sv.p(D, SWITCH["z"] - 8), *sv.p(D + 4, SWITCH["z"] + 8), "part", 1))
     o.append(dim_h(sv.p(0, 0)[0], sv.p(D, 0)[0], 342, f"{f(D)} mm"))
     o.append(text(sv.p(0, 60)[0] - 8, sv.p(0, 60)[1], "9°", "dimt"))
@@ -271,13 +275,13 @@ def plate_sections(d, c):
     for y in (LF["y0"] + 2.5, LF["y1"] - 2.5):
         o.append(rect(*v.p(y - 1.5, SHELF2["z1"]), *v.p(y + 1.5, d["lf_pcb"]), "spacer"))
     o.append(rect(*v.p(LF["y0"], d["lf_pcb"]), *v.p(LF["y1"], d["lf_pcb"] + LF["pcb"]), "pcb"))
-    o.append(rect(*v.p(LF["y1"] - 19.6, d["lf_pcb"] + LF["pcb"]), *v.p(LF["y1"] + 1.77, d["lf_pcb"] + LF["pcb"] + 13.4), "part"))
+    o.append(rect(*v.p(LF["y1"] - 19.6, d["lf_face"]), *v.p(LF["y1"] + 1.77, d["lf_face"] + 13.4), "part"))
     o.append(rect(*v.p(LF["y0"] + 4, d["lf_pcb"] + LF["pcb"]), *v.p(LF["y0"] + 29, d["lf_pcb"] + LF["pcb"] + 4.1), "part"))
-    o.append(rect(*v.p(D - E - 0.5, 77), *v.p(D + 0.5, 94), "void"))
+    o.append(rect(*v.p(D - E - 0.5, d["lf_face"] + RJ45_Z[0]), *v.p(D + 0.5, d["lf_face"] + RJ45_Z[1]), "void"))
     # controls
     o.append(rect(*v.p(SNOOZE["y0"], H), *v.p(SNOOZE["y1"], H + SNOOZE["h"]), "part", 2))
-    o.append(rect(*v.p(SNOOZE["y0"] + 2, SNOOZE["sw_pcb"]), *v.p(SNOOZE["y1"] - 2, SNOOZE["sw_pcb"] + 1.6), "pcb"))
-    o.append(rect(*v.p(SNOOZE["y0"] + 5, SNOOZE["sw_pcb"] + 1.6), *v.p(SNOOZE["y1"] - 5, SNOOZE["sw_top"]), "part"))
+    o.append(rect(*v.p(SNOOZE["y0"] + 2, SNOOZE["sw_pcb"]), *v.p(SNOOZE["y1"] - 2, SNOOZE["sw_pcb"] + SNOOZE["pcb_t"]), "pcb"))
+    o.append(rect(*v.p(SNOOZE["y0"] + 5, SNOOZE["sw_pcb"] + SNOOZE["pcb_t"]), *v.p(SNOOZE["y1"] - 5, SNOOZE["sw_top"]), "part"))
     bw = ENC["body_w"] / 2
     o.append(rect(*v.p(ENC["y"] - bw, d["enc_mount"] - ENC["body"]), *v.p(ENC["y"] + bw, d["enc_mount"]), "hid"))
     o.append(rect(*v.p(ENC["y"] - 3, d["enc_low"]), *v.p(ENC["y"] + 3, d["enc_mount"] - ENC["body"]), "hid"))
@@ -286,7 +290,7 @@ def plate_sections(d, c):
     # dimensions
     o.append(dim_h(v.p(0, 0)[0], v.p(D, 0)[0], v.p(0, 0)[1] + 22, f"{f(D)}"))
     o.append(dim_v(v.p(0, 0)[0] - 26, v.p(0, H)[1], v.p(0, 0)[1], f(H)))
-    for z, lab in ((SHELF1["z1"], "39"), (SHELF2["z1"], "73")):
+    for z, lab in ((s["z1"], f(s["z1"])) for s in (SHELF1, SHELF2)):
         x, y = v.p(D, z)
         o.append(text(x + 6, y + 4, lab, "dimt", "start"))
     # labels on the left (front) and on the right (back)
@@ -315,27 +319,28 @@ def plate_sections(d, c):
     cut = [along(c0, -SPK["cut"] / 2, -0.5), along(c0, SPK["cut"] / 2, -0.5),
            along(c0, SPK["cut"] / 2, E + 0.5), along(c0, -SPK["cut"] / 2, E + 0.5)]
     o.append(poly([v2.p(*q) for q in cut], "void"))
-    fl = [along(c0, -SPK["flange"] / 2, -SPK["flange_t"]), along(c0, SPK["flange"] / 2, -SPK["flange_t"]),
-          along(c0, SPK["flange"] / 2, 0), along(c0, -SPK["flange"] / 2, 0)]
+    fl = [along(c0, -SPK["flange"] / 2, -GASKET - SPK["flange_t"]), along(c0, SPK["flange"] / 2, -GASKET - SPK["flange_t"]),
+          along(c0, SPK["flange"] / 2, -GASKET), along(c0, -SPK["flange"] / 2, -GASKET)]
     o.append(poly([v2.p(*q) for q in fl], "part"))
-    bk = [along(c0, -SPK["basket"] / 2, 0), along(c0, SPK["basket"] / 2, 0),
-          along(c0, 23, SPK["depth"] - SPK["magnet_l"]),
-          along(c0, -23, SPK["depth"] - SPK["magnet_l"])]
+    rear = SPK["depth"] - GASKET
+    bk = [along(c0, -SPK["basket"] / 2, -GASKET), along(c0, SPK["basket"] / 2, -GASKET),
+          along(c0, 23, rear - SPK["magnet_l"]),
+          along(c0, -23, rear - SPK["magnet_l"])]
     o.append(poly([v2.p(*q) for q in bk], "part"))
-    mg = [along(c0, -SPK["magnet"] / 2, SPK["depth"] - SPK["magnet_l"]), along(c0, SPK["magnet"] / 2, SPK["depth"] - SPK["magnet_l"]),
-          along(c0, SPK["magnet"] / 2, SPK["depth"]), along(c0, -SPK["magnet"] / 2, SPK["depth"])]
+    mg = [along(c0, -SPK["magnet"] / 2, rear - SPK["magnet_l"]), along(c0, SPK["magnet"] / 2, rear - SPK["magnet_l"]),
+          along(c0, SPK["magnet"] / 2, rear), along(c0, -SPK["magnet"] / 2, rear)]
     o.append(poly([v2.p(*q) for q in mg], "pcb"))
     gr = [along(c0, -49, -SPK["flange_t"] - GRILLE_GAP), along(c0, 49, -SPK["flange_t"] - GRILLE_GAP)]
     a, b = v2.p(*gr[0]), v2.p(*gr[1])
     o.append(path(f"M{f(a[0])},{f(a[1])} L{f(b[0])},{f(b[1])}", "grille"))
-    pz = PR["z"]
+    pz, seat = PR["z"], D + GASKET
     o.append(rect(*v2.p(D - E - 0.5, pz - PR["cut"] / 2), *v2.p(D + 0.5, pz + PR["cut"] / 2), "void"))
-    o.append(rect(*v2.p(D, pz - PR["flange"] / 2), *v2.p(D + PR["flange_t"], pz + PR["flange"] / 2), "part"))
-    o.append(rect(*v2.p(D - PR["frame"], pz - PR["cut"] / 2), *v2.p(D, pz + PR["cut"] / 2), "part"))
-    o.append(rect(*v2.p(D - PR["frame"] - 2, pz - PR["cone"] / 2), *v2.p(D - PR["frame"], pz + PR["cone"] / 2), "pcb"))
-    o.append(rect(*v2.p(d["pr_tip"], pz - PR["nut"] / 2), *v2.p(D - PR["frame"] - 2, pz + PR["nut"] / 2), "pcb"))
+    o.append(rect(*v2.p(seat, pz - PR["flange"] / 2), *v2.p(seat + PR["flange_t"], pz + PR["flange"] / 2), "part"))
+    o.append(rect(*v2.p(seat - PR["frame"], pz - PR["cut"] / 2), *v2.p(seat, pz + PR["cut"] / 2), "part"))
+    o.append(rect(*v2.p(seat - PR["frame"] - 2, pz - PR["cone"] / 2), *v2.p(seat - PR["frame"], pz + PR["cone"] / 2), "pcb"))
+    o.append(rect(*v2.p(d["pr_tip"], pz - PR["nut"] / 2), *v2.p(seat - PR["frame"] - 2, pz + PR["nut"] / 2), "pcb"))
     o.append(rect(*v2.p(d["pr_tip"] - PR["xmax"], pz - PR["nut"] / 2), *v2.p(d["pr_tip"], pz + PR["nut"] / 2), "xz"))
-    o.append(rect(*v2.p(D - PR["frame"] - 2 - PR["xmax"], pz - PR["cone"] / 2), *v2.p(D - PR["frame"] - 2, pz + PR["cone"] / 2), "xz"))
+    o.append(rect(*v2.p(seat - PR["frame"] - 2 - PR["xmax"], pz - PR["cone"] / 2), *v2.p(seat - PR["frame"] - 2, pz + PR["cone"] / 2), "xz"))
     o.append(dim_h(v2.p(0, 0)[0], v2.p(D, 0)[0], v2.p(0, 0)[1] + 22, f"{f(D)}"))
     gap = c["magnet / radiator nut at end of travel"]
     gy = pz + PR["nut"] / 2 + 6
@@ -348,7 +353,7 @@ def plate_sections(d, c):
     o.append(leader(*v2.p(*along(c0, -40, -SPK["flange_t"] - GRILLE_GAP)), 600, 300, "Speaker grille", "left"))
     o.append(leader(*v2.p(*along(c0, 30, 10)), 600, 40, "RS100-4", "left"))
     R2 = v2.p(D, 0)[0] + 24
-    o.append(leader(*v2.p(D + PR["flange_t"], pz + 40), R2, 58, "DMA105-PR"))
+    o.append(leader(*v2.p(seat + PR["flange_t"], pz + 40), R2, 58, "DMA105-PR"))
     o.append(leader(*v2.p(d["pr_tip"] - 4, pz - 6), R2, 196, "Travel ± 9"))
     o.append(leader(*v2.p(*d["spk_rear"]), R2, 236, "Magnet Ø70"))
     o.append("</svg>")
@@ -381,9 +386,9 @@ def plate_top(d):
     o.append(poly([v.p(SPK["x"] - SPK["basket"] / 2, face_y(SPK["z"], True)), v.p(SPK["x"] + SPK["basket"] / 2, face_y(SPK["z"], True)),
                    v.p(SPK["x"] + SPK["magnet"] / 2, ry - SPK["magnet_l"]), v.p(SPK["x"] - SPK["magnet"] / 2, ry - SPK["magnet_l"])], "part"))
     o.append(rect(*v.p(SPK["x"] - SPK["magnet"] / 2, ry - SPK["magnet_l"]), *v.p(SPK["x"] + SPK["magnet"] / 2, ry), "pcb"))
-    o.append(rect(*v.p(PR["x"] - PR["flange"] / 2, D), *v.p(PR["x"] + PR["flange"] / 2, D + PR["flange_t"]), "part"))
-    o.append(rect(*v.p(PR["x"] - PR["cut"] / 2, D - PR["frame"]), *v.p(PR["x"] + PR["cut"] / 2, D), "part"))
-    o.append(rect(*v.p(PR["x"] - PR["nut"] / 2, d["pr_tip"]), *v.p(PR["x"] + PR["nut"] / 2, D - PR["frame"]), "pcb"))
+    o.append(rect(*v.p(PR["x"] - PR["flange"] / 2, D + GASKET), *v.p(PR["x"] + PR["flange"] / 2, D + GASKET + PR["flange_t"]), "part"))
+    o.append(rect(*v.p(PR["x"] - PR["cut"] / 2, D + GASKET - PR["frame"]), *v.p(PR["x"] + PR["cut"] / 2, D + GASKET), "part"))
+    o.append(rect(*v.p(PR["x"] - PR["nut"] / 2, d["pr_tip"]), *v.p(PR["x"] + PR["nut"] / 2, D + GASKET - PR["frame"]), "pcb"))
     o.append(rect(*v.p(PR["x"] - PR["nut"] / 2, d["pr_tip"] - PR["xmax"]), *v.p(PR["x"] + PR["nut"] / 2, d["pr_tip"]), "xz"))
     o.append(rect(*v.p(*[DIV_X[0], face_y(zc, True)]), *v.p(DIV_X[1], D - E), "wall"))
     o.append(circle(*v.p(DIV_X[0] + 1.5, 60), 3, "tip"))
@@ -428,22 +433,22 @@ def plate_top(d):
     for dx in (-k, k):
         for dz in (-k, k):
             o.append(circle(*r.p(PR["x"] + dx, PR["z"] + dz), 3.5, "void"))
-    o.append(rect(*r.p(bx(6.2) + 0.5, 94), *r.p(bx(22.2) - 0.5, 77), "glass", 1))
-    o.append(rect(*r.p(bx(23.1), 93), *r.p(bx(30.3), 79), "glass", 1))
+    o.append(rect(*r.p(bx(6.2) + 0.5, d["lf_face"] + RJ45_Z[1]), *r.p(bx(22.2) - 0.5, d["lf_face"] + RJ45_Z[0]), "glass", 1))
+    o.append(rect(*r.p(bx(23.1), d["lf_face"] + USB_Z[1]), *r.p(bx(30.3), d["lf_face"] + USB_Z[0]), "glass", 1))
     o.append(circle(*r.p(JACK["x"], JACK["z"]), K * JACK["d"] / 2, "part"))
     o.append(circle(*r.p(JACK["x"], JACK["z"]), 3, "glass"))
     o.append(circle(*r.p(SWITCH["x"], SWITCH["z"]), K * SWITCH["d"] / 2, "part"))
     o.append(circle(*r.p(SWITCH["x"], SWITCH["z"]), K * 5, "ring"))
-    for i in range(5):
-        x = 122 + i * 7
-        o.append(rect(*r.p(x + 3, 70), *r.p(x, 42), "glass", 1.5))
+    for i in range(VENTS["count"]):
+        x = VENTS["x0"] + i * VENTS["pitch"]
+        o.append(rect(*r.p(x + VENTS["w"], VENTS["z1"]), *r.p(x, VENTS["z0"]), "glass", 1.5))
     for x, z in PLATE_SCREWS:
         o.append(circle(*r.p(x, z), 3, "ring"))
     o.append(dim_h(r.p(W, 0)[0], r.p(0, 0)[0], r.p(0, 0)[1] + 20, f"{f(W)}"))
     L = r.p(W, 0)[0] - 14
     R = r.p(0, 0)[0] + 16
-    o.append(leader(*r.p(bx(14), 92), L, 80, "RJ45", "left"))
-    o.append(leader(*r.p(bx(27), 79), L, 104, "USB-A", "left"))
+    o.append(leader(*r.p(bx(14), d["lf_face"] + 13.9), L, 80, "RJ45", "left"))
+    o.append(leader(*r.p(bx(27), d["lf_face"] + USB_Z[0]), L, 104, "USB-A", "left"))
     o.append(leader(*r.p(130, 56), L, 140, "Vents", "left"))
     o.append(leader(*r.p(SWITCH["x"] - 6, SWITCH["z"] + 6), L, 196, "Switch", "left"))
     o.append(leader(*r.p(JACK["x"] - 4, JACK["z"] - 4), L, 222, "12.6 V jack", "left"))

@@ -6,7 +6,6 @@ from typing import Callable, NamedTuple
 from build123d import Axis, Box, Cone, Cylinder, Part, Plane, Polygon, Pos, Rot, Solid, extrude
 
 from params import *  # noqa: F403
-from params import d
 
 REAR = d.D - d.E  # the two back plates close the shell here
 CEIL = d.H - d.E
@@ -86,6 +85,16 @@ def rear_block(x0, x1, z0, z1, wall, depth=9.0):
     return prism_z([(near, REAR), (far, REAR), (far, REAR - depth), (near, REAR - depth - run)], z0, z1)
 
 
+def screen_ribs():
+    """They center the glass, SCREEN_FIT away from it."""
+    scr = d.SCREEN
+    at, half = (scr["x"], scr["z"]), scr["glass"] / 2 + SCREEN_FIT + SCREEN_RIB / 2
+    end = d.E + scr["thick"] - 2
+    return sum((panel_box(*at, *place, d.E - 1, end)
+                for v in (-25, 25) for side in (-1, 1)
+                for place in ((side * half, v, SCREEN_RIB, 14), (v, side * half, 14, SCREEN_RIB))), Part())
+
+
 def front_shell():
     s = prism_x([(0, 0), (REAR, 0), (REAR, CEIL), (d.face_y(CEIL), CEIL)], 0, d.W)
     inside = [(d.face_y(d.E, True), d.E), (REAR + 1, d.E), (REAR + 1, CEIL + 1), (d.face_y(CEIL + 1, True), CEIL + 1)]
@@ -124,17 +133,12 @@ def front_shell():
     for dx, v in pegs:
         s += panel_cyl(spk["x"], spk["z"], dx, v, GRILLE["peg"] + 4, d.E - 1, GRILLE["peg_len"] + 2)
     at = (scr["x"], scr["z"])
-    half_g = scr["glass"] / 2 + SCREEN_FIT + SCREEN_RIB / 2
-    rib_n = d.E + scr["thick"] - 2
-    for v in (-25, 25):
-        for side in (-1, 1):
-            s += panel_box(*at, side * half_g, v, SCREEN_RIB, 14, d.E - 1, rib_n)
-            s += panel_box(*at, v, side * half_g, 14, SCREEN_RIB, d.E - 1, rib_n)
+    s += screen_ribs()
     frame_at = frame_screws()
     for dx, v in frame_at:
         s += panel_cyl(*at, dx, v, BOSS, d.E - 1, FRAME["boss_n"])
 
-    s -= panel_cyl(spk["x"], spk["z"], 0, 0, spk["cut"], -1, SPK_BOSS_N + 1)
+    s -= panel_cyl(spk["x"], spk["z"], 0, 0, hole(spk["cut"]), -1, SPK_BOSS_N + 1)
     s -= panel_box(*at, 0, 0, scr["window"], scr["window"], -1, d.E + 1)
     for dx, v in ring:
         s -= panel_cyl(spk["x"], spk["z"], dx, v, INSERT["d"], -1, INSERT["depth"])
@@ -142,7 +146,6 @@ def front_shell():
         s -= panel_cyl(spk["x"], spk["z"], dx, v, GRILLE["peg"] + GRILLE["peg_fit"], -1, GRILLE["peg_len"] + 0.5)
     for dx, v in frame_at:
         s -= panel_cyl(*at, dx, v, INSERT["d"], FRAME["boss_n"] - INSERT["depth"], FRAME["boss_n"] + 1)
-    s -= panel_cyl(d.SENSOR["x"], d.SENSOR["z"], 0, 0, hole(LIGHT_WINDOW), -1, d.E + 1)
     for x, z in rear_holes:
         s -= cyl_y(x, z, INSERT["d"], REAR - INSERT["depth"], REAR + 1)
     for x, y in TOP_SCREWS:
@@ -196,7 +199,7 @@ def screen_frame():
 def chamber_back():
     pr, half = d.PR, d.PR["bolt"] / math.sqrt(8)
     s = box(0, d.DIV_X[1] - BACK_GAP, REAR, d.D, 0, CEIL)
-    s -= cyl_y(pr["x"], pr["z"], pr["cut"], REAR - 1, d.D + 1)
+    s -= cyl_y(pr["x"], pr["z"], hole(pr["cut"]), REAR - 1, d.D + 1)
     for dx in (-half, half):
         for dz in (-half, half):
             s -= cyl_y(pr["x"] + dx, pr["z"] + dz, hole(M3), REAR - 1, d.D + 1)
@@ -205,7 +208,7 @@ def chamber_back():
 
 # --- drawer ------------------------------------------------------------------------------------------
 def drawer_plate():
-    return box(d.DIV_X[1] + BACK_GAP, d.W, REAR, d.D, 0, CEIL)
+    return box(d.DIV_X[1] + BACK_GAP, d.W, REAR, d.D, 0, CEIL - PLATE_TOP_GAP)
 
 
 def ups_rails():
@@ -268,12 +271,13 @@ def drawer():
         for y in (lf["y0"] + LF_HOLE_INSET, lf["y1"] - LF_HOLE_INSET):
             s -= cyl_z(x, y, hole(M25), high["z0"] - 1, high["z1"] + 1)
 
-    s -= box(PORTS["x0"], PORTS["x1"], REAR, d.D + 1, high["z1"], PORTS["z1"])
+    s -= box(lf["x0"] + PORTS["x0"], lf["x0"] + PORTS["x1"], REAR, d.D + 1, high["z1"],
+             d.derived()["lf_face"] + PORTS["z1"])
     for part in (d.JACK, d.SWITCH):
         s -= cyl_y(part["x"], part["z"], hole(part["d"]), REAR - 1, d.D + 1)
-    for i in range(VENTS["count"]):
-        x = VENTS["x0"] + i * VENTS["pitch"]
-        s -= box(x, x + VENTS["w"], REAR - 1, d.D + 1, VENTS["z0"], VENTS["z1"])
+    for i in range(d.VENTS["count"]):
+        x = d.VENTS["x0"] + i * d.VENTS["pitch"]
+        s -= box(x, x + d.VENTS["w"], REAR - 1, d.D + 1, d.VENTS["z0"], d.VENTS["z1"])
     for x, z in d.PLATE_SCREWS:
         s -= Pos(x, d.D, z) * Rot(-90, 0, 0) * countersink(hole(M3), M3_HEAD)
     return single(s, "drawer")

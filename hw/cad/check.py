@@ -13,11 +13,11 @@ from pathlib import Path
 import numpy as np
 from build123d import Pos, Rot, export_stl
 
-from envelopes import ENVELOPES, VENDOR, ribbon_path, screen_ribbon, vendor_models
+from envelopes import (ENVELOPES, VENDOR, luckfox_under, ribbon_path, screen_ribbon, ups_under,
+                       vendor_models)
 from params import *
-from params import d
-from parts import (CEIL, PARTS, REAR, box, cyl_x, cyl_y, cyl_z, frame_screws, hole, lf_standoffs, panel_cyl, snooze_angle,
-                   snooze_beams, snooze_pins, snooze_stems, snooze_turn, ups_rails)
+from parts import (CEIL, PARTS, REAR, box, cyl_x, cyl_y, cyl_z, frame_screws, hole, lf_standoffs, panel_box, panel_cyl, screen_ribs,
+                   snooze_angle, snooze_beams, snooze_pins, snooze_stems, snooze_turn, ups_rails)
 
 HW = Path(__file__).resolve().parent.parent
 INSIDE = (56, 60, 60)  # a point of the acoustic chamber
@@ -31,8 +31,8 @@ CONTACTS = {
     ("chamber-back", "top"): "sealed joint",
     ("front-shell", "speaker-grille"): "ring on the panel, pegs in their holes",
     ("front-shell", "screen-frame"): "frame on its four bosses",
-    ("front-shell", "speaker"): "flange on the panel, body in its cutout",
-    ("chamber-back", "radiator"): "flange on the back, frame in its cutout",
+    ("front-shell", "speaker"): "flange on its gasket, body in its cutout",
+    ("chamber-back", "radiator"): "flange on its gasket, frame in its cutout",
     ("front-shell", "screen"): "glass on its seat, between the ribs",
     ("top", "encoder"): "body in its pocket, bushing in its hole",
     ("top", "snooze-circuit"): "circuit on its posts",
@@ -64,6 +64,8 @@ HINGE_PLAY = 0.5  # between the bar pressed on its stop and the top around it
 # MPa, estimated for printed PETG: the test piece of the tab decides.
 PETG_E = 2000
 PETG_BEND = 30
+# M3 pitch 0.5: five threads, reached only if the gasket is not pressed at all.
+MIN_THREAD = 2.5
 SWEEP_STEP = 2.0  # below the depth of any wall or block standing in the way
 
 
@@ -74,6 +76,10 @@ class Report:
     def add(self, good, text):
         self.failures += not good
         print(("ok   " if good else "FAIL ") + text)
+
+    def gap(self, label, a, b, minimum=GAP):
+        gap = a.distance_to(b)
+        self.add(gap >= minimum - 1e-6, f"{label}: {gap:.2f} mm (minimum {minimum:g})")
 
     def info(self, text):
         print("     " + text)
@@ -137,8 +143,7 @@ def check_pair(report, names, a, b):
     elif reason:
         report.add(True, f"{label}: contact, {reason}")
     else:
-        gap = a.distance_to(b)
-        report.add(gap >= GAP - 1e-6, f"{label}: {gap:.2f} mm (minimum {GAP:g})")
+        report.gap(label, a, b)
 
 
 def check_clearances(report, parts, bought):
@@ -162,19 +167,18 @@ def check_drawer(report, parts, bought):
             ("drawer without its plate", inside, ("front-shell", "chamber-back", "top")),
             ("drawer without its supports", body, ("ups", "luckfox"))):
         for name in others:
-            gap = shape.distance_to({**parts, **bought}[name])
-            report.add(gap >= GAP - 1e-6, f"{label} / {name}: {gap:.2f} mm (minimum {GAP:g})")
-    rails = ups_rails()
-    gap, common = rails.distance_to(parts["front-shell"]), overlap(rails, parts["front-shell"])
-    report.add(common <= OVERLAP, f"drawer rails / front-shell: {gap:.2f} mm, sliding fit")
+            report.gap(f"{label} / {name}", shape, {**parts, **bought}[name])
+    report.gap("drawer rails, sliding / front-shell", ups_rails(), parts["front-shell"], UPS_RAIL_LIFT)
+    # The boards rest on their supports: only what is under them can show a support too wide.
+    report.gap("drawer rails / parts under the UPS module", ups_rails(), ups_under())
+    report.gap("standoffs / parts under the Luckfox", lf_standoffs(), luckfox_under())
 
 
 def check_grille(report, parts):
     """Only the seat of the ring and the pegs touch the shell."""
     at = d.SPK["x"], d.SPK["z"], 0, 0
     clear = parts["speaker-grille"] - panel_cyl(*at, GRILLE["ring_out"] + 1, -GAP, GRILLE["peg_len"] + 1)
-    gap = clear.distance_to(parts["front-shell"])
-    report.add(gap >= GAP - 1e-6, f"grille without its seat / front-shell: {gap:.2f} mm (minimum {GAP:g})")
+    report.gap("grille without its seat / front-shell", clear, parts["front-shell"])
 
 
 def check_frame(report, parts):
@@ -183,16 +187,48 @@ def check_frame(report, parts):
     clear = parts["screen-frame"]
     for dx, v in frame_screws():
         clear -= panel_cyl(*at, dx, v, BOSS + 2 * GAP, seat - 1, seat + GAP)
-    gap = clear.distance_to(parts["front-shell"])
-    report.add(gap >= GAP - 1e-6, f"frame without its seats / front-shell: {gap:.2f} mm (minimum {GAP:g})")
+    report.gap("frame without its seats / front-shell", clear, parts["front-shell"])
+
+
+def check_seats(report, parts, bought):
+    """A contact must not hide the rest of the pair: each part is checked again without its seat."""
+    shell, top, back = parts["front-shell"], parts["top"], parts["chamber-back"]
+    scr, spk, pr, enc, enc_top = d.SCREEN, d.SPK, d.PR, d.ENC, d.derived()["enc_mount"]
+    posts = top - box(-1, d.W + 1, -1, d.D + 1, CEIL, d.H + 1)
+    glass = panel_box(scr["x"], scr["z"], 0, 0, scr["glass"] + 1, scr["glass"] + 1, 0, d.E + GAP)
+    bore = panel_cyl(spk["x"], spk["z"], 0, 0, hole(spk["cut"]), -d.GASKET, d.E + GAP)
+    frame = cyl_y(pr["x"], pr["z"], hole(pr["cut"]), REAR - GAP, d.D + d.GASKET)
+    w, h = ENC_BODY[0] / 2, ENC_BODY[1] / 2
+    pocket = (box(enc["x"] - w, enc["x"] + w, enc["y"] - h, enc["y"] + h, CEIL - GAP, enc_top)
+              + cyl_z(enc["x"], enc["y"], ENC_HOLE, enc_top, d.H + GAP))
+    sn = SNOOZE
+    screws = [cyl_z(x, sn["post_y"], BOSS + 2 * GAP, CEIL - 30, CEIL) for x in sn["posts_x"]]
+    for label, shape, other in (
+            ("posts of the top / front-shell", posts, shell),
+            ("posts of the top / chamber-back", posts, back),
+            ("screen without its seat / front-shell without its ribs", bought["screen"] - glass, shell - screen_ribs()),
+            ("speaker without its cutout / front-shell", bought["speaker"] - bore, shell),
+            ("radiator without its cutout / chamber-back", bought["radiator"] - frame, back),
+            ("encoder without its pocket / top", bought["encoder"] - pocket, top),
+            ("snooze circuit without its posts / top", bought["snooze-circuit"] - screws, top)):
+        report.gap(label, shape, other)
+
+
+def check_screws(report):
+    """Thread held in the inserts, from the gasket fully pressed to not pressed at all."""
+    for name, length, held in (("speaker", SPK_SCREW, d.SPK["flange_t"]),
+                               ("radiator", PR_SCREW, d.PR["flange_t"] + d.E)):
+        most, least = (length - WASHER_T - held - gasket for gasket in GASKET_RANGE)
+        report.add(most < INSERT["depth"] and least >= MIN_THREAD,
+                   f"{name} screws M3 x {length:g}: {least:.1f} to {most:.1f} mm in the insert "
+                   f"(minimum {MIN_THREAD:g}, bottom at {INSERT['depth']:g})")
 
 
 def check_ribbon(report, bought):
     """Away from its two connectors, the ribbon keeps its distance from the parts they are on."""
     between = screen_ribbon(RIBBON_END)
     for name in ("screen-adapter", "luckfox"):
-        gap = between.distance_to(bought[name])
-        report.add(gap >= GAP - 1e-6, f"ribbon between its connectors / {name}: {gap:.2f} mm (minimum {GAP:g})")
+        report.gap(f"ribbon between its connectors / {name}", between, bought[name])
     # Square corners: the bends are shorter, the ends in the connectors are not counted.
     used = sum(math.dist(a, b) for leg in ribbon_path() for a, b in pairwise(map(tuple, leg)))
     report.add(used <= RIBBON["length"], f"ribbon: path of {used:.0f} mm for {RIBBON['length']:g} mm")
@@ -226,8 +262,7 @@ def check_snooze(report, parts, bought):
     clear = pressed - box(c["x0"] - 1, c["x1"] + 1, c["y0"] - 1, front, d.H - 3, d.H + 9)
     clear -= box(*sn["heel_x"], sn["pivot_y"], sn["pivot_y"] + 9, d.H - 3, d.H + 9)
     clear -= box(x - sn["leaf_len"], x, y - 3, y + 3, d.H - 9, d.H + 9)
-    gap = clear.distance_to(fixed)
-    report.add(gap >= HINGE_PLAY, f"bar pressed without its stop / top: {gap:.2f} mm (minimum {HINGE_PLAY:g})")
+    report.gap("bar pressed without its stop / top", clear, fixed, HINGE_PLAY)
 
     sag = (sn["pivot_y"] - y) * math.sin(math.radians(angle))
     bent = Pos(x, 0, d.H) * Rot(0, -math.degrees(math.asin(sag / sn["leaf_len"])), 0) * box(
@@ -236,14 +271,12 @@ def check_snooze(report, parts, bought):
     report.add(gap >= GAP - 1e-6, f"leaf spring pressed / switches: {gap:.2f} mm (minimum {GAP:g})")
 
     plate = bracket - box(0, d.W, 0, d.D, CEIL - 1, d.H + 9)
-    gap = plate.distance_to(bar)
-    report.add(gap >= GAP - 1e-6, f"bracket without its ears / bar: {gap:.2f} mm (minimum {GAP:g})")
+    report.gap("bracket without its ears / bar", plate, bar)
     seated = bracket
     for sx in sn["bracket_screws"]:
         z = CEIL - INSERT["depth"]
         seated -= cyl_z(sx, sn["bracket_screw_y"], BOSS + 2 * GAP, z - GAP, z + 1)
-    gap = seated.distance_to(top)
-    report.add(gap >= GAP - 1e-6, f"bracket without its seats / top: {gap:.2f} mm (minimum {GAP:g})")
+    report.gap("bracket without its seats / top", seated, top)
 
     way = [Pos(side * (sn["pin_len"] + 1), 0, 0) * pin for side, pin in zip((-1, 1), snooze_pins(sn["pin"]), strict=True)]
     common = sum(overlap(pin, other) for pin in way for other in (parts | bought).values())
@@ -306,7 +339,9 @@ def check_vendor(report, parts):
                 near = [s.distance_to(post) for post in lf_standoffs().solids() for s in under
                         if spread(s, post) < 2 * GAP]
                 gap = min(near, default=2 * GAP)
-                report.add(gap >= GAP - 1e-6, f"parts under the {name} model / standoffs: {gap:.2f} mm")
+                # A model placed too high would have nothing under the board, and pass.
+                report.add(bool(under) and gap >= GAP - 1e-6,
+                           f"{len(under)} parts under the {name} model / standoffs: {gap:.2f} mm")
                 part = drawer_body(part)
             if spread(model, part) < GAP:
                 gap = model.distance_to(part)
@@ -383,6 +418,8 @@ def run(parts, folder, vendor=False):
     check_drawer(report, parts, bought)
     check_grille(report, parts)
     check_frame(report, parts)
+    check_seats(report, parts, bought)
+    check_screws(report)
     check_ribbon(report, bought)
     check_snooze(report, parts, bought)
     check_sweep(report, parts, bought)

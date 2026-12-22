@@ -90,27 +90,28 @@ component HomeRow inherits Tap {
         if root.data.icon == BrowseIcon.services: CloudIcon { }
         if root.data.icon == BrowseIcon.search: SearchIcon { }
     }
-    Text {
+    Rectangle {
         x: Theme.row-lbl-x;
-        y: (root.height - 2 * Theme.lh-body) / 2;
+        y: (root.height - self.height) / 2;
         width: Theme.row-lbl-w;
-        height: Theme.lh-body;
-        text: root.data.title;
-        color: Theme.fg;
-        font-weight: 600;
-        overflow: elide;
-        vertical-alignment: center;
-    }
-    Text {
-        x: Theme.row-lbl-x;
-        y: root.height / 2;
-        width: Theme.row-lbl-w;
-        height: Theme.lh-body;
-        text: root.data.subtitle;
-        color: Theme.fg-dim;
-        font-weight: 300;
-        overflow: elide;
-        vertical-alignment: center;
+        height: title.height + Theme.lh-body;
+        title := RowTitle {
+            y: 0;
+            width: parent.width;
+            text: root.data.title;
+            color: Theme.fg;
+            vertical-alignment: center;
+        }
+        Text {
+            y: title.height;
+            width: parent.width;
+            height: Theme.lh-body;
+            text: root.data.subtitle;
+            color: Theme.fg-dim;
+            font-weight: 300;
+            overflow: elide;
+            vertical-alignment: center;
+        }
     }
     ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;

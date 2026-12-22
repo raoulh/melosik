@@ -1090,6 +1090,10 @@ fn the_banner_going_brings_a_list_at_its_end_back_to_the_bottom() {
             screen.list(30, grid);
             screen.network(false);
             screen.scroll(20_000.0);
+            let last = screen.station_at(x, BANNER - GAP - under - 2.0);
+            assert_eq!(last, Some(29), "{at}");
+            screen.network(false);
+            screen.scroll(20_000.0);
             screen.network(true);
             let last = screen.station_at(x, BOTTOM - under - 2.0);
             assert_eq!(last, Some(29), "{at}");

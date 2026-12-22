@@ -617,6 +617,8 @@ fn the_banner_going_brings_the_queue_at_its_end_back_to_the_bottom() {
         let rig = narrowed(size, 0);
         drag(&rig.ui, size, 20_000.0);
         rig.settle(30, Some(0));
+        let last = track_at(&rig, size, BANNER - GAP - 5.0);
+        assert_eq!(last, Some(29), "{size:?}");
         rig.update(UiUpdate::Network(true));
         let last = track_at(&rig, size, BOTTOM - 5.0);
         assert_eq!(last, Some(29), "{size:?}");

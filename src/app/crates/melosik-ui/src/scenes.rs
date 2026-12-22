@@ -94,6 +94,23 @@ pub struct Scene {
     pub editor_text: Option<EditorData>,
 }
 
+/// A wheel turn longer than any list here, at the middle of the window.
+fn scroll_to_end(ui: &crate::AppWindow) {
+    use slint::ComponentHandle;
+
+    let size = ui.window().size();
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(
+                size.width as f32 / 2.0,
+                size.height as f32 / 2.0,
+            ),
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+        });
+    crate::render::advance_clock(Duration::from_secs(1));
+}
+
 const HOST: &str = "lms.local";
 const T: Duration = Duration::from_secs(100);
 
@@ -699,6 +716,10 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         long_labels: true,
         ..QueueScene::new(kind)
     };
+    let to_end = |scene| QueueScene {
+        to_end: true,
+        ..scene
+    };
     let from_menu = QueueScene {
         from_menu: true,
         ..QueueScene::new(Kind::Tracks)
@@ -725,6 +746,18 @@ fn queue_scenes(model: Model) -> Vec<Scene> {
         ("queue-network-down", QueueScene::new(Kind::NetworkDown)),
         ("queue-network-down-fr", fr_of(Kind::NetworkDown)),
         ("queue-network-down-long", long(Kind::NetworkDown)),
+        (
+            "queue-network-down-end",
+            to_end(QueueScene::new(Kind::NetworkDown)),
+        ),
+        (
+            "queue-network-down-end-fr",
+            to_end(fr_of(Kind::NetworkDown)),
+        ),
+        (
+            "queue-network-down-end-long",
+            to_end(long(Kind::NetworkDown)),
+        ),
         ("queue-play-refused", QueueScene::new(Kind::PlayRefused)),
         ("queue-play-refused-fr", fr_of(Kind::PlayRefused)),
         ("queue-play-refused-long", long(Kind::PlayRefused)),
@@ -757,11 +790,31 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
         network_down: true,
         ..BrowseScene::new(Level::Albums)
     };
+    let end = |lang, long_labels, grid| BrowseScene {
+        grid,
+        to_end: true,
+        ..list_down(lang, long_labels)
+    };
     let loading_long = BrowseScene {
         long_labels: true,
         ..BrowseScene::new(Level::Loading)
     };
     [
+        ("browse-albums-list-down-end", end(Lang::En, false, false)),
+        (
+            "browse-albums-list-down-end-fr",
+            end(Lang::Fr, false, false),
+        ),
+        (
+            "browse-albums-list-down-end-long",
+            end(Lang::En, true, false),
+        ),
+        ("browse-albums-grid-down-end", end(Lang::En, false, true)),
+        ("browse-albums-grid-down-end-fr", end(Lang::Fr, false, true)),
+        (
+            "browse-albums-grid-down-end-long",
+            end(Lang::En, true, true),
+        ),
         ("browse-fr", fr_of(Level::Home)),
         ("browse", BrowseScene::new(Level::Home)),
         ("browse-long", BrowseScene::new(Level::HomeLong)),

@@ -6,14 +6,16 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use melosik_core::CoverRef;
-use melosik_lms::Transport;
+use melosik_lms::{Backoff, Transport, TransportError};
 use melosik_net::{CoverCache, CoverError};
 use slint::{Rgb8Pixel, SharedPixelBuffer};
 use tokio::sync::Notify;
+use tokio::time::Instant;
 
-use crate::art;
+use crate::art::{self, turn::Rank};
 
 /// Decoded thumbnails kept in memory; the reasoning is in ui.md.
 pub const CACHE_BYTES: usize = 8 << 20;
@@ -23,6 +25,10 @@ pub const MAX_SIDE: u32 = 512;
 
 /// What an entry costs besides its pixels and its name, which is stored twice.
 const ENTRY_OVERHEAD: usize = 256;
+
+/// Between a thumbnail not fetched and the next try, doubled at each failure in a row.
+const RETRY_FIRST: Duration = Duration::from_secs(5);
+const RETRY_CAP: Duration = Duration::from_secs(60);
 
 /// As the art thread: a thumbnail may wait, a sound gap or a stalled socket may not.
 const NICE: i32 = 10;
@@ -64,10 +70,10 @@ fn cost(key: &ThumbKey, thumb: &Thumb) -> usize {
     ENTRY_OVERHEAD + 2 * key.name_len() + pixels
 }
 
-/// A thumbnail at `side`; None, logged, shows the missing state. It waits for a cover being
-/// prepared by the art thread, so that the two peaks never add up.
+/// A thumbnail at `side`; None, logged, shows the missing state. It waits for the covers of the
+/// art thread, so that the two peaks never add up.
 pub fn prepare(bytes: &[u8], side: u32) -> Thumb {
-    let _turn = art::preparing();
+    let _turn = art::TURN.take(Rank::Thumbnail);
     let source = art::decode(bytes)
         .inspect_err(|e| tracing::warn!("thumbnail: {e}"))
         .ok()?;
@@ -111,12 +117,100 @@ struct State {
     /// The same keys, for membership: a screen names a few hundred of them.
     wanted_set: HashSet<ThumbKey>,
     kept: Lru,
-    /// Not fetched for a reason that may pass: asked again once the screen wants them anew.
+    /// Not fetched for a reason that stays: asked again once the screen wants them anew.
     failed: HashSet<ThumbKey>,
+    /// Not fetched for a reason that may pass, each with its place in the queue of retries.
+    /// Only wanted keys.
+    retry: HashMap<ThumbKey, u64>,
+    retries: u64,
     /// Fetched, waiting for the worker.
     fetched: Option<(ThumbKey, Vec<u8>)>,
     preparing: Option<ThumbKey>,
     closed: bool,
+}
+
+/// What the io thread has to do next for the thumbnails.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    Fetch(ThumbKey),
+    /// Something is wanted, but not before the end of the pause.
+    At(Instant),
+    Idle,
+}
+
+/// The delay before the thumbnails not fetched are asked again, one for all of them.
+struct Pause {
+    backoff: Backoff,
+    until: Option<Instant>,
+    /// The server gave no answer to the last fetch that ended.
+    silent: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Current {
+    until: Instant,
+    /// Nothing else is asked meanwhile.
+    silent: bool,
+}
+
+/// Why a fetch may succeed later without the screen asking anew.
+enum Passing {
+    /// The server answers, but not with this cover.
+    Refused,
+    Silent,
+}
+
+fn passing(error: &CoverError) -> Option<Passing> {
+    let CoverError::Transport(error) = error else {
+        return None;
+    };
+    match error {
+        TransportError::Connect(_) | TransportError::NoNetwork(_) | TransportError::Timeout => {
+            Some(Passing::Silent)
+        }
+        TransportError::Empty | TransportError::Status(500..=599) => Some(Passing::Refused),
+        _ => None,
+    }
+}
+
+impl Pause {
+    fn new() -> Self {
+        Self {
+            backoff: Backoff::new(RETRY_FIRST, RETRY_CAP),
+            until: None,
+            silent: false,
+        }
+    }
+
+    fn at(&mut self, now: Instant) -> Option<Current> {
+        self.until = self.until.filter(|until| now < *until);
+        let silent = self.silent;
+        self.until.map(|until| Current { until, silent })
+    }
+
+    /// `result` is None for a fetch dropped before its end.
+    fn record(&mut self, now: Instant, result: Option<&Result<Vec<u8>, CoverError>>) {
+        let reason = match result {
+            // Otherwise each step of a scroll would send one more request to a silent server.
+            None if self.silent => {
+                self.until = Some(now + RETRY_FIRST);
+                return;
+            }
+            None => return,
+            Some(Ok(_)) => {
+                self.backoff.success();
+                self.silent = false;
+                self.until = self.until.map(|until| until.min(now + RETRY_FIRST));
+                return;
+            }
+            Some(Err(e)) => passing(e),
+        };
+        self.silent = matches!(reason, Some(Passing::Silent));
+        // A failure during a pause does not push its end back.
+        if reason.is_some() && self.until.is_none() {
+            self.until = Some(now + self.backoff.failure());
+        }
+    }
 }
 
 impl State {
@@ -124,18 +218,35 @@ impl State {
         self.wanted_set.contains(key)
     }
 
-    fn next_fetch(&self) -> Option<ThumbKey> {
+    /// A cover already refused comes after those never asked, and the last refused after the
+    /// others: one that always fails holds nobody up.
+    fn next_fetch(&self, pause: Option<Current>) -> Next {
         if self.fetched.is_some() {
-            return None;
+            return Next::Idle;
         }
-        self.wanted
-            .iter()
-            .find(|k| {
-                !self.kept.contains(k)
-                    && !self.failed.contains(*k)
-                    && self.preparing.as_ref() != Some(*k)
-            })
-            .cloned()
+        let fresh = self.wanted.iter().find(|k| {
+            !self.kept.contains(k)
+                && !self.failed.contains(*k)
+                && !self.retry.contains_key(*k)
+                && self.preparing.as_ref() != Some(*k)
+        });
+        let again = || {
+            let (key, _) = self.retry.iter().min_by_key(|(_, place)| **place)?;
+            Some(key)
+        };
+        let fetch = |key: &ThumbKey| Next::Fetch(key.clone());
+        match pause {
+            Some(pause) if pause.silent => match fresh.or_else(again) {
+                Some(_) => Next::At(pause.until),
+                None => Next::Idle,
+            },
+            Some(pause) => match (fresh, again()) {
+                (Some(key), _) => fetch(key),
+                (None, Some(_)) => Next::At(pause.until),
+                (None, None) => Next::Idle,
+            },
+            None => fresh.or_else(again).map_or(Next::Idle, fetch),
+        }
     }
 
     fn keep(&mut self, key: ThumbKey, thumb: Thumb) {
@@ -155,6 +266,8 @@ impl ThumbThread {
                 wanted_set: HashSet::new(),
                 kept: Lru::new(budget),
                 failed: HashSet::new(),
+                retry: HashMap::new(),
+                retries: 0,
                 fetched: None,
                 preparing: None,
                 closed: false,
@@ -205,6 +318,7 @@ impl Drop for ThumbThread {
         state.wanted.clear();
         state.wanted_set.clear();
         state.fetched = None;
+        state.retry.clear();
         state.kept.clear();
         drop(state);
         self.shared.work.notify_one();
@@ -245,6 +359,7 @@ impl Thumbs {
             .filter_map(|k| state.kept.get(k).map(|thumb| (k.clone(), thumb)))
             .collect();
         state.failed.retain(|k| set.contains(k));
+        state.retry.retain(|k, _| set.contains(k));
         if state
             .fetched
             .as_ref()
@@ -263,25 +378,42 @@ impl Thumbs {
     /// A fetch whose key the screen no longer wants is dropped where it stands.
     pub async fn serve<T: Transport>(&self, cache: &CoverCache, transport: &T) {
         // Another server, or the same one back: what failed may be there now.
-        self.shared.lock().failed.clear();
+        {
+            let mut state = self.shared.lock();
+            state.failed.clear();
+            state.retry.clear();
+        }
+        let mut pause = Pause::new();
         loop {
             let wake = self.shared.fetch.notified();
+            let current = pause.at(Instant::now());
             let (closed, next) = {
                 let state = self.shared.lock();
-                (state.closed, state.next_fetch())
+                (state.closed, state.next_fetch(current))
             };
             if closed {
                 return;
             }
-            let Some(key) = next else {
-                wake.await;
-                continue;
+            let key = match next {
+                Next::Fetch(key) => key,
+                Next::At(until) => {
+                    tokio::select! {
+                        () = wake => {}
+                        () = tokio::time::sleep_until(until) => {}
+                    }
+                    continue;
+                }
+                Next::Idle => {
+                    wake.await;
+                    continue;
+                }
             };
             drop(wake);
             let result = tokio::select! {
                 result = cache.fetch(transport, &key.cover, key.side()) => Some(result),
                 () = self.dropped(&key) => None,
             };
+            pause.record(Instant::now(), result.as_ref());
             self.fetched(key, result);
         }
     }
@@ -303,6 +435,7 @@ impl Thumbs {
             tracing::debug!(?key, "thumbnail: no longer wanted, fetch dropped");
             return;
         };
+        let shown_missing = state.retry.remove(&key).is_some();
         match result {
             Ok(bytes) => {
                 state.fetched = Some((key, bytes));
@@ -313,10 +446,16 @@ impl Thumbs {
                 // Bytes refused by the cache would be refused again: the missing state stays.
                 if matches!(e, CoverError::Unreadable | CoverError::TooLarge(_)) {
                     state.keep(key.clone(), None);
+                } else if passing(&e).is_some() {
+                    state.retries += 1;
+                    let place = state.retries;
+                    state.retry.insert(key.clone(), place);
                 } else {
                     state.failed.insert(key.clone());
                 }
-                (self.shared.deliver)(key, None);
+                if !shown_missing {
+                    (self.shared.deliver)(key, None);
+                }
             }
         }
     }

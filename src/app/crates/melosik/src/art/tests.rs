@@ -322,6 +322,7 @@ fn the_cost_counts_the_padded_blocks_of_each_component() {
         width: side,
         height: side,
         sampling: sampling.to_vec(),
+        copied: 0,
     };
     // 4 MCUs of 4 + 1 + 1 blocks, 128 bytes a block, and 3 output bytes per pixel.
     assert_eq!(
@@ -345,6 +346,7 @@ fn the_frame_header_is_found_past_stray_bytes_and_fill_bytes() {
         width: 64,
         height: 64,
         sampling: HALF.to_vec(),
+        copied: 0,
     };
     assert_eq!(
         found(&behind(&[0x00, 0x12, 0xff, 0xff], PROGRESSIVE, 64, &HALF)),
@@ -388,20 +390,90 @@ fn a_jpeg_without_a_whole_frame_header_is_refused() {
 }
 
 #[test]
-fn the_input_counts_twice_in_the_cost_of_a_progressive_jpeg() {
-    // 1896² 4:4:4 sits 152 512 bytes under the budget: 100 000 bytes of input pass it only
-    // when counted twice, 50 000 bytes stay under it.
-    let padded = |size: usize| {
-        let mut comments = Vec::new();
+fn metadata_counts_in_the_cost_as_many_times_as_the_decoder_holds_it() {
+    // 1896² 4:4:4 progressive sits 152 512 bytes under the budget.
+    let padded = |marker: u8, size: usize| {
+        let mut segments = Vec::new();
         for chunk in vec![0; size].chunks(60_000) {
-            comments.extend([0xff, 0xfe]);
-            comments.extend((chunk.len() as u16 + 2).to_be_bytes());
-            comments.extend(chunk);
+            segments.extend([0xff, marker]);
+            segments.extend((chunk.len() as u16 + 2).to_be_bytes());
+            segments.extend(chunk);
         }
-        check_jpeg(&behind(&comments, PROGRESSIVE, 1896, &FULL))
+        match check_jpeg(&behind(&segments, PROGRESSIVE, 1896, &FULL)) {
+            Ok(()) => true,
+            Err(ArtError::TooCostly { .. }) => false,
+            Err(e) => panic!("{e}"),
+        }
     };
-    assert!(matches!(padded(100_000), Err(ArtError::TooCostly { .. })));
-    assert!(padded(50_000).is_ok());
+    // A comment is only in the input, an ICC profile is copied once more, XMP twice.
+    for (marker, kept, refused) in [
+        (0xfe, 150_000, 154_000),
+        (0xe2, 75_000, 77_000),
+        (0xe1, 50_000, 51_500),
+    ] {
+        assert!(padded(marker, kept), "{marker:#x}");
+        assert!(!padded(marker, refused), "{marker:#x}");
+    }
+}
+
+#[test]
+fn a_usual_cover_is_never_refused() {
+    let segments = |marker: u8, size: usize| {
+        let mut segments = Vec::new();
+        for chunk in vec![0; size].chunks(65_000) {
+            segments.extend([0xff, marker]);
+            segments.extend((chunk.len() as u16 + 2).to_be_bytes());
+            segments.extend(chunk);
+        }
+        segments
+    };
+    let weight = 3 << 20;
+    for (marker, sampling) in [
+        (BASELINE, &FULL[..]),
+        (BASELINE, &CMYK),
+        (BASELINE, &HALF),
+        (PROGRESSIVE, &HALF),
+    ] {
+        let mut in_pixels = header(marker, 2048, sampling);
+        in_pixels.truncate(in_pixels.len() - 2);
+        in_pixels.resize(weight, 0);
+        in_pixels.extend([0xff, 0xd9]);
+        check_jpeg(&in_pixels).unwrap();
+        check_jpeg(&behind(&segments(0xe2, weight), marker, 2048, sampling)).unwrap();
+    }
+    // Extended XMP is held twice more: a progressive cover has room for 2 MiB of it.
+    for (marker, sampling, xmp) in [
+        (BASELINE, &FULL[..], weight),
+        (BASELINE, &CMYK, weight),
+        (PROGRESSIVE, &HALF, 2 << 20),
+    ] {
+        check_jpeg(&behind(&segments(0xe1, xmp), marker, 2048, sampling)).unwrap();
+    }
+}
+
+#[test]
+fn many_small_segments_cost_more_than_their_bytes() {
+    // The decoder keeps a record for each: 1 MiB of them holds several MiB.
+    let segments = |count: usize| [0xff, 0xe2, 0, 2].repeat(count);
+    let checked = |count| check_jpeg(&behind(&segments(count), BASELINE, 2048, &FULL));
+    assert!(checked(140_000).is_ok());
+    assert!(matches!(checked(155_000), Err(ArtError::TooCostly { .. })));
+}
+
+#[test]
+fn segments_between_scans_count_in_the_cost() {
+    let after_the_scan = |count: usize| {
+        let mut bytes = header(PROGRESSIVE, 1896, &FULL);
+        bytes.truncate(bytes.len() - 2);
+        bytes.extend([0xff, 0xe2, 0, 2].repeat(count));
+        bytes.extend([0xff, 0xd9]);
+        check_jpeg(&bytes)
+    };
+    assert!(after_the_scan(1_100).is_ok());
+    assert!(matches!(
+        after_the_scan(1_150),
+        Err(ArtError::TooCostly { .. })
+    ));
 }
 
 #[test]

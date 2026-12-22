@@ -17,6 +17,10 @@ use zune_jpeg::SampleRatios;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
+use turn::{Rank, Turn};
+
+pub(crate) mod turn;
+
 /// The decoder's own allocations for one cover: a 2048² RGBA image. A 16-bit PNG that large is
 /// refused rather than decoded at twice the size.
 const MAX_ALLOC: u64 = MAX_SOURCE_SIDE as u64 * MAX_SOURCE_SIDE as u64 * 4;
@@ -32,9 +36,13 @@ const HEADER_ALLOC: u64 = 2 * MIB;
 /// The peak heap of one cover, documented in ui.md and held by `tests/art_memory.rs`.
 const PEAK_BOUND: u64 = 32 * MIB;
 
-/// What a JPEG decode that keeps whole-image coefficients may cost by `coefficient_cost`; the
-/// rest of the bound covers the decoder's small buffers, measured at about 0.1 MiB.
-const COEFFICIENT_BUDGET: u64 = PEAK_BOUND - MIB;
+/// What a JPEG decode may cost by `decode_cost`; the rest of the bound covers the decoder's
+/// small buffers, measured at about 0.1 MiB.
+const JPEG_BUDGET: u64 = PEAK_BOUND - MIB;
+
+/// What the JPEG decoder keeps of one APP segment besides its bytes: a record in a vector that
+/// doubles, and the headers of its allocations.
+const SEGMENT_OVERHEAD: u64 = 128;
 
 /// Below the io and audio threads: a cover may wait, a sound gap or a stalled socket may not.
 const NICE: i32 = 10;
@@ -43,7 +51,7 @@ const NICE: i32 = 10;
 pub enum ArtError {
     #[error("{width}×{height} is over {MAX_SOURCE_SIDE} px on a side")]
     TooLarge { width: u32, height: u32 },
-    #[error("{width}×{height}, {components} components: coefficients over the memory bound")]
+    #[error("{width}×{height}, {components} components: decoding it goes over the memory bound")]
     TooCostly {
         width: u32,
         height: u32,
@@ -111,17 +119,22 @@ pub fn readable(bytes: &[u8]) -> bool {
 
 /// Returns whether the source is a JPEG.
 fn checked_header(header: ImageReader<Cursor<&[u8]>>, bytes: &[u8]) -> Result<bool, ArtError> {
-    let jpeg = header.format() == Some(ImageFormat::Jpeg);
+    // image copies a whole JPEG to give its size: `check_jpeg` reads it in place.
+    if header.format() == Some(ImageFormat::Jpeg) {
+        check_jpeg(bytes)?;
+        return Ok(true);
+    }
     let (width, height) = header.into_dimensions()?;
+    check_side(width, height)?;
+    check_png(bytes)?;
+    Ok(false)
+}
+
+fn check_side(width: u32, height: u32) -> Result<(), ArtError> {
     if width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE {
         return Err(ArtError::TooLarge { width, height });
     }
-    if jpeg {
-        check_jpeg(bytes)?;
-    } else {
-        check_png(bytes)?;
-    }
-    Ok(jpeg)
+    Ok(())
 }
 
 /// A PNG cut after its header still gives its size; the chunk walk finds the cut without
@@ -152,24 +165,22 @@ fn check_jpeg(bytes: &[u8]) -> Result<(), ArtError> {
         return Err(ArtError::Truncated);
     }
     let frame = jpeg_frame(bytes)?;
-    if decoder_frame(bytes) != Some(frame.summary()) {
-        return Err(ArtError::Mismatch);
-    }
-    // The decoder holds a copy of the input, and copies of its EXIF, XMP and ICC segments that
-    // no allocation limit sees: up to the input size again.
-    let input = 2 * bytes.len() as u64;
-    let whole_image = frame.progressive || frame.partial_first_scan;
-    if whole_image && coefficient_cost(&frame) + input > COEFFICIENT_BUDGET {
+    check_side(frame.width, frame.height)?;
+    // Before the decoder reads the headers: it copies the metadata segments as it goes.
+    if decode_cost(&frame, bytes.len()) > JPEG_BUDGET {
         return Err(ArtError::TooCostly {
             width: frame.width,
             height: frame.height,
             components: frame.sampling.len(),
         });
     }
+    if decoder_frame(bytes) != Some(frame.summary()) {
+        return Err(ArtError::Mismatch);
+    }
     Ok(())
 }
 
-/// The start-of-frame header of a JPEG, and what its first scan holds.
+/// The start-of-frame header of a JPEG, what its first scan holds, and what its metadata costs.
 #[derive(Debug, PartialEq)]
 struct Frame {
     progressive: bool,
@@ -180,6 +191,8 @@ struct Frame {
     height: u32,
     /// Horizontal and vertical sampling factors, one pair per component.
     sampling: Vec<(u8, u8)>,
+    /// Bytes the decoder may copy out of the input, see `kept_segment`.
+    copied: u64,
 }
 
 /// Width, height, components, progressive and the largest sampling factors.
@@ -241,6 +254,7 @@ fn jpeg_frame(bytes: &[u8]) -> Result<Frame, ArtError> {
     let mut at = 2;
     let mut last = 0;
     let mut frame: Option<Frame> = None;
+    let mut copied = 0;
     loop {
         let marker = byte(at)?;
         at += 1;
@@ -269,6 +283,9 @@ fn jpeg_frame(bytes: &[u8]) -> Result<Frame, ArtError> {
         }
         let segment = bytes.get(at + 2..at + length).ok_or(ArtError::NoFrame)?;
         at += length;
+        if let 0xe0..=0xef = marker {
+            copied += kept_segment(marker, length);
+        }
         match (marker, frame.take()) {
             (0xc0..=0xc2, _) => {
                 let [_, h1, h0, w1, w0, n, components @ ..] = segment else {
@@ -287,11 +304,13 @@ fn jpeg_frame(bytes: &[u8]) -> Result<Frame, ArtError> {
                     width: u32::from(u16::from_be_bytes([*w1, *w0])),
                     height: u32::from(u16::from_be_bytes([*h1, *h0])),
                     sampling,
+                    copied: 0,
                 });
             }
             (0xda, Some(mut found)) => {
                 let scanned = *segment.first().ok_or(ArtError::NoFrame)?;
                 found.partial_first_scan = usize::from(scanned) != found.sampling.len();
+                found.copied = copied + kept_after_scan(&bytes[at..]);
                 return Ok(found);
             }
             (_, found) => frame = found,
@@ -299,7 +318,44 @@ fn jpeg_frame(bytes: &[u8]) -> Result<Frame, ArtError> {
     }
 }
 
-/// Bytes a progressive or partial-first-scan decode holds at its peak: the decoder keeps the
+/// What an APP segment may leave in the decoder, under no allocation limit: a copy of its bytes,
+/// and a second one for APP1, whose extended XMP is joined while its parts are still held.
+fn kept_segment(marker: u8, length: usize) -> u64 {
+    let copies = if marker == 0xe1 { 2 } else { 1 };
+    copies * length as u64 + SEGMENT_OVERHEAD
+}
+
+/// The same for the segments between two scans, which the decoder copies too but never joins.
+/// Coded data has no APP marker, so counting the marker bytes finds every segment without
+/// following the scans.
+fn kept_after_scan(rest: &[u8]) -> u64 {
+    let segments = rest
+        .windows(2)
+        .filter(|pair| pair[0] == 0xff && pair[1] & 0xf0 == 0xe0)
+        .count();
+    if segments == 0 {
+        return 0;
+    }
+    rest.len() as u64 + segments as u64 * SEGMENT_OVERHEAD
+}
+
+/// Bytes a decode holds at its peak: the decoder's copy of the input, what it copies again out
+/// of it, and the RGB output with, for a progressive or partial first scan, the coefficients of
+/// the whole image.
+fn decode_cost(frame: &Frame, input: usize) -> u64 {
+    let image = if frame.progressive || frame.partial_first_scan {
+        coefficient_cost(frame)
+    } else {
+        rgb_len(frame)
+    };
+    input as u64 + frame.copied + image
+}
+
+fn rgb_len(frame: &Frame) -> u64 {
+    u64::from(frame.width) * u64::from(frame.height) * 3
+}
+
+/// Coefficients and pixels of a progressive or partial-first-scan decode: the decoder keeps the
 /// 16-bit coefficients of every component for the whole image until the last scan, then writes
 /// the RGB output while they are still alive. Same MCU padding as the decoder; a single
 /// component is not subsampled.
@@ -335,19 +391,15 @@ fn coefficient_cost(frame: &Frame) -> u64 {
             mcus_x * mcus_y * 64 * h * v * 2
         })
         .sum();
-    coefficients + u64::from(frame.width) * u64::from(frame.height) * 3
+    coefficients + rgb_len(frame)
 }
 
-/// The cover and the thumbnails are prepared one at a time, so that their peaks never add up.
-static PREPARING: Mutex<()> = Mutex::new(());
-
-pub(crate) fn preparing() -> MutexGuard<'static, ()> {
-    PREPARING.lock().unwrap_or_else(PoisonError::into_inner)
-}
+/// Shared by the covers and the thumbnails.
+pub(crate) static TURN: Turn = Turn::new();
 
 /// Everything the screen shows of one cover at `sides`; None, logged, shows the missing state.
 pub fn prepare(bytes: &[u8], sides: CoverSides) -> Option<CoverPixels> {
-    let _turn = preparing();
+    let _turn = TURN.take(Rank::Cover);
     let source = decode(bytes)
         .inspect_err(|e| tracing::warn!("cover art: {e}"))
         .ok()?;

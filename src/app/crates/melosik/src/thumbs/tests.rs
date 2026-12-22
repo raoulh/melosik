@@ -9,6 +9,7 @@ use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::*;
+use crate::art::turn::tests::queued;
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -23,6 +24,14 @@ fn key(id: &str) -> ThumbKey {
 #[derive(Clone, Default)]
 struct Server {
     gets: Rc<RefCell<Vec<String>>>,
+    /// When each cover was asked, by the paused clock.
+    times: Rc<RefCell<Vec<Instant>>>,
+    /// The covers with this in their path get this error.
+    failing: Rc<RefCell<Option<(&'static str, TransportError)>>>,
+}
+
+fn connect() -> TransportError {
+    TransportError::Connect("refused".into())
 }
 
 impl Server {
@@ -34,6 +43,25 @@ impl Server {
             .filter(|p| p.contains(&needle))
             .count()
     }
+
+    fn fail(&self, path: &'static str, error: TransportError) {
+        *self.failing.borrow_mut() = Some((path, error));
+    }
+
+    fn recover(&self) {
+        *self.failing.borrow_mut() = None;
+    }
+
+    /// The seconds after `start` at which `id` was asked.
+    fn seconds(&self, id: &str, start: Instant) -> Vec<u64> {
+        let needle = format!("/{id}/");
+        let (gets, times) = (self.gets.borrow(), self.times.borrow());
+        gets.iter()
+            .zip(times.iter())
+            .filter(|(path, _)| path.contains(&needle))
+            .map(|(_, at)| (*at - start).as_secs())
+            .collect()
+    }
 }
 
 impl Transport for Server {
@@ -43,8 +71,13 @@ impl Transport for Server {
 
     fn get(&self, path: &str, _: usize) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
         self.gets.borrow_mut().push(path.to_owned());
+        self.times.borrow_mut().push(Instant::now());
+        let failing = self.failing.borrow().clone();
         let path = path.to_owned();
         async move {
+            if let Some((_, error)) = failing.filter(|(failing, _)| path.contains(failing)) {
+                return Err(error);
+            }
             if path.contains("/held/") {
                 std::future::pending::<()>().await;
             }
@@ -116,24 +149,33 @@ impl Rig {
     }
 }
 
-async fn next(rx: &mut UnboundedReceiver<(ThumbKey, Option<u32>)>) -> (ThumbKey, Option<u32>) {
-    tokio::time::timeout(WAIT, rx.recv())
-        .await
-        .unwrap()
-        .unwrap()
+/// What the worker does is not seen by the paused clock, which would jump to the next retry
+/// meanwhile: these waits never leave the runtime idle, so the clock stands still.
+async fn next<T>(rx: &mut UnboundedReceiver<T>) -> T {
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        if let Ok(got) = rx.try_recv() {
+            return got;
+        }
+        assert!(std::time::Instant::now() < deadline, "nothing came");
+        tokio::task::yield_now().await;
+    }
 }
 
 async fn until(done: impl Fn() -> bool) {
-    tokio::time::timeout(WAIT, async {
-        while !done() {
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-    })
-    .await
-    .unwrap();
+    let deadline = std::time::Instant::now() + WAIT;
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "it never happened");
+        tokio::task::yield_now().await;
+    }
 }
 
-#[tokio::test]
+/// The paused clock moves only once nothing is left to do.
+async fn elapse(seconds: u64) {
+    tokio::time::sleep(Duration::from_secs(seconds)).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn wanted_thumbnails_are_fetched_once_and_kept() {
     let mut rig = rig(CACHE_BYTES);
     let big = ThumbKey {
@@ -173,7 +215,7 @@ async fn wanted_thumbnails_are_fetched_once_and_kept() {
     assert!(rig.server.gets.borrow()[2].contains("512x512"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_fetch_no_longer_wanted_is_dropped() {
     let mut rig = rig(CACHE_BYTES);
     let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
@@ -182,24 +224,235 @@ async fn a_fetch_no_longer_wanted_is_dropped() {
         until(|| rig.server.asked("held") == 1).await;
         // Still wanted: the fetch goes on.
         rig.thumbs.want([key("held"), key("a")]);
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        elapse(1).await;
         assert_eq!(rig.server.asked("a"), 0);
         rig.thumbs.want([key("a")]);
         assert_eq!(next(&mut rx).await, (key("a"), Some(72)));
     })
     .await;
+    assert_eq!(rig.server.asked("held"), 1);
     assert!(rx.try_recv().is_err());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
+async fn a_request_cancelled_before_its_fetch_is_never_asked() {
+    let mut rig = rig(CACHE_BYTES);
+    let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
+    rig.serving(async {
+        rig.thumbs.want([key("held"), key("a"), key("b")]);
+        until(|| rig.server.asked("held") == 1).await;
+        rig.thumbs.want([key("b")]);
+        assert_eq!(next(&mut rx).await, (key("b"), Some(72)));
+        elapse(1).await;
+    })
+    .await;
+    assert_eq!(rig.server.asked("a"), 0);
+    assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failure_that_may_pass_is_asked_again_with_a_growing_delay() {
+    for error in [
+        connect(),
+        TransportError::NoNetwork("no route".into()),
+        TransportError::Timeout,
+        TransportError::Empty,
+        TransportError::Status(500),
+        TransportError::Status(599),
+    ] {
+        let mut rig = rig(CACHE_BYTES);
+        let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
+        let start = Instant::now();
+        rig.serving(async {
+            rig.server.fail("/", error.clone());
+            rig.thumbs.want([key("a")]);
+            elapse(200).await;
+            assert_eq!(
+                rig.server.seconds("a", start),
+                [0, 5, 15, 35, 75, 135, 195],
+                "{error}"
+            );
+            // The missing state is delivered once, not at each try.
+            assert_eq!(next(&mut rx).await, (key("a"), None));
+            assert!(rx.try_recv().is_err());
+            rig.server.recover();
+            until(|| rig.server.asked("a") == 7).await;
+            tokio::time::sleep_until(start + Duration::from_secs(255)).await;
+            assert_eq!(next(&mut rx).await, (key("a"), Some(72)));
+            assert_eq!(rig.server.asked("a"), 8);
+            // A success goes back to the first delay.
+            rig.server.fail("/", error.clone());
+            rig.thumbs.want([key("b")]);
+            elapse(6).await;
+            assert_eq!(rig.server.seconds("b", start), [255, 260], "{error}");
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_down_gets_one_request_per_deadline_for_all_the_thumbnails() {
+    let mut rig = rig(CACHE_BYTES);
+    let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
+    let keys: Vec<_> = (0..60).map(|n| key(&format!("n{n}"))).collect();
+    let start = Instant::now();
+    rig.serving(async {
+        rig.server.fail("/", connect());
+        rig.thumbs.want(keys.clone());
+        elapse(70).await;
+        let asked: Vec<_> = rig
+            .server
+            .times
+            .borrow()
+            .iter()
+            .map(|at| (*at - start).as_secs())
+            .collect();
+        assert_eq!(asked, [0, 5, 15, 35]);
+        rig.server.recover();
+        elapse(5).await;
+        let mut shown = HashSet::new();
+        while shown.len() < keys.len() {
+            if let (key, Some(_)) = next(&mut rx).await {
+                assert!(shown.insert(key));
+            }
+        }
+        assert_eq!(rig.server.gets.borrow().len(), 4 + keys.len());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scroll_during_the_delay_fetches_at_once_from_a_server_that_answers() {
+    let mut rig = rig(CACHE_BYTES);
+    let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
+    let start = Instant::now();
+    rig.serving(async {
+        rig.server.fail("/broken/", TransportError::Status(503));
+        rig.thumbs.want([key("broken")]);
+        assert_eq!(next(&mut rx).await, (key("broken"), None));
+        elapse(16).await;
+        rig.thumbs.want([key("broken"), key("a")]);
+        assert_eq!(next(&mut rx).await, (key("a"), Some(72)));
+        elapse(6).await;
+    })
+    .await;
+    assert_eq!(rig.server.seconds("a", start), [16]);
+    // The success at 16 s brings the try of 35 s back to 5 s later.
+    assert_eq!(rig.server.seconds("broken", start), [0, 5, 15, 21]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scroll_waits_for_the_deadline_while_the_server_is_silent() {
+    for error in [
+        connect(),
+        TransportError::NoNetwork("no route".into()),
+        TransportError::Timeout,
+    ] {
+        let mut rig = rig(CACHE_BYTES);
+        let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
+        let start = Instant::now();
+        rig.serving(async {
+            rig.server.fail("/", error.clone());
+            rig.thumbs.want([key("a")]);
+            assert_eq!(next(&mut rx).await, (key("a"), None));
+            rig.server.recover();
+            elapse(1).await;
+            rig.thumbs.want([key("b")]);
+            elapse(4).await;
+            assert_eq!(next(&mut rx).await, (key("b"), Some(72)));
+        })
+        .await;
+        assert_eq!(rig.server.seconds("a", start), [0], "{error}");
+        assert_eq!(rig.server.seconds("b", start), [5], "{error}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scroll_that_drops_the_try_of_a_silent_server_waits_again() {
+    let rig = rig(CACHE_BYTES);
+    let start = Instant::now();
+    rig.serving(async {
+        rig.server.fail("/a/", TransportError::Timeout);
+        rig.thumbs.want([key("a")]);
+        elapse(1).await;
+        rig.thumbs.want([key("held")]);
+        elapse(5).await;
+        rig.thumbs.want([key("b")]);
+        elapse(6).await;
+    })
+    .await;
+    assert_eq!(rig.server.seconds("held", start), [5]);
+    assert_eq!(rig.server.seconds("b", start), [11]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cover_that_always_fails_does_not_hold_the_others_up() {
+    let rig = rig(CACHE_BYTES);
+    let start = Instant::now();
+    rig.serving(async {
+        rig.server.fail("/", TransportError::Status(503));
+        rig.thumbs.want([key("a"), key("b")]);
+        elapse(36).await;
+    })
+    .await;
+    assert_eq!(rig.server.seconds("a", start), [0, 5, 35]);
+    assert_eq!(rig.server.seconds("b", start), [0, 15]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_session_asks_at_once() {
+    let rig = rig(CACHE_BYTES);
+    let start = Instant::now();
+    rig.server.fail("/", connect());
+    rig.thumbs.want([key("a")]);
+    rig.serving(elapse(1)).await;
+    rig.serving(elapse(1)).await;
+    assert_eq!(rig.server.seconds("a", start), [0, 1]);
+}
+
+#[derive(Default)]
+struct Wakes(std::sync::atomic::AtomicUsize);
+
+impl std::task::Wake for Wakes {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_wakes_the_core_once_nothing_is_wanted() {
+    for (wanted, wakes) in [(vec![key("a")], 1), (vec![], 0)] {
+        let rig = rig(CACHE_BYTES);
+        rig.server.fail("/", connect());
+        rig.thumbs.want([key("a")]);
+        let mut serve = std::pin::pin!(rig.thumbs.serve(&rig.cache, &rig.server));
+        tokio::select! {
+            () = &mut serve => panic!("serve returned"),
+            () = elapse(1) => {}
+        }
+        rig.thumbs.want(wanted);
+        let count = Arc::new(Wakes::default());
+        let waker = std::task::Waker::from(count.clone());
+        let mut context = std::task::Context::from_waker(&waker);
+        assert!(serve.as_mut().poll(&mut context).is_pending());
+        // The change of what is wanted may itself have woken it once.
+        assert!(serve.as_mut().poll(&mut context).is_pending());
+        let before = count.0.load(std::sync::atomic::Ordering::SeqCst);
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        let after = count.0.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(after - before, wakes);
+        assert_eq!(rig.server.asked("a"), 1);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_preparation_no_longer_wanted_is_neither_delivered_nor_kept() {
     let mut rig = rig(CACHE_BYTES);
     let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
     let mut started = std::mem::replace(&mut rig.started, unbounded_channel().1);
     rig.serving(async {
         rig.thumbs.want([key("slow"), key("a")]);
-        let first = tokio::time::timeout(WAIT, started.recv()).await.unwrap();
-        assert!(first.unwrap().contains("/slow/"));
+        assert!(next(&mut started).await.contains("/slow/"));
         until(|| rig.thumbs.shared.lock().fetched.is_some()).await;
         // The fetched cover waiting for the worker goes with its key.
         rig.thumbs.want([key("b")]);
@@ -214,7 +467,7 @@ async fn a_preparation_no_longer_wanted_is_neither_delivered_nor_kept() {
     assert!(rx.try_recv().is_err());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_cover_not_fetched_is_missing_and_asked_again_only_when_wanted_anew() {
     let mut rig = rig(CACHE_BYTES);
     let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
@@ -223,6 +476,7 @@ async fn a_cover_not_fetched_is_missing_and_asked_again_only_when_wanted_anew() 
         assert_eq!(next(&mut rx).await, (key("missing"), None));
         assert!(rig.thumbs.want([key("missing"), key("a")]).is_empty());
         assert_eq!(next(&mut rx).await, (key("a"), Some(72)));
+        elapse(3600).await;
         assert_eq!(rig.server.asked("missing"), 1);
         rig.thumbs.want([]);
         rig.thumbs.want([key("missing")]);
@@ -232,7 +486,7 @@ async fn a_cover_not_fetched_is_missing_and_asked_again_only_when_wanted_anew() 
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_cover_that_cannot_be_decoded_stays_missing() {
     let mut rig = rig(CACHE_BYTES);
     let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
@@ -287,7 +541,7 @@ fn the_screen_asks_its_covers_at_one_side() {
     assert_eq!(rig.thumbs.shared.lock().wanted, [key("a"), key("b")]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_closed_thread_serves_and_keeps_nothing() {
     let rig = rig(CACHE_BYTES);
     rig.thumbs.shared.lock().keep(key("a"), None);
@@ -344,15 +598,28 @@ fn a_real_thumbnail_is_squared_at_its_side() {
 }
 
 #[test]
-fn a_thumbnail_waits_for_the_cover_being_prepared() {
-    let turn = art::preparing();
+fn a_thumbnail_and_a_cover_wait_for_the_same_turn() {
+    let turn = art::TURN.take(Rank::Cover);
+    let sides = melosik_ui::CoverSides {
+        cover: 8,
+        card: 8,
+        viewport: 8,
+    };
     let (done, finished) = mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        let _ = prepare(b"not an image", 72);
-        done.send(()).unwrap();
+    std::thread::scope(|scope| {
+        let thumbnail = done.clone();
+        scope.spawn(move || {
+            let _ = prepare(b"not an image", 72);
+            thumbnail.send(()).unwrap();
+        });
+        scope.spawn(move || {
+            let _ = art::prepare(b"not an image", sides);
+            done.send(()).unwrap();
+        });
+        queued(&art::TURN, Rank::Thumbnail, 1);
+        queued(&art::TURN, Rank::Cover, 1);
+        assert!(finished.try_recv().is_err());
+        drop(turn);
     });
-    assert!(finished.recv_timeout(Duration::from_millis(50)).is_err());
-    drop(turn);
-    finished.recv_timeout(WAIT).unwrap();
-    worker.join().unwrap();
+    assert_eq!(finished.iter().count(), 2);
 }

@@ -250,7 +250,7 @@ long only.
 | `--config <file>` | — | no short form: `-c` means codecs in squeezelite |
 | `--data-dir <dir>`, `--cache-dir <dir>` | `paths.data_dir`, `paths.cache_dir` | |
 | `--headless` | — | no UI, even with `[display]` |
-| `--ready-file <path>` | — | absolute path of a file that exists while the app runs, for the program that starts it; put it on a tmpfs. Not writable: a `WARN`, the app goes on. See architecture, "Watchdog and app alive" |
+| `--ready-file <path>` | — | absolute path of a file that exists from `running` until the app decides to end, for the program that starts it; put it on a tmpfs. Not writable: a `WARN`, the app goes on. See architecture, "Watchdog and app alive" |
 | `--backend <name>`, `--size <WxH>`, `--scale <f>` | `display.backend`, `display.size`, `display.scale` | |
 | `--log-level <level>`, `--log-format <fmt>`, `--metrics` | `log.level`, `log.format`, `log.metrics` | |
 | `--check-config`, `--print-default-config` | — | see [above](#where-the-config-comes-from) |

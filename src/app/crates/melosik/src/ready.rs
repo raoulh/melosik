@@ -118,7 +118,11 @@ pub fn on_stop_signal(ready: &Arc<ReadyFile>, stop: impl FnOnce() + Send + 'stat
                 })
         });
     if let Err(e) = listening {
-        warn(path, &e);
+        tracing::warn!(
+            path = %path.display(),
+            error = %e,
+            "--ready-file: no signal handler; the file is not removed on SIGTERM or SIGINT"
+        );
     }
 }
 

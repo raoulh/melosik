@@ -313,7 +313,7 @@ fn the_ready_file_is_gone_after_a_stop() {
 
 #[test]
 fn the_ready_file_is_gone_after_the_exit_of_the_watchdog() {
-    let (mut player, ready) = Player::with_ready_file(Some("stall-audio"), 5, "");
+    let (mut player, ready) = Player::with_ready_file(Some("stall-audio"), 10, "");
     player.wait_ready(&ready);
     let (status, log) = player.wait_exit();
     assert_eq!(status.code(), Some(70), "{log}");
@@ -322,7 +322,9 @@ fn the_ready_file_is_gone_after_the_exit_of_the_watchdog() {
 
 #[test]
 fn the_ready_file_is_gone_after_an_io_panic() {
-    let (mut player, ready) = Player::with_ready_file(Some("panic-io"), 3, "");
+    let (mut player, ready) = Player::with_ready_file(Some("panic-io-on-signal"), 10, "");
+    player.wait_ready(&ready);
+    player.signal("USR1");
     let (status, log) = player.wait_exit();
     assert_eq!(status.code(), Some(70), "{log}");
     assert!(!ready.exists(), "{log}");

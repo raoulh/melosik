@@ -227,14 +227,20 @@ pub async fn confirm(
     let mut late = None;
     loop {
         let lacking = missing_running(&probe());
+        // Before looking at success: a start completed past the deadline is late too.
+        if late.is_none() && Instant::now() >= by {
+            let mut overdue = lacking.clone();
+            if overdue.is_empty() {
+                overdue.push("a start within the window");
+            }
+            late = Some(not_alive(overdue));
+        }
         if lacking.is_empty() {
             running();
             break;
         }
         if late.is_some() {
             sleep(plan.poll).await;
-        } else if Instant::now() >= by {
-            late = Some(not_alive(lacking));
         } else {
             nap(plan.poll, by).await;
         }
@@ -606,6 +612,14 @@ mod tests {
             log.contains("not alive after 30s") && log.contains(ALARM),
             "{log}"
         );
+    }
+
+    #[test]
+    fn a_start_completed_at_the_deadline_runs_but_is_never_confirmed() {
+        let (out, log, ran) = slow_start(Some(WINDOW));
+        assert_eq!(out, Some(Outcome::NotAlive));
+        assert!(ran.is_some_and(|at| at <= WINDOW + POLL), "{ran:?}");
+        assert!(log.contains("a start within the window"), "{log}");
     }
 
     #[test]

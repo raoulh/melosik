@@ -41,7 +41,7 @@ task file goes to `archive/tasks/`.
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | wait for SQ-11 |
-| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 📋 | launch |
+| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 🔨 | running (hw-designer), the chamber first |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | sq-11-acoustic-simulation | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |

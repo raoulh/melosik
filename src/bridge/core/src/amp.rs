@@ -224,6 +224,8 @@ pub const DC_PROTECTION: u8 = 0x80;
 /// channels that carry data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DataTest {
+    /// Register and value that route the audio through the processor, and so the limiter.
+    pub processor: (u8, u8),
     pub config: u8,
     /// Bit of `config` that zeroes the level ahead of the limiter, which then sees nothing.
     pub mute: u8,
@@ -309,6 +311,7 @@ impl Amp {
     pub const fn data_test(self) -> Option<DataTest> {
         match self {
             Amp::Ma12070p => Some(DataTest {
+                processor: (ma::I2S_FORMAT, ma::I2S_WITH_PROCESSOR),
                 config: ma::I2S_CONFIG,
                 mute: ma::AUDIO_PROC_MUTE,
                 limiter: ma::LIMITER_ENABLE,

@@ -40,7 +40,7 @@ use melosik_bridge_core::amp::{self, Amp, Line, Op, Seq};
 use melosik_bridge_core::bus::Trace;
 use melosik_bridge_core::command::{self, Clear, Unrestored};
 use melosik_bridge_core::control::{
-    self, Action, Outcome, PendingDivider, Step, Supervisor, Wanted,
+    self, Action, Outcome, PendingDivider, Step, Stream, Supervisor, Wanted,
 };
 use melosik_bridge_core::diag::{
     self, AmpView, Command, CommandReader, Dump, Note, Read, Readings, Refusal, Tracker, View,
@@ -100,6 +100,8 @@ static BUS: AtomicBool = AtomicBool::new(false);
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static VOLUME: AtomicI16 = AtomicI16::new(volume::DEFAULT);
 static MUTE: AtomicBool = AtomicBool::new(false);
+/// Ends of a stream, which leave no underrun behind them.
+static STREAM_STOPS: AtomicU32 = AtomicU32::new(0);
 static AMP_STATE: AtomicU8 = AtomicU8::new(AMP_MISSING);
 static CORE1_BEAT: AtomicU32 = AtomicU32::new(0);
 static AMP_BEAT: AtomicU32 = AtomicU32::new(0);
@@ -398,6 +400,7 @@ async fn stream(mut ep: Endpoint<'static, USB, Out>, sys_hz: u32) -> ! {
         }
         RING.request_flush();
         PLAYING.store(false, Ordering::Relaxed);
+        bump(&STREAM_STOPS);
         WAKE.signal(());
     }
 }
@@ -596,6 +599,7 @@ async fn probe(i2c: &mut Bus) -> Option<(Amp, u8)> {
     None
 }
 
+/// The bus of a check: the status line shows what the last one read, so nothing else records.
 struct CheckBus<'a> {
     bus: &'a mut Bus,
     addr: u8,
@@ -614,9 +618,38 @@ impl control::ErrorBus for CheckBus<'_> {
     }
 }
 
-impl control::RegisterBus for CheckBus<'_> {
+struct CommandBus<'a> {
+    bus: &'a mut Bus,
+    addr: u8,
+}
+
+impl control::ErrorBus for CommandBus<'_> {
+    async fn read_reg(&mut self, reg: u8) -> Option<u8> {
+        read(self.bus, self.addr, reg).await
+    }
+
+    async fn pause_ms(&mut self, ms: u32) {
+        Timer::after_millis(ms.into()).await;
+    }
+}
+
+impl control::RegisterBus for CommandBus<'_> {
     async fn write_reg(&mut self, reg: u8, val: u8) -> bool {
         write(self.bus, self.addr, reg, val).await
+    }
+
+    fn now_ms(&self) -> u64 {
+        now_ms()
+    }
+
+    fn stream(&self) -> Option<Stream> {
+        let on = PLAYING.load(Ordering::Relaxed) && RING.is_running();
+        on.then(|| Stream {
+            rate: REQ_RATE.load(Ordering::Relaxed),
+            breaks: STREAM_STOPS
+                .load(Ordering::Relaxed)
+                .wrapping_add(RING.underruns()),
+        })
     }
 }
 
@@ -856,11 +889,7 @@ impl Diag {
         if !self.unrestored.is_empty() {
             match powered {
                 Some((_, addr)) => {
-                    let mut bus = CheckBus {
-                        bus: i2c,
-                        addr,
-                        readings: &mut self.view.readings,
-                    };
+                    let mut bus = CommandBus { bus: i2c, addr };
                     self.unrestored.restore(&mut bus).await;
                     return false;
                 }
@@ -874,11 +903,7 @@ impl Diag {
                     self.dump = Some(Dump::new(amp.dump_registers()));
                 }
                 (Command::Clear, Some((amp, addr))) => {
-                    let mut bus = CheckBus {
-                        bus: i2c,
-                        addr,
-                        readings: &mut self.view.readings,
-                    };
+                    let mut bus = CommandBus { bus: i2c, addr };
                     let note = command::clear(&mut bus, amp).await;
                     if let Note::Clear(Clear::Done(after)) = note {
                         self.view.accumulator = after;
@@ -887,11 +912,7 @@ impl Diag {
                     return true;
                 }
                 (Command::DataTest, Some((amp, addr))) => {
-                    let mut bus = CheckBus {
-                        bus: i2c,
-                        addr,
-                        readings: &mut self.view.readings,
-                    };
+                    let mut bus = CommandBus { bus: i2c, addr };
                     let note = command::data_test(&mut bus, amp, &mut self.unrestored).await;
                     Self::answer(note);
                     return true;
@@ -927,22 +948,11 @@ impl Diag {
             && now_ms() >= self.next_accumulator
         {
             self.next_accumulator = now_ms() + ACCUMULATOR_MS;
-            self.view.accumulator = self.read_errors(i2c, addr, reg).await.into();
+            let mut bus = CommandBus { bus: i2c, addr };
+            self.view.accumulator = control::read_errors(&mut bus, reg).await.into();
             return true;
         }
         false
-    }
-
-    async fn read_errors(&mut self, i2c: &mut Bus, addr: u8, reg: u8) -> Option<u8> {
-        control::read_errors(
-            &mut CheckBus {
-                bus: i2c,
-                addr,
-                readings: &mut self.view.readings,
-            },
-            reg,
-        )
-        .await
     }
 }
 

@@ -4,7 +4,7 @@
 use core::fmt::{self, Write};
 
 use crate::amp::{Amp, Regs};
-use crate::command::{Clear, DataTest};
+use crate::command::{Clear, DataTest, Doubt};
 use crate::control::{Action, Outcome};
 use crate::format::SampleFormat;
 use crate::indicator::{AmpState, Status};
@@ -505,7 +505,10 @@ pub fn write_note(n: &Note, out: &mut impl Write) -> fmt::Result {
             writeln!(out)
         }
         Note::Clear(Clear::NotRead) => {
-            writeln!(out, "not cleared: a register read failed, nothing written")
+            writeln!(
+                out,
+                "not cleared: a register was not read reliably, nothing written"
+            )
         }
         Note::Clear(Clear::NotWritten) => {
             writeln!(out, "not cleared: a register write failed, send c again")
@@ -541,10 +544,18 @@ fn write_data_test(t: &DataTest, out: &mut impl Write) -> fmt::Result {
     write!(out, "data: ")?;
     let restored = match *t {
         DataTest::NotRead => {
-            return writeln!(out, "not tested, a register read failed, nothing written");
+            return writeln!(
+                out,
+                "not tested, a register was not read reliably, nothing written"
+            );
         }
-        DataTest::Interrupted { restored } => {
-            write!(out, "not tested, a transfer failed")?;
+        DataTest::NotTested { why, restored } => {
+            let why = match why {
+                Doubt::Transfers => "too many transfers failed",
+                Doubt::Registers => "the amplifier was reset or muted during the test",
+                Doubt::Stream => "the stream stopped or changed during the test",
+            };
+            write!(out, "not tested, {why}")?;
             restored
         }
         DataTest::Done {
@@ -559,7 +570,11 @@ fn write_data_test(t: &DataTest, out: &mut impl Write) -> fmt::Result {
                     sep = "+";
                 }
             }
-            let state = if active == 0 { "none" } else { " active" };
+            let state = if active == 0 {
+                "none (limiter saw nothing above -100 dBFS)"
+            } else {
+                " active"
+            };
             write!(out, "{state} raw={raw:#04x}")?;
             restored
         }
@@ -567,7 +582,7 @@ fn write_data_test(t: &DataTest, out: &mut impl Write) -> fmt::Result {
     if !restored {
         write!(
             out,
-            "; restoring the registers failed, the next checks put them back"
+            "; restoring the registers failed, the bridge will write them again"
         )?;
     }
     writeln!(out)
@@ -1019,7 +1034,7 @@ mod tests {
         );
         assert_eq!(
             note(&Note::Clear(Clear::NotRead)),
-            "not cleared: a register read failed, nothing written\n"
+            "not cleared: a register was not read reliably, nothing written\n"
         );
         assert_eq!(
             note(&Note::Clear(Clear::NotWritten)),
@@ -1069,8 +1084,11 @@ mod tests {
         assert_eq!(done(0b0011, 0x30), "data: L+R active raw=0x30\n");
         assert_eq!(done(0b0010, 0x20), "data: R active raw=0x20\n");
         assert_eq!(done(0b1101, 0xD0), "data: L+1L+1R active raw=0xd0\n");
-        assert_eq!(done(0, 0x10), "data: none raw=0x10\n");
-        let failed = "; restoring the registers failed, the next checks put them back\n";
+        assert_eq!(
+            done(0, 0x10),
+            "data: none (limiter saw nothing above -100 dBFS) raw=0x10\n"
+        );
+        let failed = "; restoring the registers failed, the bridge will write them again\n";
         assert_eq!(
             note(&Note::DataTest(DataTest::Done {
                 active: 1,
@@ -1081,14 +1099,23 @@ mod tests {
         );
         assert_eq!(
             note(&Note::DataTest(DataTest::NotRead)),
-            "data: not tested, a register read failed, nothing written\n"
+            "data: not tested, a register was not read reliably, nothing written\n"
         );
-        let interrupted = |restored| note(&Note::DataTest(DataTest::Interrupted { restored }));
-        assert_eq!(interrupted(true), "data: not tested, a transfer failed\n");
-        assert_eq!(
-            interrupted(false),
-            format!("data: not tested, a transfer failed{failed}")
-        );
+        for (why, text) in [
+            (Doubt::Transfers, "too many transfers failed"),
+            (
+                Doubt::Registers,
+                "the amplifier was reset or muted during the test",
+            ),
+            (
+                Doubt::Stream,
+                "the stream stopped or changed during the test",
+            ),
+        ] {
+            let not = |restored| note(&Note::DataTest(DataTest::NotTested { why, restored }));
+            assert_eq!(not(true), format!("data: not tested, {text}\n"));
+            assert_eq!(not(false), format!("data: not tested, {text}{failed}"));
+        }
     }
 
     #[test]

@@ -339,8 +339,10 @@ State as of 2026-12-22.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: SQ-75 (supervisor follow-ups of SQ-74) is in review. SQ-19 groups 5 and 6 wait
-  for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code: SQ-75 (supervisor follow-ups of SQ-74) is in review. SQ-80 (waveform drawn on Now
+  Playing) is running, then SQ-81 (its levels, computed by the app from a second download of the
+  track) after SQ-79. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5
+  follow-ups wait for board measurements.
 - Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-16 waits for the human
   (round 5). SQ-10 and SQ-15 both edit `plan.py`, one at a time.
 

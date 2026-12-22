@@ -30,6 +30,7 @@ VIEWS = {
     "front-shell-inside": (("front-shell",), 160, 40, None),
     "chamber-back": (("chamber-back",), 25, 15, None),
     "top-below": (("top",), 20, -45, None),
+    "drawer": (("drawer",), 215, 25, None),
     "chamber-section": (("front-shell", "chamber-back", "top", "speaker", "radiator"), 270, 0, section),
 }
 

@@ -216,6 +216,7 @@ pub fn spawn_io(
     Arc<AtomicU64>,
     watch::Receiver<Option<Ipv4Addr>>,
     watch::Receiver<Option<u8>>,
+    watch::Receiver<String>,
 ) {
     let ring = config.audio.stream_buffer_kb as usize * 1024;
     let slimproto = SlimprotoConfig::new(
@@ -232,6 +233,7 @@ pub fn spawn_io(
     let (name, names) = watch::channel(identity.name.clone());
     let (connected, mut is_connected) = watch::channel(None);
     let server = is_connected.clone();
+    let player_name = names.clone();
     let (volume, lms_volume) = watch::channel(None);
     let link = PlayerLink {
         engine: engine.commands,
@@ -256,7 +258,7 @@ pub fn spawn_io(
     });
     let beats = Arc::new(AtomicU64::new(0));
     tasks.spawn(beat(beats.clone()));
-    (beats, server, lms_volume)
+    (beats, server, lms_volume, player_name)
 }
 
 /// Bumped by the io thread for the watchdog: it stops when a task blocks the thread.
@@ -534,7 +536,7 @@ mod tests {
         };
         let milestones = Arc::new(Milestones::new(Instant::now(), || None));
         let mut tasks = JoinSet::new();
-        let (beats, server, _) = spawn_io(
+        let (beats, server, ..) = spawn_io(
             &mut tasks,
             &config,
             &identity,

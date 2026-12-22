@@ -658,3 +658,24 @@ fn the_volume_banner_keeps_a_tap_off_the_track_under_it() {
         assert_eq!(rig.fresh().is_empty(), shown);
     }
 }
+
+#[test]
+fn a_language_change_relabels_the_queue_on_screen() {
+    let rig = Rig::new();
+    let change = |language| {
+        let settings = melosik_core::SettingsView {
+            language,
+            ..Default::default()
+        };
+        rig.screen
+            .borrow_mut()
+            .apply(&rig.ui, &UiUpdate::Settings(settings));
+        rig.data().title
+    };
+    use melosik_core::Language::{English, French};
+    let english = change(English);
+    let french = change(French);
+    assert_ne!(english, french);
+    assert_eq!(change(French), french);
+    assert_eq!(change(English), english);
+}

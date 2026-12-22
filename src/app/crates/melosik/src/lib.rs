@@ -20,6 +20,7 @@ pub mod output;
 pub mod player;
 pub mod ready;
 pub mod reopen;
+pub mod settings;
 pub mod thumbs;
 pub mod ui;
 pub mod watchdog;
@@ -97,15 +98,16 @@ fn format_version(version: &str, commit: Option<&str>) -> String {
 }
 
 /// Threads of the io runtime's blocking pool, which is shared: each sensor and the server name
-/// lookup keep at most one call in flight, so with one thread per sensor plus two, a hung
-/// driver and a hung lookup together still leave a thread for the save of the player name.
+/// lookup keep at most one call in flight, so with one thread per sensor plus three, a hung
+/// driver and a hung lookup together still leave a thread for the save of the player name and
+/// one for the save of the settings.
 pub fn blocking_threads(config: &Config) -> usize {
     let sensors = [
         config.light_sensor.is_some(),
         config.battery.is_some(),
         config.rtc.is_some(),
     ];
-    sensors.iter().filter(|s| **s).count() + 2
+    sensors.iter().filter(|s| **s).count() + 3
 }
 
 /// A single core: the UI loop owns the main thread, everything else shares one async thread.

@@ -41,8 +41,8 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   | `[eq]` | no equalizer, no limiter: the signal is untouched |
   | `[inputs.<control>]` | the control does not exist; the touch screen stays the fallback |
 
-  The other sections (`[player]`, `[server]`, `[audio]`, `[alarm]`, `[paths]`, `[log]`,
-  `[system]`) always apply, with the defaults below for the missing keys.
+  The other sections (`[player]`, `[server]`, `[audio]`, `[alarm]`, `[paths]`, `[ui]`,
+  `[log]`, `[system]`) always apply, with the defaults below for the missing keys.
 - An unknown section or key is an error (`deny_unknown_fields`): a typo must not silently
   disable a feature.
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
@@ -205,6 +205,7 @@ missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a w
 | `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity; the board config sets `/data/melosik` |
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
 | `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims the folder to the bound. Every write is followed by a trim, a cancelled one included. The bound is cut to a quarter of the filesystem's size, and a cover is not written when it would leave less than 2 MiB free on it: see below |
+| `data_unavailable` | path | absent | marker file: when it exists at start, `data_dir` is a stand-in lost at the next restart, and the Settings page says so. The board config sets `/run/data-unavailable`, written by the image when the data partition cannot be mounted ([system.md](system.md#pico-ultra-w-image)) |
 
 The cover cache shares its filesystem with the alarm copy, the identity and the settings,
 a few KiB together. On the board, `/data` falls back to a 16 MiB tmpfs when the partition
@@ -213,6 +214,17 @@ dozen covers at 720 px, and the 2 MiB reserve keeps room for the state files, wh
 write needs a second copy while it is renamed. On a desktop or the eMMC partition the
 quarter is far above 32 MiB and `cover_cache_mb` decides. A cover refused by these bounds is
 still shown, only not cached.
+
+### `[ui]`
+
+Where the settings of the screen start from. A setting changed on the screen is kept in
+`settings.toml` and wins over the config; one never changed follows the config, even when the
+config changes later (see
+[architecture.md](architecture.md#persistent-data)).
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `waveform` | bool | true | the levels of the track in the progress bar of Now Playing; false computes nothing and shows the plain bar |
 
 ### `[log]`
 
@@ -424,6 +436,7 @@ active_low = true
 [paths]
 data_dir = "/data/melosik"
 cache_dir = "/data/melosik/cache"
+data_unavailable = "/run/data-unavailable"
 
 [log]
 level = "info"

@@ -21,7 +21,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use editor::{Field, REPEAT_TICK, Repeat};
-use melosik_core::{CommandSink, UiCommand};
+use melosik_core::{CommandSink, Language, SettingChange, UiCommand};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
@@ -80,6 +80,8 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     let mut alarms = model.alarms_view(at);
     alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
     ui.set_alarms(alarms);
+    ui.set_settings(model.settings_view());
+    ui.set_language(model.language_view());
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     ui.set_editor(editor);
@@ -232,6 +234,19 @@ pub fn wire_commands(
         if let (Some(ui), Some(row)) = (weak.upgrade(), model.alarm_row(index)) {
             ui.get_alarms().rows.set_row_data(index, row);
         }
+    });
+    // A refused setting keeps the value shown, and the tap can be repeated.
+    let (s, settings_model) = (sink.clone(), alarm_model.clone());
+    ui.on_toggle_waveform(move || {
+        let _ = s.send(settings_model.borrow().waveform_toggle());
+    });
+    let s = sink.clone();
+    ui.on_choose_language(move |index| {
+        let language = match index {
+            0 => Language::English,
+            _ => Language::French,
+        };
+        let _ = s.send(UiCommand::Setting(SettingChange::Language(language)));
     });
     wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
@@ -591,6 +606,12 @@ pub fn show_scene(
             ..editor.clone()
         });
     }
+    if let Some(settings) = &scene.settings_text {
+        ui.set_settings(settings.clone());
+    }
+    if let Some(language) = &scene.language_text {
+        ui.set_language(language.clone());
+    }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     use slint::ComponentHandle;
     // A scene that scrolls its list needs the layout of this size already.
@@ -793,10 +814,14 @@ mod tests {
         };
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
-        // The Settings row lies over play/pause; it is not built, so the menu stays.
+        // The Settings row lies over play/pause.
         tap_at(360.0, 620.0);
-        assert!(ui.get_menu_open());
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::Settings);
         assert_eq!(toggles.get(), 0, "the page under the menu took a tap");
+        tap_at(60.0, 44.0);
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+        tap_at(60.0, 44.0);
         tap_at(660.0, 44.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
@@ -821,8 +846,6 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        tap_at(360.0, 665.0);
-        assert!(ui.get_menu_open(), "the settings row is not built yet");
         ui.invoke_back();
         assert!(!ui.get_menu_open());
         ui.invoke_back();
@@ -920,6 +943,147 @@ mod tests {
         let at = scene.at + later;
         wire_commands(&ui, model.clone(), sink.clone(), move || at);
         (ui, model, sink)
+    }
+
+    /// Middle of the six rows of Settings, at scale 1.
+    fn settings_row(index: u8) -> (f32, f32) {
+        (300.0, 152.0 + 103.0 * f32::from(index))
+    }
+
+    #[test]
+    fn a_tap_on_the_waveform_row_or_its_switch_asks_for_the_other_value() {
+        for (name, asked) in [("settings", false), ("settings-waveform-off", true)] {
+            for (x, y) in [settings_row(1), (636.0, 253.0)] {
+                let (ui, model, sink) = alarms_with_sink(name);
+                tap(&ui, x, y);
+                let sent = sink.sent.borrow().clone();
+                assert!(
+                    matches!(sent[..], [UiCommand::Setting(SettingChange::Waveform(on))] if on == asked),
+                    "{sent:?}"
+                );
+                // The switch follows the settings task, not the finger.
+                assert_eq!(model.borrow().settings_view().waveform_on, !asked);
+            }
+        }
+    }
+
+    #[test]
+    fn the_rows_without_a_screen_do_nothing_and_language_opens_its_own() {
+        let (ui, _model, sink) = alarms_with_sink("settings");
+        for index in [0, 2, 3, 4] {
+            let (x, y) = settings_row(index);
+            tap(&ui, x, y);
+            assert_eq!(ui.get_page(), Page::Settings, "row {index}");
+        }
+        let (x, y) = settings_row(5);
+        tap(&ui, x, y);
+        assert_eq!(ui.get_page(), Page::Language);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, 60.0, 44.0);
+        assert_eq!(ui.get_page(), Page::Settings);
+        assert!(sink.sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_language_row_asks_for_its_language() {
+        let (ui, _model, sink) = alarms_with_sink("language");
+        for index in [1, 0] {
+            let (x, y) = settings_row(index);
+            tap(&ui, x, y);
+        }
+        let sent = sink.sent.borrow().clone();
+        assert!(
+            matches!(
+                sent[..],
+                [
+                    UiCommand::Setting(SettingChange::Language(Language::French)),
+                    UiCommand::Setting(SettingChange::Language(Language::English)),
+                ]
+            ),
+            "{sent:?}"
+        );
+    }
+
+    /// With the banner the list is cut above it: the last row is reached by a scroll.
+    #[test]
+    fn the_list_scrolls_above_the_storage_banner() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let (ui, _model, _sink) = alarms_with_sink("settings-not-kept");
+        let (x, y) = settings_row(5);
+        tap(&ui, x, y);
+        assert_eq!(ui.get_page(), Page::Settings, "the banner covers the row");
+        let button = PointerEventButton::Left;
+        let at = |y: f32| slint::LogicalPosition::new(300.0, y);
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: at(560.0),
+            button,
+        });
+        for step in 1..=10_u8 {
+            let position = at(560.0 - 30.0 * f32::from(step));
+            ui.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+        }
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: at(260.0),
+            button,
+        });
+        render_capture(&ui, 720, 720).unwrap();
+        held_for(2000);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, 300.0, 560.0);
+        assert_eq!(ui.get_page(), Page::Language);
+    }
+
+    /// The page on screen and those under it are relabelled, and none is closed.
+    #[test]
+    fn a_language_change_relabels_every_page_and_keeps_the_stack() {
+        let (ui, model, _sink) = alarms_with_sink("now-waveform-dark");
+        let wall = scenes::all()[0].wall;
+        ui.invoke_open_menu();
+        ui.invoke_choose(Page::Settings);
+        ui.invoke_open(Page::Language);
+        let change = |language| {
+            model.borrow_mut().apply(
+                &melosik_core::UiUpdate::Settings(melosik_core::SettingsView {
+                    language,
+                    waveform: true,
+                    ..Default::default()
+                }),
+                Duration::ZERO,
+            );
+            present(&ui, &model.borrow(), &wall, Duration::ZERO);
+        };
+        change(Language::English);
+        let date = ui.get_clock().date;
+        assert_eq!(ui.get_language().selected, 0);
+        change(Language::French);
+        assert_eq!(ui.get_page(), Page::Language);
+        assert_eq!(ui.get_language().title, "Langue");
+        assert_eq!(ui.get_language().selected, 1);
+        assert_eq!(ui.get_settings().title, "Réglages");
+        assert_eq!(ui.get_settings().language_sub, "Français");
+        assert_eq!(ui.get_menu().clock, "Horloge");
+        assert_eq!(ui.get_alarms().title, "Réveils");
+        assert_ne!(ui.get_clock().date, date);
+        ui.invoke_back();
+        assert_eq!(ui.get_page(), Page::Settings);
+        ui.invoke_back();
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+    }
+
+    #[test]
+    fn a_setting_refused_by_a_full_queue_keeps_the_value_shown() {
+        let (ui, model, sink) = alarms_with_sink("settings");
+        sink.full.set(true);
+        tap(&ui, 636.0, 253.0);
+        present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+        assert!(ui.get_settings().waveform_on);
+        let (ui, model, sink) = alarms_with_sink("language");
+        sink.full.set(true);
+        let (x, y) = settings_row(1);
+        tap(&ui, x, y);
+        present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+        assert_eq!(ui.get_language().selected, 0);
     }
 
     fn first_row(ui: &AppWindow) -> AlarmRow {

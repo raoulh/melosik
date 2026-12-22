@@ -279,13 +279,10 @@ fn the_packet_bound_of_each_new_codec_holds_its_largest_packet() {
         let (mut p, c) = stream_ring(256 * 1024);
         p.write_all(bytes).unwrap();
         drop(p);
-        let d = Decoder::open(format, &Shared::new(c)).unwrap().unwrap();
+        let mut d = Decoder::open(format, &Shared::new(c)).unwrap().unwrap();
         let most = largest_packet("m4a", bytes);
         assert!(most > 0, "{what}: no packet read");
-        assert!(
-            d.packet_bound() >= most,
-            "{what}: {} < {most}",
-            d.packet_bound()
-        );
+        let bound = d.packet_bound().unwrap();
+        assert!(bound >= most, "{what}: {bound} < {most}");
     }
 }

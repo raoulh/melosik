@@ -7,16 +7,20 @@ use symphonia::core::codecs::audio::{
     AudioCodecParameters, AudioDecoder, AudioDecoderOptions, FinalizeResult,
 };
 use symphonia::core::codecs::registry::{RegisterableAudioDecoder, SupportedAudioCodec};
-use symphonia::core::errors::Result;
+use symphonia::core::errors::{Error, Result};
 use symphonia::core::packet::PacketRef;
 use symphonia::default::codecs::PcmDecoder;
 
 /// A stream at this rate panics as its decoder is made.
 pub const AT_OPEN: u32 = 1001;
+/// The decoder of a stream at this rate panics as it is dropped, even unused.
+pub const UNUSED: u32 = 1002;
 /// The packet holding this byte panics.
 pub const IN_DECODE: u8 = 0x01;
 /// Once this byte is decoded, the decoder panics as it is dropped.
 pub const IN_DROP: u8 = 0x02;
+/// The packet holding this byte is an error that ends the track.
+pub const REFUSED: u8 = 0x03;
 
 const TONE: u8 = 0x25;
 /// What `TONE` decodes to.
@@ -45,6 +49,9 @@ impl AudioDecoder for Faulty {
     fn decode_ref(&mut self, packet: &PacketRef<'_>) -> Result<GenericAudioBufferRef<'_>> {
         assert!(!packet.data.contains(&IN_DECODE), "faulty packet");
         self.armed |= packet.data.contains(&IN_DROP);
+        if packet.data.contains(&REFUSED) {
+            return Err(Error::Unsupported("refused packet"));
+        }
         self.pcm.decode_ref(packet)
     }
 
@@ -71,7 +78,7 @@ impl RegisterableAudioDecoder for Faulty {
         assert_ne!(params.sample_rate, Some(AT_OPEN), "faulty header");
         Ok(Box::new(Self {
             pcm: PcmDecoder::try_registry_new(params, opts)?,
-            armed: false,
+            armed: params.sample_rate == Some(UNUSED),
         }))
     }
 

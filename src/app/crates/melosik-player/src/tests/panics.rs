@@ -1,16 +1,19 @@
+use std::io;
+
 use melosik_core::LocalSound;
 
 use super::boundaries::{about, logged, pcm_at};
-use super::faulty::{AT_OPEN, IN_CONVERSION, IN_DECODE, IN_DROP, LEVEL, PACKET, alaw};
+use super::faulty::{AT_OPEN, IN_CONVERSION, IN_DECODE, IN_DROP, LEVEL, PACKET, UNUSED, alaw};
 use super::transitions::{A, RATE, U, times, tone, tr};
 use super::*;
+use crate::decode::{Chain, Decoder, Shared};
 use crate::decode_sound;
 
 const NEXT: usize = 1500;
 const ALARM: i32 = 0x1234 << 16;
 
 /// Steps until `stop`, checking that elapsed only goes back where a track starts.
-fn follow(r: &mut Rig, stop: &PlayerEvent) -> Vec<PlayerEvent> {
+fn follow(r: &mut Rig, stop: impl Fn(&PlayerEvent) -> bool) -> Vec<PlayerEvent> {
     let mut seen = Vec::new();
     let mut last = r.status.elapsed_ms();
     for _ in 0..10_000 {
@@ -23,11 +26,11 @@ fn follow(r: &mut Rig, stop: &PlayerEvent) -> Vec<PlayerEvent> {
         );
         last = now;
         seen.extend(new);
-        if seen.contains(stop) {
+        if seen.iter().any(&stop) {
             return seen;
         }
     }
-    panic!("{stop:?} never came, saw {seen:?}");
+    panic!("the awaited event never came, saw {seen:?}");
 }
 
 fn alarm() -> LocalSound {
@@ -40,7 +43,7 @@ fn alarm() -> LocalSound {
     }
 }
 
-/// The next track plays whole, then the alarm rings.
+/// The next track plays whole, without another decode error, then the alarm rings.
 fn still_plays(r: &mut Rig) {
     r.stream(
         StreamStart {
@@ -50,8 +53,9 @@ fn still_plays(r: &mut Rig) {
         &tone(A, NEXT),
         false,
     );
-    let ev = follow(r, &PlayerEvent::PlaybackEnded);
+    let ev = follow(r, |e| *e == PlayerEvent::PlaybackEnded);
     assert!(ev.contains(&PlayerEvent::TrackStarted), "{ev:?}");
+    assert_eq!(decode_errors(&ev).len(), 0, "{ev:?}");
     assert!(r.out.samples().ends_with(&vec![times(A, U); NEXT]));
     rings(r);
 }
@@ -64,13 +68,20 @@ fn rings(r: &mut Rig) {
     assert!(r.out.samples().ends_with(&[ALARM; 1000]));
 }
 
-fn decode_error(ev: &[PlayerEvent]) -> &str {
+fn decode_errors(ev: &[PlayerEvent]) -> Vec<&str> {
     ev.iter()
-        .find_map(|e| match e {
+        .filter_map(|e| match e {
             PlayerEvent::DecodeError(e) => Some(e.as_str()),
             _ => None,
         })
-        .expect("a decode error")
+        .collect()
+}
+
+/// The only decode error of `ev`.
+fn decode_error(ev: &[PlayerEvent]) -> &str {
+    let all = decode_errors(ev);
+    assert_eq!(all.len(), 1, "{ev:?}");
+    all[0]
 }
 
 fn wav(rate: u32) -> StreamStart {
@@ -90,18 +101,8 @@ fn fails(r: &mut Rig, s: StreamStart, bytes: &[u8]) -> String {
         bytes,
         false,
     );
-    let mut seen = Vec::new();
-    for _ in 0..10_000 {
-        r.engine.step();
-        seen.extend(r.events.try_iter());
-        if seen
-            .iter()
-            .any(|e| matches!(e, PlayerEvent::DecodeError(_)))
-        {
-            return decode_error(&seen).to_owned();
-        }
-    }
-    panic!("no decode error, saw {seen:?}");
+    let ev = follow(r, |e| matches!(e, PlayerEvent::DecodeError(_)));
+    decode_error(&ev).to_owned()
 }
 
 #[test]
@@ -137,6 +138,33 @@ fn a_panic_at_the_opening_of_a_dry_stream_is_final() {
     assert_eq!(r.events.try_iter().count(), 0, "said once");
     drop(open);
     still_plays(&mut r);
+}
+
+/// Opens a decoder whose drop panics, with a container reader that takes a dry ring for the end
+/// of the stream: what it returned, and the panics of that drop.
+fn open_dry(cap: usize) -> (Result<bool, String>, usize) {
+    let format = pcm_at(UNUSED, 1);
+    let bytes = alaw(UNUSED, 3000, None);
+    let (mut p, c) = stream_ring(cap.max(bytes.len()));
+    p.write_all(&bytes).unwrap();
+    let src = Shared::new(c);
+    let (got, lines) = logged(|| {
+        let opened = Decoder::open_with(format, &src, |src| {
+            let chain = Chain::probe(format, src);
+            let end = io::copy(&mut src.clone(), &mut io::sink()).unwrap_err();
+            assert_eq!(end.kind(), io::ErrorKind::WouldBlock);
+            chain
+        });
+        opened.map(|d| d.is_some())
+    });
+    (got, about(&lines, "faulty drop, while being dropped").len())
+}
+
+#[test]
+fn a_decoder_given_up_as_the_stream_runs_dry_may_panic_as_it_is_dropped() {
+    assert_eq!(open_dry(1 << 16), (Ok(false), 1));
+    let larger = "stream header larger than the stream buffer";
+    assert_eq!(open_dry(0), (Err(larger.into()), 1));
 }
 
 #[test]
@@ -183,7 +211,7 @@ fn a_panic_as_the_decoder_is_dropped_leaves_its_track_whole() {
         r.stream(wav(RATE), &bytes, false);
         r.until(&PlayerEvent::DecodeComplete);
         r.cmd(PlayerCommand::Unpause { at: None });
-        let ev = follow(&mut r, &PlayerEvent::PlaybackEnded);
+        let ev = follow(&mut r, |e| *e == PlayerEvent::PlaybackEnded);
         assert!(!ev.iter().any(|e| matches!(e, PlayerEvent::DecodeError(_))));
     });
     assert_eq!(about(&lines, "faulty drop, while being dropped").len(), 1);

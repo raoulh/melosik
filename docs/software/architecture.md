@@ -471,8 +471,10 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   identity, audio output, player and alarm) and exits with code 70. 30 s is the window in
   which a start may still confirm its slot (below): a cold flash takes a few seconds, and a
   sound card that is not there yet fails its first probe at once and is retried later. The
-  config is read before that thread exists: on the board, the supervisor bounds it
-  ([system.md](system.md)). A start that fails by itself keeps its own exit code.
+  config is read and the display chosen before that thread exists: on the board, the
+  supervisor bounds them ([system.md](system.md)). Its 30 s run from the launch to the
+  `running` milestone, so on a slow start it can kill the app before the watchdog names the
+  step. A start that fails by itself keeps its own exit code.
 - The watchdog checks every second that the UI, io, audio and alarm counters move. If one
   stops for more than `system.watchdog_s` (default 10 s, at least 3), it logs the thread at
   `ERROR` and exits with code 70. An io task that panics, or the io runtime that returns, also

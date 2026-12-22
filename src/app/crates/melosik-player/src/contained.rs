@@ -19,10 +19,6 @@ impl<T> Contained<T> {
         }
     }
 
-    pub fn get(&self) -> Option<&T> {
-        self.state.as_ref()
-    }
-
     pub fn run<R>(&mut self, f: impl FnOnce(&mut T) -> Result<R, String>) -> Result<R, String> {
         let Some(state) = self.state.as_mut() else {
             return Err(format!("{} already discarded", self.what));
@@ -81,14 +77,13 @@ mod tests {
         let mut c = Contained::new("stage", held.clone());
         assert_eq!(c.run(|_| Ok(1)), Ok(1));
         assert_eq!(c.run(|_| Err::<(), _>("plain".into())), Err("plain".into()));
-        assert!(c.get().is_some(), "an error is not a panic");
+        assert_eq!(c.run(|_| Ok(1)), Ok(1), "an error is not a panic");
         let n = 3;
         assert_eq!(
             c.run(|_| -> Result<(), String> { panic!("boom {n}") }),
             Err("stage panicked: boom 3".into())
         );
         assert_eq!(std::sync::Arc::strong_count(&held), 1);
-        assert!(c.get().is_none());
         assert_eq!(c.run(|_| Ok(1)), Err("stage already discarded".into()));
     }
 

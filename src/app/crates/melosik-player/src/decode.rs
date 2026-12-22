@@ -187,6 +187,7 @@ pub(crate) enum Progress {
 /// A decoder and its container reader. A panic in them ends the track as a decode error.
 pub(crate) struct Decoder {
     format: OutputFormat,
+    frames: Option<u64>,
     pub(crate) chain: Contained<Chain>,
 }
 
@@ -222,32 +223,41 @@ impl Decoder {
     /// `Ok(None)`: the ring ran dry before the stream was recognised. Every byte read is kept,
     /// so the next call starts over from the first one.
     pub fn open(format: StreamFormat, src: &Shared) -> Result<Option<Self>, String> {
+        Self::open_with(format, src, |src| Chain::probe(format, src))
+    }
+
+    pub(crate) fn open_with(
+        format: StreamFormat,
+        src: &Shared,
+        probe: impl FnOnce(&Shared) -> Result<Chain, String>,
+    ) -> Result<Option<Self>, String> {
         let limit = src.with(|s| {
             s.rewind();
             s.keep(true);
             s.view().capacity()
         });
+        // Contained at once: a decoder given up below is dropped too, and may panic there.
         let opened = contain(&format!("{} decoder", family(format)), || {
-            Chain::probe(format, src)
-        });
-        src.with(|s| {
-            // Final even on a dry ring: opened again at each step, it would panic at each step.
-            let opened = opened?;
-            if s.take_blocked() {
-                if s.kept() >= limit {
-                    return Err("stream header larger than the stream buffer".into());
-                }
-                s.rewind();
-                return Ok(None);
-            }
-            s.keep(false);
-            opened.map(|chain| {
-                Some(Self {
-                    format: chain.format(),
-                    chain: Contained::new(format!("{} decoder", chain.codec()), chain),
-                })
+            probe(src).map(|chain| Self {
+                format: chain.format(),
+                frames: chain.frames(),
+                chain: Contained::new(format!("{} decoder", chain.codec()), chain),
             })
-        })
+        });
+        // Final even on a dry ring: opened again at each step, it would panic at each step.
+        let opened = opened?;
+        let whole = src.with(|s| {
+            if !s.take_blocked() {
+                s.keep(false);
+                return Ok(true);
+            }
+            if s.kept() >= limit {
+                return Err("stream header larger than the stream buffer");
+            }
+            s.rewind();
+            Ok(false)
+        })?;
+        if whole { opened.map(Some) } else { Ok(None) }
     }
 
     pub fn format(&self) -> OutputFormat {
@@ -256,12 +266,12 @@ impl Decoder {
 
     /// Frames the header announces, when it does.
     pub fn frames(&self) -> Option<u64> {
-        self.chain.get().and_then(Chain::frames)
+        self.frames
     }
 
     /// Stream bytes that always hold the next packet whole.
-    pub fn packet_bound(&self) -> usize {
-        self.chain.get().map_or(0, Chain::packet_bound)
+    pub fn packet_bound(&mut self) -> Result<usize, String> {
+        self.chain.run(|chain| Ok(chain.packet_bound()))
     }
 
     /// Replaces `out` with the next decoded samples.
@@ -284,7 +294,7 @@ fn family(format: StreamFormat) -> &'static str {
 }
 
 impl Chain {
-    fn probe(format: StreamFormat, src: &Shared) -> Result<Self, String> {
+    pub(crate) fn probe(format: StreamFormat, src: &Shared) -> Result<Self, String> {
         if let StreamFormat::Pcm(p) = format {
             let mut head = [0; 4];
             let mut got = 0;

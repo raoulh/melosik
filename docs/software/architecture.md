@@ -403,7 +403,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 |---|---|---|
 | main (UI) | Slint event loop: rendering, touch, keyboard on a desktop. Nothing else. | normal |
 | io | tokio current-thread runtime: SlimProto, HTTP stream, the LMS controller (JSON-RPC, Cometd, cover downloads and their cache, [lms.md](lms.md#expected-behavior)), discovery, input sources, sensor polling, alarm timer, state writes | normal |
-| audio | engine: stream buffer → decoding → equalizer → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
+| audio | engine: stream buffer → decoding → replay gain → equalizer (filters, limiter) → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
 | thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's, which go first | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
@@ -472,13 +472,14 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   which a start may still confirm its slot (below): a cold flash takes a few seconds, and a
   sound card that is not there yet fails its first probe at once and is retried later. The
   config is read and the display chosen before that thread exists: on the board, the
-  supervisor bounds them ([system.md](system.md)). Its 40 s run from the launch to the
-  `running` milestone, so the watchdog's 30 s end first and name the step; with
-  `system.watchdog_s` above 40 s the supervisor cuts first. Past 30 s from the process start, a
-  start is never reported as `running`, so the supervisor ends it at 40 s even if it then
-  succeeds. The 30 s limit covers the start up to the handover to the per-thread beats; after a
-  late handover, a stall just behind it (the window opening) may be cut by the beat check or by
-  the supervisor. A start that fails by itself keeps its own exit code.
+  supervisor bounds them ([system.md](system.md)). Its 40 s run from the launch to the ready
+  file (below), so the watchdog's 30 s end first and name the step; with `system.watchdog_s`
+  above 40 s the supervisor cuts first. A start slower than 30 s that ends up running is
+  reported as `running` when it does, so the supervisor keeps it if that comes before its 40 s;
+  it never confirms its slot. The 30 s limit covers the start up to the handover to the
+  per-thread beats; after a late handover, a stall just behind it (the window opening) may be
+  cut by the beat check or by the supervisor. A start that fails by itself keeps its own exit
+  code.
 - The watchdog checks every second that the UI, io, audio and alarm counters move. If one
   stops for more than `system.watchdog_s` (default 10 s, at least 3), it logs the thread at
   `ERROR` and exits with code 70. An io task that panics, or the io runtime that returns, also
@@ -497,8 +498,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   - **running**: the io runtime and the local alarm task answer, and the display has beaten
     once (`ui_beats > 0`, the first-frame timer alone fires before the first render) or has
     failed and the app runs headless. Audio is not required. The milestone `running` is then
-    logged, and the supervisor stops waiting: without a screen and without LMS the app is not
-    killed in a loop, so the local alarm rings.
+    logged and the ready file created, and the supervisor stops waiting: without a screen and
+    without LMS the app is not killed in a loop, so the local alarm rings.
   - **healthy**: running, the audio output open and, when a display is configured, a working
     one. A configured display that failed and fell back to headless never confirms: a release
     that breaks the screen rolls back. No display is needed only when the config declares none.
@@ -513,6 +514,21 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
   3 attempts 10 s apart (rauc or D-Bus may not be ready at boot), then a `WARN`. Without this
   key, nothing is run, but `running` is still reported.
+- The **ready file** (`--ready-file <path>`, an option and not a config key: only the
+  supervisor that starts the app knows the path) tells a supervisor that the app runs. The log
+  cannot: its level, filter or format may drop or change the milestone.
+  - The app removes the file of a previous run at its start, creates it when it reaches
+    `running`, and removes it as soon as it decides to end: the watchdog's exit, an io task that
+    panics, a normal stop, `SIGTERM` or `SIGINT`. A file that is gone while the process is still
+    there therefore means an exit that does not complete, for instance a thread stuck in the
+    kernel.
+  - It is created on a thread of its own and removed without a lock or a log line, so a slow or
+    hung disk delays neither the alarm nor the watchdog. A path that cannot be written gives a
+    `WARN` naming the option and the path, and the app goes on.
+  - A process killed from outside (`SIGKILL`, `SIGXCPU`, out of memory) or that crashes leaves
+    the file: the supervisor watches the process too, and removes the file before each start.
+  - With the option, the app handles `SIGTERM` and `SIGINT` itself and exits with code 0;
+    without it, nothing changes.
 
 ## Player and controller
 
@@ -659,8 +675,8 @@ checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the b
 Other dependencies, same date, licenses from crates.io: tokio 1.54.2 (MIT, `rt`
 current-thread; MSRV 1.85), tracing 0.1.45 and tracing-subscriber 0.3.24 (MIT); toml 1.2.3,
 serde 1.0.230, clap 4.6.10, image 0.25.10, fast_image_resize 6.2.0 (NEON on armv7 to be
-checked), rubato 5.1.1 for resampling (SQ-33), biquad 0.6.0 or own filters for the equalizer
-(SQ-18), rtrb 0.4.1 (byte chunks through `write_chunk_uninit` and `read_chunk`) (all
+checked), rubato 5.1.1 for resampling (SQ-33), own filters for the equalizer
+([audio.md](audio.md#equalization)), rtrb 0.4.1 (byte chunks through `write_chunk_uninit` and `read_chunk`) (all
 MIT/Apache-2.0); zune-jpeg 0.5.15 for JPEG (MIT/Apache-2.0/Zlib). All are compatible with
 GPL-3.0-or-later; `cargo deny check licenses` in `bin/test` (SQ-2) keeps checking the whole tree. Slint 1.19.1 is under GPL-3.0-only (or Slint's other licenses): the combined binary
 is therefore distributed under GPL-3.0, which GPL-3.0-or-later allows; see the question raised

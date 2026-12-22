@@ -531,7 +531,8 @@ def check_supervise(tree, p):
         p.error(f"supervise: {SUPERVISE} missing")
         return
     text = read_text(path)
-    option = re.search(r"^[^#\n]*\s--ready-file[ =]\"?([^\s\"]+)", text, re.M)
+    # On the line that launches the app: another command may name the option too.
+    option = re.search(r"^[ \t]*\"?\$\{?APP\}?\"?[ \t][^#\n]*--ready-file[ =]\"?([^\s\"]+)", text, re.M)
     if not option:
         p.error("supervise: the app is started without --ready-file")
         return

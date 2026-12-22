@@ -442,6 +442,32 @@ fn alarm_sound_written_in_part_goes_on_from_the_last_frame_written() {
 }
 
 #[test]
+fn a_part_left_by_a_failed_write_is_not_played_in_the_format_of_the_reopened_output() {
+    let mut out = MemoryOutput::new();
+    // An odd rest of a mono sound: half a frame once in stereo.
+    out.max_frames = Some(101);
+    let cfg = EngineConfig {
+        reopen_ms: 0,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, out);
+    let file = sound(22_050, 1, vec![LEVEL; 1000], Gain::UNITY, Duration::ZERO);
+    r.cmd(PlayerCommand::PlayLocal(file));
+    steps(&mut r, 1);
+    assert_eq!(r.out.samples(), [LEVEL; 101]);
+    r.out.with(|o| {
+        o.samples.clear();
+        o.failing_writes = 1;
+        o.negotiate = Some(FORTY_EIGHT);
+    });
+    steps(&mut r, 5);
+    assert_eq!(r.out.with(|o| o.format), Some(FORTY_EIGHT));
+    let s = r.out.samples();
+    assert_eq!(s.len(), 4 * 2 * 101);
+    assert_eq!(s[..], crate::beeps(FORTY_EIGHT)[..s.len()]);
+}
+
+#[test]
 fn a_stream_at_zero_volume_is_playing_but_not_audible() {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let _p = r.stream(start(raw_le(), true), &long(4), true).unwrap();

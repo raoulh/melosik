@@ -165,8 +165,7 @@ pub enum FilterKind {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limiter {
-    /// `None`: no limiter, even if the table exists.
-    pub threshold_db: Option<f64>,
+    pub threshold_db: f64,
     #[serde(default = "default_release_ms")]
     pub release_ms: u32,
 }

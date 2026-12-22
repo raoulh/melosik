@@ -124,13 +124,21 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `filters` | list of tables | `[]` | biquads in order: `{ type, freq_hz, q, gain_db }`, `type` in `lowpass`, `highpass`, `peaking`, `lowshelf`, `highshelf`, `notch`; `freq_hz` and `q` above 0 |
-| `preamp_db` | float | 0.0 | gain before the filters, to leave headroom |
-| `limiter.threshold_db` | float | absent (no limiter) | limiter threshold, dBFS |
-| `limiter.release_ms` | int | 100 | limiter release |
+| `filters` | list of tables | `[]` | biquads in order: `{ type, freq_hz, q, gain_db }`, `type` in `lowpass`, `highpass`, `peaking`, `lowshelf`, `highshelf`, `notch`; `freq_hz` 1 to 384 000, and under half the lowest rate of `audio.rates`; `q` 0.1 to 100; `gain_db` −24 to 24, read by `peaking` and the two shelves only |
+| `preamp_db` | float | 0.0 | gain before the filters, −24 to 24 |
+| `limiter.threshold_db` | float | required in `limiter` | peak no sample leaves above, −60 to 0 dBFS |
+| `limiter.release_ms` | int | 100 | time constant of the return to unity gain, 1 to 10 000 ms |
 
-The filter values for the RS100-4 speaker come from SQ-18. The section applies to the server
-stream and to the local alarm sound.
+The section applies to the server stream and to the local alarm sound, before the volume. A
+value out of its range stops the app with the key named, and so does a `limiter` without
+`threshold_db`: `release_ms` alone would leave the speaker without a limiter and say nothing. No
+`limiter` key at all means no limiter. Without `audio.rates` the rate is only
+known when a track opens the output: a filter at or above half of it is left out of that track,
+with a warning, and the others run. With an equalizer the volume, in software or on
+`audio.mixer`, never goes above unity, so that nothing leaves above the threshold.
+
+The chain, its order and its limits: [audio.md](audio.md#equalization). The values for the
+RS100-4 speaker: [hardware/audio.md](../hardware/audio.md#high-pass-filter).
 
 ### `[display]` (absent: headless)
 
@@ -359,11 +367,13 @@ mixer = "PCM"                   # bridge volume, -100 to 0 dB, and its mute swit
 realtime_priority = 45          # squeezelite default
 
 [eq]
-preamp_db = -6.0
+preamp_db = 0.0
 filters = [
-  { type = "highpass", freq_hz = 70.0, q = 0.707, gain_db = 0.0 },   # SQ-11 and SQ-18 set the curve
+  { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },   # 4th-order Butterworth,
+  { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },   # protects the speaker
 ]
-limiter.threshold_db = -1.0
+limiter.threshold_db = -10.5    # a sine under 12 W, volts at full scale not measured
+limiter.release_ms = 100
 
 [display]
 backend = "linuxkms"

@@ -154,6 +154,9 @@ State as of 2026-12-22.
   A decoder or a rate conversion that panics ends its track as a decode error, and a stuck
   start is cut (SQ-73): the audio thread goes on with the next track and the alarm:
   [software/audio.md](software/audio.md).
+  The equalizer and the limiter are merged (SQ-18): `[eq]` shapes the server stream and the
+  local alarm; the board config sets the mandatory 60 Hz high-pass and a provisional limiter at
+  −10.5 dBFS: [software/audio.md](software/audio.md#equalization).
   Audio on the board is merged (SQ-5): the RP2040 bridge on the USB-A port in host mode
   (USB-C unplugged, or it takes the port), the card named `bridge` by a udev rule, the ALSA
   defaults on it; the board config plays to it with its `PCM` volume and closes the output
@@ -319,8 +322,10 @@ State as of 2026-12-22.
   `scratch/SQ-42/bench-2026-12-21/findings.md`.
 - SQ-11: impedance measurement in
   [hardware/audio.md](hardware/audio.md#measuring-the-tuning-without-a-microphone), once the
-  chamber is printed and closed. Until the app applies the high-pass filter (SQ-18), stay under
-  3.8 W, about 3.9 V RMS at the speaker.
+  chamber is printed and closed. Stay under 12 W with the filter running, and under 3.8 W, about
+  3.9 V RMS at the speaker, for any sound that does not go through the app's `[eq]`.
+- SQ-18: the 8 steps of `scratch/SQ-18/notes.md`, once the amp bench plays. First, before any
+  listening, the voltage at full scale of each amp: a 1 kHz tone at −30 dBFS, stop above 0.73 V.
 
 ## In progress
 - SQ-21 (squeezelite parity) is split into SQ-30 to SQ-41, all merged: the bench captures the
@@ -334,9 +339,8 @@ State as of 2026-12-22.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: SQ-18 (equalizer and limiter, protects the speaker) and SQ-75 (supervisor follow-ups
-  of SQ-74) are in review. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5
-  follow-ups wait for board measurements.
+- Code: SQ-75 (supervisor follow-ups of SQ-74) is in review. SQ-19 groups 5 and 6 wait
+  for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-16 waits for the human
   (round 5). SQ-10 and SQ-15 both edit `plan.py`, one at a time.
 

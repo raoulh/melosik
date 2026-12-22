@@ -156,7 +156,8 @@ moving part of the radiator would touch it.
 No screw for the grille (four Ø2.8 pegs in Ø3.0 holes) nor for the bar (two steel pins Ø2 × 14).
 The encoder, the jack and the switch hold by their own nuts. The model has no fixing yet for the
 light sensor, the RP2040-Zero and the AMP Pro, whose holes are to be measured. The light sensor
-has no window either: its place is [to be chosen](#places-for-the-light-sensor).
+has no window either: its [place is chosen](#places-for-the-light-sensor), the window is drilled by
+hand after a test.
 
 ## Screen tail
 
@@ -247,7 +248,7 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
    |---|---|
    | `a-front-shell` | screen thickness; width, position and fold of the screen tail; speaker basket and flange holes; height under the UPS module, which sets the floor pocket |
    | `a-chamber-back` | depth of the passive radiator |
-   | `a-top` | height of the switches; bore of the volume knob; place of the light sensor, chosen |
+   | `a-top` | height of the switches; bore of the volume knob |
    | `a-drawer` | height under the UPS module, which sets the rails; its free strips and holes; place and fixing of the RP2040-Zero bridge, decided; jack and switch; holes of the amp used; route of the USB cable and rear UPS nuts, decided |
    | `a-speaker-grille` | tightened gasket of the speaker; rest position of the cone |
 
@@ -336,7 +337,7 @@ After measuring, correct [hw/enclosure-a/dims.py](../../hw/enclosure-a/dims.py) 
 
 | Choice in the model | Consequence | Alternative |
 |---|---|---|
-| Light sensor: no place in the model, no window cut | the top is printed with the chamber: to be chosen before it | [three places under the top](#places-for-the-light-sensor), none behind the front panel; or no light sensor |
+| Light sensor under the top at X 136, Y 90, not in the model: no window, no fixing | the top is printed without waiting; the Ø6 mm window is drilled by hand after the test; the fixing is still to be designed, glued or a separate part | [two other places under the top](#places-for-the-light-sensor) if the test refuses this one, none behind the front panel; or no light sensor |
 | USB cable of the bridge: no route | `a-drawer` is not printed before the choice | three options, none checked: (1) a notch in the plate and a short loop outside: cable visible, one more opening; (2) wires soldered on the USB-A pads under the board: soldering on the Luckfox, port no longer free; (3) Luckfox set back from the plate, with an angled plug: tray 2, the plate opening and the access to the RJ45 to be redrawn |
 | Rear UPS nuts loose under tray 1 | hard to hold while the screw is tightened | captive nuts or inserts in the rails, to be designed |
 | EVA gasket, 10 × 3 mm strip, under the speaker and the radiator | its tightened thickness sets the grille and the screws | another gasket: `GASKET`, the grille and the screws to be checked again |
@@ -361,9 +362,19 @@ Same boards, other shape; no layout drawing so far.
 
 ## Places for the light sensor
 
-Nothing is cut in the model: the place is chosen first. Searched for a GY-302 module, 18.5 × 13.5 ×
-2.3 mm, flat against the wall in both directions, behind a Ø6 mm window at its centre, at 1 mm at
-least from every part of the model.
+**Place 1 is retained** ([D-41](../DECISIONS.md#d-41--light-sensor-under-the-top-behind-the-snooze-bar-2026-12-22-decided)):
+window centred on X 136, Y 90, behind the snooze bar, left of the knob. It has the most room around
+the module. The other two places are the fallback, if the test below refuses place 1.
+
+**The top is printed without waiting.** The model cuts no window: the Ø6 mm hole is drilled by hand,
+once the place of the chip on the module is measured and the test passed. At the three places the top
+of the model is a plain 3 mm plate, with no post or rib over the module, and the hole stays outside
+the chamber and its seal. If the test refuses place 1, the hole is drilled at another place, after the
+same test there. Drill from the outside, with the drawer out: the amp is right below places 1 and 2,
+the Luckfox below place 3. Best done before the top is laid on its seal.
+
+The places were searched for a GY-302 module, 18.5 × 13.5 × 2.3 mm, flat against the wall in both
+directions, behind a Ø6 mm window at its centre, at 1 mm at least from every part of the model.
 
 **Front panel: none.** The search covers the electronics side, X 118 to 205, every 1 mm in X and 0.5 to
 1.5 mm in Z. The glass and its frame leave no strip wide enough above and beside the screen, and the
@@ -375,7 +386,7 @@ connector. The wires themselves, the fixing and the exact place of the chip are 
 
 | Place, X, Y of the window | Smallest clearance | Next to it on the top | Defects |
 |---|---|---|---|
-| 1: 136, 90, behind the snooze bar, left of the knob | 7.8 mm (partition) | snooze bar 39 mm in front, knob 21 mm to the right | visible from above; a hand on the snooze bar passes over it |
+| **1, retained**: 136, 90, behind the snooze bar, left of the knob | 7.8 mm (partition) | snooze bar 39 mm in front, knob 21 mm to the right | visible from above; a hand on the snooze bar passes over it |
 | 2: 134, 104, rear left | 2.8 mm (partition) | snooze bar 53 mm in front, knob 25 mm away | nearest to the wall: a shelf or a headboard shades it most; farthest from the hands |
 | 3: 190, 69, front right (module turned by 90°) | 2.8 mm (side wall) | knob 10 mm away, 17 mm tall | the knob hides a large part of the sky on one side; the hand on the knob covers it |
 
@@ -393,8 +404,8 @@ What the top changes, compared with the front panel:
 - The sensor is fitted with the snooze circuit and the knob, on the same part: no wire goes to the
   front shell.
 
-Test before drilling, with the module on wires, held at the chosen place, facing up. Note the lux in
+Test before drilling, with the module on wires, held at place 1, facing up. Note the lux in
 the dark room, with the screen off, then on the night clock, then on a bright screen; then with the
 bedside lamp and the ceiling light. The threshold of the night clock must stay between the three dark
 readings and the two lit ones. If a dark reading with the bright screen passes the lamp reading, the
-place is refused.
+place is refused: run the test again at place 2 or 3.

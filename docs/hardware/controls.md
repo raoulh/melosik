@@ -159,20 +159,21 @@ The SARADC inputs take at most 1.8 V: nothing on them may be pulled to 3.3 V. De
 
 ## Light sensor
 
-Used to switch to a night clock on a black background. Its place is **to be chosen**, before the top
-is printed: the 3D model cuts no window and has no fixing for it. The front panel has no free place,
-the screen, its frame and its tail taking it all. Three places are free under the top, window at X, Y
-= 136, 90 (behind the snooze bar, left of the knob), 134, 104 (rear left) or 190, 69 (front right):
-clearances, defects and the test to run before drilling are in
-[enclosure-a.md](enclosure-a.md#places-for-the-light-sensor). The window is drilled once the place of
-the chip on the module is measured.
+Used to switch to a night clock on a black background. It sits under the top, window at X, Y =
+136, 90, behind the snooze bar, left of the knob
+([D-41](../DECISIONS.md#d-41--light-sensor-under-the-top-behind-the-snooze-bar-2026-12-22-decided)).
+The 3D model cuts no window and has no fixing for it: the top is printed without waiting, and the
+Ø6 mm window is drilled by hand once the place of the chip on the module is measured and the lux test
+passed. The test can still refuse the place. It is described in
+[enclosure-a.md](enclosure-a.md#places-for-the-light-sensor), with the two fallback places and the
+reason why the front panel has none.
 
 There the sensor sees the ceiling, not the screen. The threshold must still be readable: the lux
 measured in the dark, with the screen off, on the night clock and on a bright screen, must all stay
 below those of a lit room. A hand on the snooze bar or on the knob shades it for a moment, so a short
 dark reading must not switch the clock.
 
-Proposed: BH1750 on a GY-302 module (purchase to be decided, [bom.md](bom.md)), on I2C2 at
+Module: BH1750 on a GY-302 (purchase accepted on 2026-12-19, not ordered yet, [bom.md](bom.md)), on I2C2 at
 0x23 (ADDR low), kernel `bh1750` IIO driver. 3 to 5 V supply, 18.5 × 13.5 × 2.3 mm (BerryBase,
 read 2026-12-19); the ADDR level and the pull-ups fitted on the module are **to be checked**.
 The SARADC is also an IIO device, so `iio:deviceN` follows probe order: a udev rule links the

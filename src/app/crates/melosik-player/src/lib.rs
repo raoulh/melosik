@@ -5,6 +5,8 @@ mod adts;
 mod contained;
 mod decode;
 mod engine;
+#[expect(dead_code, reason = "the engine does not run it yet")]
+mod equalizer;
 mod flac;
 mod ogg;
 mod resample;
@@ -16,6 +18,7 @@ mod timeline;
 mod transition;
 
 pub use engine::{Engine, EngineCommand, EngineConfig, Step};
+pub use equalizer::{EqConfig, EqFilter, EqKind, EqLimiter};
 pub use session::{Action, Dsco, PlayerInfo, Session, StreamEvent, volume_percent};
 pub use sound::{beeps, convert_sound, decode_sound, sound_rate};
 pub use source::{RingView, StreamConsumer, StreamProducer, stream_ring};

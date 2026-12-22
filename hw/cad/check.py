@@ -27,6 +27,7 @@ CONTACTS = {
     ("front-shell", "chamber-back"): "sealed joint",
     ("front-shell", "top"): "sealed joint",
     ("chamber-back", "top"): "sealed joint",
+    ("front-shell", "speaker-grille"): "ring on the panel, pegs in their holes",
     ("front-shell", "speaker"): "flange on the panel, body in its cutout",
     ("chamber-back", "radiator"): "flange on the back, frame in its cutout",
     ("front-shell", "screen"): "glass on its seat, between the ribs",
@@ -41,6 +42,9 @@ CONTACTS = {
     ("drawer", "ups"): "board on its rails",
     ("drawer", "luckfox"): "board on its standoffs",
 }
+
+# The parts that seal the chamber. The ring of the grille would hide a peg hole that goes through.
+SEAL = ("front-shell", "chamber-back", "top")
 
 LOAD = ("drawer", "ups", "amp", "luckfox")  # what slides out with the drawer
 SWEEP_STEP = 2.0  # below the depth of any wall or block standing in the way
@@ -66,8 +70,8 @@ def chamber(parts):
     """
     w, s, p = WIRE_HOLE, d.SPK, d.PR
     air = box(-20, d.W + 20, -20, d.D + 20, -20, d.H + 20)
-    for part in parts.values():
-        air -= part
+    for name in SEAL:
+        air -= parts[name]
     air -= panel_cyl(s["x"], s["z"], 0, 0, hole(s["cut"]), 0, d.E)
     air -= cyl_y(p["x"], p["z"], hole(p["cut"]), REAR, d.D)
     air -= cyl_x(w["y"], w["z"], hole(w["d"]), *d.DIV_X)
@@ -146,6 +150,14 @@ def check_drawer(report, parts, bought):
     rails = ups_rails()
     gap, common = rails.distance_to(parts["front-shell"]), overlap(rails, parts["front-shell"])
     report.add(common <= OVERLAP, f"drawer rails / front-shell: {gap:.2f} mm, sliding fit")
+
+
+def check_grille(report, parts):
+    """Only the seat of the ring and the pegs touch the shell."""
+    at = d.SPK["x"], d.SPK["z"], 0, 0
+    clear = parts["speaker-grille"] - panel_cyl(*at, GRILLE["ring_out"] + 1, -GAP, GRILLE["peg_len"] + 1)
+    gap = clear.distance_to(parts["front-shell"])
+    report.add(gap >= GAP - 1e-6, f"grille without its seat / front-shell: {gap:.2f} mm (minimum {GAP:g})")
 
 
 def check_sweep(report, parts, bought):
@@ -256,6 +268,7 @@ def run(parts, folder, vendor=False):
     bought = {name: make() for name, make in ENVELOPES.items()}
     check_clearances(report, parts, bought)
     check_drawer(report, parts, bought)
+    check_grille(report, parts)
     check_sweep(report, parts, bought)
     # Over a minute, and the models are not in the repository: a test must not depend on them.
     if vendor:

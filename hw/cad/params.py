@@ -45,8 +45,14 @@ FRAME = dict(t=3.0, overlap=3.0, boss_s=48.0, boss_n=9.0, top_x=(124.0, 187.0), 
 LIGHT_WINDOW = 5.0  # position of the chip on the GY-302 module: to be measured
 
 # --- grille ----------------------------------------------------------------------------------
-GRILLE = dict(gap=4.0, face=2.0, ring_in=100.0, ring_out=106.0, slot=4.0, bar=2.4,
-              peg=3.0, peg_len=5.0, peg_fit=0.2, peg_angles=(30, 150, 210, 330))
+# Dayton RS100-4 datasheet. The rest position of the cone and surround is to be measured: they are
+# taken level with the front of the flange.
+SPK_XMAX = 4.0
+# The gap is from the front of the flange: excursion plus GAP. The spine ties the bars together,
+# which are too supple on their own over the diameter. A peg is narrower than the ring: as wide, it
+# would be tangent to both its faces and the mesh would not close.
+GRILLE = dict(gap=SPK_XMAX + GAP, face=2.0, ring_in=100.0, ring_out=106.0, slot=4.0, bar=2.4, spine=2.4,
+              peg=2.8, peg_len=5.0, peg_fit=0.2, peg_angles=(30, 150, 210, 330))
 
 # --- chamber back and drawer -------------------------------------------------------------------
 BACK_GAP = 0.2  # each side of the seam between the two back plates

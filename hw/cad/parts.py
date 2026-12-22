@@ -118,8 +118,7 @@ def front_shell():
     spk, scr = d.SPK, d.SCREEN
     ring = [(SPK_BOLT / 2 * math.cos(a), SPK_BOLT / 2 * math.sin(a))
             for a in (2 * math.pi * k / SPK_SCREWS for k in range(SPK_SCREWS))]
-    r_peg = (GRILLE["ring_in"] + GRILLE["ring_out"]) / 4
-    pegs = [(r_peg * math.cos(math.radians(a)), r_peg * math.sin(math.radians(a))) for a in GRILLE["peg_angles"]]
+    pegs = grille_pegs()
     for dx, v in ring:
         s += panel_cyl(spk["x"], spk["z"], dx, v, BOSS, d.E - 1, SPK_BOSS_N)
     for dx, v in pegs:
@@ -152,6 +151,24 @@ def front_shell():
     ups = d.UPS
     s -= box(ups["x0"] - 1, ups["x1"] + 1, ups["y0"] - 1, REAR + 1, d.E - UPS_POCKET, d.E + 1)
     return single(s, "front-shell")
+
+
+# --- speaker grille -------------------------------------------------------------------------------------
+def speaker_grille():
+    g, at = GRILLE, (d.SPK["x"], d.SPK["z"])
+    back = -d.SPK["flange_t"] - g["gap"]
+    front = back - g["face"]
+    s = panel_cyl(*at, 0, 0, g["ring_out"], front, 0) - panel_cyl(*at, 0, 0, g["ring_in"], back, 1)
+    pitch = g["slot"] + g["bar"]
+    rows = int(g["ring_in"] / 2 // pitch) + 1
+    slots = Part()
+    for i in range(-rows, rows):
+        slots += panel_box(*at, 0, (i + 0.5) * pitch, g["ring_in"], g["slot"], front - 1, back + 1)
+    slots -= panel_box(*at, 0, 0, g["spine"], g["ring_in"], front - 2, back + 2)
+    s -= slots & panel_cyl(*at, 0, 0, g["ring_in"], front - 1, back + 1)
+    for dx, v in grille_pegs():
+        s += panel_cyl(*at, dx, v, g["peg"], -1, g["peg_len"])
+    return single(s, "speaker-grille")
 
 
 # --- chamber back --------------------------------------------------------------------------------------
@@ -279,6 +296,12 @@ def snooze_slots():
     return [left, (2 * mid - left[1], 2 * mid - left[0])]
 
 
+def grille_pegs():
+    """(dx, s) of the pegs of the grille, from the axis of the speaker."""
+    r = (GRILLE["ring_in"] + GRILLE["ring_out"]) / 4
+    return [(r * math.cos(math.radians(a)), r * math.sin(math.radians(a))) for a in GRILLE["peg_angles"]]
+
+
 def frame_screws():
     """(dx, s) of the screws of the screen frame, from the centre of the screen."""
     x = d.SCREEN["x"]
@@ -293,6 +316,7 @@ class Printed(NamedTuple):
 # One entry per printed part. The STL file is a-<name>.stl.
 PARTS = {
     "front-shell": Printed(front_shell, (90 + math.degrees(d.TILT), 0, 0)),
+    "speaker-grille": Printed(speaker_grille, (90 + math.degrees(d.TILT), 0, 0)),
     "chamber-back": Printed(chamber_back, (-90, 0, 0)),
     "top": Printed(top, (180, 0, 0)),
     "drawer": Printed(drawer, (-90, 0, 0)),

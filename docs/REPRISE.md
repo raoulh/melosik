@@ -298,6 +298,8 @@ State as of 2026-12-22.
 - SQ-73: the board checks in [tasks/SQ-73.md](tasks/SQ-73.md#notes-at-merge), steps in
   `scratch/SQ-73/notes.md`: bridge plugged late, time to the armed watchdog, CPU before and
   after, a spinning audio thread, limits of the child, a corrupt radio, an alarm meanwhile.
+- SQ-74: steps 1 to 5 of `scratch/SQ-74/notes.md`: time to `running`, start blocked before and
+  after the config is read, an alarm due meanwhile.
 - SQ-5: the 10 board checks in [tasks/SQ-5.md](tasks/SQ-5.md#notes-at-merge), steps in
   `scratch/SQ-5/notes.md`: host mode and card, both channels, 30 minutes per rate, volume,
   pops and pause, replug, 9 V, the app, output delay, power order. USB-C unplugged.
@@ -330,9 +332,9 @@ State as of 2026-12-22.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: SQ-18 (equalizer and limiter), which protects the speaker; the `supervise` limit of
-  SQ-73's follow-ups. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups
-  wait for board measurements.
+- Code: SQ-18 (equalizer and limiter, protects the speaker) is running; then the supervisor
+  follow-ups of SQ-74 in the board. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5
+  follow-ups wait for board measurements.
 - Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-16 waits for the human
   (round 5). SQ-10 and SQ-15 both edit `plan.py`, one at a time.
 

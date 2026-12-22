@@ -16,9 +16,9 @@ import sys
 
 # Isolated mode (python3 -I) leaves the script's folder out of the module path.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from dims import (ALONG, AMP, ADAPTER, CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, H, INWARD,
-                  JACK, LF, PLATE_SCREWS, PR, SCREEN, SENSOR, SHELF1, SHELF2, SNOOZE, SPK,
-                  STANDBY, SWITCH, UPS, W, derived, face_y)
+from dims import (ALONG, AMP, ADAPTER, CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, GRILLE_GAP,
+                  H, INWARD, JACK, LF, PLATE_SCREWS, PR, SCREEN, SENSOR, SHELF1, SHELF2, SNOOZE,
+                  SPK, STANDBY, SWITCH, UPS, W, derived, face_y)
 
 PAGE = pathlib.Path(__file__).resolve().parents[2] / "docs" / "concept" / "index.html"
 
@@ -325,7 +325,7 @@ def plate_sections(d, c):
     mg = [along(c0, -SPK["magnet"] / 2, SPK["depth"] - SPK["magnet_l"]), along(c0, SPK["magnet"] / 2, SPK["depth"] - SPK["magnet_l"]),
           along(c0, SPK["magnet"] / 2, SPK["depth"]), along(c0, -SPK["magnet"] / 2, SPK["depth"])]
     o.append(poly([v2.p(*q) for q in mg], "pcb"))
-    gr = [along(c0, -49, -SPK["flange_t"] - 4), along(c0, 49, -SPK["flange_t"] - 4)]
+    gr = [along(c0, -49, -SPK["flange_t"] - GRILLE_GAP), along(c0, 49, -SPK["flange_t"] - GRILLE_GAP)]
     a, b = v2.p(*gr[0]), v2.p(*gr[1])
     o.append(path(f"M{f(a[0])},{f(a[1])} L{f(b[0])},{f(b[1])}", "grille"))
     pz = PR["z"]
@@ -345,7 +345,7 @@ def plate_sections(d, c):
     o.append(text((x0 + x1) / 2, yy - 6, f"≈ {round(gap)}", "dimt"))
     ax, ay = v2.p(80, 22)
     o.append(text(ax, ay, f"≈ {round(c['net chamber (L)'], 1)} L net", "lab air-t", "middle"))
-    o.append(leader(*v2.p(*along(c0, -40, -SPK["flange_t"] - 4)), 600, 300, "Speaker grille", "left"))
+    o.append(leader(*v2.p(*along(c0, -40, -SPK["flange_t"] - GRILLE_GAP)), 600, 300, "Speaker grille", "left"))
     o.append(leader(*v2.p(*along(c0, 30, 10)), 600, 40, "RS100-4", "left"))
     R2 = v2.p(D, 0)[0] + 24
     o.append(leader(*v2.p(D + PR["flange_t"], pz + 40), R2, 58, "DMA105-PR"))

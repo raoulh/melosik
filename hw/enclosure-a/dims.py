@@ -7,6 +7,7 @@ import math
 
 W, H, D = 210.0, 120.0, 125.0
 E = 3.0
+GAP = 1.0  # smallest clearance between two parts
 TILT = math.radians(9)
 SIN, COS, TAN = math.sin(TILT), math.cos(TILT), math.tan(TILT)
 ALONG = (SIN, COS)  # along the front panel, upwards, as (Y, Z)
@@ -14,8 +15,12 @@ INWARD = (COS, -SIN)  # front panel normal, pointing inward
 
 DIV_X = (109.0, 112.0)
 
+# Xmax: Dayton RS100-4 datasheet.
 SPK = dict(x=56.0, z=62.0, flange=98.0, flange_t=3.0, cut=77.2, basket=84.0,
-           depth=50.0, magnet=70.0, magnet_l=23.0)
+           depth=50.0, magnet=70.0, magnet_l=23.0, xmax=4.0)
+# From the front of the flange to the grille. The rest position of the cone and surround is to be
+# measured: they are taken level with the front of the flange.
+GRILLE_GAP = SPK["xmax"] + GAP
 # Passive radiator depth measured from the front face of its flange, nut included.
 PR = dict(x=56.0, z=60.0, flange=104.0, flange_t=3.0, cut=98.0, cone=83.0,
           depth=51.9, frame=20.0, nut=20.0, xmax=9.0, bolt=128.7)

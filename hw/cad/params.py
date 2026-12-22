@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "enclosure-a"))
 import dims as d  # noqa: E402
 
 BED = 256.0
-GAP = 1.0  # smallest clearance between two parts
+GAP = d.GAP
 VOLUME_L, VOLUME_TOL = 1.12, 0.05  # docs/hardware/enclosure-a.md
 
 # Printed holes come out smaller. To be confirmed on the test piece.
@@ -52,13 +52,10 @@ RIBBON = dict(w=21.0, t=0.5, length=150.0, bend=3.0, fold=2.0)
 RIBBON_END = 2.0  # length of the ribbon next to a connector that may be closer than GAP to it
 
 # --- grille ----------------------------------------------------------------------------------
-# Dayton RS100-4 datasheet. The rest position of the cone and surround is to be measured: they are
-# taken level with the front of the flange.
-SPK_XMAX = 4.0
-# The gap is from the front of the flange: excursion plus GAP. The spine ties the bars together,
-# which are too supple on their own over the diameter. A peg is narrower than the ring: as wide, it
-# would be tangent to both its faces and the mesh would not close.
-GRILLE = dict(gap=SPK_XMAX + GAP, face=2.0, ring_in=100.0, ring_out=106.0, slot=4.0, bar=2.4, spine=2.4,
+# The spine ties the bars together, which are too supple on their own over the diameter. A peg is
+# narrower than the ring: as wide, it would be tangent to both its faces and the mesh would not
+# close.
+GRILLE = dict(gap=d.GRILLE_GAP, face=2.0, ring_in=100.0, ring_out=106.0, slot=4.0, bar=2.4, spine=2.4,
               peg=2.8, peg_len=5.0, peg_fit=0.2, peg_angles=(30, 150, 210, 330))
 
 # --- chamber back and drawer -------------------------------------------------------------------

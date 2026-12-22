@@ -17,7 +17,7 @@ def speaker():
     body = min(s["basket"], s["cut"])
     at = s["x"], s["z"], 0, 0
     return (panel_cyl(*at, s["flange"], -s["flange_t"], 0)
-            + panel_cyl(*at, s["cut"], -s["flange_t"] - SPK_XMAX, -s["flange_t"])
+            + panel_cyl(*at, s["cut"], -s["flange_t"] - s["xmax"], -s["flange_t"])
             + panel_cyl(*at, body, 0, s["depth"] - s["magnet_l"])
             + panel_cyl(*at, s["magnet"], s["depth"] - s["magnet_l"], s["depth"]))
 

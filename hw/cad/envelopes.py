@@ -7,7 +7,7 @@ from build123d import Pos, Rot, import_step
 
 from params import *
 from params import d
-from parts import box, cyl_y, cyl_z, panel_box, panel_cyl
+from parts import box, cyl_y, cyl_z, lf_standoffs, panel_box, panel_cyl, ups_rails
 
 
 def speaker():
@@ -44,8 +44,11 @@ def screen_adapter():
 
 
 def ups():
+    """The pins and parts under the board leave room for the rails that carry it."""
     u = d.UPS
-    return box(u["x0"], u["x1"], u["y0"], u["y1"], u["z0"] - u["under"], d.derived()["ups_top"])
+    at = u["x0"], u["x1"], u["y0"], u["y1"]
+    return (box(*at, u["z0"], d.derived()["ups_top"])
+            + (box(*at, u["z0"] - u["under"], u["z0"]) - ups_rails()))
 
 
 def amp():
@@ -54,8 +57,11 @@ def amp():
 
 
 def luckfox():
+    """The parts under the board leave room for its standoffs."""
     a, v = d.LF, d.derived()
-    return box(a["x0"], a["x1"], a["y0"], a["y1"], v["lf_bottom"], v["lf_top"])
+    at = a["x0"], a["x1"], a["y0"], a["y1"]
+    return (box(*at, v["lf_pcb"], v["lf_top"])
+            + (box(*at, v["lf_bottom"], v["lf_pcb"]) - lf_standoffs()))
 
 
 def encoder():

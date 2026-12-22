@@ -51,16 +51,33 @@ GRILLE = dict(gap=4.0, face=2.0, ring_in=100.0, ring_out=106.0, slot=4.0, bar=2.
 # --- chamber back and drawer -------------------------------------------------------------------
 BACK_GAP = 0.2  # each side of the seam between the two back plates
 UPS_POCKET = 1.0  # the pins under the UPS module reach the floor without it
-# Hole spacing of the UPS module: Waveshare CAD. Centred on the board: to be measured.
+# Hole spacing of the UPS module: Waveshare CAD. Centred on the board, for M3 screws: both to be
+# measured.
 UPS_HOLES = (46.0, 86.0)
-UPS_RAIL_W = 7.0
+UPS_RAIL_W = 9.0  # a countersunk M3 head fits in its underside
+UPS_RAIL_LIFT = 0.2  # above the pocket floor, on which the rails slide
 # Amp4 STEP file: 4 holes Ø3.5, 58 x 49 mm apart, along Y and X here. Placeholder: the AMP Pro
 # and the RP2040-Zero go on the same tray, their hole positions are to be measured.
 AMP4_HOLES = (49.0, 58.0)
 AMP_PRO_HOLES = []  # (x, y, diameter), to be measured
 BRIDGE_HOLES = []  # (x, y, diameter), to be measured
+WIRING_HOLES = []  # (x, y, diameter), to be measured
 LF_HOLE_INSET = 2.5  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
+LF_STANDOFF = 5.2
+LF_REAR_PARTS = 44.3  # Luckfox STEP file: rear end of the parts under the board, before the holes
+# Luckfox STEP file: tails of the pin headers behind the front holes. From the front edge of the
+# board, from its nearest side edge for the inner header, and down from its underside.
+LF_TAILS = dict(outer_y=5.69, inner=(5.58, 5.21), down=1.4)
 DRAWER_WALL_Z0 = 14.0  # clears the lower screw blocks of the shell
+# Side walls of the drawer. The left one stays under the hole of the speaker wires, the right one
+# under the upper screw blocks and, at the front, behind the tilted screen.
+DRAWER_LEFT = dict(x0=113.0, x1=116.0, z1=50.0)
+DRAWER_RIGHT = dict(x0=203.0, x1=206.0, z1=106.0, front_z=50.0)
+TRAY_RIB = 6.0
+# One opening for the USB-A and the RJ45 of the Luckfox, only 0.88 mm apart: their outline in the
+# Luckfox STEP file plus GAP.
+PORTS = dict(x0=163.6, x1=189.9, z1=93.3)
+VENTS = dict(x0=122.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
 
 # --- top and snooze bar --------------------------------------------------------------------------
 ENC_BODY = (12.5, 13.4)  # Bourns PEC11R datasheet

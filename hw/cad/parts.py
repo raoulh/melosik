@@ -3,7 +3,7 @@
 import math
 from typing import Callable, NamedTuple
 
-from build123d import Box, Cone, Cylinder, Plane, Polygon, Pos, Rot, Solid, extrude
+from build123d import Box, Cone, Cylinder, Part, Plane, Polygon, Pos, Rot, Solid, extrude
 
 from params import *  # noqa: F403
 from params import d
@@ -165,6 +165,82 @@ def chamber_back():
     return single(s, "chamber-back")
 
 
+# --- drawer ------------------------------------------------------------------------------------------
+def drawer_plate():
+    return box(d.DIV_X[1] + BACK_GAP, d.W, REAR, d.D, 0, CEIL)
+
+
+def ups_rails():
+    """Rails under the UPS module, sliding in the pocket of the floor."""
+    u, (dx, dy) = d.UPS, UPS_HOLES
+    x, y = (u["x0"] + u["x1"]) / 2, (u["y0"] + u["y1"]) / 2
+    z0 = d.E - UPS_POCKET + UPS_RAIL_LIFT
+    rails = Part()
+    for i in (-1, 1):
+        at = x + i * dx / 2
+        rails += box(at - UPS_RAIL_W / 2, at + UPS_RAIL_W / 2, u["y0"], REAR, z0, u["z0"])
+        for j in (-1, 1):
+            rails -= Pos(at, y + j * dy / 2, z0) * Rot(180, 0, 0) * countersink(hole(M3), M3_HEAD)
+    return rails
+
+
+def lf_standoffs():
+    """The rear ones end in the plate, for the print. The front ones are cut back to clear the tails
+    of the pin headers, which leaves a short overhang above their 45° ramp."""
+    lf, half = d.LF, LF_STANDOFF / 2
+    low, high = d.SHELF2["z1"], d.derived()["lf_pcb"]
+    front, rear = lf["y0"] + LF_HOLE_INSET, lf["y1"] - LF_HOLE_INSET
+    tails, diagonal = LF_TAILS, GAP * 2 ** 0.5
+    back = lf["y0"] + tails["outer_y"] - GAP
+    ramp = lf["y0"] + tails["outer_y"] + high - tails["down"] - diagonal  # y + z along it
+    corner = sum(tails["inner"]) - 2 * LF_HOLE_INSET - diagonal  # |x| + y from the hole
+    posts = Part()
+    for x in (lf["x0"] + LF_HOLE_INSET, lf["x1"] - LF_HOLE_INSET):
+        post = prism_x([(front - half, low), (front - half, high), (back, high),
+                        (back, ramp - back), (ramp - low, low)], x - half, x + half)
+        posts += post & prism_z([(x - corner - half, front - half), (x, front + corner),
+                                 (x + corner + half, front - half)], low, high)
+        posts += box(x - half, x + half, lf["y0"] + LF_REAR_PARTS + GAP, REAR, low, high)
+        for y in (front, rear):
+            posts -= cyl_z(x, y, hole(M25), low - 1, high + 1)
+    return posts
+
+
+def drawer():
+    low, high, left, right = d.SHELF1, d.SHELF2, DRAWER_LEFT, DRAWER_RIGHT
+    s = drawer_plate()
+    s += box(left["x0"], right["x1"], low["y0"], REAR, low["z0"], low["z1"])
+    s += box(high["x0"], right["x1"], high["y0"], REAR, high["z0"], high["z1"])
+    s += box(high["x0"], high["x0"] + d.E, high["y0"], REAR, high["z1"], high["z1"] + TRAY_RIB)
+    s += box(left["x0"], left["x1"], low["y0"], REAR, DRAWER_WALL_Z0, left["z1"])
+    step = high["y0"] - low["y0"]
+    s += prism_x([(low["y0"], DRAWER_WALL_Z0), (low["y0"], right["front_z"]),
+                  (high["y0"], right["front_z"] + step), (high["y0"], right["z1"]),
+                  (REAR, right["z1"]), (REAR, DRAWER_WALL_Z0)], right["x0"], right["x1"])
+    s += ups_rails() + lf_standoffs()
+
+    a = d.AMP
+    x, y = (a["x0"] + a["x1"]) / 2, (a["y0"] + a["y1"]) / 2
+    amp4 = [(x + i * AMP4_HOLES[0] / 2, y + j * AMP4_HOLES[1] / 2, M3)
+            for i in (-1, 1) for j in (-1, 1)]
+    for x, y, dia in amp4 + AMP_PRO_HOLES + BRIDGE_HOLES + WIRING_HOLES:
+        s -= cyl_z(x, y, hole(dia), low["z0"] - 1, low["z1"] + 1)
+    lf = d.LF
+    for x in (lf["x0"] + LF_HOLE_INSET, lf["x1"] - LF_HOLE_INSET):
+        for y in (lf["y0"] + LF_HOLE_INSET, lf["y1"] - LF_HOLE_INSET):
+            s -= cyl_z(x, y, hole(M25), high["z0"] - 1, high["z1"] + 1)
+
+    s -= box(PORTS["x0"], PORTS["x1"], REAR, d.D + 1, high["z1"], PORTS["z1"])
+    for part in (d.JACK, d.SWITCH):
+        s -= cyl_y(part["x"], part["z"], hole(part["d"]), REAR - 1, d.D + 1)
+    for i in range(VENTS["count"]):
+        x = VENTS["x0"] + i * VENTS["pitch"]
+        s -= box(x, x + VENTS["w"], REAR - 1, d.D + 1, VENTS["z0"], VENTS["z1"])
+    for x, z in d.PLATE_SCREWS:
+        s -= Pos(x, d.D, z) * Rot(-90, 0, 0) * countersink(hole(M3), M3_HEAD)
+    return single(s, "drawer")
+
+
 # --- top ---------------------------------------------------------------------------------------------------
 def top():
     s = prism_x([(d.face_y(CEIL), CEIL), (d.D, CEIL), (d.D, d.H), (d.face_y(d.H), d.H)], 0, d.W)
@@ -219,4 +295,5 @@ PARTS = {
     "front-shell": Printed(front_shell, (90 + math.degrees(d.TILT), 0, 0)),
     "chamber-back": Printed(chamber_back, (-90, 0, 0)),
     "top": Printed(top, (180, 0, 0)),
+    "drawer": Printed(drawer, (-90, 0, 0)),
 }

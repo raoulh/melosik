@@ -10,12 +10,12 @@ from itertools import combinations
 from pathlib import Path
 
 import numpy as np
-from build123d import Rot, export_stl
+from build123d import Pos, Rot, export_stl
 
 from envelopes import ENVELOPES, VENDOR, vendor_models
 from params import *
 from params import d
-from parts import PARTS, REAR, box, cyl_x, cyl_y, hole, panel_cyl
+from parts import PARTS, REAR, box, cyl_x, cyl_y, hole, lf_standoffs, panel_cyl, ups_rails
 
 HW = Path(__file__).resolve().parent.parent
 INSIDE = (56, 60, 60)  # a point of the acoustic chamber
@@ -35,7 +35,15 @@ CONTACTS = {
     ("top", "snooze-switches"): "plungers in their openings",
     ("screen", "screen-adapter"): "adapter glued on the screen",
     ("snooze-circuit", "snooze-switches"): "switches soldered on the circuit",
+    ("front-shell", "drawer"): "rear plate on the shell, rails in the pocket of the floor",
+    ("chamber-back", "drawer"): "seam between the two back plates",
+    ("top", "drawer"): "rear plate under the top",
+    ("drawer", "ups"): "board on its rails",
+    ("drawer", "luckfox"): "board on its standoffs",
 }
+
+LOAD = ("drawer", "ups", "amp", "luckfox")  # what slides out with the drawer
+SWEEP_STEP = 2.0  # below the depth of any wall or block standing in the way
 
 
 class Report:
@@ -120,11 +128,61 @@ def check_clearances(report, parts, bought):
     report.info(f"{len(pairs)} pairs, those not listed are at least {GAP:g} mm apart")
 
 
+def drawer_body(drawer):
+    """The drawer without the rails and standoffs that carry the boards."""
+    return drawer - ups_rails() - lf_standoffs()
+
+
+def check_drawer(report, parts, bought):
+    """The contacts of the drawer must not hide the rest of it: its body is checked alone."""
+    body = drawer_body(parts["drawer"])
+    inside = body - box(-1, d.W + 1, REAR, d.D + 1, -1, d.H + 1)
+    for label, shape, others in (
+            ("drawer without its plate", inside, ("front-shell", "chamber-back", "top")),
+            ("drawer without its supports", body, ("ups", "luckfox"))):
+        for name in others:
+            gap = shape.distance_to({**parts, **bought}[name])
+            report.add(gap >= GAP - 1e-6, f"{label} / {name}: {gap:.2f} mm (minimum {GAP:g})")
+    rails = ups_rails()
+    gap, common = rails.distance_to(parts["front-shell"]), overlap(rails, parts["front-shell"])
+    report.add(common <= OVERLAP, f"drawer rails / front-shell: {gap:.2f} mm, sliding fit")
+
+
+def check_sweep(report, parts, bought):
+    """Pulls the loaded drawer out of the back, step by step."""
+    solids = {**parts, **bought}
+    moving = {name: solids.pop(name) for name in LOAD}
+    travel = d.D - min(shape.bounding_box().min.Y for shape in moving.values())
+    steps = int(np.ceil(travel / SWEEP_STEP))
+    hits = {}
+    for i in range(1, steps + 1):
+        for name, shape in moving.items():
+            moved = Pos(0, i * SWEEP_STEP, 0) * shape
+            for other, fixed in solids.items():
+                if spread(moved, fixed) == 0 and overlap(moved, fixed) > OVERLAP:
+                    hits.setdefault((name, other), []).append(i * SWEEP_STEP)
+    for (name, other), at in hits.items():
+        report.add(False, f"drawer way out: {name} hits {other} from {at[0]:g} to {at[-1]:g} mm out")
+    report.add(not hits, f"drawer way out: loaded drawer pulled {steps * SWEEP_STEP:g} mm out in "
+                         f"steps of {SWEEP_STEP:g} mm, {len(hits)} pair(s) hit")
+    report.info("drawer way out: flexible ribbon and wires not checked")
+
+
 def check_vendor(report, parts):
     """The boxes of envelopes.py against the manufacturer models, when they are downloaded."""
     models, missing = vendor_models(HW / "vendor")
     for name, model in models.items():
         for other, part in parts.items():
+            if (other, name) == ("drawer", "luckfox"):
+                common = overlap(model, part)
+                report.add(common <= OVERLAP, f"{name} model / drawer: overlap of {common:.1f} mm3")
+                board = d.derived()["lf_pcb"]
+                under = [s for s in model.solids() if s.bounding_box().min.Z < board - 0.05]
+                near = [s.distance_to(post) for post in lf_standoffs().solids() for s in under
+                        if spread(s, post) < 2 * GAP]
+                gap = min(near, default=2 * GAP)
+                report.add(gap >= GAP - 1e-6, f"parts under the {name} model / standoffs: {gap:.2f} mm")
+                part = drawer_body(part)
             if spread(model, part) < GAP:
                 gap = model.distance_to(part)
                 report.add(gap >= GAP - 1e-6, f"{name} model / {other}: {gap:.2f} mm")
@@ -195,7 +253,10 @@ def run(parts, folder, vendor=False):
     """Runs every check on the built parts, whose STL files are in folder. True if all pass."""
     report = Report()
     check_chamber(report, parts)
-    check_clearances(report, parts, {name: make() for name, make in ENVELOPES.items()})
+    bought = {name: make() for name, make in ENVELOPES.items()}
+    check_clearances(report, parts, bought)
+    check_drawer(report, parts, bought)
+    check_sweep(report, parts, bought)
     # Over a minute, and the models are not in the repository: a test must not depend on them.
     if vendor:
         check_vendor(report, parts)

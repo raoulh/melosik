@@ -55,8 +55,8 @@ The bridge reports the amplifier on its serial port, without a reflash. Read it 
 terminal with `echo d > /dev/ttyACM0`; or use `picocom /dev/ttyACM0`. Without `-echo` the
 tty sends every line back to the bridge, which refuses it as a command. A command
 needs its newline (or a carriage return, what Enter sends in `picocom`): `printf d` alone gets
-no answer. What was typed without one is dropped when the port is closed. The baud rate is
-ignored. Lines end with `\n` alone. Nothing is sent while no program holds the port open
+no answer. What was typed without one is dropped when the port is opened, closed or
+reconfigured. The baud rate is ignored. Lines end with `\n` alone. Nothing is sent while no program holds the port open
 (DTR low): what happens then is not kept. When the host stalls, a line may be cut; the next
 text then starts with a newline.
 
@@ -99,7 +99,8 @@ Commands, one letter then Enter:
 - `c`: clear the MA12070P accumulator (`0x2D` bit 2 written low, high, low, so there is an
   edge even if it was set), then read it again. The same toggle restarts a power stage shut
   down by DC protection (datasheet V1.1, p.17), hence two refusals: while `0x7C` is non-zero,
-  and while `0x6D` bit 7 (DC protection) is set, which lasts until the amp's supply is cut.
+  and while `0x6D` bit 7 (DC protection) is set, which lasts until the amp is reset: /ENABLE
+  cycled or supply cut.
 - `t`: test the I2S data, MA12070P only. See below.
 
 Answers of `c`:
@@ -107,27 +108,42 @@ Answers of `c`:
 | Answer | Meaning |
 |---|---|
 | `cleared accumulated=0x00 (no error)` | cleared; a bit set here came back at once; `failed`: cleared, but the read after it failed |
-| `not cleared: a register read failed, nothing written` | send it again |
+| `not cleared: a register was not read reliably, nothing written` | reads failed or kept changing; send it again |
 | `not cleared: a register write failed, send c again` | the flag may still be raised: `c` again writes it low first |
 
 `t` tells whether the amp receives audio, when nothing is heard. It turns the limiter of the amp
 on with its thresholds at -100 dBFS (`0x7C` in `0x47` to `0x4A`, datasheet Tables 8-9 and
 8-10), reads for about 0.2 s which channels the limiter acts on (`0x7E` bits 7 to 4), then
 writes back the values read before. The level drops during the test, never rises. The limiter
-sits after the volume: the test sees what the volume leaves.
+sits after the volume: the test sees what the volume leaves. **Not yet checked on a board**: the
+limiter's attack time is not published, and no `active` has been seen yet.
+
+Failed reads are skipped. The whole command ends within 0.8 s even on a bad bus, 0.1 s less than
+the watchdog allows. `none` and the one-channel answers need at least 16 good samples, then the
+format, the limiter and the thresholds read back as written, and a stream that did not stop,
+underrun or change rate; otherwise the answer is `not tested`.
 
 | Answer | Meaning |
 |---|---|
 | `data: L+R active raw=0x30` | both channels carry audio. No sound: look at the mute and at the output (speaker, wiring) |
 | `data: L active raw=0x10` | one channel only (`R`: `raw=0x20`) |
-| `data: none raw=0x00` | the amp receives silence. While the host plays audio: look at the wiring of GP2 to GP4 |
-| `data: not tested, a register read failed, nothing written` | send it again |
-| `data: not tested, a transfer failed` | the registers are back; send it again |
+| `data: none (limiter saw nothing above -100 dBFS) raw=0x00` | silence, audio too quiet, or no data: see below before suspecting the wiring |
+| `data: not tested, a register was not read reliably, nothing written` | send it again |
+| `data: not tested, too many transfers failed` | send it again; if it lasts, look at the I2C wiring |
+| `data: not tested, the amplifier was reset or muted during the test` | send it again once `state=ok`; if it lasts, look at the amp's supply |
+| `data: not tested, the stream stopped or changed during the test` | send it again during a continuous sound |
+
+`none` points to the wiring of GP2 to GP4 only when all of these hold:
+
+- a continuous tone is playing, with the host volume well up;
+- /MUTE is high, measured at pin 34 of the chip: the datasheet does not say whether this pin
+  acts before the limiter, and the bridge cannot read it;
+- `t` has already answered `active` on this bench, which proves that the method works there.
 
 `raw` is every sample ORed; a channel in `raw` but not named was seen once only, which a
-corrupted read can do. `; restoring the registers failed, the next checks put them back` after
-an answer: the bridge writes the thresholds again until it works, and the check configures
-the amp anew if `0x36` is not as it left it. How a GP2 left unconnected reads is not
+corrupted read can do. `; restoring the registers failed, the bridge will write them again`
+after an answer: the thresholds are written again until it works, and the check configures the
+amp anew if `0x36` is not as it left it. How a GP2 left unconnected reads is not
 known: noise may pass for audio.
 
 A command answers before the next is read. Refusals:

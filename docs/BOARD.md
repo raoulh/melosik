@@ -24,7 +24,6 @@ task file goes to `archive/tasks/`.
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
-| [SQ-19](tasks/SQ-19.md) | UI: remaining screens, to be split | to be split | SQ-16, SQ-48 | implementer | reviewer, ui-reviewer | 📋 | group 1 merged (SQ-59), command path (SQ-62), alarm data (SQ-61), thumbnails (SQ-64), Browse data (SQ-63) and ringing screen (SQ-66), Alarms list (SQ-67), alarm editor (SQ-68), Browse (SQ-60) and Queue (SQ-69) merged; 5 and 6 after SQ-16 |
 | [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
@@ -51,7 +50,13 @@ task file goes to `archive/tasks/`.
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
-| [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | sq-16-ui-mockups | — | ui-designer | human | 🧑 | human: answers on round 5 (D11, D15, Q1, Q5) |
+| [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | sq-82-ui-settings | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch once SQ-80 is merged |
+| [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | sq-83-alarm-volume | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-82; fixes the default volume pinned by an edit |
+| [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | sq-84-night-mode | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-82 |
+| [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | complete the task file from the round 6 mockups, then launch |
+| [SQ-86](tasks/SQ-86.md) | Mockup round 6: text entry, server, player, Wi-Fi, night theme | sq-86-ui-round-6 | — | ui-designer | human | 📋 | launch |
+| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch once SQ-78 and SQ-80 are merged |
+| [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
 
 SQ-10 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept page,
 `enclosure-a.md`, `controls.md` and `bom.md`; SQ-12 writes `cpu-display.md`.
@@ -134,9 +139,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a release image (no dropbear, a root password) is still to define;
   - the image is not built in CI (27 min cold), so `bin/test <wt> image` only runs locally;
   - boot time not measured yet (step 7 of `scratch/SQ-4/notes.md`);
-  - the app reads neither `/run/data-unavailable` (settings lost at the next restart) nor
-    `/run/data-repaired` (some files may be in `lost+found`): tell the user, in the SQ-19
-    split;
+  - the app reads neither `/run/data-unavailable` (settings lost at the next restart: SQ-82)
+    nor `/run/data-repaired` (some files may be in `lost+found`);
   - `e2fsck -fy` can move `/data/etc` files to `lost+found`; the e2fsck harness runs GNU
     tools under dash, not BusyBox (the on-board 3c steps cover it).
 - Art thread, left out of SQ-51 (reasons in `scratch/SQ-51/notes.md`):
@@ -151,8 +155,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     bump needs the walk and the first-scan rule checked again.
 - LMS controller and covers, left out of SQ-48 (reviews in `scratch/SQ-48/`; the points
   that need no mockup are SQ-58):
-  - when no server is found, discovery shows Loading with no end: show a "no server" state
-    after a bound, once SQ-16 draws it;
   - the cover preparation time is not measured on the host;
   - LMS's imageproxy resizes every cover it serves, so the 2048 px and 8 MiB bounds are
     proven on the host only.
@@ -183,8 +185,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `Navigator::depth()` is public but read by the tests only;
   - `Navigator` uses the `Page` enum generated by Slint: say so in `software/ui.md`, or give
     it its own enum;
-  - the binary has no language setting (`Lang::default()`): the French menu is checked on the
-    captures only (Settings group of SQ-19);
   - no physical button calls back or opens the menu.
 - check_slint after P-3 (review in `scratch/P-3/`):
   - a ternary on a bare name (`x: c ? -width : 0;`) is still read as a binding: a new
@@ -372,7 +372,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the server snooze pref is not read: after a snooze the server re-rings on its own
     duration, with no local cover for that second ring;
   - the knob does not change the alarm volume during a ring: it still sets the LMS volume,
-    its banner hidden under the ring screen; with the SQ-16 group that draws it;
+    its banner hidden under the ring screen;
     `zone_missing` has no reader and the SPEC has no state for it;
   - no fade on the local stop;
   - a one-shot alarm caught up locally stays enabled on the server;

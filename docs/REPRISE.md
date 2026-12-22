@@ -4,7 +4,7 @@ State as of 2026-12-22.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 58 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 83 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
@@ -342,12 +342,16 @@ State as of 2026-12-22.
   and follows a drifting output; the bench captures are stamped on one clock and the group
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
+- The remaining UI screens are mocked up (SQ-16): no server found, alarm volume, deletion and
+  source, language. Their code is split in SQ-82 to SQ-88; server address, player name and
+  Wi-Fi setup have no screen yet and go to mockup round 6 (SQ-86).
 
 ## Next launchable tasks
-- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back). SQ-19
-  groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
-- Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-16 waits for the human
-  (round 5). SQ-10 and SQ-15 both edit `plan.py`, one at a time.
+- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back). SQ-82
+  (Settings) after SQ-80, SQ-87 (delete an alarm) after SQ-78 and SQ-80, then SQ-83, SQ-84 and
+  SQ-88. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-86
+  (mockup round 6) is launchable. SQ-10 and SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

@@ -146,6 +146,10 @@ State as of 2026-12-22.
   reloads the rows in place, a track end moves the play mark without a request; a tap plays
   the track and goes to Now Playing. A hidden screen never asks for covers, and Browse asks
   a failed page again when the server is back: [software/ui.md](software/ui.md).
+  The SPEC gaps of these screens are closed (SQ-72): row rules in whole pixels at every size,
+  two-line titles, a spinner while a Browse level loads, the grid/list button drawn, a banner
+  of 4 s when a transport key fails, and "No network" worded for lists:
+  [software/ui.md](software/ui.md).
   Audio on the board is merged (SQ-5): the RP2040 bridge on the USB-A port in host mode
   (USB-C unplugged, or it takes the port), the card named `bridge` by a udev rule, the ALSA
   defaults on it; the board config plays to it with its `PCM` volume and closes the output
@@ -284,6 +288,9 @@ State as of 2026-12-22.
 - SQ-69: the 10 board checks in [tasks/SQ-69.md](tasks/SQ-69.md#notes-at-merge), steps in
   `scratch/SQ-69/notes.md`: open on the current track, fling fps, queue changed from the web
   interface, a held row across a change, LMS restart and Wi-Fi blips with covers, RSS.
+- SQ-72: the 3 board checks in [tasks/SQ-72.md](tasks/SQ-72.md#notes-at-merge), steps in
+  `scratch/SQ-72/notes.md`: CPU and fps with the Browse spinner, a transport key with LMS
+  stopped, rules and titles by eye.
 - SQ-5: the 10 board checks in [tasks/SQ-5.md](tasks/SQ-5.md#notes-at-merge), steps in
   `scratch/SQ-5/notes.md`: host mode and card, both channels, 30 minutes per rate, volume,
   pops and pause, replug, 9 V, the app, output delay, power order. USB-C unplugged.
@@ -312,8 +319,8 @@ State as of 2026-12-22.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: SQ-72 (UI) and SQ-73 (player) are running in parallel. SQ-19 groups 5
-  and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code: SQ-73 (player) is running. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5
+  follow-ups wait for board measurements.
 - Hardware and design: SQ-11 is running; SQ-10, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 

@@ -116,6 +116,8 @@ D10: C; D7: B; D8: A; Q1: C
   volume" with a "Use default" switch. Settings opens the same screen without the switch.
 - Q1-A (amber Snooze key): it stays amber in every theme, night themes included.
 - Q5-A: language is chosen on a list screen with radio buttons.
+- The "Long press: fast scroll" hint leaves the alarm editor: the Volume row takes its place. The
+  application still shows it; to be removed from the code.
 
 ## Rejected (R5)
 

@@ -543,8 +543,9 @@ fn show(
         }
         let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
         melosik_ui::present(&ui, model, &wall, at);
-        if let Some(when) = model.volume_hide_at().filter(|t| *t > at) {
-            hide.start(slint::TimerMode::SingleShot, when - at, refresh);
+        match melosik_ui::next_hide(model, at) {
+            Some(when) => hide.start(slint::TimerMode::SingleShot, when - at, refresh),
+            None => hide.stop(),
         }
     });
     REFRESH.with_borrow_mut(|r| *r = Some(update));

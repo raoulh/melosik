@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
     Banner, ChevronIcon, CloudIcon, DiscIcon, Header, HeaderLeft, HeaderRight, NoteIcon,
-    RadioIcon, SearchIcon, Shield, Skeleton, StarIcon, StatePanel, Tap,
+    RadioIcon, Rule, SearchIcon, Shield, Skeleton, StarIcon, StatePanel, Tap,
 } from "components.slint";
 
 export enum BrowseState { ready, loading, empty, error }
@@ -65,6 +65,16 @@ export component Thumb inherits Rectangle {
     }
 }
 
+// One line keeps the line height of the other rows; two lines are set tighter to fit the row.
+component RowTitle inherits Text {
+    height: self.preferred-height > Theme.lh-body * 1.5 ? self.preferred-height : Theme.lh-body;
+    font-weight: 600;
+    wrap: word-wrap;
+    max-lines: 2;
+    line-height-factor: Theme.lhf-row-title;
+    overflow: elide;
+}
+
 component HomeRow inherits Tap {
     in property <BrowseHome> data;
     height: Theme.br-home-h;
@@ -109,11 +119,7 @@ component HomeRow inherits Tap {
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
     }
-    Rectangle {
-        y: root.height - Theme.hairline;
-        height: Theme.hairline;
-        background: Theme.rule;
-    }
+    Rule { }
 }
 
 // Skeleton lines shrink row after row, as in the mockup; `step` is the row's place.
@@ -155,27 +161,38 @@ component ListRow inherits Tap {
         present: root.data.has-cover;
         opacity: root.data.available ? 1 : Theme.chev-opacity;
     }
-    if root.data.loaded: Text {
+    if root.data.loaded && root.data.subtitle == "": RowTitle {
         x: Theme.br-lbl-x;
-        y: root.data.subtitle == "" ? 0 : (root.height - 2 * Theme.lh-body) / 2;
+        y: 0;
         width: Theme.br-lbl-w - Theme.ic-s;
-        height: root.data.subtitle == "" ? root.height : Theme.lh-body;
+        height: root.height;
         text: root.data.title;
         color: root.data.available ? Theme.fg : Theme.fg-dim;
-        font-weight: root.data.subtitle == "" ? 300 : 600;
-        overflow: elide;
+        font-weight: 300;
         vertical-alignment: center;
     }
-    if root.data.loaded && root.data.subtitle != "": Text {
+    if root.data.loaded && root.data.subtitle != "": Rectangle {
         x: Theme.br-lbl-x;
-        y: root.height / 2;
+        y: (root.height - self.height) / 2;
         width: Theme.br-lbl-w - Theme.ic-s;
-        height: Theme.lh-body;
-        text: root.data.subtitle;
-        color: Theme.fg-dim;
-        font-weight: 300;
-        overflow: elide;
-        vertical-alignment: center;
+        height: title.height + Theme.lh-body;
+        title := RowTitle {
+            y: 0;
+            width: parent.width;
+            text: root.data.title;
+            color: root.data.available ? Theme.fg : Theme.fg-dim;
+            vertical-alignment: center;
+        }
+        Text {
+            y: title.height;
+            width: parent.width;
+            height: Theme.lh-body;
+            text: root.data.subtitle;
+            color: Theme.fg-dim;
+            font-weight: 300;
+            overflow: elide;
+            vertical-alignment: center;
+        }
     }
     if root.data.opens: ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
@@ -184,11 +201,7 @@ component ListRow inherits Tap {
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
     }
-    Rectangle {
-        y: root.height - Theme.hairline;
-        height: Theme.hairline;
-        background: Theme.rule;
-    }
+    Rule { }
 }
 
 component GridCell inherits Tap {
@@ -209,29 +222,33 @@ component GridCell inherits Tap {
         present: root.data.has-cover;
         opacity: root.data.available ? 1 : Theme.chev-opacity;
     }
-    if root.data.loaded: Text {
+    if root.data.loaded: Rectangle {
         y: Theme.br-cell-text-y;
         width: Theme.br-cell;
-        height: Theme.lh-body;
-        text: root.data.title;
-        color: root.data.available ? Theme.fg : Theme.fg-dim;
-        font-weight: 600;
-        overflow: elide;
-    }
-    if root.data.loaded: Text {
-        y: Theme.br-cell-text-y + Theme.lh-body;
-        width: Theme.br-cell;
-        height: Theme.lh-body;
-        text: root.data.subtitle;
-        color: Theme.fg-dim;
-        font-weight: 300;
-        overflow: elide;
+        height: root.height - self.y;
+        title := RowTitle {
+            y: 0;
+            width: parent.width;
+            text: root.data.title;
+            color: root.data.available ? Theme.fg : Theme.fg-dim;
+        }
+        Text {
+            y: title.height;
+            width: parent.width;
+            height: Theme.lh-body;
+            text: root.data.subtitle;
+            color: Theme.fg-dim;
+            font-weight: 300;
+            overflow: elide;
+        }
     }
 }
 
 // Opaque: it replaces the playing pages rather than blending over them.
 export component BrowsePage inherits Rectangle {
     in property <BrowseData> data;
+    // Under an opaque overlay: nothing may keep moving there.
+    in property <bool> covered;
     in property <[BrowseHome]> home-rows;
     in property <[BrowseRow]> rows;
     // Index of `rows[0]`, apart from `data` so a scroll does not set the whole screen.
@@ -314,11 +331,19 @@ export component BrowsePage inherits Rectangle {
     if root.data.state == BrowseState.loading: Rectangle {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
-        for i in 6: SkeletonRow {
+        // The rows below the third leave their place to the spinner.
+        for i in root.data.banner ? 6 : 3: SkeletonRow {
             y: i * Theme.row-pitch;
             height: Theme.row-h;
             step: i;
         }
+    }
+    // The banner takes the spinner's place: nothing loads while the network is down.
+    if root.data.state == BrowseState.loading && !root.data.banner && !root.covered: StatePanel {
+        y: Theme.pl-loading-top;
+        width: parent.width;
+        spinner: true;
+        subtitle: root.data.state-sub;
     }
 
     if root.data.state == BrowseState.empty || root.data.state == BrowseState.error: StatePanel {

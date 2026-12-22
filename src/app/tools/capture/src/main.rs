@@ -36,7 +36,7 @@ fn run(out: &Path) -> Res<usize> {
     let mut count = 0;
     for scene in scenes::all() {
         for (w, h) in SIZES {
-            show_scene(&ui, &scene, w, h);
+            show_scene(&ui, &scene, w, h)?;
             let cap = render_capture(&ui, w, h)?;
             write_png(&out.join(format!("{}-{w}x{h}.png", scene.name)), &cap)?;
             count += 1;

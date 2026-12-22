@@ -22,6 +22,9 @@ pub const DEFAULT_SNOOZE_MIN: u32 = 9;
 /// The volume overlay stays this long after the last change.
 pub const VOLUME_HIDE_AFTER: Duration = Duration::from_secs(2);
 
+/// The banner of a failed transport key covers the keys: it gives them back after this long.
+pub const TRANSPORT_HIDE_AFTER: Duration = Duration::from_secs(4);
+
 /// Local time, already converted from the system clock and the time zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WallClock {
@@ -58,7 +61,8 @@ pub struct Model {
     volume_at: Option<Duration>,
     next_alarm: Option<NextAlarm>,
     transport: Tickets,
-    transport_failure: Option<LmsFailure>,
+    /// The failure and when it came.
+    transport_failure: Option<(LmsFailure, Duration)>,
     /// The id of the ringing alarm.
     ringing: Option<String>,
     snooze_min: u32,
@@ -153,14 +157,34 @@ impl Model {
         }))
     }
 
-    /// Why the latest transport request failed; not shown yet.
+    /// Why the latest transport request failed, until a key is pressed again or the page
+    /// changes. The Now Playing banner shows it for `TRANSPORT_HIDE_AFTER`.
     pub fn transport_failure(&self) -> Option<&LmsFailure> {
-        self.transport_failure.as_ref()
+        self.transport_failure.as_ref().map(|(failure, _)| failure)
+    }
+
+    /// The failure the Now Playing banner shows at `at`, and when it goes away. None under the
+    /// banner of a lost network or server, and when no track is shown.
+    fn transport_banner(&self, at: Duration) -> Option<(&LmsFailure, Duration)> {
+        let (failure, since) = self.transport_failure.as_ref()?;
+        let end = *since + TRANSPORT_HIDE_AFTER;
+        let shown = self.network_up && self.retry_secs(at).is_none() && self.track().is_some();
+        (shown && at < end).then_some((failure, end))
+    }
+
+    /// When the failure shown at `at` goes away; None when none is shown.
+    pub fn transport_hide_at(&self, at: Duration) -> Option<Duration> {
+        self.transport_banner(at).map(|(_, end)| end)
     }
 
     /// The queue to the io thread was full: the latest request will get no answer.
-    pub fn transport_refused(&mut self) {
-        self.transport_failure = Some(LmsFailure::Busy);
+    pub fn transport_refused(&mut self, at: Duration) {
+        self.transport_failure = Some((LmsFailure::Busy, at));
+    }
+
+    /// The page changed: a failure shown there, or come since, is not brought back.
+    pub fn transport_dismissed(&mut self) {
+        self.transport_failure = None;
     }
 
     fn ringing_station(&self) -> Option<&str> {
@@ -292,9 +316,9 @@ impl Model {
     }
 
     /// An answer to an older request than the lane's latest is dropped.
-    fn answer(&mut self, answer: &LmsAnswer) {
+    fn answer(&mut self, answer: &LmsAnswer, at: Duration) {
         if self.transport.is_latest(answer.ticket) {
-            self.transport_failure = answer.result.as_ref().err().cloned();
+            self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
         } else if self.alarm_lane.is_latest(answer.ticket) {
             self.switch_pending = false;
             if answer.result.is_err() {
@@ -321,6 +345,13 @@ impl Model {
             UiUpdate::Connection(state) => {
                 self.connection = state.clone();
                 self.connection_at = at;
+                // "Server unreachable" stops being true, and the banner covers the keys that
+                // would clear it.
+                if matches!(state, ConnectionState::Connected { .. })
+                    && self.transport_failure() == Some(&LmsFailure::NotConnected)
+                {
+                    self.transport_failure = None;
+                }
             }
             UiUpdate::NowPlaying(now) => {
                 if self.now.is_some() && now.volume != self.volume {
@@ -344,9 +375,10 @@ impl Model {
                 }
             }
             UiUpdate::Answer(answer) => {
-                self.answer(answer);
-                // Only an alarm answer can move a switch back.
-                return answer.ticket.lane == Lane::Alarms;
+                let banner = self.transport_failure.clone();
+                self.answer(answer, at);
+                // An alarm answer can move a switch back.
+                return answer.ticket.lane == Lane::Alarms || self.transport_failure != banner;
             }
             _ => return false,
         }
@@ -480,6 +512,14 @@ impl Model {
             data.error_shown = true;
             data.error_title = lang.label(Label::ServerUnreachable).into();
             data.error_sub = lang.retrying_in(secs).into();
+        } else if let Some((failure, _)) = self.transport_banner(at) {
+            data.error_shown = true;
+            if *failure == LmsFailure::NotConnected {
+                data.error_title = lang.label(Label::ServerUnreachable).into();
+                data.error_sub = self.unreachable_detail(at).into();
+            } else {
+                data.error_title = lang.label(Label::CouldntAct).into();
+            }
         }
         if state != NowState::Playing {
             return data;
@@ -571,7 +611,7 @@ impl Model {
         if !self.network_up {
             data.banner = true;
             data.banner_title = lang.label(Label::NoNetwork).into();
-            data.banner_sub = lang.label(Label::WifiLost).into();
+            data.banner_sub = lang.label(Label::WifiLostList).into();
         } else if let Some(secs) = self.retry_secs(at) {
             data.banner = true;
             data.banner_title = lang.label(Label::ServerUnreachable).into();
@@ -1145,7 +1185,7 @@ mod tests {
         );
         m.apply(&answer(2, Ok(LmsReply::Done)), S(0));
         assert_eq!(m.transport_failure(), None);
-        m.transport_refused();
+        m.transport_refused(S(0));
         assert_eq!(m.transport_failure(), Some(&LmsFailure::Busy));
         m.transport(TransportKey::Previous);
         assert_eq!(
@@ -1153,6 +1193,120 @@ mod tests {
             None,
             "a new request clears the last failure"
         );
+    }
+
+    #[test]
+    fn a_failed_transport_key_shows_the_banner_until_a_success() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&playing(PlayMode::Play, 30, Some(track("A", None))), S(0));
+        let answer = |seq, result| {
+            UiUpdate::Answer(LmsAnswer {
+                ticket: Ticket {
+                    lane: Lane::Transport,
+                    seq,
+                },
+                result,
+            })
+        };
+        let banner = |m: &Model| {
+            let now = m.now_view(S(0));
+            now.error_shown
+                .then(|| (now.error_title.to_string(), now.error_sub.to_string()))
+        };
+        let refused = Some(("Couldn’t do that".to_owned(), String::new()));
+        assert_eq!(banner(&m), None);
+
+        m.transport(TransportKey::Next);
+        assert!(m.apply(&answer(1, Err(LmsFailure::Failed("no".into()))), S(0)));
+        assert_eq!(banner(&m), refused);
+        assert!(m.apply(&answer(1, Ok(LmsReply::Done)), S(0)));
+        assert_eq!(banner(&m), None);
+
+        m.transport_refused(S(0));
+        assert_eq!(banner(&m), refused);
+        m.transport_dismissed();
+        assert_eq!(banner(&m), None);
+
+        m.transport(TransportKey::Next);
+        m.apply(&answer(2, Err(LmsFailure::NotConnected)), S(0));
+        let (title, sub) = banner(&m).unwrap();
+        assert_eq!(title, "Server unreachable");
+        assert!(sub.contains("lms"), "{sub}");
+        // The network cut comes first.
+        m.apply(&UiUpdate::Network(false), S(0));
+        assert_eq!(banner(&m).unwrap().0, "No network");
+    }
+
+    #[test]
+    fn a_failed_transport_key_gives_the_keys_back_after_its_delay() {
+        const MS: Duration = Duration::from_millis(1);
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&playing(PlayMode::Play, 30, Some(track("A", None))), S(0));
+        let shown = |m: &Model, at| (m.now_view(at).error_shown, m.transport_hide_at(at));
+        assert_eq!(shown(&m, S(0)), (false, None));
+
+        m.transport_refused(S(10));
+        assert_eq!(shown(&m, S(14) - MS), (true, Some(S(14))));
+        assert_eq!(shown(&m, S(14)), (false, None));
+
+        // The same failure again starts the delay over.
+        m.transport(TransportKey::Next);
+        let failed = UiUpdate::Answer(LmsAnswer {
+            ticket: Ticket {
+                lane: Lane::Transport,
+                seq: 1,
+            },
+            result: Err(LmsFailure::Failed("no".into())),
+        });
+        assert!(m.apply(&failed, S(20)));
+        assert!(m.apply(&failed, S(23)));
+        assert_eq!(shown(&m, S(24)), (true, Some(S(27))));
+        assert_eq!(shown(&m, S(27) - MS), (true, Some(S(27))));
+        assert_eq!(shown(&m, S(27)), (false, None));
+
+        // A lost network or server lasts, and does not bring an old failure back.
+        m.transport_refused(S(30));
+        m.apply(&UiUpdate::Network(false), S(30));
+        assert_eq!(shown(&m, S(31)), (true, None));
+        assert_eq!(shown(&m, S(60)), (true, None));
+        m.apply(&UiUpdate::Network(true), S(60));
+        assert_eq!(shown(&m, S(60)), (false, None));
+        m.transport_refused(S(70));
+        let retrying = ConnectionState::Retrying {
+            attempt: 1,
+            delay: S(30),
+        };
+        m.apply(&UiUpdate::Connection(retrying), S(70));
+        assert_eq!(shown(&m, S(71)), (true, None));
+        assert_eq!(shown(&m, S(80)), (true, None));
+
+        // Without a track there is no banner to hide.
+        let mut idle = Model::new(Lang::En, "lms");
+        idle.transport_refused(S(0));
+        assert_eq!(shown(&idle, S(1)), (false, None));
+    }
+
+    #[test]
+    fn the_server_back_clears_only_an_unreachable_transport_key() {
+        let mut m = Model::new(Lang::En, "lms");
+        let connected = UiUpdate::Connection(ConnectionState::Connected {
+            version: "9".into(),
+        });
+        m.transport_refused(S(0));
+        m.apply(&connected, S(0));
+        assert_eq!(m.transport_failure(), Some(&LmsFailure::Busy));
+        m.transport(TransportKey::Next);
+        let failed = UiUpdate::Answer(LmsAnswer {
+            ticket: Ticket {
+                lane: Lane::Transport,
+                seq: 1,
+            },
+            result: Err(LmsFailure::NotConnected),
+        });
+        m.apply(&failed, S(0));
+        assert_eq!(m.transport_failure(), Some(&LmsFailure::NotConnected));
+        m.apply(&connected, S(0));
+        assert_eq!(m.transport_failure(), None);
     }
 
     fn alarm(id: &str, h: u64, m: u64, days: &[u8], enabled: bool) -> LmsAlarm {
@@ -1321,7 +1475,7 @@ mod tests {
         assert!(d.banner);
         assert_eq!(
             (d.banner_title.as_str(), d.banner_sub.as_str()),
-            ("No network", "Wi-Fi lost · the time stays displayed")
+            ("No network", "Wi-Fi lost · the list stays displayed")
         );
         m.apply(&UiUpdate::Network(true), S(0));
         m.apply(

@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Banner, Header, HeaderLeft, PlayIcon, Shield, StatePanel, Tap } from "components.slint";
+import { Banner, Header, HeaderLeft, PlayIcon, Rule, Shield, StatePanel, Tap } from "components.slint";
 import { SkeletonRow, Thumb } from "browse.slint";
 
 export enum QueueState { ready, loading, empty, error }
@@ -76,11 +76,7 @@ component QueueRowView inherits Tap {
         width: Theme.ic-s;
         height: Theme.ic-s;
     }
-    Rectangle {
-        y: root.height - Theme.hairline;
-        height: Theme.hairline;
-        background: Theme.rule;
-    }
+    Rule { }
 }
 
 // Opaque, so that it covers the pages that slide underneath.

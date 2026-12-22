@@ -273,6 +273,14 @@ export component BrowsePage inherits Rectangle {
             (ceil(list.height / root.pitch) + 1) * root.per-line);
     }
     changed pitch => { root.report(); }
+    // Room below the last row, so that it scrolls clear of the banner. It goes in the
+    // viewport, not the view: the list still runs under the banner.
+    property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap : 0;
+    // Slint leaves a view beyond the end where it is when its content shrinks.
+    changed reserve => {
+        list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
+        root.report();
+    }
     changed level => {
         list.viewport-y = 0;
         root.report();
@@ -294,9 +302,13 @@ export component BrowsePage inherits Rectangle {
         right-clicked => { root.toggle(); }
     }
 
-    if root.data.home && root.data.state == BrowseState.ready: Rectangle {
+    if root.data.home && root.data.state == BrowseState.ready: home := Flickable {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
+        viewport-height: root.data.banner
+            ? root.home-rows.length * Theme.br-home-pitch + root.reserve : self.height;
+        property <length> scroll-end: min(0, self.height - self.viewport-height);
+        changed scroll-end => { self.viewport-y = max(self.viewport-y, self.scroll-end); }
         for h[i] in root.home-rows: HomeRow {
             y: i * Theme.br-home-pitch;
             data: h;
@@ -308,7 +320,7 @@ export component BrowsePage inherits Rectangle {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
         visible: !root.data.home && root.data.state == BrowseState.ready;
-        viewport-height: ceil(root.data.total / root.per-line) * root.pitch;
+        viewport-height: ceil(root.data.total / root.per-line) * root.pitch + root.reserve;
         changed viewport-y => { root.report(); }
         for r[i] in root.rows: Rectangle {
             property <int> index: root.first + i;

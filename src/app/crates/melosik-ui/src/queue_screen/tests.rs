@@ -6,6 +6,7 @@ use melosik_core::{Busy, ConnectionState, LmsAction, LmsReply, MENU_PAGE, Ticket
 use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::*;
+use crate::browse_screen::tests::{BANNER, BOTTOM, GAP, SIZES, at, drag};
 use crate::browse_screen::{BrowseScreen, wire_browse};
 use crate::queue::tests::{page, playing};
 use crate::{Navigator, offscreen_window, render_capture, wire_navigation};
@@ -566,4 +567,73 @@ fn a_row_held_across_a_queue_change_plays_nothing() {
         "the release played a track of the old list"
     );
     assert_eq!(rig.rows().len(), 24);
+}
+
+/// A Queue of 30 tracks on a window of `size`, playing `current`, with the network down.
+fn narrowed(size: (u32, u32), current: u32) -> Rig {
+    let rig = Rig::new();
+    let screen = crate::ScreenInfo {
+        width_px: size.0,
+        height_px: size.1,
+        diagonal_mm: None,
+    };
+    crate::set_screen(&rig.ui, screen, None);
+    render_capture(&rig.ui, size.0, size.1).unwrap();
+    rig.open(current, 30);
+    rig.update(UiUpdate::Network(false));
+    render_capture(&rig.ui, size.0, size.1).unwrap();
+    rig
+}
+
+/// The track a tap at SPEC height `y` plays.
+fn track_at(rig: &Rig, size: (u32, u32), y: f32) -> Option<u32> {
+    render_capture(&rig.ui, size.0, size.1).unwrap();
+    rig.fresh();
+    let position = at(&rig.ui, size, 300.0, y);
+    let button = PointerEventButton::Left;
+    let window = rig.ui.window();
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    rig.fresh().iter().find_map(|(_, action)| match action {
+        LmsAction::QueuePlay(index) => Some(*index),
+        _ => None,
+    })
+}
+
+#[test]
+fn with_the_banner_the_last_track_scrolls_clear_of_it() {
+    for size in SIZES {
+        let rig = narrowed(size, 0);
+        drag(&rig.ui, size, 20_000.0);
+        rig.settle(30, Some(0));
+        let last = track_at(&rig, size, BANNER - GAP - 5.0);
+        assert_eq!(last, Some(29), "{size:?}");
+    }
+}
+
+#[test]
+fn the_banner_going_brings_the_queue_at_its_end_back_to_the_bottom() {
+    for size in SIZES {
+        let rig = narrowed(size, 0);
+        drag(&rig.ui, size, 20_000.0);
+        rig.settle(30, Some(0));
+        rig.update(UiUpdate::Network(true));
+        let last = track_at(&rig, size, BOTTOM - 5.0);
+        assert_eq!(last, Some(29), "{size:?}");
+    }
+}
+
+#[test]
+fn a_jump_to_the_last_track_under_the_banner_shows_it_clear_of_it() {
+    for size in SIZES {
+        let rig = narrowed(size, 0);
+        let mut data = rig.data();
+        data.start = 29;
+        data.jump += 1;
+        rig.ui.set_queue_data(data);
+        render_capture(&rig.ui, size.0, size.1).unwrap();
+        rig.settle(30, Some(0));
+        let last = track_at(&rig, size, BANNER - GAP - 5.0);
+        assert_eq!(last, Some(29), "{size:?}");
+    }
 }

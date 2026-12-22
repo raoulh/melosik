@@ -162,6 +162,16 @@ case $kind in
 		rm "$ready"
 		exit 0
 		;;
+	late_clock)
+		: >"$ready"
+		seen 5
+		rm "$T/noclock"
+		go
+		run_for 100
+		hold
+		rm "$ready"
+		exit 0
+		;;
 	leaves_file)
 		: >"$ready"
 		go
@@ -191,6 +201,10 @@ case $kind in
 		go
 		wait_until '[ -n "$asked" ]'
 		hold
+		if [ -e "$T/noclock" ]; then
+			seen 1
+			rm "$T/noclock"
+		fi
 		eight_seconds
 		: >"$T/stopped"
 		exit 0
@@ -477,6 +491,21 @@ app_is late_ready
 [ "$(count ' kill ')" -eq 0 ] || fail "an app is killed because the clock could not be read at its launch"
 term "after an unreadable clock"
 echo "ok: a clock unreadable at a launch does not cut the start short"
+
+start_supervisor 1000 'crash crash crash late_clock up' noclock
+app_is up
+[ "$(count 'exited with 70, restart in 4s')" -eq 1 ] || fail "the restart delay does not grow without a clock"
+[ "$(count 'exited with 0, restart in 1s')" -eq 1 ] ||
+	fail "a long run whose launch had no clock does not bring the delay back to 1 s"
+term "after a late clock"
+echo "ok: a clock unreadable up to the ready file still brings the delay back to 1 s"
+
+start_supervisor 1000 'slow_term' noclock
+app_is slow_term
+term "without a clock"
+[ -e "$t/stopped" ] || fail "an app is not given its time to stop because the clock cannot be read"
+[ "$(count ' kill -9 ')" -eq 0 ] || fail "an app stopped without a clock is killed"
+echo "ok: a stop without a clock, then with one, still gives the app its 10 s"
 
 start_supervisor 20 'stuck_start' 'unkillable noclock_at_giveup'
 # 350 s of waits, past the 300 s.

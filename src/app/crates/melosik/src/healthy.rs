@@ -216,7 +216,10 @@ pub async fn confirm(
 ) -> Outcome {
     let by = plan.start + plan.window;
     let until = plan.start + plan.hold;
-    let not_alive = |lacking: Vec<&str>| {
+    let not_alive = |mut lacking: Vec<&str>| {
+        if lacking.is_empty() {
+            lacking.push("a start within the window");
+        }
         tracing::warn!(
             missing = lacking.join(", "),
             "not alive after {:?}; the system is not confirmed",
@@ -227,13 +230,9 @@ pub async fn confirm(
     let mut late = None;
     loop {
         let lacking = missing_running(&probe());
-        // Before looking at success: a start completed past the deadline is late too.
+        // Before looking at success, here and below: what comes past the deadline is late too.
         if late.is_none() && Instant::now() >= by {
-            let mut overdue = lacking.clone();
-            if overdue.is_empty() {
-                overdue.push("a start within the window");
-            }
-            late = Some(not_alive(overdue));
+            late = Some(not_alive(lacking.clone()));
         }
         if lacking.is_empty() {
             running();
@@ -253,11 +252,11 @@ pub async fn confirm(
     };
     loop {
         let lacking = missing_healthy(&probe());
-        if lacking.is_empty() {
-            break;
-        }
         if Instant::now() >= by {
             return not_alive(lacking);
+        }
+        if lacking.is_empty() {
+            break;
         }
         nap(plan.poll, by).await;
     }
@@ -570,10 +569,17 @@ mod tests {
         assert_eq!(out, Outcome::NoCommand);
     }
 
-    /// A start whose first alarm beat comes `first_beat` after the start of the process, on a
-    /// paused clock and with the limits of the binary. Says what came out within an hour, the
-    /// log, and when the app was reported running.
     fn slow_start(first_beat: Option<Duration>) -> (Option<Outcome>, String, Option<Duration>) {
+        slow(|at| Snapshot {
+            alarm_beats: u64::from(first_beat.is_some_and(|b| at >= b)),
+            ..good()
+        })
+    }
+
+    /// A start that shows `state` of the time since the start of the process, on a paused clock
+    /// and with the limits of the binary. Says what came out within an hour, the log, and when
+    /// the app was reported running.
+    fn slow(state: impl Fn(Duration) -> Snapshot) -> (Option<Outcome>, String, Option<Duration>) {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .start_paused(true)
@@ -586,10 +592,7 @@ mod tests {
             rt.block_on(async {
                 let start = Instant::now();
                 let plan = Plan::new(touch(&mark), start, 10, RealtimeCpu::current());
-                let probe = || Snapshot {
-                    alarm_beats: u64::from(first_beat.is_some_and(|b| start.elapsed() >= b)),
-                    ..good()
-                };
+                let probe = || state(start.elapsed());
                 let running = || ran.set(Some(start.elapsed()));
                 let hour = Duration::from_secs(3600);
                 timeout(hour, confirm(&plan, probe, running)).await.ok()
@@ -619,6 +622,16 @@ mod tests {
         let (out, log, ran) = slow_start(Some(WINDOW));
         assert_eq!(out, Some(Outcome::NotAlive));
         assert!(ran.is_some_and(|at| at <= WINDOW + POLL), "{ran:?}");
+        assert!(log.contains("a start within the window"), "{log}");
+    }
+
+    #[test]
+    fn audio_opened_at_the_deadline_is_never_confirmed() {
+        let (out, log, ran) = slow(|at| Snapshot {
+            audio_open: at >= WINDOW,
+            ..good()
+        });
+        assert_eq!((out, ran), (Some(Outcome::NotAlive), Some(Duration::ZERO)));
         assert!(log.contains("a start within the window"), "{log}");
     }
 

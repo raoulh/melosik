@@ -128,6 +128,10 @@ while :; do
 		in_background sleep 1
 	done
 	while look; [ -z "$killed" ] && [ $state = alive ] && [ -e "$READY" ]; do
+		if [ -z "$started" ]; then
+			clock
+			started=$up
+		fi
 		in_background sleep 5
 	done
 	end_app

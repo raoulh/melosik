@@ -86,13 +86,14 @@ def rear_block(x0, x1, z0, z1, wall, depth=9.0):
 
 
 def screen_ribs():
-    """They center the glass, SCREEN_FIT away from it."""
+    """They center the glass, SCREEN_FIT away from it. The lower ones carry it, clear of its tail."""
     scr = d.SCREEN
     at, half = (scr["x"], scr["z"]), scr["glass"] / 2 + SCREEN_FIT + SCREEN_RIB / 2
     end = d.E + scr["thick"] - 2
-    return sum((panel_box(*at, *place, d.E - 1, end)
-                for v in (-25, 25) for side in (-1, 1)
-                for place in ((side * half, v, SCREEN_RIB, 14), (v, side * half, 14, SCREEN_RIB))), Part())
+    places = [(side * half, v, SCREEN_RIB, 14) for v in (-25, 25) for side in (-1, 1)]
+    places += [(v, half, 14, SCREEN_RIB) for v in (-25, 25)]
+    places += [((a + b) / 2, -half, b - a, SCREEN_RIB) for a, b in SCREEN_LOW_RIBS]
+    return sum((panel_box(*at, *place, d.E - 1, end) for place in places), Part())
 
 
 def front_shell():
@@ -189,7 +190,9 @@ def screen_frame():
         s += panel_box(*at, dx, math.copysign((tab + abs(v)) / 2, v), BOSS, abs(v) - tab, seat, back)
     s -= panel_box(*at, 0, 0, room, room, seat - 1, seat + f["foam"])
     s -= panel_box(*at, 0, 0, lip, lip, seat - 1, back + 1)
-    s -= panel_box(*at, 0, -side / 2, d.ADAPTER["w"] + 2 * GAP, side / 2, seat - 1, back + 1)
+    tail = d.TAIL
+    s -= panel_box(*at, (tail["x0"] + tail["x1"]) / 2, -side / 2, tail["x1"] - tail["x0"] + 2 * GAP,
+                   side / 2, seat - 1, back + 1)
     for dx, v in frame_screws():
         s -= panel(*at) * Pos(dx, -v, back) * countersink(hole(M3), M3_HEAD)
     return single(s, "screen-frame")
@@ -295,8 +298,8 @@ def top():
         s -= cyl_z(x, y, INSERT["d"], CEIL - h - 1, CEIL - h + INSERT["depth"])
 
     w, dep = ENC_BODY
-    s -= box(enc["x"] - w / 2 - 0.5, enc["x"] + w / 2 + 0.5, enc["y"] - dep / 2 - 0.5, enc["y"] + dep / 2 + 0.5,
-             CEIL - 1, z - enc["panel_local"])
+    s -= box(enc["x"] - w / 2 - ENC_FIT, enc["x"] + w / 2 + ENC_FIT,
+             enc["y"] - dep / 2 - ENC_FIT, enc["y"] + dep / 2 + ENC_FIT, CEIL - 1, z - enc["panel_local"])
     s -= cyl_z(enc["x"], enc["y"], hole(ENC_HOLE), CEIL - 1, z + 1)
     s -= cyl_z(d.STANDBY["x"], d.STANDBY["y"], hole(STANDBY_HOLE), CEIL - 1, z + 1)
     for x, y in TOP_SCREWS:

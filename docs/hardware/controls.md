@@ -159,12 +159,18 @@ The SARADC inputs take at most 1.8 V: nothing on them may be pulled to 3.3 V. De
 
 ## Light sensor
 
-Used to switch to a night clock on a black background. Its place is **to be confirmed**, before the
-front shell is printed. At X 200, Z 110 (provisional place in plan.py) the module conflicts with
-its neighbours, so the 3D model cuts no window and has no fixing for it. The only free place found
-is under the screen, module flat behind the front panel, centre X 152 to 167, Z 11.5 to 12.75:
-[enclosure-a.md](enclosure-a.md#choices-to-confirm-before-printing). The window is drilled once the
-place of the chip on the module is measured.
+Used to switch to a night clock on a black background. Its place is **to be chosen**, before the top
+is printed: the 3D model cuts no window and has no fixing for it. The front panel has no free place,
+the screen, its frame and its tail taking it all. Three places are free under the top, window at X, Y
+= 136, 90 (behind the snooze bar, left of the knob), 134, 104 (rear left) or 190, 69 (front right):
+clearances, defects and the test to run before drilling are in
+[enclosure-a.md](enclosure-a.md#places-for-the-light-sensor). The window is drilled once the place of
+the chip on the module is measured.
+
+There the sensor sees the ceiling, not the screen. The threshold must still be readable: the lux
+measured in the dark, with the screen off, on the night clock and on a bright screen, must all stay
+below those of a lit room. A hand on the snooze bar or on the knob shades it for a moment, so a short
+dark reading must not switch the clock.
 
 Proposed: BH1750 on a GY-302 module (purchase to be decided, [bom.md](bom.md)), on I2C2 at
 0x23 (ADDR low), kernel `bh1750` IIO driver. 3 to 5 V supply, 18.5 × 13.5 × 2.3 mm (BerryBase,

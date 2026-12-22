@@ -16,8 +16,9 @@ from build123d import Pos, Rot, export_stl
 from envelopes import (ENVELOPES, VENDOR, luckfox_under, ribbon_path, screen_ribbon, ups_under,
                        vendor_models)
 from params import *
-from parts import (CEIL, PARTS, REAR, box, cyl_x, cyl_y, cyl_z, frame_screws, hole, lf_standoffs, panel_box, panel_cyl, screen_ribs,
-                   snooze_angle, snooze_beams, snooze_pins, snooze_stems, snooze_turn, ups_rails)
+from parts import (CEIL, PARTS, REAR, box, cyl_x, cyl_y, cyl_z, frame_screws, hole, lf_standoffs,
+                   panel_box, panel_cyl, screen_ribs, snooze_angle, snooze_beams, snooze_pins,
+                   snooze_stems, snooze_turn, ups_rails)
 
 HW = Path(__file__).resolve().parent.parent
 INSIDE = (56, 60, 60)  # a point of the acoustic chamber
@@ -38,6 +39,8 @@ CONTACTS = {
     ("top", "snooze-circuit"): "circuit on its posts",
     ("top", "snooze-switches"): "plungers in their openings",
     ("screen", "screen-adapter"): "adapter glued on the screen",
+    ("screen", "screen-tail"): "tail bonded to the glass",
+    ("screen-adapter", "screen-tail"): "tail in its connector",
     ("screen-adapter", "screen-ribbon"): "ribbon in its connector",
     ("screen-ribbon", "luckfox"): "ribbon in its connector",
     ("snooze-circuit", "snooze-switches"): "switches soldered on the circuit",
@@ -212,16 +215,33 @@ def check_seats(report, parts, bought):
             ("encoder without its pocket / top", bought["encoder"] - pocket, top),
             ("snooze circuit without its posts / top", bought["snooze-circuit"] - screws, top)):
         report.gap(label, shape, other)
+    # The play of the seats themselves, smaller than GAP.
+    report.gap("screen / its ribs", bought["screen"], screen_ribs(), SCREEN_FIT)
+    body = bought["encoder"] & box(0, d.W, 0, d.D, CEIL - 1, enc_top - ENC_FIT)
+    report.gap("encoder / sides of its pocket", body, top, ENC_FIT)
 
 
-def check_screws(report):
-    """Thread held in the inserts, from the gasket fully pressed to not pressed at all."""
-    for name, length, held in (("speaker", SPK_SCREW, d.SPK["flange_t"]),
-                               ("radiator", PR_SCREW, d.PR["flange_t"] + d.E)):
+def check_screws(report, shell):
+    """Screw past the mouth of the insert hole, from the gasket fully pressed to not pressed at all.
+
+    The bottom of the holes is probed on the shell. The gasket is under the flange: outside the
+    mouth on the speaker, outside the chamber back on the radiator.
+    """
+    spk, pr, half = d.SPK, d.PR, d.PR["bolt"] / math.sqrt(8)
+    reach = INSERT["depth"] + 1
+    ring = [math.radians(k * 360 / SPK_SCREWS) for k in range(SPK_SCREWS)]
+    for name, length, held, probes in (
+            ("speaker", SPK_SCREW, spk["flange_t"],
+             [panel_cyl(spk["x"], spk["z"], SPK_BOLT / 2 * math.cos(a), SPK_BOLT / 2 * math.sin(a), 1, 0, reach)
+              for a in ring]),
+            ("radiator", PR_SCREW, pr["flange_t"] + d.E,
+             [cyl_y(pr["x"] + dx, pr["z"] + dz, 1, REAR - reach, REAR)
+              for dx in (-half, half) for dz in (-half, half)])):
         most, least = (length - WASHER_T - held - gasket for gasket in GASKET_RANGE)
-        report.add(most < INSERT["depth"] and least >= MIN_THREAD,
-                   f"{name} screws M3 x {length:g}: {least:.1f} to {most:.1f} mm in the insert "
-                   f"(minimum {MIN_THREAD:g}, bottom at {INSERT['depth']:g})")
+        bottom = min(reach * (1 - (probe & shell).volume / probe.volume) for probe in probes)
+        report.add(most < bottom - OVERLAP and least >= MIN_THREAD,
+                   f"{name} screws M3 x {length:g}: {least:.1f} to {most:.1f} mm past the mouth of the "
+                   f"insert hole (minimum {MIN_THREAD:g}, bottom at {bottom:.1f})")
 
 
 def check_ribbon(report, bought):
@@ -419,7 +439,7 @@ def run(parts, folder, vendor=False):
     check_grille(report, parts)
     check_frame(report, parts)
     check_seats(report, parts, bought)
-    check_screws(report)
+    check_screws(report, parts["front-shell"])
     check_ribbon(report, bought)
     check_snooze(report, parts, bought)
     check_sweep(report, parts, bought)

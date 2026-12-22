@@ -31,7 +31,7 @@ def radiator():
     inner = seat - p["frame"]
     return (box(x - half, x + half, seat, seat + p["flange_t"], z - half, z + half)
             + cyl_y(x, z, p["cut"], inner, seat)
-            + cyl_y(x, z, p["cone"], inner - 2 - p["xmax"], inner)
+            + cyl_y(x, z, p["cone"], inner - p["cone_t"] - p["xmax"], inner)
             + cyl_y(x, z, p["nut"], d.derived()["pr_tip"] - p["xmax"], inner))
 
 
@@ -41,7 +41,17 @@ def screen():
 
 
 def adapter_top():
-    return -d.SCREEN["glass"] / 2 + 8 + d.ADAPTER["h"]
+    return -d.SCREEN["glass"] / 2 + d.ADAPTER["low"] + d.ADAPTER["h"]
+
+
+def screen_tail():
+    """Folded below the glass, then flat behind it up to the adapter."""
+    s, t, low = d.SCREEN, d.TAIL, -d.SCREEN["glass"] / 2
+    behind = d.E + s["thick"]
+    back = behind + d.ADAPTER["t"]
+    dx, w = (t["x0"] + t["x1"]) / 2, t["x1"] - t["x0"]
+    return (panel_box(s["x"], s["z"], dx, low - t["fold"] / 2, w, t["fold"], d.E + t["n0"], back)
+            + panel_box(s["x"], s["z"], dx, low + d.ADAPTER["low"] / 2, w, d.ADAPTER["low"], behind, back))
 
 
 def screen_adapter():
@@ -175,6 +185,7 @@ ENVELOPES = {
     "radiator": radiator,
     "screen": screen,
     "screen-adapter": screen_adapter,
+    "screen-tail": screen_tail,
     "screen-ribbon": screen_ribbon,
     "ups": ups,
     "amp": amp,

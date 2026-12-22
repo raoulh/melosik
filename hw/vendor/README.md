@@ -17,6 +17,7 @@ The dimensions taken from them are copied, with their source, into
 | Dayton RS100-4 | https://www.daytonaudio.com/images/resources/3D-Scans/rs100-4_and_-8_3D_Files.zip | speaker envelope, displaced volume |
 | HiFiBerry Amp4 | https://www.hifiberry.com/wp-content/uploads/2023/09/amp4.zip | board and standoff dimensions |
 | Waveshare UPS Module 3S | https://www.waveshare.com/img/devkit/accBoard/UPS-Module-3S/UPS-Module-3S-details-size.jpg | board dimensions (drawing, no STEP found) |
+| Luckfox LF40-720720-ARK screen | https://www.luckfox.com/image/catalog/LCD-OLED/LF40-720720-ARK/LF40-720720-ARK-details-size.jpg | glass, active area, adapter board; tail scaled on the drawing (no STEP found) |
 
 ## Datasheets
 

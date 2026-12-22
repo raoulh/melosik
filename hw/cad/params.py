@@ -36,7 +36,7 @@ SPK_BOSS_N = 8.0  # end of the bosses, from the outside face
 # do not reach the bottom of its hole.
 SPK_SCREW, PR_SCREW = 10.0, 12.0
 WASHER_T = 0.5  # ISO 7089, M3
-GASKET_RANGE = (0.0, 3.0)
+GASKET_RANGE = (0.0, d.GASKET_FREE)
 WIRE_HOLE = dict(y=60.0, z=56.0, d=5.0)  # both speaker wires, sealed after assembly
 # (x, y) of the M3 screws of the top, clear of the bar, the knob and the standby cap.
 TOP_SCREWS = [(8.0, 27.0), (104.0, 27.0), (8.0, 108.0), (117.0, 108.0), (202.0, 108.0), (202.0, 52.0)]
@@ -46,6 +46,9 @@ TOP_BLOCK_H = 10.0
 # the screen is to be measured: the foam takes up the difference, so its own thickness follows it.
 SCREEN_FIT = 0.5
 SCREEN_RIB = 1.6
+# Ribs under the glass, from its axis: they carry it by its two lower corners, on each side of
+# the tail.
+SCREEN_LOW_RIBS = ((-34.0, -20.0), (31.4, 42.0))
 FRAME = dict(t=3.0, overlap=3.0, foam=1.0, rim=2.0, boss_s=48.0, boss_n=9.0, top_x=(124.0, 187.0), low_x=(124.0, 195.0))
 
 # --- screen ribbon ------------------------------------------------------------------------------
@@ -79,7 +82,7 @@ AMP4_HOLES = (49.0, 58.0)
 AMP_PRO_HOLES = []  # (x, y, diameter), to be measured
 BRIDGE_HOLES = []  # (x, y, diameter), to be measured
 WIRING_HOLES = []  # (x, y, diameter), to be measured
-LF_HOLE_INSET = 2.5  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
+LF_HOLE_INSET = d.LF["hole"]  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
 LF_STANDOFF = 5.2
 LF_REAR_PARTS = 44.3  # Luckfox STEP file: rear end of the parts under the board, before the holes
 # Luckfox STEP file: tails of the pin headers behind the front holes. From the front edge of the
@@ -94,19 +97,19 @@ LF_FREE = dict(front=9.2, rear=6.2)
 LF_LOW = dict(y=27.0, top=8.5)
 # Luckfox STEP file: 40-pin connector of the screen, centre from the left and front edges.
 # Its section shows a slot open upwards: entry from the top, to be confirmed on the board.
-LF_FPC = dict(x=41.2, y=13.0, w=3.5, top=4.1)
+LF_FPC = dict(x=41.2, y=13.0, w=3.5, top=d.LF["fpc"])
 DRAWER_WALL_Z0 = 14.0  # clears the lower screw blocks of the shell
 # Side walls of the drawer. The left one stays under the hole of the speaker wires, the right one
 # under the upper screw blocks and, at the front, behind the tilted screen.
 DRAWER_LEFT = dict(x0=113.0, x1=116.0, z1=50.0)
 DRAWER_RIGHT = dict(x0=203.0, x1=206.0, z1=106.0, front_z=50.0)
 TRAY_RIB = 6.0
-# One opening for the USB-A and the RJ45 of the Luckfox, only 0.88 mm apart: their outline in the
-# Luckfox STEP file plus GAP, X from the left edge of the board, Z above its upper face.
-PORTS = dict(x0=18.6, x1=44.9, z1=15.2)
+# One opening for the USB-A and the RJ45 of the Luckfox, too close for a wall between them.
+PORTS = dict(x0=d.LF_PORTS["x0"] - d.GAP, x1=d.LF_PORTS["x1"] + d.GAP, z1=d.LF_PORTS["z1"] + d.GAP)
 
 # --- top and snooze bar --------------------------------------------------------------------------
 ENC_BODY = (12.5, d.ENC["body_w"])  # Bourns PEC11R datasheet
+ENC_FIT = 0.5
 ENC_HOLE = 7.5
 STANDBY_HOLE = 9.7
 # Height of the B3F-4055 with its B32-1610 cap: to be measured, it sets the washers under the posts.

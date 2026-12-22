@@ -120,7 +120,7 @@ RS PRO 204-0616 vendor page, depth from a printer maker's guide (insert + 1 mm),
 2026-12-22 and listed in [hw/vendor/README.md](../../hw/vendor/README.md). 24 are in the front
 shell, 6 under the top.
 Positions and thicknesses come from the model. The length is the thickness crossed plus 2.5 to
-6.5 mm in the insert hole.
+6.5 mm in the insert hole; the model check measures the hole on the part, for these two bounds.
 
 | Location | Qty | Screw | Into | Length |
 |---|---|---|---|---|
@@ -145,13 +145,41 @@ least 2.5 mm, hole bottom at 6.7 mm):
 | Speaker, M3 × 10 | 6.5 | 5.0 | 3.5 |
 | Radiator, M3 × 12 | 5.5 | 4.0 | 2.5, the minimum |
 
-M3 × 8 is too short on the speaker once the gasket is there; M3 × 16 reaches the bottom of the
-hole on the radiator.
+On the speaker, M3 × 8 leaves 3.0 mm once the gasket is at 1.5 mm, but only 1.5 mm while it is not
+compressed: too short to start tightening. On the radiator, M3 × 16 reaches the bottom of the
+hole.
+
+The radiator flange is a 104 mm square over a Ø98 mm cutout: only 3 mm of flat is left in the middle
+of each side. Cut the 10 mm strip down there, so that it does not hang into the cutout, where the
+moving part of the radiator would touch it.
 
 No screw for the grille (four Ø2.8 pegs in Ø3.0 holes) nor for the bar (two steel pins Ø2 × 14).
 The encoder, the jack and the switch hold by their own nuts. The model has no fixing yet for the
 light sensor, the RP2040-Zero and the AMP Pro, whose holes are to be measured. The light sensor
-has no window either: its place is [to be confirmed](#choices-to-confirm-before-printing).
+has no window either: its place is [to be chosen](#places-for-the-light-sensor).
+
+## Screen tail
+
+The flat cable of the screen (its tail) leaves the bottom edge of the glass and folds back behind the
+screen. It is wide and off-centre, so nothing may stand under most of the glass. The model reserves a
+volume for it, checked at 1 mm from every part:
+
+| Seen from the front, from the axis of the glass | Value | Source |
+|---|---|---|
+| LCD part | -18.2 to +16.5 mm | scaled on the [vendor drawing](https://www.luckfox.com/image/catalog/LCD-OLED/LF40-720720-ARK/LF40-720720-ARK-details-size.jpg), read 2026-12-22, ±0.5 mm: **to be measured** |
+| Touch part, with its chip | +16.6 to +29.8 mm | same |
+| Reserve taken | -18.7 to +30.3 mm | the two above plus 0.5 mm |
+| Front of the tail, behind the panel | 1 mm | assumed, **to be measured** |
+| Fold, below the glass | 4.5 mm | the bend radius is not published: simple reserve, assumed, **to be measured** |
+
+The glass still rests on something from below: two ribs of the front shell, one in each lower corner,
+at -34 to -20 mm and +31.4 to +42 mm from the axis, 0.5 mm below the glass. They stop 1.1 to 1.3 mm
+from the tail. The frame then clamps the glass from behind through its foam. The lower opening of the
+frame follows the tail, -19.7 to +31.3 mm: it is off-centre too. The adapter board stays centred.
+
+The smallest clearance is 1.00 mm, tail to front shell and tail to frame: no margin. If the measured
+tail is wider or stiffer, change `TAIL` in `dims.py` and `SCREEN_LOW_RIBS` in `params.py` before
+printing the shell and the frame.
 
 ## Assembly order
 
@@ -162,8 +190,9 @@ has no window either: its place is [to be confirmed](#choices-to-confirm-before-
 3. Glue the chamber back on its 3 mm land, then fit the radiator and its gasket from outside: its
    four screws, with their washers, also clamp the back. Fill the corner where shell, back and
    top meet (Y 122, Z 117).
-4. From the open rear of the right compartment: screen, 1 mm foam, frame, four screws. Plug the
-   ribbon on the screen side. If the light sensor goes under the screen, it is fitted here.
+4. From the open rear of the right compartment: screen, 1 mm foam, frame, four screws. Fold
+   the tail back through the lower opening of the frame before tightening, then plug the ribbon on
+   the screen side.
 5. Prepare the top upside down on the bench:
    - snooze bar from above, its stems and knuckles through the openings;
    - bracket from below, two screws;
@@ -216,10 +245,10 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
 
    | Before printing | Measure or decide |
    |---|---|
-   | `a-front-shell` | screen thickness; speaker basket and flange holes; place of the light sensor, confirmed |
+   | `a-front-shell` | screen thickness; width, position and fold of the screen tail; speaker basket and flange holes; height under the UPS module, which sets the floor pocket |
    | `a-chamber-back` | depth of the passive radiator |
-   | `a-top` | height of the switches; bore of the volume knob |
-   | `a-drawer` | free strips and holes of the UPS module; jack and switch; holes of the amp used; route of the USB cable and rear UPS nuts, decided |
+   | `a-top` | height of the switches; bore of the volume knob; place of the light sensor, chosen |
+   | `a-drawer` | height under the UPS module, which sets the rails; its free strips and holes; place and fixing of the RP2040-Zero bridge, decided; jack and switch; holes of the amp used; route of the USB cable and rear UPS nuts, decided |
    | `a-speaker-grille` | tightened gasket of the speaker; rest position of the cone |
 
 2. **Chamber**: `a-front-shell`, `a-chamber-back`, `a-top`. Fit the inserts, close the chamber
@@ -229,7 +258,7 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
    microphone](audio.md#measuring-the-tuning-without-a-microphone), with a multimeter, a 10 Ω
    resistor and a sine wave, the amp on the bench. Expected: lower peak near 50 Hz, minimum near
    71 Hz. Correct leaks and radiator mass before printing the rest.
-4. Print the screen frame, the snooze bar and the bracket.
+4. Print the screen frame, once the screen tail is measured, the snooze bar and the bracket.
 5. Print the grille, only once the tightened gasket is measured: `GASKET` in `dims.py` sets its
    height.
 6. Print the drawer, only once the route of the USB cable is chosen and the strips under the UPS
@@ -246,23 +275,27 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
 | Luckfox standoffs, beside the parts under the board | 1.00 mm, no margin for the print |
 | Radiator pushed by hand to 9 mm, both ways | touches nothing |
 | Grille in front of the speaker, cone pushed out 4 mm | 1.00 mm left with a 1.5 mm gasket |
-| Snooze bar pressed at the centre and at both ends | both switches click before the stop; 0.60 mm left above the top. If one does not click: a shim between its body and the circuit, 0.20 mm at most (the play at rest), or the `SNOOZE` parameters |
+| Snooze bar pressed at the centre and at both ends | both switches click before the stop; 0.60 mm left above the top. If one does not click: a shim between its body and the circuit, 0.20 mm at most (the play at rest). The switches are soldered: fit the shim before soldering, or unsolder the switch. Otherwise the `SNOOZE` parameters |
 | Ribbon path, top removed | no crease, no pull on the connectors |
 | Plugs through the common USB-A and RJ45 opening | go fully in, connectors being recessed by about 3 mm |
 
 ## To be measured on receipt
 
 - The screen thickness (taken as 6 mm) and the length of its ribbon.
+- The tail of the screen: width and position (taken as -18.7 to +30.3 mm from the axis of the glass,
+  seen from the front), distance behind the panel (1 mm), fold below the glass (4.5 mm), distance from
+  the glass to the bottom of its connector. See [Screen tail](#screen-tail).
 - The width, thickness and fold height of the ribbon (taken as 21, 0.5 and 2 mm): they set its
   passage over the Luckfox.
-- The height under the UPS module, its hole positions and thread, and the diameter of the
+- The height under the UPS module (assumed 4 mm: it sets the floor pocket of the front shell and the
+  drawer rails), its hole positions and thread, and the diameter of the
   supplied jack and switch.
 - The depth of the switch body behind the plate (X 168, Z 24): the UPS module leaves about 2 mm,
   a collision is likely. Fallback: on the plate above the UPS module, height to be verified.
 - The depth of the jack body (X 192, Z 24): it passes 1.55 mm beside the UPS module, and no check
   covers it.
 - The place of the chip on the GY-302 module (18.5 × 13.5 × 2.3 mm,
-  [controls.md](controls.md#light-sensor)), before its window is drilled.
+  [controls.md](controls.md#light-sensor)), before its window is drilled, and the height of its pin header and wires.
 - The thickness of the EVA gasket once tightened, on the speaker and on the radiator (assumed to
   be 1.5 mm): it sets the grille and the screws.
 - The speaker basket: 84 mm in its STEP file, for a 77.2 mm cutout in the datasheet. The two do not
@@ -303,7 +336,7 @@ After measuring, correct [hw/enclosure-a/dims.py](../../hw/enclosure-a/dims.py) 
 
 | Choice in the model | Consequence | Alternative |
 |---|---|---|
-| Light sensor: no place in the model, no window cut. At X 200, Z 110 the module conflicts with its neighbours | the front shell is printed first: to be confirmed before it | under the screen, the only free place found: module flat behind the panel, centre X 152 to 167, Z 11.5 to 12.75, best at (160, 12.25). Clearance 1 mm, 1.62 at best; wires, pin header and fixing not counted. Nothing free above the screen |
+| Light sensor: no place in the model, no window cut | the top is printed with the chamber: to be chosen before it | [three places under the top](#places-for-the-light-sensor), none behind the front panel; or no light sensor |
 | USB cable of the bridge: no route | `a-drawer` is not printed before the choice | three options, none checked: (1) a notch in the plate and a short loop outside: cable visible, one more opening; (2) wires soldered on the USB-A pads under the board: soldering on the Luckfox, port no longer free; (3) Luckfox set back from the plate, with an angled plug: tray 2, the plate opening and the access to the RJ45 to be redrawn |
 | Rear UPS nuts loose under tray 1 | hard to hold while the screw is tightened | captive nuts or inserts in the rails, to be designed |
 | EVA gasket, 10 × 3 mm strip, under the speaker and the radiator | its tightened thickness sets the grille and the screws | another gasket: `GASKET`, the grille and the screws to be checked again |
@@ -325,3 +358,43 @@ Same boards, other shape; no layout drawing so far.
 - **C · Cube**, 125 × 130 × 125 mm, mono 360°. 4″ screen tilted 11°, 2.5″ speaker facing down
   onto a diffuser cone, grille on four sides, about 0.5 L. Rotating ring for volume, the
   trickiest part to print.
+
+## Places for the light sensor
+
+Nothing is cut in the model: the place is chosen first. Searched for a GY-302 module, 18.5 × 13.5 ×
+2.3 mm, flat against the wall in both directions, behind a Ø6 mm window at its centre, at 1 mm at
+least from every part of the model.
+
+**Front panel: none.** The search covers the electronics side, X 118 to 205, every 1 mm in X and 0.5 to
+1.5 mm in Z. The glass and its frame leave no strip wide enough above and beside the screen, and the
+[screen tail](#screen-tail) takes the strip below it.
+
+**Under the top: three places.** The clearances count 12.5 mm behind the module for the pin header and
+the wires. This height is assumed: it covers a header and a soldered wire, not a straight female
+connector. The wires themselves, the fixing and the exact place of the chip are not modelled.
+
+| Place, X, Y of the window | Smallest clearance | Next to it on the top | Defects |
+|---|---|---|---|
+| 1: 136, 90, behind the snooze bar, left of the knob | 7.8 mm (partition) | snooze bar 39 mm in front, knob 21 mm to the right | visible from above; a hand on the snooze bar passes over it |
+| 2: 134, 104, rear left | 2.8 mm (partition) | snooze bar 53 mm in front, knob 25 mm away | nearest to the wall: a shelf or a headboard shades it most; farthest from the hands |
+| 3: 190, 69, front right (module turned by 90°) | 2.8 mm (side wall) | knob 10 mm away, 17 mm tall | the knob hides a large part of the sky on one side; the hand on the knob covers it |
+
+What the top changes, compared with the front panel:
+
+- The ceiling light reaches the sensor directly, and the screen is never in its view. Its glow only
+  comes back from the ceiling or the wall.
+- The snooze bar is 6 mm above the top, pressed or not: from place 1 it hides less than 10° above the
+  horizon. The knob, 17 mm tall, hides more, up to 60° on one side at place 3.
+- A hand on the bar or on the knob shades the sensor for a moment. The app must not switch to the
+  night clock on a short dark reading.
+- A shelf above, a book or a cloth laid on the top hides it for good: the clock would then stay in
+  night mode.
+- The window looks up: it needs a clear cover against dust and liquids.
+- The sensor is fitted with the snooze circuit and the knob, on the same part: no wire goes to the
+  front shell.
+
+Test before drilling, with the module on wires, held at the chosen place, facing up. Note the lux in
+the dark room, with the screen off, then on the night clock, then on a bright screen; then with the
+bedside lamp and the ceiling light. The threshold of the night clock must stay between the three dark
+readings and the two lit ones. If a dark reading with the bright screen passes the lamp reading, the
+place is refused.

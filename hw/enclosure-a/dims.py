@@ -21,21 +21,32 @@ SPK = dict(x=56.0, z=62.0, flange=98.0, flange_t=3.0, cut=77.2, basket=84.0,
 # EVA gasket under the flange of the speaker and of the radiator, 3 mm before compression. Its
 # thickness once screwed is assumed: to be measured, it sets the grille and both screws.
 GASKET = 1.5
+GASKET_FREE = 3.0
 # From the front of the flange, taken without its gasket, to the grille. The rest position of the
 # cone and surround is to be measured: they are taken level with the front of the flange.
 GRILLE_GAP = SPK["xmax"] + GAP + GASKET
 # Passive radiator depth measured from the front face of its flange, nut included.
 PR = dict(x=56.0, z=60.0, flange=104.0, flange_t=3.0, cut=98.0, cone=83.0,
-          depth=51.9, frame=20.0, nut=20.0, xmax=9.0, bolt=128.7)
+          depth=51.9, frame=20.0, nut=20.0, xmax=9.0, bolt=128.7, cone_t=2.0)
 CHAMBER_DISPLACEMENT_L = 0.20  # RS100-4 envelope in its STEP file, upper bound
 
 SCREEN = dict(x=159.5, z=62.0, glass=84.0, window=74.0, thick=6.0)
-ADAPTER = dict(w=35.0, h=21.0, t=4.0)
+# low: bottom edge of the adapter above the one of the glass, to be measured.
+ADAPTER = dict(w=35.0, h=21.0, t=4.0, low=8.0)
+# Flexes of the display and of the touch panel, seen from the front, from the axis of the glass:
+# scaled on the Luckfox drawing of the screen, 0.5 mm of reading error included. To be measured.
+# The drawing gives no bend: they are assumed to leave n0 behind the front face of the glass and
+# to fold in a half circle up to the back of the adapter, fold below the glass.
+TAIL = dict(x0=-18.7, x1=30.3, n0=1.0, fold=4.5)
 UPS = dict(x0=125.0, x1=185.0, y0=27.0, y1=120.0, z0=7.0, pcb=1.6, holder=21.5, under=4.0)
 SHELF1 = dict(z0=36.0, z1=39.0, y0=34.0, x0=112.0)
 AMP = dict(x0=124.0, x1=180.0, y0=54.0, y1=119.0, spacer=12.0, pcb=1.4, top=13.85, under=7.0)
 SHELF2 = dict(z0=70.0, z1=73.0, y0=66.0, x0=140.0)
-LF = dict(x0=145.0, x1=195.0, y0=70.0, y1=120.0, spacer=3.5, pcb=1.6, top=14.15, under=2.46)
+LF = dict(x0=145.0, x1=195.0, y0=70.0, y1=120.0, spacer=3.5, pcb=1.6, top=14.15, under=2.46,
+          hole=2.5, fpc=4.1)
+# USB-A and RJ45 together in the Luckfox STEP file, only 0.88 mm apart: X from the left edge of
+# the board, Z above its upper face.
+LF_PORTS = dict(x0=19.6, x1=43.9, z1=14.2)
 # Bourns PEC11R: the M7 bushing is only 5 mm long, hence the top thinned to 2 mm around the hole.
 ENC = dict(x=175.0, y=92.0, knob=35.0, knob_h=16.3, knob_gap=1.0, panel_local=2.0, body=6.5, body_w=13.4, pins=3.7)
 # Omron D2F-01F: plunger at most 7.5 mm above the circuit.
@@ -44,9 +55,6 @@ SNOOZE["sw_top"] = SNOOZE["sw_pcb"] + SNOOZE["pcb_t"] + 7.5
 STANDBY = dict(x=192.0, y=37.0, d=9.5, h=3.0)
 JACK = dict(x=192.0, z=24.0, d=10.9)
 SWITCH = dict(x=168.0, z=24.0, d=16.0)
-# Provisional: the place of the chip on the GY-302 module is to be measured, then its window is
-# drilled by hand. Nothing is printed for it.
-SENSOR = dict(x=200.0, z=110.0)
 # Slots of the rear plate, from the first one.
 VENTS = dict(x0=122.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
 PLATE_SCREWS = ((118, 8), (204, 8), (118, 112), (204, 112))  # (x, z)

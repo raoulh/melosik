@@ -286,10 +286,11 @@ not near 85 Hz, its suspension shifts the lower peak: then decide on the minimum
 under 12 W once the filter really runs; until then, the limit stays 3.8 W.
 
 5. Add weighed washers **2 g at a time** and stop as soon as the lower peak is back near 50 Hz,
-   never 5 or 10 g in one go. A suspension 20 % stiffer (lower peak near 52 Hz) needs only about
-   3 g, where a lighter radiator needs all its missing mass. Either way the filtered limit is
-   back above 21 W. Weigh the washers and the nut together, and check the clearance to the
-   speaker magnet.
+   never 5 or 10 g in one go. If you decide on the minimum, stop instead when it is back near 71 Hz
+   (midpoint at 5 Ω between 76 and 81 Hz): that target does not depend on the speaker's suspension.
+   A suspension 20 % stiffer (lower peak near 52 Hz) needs only about 3 g, where a lighter radiator
+   needs all its missing mass. Either way the filtered limit is back above 21 W. Weigh the washers
+   and the nut together, and check the clearance to the speaker magnet.
 6. Cross-check: the radiator held still by hand, without pushing it in, leaves a single peak
    near 129 Hz, and the bare speaker in free air a single peak near 85 Hz. If the first one is
    far off, the volume or a leak is to blame, not the radiator. Peaks clearly lower in ohms than

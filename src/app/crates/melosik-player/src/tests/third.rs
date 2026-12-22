@@ -130,10 +130,11 @@ fn a_stream_buffer_smaller_than_the_packet_bound_still_plays() {
     flac[15..18].fill(0);
     let (mut probe, c) = stream_ring(256 * 1024);
     probe.write_all(&flac).unwrap();
-    let d = Decoder::open(StreamFormat::Flac, &Shared::new(c))
+    let mut d = Decoder::open(StreamFormat::Flac, &Shared::new(c))
         .unwrap()
         .unwrap();
-    assert!(d.packet_bound() > 32 * 1024, "{}", d.packet_bound());
+    let bound = d.packet_bound().unwrap();
+    assert!(bound > 32 * 1024, "{bound}");
 
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let (mut p, c) = stream_ring(12 * 1024);

@@ -211,10 +211,15 @@ still shown, only not cached.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `level` | string `error`, `warn`, `info`, `debug`, `trace` | `info` | global level |
-| `filter` | string | absent | `tracing` filter (`melosik_net=debug,…`); `MELOSIK_LOG` wins |
+| `filter` | string | absent | `tracing` filter (`melosik_net=debug,…`), instead of `level`; `MELOSIK_LOG` wins |
 | `format` | string `text`, `json` | `text` | log format on stderr |
 | `metrics` | bool | false | periodic measurements: fps, underruns, CPU, RSS |
 | `metrics_interval_s` | int | 10 | measurement interval |
+
+The decoders (`symphonia`) log each corrupt packet, which on a bad radio never stops. They are
+silent unless `level` is `debug` or `trace`, or `filter` names them (`info,symphonia=warn`);
+the player reports a failed track by itself. The records that the libraries write through the
+`log` crate, theirs included, are cut to 10 a second, the rest being dropped without a trace.
 
 ### `[system]`
 

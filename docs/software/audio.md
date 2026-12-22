@@ -136,6 +136,15 @@ content, not by the letter: the letter only says which formats LMS may send.
   file never panics or loops: MP4, Ogg and ALAC end the track with a decode error, while ADTS
   skips the corrupt frames and resynchronizes, so one damaged frame does not stop a radio
   (squeezelite with faad does the same). The LMS bench plays each fixture through the server.
+- A panic inside a decoder or the rate conversion, while it is opened, used or dropped, ends
+  the track as a decode error (STMn): the log names the codec and says it was a panic. What
+  panicked is never used again, the next track starts from a new decoder. The output is
+  written outside the caught sections. The tracks around it keep their start and their replay
+  gain: a filter shared with the track before still gives out what it holds of it, unless the
+  filter itself failed.
+- What is no unwinding panic is not caught: a crash in libopus, which is C code, a stack
+  overflow, a failed allocation, or a second panic raised while the first unwinds. Each ends
+  the process, and the supervisor restarts the app.
 
 ### Outputs
 

@@ -7,6 +7,7 @@ task file goes to `archive/tasks/`.
 |---|---|---|---|---|---|---|---|
 | [SQ-29](tasks/SQ-29.md) | Player in the binary: identity, supervision, LMS bench | merged (`7194f57`) | SQ-26, SQ-27, SQ-28 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-29/notes.md` (55 steps, includes those of SQ-27 and SQ-28), after SQ-4 and SQ-5 |
 | [SQ-8](tasks/SQ-8.md) | Local alarm on the RTC | merged (`cc62fda`) | SQ-6, SQ-22, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-8/notes.md` (21 cases), after SQ-4, SQ-5 and SQ-17 |
+| [SQ-73](tasks/SQ-73.md) | Player: a decoder panic or a stuck start never silences the alarm | merged (PR #40) | SQ-8, SQ-29, SQ-35 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-73/notes.md` (sections 1 to 8, and the alarm cases of the task file), with those of SQ-8 |
 | [SQ-31](tasks/SQ-31.md) | Player: gapless and replay gain | merged (`023b8a4`) | SQ-8, SQ-30 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-31/notes.md` (13 steps), after SQ-4 and SQ-5 |
 | [SQ-35](tasks/SQ-35.md) | Player: AAC, ALAC and Ogg Vorbis | merged (`d77f585`) | SQ-34 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-35/notes.md` (A1 to A11 and N3, B1 to B7, cases 8 to 18), after SQ-4 and SQ-5 |
 | [SQ-32](tasks/SQ-32.md) | Player: fades and crossfade requested by LMS | merged (`73442d9`) | SQ-31 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-32/notes.md` (26 cases), after SQ-4 and SQ-5 |
@@ -224,8 +225,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     track skips the blocking store keeps its bytes, one more cover in flight (`cover.rs`);
   - CI: `lms_player::a_crossfade_overlaps_the_tracks_like_the_reference` (gain error 0.91,
     221,455 frames for 220,500) and `two_grouped_references_read_in_sync_on_their_stamps`
-    (two references only) each failed once without a "host too loaded" verdict: an underrun
-    during the overlap, or load not detected?
+    (two references only) each failed without a "host too loaded" verdict: an underrun during
+    the overlap, or load not detected? The second one failed again on 2026-12-22 (run
+    51063907255, a branch without code): four clicks 3.11 ms apart for a budget of 3.03 ms.
 - Queue screen, left out of SQ-69 (reviews in `scratch/SQ-69/`):
   - the UI thread takes the `Thumbs` lock for the Queue too (the SQ-60 item);
   - a burst of playlist changes queues one `status` page per change, only the last useful
@@ -397,9 +399,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the replay-gain CPU cost and the drain on the board's `default` PCM (dmix or not) are
     measured by the on-board protocol only.
 - Codecs, left out of SQ-35 (limits in `software/audio.md`):
-  - a panic in a symphonia decoder takes down the audio thread, which the local alarm shares:
-    `catch_unwind` around decoding; a hostile Vorbis stream can also make each new chain
-    re-parse large codebooks;
+  - a hostile Vorbis stream can make each new chain re-parse large codebooks;
   - an Ogg Skeleton stream placed after the first audio page is not followed;
   - a lost ADTS walk falls back to a fixed bound, about 0.5 s more latency on a 32 kb/s radio:
     resynchronize the walk mid-stream;
@@ -439,8 +439,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Opus, left out of SQ-36 (limits in `software/audio.md`):
   - an Opus decode error ends the track, as squeezelite does: a bounded packet-loss
     concealment would keep a radio playing (human decision);
-  - symphonia logs through `log`, which is not bridged to `tracing`: its warnings, such as an
-    Ogg `crc mismatch`, never reach the logs;
   - a page dropped for its CRC among pages of another stream sends the walk back to the codec
     bound until the next known chain start: about 122 KB of extra latency for stereo Opus,
     paid once;
@@ -495,21 +493,32 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   a mutant by hand can be masked by an earlier crate's failure. A filter or
   `--no-fail-fast` option would make hand checks of mutants reliable.
 - Player binary, left out of SQ-29:
-  - the start-up (identity load with its fsync, output probe) runs before the watchdog is
-    armed: arm it first, or let the service manager time the start-up (SQ-4);
   - a missing output is retried every 5 s with no end: back off, or retry when a stream
     opens;
   - while the output is missing, each track gets an STMn: add a bench scenario on what LMS
     does with it;
   - the bench checks the volume on the server side only: add a sample-level check (RMS of
     the file output);
-  - the hard `RLIMIT_RTTIME` of 1 s is inherited by child processes, `healthy_command`
-    included: reset it in the child;
   - `MELOSIK_FAULT` is read by the release binary (with a WARN): move it behind a cargo
     feature once the board image has a test variant;
   - `cargo-mutants` misses on SQ-29: the `Output` forwarders (`close`, `take_xruns`,
     `set_hw_volume`), the buffer sizes computed in `player.rs`, the values of `hostname` and
     `uptime` in `melosik-linux`, and `system_resolver`.
+- Panics and stuck start, left out of SQ-73 (reviews in `scratch/SQ-73/`):
+  - `supervise` cuts a start after `START_BUDGET=30`, the same limit as the app's own: which one
+    ends a stuck start is not determined. Raise it to about 40 s and correct its header, which
+    says that the app's watchdog is armed only once it is up (`src/system/`);
+  - a track that failed before its first sample still announces its start, after its error:
+    check what LMS and the reference squeezelite do, then drop that start or document it
+    (`engine.rs`, pinned by `tests/failed_seams.rs`);
+  - to do with SQ-18, which edits the same files: `warn` for the first panic of a filter in
+    `drop_track` (`debug` today), a test of a panicking `packet_bound`, the sound converted
+    before a panic counted in `tests/panics.rs`, a failure with conversion during a crossfade;
+  - a decoder that panics in its own drop during a first panic aborts the process;
+  - the records of the libraries share one budget of 10 lines per second, the lost ones not
+    counted;
+  - `short-start` test: 3 s of margin on a loaded host;
+  - CPU cost of the capture per packet: measured by the on-board protocol only.
 - Slot confirmation, left out of SQ-53:
   - the audio criterion is the sticky `audio_open` milestone: an output lost later is not
     seen; an `audio_ok` flag held by the output thread would close it;

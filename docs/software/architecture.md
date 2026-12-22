@@ -407,7 +407,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
 | thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
-| watchdog | wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
+| watchdog | started before every other thread: bounds the start, then wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
 - The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookup
   (`spawn_blocking`). It is shared, with one thread per configured sensor (`[light_sensor]`,
@@ -465,16 +465,29 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   the app would restart every night.
 - The alarm task on io bumps a counter of its own at each of its one-second checks, watched
   as `alarm`: a stuck alarm task is caught even while the rest of io runs.
+- The start is bounded too. The watchdog thread is the first one started, and the start must
+  hand it the counters within 30 s of the process start, or within `system.watchdog_s` when
+  that is longer; past it, the app logs the step it is stuck at (io runtime, hardware,
+  identity, audio output, player and alarm) and exits with code 70. 30 s is the window in
+  which a start may still confirm its slot (below): a cold flash takes a few seconds, and a
+  sound card that is not there yet fails its first probe at once and is retried later. The
+  config is read and the display chosen before that thread exists: on the board, the
+  supervisor bounds them ([system.md](system.md)). Its 30 s run from the launch to the
+  `running` milestone, so on a slow start it can kill the app before the watchdog names the
+  step. A start that fails by itself keeps its own exit code.
 - The watchdog checks every second that the UI, io, audio and alarm counters move. If one
   stops for more than `system.watchdog_s` (default 10 s, at least 3), it logs the thread at
   `ERROR` and exits with code 70. An io task that panics, or the io runtime that returns, also
   exits with code 70. The supervisor restarts the app, which catches up the missed alarm
   (option A).
 - A real-time audio thread that spins without blocking for 500 ms of CPU gets `SIGXCPU`
-  (`RLIMIT_RTTIME`, hard limit 1 s): its counter keeps moving, so the watchdog alone would
-  not see it, while it starves every other thread of the single core.
-- The audio output is built on its own thread: a missing or busy device logs a `WARN` naming
-  `audio.output` and is retried every 5 s, never an exit. Until it opens, a track fails to
+  (`RLIMIT_RTTIME`), which ends the process: its counter keeps moving, so the watchdog alone
+  would not see it, while it starves every other thread of the single core. Only the soft
+  limit is lowered. The kernel's `SIGKILL` at the hard limit is given up: a hard limit once
+  lowered cannot be raised back without `CAP_SYS_RESOURCE`, and `healthy_command` runs with
+  the limit the app was started with.
+- The audio output is probed once during the start, then on its own thread: a missing or busy
+  device logs a `WARN` naming `audio.output` and is retried every 5 s, never an exit. Until it opens, a track fails to
   open (STMn) and the volume stays in software.
 - Two levels, decided in `healthy.rs`:
   - **running**: the io runtime and the local alarm task answer, and the display has beaten

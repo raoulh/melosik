@@ -5,6 +5,7 @@
 
 use std::io::{BufRead, BufReader};
 use std::net::{Ipv4Addr, TcpListener};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -30,6 +31,16 @@ impl Player {
 
     fn run(fault: Option<&str>, watchdog_s: u32, extra: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        Self::run_in(dir, fault, watchdog_s, "null", extra)
+    }
+
+    fn run_in(
+        dir: TempDir,
+        fault: Option<&str>,
+        watchdog_s: u32,
+        output: &str,
+        extra: &str,
+    ) -> Self {
         // A port nobody listens on: every connection attempt is refused at once.
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .unwrap()
@@ -39,7 +50,7 @@ impl Player {
         let config = dir.path().join("melosik.toml");
         let text = format!(
             "version = 1\n[server]\nhost = \"127.0.0.1\"\nslimproto_port = {port}\n\
-             [audio]\noutput = \"null\"\n[paths]\ndata_dir = {:?}\ncache_dir = {:?}\n\
+             [audio]\noutput = {output:?}\n[paths]\ndata_dir = {:?}\ncache_dir = {:?}\n\
              [system]\nwatchdog_s = {watchdog_s}\n[log]\nlevel = \"info\"\n{extra}",
             dir.path().join("data"),
             dir.path().join("cache"),
@@ -125,6 +136,54 @@ impl Drop for Player {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// A file whose opening blocks until its other end is opened too.
+fn fifo(path: &Path) -> PathBuf {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let made = Command::new("mkfifo").arg(path).status().unwrap();
+    assert!(made.success());
+    path.to_owned()
+}
+
+#[test]
+fn a_start_stuck_reading_the_identity_exits_with_70() {
+    let dir = tempfile::tempdir().unwrap();
+    fifo(&dir.path().join("data/identity.toml"));
+    let mut player = Player::run_in(dir, Some("short-start"), 3, "null", "");
+    let (status, log) = player.wait_exit();
+    assert_eq!(status.code(), Some(70), "{log}");
+    assert!(log.contains("stuck at \"identity\""), "{log}");
+}
+
+#[test]
+fn a_start_stuck_probing_the_output_exits_with_70() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = format!("file:{}", fifo(&dir.path().join("card")).display());
+    let mut player = Player::run_in(dir, Some("short-start"), 3, &output, "");
+    let (status, log) = player.wait_exit();
+    assert_eq!(status.code(), Some(70), "{log}");
+    assert!(log.contains("stuck at \"audio output\""), "{log}");
+}
+
+#[test]
+fn a_start_slower_than_the_watchdog_but_under_its_limit_runs_normally() {
+    let dir = tempfile::tempdir().unwrap();
+    let identity = fifo(&dir.path().join("data/identity.toml"));
+    let watchdog_s = 3;
+    let mut player = Player::run_in(dir, None, watchdog_s, "null", "");
+    // Counted from a line of the player, so later than its own clock: a slow machine only
+    // makes the start longer, and the limit of the start is far above.
+    player.wait_lines("config_loaded", 1);
+    // On its own thread: a player that never reads the identity must fail the test, not hang it.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(u64::from(watchdog_s) + 1));
+        let stored = "mac = \"02:aa:aa:aa:aa:aa\"\nname = \"Slow card\"\n";
+        std::fs::write(identity, stored).unwrap();
+    });
+    let log = player.wait_lines("LMS connection failed", 1);
+    assert!(log.contains("Slow card"), "{log}");
+    assert!(player.child.try_wait().unwrap().is_none(), "{log}");
 }
 
 #[test]

@@ -857,7 +857,7 @@ mod opus {
             .unwrap();
         let mut out = Vec::new();
         for _ in 0..whole.len() * 8 {
-            if ring.available() < d.packet_bound() {
+            if ring.available() < d.packet_bound().unwrap() {
                 break;
             }
             assert!(matches!(d.decode(&mut out), Ok(Progress::Samples)));
@@ -873,7 +873,7 @@ mod opus {
         let far = other.repeat(bound / other.len() + 100);
         let tail = [&bad[..], &far, &whole.concat()].concat();
         p.write_all(&tail).unwrap();
-        assert_eq!(d.packet_bound(), bound);
+        assert_eq!(d.packet_bound(), Ok(bound));
     }
 
     #[test]

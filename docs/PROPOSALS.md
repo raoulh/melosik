@@ -17,9 +17,10 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 
 ## P-5 — `lms_ctl`: the "private copy" check reads the process once    state: proposed
 - Repository: melosik
-- Revealed by: SQ-73, CI run 51039548494 on edb3cfb, 2026-12-22
+- Revealed by: SQ-73, CI run 51039548494 on edb3cfb, 2026-12-22; again the same day, run
+  51063907255 on cb51d02, a branch without code
 - Gap: `bin/lib/test_lms_bench.sh:139` reads `/proc/<pid>/cmdline` once, right after `up`.
-  It failed once on the 2-core runner on a branch that does not touch `bin/`; six local
+  It failed twice on the 2-core runner on branches that do not touch `bin/`; six local
   repeats pass. Cause not proven: the failure prints neither the command line read nor which
   half of the check failed.
 - Proposal: read again for up to 5 s, split the check in two (command line, identical copy)

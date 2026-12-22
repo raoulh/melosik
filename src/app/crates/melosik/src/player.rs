@@ -19,7 +19,7 @@ use tokio::task::JoinSet;
 use crate::identity::{self, Stored};
 use crate::milestones::{LMS_CONNECTED, Milestones};
 use crate::output::{self, Output};
-use crate::watchdog::PERIOD;
+use crate::watchdog::{PERIOD, SHORT_START, START_LIMIT};
 
 /// Commands queued for the engine: a burst of strm and volume frames fits.
 pub const COMMANDS: usize = 32;
@@ -27,10 +27,9 @@ pub const COMMANDS: usize = 32;
 pub const EVENTS: usize = 64;
 
 /// CPU time the real-time audio thread may take without blocking: it waits in ALSA at every
-/// period, so half a second without a wait only happens in a loop.
-pub const RT_CPU_SOFT: Duration = Duration::from_millis(500);
-/// Past the soft limit `SIGXCPU` ends the process; `SIGKILL` here if that signal is caught.
-pub const RT_CPU_HARD: Duration = Duration::from_secs(1);
+/// period, so half a second without a wait only happens in a loop. Past it, `SIGXCPU` ends the
+/// process.
+pub const RT_CPU_LIMIT: Duration = Duration::from_millis(500);
 
 /// Name of the environment variable that injects a fault, for the supervision tests.
 pub const FAULT_VAR: &str = "MELOSIK_FAULT";
@@ -48,6 +47,8 @@ pub enum Fault {
     SpinAudio,
     /// An io task panics.
     PanicIo,
+    /// The start gets [`SHORT_START`] instead of its real limit, too long for a test.
+    ShortStart,
 }
 
 impl Fault {
@@ -58,6 +59,7 @@ impl Fault {
             Some("stall-audio") => Self::StallAudio,
             Some("panic-io") => Self::PanicIo,
             Some("spin-audio") => Self::SpinAudio,
+            Some("short-start") => Self::ShortStart,
             Some(other) => {
                 tracing::warn!("{FAULT_VAR}={other:?} is not a known fault; ignored");
                 return Self::None;
@@ -65,6 +67,13 @@ impl Fault {
         };
         tracing::warn!("{FAULT_VAR}: test fault {fault:?} injected");
         fault
+    }
+
+    pub fn start_limit(self) -> Duration {
+        match self {
+            Self::ShortStart => SHORT_START,
+            _ => START_LIMIT,
+        }
     }
 }
 
@@ -100,7 +109,7 @@ pub fn start_engine(out: Output, audio: &Audio, fault: Fault) -> io::Result<Engi
     std::thread::Builder::new()
         .name("melosik-audio".into())
         .spawn(move || {
-            if let Err(e) = melosik_linux::system::limit_realtime_cpu(RT_CPU_SOFT, RT_CPU_HARD) {
+            if let Err(e) = melosik_linux::system::limit_realtime_cpu(RT_CPU_LIMIT) {
                 tracing::warn!("audio thread: real-time CPU limit not set: {e}");
             }
             if let Some(priority) = priority {
@@ -235,6 +244,9 @@ mod tests {
         assert!(log.is_empty(), "{log}");
         assert_eq!(Fault::parse(Some("stall-audio")), Fault::StallAudio);
         assert_eq!(Fault::parse(Some("panic-io")), Fault::PanicIo);
+        assert_eq!(Fault::parse(Some("short-start")), Fault::ShortStart);
+        assert_eq!(Fault::ShortStart.start_limit(), SHORT_START);
+        assert_eq!(Fault::None.start_limit(), START_LIMIT);
         let (fault, log) = logged(|| Fault::parse(Some("spin-audio")));
         assert_eq!(fault, Fault::SpinAudio);
         assert!(
@@ -301,8 +313,8 @@ mod tests {
         // Set even without a real-time priority: the CI has none, and a later rights change
         // must not leave a real-time thread without the limit.
         assert_eq!(
-            melosik_linux::system::realtime_cpu_limit(),
-            Some(RT_CPU_SOFT)
+            melosik_linux::system::RealtimeCpu::current().soft,
+            Some(RT_CPU_LIMIT)
         );
         let EngineLink {
             commands,

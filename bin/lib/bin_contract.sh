@@ -136,6 +136,29 @@ fi
 rm -f "$SCRATCH$img/keyring.pem"
 rmdir "$SCRATCH$img" 2>/dev/null
 
+# --target cad alone, on the same fake docker: the model in its container, nothing in Rust.
+expect 3 'no hw/cad/Dockerfile' "build: no enclosure model" "$SQ_BIN/build" "$FX" --target cad
+mkdir -p "$FX/hw/cad"
+cp "$WT/hw/cad/Dockerfile" "$WT/hw/cad/requirements.txt" "$FX/hw/cad/"
+: >"$FX/docker.log"
+expect 0 '' "build: --target cad alone" \
+    env PATH="$FX/fakebin:$PATH" "$SQ_BIN/build" "$FX" --target cad
+if grep -q -- "--network none .*-v $FX:/work:ro -v $FX/hw/cad/build:/out .*python3 build.py /out\$" "$FX/docker.log" &&
+    ! grep -q 'cargo build' "$FX/docker.log"; then
+    echo "ok   build: --target cad runs the model on a read-only tree, without a Rust build"
+else
+    echo "FAIL build: --target cad docker calls:"
+    cat "$FX/docker.log"
+    failed=1
+fi
+# The image is there, the container fails: a red model is a failed build.
+mkdir -p "$FX/failbin"
+printf '#!/bin/sh\n[ "$1" != run ]\n' >"$FX/failbin/docker"
+chmod +x "$FX/failbin/docker"
+expect 2 '' "build: --target cad fails with its container" \
+    env PATH="$FX/failbin:$PATH" "$SQ_BIN/build" "$FX" --target cad
+rm -rf "$FX/hw"
+
 # A shallow clone refuses the image before any container runs; the Rust targets still build.
 fxgit() { git -C "$FX" -c user.name=fixture -c user.email=fixture@invalid "$@" >/dev/null; }
 rm -rf "$FX/.git"

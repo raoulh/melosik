@@ -30,8 +30,9 @@ the human.
 
 ### HiFiBerry Amp4
 
-- 65 × 56 mm; 13.85 mm above the circuit, 7 mm connector underneath; 12 mm standoffs supplied
-  (HiFiBerry 3D model).
+- 65 × 56 mm; 13.85 mm above the circuit, 7 mm connector underneath; 12 mm standoffs in the
+  HiFiBerry 3D model. The enclosure uses four female/female M3 × 12 ([bom.md](bom.md)); whether
+  the board comes with standoffs is to be checked on receipt.
 - Powered through the screw terminal, not the jack: a plug would stick out about 30 mm into the
   drawer.
 - HiFiBerry DAC+ driver (pcm512x), proven. EQ possible in the chip's DSP.
@@ -276,7 +277,7 @@ they are 4.8 W (0.8 L) and 4.2 W (1.12 L). It does not change the 3.8 W.
 | Sealed 1.12 L | Fc 128 Hz, Qtc 0.80 | 9.9 W | 16.7 W | 129 / 80 Hz | 63.4 / 70.8 / 75.4 / 78.3 / 82.1 dB |
 
 Added mass gains 3 to 5 dB at 50 Hz, where the level is already very low, 0.6 dB at most at
-60 Hz, and costs up to 1.4 dB at 70 Hz. Washers would also eat into the 5.4 mm between the
+60 Hz, and costs up to 1.4 dB at 70 Hz. Washers would also eat into the 8.4 mm between the
 rod's wing nut and the speaker magnet ([enclosure-a.md](enclosure-a.md)). The "about 130 Hz"
 quoted so far for a sealed enclosure is the 1.12 L chamber; a 0.8 L one is at 142 Hz.
 

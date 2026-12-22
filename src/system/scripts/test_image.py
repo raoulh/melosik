@@ -23,7 +23,7 @@ CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
 #define KEY_MIN_INTERESTING\tKEY_MUTE
 """
 KCONFIG = ("CONFIG_KEYBOARD_ADC=y\nCONFIG_SENSORS_INA2XX=y\nCONFIG_BH1750=y\nCONFIG_DW_WATCHDOG=y\n"
-           "CONFIG_SND_USB_AUDIO=y\n")
+           "CONFIG_SND_USB_AUDIO=y\nCONFIG_USB_ACM=y\n")
 sys.path.insert(0, HERE)
 import image  # noqa: E402
 
@@ -694,6 +694,9 @@ def main():
         broken("audio-no-usb-driver",
                "kernel: audio.output is the USB card bridge but CONFIG_SND_USB_AUDIO is not set",
                nothing, kconfig=KCONFIG.replace("CONFIG_SND_USB_AUDIO=y\n", ""))
+        broken("audio-no-bridge-port-driver",
+               "kernel: the bridge's diagnostics port has no driver, CONFIG_USB_ACM is not set",
+               nothing, kconfig=KCONFIG.replace("CONFIG_USB_ACM=y\n", ""))
         broken("dts-no-udev-rule", "light_sensor.path = /run/sensors/light: no udev rule creates it",
                lambda t: os.remove(os.path.join(t, "etc/udev/rules.d/60-melosik-sensors.rules")))
         broken("dts-unknown-code", "inputs.snooze: unknown code KEY_SNOOZE",

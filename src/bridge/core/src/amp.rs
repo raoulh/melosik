@@ -97,6 +97,18 @@ mod ma {
     /// Register value for 0 dB; each step above it is 1 dB of attenuation.
     pub const VOL_0DB: u8 = 0x18;
     pub const ERRORS_LIVE: u8 = 0x7C;
+    pub const LIMITER_ENABLE: u8 = 0x40;
+    /// Limiter thresholds in dBFS, one register per channel, coded as `VOL_DB`.
+    pub const LIMIT_0L: u8 = 0x47;
+    pub const LIMIT_0R: u8 = 0x48;
+    pub const LIMIT_1L: u8 = 0x49;
+    pub const LIMIT_1R: u8 = 0x4A;
+    /// Quarter-dB fractions of the four thresholds.
+    pub const LIMIT_LSB: u8 = 0x4B;
+    /// -100 dBFS: the code is 24 - dB (datasheet V1.1, table 8-9, page 20).
+    pub const LIMIT_TEST: u8 = VOL_0DB + 100;
+    /// Limiter active per channel in bits 7:4, clip monitors in bits 3:0.
+    pub const MONITOR: u8 = 0x7E;
     /// The limiter can engage falsely at a total gain of -64.25 dB or below (erratum 1.4),
     /// so lower host volumes are muted instead.
     pub const FLOOR: i16 = -64 * super::volume::DB;
@@ -205,6 +217,28 @@ pub const SETTLE_MS: u32 = 15_000;
 /// fault.
 pub const SETTLE_TOTAL_MS: u32 = 4 * SETTLE_MS;
 
+/// Accumulated error bit telling that DC protection has shut the power stage down.
+pub const DC_PROTECTION: u8 = 0x80;
+
+/// Registers of the data test: the limiter, set far below any audible level, reports the
+/// channels that carry data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DataTest {
+    pub config: u8,
+    /// Bit of `config` that zeroes the level ahead of the limiter, which then sees nothing.
+    pub mute: u8,
+    /// Bit of `config` that puts the limiter in the path.
+    pub limiter: u8,
+    /// Threshold registers with their values during the test.
+    pub thresholds: [(u8, u8); DataTest::THRESHOLDS],
+    /// Limiter activity, one bit per channel from bit 4 up: 0L, 0R, 1L, 1R.
+    pub monitor: u8,
+}
+
+impl DataTest {
+    pub const THRESHOLDS: usize = 5;
+}
+
 /// Pause before a non-zero error register is read again. With the I2S clocks running a read
 /// can come back acknowledged but corrupted, and I2C cannot tell; a fresh transfer a moment
 /// later does not repeat the corruption.
@@ -268,6 +302,25 @@ impl Amp {
                 current | ma::EH_CLEAR,
                 current & !ma::EH_CLEAR,
             ]),
+            Amp::Tas5756m => None,
+        }
+    }
+
+    pub const fn data_test(self) -> Option<DataTest> {
+        match self {
+            Amp::Ma12070p => Some(DataTest {
+                config: ma::I2S_CONFIG,
+                mute: ma::AUDIO_PROC_MUTE,
+                limiter: ma::LIMITER_ENABLE,
+                thresholds: [
+                    (ma::LIMIT_0L, ma::LIMIT_TEST),
+                    (ma::LIMIT_0R, ma::LIMIT_TEST),
+                    (ma::LIMIT_1L, ma::LIMIT_TEST),
+                    (ma::LIMIT_1R, ma::LIMIT_TEST),
+                    (ma::LIMIT_LSB, 0),
+                ],
+                monitor: ma::MONITOR,
+            }),
             Amp::Tas5756m => None,
         }
     }

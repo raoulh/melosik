@@ -4,6 +4,7 @@
 use core::fmt::{self, Write};
 
 use crate::amp::{Amp, Regs};
+use crate::command::{Clear, DataTest};
 use crate::control::{Action, Outcome};
 use crate::format::SampleFormat;
 use crate::indicator::{AmpState, Status};
@@ -36,6 +37,7 @@ pub fn decode_bits(v: u8, names: &[&str], out: &mut impl Write) -> fmt::Result {
 pub enum Command {
     Dump,
     Clear,
+    DataTest,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +47,9 @@ pub enum Refusal {
     NotPowered,
     NoAccumulator,
     ErrorActive,
+    DcProtection,
+    NoDataTest,
+    Muted,
 }
 
 /// Splits the serial input into command lines, ended by CR or LF.
@@ -92,6 +97,7 @@ fn parse(line: &[u8]) -> Option<Result<Command, Refusal>> {
         b"" => None,
         b"d" => Some(Ok(Command::Dump)),
         b"c" => Some(Ok(Command::Clear)),
+        b"t" => Some(Ok(Command::DataTest)),
         _ => Some(Err(Refusal::Unknown)),
     }
 }
@@ -440,8 +446,8 @@ pub enum Note {
         len: usize,
         last: bool,
     },
-    /// The accumulator read after it was cleared.
-    Cleared(Read),
+    Clear(Clear),
+    DataTest(DataTest),
     Refused(Refusal),
 }
 
@@ -498,25 +504,73 @@ pub fn write_note(n: &Note, out: &mut impl Write) -> fmt::Result {
             }
             writeln!(out)
         }
-        Note::Cleared(r) => {
+        Note::Clear(Clear::NotRead) => {
+            writeln!(out, "not cleared: a register read failed, nothing written")
+        }
+        Note::Clear(Clear::NotWritten) => {
+            writeln!(out, "not cleared: a register write failed, send c again")
+        }
+        Note::Clear(Clear::Done(r)) => {
             write!(out, "cleared accumulated=")?;
             write_errors(Some(r), Some(Amp::Ma12070p), out)?;
             writeln!(out)
         }
+        Note::DataTest(t) => write_data_test(&t, out),
         Note::Refused(r) => writeln!(
             out,
             "refused: {}",
             match r {
                 Refusal::Unknown =>
-                    "unknown command; d dumps the registers, c clears the accumulator",
+                    "unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data",
                 Refusal::TooLong => "line too long",
                 Refusal::NotPowered => "amplifier not powered",
                 Refusal::NoAccumulator => "this amplifier has no error accumulator",
                 Refusal::ErrorActive =>
-                    "amplifier reports an error (0x7C not zero): clearing could restart a shut-down power stage",
+                    "amplifier reports an error (0x7C not zero), see errors= in the status line",
+                Refusal::DcProtection =>
+                    "DC protection has tripped (0x6D bit 7): clearing would restart the power stage",
+                Refusal::NoDataTest => "this amplifier has no data test",
+                Refusal::Muted =>
+                    "amplifier muted (nothing playing, or volume too low), the test would see no data",
             }
         ),
     }
+}
+
+fn write_data_test(t: &DataTest, out: &mut impl Write) -> fmt::Result {
+    write!(out, "data: ")?;
+    let restored = match *t {
+        DataTest::NotRead => {
+            return writeln!(out, "not tested, a register read failed, nothing written");
+        }
+        DataTest::Interrupted { restored } => {
+            write!(out, "not tested, a transfer failed")?;
+            restored
+        }
+        DataTest::Done {
+            active,
+            raw,
+            restored,
+        } => {
+            let mut sep = "";
+            for (i, name) in ["L", "R", "1L", "1R"].iter().enumerate() {
+                if active >> i & 1 == 1 {
+                    write!(out, "{sep}{name}")?;
+                    sep = "+";
+                }
+            }
+            let state = if active == 0 { "none" } else { " active" };
+            write!(out, "{state} raw={raw:#04x}")?;
+            restored
+        }
+    };
+    if !restored {
+        write!(
+            out,
+            "; restoring the registers failed, the next checks put them back"
+        )?;
+    }
+    writeln!(out)
 }
 
 #[cfg(test)]
@@ -570,6 +624,7 @@ mod tests {
         feed(&mut r, b"d\n", &[Ok(Command::Dump)]);
         feed(&mut r, b"c\r\n", &[Ok(Command::Clear)]);
         feed(&mut r, b" d \r", &[Ok(Command::Dump)]);
+        feed(&mut r, b"t\r\n", &[Ok(Command::DataTest)]);
         feed(&mut r, b"x\nD\ndc\n", &[UNKNOWN; 3]);
     }
 
@@ -955,17 +1010,25 @@ mod tests {
     fn notes_have_their_text() {
         assert_eq!(note(&Note::Event(Event::Found)), "");
         assert_eq!(
-            note(&Note::Cleared(Read::Value(0))),
+            note(&Note::Clear(Clear::Done(Read::Value(0)))),
             "cleared accumulated=0x00 (no error)\n"
         );
         assert_eq!(
-            note(&Note::Cleared(Read::Failed)),
+            note(&Note::Clear(Clear::Done(Read::Failed))),
             "cleared accumulated=failed\n"
+        );
+        assert_eq!(
+            note(&Note::Clear(Clear::NotRead)),
+            "not cleared: a register read failed, nothing written\n"
+        );
+        assert_eq!(
+            note(&Note::Clear(Clear::NotWritten)),
+            "not cleared: a register write failed, send c again\n"
         );
         let refused = |r| note(&Note::Refused(r));
         assert_eq!(
             refused(Refusal::Unknown),
-            "refused: unknown command; d dumps the registers, c clears the accumulator\n"
+            "refused: unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data\n"
         );
         assert_eq!(refused(Refusal::TooLong), "refused: line too long\n");
         assert_eq!(
@@ -978,7 +1041,53 @@ mod tests {
         );
         assert_eq!(
             refused(Refusal::ErrorActive),
-            "refused: amplifier reports an error (0x7C not zero): clearing could restart a shut-down power stage\n"
+            "refused: amplifier reports an error (0x7C not zero), see errors= in the status line\n"
+        );
+        assert_eq!(
+            refused(Refusal::DcProtection),
+            "refused: DC protection has tripped (0x6D bit 7): clearing would restart the power stage\n"
+        );
+        assert_eq!(
+            refused(Refusal::NoDataTest),
+            "refused: this amplifier has no data test\n"
+        );
+        assert_eq!(
+            refused(Refusal::Muted),
+            "refused: amplifier muted (nothing playing, or volume too low), the test would see no data\n"
+        );
+    }
+
+    #[test]
+    fn a_data_test_reads_without_the_datasheet() {
+        let done = |active, raw| {
+            note(&Note::DataTest(DataTest::Done {
+                active,
+                raw,
+                restored: true,
+            }))
+        };
+        assert_eq!(done(0b0011, 0x30), "data: L+R active raw=0x30\n");
+        assert_eq!(done(0b0010, 0x20), "data: R active raw=0x20\n");
+        assert_eq!(done(0b1101, 0xD0), "data: L+1L+1R active raw=0xd0\n");
+        assert_eq!(done(0, 0x10), "data: none raw=0x10\n");
+        let failed = "; restoring the registers failed, the next checks put them back\n";
+        assert_eq!(
+            note(&Note::DataTest(DataTest::Done {
+                active: 1,
+                raw: 0x10,
+                restored: false
+            })),
+            format!("data: L active raw=0x10{failed}")
+        );
+        assert_eq!(
+            note(&Note::DataTest(DataTest::NotRead)),
+            "data: not tested, a register read failed, nothing written\n"
+        );
+        let interrupted = |restored| note(&Note::DataTest(DataTest::Interrupted { restored }));
+        assert_eq!(interrupted(true), "data: not tested, a transfer failed\n");
+        assert_eq!(
+            interrupted(false),
+            format!("data: not tested, a transfer failed{failed}")
         );
     }
 
@@ -1005,6 +1114,8 @@ mod tests {
         v.led.panics = u32::MAX;
         v.check_fails = u8::MAX;
         let mut b = Buf::<TEXT_BYTES>::new();
+        // As the serial task does after a line cut by a stalled host.
+        b.write_str("\n").unwrap();
         write_line(&v, Some(Event::Failed(Action::PowerDown)), &mut b).unwrap();
         assert!(!b.truncated(), "{} bytes", b.as_bytes().len());
     }

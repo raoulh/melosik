@@ -565,7 +565,7 @@ Stop `UiCommand::StopAlarm`: both go to the alarm's own queue, so they work with
 the session queue full. The screen closes only when the alarm posts
 `UiUpdate::AlarmRinging(None)`, never on the tap itself: a key refused by a full queue leaves
 the alarm ringing, and the screen must stay up for it to be tapped again. The resume time is
-the wall time plus `alarm.snooze_min`, modulo 24 h; a clock change during the snooze is not
+the wall time plus the snooze duration, modulo 24 h; a clock change during the snooze is not
 foreseen. The header shows "Alarm · {station}", the name kept with the ringing alarm, or
 "Alarm" alone when it has none.
 

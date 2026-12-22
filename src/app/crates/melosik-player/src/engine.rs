@@ -901,8 +901,11 @@ impl<O: AudioOutput> Engine<O> {
     fn drop_track(&mut self) {
         if let Some(mut t) = self.track.take() {
             if let Some(mut s) = t.stage.take() {
-                if let Err(e) = s.finish(&mut self.scratch) {
-                    tracing::debug!("rate conversion of a track given up: {e}");
+                let known = s.discarded();
+                match s.finish(&mut self.scratch) {
+                    Err(e) if known => tracing::debug!("rate conversion of a track given up: {e}"),
+                    Err(e) => tracing::warn!("rate conversion of a track given up: {e}"),
+                    Ok(()) => {}
                 }
                 rise(&mut self.scratch, s.channels(), &mut t.faded, t.fade_in);
             }

@@ -317,6 +317,104 @@ fn values_out_of_range_are_refused() {
 }
 
 #[test]
+fn an_equalizer_out_of_its_ranges_is_refused_and_the_bounds_are_taken() {
+    let second = |keys: &str| {
+        format!(
+            "filters = [{{ type = \"lowpass\", freq_hz = 50 }}, {{ type = \"peaking\", {keys} }}]"
+        )
+    };
+    let cases = [
+        ("freq_hz = V", "eq.filters[1].freq_hz", 1.0, 384_000.0),
+        ("freq_hz = 50, q = V", "eq.filters[1].q", 0.1, 100.0),
+        (
+            "freq_hz = 50, gain_db = V",
+            "eq.filters[1].gain_db",
+            -24.0,
+            24.0,
+        ),
+        ("preamp_db = V", "eq.preamp_db", -24.0, 24.0),
+        (
+            "limiter.threshold_db = V",
+            "eq.limiter.threshold_db",
+            -60.0,
+            0.0,
+        ),
+    ];
+    for (keys, key, min, max) in cases {
+        let with = |v: &str| {
+            let keys = keys.replace('V', v);
+            let keys = if key.starts_with("eq.filters") {
+                second(&keys)
+            } else {
+                keys
+            };
+            format!("version = 1\n[eq]\n{keys}\n")
+        };
+        for v in [min, max] {
+            ok(&with(&format!("{v:?}")));
+        }
+        for v in [
+            min - 0.01,
+            max + 0.01,
+            f64::NAN,
+            f64::INFINITY,
+            -f64::INFINITY,
+        ] {
+            let v = match v {
+                v if v.is_nan() => "nan".to_owned(),
+                v if v.is_infinite() => format!("{v}"),
+                v => format!("{v:?}"),
+            };
+            let e = fail(&with(&v));
+            assert_eq!(e.key, key, "{v}");
+            assert!(e.problem.contains("is outside ["), "{}", e.problem);
+        }
+    }
+    for (ms, taken) in [(0, false), (1, true), (10_000, true), (10_001, false)] {
+        // Without a threshold too: the key is wrong all the same.
+        let text = format!("version = 1\n[eq]\nlimiter.release_ms = {ms}\n");
+        if taken {
+            assert_eq!(ok(&text).eq.unwrap().limiter.unwrap().release_ms, ms);
+        } else {
+            assert_eq!(fail(&text).key, "eq.limiter.release_ms");
+        }
+    }
+}
+
+#[test]
+fn a_filter_is_under_half_the_lowest_rate_in_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("eq.toml");
+    let load = |freq: &str, rates: &str, set: Option<Vec<u32>>| {
+        let text = format!(
+            "version = 1\n[audio]\n{rates}\n[eq]\nfilters = [{{ type = \"notch\", freq_hz = 50 }}, \
+             {{ type = \"lowpass\", freq_hz = {freq} }}]\n"
+        );
+        std::fs::write(&file, text).unwrap();
+        let mut cli = Cli {
+            config: Some(file.clone()),
+            ..Cli::default()
+        };
+        cli.set.rates = set;
+        load_with(&cli, &env())
+    };
+    let rates = "rates = [48000, 44100]";
+    assert!(load("22049.9", rates, None).is_ok());
+    let e = load("22050", rates, None).unwrap_err();
+    assert_eq!(e.key, "eq.filters[1].freq_hz");
+    assert_eq!(e.file.as_ref(), Some(&file));
+    assert_eq!(
+        e.problem,
+        "22050 must be under half the lowest rate of audio.rates (44100)"
+    );
+    // The rates of the command line replace those of the file, both ways.
+    assert!(load("22050", rates, Some(vec![48_000])).is_ok());
+    let e = load("5000", rates, Some(vec![96_000, 8_000])).unwrap_err();
+    assert_eq!(e.key, "eq.filters[1].freq_hz");
+    assert!(load("100000", "", None).is_ok());
+}
+
+#[test]
 fn a_mac_address_is_six_pairs_of_hex_digits() {
     for mac in [
         "ab:cd:ef:12:34",

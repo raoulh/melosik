@@ -14,6 +14,7 @@ use crate::{Engine, EngineCommand, EngineConfig, EngineStatus, Step, StreamProdu
 mod boundaries;
 mod codecs;
 mod endless;
+mod equalized;
 mod failed_seams;
 pub(crate) mod faulty;
 mod gapless;

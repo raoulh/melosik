@@ -602,6 +602,7 @@ impl Model {
             .into_iter()
             .map(|alarm| self.row(alarm))
             .collect();
+        let listed = !rows.is_empty();
         let mut data = AlarmsData {
             title: lang.label(Label::Alarms).into(),
             rows: ModelRc::new(VecModel::from(rows)),
@@ -613,7 +614,13 @@ impl Model {
         if !self.network_up {
             data.banner = true;
             data.banner_title = lang.label(Label::NoNetwork).into();
-            data.banner_sub = lang.label(Label::WifiLostList).into();
+            data.banner_sub = lang
+                .label(if listed {
+                    Label::WifiLostList
+                } else {
+                    Label::WifiLostBare
+                })
+                .into();
         } else if let Some(secs) = self.retry_secs(at) {
             data.banner = true;
             data.banner_title = lang.label(Label::ServerUnreachable).into();
@@ -1505,6 +1512,17 @@ mod tests {
             rows(&connected(Lang::En)),
             "nothing moved on screen"
         );
+    }
+
+    #[test]
+    fn an_empty_alarm_list_does_not_say_it_stays_displayed() {
+        for (lang, sub) in [(Lang::En, "Wi-Fi lost"), (Lang::Fr, "Wi-Fi perdu")] {
+            let mut m = Model::new(lang, "lms");
+            m.apply(&UiUpdate::Network(false), S(0));
+            let d = m.alarms_view(S(0));
+            assert!(d.banner);
+            assert_eq!(d.banner_sub, sub);
+        }
     }
 
     fn days_shown(m: &Model) -> Vec<(String, bool)> {

@@ -422,6 +422,8 @@ impl Chain {
     }
 
     fn packet_bound(&self) -> usize {
+        #[cfg(test)]
+        crate::tests::faulty::trip_bound(self.format().rate);
         match self {
             Self::Sym {
                 src,

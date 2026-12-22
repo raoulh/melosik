@@ -29,6 +29,11 @@ impl<T> Contained<T> {
         })
     }
 
+    /// A panic already took the state: every further `run` is an error that says nothing new.
+    pub fn discarded(&self) -> bool {
+        self.state.is_none()
+    }
+
     fn discard(&mut self) {
         let state = self.state.take();
         if let Err(e) = contain(&self.what, || drop(state)) {
@@ -78,12 +83,14 @@ mod tests {
         assert_eq!(c.run(|_| Ok(1)), Ok(1));
         assert_eq!(c.run(|_| Err::<(), _>("plain".into())), Err("plain".into()));
         assert_eq!(c.run(|_| Ok(1)), Ok(1), "an error is not a panic");
+        assert!(!c.discarded());
         let n = 3;
         assert_eq!(
             c.run(|_| -> Result<(), String> { panic!("boom {n}") }),
             Err("stage panicked: boom 3".into())
         );
         assert_eq!(std::sync::Arc::strong_count(&held), 1);
+        assert!(c.discarded());
         assert_eq!(c.run(|_| Ok(1)), Err("stage already discarded".into()));
     }
 

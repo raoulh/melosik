@@ -22,6 +22,7 @@ pub enum Label {
     NoNetwork,
     WifiLost,
     WifiLostList,
+    WifiLostBare,
     Loading,
     ChooseMusic,
     Browse,
@@ -89,6 +90,8 @@ impl Lang {
             (Lang::Fr, WifiLost) => "Wi-Fi perdu · l’heure reste affichée",
             (Lang::En, WifiLostList) => "Wi-Fi lost · the list stays displayed",
             (Lang::Fr, WifiLostList) => "Wi-Fi perdu · la liste reste affichée",
+            (Lang::En, WifiLostBare) => "Wi-Fi lost",
+            (Lang::Fr, WifiLostBare) => "Wi-Fi perdu",
             (Lang::En, Loading) => "Loading…",
             (Lang::Fr, Loading) => "Chargement…",
             (Lang::En, ChooseMusic) => "Choose music or a radio",
@@ -394,7 +397,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 47] = [
+    const LABELS: [Label; 48] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -403,6 +406,7 @@ mod tests {
         Label::NoNetwork,
         Label::WifiLost,
         Label::WifiLostList,
+        Label::WifiLostBare,
         Label::Loading,
         Label::ChooseMusic,
         Label::Browse,

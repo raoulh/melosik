@@ -10,6 +10,7 @@ use melosik_core::{
 use melosik_hal::{AudioError, AudioOutput, OutputFormat};
 
 use crate::decode::{Decoder, Progress, Shared};
+use crate::equalizer::{EqConfig, Equalizer};
 use crate::resample::Resampler;
 use crate::sound::beeps;
 use crate::source::{RingView, StreamConsumer};
@@ -64,6 +65,7 @@ pub struct EngineConfig {
     pub resample: bool,
     /// Idle time after which the output is closed and the device given back.
     pub close_idle: Option<Duration>,
+    pub eq: EqConfig,
 }
 
 impl Default for EngineConfig {
@@ -78,6 +80,7 @@ impl Default for EngineConfig {
             rates: Vec::new(),
             resample: true,
             close_idle: None,
+            eq: EqConfig::default(),
         }
     }
 }
@@ -247,6 +250,9 @@ struct Local {
     gain: [i64; 2],
     target: [i64; 2],
     ramp: [i64; 2],
+    /// Samples at the end of `chunk` that a short write left out. They are sent as they are:
+    /// the equalizer has already counted them.
+    rest: usize,
 }
 
 /// Decodes the current stream into a bounded sample queue and feeds the output. Runs on the
@@ -306,6 +312,10 @@ pub struct Engine<O: AudioOutput> {
     tail: Option<Resampler>,
     chunk: Vec<i32>,
     local: Option<Local>,
+    /// `None` leaves every sample as it is.
+    eq: Option<Equalizer>,
+    /// Nothing was written at the last step: the output may have run dry.
+    gap: bool,
 }
 
 impl<O: AudioOutput> Engine<O> {
@@ -319,6 +329,22 @@ impl<O: AudioOutput> Engine<O> {
         status
             .output_size
             .store(clamp_u32(cfg.output_buffer_bytes), Relaxed);
+        let eq = Equalizer::new(&cfg.eq);
+        match (&eq, cfg.eq.limiter) {
+            (None, _) => tracing::info!("no equalizer: the samples are left as they are"),
+            (Some(_), None) => tracing::info!(
+                filters = cfg.eq.filters.len(),
+                preamp_db = cfg.eq.preamp_db,
+                "equalizer on, without limiter"
+            ),
+            (Some(_), Some(l)) => tracing::info!(
+                filters = cfg.eq.filters.len(),
+                preamp_db = cfg.eq.preamp_db,
+                threshold_db = l.threshold_db,
+                release_ms = l.release_ms,
+                "equalizer on, with limiter"
+            ),
+        }
         Self {
             out,
             cfg,
@@ -359,6 +385,8 @@ impl<O: AudioOutput> Engine<O> {
             tail: None,
             chunk: Vec::new(),
             local: None,
+            eq,
+            gap: false,
         }
     }
 
@@ -525,6 +553,7 @@ impl<O: AudioOutput> Engine<O> {
         if self.local.is_some() {
             return;
         }
+        let g = self.under_limiter(g);
         let hw = self.out.set_hw_volume(g).unwrap_or_else(|e| {
             tracing::warn!("hardware volume: {e}");
             false
@@ -545,6 +574,19 @@ impl<O: AudioOutput> Engine<O> {
         }
     }
 
+    // This gain, in software or on the mixer, comes after the limiter: above unity, it would
+    // raise the peaks it holds.
+    fn under_limiter(&self, g: Gain) -> Gain {
+        if self.eq.is_some() {
+            Gain {
+                left: g.left.min(Gain::UNITY.left),
+                right: g.right.min(Gain::UNITY.right),
+            }
+        } else {
+            g
+        }
+    }
+
     pub fn step(&mut self) -> Step {
         self.status.beats.fetch_add(1, Relaxed);
         self.flush_held();
@@ -555,6 +597,7 @@ impl<O: AudioOutput> Engine<O> {
         } else {
             self.play_some()
         };
+        self.gap |= wrote == 0;
         self.publish();
         let closes_in = self.close_when_idle();
         if wrote > 0 {
@@ -901,8 +944,11 @@ impl<O: AudioOutput> Engine<O> {
     fn drop_track(&mut self) {
         if let Some(mut t) = self.track.take() {
             if let Some(mut s) = t.stage.take() {
-                if let Err(e) = s.finish(&mut self.scratch) {
-                    tracing::debug!("rate conversion of a track given up: {e}");
+                let known = s.discarded();
+                match s.finish(&mut self.scratch) {
+                    Err(e) if known => tracing::debug!("rate conversion of a track given up: {e}"),
+                    Err(e) => tracing::warn!("rate conversion of a track given up: {e}"),
+                    Ok(()) => {}
                 }
                 rise(&mut self.scratch, s.channels(), &mut t.faded, t.fade_in);
             }
@@ -970,9 +1016,17 @@ impl<O: AudioOutput> Engine<O> {
             tracing::debug!(asked = period, frames = len, "crossfade shortened");
         }
         let at = self.queue.len() - len * ch;
+        let mut replay = [out_replay, incoming.replay];
+        let mut over = UNITY;
+        if self.eq.is_some() {
+            // Applied in the mix, a gain above unity would clip before the limiter: the part
+            // common to both sides is left to the equalizer.
+            over = out_replay.max(incoming.replay).max(UNITY);
+            replay = replay.map(|r| r * UNITY / over);
+        }
         if let Some(b) = self.boundaries.back_mut() {
             b.at = at;
-            b.replay = UNITY;
+            b.replay = over;
         }
         self.boundaries.push_back(Boundary {
             at: self.queue.len(),
@@ -984,7 +1038,7 @@ impl<O: AudioOutput> Engine<O> {
             len,
             done: 0,
             ch,
-            replay: [out_replay, incoming.replay],
+            replay,
         });
     }
 
@@ -1017,6 +1071,9 @@ impl<O: AudioOutput> Engine<O> {
         match self.out.open(want) {
             Ok(got) if got == want => {
                 self.fmt = Some(got);
+                if let Some(eq) = &mut self.eq {
+                    eq.open(got.rate, got.channels, self.cfg.chunk_frames.max(1));
+                }
                 // A reopened mixer may come back at its default level.
                 self.volume(self.volume);
                 Open::Ready
@@ -1143,7 +1200,7 @@ impl<O: AudioOutput> Engine<O> {
         let mut chunk = std::mem::take(&mut self.chunk);
         chunk.clear();
         chunk.extend(self.queue.drain(..n));
-        self.apply_gain(&mut chunk, ch);
+        self.shape(&mut chunk, ch);
         let written = self.write_chunk(&chunk, ch);
         self.chunk = chunk;
         self.advance(n);
@@ -1176,6 +1233,10 @@ impl<O: AudioOutput> Engine<O> {
         let mut chunk = std::mem::take(&mut self.chunk);
         chunk.clear();
         chunk.resize(frames * ch, 0);
+        if self.eq.is_some() {
+            // What the filters still hold of the sound before it rings out in the silence.
+            self.shape(&mut chunk, ch);
+        }
         let written = self.write_chunk(&chunk, ch);
         self.chunk = chunk;
         let Some(frames) = written else { return 0 };
@@ -1280,15 +1341,28 @@ impl<O: AudioOutput> Engine<O> {
         self.emit(PlayerEvent::OutputUnderrun);
     }
 
-    fn apply_gain(&mut self, samples: &mut [i32], ch: usize) {
-        apply_gain(
-            samples,
-            ch,
-            &mut self.gain,
-            self.target,
-            self.ramp,
-            self.replay,
-        );
+    fn shape(&mut self, samples: &mut [i32], ch: usize) {
+        let replay = if self.equalize(samples, self.replay) {
+            UNITY
+        } else {
+            self.replay
+        };
+        apply_gain(samples, ch, &mut self.gain, self.target, self.ramp, replay);
+    }
+
+    /// Before the volume, so that the limiter sees the same peaks at any volume. Returns whether
+    /// `replay` has been applied.
+    fn equalize(&mut self, samples: &mut [i32], replay: i64) -> bool {
+        let Some(eq) = &mut self.eq else {
+            return false;
+        };
+        // The filters follow what the output plays: their state is kept as long as the new
+        // samples are heard right after the last ones, and an unreadable delay is an underrun.
+        if std::mem::take(&mut self.gap) && self.out.delay_frames().unwrap_or(0) == 0 {
+            eq.restart();
+        }
+        eq.process(samples, replay);
+        true
     }
 
     /// The queue ran dry because the next track waits for the output to change format.
@@ -1312,7 +1386,8 @@ impl<O: AudioOutput> Engine<O> {
             );
             return;
         }
-        let target = [i64::from(sound.gain.left), i64::from(sound.gain.right)];
+        let target = self.under_limiter(sound.gain);
+        let target = [i64::from(target.left), i64::from(target.right)];
         let frames = i64::try_from(u128::from(sound.rate) * sound.ramp.as_millis() / 1000)
             .unwrap_or(i64::MAX)
             .max(1);
@@ -1335,6 +1410,7 @@ impl<O: AudioOutput> Engine<O> {
             gain,
             target,
             ramp,
+            rest: 0,
         });
         self.local_mixer();
         self.failures = 0;
@@ -1371,7 +1447,12 @@ impl<O: AudioOutput> Engine<O> {
                 self.out.close();
             }
             match self.open_output(want) {
-                Open::Ready => self.local_mixer(),
+                Open::Ready => {
+                    self.local_mixer();
+                    if let Some(l) = self.local.as_mut() {
+                        l.rest = 0;
+                    }
+                }
                 Open::Later => return 0,
                 Open::Format(got, e) => return self.local_fallback(Some(got), &e),
                 Open::Refused(e) => return self.local_fallback(None, &e),
@@ -1387,23 +1468,30 @@ impl<O: AudioOutput> Engine<O> {
         let ch = usize::from(want.channels);
         let n = self.cfg.chunk_frames.max(1) * ch;
         let mut chunk = std::mem::take(&mut self.chunk);
-        chunk.clear();
-        if let Some(l) = self.local.as_mut() {
+        let rest = self.local.as_ref().map_or(0, |l| l.rest);
+        chunk.drain(..chunk.len().saturating_sub(rest));
+        if let Some(l) = self.local.as_mut().filter(|_| rest == 0) {
             let mut pos = l.pos;
             while chunk.len() < n {
                 let take = (n - chunk.len()).min(l.samples.len() - pos);
                 chunk.extend_from_slice(&l.samples[pos..pos + take]);
                 pos = (pos + take) % l.samples.len();
             }
-            apply_gain(&mut chunk, ch, &mut l.gain, l.target, l.ramp, UNITY);
         }
+        if rest == 0 {
+            self.equalize(&mut chunk, UNITY);
+            if let Some(l) = self.local.as_mut() {
+                apply_gain(&mut chunk, ch, &mut l.gain, l.target, l.ramp, UNITY);
+            }
+        }
+        let n = chunk.len();
         let written = self.out.write(&chunk);
         self.chunk = chunk;
         match written {
             Ok(frames) => {
-                // A short write leaves the rest of the chunk to the next one.
                 if let Some(l) = self.local.as_mut() {
                     l.pos = (l.pos + frames * ch) % l.samples.len();
+                    l.rest = n.saturating_sub(frames * ch);
                 }
                 self.failures = 0;
                 self.xruns();

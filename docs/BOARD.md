@@ -29,6 +29,7 @@ task file goes to `archive/tasks/`.
 | [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
+| [SQ-76](tasks/SQ-76.md) | UI: the bottom banner no longer hides the last rows | merged (PR #47) | SQ-72 | implementer-light | reviewer, ui-reviewer | ⏸ | human: with the steps of SQ-60 and SQ-69, scroll to the last row of Browse and the Queue with the network cut |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
@@ -44,13 +45,13 @@ task file goes to `archive/tasks/`.
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
 | [SQ-74](tasks/SQ-74.md) | Supervisor: let the app end its own stuck start | merged (PR #43) | SQ-73 | implementer-light | embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-74/notes.md` (steps 1 to 5), with those of SQ-73 |
-| [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | launch: the speaker has no protection without it |
+| [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 🔨 | running (hw-designer), the chamber first |
-| [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 3.8 W until SQ-18 applies the filter |
+| [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
-| [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | — | — | ui-designer | human | 📋 | launch round 1 |
+| [SQ-16](tasks/SQ-16.md) | Remaining UI screens: mockups | sq-16-ui-mockups | — | ui-designer | human | 🧑 | human: answers on round 5 (D11, D15, Q1, Q5) |
 
 SQ-10 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept page,
 `enclosure-a.md`, `controls.md` and `bom.md`; SQ-12 writes `cpu-display.md`.
@@ -175,8 +176,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     over it: measure on the board, else darken the image once on the art thread;
   - the `RefCell` borrow is held across `set_page` and `set_menu_open` (`lib.rs`): release it
     first, before a synchronous callback is ever added;
-  - the volume banner covers the Alarms and Settings rows: a host test that a tap on the
-    banner does not reach them;
   - at 1280×400 the centered fallback (scale 0.55) gives rows of about 57 px and text of
     about 15 px, under the 88 px and 28 px rules: SPEC to say whether the fallback is exempt;
     the separators of the first three rows are lost to rounding there;
@@ -208,14 +207,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     snooze is not handled (documented);
   - the mockup draws the ring time at 190 px, the SPEC and the code at 200 px: align the
     mockup.
-- SPEC gaps, left out of SQ-72 (reviews in `scratch/SQ-72/`):
-  - the bottom banner covers the last rows of Browse and the Queue, and scrolling cannot clear
-    them: the viewport does not reserve its height (`browse.slint`, `queue.slint`);
-  - with labels +30 %, the last visible switch of the Alarms list is cut above the banner;
-  - "the list stays displayed" also shows over an empty Alarms list;
-  - the Browse home titles stay on one line, the SPEC says two;
-  - the first two-line row of an albums list is tight against its rule;
-  - no test of the `hide` timer wiring (`melosik/src/main.rs`), only of the time it is given.
+- Bottom banner, left out of SQ-76 (reviews in `scratch/SQ-76/`):
+  - the alarm editor still says "the time stays displayed" with the network down
+    (`melosik-ui/src/view.rs`): check that wording with the SPEC;
+  - `alarms-unreachable` at 720×720: the subtitle of the third row wraps and the banner cuts it;
+  - no test of a drag or a fling in progress when the banner comes or goes;
+  - the volume banner over the Settings rows: a tap test once that screen exists.
 - Browse screen, left out of SQ-60 (reviews in `scratch/SQ-60/`):
   - no shadow under the grid covers, which the mockup draws;
   - the contrast of the Retry and Browse button borders against AA 3:1 is not measured;
@@ -252,15 +249,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - OK dimmed with no day selected gives no hint why;
   - ▲▼ are about 48 px high at 1280×400, under the 88 px touch token: shared compact
     scaling, to check on every screen at once;
-  - the old list shows briefly after OK, until the read-back;
-  - the shared banner now centres a title shown alone: check Clock, Alarms and Now Playing
-    with a lone title.
+  - the old list shows briefly after OK, until the read-back.
 - Alarms list, left out of SQ-67 (reviews in `scratch/SQ-67/`):
   - no test guards the font registration order (subsets after `AppWindow::new()`);
   - a station renamed on LMS is never looked up again: the stored name stays;
   - the 56 px time does not grow with labels +30 %: say so in the SPEC or the task notes;
-  - the third row is cut sharply above the banner: a fade, or a whole number of rows
-    (`al-list-banner-h`);
   - `alarms_view` allocates a `Vec` and a `VecModel` at each tick;
   - the JSON-RPC body of `alarm playlists` has no size bound;
   - one `alarm playlists` request at each boot, `known` being empty at the first fetch;
@@ -513,14 +506,21 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a track that failed before its first sample still announces its start, after its error:
     check what LMS and the reference squeezelite do, then drop that start or document it
     (`engine.rs`, pinned by `tests/failed_seams.rs`);
-  - to do with SQ-18, which edits the same files: `warn` for the first panic of a filter in
-    `drop_track` (`debug` today), a test of a panicking `packet_bound`, the sound converted
-    before a panic counted in `tests/panics.rs`, a failure with conversion during a crossfade;
   - a decoder that panics in its own drop during a first panic aborts the process;
   - the records of the libraries share one budget of 10 lines per second, the lost ones not
     counted;
   - `short-start` test: 3 s of margin on a loaded host;
   - CPU cost of the capture per packet: measured by the on-board protocol only.
+- Equalizer and limiter, left out of SQ-18 (reviews in `scratch/SQ-18/`):
+  - the limiter threshold is provisional: set it again once the voltage at full scale is
+    measured, then once the tuning is (`enclosure-a.toml` and its test copy);
+  - `f64::round` on each sample may be a library call on ARMv7: look at it if the CPU measured
+    on the board is high;
+  - the equalizer runs outside the panic containment of the decoder: a panic there would
+    cost a restart, 1 to 32 s of silence, alarm included; no panic path was found;
+  - no `bin/` command times a test in a release build, so the host figure is an upper bound;
+  - `bin/README.md` does not say that `image_check` compares the `[eq]` of the board config with
+    the test copy.
 - Supervisor, left out of SQ-74 (review in `scratch/SQ-74/`):
   - a slow but live start is killed: the app stops looking for its `running` milestone after
     30 s, so `supervise` ends it at 40 s even if it works by then, during an alarm too. Keep

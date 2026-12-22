@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use melosik_core::{
     ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NowPlaying, PlayMode, Tickets, UiCommand, UiUpdate,
+    NowPlaying, PlayMode, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
 use crate::editor::{Editor, Field};
 use crate::text::{self, Label, Lang};
+use crate::waveform::{self, Bars};
 use crate::{
     AlarmRow, AlarmsData, ClockData, DayPill, EditorData, MenuData, NowData, NowState, PlayCard,
     RingingData,
@@ -56,6 +57,8 @@ pub struct Model {
     network_up: bool,
     now: Option<NowPlaying>,
     now_at: Duration,
+    /// Of the last track whose levels came, the current one or not.
+    waveform: Option<Bars>,
     has_cover: bool,
     volume: u8,
     volume_at: Option<Duration>,
@@ -87,6 +90,7 @@ impl Model {
             network_up: true,
             now: None,
             now_at: Duration::ZERO,
+            waveform: None,
             has_cover: false,
             volume: 0,
             volume_at: None,
@@ -361,6 +365,9 @@ impl Model {
                 self.now = Some(now.clone());
                 self.now_at = at;
             }
+            UiUpdate::Waveform { track, levels } => {
+                self.waveform = Some(Bars::new(*track, levels));
+            }
             UiUpdate::Volume(volume) => {
                 self.volume = *volume;
                 self.volume_at = Some(at);
@@ -399,7 +406,7 @@ impl Model {
         self.volume_at.map(|t| t + VOLUME_HIDE_AFTER)
     }
 
-    fn track(&self) -> Option<&melosik_core::Track> {
+    fn track(&self) -> Option<&Track> {
         self.now.as_ref().and_then(|n| n.track.as_ref())
     }
 
@@ -527,12 +534,8 @@ impl Model {
         let (Some(now), Some(track)) = (&self.now, self.track()) else {
             return data;
         };
-        let mut elapsed = now.elapsed;
-        if now.mode == PlayMode::Play {
-            elapsed += at.saturating_sub(self.now_at);
-        }
+        let elapsed = self.elapsed(now, track, at);
         if let Some(total) = track.duration {
-            elapsed = elapsed.min(total);
             data.total = text::duration(total).into();
             if !total.is_zero() {
                 data.progress = (elapsed.as_secs_f64() / total.as_secs_f64()) as f32;
@@ -545,6 +548,27 @@ impl Model {
         data.playing = now.mode == PlayMode::Play;
         data.has_cover = self.has_cover;
         data
+    }
+
+    fn elapsed(&self, now: &NowPlaying, track: &Track, at: Duration) -> Duration {
+        let mut elapsed = now.elapsed;
+        if now.mode == PlayMode::Play {
+            elapsed += at.saturating_sub(self.now_at);
+        }
+        track.duration.map_or(elapsed, |total| elapsed.min(total))
+    }
+
+    /// The bars and how many are played; `None` leaves the plain progress bar. Levels are
+    /// matched by track id here, not when they come: they can precede their track or outlive it.
+    pub fn waveform_view(&self, at: Duration) -> Option<(ModelRc<f32>, i32)> {
+        let now = self.now.as_ref()?;
+        let track = now.track.as_ref()?;
+        let total = track.duration.filter(|total| !total.is_zero())?;
+        let bars = self.waveform.as_ref()?;
+        (track.id == Some(bars.track)).then(|| {
+            let played = waveform::played(self.elapsed(now, track, at), total);
+            (bars.heights.clone(), played)
+        })
     }
 
     pub fn menu_view(&self) -> MenuData {
@@ -681,7 +705,7 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melosik_core::{AlarmDay, LmsReply, Ticket, Track};
+    use melosik_core::{AlarmDay, LmsReply, Ticket, Waveform};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
 
@@ -745,8 +769,72 @@ mod tests {
         })
     }
 
+    fn levels(track: i64, level: u8) -> UiUpdate {
+        UiUpdate::Waveform {
+            track,
+            levels: Waveform::new([level; Waveform::LEVELS]),
+        }
+    }
+
+    fn numbered(id: Option<i64>, duration: Option<Duration>) -> UiUpdate {
+        let track = Track {
+            id,
+            ..track("Massive Attack", duration)
+        };
+        playing(PlayMode::Play, 40, Some(track))
+    }
+
+    /// The height of the first bar and the number of played ones, `None` for the plain bar.
+    fn drawn(m: &Model, at: Duration) -> Option<(f32, i32)> {
+        use slint::Model as _;
+        let (heights, played) = m.waveform_view(at)?;
+        assert_eq!(heights.row_count(), waveform::BARS);
+        Some((heights.row_data(0)?, played))
+    }
+
+    #[test]
+    fn the_waveform_shows_only_on_its_own_track() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(drawn(&m, S(0)), None);
+        assert!(m.apply(&levels(7, 255), S(0)));
+        assert_eq!(drawn(&m, S(0)), None);
+        // The levels came before their track.
+        m.apply(&numbered(Some(7), Some(S(160))), S(0));
+        assert_eq!(drawn(&m, S(0)), Some((1.0, 28)));
+        assert_eq!(drawn(&m, S(40)), Some((1.0, 42)));
+        assert_eq!(drawn(&m, S(4000)), Some((1.0, 55)));
+
+        // Another track: the levels kept are not its own, whether its own come or not.
+        m.apply(&numbered(Some(8), Some(S(160))), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+        m.apply(&levels(7, 255), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+        m.apply(&levels(8, 0), S(0));
+        assert_eq!(drawn(&m, S(0)), Some((0.0, 28)));
+
+        m.apply(&playing(PlayMode::Stop, 40, None), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+    }
+
+    #[test]
+    fn a_track_without_id_or_duration_keeps_the_bar() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&levels(7, 255), S(0));
+        for (id, duration) in [
+            (None, Some(S(160))),
+            (Some(7), None),
+            (Some(7), Some(S(0))),
+            // A radio.
+            (Some(-7), None),
+        ] {
+            m.apply(&numbered(id, duration), S(0));
+            assert_eq!(drawn(&m, S(0)), None, "{id:?} {duration:?}");
+        }
+    }
+
     fn track(artist: &str, duration: Option<Duration>) -> Track {
         Track {
+            id: Some(7),
             title: "Teardrop".into(),
             artist: artist.into(),
             album: "Mezzanine".into(),

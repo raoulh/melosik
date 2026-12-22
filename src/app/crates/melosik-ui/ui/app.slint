@@ -26,6 +26,9 @@ export component AppWindow inherits Window {
     in property <bool> menu-open;
     in property <ClockData> clock;
     in property <NowData> now;
+    in property <bool> wave-shown;
+    in property <[float]> wave-heights;
+    in property <int> wave-played;
     in property <image> cover;
     in property <image> clock-cover;
     in property <image> backdrop;
@@ -168,6 +171,9 @@ export component AppWindow inherits Window {
                     cover: root.cover;
                     backdrop: root.backdrop;
                     has-backdrop: root.has-backdrop;
+                    wave-shown: root.wave-shown;
+                    wave-heights: root.wave-heights;
+                    wave-played: root.wave-played;
                     menu => { root.open-menu(); }
                     queue => { root.open(Page.queue); }
                     toggle => { root.toggle(); }

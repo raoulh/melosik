@@ -28,6 +28,8 @@ task file goes to `archive/tasks/`.
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
 | [SQ-76](tasks/SQ-76.md) | UI: the bottom banner no longer hides the last rows | merged (PR #47) | SQ-72 | implementer-light | reviewer, ui-reviewer | ⏸ | human: with the steps of SQ-60 and SQ-69, scroll to the last row of Browse and the Queue with the network cut |
+| [SQ-80](tasks/SQ-80.md) | UI: the waveform on Now Playing, drawn from given levels | merged (PR #52) | SQ-7, SQ-72 | implementer | reviewer, ui-reviewer | ⏸ | human: step 5 of `scratch/SQ-80/notes.md` now, steps 1 to 4 once SQ-81 computes the levels |
+| [SQ-81](tasks/SQ-81.md) | Waveform levels computed from the track, in the background | sq-81-waveform-levels | SQ-79, SQ-80 | implementer | reviewer, embedded-reviewer | 📋 | launch once SQ-79 is merged |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
@@ -50,12 +52,12 @@ task file goes to `archive/tasks/`.
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
-| [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | sq-82-ui-settings | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch once SQ-80 is merged |
+| [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | sq-82-ui-settings | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | sq-83-alarm-volume | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-82; fixes the default volume pinned by an edit |
 | [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | sq-84-night-mode | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-82 |
 | [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | complete the task file from the round 6 mockups, then launch |
 | [SQ-86](tasks/SQ-86.md) | Mockup round 6: text entry, server, player, Wi-Fi, night theme | sq-86-ui-round-6 | — | ui-designer | human | 📋 | launch |
-| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch once SQ-78 and SQ-80 are merged |
+| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch once SQ-78 is merged |
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -580,6 +582,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (run 50561080397, first attempt): two reference squeezelites 3.25 ms apart on all four
   clicks, over the stamping budget of about 3 ms, with no load verdict; passed on the
   re-run. Measure the spread of that offset on the runner before widening the budget.
+- Waveform, left out of SQ-80 (reviews in `scratch/SQ-80/`):
+  - its pixels are painted again every second, as the bar's: elapsed and progress are fields of
+    `NowData` with the texts; out of it, only a new bar would repaint the area;
+  - a tap is lost if the waveform and the bar swap between press and release: two `SeekArea`
+    (`melosik-ui/ui/now_playing.slint:134`, `:145`);
+  - `SeekArea` has no accessible role or label, as the seek bar before it;
+  - the bars not played yet are about 2.2:1 on a light cover (`--wave-off`,
+    `design/ui/kit/kit.css:35`): a design question, after the look at one metre;
+  - a test comment says 80.03 s for 80.02 s (`melosik-ui/src/lib.rs:1701`).
 - UI, left out of SQ-7:
   - the "Playing" card of Now Playing wraps on two lines (cosmetic);
   - the Next alarm card shows no station: `LocalAlarm` keeps no station name (SQ-52);

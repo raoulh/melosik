@@ -153,8 +153,9 @@ State as of 2026-12-22.
   latency goes in LMS `playDelay` once measured:
   [software/audio.md](software/audio.md#amp-and-bridge).
   The bridge reports the amp state on a USB serial port (SQ-70): one line a second while the
-  port is open, `d` dumps the amp registers, `c` clears the MA12070P error accumulator; read
-  from a desktop until the board kernel has CDC ACM:
+  port is open, `d` dumps the amp registers, `c` clears the MA12070P error accumulator, `t`
+  tells whether audio data reaches the amp, per channel (SQ-71, not tried on the bench yet);
+  the board kernel has CDC ACM:
   [src/bridge/README.md](../src/bridge/README.md#diagnostics).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
@@ -289,6 +290,8 @@ State as of 2026-12-22.
 - SQ-70: the 8 board checks in [tasks/SQ-70.md](tasks/SQ-70.md#notes-at-merge), steps in
   `scratch/SQ-70/notes.md`, from a desktop: enumeration, status line, 30 minutes per rate with
   the port open, port opened and closed mid-play, `d` and `c`, PVDD cut, port left unread.
+- SQ-71: the board checks in [tasks/SQ-71.md](tasks/SQ-71.md#notes-at-merge), steps in
+  `scratch/SQ-71/notes.md`: first thing to run on the rewired bench, /MUTE before `t`.
 - SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
   wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
@@ -309,9 +312,9 @@ State as of 2026-12-22.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
-- Code: SQ-71 (bridge), SQ-72 (UI) and SQ-73 (player) are running in parallel. SQ-19 groups 5
+- Code: SQ-72 (UI) and SQ-73 (player) are running in parallel. SQ-19 groups 5
   and 6 wait for SQ-16; SQ-49 and the SQ-5 follow-ups wait for board measurements.
-- Hardware and design: SQ-10, SQ-11, SQ-12 and SQ-16; SQ-10 and
+- Hardware and design: SQ-11 is running; SQ-10, SQ-12 and SQ-16; SQ-10 and
   SQ-15 both edit `plan.py`, one at a time.
 
 ## Watch points

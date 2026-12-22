@@ -45,6 +45,12 @@ SCREEN_RIB = 1.6
 FRAME = dict(t=3.0, overlap=3.0, foam=1.0, rim=2.0, boss_s=48.0, boss_n=9.0, top_x=(124.0, 187.0), low_x=(124.0, 195.0))
 LIGHT_WINDOW = 5.0  # position of the chip on the GY-302 module: to be measured
 
+# --- screen ribbon ------------------------------------------------------------------------------
+# 40 wires, 0.5 mm apart, 150 mm long: docs/hardware/cpu-display.md. Width, thickness, smallest bend
+# radius and height of the 45 degree fold are to be measured, these are upper bounds.
+RIBBON = dict(w=21.0, t=0.5, length=150.0, bend=3.0, fold=2.0)
+RIBBON_END = 2.0  # length of the ribbon next to a connector that may be closer than GAP to it
+
 # --- grille ----------------------------------------------------------------------------------
 # Dayton RS100-4 datasheet. The rest position of the cone and surround is to be measured: they are
 # taken level with the front of the flange.
@@ -75,6 +81,12 @@ LF_REAR_PARTS = 44.3  # Luckfox STEP file: rear end of the parts under the board
 # Luckfox STEP file: tails of the pin headers behind the front holes. From the front edge of the
 # board, from its nearest side edge for the inner header, and down from its underside.
 LF_TAILS = dict(outer_y=5.69, inner=(5.58, 5.21), down=1.4)
+# Luckfox STEP file: up to this distance from the front edge, nothing on the board is higher than the
+# pin headers and the JST socket. The RJ45, behind, sets the height of the whole board.
+LF_LOW = dict(y=27.0, top=86.6)
+# Luckfox STEP file: 40-pin connector of the screen, centre from the left and front edges.
+# Its section shows a slot open upwards: entry from the top, to be confirmed on the board.
+LF_FPC = dict(x=41.2, y=13.0, w=3.5, top=82.2)
 DRAWER_WALL_Z0 = 14.0  # clears the lower screw blocks of the shell
 # Side walls of the drawer. The left one stays under the hole of the speaker wires, the right one
 # under the upper screw blocks and, at the front, behind the tilted screen.

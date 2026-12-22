@@ -3,16 +3,17 @@
     python3 check.py     exit 0 when everything passes, 1 otherwise
 """
 
+import math
 import subprocess
 import sys
 import tempfile
-from itertools import combinations
+from itertools import combinations, pairwise
 from pathlib import Path
 
 import numpy as np
 from build123d import Pos, Rot, export_stl
 
-from envelopes import ENVELOPES, VENDOR, vendor_models
+from envelopes import ENVELOPES, VENDOR, ribbon_path, screen_ribbon, vendor_models
 from params import *
 from params import d
 from parts import PARTS, REAR, box, cyl_x, cyl_y, frame_screws, hole, lf_standoffs, panel_cyl, ups_rails
@@ -36,6 +37,8 @@ CONTACTS = {
     ("top", "snooze-circuit"): "circuit on its posts",
     ("top", "snooze-switches"): "plungers in their openings",
     ("screen", "screen-adapter"): "adapter glued on the screen",
+    ("screen-adapter", "screen-ribbon"): "ribbon in its connector",
+    ("screen-ribbon", "luckfox"): "ribbon in its connector",
     ("snooze-circuit", "snooze-switches"): "switches soldered on the circuit",
     ("front-shell", "drawer"): "rear plate on the shell, rails in the pocket of the floor",
     ("chamber-back", "drawer"): "seam between the two back plates",
@@ -171,9 +174,21 @@ def check_frame(report, parts):
     report.add(gap >= GAP - 1e-6, f"frame without its seats / front-shell: {gap:.2f} mm (minimum {GAP:g})")
 
 
+def check_ribbon(report, bought):
+    """Away from its two connectors, the ribbon keeps its distance from the parts they are on."""
+    between = screen_ribbon(RIBBON_END)
+    for name in ("screen-adapter", "luckfox"):
+        gap = between.distance_to(bought[name])
+        report.add(gap >= GAP - 1e-6, f"ribbon between its connectors / {name}: {gap:.2f} mm (minimum {GAP:g})")
+    # Square corners: the bends are shorter, the ends in the connectors are not counted.
+    used = sum(math.dist(a, b) for leg in ribbon_path() for a, b in pairwise(map(tuple, leg)))
+    report.add(used <= RIBBON["length"], f"ribbon: path of {used:.0f} mm for {RIBBON['length']:g} mm")
+
+
 def check_sweep(report, parts, bought):
     """Pulls the loaded drawer out of the back, step by step."""
     solids = {**parts, **bought}
+    del solids["screen-ribbon"]  # it follows the drawer
     moving = {name: solids.pop(name) for name in LOAD}
     travel = d.D - min(shape.bounding_box().min.Y for shape in moving.values())
     steps = int(np.ceil(travel / SWEEP_STEP))
@@ -281,10 +296,11 @@ def run(parts, folder, vendor=False):
     check_drawer(report, parts, bought)
     check_grille(report, parts)
     check_frame(report, parts)
+    check_ribbon(report, bought)
     check_sweep(report, parts, bought)
     # Over a minute, and the models are not in the repository: a test must not depend on them.
     if vendor:
-        check_vendor(report, parts)
+        check_vendor(report, {**parts, "screen-ribbon": screen_ribbon(RIBBON_END)})
     for name, shape in parts.items():
         check_mesh(report, name, shape, folder / f"a-{name}.stl")
     plan = subprocess.run([sys.executable, HW / "enclosure-a" / "plan.py", "--check"],

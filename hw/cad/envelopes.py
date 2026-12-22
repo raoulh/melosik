@@ -3,11 +3,11 @@
 The jack, the panel switch and the light sensor are missing: their depth is not published.
 """
 
-from build123d import Pos, Rot, import_step
+from build123d import FilletPolyline, Plane, Pos, Rectangle, Rot, import_step, sweep
 
 from params import *
 from params import d
-from parts import box, cyl_y, cyl_z, lf_standoffs, panel_box, panel_cyl, ups_rails
+from parts import box, cyl_y, cyl_z, lf_standoffs, panel, panel_box, panel_cyl, ups_rails
 
 
 def speaker():
@@ -37,11 +37,14 @@ def screen():
     return panel_box(s["x"], s["z"], 0, 0, s["glass"], s["glass"], d.E, d.E + s["thick"])
 
 
+def adapter_top():
+    return -d.SCREEN["glass"] / 2 + 8 + d.ADAPTER["h"]
+
+
 def screen_adapter():
     s, a = d.SCREEN, d.ADAPTER
-    up = -s["glass"] / 2 + 8 + a["h"] / 2
     n = d.E + s["thick"]
-    return panel_box(s["x"], s["z"], 0, up, a["w"], a["h"], n, n + a["t"])
+    return panel_box(s["x"], s["z"], 0, adapter_top() - a["h"] / 2, a["w"], a["h"], n, n + a["t"])
 
 
 def ups():
@@ -58,11 +61,42 @@ def amp():
 
 
 def luckfox():
-    """The parts under the board leave room for its standoffs."""
-    a, v = d.LF, d.derived()
+    """The parts under the board leave room for its standoffs, those above it for the ribbon."""
+    a, v, fpc = d.LF, d.derived(), LF_FPC
     at = a["x0"], a["x1"], a["y0"], a["y1"]
-    return (box(*at, v["lf_pcb"], v["lf_top"])
-            + (box(*at, v["lf_bottom"], v["lf_pcb"]) - lf_standoffs()))
+    x, y, half = a["x0"] + fpc["x"], a["y0"] + fpc["y"], RIBBON["w"] / 2 + GAP
+    above = (box(*at, v["lf_pcb"], v["lf_top"])
+             - box(a["x0"] - 1, a["x1"] + 1, a["y0"] - 1, a["y0"] + LF_LOW["y"], LF_LOW["top"], v["lf_top"] + 1)
+             - box(x - fpc["w"] / 2, x + fpc["w"] / 2, y - half, y + half, fpc["top"], LF_LOW["top"] + 1))
+    return above + (box(*at, v["lf_bottom"], v["lf_pcb"]) - lf_standoffs())
+
+
+def ribbon_path():
+    """Centre lines of the two legs of the screen ribbon, on each side of its 45 degree fold."""
+    r, scr = RIBBON, d.SCREEN
+    # Lowest pass over the pin headers of the Luckfox.
+    z = LF_LOW["top"] + GAP + r["fold"] / 2
+    s, n = adapter_top(), d.E + scr["thick"] + d.ADAPTER["t"] / 2
+    face = panel(scr["x"], scr["z"])
+    start = (face * Pos(0, -s, n)).position
+    up = (face * Pos(0, -1, 0)).position - face.position
+    turn = start + up * ((z - start.Z) / up.Z)
+    x, y = d.LF["x0"] + LF_FPC["x"], d.LF["y0"] + LF_FPC["y"]
+    return ((start, turn, (scr["x"], y, z)),
+            ((scr["x"], y, z), (x, y, z), (x, y, LF_FPC["top"])))
+
+
+def screen_ribbon(end=0.0):
+    """Shorter by end next to its two connectors, for the clearances of the rest of it."""
+    r = RIBBON
+    first, second = (FilletPolyline(*leg, radius=r["bend"]) for leg in ribbon_path())
+    first, second = first.trim(end / first.length, 1), second.trim(0, 1 - end / second.length)
+    x, y, z = ribbon_path()[1][0]
+    half = r["w"] / 2
+    s = box(x - half, x + half, y - half, y + half, z - r["fold"] / 2, z + r["fold"] / 2)
+    for path, across in ((first, (1, 0, 0)), (second, (0, 1, 0))):
+        s += sweep(Plane(path @ 0, x_dir=across, z_dir=path % 0) * Rectangle(r["w"], r["t"]), path)
+    return s
 
 
 def encoder():
@@ -97,6 +131,7 @@ ENVELOPES = {
     "radiator": radiator,
     "screen": screen,
     "screen-adapter": screen_adapter,
+    "screen-ribbon": screen_ribbon,
     "ups": ups,
     "amp": amp,
     "luckfox": luckfox,

@@ -99,3 +99,32 @@ D10: C; D7: B; D8: A; Q1: C
 
 ## Extra points
 - None.
+
+## Round 5 feedback (copied as is)
+
+## Retour Melosik UI — round 5
+- D11 (No server found at start-up: mix of B and C) : A
+- D15 (Alarm volume in the editor, next to the source) : C
+- Q1 (Amber Snooze key on the dark red night theme) : A
+- Q5 (Language choice) : A
+
+## Locked (R5)
+
+- D11-A: no server found at start-up: large clock, banner, two action rows ("Search again",
+  "Enter a server").
+- D15-C: the alarm editor has a volume row next to the source; it opens a full-screen "Alarm
+  volume" with a "Use default" switch. Settings opens the same screen without the switch.
+- Q1-A (amber Snooze key): it stays amber in every theme, night themes included.
+- Q5-A: language is chosen on a list screen with radio buttons.
+
+## Rejected (R5)
+
+No reason was given.
+
+- D11-B: status screen with a small clock.
+- D15-A (row with − and +) and D15-B (row with a slider).
+- Q1-B: Snooze key tinted by the theme.
+- Q5-B: two pills in the settings row.
+
+The open points D11, D15, amber Snooze and language choice are closed. The full preview of
+the night themes stays postponed to round 6.

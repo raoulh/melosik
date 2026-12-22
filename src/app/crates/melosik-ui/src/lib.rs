@@ -522,6 +522,17 @@ fn copied_rows<T: Clone + 'static>(rows: &ModelRc<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows.iter().collect::<Vec<_>>()))
 }
 
+/// A scene's screens are new but a page already shown keeps its scroll: drop the page, so
+/// that the scene's one starts at the top. The pointer event makes Slint apply the change.
+fn discard_page(ui: &AppWindow) {
+    use slint::ComponentHandle;
+    ui.set_page(Page::Clock);
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::default(),
+        });
+}
+
 /// Puts a simulated scene on the window, sized for `width`×`height`. An error when the screens
 /// did not reach the state the scene is named after.
 pub fn show_scene(
@@ -536,6 +547,7 @@ pub fn show_scene(
         diagonal_mm: None,
     };
     set_screen(ui, screen, None);
+    discard_page(ui);
     let sides = cover_sizes(ui, width, height);
     let covers = scene
         .art
@@ -711,6 +723,14 @@ mod tests {
         let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
         show_scene(ui, &scene, 720, 720).unwrap();
         render_capture(ui, 720, 720).unwrap().pixels
+    }
+
+    #[test]
+    fn a_scene_starts_at_the_top_whatever_was_shown_before() {
+        let ui = offscreen_window().unwrap();
+        let alone = capture_of(&ui, "queue-play-refused");
+        capture_of(&ui, "queue-network-down-end");
+        assert!(capture_of(&ui, "queue-play-refused") == alone);
     }
 
     #[test]

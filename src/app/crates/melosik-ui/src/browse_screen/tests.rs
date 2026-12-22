@@ -1092,12 +1092,30 @@ fn the_banner_going_brings_a_list_at_its_end_back_to_the_bottom() {
             screen.scroll(20_000.0);
             let last = screen.station_at(x, BANNER - GAP - under - 2.0);
             assert_eq!(last, Some(29), "{at}");
-            screen.network(false);
-            screen.scroll(20_000.0);
             screen.network(true);
             let last = screen.station_at(x, BOTTOM - under - 2.0);
             assert_eq!(last, Some(29), "{at}");
         }
+    }
+}
+
+#[test]
+fn a_long_grid_at_its_end_stays_at_the_bottom_when_shown_as_a_list() {
+    for (width, height) in SIZES {
+        let at = format!("{width}x{height}");
+        let screen = Sized::new(width, height);
+        screen.list(300, true);
+        let load = || {
+            screen.draw();
+            screen.rig.settle(3, &|start| numbered(start, 300));
+            screen.draw();
+        };
+        screen.scroll(100_000.0);
+        load();
+        screen.rig.ui.invoke_browse_toggle();
+        load();
+        let last = screen.station_at(300.0, BOTTOM - 3.0 - 2.0);
+        assert_eq!(last, Some(299), "{at}");
     }
 }
 

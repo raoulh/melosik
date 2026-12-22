@@ -273,15 +273,16 @@ export component BrowsePage inherits Rectangle {
             floor(-list.viewport-y / root.pitch) * root.per-line,
             (ceil(list.height / root.pitch) + 1) * root.per-line);
     }
-    changed pitch => { root.report(); }
-    // Room below the last row, so that it scrolls clear of the banner. It goes in the
-    // viewport, not the view: the list still runs under the banner.
-    property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap : 0;
     // Slint leaves a view beyond the end where it is when its content shrinks.
-    changed reserve => {
+    function clamp-view() {
         list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
         root.report();
     }
+    changed pitch => { root.clamp-view(); }
+    // Room below the last row, so that it scrolls clear of the banner. It goes in the
+    // viewport, not the view: the list still runs under the banner.
+    property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap : 0;
+    changed reserve => { root.clamp-view(); }
     changed level => {
         list.viewport-y = 0;
         root.report();
@@ -303,7 +304,7 @@ export component BrowsePage inherits Rectangle {
         right-clicked => { root.toggle(); }
     }
 
-    if root.data.home && root.data.state == BrowseState.ready: home := Flickable {
+    if root.data.home && root.data.state == BrowseState.ready: Flickable {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
         viewport-height: root.data.banner

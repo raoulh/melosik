@@ -332,6 +332,7 @@ State as of 2026-12-22.
   pause accounting at a group resume, after board measurements.
 
 ## Next launchable tasks
+- Alarm: SQ-78 (the local alarm follows the alarm state of the server) is running.
 - Code: SQ-18 (equalizer and limiter, protects the speaker) is running; then the supervisor
   follow-ups of SQ-74 in the board. SQ-19 groups 5 and 6 wait for SQ-16; SQ-49 and the SQ-5
   follow-ups wait for board measurements.

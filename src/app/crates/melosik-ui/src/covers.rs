@@ -57,6 +57,8 @@ impl Covers {
 
     pub fn clear(&mut self) {
         self.images.clear();
+        // The next rows may show the same covers: they are asked again for their images.
+        self.wanted = (Vec::new(), 0);
     }
 
     pub fn get(&self, cover: &CoverRef) -> Option<&Image> {

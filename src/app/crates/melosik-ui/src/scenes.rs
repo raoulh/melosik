@@ -256,13 +256,13 @@ pub fn all() -> Vec<Scene> {
     };
     let failed = |lang| {
         let mut m = editing(lang, connected());
-        m.editor_ok();
+        assert!(m.editor_ok().is_some(), "a request to refuse");
         m.editor_refused();
         m
     };
     let saving = |lang| {
         let mut m = editing(lang, connected());
-        m.editor_ok();
+        assert!(m.editor_ok().is_some(), "a request left without answer");
         m
     };
     // The play/pause key pressed, then the answer LMS or the io thread gave.

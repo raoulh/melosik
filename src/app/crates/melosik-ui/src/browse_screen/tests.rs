@@ -879,3 +879,34 @@ fn the_server_back_asks_again_the_page_that_failed() {
     assert_eq!(before.action, after.action);
     assert!(!rig.data().banner);
 }
+
+#[test]
+fn back_to_a_level_with_the_covers_just_shown_draws_them_again() {
+    let folder = |i: u32| MenuItem {
+        text: format!("Folder {i}"),
+        icon: Some(CoverRef::Artwork(format!("{i}"))),
+        actions: vec![(
+            ActionKind::Go,
+            command("radios items", &[("item_id", &i.to_string())], true),
+        )],
+        ..MenuItem::default()
+    };
+    let rig = Rig::new();
+    rig.thumbs
+        .ready
+        .borrow_mut()
+        .extend((0..8).map(|i| CoverRef::Artwork(format!("{i}"))));
+    rig.home();
+    rig.ui.invoke_browse_open_home(1);
+    rig.settle(3, &|start| MenuPage {
+        items: (start..8).map(folder).collect(),
+        ..page(start, 8)
+    });
+    rig.ui.invoke_browse_open(0);
+    rig.settle(3, &|start| page(start, 8));
+    assert!(rig.rows().iter().all(|r| r.has_cover));
+
+    rig.ui.invoke_browse_back();
+    assert_eq!(rig.rows()[0].title, "Folder 0");
+    assert!(rig.rows().iter().all(|r| r.has_cover));
+}

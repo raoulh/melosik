@@ -186,8 +186,9 @@ export enum HeaderRight { none, close, text, grid, list }
 export component Rule inherits Rectangle {
     Rectangle {
         y: root.height - self.height;
-        // At least one physical pixel: below scale 1 a hairline would vanish.
-        height: max(Theme.hairline, Theme.hairline / Theme.scale);
+        // Whole pixels: 1.5 draws 1 or 2 depending on where the row lands, and below scale 1
+        // a hairline would vanish.
+        height: max(1, round(Theme.scale)) * (Theme.hairline / Theme.scale);
         background: Theme.rule;
     }
 }

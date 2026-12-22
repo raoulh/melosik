@@ -543,7 +543,7 @@ fn show(
         }
         let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
         melosik_ui::present(&ui, model, &wall, at);
-        match melosik_ui::next_hide(&ui, model, at) {
+        match melosik_ui::next_hide(model, at) {
             Some(when) => hide.start(slint::TimerMode::SingleShot, when - at, refresh),
             None => hide.stop(),
         }

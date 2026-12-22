@@ -90,11 +90,11 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
 }
 
 /// When something shown now goes away by itself: the volume overlay, or the banner of a failed
-/// transport key while Now Playing is in sight. None when nothing does, so that the caller
-/// keeps no timer running.
-pub fn next_hide(ui: &AppWindow, model: &Model, at: Duration) -> Option<Duration> {
-    let in_sight = ui.get_page() == Page::NowPlaying && !ui.get_menu_open() && !ui.get_ringing();
-    let banner = model.transport_hide_at(at).filter(|_| in_sight);
+/// transport key. None when nothing does, so that the caller keeps no timer running.
+pub fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
+    // Also under the menu or the ring screen: closing them must not bring back a banner
+    // past its time.
+    let banner = model.transport_hide_at(at);
     let volume = model.volume_hide_at().filter(|end| *end > at);
     volume.into_iter().chain(banner).min()
 }
@@ -579,8 +579,6 @@ mod tests {
         u32::from(p.r) + u32::from(p.g) + u32::from(p.b)
     }
 
-    /// Every scene renders at every size; the square viewport is centered and the bands
-    /// around it stay black.
     #[test]
     fn a_scene_keeps_its_own_rows_from_one_size_to_the_next() {
         let ui = offscreen_window().unwrap();
@@ -596,6 +594,8 @@ mod tests {
         }
     }
 
+    /// Every scene renders at every size; the square viewport is centered and the bands
+    /// around it stay black.
     #[test]
     fn every_scene_renders_at_every_size() {
         let ui = offscreen_window().unwrap();
@@ -1361,7 +1361,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_key_banner_arms_the_hide_only_while_it_is_in_sight() {
+    fn a_failed_key_banner_goes_at_its_deadline_even_after_the_menu() {
         use melosik_core::{NowPlaying, Track, UiUpdate};
         const S: fn(u64) -> Duration = Duration::from_secs;
         let ui = offscreen_window().unwrap();
@@ -1380,7 +1380,7 @@ mod tests {
         wire_commands(&ui, model.clone(), sink.clone(), move || clock.get());
         ui.set_page(Page::NowPlaying);
         render_capture(&ui, 720, 720).unwrap();
-        let next = |at| next_hide(&ui, &model.borrow(), at);
+        let next = |at| next_hide(&model.borrow(), at);
         let refresh = |at| {
             present(&ui, &model.borrow(), &wall, at);
             ui.get_now().error_shown
@@ -1404,42 +1404,59 @@ mod tests {
         assert_eq!(next(S(21)), Some(S(23)));
         assert_eq!(next(S(23)), Some(S(24)));
 
+        // A tick under the menu keeps the deadline: the banner is gone once it is closed.
         ui.set_menu_open(true);
-        assert_eq!(next(S(23)), None, "under the menu");
+        assert_eq!(next(S(23)), Some(S(24)), "under the menu");
         ui.set_menu_open(false);
+        assert!(refresh(S(23)));
         ui.set_ringing(true);
-        assert_eq!(next(S(23)), None, "under the ring screen");
+        assert_eq!(next(S(23)), Some(S(24)), "under the ring screen");
+        assert!(!refresh(S(24)));
         ui.set_ringing(false);
-        assert_eq!(next(S(23)), Some(S(24)));
-        ui.set_page(Page::Clock);
-        assert_eq!(next(S(23)), None, "on another page");
+        assert!(!ui.get_now().error_shown);
     }
 
-    /// Lines across most of the square, brighter than what is just above them.
-    fn rules(cap: &render::Capture) -> usize {
+    /// Thickness of each line across most of the square, brighter than what is just above it.
+    fn rules(cap: &render::Capture) -> Vec<u32> {
         let side = cap.width.min(cap.height);
         let (x0, y0) = ((cap.width - side) / 2, (cap.height - side) / 2);
+        let most = |same: &dyn Fn(u32) -> bool| {
+            (x0..x0 + side).filter(|&x| same(x)).count() > side as usize * 3 / 5
+        };
         (y0 + 1..y0 + side)
-            .filter(|&y| {
-                let edge = (x0..x0 + side)
-                    .filter(|&x| luma(cap.pixel(x, y)) > luma(cap.pixel(x, y - 1)))
-                    .count();
-                edge > side as usize * 3 / 5
+            .filter(|&y| most(&|x| luma(cap.pixel(x, y)) > luma(cap.pixel(x, y - 1))))
+            .map(|y| {
+                (y..y0 + side)
+                    .take_while(|&below| most(&|x| cap.pixel(x, below) == cap.pixel(x, y)))
+                    .count() as u32
             })
-            .count()
+            .collect()
     }
 
     #[test]
     fn row_rules_are_drawn_at_every_size() {
         let ui = offscreen_window().unwrap();
-        for name in ["menu", "queue", "browse", "browse-albums-list", "alarms"] {
+        // The rows in view: the Add button below the alarms has lines of its own.
+        let scenes = [
+            ("menu", 6),
+            ("queue", 6),
+            ("browse", 3),
+            ("browse-albums-list", 6),
+            ("alarms", 3),
+        ];
+        for (name, rows) in scenes {
             let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
-            let counts = SIZES.map(|(w, h)| {
+            for (w, h) in SIZES {
                 show_scene(&ui, &scene, w, h).unwrap();
-                rules(&render_capture(&ui, w, h).unwrap())
-            });
-            assert!(counts[0] >= 3, "{name}: {counts:?}");
-            assert!(counts.iter().all(|c| *c == counts[0]), "{name}: {counts:?}");
+                let drawn = rules(&render_capture(&ui, w, h).unwrap());
+                // One design pixel in whole physical pixels, never none.
+                let expected = (w.min(h) as f32 / 720.0).round().max(1.0) as u32;
+                assert_eq!(
+                    drawn.get(..rows),
+                    Some(&vec![expected; rows][..]),
+                    "{name} {w}x{h}: {drawn:?}"
+                );
+            }
         }
     }
 

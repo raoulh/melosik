@@ -521,12 +521,12 @@ error answer to the lane's latest request, or a queue to the io thread that is f
 switches back where the copy has them. A newer read-back during a pending request does not
 move a switch back.
 
-No alarm is changed without the server, so that the copy never goes out of step with it:
-while the network is down the "No network" banner shows with Browse's wording, while the connection retries the
-"Music server unreachable" banner with the host and the delay, and in both the switches stay
-inert. Before the first connection (disconnected, connecting) they are inert without a
-banner. The banner sits above the button and may cover the last visible row, which the list
-scrolls out from under it.
+No alarm is changed without the server, so that the copy never goes out of step with it: while
+the network is down the "No network" banner shows with Browse's wording, while the connection
+retries the "Music server unreachable" banner with the host and the delay, and in both the
+switches stay inert. Before the first connection (disconnected, connecting) they are inert
+without a banner. The banner sits above the button and may cover the last visible row, which
+the list scrolls out from under it.
 
 ### Alarm editor
 

@@ -639,3 +639,22 @@ fn a_jump_to_the_last_track_under_the_banner_shows_it_clear_of_it() {
         assert_eq!(last, Some(29), "{size:?}");
     }
 }
+
+#[test]
+fn the_volume_banner_keeps_a_tap_off_the_track_under_it() {
+    for shown in [false, true] {
+        let rig = Rig::new();
+        rig.open(0, 12);
+        let mut now = rig.ui.get_now();
+        now.volume_shown = shown;
+        rig.ui.set_now(now);
+        render_capture(&rig.ui, 720, 720).unwrap();
+        // In the banner, over a row of the list.
+        let position = slint::LogicalPosition::new(400.0, 570.0);
+        let button = PointerEventButton::Left;
+        let window = rig.ui.window();
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(rig.fresh().is_empty(), shown);
+    }
+}

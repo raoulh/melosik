@@ -91,12 +91,25 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
 
 /// When something shown now goes away by itself: the volume overlay, or the banner of a failed
 /// transport key. None when nothing does, so that the caller keeps no timer running.
-pub fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
+fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     // Also under the menu or the ring screen: closing them must not bring back a banner
     // past its time.
     let banner = model.transport_hide_at(at);
     let volume = model.volume_hide_at().filter(|end| *end > at);
     volume.into_iter().chain(banner).min()
+}
+
+/// Arms `timer` to run `refresh` when the next thing shown goes away, or stops it.
+pub fn arm_hide(
+    timer: &slint::Timer,
+    model: &Model,
+    at: Duration,
+    refresh: impl FnMut() + 'static,
+) {
+    match next_hide(model, at) {
+        Some(when) => timer.start(slint::TimerMode::SingleShot, when - at, refresh),
+        None => timer.stop(),
+    }
 }
 
 /// A list keeps one model, changed row by row: a new model each tick would make the repeater
@@ -1414,6 +1427,60 @@ mod tests {
         assert!(!refresh(S(24)));
         ui.set_ringing(false);
         assert!(!ui.get_now().error_shown);
+    }
+
+    #[test]
+    fn the_hide_timer_takes_the_failed_key_banner_away() {
+        use melosik_core::{NowPlaying, Track, UiUpdate};
+        let ui = offscreen_window().unwrap();
+        let wall = scenes::all()[0].wall;
+        let mut model = Model::new(Lang::En, "lms");
+        let song = NowPlaying {
+            track: Some(Track::default()),
+            ..Default::default()
+        };
+        model.apply(&UiUpdate::NowPlaying(song), Duration::ZERO);
+        model.transport_refused(Duration::ZERO);
+        present(&ui, &model, &wall, Duration::ZERO);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(ui.get_now().error_shown);
+
+        let end = model.transport_hide_at(Duration::ZERO).unwrap();
+        let model = Rc::new(RefCell::new(model));
+        let timer = slint::Timer::default();
+        let (weak, seen) = (ui.as_weak(), model.clone());
+        arm_hide(&timer, &model.borrow(), Duration::ZERO, move || {
+            present(&weak.unwrap(), &seen.borrow(), &wall, end);
+        });
+        render::advance_clock(end - Duration::from_millis(1));
+        assert!(ui.get_now().error_shown);
+        render::advance_clock(Duration::from_millis(1));
+        assert!(!ui.get_now().error_shown);
+
+        model.borrow_mut().transport_refused(end);
+        arm_hide(&timer, &model.borrow(), end, || {});
+        assert!(timer.running());
+        model.borrow_mut().transport_dismissed();
+        arm_hide(&timer, &model.borrow(), end, || {});
+        assert!(!timer.running(), "nothing left to hide");
+    }
+
+    /// The knob turns the volume while a list is shown: a tap on the banner is not a tap on
+    /// the row under it.
+    #[test]
+    fn the_volume_banner_keeps_a_tap_off_the_alarm_row_under_it() {
+        // In the banner, over the fourth row.
+        const UNDER: (f32, f32) = (ROW.0, 570.0);
+        for shown in [false, true] {
+            let (ui, _model, sink) = alarms_with_sink("alarms-six");
+            let mut now = ui.get_now();
+            now.volume_shown = shown;
+            ui.set_now(now);
+            render_capture(&ui, 720, 720).unwrap();
+            tap(&ui, UNDER.0, UNDER.1);
+            assert_eq!(ui.get_editor().open, !shown);
+            assert!(sink.sent.borrow().is_empty());
+        }
     }
 
     /// Thickness of each line across most of the square, brighter than what is just above it.

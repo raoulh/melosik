@@ -210,7 +210,10 @@ Wiring rules and open points:
   pin 8 was grounded after power-up; the `merus-amp` driver sets the booster, waits 200 ms
   "until stable PVDD", then pulls /ENABLE low (`ma120x0p.c`, probe). Starting with pin 8 already
   grounded at power-up: **to be measured**. Pin 10 is left unwired, pulled low by the board;
-  whether the amp plays sound that way: **to be measured** at the first listening test.
+  whether the amp plays sound that way: **to be measured**. With 3.3 V on pin 10, measured on
+  the header, the AMP-PRO V3.2 gave no sound
+  ([bench log](bench-log.md#no-sound-from-the-amp-pro-v32), 2026-12-21). Whether header pin 10 reaches pin 34 (/MUTE) of the MA12070P on the V3.2:
+  **to be measured** (continuity, unpowered).
 - Pin 8 must not be wired to GP8: its pull-up goes to a rail above 3.6 V (4.2 V read),
   beyond the RP2040 IO absolute maximum (IOVDD + 0.5 V, 3.8 V, RP2040 datasheet table 643).
   Neither an open drain nor a series resistor is enough: released, in reset, in BOOTSEL or

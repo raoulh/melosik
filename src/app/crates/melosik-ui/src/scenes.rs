@@ -2,6 +2,7 @@
 
 pub mod browse;
 pub mod queue;
+pub(crate) mod waveform;
 
 use std::time::Duration;
 
@@ -112,6 +113,8 @@ fn scroll_to_end(ui: &crate::AppWindow) {
 }
 
 const HOST: &str = "lms.local";
+/// The LMS id of the current track.
+pub(crate) const SONG: i64 = 4021;
 const T: Duration = Duration::from_secs(100);
 
 fn wall() -> WallClock {
@@ -126,6 +129,7 @@ fn wall() -> WallClock {
 
 fn track(title: &str, artist: &str, album: &str) -> Track {
     Track {
+        id: Some(SONG),
         title: title.into(),
         artist: artist.into(),
         album: album.into(),
@@ -701,6 +705,7 @@ pub fn all() -> Vec<Scene> {
             None,
         ),
     ];
+    scenes.extend(waveform::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes

@@ -18,7 +18,7 @@ sizes.
 | Screen | Contents | Decision |
 |---|---|---|
 | Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
-| Now playing (Lecture en cours) | cover art on the left, text on the right, waveform, three buttons | D1-B, D5-A |
+| Now playing (Lecture en cours) | cover art on the left, text on the right, [waveform](#waveform) or plain bar, three buttons | D1-B, D5-A, D5-B |
 | Volume | opaque banner at the bottom when the knob turns, on every page and above the menu | D6-A |
 | Menu | full screen, opened from the header of each view | D2-C |
 | Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
@@ -206,6 +206,30 @@ can be alive at once; handing it over drops the one waiting. The Browse images a
 thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106 this leaves
 room for the player's buffers and the system, but no second cover path may be added beside
 these without taking from this sum.
+
+### Waveform
+
+Now Playing draws the levels it is given in `UiUpdate::Waveform`: the LMS id of a track and 256
+levels of one byte, spread evenly over it. Nothing sends them yet; the track then keeps the
+plain bar.
+
+- The model keeps one waveform, the last one received, and matches its id with the current track
+  when it draws. Levels may come before their track, but they replace those shown: the levels of
+  the next track are sent at the track change, not earlier.
+- The plain bar stays when the ids differ, and for a radio, a track without an id and a track
+  without a duration. It takes the same place and the same touch: a tap seeks to the touched
+  fraction on either.
+- 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. A bar shows the mean of the levels
+  from its left edge to the next one, the last bar to the end of the track. They are computed
+  once, when the levels come.
+- A bar is played once the progress reaches its left edge: the first one is lit from the start.
+- The waveform takes the number of played bars, not the progress, apart from the texts of the
+  page: between two bars, a progress update changes none of its properties.
+
+The texts do change every second, title and artist included, since they are fields of one
+structure. The renderer merges what it redraws into three rectangles at most, and one of them
+then covers the waveform: at 720x720, 672 x 240 from y 280. Its bars are painted again there
+every second, unchanged, as the plain bar is.
 
 ### LMS controller
 
@@ -603,7 +627,7 @@ time (D-15).
 | `.sw`, `.sel`, `.day`, `.btn` | `Switch`, `Select`, `DayPill`, `Button` |
 | `.banner`, `.state`, `.spin`, `.skel` | `Banner`, `StateView`, `Spinner`, `Skeleton` |
 | cover art, `.cover.none` | `Cover` with a "missing" state |
-| waveform (D5-A), bar (D5-B) | `Waveform` and `ProgressBar`, chosen by setting and by data availability |
+| waveform (D5-A), bar (D5-B) | `Waveform` and `SeekBar`, chosen by data availability; by setting too once Settings exists |
 | volume banner (D6-A) | opaque `VolumeBar`, shown by the knob |
 | SVG icon sprite | embedded SVG or PNG images, rendered at the sizes used |
 | screens of current.html | one component per screen and per layout, a page stack for navigation |
@@ -951,8 +975,8 @@ pre-rendered glyphs (D-27).
   the sound or the station, choosing the language, full theme preview (SQ-16).
 - Strip layout for enclosure B: mockup round to open when the time comes.
 - Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
-- Source of the waveform: LMS plugin, or computed by the built-in player, which already
-  decodes the stream; otherwise a plain bar.
+- Levels of the [waveform](#waveform): to be computed by the app from the track, in the background
+  ([SQ-81](../tasks/SQ-81.md)); until then the plain bar shows.
 - Settings: built with the locked components, without variants.
 - Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

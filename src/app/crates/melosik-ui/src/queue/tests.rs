@@ -4,6 +4,7 @@ use super::*;
 
 pub(crate) fn track(n: u32) -> Track {
     Track {
+        id: None,
         title: format!("Track {n}"),
         artist: format!("Artist {n}"),
         album: "Album".into(),
@@ -78,6 +79,7 @@ fn the_recorded_status_page_gives_the_rows_and_the_current_track() {
         current: Some(1),
         items: (1..=3)
             .map(|n| Track {
+                id: Some(n),
                 title: format!("Track {n} ##"),
                 artist: "Melosik Bench".into(),
                 album: "Bench Album".into(),

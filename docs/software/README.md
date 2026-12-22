@@ -73,7 +73,7 @@ The crates, the thread model and the place of the local alarm are fixed in
   use included.
 - Image toolchain: the RV1106 SDK toolchain is uClibc, a tier 3 Rust target; SQ-1 proposes
   a glibc toolchain built by Buildroot, SQ-4 confirms.
-- Progress waveform: LMS does not provide it by default. The built-in player sees the samples
-  and could compute it (proposed); otherwise the plain bar from the SPEC.
+- Progress waveform: LMS does not provide its levels; the app is to compute them
+  ([SQ-81](../tasks/SQ-81.md)), the plain bar shows until then.
 - RV1106 I2S0 output: check that it stays free once the RGB screen is wired.
 - 2.4 GHz-only Wi-Fi: enough for FLAC, to be validated in a busy environment.

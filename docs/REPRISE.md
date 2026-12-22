@@ -152,6 +152,9 @@ State as of 2026-12-22.
   grid/list button drawn, a banner of 4 s when a transport key fails, and "No network" worded
   for lists:
   [software/ui.md](software/ui.md).
+  Now Playing draws the waveform of the track from 256 levels (SQ-80), tap to seek as on the
+  bar; nothing computes the levels yet, so the plain bar stays shown until SQ-81:
+  [software/ui.md](software/ui.md).
   A decoder or a rate conversion that panics ends its track as a decode error, and a stuck
   start is cut (SQ-73): the audio thread goes on with the next track and the alarm:
   [software/audio.md](software/audio.md).
@@ -307,6 +310,8 @@ State as of 2026-12-22.
   stopped, rules and titles by eye.
 - SQ-76: with the steps of SQ-60 and SQ-69, the last rows of Browse and the Queue reached with the
   network cut.
+- SQ-80: step 5 of `scratch/SQ-80/notes.md`: the plain bar as before, a tap seeks. Steps 1 to 4
+  (legibility, fps of the slide, CPU) need the levels of SQ-81.
 - SQ-73: the board checks in [tasks/SQ-73.md](tasks/SQ-73.md#notes-at-merge), steps in
   `scratch/SQ-73/notes.md`: bridge plugged late, time to the armed watchdog, CPU before and
   after, a spinning audio thread, limits of the child, a corrupt radio, an alarm meanwhile.
@@ -351,10 +356,10 @@ State as of 2026-12-22.
   Wi-Fi setup have no screen yet and go to mockup round 6 (SQ-86).
 
 ## Next launchable tasks
-- Alarm: SQ-78 (the local alarm follows the alarm state of the server) is running.
-- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back). SQ-82
-  (Settings) after SQ-80, SQ-87 (delete an alarm) after SQ-78 and SQ-80, then SQ-83, SQ-84 and
-  SQ-88. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
+  progress. SQ-82 (Settings) is launchable; SQ-81 (the levels of the waveform, computed by the
+  app from a second download of the track) after SQ-79, SQ-87 (delete an alarm) after SQ-78,
+  then SQ-83, SQ-84 and SQ-88. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: SQ-12 is launchable; SQ-86 (mockup round 6) is running. SQ-15 waits for
   the human's measurements.
 

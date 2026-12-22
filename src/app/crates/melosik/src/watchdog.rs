@@ -1,6 +1,8 @@
 //! Supervision of the long-lived threads: each bumps a counter, a stopped counter ends the
 //! process so that the service manager restarts it.
 
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Exit code of a process that stopped itself on a stalled thread or a panicked io task
@@ -9,6 +11,80 @@ pub const EXIT_STALLED: u8 = 70;
 
 /// How often the counters are read, and how often the io and UI beats are bumped.
 pub const PERIOD: Duration = Duration::from_secs(1);
+
+/// How long the start may take, from the start of the process to the watchdog: as long as a
+/// start may take and still confirm its system slot, see [`crate::healthy::WINDOW`]. A disk or
+/// a sound card that answers late takes seconds; more than this never ends.
+pub const START_LIMIT: Duration = crate::healthy::WINDOW;
+
+/// The start limit under the `short-start` test fault.
+pub const SHORT_START: Duration = Duration::from_secs(3);
+
+/// What is left of the start limit. A longer `system.watchdog_s` asks for patience, so the
+/// start gets as much.
+pub fn start_left(limit: Duration, watchdog: Duration, elapsed: Duration) -> Duration {
+    limit.max(watchdog).saturating_sub(elapsed)
+}
+
+/// The start, seen from the thread that performs it. Dropped before [`Starting::done`], it
+/// tells the watchdog thread that the process is already ending.
+pub struct Starting {
+    step: Arc<Mutex<&'static str>>,
+    armed: Sender<Watchdog>,
+}
+
+/// The start, seen from the watchdog thread.
+pub struct Started {
+    step: Arc<Mutex<&'static str>>,
+    armed: Receiver<Watchdog>,
+}
+
+pub fn starting(step: &'static str) -> (Starting, Started) {
+    let step = Arc::new(Mutex::new(step));
+    let (armed, rx) = channel();
+    let watched = Started {
+        step: step.clone(),
+        armed: rx,
+    };
+    (Starting { step, armed }, watched)
+}
+
+impl Starting {
+    /// Names what comes next, for the log of a start that never ends.
+    pub fn step(&self, name: &'static str) {
+        *self.step.lock().unwrap_or_else(PoisonError::into_inner) = name;
+    }
+
+    /// Hands the threads to watch over: the limit of the start no longer applies.
+    pub fn done(self, watchdog: Watchdog) {
+        // Fails only if the start limit has just passed: the process is exiting.
+        let _ = self.armed.send(watchdog);
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum End {
+    /// This step of the start, or this thread, is stuck.
+    Stalled(&'static str),
+    /// The start gave up by itself.
+    Abandoned,
+}
+
+/// Waits at most `left` for the end of the start, then supervises the threads.
+pub fn guard(started: &Started, left: Duration, tick: impl FnMut() -> Instant) -> End {
+    match started.armed.recv_timeout(left) {
+        Ok(watchdog) => End::Stalled(supervise(watchdog, tick)),
+        Err(RecvTimeoutError::Disconnected) => End::Abandoned,
+        Err(RecvTimeoutError::Timeout) => {
+            let step = *started.step.lock().unwrap_or_else(PoisonError::into_inner);
+            tracing::error!(
+                step,
+                "the start is stuck at \"{step}\"; exiting with {EXIT_STALLED}"
+            );
+            End::Stalled(step)
+        }
+    }
+}
 
 struct Beat {
     name: &'static str,
@@ -144,5 +220,49 @@ mod tests {
             "{log}"
         );
         assert!(log.contains("exiting with 70"), "{log}");
+    }
+
+    #[test]
+    fn a_start_past_its_limit_is_logged_with_the_step_it_is_stuck_at() {
+        let (starting, started) = starting("identity");
+        starting.step("audio output");
+        let (end, log) = logged(|| guard(&started, Duration::ZERO, || unreachable!()));
+        assert_eq!(end, End::Stalled("audio output"));
+        assert!(log.contains("ERROR"), "{log}");
+        assert!(log.contains("stuck at \"audio output\""), "{log}");
+        assert!(log.contains("exiting with 70"), "{log}");
+        // Too late: the process is exiting, and the main thread must not panic meanwhile.
+        drop(started);
+        starting.done(Watchdog::new(Duration::ZERO));
+    }
+
+    #[test]
+    fn a_finished_start_leaves_the_threads_to_the_watchdog() {
+        let t0 = Instant::now();
+        let mut wd = Watchdog::new(Duration::from_secs(1));
+        let (_ui, read) = counter();
+        wd.watch("ui", read, t0);
+        let (starting, started) = starting("identity");
+        starting.done(wd);
+        // Handed over in time: a limit already passed when it is read changes nothing.
+        let end = guard(&started, Duration::ZERO, || t0 + Duration::from_secs(2));
+        assert_eq!(end, End::Stalled("ui"));
+    }
+
+    #[test]
+    fn a_start_that_fails_by_itself_is_not_a_stall() {
+        let (starting, started) = starting("identity");
+        drop(starting);
+        let (end, log) = logged(|| guard(&started, START_LIMIT, || unreachable!()));
+        assert_eq!(end, End::Abandoned);
+        assert!(log.is_empty(), "{log}");
+    }
+
+    #[test]
+    fn the_start_limit_counts_from_the_process_start_and_follows_a_longer_watchdog() {
+        let s = Duration::from_secs;
+        assert_eq!(start_left(START_LIMIT, s(10), s(1)), s(29));
+        assert_eq!(start_left(START_LIMIT, s(60), s(1)), s(59));
+        assert_eq!(start_left(START_LIMIT, s(10), s(31)), Duration::ZERO);
     }
 }

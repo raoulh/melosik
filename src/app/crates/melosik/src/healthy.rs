@@ -12,6 +12,7 @@ use tokio::process::Command;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use melosik_config::Display;
+use melosik_linux::system::RealtimeCpu;
 
 use crate::milestones::{self, Milestones};
 
@@ -160,10 +161,18 @@ pub struct Plan {
     pub run_limit: Duration,
     pub attempts: u32,
     pub retry_gap: Duration,
+    /// The one this process was started with: the command must not run under the limit that
+    /// guards the audio thread.
+    pub realtime_cpu: RealtimeCpu,
 }
 
 impl Plan {
-    pub fn new(command: Option<Vec<String>>, start: Instant, watchdog_s: u32) -> Self {
+    pub fn new(
+        command: Option<Vec<String>>,
+        start: Instant,
+        watchdog_s: u32,
+        realtime_cpu: RealtimeCpu,
+    ) -> Self {
         Self {
             command,
             start,
@@ -174,6 +183,7 @@ impl Plan {
             run_limit: RUN_LIMIT,
             attempts: ATTEMPTS,
             retry_gap: RETRY_GAP,
+            realtime_cpu,
         }
     }
 }
@@ -268,7 +278,7 @@ async fn run(program: &str, args: &[String], plan: &Plan) -> Outcome {
     let mut shown = vec![program.to_owned()];
     shown.extend_from_slice(args);
     for attempt in 1..=plan.attempts.max(1) {
-        match attempt_once(program, args, plan.run_limit).await {
+        match attempt_once(program, args, plan).await {
             Ok(()) => {
                 tracing::info!(command = ?shown, "the system is confirmed");
                 return Outcome::Confirmed;
@@ -288,13 +298,12 @@ async fn run(program: &str, args: &[String], plan: &Plan) -> Outcome {
 }
 
 /// `Err((retry, reason))`: a program that cannot start will not start at the next attempt.
-async fn attempt_once(
-    program: &str,
-    args: &[String],
-    limit: Duration,
-) -> Result<(), (bool, String)> {
+async fn attempt_once(program: &str, args: &[String], plan: &Plan) -> Result<(), (bool, String)> {
+    let limit = plan.run_limit;
     // Piped, never inherited: an orphaned child must not hold the supervisor's log pipe open.
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    plan.realtime_cpu.give_to(command.as_std_mut());
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -389,6 +398,7 @@ mod tests {
             run_limit: Duration::from_secs(5),
             attempts: 3,
             retry_gap: MS,
+            realtime_cpu: RealtimeCpu::current(),
         }
     }
 
@@ -408,6 +418,18 @@ mod tests {
 
     fn sh(script: &str) -> Option<Vec<String>> {
         Some(vec!["sh".into(), "-c".into(), script.into()])
+    }
+
+    #[test]
+    fn the_command_runs_with_the_real_time_limit_of_the_plan() {
+        let dir = tempfile::tempdir().unwrap();
+        let limits = dir.path().join("limits");
+        let mut plan = plan(sh(&format!("cat /proc/self/limits > {}", limits.display())));
+        plan.realtime_cpu.soft = Some(Duration::from_millis(321));
+        assert_eq!(go(&plan, good).0, Outcome::Confirmed);
+        let limits = std::fs::read_to_string(limits).unwrap();
+        let line = limits.lines().find(|l| l.contains("realtime timeout"));
+        assert!(line.unwrap().contains(" 321000 "), "{limits}");
     }
 
     #[test]
@@ -642,7 +664,7 @@ mod tests {
 
     #[test]
     fn the_stall_limit_follows_the_watchdog() {
-        let at = |s| Plan::new(None, Instant::now(), s).stall;
+        let at = |s| Plan::new(None, Instant::now(), s, RealtimeCpu::current()).stall;
         assert_eq!(at(3), STALL_MIN);
         assert_eq!(at(10), Duration::from_secs(10));
     }

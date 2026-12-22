@@ -7,7 +7,7 @@ use melosik_testkit::fake::MemoryOutput;
 use melosik_testkit::pcm;
 
 use super::{AIFF, FLAC, MP3, RAW, WAV, play_whole, rig, start};
-use crate::decode::{Decoder, Shared};
+use crate::decode::{Chain, Decoder, Shared};
 use crate::session::{FORMATS, stream_format};
 use crate::{EngineConfig, stream_ring};
 
@@ -270,10 +270,10 @@ fn only_the_adts_reader_skips_its_read_errors() {
         let (mut p, c) = stream_ring(256 * 1024);
         p.write_all(bytes).unwrap();
         drop(p);
-        let d = Decoder::open(format, &Shared::new(c)).unwrap().unwrap();
-        assert!(
-            matches!(d, Decoder::Sym { adts, .. } if adts == (what == "adts")),
-            "{what}"
-        );
+        let mut d = Decoder::open(format, &Shared::new(c)).unwrap().unwrap();
+        let skips = d
+            .chain
+            .run(|c| Ok(matches!(c, Chain::Sym { adts: true, .. })));
+        assert_eq!(skips, Ok(what == "adts"), "{what}");
     }
 }

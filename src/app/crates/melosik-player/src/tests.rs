@@ -14,6 +14,8 @@ use crate::{Engine, EngineCommand, EngineConfig, EngineStatus, Step, StreamProdu
 mod boundaries;
 mod codecs;
 mod endless;
+mod failed_seams;
+pub(crate) mod faulty;
 mod gapless;
 mod gaps;
 mod hostile;
@@ -26,6 +28,7 @@ mod opus;
 #[cfg(feature = "opus")]
 mod opus_hostile;
 mod paced;
+mod panics;
 mod radio;
 mod recovery;
 mod resampling;
@@ -366,11 +369,11 @@ fn the_flac_packet_bound_comes_from_streaminfo() {
     let (mut p, c) = stream_ring(64 * 1024);
     p.write_all(FLAC).unwrap();
     drop(p);
-    let dec = Decoder::open(StreamFormat::Flac, &Shared::new(c))
+    let mut dec = Decoder::open(StreamFormat::Flac, &Shared::new(c))
         .unwrap()
         .unwrap();
     // sine.flac declares a largest frame of 3050 bytes.
-    assert_eq!(dec.packet_bound(), 3050 + 1024);
+    assert_eq!(dec.packet_bound(), Ok(3050 + 1024));
 }
 
 #[test]
@@ -729,6 +732,30 @@ fn a_full_event_queue_never_blocks_the_engine() {
     assert_eq!(events.try_recv(), Ok(PlayerEvent::PlaybackEnded));
     assert_eq!(engine.step(), Step::Idle(Duration::from_millis(500)));
     assert!(events.try_recv().is_err());
+}
+
+#[test]
+fn a_decode_error_on_a_full_event_queue_is_sent_late() {
+    let (tx, events) = sync_channel(1);
+    let status = Arc::new(EngineStatus::default());
+    let mut engine = Engine::new(
+        MemoryOutput::new(),
+        EngineConfig::default(),
+        status.clone(),
+        tx.clone(),
+    );
+    let (mut p, c) = stream_ring(1024);
+    p.write_all(&RAW[..1024]).unwrap();
+    drop(p);
+    engine.handle(EngineCommand::Stream(start(StreamFormat::Flac, false), c));
+    tx.send(PlayerEvent::DecoderReady).unwrap();
+    for _ in 0..5 {
+        engine.step();
+    }
+    assert_eq!(events.try_recv(), Ok(PlayerEvent::DecoderReady));
+    engine.step();
+    assert!(matches!(events.try_recv(), Ok(PlayerEvent::DecodeError(_))));
+    assert_eq!(EngineStatus::get(&status.events_dropped), 0);
 }
 
 #[test]

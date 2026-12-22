@@ -39,6 +39,9 @@ The dimensions taken from them are copied, with their source, into
 | Waveshare UPS Module 3S | https://www.waveshare.com/wiki/UPS_Module_3S |
 | Dayton RS100-4 | https://www.daytonaudio.com/images/resources/295-378-dayton-audio-rs100-4-spec-sheet-revised.pdf |
 | Dayton DMA105-PR | https://www.daytonaudio.com/images/resources/295-597--dayton-audio-dma105-pr-specification-sheet.pdf |
+| Dayton RS100-4, copy read on 22 Dec 2026 | https://docs.soundimports.eu/pdf_dayton%20audio_RS100-4_1.pdf |
+| Dayton RS100-4 measurement file, read on 22 Dec 2026 | https://docs.soundimports.eu/RS100-4%20Measurement%20File.zip |
+| Dayton DMA105-PR, copy read on 22 Dec 2026 | https://docs.soundimports.eu/DMA105-PR-Datasheet.pdf |
 | Bourns PEC11R | https://www.bourns.com/docs/Product-Datasheets/PEC11R.pdf |
 | Omron D2F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf |
 | Omron B3F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf |

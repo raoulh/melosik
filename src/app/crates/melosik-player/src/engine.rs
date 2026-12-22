@@ -166,12 +166,21 @@ fn release(
     scratch: &mut Vec<i32>,
     queue: &mut VecDeque<i32>,
     mix_of: &mut Option<Mix>,
+    boundaries: &mut VecDeque<Boundary>,
 ) {
     let Some(mut s) = tail.take() else { return };
     if let Err(e) = s.finish(scratch) {
         tracing::warn!("rate conversion of the track end: {e}");
     }
     feed(queue, mix_of, scratch);
+    settle(boundaries, queue.len());
+}
+
+/// A boundary counts on the frames a filter holds: one that failed never gives them.
+fn settle(boundaries: &mut VecDeque<Boundary>, end: usize) {
+    for b in boundaries {
+        b.at = b.at.min(end);
+    }
 }
 
 /// A crossfade being mixed into the end of the queue as the incoming track decodes.
@@ -384,7 +393,7 @@ impl<O: AudioOutput> Engine<O> {
                 if self.track.is_none() && self.queue.is_empty() {
                     self.drop_skip();
                 }
-                self.finish_mix();
+                self.drop_track();
                 // A fade or a crossfade shapes the start of the incoming track on its own.
                 if !matches!(start.transition, Transition::None | Transition::FadeOut) {
                     release(
@@ -392,6 +401,7 @@ impl<O: AudioOutput> Engine<O> {
                         &mut self.scratch,
                         &mut self.queue,
                         &mut self.mix,
+                        &mut self.boundaries,
                     );
                 }
                 if self.starts() >= MAX_BOUNDARIES {
@@ -404,9 +414,8 @@ impl<O: AudioOutput> Engine<O> {
                 while self.starts() >= MAX_BOUNDARIES {
                     self.boundaries.pop_front();
                 }
-                let held = self.tail.as_ref().map_or(0, |s| s.pending() * s.channels());
                 self.boundaries.push_back(Boundary {
-                    at: self.queue.len() + held,
+                    at: self.end(),
                     replay: replay_gain(start.replay_gain),
                     starts: true,
                 });
@@ -592,10 +601,14 @@ impl<O: AudioOutput> Engine<O> {
         None
     }
 
-    // The io side may be reconnecting: the engine never waits for it. The end of a stream and
-    // of playback are held and sent late rather than lost, LMS waits for them.
+    // The io side may be reconnecting: the engine never waits for it. The end of a stream, by
+    // an error or not, and of playback are held and sent late rather than lost, LMS waits for
+    // them.
     fn emit(&mut self, ev: PlayerEvent) {
-        let must = matches!(ev, PlayerEvent::DecodeComplete | PlayerEvent::PlaybackEnded);
+        let must = matches!(
+            ev,
+            PlayerEvent::DecodeComplete | PlayerEvent::DecodeError(_) | PlayerEvent::PlaybackEnded
+        );
         let ev = if self.held.is_empty() {
             match self.events.try_send(ev) {
                 Ok(()) => return,
@@ -667,6 +680,7 @@ impl<O: AudioOutput> Engine<O> {
                 &mut self.scratch,
                 &mut self.queue,
                 &mut self.mix,
+                &mut self.boundaries,
             );
         }
     }
@@ -693,6 +707,7 @@ impl<O: AudioOutput> Engine<O> {
                             &mut self.scratch,
                             &mut self.queue,
                             &mut self.mix,
+                            &mut self.boundaries,
                         );
                     }
                     if to != f.rate && t.stage.is_none() {
@@ -783,7 +798,13 @@ impl<O: AudioOutput> Engine<O> {
             |q: &VecDeque<i32>, m: &Option<Mix>| q.len() - m.as_ref().map_or(0, Mix::pending);
         let room = t.stage.as_ref().map_or(PACKET, |s| s.bound(PACKET));
         while budget > 0 && queued(&self.queue, &self.mix) + self.scratch.len().max(room) <= cap {
-            let bound = dec.packet_bound().min(t.ring.capacity() / 2);
+            let bound = match dec.packet_bound() {
+                Ok(b) => b.min(t.ring.capacity() / 2),
+                Err(e) => {
+                    self.decode_failed(e);
+                    return Act::Busy;
+                }
+            };
             if t.ring.available() < bound && !t.ring.ended() {
                 return act.max(Act::Waiting);
             }
@@ -815,10 +836,11 @@ impl<O: AudioOutput> Engine<O> {
                     if fade_out == 0 && t.faded >= t.fade_in && self.mix.is_none() {
                         self.tail = t.stage.take();
                     } else if let Some(s) = t.stage.as_mut() {
-                        if let Err(e) = s.finish(&mut self.scratch) {
+                        if let Err(e) = s.finish(&mut self.converted) {
                             self.decode_failed(e);
                             return Act::Busy;
                         }
+                        std::mem::swap(&mut self.scratch, &mut self.converted);
                         rise(&mut self.scratch, ch, &mut t.faded, t.fade_in);
                         feed(&mut self.queue, &mut self.mix, &mut self.scratch);
                     }
@@ -867,9 +889,34 @@ impl<O: AudioOutput> Engine<O> {
 
     fn decode_failed(&mut self, e: String) {
         tracing::warn!("decode: {e}");
-        self.track = None;
-        self.finish_mix();
+        // Not what the failed step left there: only what was converted before it is sound.
+        self.scratch.clear();
+        std::mem::swap(&mut self.scratch, &mut self.converted);
+        self.drop_track();
         self.emit(PlayerEvent::DecodeError(e));
+    }
+
+    // The filter may still hold the end of the track before, which it was taken from: that comes
+    // out, unless the filter itself failed.
+    fn drop_track(&mut self) {
+        if let Some(mut t) = self.track.take() {
+            if let Some(mut s) = t.stage.take() {
+                if let Err(e) = s.finish(&mut self.scratch) {
+                    tracing::debug!("rate conversion of a track given up: {e}");
+                }
+                rise(&mut self.scratch, s.channels(), &mut t.faded, t.fade_in);
+            }
+            feed(&mut self.queue, &mut self.mix, &mut self.scratch);
+        }
+        self.finish_mix();
+        let end = self.end();
+        settle(&mut self.boundaries, end);
+    }
+
+    /// Where the next track starts: behind the queue and what the last filter still holds.
+    fn end(&self) -> usize {
+        let held = self.tail.as_ref().map_or(0, |s| s.pending() * s.channels());
+        self.queue.len() + held
     }
 
     // The transition is set up once the output plays this track's format: a crossfade mixes

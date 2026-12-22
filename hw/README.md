@@ -10,8 +10,8 @@ documentation (choices, dimensions, sources, bill of materials) is in
 |---|---|
 | `enclosure-a/` | `dims.py`: the dimensions of enclosure A, shared with the CAD; `plan.py`: dimensioned drawings of enclosure A, to scale, and clearance check |
 | `vendor/` | manufacturers' 3D models and datasheets, not versioned: see [vendor/README.md](vendor/README.md) |
-| `cad/` | parametric 3D model of enclosure A (acoustic chamber for now): `parts.py` (printed parts), `envelopes.py` (components), `params.py` (dimensions of the printed details), `check.py` (checks), `build.py` (STEP, STL, PNG views in `cad/build/`, not versioned) |
-| `acoustics/` | to come: simulation of the speaker and passive radiator in the chamber |
+| `cad/` | parametric 3D model of enclosure A: `parts.py` (printed parts), `envelopes.py` (components), `params.py` (dimensions of the printed details), `check.py` (checks), `build.py` (STEP, STL, PNG views in `cad/build/`, not versioned) |
+| `acoustics/` | `speaker_box.py`: simulation of the speaker and passive radiator in the chamber |
 
 ## CAD tool
 
@@ -48,3 +48,29 @@ between `<!-- plan-a:NAME:start -->` and `<!-- plan-a:NAME:end -->` of the conce
 (`overview`, `sections`, `top`): do not edit these blocks by hand.
 
 `bin/test` runs `--check`.
+
+## speaker_box.py
+
+```
+python3 hw/acoustics/speaker_box.py                            # prints the tables of docs/hardware/audio.md, "Tuning"
+python3 hw/acoustics/speaker_box.py --check                    # compares the model with the analytical cases; fails on a gap
+python3 hw/acoustics/speaker_box.py --set box.volume=1.05e-3   # same tables with another parameter, in SI units
+python3 hw/acoustics/speaker_box.py --plot DIR                 # writes the curves as PNG; needs matplotlib
+```
+
+Lumped-parameter model (Thiele-Small) of the RS100-4 and the DMA105-PR in the 1.12 L chamber.
+The parameters and their sources are at the top of the script. Everything but `--plot` uses the
+Python standard library only. The curves of `docs/hardware/img/` are drawn in a container, from
+the root of the repository:
+
+```
+mkdir -p scratch/cache/acoustics scratch/plots
+docker run --rm --name melosik-acoustics-$$ --label melosik.task=acoustics \
+  -u $(id -u):$(id -g) -e HOME=/cache \
+  -v $PWD/scratch/cache/acoustics:/cache -v $PWD:/src:ro -v $PWD/scratch/plots:/out -w /src \
+  python:3.12-slim@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1 \
+  sh -c 'pip install -q --user --disable-pip-version-check matplotlib==3.11.2 &&
+         python3 -B hw/acoustics/speaker_box.py --plot /out'
+```
+
+`bin/test` does not run this `--check`: run it by hand after a change.

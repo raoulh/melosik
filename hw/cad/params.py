@@ -38,10 +38,11 @@ WIRE_HOLE = dict(y=60.0, z=56.0, d=5.0)  # both speaker wires, sealed after asse
 TOP_SCREWS = [(8.0, 27.0), (104.0, 27.0), (8.0, 108.0), (117.0, 108.0), (202.0, 108.0), (202.0, 52.0)]
 TOP_BLOCK_H = 10.0
 
-# The screen sits between ribs; the frame clamps it from behind.
+# The screen sits between ribs; the frame holds it from behind through a foam strip. The thickness of
+# the screen is to be measured: the foam takes up the difference, so its own thickness follows it.
 SCREEN_FIT = 0.5
 SCREEN_RIB = 1.6
-FRAME = dict(t=3.0, overlap=3.0, boss_s=48.0, boss_n=9.0, top_x=(124.0, 187.0), low_x=(124.0, 195.0))
+FRAME = dict(t=3.0, overlap=3.0, foam=1.0, rim=2.0, boss_s=48.0, boss_n=9.0, top_x=(124.0, 187.0), low_x=(124.0, 195.0))
 LIGHT_WINDOW = 5.0  # position of the chip on the GY-302 module: to be measured
 
 # --- grille ----------------------------------------------------------------------------------

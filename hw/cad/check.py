@@ -15,7 +15,7 @@ from build123d import Pos, Rot, export_stl
 from envelopes import ENVELOPES, VENDOR, vendor_models
 from params import *
 from params import d
-from parts import PARTS, REAR, box, cyl_x, cyl_y, hole, lf_standoffs, panel_cyl, ups_rails
+from parts import PARTS, REAR, box, cyl_x, cyl_y, frame_screws, hole, lf_standoffs, panel_cyl, ups_rails
 
 HW = Path(__file__).resolve().parent.parent
 INSIDE = (56, 60, 60)  # a point of the acoustic chamber
@@ -28,6 +28,7 @@ CONTACTS = {
     ("front-shell", "top"): "sealed joint",
     ("chamber-back", "top"): "sealed joint",
     ("front-shell", "speaker-grille"): "ring on the panel, pegs in their holes",
+    ("front-shell", "screen-frame"): "frame on its four bosses",
     ("front-shell", "speaker"): "flange on the panel, body in its cutout",
     ("chamber-back", "radiator"): "flange on the back, frame in its cutout",
     ("front-shell", "screen"): "glass on its seat, between the ribs",
@@ -160,6 +161,16 @@ def check_grille(report, parts):
     report.add(gap >= GAP - 1e-6, f"grille without its seat / front-shell: {gap:.2f} mm (minimum {GAP:g})")
 
 
+def check_frame(report, parts):
+    """Only the four screw tabs touch the shell."""
+    at, seat = (d.SCREEN["x"], d.SCREEN["z"]), FRAME["boss_n"]
+    clear = parts["screen-frame"]
+    for dx, v in frame_screws():
+        clear -= panel_cyl(*at, dx, v, BOSS + 2 * GAP, seat - 1, seat + GAP)
+    gap = clear.distance_to(parts["front-shell"])
+    report.add(gap >= GAP - 1e-6, f"frame without its seats / front-shell: {gap:.2f} mm (minimum {GAP:g})")
+
+
 def check_sweep(report, parts, bought):
     """Pulls the loaded drawer out of the back, step by step."""
     solids = {**parts, **bought}
@@ -269,6 +280,7 @@ def run(parts, folder, vendor=False):
     check_clearances(report, parts, bought)
     check_drawer(report, parts, bought)
     check_grille(report, parts)
+    check_frame(report, parts)
     check_sweep(report, parts, bought)
     # Over a minute, and the models are not in the repository: a test must not depend on them.
     if vendor:

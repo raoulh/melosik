@@ -28,6 +28,7 @@ VIEWS = {
     "front": (tuple(PARTS), 30, 22, None),
     "back": (tuple(PARTS), 150, 22, None),
     "front-shell-inside": (("front-shell",), 160, 40, None),
+    "screen-frame": (("front-shell", "screen-frame"), 160, 25, None),
     "chamber-back": (("chamber-back",), 25, 15, None),
     "top-below": (("top",), 20, -45, None),
     "drawer": (("drawer",), 215, 25, None),

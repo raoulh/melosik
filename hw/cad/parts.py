@@ -171,6 +171,27 @@ def speaker_grille():
     return single(s, "speaker-grille")
 
 
+# --- screen frame ----------------------------------------------------------------------------------------
+def screen_frame():
+    """Open at the bottom, where the tail of the screen folds back to its adapter."""
+    f, scr = FRAME, d.SCREEN
+    at = scr["x"], scr["z"]
+    seat, back = f["boss_n"], f["boss_n"] + f["t"]
+    lip, room = scr["glass"] - 2 * f["overlap"], scr["glass"] + 2 * GAP
+    side = room + 2 * f["rim"]
+    s = panel_box(*at, 0, 0, side, side, seat, back)
+    for dx, v in frame_screws():
+        tab = side / 2 - 1
+        s += panel_cyl(*at, dx, v, BOSS, seat, back)
+        s += panel_box(*at, dx, math.copysign((tab + abs(v)) / 2, v), BOSS, abs(v) - tab, seat, back)
+    s -= panel_box(*at, 0, 0, room, room, seat - 1, seat + f["foam"])
+    s -= panel_box(*at, 0, 0, lip, lip, seat - 1, back + 1)
+    s -= panel_box(*at, 0, -side / 2, d.ADAPTER["w"] + 2 * GAP, side / 2, seat - 1, back + 1)
+    for dx, v in frame_screws():
+        s -= panel(*at) * Pos(dx, -v, back) * countersink(hole(M3), M3_HEAD)
+    return single(s, "screen-frame")
+
+
 # --- chamber back --------------------------------------------------------------------------------------
 def chamber_back():
     pr, half = d.PR, d.PR["bolt"] / math.sqrt(8)
@@ -317,6 +338,7 @@ class Printed(NamedTuple):
 PARTS = {
     "front-shell": Printed(front_shell, (90 + math.degrees(d.TILT), 0, 0)),
     "speaker-grille": Printed(speaker_grille, (90 + math.degrees(d.TILT), 0, 0)),
+    "screen-frame": Printed(screen_frame, (math.degrees(d.TILT) - 90, 0, 0)),
     "chamber-back": Printed(chamber_back, (-90, 0, 0)),
     "top": Printed(top, (180, 0, 0)),
     "drawer": Printed(drawer, (-90, 0, 0)),

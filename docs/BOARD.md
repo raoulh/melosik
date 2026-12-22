@@ -42,7 +42,7 @@ task file goes to `archive/tasks/`.
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
-| [SQ-18](tasks/SQ-18.md) | Speaker equalization | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 📋 | launch: the speaker has no protection without it |
+| [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | sq-18-equalization | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | 🔨 | running |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 🔨 | running (hw-designer), the chamber first |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 3.8 W until SQ-18 applies the filter |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |

@@ -91,15 +91,16 @@ shipping; "not read" means no vendor page was read, and the line is not in the b
 | ISO 10642 countersunk screw M3 × 8 | 14 | Audiophonics 10932, 2 bags of 10 at €1.90 | €3.80 |
 | ISO 10642 countersunk screw M3 × 10 | 4 | Audiophonics 6202, bag of 10, last items | €0.50 |
 | ISO 4762 cap screw M3 × 6 | 10 | Audiophonics 14737, bag of 10, last items | €0.51 |
-| ISO 4762 cap screw M3 × 8 | 8 | Audiophonics 8109, bag of 10, last items | €0.60 |
+| ISO 4762 cap screw M3 × 8 | 2 | Audiophonics 8109, bag of 10, last items | €0.60 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 |
 | | | **Total read** | **€15.70** |
-| ISO 4762 cap screw M3 × 12 | 4 | | not read |
+| ISO 4762 cap screw M3 × 10, speaker | 6 | | not read |
+| ISO 4762 cap screw M3 × 12, radiator | 4 | | not read |
 | ISO 4762 cap screw M3, standby circuit | 2 | length to be chosen with the board | not read |
 | ISO 4762 cap screw M2.5 × 12 | 4 | | not read |
 | M3 nut, 2.4 mm high | 4 | | not read |
 | M2.5 nut, 2 mm high | 4 | | not read |
-| M3 washer, covering a Ø4.3 hole | 6 | | not read |
+| M3 washer, 0.5 mm thick (ISO 7089), speaker and radiator, covering a Ø4.3 hole on the speaker | 10 | | not read |
 | Steel pin Ø2 × 14 mm, snooze bar pivot | 2 | | not read |
 | Foam 1 mm thick, behind the screen | 1 | | not read |
 | Glue for the chamber back, removable sealant for the top and the wire hole | 1 each | | not read |

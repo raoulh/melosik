@@ -55,7 +55,8 @@ clearance planned, top of knob at Z 137.3 in plan.py).
 | Finger force at the front edge | about 1.7 N | calculated, PETG at 2000 MPa (estimated) |
 | Pivot | 2 steel pins Ø2 × 14 mm, tight in the bar, free in the bracket | model |
 
-Nothing in the "model" rows has been measured: a printed test piece of the tab comes first, see
+Nothing in the "model" rows has been measured: printed test pieces of the tab and of the
+leaf spring come first, see
 [enclosure-a.md](enclosure-a.md#printing-and-dry-fit).
 
 Mechanical principle:
@@ -64,7 +65,8 @@ Mechanical principle:
 - It presses the two micro switches through two printed tabs, 0.8 mm thick and held at both
   ends. The D2F only allow 0.25 mm of overtravel: the tab bends to take the rest, up to 0.61 mm
   with the earliest switch (0.70 mm allowed), until the bar meets its stop.
-- A printed leaf spring, part of the bar, lifts it back; a heel stops it upwards.
+- A leaf spring cut in the top, 1 × 5 × 19 mm (model), presses on a foot of the bar and lifts it
+  back; a heel stops it upwards.
 - The bracket that carries the pins and the switch circuit are screwed under the top.
 - The two switches are wired in parallel on a single input: the board has no second free
   input for them (see "Pins"). A dead switch is not detected; the bar still works from the
@@ -157,8 +159,12 @@ The SARADC inputs take at most 1.8 V: nothing on them may be pulled to 3.3 V. De
 
 ## Light sensor
 
-Used to switch to a night clock on a black background. Placed above the screen, in the front
-panel (X 200, Z 110 in plan.py), with a window in the front panel.
+Used to switch to a night clock on a black background. Its place is **to be confirmed**, before the
+front shell is printed. At X 200, Z 110 (provisional place in plan.py) the module conflicts with
+its neighbours, so the 3D model cuts no window and has no fixing for it. The only free place found
+is under the screen, module flat behind the front panel, centre X 152 to 167, Z 11.5 to 12.75:
+[enclosure-a.md](enclosure-a.md#choices-to-confirm-before-printing). The window is drilled once the
+place of the chip on the module is measured.
 
 Proposed: BH1750 on a GY-302 module (purchase to be decided, [bom.md](bom.md)), on I2C2 at
 0x23 (ADDR low), kernel `bh1750` IIO driver. 3 to 5 V supply, 18.5 × 13.5 × 2.3 mm (BerryBase,

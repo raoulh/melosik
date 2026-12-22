@@ -193,6 +193,7 @@ which is the reference for the catalogue.
 | Settings, row | Alarm volume | Volume du réveil |
 | Settings, row | Language | Langue |
 | Settings, language value | English | Français |
+| Settings, storage unavailable banner (added 2026-12-23), title then subtitle | Settings won't be kept: storage unavailable | Réglages non conservés : stockage indisponible |
 | Night theme, title | Night theme | Thème de nuit |
 | Alarm editing, row | Source | Source |
 | Pick a source, title | Pick a source | Choisir une source |

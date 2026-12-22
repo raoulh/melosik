@@ -411,10 +411,10 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 
 - The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookup
   (`spawn_blocking`). It is shared, with one thread per configured sensor (`[light_sensor]`,
-  `[battery]`, `[rtc]`) plus two. Each sensor and the name lookup keep at most one call in
+  `[battery]`, `[rtc]`) plus three. Each sensor and the name lookup keep at most one call in
   flight: a lookup past its timeout is awaited again by the next attempt instead of being
-  doubled. So a driver hung in a read and a hung lookup together still leave a thread, and
-  the save of a name set by LMS goes through. No long-lived loop runs in it.
+  doubled. So a driver hung in a read and a hung lookup together still leave a thread for
+  the save of a name set by LMS, and one for the save of the settings. No long-lived loop runs in it.
 - Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io
   runs on a `melosik-io` thread and the main thread runs the Slint loop.
 - Audio events go through a dedicated `audio-events` thread rather than a `spawn_blocking`
@@ -447,7 +447,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 
 | From → to | Channel | When full |
 |---|---|---|
-| UI → io | tokio `mpsc` bounded at 64, `try_send` | the UI drops the command and logs it; no wait on the UI thread |
+| UI → io | tokio `mpsc`, one per consumer (64 or less; settings changes: 8), `try_send` | the UI drops the command and logs it; no wait on the UI thread |
 | io → UI | `slint::invoke_from_event_loop` | updates are coalesced on the io side: one pending update per kind |
 | io → audio, bytes | SPSC byte ring (`stream_ring`, crate `rtrb`) | the stream reader stops reading the socket |
 | io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
@@ -468,7 +468,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - The start is bounded too. The watchdog thread is the first one started, and the start must
   hand it the counters within 30 s of the process start, or within `system.watchdog_s` when
   that is longer; past it, the app logs the step it is stuck at (io runtime, hardware,
-  identity, audio output, player and alarm) and exits with code 70. 30 s is the window in
+  identity, settings, audio output, player and alarm) and exits with code 70. 30 s is the window in
   which a start may still confirm its slot (below): a cold flash takes a few seconds, and a
   sound card that is not there yet fails its first probe at once and is retried later. The
   config is read and the display chosen before that thread exists: on the board, the
@@ -527,8 +527,9 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
     `WARN` naming the option and the path, and the app goes on.
   - A process killed from outside (`SIGKILL`, `SIGXCPU`, out of memory) or that crashes leaves
     the file: the supervisor watches the process too, and removes the file before each start.
-  - With the option, the app handles `SIGTERM` and `SIGINT` itself and exits with code 0;
-    without it, nothing changes.
+  - With or without the option, the app handles `SIGTERM` and `SIGINT` itself: it writes the
+    pending settings (2 s at most, a hung disk does not hold the stop) and exits with
+    code 0.
 
 ## Player and controller
 
@@ -569,8 +570,20 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   renamed `name.bad` (the previous `.bad` is replaced) and the defaults are used, with an
   error in the log. A power cut thus leaves either the old or the new file, never a mix.
 - Settings writes are delayed 2 s after the last change, so a knob turn does not write ten
-  files. Alarm and identity writes are immediate.
-- A power cut inside the 2 s window loses only the settings changed less than 2 s before it;
+  files, and done at once on a clean stop. Alarm and identity writes are immediate.
+- **`settings.toml`** holds only what the user changed: a missing key means "never
+  changed", and the config or the built-in default decides. Keys: `language` (`"en"` or
+  `"fr"`, default English) and `waveform` (boolean, over `ui.waveform`).
+  - A known key with an unusable value counts as never changed, with a warning in the log.
+  - An unknown key is ignored, kept, and written back as it was read. Adding a key
+    therefore does not change `version`: going back to an older app loses nothing.
+  - A file from a newer `version` is never overwritten: changes apply until the restart,
+    and the Settings page says they are not kept.
+  - A write error is logged; the next change or the clean stop tries again.
+  - `paths.data_unavailable` names a marker file ([config.md](config.md)): when it exists
+    at start-up, the Settings page says that changes will not be kept.
+- A power cut or an exit with code 70 (watchdog, panic) inside the 2 s window loses only the
+  settings changed less than 2 s before it;
   the file on disk stays the previous valid one, never a corrupted one.
 - **Identity**: the MAC comes from `player.mac` or `-m`; otherwise from `identity.toml`;
   otherwise a random locally administered unicast MAC is drawn at the first start and saved.

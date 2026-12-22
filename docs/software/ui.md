@@ -217,8 +217,9 @@ plain bar.
   when it draws. Levels may come before their track, but they replace those shown: the levels of
   the next track are sent at the track change, not earlier.
 - The plain bar stays when the ids differ, and for a radio, a track without an id and a track
-  without a duration. It takes the same place and the same touch: a tap seeks to the touched
-  fraction on either.
+  without a duration, and always when the Playback waveform [setting](#settings-screen) is
+  off. It takes the same place and the same touch: a tap seeks to the touched fraction on
+  either.
 - 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. A bar shows the mean of the levels
   from its left edge to the next one, the last bar to the end of the track. They are computed
   once, when the levels come.
@@ -251,8 +252,8 @@ new one cannot be fetched.
 ### Navigation
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
-It holds a stack of pages (Clock, Now playing, Queue, Browse, Alarms, Settings) and whether
-the full-screen menu is open; the window only reads `page` (top of the stack) and `menu-open`
+It holds a stack of pages (Clock, Now playing, Queue, Browse, Alarms, Settings, Language) and
+whether the full-screen menu is open; the window only reads `page` (top of the stack) and `menu-open`
 back from it. `wire_navigation` connects the window callbacks to it on the UI thread; every
 step is a few vector operations, nothing waits.
 
@@ -260,14 +261,10 @@ step is a few vector operations, nothing waits.
 |---|---|
 | `open-menu` | opens the menu over the current page, from the header of every view |
 | `close-menu` | closes it (the ✕ of the menu header), the page under it unchanged |
-| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes; Alarms, whose header has back, goes over the root page (Clock or Now playing) instead |
+| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes; Alarms and Settings, whose header has back, go over the root page (Clock or Now playing) instead |
 | `open(page)` | a link inside a page (the queue key of Now playing): pushes the page, whose header then shows back |
 | `back` | closes the menu if open, else pops one level; the root page is never popped |
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
-
-A page that is not built yet is refused by `Navigator::built`: its menu entry and its links
-do nothing, without a log. Today Clock, Now playing, Queue, Browse and Alarms are built;
-Settings is listed in the menu and inert.
 
 A screen that holds resources while shown (Browse and Queue: their rows, covers and
 requests) learns the page change through `page-shown(Page)`, called by `show_navigation`
@@ -289,7 +286,7 @@ Adding a screen:
    thick when the scale goes below 1;
 2. place it in `app.slint` under `root.page == Page.<page>`, opaque and drawn under the menu
    and the volume banner, which stay on top of every page;
-3. add the page to `Navigator::built`, and its menu subtitle, if any, to `Model::menu_view`;
+3. add its menu subtitle, if any, to `Model::menu_view`;
 4. add its scenes to `scenes.rs`: the captures and the render test pick them up.
 
 The menu strings come from `Model::menu_view`: the Now playing subtitle is the current track,
@@ -470,7 +467,8 @@ the key gets `Busy` back at once, and the UI thread never waits.
 |---|---|
 | `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8) |
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
-| `Setting`, `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
+| `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
+| `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
 
 The routing is done in the sink rather than on the io thread, so that one queue per consumer
 is enough: a backlog of LMS commands (a server slow to answer) never holds Snooze or Stop.
@@ -604,6 +602,38 @@ The ring state comes from the alarm task, which runs on the io thread's runtime:
 thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is
 busy opens the screen at its next take.
 
+### Settings screen
+
+Opened from the menu, over the root page, so its header shows back. Two pages: `SettingsPage`
+and `LanguagePage` (`melosik-ui/ui/settings.slint`). They show the last `UiUpdate::Settings`
+(`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
+after each change; the file and its rules are in
+[architecture.md](architecture.md#persistent-data).
+
+| Row | Value shown | Tap |
+|---|---|---|
+| Night theme | none yet | nothing |
+| Playback waveform | switch, with its note | `SettingChange::Waveform` |
+| LMS server | configured host and port, else the address joined | nothing |
+| Player | name of the player, renamed by LMS included | nothing |
+| Alarm volume | none yet | nothing |
+| Language | the language in its own words | opens the Language page |
+
+- A row without a screen is drawn like an inert menu entry, and a value the app does not have
+  is left out rather than replaced by a sample.
+- **No optimistic state**: a tap sends the change, and the switch or the radio follows the
+  view that comes back. When the queue is full (io stuck) the tap is lost with a log line and
+  the row keeps showing the real value.
+- **Playback waveform** off: Now Playing shows the plain bar even when the levels are there.
+  It wins over `ui.waveform` of the config ([config.md](config.md)).
+- **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
+  and number formats included. The page stack, the rows and the playback are not touched. The
+  titles LMS gave to the Browse levels stay as they were received.
+- **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
+  says so at the bottom of the Settings page, and the list scrolls above it. It is shown when
+  the marker `paths.data_unavailable` exists at start-up, and when `settings.toml` comes from
+  a newer version of the app.
+
 ## States
 
 Loading (skeletons and indicator, never an empty screen), empty list (icon, title, action),
@@ -627,7 +657,7 @@ time (D-15).
 | `.sw`, `.sel`, `.day`, `.btn` | `Switch`, `Select`, `DayPill`, `Button` |
 | `.banner`, `.state`, `.spin`, `.skel` | `Banner`, `StateView`, `Spinner`, `Skeleton` |
 | cover art, `.cover.none` | `Cover` with a "missing" state |
-| waveform (D5-A), bar (D5-B) | `Waveform` and `SeekBar`, chosen by data availability; by setting too once Settings exists |
+| waveform (D5-A), bar (D5-B) | `Waveform` and `SeekBar`, chosen by data availability and by the Playback waveform setting |
 | volume banner (D6-A) | opaque `VolumeBar`, shown by the knob |
 | SVG icon sprite | embedded SVG or PNG images, rendered at the sizes used |
 | screens of current.html | one component per screen and per layout, a page stack for navigation |
@@ -972,11 +1002,11 @@ pre-rendered glyphs (D-27).
 ## To do
 
 - Screens not mocked up: fallback alarm sound without a server, deleting an alarm, choosing
-  the sound or the station, choosing the language, full theme preview (SQ-16).
+  the sound or the station, full theme preview (SQ-16).
 - Strip layout for enclosure B: mockup round to open when the time comes.
 - Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
 - Levels of the [waveform](#waveform): to be computed by the app from the track, in the background
   ([SQ-81](../tasks/SQ-81.md)); until then the plain bar shows.
-- Settings: built with the locked components, without variants.
+- Settings: the Night theme, LMS server, Player and Alarm volume rows open nothing yet.
 - Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

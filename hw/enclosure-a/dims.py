@@ -34,11 +34,12 @@ SCREEN = dict(x=159.5, z=62.0, glass=84.0, window=74.0, thick=6.0)
 # low: bottom edge of the adapter above the one of the glass, to be measured.
 ADAPTER = dict(w=35.0, h=21.0, t=4.0, low=8.0)
 # Flexes of the display and of the touch panel, seen from the front, from the axis of the glass:
-# x0 measured by hand on the part (-22), x1 from the Luckfox drawing (29.8), each 0.5 mm wider. The two
-# sources place the flexes about 3 mm apart, so the reserve covers both. To be measured: n0, their
-# distance behind the front face of the glass. fold, below the glass, is a reserve for a half circle
-# up to the back of the adapter; a flex pressed flat takes less than 1 mm.
-TAIL = dict(x0=-22.5, x1=30.3, n0=1.0, fold=4.5)
+# x0 measured by hand on the part (-22), 1 mm wider; x1 from the Luckfox drawing (29.8), 0.5 mm wider.
+# The two sources place the flexes about 3 mm apart, so the reserve covers both. To be measured: n0,
+# their distance behind the front face of the glass. fold, below the glass, is a reserve for a half
+# circle up to the back of the adapter; a flex pressed flat takes less than 1 mm.
+TAIL = dict(x0=-23.0, x1=30.3, n0=1.0)
+TAIL["fold"] = (SCREEN["thick"] + ADAPTER["t"] - TAIL["n0"]) / 2
 UPS = dict(x0=125.0, x1=185.0, y0=27.0, y1=120.0, z0=7.0, pcb=1.6, holder=21.5, under=4.0)
 SHELF1 = dict(z0=36.0, z1=39.0, y0=34.0, x0=112.0)
 AMP = dict(x0=124.0, x1=180.0, y0=54.0, y1=119.0, spacer=12.0, pcb=1.4, top=13.85, under=7.0)

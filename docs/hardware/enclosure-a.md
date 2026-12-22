@@ -170,7 +170,7 @@ volume for it, checked at 1 mm from every part:
 | Whole tail, on the part | -22 to +27 mm | measured by the human, 2026-12-22: 49 mm at its widest, chip included, its left edge 20 mm from that of the glass (84 mm wide); precision not given, taken as ±1 mm |
 | LCD part, on the drawing | -18.2 to +16.5 mm | scaled on the [vendor drawing](https://www.luckfox.com/image/catalog/LCD-OLED/LF40-720720-ARK/LF40-720720-ARK-details-size.jpg), read 2026-12-22, ±0.5 mm |
 | Touch part with its chip, on the drawing | +16.6 to +29.8 mm | same |
-| Reserve taken | -22.5 to +30.3 mm | the measured left edge and the right edge of the drawing, each 0.5 mm wider |
+| Reserve taken | -23 to +30.3 mm | the measured left edge, 1 mm wider, and the right edge of the drawing, 0.5 mm wider: the error of each source |
 | Front of the tail, behind the front face of the glass | 1 mm | assumed, **to be measured** |
 | Fold, below the glass | less than 1 mm | measured by the human, 2026-12-22, tail folded back |
 | Fold, reserve taken | 4.5 mm | assumed, kept above the measured value |
@@ -181,15 +181,19 @@ Nothing tells which one is right, so the reserve covers both. The 4.5 mm of the 
 they cost nothing: every clearance holds with them, and the tail need not be pressed flat.
 
 The glass still rests on something from below: two ribs of the front shell, one in each lower corner,
-at -34 to -24 mm and +31.4 to +42 mm from the axis, 0.5 mm below the glass. They stop 1.5 mm and
-1.1 mm from the reserve. The frame then clamps the glass from behind through its foam. The lower
-opening of the frame follows the reserve, -23.5 to +31.3 mm: it is off-centre too. The adapter board
-stays centred.
+at -34 to -24 mm and +31.3 to +42 mm from the axis, 0.5 mm below the glass. They stop 1 mm from the
+reserve. The frame then clamps the glass from behind through its foam. The lower opening of the frame
+follows the reserve, -24 to +31.3 mm: it is off-centre too.
 
-The smallest clearance is 1.00 mm, reserve to front shell and reserve to frame. With a left edge at
--23 mm, the 1 mm error of the measurement, 1.0 mm is left to the rib and 0.5 mm to the frame. If the
-tail is found outside the reserve, change `TAIL` in `dims.py` and `SCREEN_LOW_RIBS` in `params.py`
-before printing the shell and the frame.
+The adapter board is drawn centred on the glass, and so is its ribbon. If the connector of the tail
+follows the measured place, both sit up to 3.3 mm further left. The opening of the frame allows it: the
+board would span -20.8 to +14.2 mm, 3.2 mm inside its left edge. The place of the connector is to be
+measured.
+
+The smallest clearance is 1.00 mm, reserve to front shell, ribs included, and reserve to frame. It
+holds over the whole error of both sources: a left edge at -23 mm is still in the reserve. If the tail
+is found outside the reserve, change `TAIL` in `dims.py` before printing the shell and the frame: the
+ribs and the opening follow.
 
 ## Assembly order
 
@@ -255,7 +259,7 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
 
    | Before printing | Measure or decide |
    |---|---|
-   | `a-front-shell` | screen thickness; distance of the screen tail behind the front face of the glass; speaker basket and flange holes; height under the UPS module, which sets the floor pocket |
+   | `a-front-shell` | screen thickness; distance of the screen tail behind the front face of the glass; left and right edges of the tail, compared with the [reserve](#screen-tail) (-23 to +30.3 mm from the axis of the glass); speaker basket and flange holes; height under the UPS module, which sets the floor pocket |
    | `a-chamber-back` | depth of the passive radiator |
    | `a-top` | height of the switches; bore of the volume knob |
    | `a-drawer` | height under the UPS module, which sets the rails; its free strips and holes; place and fixing of the RP2040-Zero bridge, decided; jack and switch; holes of the amp used; route of the USB cable and rear UPS nuts, decided |
@@ -269,7 +273,7 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
    resistor and a sine wave, the amp on the bench. Expected: lower peak near 50 Hz, minimum near
    71 Hz. Correct leaks and radiator mass before printing the rest.
 4. Print the screen frame, once the distance of the screen tail behind the front face of the glass is
-   measured, the snooze bar and the bracket.
+   measured and its edges are compared with the reserve, the snooze bar and the bracket.
 5. Print the grille, only once the tightened gasket is measured: `GASKET` in `dims.py` sets its
    height.
 6. Print the drawer, only once the route of the USB cable is chosen and the strips under the UPS
@@ -290,12 +294,17 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
 | Ribbon path, top removed | no crease, no pull on the connectors |
 | Plugs through the common USB-A and RJ45 opening | go fully in, connectors being recessed by about 3 mm |
 
+8. Before taking the dry fit apart, with the screen running, do the lux test of the
+   [light sensor](#places-for-the-light-sensor). Then take the top off and drill its window on the
+   bench, before the final assembly.
+
 ## To be measured on receipt
 
 - The screen thickness (taken as 6 mm) and the length of its ribbon.
-- The tail of the screen: distance behind the front face of the glass (taken as 1 mm), distance from
-  the glass to the bottom of its connector. Its width, position and fold are measured, see
-  [Screen tail](#screen-tail).
+- The tail of the screen: distance behind the front face of the glass (taken as 1 mm). Its width,
+  position and fold are measured, see [Screen tail](#screen-tail).
+- The connector of the tail: its left and right ends from the axis of the glass, and the distance from
+  the glass to its bottom. They place the adapter board, drawn centred: it may sit 3.3 mm further left.
 - The width, thickness and fold height of the ribbon (taken as 21, 0.5 and 2 mm): they set its
   passage over the Luckfox.
 - The height under the UPS module (assumed 4 mm: it sets the floor pocket of the front shell and the
@@ -380,8 +389,13 @@ the module. The other two places are the fallback, if the test below refuses pla
 once the place of the chip on the module is measured and the test passed. At the three places the top
 of the model is a plain 3 mm plate, with no post or rib over the module, and the hole stays outside
 the chamber and its seal. If the test refuses place 1, the hole is drilled at another place, after the
-same test there. Drill from the outside, with the drawer out: the amp is right below places 1 and 2,
-the Luckfox below place 3. Best done before the top is laid on its seal.
+same test there.
+
+The top is already on for the test, so it comes off again to be drilled: six screws, the ribbon and
+the wires of the controls. Its seal is made to be removed, and is laid again each time. Drill on the
+bench, from the outside, with a piece of wood against the underside, and brush the chips off before the
+top goes back. Never drill in place: the amp is right below places 1 and 2, the Luckfox below place 3,
+and the chips would fall on them.
 
 The places were searched for a GY-302 module, 18.5 × 13.5 × 2.3 mm, flat against the wall in both
 directions, behind a Ø6 mm window at its centre, at 1 mm at least from every part of the model.
@@ -414,8 +428,10 @@ What the top changes, compared with the front panel:
 - The sensor is fitted with the snooze circuit and the knob, on the same part: no wire goes to the
   front shell.
 
-Test before drilling, with the module on wires, held at place 1, facing up. Note the lux in
-the dark room, with the screen off, then on the night clock, then on a bright screen; then with the
+Test before drilling, during the dry fit, with the top on and the module on wires. The bare module sees
+more light than it will under the top, so hold it against the underside of a 3 mm printed offcut, its
+chip centred under a Ø6 mm hole, and hold both level just above place 1, facing up. Note the lux in the
+dark room, with the screen off, then on the night clock, then on a bright screen; then with the
 bedside lamp and the ceiling light. The threshold of the night clock must stay between the three dark
 readings and the two lit ones. If a dark reading with the bright screen passes the lamp reading, the
 place is refused: run the test again at place 2 or 3.

@@ -47,8 +47,8 @@ TOP_BLOCK_H = 10.0
 SCREEN_FIT = 0.5
 SCREEN_RIB = 1.6
 # Ribs under the glass, from its axis: they carry it by its two lower corners, on each side of
-# the tail. The left one leaves 0.5 mm more than GAP: that edge of the tail was measured by hand.
-SCREEN_LOW_RIBS = ((-34.0, -24.0), (31.4, 42.0))
+# the tail.
+SCREEN_LOW_RIBS = ((-34.0, d.TAIL["x0"] - GAP), (d.TAIL["x1"] + GAP, 42.0))
 FRAME = dict(t=3.0, overlap=3.0, foam=1.0, rim=2.0, boss_s=48.0, boss_n=9.0, top_x=(124.0, 187.0), low_x=(124.0, 195.0))
 
 # --- screen ribbon ------------------------------------------------------------------------------

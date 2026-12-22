@@ -454,7 +454,7 @@ def plate_top(d):
     o.append(leader(*r.p(DIV_X[1] - 3, 104), R, 48, "Chamber back"))
     o.append("</svg>")
     return ('<figure class="flow plan">\n      <div class="plate scroll">\n        ' + "\n        ".join(o)
-            + "\n      </div>\n      <figcaption>Sectioned top view (dashed: the UPS module on the floor; thin line: the controls above) and rear face seen from behind, so the chamber appears on the right. The rear plate of the drawer carries the jack, the switch and the RJ45 opening.</figcaption>\n    </figure>")
+            + "\n      </div>\n      <figcaption>Sectioned top view (dashed: the UPS module on the floor; thin line: the controls above) and rear face seen from behind, so the chamber appears on the right. The rear plate of the drawer carries the jack, the switch and the opening of the RJ45 and the USB-A.</figcaption>\n    </figure>")
 
 
 def replace_block(html, name, content):

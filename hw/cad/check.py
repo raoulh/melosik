@@ -23,6 +23,7 @@ from parts import (CEIL, PARTS, REAR, box, cyl_x, cyl_y, cyl_z, frame_screws, ho
 HW = Path(__file__).resolve().parent.parent
 INSIDE = (56, 60, 60)  # a point of the acoustic chamber
 OVERLAP = 0.01  # mm3, noise of the boolean operations
+DEPTH_TOL = 0.01  # mm, the same noise on a depth deduced from a volume
 STEEP = np.sin(np.radians(46))  # 45 degrees, plus the facets of the curved faces
 
 # Pairs that touch or fit by design. They may be closer than GAP, never overlap.
@@ -238,8 +239,8 @@ def check_screws(report, shell):
              [cyl_y(pr["x"] + dx, pr["z"] + dz, 1, REAR - reach, REAR)
               for dx in (-half, half) for dz in (-half, half)])):
         most, least = (length - WASHER_T - held - gasket for gasket in GASKET_RANGE)
-        bottom = min(reach * (1 - (probe & shell).volume / probe.volume) for probe in probes)
-        report.add(most < bottom - OVERLAP and least >= MIN_THREAD,
+        bottom = min(reach * (1 - overlap(probe, shell) / probe.volume) for probe in probes)
+        report.add(most < bottom - DEPTH_TOL and least >= MIN_THREAD,
                    f"{name} screws M3 x {length:g}: {least:.1f} to {most:.1f} mm past the mouth of the "
                    f"insert hole (minimum {MIN_THREAD:g}, bottom at {bottom:.1f})")
 

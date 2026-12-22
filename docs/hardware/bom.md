@@ -1,6 +1,6 @@
 # Prototype A bill of materials
 
-Prices read on 12 and 13 Dec 2026, unless marked "estimated". Reconfirm before each order:
+Prices read on 12 and 13 Dec 2026, unless another date is given or marked "estimated". Reconfirm before each order:
 stock and prices move (the ND91-4 first planned disappeared between two readings).
 
 ## Audiophonics
@@ -27,7 +27,10 @@ Without the Amp4 (if the AMP Pro is chosen): €79.00.
 
 Notes:
 
-- The DMA105-PR mounts with M3 (Ø3.8 holes): M3 screws to be bought elsewhere.
+- The DMA105-PR mounts with M3 (Ø3.8 holes): see
+  [Screws, inserts and small hardware](#screws-inserts-and-small-hardware).
+- The enclosure model also holds the RS100-4 with M3 screws, washers and inserts: the M4 screws
+  (6208) do not fit it.
 - The 4.8 and 2.8 mm terminals are inferred from a photo of the RS100-4 terminals: to be
   checked.
 - Adhesive EVA gasket possible instead of 13006: ref 14669, €9.90.
@@ -76,6 +79,38 @@ on the AYWHP board: red blinking for "no amp found" (2026-12-19,
 `a7ea089` with no red flash (2026-12-20,
 [bench log](bench-log.md#led-run-with-the-bridge-firmware)).
 
+## Screws, inserts and small hardware
+
+Nothing here is bought. Quantities come from the 3D model; where each one goes:
+[enclosure-a.md](enclosure-a.md#screws-and-inserts). Prices read on 2026-12-22, incl. VAT, excl.
+shipping; "not read" means no vendor page was read, and the line is not in the budget.
+
+| Item | Needed | Pack read | Price |
+|---|---|---|---|
+| M3 × 5.7 heat-set insert, hole Ø4.0 × 6.7 mm | 30 | ruthex RX-M3x5.7, bag of 100 (3DJake) | €8.99 |
+| ISO 10642 countersunk screw M3 × 8 | 14 | Audiophonics 10932, 2 bags of 10 at €1.90 | €3.80 |
+| ISO 10642 countersunk screw M3 × 10 | 4 | Audiophonics 6202, bag of 10, last items | €0.50 |
+| ISO 4762 cap screw M3 × 6 | 10 | Audiophonics 14737, bag of 10, last items | €0.51 |
+| ISO 4762 cap screw M3 × 8 | 8 | Audiophonics 8109, bag of 10, last items | €0.60 |
+| Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 |
+| | | **Total read** | **€15.70** |
+| ISO 4762 cap screw M3 × 12 | 4 | | not read |
+| ISO 4762 cap screw M3, standby circuit | 2 | length to be chosen with the board | not read |
+| ISO 4762 cap screw M2.5 × 12 | 4 | | not read |
+| M3 nut, 2.4 mm high | 4 | | not read |
+| M2.5 nut, 2 mm high | 4 | | not read |
+| M3 washer, covering a Ø4.3 hole | 6 | | not read |
+| Steel pin Ø2 × 14 mm, snooze bar pivot | 2 | | not read |
+| Foam 1 mm thick, behind the screen | 1 | | not read |
+| Glue for the chamber back, removable sealant for the top and the wire hole | 1 each | | not read |
+
+- The model takes its insert hole from the RS PRO 204-0616 datasheet. The price page of that
+  insert could not be read. The ruthex page gives the same length (5.7 mm) and diameters of
+  3.9, 4.0 and 4.6 mm, but no hole: to be tried on the insert test piece before the shell is
+  printed.
+- Audiophonics 6202: the page says M3 × 10 in its title and M3 × 16 in one heading, to be checked
+  on receipt.
+
 ## To choose or to buy elsewhere
 
 | Item | Price | Note |
@@ -86,8 +121,7 @@ on the AYWHP board: red blinking for "no amp found" (2026-12-19,
 | Ambient light sensor: BH1750 on a GY-302 module (proposed, not bought) | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
 | 3.3 kΩ (×2) and 820 Ω (×2) resistors, wires, Dupont connectors | estimated in the wiring line | [controls.md](controls.md#pins) |
 | 2 × 2.2 kΩ I2C pull-ups, a jumper and a wire for the AMP Pro /ENABLE and booster | estimated in the wiring line | mandatory: the AMP-PRO V3.2 has no I2C pull-ups and stays off without /ENABLE low and the booster high; no level shifter ([audio.md](audio.md#usb-to-i2s-bridge)) |
-| M3 screws for the DMA105-PR, M3 inserts | estimated | |
-| PETG or ASA filament, front panel fabric | €15 (estimated) | |
+| PETG or ASA filament, front panel fabric | €15 (estimated) | the 3D model has a printed grille and uses no fabric |
 
 Innomaker HiFi AMP Pro, if it replaces the Amp4: $39 to 42 on the Innomaker site, excl.
 shipping.
@@ -105,8 +139,9 @@ shipping.
 | UPS Module 3S (LAFVIN) and 3 18650 cells | €46 |
 | 12.6 V mains adapter | €10 |
 | Encoder, volume knob, switches, sensor, wiring | €20 |
-| Filament, inserts, fabric | €15 |
-| **Total** | **€295** |
+| Filament, fabric | €15 |
+| Inserts, screws, standoffs (read prices only) | €16 |
+| **Total** | **€311** |
 
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
 AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the
@@ -123,3 +158,11 @@ AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
 - RP2040-Zero: https://www.waveshare.com/rp2040-zero.htm (original); AYWHP pack of 3 bought:
   https://www.amazon.fr/dp/B0H3ZXGPP2
 - BH1750 GY-302: https://www.berrybase.de/en/bh1750-digital-light-sensor
+- ruthex M3 × 5.7 inserts: https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces
+- RS PRO 204-0616 insert: https://uk.rs-online.com/web/p/threaded-inserts/2040616
+- Screws and standoffs at Audiophonics:
+  [10932](https://www.audiophonics.fr/en/screwing-c-96.html) (category page),
+  [6202](https://www.audiophonics.fr/en/countersunk-head-screw/screw-tfhc-countersunk-head-inox-a2-btr-m3x10mm-x10-p-6202.html),
+  [14737](https://www.audiophonics.fr/en/cylindrical-head-screw/tchc-screw-cylindrical-head-inox-a2-btr-m3x6mm-x10-p-14737.html),
+  [8109](https://www.audiophonics.fr/en/cylindrical-head-screw/screw-tchc-cylindrical-head-inox-a2-btr-m3x8mm-x10-p-8109.html),
+  [14754](https://www.audiophonics.fr/en/spacers/brass-spacers-female-female-m3x12mm-x10-p-14754.html)

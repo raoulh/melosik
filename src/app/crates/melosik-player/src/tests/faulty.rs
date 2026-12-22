@@ -15,6 +15,8 @@ use symphonia::default::codecs::PcmDecoder;
 pub const AT_OPEN: u32 = 1001;
 /// The decoder of a stream at this rate panics as it is dropped, even unused.
 pub const UNUSED: u32 = 1002;
+/// The size of the next packet of a stream at this rate cannot be asked without a panic.
+pub const IN_BOUND: u32 = 1003;
 /// The packet holding this byte panics.
 pub const IN_DECODE: u8 = 0x01;
 /// Once this byte is decoded, the decoder panics as it is dropped.
@@ -113,6 +115,10 @@ pub fn alaw(rate: u32, frames: usize, fault: Option<(usize, u8)>) -> Vec<u8> {
         wav.extend(body);
     }
     wav
+}
+
+pub fn trip_bound(rate: u32) {
+    assert_ne!(rate, IN_BOUND, "faulty bound");
 }
 
 /// A run of this sample makes the rate conversion panic.

@@ -172,7 +172,7 @@ fn run(
         move || opened.reach(milestones::AUDIO_OPEN),
     )?;
     starting.step("player and alarm");
-    let engine = player::start_engine(out, &config.audio, fault)?;
+    let engine = player::start_engine(out, &config.audio, config.eq.as_ref(), fault)?;
     let audio_beats = engine.status.clone();
     let alarm_engine = engine.commands.clone();
 
@@ -569,10 +569,7 @@ fn show(
         }
         let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
         melosik_ui::present(&ui, model, &wall, at);
-        match melosik_ui::next_hide(model, at) {
-            Some(when) => hide.start(slint::TimerMode::SingleShot, when - at, refresh),
-            None => hide.stop(),
-        }
+        melosik_ui::arm_hide(&hide, model, at, refresh);
     });
     REFRESH.with_borrow_mut(|r| *r = Some(update));
     let tick = slint::Timer::default();

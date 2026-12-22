@@ -9,6 +9,8 @@ use super::*;
 
 const FROM: u32 = 44_100;
 const TO: u32 = 48_000;
+/// What `LEVEL` is made from, as a 16-bit sample.
+const LOUD: i16 = (LEVEL >> 16) as i16;
 /// Frames that the filter rings on each side of a seam.
 const EDGE: usize = 600;
 
@@ -145,6 +147,43 @@ fn a_filter_failing_as_the_track_ends_leaves_no_start_past_the_queue() {
         assert!(end < converted(20_020));
         assert_eq!(seen, [0, end], "{queued}");
         assert_eq!(out[end..], [LEVEL >> 1; 6000]);
+    }
+}
+
+#[test]
+fn a_converted_track_failing_in_a_crossfade_fades_the_one_before_out() {
+    let first = 88_200;
+    for fault in [Some(REFUSED), Some(IN_DECODE), None] {
+        let mut r = converting();
+        r.stream(at(FROM, 0), &alaw(FROM, first, None), false);
+        r.until(&PlayerEvent::DecodeComplete);
+        let crossed = StreamStart {
+            transition: Transition::Crossfade,
+            transition_secs: 1,
+            ..at(FROM, 0)
+        };
+        let bytes = match fault {
+            Some(f) => alaw(FROM, 60_000, Some((10 * PACKET, f))),
+            None => {
+                let mut b = tone(LOUD, 10 * PACKET);
+                b.extend(tone(IN_CONVERSION, 48_480));
+                b
+            }
+        };
+        r.stream(crossed, &bytes, false);
+        r.until_match(is_error);
+        r.stream(at(FROM, HALF), &alaw(FROM, 6000, None), false);
+        r.cmd(PlayerCommand::Unpause { at: None });
+        let seen = starts(&mut r);
+        let out = r.out.samples();
+        // The failed track never outlasts the one it is mixed into.
+        let end = converted(first);
+        assert_eq!(seen, [0, end - TO as usize, end], "{fault:?}");
+        assert_eq!(out.len(), end + converted(6000), "{fault:?}");
+        assert!(all_near(&out[EDGE..end - TO as usize], LEVEL), "{fault:?}");
+        let last = out[end - EDGE - 100];
+        assert!(last < 0 && last > LEVEL / 50, "{fault:?}: {last}");
+        assert!(all_near(&out[end + EDGE..out.len() - EDGE], LEVEL / 2));
     }
 }
 

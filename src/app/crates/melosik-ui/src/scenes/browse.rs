@@ -37,6 +37,8 @@ pub struct BrowseScene {
     pub lang: Lang,
     pub grid: bool,
     pub network_down: bool,
+    /// The list scrolled as far as it goes, once everything else is shown.
+    pub to_end: bool,
     /// The banner and loading texts 30 % longer, in English.
     pub long_labels: bool,
 }
@@ -48,6 +50,7 @@ impl BrowseScene {
             lang: Lang::En,
             grid: false,
             network_down: false,
+            to_end: false,
             long_labels: false,
         }
     }
@@ -292,6 +295,10 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
     ui.invoke_browse_scrolled(0, 24);
     if scene.network_down {
         screen.borrow_mut().apply(ui, &UiUpdate::Network(false));
+    }
+    // Before the longer strings, which the screen overwrites when it learns of the scroll.
+    if scene.to_end {
+        super::scroll_to_end(ui);
     }
     if ui.get_browse_data().can_toggle && (long || scene.long_labels) {
         let mut data = ui.get_browse_data();

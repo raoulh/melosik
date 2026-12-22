@@ -186,9 +186,10 @@ reserve. The frame then clamps the glass from behind through its foam. The lower
 follows the reserve, -24 to +31.3 mm: it is off-centre too.
 
 The adapter board is drawn centred on the glass, and so is its ribbon. If the connector of the tail
-follows the measured place, both sit up to 3.3 mm further left. The opening of the frame allows it: the
-board would span -20.8 to +14.2 mm, 3.2 mm inside its left edge. The place of the connector is to be
-measured.
+follows the measured place, both sit about 3.3 mm further left: 2.8 mm by the right edges of the tail,
+3.8 mm by the left ones. The opening of the frame allows it: the board keeps 3.2 mm to its left edge
+with a shift of 3.3 mm, 2.7 mm with 3.8 mm. The model does not check the path of the ribbon at this
+shifted place. The place of the connector is to be measured.
 
 The smallest clearance is 1.00 mm, reserve to front shell, ribs included, and reserve to frame. It
 holds over the whole error of both sources: a left edge at -23 mm is still in the reserve. If the tail
@@ -298,13 +299,22 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
    [light sensor](#places-for-the-light-sensor). Then take the top off and drill its window on the
    bench, before the final assembly.
 
+   There is still no battery: power the Luckfox from a 5 V bench supply, on its 5 V and ground pins.
+   A USB-C cable [has no room to bend](power.md#ups-module-3s) in front of the board.
+   - Unplug the 2×4 connector of the UPS module first: never two 5 V sources at once. Whether the
+     module gives 5 V without cells, or accepts 5 V on its output, is not documented.
+   - This also removes the I2C pull-ups of the UPS module. To read the sensor on the Luckfox, check
+     first that its module [has its own](controls.md#light-sensor), to 3.3 V.
+   - Leave the USB to I2S bridge unplugged: the amp has no supply, and the bridge must not drive it.
+
 ## To be measured on receipt
 
 - The screen thickness (taken as 6 mm) and the length of its ribbon.
 - The tail of the screen: distance behind the front face of the glass (taken as 1 mm). Its width,
   position and fold are measured, see [Screen tail](#screen-tail).
 - The connector of the tail: its left and right ends from the axis of the glass, and the distance from
-  the glass to its bottom. They place the adapter board, drawn centred: it may sit 3.3 mm further left.
+  the glass to its bottom. They place the adapter board, drawn centred: it may sit about 3.3 mm further
+  left.
 - The width, thickness and fold height of the ribbon (taken as 21, 0.5 and 2 mm): they set its
   passage over the Luckfox.
 - The height under the UPS module (assumed 4 mm: it sets the floor pocket of the front shell and the
@@ -391,8 +401,9 @@ of the model is a plain 3 mm plate, with no post or rib over the module, and the
 the chamber and its seal. If the test refuses place 1, the hole is drilled at another place, after the
 same test there.
 
-The top is already on for the test, so it comes off again to be drilled: six screws, the ribbon and
-the wires of the controls. Its seal is made to be removed, and is laid again each time. Drill on the
+The top is already on for the test, so it comes off again to be drilled: six screws, then the wires of
+the controls. The ribbon stays plugged: it runs from the screen to the Luckfox and is not tied to the
+top. The seal of the top is made to be removed, and is laid again each time. Drill on the
 bench, from the outside, with a piece of wood against the underside, and brush the chips off before the
 top goes back. Never drill in place: the amp is right below places 1 and 2, the Luckfox below place 3,
 and the chips would fall on them.

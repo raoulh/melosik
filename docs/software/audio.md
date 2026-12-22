@@ -275,7 +275,9 @@ period at `strm 's'`, `decode.c` line 103 and `output.c` `_checkfade` apply them
   are scaled down to 0. A track that ends in a decode error is not faded.
 - Crossfade (`'1'`): when the incoming track starts decoding, its first frames are mixed in
   place into the end of the outgoing track still queued: `out × (1 − k) + in × k`, each side
-  with its own replay gain, then clipped. The overlap is the period or what is queued of the
+  with its own replay gain, then clipped. With an [equalizer](#equalization), the part of the
+  replay gains above unity is left out of the mix and applied to it before the filters: the
+  limiter holds the peaks, nothing is clipped. The overlap is the period or what is queued of the
   outgoing track, the shorter. Once the output has started, playing or paused, the mix leaves
   it a lead of queued audio, the larger of the restart level (`restart_ms`) and a tenth of
   the output buffer: the overlap shrinks by that much, and a track with less queued than the
@@ -504,8 +506,8 @@ replay gain × preamp → filters, in the order of the config → limiter → vo
 
 The limiter comes after everything that can raise the level: a replay gain above unity or a
 boosted band is held at the threshold instead of clipping. The volume comes last, in software or
-on `audio.mixer`, and only lowers: with an equalizer, a software gain above unity counts as
-unity. No sample leaves above the threshold, at any volume.
+on `audio.mixer`, and only lowers: with an equalizer, a gain above unity counts as unity in both.
+No sample leaves above the threshold, at any volume.
 
 - **Filters**: the six types of the
   [Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/), in `f64`. At 48 kHz a 60 Hz
@@ -534,8 +536,9 @@ keeping them across a silence they did not hear.
 |---|---|
 | Gapless track change, crossfade, volume change, skip | go on; a crossfade is filtered once mixed |
 | Alarm sound starting or stopping over a stream in the same format | go on |
-| Pause, stop or underrun long enough for the output to run dry | start again from silence |
+| Pause, stop or starved stream long enough for the output to run dry | start again from silence |
 | Same, but the output still held sound when the next block comes | go on |
+| Underrun reported by the output while blocks keep coming | go on: it is only known once the next block is filtered and written |
 | Timed silence (`PauseFor`, group sync) | go on through the silence: the tail rings out |
 | Output opened again: rate change, error, `close_idle_s` | start again, coefficients recomputed |
 

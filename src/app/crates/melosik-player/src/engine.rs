@@ -553,12 +553,13 @@ impl<O: AudioOutput> Engine<O> {
         if self.local.is_some() {
             return;
         }
+        let g = self.under_limiter(g);
         let hw = self.out.set_hw_volume(g).unwrap_or_else(|e| {
             tracing::warn!("hardware volume: {e}");
             false
         });
         let g = if hw { Gain::UNITY } else { g };
-        self.target = self.under_limiter([i64::from(g.left), i64::from(g.right)]);
+        self.target = [i64::from(g.left), i64::from(g.right)];
         if self.state != Out::Playing {
             self.gain = self.target;
             return;
@@ -573,12 +574,16 @@ impl<O: AudioOutput> Engine<O> {
         }
     }
 
-    // This gain comes after the limiter: above unity, it would raise the peaks it holds.
-    fn under_limiter(&self, gain: [i64; 2]) -> [i64; 2] {
+    // This gain, in software or on the mixer, comes after the limiter: above unity, it would
+    // raise the peaks it holds.
+    fn under_limiter(&self, g: Gain) -> Gain {
         if self.eq.is_some() {
-            gain.map(|g| g.min(UNITY))
+            Gain {
+                left: g.left.min(Gain::UNITY.left),
+                right: g.right.min(Gain::UNITY.right),
+            }
         } else {
-            gain
+            g
         }
     }
 
@@ -1381,7 +1386,8 @@ impl<O: AudioOutput> Engine<O> {
             );
             return;
         }
-        let target = self.under_limiter([i64::from(sound.gain.left), i64::from(sound.gain.right)]);
+        let target = self.under_limiter(sound.gain);
+        let target = [i64::from(target.left), i64::from(target.right)];
         let frames = i64::try_from(u128::from(sound.rate) * sound.ramp.as_millis() / 1000)
             .unwrap_or(i64::MAX)
             .max(1);

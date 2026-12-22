@@ -194,6 +194,29 @@ fn nothing_leaves_above_the_threshold_with_every_gain_above_unity() {
 }
 
 #[test]
+fn a_mixer_after_the_limiter_is_never_set_above_unity() {
+    let left = Gain {
+        left: DOUBLE,
+        right: HALF,
+    };
+    let given = |cfg, g| {
+        let mut out = MemoryOutput::new();
+        out.hw_volume = true;
+        let mut r = rig(cfg, out);
+        r.cmd(PlayerCommand::Volume(g));
+        r.out.with(|o| o.volumes.last().copied())
+    };
+    let held = Gain {
+        right: HALF,
+        ..Gain::UNITY
+    };
+    assert_eq!(given(with(speaker()), left), Some(held));
+    assert_eq!(given(with(speaker()), LOUD), Some(Gain::UNITY));
+    assert_eq!(given(with(speaker()), HALVED), Some(HALVED));
+    assert_eq!(given(EngineConfig::default(), left), Some(left));
+}
+
+#[test]
 fn a_crossfade_is_shaped_as_the_mix_it_is() {
     let eq = speaker();
     for (a, b) in [(0, 0), (HALF, DOUBLE), (DOUBLE, HALF), (DOUBLE, DOUBLE)] {

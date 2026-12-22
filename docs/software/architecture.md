@@ -474,8 +474,11 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   config is read and the display chosen before that thread exists: on the board, the
   supervisor bounds them ([system.md](system.md)). Its 40 s run from the launch to the
   `running` milestone, so the watchdog's 30 s end first and name the step; with
-  `system.watchdog_s` above 40 s the supervisor cuts first. A start that fails by itself keeps
-  its own exit code.
+  `system.watchdog_s` above 40 s the supervisor cuts first. Past 30 s from the process start, a
+  start is never reported as `running`, so the supervisor ends it at 40 s even if it then
+  succeeds. The 30 s limit covers the start up to the handover to the per-thread beats; after a
+  late handover, a stall just behind it (the window opening) may be cut by the beat check or by
+  the supervisor. A start that fails by itself keeps its own exit code.
 - The watchdog checks every second that the UI, io, audio and alarm counters move. If one
   stops for more than `system.watchdog_s` (default 10 s, at least 3), it logs the thread at
   `ERROR` and exits with code 70. An io task that panics, or the io runtime that returns, also

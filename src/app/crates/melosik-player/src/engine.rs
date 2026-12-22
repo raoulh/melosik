@@ -868,6 +868,9 @@ impl<O: AudioOutput> Engine<O> {
     fn decode_failed(&mut self, e: String) {
         tracing::warn!("decode: {e}");
         self.track = None;
+        // What the failed step left there belongs to no track.
+        self.scratch.clear();
+        self.converted.clear();
         self.finish_mix();
         self.emit(PlayerEvent::DecodeError(e));
     }

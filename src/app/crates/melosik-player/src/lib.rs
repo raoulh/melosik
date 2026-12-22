@@ -2,6 +2,7 @@
 //! crate feeds the session and the stream rings, the binary runs the engine on its own thread.
 
 mod adts;
+mod contained;
 mod decode;
 mod engine;
 mod flac;

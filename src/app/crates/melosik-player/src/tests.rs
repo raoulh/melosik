@@ -14,6 +14,7 @@ use crate::{Engine, EngineCommand, EngineConfig, EngineStatus, Step, StreamProdu
 mod boundaries;
 mod codecs;
 mod endless;
+pub(crate) mod faulty;
 mod gapless;
 mod gaps;
 mod hostile;
@@ -26,6 +27,7 @@ mod opus;
 #[cfg(feature = "opus")]
 mod opus_hostile;
 mod paced;
+mod panics;
 mod radio;
 mod recovery;
 mod resampling;

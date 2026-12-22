@@ -18,6 +18,7 @@ use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlyS
 use symphonia::core::meta::MetadataOptions;
 
 use crate::adts::Frames;
+use crate::contained::{Contained, contain};
 use crate::flac::{self, Scan};
 use crate::ogg::Pages;
 use crate::source::StreamConsumer;
@@ -183,7 +184,13 @@ pub(crate) enum Progress {
     End,
 }
 
-pub(crate) enum Decoder {
+/// A decoder and its container reader. A panic in them ends the track as a decode error.
+pub(crate) struct Decoder {
+    format: OutputFormat,
+    pub(crate) chain: Contained<Chain>,
+}
+
+pub(crate) enum Chain {
     Sym {
         src: Shared,
         reader: Box<dyn FormatReader>,
@@ -220,8 +227,12 @@ impl Decoder {
             s.keep(true);
             s.view().capacity()
         });
-        let opened = Self::probe(format, src);
+        let opened = contain(&format!("{} decoder", family(format)), || {
+            Chain::probe(format, src)
+        });
         src.with(|s| {
+            // Final even on a dry ring: opened again at each step, it would panic at each step.
+            let opened = opened?;
             if s.take_blocked() {
                 if s.kept() >= limit {
                     return Err("stream header larger than the stream buffer".into());
@@ -230,10 +241,49 @@ impl Decoder {
                 return Ok(None);
             }
             s.keep(false);
-            opened.map(Some)
+            opened.map(|chain| {
+                Some(Self {
+                    format: chain.format(),
+                    chain: Contained::new(format!("{} decoder", chain.codec()), chain),
+                })
+            })
         })
     }
 
+    pub fn format(&self) -> OutputFormat {
+        self.format
+    }
+
+    /// Frames the header announces, when it does.
+    pub fn frames(&self) -> Option<u64> {
+        self.chain.get().and_then(Chain::frames)
+    }
+
+    /// Stream bytes that always hold the next packet whole.
+    pub fn packet_bound(&self) -> usize {
+        self.chain.get().map_or(0, Chain::packet_bound)
+    }
+
+    /// Replaces `out` with the next decoded samples.
+    pub fn decode(&mut self, out: &mut Vec<i32>) -> Result<Progress, String> {
+        out.clear();
+        self.chain.run(|chain| chain.decode(out))
+    }
+}
+
+fn family(format: StreamFormat) -> &'static str {
+    match format {
+        StreamFormat::Flac => "flac",
+        StreamFormat::Mp3 => "mp3",
+        StreamFormat::Aac => "aac",
+        StreamFormat::Alac => "alac",
+        StreamFormat::Vorbis => "vorbis",
+        StreamFormat::Opus => "opus",
+        StreamFormat::Pcm(_) => "pcm",
+    }
+}
+
+impl Chain {
     fn probe(format: StreamFormat, src: &Shared) -> Result<Self, String> {
         if let StreamFormat::Pcm(p) = format {
             let mut head = [0; 4];
@@ -341,22 +391,27 @@ impl Decoder {
         })
     }
 
-    pub fn format(&self) -> OutputFormat {
+    fn codec(&self) -> &'static str {
+        match self {
+            Self::Sym { dec, .. } => dec.codec_info().short_name,
+            Self::Raw { .. } => "raw pcm",
+        }
+    }
+
+    fn format(&self) -> OutputFormat {
         match self {
             Self::Sym { format, .. } | Self::Raw { format, .. } => *format,
         }
     }
 
-    /// Frames the header announces, when it does.
-    pub fn frames(&self) -> Option<u64> {
+    fn frames(&self) -> Option<u64> {
         match self {
             Self::Sym { frames, .. } => *frames,
             Self::Raw { .. } => None,
         }
     }
 
-    /// Stream bytes that always hold the next packet whole.
-    pub fn packet_bound(&self) -> usize {
+    fn packet_bound(&self) -> usize {
         match self {
             Self::Sym {
                 src,
@@ -377,9 +432,7 @@ impl Decoder {
         }
     }
 
-    /// Replaces `out` with the next decoded samples.
-    pub fn decode(&mut self, out: &mut Vec<i32>) -> Result<Progress, String> {
-        out.clear();
+    fn decode(&mut self, out: &mut Vec<i32>) -> Result<Progress, String> {
         match self {
             Self::Sym {
                 src,
@@ -603,6 +656,8 @@ pub(crate) static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
     symphonia::default::register_enabled_codecs(&mut codecs);
     #[cfg(feature = "opus")]
     codecs.register_audio_decoder::<symphonia_opus::OpusDecoder>();
+    #[cfg(test)]
+    codecs.register_audio_decoder::<crate::tests::faulty::Faulty>();
     codecs
 });
 
@@ -613,10 +668,10 @@ fn new_decoder(params: &AudioCodecParameters) -> Result<Box<dyn AudioDecoder>, S
 }
 
 /// A new chain's decoder, its track and its pre-skip.
-type Chain = (Box<dyn AudioDecoder>, u32, Option<u64>);
+type Next = (Box<dyn AudioDecoder>, u32, Option<u64>);
 
 // The output is opened for the first chain: a chain in another format ends the track.
-fn restart(reader: &dyn FormatReader, format: OutputFormat) -> Result<Chain, String> {
+fn restart(reader: &dyn FormatReader, format: OutputFormat) -> Result<Next, String> {
     let (track, params, next) = audio_track(reader)?;
     if next != format {
         return Err(format!(

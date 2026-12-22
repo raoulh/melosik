@@ -4,8 +4,12 @@
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler as _};
 
+use crate::contained::{Contained, contain};
+
+const WHAT: &str = "rate conversion";
+
 pub(crate) struct Resampler {
-    fft: Fft<f32>,
+    fft: Contained<Fft<f32>>,
     ch: usize,
     from: u32,
     to: u32,
@@ -21,19 +25,24 @@ pub(crate) struct Resampler {
 
 impl Resampler {
     pub(crate) fn new(from: u32, to: u32, ch: usize, chunk: usize) -> Result<Self, String> {
-        let fft = Fft::<f32>::new(
-            from as usize,
-            to as usize,
-            chunk.max(1),
-            ch,
-            FixedSync::Both,
-        )
-        .map_err(|e| format!("resampler from {from} to {to} Hz: {e}"))?;
+        let (fft, frames_in, frames_out, delay) = contain(WHAT, || {
+            let fft = Fft::<f32>::new(
+                from as usize,
+                to as usize,
+                chunk.max(1),
+                ch,
+                FixedSync::Both,
+            )
+            .map_err(|e| format!("resampler from {from} to {to} Hz: {e}"))?;
+            let (i, o) = (fft.input_frames_next(), fft.output_frames_next());
+            let delay = fft.output_delay();
+            Ok::<_, String>((fft, i, o, delay))
+        })??;
         Ok(Self {
-            input: vec![0.0; fft.input_frames_next() * ch],
-            output: vec![0.0; fft.output_frames_next() * ch],
-            delay: fft.output_delay(),
-            fft,
+            input: vec![0.0; frames_in * ch],
+            output: vec![0.0; frames_out * ch],
+            delay,
+            fft: Contained::new(WHAT, fft),
             ch,
             from,
             to,
@@ -115,10 +124,12 @@ impl Resampler {
             InterleavedSlice::new(&self.input[..], ch, frames_in).map_err(|e| e.to_string())?;
         let mut output = InterleavedSlice::new_mut(&mut self.output[..], ch, frames_out)
             .map_err(|e| e.to_string())?;
-        let (_, n) = self
-            .fft
-            .process_into_buffer(&input, &mut output, None)
-            .map_err(|e| e.to_string())?;
+        let (_, n) = self.fft.run(|fft| {
+            #[cfg(test)]
+            crate::tests::faulty::trip(&self.input);
+            fft.process_into_buffer(&input, &mut output, None)
+                .map_err(|e| e.to_string())
+        })?;
         self.filled = 0;
         let skip = self.delay.min(n);
         self.delay -= skip;

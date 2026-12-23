@@ -66,9 +66,13 @@ task file goes to `archive/tasks/`.
 | [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 and SQ-91 |
 | [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83 |
 | [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | sq-94-back-volume | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | 🔨 | in progress; three defects the human met on 2026-12-23 |
-| [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83; asked by the human on 2026-12-23, first of the UI tasks |
+| [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83; asked by the human on 2026-12-23, first of the UI tasks |
 | [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | sq-96-track-transitions | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23 |
 | [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | sq-97-page-slides | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-94; asked by the human on 2026-12-23 |
+| [SQ-102](tasks/SQ-102.md) | LMS: the menu of an item, without the screens | sq-102-context-menu-lms | SQ-83, SQ-98 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83 |
+| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-97 and SQ-102; asked by the human on 2026-12-23 |
+| [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
+| [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

@@ -13,8 +13,8 @@ use jiff::Timestamp;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    AlarmDay, ConnectionState, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply, NextAlarm,
-    Ringing, UiUpdate,
+    AlarmDay, ConnectionState, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply,
+    NextAlarm, Ringing, UiUpdate,
 };
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};

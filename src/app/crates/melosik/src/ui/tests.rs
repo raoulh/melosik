@@ -527,6 +527,31 @@ async fn the_banner_counts_from_the_value_shown_after_the_waking_notch() {
     assert_eq!(bridge.take(), [UiUpdate::Volume(52)]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_notches_of_a_page_that_holds_the_knob_leave_the_player_banner() {
+    let (bridge, _) = counting();
+    let (lms_tx, lms) = watch::channel(LmsVolume::default());
+    let (turns_tx, turns) = mpsc::channel(8);
+    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
+    lms_tx.send_replace(told(50));
+    tokio::task::yield_now().await;
+    let taken = Arc::new(AtomicBool::new(true));
+    let mut f = knob_to(
+        vec![turns_tx],
+        Arc::default(),
+        taken.clone(),
+        bridge.clone(),
+    );
+    f(&HalEvent::Knob { delta: 5 });
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::Knob(5)], "no banner");
+    taken.store(false, Relaxed);
+    f(&HalEvent::Knob { delta: 1 });
+    drop((f, lms_tx));
+    shown.await.unwrap();
+    assert_eq!(bridge.take(), [UiUpdate::Volume(52)]);
+}
+
 /// Fake knob → alarm button task → volume task → bridge → the model the UI thread presents.
 #[tokio::test(start_paused = true)]
 async fn a_knob_turn_shows_the_volume_banner() {

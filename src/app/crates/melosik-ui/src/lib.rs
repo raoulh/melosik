@@ -1664,6 +1664,39 @@ mod tests {
     }
 
     #[test]
+    fn the_volume_of_an_alarm_added_from_the_clock_leads_back_to_the_editor_then_the_clock() {
+        use melosik_core::{ConnectionState, UiUpdate};
+        const ADD_ON_CLOCK: (f32, f32) = (160.0, 590.0);
+        let (ui, model, sink) = alarms_with_sink("clock-no-alarm");
+        for update in [
+            UiUpdate::Connection(ConnectionState::Connected {
+                version: "9".into(),
+            }),
+            UiUpdate::AlarmDefaultVolume(Some(35)),
+        ] {
+            model.borrow_mut().apply(&update, Duration::ZERO);
+        }
+        tap(&ui, ADD_ON_CLOCK.0, ADD_ON_CLOCK.1);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, VOLUME_ROW.0, VOLUME_ROW.1);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(ui.get_alarm_volume().for_alarm);
+        tap(&ui, MORE.0, MORE.1);
+        tap(&ui, BACK.0, BACK.1);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(!ui.get_alarm_volume().for_alarm);
+        assert!(ui.get_editor().open);
+        assert_eq!(ui.get_editor().volume_sub, "37%");
+        assert_eq!(ui.get_page(), Page::Clock);
+        tap(&ui, BACK.0, BACK.1);
+        assert!(!ui.get_editor().open);
+        assert_eq!(ui.get_page(), Page::Clock);
+        assert!(!ui.get_menu_open());
+        assert!(asked(&sink).is_empty());
+        assert_eq!(knob_uses(&sink), [true, false]);
+    }
+
+    #[test]
     fn ok_with_the_server_unreachable_sends_nothing() {
         for name in ["alarms-unreachable", "alarms-network-down"] {
             let (ui, _model, sink) = alarms_with_sink(name);

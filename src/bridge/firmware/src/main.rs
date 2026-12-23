@@ -88,6 +88,9 @@ const ACCUMULATOR_MS: u64 = 1000;
 const FLUSH_WAIT: Duration = Duration::from_millis(10);
 const APPLY_WAIT: Duration = Duration::from_millis(20);
 const ERROR_POLL: Duration = Duration::from_millis(10);
+/// Shortest time between two counted edges of the error line: an oscillating line would
+/// otherwise take the core from the USB audio.
+const ERROR_HOLDOFF: Duration = Duration::from_millis(1);
 
 static RING: Ring<RING_FRAMES> = Ring::new();
 static PENDING: PendingDivider = PendingDivider::new();
@@ -582,6 +585,7 @@ async fn watch_error(mut error: Input<'static>) -> ! {
         if edge || (low && !was_low) {
             bump(&ERROR_FALLS);
             ERROR_FELL.signal(());
+            Timer::after(ERROR_HOLDOFF).await;
         }
         was_low = low;
     }

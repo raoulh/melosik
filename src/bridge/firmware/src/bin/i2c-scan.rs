@@ -53,6 +53,11 @@ type LedOrder = embassy_rp::pio_programs::ws2812::Rgb;
 #[cfg(not(feature = "led-rgb"))]
 type LedOrder = embassy_rp::pio_programs::ws2812::Grb;
 
+// Written raw by the panic handler, which cannot borrow the pins.
+const GPIO_OUT_CLR: *mut u32 = 0xD000_0018 as *mut u32;
+/// Enable, mute and booster lines, all three safe when low.
+const AMP_PINS: u32 = 1 << 8 | 1 << 9 | 1 << 11;
+
 // pid.codes test PID, next to the bridge's 0x0001.
 const USB_VID: u16 = 0x1209;
 const USB_PID: u16 = 0x0002;
@@ -364,7 +369,8 @@ async fn main(spawner: Spawner) {
         bclk: p.PIN_3,
         lrclk: p.PIN_4,
     };
-    // Without its supply and its enable the amplifier does not answer at all.
+    // Without its supply and its enable the amplifier does not answer at all. It is enabled
+    // here before its I2S clocks run, unlike what `START` asks for: the mute line stays held.
     for op in amp::START {
         match op {
             Op::Set(Line::Booster, on) => booster.set_level(on.into()),
@@ -442,5 +448,9 @@ async fn send(serial: &mut CdcAcmClass<'static, Driver<'static, USB>>, data: &[u
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
+    // A reset of the core leaves the pins as they were, the amplifier supplied and enabled.
+    // SAFETY: the address is an RP2040 SIO register, always mapped, and a write to it only
+    // drives the pins of the mask low.
+    unsafe { GPIO_OUT_CLR.write_volatile(AMP_PINS) };
     cortex_m::peripheral::SCB::sys_reset()
 }

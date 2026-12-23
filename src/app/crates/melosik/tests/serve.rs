@@ -1,20 +1,31 @@
 use std::time::Duration;
 
 use melosik::{Hardware, Panicked, serve};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
+
+fn unread() -> watch::Sender<Option<f32>> {
+    watch::channel(None).0
+}
 
 // The virtual clock jumps only once every task is idle, so the timeout fires exactly when
 // `serve` has nothing left to do and still did not return.
 async fn stays_pending(tasks: JoinSet<()>) -> bool {
-    tokio::time::timeout(Duration::from_secs(3600), serve(Hardware::default(), tasks))
-        .await
-        .is_err()
+    tokio::time::timeout(
+        Duration::from_secs(3600),
+        serve(Hardware::default(), unread(), tasks),
+    )
+    .await
+    .is_err()
 }
 
 async fn ends(tasks: JoinSet<()>) -> Panicked {
-    tokio::time::timeout(Duration::from_secs(3600), serve(Hardware::default(), tasks))
-        .await
-        .unwrap_or_else(|_| panic!("serve is still running with every task idle"))
+    tokio::time::timeout(
+        Duration::from_secs(3600),
+        serve(Hardware::default(), unread(), tasks),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("serve is still running with every task idle"))
 }
 
 #[tokio::test(start_paused = true)]

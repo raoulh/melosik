@@ -260,13 +260,20 @@ disabled, and saved so.
 ## Screen during the night
 
 Night mode on a #000 background (amber, dimmed white or dark red), switched by the light
-sensor, or by the time without a sensor. At alarm time, the screen returns to full brightness
-on the alarm screen.
+sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
+
+- An alarm, from LMS or local, lights the screen fully at once, without a fade, on the alarm
+  screen. Above the night Clock, its header and its time take the color of the night theme;
+  Répéter stays amber and Arrêter white in every theme (SPEC, Q1-A).
+- The night Clock stays underneath. After Stop or Répéter it is back, dimmed, without passing
+  through the day Clock: the touch that ends the alarm, and what follows within a second, do
+  not count as a use of the screen. If the screen was in use when the alarm rang, the usual
+  delay runs from the last touch before it.
+- The physical buttons act on the alarm at the first press, screen lit or not.
 
 ## Still to design
 
 - Choosing the sound: mocked up (D14-C), not built.
-- Amber Répéter key on the dark red night theme: keep or tint.
 
 ## Tests
 

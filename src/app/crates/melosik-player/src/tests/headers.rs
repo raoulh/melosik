@@ -266,3 +266,31 @@ fn a_header_cut_short_ends_there() {
         }
     }
 }
+
+#[test]
+fn a_file_that_ends_inside_a_header_is_passed_to_its_end() {
+    let moov = at(M4A, b"moov");
+    let mut long = M4A[..moov].to_vec();
+    long.extend_from_slice(b"\0\0\0\x01skip\0\0\0\0");
+    let page = OGG[4..].windows(4).position(|w| w == b"OggS").unwrap() + 4;
+    for cut in [
+        &FLAC[..44],
+        &WAV[..16],
+        &M4A[..moov + 4],
+        &long,
+        &M4A[..at(M4A, b"stsz") + 10],
+        &OGG[..page + 20],
+        &OGG[..page + 27],
+    ] {
+        assert_eq!(filtered(cut).unwrap().len(), cut.len());
+    }
+}
+
+#[test]
+fn an_empty_read_takes_nothing() {
+    let (_, mut headers) = Headers::open(Cursor::new(WAV)).unwrap();
+    assert_eq!(headers.read(&mut []).unwrap(), 0);
+    let mut out = Vec::new();
+    headers.read_to_end(&mut out).unwrap();
+    assert_eq!(out.len(), WAV.len());
+}

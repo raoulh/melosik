@@ -138,3 +138,20 @@ async fn the_kernel_holds_little_for_a_reader_that_waits() {
     let held = rustix::net::sockopt::socket_recv_buffer_size(&socket).unwrap();
     assert!(held <= 2 * RECEIVE_BUFFER as usize, "{held}");
 }
+
+#[tokio::test]
+async fn a_path_that_is_not_one_is_an_error() {
+    let server = serve(&sent(0), Vec::new(), true).await;
+    let got = http(&server, PATIENCE)
+        .download("/music/1 2/download")
+        .await;
+    assert!(matches!(got, Err(TransportError::Http(_))));
+}
+
+#[tokio::test]
+async fn an_ipv6_server_gets_a_socket_of_its_family() {
+    const EAFNOSUPPORT: i32 = 97;
+    // Nobody listens on port 1, and the address may be missing: only the family matters.
+    let e = small_buffer("[::1]:1".parse().unwrap()).await.unwrap_err();
+    assert_ne!(e.raw_os_error(), Some(EAFNOSUPPORT), "{e}");
+}

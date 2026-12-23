@@ -104,20 +104,14 @@ impl Chunks for FileBody {
     type Chunk = Bytes;
 
     async fn chunk(&mut self) -> Result<Option<Bytes>, TransportError> {
-        loop {
-            let frame = tokio::time::timeout(self.timeout, self.body.frame())
-                .await
-                .map_err(|_| TransportError::Timeout)?;
-            match frame {
-                None => return Ok(None),
-                // Trailers carry no data.
-                Some(frame) => {
-                    if let Ok(data) = frame.map_err(http_error)?.into_data() {
-                        return Ok(Some(data));
-                    }
-                }
-            }
-        }
+        let frame = tokio::time::timeout(self.timeout, self.body.frame())
+            .await
+            .map_err(|_| TransportError::Timeout)?;
+        let Some(frame) = frame else {
+            return Ok(None);
+        };
+        // A body with a length has no trailers: every frame is data.
+        Ok(frame.map_err(http_error)?.into_data().ok())
     }
 }
 

@@ -129,7 +129,7 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// `wake` asks the UI thread to call [`Bridge::take`]; it must not block.
+    /// `wake` asks the UI thread to call [`Bridge::take_with_cover`]; it must not block.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             pending: Mutex::default(),
@@ -171,14 +171,21 @@ impl Bridge {
         }
     }
 
-    pub fn take(&self) -> Vec<UiUpdate> {
+    /// The updates, and the latest cover posted since the last call, if any.
+    pub fn take_with_cover(&self) -> (Vec<UiUpdate>, Option<Option<CoverPixels>>) {
+        // The cover first: its track is posted before it, so it is in the updates taken next.
+        // The other way round, a cover posted in between would come without its track.
+        let cover = self.take_cover();
+        (self.take(), cover)
+    }
+
+    fn take(&self) -> Vec<UiUpdate> {
         self.scheduled.store(false, Release);
         std::mem::take(&mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// The latest cover posted since the last call, if any. Clearing the flag here too can
-    /// only cost an extra wake-up, never a lost one.
-    pub fn take_cover(&self) -> Option<Option<CoverPixels>> {
+    /// Clearing the flag here too can only cost an extra wake-up, never a lost one.
+    fn take_cover(&self) -> Option<Option<CoverPixels>> {
         self.scheduled.store(false, Release);
         self.cover
             .lock()

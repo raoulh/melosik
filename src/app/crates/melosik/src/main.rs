@@ -594,9 +594,8 @@ fn show(
         let fit = &mut *fit.borrow_mut();
         let mut browse = browse.borrow_mut();
         let mut queue = queue.borrow_mut();
-        // Before the updates: the track of a cover is always sent first.
-        let cover = bridge.take_cover();
-        for u in bridge.take() {
+        let (updates, cover) = bridge.take_with_cover();
+        for u in updates {
             match u {
                 UiUpdate::Answer(a) if a.ticket.lane == Lane::Browse => browse.answer(&ui, a),
                 UiUpdate::Answer(a) if a.ticket.lane == Lane::Queue => queue.answer(&ui, a),

@@ -14,6 +14,7 @@ pub mod queue_screen;
 pub mod render;
 pub mod scale;
 pub mod scenes;
+mod slide;
 pub mod swipe;
 pub mod text;
 pub mod transition;
@@ -25,8 +26,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
-use melosik_core::{CommandSink, CoverRef, Language, NightTheme, SettingChange, UiCommand};
+use melosik_core::{
+    CommandSink, CoverRef, Lane, Language, LmsAnswer, NightTheme, SettingChange, UiCommand,
+    UiUpdate,
+};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
@@ -95,13 +100,28 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     ui.set_editor(editor);
     delete::show(ui, model, at);
-    ui.set_alarm_volume(model.volume_view(at));
+    show_volume(ui, model, at);
     let ringing = model.ringing();
     // The ring view is read only while the screen is up.
     if ringing {
         ui.set_ring(model.ringing_view(wall));
     }
     ui.set_ringing(ringing);
+}
+
+/// The model closes the page as soon as it is left, to send its value and give the knob back;
+/// what it showed stays until its slide ends.
+fn show_volume(ui: &AppWindow, model: &Model, at: Duration) {
+    let leaves = ui.get_sliding() && ui.get_page_left() == Page::AlarmVolume;
+    let shown = if leaves && model.volume_generation().is_none() {
+        VolumeData {
+            knob: false,
+            ..ui.get_alarm_volume()
+        }
+    } else {
+        model.volume_view(at)
+    };
+    ui.set_alarm_volume(shown);
 }
 
 /// When something shown now changes by itself: the volume overlay or the banner of a failed
@@ -161,16 +181,23 @@ fn kept_rows<T: Clone + PartialEq + 'static>(kept: ModelRc<T>, fresh: ModelRc<T>
 
 /// Hands the window's navigation callbacks to `nav`, which then owns the page shown.
 pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
-    show_navigation(ui, Shown::of(&nav));
+    let slides = Rc::new(slide::Slides::new(ui, slide::Shown::of(&nav)));
     let nav = Rc::new(RefCell::new(nav));
+    let weak = ui.as_weak();
+    let s = slides.clone();
+    ui.on_end_slide(move || {
+        if let Some(ui) = weak.upgrade() {
+            s.end(&ui);
+        }
+    });
     let weak = ui.as_weak();
     let step = move |change: &dyn Fn(&mut Navigator) -> bool| {
         let shown = {
             let mut nav = nav.borrow_mut();
-            change(&mut nav).then(|| Shown::of(&nav))
+            change(&mut nav).then(|| (slide::Shown::of(&nav), nav.forward()))
         };
-        if let (Some(shown), Some(ui)) = (shown, weak.upgrade()) {
-            show_navigation(&ui, shown);
+        if let (Some((shown, forward)), Some(ui)) = (shown, weak.upgrade()) {
+            slides.go(&ui, shown, forward);
         }
     };
     let s = step.clone();
@@ -232,7 +259,7 @@ pub fn wire_commands(
         }
         keyboard_screen::show(&ui, &model);
         ui.set_settings(model.settings_view(at));
-        ui.set_alarm_volume(model.volume_view(at));
+        show_volume(&ui, &model, at);
     });
     let knob_sink = sink.clone();
     ui.on_take_knob(move |taken| {
@@ -503,33 +530,7 @@ fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
     ui.set_editor(fresh);
     // The editor opening closed the row moved aside.
     ui.set_alarm_swipe(model.swipe_view());
-    ui.set_alarm_volume(model.volume_view(at));
-}
-
-/// What the window shows of the `Navigator`, read before the window is changed: setting a
-/// property may run a callback that borrows the `Navigator` again.
-#[derive(Clone, Copy)]
-struct Shown {
-    page: Page,
-    menu_open: bool,
-    over: bool,
-}
-
-impl Shown {
-    fn of(nav: &Navigator) -> Self {
-        Self {
-            page: nav.page(),
-            menu_open: nav.menu_open(),
-            over: nav.linked(),
-        }
-    }
-}
-
-fn show_navigation(ui: &AppWindow, shown: Shown) {
-    ui.set_page(shown.page);
-    ui.set_menu_open(shown.menu_open);
-    ui.set_page_over(shown.over);
-    ui.invoke_page_shown(shown.page);
+    show_volume(ui, model, at);
 }
 
 /// A screen that follows the page shown.
@@ -562,19 +563,55 @@ fn follower<S: PageScreen + 'static>(screen: Rc<RefCell<S>>) -> (Page, Tell) {
     (S::PAGE, Box::new(tell))
 }
 
+/// The screens fed by answers of their own lane.
+pub struct Screens {
+    browse: Rc<RefCell<browse_screen::BrowseScreen>>,
+    queue: Rc<RefCell<queue_screen::QueueScreen>>,
+}
+
+impl Screens {
+    pub fn answer(&self, ui: &AppWindow, answer: LmsAnswer) {
+        // Each borrow ends before the page changes, which tells the screens.
+        let plays = match answer.ticket.lane {
+            Lane::Browse => self.browse.borrow_mut().answer(ui, answer),
+            Lane::Queue => self.queue.borrow_mut().answer(ui, answer),
+            _ => false,
+        };
+        if plays {
+            ui.invoke_choose(Page::NowPlaying);
+        }
+    }
+
+    pub fn apply(&self, ui: &AppWindow, update: &UiUpdate) {
+        self.browse.borrow_mut().apply(ui, update);
+        self.queue.borrow_mut().apply(ui, update);
+    }
+
+    pub fn set_server(&self, ui: &AppWindow, detail: String) {
+        self.browse.borrow_mut().set_server(ui, detail.clone());
+        self.queue.borrow_mut().set_server(ui, detail);
+    }
+
+    pub fn thumbs(&self, ui: &AppWindow, arrived: Vec<Arrived>) {
+        self.browse.borrow_mut().thumbs(ui, arrived.clone());
+        self.queue.borrow_mut().thumbs(ui, arrived);
+    }
+}
+
 /// Tells each screen that follows the page shown which one it is.
 pub fn wire_pages(
     ui: &AppWindow,
     browse: Rc<RefCell<browse_screen::BrowseScreen>>,
     queue: Rc<RefCell<queue_screen::QueueScreen>>,
-) {
-    follow_pages(ui, vec![follower(browse), follower(queue)]);
+) -> Screens {
+    // Queue after Browse: under Now Playing both are left, and Queue wants its covers then.
+    follow_pages(ui, vec![follower(browse.clone()), follower(queue.clone())]);
+    Screens { browse, queue }
 }
 
 fn follow_pages(ui: &AppWindow, screens: Vec<(Page, Tell)>) {
     let weak = ui.as_weak();
-    // Reached from an answer inside the tick, which holds the `Model` and the screen: it must
-    // not borrow the `Model`, and a busy screen has already followed the page itself.
+    // Reached from an answer inside the tick, which holds the `Model`: it must not borrow it.
     ui.on_page_shown(move |page| {
         let Some(ui) = weak.upgrade() else {
             return;
@@ -765,6 +802,25 @@ pub fn show_scene(
     Ok(())
 }
 
+/// Shows a simulated scene and renders it: at rest, or early in the slide it is named after.
+pub fn capture_scene(
+    ui: &AppWindow,
+    scene: &scenes::Scene,
+    width: u32,
+    height: u32,
+) -> Result<Capture, String> {
+    use slint::ComponentHandle;
+    show_scene(ui, scene, width, height)?;
+    let captured = if ui.get_sliding() {
+        let slide = ui.global::<Theme>().get_slide_time();
+        let part = Duration::from_millis(u64::try_from(slide / 3).unwrap_or(0));
+        render::render_after(ui, width, height, part)
+    } else {
+        render_capture(ui, width, height)
+    };
+    captured.map_err(|e| format!("{}: {e}", scene.name))
+}
+
 #[cfg(test)]
 mod tests {
     mod night;
@@ -773,6 +829,8 @@ mod tests {
 
     mod delete;
     mod keyboard;
+    mod keyboard_slide;
+    mod slide;
 
     const SIZES: [(u32, u32); 5] = [
         (720, 720),
@@ -808,8 +866,7 @@ mod tests {
         let ui = offscreen_window().unwrap();
         for scene in scenes::all() {
             for (w, h) in SIZES {
-                show_scene(&ui, &scene, w, h).unwrap();
-                let cap = render_capture(&ui, w, h).unwrap();
+                let cap = capture_scene(&ui, &scene, w, h).unwrap();
                 assert_eq!(cap.pixels.len(), (w * h) as usize);
                 let side = w.min(h);
                 let (x0, y0) = ((w - side) / 2, (h - side) / 2);
@@ -997,8 +1054,10 @@ mod tests {
 
         tap_at(60.0, 44.0);
         ui.invoke_back();
+        ui.invoke_end_slide();
         assert!(!ui.get_menu_open());
         ui.invoke_back();
+        ui.invoke_end_slide();
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
@@ -1433,7 +1492,9 @@ mod tests {
         let wall = scenes::all()[0].wall;
         ui.invoke_open_menu();
         ui.invoke_choose(Page::Settings);
+        ui.invoke_end_slide();
         ui.invoke_open(Page::Language);
+        ui.invoke_end_slide();
         let change = |language| {
             model.borrow_mut().apply(
                 &melosik_core::UiUpdate::Settings(melosik_core::SettingsView {
@@ -1458,8 +1519,10 @@ mod tests {
         assert_eq!(ui.get_alarms().title, "Réveils");
         assert_ne!(ui.get_clock().date, date);
         ui.invoke_back();
+        ui.invoke_end_slide();
         assert_eq!(ui.get_page(), Page::Settings);
         ui.invoke_back();
+        ui.invoke_end_slide();
         assert_eq!(ui.get_page(), Page::NowPlaying);
         assert!(ui.get_menu_open());
     }
@@ -2004,6 +2067,9 @@ mod tests {
         };
         drag(600.0, 100.0);
         assert_eq!(ui.get_page(), Page::NowPlaying);
+        assert!(ui.get_sliding());
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(!ui.get_sliding());
         drag(100.0, 600.0);
         assert_eq!(ui.get_page(), Page::Clock);
     }

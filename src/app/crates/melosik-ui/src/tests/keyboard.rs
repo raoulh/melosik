@@ -11,16 +11,16 @@ use crate::keyboard::keys::{Key, KeyPage, Spot};
 use crate::keyboard::{FieldKind, Keyboard};
 
 /// Close or Back, at scale 1.
-const CLOSE: (f32, f32) = (46.0, 44.0);
-const PLAYER_ROW: u8 = 3;
+pub(super) const CLOSE: (f32, f32) = (46.0, 44.0);
+pub(super) const PLAYER_ROW: u8 = 3;
 
 /// How long the Player row says "Saved".
 const SAVED: Duration = Duration::from_secs(4);
 
-type Shown = (AppWindow, Rc<RefCell<Model>>, Rc<Sink>);
+pub(super) type Shown = (AppWindow, Rc<RefCell<Model>>, Rc<Sink>);
 
 /// The name page reached from Settings, as a finger does it.
-fn opened() -> Shown {
+pub(super) fn opened() -> Shown {
     let (ui, model, sink) = alarms_with_sink("settings");
     let (x, y) = settings_row(PLAYER_ROW);
     tap(&ui, x, y);
@@ -30,7 +30,7 @@ fn opened() -> Shown {
 }
 
 /// The middle, at scale 1, of a key of the letters page.
-fn letter_key(model: &RefCell<Model>, key: Key) -> (f32, f32) {
+pub(super) fn letter_key(model: &RefCell<Model>, key: Key) -> (f32, f32) {
     let model = model.borrow();
     let keys = model.keyboard().unwrap().keys(model.lang());
     let spot = keys.iter().find(|k| k.key == key).unwrap().spot;
@@ -46,13 +46,13 @@ fn letter_key(model: &RefCell<Model>, key: Key) -> (f32, f32) {
     }
 }
 
-fn hit(ui: &AppWindow, model: &RefCell<Model>, key: Key) {
+pub(super) fn hit(ui: &AppWindow, model: &RefCell<Model>, key: Key) {
     let (x, y) = letter_key(model, key);
     tap(ui, x, y);
 }
 
 /// Letters tapped one after the other, no frame drawn between two.
-fn type_in(ui: &AppWindow, model: &RefCell<Model>, text: &str) {
+pub(super) fn type_in(ui: &AppWindow, model: &RefCell<Model>, text: &str) {
     for c in text.chars() {
         hit(ui, model, Key::Char(c));
     }
@@ -64,7 +64,7 @@ fn clear(ui: &AppWindow, model: &RefCell<Model>) {
     }
 }
 
-fn text(model: &RefCell<Model>) -> String {
+pub(super) fn text(model: &RefCell<Model>) -> String {
     let model = model.borrow();
     let mut shown = String::new();
     if let Some(keyboard) = model.keyboard() {
@@ -73,7 +73,7 @@ fn text(model: &RefCell<Model>) -> String {
     shown
 }
 
-fn apply(ui: &AppWindow, model: &RefCell<Model>, update: &UiUpdate, at: Duration) {
+pub(super) fn apply(ui: &AppWindow, model: &RefCell<Model>, update: &UiUpdate, at: Duration) {
     model.borrow_mut().apply(update, at);
     present(ui, &model.borrow(), &scenes::all()[0].wall, at);
     render_capture(ui, 720, 720).unwrap();
@@ -104,7 +104,7 @@ fn answer(
     );
 }
 
-fn caret(ui: &AppWindow) -> f32 {
+pub(super) fn caret(ui: &AppWindow) -> f32 {
     ui.get_keyboard_field().caret_x
 }
 

@@ -168,6 +168,8 @@ export component KeyboardPage inherits Rectangle {
     in property <[KeyData]> keys;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    // A key aimed at while it moves would be the wrong one: only the close key answers.
+    in property <bool> sliding;
     callback typed(int);
     callback close;
     callback reveal;
@@ -177,6 +179,7 @@ export component KeyboardPage inherits Rectangle {
     property <length> pop-x;
     property <length> pop-y;
     property <bool> popping;
+    changed sliding => { root.popping = false; }
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -329,8 +332,19 @@ export component KeyboardPage inherits Rectangle {
             }
         }
     }
+    if root.sliding: Shield {
+        y: Theme.touch;
+        width: parent.width;
+        height: parent.height - self.y;
+    }
+    if root.sliding: Shield {
+        x: Theme.kb-field-x;
+        y: 0;
+        width: parent.width - self.x;
+        height: Theme.touch;
+    }
     // Takes no touch: a tap on what it covers still types.
-    if root.popping: Rectangle {
+    if root.popping && !root.sliding: Rectangle {
         x: root.pop-x;
         y: root.pop-y;
         width: Theme.kb-pop-w;

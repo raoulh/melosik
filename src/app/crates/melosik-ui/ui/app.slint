@@ -3,7 +3,7 @@ import { ClockData, ClockPage, PlayCard } from "clock.slint";
 import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
-import { ActivityArea, VolumeOverlay, WheelArea } from "components.slint";
+import { ActivityArea, Shield, VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
@@ -36,6 +36,29 @@ export component AppWindow inherits Window {
     // The page was opened by a link, not in the menu: its header has back.
     in property <bool> page-over;
     in property <bool> menu-open;
+    // True from the tap that changes page until the page left is dropped: the one place that
+    // says a page is sliding.
+    in-out property <bool> sliding;
+    // While sliding: what leaves, a page or the menu over it, and which of the two is in front.
+    // The one in front moves over the right edge, the other over the left one.
+    in property <Page> page-left;
+    in property <bool> page-left-over;
+    in property <bool> menu-left;
+    in property <bool> forward: true;
+    // Where the one in front is: 0 past the right edge, 1 in place.
+    out property <float> front: 1;
+    property <bool> front-jumps;
+    animate front {
+        duration: root.front-jumps ? 0ms : Theme.slide-time;
+        easing: Theme.slide-easing;
+    }
+    // Tied to `sliding`: a slide whose frames were all late still ends.
+    property <bool> arrived: root.sliding && root.front == (root.forward ? 1 : 0);
+    // How much of the menu shows when it opens or closes in place.
+    out property <float> menu-shade: root.menu-open ? 1 : 0;
+    animate menu-shade {
+        duration: root.sliding || root.asleep || root.ringing ? 0ms : Theme.menu-fade-time;
+    }
     in property <ClockData> clock;
     in property <NowData> now;
     in property <bool> wave-shown;
@@ -166,9 +189,15 @@ export component AppWindow inherits Window {
     callback page-shown(Page);
     // Deferred by Slint: unlike `page-shown`, never run while the caller holds its models.
     callback page-changed();
+    // The page that leaves stays until the slide ends, then goes with what it holds.
+    callback end-slide();
+    changed arrived => {
+        if root.arrived {
+            root.end-slide();
+        }
+    }
+    changed ringing => { root.end-slide(); }
     changed page => { root.page-changed(); }
-    // True from the change of page on: reading an animated property starts its animation.
-    out property <bool> sliding: pages.x != (root.page == Page.clock ? 0 : -pages.width / 2);
     // Whatever was left open, the touch that wakes the screen finds the Clock.
     changed asleep => {
         if root.asleep {
@@ -193,6 +222,38 @@ export component AppWindow inherits Window {
     // Keys and wheel of the window, for a desktop without the board's controls.
     callback key(string, bool);
     callback wheel(length);
+
+    // `front` must be read after this for the next `slide-front` to start from there.
+    public function put-front(at: float) {
+        root.front-jumps = true;
+        root.front = at;
+        root.front-jumps = false;
+    }
+    public function slide-front(to: float) {
+        root.front = to;
+    }
+    pure function place(left: bool) -> length {
+        !root.sliding ? 0
+            : left != root.forward ? root.side * (1 - root.front)
+            : -root.side * root.front
+    }
+    // Whether the page exists: one that leaves is kept until the slide ends, so that a slide
+    // turned round finds it where it was scrolled.
+    pure function holds(page: Page) -> bool {
+        page == root.page || (root.sliding && page == root.page-left)
+    }
+    // The menu is opaque and moves over its page, which would be drawn for nothing: the
+    // software renderer paints every layer.
+    pure function seen(page: Page) -> bool {
+        root.holds(page)
+            && !(root.sliding && (page == root.page ? root.menu-open : root.menu-left))
+    }
+    pure function x-of(page: Page) -> length {
+        root.place(page != root.page)
+    }
+    pure function over-of(page: Page) -> bool {
+        page == root.page ? root.page-over : root.page-left-over
+    }
 
     background: Theme.bands;
     default-font-family: "Cantarell";
@@ -235,15 +296,10 @@ export component AppWindow inherits Window {
                     root.slide(self.current-position.x < self.pressed-position.x
                         ? Page.now-playing : Page.clock);
                 }
-                pages := Rectangle {
-                    x: root.page == Page.clock ? 0 : -parent.width;
-                    width: 2 * parent.width;
-                    animate x {
-                        duration: Theme.slide-time;
-                        easing: Theme.slide-easing;
-                    }
+                Rectangle {
                     ClockPage {
-                        x: 0;
+                        visible: root.seen(Page.clock);
+                        x: root.x-of(Page.clock);
                         width: root.side;
                         height: root.side;
                         data: root.clock;
@@ -263,7 +319,8 @@ export component AppWindow inherits Window {
                         }
                     }
                     NowPlayingPage {
-                        x: root.side;
+                        visible: root.seen(Page.now-playing);
+                        x: root.x-of(Page.now-playing);
                         width: root.side;
                         height: root.side;
                         data: root.now;
@@ -291,16 +348,18 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            if root.page == Page.browse: BrowsePage {
+            if root.holds(Page.browse): BrowsePage {
+                visible: root.seen(Page.browse);
+                x: root.x-of(Page.browse);
                 width: root.side;
                 height: root.side;
                 data: root.browse-data;
-                covered: root.menu-open || root.ringing;
+                still: root.menu-open || root.ringing || root.sliding;
                 home-rows: root.browse-home;
                 rows: root.browse-rows;
                 first: root.browse-first;
                 menu => { root.open-menu(); }
-                over: root.page-over;
+                over: root.over-of(Page.browse);
                 back => {
                     if root.browse-data.home {
                         root.back();
@@ -317,7 +376,9 @@ export component AppWindow inherits Window {
                 }
                 scrolled(first, count) => { root.browse-scrolled(first, count); }
             }
-            if root.page == Page.queue: QueuePage {
+            if root.holds(Page.queue): QueuePage {
+                visible: root.seen(Page.queue);
+                x: root.x-of(Page.queue);
                 width: root.side;
                 height: root.side;
                 data: root.queue-data;
@@ -325,7 +386,7 @@ export component AppWindow inherits Window {
                 first: root.queue-first;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
-                over: root.page-over;
+                over: root.over-of(Page.queue);
                 menu => { root.open-menu(); }
                 back => { root.back(); }
                 retry => { root.queue-retry(); }
@@ -333,7 +394,9 @@ export component AppWindow inherits Window {
                 play(i) => { root.queue-play(i); }
                 scrolled(first, count) => { root.queue-scrolled(first, count); }
             }
-            if root.page == Page.alarms: AlarmsPage {
+            if root.holds(Page.alarms): AlarmsPage {
+                visible: root.seen(Page.alarms);
+                x: root.x-of(Page.alarms);
                 width: root.side;
                 height: root.side;
                 data: root.alarms;
@@ -350,7 +413,9 @@ export component AppWindow inherits Window {
                 delete(i) => { root.alarm-delete(i); }
                 add => { root.add-alarm(); }
             }
-            if root.page == Page.settings: SettingsPage {
+            if root.holds(Page.settings): SettingsPage {
+                visible: root.seen(Page.settings);
+                x: root.x-of(Page.settings);
                 width: root.side;
                 height: root.side;
                 data: root.settings;
@@ -366,7 +431,9 @@ export component AppWindow inherits Window {
                 open-player => { root.open(Page.player-name); }
                 toggle-waveform => { root.toggle-waveform(); }
             }
-            if root.page == Page.language: LanguagePage {
+            if root.holds(Page.language): LanguagePage {
+                visible: root.seen(Page.language);
+                x: root.x-of(Page.language);
                 width: root.side;
                 height: root.side;
                 data: root.language;
@@ -375,7 +442,9 @@ export component AppWindow inherits Window {
                 back => { root.back(); }
                 choose(i) => { root.choose-language(i); }
             }
-            if root.page == Page.night-theme: NightThemePage {
+            if root.holds(Page.night-theme): NightThemePage {
+                visible: root.seen(Page.night-theme);
+                x: root.x-of(Page.night-theme);
                 width: root.side;
                 height: root.side;
                 data: root.night-theme;
@@ -384,7 +453,9 @@ export component AppWindow inherits Window {
                 back => { root.back(); }
                 choose(tint) => { root.choose-night-theme(tint); }
             }
-            if root.page == Page.alarm-volume: VolumePage {
+            if root.holds(Page.alarm-volume): VolumePage {
+                visible: root.seen(Page.alarm-volume);
+                x: root.x-of(Page.alarm-volume);
                 width: root.side;
                 height: root.side;
                 data: root.alarm-volume;
@@ -394,7 +465,10 @@ export component AppWindow inherits Window {
                 press(delta) => { root.volume-press(delta); }
                 release => { root.editor-release(); }
             }
-            if root.page == Page.player-name: PlayerNamePage {
+            if root.holds(Page.player-name): PlayerNamePage {
+                // The keyboard is opaque too, and covers it.
+                visible: root.seen(Page.player-name) && !root.keyboard.open;
+                x: root.x-of(Page.player-name);
                 width: root.side;
                 height: root.side;
                 data: root.player-name;
@@ -427,6 +501,9 @@ export component AppWindow inherits Window {
                 use-default => { root.volume-default(); }
             }
             if root.keyboard.open: KeyboardPage {
+                visible: root.seen(Page.player-name);
+                x: root.x-of(Page.player-name);
+                sliding: root.sliding;
                 width: root.side;
                 height: root.side;
                 data: root.keyboard;
@@ -446,7 +523,9 @@ export component AppWindow inherits Window {
                 cancel => { root.confirm-cancel(); }
                 ok => { root.confirm-ok(); }
             }
-            if root.menu-open: MenuScreen {
+            if root.menu-open || root.menu-left || root.menu-shade > 0: MenuScreen {
+                x: root.place(root.menu-left);
+                opacity: root.menu-left ? 1 : root.menu-shade;
                 width: root.side;
                 height: root.side;
                 data: root.menu;
@@ -454,6 +533,12 @@ export component AppWindow inherits Window {
                 has-backdrop: root.has-backdrop;
                 close => { root.close-menu(); }
                 choose(page) => { root.choose(page); }
+            }
+            // What leaves takes no touch.
+            if root.sliding || (!root.menu-open && root.menu-shade > 0): Shield {
+                x: root.place(true);
+                width: root.side;
+                height: root.side;
             }
             // Above every page and the menu: the knob turns the volume whatever is shown.
             if root.now.volume-shown: VolumeOverlay {

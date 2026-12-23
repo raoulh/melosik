@@ -186,7 +186,7 @@ fn albums(offset: u32, total: u32, long: bool) -> MenuPage {
 /// Answers each request until the screen asks nothing more; `level` answers a level page,
 /// None leaves it unanswered.
 fn settle(
-    screen: &RefCell<BrowseScreen>,
+    screens: &crate::Screens,
     ui: &AppWindow,
     sink: &Sink,
     level: &dyn Fn(u32) -> Option<Result<MenuPage, LmsFailure>>,
@@ -216,7 +216,7 @@ fn settle(
             ticket: request.ticket,
             result: result.map(LmsReply::Menu),
         };
-        screen.borrow_mut().answer(ui, answer);
+        screens.answer(ui, answer);
     }
 }
 
@@ -259,12 +259,12 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
         BrowseScreen::new(scene.lang, sink.clone(), Some(covers)),
     );
     let queue = wire_queue(ui, QueueScreen::new(scene.lang, sink.clone(), None));
-    crate::wire_pages(ui, screen.clone(), queue);
+    let screens = crate::wire_pages(ui, screen.clone(), queue);
     ui.invoke_page_shown(Page::Browse);
     screen
         .borrow_mut()
         .set_server(ui, scene.lang.unreachable_host("lms.local", 5));
-    settle(&screen, ui, &sink, &|_| None);
+    settle(&screens, ui, &sink, &|_| None);
     let total = if long { 4 } else { 40 };
     let level = |start| match scene.level {
         Level::Loading => None,
@@ -277,7 +277,7 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
         Level::HomeLong => long_home(ui),
         Level::EmptyFavorites => {
             ui.invoke_browse_open_home(2);
-            settle(&screen, ui, &sink, &level);
+            settle(&screens, ui, &sink, &level);
         }
         Level::Albums
         | Level::AlbumsLong
@@ -286,7 +286,7 @@ pub fn show(ui: &AppWindow, scene: BrowseScene) {
         | Level::Refused => {
             ui.invoke_browse_open_home(0);
             ui.invoke_browse_open(0);
-            settle(&screen, ui, &sink, &level);
+            settle(&screens, ui, &sink, &level);
         }
     }
     if ui.get_browse_data().can_toggle && ui.get_browse_data().grid != scene.grid {

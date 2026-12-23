@@ -13,6 +13,7 @@ use melosik::commands::{COMMAND_QUEUE, CommandQueue, ToLms};
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
+use melosik::network;
 use melosik::night::{self, Activity};
 use melosik::output;
 use melosik::player::{self, Fault};
@@ -298,6 +299,15 @@ fn run(
         let known = settings::Known::new(&config, server, player_name, sources.name_is_fixed());
         let post = bridge.clone();
         tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
+        let post = bridge.clone();
+        let class = Path::new(melosik_linux::NET_CLASS);
+        let network = network::service(&config.network, class, move |view| {
+            post.post(UiUpdate::Networks(view));
+        });
+        let to_network = network.map(|(to_network, service)| {
+            tasks.spawn(service);
+            to_network
+        });
         let commands = CommandQueue::new(
             to_lms,
             handle.inputs.clone(),
@@ -305,7 +315,8 @@ fn run(
             rename,
             knob_taken.clone(),
             activity.clone(),
-        );
+        )
+        .with_network(to_network);
         let post = bridge.clone();
         tasks.spawn(night::run(
             night::rules(&config),
@@ -576,7 +587,7 @@ fn show(
         BrowseScreen::new(lang, commands.clone(), thumbs.clone()),
     );
     let queue = wire_queue(window, QueueScreen::new(lang, commands.clone(), thumbs));
-    melosik_ui::wire_pages(window, browse.clone(), queue.clone());
+    let screens = melosik_ui::wire_pages(window, browse, queue);
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     let started = Instant::now();
     melosik_ui::wire_commands(window, model.clone(), commands, move || started.elapsed());
@@ -608,34 +619,28 @@ fn show(
         let at = started.elapsed();
         let model = &mut *model.borrow_mut();
         let fit = &mut *fit.borrow_mut();
-        let mut browse = browse.borrow_mut();
-        let mut queue = queue.borrow_mut();
         let (updates, cover) = bridge.take_with_cover();
         for u in updates {
             match u {
-                UiUpdate::Answer(a) if a.ticket.lane == Lane::Browse => browse.answer(&ui, a),
-                UiUpdate::Answer(a) if a.ticket.lane == Lane::Queue => queue.answer(&ui, a),
+                UiUpdate::Answer(a) if matches!(a.ticket.lane, Lane::Browse | Lane::Queue) => {
+                    screens.answer(&ui, a);
+                }
                 u => {
-                    browse.apply(&ui, &u);
-                    queue.apply(&ui, &u);
+                    screens.apply(&ui, &u);
                     model.apply(&u, at);
                 }
             }
         }
         let unreachable = model.unreachable_detail(at);
-        browse.set_server(&ui, unreachable.clone());
-        queue.set_server(&ui, unreachable);
+        screens.set_server(&ui, unreachable);
         let thumbs = bridge.take_thumbs();
         if !thumbs.is_empty() {
             let arrived: Vec<_> = thumbs
                 .into_iter()
                 .map(|(k, t)| (k.cover, k.side, t))
                 .collect();
-            browse.thumbs(&ui, arrived.clone());
-            queue.thumbs(&ui, arrived);
+            screens.thumbs(&ui, arrived);
         }
-        drop(browse);
-        drop(queue);
         let size = ui.window().size();
         if fit.changed(size.width, size.height) {
             let (screen, forced) = ui::screen(&display, size.width, size.height);

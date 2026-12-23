@@ -111,18 +111,28 @@ pub(crate) fn damage(act: impl FnOnce()) -> Vec<(i32, i32, i32, i32)> {
     areas
 }
 
-/// Renders the last window created on this thread at `width`×`height`.
+/// Renders the last window created on this thread at `width`×`height`, once at rest.
 pub fn render_capture(
     ui: &impl ComponentHandle,
     width: u32,
     height: u32,
+) -> Result<Capture, CaptureError> {
+    render_after(ui, width, height, SETTLE)
+}
+
+/// The same `by` later: a page still sliding is drawn where it is.
+pub(crate) fn render_after(
+    ui: &impl ComponentHandle,
+    width: u32,
+    height: u32,
+    by: Duration,
 ) -> Result<Capture, CaptureError> {
     let window = WINDOW
         .with(|w| w.borrow().clone())
         .ok_or(CaptureError::NoWindow)?;
     window.set_size(PhysicalSize::new(width, height));
     ui.show()?;
-    advance_clock(SETTLE);
+    advance_clock(by);
     window.request_redraw();
     let mut pixels = vec![Rgb8Pixel::default(); width as usize * height as usize];
     window.draw_if_needed(|r| {

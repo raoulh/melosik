@@ -14,8 +14,8 @@ pub use error::ConfigError;
 pub use inputs::{ButtonInput, DeviceRef, Inputs, KnobInput, LineRef};
 pub use schema::{
     Alarm, Audio, Backend, Backlight, Battery, CurrentSign, Equalizer, Filter, FilterKind, Level,
-    LightSensor, Limiter, Log, LogFormat, Night, Player, Resample, Rtc, Server, System, TimeOfDay,
-    Ui,
+    LightSensor, Limiter, Log, LogFormat, Network, Night, Player, Resample, Rtc, Server, System,
+    TimeOfDay, Ui,
 };
 
 use schema::{RawConfig, RawDisplay, RawPaths};
@@ -138,6 +138,7 @@ pub struct Config {
     pub light_sensor: Option<LightSensor>,
     pub battery: Option<Battery>,
     pub rtc: Option<Rtc>,
+    pub network: Network,
     pub inputs: Inputs,
     pub paths: Paths,
     pub ui: Ui,
@@ -346,6 +347,12 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
     if let Some(r) = &raw.rtc {
         must_be_absolute(&r.device).map_err(|e| err("rtc.device", e))?;
     }
+    if let Some(p) = &raw.network.wpa_socket {
+        must_be_absolute(p).map_err(|e| err("network.wpa_socket", e))?;
+    }
+    if let Some(name) = &raw.network.wired {
+        must_be_an_interface(name).map_err(|e| err("network.wired", e))?;
+    }
     at_least(raw.log.metrics_interval_s, 1).map_err(|e| err("log.metrics_interval_s", e))?;
     at_least(raw.system.watchdog_s, MIN_WATCHDOG_S).map_err(|e| err("system.watchdog_s", e))?;
     let display = raw.display.map(|d| display(d, &err)).transpose()?;
@@ -396,6 +403,7 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         light_sensor: raw.light_sensor,
         battery: raw.battery,
         rtc: raw.rtc,
+        network: raw.network,
         inputs,
         paths,
         ui: raw.ui,
@@ -606,6 +614,16 @@ fn between(v: f64, min: f64, max: f64) -> Result<(), String> {
     } else {
         Err(format!("{v} is outside [{min}, {max}]"))
     }
+}
+
+/// The rules of the kernel: the name also becomes a folder of `/sys/class/net`.
+fn must_be_an_interface(name: &str) -> Result<(), String> {
+    let forbidden = |c: char| c == '/' || c == ':' || c == '\0' || c.is_whitespace();
+    if name.is_empty() || name.len() > 15 || matches!(name, "." | "..") || name.contains(forbidden)
+    {
+        return Err(format!("{name:?} is not an interface name"));
+    }
+    Ok(())
 }
 
 fn must_be_absolute(p: &Path) -> Result<(), String> {

@@ -12,8 +12,8 @@ use crate::keyboard::{FieldKind, Keyboard};
 use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::{
-    AppWindow, FieldData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, KeyboardData, Theme,
-    kept_rows,
+    AppWindow, FieldData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, KeyboardData, NameData,
+    Page, Theme, kept_rows,
 };
 
 thread_local! {
@@ -160,8 +160,18 @@ pub(crate) fn show_keyboard(
     ui.set_keyboard_keys(kept_rows(ui.get_keyboard_keys(), fresh));
 }
 
-/// The keyboard and the name page of the model.
+/// The keyboard and the name page of the model, which drops them as soon as the page is left:
+/// what they showed stays until its slide ends.
 pub(crate) fn show(ui: &AppWindow, model: &Model) {
+    if ui.get_sliding() && ui.get_page_left() == Page::PlayerName {
+        ui.set_keyboard_knob(false);
+        // Opened again before the slide ends, a page still done would close by itself.
+        ui.set_player_name(NameData {
+            done: false,
+            ..ui.get_player_name()
+        });
+        return;
+    }
     ui.set_player_name(model.name_view());
     show_keyboard(
         ui,
@@ -170,6 +180,13 @@ pub(crate) fn show(ui: &AppWindow, model: &Model) {
         model.lang(),
     );
     ui.set_keyboard_knob(model.keyboard_knob());
+}
+
+/// Drops what [`show`] kept for the slide.
+pub(crate) fn clear(ui: &AppWindow) {
+    ui.set_player_name(NameData::default());
+    ui.set_keyboard(KeyboardData::default());
+    ui.set_keyboard_field(FieldData::default());
 }
 
 pub(crate) fn wire(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {

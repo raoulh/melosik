@@ -439,6 +439,8 @@ struct Slot {
     generation: u64,
     /// The cover, the side it was fetched at, and its bytes.
     current: Option<(CoverRef, u32, Arc<Vec<u8>>)>,
+    /// `current` went to the UI, which may have given it up since.
+    delivered: bool,
     sides: Option<CoverSides>,
     pending: bool,
     closed: bool,
@@ -491,20 +493,21 @@ impl ArtHandle {
         self.shared.side.subscribe()
     }
 
-    /// The cover of the current track. The same cover at the same side again is ignored: one
-    /// blur per track and screen size.
+    /// The cover of the current track. The same cover at the same side again is ignored while it
+    /// is prepared. Once delivered it is prepared again: asked again, the UI has lost it.
     pub fn request(&self, images: CoverImages) {
         let mut slot = self.shared.lock();
-        if slot.closed
-            || slot
+        let in_hand = !slot.delivered
+            && slot
                 .current
                 .as_ref()
-                .is_some_and(|(key, size, _)| *key == images.cover && *size == images.size)
-        {
+                .is_some_and(|(key, size, _)| *key == images.cover && *size == images.size);
+        if slot.closed || in_hand {
             return;
         }
         slot.generation += 1;
         slot.current = Some((images.cover, images.size, Arc::new(images.bytes)));
+        slot.delivered = false;
         slot.pending = true;
         self.shared.wake.notify_one();
     }
@@ -532,6 +535,7 @@ impl ArtHandle {
         // at the new side replaces it.
         if slot.current.is_some() {
             slot.generation += 1;
+            slot.delivered = false;
             slot.pending = true;
             self.shared.wake.notify_one();
         }
@@ -570,12 +574,12 @@ fn run(shared: &Shared, prepare: &Prepare) {
             return;
         }
         let job = match (&slot.current, slot.sides) {
-            (Some((_, _, bytes)), Some(sides)) if slot.pending => {
-                Some((slot.generation, bytes.clone(), sides))
+            (Some((cover, _, bytes)), Some(sides)) if slot.pending => {
+                Some((slot.generation, cover.clone(), bytes.clone(), sides))
             }
             _ => None,
         };
-        let Some((generation, bytes, sides)) = job else {
+        let Some((generation, cover, bytes, sides)) = job else {
             slot = shared
                 .wake
                 .wait(slot)
@@ -603,6 +607,11 @@ fn run(shared: &Shared, prepare: &Prepare) {
         // Delivered under the lock, so a clear or a newer request cannot slip in between the
         // check and the post and be overwritten by this stale result.
         if slot.generation == generation {
+            slot.delivered = true;
+            let pixels = pixels.map(|p| CoverPixels {
+                of: Some(cover),
+                ..p
+            });
             (shared.deliver)(pixels);
         }
     }

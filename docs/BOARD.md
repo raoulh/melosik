@@ -68,7 +68,7 @@ task file goes to `archive/tasks/`.
 | [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83 |
 | [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | merged (PR #62) | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 19 steps of `scratch/SQ-94/notes.md` on the board |
 | [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83; asked by the human on 2026-12-23, first of the UI tasks |
-| [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | sq-96-track-transitions | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23 |
+| [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | merged (PR #64) | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-96/notes.md` on the board, frame rate first |
 | [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | sq-97-page-slides | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23 |
 | [SQ-102](tasks/SQ-102.md) | LMS: the menu of an item, without the screens | sq-102-context-menu-lms | SQ-83, SQ-98 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83 |
 | [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-97 and SQ-102; asked by the human on 2026-12-23 |
@@ -641,6 +641,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     left (Slint 1.19.1 keeps the fling when the position is set). Stop the fling first, with a test;
     also check it on the levels of SQ-97 and SQ-103;
   - the volume knob: SQ-107;
+- Soft track change, left out of SQ-96 (reviews in `scratch/SQ-96/`):
+  - the fade of the full background is the costly part: if the board cannot hold it, lower
+    `fade-steps`, else fade the cover only;
+  - the size of the stripped `melosik-bench` for armv7 is not measured;
+  - whether a page off screen keeps a cover set alive is not checked: step 13 of the notes tells;
+  - no test for a track without a cover arriving while another cover is awaited (the code is
+    right: it shows at once); `Seen::of` copies the editor struct to read `open`, while the model
+    has `editor_is_open()`;
 - Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
   - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
     first reading, or the window, says night;

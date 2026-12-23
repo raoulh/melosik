@@ -181,6 +181,37 @@ fn a_full_partition_costs_only_the_file() {
     assert!(dir.names().is_empty());
 }
 
+/// A partition filled by something else, where each file of the folder takes a block.
+fn nearly_full(dir: &Path) -> io::Result<Space> {
+    let files = std::fs::read_dir(dir)?.count() as u64;
+    Ok(Space {
+        size: 256 << 20,
+        free: (RESERVE + (500 << 12)).saturating_sub(files << 12),
+    })
+}
+
+#[test]
+fn a_full_partition_evicts_a_few_files_not_the_folder() {
+    let dir = Dir::new("shared");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let disk = Disk {
+        space: nearly_full,
+        ..Disk::SYSTEM
+    };
+    let cache = WaveformCache::on(disk, &dir.0);
+    let track = |n: u64| key(&format!("file:///{n}.flac"), 60);
+    for n in 0..500 {
+        let path = cache.path(&track(n));
+        std::fs::write(&path, levels(1).bytes()).unwrap();
+        aged(&path, n);
+    }
+    cache.put(&track(500), &levels(2));
+    assert_eq!(cache.get(&track(500)), Some(levels(2)));
+    assert_eq!(cache.get(&track(0)), None, "the oldest");
+    let held = dir.names().len();
+    assert!((450..500).contains(&held), "{held} files left");
+}
+
 #[test]
 fn a_folder_that_cannot_be_used_costs_only_the_cache() {
     let dir = Dir::new("unusable");

@@ -62,7 +62,9 @@ impl WaveformCache {
 
     fn on(disk: Disk, dir: impl Into<PathBuf>) -> Self {
         let budget = Load {
-            bytes: u64::MAX,
+            // Also what a full partition makes the folder give back: a share of its own size,
+            // not of the partition.
+            bytes: MAX_FILES * MAX_SIZE as u64,
             files: MAX_FILES,
         };
         Self {

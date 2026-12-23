@@ -25,6 +25,7 @@ pub mod settings;
 pub mod thumbs;
 pub mod ui;
 pub mod watchdog;
+pub mod waveforms;
 
 use std::fmt::Debug;
 use std::io;

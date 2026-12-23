@@ -6,7 +6,7 @@ use melosik_core::{
     ConnectionState, Language, NightTheme, NotKept, ServerAddress, SettingsView, UiUpdate,
 };
 
-use super::{Art, SONG, Scene, model, now, scene, track, waveform};
+use super::{Art, Scene, model, now, scene, track, waveform};
 use crate::text::Lang;
 use crate::{LanguageData, Page, SettingsData};
 
@@ -31,11 +31,7 @@ pub(super) fn posted(language: Language) -> SettingsView {
 
 fn shown(name: &'static str, page: Page, view: SettingsView, art: Option<Art>) -> Scene {
     let song = Some(track("Teardrop", "Massive Attack", "Mezzanine"));
-    let updates = [
-        now(song, 35),
-        waveform::levels_of(SONG),
-        UiUpdate::Settings(view),
-    ];
+    let updates = [now(song, 35), waveform::levels(), UiUpdate::Settings(view)];
     let has_cover = art.is_some();
     scene(name, page, model(Lang::En, &updates, has_cover), art)
 }

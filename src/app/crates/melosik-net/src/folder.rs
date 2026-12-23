@@ -1,4 +1,4 @@
-//! The folder of cached covers, kept under its bound.
+//! A folder of cached files, kept under its bound. A file is written whole or not at all.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -6,15 +6,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
-/// The cache takes at most this share of its filesystem, whatever `cover_cache_mb` says:
-/// it may share a small partition, or a tmpfs, with the alarms and settings.
+/// A folder takes at most this share of its filesystem, whatever its bound: it may live on a
+/// small partition, or a tmpfs, with the alarms and settings.
 const FS_SHARE: u64 = 4;
 
-/// A cover is not written when it would leave less than this free on the filesystem.
-pub(super) const RESERVE: u64 = 2 << 20;
+/// A file is not written when it would leave less than this free on the filesystem.
+pub(crate) const RESERVE: u64 = 2 << 20;
 
-/// A full cache is cut this share below its bound: the next covers are then written without
-/// reading the folder again.
+/// A full folder is cut this share below its bound: the next files are then written without
+/// reading it again.
 const MARGIN: u64 = 8;
 
 static PART_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -22,22 +22,22 @@ static PART_SEQ: AtomicU64 = AtomicU64::new(0);
 const PART: &str = "part";
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Space {
-    pub(super) size: u64,
-    pub(super) free: u64,
+pub(crate) struct Space {
+    pub(crate) size: u64,
+    pub(crate) free: u64,
 }
 
 /// The calls a test replaces to reach the failure paths of the folder.
 #[derive(Clone, Copy)]
-pub(super) struct Disk {
-    pub(super) sync_file: fn(&std::fs::File) -> io::Result<()>,
-    pub(super) space: fn(&Path) -> io::Result<Space>,
-    pub(super) remove: fn(&Path) -> io::Result<()>,
-    pub(super) metadata: fn(&std::fs::DirEntry) -> io::Result<std::fs::Metadata>,
+pub(crate) struct Disk {
+    pub(crate) sync_file: fn(&std::fs::File) -> io::Result<()>,
+    pub(crate) space: fn(&Path) -> io::Result<Space>,
+    pub(crate) remove: fn(&Path) -> io::Result<()>,
+    pub(crate) metadata: fn(&std::fs::DirEntry) -> io::Result<std::fs::Metadata>,
 }
 
 impl Disk {
-    pub(super) const SYSTEM: Self = Self {
+    pub(crate) const SYSTEM: Self = Self {
         sync_file: std::fs::File::sync_all,
         space: |dir| {
             let st = rustix::fs::statvfs(dir)?;
@@ -51,27 +51,47 @@ impl Disk {
     };
 }
 
-pub(super) struct Folder {
-    pub(super) dir: PathBuf,
-    budget: u64,
+/// What a folder holds, or may hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Load {
+    pub(crate) bytes: u64,
+    pub(crate) files: u64,
+}
+
+impl Load {
+    fn over(self, bound: Self) -> bool {
+        self.bytes > bound.bytes || self.files > bound.files
+    }
+
+    fn with_margin(self) -> Self {
+        Self {
+            bytes: self.bytes - self.bytes / MARGIN,
+            files: self.files - self.files / MARGIN,
+        }
+    }
+}
+
+pub(crate) struct Folder {
+    pub(crate) dir: PathBuf,
+    budget: Load,
     disk: Disk,
-    /// Bytes of the covers, `None` until the folder is read. Files added or removed by hand
-    /// are only seen at the next eviction, which reads the folder.
-    held: Mutex<Option<u64>>,
+    /// `None` until the folder is read. Files added or removed by hand are only seen at the
+    /// next eviction, which reads the folder.
+    held: Mutex<Option<Load>>,
 }
 
 impl Folder {
-    pub(super) fn new(dir: PathBuf, budget_mb: u32, disk: Disk) -> Self {
+    pub(crate) fn new(dir: PathBuf, budget: Load, disk: Disk) -> Self {
         Self {
             dir,
-            budget: u64::from(budget_mb) << 20,
+            budget,
             disk,
             held: Mutex::new(None),
         }
     }
 
     /// Removes the `.part` files a power cut left, then trims the folder to its bound.
-    pub(super) fn clean(&self) -> io::Result<()> {
+    pub(crate) fn clean(&self) -> io::Result<()> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         *held = None;
         for (path, ..) in self.entries(true)? {
@@ -83,18 +103,18 @@ impl Folder {
         Ok(())
     }
 
-    /// Writes a cover, evicting the oldest ones to make room for it.
-    pub(super) fn put(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    /// Writes a file, evicting the oldest ones to make room for it.
+    pub(crate) fn put(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        // Taken until the end: after an error on the way, the next cover reads the folder.
+        // Taken until the end: after an error on the way, the next file reads the folder.
         let mut total = match held.take() {
             Some(total) => total,
             None => self.evict(None, |_| false)?,
         };
         let mut written = self.write(path, bytes);
         if matches!(&written, Err(e) if e.kind() == io::ErrorKind::StorageFull) {
-            // Room for the covers to come too, or each of them would read the folder again.
-            let margin = self.bound() / MARGIN;
+            // Room for the files to come too, or each of them would read the folder again.
+            let margin = self.bound().bytes / MARGIN;
             let mut spare = 0;
             // Refused with the room there is: a filesystem out of inodes, one file has to go.
             let forced = matches!(self.fits(bytes, 0), Ok(true));
@@ -109,9 +129,10 @@ impl Folder {
             written = self.write(path, bytes);
         }
         if written.is_ok() {
-            // A cover written over another one counts twice until the next eviction.
-            total = total.saturating_add(size(bytes));
-            if total > self.bound() {
+            // A file written over another one counts twice until the next eviction.
+            total.bytes = total.bytes.saturating_add(size(bytes));
+            total.files += 1;
+            if total.over(self.bound()) {
                 total = self.trim(Some(path))?;
             }
         }
@@ -120,11 +141,12 @@ impl Folder {
     }
 
     /// The configured bound, cut to a share of the filesystem it lives on.
-    fn bound(&self) -> u64 {
-        match (self.disk.space)(&self.dir) {
-            Ok(space) => self.budget.min(space.size / FS_SHARE),
-            Err(_) => self.budget,
+    fn bound(&self) -> Load {
+        let mut bound = self.budget;
+        if let Ok(space) = (self.disk.space)(&self.dir) {
+            bound.bytes = bound.bytes.min(space.size / FS_SHARE);
         }
+        bound
     }
 
     fn fits(&self, bytes: &[u8], spare: u64) -> io::Result<bool> {
@@ -133,23 +155,26 @@ impl Folder {
     }
 
     /// Cuts a folder over its bound below it, never `keep`, just written.
-    fn trim(&self, keep: Option<&Path>) -> io::Result<u64> {
+    fn trim(&self, keep: Option<&Path>) -> io::Result<Load> {
         let bound = self.bound();
         let mut goal = bound;
         self.evict(keep, |total| {
-            let over = total > goal;
+            let over = total.over(goal);
             if over {
-                goal = bound - bound / MARGIN;
+                goal = bound.with_margin();
             }
             over
         })
     }
 
-    /// Removes the covers written first while `over` says so of what is left, and returns
+    /// Removes the files written first while `over` says so of what is left, and returns
     /// what is left.
-    fn evict(&self, keep: Option<&Path>, mut over: impl FnMut(u64) -> bool) -> io::Result<u64> {
+    fn evict(&self, keep: Option<&Path>, mut over: impl FnMut(Load) -> bool) -> io::Result<Load> {
         let mut entries = self.entries(false)?;
-        let mut total: u64 = entries.iter().map(|(_, len, _)| len).sum();
+        let mut total = Load {
+            bytes: entries.iter().map(|(_, len, _)| len).sum(),
+            files: entries.len() as u64,
+        };
         entries.sort_by_key(|(_, _, at)| *at);
         for (path, len, _) in entries {
             if !over(total) {
@@ -159,9 +184,12 @@ impl Folder {
                 continue;
             }
             match (self.disk.remove)(&path) {
-                Ok(()) => total -= len,
+                Ok(()) => {
+                    total.bytes -= len;
+                    total.files -= 1;
+                }
                 Err(e) => {
-                    tracing::warn!(error = %e, path = %path.display(), "cover not evicted");
+                    tracing::warn!(error = %e, path = %path.display(), "cached file not evicted");
                 }
             }
         }
@@ -200,15 +228,15 @@ impl Folder {
         if !self.fits(bytes, 0)? {
             return Err(io::Error::new(
                 io::ErrorKind::StorageFull,
-                "cover would leave the filesystem without its reserve",
+                "no room left but the reserve of the filesystem",
             ));
         }
         // Unique per write: two caches on one folder must not share a `.part`.
         let seq = PART_SEQ.fetch_add(1, Ordering::Relaxed);
         let tmp = path.with_extension(format!("{}.{seq}.{PART}", std::process::id()));
-        // Data synced before the rename: a power cut leaves the old state or the whole cover,
+        // Data synced before the rename: a power cut leaves the old state or the whole file,
         // never a renamed short file. The folder is not synced: a rename lost to a power cut
-        // only costs one more download.
+        // only costs the work of getting it again.
         let written = (|| {
             let mut file = std::fs::File::create(&tmp)?;
             file.write_all(bytes)?;
@@ -231,7 +259,7 @@ fn is_part(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == PART)
 }
 
-pub(super) fn remove(path: &Path) -> io::Result<()> {
+pub(crate) fn remove(path: &Path) -> io::Result<()> {
     match std::fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),

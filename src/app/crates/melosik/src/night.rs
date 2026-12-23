@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use jiff::Zoned;
 use melosik_config::Config;
-use melosik_core::{AmbientView, FULL_PERCENT, Night, NightRules, UiUpdate, fade};
+use melosik_core::{AmbientView, FULL_PERCENT, Night, NightRules, Ringing, UiUpdate, fade};
 use melosik_hal::Backlight;
 use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
@@ -71,7 +71,7 @@ pub fn rules(config: &Config) -> NightRules {
 /// What the night follows. A sender that is gone leaves its last value.
 pub struct Senses {
     pub lux: watch::Receiver<Option<f32>>,
-    pub ringing: watch::Receiver<Option<String>>,
+    pub ringing: watch::Receiver<Option<Ringing>>,
     pub activity: Arc<Activity>,
 }
 

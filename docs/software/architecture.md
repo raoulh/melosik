@@ -406,6 +406,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | audio | engine: stream buffer → decoding → replay gain → equalizer (filters, limiter) → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
 | thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's, which go first | nice 10 |
+| melosik-waves | levels of the waveform of the current track: decoding of a second download of its file, and their cache on disk ([ui.md](ui.md#waveform-levels)). Started and stopped by main like art, but never waited for when the display fails; its download runs on the io thread. It sleeps while the Playback waveform setting is off, and waits while the player's stream is under half full and while an alarm rings | nice 19 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | started before every other thread: bounds the start, then wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
@@ -451,10 +452,13 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | io → UI | `slint::invoke_from_event_loop` | updates are coalesced on the io side: one pending update per kind |
 | io → audio, bytes | SPSC byte ring (`stream_ring`, crate `rtrb`) | the stream reader stops reading the socket |
 | io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
-| audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns, starvations), read on each STAT | — |
+| audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns, starvations), read on each STAT; the fill is also read by melosik-waves | — |
 | audio → io, events | `sync_channel(64)`, `try_send`; the `audio-events` thread reads it with `recv` and forwards to io over a tokio `mpsc` | `DecodeComplete` and `PlaybackEnded` are held (up to 16) and sent again on the next steps; any other event is dropped, counted in `events_dropped`, and `events_lost` makes the session send a STAT at once; the audio thread never waits |
 | io → art | `ArtHandle`, a clonable handle on a one-slot mailbox (`Mutex<Slot>` + `Condvar`, `melosik::art`): `request` overwrites the slot and notifies, `clear` shows the missing state at once, `resize` is called by the UI on a scale change | a pending request is replaced, the latest track wins; a caller never waits for a preparation, only for a delivery in progress (the bridge post, done under the lock so a stale result cannot overwrite a newer clear) |
 | art → UI | the UI bridge: one cover slot, sharing the wake (`invoke_from_event_loop`) of the io updates; a result whose track changed meanwhile is dropped by art | the latest cover replaces a pending one |
+| io → melosik-waves | `Waveforms`, a clonable handle on one job (`Mutex<State>` + `Condvar`, `melosik::waveforms`): the current track; the bytes of its file go through a 64 KiB queue of blocks, handed over under the same lock, copied and decoded outside it, like the look at the player's stream and at the alarm | a new track replaces the job and empties the queue; when it is full the download stops reading the socket |
+| settings → melosik-waves | `Store::follow_waveform` calls `Waveforms::enable` with the value that counts at once, then on the io thread at each change and before the settings file is written | off drops the analysis and its download but keeps the track, on takes it up again |
+| melosik-waves → UI | the UI bridge, sharing the wake of the io updates; levels whose track changed meanwhile are dropped | the latest levels replace pending ones |
 | any → watchdog | one heartbeat counter per thread (atomic) | — |
 
 ### Watchdog and "app alive"
@@ -599,6 +603,9 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   720×720), plus their blurred backgrounds in RGB (about 1.5 MB each): about 10 MB in all. A
   cache entry that does not decode, or over 8 MiB, is removed and
   downloaded again. No full-size image is kept (256 MB of RAM).
+- **Waveforms**: `waveforms/` in `paths.cache_dir`, 2000 files of 261 bytes at most, outside
+  `paths.cover_cache_mb`. In memory, the levels of one track, and about 1 MiB while they are
+  computed ([ui.md](ui.md#waveform-levels)).
 
 ## Logging and measurements
 

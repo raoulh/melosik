@@ -3,6 +3,7 @@ use std::sync::{Mutex, mpsc as sync_mpsc};
 
 use jiff::civil::date;
 use jiff::tz::TimeZone;
+use melosik_core::RingSound;
 use melosik_testkit::fake::FakeBacklight;
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, yield_now};
@@ -98,7 +99,7 @@ async fn full_after_a_hung_write(light: impl FnOnce(&Bed)) {
 
 struct Bed {
     lux: Option<watch::Sender<Option<f32>>>,
-    ringing: watch::Sender<Option<String>>,
+    ringing: watch::Sender<Option<Ringing>>,
     activity: Arc<Activity>,
     posts: Arc<Mutex<Vec<(u64, bool)>>>,
     task: JoinHandle<()>,
@@ -153,7 +154,11 @@ impl Bed {
     }
 
     fn ring(&self, on: bool) {
-        self.ringing.send_replace(on.then(|| "a".to_owned()));
+        let sound = RingSound::Server;
+        self.ringing.send_replace(on.then(|| Ringing {
+            id: "a".into(),
+            sound,
+        }));
     }
 }
 

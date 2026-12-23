@@ -57,7 +57,8 @@ pub struct StreamRequest {
 /// Streams one track into `ring` and reports its progress on `events`, ending with
 /// `StreamEvent::Closed`. Dropping the future closes the socket; the producer is dropped on
 /// return, which tells the engine that no more bytes will come. Audio bytes are added to
-/// `status.bytes_received`, metadata bytes are not, as in squeezelite.
+/// `status.bytes_received`, metadata bytes are not, as in squeezelite. `status.stream_whole` is
+/// set when the server ends the body.
 pub async fn run_stream(
     mut req: StreamRequest,
     mut ring: StreamProducer,
@@ -198,7 +199,10 @@ async fn read_body(
             return Dsco::Ok;
         };
         match read {
-            Ok(0) => return Dsco::Ok,
+            Ok(0) => {
+                status.stream_whole.store(true, Relaxed);
+                return Dsco::Ok;
+            }
             Ok(n) => {
                 if !feed(icy, &buf[..n], ring, status, events).await {
                     return Dsco::LocalReset;

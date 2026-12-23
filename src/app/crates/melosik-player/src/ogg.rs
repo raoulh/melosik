@@ -41,7 +41,7 @@ const fn longest_magic() -> usize {
     n
 }
 
-fn crc(state: u32, bytes: &[u8]) -> u32 {
+pub(crate) fn crc(state: u32, bytes: &[u8]) -> u32 {
     let mut c = Crc32::new(state);
     c.process_buf_bytes(bytes);
     c.crc()

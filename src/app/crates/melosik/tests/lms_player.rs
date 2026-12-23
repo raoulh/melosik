@@ -660,7 +660,7 @@ fn lms_addresses(bench: &LmsBench) -> Vec<IpAddr> {
 }
 
 async fn status_shows(c: &Client<HyperTransport>, text: &str) -> bool {
-    let args = ["status", "-", "1", "tags:aAlKcdj"]
+    let args = ["status", "-", "1", "tags:aAlKcdju"]
         .map(String::from)
         .to_vec();
     c.player_request(args)
@@ -2486,6 +2486,7 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
         turns,
         commands: melosik::controller::Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
         thumbs: None,
+        waveforms: None,
         alarm: melosik::alarm::server_news().0,
     };
     let server = Server {
@@ -2598,6 +2599,7 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         turns,
         commands: Commands::new(commands, RPC_TIMEOUT),
         thumbs: None,
+        waveforms: None,
         alarm: melosik::alarm::server_news().0,
     };
     let server = Server {
@@ -2670,6 +2672,152 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
     );
 }
 
+/// Slices of the click track that hold a click: one of 3 ms every 500 ms, 60 in 30 s.
+fn clicked_slices() -> Vec<usize> {
+    (0..60).map(|click| click * 256 / 60).collect()
+}
+
+/// Where the output ran dry, from the times its blocks were heard.
+fn output_gaps(blocks: &[Block], rate: i64) -> Vec<(usize, i64)> {
+    // The times are rounded down to the nanosecond, once for each block.
+    const ROUNDING_NS: i64 = 2;
+    blocks
+        .windows(2)
+        .map(|w| {
+            let len = w[0].frames as i64 * 1_000_000_000 / rate;
+            (w[1].first, w[1].at_ns - w[0].at_ns - len)
+        })
+        .filter(|(_, gap)| gap.abs() > ROUNDING_NS)
+        .collect()
+}
+
+#[test]
+fn a_block_heard_late_is_a_gap_of_the_output() {
+    let block = |first, at_ns| Block {
+        first,
+        frames: 441,
+        at_ns,
+        late_ns: 0,
+        pipe_bytes: 0,
+    };
+    let blocks = [block(0, 5), block(441, 10_000_004), block(882, 21_000_004)];
+    assert_eq!(output_gaps(&blocks, 44_100), [(882, 1_000_000)]);
+}
+
+/// The player runs in the test, so that the analysis waits on the stream of the real engine.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_library_track_gives_its_levels_while_it_plays_without_an_underrun() {
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik::{identity::Stored, milestones::Milestones, output, player};
+    use melosik_core::{PlayerIdentity, UiUpdate, WaveformKey};
+    use std::sync::Arc;
+
+    let bench = bench();
+    let dir = tempfile::tempdir().unwrap();
+    let record = dir.path().join("out.rec");
+    // The audio thread has no real-time priority here: a buffer of 40 ms, the default, would
+    // run dry whenever the host is busy with something else.
+    let text = format!(
+        "version = 1\n[server]\nhost = {:?}\n[audio]\noutput = \"file:{}\"\n\
+         file_stamps = {record:?}\nalsa_buffer_ms = 200\n\
+         [paths]\ndata_dir = {:?}\ncache_dir = {:?}\n",
+        bench.host(),
+        dir.path().join("out.raw").display(),
+        dir.path().join("data"),
+        dir.path().join("cache"),
+    );
+    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+    let who = PlayerIdentity {
+        mac: Mac([0x02, 0x00, 0x00, 0x00, 0x29, 81]),
+        name: NAME.into(),
+    };
+    let out = output::build(&output::spec(&config.audio), &config.audio).unwrap();
+    let out = output::Output::ready(out);
+    let engine = player::start_engine(out, &config.audio, None, player::Fault::None).unwrap();
+
+    let (levels_tx, mut levels) = tokio::sync::mpsc::unbounded_channel();
+    let waves = melosik::waveforms::start(
+        &config,
+        &melosik::settings::Store::open(&config),
+        engine.status.clone(),
+        tokio::sync::watch::channel(None).1,
+        move |update| {
+            if let UiUpdate::Waveform { key, levels } = update {
+                levels_tx.send((key, levels)).unwrap();
+            }
+        },
+    )
+    .unwrap();
+    let mut tasks = tokio::task::JoinSet::new();
+    let started = std::time::Instant::now();
+    let _links = player::spawn_io(
+        &mut tasks,
+        &config,
+        &who,
+        Stored::default(),
+        engine,
+        Arc::new(Milestones::new(started, || None)),
+        started,
+    );
+
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(dir.path().join("covers"), 8, melosik::art::readable),
+        post: |_| {},
+        turns,
+        commands: Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: Some(waves.handle()),
+        alarm: melosik::alarm::server_news().0,
+    };
+    let server = Server {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(Some(server), joined, 0, connect, who.mac, screen);
+    let c = client(&bench, who.mac);
+    let script = async {
+        seen(&c).await;
+        request(&c, &["playlist", "play", "/music/album/04.flac"]).await;
+        let np = until(&c, "playback", EVENT_TIMEOUT, playing).await;
+        let (key, wave) = tokio::time::timeout(EVENT_TIMEOUT, levels.recv())
+            .await
+            .expect("levels before the end of the track")
+            .unwrap();
+        let after = c.now_playing().await.unwrap();
+        assert!(playing(&after), "the levels came after the end: {after:?}");
+        let track = np.track.expect("a track");
+        assert_eq!(title(&after), track.title);
+        assert_eq!(Some(key), WaveformKey::of(&track));
+        // Every click has the loudness of the others, and the rest is the noise of the dither.
+        let loud: Vec<usize> = (0..256).filter(|i| wave.levels()[*i] > 0).collect();
+        assert_eq!(loud, clicked_slices());
+        assert!(loud.iter().all(|i| wave.levels()[*i] > 250), "{wave:?}");
+        // What follows the analysis is heard too.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
+    let blocks = read_stamps(&record);
+    let heard: usize = blocks.iter().map(|b| b.frames).sum();
+    assert!(heard > 5 * 44_100, "only {heard} frames heard");
+    assert_eq!(output_gaps(&blocks, 44_100), [], "the output ran dry");
+    let kept = std::fs::read_dir(config.paths.cache_dir.join("waveforms")).unwrap();
+    assert_eq!(kept.count(), 1, "the levels are kept on disk");
+}
+
 /// Waits for `pred` on what the alarm publishes, and returns how long that took.
 async fn becomes<T: std::fmt::Debug>(
     rx: &mut tokio::sync::watch::Receiver<T>,
@@ -2712,7 +2860,7 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
     let mac = player.mac();
     let c = client(&bench, mac);
     seen(&c).await;
-    let Reply::Alarms(left) = c.perform(&LmsAction::Alarms).await.unwrap() else {
+    let Reply::Alarms(left, _) = c.perform(&LmsAction::Alarms).await.unwrap() else {
         panic!("no alarm list");
     };
     for a in left {
@@ -2834,8 +2982,8 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
         let due = u32::try_from(due).unwrap();
         let moved = becomes(&mut alarm.alarms, "moved alarm", FOLLOWED, at(due)).await;
 
-        let rings = |r: &Option<String>| r.as_ref() == Some(&id);
-        let quiet = |r: &Option<String>| r.is_none();
+        let rings = |r: &Option<melosik_core::Ringing>| r.as_ref().is_some_and(|r| r.id == id);
+        let quiet = |r: &Option<melosik_core::Ringing>| r.is_none();
         let ring = Duration::from_secs(90);
         becomes(&mut alarm.ringing, "ring", ring, rings).await;
         becomes(

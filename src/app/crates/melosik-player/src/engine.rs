@@ -1567,6 +1567,9 @@ impl<O: AudioOutput> Engine<O> {
         s.output_fill.store(clamp_u32(self.playable() * 4), Relaxed);
         let fill = self.track.as_ref().map_or(0, |t| t.ring.available());
         s.stream_fill.store(clamp_u32(fill), Relaxed);
+        let received =
+            (self.track.as_ref()).is_none_or(|t| t.ring.ended() && s.stream_whole.load(Relaxed));
+        s.stream_received.store(received, Relaxed);
     }
 
     pub fn output(&self) -> &O {

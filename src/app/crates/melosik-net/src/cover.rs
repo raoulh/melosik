@@ -1,6 +1,5 @@
 //! Cover art downloads, resized by the server and cached in a bounded folder.
 
-mod folder;
 mod writes;
 
 use std::io;
@@ -12,7 +11,7 @@ use melosik_lms::{Transport, TransportError, cover_cache_key, cover_url};
 use tokio::io::AsyncReadExt;
 use tokio::task::{JoinHandle, spawn_blocking};
 
-use folder::{Disk, Folder, remove};
+use crate::folder::{Disk, Folder, Load, remove};
 use writes::{Writes, Writing};
 
 /// Above this, a cover is refused before it reaches the art thread: its request slot keeps
@@ -52,8 +51,12 @@ impl CoverCache {
     }
 
     fn on(disk: Disk, dir: impl Into<PathBuf>, budget_mb: u32, readable: Readable) -> Self {
+        let budget = Load {
+            bytes: u64::from(budget_mb) << 20,
+            files: u64::MAX,
+        };
         Self {
-            folder: Arc::new(Folder::new(dir.into(), budget_mb, disk)),
+            folder: Arc::new(Folder::new(dir.into(), budget, disk)),
             writes: Writes::default(),
             readable,
         }

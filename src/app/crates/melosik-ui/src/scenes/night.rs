@@ -1,10 +1,11 @@
 //! The night clock in its three themes, the alarm that rings over it, and the Night theme page.
 
 use melosik_core::{
-    AlarmDay, AmbientView, Language, NextAlarm, NightTheme, SettingsView, UiUpdate,
+    AlarmDay, AmbientView, Language, NextAlarm, NightTheme, RingSound, Ringing, SettingsView,
+    UiUpdate,
 };
 
-use super::{Art, SONG, Scene, model, now, scene, settings::posted, track, waveform};
+use super::{Art, Scene, model, now, scene, settings::posted, track, waveform};
 use crate::text::Lang;
 use crate::{NightThemeData, NightTint, Page};
 
@@ -18,7 +19,7 @@ fn night(theme: NightTheme, language: Language, alarm: bool) -> [UiUpdate; 5] {
     });
     [
         now(Some(track("Teardrop", "Massive Attack", "Mezzanine")), 35),
-        waveform::levels_of(SONG),
+        waveform::levels(),
         UiUpdate::Settings(SettingsView {
             night_theme: theme,
             ..posted(language)
@@ -36,7 +37,9 @@ fn asleep(name: &'static str, theme: NightTheme, language: Language, alarm: bool
 
 fn ringing(name: &'static str, theme: NightTheme, language: Language) -> Scene {
     let mut updates = night(theme, language, true).to_vec();
-    updates.push(UiUpdate::AlarmRinging(Some("1".into())));
+    let id = "1".into();
+    let sound = RingSound::Server;
+    updates.push(UiUpdate::AlarmRinging(Some(Ringing { id, sound })));
     let model = model(Lang::En, &updates, true);
     scene(name, Page::Clock, model, Some(Art::Warm))
 }

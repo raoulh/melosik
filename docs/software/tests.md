@@ -67,6 +67,9 @@ Its exit code is red if any step is red.
   [stamped captures](#stamped-captures). `browses_the_albums_by_pages_under_the_reply_bound`
   is a client test against a real LMS, in `lms_bench.rs`: it checks the page size against the
   reply bound, not the `Browse` model.
+  `a_library_track_gives_its_levels_while_it_plays_without_an_underrun`, in `lms_player.rs`, runs
+  the engine inside the test: a gap of the `file:` output shows in its stamps, which is how an
+  underrun is seen there.
 
 The Buildroot image stays out of CI at first (too heavy); SQ-4 builds it in its own container.
 

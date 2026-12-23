@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::render::{advance_clock, redrawn};
-use melosik_core::{AmbientView, NowPlaying, Track, UiUpdate};
+use melosik_core::{AmbientView, NowPlaying, RingSound, Ringing, Track, UiUpdate};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{Rgb8Pixel, SharedPixelBuffer};
 
@@ -86,12 +86,19 @@ fn the_night_finds_the_clock_whatever_was_open() {
         "alarm-edit",
         "queue",
         "now-playing",
+        "alarms-swipe",
+        "delete",
     ] {
-        let (ui, _model, sink) = alarms_with_sink(name);
+        let (ui, model, sink) = alarms_with_sink(name);
         ui.set_asleep(true);
         render_capture(&ui, 720, 720).unwrap();
+        // The page left closes what it held one turn after it changes.
+        advance_clock(Duration::ZERO);
         assert_eq!(ui.get_page(), Page::Clock, "{name}");
         assert!(!ui.get_menu_open() && !ui.get_editor().open, "{name}");
+        assert!(!ui.get_confirm().open, "{name}");
+        assert!(!ui.get_alarm_swipe().open, "{name}");
+        assert!(!model.borrow().delete_is_asked(), "{name}");
         assert!(sink.sent.borrow().is_empty(), "{name}: nothing is saved");
     }
 }
@@ -148,8 +155,14 @@ fn an_alarm_rings_over_the_night_then_gives_it_back() {
     let wall = scene_named("night-red").wall;
     let night = render_capture(&ui, 720, 720).unwrap().pixels;
     let show = |id: Option<&str>| {
-        let id = id.map(str::to_owned);
-        model.borrow_mut().apply(&UiUpdate::AlarmRinging(id), S(1));
+        let sound = RingSound::Server;
+        let ringing = id.map(|id| Ringing {
+            id: id.into(),
+            sound,
+        });
+        model
+            .borrow_mut()
+            .apply(&UiUpdate::AlarmRinging(ringing), S(1));
         present(&ui, &model.borrow(), &wall, S(1));
         render_capture(&ui, 720, 720).unwrap().pixels
     };

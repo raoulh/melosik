@@ -1237,3 +1237,249 @@ fn a_deletion_asked_here_ends_the_ring_even_with_an_identical_alarm() {
     let out = s.on_input(Synced(list), now + DELAY);
     assert!(has(&out, &StopLocal), "{out:?}");
 }
+
+#[test]
+fn a_file_from_before_the_player_switch_loads_with_it_on() {
+    let old =
+        "version = 1\n[[alarms]]\nid = \"a\"\ntime_s = 25200\nenabled = true\nrepeat = true\n";
+    let back: Saved = toml::from_str(old).unwrap();
+    assert!(back.alarms_on);
+    assert!(back.alarms[0].enabled);
+    let off = Saved {
+        alarms_on: false,
+        ..back
+    };
+    let back: Saved = toml::from_str(&toml::to_string(&off).unwrap()).unwrap();
+    assert_eq!(back, off);
+}
+
+#[test]
+fn the_player_switch_off_arms_nothing_and_keeps_the_state_of_each_alarm() {
+    let now = at(2026, 6, 1, 3, 0);
+    let mut off = alarm("b", 8, 0);
+    off.enabled = false;
+    let list = vec![alarm("a", 7, 0), off];
+    let mut s = booted(list.clone(), now);
+    assert!(s.on_input(AlarmsOn(true), now).is_empty());
+    assert_eq!(
+        s.on_input(AlarmsOn(false), now),
+        vec![ClearRtcWake, Persist]
+    );
+    assert!(s.on_input(AlarmsOn(false), now).is_empty());
+    assert!(!s.alarms_on());
+    assert_eq!(s.alarms(), list);
+    assert_eq!((s.upcoming(now), s.next_deadline(now)), (None, None));
+    let none: [&str; 0] = [];
+    assert_eq!(s.kept_ids(at(2026, 6, 1, 7, 0)), none);
+
+    let mut again = Scheduler::new(s.saved(), cfg(), paris());
+    assert_eq!(again.on_input(Boot, now), vec![ClearRtcWake]);
+    let noon = at(2026, 6, 1, 12, 0);
+    again.on_input(Server { connected: false }, now);
+    let out = run(&mut again, now, noon, MIN);
+    assert_eq!((rings(&out), plays(&out)), (0, false));
+
+    // The time that went by while off does not ring, and only the alarm that was on comes back.
+    let out = again.on_input(AlarmsOn(true), noon);
+    assert_eq!(out, vec![SetRtcWake(at(2026, 6, 2, 7, 0)), Persist]);
+    let out = run(&mut again, noon, at(2026, 6, 2, 9, 0), MIN);
+    assert_eq!(rings(&out), 1);
+}
+
+#[test]
+fn an_alarm_whose_time_just_passed_does_not_ring_when_the_player_switch_comes_on() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - 5 * MIN);
+    s.on_input(AlarmsOn(false), due - 5 * MIN);
+    s.on_input(Tick, due + MIN);
+    let out = s.on_input(AlarmsOn(true), due + MIN);
+    assert_eq!(rings(&out), 0);
+    assert_eq!(rings(&s.on_input(Tick, due + 2 * MIN)), 0);
+}
+
+#[test]
+fn the_player_switch_off_ends_the_ring_and_the_snooze_of_a_weekly_alarm() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_locally(now);
+    let out = s.on_input(AlarmsOn(false), now + DELAY);
+    assert_eq!(&out[..2], &[StopLocal, Ringing(false)]);
+    assert_eq!(s.current_id(), None);
+
+    let mut s = ringing_locally(now);
+    s.on_input(Snooze, now + MIN);
+    s.on_input(AlarmsOn(false), now + 2 * MIN);
+    assert_eq!(s.current_id(), None);
+    assert_eq!(rings(&run(&mut s, now + 2 * MIN, now + 30 * MIN, MIN)), 0);
+}
+
+/// Its own ring already disabled it: the copy cannot tell it from one that was turned off.
+#[test]
+fn the_player_switch_off_leaves_the_ring_of_a_one_shot_alarm() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut once = alarm("a", 7, 0);
+    once.repeat = false;
+    let mut s = booted(vec![once], now - MIN);
+    s.on_input(Tick, now);
+    s.on_input(AlarmsOn(false), now + MIN);
+    assert_eq!(s.current_id(), Some("a"));
+}
+
+#[test]
+fn the_player_switch_off_ends_the_snooze_of_a_one_shot_alarm() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut once = alarm("a", 7, 0);
+    once.repeat = false;
+    let mut rung = once.clone();
+    rung.enabled = false;
+    let mut s = booted(vec![once], now - MIN);
+    s.on_input(Tick, now);
+    s.on_input(Snooze, now + MIN);
+    // Disabled by the server because it rang: its snooze goes on.
+    s.on_input(Synced(vec![rung]), now + MIN);
+    assert!(s.is_snoozed());
+    let out = s.on_input(AlarmsOn(false), now + 2 * MIN);
+    assert_eq!(out, [ClearRtcWake, Persist]);
+    assert!(!s.is_snoozed());
+    let later = now + 2 * MIN;
+    assert_eq!((s.upcoming(later), s.next_deadline(later)), (None, None));
+    assert_eq!(rings(&run(&mut s, later, now + 30 * MIN, MIN)), 0);
+}
+
+#[test]
+fn a_one_shot_alarm_snoozed_while_the_player_switch_is_off_rings_again() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut once = alarm("a", 7, 0);
+    once.repeat = false;
+    let mut s = booted(vec![once], now - MIN);
+    s.on_input(Tick, now);
+    s.on_input(AlarmsOn(false), now + MIN);
+    s.on_input(Snooze, now + 2 * MIN);
+    s.on_input(AlarmsOn(false), now + 3 * MIN);
+    assert_eq!(rings(&run(&mut s, now + 3 * MIN, now + 30 * MIN, MIN)), 1);
+}
+
+/// The server disables a one-shot alarm when it rings, which may be just before our time.
+#[test]
+fn a_one_shot_alarm_the_player_switch_holds_off_gets_no_grace() {
+    let now = at(2026, 6, 1, 7, 0);
+    let second = Duration::from_secs(1);
+    let mut once = alarm("a", 7, 0);
+    once.repeat = false;
+    let mut rung = once.clone();
+    rung.enabled = false;
+    for (on, expected) in [(true, 1), (false, 0)] {
+        let mut s = booted(vec![once.clone()], now - MIN);
+        s.on_input(AlarmsOn(on), now - MIN);
+        s.on_input(Synced(vec![rung.clone()]), now - 5 * second);
+        assert_eq!(rings(&s.on_input(Tick, now)), expected, "switch {on}");
+        assert_eq!(rings(&s.on_input(AlarmsOn(true), now + second)), 0);
+    }
+}
+
+#[test]
+fn no_copy_takes_over_a_ring_while_the_player_switch_is_off() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_locally(now);
+    let list = vec![alarm("b", 8, 0), alarm("c", 7, 0)];
+    assert_eq!(s.successor(&list), Some("c"));
+    s.on_input(AlarmsOn(false), now + DELAY);
+    assert_eq!(s.successor(&list), None);
+}
+
+fn taken(alarm: LocalAlarm, turned_on: bool) -> AlarmInput {
+    AlarmInput::Accepted(super::Accepted {
+        alarm,
+        replaces: Vec::new(),
+        turned_on,
+    })
+}
+
+#[test]
+fn an_alarm_the_server_took_is_armed_and_stored_with_the_switch() {
+    let now = at(2026, 6, 1, 3, 0);
+    let mut known = alarm("a", 7, 0);
+    known.enabled = false;
+    known.station = Some("Radio".into());
+    known.url = Some("u".into());
+    known.shuffle = Some(1);
+    let mut s = booted(vec![known.clone(), alarm("b", 9, 0)], now);
+    s.on_input(AlarmsOn(false), now);
+
+    let mut sent = alarm("a", 6, 0);
+    sent.url = Some("u".into());
+    sent.volume = None;
+    let out = s.on_input(taken(sent, true), now);
+    assert_eq!(out, vec![SetRtcWake(at(2026, 6, 1, 6, 0)), Persist]);
+    let held = LocalAlarm {
+        time_s: 6 * 3600,
+        enabled: true,
+        ..known
+    };
+    // What the server was not told is kept: the volume, the shuffle mode, the station name.
+    assert_eq!(s.alarms(), [held, alarm("b", 9, 0)]);
+    assert_eq!(s.saved().alarms, s.alarms());
+    assert!(s.saved().alarms_on);
+
+    let out = s.on_input(taken(alarm("c", 5, 0), false), now);
+    assert_eq!(out, vec![SetRtcWake(at(2026, 6, 1, 5, 0)), Persist]);
+    assert_eq!(s.alarms().len(), 3);
+}
+
+#[test]
+fn an_alarm_taken_with_the_switch_left_off_is_stored_but_not_armed() {
+    let now = at(2026, 6, 1, 3, 0);
+    let mut s = booted(Vec::new(), now);
+    s.on_input(AlarmsOn(false), now);
+    assert_eq!(
+        s.on_input(taken(alarm("a", 7, 0), false), now),
+        vec![Persist]
+    );
+    assert_eq!(s.alarms(), [alarm("a", 7, 0)]);
+    assert_eq!(s.next_deadline(now), None);
+    // The alarm is as it was: only the switch changes.
+    assert_eq!(
+        s.on_input(taken(alarm("a", 7, 0), true), now),
+        vec![SetRtcWake(at(2026, 6, 1, 7, 0)), Persist]
+    );
+}
+
+#[test]
+fn an_alarm_deleted_here_does_not_come_back_as_taken() {
+    let now = at(2026, 6, 1, 3, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], now);
+    s.on_input(Deleted("a".into()), now);
+    s.on_input(taken(alarm("a", 7, 0), true), now);
+    assert_eq!(s.alarms(), []);
+    assert_eq!(s.next_deadline(now), None);
+}
+
+#[test]
+fn the_copy_of_an_alarm_takes_its_place_and_its_ring() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_locally(now);
+    let copy = |id: &str, h, replaces: &[&str]| {
+        AlarmInput::Accepted(super::Accepted {
+            alarm: alarm(id, h, 0),
+            replaces: replaces.iter().map(|r| r.to_string()).collect(),
+            turned_on: false,
+        })
+    };
+    s.on_input(copy("c", 7, &["a"]), now + DELAY);
+    assert_eq!(s.alarms(), [alarm("b", 8, 0), alarm("c", 7, 0)]);
+    assert_eq!(s.current_id(), Some("c"));
+    let out = s.on_input(copy("d", 8, &["b", "c"]), now + DELAY);
+    assert_eq!(s.alarms(), [alarm("d", 8, 0)]);
+    assert!(has(&out, &StopLocal));
+    assert_eq!(s.current_id(), None);
+}
+
+#[test]
+fn an_alarm_turned_off_from_here_stops_ringing() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_locally(now);
+    let mut off = alarm("a", 7, 0);
+    off.enabled = false;
+    let out = s.on_input(taken(off, false), now + DELAY);
+    assert!(has(&out, &StopLocal));
+    assert_eq!(s.current_id(), None);
+}

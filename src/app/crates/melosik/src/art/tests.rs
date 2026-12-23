@@ -869,7 +869,6 @@ fn a_change_of_the_cover_side_is_signalled_and_other_sizes_are_not() {
 #[test]
 fn the_same_cover_at_a_new_side_replaces_the_one_in_hand() {
     let f = fixture();
-    f.open(8);
     f.art.resize(SIDES);
     let at = |size, bytes: &str| CoverImages {
         size,
@@ -877,11 +876,15 @@ fn the_same_cover_at_a_new_side_replaces_the_one_in_hand() {
         ..images("a")
     };
     f.art.request(at(300, "a"));
+    assert_eq!(f.started.recv().unwrap().0, "a");
+    f.open(1);
     assert_eq!(f.delivered.recv().unwrap().1, Some(1));
     f.art.request(at(450, "a450"));
-    assert_eq!(f.delivered.recv().unwrap().1, Some(4));
+    assert_eq!(f.started.recv().unwrap().0, "a450");
     f.art.request(at(450, "again"));
+    f.open(1);
+    assert_eq!(f.delivered.recv().unwrap().1, Some(4));
     let (started, delivered) = f.finish();
-    assert_eq!(started, ["a", "a450"]);
+    assert!(started.is_empty());
     assert!(delivered.is_empty());
 }

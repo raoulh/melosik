@@ -311,12 +311,15 @@ RAM and boot time the board does not have.
   `melosik --config /etc/melosik/melosik.toml --ready-file /run/melosik/ready`, sends its log to
   syslog and restarts it with a back-off (1 s doubling to 32 s). It never reads the log: the
   [ready file](architecture.md#watchdog-and-app-alive) says that the app runs, whatever
-  `log.level` is.
+  `log.level` is. Nor does it wait for the `logger` that reads it: that one has the restart delay
+  to pass the last lines on, and is then ended, so a blocked syslog holds no restart.
 
   `S99melosik stop` waits for it to exit (10 s, then KILL and up to 3 s more
   for the process to go) before `S00data` unmounts `/data`. The app stays stopped until
   `S99melosik start` or the next boot: the stop leaves `/run/melosik-stopped`, and the
-  `supervise` that init brings back only waits while that file is there.
+  `supervise` that init brings back only waits while that file is there. One window of a few
+  microseconds remains: if `supervise` has died during a launch and the stop writes the file
+  between the test of it and the `exec` of the app, the app starts although stopped.
 
   What `supervise` does with a start, all times read from `/proc/uptime`:
 
@@ -493,14 +496,16 @@ feeding whatever hangs next, a `sync` on an eMMC that no longer answers included
 loaded when the script starts, since a script on such an eMMC may not load any more; it does not
 run `S00-watchdog stop` for that reason.
 
-The feeding may not have stopped: the number of the daemon is unknown, no process or another
-one has it (a daemon ended by TERM leaves the kernel feeding), or the daemon survives KILL.
+The feeding may not have stopped: the number of the daemon is unknown, the number belongs to
+no process, or to another one (a daemon ended by TERM leaves the kernel feeding), or the daemon
+survives KILL.
 Nothing would then cut a `sync` that hangs: it is skipped, this is logged, `reboot -n` is asked,
 and 60 s later `reboot -n -f` resets without going through init.
 
-Otherwise the whole shutdown must hold in what is left of the timeout: 17.4 s at worst, since
-the last feeding can be 5 s old when the daemon is killed. It takes about 4 s for `S99melosik
-stop` on a stuck app, the `sync` and `umount` of `S00data`, and 3 s of pauses in init. The tight
+Otherwise the whole shutdown must hold in what is left of the timeout: 16.4 s at worst, since
+the last feeding can be 5 s old when the daemon is killed, and up to 1 s can pass before it is
+seen gone. It takes about 4 s for `S99melosik stop` on a stuck app, the `sync` and `umount` of
+`S00data`, and 3 s of pauses in init. The tight
 case is a reboot by `confirm-guard` with an app that ignores TERM: `S99melosik stop` then takes
 13 s. None of this is measured on the board. A reset in the middle costs a journal replay of
 `/data` at the next boot, its content having been synced before `reboot` when the eMMC answers.
@@ -523,6 +528,10 @@ What it does not cover:
 - a userland that still schedules a normal-priority daemon every 5 s but does nothing useful;
 - the waits of `supervise` and `confirm-guard` before a reset: `sleep` is still a program run
   from the eMMC, which may never return once the eMMC no longer answers;
+- the `rm` and `mkfifo` that `supervise` runs before each launch, waited for in the same way: if
+  one never returns, there is no app and no reboot, while the daemon still feeds;
+- programs that fail at once instead of hanging (an eMMC in error) when the watchdog may still
+  be fed: `reboot -n`, the pause and `reboot -n -f` all fail, and nothing resets the board;
 - a driver shutdown that hangs in `reboot -n -f` while the daemon still feeds.
 
 `image.py check` fails when no init script runs `watchdog` on `/dev/watchdog0`, when that

@@ -1092,6 +1092,28 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_alarm_keeps_its_state_and_leaves_the_switch_of_the_player_alone() {
+        for (enabled, own) in [(true, "enabled:1"), (false, "enabled:0")] {
+            let action = LmsAction::AlarmReplace {
+                id: "e1".into(),
+                copy: None,
+                spec: AlarmSpec {
+                    days: vec![1],
+                    enabled,
+                    ..Default::default()
+                },
+                default: Some(35),
+                keep: false,
+            };
+            let (result, sent) = performed(&action, vec![listed(true), id("e2"), Ok(None)]);
+            assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
+            assert_eq!(sent.len(), 3, "the list, the addition, the deletion");
+            assert!(sent[1].as_array().unwrap().contains(&json!(own)));
+            assert!(!json!(sent).to_string().contains("alarmsEnabled"));
+        }
+    }
+
+    #[test]
     fn the_default_alarm_volume_is_a_player_preference() {
         let client = Client::new(FakeTransport::default(), MAC);
         for (result, volume) in [

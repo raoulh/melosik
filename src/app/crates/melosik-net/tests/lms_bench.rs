@@ -803,8 +803,20 @@ async fn queue_indexes_follow_a_shuffled_order_and_survive_removals() {
         paged: false,
         next_window: None,
     };
-    run(&c, &shuffle).await;
-    let shuffled = queue(&c).await;
+    let mut unshuffle = shuffle.clone();
+    unshuffle.cmd[2] = "0".into();
+    // A shuffle can draw the order the queue already had, which would prove nothing below.
+    let mut shuffles = 0;
+    let shuffled = loop {
+        run(&c, &shuffle).await;
+        let page = queue(&c).await;
+        if page.items.iter().map(|t| t.title.as_str()).ne([A, B, C, D]) {
+            break page;
+        }
+        shuffles += 1;
+        assert!(shuffles < 10, "the shuffle never changed the order");
+        run(&c, &unshuffle).await;
+    };
     let mut titles: Vec<&str> = shuffled.items.iter().map(|t| t.title.as_str()).collect();
     assert_eq!(titles.len(), 4, "{titles:?}");
     done(&c, LmsAction::QueuePlay(2)).await;

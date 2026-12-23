@@ -19,6 +19,8 @@ pub struct EngineStatus {
     origin: OnceLock<Instant>,
     pub stream_size: AtomicU32,
     pub stream_fill: AtomicU32,
+    /// No byte is left to receive: the stream was sent whole, or there is none.
+    pub stream_received: AtomicBool,
     pub output_size: AtomicU32,
     pub output_fill: AtomicU32,
     /// Written by the stream task, not by the engine.

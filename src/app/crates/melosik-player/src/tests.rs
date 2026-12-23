@@ -617,6 +617,26 @@ fn stop_and_flush_free_the_buffer_and_close_the_stream() {
 }
 
 #[test]
+fn a_stream_is_received_once_its_sender_has_left() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let received = |r: &Rig| {
+        r.status
+            .stream_received
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    r.engine.step();
+    assert!(received(&r), "nothing to receive without a stream");
+    let sender = r.stream(start(raw_le(), true), &long(4), true).unwrap();
+    r.engine.step();
+    assert!(!received(&r));
+    drop(sender);
+    r.engine.step();
+    assert!(received(&r));
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert!(received(&r));
+}
+
+#[test]
 fn volume_is_applied_once_by_the_hardware_mixer() {
     let mut out = MemoryOutput::new();
     out.hw_volume = true;

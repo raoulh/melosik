@@ -76,7 +76,7 @@ task file goes to `archive/tasks/`.
 | [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-95 and SQ-102; asked by the human on 2026-12-23 |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
-| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | sq-106-bridge-bootsel | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | sq-108-wifi-supervision | SQ-77, SQ-91 | implementer-light | embedded-reviewer | 📋 | launch |
 | [SQ-109](tasks/SQ-109.md) | Wi-Fi service: a cut join never reaches the saved file | sq-109-wifi-clean-save | SQ-91 | implementer-light | reviewer | 📋 | launch |
@@ -781,6 +781,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the hold-off of the /ERROR task and the panic handler of the scan tool have no host test;
   - `hw/bridge-board/README.md`, last check of J1: "pins 1 and 40 swap" can be read as a second
     swap; say that with pin 1 at the front, the two formulas and the table give the same place.
+  - a rate change that never applies would leave `d`, `c` or `t` without an answer, and a later
+    `bootsel` unread: check that the watchdog ends that state (SQ-106).
 - Bridge bench protocol: check the AMP Pro screw terminal polarity with the meter (minus to
   header pin 6) rather than the board marking; bound step 14's second fault (amp powered
   within 10 s); step 14's "amp stops answering": move the wire in one motion at low volume,

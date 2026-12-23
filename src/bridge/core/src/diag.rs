@@ -1,5 +1,5 @@
 //! Diagnostics over the bridge's USB serial port: status lines, amplifier events, register
-//! dumps and the one-letter commands. The line fields are described in the bridge README.
+//! dumps and the commands. The line fields are described in the bridge README.
 
 use core::fmt::{self, Write};
 
@@ -38,6 +38,8 @@ pub enum Command {
     Dump,
     Clear,
     DataTest,
+    /// Restart in the ROM's USB boot mode.
+    Bootsel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +102,7 @@ fn parse(line: &[u8]) -> Option<Result<Command, Refusal>> {
         b"d" => Some(Ok(Command::Dump)),
         b"c" => Some(Ok(Command::Clear)),
         b"t" => Some(Ok(Command::DataTest)),
+        b"bootsel" => Some(Ok(Command::Bootsel)),
         _ => Some(Err(Refusal::Unknown)),
     }
 }
@@ -241,7 +244,7 @@ impl Tracker {
                 self.ok = false;
                 Some(Event::ErrorLine)
             }
-            (Action::Wait(_) | Action::Cut, _) | (_, Outcome::NotApplied) => None,
+            (Action::Wait(_) | Action::Cut | Action::Restart, _) | (_, Outcome::NotApplied) => None,
             (Action::Start { step: 0 }, _) => Some(Event::Starting),
             (Action::Start { .. }, _) => action.is_last_step().then_some(Event::Started),
             // After a cut the sequence begins past its first steps.
@@ -383,6 +386,7 @@ fn action_name(a: Action) -> &'static str {
         Action::Check { .. } => "check",
         Action::LineCheck { .. } => "error-line check",
         Action::Cut => "cut",
+        Action::Restart => "restart",
         Action::Wait(_) => "wait",
     }
 }
@@ -506,6 +510,7 @@ pub enum Note {
     Clear(Clear),
     DataTest(DataTest),
     Refused(Refusal),
+    Restarting,
 }
 
 /// Splits a dump of `regs` into notes, one per call of `next`.
@@ -576,12 +581,13 @@ pub fn write_note(n: &Note, out: &mut impl Write) -> fmt::Result {
             writeln!(out)
         }
         Note::DataTest(t) => write_data_test(&t, out),
+        Note::Restarting => writeln!(out, "bootsel: restarting"),
         Note::Refused(r) => writeln!(
             out,
             "refused: {}",
             match r {
                 Refusal::Unknown =>
-                    "unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data",
+                    "unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data, bootsel restarts for flashing",
                 Refusal::TooLong => "line too long",
                 Refusal::NotPowered => "amplifier not powered",
                 Refusal::NoAccumulator => "this amplifier has no error accumulator",
@@ -701,6 +707,24 @@ mod tests {
         feed(&mut r, b" d \r", &[Ok(Command::Dump)]);
         feed(&mut r, b"t\r\n", &[Ok(Command::DataTest)]);
         feed(&mut r, b"x\nD\ndc\n", &[UNKNOWN; 3]);
+    }
+
+    #[test]
+    fn bootsel_is_taken_as_a_whole_word() {
+        let mut r = CommandReader::new();
+        for line in [
+            &b"bootsel\n"[..],
+            b"bootsel\r",
+            b"bootsel\r\n",
+            b" bootsel \n",
+        ] {
+            feed(&mut r, line, &[Ok(Command::Bootsel)]);
+        }
+        feed(
+            &mut r,
+            b"boot\nbootsell\nbootsel x\nBOOTSEL\nbootsle\nootsel\n",
+            &[UNKNOWN; 6],
+        );
     }
 
     #[test]
@@ -1196,10 +1220,11 @@ mod tests {
             note(&Note::Clear(Clear::NotWritten)),
             "not cleared: a register write failed, send c again\n"
         );
+        assert_eq!(note(&Note::Restarting), "bootsel: restarting\n");
         let refused = |r| note(&Note::Refused(r));
         assert_eq!(
             refused(Refusal::Unknown),
-            "refused: unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data\n"
+            "refused: unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data, bootsel restarts for flashing\n"
         );
         assert_eq!(refused(Refusal::TooLong), "refused: line too long\n");
         assert_eq!(

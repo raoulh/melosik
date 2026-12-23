@@ -2,7 +2,7 @@ use std::time::{Duration, SystemTime};
 
 use jiff::civil::date;
 use jiff::tz::TimeZone;
-use melosik_core::{AlarmSpec, LmsAlarm};
+use melosik_core::{AlarmSpec, BUILT_IN_SOUND, LmsAlarm};
 
 use super::*;
 use AlarmAction::{Ringing, *};
@@ -1482,4 +1482,118 @@ fn an_alarm_turned_off_from_here_stops_ringing() {
     let out = s.on_input(taken(off, false), now + DELAY);
     assert!(has(&out, &StopLocal));
     assert_eq!(s.current_id(), None);
+}
+
+fn built_in(id: &str, h: u32, m: u32) -> LocalAlarm {
+    LocalAlarm {
+        url: Some(BUILT_IN_SOUND.into()),
+        ..alarm(id, h, m)
+    }
+}
+
+#[test]
+fn the_built_in_sound_rings_at_once_with_or_without_the_server() {
+    let start = at(2026, 6, 1, 6, 59);
+    let due = at(2026, 6, 1, 7, 0);
+    for connected in [true, false] {
+        for playing in [true, false] {
+            let mut s = booted(vec![built_in("a", 7, 0)], start);
+            s.on_input(Server { connected }, start);
+            s.on_input(Player { playing }, start);
+            let out = s.on_input(Tick, due);
+            assert_eq!(
+                audible(&out),
+                [Ringing(true), PauseStream, PlayLocal { volume: 70 }],
+                "connected {connected}, playing {playing}"
+            );
+            assert_eq!(s.ringing().unwrap().sound, RingSound::BuiltIn);
+        }
+    }
+}
+
+#[test]
+fn nothing_the_server_does_replaces_the_built_in_sound() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![built_in("a", 7, 0)], at(2026, 6, 1, 6, 59));
+    s.on_input(Tick, due);
+    let mut now = due;
+    for input in [
+        Player { playing: true },
+        Tick,
+        ServerStop,
+        Player { playing: false },
+        Server { connected: false },
+        Server { connected: true },
+        Player { playing: true },
+        Tick,
+    ] {
+        now += Duration::from_secs(1);
+        let what = format!("{input:?}");
+        assert_eq!(audible(&s.on_input(input, now)), vec![], "{what}");
+        assert_eq!(s.ringing().unwrap().sound, RingSound::BuiltIn, "{what}");
+    }
+}
+
+#[test]
+fn the_built_in_sound_is_snoozed_and_stopped_as_any_local_ring() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![built_in("a", 7, 0)], at(2026, 6, 1, 6, 59));
+    s.on_input(Tick, due);
+    let out = s.on_input(Snooze, due + MIN);
+    assert_eq!(audible(&out), [StopLocal, Ringing(false)]);
+    assert!(s.is_snoozed());
+    // Music put on during the snooze is paused in its turn.
+    s.on_input(Player { playing: true }, due + 2 * MIN);
+    let out = run(&mut s, due + 2 * MIN, due + 10 * MIN, MIN);
+    assert_eq!(
+        audible(&out),
+        [Ringing(true), PauseStream, PlayLocal { volume: 70 }]
+    );
+    let out = s.on_input(Stop, due + 11 * MIN);
+    assert_eq!(audible(&out), [StopLocal, Ringing(false)]);
+    assert!(s.ringing().is_none() && !s.is_snoozed());
+}
+
+#[test]
+fn the_server_ending_an_alarm_of_its_own_answers_no_built_in_ring() {
+    let due = at(2026, 6, 1, 7, 0);
+    let said = |state| {
+        ServerAlarm(Some(melosik_core::ServerAlarm {
+            state: Some(state),
+            ..melosik_core::ServerAlarm::default()
+        }))
+    };
+    let mut s = booted(vec![built_in("a", 7, 0)], at(2026, 6, 1, 6, 59));
+    s.on_input(Tick, due);
+    s.on_input(said(ServerAlarmState::Ringing), due);
+    s.on_input(said(ServerAlarmState::Snoozed), due + MIN);
+    assert!(s.ringing().is_some(), "snoozed by the server");
+    s.on_input(said(ServerAlarmState::Idle), due + 2 * MIN);
+    assert!(s.ringing().is_some(), "stopped by the server");
+    s.on_input(Snooze, due + 3 * MIN);
+    s.on_input(said(ServerAlarmState::Snoozed), due + 4 * MIN);
+    s.on_input(said(ServerAlarmState::Idle), due + 5 * MIN);
+    assert!(s.is_snoozed(), "its snooze ended by the server");
+}
+
+/// LMS turns a one-shot alarm off when it runs its source, and the list says so while it rings.
+#[test]
+fn a_one_shot_built_in_alarm_turned_off_by_the_server_keeps_ringing() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut once = built_in("a", 7, 0);
+    once.repeat = false;
+    let mut s = booted(vec![once.clone()], at(2026, 6, 1, 6, 59));
+    s.on_input(Tick, due);
+    once.enabled = false;
+    let out = s.on_input(Synced(vec![once]), due + Duration::from_secs(1));
+    assert_eq!(audible(&out), vec![]);
+    assert!(s.ringing().is_some());
+}
+
+/// The actions but those that keep the state.
+fn audible(out: &[AlarmAction]) -> Vec<AlarmAction> {
+    out.iter()
+        .filter(|a| !matches!(a, Persist | SetRtcWake(_) | ClearRtcWake))
+        .cloned()
+        .collect()
 }

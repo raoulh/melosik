@@ -120,6 +120,13 @@ impl<T: Transport> Client<T> {
             .map(|_| ())
     }
 
+    /// Pauses what plays; LMS leaves a player stopped or paused as it is.
+    pub async fn pause(&self) -> Result<(), RpcError> {
+        self.player_request(strings(&["pause", "1"]))
+            .await
+            .map(|_| ())
+    }
+
     /// The player's switch for all its alarms. Only an explicit 0 reads as off: a reply
     /// without the value must not silence the local alarm.
     pub async fn alarms_enabled(&self) -> Result<bool, RpcError> {

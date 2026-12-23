@@ -202,6 +202,10 @@ pub struct CoverImages {
     pub bytes: Vec<u8>,
 }
 
+/// Source of an alarm that rings with the sound of the device. LMS runs a `cli://` source as a
+/// command instead of playing it, and this command does not exist: the server does nothing.
+pub const BUILT_IN_SOUND: &str = "cli://melosik__builtin";
+
 /// An LMS alarm. Days: 0 = Sunday to 6; `time` from midnight.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct AlarmSpec {

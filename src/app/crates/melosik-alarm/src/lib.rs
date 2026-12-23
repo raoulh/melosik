@@ -8,7 +8,8 @@ use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use melosik_core::{
-    AlarmSpec, LmsAlarm, RingSound, Ringing, SNOOZE_RANGE, ServerAlarm, ServerAlarmState,
+    AlarmSpec, BUILT_IN_SOUND, LmsAlarm, RingSound, Ringing, SNOOZE_RANGE, ServerAlarm,
+    ServerAlarmState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +54,13 @@ pub struct LocalAlarm {
     /// LMS `shufflemode`, kept for the same reason as `url`.
     #[serde(default)]
     pub shuffle: Option<u8>,
+}
+
+impl LocalAlarm {
+    /// The server plays nothing for this alarm: only the local sound rings it.
+    pub fn is_built_in(&self) -> bool {
+        self.url.as_deref() == Some(BUILT_IN_SOUND)
+    }
 }
 
 impl From<&LmsAlarm> for LocalAlarm {
@@ -220,6 +228,9 @@ pub enum AlarmAction {
         volume: u8,
     },
     StopLocal,
+    /// Pauses what the server plays: the ring does not come from it, and the music must not
+    /// come back when it is answered.
+    PauseStream,
     /// For the screen: an alarm is ringing (or is no longer).
     Ringing(bool),
     SetRtcWake(SystemTime),
@@ -242,6 +253,8 @@ struct Ring {
     /// commands while it plays answers the ring.
     server_alarm: bool,
     local: bool,
+    /// The alarm asks for the built-in sound: no stream is waited for, and none replaces it.
+    built_in: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -249,6 +262,7 @@ struct Snoozed {
     id: String,
     due: SystemTime,
     until: SystemTime,
+    built_in: bool,
 }
 
 /// The server's alarm as last told on this connection.
@@ -368,6 +382,7 @@ impl Scheduler {
         self.ring.as_ref().map(|r| Ringing {
             id: r.id.clone(),
             sound: match (r.local, self.connected) {
+                _ if r.built_in => RingSound::BuiltIn,
                 (false, _) => RingSound::Server,
                 (true, false) => RingSound::Unreachable,
                 (true, true) => RingSound::BuiltIn,
@@ -538,7 +553,8 @@ impl Scheduler {
 
     /// Only a change of state seen on this connection answers; what is no longer ringing or
     /// snoozed here was answered here, and the server only repeats it. A server going from
-    /// ringing to idle may never have received a snooze taken here: it is kept.
+    /// ringing to idle may never have received a snooze taken here: it is kept. The server
+    /// never rings the built-in sound, so what it says is then of another alarm.
     fn server_alarm(&mut self, alarm: &ServerAlarm, now: SystemTime, out: &mut Vec<AlarmAction>) {
         if alarm.snooze.is_some() && alarm.snooze != self.server_snooze {
             self.server_snooze = alarm.snooze;
@@ -551,11 +567,11 @@ impl Scheduler {
         let ring = self
             .ring
             .as_ref()
-            .is_some_and(|r| before.is_alarm_due(r.due));
+            .is_some_and(|r| !r.built_in && before.is_alarm_due(r.due));
         let snoozed = self
             .snoozed
             .as_ref()
-            .is_some_and(|s| before.is_alarm_due(s.due));
+            .is_some_and(|s| !s.built_in && before.is_alarm_due(s.due));
         match (before.state, state) {
             (ServerAlarmState::Ringing, ServerAlarmState::Snoozed) if ring => {
                 tracing::info!("alarm: snoozed on the server");
@@ -697,6 +713,7 @@ impl Scheduler {
                 id: r.id,
                 due: r.due,
                 until: now + self.snooze_duration(),
+                built_in: r.built_in,
             });
         }
     }
@@ -724,10 +741,9 @@ impl Scheduler {
         now: SystemTime,
         out: &mut Vec<AlarmAction>,
     ) {
-        let volume = self
-            .alarms
-            .iter()
-            .find(|a| a.id == id)
+        let alarm = self.alarms.iter().find(|a| a.id == id);
+        let built_in = alarm.is_some_and(LocalAlarm::is_built_in);
+        let volume = alarm
             .and_then(|a| a.volume)
             .or(self.default_volume)
             .unwrap_or(self.cfg.volume);
@@ -741,8 +757,12 @@ impl Scheduler {
             heard: None,
             server_alarm: false,
             local: false,
+            built_in,
         });
         out.push(AlarmAction::Ringing(true));
+        if built_in {
+            out.push(AlarmAction::PauseStream);
+        }
     }
 
     fn drive(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
@@ -795,7 +815,7 @@ impl Scheduler {
         if now.duration_since(r.started).unwrap_or_default() >= self.cfg.ring_max {
             return self.end_ring(out);
         }
-        if self.playing {
+        if self.playing && !r.built_in {
             r.heard = Some(now);
             // The server's own alarm may start a little before ours: clocks differ.
             let since = r.started.checked_sub(self.cfg.fallback_delay);
@@ -813,7 +833,7 @@ impl Scheduler {
         }
         let quiet_since = r.heard.unwrap_or(r.started).max(r.started);
         let quiet = now.duration_since(quiet_since).unwrap_or_default();
-        if !r.local && (!self.connected || quiet >= self.cfg.fallback_delay) {
+        if !r.local && (r.built_in || !self.connected || quiet >= self.cfg.fallback_delay) {
             r.local = true;
             out.push(AlarmAction::PlayLocal { volume: r.volume });
         }

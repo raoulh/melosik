@@ -1,6 +1,6 @@
 use std::sync::mpsc::{Receiver, sync_channel};
 
-use melosik_core::{RingSound, ServerAlarmState};
+use melosik_core::{BUILT_IN_SOUND, RingSound, ServerAlarmState};
 use melosik_testkit::fake::FakeRtc;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -50,7 +50,7 @@ struct Rig {
     /// Shares the engine queue with the alarm.
     engine_tx: SyncSender<EngineCommand>,
     beats: Arc<AtomicU64>,
-    tells: Arc<Mutex<Vec<(Ipv4Addr, bool)>>>,
+    tells: Arc<Mutex<Vec<(Ipv4Addr, Told)>>>,
     inputs: mpsc::Sender<AlarmInput>,
     server: watch::Sender<Option<Ipv4Addr>>,
     status: Arc<EngineStatus>,
@@ -84,7 +84,7 @@ impl Rig {
             .collect()
     }
 
-    fn tells(&self) -> Vec<(Ipv4Addr, bool)> {
+    fn tells(&self) -> Vec<(Ipv4Addr, Told)> {
         self.tells.lock().unwrap().clone()
     }
 
@@ -158,8 +158,8 @@ async fn rig_with(
         snooze: snooze_tx,
         default_volume: default_tx,
         kept: kept_tx,
-        tell: Arc::new(move |ip, snooze| {
-            told.lock().unwrap().push((ip, snooze));
+        tell: Arc::new(move |ip, what| {
+            told.lock().unwrap().push((ip, what));
             Box::pin(std::future::pending())
         }),
         start_timeout: START_TIMEOUT,
@@ -1160,22 +1160,27 @@ async fn alarms_switched_off_for_the_player_keep_their_own_state() {
 }
 
 #[tokio::test]
-async fn alarm_answers_reach_the_server_as_jive_alarm_commands() {
-    for (body, snooze, args) in [
+async fn what_an_alarm_does_here_reaches_the_server_as_player_commands() {
+    for (body, told, args) in [
         (
             include_str!("../../../melosik-lms/fixtures/jivealarm_stop.json"),
-            false,
+            Told::Stopped,
             r#"["jivealarm","stop:1"]"#,
         ),
         (
             include_str!("../../../melosik-lms/fixtures/jivealarm_snooze.json"),
-            true,
+            Told::Snoozed,
             r#"["jivealarm","snooze:1"]"#,
+        ),
+        (
+            include_str!("../../../melosik-lms/fixtures/jivealarm_stop.json"),
+            Told::Pause,
+            r#"["pause","1"]"#,
         ),
     ] {
         let (port, mut requests) = serve(vec![body]).await;
         let mac = Mac([2, 0, 0, 0, 0, 1]);
-        answer_alarm(Ipv4Addr::LOCALHOST, port, mac, snooze)
+        tell_server(Ipv4Addr::LOCALHOST, port, mac, told)
             .await
             .unwrap();
         let request = requests.recv().await.unwrap();
@@ -1743,17 +1748,43 @@ async fn snooze_and_stop_are_told_to_the_server_without_waiting_for_it() {
     r.inputs.send(AlarmInput::Snooze).await.unwrap();
     r.until("snoozed", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
-    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, true)]);
+    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, Told::Snoozed)]);
     // Stopped while snoozed: the server may still hold its own snooze.
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     r.until("told", |r| r.tells().len() == 2).await;
-    assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, false));
+    assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, Told::Stopped));
     // Neither ringing nor snoozed: nothing more to tell.
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     r.inputs.send(AlarmInput::Snooze).await.unwrap();
     tokio::time::sleep(TICK * 2).await;
     assert_eq!(r.tells().len(), 2);
     r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_built_in_sound_pauses_what_plays_here_and_on_the_server() {
+    let built_in = LocalAlarm {
+        url: Some(BUILT_IN_SOUND.into()),
+        ..seven(None)
+    };
+    for server in [Some(Ipv4Addr::LOCALHOST), None] {
+        let r = rig(Some(&toml_of(&saved(vec![built_in.clone()]))), None, 8).await;
+        r.server.send_replace(server);
+        r.status.stream_playing.store(true, Relaxed);
+        r.status.stream_audible.store(true, Relaxed);
+        r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+        tokio::time::sleep(TICK * 2).await;
+        let sent = r.commands();
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        assert_eq!(sent[0], PlayerCommand::Pause);
+        assert!(is_play(&sent[1]));
+        let told: Vec<_> = server.map(|ip| (ip, Told::Pause)).into_iter().collect();
+        assert_eq!(r.tells(), told);
+        r.inputs.send(AlarmInput::Stop).await.unwrap();
+        r.until("stopped", |r| r.ringing.borrow().is_none()).await;
+        assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+        r.task.abort();
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -2067,7 +2098,7 @@ async fn a_ring_ends_at_once_when_the_server_deleted_its_alarm() {
     r.news.send(AlarmInput::Deleted("a".into())).unwrap();
     r.until("ended", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
-    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, false)]);
+    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, Told::Stopped)]);
     r.until("the wake is for the next alarm", |r| {
         r.rtc.wake() == Some(base() + Duration::from_secs(3610))
     })
@@ -2096,7 +2127,7 @@ async fn the_server_is_told_to_stop_only_when_the_current_alarm_is_gone() {
     // Deleted from another client: only the list says it, and the server still holds its snooze.
     r.inputs.send(AlarmInput::Synced(vec![])).await.unwrap();
     r.until("told", |r| r.tells().len() == 2).await;
-    assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, false));
+    assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, Told::Stopped));
     tokio::time::sleep(cfg().snooze + TICK * 2).await;
     assert!(r.ringing.borrow().is_none());
     r.task.abort();
@@ -2127,7 +2158,7 @@ async fn a_ring_goes_on_with_the_copy_of_its_alarm_and_the_server_is_not_stopped
     r.inputs.send(AlarmInput::Stop).await.unwrap();
     r.until("stopped", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
-    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, false)]);
+    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, Told::Stopped)]);
     r.task.abort();
 }
 
@@ -2199,7 +2230,7 @@ async fn a_ring_goes_on_when_its_alarm_is_listed_but_unreadable() {
 async fn a_ring_ends_when_the_server_list_is_empty() {
     let (r, reads) = ring_then_read(Vec::new()).await;
     assert!(r.ringing.borrow().is_none());
-    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, false)]);
+    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, Told::Stopped)]);
     assert!(r.alarms.borrow().is_empty());
     reads.abort();
     r.task.abort();

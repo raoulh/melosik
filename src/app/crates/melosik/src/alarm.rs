@@ -70,8 +70,18 @@ pub const BUILT_IN_RATE: u32 = 44_100;
 pub type Pending<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// Writes the alarms to the file.
 pub type Saver = Arc<dyn Fn(PathBuf, Saved) -> Pending<io::Result<()>> + Send + Sync>;
-/// Snoozes (`true`) or stops the alarm the server rings.
-pub type Teller = Arc<dyn Fn(Ipv4Addr, bool) -> Pending<Result<(), String>> + Send + Sync>;
+/// Tells the server what an alarm does here.
+pub type Teller = Arc<dyn Fn(Ipv4Addr, Told) -> Pending<Result<(), String>> + Send + Sync>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Told {
+    /// The alarm the server rings is snoozed.
+    Snoozed,
+    /// The alarm the server rings is stopped.
+    Stopped,
+    /// An alarm rings here without the server: what it plays is paused.
+    Pause,
+}
 
 pub struct AlarmLink {
     pub engine: SyncSender<EngineCommand>,
@@ -255,7 +265,7 @@ pub fn spawn(
         snooze,
         default_volume,
         kept: link.news.kept,
-        tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port, mac, snooze))),
+        tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port, mac, told))),
         start_timeout: START_TIMEOUT,
     };
     let beat = beats.clone();
@@ -668,7 +678,7 @@ fn name_stations(alarms: &mut [LocalAlarm], known: &[LocalAlarm]) {
 fn unnamed(alarms: &[LocalAlarm]) -> impl Iterator<Item = &str> {
     alarms
         .iter()
-        .filter(|a| a.station.is_none())
+        .filter(|a| a.station.is_none() && !a.is_built_in())
         .filter_map(|a| a.url.as_deref())
 }
 
@@ -725,13 +735,18 @@ pub async fn fetch_sound_names(
     client.alarm_sounds().await.map_err(|e| e.to_string())
 }
 
-/// Snoozes or stops the alarm the server rings on this player.
-pub async fn answer_alarm(ip: Ipv4Addr, port: u16, mac: Mac, snooze: bool) -> Result<(), String> {
+/// Snoozes or stops the alarm the server rings on this player, or pauses what it plays.
+pub async fn tell_server(ip: Ipv4Addr, port: u16, mac: Mac, told: Told) -> Result<(), String> {
     let client = Client::new(
         HyperTransport::new(&ip.to_string(), port, TELL_TIMEOUT),
         mac,
     );
-    client.answer_alarm(snooze).await.map_err(|e| e.to_string())
+    let told = match told {
+        Told::Snoozed => client.answer_alarm(true).await,
+        Told::Stopped => client.answer_alarm(false).await,
+        Told::Pause => client.pause().await,
+    };
+    told.map_err(|e| e.to_string())
 }
 
 pub async fn save_file(path: PathBuf, saved: Saved) -> io::Result<()> {
@@ -988,27 +1003,15 @@ impl Alarm {
             }
             _ => false,
         };
-        let snooze = match &input {
-            AlarmInput::Snooze if self.scheduler.is_ringing() => Some(true),
+        // The server may ring its own alarm on this player; it ignores this otherwise.
+        match &input {
+            AlarmInput::Snooze if self.scheduler.is_ringing() => self.tell_server(Told::Snoozed),
             AlarmInput::Stop if self.scheduler.is_ringing() || self.scheduler.is_snoozed() => {
-                Some(false)
+                self.tell_server(Told::Stopped);
             }
             // The server keeps ringing an alarm deleted while it rings.
-            _ if current.is_some_and(gone) => Some(false),
-            _ => None,
-        };
-        if let Some(snooze) = snooze
-            && let Some(ip) = self.server
-        {
-            // The server may ring its own alarm on this player; it ignores this otherwise.
-            let tell = (self.tell)(ip, snooze);
-            tokio::spawn(async move {
-                match tokio::time::timeout(TELL_TIMEOUT, tell).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(e)) => tracing::warn!("alarm: server not told: {e}"),
-                    Err(_) => tracing::warn!("alarm: server not told within {TELL_TIMEOUT:?}"),
-                }
-            });
+            _ if current.is_some_and(gone) => self.tell_server(Told::Stopped),
+            _ => {}
         }
         let mut actions = VecDeque::from(self.step(input, now));
         while let Some(action) = actions.pop_front() {
@@ -1046,6 +1049,20 @@ impl Alarm {
             .send_if_modified(|current| std::mem::replace(current, volume) != volume);
     }
 
+    fn tell_server(&self, told: Told) {
+        let Some(ip) = self.server else { return };
+        let tell = (self.tell)(ip, told);
+        tokio::spawn(async move {
+            match tokio::time::timeout(TELL_TIMEOUT, tell).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("alarm: server not told {told:?}: {e}"),
+                Err(_) => {
+                    tracing::warn!("alarm: server not told {told:?} within {TELL_TIMEOUT:?}");
+                }
+            }
+        });
+    }
+
     /// The ring and the ids to keep are published before the actions are run: a slow RTC must
     /// hold neither the screen nor a command that would replace the alarm that rings. The sound
     /// of a ring changes without any [`AlarmAction::Ringing`].
@@ -1080,6 +1097,12 @@ impl Alarm {
                 }));
             }
             AlarmAction::StopLocal => self.send(PlayerCommand::StopLocal),
+            // The engine too: without the server, or before it answers, what is buffered would
+            // play again once the ring is answered.
+            AlarmAction::PauseStream => {
+                self.send(PlayerCommand::Pause);
+                self.tell_server(Told::Pause);
+            }
             AlarmAction::Ringing(on) => tracing::info!(on, "alarm: ringing"),
             AlarmAction::SetRtcWake(at) => {
                 return self.rtc_call(move |r| r.set_wake(at).map(|()| None)).await;

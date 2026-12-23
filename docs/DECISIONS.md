@@ -4,6 +4,14 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-43 — The bridge drives the control lines of the amp (2026-12-23): decided
+Asked by the human for the board that replaces the jumper wires: the RP2040 drives the booster,
+/ENABLE and /MUTE of the AMP Pro and reads /ERROR, in the order and with the delays of the Linux
+driver (`ma120x0p.c`, `merus-amp` overlay): booster, then enable, then mute released only while
+playing. /ENABLE goes through a transistor, its 4.2 V being over what an RP2040 pin stands. Every
+line falls to its safe state while the bridge is in reset or without power. Schematic:
+`hw/bridge-board/` (SQ-100); firmware: SQ-101.
+
 ## D-41 — Light sensor under the top, behind the snooze bar (2026-12-22): decided
 The light sensor sits under the top of enclosure A, window centred on X 136, Y 90: behind the
 snooze bar, left of the knob. Reason: the human's choice among the three free places, and the

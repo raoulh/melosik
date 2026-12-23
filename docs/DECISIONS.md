@@ -4,6 +4,13 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-42 — Back returns to the screen one came from, the menu included (2026-12-23): decided
+Asked by the human after using the app: Menu > Alarms > back led to Now playing. Back always
+undoes the last step: a page chosen in the menu goes back to the menu, a page opened by a link
+goes back to the page that holds the link, a level of Browse to the level above at the row left.
+D-40 stands: a page chosen in the menu may show the menu key instead of back, both lead to the
+menu.
+
 ## D-41 — Light sensor under the top, behind the snooze bar (2026-12-22): decided
 The light sensor sits under the top of enclosure A, window centred on X 136, Y 90: behind the
 snooze bar, left of the knob. Reason: the human's choice among the three free places, and the

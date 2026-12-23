@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use melosik_core::{
     ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NotKept, NowPlaying, PlayMode, SettingChange, SettingsView, Tickets, Track, UiCommand, UiUpdate,
+    NotKept, NowPlaying, PlayMode, SettingChange, SettingsView, Tickets, Track, UiCommand,
+    UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 

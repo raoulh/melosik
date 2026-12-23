@@ -113,11 +113,7 @@ impl Player {
                 }
             });
         }
-        Self {
-            child,
-            lines,
-            dir,
-        }
+        Self { child, lines, dir }
     }
 
     fn wait_exit(&mut self) -> (ExitStatus, String) {

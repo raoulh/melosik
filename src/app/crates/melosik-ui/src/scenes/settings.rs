@@ -79,7 +79,12 @@ pub(super) fn all() -> Vec<Scene> {
         shown("settings-waveform-off", Page::Settings, off(en()), warm),
         shown("settings-not-kept", Page::Settings, not_kept(en()), warm),
         shown("settings-not-kept-fr", Page::Settings, not_kept(fr()), None),
-        shown("settings-newer-version-fr", Page::Settings, newer(fr()), warm),
+        shown(
+            "settings-newer-version-fr",
+            Page::Settings,
+            newer(fr()),
+            warm,
+        ),
         unreachable(),
         // Before the settings task has read the file.
         scene(

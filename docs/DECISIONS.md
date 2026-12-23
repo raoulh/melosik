@@ -4,6 +4,12 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-44 — The RP2040-Zero is soldered under the bridge board (2026-12-23): decided
+Chosen by the human over the two ways to keep it on top (thin spacer, or cut-out in the
+board): on top there are 6 mm, under the wing 22 mm. An ordinary 2.54 mm pin strip fits, no
+part is added and the ground plane stays whole. The whole module stays past the edge of the
+amp, like the wing (SQ-100).
+
 ## D-43 — The bridge drives the control lines of the amp (2026-12-23): decided
 Asked by the human for the board that replaces the jumper wires: the RP2040 drives the booster,
 /ENABLE and /MUTE of the AMP Pro and reads /ERROR, in the order and with the delays of the Linux

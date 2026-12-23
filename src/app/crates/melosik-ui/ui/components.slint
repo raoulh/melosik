@@ -7,6 +7,10 @@ component Icon inherits Path {
     fill: Theme.fg;
 }
 
+export component TrashIcon inherits Icon {
+    commands: "M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8H6zM15.5 4l-1-1h-5l-1 1H5v2h14V4z";
+}
+
 export component MenuIcon inherits Icon {
     commands: "M3 6h18v2.4H3zM3 10.8h18v2.4H3zM3 15.6h18v2.4H3z";
 }
@@ -146,6 +150,68 @@ export component RepeatTap inherits Rectangle {
                 root.released();
             }
         }
+    }
+}
+
+// A tap told with where it was pressed and how far the finger had moved when it let go: a quick
+// swipe comes as a tap too.
+export component DragTap inherits Rectangle {
+    callback tapped(length, length, length, length);
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    TouchArea {
+        clicked => {
+            root.tapped(self.pressed-x, self.pressed-y, self.mouse-x - self.pressed-x,
+                self.mouse-y - self.pressed-y);
+        }
+    }
+}
+
+// Around a scrolling list, to see the moves of a finger before the list does: it scrolls after a
+// few pixels down, even when the finger mostly goes sideways and a row should follow it.
+export component DragWatch inherits Rectangle {
+    // The position of the list.
+    in property <length> scroll;
+    // False as soon as the finger is gone: the list must be interactive to see it leave, or it
+    // believes it is still pressed and swallows the next press anywhere on the page.
+    out property <bool> sideways: touch.fresh && touch.has-hover
+        && root.scroll == touch.start-scroll && (touch.locked || touch.dx > touch.dy);
+    callback clicked;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    touch := TouchArea {
+        property <length> start-x;
+        property <length> start-y;
+        property <length> start-scroll;
+        // A finger brings the hover with it. A mouse has it before its press, so this ends
+        // with the time the list has to take a move as a scroll.
+        property <bool> fresh;
+        property <bool> locked;
+        property <length> dx: abs(self.mouse-x - self.start-x);
+        property <length> dy: abs(self.mouse-y - self.start-y);
+        changed has-hover => {
+            self.start-x = self.mouse-x;
+            self.start-y = self.mouse-y;
+            self.start-scroll = root.scroll;
+            self.locked = false;
+            self.fresh = self.has-hover;
+        }
+        changed mouse-x => {
+            if (self.dx > Theme.al-swipe-min && self.dx > self.dy) {
+                self.locked = true;
+            }
+        }
+        clicked => {
+            root.clicked();
+        }
+        Timer {
+            interval: 500ms;
+            running: touch.fresh;
+            triggered => {
+                touch.fresh = false;
+            }
+        }
+        @children
     }
 }
 
@@ -336,11 +402,13 @@ export component MenuRow inherits Tap {
 
 export component Button inherits Tap {
     in property <string> text;
+    // The one key of a choice that acts.
+    in property <bool> strong;
     in property <bool> icon-plus;
     height: Theme.touch;
     border-radius: Theme.radius;
-    background: Theme.card-solid;
-    border-width: Theme.line;
+    background: root.strong ? Theme.rg-stop : Theme.card-solid;
+    border-width: root.strong ? 0 : Theme.line;
     border-color: Theme.inset;
     if root.icon-plus: PlusIcon {
         width: Theme.ic-s;
@@ -348,7 +416,7 @@ export component Button inherits Tap {
     }
     if !root.icon-plus: Text {
         text: root.text;
-        color: Theme.fg;
+        color: root.strong ? Theme.rg-ink : Theme.fg;
         font-size: Theme.fs-body;
         font-weight: 600;
         horizontal-alignment: center;

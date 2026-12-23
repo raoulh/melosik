@@ -30,8 +30,8 @@ task file goes to `archive/tasks/`.
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
 | [SQ-76](tasks/SQ-76.md) | UI: the bottom banner no longer hides the last rows | merged (PR #47) | SQ-72 | implementer-light | reviewer, ui-reviewer | ⏸ | human: with the steps of SQ-60 and SQ-69, scroll to the last row of Browse and the Queue with the network cut |
-| [SQ-80](tasks/SQ-80.md) | UI: the waveform on Now Playing, drawn from given levels | merged (PR #52) | SQ-7, SQ-72 | implementer | reviewer, ui-reviewer | ⏸ | human: step 5 of `scratch/SQ-80/notes.md` now, steps 1 to 4 once SQ-81 computes the levels |
-| [SQ-81](tasks/SQ-81.md) | Waveform levels computed from the track, in the background | sq-81-waveform-levels | SQ-79, SQ-80 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-80](tasks/SQ-80.md) | UI: the waveform on Now Playing, drawn from given levels | merged (PR #52) | SQ-7, SQ-72 | implementer | reviewer, ui-reviewer | ⏸ | human: step 5 of `scratch/SQ-80/notes.md`; steps 1 to 4 are steps 13 to 16 of SQ-81 |
+| [SQ-81](tasks/SQ-81.md) | Waveform levels computed from the track, in the background | merged (PR #54) | SQ-79, SQ-80 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-81/notes.md` on the board, B2, B3, B4, B8 and B9 first |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
@@ -55,11 +55,11 @@ task file goes to `archive/tasks/`.
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | merged (PR #53) | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 17 steps of `scratch/SQ-82/notes.md` on the board |
-| [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | sq-83-alarm-volume | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 🔨 | running (implementer) |
+| [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | sq-83-alarm-volume | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; fixes the default volume pinned by an edit |
 | [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | sq-84-night-mode | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | complete the task file from the round 6 mockups, then launch |
 | [SQ-86](tasks/SQ-86.md) | Mockup round 6: text entry, server, player, Wi-Fi, night theme | sq-86-ui-round-6 | — | ui-designer | human | 📋 | launch |
-| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
+| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | merged (PR #56) | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-87/notes.md` on the board, 17 and 18 first |
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -423,7 +423,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the `next_deadline` boundary (`melosik-alarm`), the `failing` guard of `sync`
     (`melosik/src/alarm.rs`).
 - The `lms_ctl` cache lifetime tests failed once while another task's `lms_bench` ran: they
-  depend on timing under load.
+  depend on timing under load. "the loop runs a private copy of the script" failed once in CI
+  (SQ-81, green on the next attempt): the test reads the loop's command line right after `up`,
+  maybe before the `exec`; not proven.
 - Player, left out of SQ-31:
   - a `Stream` that replaces a track still decoding truncates it and leaves a boundary for a
     track never played; not reached with LMS, which sends the next `strm s` after STMd;
@@ -607,6 +609,28 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (run 50561080397, first attempt): two reference squeezelites 3.25 ms apart on all four
   clicks, over the stamping budget of about 3 ms, with no load verdict; passed on the
   re-run. Measure the spread of that offset on the runner before widening the budget.
+- Alarm deletion, left out of SQ-87 (reviews in `scratch/SQ-87/`):
+  - a refused deletion clears the wait of a switch still unanswered (`view/delete.rs`, same in
+    `alarm_refused` and `editor_refused`);
+  - the Stop told to LMS after a deletion is tried once; none is sent if the app restarted
+    during the snooze, so LMS may play the deleted alarm again;
+  - an alarm disabled by another client while it rings ends the local ring, LMS is not told;
+  - offline, the banner of the page shows under the one of the question;
+  - SPEC: "Delete key 128 px, wider if the word needs it", with round 6 (SQ-86);
+  - some guards were never removed to see their test fail (P-9): list in PR #56;
+  - with the switch for all alarms off in LMS, an alarm already unreadable keeps its local copy
+    enabled and rings here (`fetch_alarms`, `melosik/src/alarm.rs`);
+- Waveform levels, left out of SQ-81 (reviews in `scratch/SQ-81/`):
+  - no guard was removed to see its test fail (P-9): list in PR #54;
+  - Vorbis peaks at 1876 KiB for the codebooks of the decoder, over the 1 MiB of the task: accepted;
+  - a file whose server closes the connection cleanly mid-track counts as whole, so its levels
+    are kept short; a connection reset has no test of its own;
+  - an alarm that LMS rings and the local copy does not hold does not stop an analysis;
+  - `folder.rs`: the entry count is one too high after an overwrite, so the eviction may come a
+    file early; a nice 19 refused is only logged;
+  - `headers.rs`: a file full of zeros is skipped one byte at a time, an `ftyp` box of 8 bytes
+    shifts the parse by 4;
+  - the 64 KiB kept by the HTTP client are assumed, not measured;
 - Waveform, left out of SQ-80 (reviews in `scratch/SQ-80/`):
   - its pixels are painted again every second, as the bar's: elapsed and progress are fields of
     `NowData` with the texts; out of it, only a new bar would repaint the area;

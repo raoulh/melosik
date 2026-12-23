@@ -12,7 +12,8 @@ use jiff::Timestamp;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply, NextAlarm, UiUpdate,
+    AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply, NextAlarm, Ringing,
+    UiUpdate,
 };
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
@@ -329,7 +330,7 @@ pub async fn next_alarm_card(
 /// or the controller.
 pub async fn alarm_screen(
     mut alarms: watch::Receiver<Vec<LocalAlarm>>,
-    mut ringing: watch::Receiver<Option<String>>,
+    mut ringing: watch::Receiver<Option<Ringing>>,
     mut snooze: watch::Receiver<Duration>,
     mut default_volume: watch::Receiver<Option<u8>>,
     bridge: Arc<Bridge>,
@@ -351,8 +352,8 @@ pub async fn alarm_screen(
                 if changed.is_err() {
                     return;
                 }
-                let id = ringing.borrow_and_update().clone();
-                bridge.post(UiUpdate::AlarmRinging(id));
+                let ring = ringing.borrow_and_update().clone();
+                bridge.post(UiUpdate::AlarmRinging(ring));
             }
             changed = snooze.changed() => {
                 if changed.is_err() {

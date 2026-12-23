@@ -139,6 +139,15 @@ fn defaults_are_a_desktop_without_hardware() {
 }
 
 #[test]
+fn the_waveform_setting_is_on_by_default_and_takes_only_a_boolean() {
+    let parsed = |ui: &str| parse(&format!("version = 1\n[ui]\n{ui}"), None, &env());
+    assert!(parsed("").unwrap().ui.waveform);
+    let e = parsed("waveform = \"no\"").unwrap_err();
+    assert_eq!(e.key, "ui.waveform");
+    assert_eq!(parsed("wave = true").unwrap_err().key, "ui.wave");
+}
+
+#[test]
 fn the_waveform_and_the_marker_of_a_lost_partition_are_read() {
     let c = ok("version = 1\n[ui]\nwaveform = false\n[paths]\ndata_unavailable = \"/run/lost\"");
     assert!(!c.ui.waveform);

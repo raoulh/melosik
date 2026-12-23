@@ -1,4 +1,4 @@
-use melosik_core::{ConnectionState, LmsFailure, LmsReply, Ticket, UiUpdate};
+use melosik_core::{ConnectionState, LmsFailure, LmsReply, RingSound, Ringing, Ticket, UiUpdate};
 
 use super::*;
 use crate::scenes::alarm_list;
@@ -226,7 +226,11 @@ fn a_ringing_alarm_gives_the_knob_back_to_the_player() {
     let mut m = model(Lang::En);
     m.volume_open_default();
     assert!(m.volume_view(T).knob);
-    m.apply(&UiUpdate::AlarmRinging(Some("1".into())), T);
+    let ring = Ringing {
+        id: "1".into(),
+        sound: RingSound::Server,
+    };
+    m.apply(&UiUpdate::AlarmRinging(Some(ring)), T);
     assert!(!m.volume_view(T).knob);
     m.apply(&UiUpdate::AlarmRinging(None), T);
     assert!(m.volume_view(T).knob);

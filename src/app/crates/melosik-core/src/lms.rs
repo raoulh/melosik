@@ -99,6 +99,8 @@ pub struct Track {
     pub artist: String,
     pub album: String,
     pub duration: Option<Duration>,
+    /// As LMS has it: `file:` for a library file.
+    pub url: Option<String>,
     pub cover: Option<CoverRef>,
 }
 

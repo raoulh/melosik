@@ -241,14 +241,15 @@ about 16 MiB at worst, for a cover of 8 MiB made of extended XMP only.
 
 ### Waveform
 
-Now Playing draws the levels it is given in `UiUpdate::Waveform`: the LMS id of a track and 256
-levels of one byte, spread evenly over it. Nothing sends them yet; the track then keeps the
-plain bar.
+Now Playing draws the levels it is given in `UiUpdate::Waveform`: 256 levels of one byte, spread
+evenly over the track, with the URL and the duration of that track. They come from
+[an analysis in the background](#waveform-levels); until then the track keeps the plain bar.
 
-- The model keeps one waveform, the last one received, and matches its id with the current track
-  when it draws. Levels may come before their track, but they replace those shown: the levels of
-  the next track are sent at the track change, not earlier.
-- The plain bar stays when the ids differ, and for a radio, a track without an id and a track
+- The model keeps one waveform, the last one received, and matches its URL and duration with the
+  current track when it draws. The LMS id would not do: another server, or a rescan, gives the
+  same one to another track. New levels replace those shown, so they are sent only while their
+  track is the current one.
+- The plain bar stays when they differ, and for a radio, a track without a URL and a track
   without a duration, and always when the Playback waveform [setting](#settings-screen) is
   off. It takes the same place and the same touch: a tap seeks to the touched fraction on
   either.
@@ -263,6 +264,87 @@ The texts do change every second, title and artist included, since they are fiel
 structure. The renderer merges what it redraws into three rectangles at most, and one of them
 then covers the waveform: at 720x720, 672 x 240 from y 280. Its bars are painted again there
 every second, unchanged, as the plain bar is.
+
+### Waveform levels
+
+LMS gives no levels, and the player sees the samples only as it plays them. So the app
+downloads the file of the track a second time, decodes it in the background
+(`melosik::waveforms`, `melosik_player::track_levels`) and keeps the levels on disk. Nothing is
+computed without a screen, nor while the Playback waveform [setting](#settings-screen) is off:
+switching it off stops the analysis and its download at once and keeps nothing of them, switching
+it on again takes up the current track without a word from LMS, and retries an analysis that had
+failed.
+
+**Source**: `GET /music/<track id>/download`, with the headers of every other request to LMS.
+Read in LMS 9.1.2 (`Slim/Web/HTTP.pm`): it sends the original file with its length, and a 404 for
+anything but a library file. No request is made for a track without a duration, for one whose
+`url` (tag `u` of `status`) is not a `file:` one, nor for a track of a cue sheet: its `url` ends
+in `#<start>-<end>`, and LMS would send the file of the whole album.
+
+**Levels**: each is the RMS of 1/256 of the track, all channels together, scaled so that the
+loudest is 255. The slices come from the duration LMS gives, so nothing has to be kept until the
+end. A track that lasts more than 2 s or 2 % (the larger one) away from it has no waveform; the
+decoding stops as soon as it is exceeded.
+
+**Formats**: those the player decodes. These are given up, from their header alone when it says
+so:
+
+- an MP4 whose header is at its end, or one made of fragments;
+- an MP4 whose sample tables exceed 256 KiB: about 25 minutes of AAC;
+- a FLAC with blocks over 64 Ki samples, an MP4 sample or an Ogg packet over 128 KiB.
+
+**When it runs**: on the `melosik-waves` thread, nice 19, below the covers.
+
+- It starts 5 s after the track does. Levels already on disk are shown without this delay.
+- A track change stops it at once and closes the download. A stop does not start one, a pause
+  lets it go on.
+- It waits, download included, while the player's stream buffer is under half full and not fully
+  received, and while an alarm rings. A stream is fully received once the server has closed it; one
+  that was cut is not. It reads the fill in the atomics of `EngineStatus`: the audio thread shares
+  no lock with it. While it waits it looks again every 500 ms; with nothing to compute no timer
+  runs.
+- If LMS closes the waiting download, which a long alarm may cause, the track keeps the plain bar
+  until it is played again, or the setting is switched off then on. Whether and when LMS does so
+  was not checked.
+- The download stops while the analysis waits: 64 KiB wait for the decoder, then the socket is no
+  longer read.
+- A panic of the decoder ends that analysis only, and counts as a file that cannot be decoded.
+
+**Memory**: encoded bytes and samples hold in 1 MiB, whatever the track. The network side is
+counted for 128 KiB: the 64 KiB above, held by construction, and 64 KiB assumed, not measured, in
+the HTTP client. The rest is bounded at 896 KiB by `melosik-player/tests/levels_memory.rs`. Peak
+heap of the decoding, measured there:
+
+| Track | Peak |
+|---|---|
+| FLAC 16/44.1 | 171 KiB |
+| FLAC 24/192, blocks of 4096 | 460 KiB |
+| FLAC 24/192, blocks of 32768, not compressed | 838 KiB |
+| MP3 with a 3 MiB picture | 431 KiB |
+| AAC, in ADTS or MP4 | 158 KiB |
+| AAC in MP4, tables of 25 minutes | 736 KiB |
+| Ogg Vorbis | 1876 KiB |
+
+Pictures and tags are skipped as they arrive. Vorbis is over the sum because of its codebooks,
+which the decoder unpacks whole: neither encoded bytes nor samples, and the same amount as when
+the player plays the track.
+
+**Cost**: not measured on the board yet. Playing a FLAC took about 10 % of its core, which puts a
+4-minute track at about 25 s of it, once.
+
+**Cache**: `waveforms/` in `paths.cache_dir`, one file of 261 bytes per track, 2000 at most, the
+ones written first removed first.
+
+- The key is the `url` and the duration, not the id, which a rescan changes. The download does
+  go by id: if a full rescan gives the id the player still holds to another file, whose length is
+  within the tolerance above, the levels of that file are kept under the first `url`. Whether LMS
+  reuses ids this way was not checked.
+- A file is written whole or not at all; one with a wrong size or header is removed and the track
+  computed again. A full partition or a folder that cannot be written costs only the caching.
+- What will never work is kept as such and not tried again: a 404, a format, a length, a decoding
+  error. A network error or an analysis cut short keeps nothing; the track is tried again the next
+  time it is played, or with the next session with LMS. Stopping then starting the same track
+  counts as playing it again; a pause, a seek to the start or a repeat without a stop does not.
 
 ### LMS controller
 
@@ -589,6 +671,39 @@ switches stay inert. Before the first connection (disconnected, connecting) they
 without a banner. The banner sits above the button and may cover the last visible row, which
 the list scrolls out from under it.
 
+### Deleting an alarm
+
+Swiping a row left (SPEC D13-C) moves it aside and shows its white Delete key; the key opens
+"Delete this alarm?" with the time and the days, Cancel and Delete.
+
+The gesture is `RowSwipe` (`melosik-ui/src/swipe.rs`), pure Rust fed with distances in widths
+of the key, so it knows no screen size:
+
+- The first direction taken wins and is kept until the finger lifts: more vertical than
+  horizontal is the scroll of the list, leftwards is the row. A swipe right on a closed row is
+  not taken by the row; the Alarms page has no page slide of its own today.
+- Released past half of the key, the row stays open, otherwise it closes; an open row pushed
+  back closes by the same half.
+- One row is open at a time. A tap elsewhere, a scroll, leaving the page or a new list closes
+  it. While a row is open, a tap on another row only closes it, and the open row itself takes
+  no tap.
+- The row jumps to its end position on release, without an animation.
+
+The list's `Flickable` holds a press back for about 100 ms before the row gets it. A quicker
+swipe that ends on the row reaches it as a click with a drift, which `RowSwipe::tapped` turns
+into a swipe rather than a tap; one that ends outside the row within that time is lost.
+
+The key is as wide as its label needs: 128 px in English, wider for "Supprimer".
+
+Delete sends `alarm delete` once, on the `Alarms` lane, under the same conditions as the
+switches: without the server the key does nothing and the banner says why. The question closes
+on the answer, and the list shows the read-back that follows; the screen never edits the list
+itself. A command refused, expired or that found the queue full keeps the question open with the
+"Couldn't do that" banner, and Delete can be tapped again. An alarm already gone is no error: LMS
+answers an unknown id with success (checked on the bench LMS by `lms_bench`). Cancel closes the
+question; a request already sent goes on. The ring and the RTC wake follow the answer at once:
+[alarm.md](alarm.md#a-deleted-alarm).
+
 ### Alarm editor
 
 The editor (SPEC D7-B, `ui/editor.slint`, model `editor.rs`) covers the Alarms page: the hour
@@ -642,7 +757,7 @@ the page takes the knob with `UiCommand::TakeKnob`, and the controller sends the
 
 ### Ringing screen
 
-While the local alarm rings (`UiUpdate::AlarmRinging(Some(id))`), the ring screen (D8-A) covers
+While the local alarm rings (`UiUpdate::AlarmRinging(Some(ringing))`), the ring screen (D8-A) covers
 every page, the menu and the volume banner, and takes every touch; the page and the menu
 beneath are left as they were and show again when it closes. Snooze sends `UiCommand::Snooze`,
 Stop `UiCommand::StopAlarm`: both go to the alarm's own queue, so they work with LMS down or
@@ -650,8 +765,16 @@ the session queue full. The screen closes only when the alarm posts
 `UiUpdate::AlarmRinging(None)`, never on the tap itself: a key refused by a full queue leaves
 the alarm ringing, and the screen must stay up for it to be tapped again. The resume time is
 the wall time plus the snooze duration, modulo 24 h; a clock change during the snooze is not
-foreseen. The header shows "Alarm · {station}", the name kept with the ringing alarm, or
-"Alarm" alone when it has none.
+foreseen.
+
+The ring state carries the sound heard (`RingSound`), and the header follows it during the ring
+(SPEC D12-A):
+
+| Sound | Header |
+|---|---|
+| `Server`: the stream, or nothing yet | "Alarm · {station}", the name kept with the ringing alarm, or "Alarm" alone when it has none |
+| `Unreachable`: the app's sound, the server or the network not answering | "Server unreachable · built-in sound" |
+| `BuiltIn`: the app's sound, the server answering | "Alarm · Built-in sound" |
 
 The ring state comes from the alarm task, which runs on the io thread's runtime: a stalled io
 thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is
@@ -679,8 +802,9 @@ after each change; the file and its rules are in
 - **No optimistic state**: a tap sends the change, and the switch or the radio follows the
   view that comes back. When the queue is full (io stuck) the tap is lost with a log line and
   the row keeps showing the real value.
-- **Playback waveform** off: Now Playing shows the plain bar even when the levels are there.
-  It wins over `ui.waveform` of the config ([config.md](config.md)).
+- **Playback waveform** off: Now Playing shows the plain bar even when the levels are there, and
+  [nothing is computed](#waveform-levels). It wins over `ui.waveform` of the config
+  ([config.md](config.md#ui)).
 - **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
@@ -1058,12 +1182,10 @@ pre-rendered glyphs (D-27).
 
 ## To do
 
-- Screens not mocked up: fallback alarm sound without a server, deleting an alarm, choosing
-  the sound or the station, full theme preview (SQ-16).
+- Screens mocked up, not built: choosing the sound or the station (D14-C). Full theme preview:
+  not mocked up.
 - Strip layout for enclosure B: mockup round to open when the time comes.
 - Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
-- Levels of the [waveform](#waveform): to be computed by the app from the track, in the background
-  ([SQ-81](../tasks/SQ-81.md)); until then the plain bar shows.
 - Settings: the Night theme, LMS server and Player rows open nothing yet.
 - Volume step per knob notch: 2 points (`VOLUME_STEP`), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

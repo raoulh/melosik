@@ -8,13 +8,13 @@ use std::pin::pin;
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use futures_util::future::{Fuse, FusedFuture};
+use futures_util::future::{Fuse, FusedFuture, join};
 use melosik_core::{
     AlarmSpec, ConnectionState, CoverImages, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, Ticket, UiUpdate,
+    LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
-use melosik_net::{CoverCache, CoverError, LmsState, run_cometd};
+use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
 use tokio::sync::{mpsc, watch};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
@@ -23,6 +23,7 @@ use crate::art::ArtHandle;
 use crate::commands::ToLms;
 use crate::thumbs::Thumbs;
 use crate::ui::KNOB_STEP;
+use crate::waveforms::{Source, Waveforms};
 
 /// Where covers go: the art thread, or nowhere without a screen.
 pub trait Covers {
@@ -83,6 +84,8 @@ pub struct Screen<C, P> {
     pub commands: Commands,
     /// None without a screen.
     pub thumbs: Option<Thumbs>,
+    /// None without a screen.
+    pub waveforms: Option<Waveforms>,
     pub alarm: TellAlarm,
 }
 
@@ -150,7 +153,7 @@ pub async fn follow<T, F, C, P>(
     player: Mac,
     mut screen: Screen<C, P>,
 ) where
-    T: Transport,
+    T: Transport + Download,
     F: Fn(&Server) -> (T, T),
     C: Covers,
     P: Fn(UiUpdate),
@@ -196,6 +199,10 @@ pub async fn follow<T, F, C, P>(
         };
         no_network = seen.borrow().no_network;
         screen.commands.abandon(&screen.post);
+        // The next server may not have the track, and a new session says it again if it does.
+        if let Some(waveforms) = &screen.waveforms {
+            waveforms.current(None, false);
+        }
         if !carry_on {
             return;
         }
@@ -238,7 +245,7 @@ pub(crate) async fn session<T, C, P>(
     screen: &mut Screen<C, P>,
 ) -> End
 where
-    T: Transport,
+    T: Transport + Download,
     C: Covers,
     P: Fn(UiUpdate),
 {
@@ -250,18 +257,27 @@ where
         commands,
         thumbs,
         alarm,
+        waveforms,
     } = screen;
+    let waveforms = waveforms.as_ref();
     let mut read = pin!(Fuse::terminated());
     // One request at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
     let mut step = pin!(Fuse::terminated());
     let mut serving = pin!(
-        async {
-            if let Some(thumbs) = thumbs {
-                thumbs.serve(cache, rpc.transport()).await;
-            }
-        }
+        join(
+            async {
+                if let Some(thumbs) = thumbs {
+                    thumbs.serve(cache, rpc.transport()).await;
+                }
+            },
+            async {
+                if let Some(waveforms) = waveforms {
+                    waveforms.serve(rpc.transport()).await;
+                }
+            },
+        )
         .fuse()
     );
     let mut latest = Latest::default();
@@ -334,7 +350,7 @@ where
                 }
                 None
             }
-            () = &mut serving => None,
+            _ = &mut serving => None,
             Some(delta) = turns.recv() => {
                 if connected(&last.connection) {
                     notches = notches.saturating_add(delta);
@@ -352,14 +368,17 @@ where
                 }
                 None
             }
-            (ticket, moved, result) = &mut perform => {
+            (ticket, after, result) = &mut perform => {
                 commands.in_flight = None;
-                match &result {
-                    Err(e) => tracing::warn!(?ticket, "lms: command: {e}"),
+                match (&result, after) {
+                    (Err(e), _) => tracing::warn!(?ticket, "lms: command: {e}"),
                     // LMS pushes no status for a seek: without a read the bar keeps counting
                     // from the old position until the next event, maybe the end of the track.
-                    Ok(_) if moved => read.set(now_playing(&rpc, latest.begin()).fuse()),
-                    Ok(_) => {}
+                    (Ok(_), After::Reread) => {
+                        read.set(now_playing(&rpc, latest.begin()).fuse());
+                    }
+                    (Ok(_), After::Deleted(id)) => alarm.deleted(id),
+                    (Ok(_), After::Nothing) => {}
                 }
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
@@ -392,7 +411,12 @@ where
         latest.cancel();
         let want = np.track.as_ref().and_then(|t| t.cover.clone());
         composed(&mut np);
+        let source = np.track.as_ref().and_then(Source::of);
+        let playing = np.mode != PlayMode::Stop;
         post(UiUpdate::NowPlaying(np));
+        if let Some(waveforms) = waveforms {
+            waveforms.current(source, playing);
+        }
         if shown.as_ref() == Some(&want) {
             continue;
         }
@@ -480,7 +504,14 @@ async fn fetch<T: Transport>(
     (cover, images)
 }
 
-/// Also says whether the command was a seek, the one change LMS sends no event for.
+/// What a command that LMS accepted leaves to do here.
+enum After {
+    Nothing,
+    /// A seek is the one change LMS sends no event for.
+    Reread,
+    Deleted(String),
+}
+
 /// An alarm that rings or is snoozed keeps its id, which Snooze and Stop refer to: it takes
 /// the default's value as its own volume instead of being replaced.
 fn keep_sounding(action: &mut LmsAction, sounding: impl Fn(&str) -> bool) {
@@ -502,14 +533,19 @@ fn keep_sounding(action: &mut LmsAction, sounding: impl Fn(&str) -> bool) {
 async fn run<T: Transport>(
     rpc: &Client<T>,
     request: LmsRequest,
-) -> (Ticket, bool, Result<LmsReply, LmsFailure>) {
+) -> (Ticket, After, Result<LmsReply, LmsFailure>) {
     let mut result = rpc.perform(&request.action).await;
     if let Ok(LmsReply::Menu(page)) = &mut result {
         composed_menu(page);
     }
+    let after = match request.action {
+        LmsAction::Seek(_) => After::Reread,
+        LmsAction::AlarmDelete { id } => After::Deleted(id),
+        _ => After::Nothing,
+    };
     (
         request.ticket,
-        matches!(request.action, LmsAction::Seek(_)),
+        after,
         result.map_err(|e| match e {
             RpcError::AlarmLeft { copy, why } => LmsFailure::AlarmLeft { copy, why },
             e => LmsFailure::Failed(e.to_string()),

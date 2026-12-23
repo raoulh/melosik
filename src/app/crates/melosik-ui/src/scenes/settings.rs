@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use melosik_core::{ConnectionState, Language, NotKept, ServerAddress, SettingsView, UiUpdate};
 
-use super::{Art, SONG, Scene, connected, model, now, scene, track, waveform};
+use super::{Art, Scene, connected, model, now, scene, track, waveform};
 use crate::text::Lang;
 use crate::{LanguageData, Page, SettingsData};
 
@@ -31,7 +31,7 @@ fn shown(name: &'static str, page: Page, view: SettingsView, art: Option<Art>) -
     let updates = [
         connected(),
         now(song, 35),
-        waveform::levels_of(SONG),
+        waveform::levels(),
         UiUpdate::Settings(view),
         UiUpdate::AlarmDefaultVolume(Some(35)),
     ];

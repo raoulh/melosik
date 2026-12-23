@@ -194,10 +194,10 @@ impl Model {
             Page::Default(moved) => {
                 data.editable = self.alarms_editable();
                 data.note = lang.label(Label::DefaultVolumeNote).into();
-                if let Some((title, sub)) = self.server_banner(at) {
+                if let Some((title, sub)) = self.edit_banner(at, None, Label::SaveFailed) {
                     data.banner = true;
-                    data.banner_title = title;
-                    data.banner_sub = sub;
+                    data.banner_title = title.into();
+                    data.banner_sub = sub.into();
                 }
                 moved.or(default)
             }

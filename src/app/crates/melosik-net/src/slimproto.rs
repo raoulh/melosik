@@ -472,6 +472,7 @@ impl Runner {
                     self.stream = None;
                     let (producer, consumer) = stream_ring(self.cfg.stream_ring_bytes);
                     self.link.status.bytes_received.store(0, Relaxed);
+                    self.link.status.stream_whole.store(false, Relaxed);
                     if self.to_engine(EngineCommand::Stream(start, consumer)) {
                         let (tx, rx) = mpsc::channel(4);
                         let (cont, wait) = if direct {

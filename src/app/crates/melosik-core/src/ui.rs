@@ -1,7 +1,24 @@
 use crate::{
     ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NextAlarm, NowPlaying, QueuePage,
-    Waveform,
+    Waveform, WaveformKey,
 };
+
+/// An alarm that rings, snoozes aside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ringing {
+    pub id: String,
+    pub sound: RingSound,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RingSound {
+    /// The alarm's own sound, played or about to be played by the server.
+    Server,
+    /// The sound of the app, the server or the network being out of reach.
+    Unreachable,
+    /// The sound of the app, the server answering without playing.
+    BuiltIn,
+}
 
 /// Of the screens; the menus LMS sends are in the language of the server.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,8 +99,8 @@ pub enum UiUpdate {
     Ambient(AmbientView),
     /// The volume of the alarms without their own; `None` until a server gave it.
     AlarmDefaultVolume(Option<u8>),
-    /// The id of the alarm ringing, the screen offering Snooze and Stop; `None` when none is.
-    AlarmRinging(Option<String>),
+    /// The alarm ringing, the screen offering Snooze and Stop; `None` when none is.
+    AlarmRinging(Option<Ringing>),
     /// How long a snooze lasts, in minutes rounded up.
     SnoozeMinutes(u32),
     NextAlarm(Option<NextAlarm>),
@@ -94,9 +111,9 @@ pub enum UiUpdate {
     /// Knob notches for the screen that took it, see [`UiCommand::TakeKnob`].
     Knob(i32),
     Answer(LmsAnswer),
-    /// The levels of the track with this LMS id, which may not be the current one any more.
+    /// The levels of a track, which may not be the current one any more.
     Waveform {
-        track: i64,
+        key: WaveformKey,
         levels: Waveform,
     },
 }

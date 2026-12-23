@@ -83,6 +83,7 @@ fn playlist(long: bool) -> Vec<Track> {
                 artist: artist.into(),
                 album: String::new(),
                 duration: None,
+                url: None,
                 cover: Some(CoverRef::Artwork(format!("q{i}"))),
             }
         })

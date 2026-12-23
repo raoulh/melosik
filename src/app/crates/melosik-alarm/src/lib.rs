@@ -7,7 +7,9 @@ use std::time::{Duration, SystemTime};
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
-use melosik_core::{AlarmSpec, LmsAlarm, SNOOZE_RANGE, ServerAlarm, ServerAlarmState};
+use melosik_core::{
+    AlarmSpec, LmsAlarm, RingSound, Ringing, SNOOZE_RANGE, ServerAlarm, ServerAlarmState,
+};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -168,6 +170,8 @@ pub enum AlarmInput {
     },
     /// The alarms as the server has them now.
     Synced(Vec<LocalAlarm>),
+    /// The server no longer has the alarm of this id, deleted from this device.
+    Deleted(String),
     /// The server's default alarm volume.
     DefaultVolume(u8),
     /// `(url, station)` pairs from the server's sound list; only fills alarms of that URL
@@ -278,6 +282,8 @@ pub struct Scheduler {
     /// What the RTC was last asked to do: `Some(None)` cleared, `None` unknown.
     armed: Option<Option<SystemTime>>,
     rtc_retry: Option<SystemTime>,
+    /// Deleted alarms that a list read before the deletion may still have.
+    deleted: Vec<String>,
     dirty: bool,
 }
 
@@ -304,6 +310,7 @@ impl Scheduler {
             default_volume: saved.default_volume.map(|v| v.min(100)),
             armed: None,
             rtc_retry: None,
+            deleted: Vec::new(),
             dirty: false,
         }
     }
@@ -317,15 +324,22 @@ impl Scheduler {
         })
     }
 
-    /// The id of the alarm ringing, snoozes aside.
-    pub fn ringing_id(&self) -> Option<&str> {
-        self.ring.as_ref().map(|r| r.id.as_str())
+    /// The alarm ringing and the sound it is heard with, snoozes aside.
+    pub fn ringing(&self) -> Option<Ringing> {
+        self.ring.as_ref().map(|r| Ringing {
+            id: r.id.clone(),
+            sound: match (r.local, self.connected) {
+                (false, _) => RingSound::Server,
+                (true, false) => RingSound::Unreachable,
+                (true, true) => RingSound::BuiltIn,
+            },
+        })
     }
 
     /// The id of the alarm ringing or snoozed.
-    pub fn sounding_id(&self) -> Option<&str> {
-        self.ringing_id()
-            .or(self.snoozed.as_ref().map(|s| s.id.as_str()))
+    pub fn current_id(&self) -> Option<&str> {
+        let ring = self.ring.as_ref().map(|r| r.id.as_str());
+        ring.or_else(|| self.snoozed.as_ref().map(|s| s.id.as_str()))
     }
 
     /// The server's default alarm volume; `None` until a server gave one.
@@ -395,6 +409,7 @@ impl Scheduler {
             AlarmInput::ServerAlarm(Some(alarm)) => self.server_alarm(&alarm, now, &mut out),
             AlarmInput::Server { connected } => self.connected = connected,
             AlarmInput::Synced(alarms) => self.sync(alarms, now, &mut out),
+            AlarmInput::Deleted(id) => self.delete(id, &mut out),
             AlarmInput::DefaultVolume(volume) => {
                 let volume = Some(volume.min(100));
                 self.dirty |= volume != self.default_volume;
@@ -493,6 +508,8 @@ impl Scheduler {
     }
 
     fn sync(&mut self, mut alarms: Vec<LocalAlarm>, now: SystemTime, out: &mut Vec<AlarmAction>) {
+        self.deleted.retain(|d| alarms.iter().any(|a| a.id == *d));
+        alarms.retain(|a| !self.deleted.contains(&a.id));
         let mut too_long = false;
         for a in &mut alarms {
             too_long |= a.url.take_if(|u| u.len() > MAX_URL).is_some();
@@ -524,6 +541,18 @@ impl Scheduler {
         }
         if self.ring.as_ref().is_some_and(|r| !live(&r.id)) {
             self.end_ring(out);
+        }
+    }
+
+    fn delete(&mut self, id: String, out: &mut Vec<AlarmAction>) {
+        let before = self.alarms.len();
+        self.alarms.retain(|a| a.id != id);
+        self.dirty |= self.alarms.len() != before;
+        if self.current_id() == Some(id.as_str()) {
+            self.stop(out);
+        }
+        if !self.deleted.contains(&id) {
+            self.deleted.push(id);
         }
     }
 

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
 use crate::status::{
-    STATUS_TAGS, alarm_sounds_from_result, alarms_from_result, now_playing_from_status,
+    ALARM_PAGE, STATUS_TAGS, alarm_sounds_from_result, alarms_from_result, now_playing_from_status,
     queue_from_status, server_version,
 };
 use crate::{Transport, TransportError};
@@ -218,7 +218,10 @@ impl<T: Transport> Client<T> {
                 Reply::Menu(menu_from_slimbrowse(&result, *start)?)
             }
             LmsAction::QueuePage { .. } => Reply::Queue(queue_from_status(&result)?),
-            LmsAction::Alarms => Reply::Alarms(alarms_from_result(&result)?),
+            LmsAction::Alarms => {
+                let (alarms, unread) = alarms_from_result(&result)?;
+                Reply::Alarms(alarms, unread)
+            }
             _ => Reply::Done,
         })
     }
@@ -296,7 +299,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             start,
             count,
         } => menu_args(command, *start, *count, input.as_deref()).ok_or(RpcError::MissingInput)?,
-        LmsAction::Alarms => strings(&["alarms", "0", "100", "filter:all"]),
+        LmsAction::Alarms => strings(&["alarms", "0", &ALARM_PAGE.to_string(), "filter:all"]),
         LmsAction::AlarmAdd(spec) => {
             let mut args = strings(&["alarm", "add"]);
             alarm_args(spec, &mut args)?;
@@ -437,6 +440,7 @@ mod tests {
         for action in every_action() {
             let reply = match action {
                 LmsAction::AlarmAdd(_) => Some(json!({"id": "e9"})),
+                LmsAction::Alarms => Some(json!({"count": 0})),
                 _ => None,
             };
             client.transport().replies.borrow_mut().push_back(Ok(reply));
@@ -889,7 +893,7 @@ mod tests {
             panic!("queue expected")
         };
         assert_eq!(queue.items.len(), 3);
-        let Reply::Alarms(alarms) = block(client.perform(&LmsAction::Alarms)).unwrap() else {
+        let Reply::Alarms(alarms, _) = block(client.perform(&LmsAction::Alarms)).unwrap() else {
             panic!("alarms expected")
         };
         assert_eq!(alarms[0].id, "e1f43ade");

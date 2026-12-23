@@ -1,9 +1,10 @@
 # Controls and sensor
 
-Three physical controls on the top, all above the electronics compartment: snooze bar,
+Three physical controls on the top, all above the electronics compartment: snooze pad,
 standby button, volume knob. Position and holes: "top" sheet of the
-[concept page](../concept/index.html) and constants `ENC`, `SNOOZE`, `STANDBY` of
-[plan.py](../../hw/enclosure-a/plan.py) (coordinate system in [enclosure-a.md](enclosure-a.md)).
+[concept page](../concept/index.html), constant `ENC` of
+[dims.py](../../hw/enclosure-a/dims.py), and `KNOB`, `TOUCH`, `STANDBY`, `LIGHT` of
+[params.py](../../hw/cad/params.py) (coordinate system in [enclosure-a.md](enclosure-a.md)).
 
 ## Volume: Bourns PEC11R encoder
 
@@ -17,11 +18,13 @@ standby button, volume knob. Position and holes: "top" sheet of the
 | Bushing | M7 × 0.75, 5 mm long | Bourns datasheet |
 | Body | 12.5 × 13.4 × 6.5 mm, 3.7 pins underneath | Bourns datasheet |
 | Footprint under the top | 10.2 mm pins included | plan.py |
-| Position | X 175, Y 92 | plan.py |
+| Position | X 148, Y 102 | params.py |
 
-Mounting: the bushing sticks out only 5 mm. The top is thinned to 2 mm around the Ø7.5 hole,
-with a 1 mm pocket in the shape of the encoder body: it leaves room for the washer and the nut,
-and stops the encoder from turning. The shaft then sticks out 13 mm.
+Mounting: the bushing sticks out only 5 mm. The knob sits in a dish 6 mm deep, 2 mm wider than
+the knob all around. The floor of the dish is thinned to 2 mm around the Ø7.5 hole and takes the
+washer and the nut. A frame 1 mm high under it holds the encoder body on three sides and stops it
+from turning; the fourth side would touch the drawer plate. The shaft sticks out 13 mm from the
+floor.
 
 The DigiKey equivalent gives 24 pulses per turn instead of 12: the software must know which
 part is fitted.
@@ -35,10 +38,10 @@ part is fitted.
 | K006B 8009 | alternative | €8.50 |
 | OKW A1432260 | alternative at TME, **ref to be checked** | not read |
 
-Bore depth of the 18638 **to be measured**: it sets the knob height above the top (1 mm of
-clearance planned, top of knob at Z 137.3 in plan.py).
+Bore depth of the 18638 **to be measured**: it sets the knob height above the floor of its dish
+(1 mm of clearance planned, top of knob at Z 144.4 in the model).
 
-## Snooze bar
+## Snooze pad
 
 | Item | Value | Source |
 |---|---|---|
@@ -47,29 +50,26 @@ clearance planned, top of knob at Z 137.3 in plan.py).
 | Overtravel | only 0.25 mm | Omron datasheet |
 | Contacts | gold; minimum load 1 mA at 5 VDC, nothing published below 5 V: at 1.8 V **to be checked** | Omron D2F datasheet |
 | Price | €1.53 (TME), €1.84 (DigiKey) | read in Dec 2026 |
-| Bar | X 118 to 176, Y 28 to 46, 6 mm high | plan.py |
-| Switch circuit | at Z 107, plunger at most 7.5 mm above | plan.py |
-| Bar travel | 2.6 mm at the front edge, 1.26 mm at the plungers | model (`hw/cad/`), calculated |
-| Left before the stop once a switch has worked | 0.26 to 0.86 mm of bar travel at the plunger | model, calculated from the Omron tolerances |
-| Overtravel left with the latest switch | 0.14 mm | model, calculated |
-| Finger force at the front edge | about 1.7 N | calculated, PETG at 2000 MPa (estimated) |
-| Pivot | 2 steel pins Ø2 × 14 mm, tight in the bar, free in the bracket | model |
+| Pad | 46 × 24 mm, centre X 148, Y 52, hollow 1.0 mm deep, 0.5 mm of play in its opening | `TOUCH` |
+| Plungers | 12 mm left and right of the centre of the pad | `TOUCH` |
+| Travel of the pad | 1.50 mm to the stop, 6.4 mm above the switch circuit | model |
+| Switch point | 7.0 ± 0.3 mm above the circuit, then 0.25 mm of overtravel | Omron datasheet |
+| Finger force at the stop | about 4.2 N | calculated, stiffness of the plastic estimated |
 
-Nothing in the "model" rows has been measured: printed test pieces of the tab and of the
-leaf spring come first, see
-[enclosure-a.md](enclosure-a.md#printing-and-dry-fit).
+Nothing in the "model" rows has been measured: the printed leaves come first, as a test piece,
+see [enclosure-a.md](enclosure-a.md#printing-and-dry-fit).
 
 Mechanical principle:
 
-- The bar pivots on its rear edge: it does not jam when tapped at one end.
-- It presses the two micro switches through two printed tabs, 0.8 mm thick and held at both
-  ends. The D2F only allow 0.25 mm of overtravel: the tab bends to take the rest, up to 0.61 mm
-  with the earliest switch (0.70 mm allowed), until the bar meets its stop.
-- A leaf spring cut in the top, 1 × 5 × 19 mm (model), presses on a foot of the bar and lifts it
-  back; a heel stops it upwards.
-- The bracket that carries the pins and the switch circuit are screwed under the top.
+- The pad comes up from below through an opening in the top. It is held by four printed leaves,
+  0.8 × 4 mm, anchored at its four screws and preloaded by 0.3 mm so that it does not rattle.
+- It presses the two micro switches through two printed tabs, 0.8 mm thick. The D2F only allow
+  0.25 mm of overtravel: the tab bends to take the rest, until the pad lands on its stop.
+- The stop (`a-snooze-stop`) is between the pad and the circuit: a hard push goes into the top,
+  not into the switches.
+- Four M3 × 16 screws hold pad, stop and circuit together, from below.
 - The two switches are wired in parallel on a single input: the board has no second free
-  input for them (see "Pins"). A dead switch is not detected; the bar still works from the
+  input for them (see "Pins"). A dead switch is not detected; the pad still works from the
   other one.
 
 ## Standby
@@ -79,8 +79,9 @@ Mechanical principle:
 | Button | Omron B3F-4055, 12 × 12 mm | Omron B3F datasheet |
 | Contacts | rated 1 to 50 mA at 3 to 24 VDC; minimum load 10 µA at 1 VDC (reference value) | Omron B3F datasheet |
 | Cap | Omron B32-1610, Ø9.5 | Omron B32 datasheet |
-| Hole | Ø9.7; cap 3 mm above the top | plan.py |
-| Position | X 192, Y 37 | plan.py |
+| Hole | Ø11; cap 1.5 mm above the top ([to be confirmed](enclosure-a.md#choices-to-confirm-before-printing)) | params.py |
+| Position | X 179, Y 102 | params.py |
+| Circuit | strip board 32 × 24 mm, held by 2 M3 × 6 screws from below | params.py |
 | Price | €0.48 and €0.46 | DigiKey, Dec 2026 |
 
 ## Pins
@@ -98,7 +99,7 @@ gauge and the light sensor, so the three buttons share the two ADC inputs.
 | Encoder A | header 1 pin 7 | GPIO1_B0 (gpio 40) | chip `gpio1` line 8 | in | 3.3 V | 3.3 kΩ to 3.3 V, internal one off | app | P, S, D |
 | Encoder B | header 1 pin 11 | GPIO1_B1 (gpio 41) | chip `gpio1` line 9 | in | 3.3 V | 3.3 kΩ to 3.3 V, internal one off | app | P, S, D |
 | Encoder click | header 2 pin 6 | SARADC_IN0 | evdev `knob-keys`, `KEY_PLAYPAUSE` | in | 1.8 V | the board's RECOVERY pull-up, value **to be measured** | kernel | P, S |
-| Snooze bar, standby | header 2 pin 8 | SARADC_IN1 | evdev `panel-keys`, `KEY_SLEEP`, `KEY_POWER` | in | 1.8 V | 820 Ω to 1V8 (header 2 pin 2) | kernel | P, S |
+| Snooze pad, standby | header 2 pin 8 | SARADC_IN1 | evdev `panel-keys`, `KEY_SLEEP`, `KEY_POWER` | in | 1.8 V | 820 Ω to 1V8 (header 2 pin 2) | kernel | P, S |
 | Encoder common, switch commons | header 1 pin 9, header 2 pin 4 | GND | | | | | | P |
 | Encoder pull-ups | header 1 pin 1 | 3V3 | | | | | | P |
 
@@ -159,18 +160,17 @@ The SARADC inputs take at most 1.8 V: nothing on them may be pulled to 3.3 V. De
 
 ## Light sensor
 
-Used to switch to a night clock on a black background. It sits under the top, window at X, Y =
-136, 90, behind the snooze bar, left of the knob
-([D-41](../DECISIONS.md#d-41--light-sensor-under-the-top-behind-the-snooze-bar-2026-12-22-decided)).
-The 3D model cuts no window and has no fixing for it: the top is printed without waiting, and the
-Ø6 mm window is drilled by hand once the place of the chip on the module is measured and the lux test
-passed. The test can still refuse the place. It is described in
-[enclosure-a.md](enclosure-a.md#places-for-the-light-sensor), with the two fallback places and the
-reason why the front panel has none.
+Used to switch to a night clock on a black background. It sits under the top, left of the knob,
+behind the snooze pad
+([D-41](../DECISIONS.md#d-41--light-sensor-under-the-top-behind-the-snooze-bar-2026-12-22-decided)),
+under a Ø3.5 hole printed in the body at X, Y = 117, 102. The board slides from the rear into two
+grooves; the face of the chip is then 3.0 mm under the surface. The place of the chip on the module
+is **to be measured**: it decides whether the hole is in front of it. The lux test can still refuse
+the place. It is described in [enclosure-a.md](enclosure-a.md#places-for-the-light-sensor).
 
 There the sensor sees the ceiling, not the screen. The threshold must still be readable: the lux
 measured in the dark, with the screen off, on the night clock and on a bright screen, must all stay
-below those of a lit room. A hand on the snooze bar or on the knob shades it for a moment, so a short
+below those of a lit room. A hand on the snooze pad or on the knob shades it for a moment, so a short
 dark reading must not switch the clock.
 
 Module: BH1750 on a GY-302 (purchase accepted on 2026-12-19, not ordered yet, [bom.md](bom.md)), on I2C2 at

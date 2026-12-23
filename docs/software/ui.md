@@ -646,7 +646,7 @@ after each change; the file and its rules are in
 |---|---|---|
 | Night theme | none yet | nothing |
 | Playback waveform | switch, with its note | `SettingChange::Waveform` |
-| LMS server | configured host and port, else the address joined | nothing |
+| LMS server | configured host and port, else the address joined; "Server unreachable" while the server does not answer | nothing |
 | Player | name of the player, renamed by LMS included | nothing |
 | Alarm volume | none yet | nothing |
 | Language | the language in its own words | opens the Language page |
@@ -662,9 +662,10 @@ after each change; the file and its rules are in
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
-  says so at the bottom of the Settings page, and the list scrolls above it. It is shown when
-  the marker `paths.data_unavailable` exists at start-up, and when `settings.toml` comes from
-  a newer version of the app.
+  says so at the bottom of the Settings page, and the list scrolls above it, its last visible
+  row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
+  marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
+  newer version of the app.
 
 ## States
 

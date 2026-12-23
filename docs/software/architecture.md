@@ -578,9 +578,11 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   - A known key with an unusable value counts as never changed, with a warning in the log.
   - An unknown key is ignored, kept, and written back as it was read. Adding a key
     therefore does not change `version`: going back to an older app loses nothing.
-  - A file from a newer `version` is never overwritten: changes apply until the restart,
+  - A file from a newer `version`, or whose `version` is not an integer, is never overwritten: changes apply until the restart,
     and the Settings page says they are not kept.
-  - A write error is logged; the next change or the clean stop tries again.
+  - A write error is logged and the Settings page says that changes are not kept; the write
+    is tried again 60 s later, at the next change and at the clean stop.
+  - Choosing the value already in place writes nothing.
   - `paths.data_unavailable` names a marker file ([config.md](config.md)): when it exists
     at start-up, the Settings page says that changes will not be kept.
 - A power cut or an exit with code 70 (watchdog, panic) inside the 2 s window loses only the

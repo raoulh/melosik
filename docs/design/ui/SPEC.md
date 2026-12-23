@@ -194,6 +194,7 @@ which is the reference for the catalogue.
 | Settings, row | Language | Langue |
 | Settings, language value | English | Français |
 | Settings, storage unavailable banner (added 2026-12-23), title then subtitle | Settings won't be kept: storage unavailable | Réglages non conservés : stockage indisponible |
+| Settings, newer version banner (added 2026-12-23), title then subtitle | Settings won't be kept: saved by a newer version | Réglages non conservés : enregistrés par une version plus récente |
 | Night theme, title | Night theme | Thème de nuit |
 | Alarm editing, row | Source | Source |
 | Pick a source, title | Pick a source | Choisir une source |

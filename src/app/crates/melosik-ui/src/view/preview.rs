@@ -18,7 +18,8 @@ impl Model {
         self.preview = None;
     }
 
-    /// Moves by `steps` themes, stopping at both ends; false when nothing changed.
+    /// Moves by `steps` themes, stopping at both ends; false when no preview is open. A turn
+    /// past an end still counts: the view must know the preview is in use.
     pub fn preview_step(&mut self, steps: i32) -> bool {
         let Some(theme) = self.preview else {
             return false;
@@ -32,7 +33,8 @@ impl Model {
             at.saturating_add(by).min(last)
         };
         self.preview = Some(THEMES[to]);
-        to != at
+        self.preview_turns = self.preview_turns.wrapping_add(1);
+        true
     }
 
     /// None while no preview is open.
@@ -40,6 +42,7 @@ impl Model {
         let theme = self.preview?;
         Some(NightPreviewData {
             theme: theme.into(),
+            turns: self.preview_turns,
             name: self.lang.label(theme_label(theme)).into(),
             use_label: self.lang.label(Label::UseTheme).into(),
         })

@@ -959,8 +959,13 @@ the night Clock, to leave room for the dots and the key.
 - The page takes the knob with `UiCommand::TakeKnob` like [Alarm volume](#alarm-volume), so
   the player volume does not move. It is given back when the page is left, under a ringing
   alarm and under the night Clock.
-- It reports itself as in use once a second, so it stays open until left, whatever the light
-  sensor says. The backlight stays at the day level.
+- For five minutes after it opens, after a touch, a notch of the knob or a wake, it reports
+  itself as in use once a second: neither the light sensor nor `idle_s` interrupts it, and the
+  backlight stays at the day level. Then it stops, and the [night rules](#night-mode) apply as
+  on any page. By day it stays on screen until left.
+- The night Clock covers it instead of replacing it. Once woken, the preview is there for five
+  more minutes and takes the knob again. The touch or notch that wakes does nothing else; while
+  the night Clock shows, the knob is not taken.
 
 ## States
 
@@ -992,7 +997,8 @@ drives the backlight. Keys: [config.md](config.md#night).
 **Night Clock**
 - It shows when it is night and nobody touched the screen or the knob for `idle_s`. It
   replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
-  being edited is dropped without being saved**.
+  being edited is dropped without being saved**. The one exception is the
+  [theme preview](#night-theme-preview), found again on waking.
 - The first touch, or the first notch of the knob, lights the day Clock at full brightness and
   does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
   that a page is in use, once a second at most; on a desktop, moving the mouse counts.

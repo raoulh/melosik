@@ -175,6 +175,8 @@ export struct NightPreviewData {
     theme: NightTint,
     name: string,
     use-label: string,
+    // Knob notches and swipes since the start, only there to be seen changing.
+    turns: int,
 }
 
 component ThemeDot inherits Rectangle {

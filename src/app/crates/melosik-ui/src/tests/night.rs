@@ -82,7 +82,6 @@ fn the_night_finds_the_clock_whatever_was_open() {
         "settings",
         "language",
         "night-theme",
-        "night-preview-amber",
         "menu",
         "alarms",
         "alarm-edit",

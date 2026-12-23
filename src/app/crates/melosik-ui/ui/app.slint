@@ -85,12 +85,21 @@ export component AppWindow inherits Window {
     in property <VolumeData> alarm-volume;
     property <bool> knob-taken: root.alarm-volume.knob
         || (root.page == Page.night-preview && !root.ringing && !root.asleep);
-    // The preview is looked at without being touched: it must neither dim nor give way to the
-    // night clock. The night policy sees these as touches.
+    // The preview is looked at without being touched: for this long after the last use it must
+    // neither dim nor give way to the night clock. The night policy sees these as touches.
+    property <int> preview-hold-s: 300;
+    property <int> preview-unused-s;
+    property <bool> preview-up: root.page == Page.night-preview && !root.asleep;
+    property <int> preview-turns: root.night-preview.turns;
+    changed preview-up => { root.preview-unused-s = 0; }
+    changed preview-turns => { root.preview-unused-s = 0; }
     Timer {
         interval: 1s;
-        running: root.page == Page.night-preview && !root.asleep;
-        triggered => { root.touched(); }
+        running: root.preview-up && root.preview-unused-s < root.preview-hold-s;
+        triggered => {
+            root.preview-unused-s += 1;
+            root.touched();
+        }
     }
     changed knob-taken => { root.take-knob(root.knob-taken); }
     in property <bool> ringing;
@@ -187,7 +196,10 @@ export component AppWindow inherits Window {
             if root.editor.open {
                 root.editor-back();
             }
-            root.choose(Page.clock);
+            // The night clock covers the preview, which is still there once woken.
+            if root.page != Page.night-preview {
+                root.choose(Page.clock);
+            }
         }
     }
     callback browse-open-home(int);
@@ -268,7 +280,10 @@ export component AppWindow inherits Window {
         // Hidden at night: what changes on the pages, a track or its time, redraws nothing.
         ActivityArea {
             visible: !root.asleep;
-            touched => { root.touched(); }
+            touched => {
+                root.preview-unused-s = 0;
+                root.touched();
+            }
             // Page slide: both pages are opaque, only whole pages move.
             SwipeGestureHandler {
                 handle-swipe-left: root.page == Page.clock;

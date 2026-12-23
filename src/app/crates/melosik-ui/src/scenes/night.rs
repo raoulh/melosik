@@ -66,6 +66,7 @@ fn long_preview() -> NightPreviewData {
         theme: NightTint::White,
         name: "Softly dimmed white".into(),
         use_label: "Use this night theme".into(),
+        turns: 0,
     }
 }
 

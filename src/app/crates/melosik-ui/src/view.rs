@@ -95,6 +95,7 @@ pub struct Model {
     alarm_volume: VolumeState,
     /// The theme on the preview page, while it is open.
     preview: Option<NightTheme>,
+    preview_turns: i32,
     settings: SettingsView,
 }
 
@@ -157,6 +158,7 @@ impl Model {
             deletion: None,
             alarm_volume: VolumeState::new(),
             preview: None,
+            preview_turns: 0,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,

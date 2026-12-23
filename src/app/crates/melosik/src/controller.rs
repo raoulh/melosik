@@ -341,16 +341,16 @@ where
                 Ok(np) => {
                     tracing::debug!("lms: status read older than the last event, dropped");
                     // Still asked after the failure: waiting for a newer one would leave
-                    // the knob dead for as long as LMS keeps pushing.
+                    // the knob dead for as long as LMS keeps pushing. The event that
+                    // overtook it may hold a newer volume, so one more read follows.
                     if knob.doubted() {
                         if let Some(volume) = np.volume {
                             knob.confirmed();
                             if let Some(level) = knob.told(volume) {
                                 post(UiUpdate::Volume(level));
                             }
-                        } else {
-                            again.set(tokio::time::sleep(REREAD.1).fuse());
                         }
+                        reread = true;
                     }
                     None
                 }
@@ -490,24 +490,24 @@ where
         let source = np.track.as_ref().and_then(Source::of);
         let playing = np.mode != PlayMode::Stop;
         post(UiUpdate::NowPlaying(np));
-        if connected(&last.connection)
-            && let Some(level) = level
-        {
-            if answered {
-                knob.confirmed();
-            }
-            if let Some(level) = knob.told(level) {
-                post(UiUpdate::Volume(level));
+        if connected(&last.connection) {
+            if let Some(level) = level {
+                if answered {
+                    knob.confirmed();
+                }
+                if let Some(level) = knob.told(level) {
+                    post(UiUpdate::Volume(level));
+                }
+            } else {
+                // The player has no volume setting, or no longer has one.
+                knob.lost();
+                volume.set(Fuse::terminated());
+                hold.set(Fuse::terminated());
             }
         }
-        // A doubt must end: a read is in flight, or one is planned. An answer without a
-        // volume is not asked again at once, it would loop.
+        // A doubt must end: a read is in flight, or one is asked.
         if knob.doubted() && read.is_terminated() {
-            if answered {
-                again.set(tokio::time::sleep(REREAD.1).fuse());
-            } else {
-                read.set(now_playing(&rpc, latest.begin()).fuse());
-            }
+            read.set(now_playing(&rpc, latest.begin()).fuse());
         }
         if let Some(waveforms) = waveforms {
             waveforms.current(source, playing);

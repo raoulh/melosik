@@ -36,6 +36,9 @@ struct Lms {
     refused: Rc<Cell<Option<&'static str>>>,
     /// The one command that waits for its answer.
     held: Rc<watch::Sender<Option<&'static str>>>,
+    /// The volume, or its absence, of the next `status` answer only: an answer computed
+    /// before the latest change.
+    late: Rc<Cell<Option<Option<u8>>>>,
 }
 
 impl Default for Lms {
@@ -49,6 +52,7 @@ impl Default for Lms {
             no_alarms: Rc::default(),
             refused: Rc::default(),
             held: Rc::new(watch::channel(None).0),
+            late: Rc::default(),
         }
     }
 }
@@ -74,6 +78,23 @@ impl Lms {
 
     fn set_volume(&self, volume: u8) {
         self.status.borrow_mut()["mixer volume"] = volume.into();
+    }
+
+    fn remove_volume(&self) {
+        let mut status = self.status.borrow_mut();
+        status.as_object_mut().unwrap().remove("mixer volume");
+    }
+
+    fn answer_status(&self) -> Value {
+        let mut status = self.status.borrow().clone();
+        if let Some(late) = self.late.take() {
+            let fields = status.as_object_mut().unwrap();
+            match late {
+                Some(volume) => fields.insert("mixer volume".into(), volume.into()),
+                None => fields.remove("mixer volume"),
+            };
+        }
+        status
     }
 
     fn refuse(&self, verb: Option<&'static str>) {
@@ -128,7 +149,7 @@ impl Transport for Lms {
                     "count": 1,
                     "alarms_loop": [{"id": "a", "time": 25200, "dow": "1"}],
                 }),
-                "status" => me.status.borrow().clone(),
+                "status" => me.answer_status(),
                 "menu" => json!({
                     "count": 1,
                     "offset": 0,
@@ -430,6 +451,15 @@ impl Joined {
         settle().await;
     }
 
+    async fn told_without_volume(&self, title: &str) {
+        let now = NowPlaying {
+            volume: None,
+            ..playing(title, None)
+        };
+        self.state.send_replace(connected(Some(now)));
+        settle().await;
+    }
+
     async fn after(&self, wait: Duration) {
         tokio::time::sleep(wait).await;
         settle().await;
@@ -718,6 +748,83 @@ async fn statuses_pushed_in_a_row_leave_the_read_that_ends_the_doubt() {
         settle().await;
         j.turn(&[1]).await;
         assert_eq!(j.sent(), ["52", "52"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_overtaken_read_does_not_leave_an_older_volume() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("status");
+        j.lms.refuse(Some("mixer"));
+        j.turn(&[1]).await;
+        j.lms.refuse(None);
+        j.lms.set_volume(30);
+        j.told(30, "One").await;
+        j.lms.late.set(Some(Some(50)));
+        j.lms.release();
+        settle().await;
+        assert_eq!(j.banners(), [52, 30, 50, 30]);
+        assert_eq!(j.reads(), 3);
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52", "32"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_overtaken_read_without_a_volume_in_doubt_is_asked_again() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("status");
+        j.lms.refuse(Some("mixer"));
+        j.turn(&[1]).await;
+        j.lms.refuse(None);
+        j.told(50, "One").await;
+        j.lms.late.set(Some(None));
+        j.lms.release();
+        settle().await;
+        assert_eq!(j.reads(), 3);
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52", "52"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_volume_setting_turned_off_stops_the_knob_until_it_is_back() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("mixer");
+        j.turn(&[1, 1]).await;
+        j.lms.remove_volume();
+        j.told_without_volume("One").await;
+        j.lms.release();
+        j.turn(&[1]).await;
+        j.after(Duration::from_secs(30)).await;
+        assert_eq!(j.sent(), ["52"]);
+        assert_eq!(j.banners(), [52, 54]);
+        j.lms.status.borrow_mut()["mixer volume"] = 40.into();
+        j.told(40, "Two").await;
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52", "42"]);
+        assert_eq!(j.banners(), [52, 54, 42]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_doubt_ends_with_the_volume_setting() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.refuse(Some("mixer"));
+        j.lms.remove_volume();
+        j.turn(&[1]).await;
+        for track in 0..10 {
+            j.told_without_volume(&format!("Track {track}")).await;
+            j.after(Duration::from_secs(1)).await;
+        }
+        assert_eq!(j.reads(), 2);
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52"]);
+        assert_eq!(j.banners(), [52]);
     })
     .await;
 }

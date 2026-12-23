@@ -73,7 +73,7 @@ impl Knob {
         self.doubt = false;
     }
 
-    /// The server is gone: the volume of the next one is not known.
+    /// The server or the volume setting is gone: no volume is known any more.
     pub fn lost(&mut self) {
         *self = Self::default();
     }

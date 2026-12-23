@@ -49,6 +49,7 @@ fn alarm(id: &str, h: u32, m: u32) -> LocalAlarm {
         volume: Some(70),
         url: None,
         station: None,
+        shuffle: None,
     }
 }
 

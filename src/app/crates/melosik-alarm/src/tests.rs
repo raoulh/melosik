@@ -53,6 +53,7 @@ fn alarm(id: &str, h: u32, m: u32) -> LocalAlarm {
         volume: Some(70),
         url: None,
         station: None,
+        shuffle: None,
     }
 }
 
@@ -159,6 +160,75 @@ fn local_sound_without_volume_uses_the_configured_one() {
         s.on_input(Tick, due + DELAY),
         vec![PlayLocal { volume: 50 }]
     );
+}
+
+#[test]
+fn local_sound_takes_the_alarm_volume_then_the_server_default() {
+    let due = at(2026, 6, 1, 7, 0);
+    for (own, volume) in [(None, 35), (Some(70), 70)] {
+        let mut a = alarm("a", 7, 0);
+        a.volume = own;
+        let mut s = booted(vec![a], due - MIN);
+        assert_eq!(s.on_input(DefaultVolume(35), due - MIN), vec![Persist]);
+        assert_eq!(s.on_input(DefaultVolume(35), due - MIN), vec![]);
+        let mut restarted = Scheduler::new(s.saved(), cfg(), paris());
+        assert_eq!(restarted.default_volume(), Some(35));
+        restarted.on_input(Server { connected: false }, due - MIN);
+        restarted.on_input(Boot, due - MIN);
+        let out = restarted.on_input(Tick, due);
+        assert!(has(&out, &PlayLocal { volume }), "{out:?}");
+    }
+}
+
+#[test]
+fn a_default_volume_out_of_range_is_bounded() {
+    let mut s = Scheduler::new(
+        Saved {
+            default_volume: Some(200),
+            ..Saved::default()
+        },
+        cfg(),
+        TimeZone::UTC,
+    );
+    assert_eq!(s.default_volume(), Some(100));
+    s.on_input(DefaultVolume(0), at(2026, 6, 1, 7, 0));
+    assert_eq!(s.default_volume(), Some(0));
+    s.on_input(DefaultVolume(101), at(2026, 6, 1, 7, 0));
+    assert_eq!(s.default_volume(), Some(100));
+}
+
+#[test]
+fn an_alarm_sounds_from_its_ring_to_the_end_of_its_snooze() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0), alarm("b", 8, 0)], due - MIN);
+    assert_eq!(s.current_id(), None);
+    s.on_input(Tick, due);
+    assert_eq!(s.current_id(), Some("a"));
+    s.on_input(Snooze, due);
+    assert_eq!((s.ringing(), s.current_id()), (None, Some("a")));
+    s.on_input(Stop, due);
+    assert_eq!(s.current_id(), None);
+}
+
+#[test]
+fn an_alarm_keeps_its_id_from_a_minute_before_it_rings_to_the_end_of_its_snooze() {
+    let second = Duration::from_secs(1);
+    let due = at(2026, 6, 1, 7, 0);
+    let mut off = alarm("off", 7, 0);
+    off.enabled = false;
+    let alarms = vec![alarm("a", 7, 0), alarm("b", 7, 1), off];
+    let mut s = booted(alarms, due - 5 * MIN);
+    let none: [&str; 0] = [];
+    assert_eq!(s.kept_ids(due - 5 * MIN), none);
+    assert_eq!(s.kept_ids(due - MIN - second), none);
+    assert_eq!(s.kept_ids(due - MIN), ["a"]);
+    assert_eq!(s.kept_ids(due - 30 * second), ["a"], "b has its own time");
+    s.on_input(Tick, due);
+    assert_eq!(s.kept_ids(due), ["a", "b"]);
+    s.on_input(Snooze, due);
+    assert_eq!(s.kept_ids(due), ["a", "b"]);
+    s.on_input(Stop, due);
+    assert_eq!(s.kept_ids(due), ["b"]);
 }
 
 #[test]
@@ -424,6 +494,36 @@ fn snooze_rings_again_after_the_snooze_duration() {
         s.on_input(Tick, pressed + 9 * MIN + DELAY),
         vec![PlayLocal { volume: 70 }]
     );
+}
+
+#[test]
+fn a_volume_changed_during_the_snooze_is_the_one_that_rings() {
+    let due = at(2026, 6, 1, 7, 0);
+    for (own, default, plays) in [
+        (Some(24), Some(35), 24),
+        (None, Some(35), 35),
+        (None, None, 50),
+    ] {
+        let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+        s.on_input(Tick, due);
+        assert!(has(
+            &s.on_input(Tick, due + DELAY),
+            &PlayLocal { volume: 70 }
+        ));
+        let pressed = due + 2 * MIN;
+        s.on_input(Snooze, pressed);
+        let mut changed = alarm("a", 7, 0);
+        changed.volume = own;
+        s.on_input(Synced(vec![changed]), pressed + MIN);
+        if let Some(v) = default {
+            s.on_input(DefaultVolume(v), pressed + MIN);
+        }
+        s.on_input(Tick, pressed + 9 * MIN);
+        assert_eq!(
+            s.on_input(Tick, pressed + 9 * MIN + DELAY),
+            vec![PlayLocal { volume: plays }]
+        );
+    }
 }
 
 #[test]
@@ -711,6 +811,7 @@ fn server_alarm_converts_to_a_local_alarm() {
             repeat: false,
             volume: Some(130),
             url: None,
+            shuffle: None,
         },
     };
     assert_eq!(
@@ -724,6 +825,7 @@ fn server_alarm_converts_to_a_local_alarm() {
             volume: Some(100),
             url: None,
             station: None,
+            shuffle: None,
         }
     );
 }
@@ -739,6 +841,7 @@ fn a_local_alarm_gives_back_the_server_alarm_with_its_url() {
             enabled: false,
             repeat: true,
             volume: None,
+            shuffle: Some(1),
             url: Some("http://radio.example/nova".into()),
         },
     };
@@ -1011,4 +1114,126 @@ fn a_ring_without_a_server_is_heard_as_unreachable_from_its_first_sound() {
     s.on_input(Server { connected: false }, now - MIN);
     assert!(plays(&s.on_input(Tick, now)));
     assert_eq!(heard(&s), Some(RingSound::Unreachable));
+}
+
+/// Alarm "a" rings with the local sound at 7:00; another one waits at 8:00.
+fn ringing_locally(now: SystemTime) -> Scheduler {
+    let mut s = booted(vec![alarm("a", 7, 0), alarm("b", 8, 0)], now - MIN);
+    s.on_input(Tick, now);
+    assert!(plays(&s.on_input(Tick, now + DELAY)));
+    s
+}
+
+#[test]
+fn a_ring_goes_on_with_the_copy_that_replaced_its_alarm() {
+    let now = at(2026, 6, 1, 7, 0);
+    for repeat in [true, false] {
+        let start = |id: &str| LocalAlarm {
+            repeat,
+            ..alarm(id, 7, 0)
+        };
+        let mut s = booted(vec![start("a"), alarm("b", 8, 0)], now - MIN);
+        s.on_input(Tick, now);
+        assert!(plays(&s.on_input(Tick, now + DELAY)));
+        let copy = LocalAlarm {
+            volume: None,
+            ..start("c")
+        };
+        let list = vec![alarm("b", 8, 0), copy];
+        assert_eq!(s.successor(&list), Some("c"));
+        let out = s.on_input(Synced(list), now + DELAY);
+        assert_eq!(out, vec![Persist], "{repeat}: the sound is left alone");
+        assert_eq!(s.current_id(), Some("c"));
+        assert_eq!(heard(&s), Some(RingSound::BuiltIn));
+        assert_eq!(s.saved().alarms.len(), 2);
+
+        s.on_input(Snooze, now + DELAY);
+        assert_eq!((s.ringing(), s.current_id()), (None, Some("c")));
+        let again = now + DELAY + 9 * MIN;
+        assert!(has(&s.on_input(Tick, again), &Ringing(true)));
+        assert!(has(&s.on_input(Stop, again), &Ringing(false)));
+        assert_eq!(s.current_id(), None);
+        assert_eq!(
+            rings(&run(&mut s, again, at(2026, 6, 1, 7, 59), DELAY)),
+            0,
+            "{repeat}: the copy does not ring for the same time"
+        );
+    }
+}
+
+#[test]
+fn a_snooze_goes_on_with_the_copy_and_ends_at_its_own_time() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_locally(now);
+    s.on_input(Snooze, now + MIN);
+    let list = vec![alarm("b", 8, 0), alarm("c", 7, 0)];
+    let out = s.on_input(Synced(list), now + 2 * MIN);
+    assert_eq!(
+        out,
+        vec![Persist],
+        "the wake stays at the end of the snooze"
+    );
+    assert_eq!(s.current_id(), Some("c"));
+    assert_eq!(rings(&run(&mut s, now + 2 * MIN, now + 9 * MIN, MIN)), 0);
+    assert!(has(&s.on_input(Tick, now + 10 * MIN), &Ringing(true)));
+    assert_eq!(s.ringing().map(|r| r.id), Some("c".into()));
+}
+
+#[test]
+fn only_a_new_live_alarm_at_the_same_times_takes_over_a_ring() {
+    let now = at(2026, 6, 1, 7, 0);
+    let other = |f: fn(&mut LocalAlarm)| {
+        let mut a = alarm("c", 7, 0);
+        f(&mut a);
+        vec![alarm("b", 8, 0), a]
+    };
+    for (why, list) in [
+        ("no copy", vec![alarm("b", 8, 0)]),
+        ("another time", other(|a| a.time_s += 60)),
+        ("other days", other(|a| a.days = vec![1, 2, 3, 4, 5])),
+        ("one-shot", other(|a| a.repeat = false)),
+        ("disabled", other(|a| a.enabled = false)),
+    ] {
+        for snoozed in [false, true] {
+            let mut s = ringing_locally(now);
+            if snoozed {
+                s.on_input(Snooze, now + DELAY);
+            }
+            assert_eq!(s.successor(&list), None, "{why}");
+            let out = s.on_input(Synced(list.clone()), now + DELAY);
+            assert_eq!(has(&out, &StopLocal), !snoozed, "{why}: {out:?}");
+            assert_eq!(s.current_id(), None, "{why}, snoozed: {snoozed}");
+        }
+    }
+}
+
+#[test]
+fn an_alarm_known_before_does_not_take_over_a_ring() {
+    let now = at(2026, 6, 1, 7, 0);
+    let twins = vec![alarm("a", 7, 0), alarm("b", 7, 0)];
+    let mut s = booted(twins.clone(), now - MIN);
+    s.on_input(Tick, now);
+    let rang = s.current_id().unwrap().to_owned();
+    assert_eq!(s.successor(&twins), None, "still listed");
+    let left: Vec<_> = twins.into_iter().filter(|a| a.id != rang).collect();
+    assert!(has(&s.on_input(Synced(left), now), &Ringing(false)));
+    assert_eq!(s.current_id(), None);
+}
+
+#[test]
+fn a_deletion_asked_here_ends_the_ring_even_with_an_identical_alarm() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_locally(now);
+    let out = s.on_input(Deleted("a".into()), now + DELAY);
+    assert!(has(&out, &StopLocal), "{out:?}");
+    s.on_input(Synced(vec![alarm("c", 7, 0)]), now + DELAY);
+    assert_eq!(s.current_id(), None);
+
+    // The copy itself was deleted here, after the list was read.
+    let mut s = ringing_locally(now);
+    s.on_input(Deleted("c".into()), now + DELAY);
+    let list = vec![alarm("c", 7, 0)];
+    assert_eq!(s.successor(&list), None);
+    let out = s.on_input(Synced(list), now + DELAY);
+    assert!(has(&out, &StopLocal), "{out:?}");
 }

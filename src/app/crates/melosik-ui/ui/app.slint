@@ -12,12 +12,14 @@ import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings
 import { NightClock, NightColors, NightData, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
+import { VolumeData, VolumePage } from "volume.slint";
 
 export {
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
     NightData, NightThemeData, NightTint,
+    VolumeData,
 }
 
 export component AppWindow inherits Window {
@@ -56,6 +58,9 @@ export component AppWindow inherits Window {
     in property <EditorData> editor;
     in property <RowSwipeData> alarm-swipe;
     in property <ConfirmData> confirm;
+    in property <VolumeData> alarm-volume;
+    property <bool> knob-taken: root.alarm-volume.knob;
+    changed knob-taken => { root.take-knob(root.knob-taken); }
     in property <bool> ringing;
     in property <RingingData> ring;
     in property <BrowseData> browse-data;
@@ -113,6 +118,14 @@ export component AppWindow inherits Window {
     callback editor-release;
     // A day pill, Monday first.
     callback editor-day(int);
+    // The Alarm volume page: true for the alarm in the editor, false for the default volume.
+    callback volume-open(bool);
+    callback volume-back;
+    // The minus or plus key held (-1 or 1); `editor-release` lets it go.
+    callback volume-press(int);
+    callback volume-default;
+    // Whether the knob moves the page shown instead of the player's volume.
+    callback take-knob(bool);
     callback open-playing;
     callback toggle;
     callback previous;
@@ -130,7 +143,10 @@ export component AppWindow inherits Window {
     // Whatever was left open, the touch that wakes the screen finds the Clock.
     changed asleep => {
         if root.asleep {
-            root.editor-back();
+            // Only with an editor: it would also close the default volume page before it sends.
+            if root.editor.open {
+                root.editor-back();
+            }
             root.choose(Page.clock);
         }
     }
@@ -313,6 +329,10 @@ export component AppWindow inherits Window {
                 back => { root.back(); }
                 open-night => { root.open(Page.night-theme); }
                 open-language => { root.open(Page.language); }
+                open-volume => {
+                    root.volume-open(false);
+                    root.open(Page.alarm-volume);
+                }
                 toggle-waveform => { root.toggle-waveform(); }
             }
             if root.page == Page.language: LanguagePage {
@@ -333,6 +353,16 @@ export component AppWindow inherits Window {
                 back => { root.back(); }
                 choose(tint) => { root.choose-night-theme(tint); }
             }
+            if root.page == Page.alarm-volume: VolumePage {
+                width: root.side;
+                height: root.side;
+                data: root.alarm-volume;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                press(delta) => { root.volume-press(delta); }
+                release => { root.editor-release(); }
+            }
             if root.editor.open: EditorScreen {
                 width: root.side;
                 height: root.side;
@@ -344,6 +374,18 @@ export component AppWindow inherits Window {
                 press(field, delta) => { root.editor-press(field, delta); }
                 release => { root.editor-release(); }
                 day(i) => { root.editor-day(i); }
+                open-volume => { root.volume-open(true); }
+            }
+            if root.alarm-volume.for-alarm: VolumePage {
+                width: root.side;
+                height: root.side;
+                data: root.alarm-volume;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.volume-back(); }
+                press(delta) => { root.volume-press(delta); }
+                release => { root.editor-release(); }
+                use-default => { root.volume-default(); }
             }
             if root.confirm.open: ConfirmDialog {
                 width: root.side;

@@ -781,10 +781,11 @@ question; a request already sent goes on. The ring and the RTC wake follow the a
 ### Alarm editor
 
 The editor (SPEC D7-B, `ui/editor.slint`, model `editor.rs`) covers the Alarms page: the hour
-and the minute in the 120 px subset "Cantarell Digits" (digits and `:` only, D-39), a ▲ and a
-▼ key over and under each, seven day pills from Monday, and the hint "Long press: fast
-scroll". A new alarm starts at 07:00, Monday to Friday. A step wraps within its field and never
-carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once, waits 400 ms, then
+and the minute in the 80 px subset "Cantarell Digits", the colon in the 96 px "Cantarell Colon"
+(D-39), a ▲ and a ▼ key over and under each, seven day pills from Monday, and the Volume row,
+which shows "45%" or "Default · 35%" and opens the [Alarm volume](#alarm-volume) page. A new
+alarm starts at 07:00, Monday to Friday, at the default volume. A step wraps within its field and
+never carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once, waits 400 ms, then
 repeats every 150 ms ten times and every 50 ms after that, on a 50 ms UI timer; the count of
 repeats follows the timer ticks, so a late tick slows the scroll down rather than making it
 jump. The repeat stops when the finger lifts, wherever it lifts, on Back, and when the editor
@@ -793,11 +794,13 @@ columns are fixed instances, not a repeater over the editor's data: a repeater w
 its keys at every step and drop the touch the held key took.
 
 OK sends, on the `Alarms` lane, `alarm update` with the alarm's spec and only the time and the
-days changed (a switch the server took but has not read back yet is kept), or `alarm add` for
+days changed (a switch the server took but has not read back yet is kept), the volume only when
+the user changed it ("Use default" on an alarm with its own volume sends
+`AlarmReplace`, [lms.md](lms.md#alarms)), or `alarm add` for
 a new one: enabled, repeating, no URL, which LMS stores as `CURRENT_PLAYLIST`: the alarm plays
 the current playlist (checked on the bench LMS by `lms_bench`). OK does nothing, and shows dimmed, with no day
 selected, while the server cannot take it (the list's "No network" and "Music server
-unreachable" banners show in place of the hint, with the time left before the next try as
+unreachable" banners show in place of the Volume row, with the time left before the next try as
 it stands when the editor opens, the edits staying until Back) and while the
 previous OK has no answer; while that answer is awaited the ▲▼ keys and the day pills show
 dimmed and do nothing, so the time and the days stay what was sent. The editor closes on the answer and the list shows the read-back
@@ -805,6 +808,32 @@ that follows. An answer other than success keeps the editor with the edits and a
 unreachable" with the host when the server is not connected; "Couldn't save the alarm" when the
 server refused the command, when the command expired or when the queue to the io thread was
 full, the server's text going to the log only. Back leaves without sending anything.
+
+A volume change that failed once sent leaves the server's volume unknown: every later OK sends
+the volume shown. A copy left on the server by `AlarmReplace` serves every later OK; one that
+goes back to the default this way takes its value, and does not follow it if it moves afterwards
+([lms.md](lms.md#alarms)). A list read while the editor is open, or a default that moves alone,
+corrects only a volume the user has not touched.
+
+### Alarm volume
+
+One page for two uses (SPEC D15-C, `ui/volume.slint`, model `view/volume.rs`): the value in
+the 128 px subset "Cantarell Volume", its bar, and a − and a + key of 2 points (`VOLUME_STEP`)
+that repeat like the ▲▼ of the editor, bounded at 0 and 100.
+
+- **For one alarm**, over the editor: the "Use default" switch is on while the alarm's volume
+  is the default. A key gives the alarm its own volume and turns the switch off; the switch
+  gives the default back. Back returns the value to the editor, and it leaves with OK.
+- **From Settings**, for the default volume: no switch, a note instead. The value is sent when
+  the page is left (back, menu or return to the Clock) if it moved, on its own lane
+  (`AlarmDefault`). Without a server the keys are dimmed and the shared "No network" or "Server
+  unreachable" banner shows; before the first connection they are dimmed without a banner. The
+  Settings row shows the new value at once and goes back to the server's if it is refused, with
+  a line in the log.
+
+While the page is open and can be changed, the knob moves its value instead of the player volume,
+by the same step: the page takes the knob with `UiCommand::TakeKnob`, and the controller sends the
+notches as `UiUpdate::Knob`. The ring screen gives it back to the player.
 
 ### Ringing screen
 
@@ -846,7 +875,7 @@ after each change; the file and its rules are in
 | Playback waveform | switch, with its note | `SettingChange::Waveform` |
 | LMS server | configured host and port, else the address joined; "Server unreachable" while the server does not answer | nothing |
 | Player | name of the player, renamed by LMS included | nothing |
-| Alarm volume | none yet | nothing |
+| Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
 | Language | the language in its own words | opens the Language page |
 
 - A row without a screen is drawn like an inert menu entry, and a value the app does not have
@@ -1008,8 +1037,10 @@ by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSE
 720, weight, strings in every language of the catalogue), rasterizes them from the same
 Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
-times, `Cantarell Digits` for the 120 px editor digits). `melosik_ui::new_window` registers
-them with the software renderer just after the window is created: its generated code registers
+times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
+editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +).
+`melosik_ui::new_window` registers them with the software renderer just after the window is
+created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font
 rather than on a subset of the same weight. No test guards that order yet: a probe window
 without a default family makes the compiler embed a whole system font (about 54 MB), and the
@@ -1288,7 +1319,7 @@ pre-rendered glyphs (D-27).
 - Screens mocked up, not built: choosing the sound or the station (D14-C). Full theme preview:
   not mocked up.
 - Strip layout for enclosure B: mockup round to open when the time comes.
-- Settings: the LMS server, Player and Alarm volume rows open nothing yet.
+- Settings: the LMS server and Player rows open nothing yet.
 - Night mode: the thresholds and the levels are starting values, to be set on the board.
 - Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

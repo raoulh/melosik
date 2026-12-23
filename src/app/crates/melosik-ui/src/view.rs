@@ -22,6 +22,9 @@ use crate::{
 
 mod delete;
 mod transition;
+mod volume;
+pub use volume::VOLUME_STEP;
+use volume::VolumeState;
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -88,6 +91,7 @@ pub struct Model {
     editor_opened: u64,
     swipe: RowSwipe,
     deletion: Option<delete::Deletion>,
+    alarm_volume: VolumeState,
     settings: SettingsView,
 }
 
@@ -148,6 +152,7 @@ impl Model {
             editor_opened: 0,
             swipe: RowSwipe::default(),
             deletion: None,
+            alarm_volume: VolumeState::new(),
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -283,6 +288,8 @@ impl Model {
         let id = alarm.id.clone();
         let mut spec = alarm.spec.clone();
         spec.enabled = !self.shown_enabled(alarm);
+        // Sent back, a default volume would become the alarm's own.
+        spec.volume = None;
         self.switched.retain(|(other, _)| *other != id);
         self.switched.push((id.clone(), spec.enabled));
         self.switch_pending = true;
@@ -306,7 +313,7 @@ impl Model {
         // A switch the server took but has not read back yet: OK must not undo it.
         let mut alarm = alarm.clone();
         alarm.spec.enabled = self.shown_enabled(&alarm);
-        self.show_editor(Editor::existing(&alarm));
+        self.show_editor(Editor::existing(&alarm, self.alarm_volume.default_volume()));
         true
     }
 
@@ -316,6 +323,7 @@ impl Model {
 
     fn show_editor(&mut self, editor: Editor) {
         self.swipe.close();
+        self.alarm_volume.close();
         self.editor = Some(editor);
         self.editor_opened += 1;
     }
@@ -327,6 +335,7 @@ impl Model {
 
     /// Leaves without saving.
     pub fn editor_close(&mut self) {
+        self.alarm_volume.close();
         self.editor = None;
     }
 
@@ -357,9 +366,7 @@ impl Model {
             return None;
         }
         let editor = self.editor.as_mut().filter(|e| !e.saving)?;
-        let action = editor.action()?;
-        editor.saving = true;
-        editor.failure = None;
+        let action = editor.send(self.alarm_volume.default_volume())?;
         self.switch_pending = true;
         Some(UiCommand::Lms(LmsRequest {
             ticket: self.alarm_lane.issue(),
@@ -371,8 +378,7 @@ impl Model {
     pub fn editor_refused(&mut self) {
         self.switch_pending = false;
         if let Some(editor) = self.editor.as_mut() {
-            editor.saving = false;
-            editor.failure = Some(LmsFailure::Busy);
+            editor.failed(&LmsFailure::Busy);
         }
     }
 
@@ -380,6 +386,9 @@ impl Model {
     fn answer(&mut self, answer: &LmsAnswer, at: Duration) {
         if self.transport.is_latest(answer.ticket) {
             self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
+        } else if answer.ticket.lane == Lane::AlarmDefault {
+            self.alarm_volume.answer(answer);
+            self.refresh_editor_volume();
         } else if self.alarm_lane.is_latest(answer.ticket) {
             self.switch_pending = false;
             if answer.result.is_err() {
@@ -388,16 +397,22 @@ impl Model {
             self.delete_answered(answer.result.as_ref().err());
             if self.editor.as_ref().is_some_and(|e| e.saving) {
                 match answer.result.as_ref().err() {
-                    None => self.editor = None,
+                    None => self.editor_close(),
                     Some(failure) => {
                         tracing::warn!(%failure, "alarm not saved");
                         if let Some(editor) = self.editor.as_mut() {
-                            editor.saving = false;
-                            editor.failure = Some(failure.clone());
+                            editor.failed(failure);
                         }
                     }
                 }
             }
+        }
+    }
+
+    fn refresh_editor_volume(&mut self) {
+        let default = self.alarm_volume.default_volume();
+        if let Some(editor) = self.editor.as_mut() {
+            editor.refresh_volume(&self.alarms, default);
         }
     }
 
@@ -451,6 +466,7 @@ impl Model {
                     self.swipe.close();
                 }
                 self.alarms = list.clone();
+                self.refresh_editor_volume();
                 if !self.switch_pending {
                     self.switched.clear();
                 }
@@ -458,9 +474,15 @@ impl Model {
             UiUpdate::Answer(answer) => {
                 let banner = self.transport_failure.clone();
                 self.answer(answer, at);
-                // An alarm answer can move a switch back.
-                return answer.ticket.lane == Lane::Alarms || self.transport_failure != banner;
+                // An alarm answer can move a switch or the default volume back.
+                return matches!(answer.ticket.lane, Lane::Alarms | Lane::AlarmDefault)
+                    || self.transport_failure != banner;
             }
+            UiUpdate::AlarmDefaultVolume(volume) => {
+                self.alarm_volume.set_default(*volume);
+                self.refresh_editor_volume();
+            }
+            UiUpdate::Knob(turns) => return self.volume_step(turns.saturating_mul(VOLUME_STEP)),
             _ => return false,
         }
         true
@@ -674,6 +696,12 @@ impl Model {
             player: lang.label(Label::Player).into(),
             player_sub: self.settings.player_name.as_str().into(),
             volume: lang.label(Label::AlarmVolume).into(),
+            volume_sub: self
+                .alarm_volume
+                .default_volume()
+                .map(|v| lang.percent(v))
+                .unwrap_or_default()
+                .into(),
             language: lang.label(Label::Language).into(),
             language_sub: lang.name().into(),
             ..Default::default()
@@ -829,6 +857,14 @@ impl Model {
             return EditorData::default();
         };
         let lang = self.lang;
+        let default = self.alarm_volume.default_volume();
+        let volume = editor.volume(default).map(|v| {
+            if editor.follows(default) {
+                lang.default_volume(v)
+            } else {
+                lang.percent(v)
+            }
+        });
         let days: Vec<DayPill> = lang
             .short_days()
             .into_iter()
@@ -842,13 +878,16 @@ impl Model {
             open: true,
             title: lang.label(Label::Alarm).into(),
             ok: lang.label(Label::Ok).into(),
-            ok_enabled: self.alarms_editable() && !editor.saving && editor.action().is_some(),
+            ok_enabled: self.alarms_editable()
+                && !editor.saving
+                && editor.action(default).is_some(),
             editable: !editor.saving,
             hour: format!("{:02}", editor.hour()).into(),
             minute: format!("{:02}", editor.minute()).into(),
             days_label: lang.label(Label::Days).into(),
             days: ModelRc::new(VecModel::from(days)),
-            hint: lang.label(Label::LongPressHint).into(),
+            volume: lang.label(Label::Volume).into(),
+            volume_sub: volume.unwrap_or_default().into(),
             ..Default::default()
         };
         if let Some((title, sub)) = self.edit_banner(at, editor.failure.as_ref(), Label::SaveFailed)
@@ -1810,6 +1849,7 @@ mod tests {
                 repeat: true,
                 volume: Some(40),
                 url: Some(format!("http://radio/{id}")),
+                shuffle: None,
             },
         }
     }
@@ -1931,6 +1971,7 @@ mod tests {
         })
     }
 
+    /// Sent back, the volume read would become the alarm's own.
     #[test]
     fn the_switch_sends_the_spec_with_only_enabled_flipped_and_moves_at_once() {
         let mut m = connected(Lang::En);
@@ -1938,7 +1979,8 @@ mod tests {
         assert_eq!((seq, id.as_str()), (1, "a"));
         let mut expected = alarms()[1].spec.clone();
         expected.enabled = true;
-        assert_eq!(spec, expected, "url, volume, days and time unchanged");
+        expected.volume = None;
+        assert_eq!(spec, expected, "url, days and time unchanged");
         assert!(rows(&m)[1].2, "moves before the answer");
         assert!(m.alarm_row(1).is_some_and(|r| r.enabled));
         // A sync that crossed the request still shows the switch where the user put it.
@@ -2051,9 +2093,10 @@ mod tests {
             ("Alarm", "OK", "06", "30")
         );
         assert_eq!(
-            (v.days_label.as_str(), v.hint.as_str()),
-            ("Days", "Long press: fast scroll")
+            (v.days_label.as_str(), v.volume.as_str()),
+            ("Days", "Volume")
         );
+        assert_eq!(v.volume_sub, "40%");
         let on: Vec<bool> = days_shown(&m).into_iter().map(|(_, on)| on).collect();
         assert_eq!(on, [true, true, true, true, true, false, false]);
         assert_eq!(days_shown(&m)[0].0, "Mon");
@@ -2073,7 +2116,8 @@ mod tests {
         let mut expected = alarms()[2].spec.clone();
         expected.time = S(7 * 3600 + 59 * 60);
         expected.days = vec![2, 3, 4, 5, 6];
-        assert_eq!(spec, expected, "url, volume, repeat and enabled unchanged");
+        expected.volume = None;
+        assert_eq!(spec, expected, "url, repeat and enabled unchanged");
         assert!(!m.editor_view(S(0)).ok_enabled, "saving");
         assert_eq!(m.editor_ok(), None, "one request at a time");
         assert!(m.apply(&alarm_answer(1, Ok(LmsReply::Done)), S(0)));
@@ -2246,5 +2290,44 @@ mod tests {
         m.editor_open(0);
         m.apply(&alarm_answer(seq + 1, Ok(LmsReply::Done)), S(0));
         assert!(m.editor_is_open());
+    }
+
+    /// The deletion of the replaced alarm failed: the copy the answer names serves the next OK.
+    #[test]
+    fn a_copy_left_on_the_server_is_used_by_the_next_ok() {
+        fn replace(command: Option<UiCommand>) -> (u64, Option<String>, Option<u8>) {
+            match command {
+                Some(UiCommand::Lms(LmsRequest {
+                    ticket,
+                    action: LmsAction::AlarmReplace { copy, spec, .. },
+                })) => (ticket.seq, copy, spec.volume),
+                other => panic!("not a replacement: {other:?}"),
+            }
+        }
+        let copy = Some("a2".to_string());
+        for own in [false, true] {
+            let mut m = connected(Lang::En);
+            m.apply(&UiUpdate::AlarmDefaultVolume(Some(35)), S(0));
+            m.editor_open(0);
+            assert!(m.volume_open_alarm() && m.volume_use_default());
+            m.volume_close();
+            let (seq, none, _) = replace(m.editor_ok());
+            assert_eq!(none, None);
+            let left = LmsFailure::AlarmLeft {
+                copy: "a2".into(),
+                why: "refused".into(),
+            };
+            m.apply(&alarm_answer(seq, Err(left)), S(0));
+            assert!(m.editor_is_open());
+            assert!(m.editor_view(S(0)).banner);
+            if own {
+                assert!(m.volume_open_alarm() && m.volume_step(10));
+                m.volume_close();
+            }
+            let (seq, sent, volume) = replace(m.editor_ok());
+            assert_eq!((sent, volume), (copy.clone(), own.then_some(45)));
+            m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+            assert!(!m.editor_is_open());
+        }
     }
 }

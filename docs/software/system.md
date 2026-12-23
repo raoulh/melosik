@@ -306,12 +306,20 @@ RAM and boot time the board does not have.
 - Time: BusyBox `ntpd` on `pool.ntp.org`. Hostname `melosik`.
 - SSH (development image): dropbear; `touch /data/etc/ssh-disabled` turns it off at the next
   boot.
-- App: `S99melosik` starts `/usr/libexec/melosik/supervise`, which runs
+- App: init runs `/usr/libexec/melosik/supervise` once the init scripts are done (`respawn` line
+  of `/etc/inittab`, added by `post-build.sh`), which runs
   `melosik --config /etc/melosik/melosik.toml --ready-file /run/melosik/ready`, sends its log to
   syslog and restarts it with a back-off (1 s doubling to 32 s). It never reads the log: the
   [ready file](architecture.md#watchdog-and-app-alive) says that the app runs, whatever
-  `log.level` is. On stop, `S99melosik` waits for the app to exit (10 s, then KILL and up to 3 s
-  more for the process to go) before `S00data` unmounts `/data`.
+  `log.level` is. Nor does it wait for the `logger` that reads it: that one has the restart delay
+  to pass the last lines on, and is then ended, so a blocked syslog holds no restart.
+
+  `S99melosik stop` waits for it to exit (10 s, then KILL and up to 3 s more
+  for the process to go) before `S00data` unmounts `/data`. The app stays stopped until
+  `S99melosik start` or the next boot: the stop leaves `/run/melosik-stopped`, and the
+  `supervise` that init brings back only waits while that file is there. One window of a few
+  microseconds remains: if `supervise` has died during a launch and the stop writes the file
+  between the test of it and the `exec` of the app, the app starts although stopped.
 
   What `supervise` does with a start, all times read from `/proc/uptime`:
 
@@ -321,13 +329,26 @@ RAM and boot time the board does not have.
   | ready file there, process alive | nothing; it looks every 5 s |
   | process gone | logs the exit code, restarts it after the back-off |
   | ready file gone, or main thread ended, and the process still there | the app is ending: 10 s to go, then KILL |
-  | still there 10 s after the KILL | logs that it cannot be killed, then `sync; reboot`, once the board has been up for 5 minutes. If the process goes in the meantime, it is restarted instead |
+  | still there 10 s after the KILL | logs that it cannot be killed, then, once the board has been up for 5 minutes, stops feeding the [hardware watchdog](#hardware-watchdog), `sync` and `reboot` (without `sync` when the hardware watchdog [may still be fed](#hardware-watchdog)). If the process goes in the meantime, it is restarted instead |
 
   "Gone" means that the shell has reaped the process: `/proc/<pid>` no longer exists or has
-  another parent. A process with a thread stuck in the kernel (state `D`) keeps its entry, as `Z`
-  when the main thread has ended; `kill -0` still succeeds on it, and `wait` would never return.
+  another parent (another start time, for an app taken over from a previous `supervise`). A
+  process with a thread stuck in the kernel (state `D`) keeps its entry, as `Z` when the main
+  thread has ended; `kill -0` still succeeds on it, and `wait` would never return.
   Five minutes leave the time to log in over SSH after each reboot of a board that does it every
   time.
+
+  If `supervise` itself ends (killed, script error), init starts it again, at most once a second.
+  The new one takes over the app that the previous one left rather than restart it: an alarm
+  that rings goes on, while a restarted app never rings the same occurrence again
+  ([alarm.md](alarm.md)). It knows the app from `/run/melosik/app`, the number and the start time
+  of its process, so a reused number is not mistaken for it. An app taken over gets the same
+  bounds, its 40 s counted from the takeover, and its exit code is logged as unknown.
+  `supervise` runs with `oom_score_adj` -1000 and sets the app back to 0: short of memory, the
+  kernel ends the app, which comes back, rather than what brings it back.
+
+  Not covered: a fork that fails in init itself. BusyBox then never runs the line again before
+  the next boot.
 
 Board config: `src/system/melosik/enclosure-a.toml`, installed as
 `/etc/melosik/melosik.toml`. Its audio output is the bridge, `hw:CARD=bridge,DEV=0`, with its
@@ -409,11 +430,14 @@ The guard never reboots a board that has a single slot in its order, or whose ot
 out of tries: there is nothing to fall back to, and a freshly flashed board whose app does
 not confirm would otherwise reboot every five minutes.
 
-`supervise` also reboots, with the same command, when the app cannot be killed (above), on a
-single slot too: the app is dead there, and only a reboot brings the alarm back. When both want
-to, `supervise` goes first: it counts 5 minutes from the kernel start, the guard from its own. The
-effect on the slot is the same, one try used by an unconfirmed slot, and a second `reboot`
-during the shutdown changes nothing.
+`supervise` also reboots, the same way (`/usr/libexec/melosik/reboot.sh`), when the app cannot
+be killed (above), on a single slot too: the app is dead there, and only a reboot brings the
+alarm back. When both want to, `supervise` goes first: it counts 5 minutes from the kernel
+start, the guard from its own. The effect on the slot is the same, one try used by an
+unconfirmed slot, and a second `reboot` during the shutdown changes nothing. Both first stop
+the feeding of the hardware watchdog, so that the reboot takes place even if the shutdown hangs
+([below](#hardware-watchdog)). The guard reads the env on the eMMC before it decides: on an eMMC
+that no longer answers it never gets that far.
 
 "Confirmed since this boot" is read from the env, without a state file: U-Boot decrements the
 counter at each boot and `mark-good` writes it back to `boot-attempts`, so the booted slot is
@@ -434,9 +458,9 @@ feeds it, started by `S00-watchdog`: it sorts before `S00data` (BusyBox has no l
 init glob is in byte order), so a kernel or scheduler hang while `/data` is checked or repaired
 resets the board, and `rcK` stops it last. A userland loop does not: an `e2fsck` that spins
 keeps the daemon scheduled and fed, so no reset. The daemon runs with `oom_score_adj` -1000,
-set by the script before it starts it. The app does not feed it: a stuck app is handled by its own watchdog
-and by `supervise` ([architecture.md](architecture.md#watchdog-and-app-alive)), and a crash
-loop must not turn into a reboot loop that hides the board from SSH.
+set by the script before it starts it. The app does not feed it: a stuck app is handled by its
+own watchdog and by `supervise` ([architecture.md](architecture.md#watchdog-and-app-alive)),
+and a crash loop must not turn into a reboot loop that hides the board from SSH.
 
 Timeout: 22.37 s. The driver only knows 16 periods of 2^16 to 2^31 cycles of its clock and
 rounds a request up to the next one; the clock is the 24 MHz `xin24m`. 2^29 cycles give
@@ -466,11 +490,25 @@ Effect on a stuck shutdown: `rcK` stops the daemon last with KILL, so from that 
 board resets about 22 s later unless the restart comes first. A hang in `umount -a -r` or in
 a driver shutdown therefore ends in a reset instead of a dead board with a silent alarm.
 
-The reboot asked by `supervise` with a process stuck in the kernel relies on it. `S99melosik
-stop` gives up on that process after about 4 s, `S00data stop` syncs and fails to unmount a
-busy `/data` without waiting, then `S00-watchdog stop` leaves the board 22 s to restart. The
-journal of `/data` is replayed at the next boot. This holds as long as every step before
-`S00-watchdog stop` returns: see below for the one that may not.
+A reboot that `supervise` or `confirm-guard` decides does not wait for that point: the daemon is
+killed first, then come `sync` and `reboot`, and the board resets within 22 s of the last
+feeding whatever hangs next, a `sync` on an eMMC that no longer answers included. The code is
+loaded when the script starts, since a script on such an eMMC may not load any more; it does not
+run `S00-watchdog stop` for that reason.
+
+The feeding may not have stopped: the number of the daemon is unknown, the number belongs to
+no process, or to another one (a daemon ended by TERM leaves the kernel feeding), or the daemon
+survives KILL.
+Nothing would then cut a `sync` that hangs: it is skipped, this is logged, `reboot -n` is asked,
+and 60 s later `reboot -n -f` resets without going through init.
+
+Otherwise the whole shutdown must hold in what is left of the timeout: 16.4 s at worst, since
+the last feeding can be 5 s old when the daemon is killed, and up to 1 s can pass before it is
+seen gone. It takes about 4 s for `S99melosik stop` on a stuck app, the `sync` and `umount` of
+`S00data`, and 3 s of pauses in init. The tight
+case is a reboot by `confirm-guard` with an app that ignores TERM: `S99melosik stop` then takes
+13 s. None of this is measured on the board. A reset in the middle costs a journal replay of
+`/data` at the next boot, its content having been synced before `reboot` when the eMMC answers.
 
 `poweroff` and `halt` cannot leave the board off: there is no PMIC to cut the supply, so the
 kernel halts, nothing feeds the watchdog any more, and the board restarts about 22 s after
@@ -482,23 +520,34 @@ What it does not cover:
   up to a reboot when the process cannot be killed;
 - an app killed from outside or crashed (the ready file stays) whose main thread is itself stuck
   in the kernel: `supervise` still sees a running process;
-- a reboot while the eMMC itself hangs: `sync`, in `supervise` or in `S00data stop`, never
-  returns, and the daemon goes on feeding because `S00-watchdog stop` comes after it. The board
-  stays up, without the app, until it is powered off;
+- a reboot asked by anything else (typed by hand) while the eMMC hangs: `sync`, in `reboot` or in
+  `S00data stop`, never returns, and the daemon goes on feeding because `S00-watchdog stop` comes
+  after it. `kill -9 $(cat /run/watchdog.pid)` first resets the board;
 - a hang before `S00-watchdog` starts (kernel boot): the device is not yet open;
 - a userland loop that stays schedulable, `e2fsck` included;
-- a userland that still schedules a normal-priority daemon every 5 s but does nothing useful.
+- a userland that still schedules a normal-priority daemon every 5 s but does nothing useful;
+- the waits of `supervise` and `confirm-guard` before a reset: `sleep` is still a program run
+  from the eMMC, which may never return once the eMMC no longer answers;
+- the `rm` and `mkfifo` that `supervise` runs before each launch, waited for in the same way: if
+  one never returns, there is no app and no reboot, while the daemon still feeds;
+- programs that fail at once instead of hanging (an eMMC in error) when the watchdog may still
+  be fed: `reboot -n`, the pause and `reboot -n -f` all fail, and nothing resets the board;
+- a driver shutdown that hangs in `reboot -n -f` while the daemon still feeds.
 
 `image.py check` fails when no init script runs `watchdog` on `/dev/watchdog0`, when that
 script sorts after `S00data`, when the applet is missing, when `-T` gives a hardware period
 above 30 s (rounded up as the driver does) or `-t` is above a quarter of it, and when the DT
 has no enabled `snps,dw-wdt` node. It
 also fails when the script does not stop the daemon with KILL or does not set
-`oom_score_adj` to -1000.
+`oom_score_adj` to -1000, and when `supervise` or `confirm-guard` does not load `reboot.sh` or
+`reboot.sh` reads another pid file than the script writes. For the supervisor, it fails when
+`/etc/inittab` does not respawn `supervise` exactly once, when `supervise` and `S99melosik` do not
+name the same pid file and stop flag, both under `/run`, or when the `oom_score_adj` of
+`supervise` or of the app is not the one above.
 
 Not yet checked on the board: the measured delay of a reset, the watchdog state left by the
-boot ROM, and that a watchdog reset counts as a boot try (`BOOT_B_LEFT` goes down) like any
-other reset.
+boot ROM, that a watchdog reset counts as a boot try (`BOOT_B_LEFT` goes down) like any other
+reset, and the length of a normal shutdown.
 
 ### Download and install
 

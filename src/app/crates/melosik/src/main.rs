@@ -199,6 +199,7 @@ fn run(
     let audio_beats = engine.status.clone();
     let alarm_engine = engine.commands.clone();
 
+    let knob_taken = Arc::new(AtomicBool::new(false));
     let bridge = Bridge::new(|| {
         // Fails only before the event loop exists; the first refresh takes what came before.
         let _ = slint::invoke_from_event_loop(refresh);
@@ -296,8 +297,13 @@ fn run(
         let known = settings::Known::new(&config, server, player_name);
         let post = bridge.clone();
         tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
-        let commands =
-            CommandQueue::new(to_lms, handle.inputs.clone(), to_settings, activity.clone());
+        let commands = CommandQueue::new(
+            to_lms,
+            handle.inputs.clone(),
+            to_settings,
+            knob_taken.clone(),
+            activity.clone(),
+        );
         let post = bridge.clone();
         tasks.spawn(night::run(
             night::rules(&config),
@@ -321,12 +327,18 @@ fn run(
             handle.alarms,
             handle.ringing,
             handle.snooze,
+            handle.default_volume,
             bridge.clone(),
         ));
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
-            ui::knob_to(vec![turns, steps], activity.clone()),
+            ui::knob_to(
+                vec![turns, steps],
+                activity.clone(),
+                knob_taken.clone(),
+                bridge.clone(),
+            ),
         ));
         (beats, handle.beats, commands, waveforms)
     };
@@ -438,6 +450,8 @@ fn run(
         Err(_) => tracing::error!("display: the window panicked; running without a screen"),
     }
     ui_gone.store(true, Relaxed);
+    // A screen that died holding the knob would leave the volume without it.
+    knob_taken.store(false, Relaxed);
     activity.no_screen();
     // Headless from here on, so no cover is wanted; the io join only returns if io panics.
     drop(art);

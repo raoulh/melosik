@@ -1,13 +1,16 @@
 //! Bench tool: scans the amplifier I2C bus and reports over USB serial and the LED.
 //!
 //! It is not part of the product. Wiring is the bridge's: GP6 SDA, GP7 SCL, I2C1, and
-//! GP2 data, GP3 BCLK, GP4 LRCLK for the I2S and watch phases.
+//! GP2 data, GP3 BCLK, GP4 LRCLK for the I2S and watch phases. The amplifier is switched on
+//! as the bridge does, with GP11 booster, GP8 enable and GP9 mute, but stays muted.
 
 #![no_std]
 #![no_main]
 
+use core::fmt::Write as _;
+
 use embassy_executor::Spawner;
-use embassy_rp::gpio::{Drive, Input, Pull};
+use embassy_rp::gpio::{Drive, Input, Level, Output, Pull};
 use embassy_rp::i2c;
 use embassy_rp::peripherals::{DMA_CH0, DMA_CH1, I2C1, PIN_2, PIN_3, PIN_4, PIO0, PIO1, USB};
 use embassy_rp::pio::{self, Pio};
@@ -18,7 +21,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
 use embassy_usb::{Builder, UsbDevice};
 use fixed::FixedU32;
-use melosik_bridge_core::amp::{self, Amp, Op};
+use melosik_bridge_core::amp::{self, Amp, Line, Op};
 use melosik_bridge_core::clocks::{self as phase, Phase, READ_AFTER_MS, SETTLE_MS, Snapshot};
 use melosik_bridge_core::format;
 use melosik_bridge_core::lines::{self, LineTest};
@@ -183,7 +186,7 @@ async fn i2s_phase(bus: &mut Bus, out: &mut I2sOut, addr: u8, rate: u32) -> Phas
                 }
             }
             Op::DelayMs(ms) => Timer::after_millis(ms.into()).await,
-            // The lines stay inputs: the amplifier board owns them.
+            // The mute line stays held: this tool has nothing to play.
             Op::Set(..) => {}
         }
     }
@@ -312,13 +315,12 @@ async fn run_usb(mut usb: UsbDevice<'static, Driver<'static, USB>>) -> ! {
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
-    // The amplifier board may pull these up to 4.2 V: never drive them.
-    let _hands_off = (
-        Input::new(p.PIN_8, Pull::None),
-        Input::new(p.PIN_9, Pull::None),
-        Input::new(p.PIN_10, Pull::None),
-        Input::new(p.PIN_11, Pull::None),
-    );
+    // GP8 drives a transistor. Never wire it straight to pin 8 of the AMP-PRO V3.2, which is
+    // pulled up to 4.2 V.
+    let mut enable = Output::new(p.PIN_8, Level::Low);
+    let mut mute = Output::new(p.PIN_9, Level::Low);
+    let mut booster = Output::new(p.PIN_11, Level::Low);
+    let error = Input::new(p.PIN_10, Pull::Up);
 
     let Pio {
         mut common, sm0, ..
@@ -362,11 +364,29 @@ async fn main(spawner: Spawner) {
         bclk: p.PIN_3,
         lrclk: p.PIN_4,
     };
+    // Without its supply and its enable the amplifier does not answer at all.
+    for op in amp::START {
+        match op {
+            Op::Set(Line::Booster, on) => booster.set_level(on.into()),
+            Op::Set(Line::Enable, on) => enable.set_level(on.into()),
+            Op::Set(Line::Mute, on) => mute.set_level((!on).into()),
+            Op::DelayMs(ms) => Timer::after_millis(ms.into()).await,
+            Op::Write(..) => {}
+        }
+    }
     loop {
         let line_test = line_test(&mut bus);
         let report = scan_once(&mut bus).await;
         let [r, g, b] = report.tally.led();
         ws.write(&[RGB8::new(r, g, b)]).await;
+
+        text.clear();
+        let _ = writeln!(
+            text,
+            "amp lines: booster=on enable=on mute-line=held error-line={}",
+            if error.is_low() { "low" } else { "high" }
+        );
+        send(&mut serial, text.as_bytes()).await;
 
         text.clear();
         // The buffer drops what does not fit; a host test checks the worst line test fits.

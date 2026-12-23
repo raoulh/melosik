@@ -9,7 +9,6 @@ pub enum LmsAction {
     Previous,
     /// Absolute volume, 0 to 100.
     SetVolume(u8),
-    /// Relative volume step, grouped by the caller.
     Seek(Duration),
     QueuePlay(u32),
     QueueMove {

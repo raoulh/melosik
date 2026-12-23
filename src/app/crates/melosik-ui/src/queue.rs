@@ -117,6 +117,12 @@ impl Queue {
         self.failure = None;
         self.outcome = None;
         self.role = role;
+        self.window_at_current();
+    }
+
+    /// Rows far from the window are dropped when they come: left behind the current track, the
+    /// page read ahead would be asked again and again.
+    fn window_at_current(&mut self) {
         self.rows
             .set_window(self.current.unwrap_or(0), FIRST_WINDOW);
     }
@@ -157,6 +163,9 @@ impl Queue {
                 self.forget();
             }
             return Change::None;
+        }
+        if self.role == Role::Ahead {
+            self.window_at_current();
         }
         if !changed {
             return if moved { Change::Mark } else { Change::None };
@@ -286,6 +295,9 @@ impl Queue {
         };
         if let Some(current) = page.current {
             self.current = Some(current).filter(|c| *c < page.total);
+            if self.role == Role::Ahead {
+                self.window_at_current();
+            }
         }
         self.rows.file(index, offset, page.total, page.items);
     }

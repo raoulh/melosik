@@ -735,3 +735,147 @@ fn a_language_change_relabels_the_queue_on_screen() {
     assert_eq!(change(English), english);
     assert_eq!(change(French), french);
 }
+
+/// Now Playing at rest, its queue read ahead.
+fn over_now_playing(current: u32, total: u32) -> Rig {
+    let rig = Rig::new();
+    rig.player(playing(current, total, 1.0));
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    rig.settle(total, Some(current));
+    rig
+}
+
+#[test]
+fn the_queue_slides_in_with_its_rows_at_the_current_track() {
+    let rig = over_now_playing(50, 80);
+    assert_eq!(rig.sink.sent.borrow().len(), 1);
+    let covers = rig.thumbs.asked.borrow().last().unwrap().0.clone();
+    assert!(covers.contains(&CoverRef::Artwork("c50".into())));
+    let asked = rig.thumbs.asked.borrow().len();
+    let jump = rig.data().jump;
+
+    rig.ui.invoke_open(Page::Queue);
+    assert!(rig.ui.get_sliding());
+    let first = rig.data();
+    assert_eq!((first.state, first.start), (QueueState::Ready, 50));
+    assert_eq!(rig.row(50).title, "Track 50");
+    assert_eq!(rig.marked(), [50]);
+    let titles = |rig: &Rig| {
+        rig.rows()
+            .iter()
+            .map(|r| r.title.clone())
+            .collect::<Vec<_>>()
+    };
+    let before = titles(&rig);
+    crate::render::render_after(&rig.ui, 720, 720, std::time::Duration::from_millis(80)).unwrap();
+    assert!(rig.ui.get_sliding());
+    assert!(rig.fresh().is_empty(), "nothing is asked on its frames");
+    assert_eq!(rig.thumbs.asked.borrow().len(), asked);
+    assert_eq!(titles(&rig), before);
+
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.data().jump, jump, "the list does not move");
+    assert_eq!(rig.row(50).title, "Track 50");
+    assert_eq!(rig.sink.sent.borrow().len(), 1);
+}
+
+#[test]
+fn the_queue_is_asked_once_per_playlist_change_and_only_over_now_playing() {
+    let rig = over_now_playing(0, 3);
+    let requests = |rig: &Rig| rig.sink.sent.borrow().len();
+    assert_eq!(requests(&rig), 1);
+    rig.player(playing(1, 3, 1.0));
+    assert_eq!(requests(&rig), 1, "the next track is already there");
+    assert_eq!((rig.data().start, rig.marked()), (1, vec![1]));
+    rig.player(playing(1, 4, 2.0));
+    rig.player(playing(1, 4, 2.0));
+    assert_eq!(requests(&rig), 2);
+    rig.settle(4, Some(1));
+    assert_eq!((requests(&rig), rig.rows().len()), (2, 4));
+
+    for (stamp, page) in [(3.0, Page::Settings), (4.0, Page::Clock)] {
+        rig.ui.invoke_choose(page);
+        rig.ui.invoke_end_slide();
+        rig.player(playing(1, 4, stamp));
+        assert_eq!(requests(&rig), 2, "{page:?}");
+    }
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    assert_eq!(requests(&rig), 3);
+}
+
+#[test]
+fn the_queue_is_not_asked_at_night() {
+    let rig = over_now_playing(0, 3);
+    rig.ui.set_asleep(true);
+    render_capture(&rig.ui, 720, 720).unwrap();
+    assert_eq!(rig.ui.get_page(), Page::Clock);
+    rig.fresh();
+    rig.player(playing(0, 5, 2.0));
+    assert!(rig.fresh().is_empty());
+    assert!(rig.rows().is_empty());
+}
+
+#[test]
+fn a_playlist_changed_during_the_slide_is_read_at_its_end() {
+    let rig = over_now_playing(0, 3);
+    rig.ui.invoke_open(Page::Queue);
+    rig.player(playing(0, 5, 2.0));
+    assert!(rig.fresh().is_empty());
+    assert_eq!(rig.rows().len(), 3);
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.data().total, 5);
+    let before = rig.sink.sent.borrow().len();
+    rig.settle(5, Some(0));
+    assert_eq!(rig.sink.sent.borrow().len(), before);
+    assert_eq!(rig.rows().len(), 5);
+}
+
+#[test]
+fn rows_that_come_during_the_slide_replace_the_skeleton_at_its_end() {
+    let rig = Rig::new();
+    rig.player(playing(2, 6, 1.0));
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_open(Page::Queue);
+    assert_eq!(rig.data().state, QueueState::Loading);
+    rig.settle(6, Some(2));
+    assert_eq!(
+        rig.data().state,
+        QueueState::Loading,
+        "not on a frame of the slide"
+    );
+    rig.ui.invoke_end_slide();
+    let data = rig.data();
+    assert_eq!((data.state, data.start), (QueueState::Ready, 2));
+    assert_eq!(rig.row(2).title, "Track 2");
+    assert_eq!(rig.sink.sent.borrow().len(), 1, "asked once for both pages");
+}
+
+#[test]
+fn the_rows_go_when_the_queue_has_left() {
+    let rig = Rig::new();
+    rig.open(0, 6);
+    rig.ui.invoke_back();
+    assert!(rig.ui.get_sliding());
+    assert_eq!(rig.rows().len(), 6, "still seen while it leaves");
+    rig.ui.invoke_end_slide();
+    assert!(rig.rows().is_empty());
+    assert!(rig.screen.borrow().queue().away());
+}
+
+#[test]
+fn a_read_ahead_refused_is_asked_again_by_the_queue() {
+    let rig = Rig::new();
+    rig.sink.full.set(true);
+    rig.player(playing(0, 3, 1.0));
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    rig.sink.full.set(false);
+    assert!(rig.fresh().is_empty());
+    rig.ui.invoke_open(Page::Queue);
+    rig.ui.invoke_end_slide();
+    rig.settle(3, Some(0));
+    assert_eq!(rig.data().state, QueueState::Ready);
+}

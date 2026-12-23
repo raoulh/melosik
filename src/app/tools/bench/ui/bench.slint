@@ -105,8 +105,39 @@ component Card inherits Rectangle {
     }
 }
 
+component RowItem inherits Rectangle {
+    in property <Row> track;
+    height: Theme.row-m;
+    background: Theme.base;
+    Image {
+        x: Theme.gap;
+        y: (parent.height - self.height) / 2;
+        width: Theme.thumb;
+        height: Theme.thumb;
+        source: root.track.cover;
+    }
+    Text {
+        x: 2 * Theme.gap + Theme.thumb;
+        y: (Theme.row-m - Theme.body - Theme.artist) / 2 - Theme.gap / 4;
+        width: parent.width - 3 * Theme.gap - Theme.thumb;
+        text: root.track.title;
+        color: Theme.fg;
+        font-size: Theme.body;
+        overflow: elide;
+    }
+    Text {
+        x: 2 * Theme.gap + Theme.thumb;
+        y: Theme.row-m / 2 + Theme.gap / 8;
+        width: parent.width - 3 * Theme.gap - Theme.thumb;
+        text: root.track.artist;
+        color: Theme.fg-dim;
+        font-size: Theme.body;
+        overflow: elide;
+    }
+}
+
 export component Bench inherits Window {
-    // 0 page slide, 1 list, 2 grid, 3 clock.
+    // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide to a page of rows.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
@@ -155,35 +186,9 @@ export component Bench inherits Window {
         if root.scene == 1: Rectangle {
             y: -root.offset;
             height: root.list-height;
-            for row[i] in root.rows: Rectangle {
+            for row[i] in root.rows: RowItem {
                 y: i * Theme.row-m;
-                height: Theme.row-m;
-                background: Theme.base;
-                Image {
-                    x: Theme.gap;
-                    y: (parent.height - self.height) / 2;
-                    width: Theme.thumb;
-                    height: Theme.thumb;
-                    source: row.cover;
-                }
-                Text {
-                    x: 2 * Theme.gap + Theme.thumb;
-                    y: (Theme.row-m - Theme.body - Theme.artist) / 2 - Theme.gap / 4;
-                    width: parent.width - 3 * Theme.gap - Theme.thumb;
-                    text: row.title;
-                    color: Theme.fg;
-                    font-size: Theme.body;
-                    overflow: elide;
-                }
-                Text {
-                    x: 2 * Theme.gap + Theme.thumb;
-                    y: Theme.row-m / 2 + Theme.gap / 8;
-                    width: parent.width - 3 * Theme.gap - Theme.thumb;
-                    text: row.artist;
-                    color: Theme.fg-dim;
-                    font-size: Theme.body;
-                    overflow: elide;
-                }
+                track: row;
             }
         }
 
@@ -238,6 +243,44 @@ export component Bench inherits Window {
                 height: Theme.card-height;
                 label: "Lecture";
                 value: "Radio";
+            }
+        }
+
+        if root.scene == 4: Rectangle {
+            x: -root.offset;
+            width: 2 * root.side;
+            Page {
+                x: 0;
+                width: root.side;
+                height: root.side;
+                backdrop: root.backdrop;
+                title: "Écoute en cours";
+                artist: "Artiste — Album";
+            }
+            Rectangle {
+                x: root.side;
+                width: root.side;
+                height: root.side;
+                background: Theme.base;
+                clip: true;
+                Text {
+                    x: Theme.gap;
+                    height: Theme.touch;
+                    width: parent.width - 2 * Theme.gap;
+                    text: "File d'attente";
+                    color: Theme.fg;
+                    font-size: Theme.title;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    y: Theme.touch;
+                    height: parent.height - Theme.touch;
+                    clip: true;
+                    for row[i] in root.rows: RowItem {
+                        y: i * Theme.row-m;
+                        track: row;
+                    }
+                }
             }
         }
     }

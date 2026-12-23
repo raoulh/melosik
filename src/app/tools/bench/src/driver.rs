@@ -160,7 +160,7 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration) {
     let content = match scene {
         Scene::List => geo.content_list,
         Scene::Grid => geo.content_grid,
-        Scene::Slide | Scene::Clock => 0.0,
+        Scene::Slide | Scene::Queue | Scene::Clock => 0.0,
     };
     ui.set_offset(scene_offset(scene, t.as_secs_f32(), geo.side, content));
     if scene == Scene::Clock {

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub const USAGE: &str = "\
 usage: melosik-bench [options]
-  --scene slide|list|grid|clock|all   scene to run (default: all)
+  --scene slide|list|grid|clock|queue|all   scene to run (default: all)
   --backend NAME       offscreen (bench platform, no display), linuxkms, winit…
                        (default: Slint's choice)
   --size WxH           window size, offscreen and winit (default: 720x720)
@@ -30,10 +30,17 @@ pub enum Scene {
     List,
     Grid,
     Clock,
+    Queue,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 4] = [Scene::Slide, Scene::List, Scene::Grid, Scene::Clock];
+    pub const ALL: [Scene; 5] = [
+        Scene::Slide,
+        Scene::List,
+        Scene::Grid,
+        Scene::Clock,
+        Scene::Queue,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -41,6 +48,7 @@ impl Scene {
             Scene::List => "list",
             Scene::Grid => "grid",
             Scene::Clock => "clock",
+            Scene::Queue => "queue",
         }
     }
 
@@ -51,6 +59,7 @@ impl Scene {
             Scene::List => 1,
             Scene::Grid => 2,
             Scene::Clock => 3,
+            Scene::Queue => 4,
         }
     }
 
@@ -249,7 +258,7 @@ pub fn ping_pong(t: f32, speed: f32, range: f32) -> f32 {
 /// 1.5 screens per second for the list and the grid, nothing for the clock.
 pub fn scene_offset(scene: Scene, t: f32, side: f32, content: f32) -> f32 {
     match scene {
-        Scene::Slide => ping_pong(t, side / 0.3, side),
+        Scene::Slide | Scene::Queue => ping_pong(t, side / 0.3, side),
         Scene::List | Scene::Grid => ping_pong(t, 1.5 * side, content - side),
         Scene::Clock => 0.0,
     }
@@ -579,9 +588,9 @@ mod tests {
     #[test]
     fn scene_names_and_indices() {
         let names: Vec<_> = Scene::ALL.iter().map(|s| s.name()).collect();
-        assert_eq!(names, ["slide", "list", "grid", "clock"]);
+        assert_eq!(names, ["slide", "list", "grid", "clock", "queue"]);
         let indices: Vec<_> = Scene::ALL.iter().map(|s| s.index()).collect();
-        assert_eq!(indices, [0, 1, 2, 3]);
+        assert_eq!(indices, [0, 1, 2, 3, 4]);
     }
 
     #[test]
@@ -594,6 +603,7 @@ mod tests {
             let t = i as f32 / 60.0;
             let slide = scene_offset(Scene::Slide, t, 720.0, 0.0);
             assert!((0.0..=720.0).contains(&slide));
+            assert_eq!(scene_offset(Scene::Queue, t, 720.0, 0.0), slide);
             let list = scene_offset(Scene::List, t, 720.0, 5000.0);
             assert!((0.0..=4280.0).contains(&list));
             assert_eq!(scene_offset(Scene::Clock, t, 720.0, 0.0), 0.0);

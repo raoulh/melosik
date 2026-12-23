@@ -682,6 +682,25 @@ pub fn show_scene(
     Ok(())
 }
 
+/// Shows a simulated scene and renders it: at rest, or early in the slide it is named after.
+pub fn capture_scene(
+    ui: &AppWindow,
+    scene: &scenes::Scene,
+    width: u32,
+    height: u32,
+) -> Result<Capture, String> {
+    use slint::ComponentHandle;
+    show_scene(ui, scene, width, height)?;
+    let captured = if ui.get_sliding() {
+        let slide = ui.global::<Theme>().get_slide_time();
+        let part = Duration::from_millis(u64::try_from(slide / 3).unwrap_or(0));
+        render::render_after(ui, width, height, part)
+    } else {
+        render_capture(ui, width, height)
+    };
+    captured.map_err(|e| format!("{}: {e}", scene.name))
+}
+
 #[cfg(test)]
 mod tests {
     mod night;
@@ -689,6 +708,7 @@ mod tests {
     use super::*;
 
     mod delete;
+    mod slide;
 
     const SIZES: [(u32, u32); 5] = [
         (720, 720),
@@ -724,8 +744,7 @@ mod tests {
         let ui = offscreen_window().unwrap();
         for scene in scenes::all() {
             for (w, h) in SIZES {
-                show_scene(&ui, &scene, w, h).unwrap();
-                let cap = render_capture(&ui, w, h).unwrap();
+                let cap = capture_scene(&ui, &scene, w, h).unwrap();
                 assert_eq!(cap.pixels.len(), (w * h) as usize);
                 let side = w.min(h);
                 let (x0, y0) = ((w - side) / 2, (h - side) / 2);

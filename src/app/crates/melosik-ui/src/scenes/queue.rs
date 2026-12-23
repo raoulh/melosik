@@ -41,6 +41,8 @@ pub struct QueueScene {
     pub from_menu: bool,
     /// The list scrolled as far as it goes.
     pub to_end: bool,
+    /// Still sliding in over Now Playing, on what was read before the key was touched.
+    pub sliding: bool,
 }
 
 impl QueueScene {
@@ -51,6 +53,7 @@ impl QueueScene {
             long_labels: false,
             from_menu: false,
             to_end: false,
+            sliding: false,
         }
     }
 }
@@ -114,7 +117,9 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     queue
         .borrow_mut()
         .set_server(ui, scene.lang.unreachable_host("lms.local", 5));
-    if scene.from_menu {
+    if scene.sliding {
+        ui.invoke_page_shown(Page::NowPlaying);
+    } else if scene.from_menu {
         ui.invoke_choose(Page::Queue);
     } else {
         ui.invoke_open(Page::Queue);
@@ -159,6 +164,9 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     }
     if scene.long_labels {
         lengthen(ui, scene.kind);
+    }
+    if scene.sliding {
+        ui.invoke_open(Page::Queue);
     }
     Ok(())
 }

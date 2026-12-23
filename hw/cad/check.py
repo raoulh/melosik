@@ -15,6 +15,7 @@ from build123d import export_stl
 from check_assembly import check_assembly
 from check_controls import check_controls
 from check_drawer import check_drawer, check_ribbon, check_vendor
+from check_form import check_form
 from envelopes import ENVELOPES
 from fixings import DRAWER_Y, light_roof
 from front import SPK_AT, hull
@@ -303,6 +304,7 @@ def run(parts, folder):
     check_assembly(report, parts, bought)
     for name, part in PARTS.items():
         check_mesh(report, name, part.flat(), folder / f"a-{name}.stl")
+    check_form(report)
     plan = subprocess.run([sys.executable, HW / "enclosure-a" / "plan.py", "--check"],
                           capture_output=True, text=True)
     report.add(plan.returncode == 0, "plan.py --check")

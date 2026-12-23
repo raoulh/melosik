@@ -103,8 +103,6 @@ export component VolumePage inherits OverPage {
         height: Theme.row-h;
         opacity: root.data.editable ? 1 : Theme.al-off;
         Tap {
-            width: parent.width;
-            height: parent.height;
             clicked => {
                 root.use-default();
             }

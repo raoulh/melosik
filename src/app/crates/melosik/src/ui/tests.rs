@@ -262,15 +262,19 @@ fn shown_volume_waits_for_lms_then_follows_the_knob() {
     assert_eq!(v.turn(100), Some(100));
 }
 
-#[test]
-fn knob_to_forwards_only_turns() {
+#[tokio::test(start_paused = true)]
+async fn knob_to_forwards_only_turns() {
     let (tx, mut rx) = mpsc::channel(1);
     let (both, mut other) = mpsc::channel(4);
-    let mut f = knob_to(vec![tx, both], Arc::default());
+    let activity = Arc::new(Activity::default());
+    let mut f = knob_to(vec![tx, both], activity.clone());
     f(&HalEvent::Button {
         id: ButtonId::Snooze,
         pressed: true,
     });
+    tokio::time::timeout(Duration::from_secs(1), activity.seen.notified())
+        .await
+        .expect("a button is a use of the radio");
     f(&HalEvent::Knob { delta: -2 });
     f(&HalEvent::Knob { delta: 5 });
     assert_eq!(rx.try_recv(), Ok(-2));
@@ -290,6 +294,10 @@ fn the_turn_that_lights_the_screen_leaves_the_volume() {
     activity.wakes.store(false, Relaxed);
     f(&HalEvent::Knob { delta: 2 });
     assert_eq!(rx.try_recv(), Ok(2));
+    activity.wakes.store(true, Relaxed);
+    activity.no_screen();
+    f(&HalEvent::Knob { delta: 3 });
+    assert_eq!(rx.try_recv(), Ok(3), "no screen to light");
 }
 
 /// Fake knob → alarm button task → volume task → bridge → the model the UI thread presents.

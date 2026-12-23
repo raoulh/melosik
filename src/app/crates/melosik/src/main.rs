@@ -230,6 +230,7 @@ fn run(
         .flatten();
     let mut tasks = JoinSet::new();
     let (lux, lux_rx) = watch::channel(None);
+    let activity = Arc::new(Activity::default());
     let (io_beats, alarm_beats, commands) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
@@ -285,7 +286,6 @@ fn run(
             news,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
-        let activity = Arc::new(Activity::default());
         let commands =
             CommandQueue::new(to_lms, handle.inputs.clone(), to_settings, activity.clone());
         let post = bridge.clone();
@@ -316,7 +316,7 @@ fn run(
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
-            ui::knob_to(vec![turns, steps], activity),
+            ui::knob_to(vec![turns, steps], activity.clone()),
         ));
         (beats, handle.beats, commands)
     };
@@ -384,6 +384,7 @@ fn run(
     });
     let Some((display, window)) = window else {
         ui_gone.store(true, Relaxed);
+        activity.no_screen();
         // Closes the handles too: no cover is fetched for a screen that is not there.
         drop(art);
         drop(thumbs);
@@ -423,6 +424,7 @@ fn run(
         Err(_) => tracing::error!("display: the window panicked; running without a screen"),
     }
     ui_gone.store(true, Relaxed);
+    activity.no_screen();
     // Headless from here on, so no cover is wanted; the io join only returns if io panics.
     drop(art);
     drop(thumbs);

@@ -695,6 +695,8 @@ drives the backlight. Keys: [config.md](config.md#night).
   local time decides, between `from` and `to`. The sensor takes over again when it answers.
 - Something laid on the sensor reads as the dark: the night Clock then shows by day, until a
   touch.
+- Without a sensor and with the time not set yet, the night Clock may show in daylight until the
+  time is set.
 
 **Night Clock**
 - It shows when it is night and nobody touched the screen or the knob for `idle_s`. It
@@ -703,7 +705,9 @@ drives the backlight. Keys: [config.md](config.md#night).
 - The first touch, or the first notch of the knob, lights the day Clock at full brightness and
   does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
   that a page is in use, once a second at most; on a desktop, moving the mouse counts.
-- An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night).
+- Without a screen, or once it has failed, the first notch changes the volume.
+- An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night). During the
+  second after its end, a touch or a notch on the night Clock does nothing.
 - Its data (`NightData`) holds no playback state and the pages are hidden underneath: it is
   drawn once a minute, whatever plays.
 

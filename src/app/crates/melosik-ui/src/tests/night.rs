@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::render::{advance_clock, redrawn};
-use melosik_core::{AmbientView, NowPlaying, UiUpdate};
-use slint::Rgb8Pixel;
+use melosik_core::{AmbientView, NowPlaying, Track, UiUpdate};
 use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{Rgb8Pixel, SharedPixelBuffer};
 
 const S: fn(u64) -> Duration = Duration::from_secs;
 
@@ -160,15 +160,32 @@ fn an_alarm_rings_over_the_night_then_gives_it_back() {
 }
 
 #[test]
-fn stop_at_night_does_not_wake_the_day_clock() {
-    let (ui, _model, sink) = alarms_with_sink("night-red-ringing");
-    tap(&ui, 360.0, 588.0);
-    advance_clock(S(2));
-    assert_eq!(*sink.sent.borrow(), [UiCommand::StopAlarm]);
-    assert_eq!(sink.touches.get(), 0);
-    ui.set_ringing(false);
-    let after = render_capture(&ui, 720, 720).unwrap().pixels;
-    assert!(after == capture_of(&ui, "night-red"));
+fn snooze_and_stop_at_night_do_not_wake_the_day_clock() {
+    for (y, sent) in [(360.0, UiCommand::Snooze), (588.0, UiCommand::StopAlarm)] {
+        let (ui, _model, sink) = alarms_with_sink("night-red-ringing");
+        tap(&ui, 360.0, y);
+        advance_clock(S(2));
+        assert_eq!(*sink.sent.borrow(), [sent]);
+        assert_eq!(sink.touches.get(), 0);
+        ui.set_ringing(false);
+        let after = render_capture(&ui, 720, 720).unwrap().pixels;
+        assert!(after == capture_of(&ui, "night-red"));
+    }
+}
+
+/// A cover of one color, the one of `secs`.
+fn plain_cover(secs: u64) -> CoverPixels {
+    let side = |side: u32| {
+        let mut pixels = SharedPixelBuffer::new(side, side);
+        let color = Rgb8Pixel::new(secs as u8, 200, 40);
+        pixels.make_mut_slice().fill(color);
+        pixels
+    };
+    CoverPixels {
+        cover: side(320),
+        card: side(96),
+        backdrop: side(720),
+    }
 }
 
 #[test]
@@ -181,12 +198,17 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
         UiUpdate::NowPlaying(NowPlaying {
             elapsed: S(secs),
             volume: (secs % 100) as u8,
+            track: Some(Track {
+                title: format!("Track {secs}"),
+                ..Default::default()
+            }),
             ..Default::default()
         })
     };
     for secs in 1..60 {
         scene.model.apply(&playing(secs), S(secs));
         present(&ui, &scene.model, &scene.wall, S(secs));
+        set_cover_pixels(&ui, Some(&plain_cover(secs)));
         assert!(!redrawn(S(1)), "second {secs}");
     }
     scene.wall.minute += 1;
@@ -199,7 +221,9 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     assert!(redrawn(S(1)));
     scene.model.apply(&playing(70), S(70));
     present(&ui, &scene.model, &scene.wall, S(70));
-    assert!(redrawn(S(1)), "the volume overlay");
+    assert!(redrawn(S(1)), "the title and the volume");
+    set_cover_pixels(&ui, Some(&plain_cover(70)));
+    assert!(redrawn(S(1)), "the cover");
 }
 
 #[test]
@@ -231,6 +255,44 @@ fn the_use_of_a_page_is_told_once_a_second() {
         button: PointerEventButton::Left,
     });
     assert!(sink.touches.get() >= touches + 3);
+}
+
+/// The list takes the drag from the area that watches it: the scroll must still be told.
+#[test]
+fn the_scroll_of_a_long_list_is_told() {
+    let (ui, _model, sink) = alarms_with_sink("browse-albums-list");
+    let move_to = |y: f32| {
+        let position = slint::LogicalPosition::new(300.0, y);
+        ui.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+    };
+    let mut shown = render_capture(&ui, 720, 720).unwrap().pixels;
+    for gesture in 1..=3 {
+        let before = sink.touches.get();
+        press(&ui, (300.0, 600.0));
+        for step in 1..=10_u8 {
+            move_to(600.0 - 12.0 * f32::from(step));
+            advance_clock(Duration::from_millis(16));
+        }
+        release(&ui, (300.0, 480.0));
+        advance_clock(S(2));
+        assert!(sink.touches.get() > before, "gesture {gesture}");
+        let now = render_capture(&ui, 720, 720).unwrap().pixels;
+        assert!(now != shown, "gesture {gesture} scrolled");
+        shown = now;
+    }
+    // One drag that lasts, back to the top.
+    press(&ui, (300.0, 200.0));
+    let before = sink.touches.get();
+    for step in 1..=50_u8 {
+        move_to(200.0 + 8.0 * f32::from(step));
+        advance_clock(Duration::from_millis(100));
+    }
+    let told = sink.touches.get() - before;
+    assert!((4..=6).contains(&told), "{told} in 5 s of drag");
+    release(&ui, (300.0, 600.0));
+    let now = render_capture(&ui, 720, 720).unwrap().pixels;
+    assert!(now != shown, "the drag scrolled");
 }
 
 #[test]

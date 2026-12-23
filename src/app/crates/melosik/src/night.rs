@@ -30,13 +30,19 @@ const READS_MISSED: u32 = 3;
 pub struct Activity {
     pub(crate) seen: Notify,
     pub(crate) wakes: AtomicBool,
+    screenless: AtomicBool,
 }
 
 impl Activity {
     /// True when this touch only lights the screen and must do nothing else.
     pub fn touched(&self) -> bool {
         self.seen.notify_one();
-        self.wakes.load(Relaxed)
+        self.wakes.load(Relaxed) && !self.screenless.load(Relaxed)
+    }
+
+    /// With nothing to light, the first notch of the knob at night is a turn like the others.
+    pub fn no_screen(&self) {
+        self.screenless.store(true, Relaxed);
     }
 }
 

@@ -13,6 +13,7 @@ use melosik::commands::{COMMAND_QUEUE, CommandQueue, ToLms};
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
+use melosik::night::{self, Activity};
 use melosik::output;
 use melosik::player::{self, Fault};
 use melosik::ready::{self, ReadyFile};
@@ -83,8 +84,13 @@ fn main() -> ExitCode {
 }
 
 /// `serve` only returns when an io task has panicked.
-async fn serve_then_exit(hw: Hardware, tasks: JoinSet<()>, ready: &ReadyFile) {
-    melosik::serve(hw, tasks).await;
+async fn serve_then_exit(
+    hw: Hardware,
+    lux: watch::Sender<Option<f32>>,
+    tasks: JoinSet<()>,
+    ready: &ReadyFile,
+) {
+    melosik::serve(hw, lux, tasks).await;
     ready.end();
     stop(watchdog::EXIT_STALLED)
 }
@@ -224,6 +230,8 @@ fn run(
         })
         .flatten();
     let mut tasks = JoinSet::new();
+    let (lux, lux_rx) = watch::channel(None);
+    let activity = Arc::new(Activity::default());
     let (io_beats, alarm_beats, commands, waveforms) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
@@ -287,7 +295,20 @@ fn run(
         let known = settings::Known::new(&config, server, player_name);
         let post = bridge.clone();
         tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
-        let commands = CommandQueue::new(to_lms, handle.inputs.clone(), to_settings);
+        let commands =
+            CommandQueue::new(to_lms, handle.inputs.clone(), to_settings, activity.clone());
+        let post = bridge.clone();
+        tasks.spawn(night::run(
+            night::rules(&config),
+            night::Senses {
+                lux: lux_rx,
+                ringing: handle.ringing.clone(),
+                activity: activity.clone(),
+            },
+            hw.backlight.take(),
+            jiff::Zoned::now,
+            move |u| post.post(u),
+        ));
         let (turns, knob) = mpsc::channel(KNOB_QUEUE);
         tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
         tasks.spawn(ui::next_alarm_card(
@@ -304,7 +325,7 @@ fn run(
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
-            ui::knob_to(vec![turns, steps]),
+            ui::knob_to(vec![turns, steps], activity.clone()),
         ));
         (beats, handle.beats, commands, waveforms)
     };
@@ -372,6 +393,7 @@ fn run(
     });
     let Some((display, window)) = window else {
         ui_gone.store(true, Relaxed);
+        activity.no_screen();
         // Closes the handles too: no cover is fetched for a screen that is not there.
         drop(art);
         drop(thumbs);
@@ -379,7 +401,7 @@ fn run(
         if let Some(waveforms) = waveforms {
             waveforms.detach();
         }
-        rt.block_on(serve_then_exit(hw, tasks, ready));
+        rt.block_on(serve_then_exit(hw, lux, tasks, ready));
         return Ok(());
     };
     let keyboard = hw.keyboard.take();
@@ -392,7 +414,7 @@ fn run(
     let on_panic = ready.clone();
     let io = std::thread::Builder::new()
         .name("melosik-io".into())
-        .spawn(move || rt.block_on(serve_then_exit(hw, tasks, &on_panic)))?;
+        .spawn(move || rt.block_on(serve_then_exit(hw, lux, tasks, &on_panic)))?;
     let model = Model::new(lang, config.server.host.clone().unwrap_or_default())
         .with_snooze_min(config.alarm.snooze_min);
     // A panic in the UI must not take the player and the local alarm down with it.
@@ -415,6 +437,7 @@ fn run(
         Err(_) => tracing::error!("display: the window panicked; running without a screen"),
     }
     ui_gone.store(true, Relaxed);
+    activity.no_screen();
     // Headless from here on, so no cover is wanted; the io join only returns if io panics.
     drop(art);
     drop(thumbs);

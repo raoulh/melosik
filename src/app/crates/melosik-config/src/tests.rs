@@ -130,8 +130,9 @@ fn defaults_are_a_desktop_without_hardware() {
     );
     assert_eq!(c.paths.cache_dir, PathBuf::from("/home/me/.cache/melosik"));
     assert_eq!(c.paths.cover_cache_mb, 32);
-    assert_eq!(c.log, Log::default());
+    assert_eq!(c.paths.data_unavailable, None);
     assert!(c.ui.waveform);
+    assert_eq!(c.log, Log::default());
     assert_eq!(c.system.watchdog_s, 10);
     assert!(c.eq.is_none() && c.backlight.is_none() && c.light_sensor.is_none());
     assert!(c.battery.is_none() && c.rtc.is_none());
@@ -145,6 +146,15 @@ fn the_waveform_can_be_turned_off() {
     let e = parsed("waveform = \"no\"").unwrap_err();
     assert_eq!(e.key, "ui.waveform");
     assert_eq!(parsed("wave = true").unwrap_err().key, "ui.wave");
+}
+
+#[test]
+fn the_waveform_and_the_marker_of_a_lost_partition_are_read() {
+    let c = ok("version = 1\n[ui]\nwaveform = false\n[paths]\ndata_unavailable = \"/run/lost\"");
+    assert!(!c.ui.waveform);
+    assert_eq!(c.paths.data_unavailable, Some("/run/lost".into()));
+    let c = ok("version = 1\n[ui]");
+    assert!(c.ui.waveform);
 }
 
 #[test]
@@ -309,6 +319,10 @@ fn values_out_of_range_are_refused() {
         ("[display]\nscale = 0.1", "display.scale"),
         ("[paths]\ndata_dir = \"data\"", "paths.data_dir"),
         ("[paths]\ncache_dir = \"cache\"", "paths.cache_dir"),
+        (
+            "[paths]\ndata_unavailable = \"run/lost\"",
+            "paths.data_unavailable",
+        ),
     ];
     for (text, key) in cases {
         let e = fail(&format!("version = 1\n{text}\n"));

@@ -19,8 +19,6 @@ pub(crate) struct RawConfig {
     pub alarm: Alarm,
     pub eq: Option<Equalizer>,
     pub display: Option<RawDisplay>,
-    #[serde(default)]
-    pub ui: Ui,
     pub backlight: Option<Backlight>,
     pub light_sensor: Option<LightSensor>,
     pub battery: Option<Battery>,
@@ -29,6 +27,8 @@ pub(crate) struct RawConfig {
     pub inputs: RawInputs,
     #[serde(default)]
     pub paths: RawPaths,
+    #[serde(default)]
+    pub ui: Ui,
     #[serde(default)]
     pub log: Log,
     #[serde(default)]
@@ -316,6 +316,32 @@ pub(crate) enum LineSpec {
     Name(String),
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawPaths {
+    pub data_dir: Option<PathBuf>,
+    pub cache_dir: Option<PathBuf>,
+    #[serde(default = "default_cover_cache_mb")]
+    pub cover_cache_mb: u32,
+    pub data_unavailable: Option<PathBuf>,
+}
+
+impl Default for RawPaths {
+    fn default() -> Self {
+        Self {
+            data_dir: None,
+            cache_dir: None,
+            cover_cache_mb: default_cover_cache_mb(),
+            data_unavailable: None,
+        }
+    }
+}
+
+fn default_cover_cache_mb() -> u32 {
+    32
+}
+
+/// What the settings of the screen start from.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Ui {
@@ -326,29 +352,6 @@ impl Default for Ui {
     fn default() -> Self {
         Self { waveform: true }
     }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct RawPaths {
-    pub data_dir: Option<PathBuf>,
-    pub cache_dir: Option<PathBuf>,
-    #[serde(default = "default_cover_cache_mb")]
-    pub cover_cache_mb: u32,
-}
-
-impl Default for RawPaths {
-    fn default() -> Self {
-        Self {
-            data_dir: None,
-            cache_dir: None,
-            cover_cache_mb: default_cover_cache_mb(),
-        }
-    }
-}
-
-fn default_cover_cache_mb() -> u32 {
-    32
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

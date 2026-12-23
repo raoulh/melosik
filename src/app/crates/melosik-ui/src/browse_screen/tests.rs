@@ -1168,3 +1168,25 @@ fn a_home_row_under_the_banner_scrolls_into_reach() {
         assert_eq!(screen.rig.data().title, "Favorites", "{at}");
     }
 }
+
+#[test]
+fn a_language_change_relabels_browse_on_screen() {
+    let rig = Rig::new();
+    let change = |language| {
+        let settings = melosik_core::SettingsView {
+            language,
+            ..Default::default()
+        };
+        rig.screen
+            .borrow_mut()
+            .apply(&rig.ui, &UiUpdate::Settings(settings));
+        rig.data().title
+    };
+    use melosik_core::Language::{English, French};
+    let french = change(French);
+    let english = change(English);
+    assert_ne!(english, french);
+    assert!(!english.is_empty());
+    assert_eq!(change(English), english);
+    assert_eq!(change(French), french);
+}

@@ -16,13 +16,14 @@ use melosik::milestones::{self, Milestones};
 use melosik::output;
 use melosik::player::{self, Fault};
 use melosik::ready::{self, ReadyFile};
+use melosik::settings::{self, Store};
 use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::waveforms::{self, Ringing, WaveformThread, Waveforms};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env};
-use melosik_core::{CommandSink, Lane, Mac, UiUpdate};
+use melosik_core::{CommandSink, Lane, Language, Mac, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
@@ -68,8 +69,10 @@ fn main() -> ExitCode {
     let milestones = Arc::new(Milestones::new(started, system::uptime));
     milestones.reach(milestones::CONFIG_LOADED);
     let ready = Arc::new(ReadyFile::new(launch.ready_file.clone()));
-    let ended = run(*launch, milestones, started, &ready);
+    let saved = Arc::new(settings::Opened::new());
+    let ended = run(*launch, milestones, started, &ready, &saved);
     ready.end();
+    settings::before_exit(&saved);
     match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -95,6 +98,7 @@ fn run(
     milestones: Arc<Milestones>,
     started: Instant,
     ready: &Arc<ReadyFile>,
+    saved: &Arc<settings::Opened>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Launch {
         config, cli_name, ..
@@ -143,7 +147,11 @@ fn run(
             }
         })?;
     ready.clear();
-    ready::on_stop_signal(ready, || stop(0));
+    let to_save = saved.clone();
+    ready::on_stop_signal(ready, move || {
+        settings::before_exit(&to_save);
+        stop(0)
+    });
     starting.step("io runtime");
     let realtime_cpu = RealtimeCpu::current();
     let rt = melosik::io_runtime(melosik::blocking_threads(&config))?;
@@ -161,6 +169,13 @@ fn run(
     starting.step("identity");
     let (who, stored) = identity::load(&config.paths.data_dir, &sources);
     tracing::info!(mac = %who.mac, name = who.name, "player");
+    starting.step("settings");
+    let user = saved.get_or_init(|| Store::open(&config)).clone();
+    if fault == Fault::UnsavedSetting {
+        user.apply(SettingChange::Language(Language::French));
+        tracing::info!("injected unsaved setting");
+    }
+    let lang = Lang::from(user.language());
 
     let spec = output::spec(&config.audio);
     let audio = config.audio.clone();
@@ -238,7 +253,12 @@ fn run(
             });
         }
         let status = engine.status.clone();
-        let (beats, server, lms_volume) = player::spawn_io(
+        let player::IoLinks {
+            beats,
+            server,
+            lms_volume,
+            player_name,
+        } = player::spawn_io(
             &mut tasks,
             &config,
             &who,
@@ -264,6 +284,10 @@ fn run(
             steps_rx,
             to_lms_rx,
         ));
+        let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
+        let known = settings::Known::new(&config, server.clone(), player_name);
+        let post = bridge.clone();
+        tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status,
@@ -272,7 +296,7 @@ fn run(
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
         let _ = ringing.set(handle.ringing.clone());
-        let commands = CommandQueue::new(to_lms, handle.inputs.clone());
+        let commands = CommandQueue::new(to_lms, handle.inputs.clone(), to_settings);
         let (turns, knob) = mpsc::channel(KNOB_QUEUE);
         tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
         tasks.spawn(ui::next_alarm_card(
@@ -361,12 +385,7 @@ fn run(
         drop(art);
         drop(thumbs);
         drop(waveforms);
-        rt.block_on(async {
-            tokio::select! {
-                _ = serve_then_exit(hw, tasks, ready) => {}
-                _ = tokio::signal::ctrl_c() => ready.end(),
-            }
-        });
+        rt.block_on(serve_then_exit(hw, tasks, ready));
         return Ok(());
     };
     let keyboard = hw.keyboard.take();
@@ -380,11 +399,8 @@ fn run(
     let io = std::thread::Builder::new()
         .name("melosik-io".into())
         .spawn(move || rt.block_on(serve_then_exit(hw, tasks, &on_panic)))?;
-    let model = Model::new(
-        Lang::default(),
-        config.server.host.clone().unwrap_or_default(),
-    )
-    .with_snooze_min(config.alarm.snooze_min);
+    let model = Model::new(lang, config.server.host.clone().unwrap_or_default())
+        .with_snooze_min(config.alarm.snooze_min);
     // A panic in the UI must not take the player and the local alarm down with it.
     let shown = panic::catch_unwind(AssertUnwindSafe(|| {
         show(
@@ -520,16 +536,14 @@ fn show(
         commands,
     } = feeds;
     let commands: Rc<dyn CommandSink> = Rc::new(commands);
+    let lang = model.lang();
     let model = Rc::new(RefCell::new(model));
     let thumbs = thumbs.map(|t| Rc::new(t) as Rc<dyn Thumbnails>);
     let browse = wire_browse(
         window,
-        BrowseScreen::new(Lang::default(), commands.clone(), thumbs.clone()),
+        BrowseScreen::new(lang, commands.clone(), thumbs.clone()),
     );
-    let queue = wire_queue(
-        window,
-        QueueScreen::new(Lang::default(), commands.clone(), thumbs),
-    );
+    let queue = wire_queue(window, QueueScreen::new(lang, commands.clone(), thumbs));
     melosik_ui::wire_pages(window, browse.clone(), queue.clone());
     melosik_ui::wire_navigation(window, melosik_ui::Navigator::default());
     let started = Instant::now();

@@ -27,9 +27,9 @@ The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C sc
 | Volume | feature unit master volume, -100 to 0 dB in 1 dB steps, and mute, both mapped to the amp's digital volume and mute; on the MA12070P, -64 dB and below is muted (errata 1.4) |
 | Mute | the amp's digital mute and its mute line, at power-up, while no stream runs, at stop and across a rate change: the registers are muted and ramp down before the line falls, the line rises before they are unmuted; the I2S sends zeros when idle |
 | Amp supply | on only while the USB host is there (configured, not suspended); sequences in [Wiring](#wiring) |
-| Error line | in the 15 s that follow a power-up or a rate change, where a PLL error is expected, a fall of /ERROR has the registers checked at once, and only another error or no answer cuts the amp; outside them the fall itself cuts it: mute then disable, without I2C, then a new start after the backoff |
+| Error line | in the 15 s that follow a power-up or a rate change, where a PLL error is expected, a fall of /ERROR has the registers checked at once (50 ms apart at least when it falls again), and only another error or no answer cuts the amp; outside them the fall itself cuts it: mute then disable, without I2C, then a new start after the backoff |
 | Rate change | amp muted, ring flushed, then the I2S divider changes with the ring idle; the amp unmutes once the ring plays again |
-| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last power-up or passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; any other failure or a reset cuts the lines (mute, then disable) and starts the amp again with a backoff, 0.25 s doubling up to 8 s |
+| Amp supervision | every I2C transfer bounded to 20 ms; after a timeout or a bus error the controller is dropped, the bus released (up to 9 SCL pulses while SDA is held low, then a STOP) and the transfer tried once more on a fresh controller; registers read back every 300 ms (and the MA12070P error register `0x7C`); within 15 s of a power-up or a rate change, a PLL error alone (bit 2) is checked again instead of a fault, for 60 s at most since the last power-up or passing check; a non-zero `0x7C`, and any register read that differs from what was written, is read a second time and only the second value counts (a corrupted read does not repeat); one or two failed checks in a row keep the amp running, the third drops it; an amp that has reset after a passing check is set up again at once, its mute line held, without a cut or a backoff; a reset before any passing check since the power-up, and any other failure, cut the lines (mute, then disable) and start the amp again with a backoff, 0.25 s doubling up to 8 s, back to 0.25 s only once the amp has run 30 s without a cut |
 | Watchdog | 1 s, fed only while both the I2S feeder and the amp task make progress |
 | Serial port | CDC ACM next to the audio function (`/dev/ttyACM0` on Linux): amplifier diagnostics, see [Diagnostics](#diagnostics); the audio endpoints keep their addresses |
 
@@ -44,9 +44,9 @@ proportional only, so the ring settles off its target by the clock offset: about
 | State | RP2040-Zero (WS2812) | Pico (GP25) |
 |---|---|---|
 | no amp found on I2C | red, blinking at 1 Hz | blinking at 1 Hz |
-| amp fault, until a check passes: error register non-zero (bit 2 alone only once 15 s have passed since the power-up or rate change, 60 s at most), registers lost again right after a power-up, or /ERROR low outside the 15 s window | solid red | blinking at 5 Hz |
+| amp fault, until a check passes or the USB host leaves: error register non-zero (bit 2 alone only once 15 s have passed since the power-up or rate change, 60 s at most), registers lost again right after a power-up, or /ERROR low outside the 15 s window | solid red | blinking at 5 Hz |
 | no USB host: the amp is not supplied, and not looked for | dim grey | off |
-| USB configured, not playing (also for the 0.3 s of an amp start) | blue | 0.1 s blip every 2 s |
+| USB configured, not playing (also for the 0.3 s of an amp start, unless the host already plays: green) | blue | 0.1 s blip every 2 s |
 | playing | green | on |
 | underrun (the ring ran dry, then the host sent more without a stop or rate change in between) or overrun, one tick | yellow (underrun) or cyan (overrun) | inverted for 0.1 s |
 | at least one panic or watchdog reset since power-on | magenta for 0.1 s every 3 s | inverted for 0.3 s every 3 s |
@@ -162,7 +162,7 @@ A command answers before the next is read. Refusals:
 
 | Answer | Command |
 |---|---|
-| `refused: amplifier not powered` | all, also during a start or a stop |
+| `refused: amplifier not powered` | all, while the amp is not powered; a command sent during a start or a stop is answered after it |
 | `refused: the error line fell and cut the amplifier during the command ...` | all; send it again once `state=ok` |
 | `refused: amplifier reports an error ...` | `c` and `t`, while `0x7C` is non-zero |
 | `refused: DC protection has tripped ...` | `c` |
@@ -190,6 +190,9 @@ without USB power, the pull-downs of the bridge board must hold them low.
 to 4.2 V on the AMP-PRO V3.2, above the RP2040 absolute maximum (IOVDD + 0.5 V, 3.8 V,
 RP2040 datasheet table 643).
 
+With loose wires, put 2.2 kΩ in series between GP10 and the /ERROR pin, as the bridge board
+does: an amp powered before the RP2040 would otherwise feed it through this pin.
+
 ### Which firmware goes with which wiring
 
 Older images drive GP8 with the opposite polarity (high = disabled) and leave GP11 alone. On the
@@ -209,8 +212,9 @@ With the last two, the lines are driven but reach nothing: only the I2C register
 
 ### Supply sequences
 
-The order and the delays of the Linux driver of the MA12070P (`ma120x0p.c`). The I2S clocks run
-all along.
+The order of the Linux driver of the MA12070P (`ma120x0p.c`) and its delays, except the first
+one. The I2S clocks run all along. The first start waits until 200 ms after the boot: a
+watchdog reset drops the lines without the stop sequence, and the booster needs that rest.
 
 | Sequence | Steps |
 |---|---|
@@ -471,7 +475,8 @@ A bench tool, not part of the product: `melosik-i2c-scan` looks at the amplifier
 sequence of the bridge on GP8, GP9 and GP11, then keeps the amp supplied, enabled and muted by
 its mute line. It works on the bridge board and on the jumper wiring, where the pin 8 jumper to
 GND and the pin 11 wire to 3V3 must be in place, or the AMP Pro stays off and 0x20 does not
-answer. Unlike the bridge, it enables the amp before it runs the I2S clocks. To read the error
+answer. Unlike the bridge, it enables the amp before it runs the I2S clocks, and it reports
+the level of /ERROR but never cuts the amp on it. To read the error
 register of an amp the bridge already drives, the bridge's own serial port
 ([Diagnostics](#diagnostics)) suffices; the scan tool is for a bus that does not answer and
 for the 5 ms watch below.

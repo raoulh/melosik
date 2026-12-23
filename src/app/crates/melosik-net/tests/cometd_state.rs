@@ -103,7 +103,7 @@ where
         posts,
     };
     let local = LocalSet::new();
-    let task = local.spawn_local(run_cometd(transport, MAC, backoff, state_tx));
+    let task = local.spawn_local(run_cometd(transport, MAC, backoff, state_tx, |_| {}));
     local
         .run_until(body(Session {
             script,

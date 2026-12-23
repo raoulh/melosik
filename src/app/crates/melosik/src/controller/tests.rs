@@ -172,6 +172,7 @@ fn commanded(
         turns,
         commands: Commands::new(commands, EXPIRY),
         thumbs: None,
+        alarm: crate::alarm::server_news().0,
     };
     (screen, posted, (turns_tx, commands_tx))
 }

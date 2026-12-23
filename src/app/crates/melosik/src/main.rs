@@ -32,7 +32,7 @@ use melosik_ui::queue_screen::{QueueScreen, wire_queue};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 thread_local! {
@@ -249,7 +249,7 @@ fn run(
         );
         let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
-        let resync = Arc::new(Notify::new());
+        let (tell_alarm, news) = alarm::server_news();
         tasks.spawn(lms_controller(
             &config,
             server.clone(),
@@ -257,7 +257,8 @@ fn run(
             ToScreen {
                 art: art.as_ref().map(ArtThread::handle),
                 thumbs: thumbs.as_ref().map(ThumbThread::handle),
-                post: ui::post_with_resync(bridge.clone(), resync.clone()),
+                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
+                alarm: tell_alarm,
             },
             steps_rx,
             to_lms_rx,
@@ -270,7 +271,7 @@ fn run(
             engine: alarm_engine,
             status,
             server,
-            resync,
+            news,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
         let commands = CommandQueue::new(to_lms, handle.inputs.clone(), to_settings);
@@ -284,6 +285,7 @@ fn run(
         tasks.spawn(ui::alarm_screen(
             handle.alarms,
             handle.ringing,
+            handle.snooze,
             bridge.clone(),
         ));
         tasks.spawn(alarm::buttons(
@@ -440,6 +442,7 @@ struct ToScreen<P> {
     art: Option<ArtHandle>,
     thumbs: Option<Thumbs>,
     post: P,
+    alarm: alarm::TellAlarm,
 }
 
 fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
@@ -452,7 +455,12 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
 ) -> impl Future<Output = ()> + Send + 'static {
     let port = config.server.http_port;
     let configured = config.server.host.clone().map(|host| Server { host, port });
-    let ToScreen { art, thumbs, post } = to_screen;
+    let ToScreen {
+        art,
+        thumbs,
+        post,
+        alarm,
+    } = to_screen;
     let screen = Screen {
         covers: art,
         cache: CoverCache::new(
@@ -464,6 +472,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         turns,
         commands: Commands::new(commands, LMS_TIMEOUT),
         thumbs,
+        alarm,
     };
     let connect = |s: &Server| {
         (

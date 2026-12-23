@@ -114,7 +114,8 @@ impl Model {
         }
     }
 
-    /// The snooze length of the alarm config, for the resume time the ring screen shows.
+    /// The snooze length of the alarm config, for the resume time the ring screen shows
+    /// until the alarm posts the one it uses.
     pub fn with_snooze_min(mut self, minutes: u32) -> Self {
         self.snooze_min = minutes;
         self
@@ -389,6 +390,7 @@ impl Model {
                 self.lang = settings.language.into();
                 self.settings = settings.clone();
             }
+            UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Alarms(list) => {
                 self.alarms = list.clone();
                 if !self.switch_pending {
@@ -803,19 +805,23 @@ mod tests {
             m.ringing_view(&late).snooze_detail,
             "9 min · resumes at 00:07"
         );
-        let m = Model::new(Lang::Fr, "lms").with_snooze_min(30);
+        let mut m = Model::new(Lang::Fr, "lms").with_snooze_min(30);
         let ring = m.ringing_view(&late);
         assert_eq!(ring.snooze_detail, "30 min · reprend à 00:28");
         assert_eq!(
             (ring.snooze.as_str(), ring.stop.as_str()),
             ("Répéter", "Arrêter")
         );
+        m.apply(&UiUpdate::SnoozeMinutes(5), S(1));
+        assert_eq!(
+            m.ringing_view(&late).snooze_detail,
+            "5 min · reprend à 00:03"
+        );
         let day = Model::new(Lang::En, "lms").with_snooze_min(24 * 60 + 5);
         assert_eq!(
             day.ringing_view(&wall()).snooze_detail,
             "1445 min · resumes at 06:47"
         );
-        let mut m = m;
         m.apply(&UiUpdate::AlarmRinging(Some("1".into())), S(1));
         m.apply(&UiUpdate::AlarmRinging(None), S(2));
         assert!(!m.ringing());

@@ -804,9 +804,13 @@ mod tests {
     /// the booster rest, so the heartbeat keeps moving.
     fn restart(mut s: Supervisor, amp: &mut FakeAmp, w: Wanted, mut now: u64) -> Vec<Action> {
         let w = restarting(w);
-        let stopping = matches!(s.supply, Supply::Stopping(_));
+        let resume = match s.supply {
+            Supply::Stopping(step) => Some(step),
+            _ => None,
+        };
         let off = s.supply == Supply::Off;
         let mut done = Vec::new();
+        let mut cut = false;
         loop {
             let a = s.next(&w, now);
             done.push(a);
@@ -818,7 +822,7 @@ mod tests {
             assert!(done.len() <= STOP.len() + 1, "{done:?}");
             let o = amp.run(a);
             now += duration(a);
-            amp.report(&mut s, a, o, now);
+            cut |= amp.report(&mut s, a, o, now);
         }
         assert!(!amp.lines.enable && !amp.lines.booster, "{done:?}");
         let stops: Vec<_> = done
@@ -831,7 +835,9 @@ mod tests {
             let step = (STOP.len() - 1 - i) as u8;
             assert_eq!(**a, Action::Stop { step }, "{done:?}");
         }
-        if !off && !stopping {
+        if let Some(step) = resume {
+            assert_eq!(done[0], Action::Stop { step }, "{done:?}");
+        } else if !off && !cut {
             assert!(stops.len() == STOP.len(), "{done:?}");
         }
         done
@@ -931,8 +937,26 @@ mod tests {
         let o = amp.run(a);
         assert!(amp.report(&mut s, a, o, now));
         let done = restart(s, &mut amp, wanted(), now);
-        assert_eq!(done.first(), Some(&Action::Stop { step: 3 }));
+        let step = STOP_AFTER_CUT as u8;
+        assert_eq!(done.first(), Some(&Action::Stop { step }));
         assert_eq!(done.last(), Some(&Action::Restart));
+
+        // The registers cannot be muted: the lines do it, and the stop goes on from there.
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let now = settle(&mut s, &mut amp, &wanted(), 0);
+        amp.fail_writes = true;
+        let done = restart(s, &mut amp, wanted(), now);
+        assert_eq!(done[..2], [Action::PowerDown, Action::Stop { step }]);
+
+        // An error line that does not cut yet leaves the orderly stop.
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let now = settle(&mut s, &mut amp, &wanted(), 0);
+        assert!(s.powered() && !s.cuts(Action::Cut, now));
+        let done = restart(s, &mut amp, w, now);
+        assert_eq!(done[0], Action::PowerDown);
+        assert_eq!(done.len(), STOP.len() + 2);
     }
 
     #[test]

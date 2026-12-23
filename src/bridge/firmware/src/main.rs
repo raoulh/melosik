@@ -1213,7 +1213,8 @@ async fn feed_watchdog(mut watchdog: Watchdog) -> ! {
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     // SAFETY: both addresses are RP2040 watchdog registers, always mapped. Nothing else
-    // writes scratch 0 after boot, and the trigger resets the whole chip.
+    // writes scratch 0 after boot, except the restart in BOOTSEL, which does not return,
+    // and the trigger resets the whole chip.
     unsafe {
         let n = WATCHDOG_SCRATCH0.read_volatile();
         WATCHDOG_SCRATCH0.write_volatile(n.wrapping_add(1));

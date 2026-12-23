@@ -1,5 +1,5 @@
 //! Diagnostics over the bridge's USB serial port: status lines, amplifier events, register
-//! dumps and the one-letter commands. The line fields are described in the bridge README.
+//! dumps and the commands. The line fields are described in the bridge README.
 
 use core::fmt::{self, Write};
 

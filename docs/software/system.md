@@ -133,9 +133,8 @@ network is there, RTC otherwise. SSH access only in development images.
   `/run/wpa_supplicant/wlan0`, set as `network.wpa_socket` in the board config
   ([architecture.md](architecture.md#network-service)). `update_config=1` in
   `/data/etc/wpa_supplicant.conf` lets the service save a joined network.
-- `wpa_supplicant` does not tell the DHCP client that the network has changed. `S41wifi`
-  leaves a `wpa_cli` in the background that runs `/usr/libexec/melosik/wifi-dhcp` at each
-  connection:
+- `wpa_supplicant` does not tell the DHCP client that the network has changed. A `wpa_cli` in
+  the background runs `/usr/libexec/melosik/wifi-dhcp` at each connection:
   - back on the same network, `udhcpc` renews its lease. The address stays if the DHCP server
     answers, so a short drop does not cut the stream. If the server is silent, `udhcpc` asks
     for about 12 s, then removes the address and goes on asking;
@@ -143,12 +142,19 @@ network is there, RTC otherwise. SSH access only in development images.
     none is asked within 15 s of the last;
   - on another network, `udhcpc` is started again without waiting: an address of the old network
     would be kept until its lease ends.
-- Restart Wi-Fi with `/etc/init.d/S41wifi stop`, then `start`, never `wpa_supplicant` alone:
-  `wpa_cli` misses a connection made before it is attached again, and the address then stays the
-  one of the network before. `stop` does not wait for the programs to end: before `start`, check
-  with `ps` that `wpa_supplicant`, `wpa_cli` and `udhcpc` are gone, or one of them may not start
-  again.
-- Never add `-K` to `wpa_supplicant`: it would write the passwords in the log.
+- `S41wifi` leaves `/usr/libexec/melosik/wifi-supervise` in the background. It starts
+  `wpa_supplicant`, the DHCP client and `wpa_cli`, then looks at them every 5 s:
+  - `wpa_supplicant` or `wpa_cli` gone is started again, one start per 5 s at most for a program
+    that cannot start. Only the first end of a series is logged (tag `melosik-wifi`);
+  - `wpa_cli` misses the events sent while it or the daemon is away: after either start, the
+    DHCP client is told of the network joined, changed or not;
+  - a DHCP client gone while a network is joined is started again;
+  - while the daemon keeps failing, the two clients are not looked at.
+- `/etc/init.d/S41wifi stop` stops everything until the next `start` or boot, and waits for the
+  programs to end (10 s each, then KILL), so that `start` may follow at once. Killing
+  `wpa_supplicant` alone restarts it.
+- The output of `wpa_supplicant` is discarded: its parse errors quote the configuration line,
+  which may hold a password. Never add `-K` to it, nor send its output to the log.
 - After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
   signal, not the last one joined. Forgetting the unwanted one is the only choice today.
 - Cable and Wi-Fi can be up together; nothing chooses between them.
@@ -298,6 +304,14 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
   the app (`paths.data_unavailable`: the Settings page warns), and it wins over `/run/data-repaired` when both exist. Then, unless `/data` is
   read-only, `S00data` creates `/data/etc`, `/data/var` and `/data/melosik`. fstab mounts
   `/data` with `errors=remount-ro`.
+
+  In `/data/etc`, `S00data` removes the `wpa_supplicant.conf.tmp-*` files a power cut leaves
+  during a save. It installs the default `wpa_supplicant.conf` when the file is absent, and
+  when it has no `ctrl_interface` line: without it, neither the app nor `wpa_cli` reaches the
+  daemon. The new file is synced before it takes the name. The replaced file, unless empty, is
+  kept once as `wpa_supplicant.conf.damaged` (mode 600, may hold passwords, never logged); a
+  later damaged file does not overwrite it. A file with the line is never replaced, even if it
+  was cut further down.
 
   Recovery, once the content of the partition is known to be disposable (`/data` is the
   partition 8 of the table above, `/dev/mmcblk0p8`, the end of the disk): from the serial

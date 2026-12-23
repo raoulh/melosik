@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::Waveform;
+use melosik_core::{Waveform, WaveformKey};
 use slint::ModelRc;
 
 pub const BARS: usize = 55;
@@ -16,15 +16,15 @@ const WIDTH: usize = 496;
 /// window the one it has, which changes nothing.
 #[derive(Clone, Debug)]
 pub struct Bars {
-    pub track: i64,
+    pub key: WaveformKey,
     /// From 0, the shortest bar, to 1, the tallest.
     pub heights: ModelRc<f32>,
 }
 
 impl Bars {
-    pub fn new(track: i64, waveform: &Waveform) -> Self {
+    pub fn new(key: WaveformKey, waveform: &Waveform) -> Self {
         Self {
-            track,
+            key,
             heights: ModelRc::from(heights(waveform)),
         }
     }

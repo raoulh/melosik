@@ -326,6 +326,7 @@ impl Chain {
             _ => None,
         }
         .map(|w| Arc::new(Mutex::new(w)));
+        src.with(StreamConsumer::settle);
         let mss = MediaSourceStream::new(
             Box::new(ReadOnlySource::new(Prefixed {
                 head,

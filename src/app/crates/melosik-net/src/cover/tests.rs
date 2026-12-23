@@ -6,8 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use tokio::sync::Semaphore;
 
-use super::folder::{RESERVE, Space};
 use super::*;
+use crate::folder::{RESERVE, Space};
 
 #[derive(Default)]
 struct Covers {
@@ -720,7 +720,7 @@ async fn a_cover_that_cannot_be_removed_does_not_stop_the_eviction() {
             if path.ends_with("a.img") {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
-            super::folder::remove(path)
+            crate::folder::remove(path)
         },
         ..Disk::SYSTEM
     };

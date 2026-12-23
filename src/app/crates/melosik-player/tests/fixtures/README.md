@@ -77,3 +77,29 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/f" -w /f --entrypoint perl \
     open(my $o, ">", "$n-sought.m4a") or die; binmode $o; print $o $i->{seek_header}, $rest;
   }'
 ```
+
+`steps.*` are 5.12 s of a 440 Hz tone, stereo at 44.1 kHz, in four parts of 1.28 s: a silence, a
+quiet part, one eight times louder, and the quiet part again. The FLAC and the MP3 come from the
+bench image above, from this directory:
+
+```
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/out" -w /out \
+  --entrypoint sh melosik-bench:<tag> -c '
+  part() { sox -n -r 44100 -c 2 -b 16 -e signed-integer /tmp/$1.wav \
+    synth 1.28 sine 440 sine 440 vol $2; } &&
+  part silence 0 && part quiet 0.1 && part loud 0.8 &&
+  sox -D /tmp/silence.wav /tmp/quiet.wav /tmp/loud.wav /tmp/quiet.wav /tmp/steps.wav &&
+  flac -s -f --best -o steps.flac /tmp/steps.wav &&
+  lame --quiet --cbr -b 64 /tmp/steps.wav steps.mp3'
+```
+
+The others come from `steps.flac`, in the Debian image and with the ffmpeg given above:
+
+```
+ff() { ffmpeg -nostdin -loglevel error -y -i steps.flac \
+  -map_metadata -1 -fflags +bitexact -flags:a +bitexact "$@"; } &&
+ff -c:a aac -b:a 64k -movflags +faststart steps.m4a &&
+ff -c:a aac -b:a 64k -f adts steps.aac &&
+ff -c:a libvorbis -q:a 0 steps.ogg &&
+ff -c:a libopus -b:a 48k steps.opus
+```

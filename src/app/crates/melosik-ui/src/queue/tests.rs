@@ -9,6 +9,7 @@ pub(crate) fn track(n: u32) -> Track {
         artist: format!("Artist {n}"),
         album: "Album".into(),
         duration: None,
+        url: None,
         cover: Some(CoverRef::Artwork(format!("c{n}"))),
     }
 }
@@ -84,6 +85,7 @@ fn the_recorded_status_page_gives_the_rows_and_the_current_track() {
                 artist: "Melosik Bench".into(),
                 album: "Bench Album".into(),
                 duration: Some(std::time::Duration::from_secs(20)),
+                url: None,
                 cover: Some(CoverRef::Artwork("0".into())),
             })
             .collect(),

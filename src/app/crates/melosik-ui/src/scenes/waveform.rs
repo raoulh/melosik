@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{NowPlaying, PlayMode, UiUpdate, Waveform};
+use melosik_core::{NowPlaying, PlayMode, UiUpdate, Waveform, WaveformKey};
 
 use super::{Art, Scene, model, scene, track};
 use crate::Page;
@@ -29,10 +29,13 @@ const LEVELS: [u8; Waveform::LEVELS] = [
     64, 53, 45, 51, 27, 85, 81, 64, 61, 46, 4, 12, 0, 12, 0, 0,
 ];
 
-/// Levels for the track `id`, whichever scene shows it.
-pub(crate) fn levels_of(id: i64) -> UiUpdate {
+/// Levels for the track of the scenes.
+pub(crate) fn levels() -> UiUpdate {
     UiUpdate::Waveform {
-        track: id,
+        key: WaveformKey {
+            url: super::URL.into(),
+            duration: super::LENGTH,
+        },
         levels: Waveform::new(LEVELS),
     }
 }
@@ -48,7 +51,7 @@ pub(super) fn all() -> Vec<Scene> {
             track: Some(song),
             ..Default::default()
         });
-        let model = model(lang, &[playing, levels_of(super::SONG)], true);
+        let model = model(lang, &[playing, levels()], true);
         scene(name, Page::NowPlaying, model, Some(art))
     };
     vec![

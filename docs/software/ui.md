@@ -1080,6 +1080,14 @@ with the Cortex-A7: these only show the relative cost of the scenes.
 | 1080×1080 | pre-rendered | 0.41 | 2.55 | 2.12 | 1.39 | 29 MB |
 | 1080×1080 | run time | 0.49 | 2.54 | 2.22 | 1.32 | 30 MB |
 
+The slide to a full Queue, measured later (2026-12-23) on a loaded host, medians of 5 runs of
+300 frames, pre-rendered font, so to compare within this table only:
+
+| Size | slide | queue | list | Peak RSS |
+|---|---|---|---|---|
+| 720×720 | 1.00 | 1.19 | 0.96 | 23 MB |
+| 1080×1080 | 2.13 | 2.36 | 1.81 | 33 MB |
+
 armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
 | Binary | Release | Stripped |

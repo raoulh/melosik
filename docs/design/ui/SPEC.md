@@ -123,6 +123,13 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - No animated zoom or rotation of the cover art.
 - Allowed: whole-page slide, short fades, small areas.
 - Waveform: fallback D5-B (solid bar) if data is missing or the setting is off.
+- Change of track, on Now playing and on the Clock card: the new cover and background fade in
+  over the old ones in 300 ms, at the same place and size. The old ones stay, with their title,
+  artist and album, until the new ones are ready, 2 s at most; the texts change with the first
+  frame of the fade. The same cover on the next track does not fade.
+- Waveform levels that come during the track: the solid bar fades out while the bars rise from
+  its line to their height, in 400 ms. Levels known from the start come with the fade.
+- Neither is played on a hidden page, under the menu, on the night Clock or while an alarm rings.
 
 ## 6. Measured contrast (headless Chrome, pixel by pixel, worst pixel of each text's rectangle)
 Background rendered without text, WCAG ratio with the real text. Thresholds: 4.5:1 normal text, 3:1 large text (28 px and up = large).

@@ -61,7 +61,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   as a still image. Never a blur recomputed during an animation.
 - Only opaque surfaces move. No translucent panel in motion.
 - No animated zoom or rotation of the cover art.
-- Allowed animations: full-page slide, short fades, small areas.
+- Allowed animations: full-page slide, short fades, small areas. The change of track is one of
+  them: [below](#change-of-track).
 - Cover art resized once to the sizes used at the current scale, then cached: scrolling only
   does opaque copies.
 
@@ -92,7 +93,8 @@ thread:
   current scale's sizes, once per track.
 - **Hand-over**: the three pixel buffers go through the UI bridge, which keeps only the latest
   and shares the wake of the other updates. The UI thread only swaps the images; the old cover
-  stays shown until the new one is ready.
+  stays shown until the new one is ready, then the new one
+  [fades in over it](#change-of-track).
 
 Peak heap per cover, above what was live before, measured by `tests/art_memory.rs` and held
 under **32 MiB** by that test:
@@ -230,7 +232,9 @@ term at its bound (not yet checked on the board):
 Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads a newer
 track's cover while the art thread still prepares one and holds another waiting, so the three
 can be alive at once; a cover being written by a cancelled fetch takes the place of the one
-being read, never adds to it. Handing it over drops the one waiting. The Browse images are the
+being read, never adds to it. Handing it over drops the one waiting. The old set of covers is
+freed at the last frame of the fade; a set that comes during a fade ends it and takes its place,
+so there is no third one on the window. The Browse images are the
 thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106 this leaves
 room for the player's buffers and the system, but no second cover path may be added beside
 these without taking from this sum.
@@ -238,6 +242,36 @@ these without taking from this sum.
 One cost stays outside this sum: the io thread checks the headers of a cover just read, and the
 decoder copies its metadata until the check ends. That is almost nothing for a usual cover, and
 about 16 MiB at worst, for a cover of 8 MiB made of extended XMP only.
+
+### Change of track
+
+The logic is `melosik_ui::transition`, driven by the time it is given; the drawing is `Cover`,
+`Backdrop` and `SeekBar` in `components.slint`. The durations and the number of steps are theme
+tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read once at launch.
+
+- **Steps, not `animate`.** Slint's `animate` redraws at every refresh of the screen. Here a
+  single-shot timer sets one progress value per step: 8 steps in 300 ms for the fade, 16 in
+  400 ms for the bars. A slow board skips steps and still ends on time; fewer steps leave more
+  of the core to the decoder.
+- **Cost of a step of the fade**: the page is drawn once with the old background, then the new
+  one is blended over it. It is the only full-screen blend of the app
+  ([measurements](#host-results-indicative)).
+- **Waiting for the cover.** The old cover, its background, title, artist and album stay until
+  the new set is decoded, then all change with the first step. A track without a cover changes
+  at once, fading to the "no cover" state. When a cover does not come within 2 s
+  (`COVER_WAIT`), which includes one that cannot be decoded, the page takes the "no cover"
+  state; a set that comes later still fades in. The time, the play state and the keys follow the new track all along.
+- **Quick changes.** A change during a fade ends it, and only the newest set is waited for: ten
+  quick "next" give one fade. The old texts are held for 2 s from the first of them, so that
+  the title follows someone who keeps skipping, over a cover that waits for the last one.
+- **No fade** when the next track has the same cover, by its key or by its pixels, when a resize
+  prepares the shown cover again, and when nothing is played.
+- **Waveform.** Levels that come while the plain bar is shown make the bars rise from its line
+  while the plain bar fades out. Levels already there wait for the cover and rise with the fade.
+  The played part and the touch area do not depend on the step.
+- **Not seen, not played.** On a page other than Now Playing and the Clock, under the menu, on
+  the night Clock and while an alarm rings, the final state is set at once and no timer runs.
+  A fade running when the page is left ends there.
 
 ### Waveform
 
@@ -975,6 +1009,12 @@ Scenes (`--scene`, default `all`, one after the other):
 | `list` | 50 rows of 100 px with 76 px covers, scrolled back and forth | queue, menus |
 | `grid` | 3-column cover grid, scrolled back and forth | album browsing |
 | `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
+| `fade` | the Now Playing page of the app, between two covers, backgrounds and waveforms | change of track |
+| `bars` | the same page, its bars between the plain bar and their height | waveform that comes during the track |
+
+`fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
+every frame, where the app draws only 8 and 16: their fps is what the board can do, not what the
+app asks for.
 
 Per scene, the bench reports on the console, and appends to the CSV (`--csv`):
 
@@ -1126,7 +1166,7 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
      (`alsa-utils`) is then optional: step 7 has a path without it.
 6. Open a shell on the board, `ssh -t pico@172.32.0.70`. `scp` copied the binaries to the
    home folder, where the shell starts; run everything from there. Idle system, 20 s per
-   scene, about 1 min 30 per command. Every command runs under `sudo`, so that all three
+   scene, about 2 min per command. Every command runs under `sudo`, so that all three
    can append to the same root-owned `bench.csv`:
    ```
    sudo ./melosik-bench --backend linuxkms --seconds 20 --csv bench.csv --label idle

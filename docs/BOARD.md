@@ -79,7 +79,7 @@ task file goes to `archive/tasks/`.
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | sq-108-wifi-supervision | SQ-77, SQ-91 | implementer-light | embedded-reviewer | 🔨 | |
+| [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
 | [SQ-109](tasks/SQ-109.md) | Wi-Fi service: a cut join never reaches the saved file | sq-109-wifi-clean-save | SQ-91 | implementer-light | reviewer | 📋 | launch |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -684,9 +684,19 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a crowd of false access points can push real networks out of the list; known ones stay;
   - `wpa_supplicant` restarted just after a saved join: the join can end as `NoAnswer`, the state
     read next is right;
-  - `S41wifi stop` during a `wifi-dhcp` can leave a `udhcpc`;
   - a failed undo given up after 60 s is repaired only at the next contact: a screen that asks, or
     the next start of the app;
+- Wi-Fi supervision, left out of SQ-108 (reviews in `scratch/SQ-108/`):
+  - nothing starts the supervisor again once killed: a respawn line in `inittab` if the board shows
+    the need;
+  - while the daemon keeps failing, `wpa_cli` and the DHCP client are not checked;
+  - a configuration cut after `ctrl_interface` leaves Wi-Fi down until the recovery of
+    `software/system.md`: going back to the default file after repeated failures is not decided;
+  - `sh S41wifi start` (without the shebang) is not recognised while the modules load;
+  - a `wpa_supplicant` started by hand is not stopped by `S41wifi stop`;
+  - a link lost before the DHCP lease and back at once can get its address up to 20 s late (`-A` of
+    `udhcpc`);
+  - two `S41wifi start` typed at the same instant can leave two supervisors;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

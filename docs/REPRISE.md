@@ -150,6 +150,9 @@ State as of 2026-12-23.
   The network service is merged (SQ-91), without its screens (SQ-92): Wi-Fi and wired state,
   search, join, cancel and forget through `wpa_supplicant`, a new address asked after a change of
   network: [software/architecture.md](software/architecture.md).
+  Wi-Fi is supervised (SQ-108): a daemon, event client or DHCP client that ends is started again
+  within seconds, and a damaged configuration is replaced at boot by the default one:
+  [software/system.md](software/system.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -295,6 +298,8 @@ State as of 2026-12-23.
   with LMS then without network). To decide, optional: a minimum alarm volume.
 - SQ-91: part 1 of `scratch/SQ-91/notes.md` (two networks joined by hand and their addresses,
   short drops during a stream, channels and country of the driver, cable in and out).
+- SQ-108: `scratch/SQ-108/notes.md`, from the serial console (programs killed, stop and start,
+  damaged configuration, power cut during a join).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains

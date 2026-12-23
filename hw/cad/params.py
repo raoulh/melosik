@@ -56,9 +56,18 @@ MODULE_GAP = dict(face=0.6, body=1.5)
 FOLD_ROOM = 5.5
 # Holes to push the glass out from behind, through the wall of the body and the face.
 PUSH = dict(s=30.0, body=3.2, face=2.2)
+# Window of the body behind the module: below the glass for the flexes, above the module.
+WINDOW_LOW, WINDOW_TOP = 6.0, 1.6
 # The clamp presses the module forwards through a strip of foam and its screws hold the face.
 # ISO 4762 M3 x 8 through the clamp and the wall, tapping in the face: 2 mm of thread.
 CLAMP = dict(t=3.0, screw_x=30.0, screw_low=10.8, screw_top=6.6, head_d=5.5, head_k=3.0, tap=2.5, bite=2.5)
+# Frame of the clamp: edges inside those of the module, sides, bars below and above the glass.
+CLAMP_X = (0.8, 0.6)
+CLAMP_SIDES = (12.0, 5.7)
+CLAMP_LOW, CLAMP_TOP = (15.8, 5.8), (1.6, 11.6)
+# Free strips of the back of the module, from its left edge, read on photos: to be measured.
+CLAMP_PADS = ((1.2, 12.4), (70.5, 75.4))
+CLAMP_PAD_END = (2.0, 1.0)
 FOAM_T = 1.0
 PAD_H = 2.8  # pads of the clamp in front of its plate, to be set on the test piece
 # Crush of the foam: none, and the module is not held; 0.2, and the tape alone resists the push on
@@ -78,6 +87,7 @@ MAGNET_HOLE = dict(d=d.MAGNET["d"] + 0.2, n0=-8.5)
 TOP_ROOF = 3.0  # thickness of the material around them, under the lowest point of the surface
 PAD = dict(x=148.0, y=52.0, half_l=23.0, half_w=12.0, rim=4.0)
 KNOB = dict(x=148.0, y=102.0, dish=6.0, gap=2.0, flare=0.5, land=46.0, panel=2.0)
+DISH_PROBE = 2.5  # the dish is measured from the surface this far outside its floor
 STANDBY = dict(x=179.0, y=102.0, land=19.0, hole=11.0)
 LIGHT = dict(x=117.0, y=102.0, d=3.5)
 

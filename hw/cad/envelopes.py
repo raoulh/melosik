@@ -94,6 +94,10 @@ def clamp_foam():
     return Part() + [face_box(a, b, *front.pad_span(), BEHIND, d.FRONT_ROOM - PAD_H) for a, b in front.clamp_pads()]
 
 
+def in_block(shape):
+    return Pos(0, *d.BLOCK) * shape
+
+
 def ups_under():
     """Pins and parts under the UPS module, out of the two strips taken as free."""
     u = d.UPS
@@ -107,12 +111,41 @@ def ups_under():
 def ups():
     u = d.UPS
     at = u["x0"], u["x1"], u["y0"], u["y1"]
-    return box(*at, u["z0"], d.derived()["ups_top"]) + ups_under()
+    return in_block(box(*at, u["z0"], d.derived()["ups_top"]) + ups_under())
 
 
 def amp():
     a, v = d.AMP, d.derived()
-    return box(a["x0"], a["x1"], a["y0"], a["y1"], v["amp_pcb"] - a["under"], v["amp_top"])
+    h, z = d.AMP_HEADER, v["amp_pcb"]
+    return in_block(box(a["x0"], a["x1"], a["y0"], a["y1"], z - a["under"], z + a["pcb"])
+                    + box(a["x0"], a["tall_x1"], a["y0"], a["y1"], z, v["amp_top"])
+                    + box(h["x0"], h["x1"], h["y0"], h["y1"], z - h["down"], z))
+
+
+def bridge():
+    """Board with its parts, lower under the screws of the Luckfox, and its socket on the amp."""
+    b, j, a = d.BRIDGE, d.BRIDGE_SOCKET, d.LF
+    z = b["z0"] + b["pcb"]
+    s = box(b["x0"], b["x1"], b["y0"], b["y1"], b["z0"], z + b["top"])
+    for y in (a["y0"] + LF_HOLE_INSET, a["y1"] - LF_HOLE_INSET):
+        s -= cyl_z(a["x1"] - LF_HOLE_INSET, y, 8, z + b["low_top"], z + b["top"] + 1)
+    amp_face = d.derived()["amp_pcb"] + d.AMP["pcb"]
+    return in_block(s + box(j["x0"], j["x1"], j["y0"], j["y1"], amp_face, b["z0"]))
+
+
+def rp2040():
+    r, u = d.RP2040, d.USB_C
+    x = (r["x0"] + r["x1"]) / 2
+    return in_block(box(r["x0"], r["x1"], r["y0"], r["y1"], r["z0"], d.BRIDGE["z0"])
+                    + box(x - u["w"] / 2, x + u["w"] / 2, r["y0"], r["y0"] + 8, u["z0"], r["z0"]))
+
+
+def usb_plug():
+    """Plug of the cable to the Luckfox, in the USB-C of the RP2040-Zero."""
+    r, u, p = d.RP2040, d.USB_C, d.USB_PLUG
+    x = (r["x0"] + r["x1"]) / 2
+    return in_block(box(x - p["w"] / 2, x + p["w"] / 2, r["y0"] - p["length"], r["y0"],
+                        u["z"] - p["h"] / 2, u["z"] + p["h"] / 2))
 
 
 def luckfox_under():
@@ -138,21 +171,22 @@ def luckfox():
     above = (box(*at, v["lf_pcb"], v["lf_top"])
              - box(a["x0"] - 1, a["x1"] + 1, a["y0"] - 1, a["y0"] + LF_LOW["y"], low, v["lf_top"] + 1)
              - box(x - fpc["w"] / 2, x + fpc["w"] / 2, y - half, y + half, v["lf_face"] + fpc["top"], low + 1))
-    return above + luckfox_under()
+    return in_block(above + luckfox_under())
 
 
 def ribbon_path():
     """Centre lines of the two legs of the screen ribbon, on each side of its 45 degree fold."""
     r, scr = RIBBON, d.SCREEN
     # Lowest pass over the pin headers of the Luckfox.
-    board = d.derived()["lf_face"]
+    dy, dz = d.BLOCK
+    board = d.derived()["lf_face"] + dz
     z = board + LF_LOW["top"] + GAP + r["fold"] / 2
     s, n = adapter_top(), BEHIND + d.ADAPTER["t"] / 2
     face = panel(scr["x"], scr["z"])
     start = (face * Pos(0, -s, n)).position
     up = (face * Pos(0, -1, 0)).position - face.position
     turn = start + up * ((z - start.Z) / up.Z)
-    x, y = d.LF["x0"] + LF_FPC["x"], d.LF["y0"] + LF_FPC["y"]
+    x, y = d.LF["x0"] + LF_FPC["x"], d.LF["y0"] + LF_FPC["y"] + dy
     return ((start, turn, (scr["x"], y, z)),
             ((scr["x"], y, z), (x, y, z), (x, y, board + LF_FPC["top"])))
 
@@ -224,15 +258,18 @@ ENVELOPES = {
     "screen-tail-deep": screen_tail_deep,
     "clamp-heads": clamp_heads,
     "clamp-foam": clamp_foam,
-}
-
-# Placed for the drawer and the snooze bar of parts.py, which are not in PARTS: not checked.
-INSIDE = {
     "radiator": radiator,
     "screen-ribbon": screen_ribbon,
     "ups": ups,
     "amp": amp,
+    "bridge": bridge,
+    "rp2040": rp2040,
+    "usb-plug": usb_plug,
     "luckfox": luckfox,
+}
+
+# Placed for the snooze bar of parts.py, which is not in PARTS: not checked.
+INSIDE = {
     "encoder": encoder,
     "snooze-circuit": snooze_circuit,
     "snooze-switches": snooze_switches,
@@ -241,10 +278,9 @@ INSIDE = {
 }
 
 # Manufacturer models: path below hw/vendor/, rotation about Z, then position of the file's
-# origin: a corner of the board on its top face (luckfox), its centre on the underside (amp).
+# origin in the block of the boards: a corner of the board on its top face.
 VENDOR = {
     "luckfox": ("luckfox/luckfox-pico-ultra_w.stp", 180, (d.LF["x1"], d.LF["y1"], d.derived()["lf_face"])),
-    "amp": ("hifiberry/amp4/amp4.step", 90, ((d.AMP["x0"] + d.AMP["x1"]) / 2, (d.AMP["y0"] + d.AMP["y1"]) / 2, d.derived()["amp_pcb"])),
 }
 
 
@@ -253,7 +289,7 @@ def vendor_models(folder):
     found, missing = {}, []
     for name, (path, turn, at) in VENDOR.items():
         if (folder / path).is_file():
-            found[name] = Pos(*at) * Rot(0, 0, turn) * import_step(str(folder / path))
+            found[name] = Pos(0, *d.BLOCK) * Pos(*at) * Rot(0, 0, turn) * import_step(str(folder / path))
         else:
             missing.append(path)
     return found, missing

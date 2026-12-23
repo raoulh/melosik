@@ -48,6 +48,11 @@ CONTACTS = {
     ("screen", "screen-tail-deep"): "tail bonded to the glass",
     ("screen", "clamp-foam"): "foam pressed on the module",
     ("screen-adapter", "screen-tail"): "tail in its connector",
+    ("screen-adapter", "screen-ribbon"): "ribbon in its connector",
+    ("screen-ribbon", "luckfox"): "ribbon in its connector",
+    ("amp", "bridge"): "socket on the header of the amp",
+    ("bridge", "rp2040"): "module soldered under the board",
+    ("rp2040", "usb-plug"): "plug in its connector",
     ("screen-adapter", "screen-tail-deep"): "tail in its connector",
 }
 # The same tail, drawn at the two depths its fold may take.

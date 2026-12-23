@@ -270,7 +270,7 @@ pub struct Scheduler {
     /// What the RTC was last asked to do: `Some(None)` cleared, `None` unknown.
     armed: Option<Option<SystemTime>>,
     rtc_retry: Option<SystemTime>,
-    /// Alarms the next list may still have, when its reading crossed their deletion.
+    /// Deleted alarms that a list read before the deletion may still have.
     deleted: Vec<String>,
     dirty: bool,
 }
@@ -484,8 +484,8 @@ impl Scheduler {
     }
 
     fn sync(&mut self, mut alarms: Vec<LocalAlarm>, now: SystemTime, out: &mut Vec<AlarmAction>) {
-        let deleted = std::mem::take(&mut self.deleted);
-        alarms.retain(|a| !deleted.contains(&a.id));
+        self.deleted.retain(|d| alarms.iter().any(|a| a.id == *d));
+        alarms.retain(|a| !self.deleted.contains(&a.id));
         let mut too_long = false;
         for a in &mut alarms {
             too_long |= a.url.take_if(|u| u.len() > MAX_URL).is_some();
@@ -527,7 +527,9 @@ impl Scheduler {
         if self.current_id() == Some(id.as_str()) {
             self.stop(out);
         }
-        self.deleted.push(id);
+        if !self.deleted.contains(&id) {
+            self.deleted.push(id);
+        }
     }
 
     fn snooze(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {

@@ -114,11 +114,18 @@ Deleting an alarm that rings or is snoozed ends its ring, whichever side deleted
 - From the screen: once the server has answered `alarm delete`, the alarm leaves the local copy,
   its ring or pending snooze ends, the copy is saved and the RTC wake moves to the next alarm, or
   is cleared, without waiting for the next read. A list the app was reading while the deletion
-  was made may still hold the alarm: the first list received after it is taken without it.
-- From another client: the same happens on the next list, within 5 s.
+  was made may still hold the alarm: lists are taken without it until one no longer has it.
+- From another client: the same happens on the next list, within 5 s. A list that may lack an
+  alarm (no `count`, fewer entries than it, an entry without an id) is refused as a failed read,
+  and an alarm listed but not readable keeps its local copy.
 - LMS does not stop an alarm deleted while it rings or is snoozed (`Slim/Utils/Alarm.pm`,
   `delete`, 9.1.2): its stream would go on, or start again after the snooze. The app therefore
   tells it to stop, as Arrêter does, in both cases.
+
+Two limits remain. That stop is sent once and given up after 3 s: if it is lost, or if the app
+restarted during the snooze, LMS may play the deleted alarm again when the snooze ends, without
+a ring screen; pause silences it, as any playback. An alarm disabled elsewhere while it rings
+ends the local ring, and LMS is not told.
 
 ### Answer given on the server
 

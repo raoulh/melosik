@@ -1,6 +1,6 @@
 use crate::{
-    ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NextAlarm, NowPlaying, QueuePage,
-    Waveform, WaveformKey,
+    ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand, NetworkView,
+    NextAlarm, NowPlaying, QueuePage, Waveform, WaveformKey,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -93,6 +93,7 @@ pub enum UiCommand {
     /// Someone uses the screen: it stays lit, or lights up at night.
     Touched,
     Setting(SettingChange),
+    Network(NetworkCommand),
     /// The screen shown takes the knob: its turns come back as [`UiUpdate::Knob`] instead of
     /// changing the volume that plays.
     TakeKnob(bool),
@@ -126,6 +127,8 @@ pub enum UiUpdate {
     NextAlarm(Option<NextAlarm>),
     /// The network link is up; down, the clock keeps running and shows a banner.
     Network(bool),
+    /// The wired and Wi-Fi networks, whole after each change.
+    Networks(NetworkView),
     /// Volume changed on the device (knob, keys), before LMS confirms it.
     Volume(u8),
     /// Knob notches for the screen that took it, see [`UiCommand::TakeKnob`].

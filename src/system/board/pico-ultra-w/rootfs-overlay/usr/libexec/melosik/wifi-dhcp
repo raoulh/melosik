@@ -1,0 +1,64 @@
+#!/bin/sh
+# DHCP client of the Wi-Fi interface $1. Run by S41wifi with `start`, then by `wpa_cli -a` with
+# the event in $2. udhcpc does not see the link change: after a move to another network it would
+# keep the address of the previous one until its lease ends.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+UDHCPC=/sbin/udhcpc
+PID=$ROOT/run/udhcpc.$1.pid
+# Name of the network the client was started on, as wpa_cli escapes it: always one line.
+JOINED=$ROOT/run/udhcpc.$1.network
+# Uptime of the last renewal asked, in seconds.
+RENEWED=$ROOT/run/udhcpc.$1.renewed
+
+signal() { start-stop-daemon -K -q -p "$PID" -x $UDHCPC "$@"; }
+start() { start-stop-daemon -S -q -b -m -p "$PID" -x $UDHCPC -- -f -S -i "$1"; }
+
+# wpa_cli reads no event meanwhile, so the wait is bounded.
+stop() {
+	signal
+	i=0
+	while signal -t; do
+		[ $i -ne 25 ] || signal -s KILL
+		# A process may take time to go even then, and `start` does nothing before it has.
+		[ $i -lt 30 ] || return
+		sleep 0.2
+		i=$((i + 1))
+	done
+}
+
+case "$2" in
+	start)
+		rm -f "$JOINED" "$RENEWED"
+		start "$1"
+		;;
+	CONNECTED)
+		name=$(wpa_cli -i "$1" status | sed -n 's/^ssid=//p')
+		before=$(cat "$JOINED" 2>/dev/null)
+		# Back on the same network: the address is kept if the server agrees, so that the
+		# connections of the app go on.
+		if [ -n "$name" ] && [ "$name" = "$before" ]; then
+			read -r now _ <"$ROOT/proc/uptime"
+			now=${now%%.*}
+			last=$(cat "$RENEWED" 2>/dev/null)
+			# A second signal before the server has answered the first one makes udhcpc drop
+			# the address: it gives up by itself after about 12 s.
+			if [ -n "$last" ] && [ $((now - last)) -lt 15 ] && signal -t; then
+				exit 0
+			fi
+			if signal -s USR1; then
+				echo "$now" >"$RENEWED"
+				exit 0
+			fi
+		fi
+		why=
+		[ -z "$name" ] || [ -z "$before" ] || [ "$name" = "$before" ] || why="another network, "
+		logger -t melosik-wifi "${why}asking for an address"
+		rm -f "$JOINED" "$RENEWED"
+		stop
+		# Not remembered if the old client is still there: the next event tries again.
+		if start "$1" && [ -n "$name" ]; then
+			printf '%s\n' "$name" >"$JOINED"
+		fi
+		;;
+esac

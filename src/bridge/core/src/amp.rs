@@ -4,12 +4,39 @@
 
 use crate::volume;
 
-/// Control line of the amplifier, in its logical sense. Both lines are active low on the
-/// MA12070P; the firmware skips them when the board does not bring them out.
+/// Control lines of the amplifier board, in their logical sense: `Set(Mute, true)` silences.
+/// They do nothing on a board that does not bring them out, nor on the TAS5756M.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
+    /// Supply of the MA12070P power stage.
+    Booster,
     Enable,
     Mute,
+}
+
+/// What the control lines are driven to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lines {
+    pub booster: bool,
+    pub enable: bool,
+    pub mute: bool,
+}
+
+impl Lines {
+    /// Held from the first instruction that configures the pins.
+    pub const SAFE: Lines = Lines {
+        booster: false,
+        enable: false,
+        mute: true,
+    };
+
+    pub fn set(&mut self, line: Line, on: bool) {
+        match line {
+            Line::Booster => self.booster = on,
+            Line::Enable => self.enable = on,
+            Line::Mute => self.mute = on,
+        }
+    }
 }
 
 /// One step of a sequence. Registers are 8-bit on both supported amps.
@@ -25,6 +52,36 @@ pub enum Amp {
     Ma12070p,
     Tas5756m,
 }
+
+/// From the safe state to an amplifier that answers on I2C, still muted: the order of the
+/// Linux driver (`ma120x0p.c`) and its delays, except the first one. The amplifier must have
+/// its I2S clocks before it is enabled.
+pub const START: [Op; 8] = [
+    Op::Set(Line::Mute, true),
+    Op::Set(Line::Enable, false),
+    Op::Set(Line::Booster, false),
+    Op::DelayMs(50),
+    Op::Set(Line::Booster, true),
+    Op::DelayMs(200),
+    Op::Set(Line::Enable, true),
+    Op::DelayMs(50),
+];
+
+/// Time the supply of the power stage stays off before it may be switched on again.
+pub const BOOSTER_REST_MS: u16 = 200;
+
+/// Back to the safe state, with the rest the supply needs before the next `START`.
+pub const STOP: [Op; 6] = [
+    Op::Set(Line::Mute, true),
+    Op::DelayMs(30),
+    Op::Set(Line::Enable, false),
+    Op::DelayMs(200),
+    Op::Set(Line::Booster, false),
+    Op::DelayMs(BOOSTER_REST_MS),
+];
+
+/// Where `STOP` resumes once a fault has cut the mute and enable lines without a delay.
+pub const STOP_AFTER_CUT: usize = 3;
 
 /// I2C addresses tried at power-up, the ones the Pi overlays use first.
 pub const PROBE: [(Amp, u8); 8] = [
@@ -336,30 +393,27 @@ impl Amp {
         }
     }
 
-    /// Steps from power-up to a configured, muted amplifier. The I2S clocks must already
-    /// run: the MA12070P needs its clock before it is enabled, and the TAS5756M ignores
-    /// writes until its clocks have been valid for about 4 ms.
+    /// Steps from `START` to a configured amplifier, muted by its registers and its line. The
+    /// I2S clocks must already run: the TAS5756M ignores writes until its clocks have been
+    /// valid for about 4 ms.
     pub fn power_up(self, vol: i16) -> Seq {
         let mut s = Seq::new();
         match self {
             Amp::Ma12070p => {
-                // Datasheet start-up order: enable with the mute line held, program, then
-                // release the line; the processor mute keeps it silent until play.
+                // Also run on an amplifier that has reset while playing: its registers are
+                // back to unmuted, 0 dB, so the line falls before any write.
                 s.push(Op::Set(Line::Mute, true));
-                s.push(Op::Set(Line::Enable, true));
-                s.push(Op::DelayMs(2));
                 s.push(Op::Write(
                     ma::I2S_CONFIG,
                     ma::I2S_CONFIG_PLAY | ma::AUDIO_PROC_MUTE,
                 ));
                 s.push(Op::Write(ma::I2S_FORMAT, ma::I2S_WITH_PROCESSOR));
-                s.extend(&self.output(vol, true));
-                s.push(Op::Set(Line::Mute, false));
+                s.extend(&self.registers(vol, true));
             }
             Amp::Tas5756m => {
                 s.push(Op::DelayMs(10));
                 s.push(Op::Write(tas::PAGE, 0));
-                s.extend(&self.output(vol, true));
+                s.extend(&self.registers(vol, true));
                 s.push(Op::Write(tas::PLL_REF, tas::PLL_REF_BCK));
                 s.push(Op::Write(tas::FORMAT, tas::FORMAT_I2S_32));
                 s.push(Op::Write(tas::POWER, tas::POWER_RUN));
@@ -369,8 +423,28 @@ impl Amp {
     }
 
     /// Volume and mute as the host sets them. Muting goes through the amplifier's own
-    /// ramped digital mute, never through the I2S data, so it does not click.
+    /// ramped digital mute, never through the I2S data, so it does not click. The mute line
+    /// does not ramp: it falls once the digital mute is down and rises before it is lifted.
     pub fn output(self, vol: i16, mute: bool) -> Seq {
+        let mut s = Seq::new();
+        let regs = self.registers(vol, mute);
+        match self {
+            Amp::Ma12070p if mute || vol < ma::FLOOR => {
+                s.extend(&regs);
+                s.push(Op::DelayMs(MUTE_RAMP_MS));
+                s.push(Op::Set(Line::Mute, true));
+            }
+            Amp::Ma12070p => {
+                s.push(Op::Set(Line::Mute, false));
+                s.extend(&regs);
+            }
+            Amp::Tas5756m => s.extend(&regs),
+        }
+        s
+    }
+
+    /// The register part of `output`, for a caller that times the ramp and the line itself.
+    pub fn registers(self, vol: i16, mute: bool) -> Seq {
         let mut s = Seq::new();
         match self {
             Amp::Ma12070p => {
@@ -394,15 +468,11 @@ impl Amp {
         s
     }
 
-    /// Steps before the clocks stop or the board loses power.
+    /// Register steps before `STOP`.
     pub fn power_down(self) -> Seq {
-        let mut s = Seq::new();
-        s.extend(&self.output(volume::MIN, true));
-        s.push(Op::DelayMs(10));
-        if self == Amp::Ma12070p {
-            s.push(Op::Set(Line::Mute, true));
-            s.push(Op::DelayMs(1));
-            s.push(Op::Set(Line::Enable, false));
+        let mut s = self.output(volume::MIN, true);
+        if self == Amp::Tas5756m {
+            s.push(Op::DelayMs(10));
         }
         s
     }
@@ -471,19 +541,108 @@ mod tests {
         }
     }
 
+    /// The lines after each `DelayMs` of a sequence, with that delay.
+    fn holds(ops: &[Op], mut lines: Lines) -> Vec<(Lines, u16)> {
+        let mut v = Vec::new();
+        for op in ops {
+            match *op {
+                Op::Set(line, on) => lines.set(line, on),
+                Op::DelayMs(ms) => v.push((lines, ms)),
+                Op::Write(..) => panic!("no register before the amplifier answers"),
+            }
+        }
+        v
+    }
+
+    fn lines(booster: bool, enable: bool, mute: bool) -> Lines {
+        Lines {
+            booster,
+            enable,
+            mute,
+        }
+    }
+
     #[test]
-    fn ma12070p_power_up_follows_datasheet_order() {
+    fn start_follows_the_driver() {
+        // Whatever the lines were, the sequence goes through the safe state.
+        for before in [Lines::SAFE, lines(true, true, false)] {
+            assert_eq!(
+                holds(&START, before),
+                [
+                    (lines(false, false, true), 50),
+                    (lines(true, false, true), 200),
+                    (lines(true, true, true), 50),
+                ]
+            );
+        }
+        assert_eq!(Lines::SAFE, lines(false, false, true));
+    }
+
+    #[test]
+    fn stop_follows_the_driver() {
+        assert_eq!(
+            holds(&STOP, lines(true, true, false)),
+            [
+                (lines(true, true, true), 30),
+                (lines(true, false, true), 200),
+                (Lines::SAFE, 200),
+            ]
+        );
+        // A cut has already muted then disabled: only the rest of the sequence remains.
+        assert_eq!(STOP[STOP_AFTER_CUT - 1], Op::Set(Line::Enable, false));
+        assert_eq!(
+            holds(&STOP[STOP_AFTER_CUT..], lines(true, false, true)),
+            [(lines(true, false, true), 200), (Lines::SAFE, 200)]
+        );
+    }
+
+    #[test]
+    fn the_line_moves_only_while_the_registers_mute() {
+        let muted = Amp::Ma12070p.output(-10 * DB, true);
+        assert_eq!(
+            muted.as_slice(),
+            [
+                Op::Write(0x40, 0x18 + 10),
+                Op::Write(0x41, 0),
+                Op::Write(0x36, 0x81),
+                Op::DelayMs(MUTE_RAMP_MS),
+                Op::Set(Line::Mute, true),
+            ]
+        );
+        let playing = Amp::Ma12070p.output(-10 * DB, false);
+        assert_eq!(
+            playing.as_slice(),
+            [
+                Op::Set(Line::Mute, false),
+                Op::Write(0x40, 0x18 + 10),
+                Op::Write(0x41, 0),
+                Op::Write(0x36, 0x01),
+            ]
+        );
+        // Below the volume floor the registers mute, so the line follows.
+        let floor = Amp::Ma12070p.output(-64 * DB - 1, false);
+        assert_eq!(floor.as_slice().last(), Some(&Op::Set(Line::Mute, true)));
+    }
+
+    #[test]
+    fn the_tas5756m_never_moves_a_line() {
+        let amp = Amp::Tas5756m;
+        for s in [
+            amp.power_up(volume::DEFAULT),
+            amp.output(0, false),
+            amp.output(0, true),
+            amp.power_down(),
+        ] {
+            assert!(!s.as_slice().iter().any(|o| matches!(o, Op::Set(..))));
+        }
+    }
+
+    #[test]
+    fn ma12070p_power_up_programs_a_muted_amplifier() {
         let s = Amp::Ma12070p.power_up(volume::DEFAULT);
-        let enable = position(&s, Op::Set(Line::Enable, true));
-        assert!(position(&s, Op::Set(Line::Mute, true)) < enable);
-        assert!(matches!(s.as_slice()[enable + 1], Op::DelayMs(d) if d >= 1));
-        let first_write = s
-            .as_slice()
-            .iter()
-            .position(|o| matches!(o, Op::Write(..)))
-            .unwrap();
-        assert!(enable < first_write);
-        assert_eq!(s.as_slice().last(), Some(&Op::Set(Line::Mute, false)));
+        assert_eq!(s.as_slice()[0], Op::Set(Line::Mute, true));
+        let sets = s.as_slice().iter().filter(|o| matches!(o, Op::Set(..)));
+        assert_eq!(sets.count(), 1, "the mute line stays held");
         let w = writes(&s);
         assert_eq!(w[0], (0x36, 0x81));
         assert_eq!(w[1], (0x35, 0x08));
@@ -581,12 +740,12 @@ mod tests {
     }
 
     #[test]
-    fn power_down_mutes_before_disabling() {
+    fn power_down_mutes_the_registers_then_the_line() {
         let s = Amp::Ma12070p.power_down();
         assert_eq!(writes(&s)[2], (0x36, 0x81));
         let mute = position(&s, Op::Set(Line::Mute, true));
-        assert!(mute < position(&s, Op::Set(Line::Enable, false)));
         assert!(position(&s, Op::Write(0x36, 0x81)) < mute);
+        assert!(!s.as_slice().contains(&Op::Set(Line::Enable, false)));
         let s = Amp::Tas5756m.power_down();
         assert_eq!(&writes(&s)[..], [(0x3D, 0xFF), (0x3E, 0xFF)]);
         assert!(matches!(s.as_slice().last(), Some(Op::DelayMs(_))));

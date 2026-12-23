@@ -16,6 +16,7 @@ pub mod identity;
 pub mod keys;
 pub mod logs;
 pub mod milestones;
+pub mod network;
 pub mod night;
 pub mod output;
 pub mod player;

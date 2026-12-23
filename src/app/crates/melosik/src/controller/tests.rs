@@ -77,6 +77,10 @@ impl Transport for Lms {
                 "alarm" if me.no_alarms.get() => return Err(TransportError::Status(500)),
                 "alarm" if cmd[1] == "add" => json!({"id": "new1"}),
                 "alarm" if cmd[1] == "update" => json!({"id": cmd[2].strip_prefix("id:")}),
+                "alarms" => json!({
+                    "count": 1,
+                    "alarms_loop": [{"id": "a", "time": 25200, "dow": "1"}],
+                }),
                 "status" => me.status.borrow().clone(),
                 "menu" => json!({
                     "count": 1,

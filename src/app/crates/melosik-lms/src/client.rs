@@ -165,7 +165,10 @@ impl<T: Transport> Client<T> {
                 Err(RpcError::UnknownAlarm(_)) => None,
                 updated => Some(updated?),
             },
-            None => None,
+            None => {
+                self.alarm_exists(id).await?;
+                None
+            }
         };
         let copy = match updated {
             Some(copy) => copy,
@@ -173,6 +176,20 @@ impl<T: Transport> Client<T> {
         };
         self.delete_twin(id, &copy).await?;
         Ok(copy)
+    }
+
+    /// LMS answers "success" when it deletes an alarm it does not have: replacing one that is
+    /// gone would bring it back.
+    async fn alarm_exists(&self, id: &str) -> Result<(), RpcError> {
+        let result = self
+            .player_request(action_args(&LmsAction::Alarms)?)
+            .await?;
+        let (alarms, unread) = alarms_from_result(&result)?;
+        if alarms.iter().any(|a| a.id == id) || unread.iter().any(|u| u == id) {
+            Ok(())
+        } else {
+            Err(RpcError::UnknownAlarm(id.into()))
+        }
     }
 
     /// The other way round: `id` stays and the copy of a previous try goes.
@@ -792,6 +809,20 @@ mod tests {
         Ok(Some(json!({"id": id})))
     }
 
+    /// The alarms LMS has: e1 when `there`, and another one.
+    fn listed(there: bool) -> Answer {
+        let ids: &[&str] = if there { &["e9", "e1"] } else { &["e9"] };
+        let alarms: Vec<_> = ids
+            .iter()
+            .map(|id| json!({"id": id, "time": 60, "dow": "1"}))
+            .collect();
+        Ok(Some(json!({"count": alarms.len(), "alarms_loop": alarms})))
+    }
+
+    fn list_args() -> Value {
+        json!(["alarms", "0", "100", "filter:all"])
+    }
+
     const ADD: &[&str] = &["alarm", "add"];
     const UPDATE_OLD: &[&str] = &["alarm", "update", "id:e1"];
     const UPDATE_COPY: &[&str] = &["alarm", "update", "id:e2"];
@@ -799,13 +830,35 @@ mod tests {
     #[test]
     fn a_replaced_alarm_is_added_again_then_the_old_one_is_deleted() {
         for (volume, arg) in [(None, None), (Some(70), Some("volume:70"))] {
-            let replies = vec![id("e2"), Ok(None)];
+            let replies = vec![listed(true), id("e2"), Ok(None)];
             let (result, sent) = replaced(None, volume, false, replies);
             assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
             assert_eq!(
                 sent,
-                [spec_args(ADD, arg), json!(["alarm", "delete", "id:e1"])]
+                [
+                    list_args(),
+                    spec_args(ADD, arg),
+                    json!(["alarm", "delete", "id:e1"])
+                ]
             );
+        }
+    }
+
+    #[test]
+    fn an_alarm_lms_no_longer_has_is_not_added_again() {
+        let (result, sent) = replaced(None, None, false, vec![listed(false), id("e2")]);
+        assert_eq!(result, Err(RpcError::UnknownAlarm("e1".into())));
+        assert_eq!(sent, [list_args()]);
+
+        // An entry that cannot be read is still an alarm LMS has.
+        let unread = Ok(Some(json!({"count": 1, "alarms_loop": [{"id": "e1"}]})));
+        let (result, _) = replaced(None, None, false, vec![unread, id("e2"), Ok(None)]);
+        assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
+
+        for unknown in [Ok(None), Err(TransportError::Timeout)] {
+            let (result, sent) = replaced(None, None, false, vec![unknown, id("e2")]);
+            assert!(result.is_err());
+            assert_eq!(sent, [list_args()]);
         }
     }
 
@@ -813,9 +866,9 @@ mod tests {
     fn an_alarm_that_was_not_added_deletes_nothing() {
         let lost = || TransportError::Timeout;
         for reply in [Ok(None), Ok(Some(json!({"count": 1}))), Err(lost())] {
-            let (result, sent) = replaced(None, None, false, vec![reply]);
+            let (result, sent) = replaced(None, None, false, vec![listed(true), reply]);
             assert!(result.is_err());
-            assert_eq!(sent, [spec_args(ADD, None)]);
+            assert_eq!(sent, [list_args(), spec_args(ADD, None)]);
         }
         let (result, sent) = replaced(Some("e2"), None, false, vec![Err(lost())]);
         assert!(result.is_err());
@@ -847,14 +900,14 @@ mod tests {
             assert!(result.is_ok(), "{copy:?} {keep}: {result:?}");
         }
         // A new alarm follows the default, known or not.
-        let replies = vec![id("e2"), Ok(None)];
+        let replies = vec![listed(true), id("e2"), Ok(None)];
         let (result, _) = replaced_with(None, None, None, false, replies);
         assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
     }
 
     #[test]
     fn a_failed_delete_names_the_copy_and_a_new_try_uses_it() {
-        let failed = vec![id("e2"), Err(TransportError::Timeout)];
+        let failed = vec![listed(true), id("e2"), Err(TransportError::Timeout)];
         let (result, _) = replaced(None, None, false, failed);
         let Err(RpcError::AlarmLeft { copy, .. }) = result else {
             panic!("{result:?}");

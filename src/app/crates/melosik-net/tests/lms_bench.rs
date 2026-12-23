@@ -556,6 +556,11 @@ async fn an_alarm_follows_the_default_volume_until_it_has_its_own() {
         c.perform(&update(&spec)).await,
         Err(RpcError::UnknownAlarm(id.clone()))
     );
+    assert_eq!(
+        c.perform(&replace(&id, None, false)).await,
+        Err(RpcError::UnknownAlarm(id.clone()))
+    );
+    assert_eq!(only(&new).await, with(20), "the deleted alarm stays gone");
 
     let Reply::AlarmId(copy) = c.perform(&LmsAction::AlarmAdd(spec.clone())).await.unwrap() else {
         panic!("no alarm id");

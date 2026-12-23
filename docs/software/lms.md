@@ -175,7 +175,9 @@ JSON decoding.
     only when the user chose one, else it follows the default. An updated copy may have its own
     volume from an earlier try, so it always gets one: the user's, else the value of the
     default, which it then keeps when the default moves. Then `alarm delete` of the old alarm,
-    once the reply gave an id.
+    once the reply gave an id. Without a copy, the `alarms` list is read first and an alarm it
+    does not have is an error (`UnknownAlarm`): LMS answers "success" to the delete of an
+    unknown id, so the add would bring back an alarm deleted elsewhere.
   - The alarm stays, when the local alarm needs its id
     ([alarm.md](alarm.md#sources-of-truth)): `alarm update` with the volume the user chose, else
     the default, then `alarm delete` of the copy if there is one. The controller decides it when

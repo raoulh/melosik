@@ -115,7 +115,7 @@ State as of 2026-12-23.
   The bounds of the covers hold in every case (SQ-79): a cached file too large is never read, a
   full data partition evicts the oldest covers, storing one costs one fsync and no folder scan,
   a cover too costly to decode is refused from its headers, Now playing goes before the
-  thumbnails, and a thumbnail lost to a passing failure is asked again; under 96 MiB in all:
+  thumbnails, and a thumbnail lost to a passing failure is asked again; under 100 MiB in all:
   [software/ui.md](software/ui.md#art-thread).
   The alarm data for the Alarms screens is merged (SQ-61): the local alarm posts its copy of
   the alarms and its ring state to the UI, with LMS down too; an alarm change LMS accepts is
@@ -142,6 +142,9 @@ State as of 2026-12-23.
   Back returns to the screen one came from, the menu included (SQ-94, D-42); the volume banner
   shows the volume of LMS, so a fade no longer opens it; Browse comes back at the place it was
   left: [software/ui.md](software/ui.md).
+  A change of track is soft (SQ-96): cover, background and texts change together, the images
+  fade in 0.3 s and the bars of the waveform rise from the plain bar; its frame rate on the board
+  is not measured: [software/ui.md](software/ui.md).
   The Settings and Language screens are merged (SQ-82): the waveform switch and the language
   apply at once and are kept in `settings.toml`, written 2 s after the last change and on a
   clean stop, tried again every 60 s when the disk refuses; a banner says when and why the
@@ -167,7 +170,7 @@ State as of 2026-12-23.
   the LMS home and its levels as lists or grids of covers (the toggle kept for the session),
   rows read by pages around the view and thumbnails for the rows in view; a track tap plays
   and goes to Now Playing, a `do` runs on one tap; Loading, Empty, Error with Retry and the
-  banners; the worst case of the cover paths is under 96 MiB, not yet checked on the board:
+  banners; the worst case of the cover paths is under 100 MiB, not yet checked on the board:
   [software/ui.md](software/ui.md).
   The Queue screen is merged (SQ-69): opened from Now Playing (back) or the menu (menu key),
   on the current track, rows read by pages with the window shared with Browse; a queue change
@@ -274,6 +277,8 @@ State as of 2026-12-23.
 - SQ-99: shape of enclosure A, page `scratch/SQ-99/round-1.html`: four choices, E1 to E4.
 - SQ-94: the 19 steps of `scratch/SQ-94/notes.md` (banner at pause and with the knob, Back from
   every screen, place kept in a long list).
+- SQ-96: the steps of `scratch/SQ-96/notes.md` (frame rate of the fade, then the real app while a
+  FLAC plays, memory over 20 tracks), and whether it looks right.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
   cut, a full or read-only `/data`, a language change while a FLAC plays).
 - SQ-78: the 21 steps of `scratch/SQ-78/notes.md` (alarm followed from another controller,
@@ -346,7 +351,7 @@ State as of 2026-12-23.
   LMS stopped while editing.
 - SQ-60: the 8 board checks in [tasks/SQ-60.md](tasks/SQ-60.md#notes-at-merge), steps in
   `scratch/SQ-60/notes.md`: fling fps in the first and last screens, peak RSS against the
-  96 MiB worst case, a held row across a page and across back, prefetch stopped on leaving,
+  100 MiB worst case, a held row across a page and across back, prefetch stopped on leaving,
   LMS restart and network drop. To confirm: the list / grid toggle kept for the session only,
   a `do` row run on one tap.
 - SQ-69: the 10 board checks in [tasks/SQ-69.md](tasks/SQ-69.md#notes-at-merge), steps in
@@ -411,14 +416,13 @@ State as of 2026-12-23.
   keyboard, the server, the player name, the network and the night theme preview: SQ-85 and
   SQ-90 to SQ-93.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
-  SQ-97 (page slides, queue preloaded) come from there and go first: SQ-96 now, SQ-95 after
-  SQ-83, SQ-97 now. Round 7 (SQ-98) drew the menu of an item and the management of
+  SQ-97 (page slides, queue preloaded) come from there and go first: SQ-96 is merged,
+  SQ-97 in progress, SQ-95 after SQ-83 and SQ-97. Round 7 (SQ-98) drew the menu of an item and the management of
   the queue, asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-77 (supervisor), SQ-83 (alarm volume), SQ-91 (network service), SQ-96
-  (soft track change) and SQ-97 (page slides, queue ready). SQ-106 is
-  launchable. SQ-88, SQ-89, SQ-90, SQ-95, SQ-102
+- Code, in progress: SQ-83 (alarm volume), SQ-91 (network service) and SQ-97 (page slides, queue
+  ready). SQ-106 is launchable. SQ-88, SQ-89, SQ-90, SQ-95, SQ-102
   and SQ-107 come after SQ-83. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard). SQ-99 draws new directions on its branch: print none of

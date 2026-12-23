@@ -599,6 +599,7 @@ fn pixels(side: u32) -> CoverPixels {
         cover: buffer(),
         card: buffer(),
         backdrop: buffer(),
+        of: None,
     }
 }
 
@@ -700,15 +701,29 @@ fn a_cover_replaced_while_prepared_is_dropped_and_the_waiting_one_skipped() {
 }
 
 #[test]
-fn the_same_cover_again_is_prepared_once() {
+fn the_same_cover_asked_while_it_is_prepared_is_prepared_once() {
+    let f = fixture();
+    f.art.resize(SIDES);
+    f.art.request(images("a"));
+    assert_eq!(f.started.recv().unwrap().0, "a");
+    f.art.request(images("a"));
+    f.open(8);
+    assert_eq!(f.delivered.recv().unwrap().1, Some(1));
+    let (started, delivered) = f.finish();
+    assert!(started.is_empty());
+    assert!(delivered.is_empty());
+}
+
+#[test]
+fn a_cover_asked_again_after_its_delivery_is_delivered_again() {
     let f = fixture();
     f.open(8);
     f.art.resize(SIDES);
-    f.art.request(images("a"));
-    assert_eq!(f.delivered.recv().unwrap().1, Some(1));
-    f.art.request(images("a"));
-    let (started, delivered) = f.finish();
-    assert_eq!(started, ["a"]);
+    for _ in 0..2 {
+        f.art.request(images("a"));
+        assert_eq!(f.delivered.recv().unwrap().1, Some(1));
+    }
+    let (_, delivered) = f.finish();
     assert!(delivered.is_empty());
 }
 

@@ -217,6 +217,7 @@ fn pixels(side: u32) -> melosik_ui::CoverPixels {
         cover: buffer(),
         card: buffer(),
         backdrop: buffer(),
+        of: None,
     }
 }
 
@@ -235,6 +236,20 @@ fn the_cover_keeps_only_the_latest_and_shares_the_wake() {
     bridge.post_cover(None);
     assert_eq!(wakes.load(Relaxed), 2);
     assert!(bridge.take_cover().unwrap().is_none());
+}
+
+#[test]
+fn one_call_takes_the_updates_and_the_cover() {
+    let (bridge, wakes) = counting();
+    bridge.post(UiUpdate::Volume(10));
+    bridge.post_cover(Some(pixels(4)));
+    let (updates, cover) = bridge.take_with_cover();
+    assert_eq!(updates, [UiUpdate::Volume(10)]);
+    assert_eq!(cover.unwrap().unwrap().cover.width(), 4);
+    let (updates, cover) = bridge.take_with_cover();
+    assert!(updates.is_empty() && cover.is_none());
+    bridge.post_cover(None);
+    assert_eq!(wakes.load(Relaxed), 2);
 }
 
 #[test]

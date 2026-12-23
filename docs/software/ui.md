@@ -224,20 +224,22 @@ term at its bound (not yet checked on the board):
 | One preparation, thumbnail or art (one turn) | 31 MiB |
 | Encoded covers of the art thread: the one prepared and the one waiting, two of 8 MiB | 16 MiB |
 | Encoded cover of a newer track, being read on the io thread | 8 MiB |
-| Now Playing covers kept, old and new set during the swap: 2 × 4.0 MiB | 8 MiB |
+| Now Playing covers kept: old and new set during the fade, and a prepared one the UI thread has not taken yet: 3 × 4.0 MiB | 12 MiB |
 | Browse images, shared with the thumbnail cache | 0 |
 | Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
-| **Total** | **under 96 MiB** |
+| **Total** | **under 100 MiB** |
 
 Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads a newer
 track's cover while the art thread still prepares one and holds another waiting, so the three
 can be alive at once; a cover being written by a cancelled fetch takes the place of the one
-being read, never adds to it. Handing it over drops the one waiting. The old set of covers is
-freed at the last frame of the fade; a set that comes during a fade ends it and takes its place,
-so there is no third one on the window. The Browse images are the
-thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106 this leaves
-room for the player's buffers and the system, but no second cover path may be added beside
-these without taking from this sum.
+being read, never adds to it. Handing it over drops the one waiting. A prepared set replaces the
+one the UI thread has not taken yet, so at most one waits there. The window drops the old set at
+the last frame of the fade; a set that comes during a fade ends it and takes its place, so the
+window never has three. Its buffers are freed with their last reference: whether the page off
+screen, drawn before the change, keeps one until it is drawn again is not checked. The Browse
+images are the thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106
+this leaves room for the player's buffers and the system, but no second cover path may be added
+beside these without taking from this sum.
 
 One cost stays outside this sum: the io thread checks the headers of a cover just read, and the
 decoder copies its metadata until the check ends. That is almost nothing for a usual cover, and
@@ -261,7 +263,11 @@ tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read on
   at once, fading to the "no cover" state. When a cover does not come within 2 s
   (`COVER_WAIT`), which includes one that cannot be decoded, the page takes the "no cover"
   state; a set that comes later still fades in. The time, the play state and the keys follow
-  the new track all along.
+  the new track all along. The bars of the old track keep the part played when it ended, so a
+  seek made during the wait shows on them only once the new cover is there.
+- **The shown cover said missing.** A track without a cover that comes and goes within one turn
+  of the UI thread leaves only its "no cover", while the current track is the one shown. The
+  cover then stays, and "no cover" is taken after 2 s if no set confirms it.
 - **Quick changes.** A change during a fade ends it, and only the newest set is waited for: ten
   quick "next" give one fade. The old texts are held for 2 s from the first of them, so that
   the title follows someone who keeps skipping, over a cover that waits for the last one.
@@ -270,9 +276,12 @@ tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read on
 - **Waveform.** Levels that come while the plain bar is shown make the bars rise from its line
   while the plain bar fades out. Levels already there wait for the cover and rise with the fade.
   The played part and the touch area do not depend on the step.
+- **A page that slides or has changed** ends the fade and the rise at once, between the Clock and
+  Now Playing too: a slide already redraws the whole window at each frame. What comes during the
+  slide takes its final state at once. `Seen::of` is the only place that reads this, from the
+  page of the last look and `AppWindow.sliding`; another slide only has to be added there.
 - **Not seen, not played.** On a page other than Now Playing and the Clock, under the menu, on
   the night Clock and while an alarm rings, the final state is set at once and no timer runs.
-  A fade running when the page is left ends there.
 
 ### Waveform
 

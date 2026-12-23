@@ -371,6 +371,8 @@ async fn main(spawner: Spawner) {
     };
     // Without its supply and its enable the amplifier does not answer at all. It is enabled
     // here before its I2S clocks run, unlike what `START` asks for: the mute line stays held.
+    // A reset of the tool may follow a powered amplifier.
+    Timer::after_millis(amp::BOOSTER_REST_MS.into()).await;
     for op in amp::START {
         match op {
             Op::Set(Line::Booster, on) => booster.set_level(on.into()),

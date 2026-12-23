@@ -61,13 +61,17 @@ fn state(client: &Client<Fake>) -> Option<JoinState> {
     client.view().join.as_ref().map(|j| j.state)
 }
 
-/// Back on `HOME`, everything as before, on disk too.
+/// Back on `HOME`, everything as before, on disk too, without writing the file.
 fn assert_as_before(fake: &Fake) {
+    assert_only_home(fake);
+    assert_eq!(fake.count("SAVE_CONFIG"), 0);
+}
+
+fn assert_only_home(fake: &Fake) {
     assert_eq!(fake.joined().as_deref(), Some(HOME));
     assert_eq!(fake.names(), [HOME]);
     assert_eq!(fake.saved_names(), [HOME]);
     assert!(fake.state().networks.iter().all(|n| !n.disabled));
-    assert_eq!(fake.count("SAVE_CONFIG"), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -464,6 +468,73 @@ async fn a_join_that_is_not_saved_is_told_and_can_be_saved_again() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_join_not_saved_before_the_app_starts_again_is_saved_when_asked() {
+    let (fake, mut client) = at_home().await;
+    fake.state().refuse = Some("SAVE_CONFIG");
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    pass(&mut client, 1).await;
+    assert_eq!(state(&client), Some(JoinState::Joined { saved: false }));
+    fake.state().refuse = None;
+
+    let mut client = Client::new(fake.clone());
+    client.start().await;
+    client.command(NetworkCommand::Watch(Watch::Networks)).await;
+    pass(&mut client, 1).await;
+    assert_eq!(fake.saved_names(), [HOME]);
+    client.command(join(CABIN, None)).await;
+    assert_eq!(state(&client), Some(JOINED));
+    assert_eq!(fake.saved_names(), [HOME, CABIN]);
+    assert_eq!(fake.count("RECONFIGURE"), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_forget_whose_answer_is_lost_is_saved_when_asked_again() {
+    let (fake, mut client) = at_home().await;
+    client.command(join(HOME, None)).await;
+    assert_eq!(fake.count("SAVE_CONFIG"), 1, "nothing left to save");
+    fake.state().lose_reply = Some("REMOVE_NETWORK");
+    client.command(NetworkCommand::Forget(ssid(HOME))).await;
+    let failed = client.view().forget_failed.as_ref();
+    assert_eq!(failed.map(|f| f.error), Some(ForgetError::Unavailable));
+    assert!(fake.names().is_empty());
+    assert_eq!(fake.saved_names(), [HOME]);
+
+    fake.state().lose_reply = None;
+    client.command(NetworkCommand::Forget(ssid(HOME))).await;
+    assert_eq!(client.view().forget_failed, None);
+    assert!(fake.saved_names().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_network_the_service_does_not_remove_is_not_forgotten() {
+    let unavailable = Some(ForgetFailed {
+        ssid: ssid(HOME),
+        error: ForgetError::Unavailable,
+    });
+    let forget = || NetworkCommand::Forget(ssid(HOME));
+    let (fake, mut client) = at_home().await;
+    fake.state().refuse = Some("REMOVE_NETWORK");
+    client.command(forget()).await;
+    assert_eq!(client.view().forget_failed, unavailable);
+    assert_as_before(&fake);
+    assert_eq!(fake.count("REASSOCIATE"), 0);
+    fake.state().refuse = None;
+    client.command(forget()).await;
+    assert_eq!(client.view().forget_failed, None);
+    assert!(fake.saved_names().is_empty());
+
+    // Only the entry in use goes: the service still has to look for another network.
+    let (fake, mut client) = at_home().await;
+    fake.saved(CABIN, Some(CABIN_KEY));
+    fake.saved(HOME, Some("an old password"));
+    fake.state().refuse = Some("REMOVE_NETWORK 2");
+    client.command(forget()).await;
+    assert_eq!(client.view().forget_failed, unavailable);
+    assert_eq!(fake.names(), [CABIN, HOME]);
+    assert_eq!(fake.joined().as_deref(), Some(CABIN));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_network_not_forgotten_for_good_is_told() {
     let failed = |error| {
         Some(ForgetFailed {
@@ -530,29 +601,35 @@ async fn a_name_that_nothing_shows_is_not_added() {
 
 #[tokio::test(start_paused = true)]
 async fn the_network_of_before_is_known_even_if_the_link_was_down() {
-    let fake = Fake::started();
-    fake.access_point("Shed", -40, None);
-    fake.access_point(HOME, -65, Some(HOME_KEY));
-    fake.access_point(CABIN, -50, Some(CABIN_KEY));
-    fake.saved("Shed", None);
-    fake.saved(HOME, Some(HOME_KEY));
-    let mut client = Client::new(fake.clone());
-    client.command(NetworkCommand::Watch(Watch::Networks)).await;
-    pass(&mut client, 1).await;
-    client.command(join(HOME, None)).await;
-    pass(&mut client, 1).await;
-    assert_eq!(fake.joined().as_deref(), Some(HOME));
+    for renumbered in [false, true] {
+        let fake = Fake::started();
+        fake.access_point("Shed", -40, None);
+        fake.access_point(HOME, -65, Some(HOME_KEY));
+        fake.access_point(CABIN, -50, Some(CABIN_KEY));
+        fake.saved("Shed", None);
+        fake.saved(HOME, Some(HOME_KEY));
+        let mut client = Client::new(fake.clone());
+        client.command(NetworkCommand::Watch(Watch::Networks)).await;
+        pass(&mut client, 1).await;
+        client.command(join(HOME, None)).await;
+        pass(&mut client, 1).await;
+        assert_eq!(fake.joined().as_deref(), Some(HOME));
 
-    {
-        let mut state = fake.state();
-        state.current = None;
-        state.completed = false;
+        {
+            let mut state = fake.state();
+            state.current = None;
+            state.completed = false;
+            if renumbered {
+                state.networks[0].id = 1;
+                state.networks[1].id = 0;
+            }
+        }
+        client.command(join(CABIN, Some("in the wood"))).await;
+        pass(&mut client, 1).await;
+        let wrong = Some(JoinState::Failed(JoinError::WrongPassword));
+        assert_eq!(state(&client), wrong);
+        assert_eq!(fake.joined().as_deref(), Some(HOME), "not the strongest");
     }
-    client.command(join(CABIN, Some("in the wood"))).await;
-    pass(&mut client, 1).await;
-    let wrong = Some(JoinState::Failed(JoinError::WrongPassword));
-    assert_eq!(state(&client), wrong);
-    assert_eq!(fake.joined().as_deref(), Some(HOME), "not the strongest");
 }
 
 #[tokio::test(start_paused = true)]
@@ -594,6 +671,42 @@ async fn the_address_of_the_network_before_is_not_shown() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_address_is_still_the_right_one_after_a_time_without_a_screen() {
+    async fn reopened(client: &mut Client<Fake>, away: u64) -> Option<(Ssid, Option<String>)> {
+        client.command(NetworkCommand::Watch(Watch::Nothing)).await;
+        pass(client, away).await;
+        client.command(NetworkCommand::Watch(Watch::State)).await;
+        pass(client, 1).await;
+        let current = client.view().current.clone()?;
+        Some((current.ssid, current.address.map(|a| a.to_string())))
+    }
+    let on = |name: &str, address: Option<&str>| Some((ssid(name), address.map(str::to_owned)));
+    let (fake, mut client) = at_home().await;
+    fake.state().late_dhcp = true;
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    pass(&mut client, 1).await;
+    assert_eq!(reopened(&mut client, 1).await, on(CABIN, None));
+    // Past the delay, the new network gives the same one.
+    let same = on(CABIN, Some("192.168.1.20"));
+    assert_eq!(reopened(&mut client, 10).await, same);
+
+    fake.state().address = Some("10.0.0.7");
+    let other = on(CABIN, Some("10.0.0.7"));
+    assert_eq!(reopened(&mut client, 1).await, other);
+
+    // The service goes to another network by itself, and the DHCP client has not followed yet.
+    fake.state().current = Some(0);
+    assert_eq!(reopened(&mut client, 60).await, on(HOME, None));
+    fake.state().address = Some("192.168.1.20");
+    let home = on(HOME, Some("192.168.1.20"));
+    assert_eq!(reopened(&mut client, 1).await, home);
+
+    fake.state().current = None;
+    fake.state().completed = false;
+    assert_eq!(reopened(&mut client, 1).await, None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn networks_left_disabled_by_a_long_silence_are_read_again_once() {
     for known in [false, true] {
         let (fake, mut client) = at_home().await;
@@ -626,6 +739,57 @@ async fn networks_left_disabled_by_a_long_silence_are_read_again_once() {
         pass(&mut client, 10).await;
         assert!(client.view().ready);
         assert_eq!(fake.count("RECONFIGURE"), 1);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn networks_left_disabled_are_enabled_if_the_file_cannot_be_read_again() {
+    let disabled = |fake: &Fake| {
+        let state = fake.state();
+        let networks = state.networks.iter();
+        networks.map(|n| n.disabled).collect::<Vec<_>>()
+    };
+    for restarted in [false, true] {
+        let (fake, mut client) = at_home().await;
+        // One that the join did not disable, or that it left without a name.
+        fake.saved("Shed", None);
+        {
+            let mut state = fake.state();
+            let shed = state.networks.last_mut().unwrap();
+            shed.disabled = true;
+            if restarted {
+                shed.ssid.clear();
+            }
+        }
+        fake.remove_access_point(CABIN);
+        client.command(join(CABIN, Some(CABIN_KEY))).await;
+        assert_eq!(disabled(&fake), [true, true, false]);
+        fake.state().refuse = Some("RECONFIGURE");
+        if restarted {
+            client = Client::new(fake.clone());
+            client.start().await;
+            client.command(NetworkCommand::Watch(Watch::State)).await;
+        } else {
+            fake.state().hung = true;
+            client.command(NetworkCommand::Cancel).await;
+            pass(&mut client, 70).await;
+            fake.state().hung = false;
+        }
+        pass(&mut client, 3).await;
+        assert_eq!(disabled(&fake), [false, true, false]);
+        assert_eq!(fake.joined().as_deref(), Some(HOME));
+
+        // Once, even if the service is lost and found again.
+        fake.state().hung = true;
+        pass(&mut client, 70).await;
+        fake.state().hung = false;
+        pass(&mut client, 70).await;
+        assert!(client.view().ready);
+        assert_eq!(fake.count("RECONFIGURE"), 1);
+
+        // The service still holds what its file does not.
+        client.command(join(HOME, None)).await;
+        assert_eq!(fake.count("SAVE_CONFIG"), 1);
     }
 }
 
@@ -676,7 +840,7 @@ async fn a_network_put_aside_by_the_service_is_not_out_of_range() {
     pass(&mut client, 29).await;
     fake.state().hung = true;
     pass(&mut client, 2).await;
-    assert!(matches!(state(&client), Some(JoinState::Failed(_))));
+    assert_eq!(state(&client), no_answer);
     assert!(!client.view().ready);
 }
 
@@ -803,7 +967,7 @@ async fn forgetting_during_a_join_ends_it_first() {
     client.command(NetworkCommand::Forget(ssid(CABIN))).await;
     pass(&mut client, 1).await;
     assert_eq!(state(&client), None);
-    assert_as_before(&fake);
+    assert_only_home(&fake);
 }
 
 #[tokio::test(start_paused = true)]
@@ -819,6 +983,9 @@ async fn a_join_cut_by_a_stop_of_the_app_is_dropped_at_the_next_start() {
     // Nothing else is reloaded: it drops the connection.
     client.start().await;
     assert_eq!(fake.count("RECONFIGURE"), 1);
+    // The service holds what its file does.
+    client.command(join(HOME, None)).await;
+    assert_as_before(&fake);
 }
 
 #[tokio::test(start_paused = true)]

@@ -240,7 +240,7 @@ pub struct ForgetFailed {
 pub enum ForgetError {
     /// The network is gone, but comes back at the next start of the device.
     NotSaved,
-    /// The Wi-Fi service is not there: the network may still be known.
+    /// The Wi-Fi service is not there or refuses: the network may still be known.
     Unavailable,
 }
 

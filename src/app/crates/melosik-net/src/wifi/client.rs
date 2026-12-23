@@ -115,7 +115,7 @@ pub struct Client<D: Daemon> {
     attempt: Option<Attempt>,
     undo: Option<(Undo, Instant)>,
     leftover: Option<Leftover>,
-    /// The service holds a change that its file does not.
+    /// The service may hold a change that its file does not.
     unsaved: bool,
     /// The last network in use, to go back to when the link is down as a join starts.
     last: Option<Entry>,
@@ -142,7 +142,8 @@ impl<D: Daemon> Client<D> {
             attempt: None,
             undo: None,
             leftover: Some(Leftover::Unknown),
-            unsaved: false,
+            // One may date from before the app started.
+            unsaved: true,
             last: None,
             address: None,
             old_address: None,
@@ -279,8 +280,6 @@ impl<D: Daemon> Client<D> {
         if !self.active() {
             self.link = None;
             self.known = Vec::new();
-            self.address = None;
-            self.old_address = None;
         }
     }
 
@@ -327,10 +326,21 @@ impl<D: Daemon> Client<D> {
             }
             Leftover::Undo(undo) => !known.enabled && undo.enabled.iter().any(|e| is(known, e)),
         };
-        if self.list().await?.iter().any(left) {
+        let known = self.list().await?;
+        if known.iter().any(left) {
             info!("Wi-Fi networks are disabled, reading the saved ones again");
-            self.accepted("RECONFIGURE").await?;
-            self.unsaved = false;
+            if self.accepted("RECONFIGURE").await? {
+                self.unsaved = false;
+            } else {
+                let disabled = known.iter().filter(|k| !k.enabled);
+                for known in disabled.filter(|k| match &leftover {
+                    Leftover::Unknown => k.ssid.is_some(),
+                    Leftover::Undo(undo) => undo.enabled.iter().any(|e| is(k, e)),
+                }) {
+                    let command = format!("ENABLE_NETWORK {}", known.id);
+                    self.accepted(&command).await?;
+                }
+            }
         }
         self.leftover = None;
         Ok(())
@@ -614,7 +624,9 @@ impl<D: Daemon> Client<D> {
         let current = known.iter().find(|k| k.current);
         let last = || {
             let last = self.last.as_ref()?;
-            known.iter().find(|k| is(k, last))
+            // A service that has restarted numbers its networks again.
+            let same_name = || known.iter().find(|k| k.ssid == last.1);
+            known.iter().find(|k| is(k, last)).or_else(same_name)
         };
         let previous = current.or_else(last).map(entry);
         let enabled = known.iter().filter(|k| k.enabled).map(entry).collect();
@@ -799,8 +811,7 @@ impl<D: Daemon> Client<D> {
         }
         let result = self.remove(&ssid).await;
         let error = match &result {
-            Ok(Removed { saved: true, .. }) => None,
-            Ok(_) => Some(ForgetError::NotSaved),
+            Ok(removed) => removed.error,
             Err(_) => Some(ForgetError::Unavailable),
         };
         if self.watch != Watch::Nothing {
@@ -824,21 +835,39 @@ impl<D: Daemon> Client<D> {
         // One without a name is left by a join cut before it gave it: it must not reach the
         // file.
         let nameless = kept.iter().filter(|k| k.ssid.is_none() && !k.enabled);
+        let mut refused = false;
+        let mut left = false;
         if !forgotten.is_empty() {
-            for known in forgotten.iter().chain(nameless) {
+            // Even if its answer is lost, the service may have removed the network.
+            self.unsaved = true;
+            for known in &forgotten {
+                let command = format!("REMOVE_NETWORK {}", known.id);
+                if self.accepted(&command).await? {
+                    left |= known.current;
+                } else {
+                    refused = true;
+                }
+            }
+            for known in nameless {
                 let command = format!("REMOVE_NETWORK {}", known.id);
                 self.accepted(&command).await?;
             }
-            self.unsaved = true;
         }
+        let error = if refused {
+            Some(ForgetError::Unavailable)
+        } else if !self.unsaved || self.save().await? {
+            None
+        } else {
+            Some(ForgetError::NotSaved)
+        };
         Ok(Removed {
-            saved: !self.unsaved || self.save().await?,
-            look_for_another: forgotten.iter().any(|k| k.current) && kept.iter().any(|k| k.enabled),
+            error,
+            look_for_another: left && kept.iter().any(|k| k.enabled),
         })
     }
 }
 
 struct Removed {
-    saved: bool,
+    error: Option<ForgetError>,
     look_for_another: bool,
 }

@@ -52,6 +52,8 @@ pub struct State {
     pub mute: bool,
     /// The service answers `FAIL` to what starts so.
     pub refuse: Option<&'static str>,
+    /// The service does what starts so, but its answer is lost.
+    pub lose_reply: Option<&'static str>,
     /// The service stops when it receives what starts so.
     pub stop_at: Option<&'static str>,
     /// The service does not answer, but forgets nothing.
@@ -486,6 +488,7 @@ impl Link for FakeLink {
         let text = String::from_utf8_lossy(command).into_owned();
         let is = |start: Option<&str>| start.is_some_and(|s| text.starts_with(s));
         let (stop, refuse) = (is(state.stop_at), is(state.refuse));
+        let lost = is(state.lose_reply);
         if state.hung {
             return Err(io::ErrorKind::TimedOut.into());
         }
@@ -495,6 +498,9 @@ impl Link for FakeLink {
         }
         state.commands.push(text);
         let reply = if refuse { None } else { state.reply(command) };
+        if lost {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         Ok(reply.unwrap_or_else(|| b"FAIL\n".to_vec()))
     }
 

@@ -186,7 +186,6 @@ fn snooze_and_stop_at_night_do_not_wake_the_day_clock() {
     }
 }
 
-/// A cover of one color, the one of `secs`.
 fn plain_cover(secs: u64) -> CoverPixels {
     let side = |side: u32| {
         let mut pixels = SharedPixelBuffer::new(side, side);

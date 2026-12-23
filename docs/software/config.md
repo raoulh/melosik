@@ -183,10 +183,10 @@ When the night Clock shows, and how bright it is: [ui.md](ui.md#night-mode).
 **`dark_lux`, `light_lux`, `max_percent` and `backlight.min_percent` are starting values**, not
 measurements. The sensor of enclosure A sits under its top, behind a window whose
 transmission is not known yet, so the light it reads is lower than that of the room. They are
-to be set from readings on the board. The night starts with the **day** Clock on, at 100 %, so
-that is the screen to have on:
-- `dark_lux` above the reading in the darkest room with that screen on;
-- `light_lux` below the reading with a bedside lamp on.
+to be set from readings on the board. The night starts with the **day** Clock on, at 100 %, and
+ends with the **night** Clock on:
+- `dark_lux` above the reading in the darkest room with the day Clock on;
+- `light_lux` below the reading with a bedside lamp on and the night Clock showing.
 
 If the first reading exceeds the second, the screen lights its own sensor and no setting works.
 

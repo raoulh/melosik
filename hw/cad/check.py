@@ -178,7 +178,7 @@ def check_rear_seats(report, parts, bought):
     seat = d.CHAMBER["y1"]
     pegs = {name: sum((cyl_y(x, z, CAP_PEG["d"] + SKIN, -FAR, SPLIT) for x, z in places), Part())
             for name, places in CAP_PEGS.items()}
-    sockets = sum((cyl_y(x, z, CAP_PEG["d"] + SKIN, -FAR, PLATE + CAP_PEG["socket"] + GAP)
+    sockets = sum((cyl_y(x, z, CAP_PEG["d"] + SKIN, -FAR, PLATE + GAP)
                    for x, z in CAP_PEGS["drawer"]), Part())
     foot = box(-FAR, FAR, -FAR, FAR, -FAR, d.SHELF1["z1"] + d.BLOCK[1] + d.E / 2)
     # The board lies on the roof of its slot: only what is below is compared.

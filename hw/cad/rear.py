@@ -11,6 +11,7 @@ REAR = d.D - d.E  # front face of the rear plate, in the coordinates of the boar
 SPLIT = d.FORM["split"]
 PLATE = DRAWER_Y + d.E  # rear face of the drawer
 CAP_FLOOR = d.FORM["rear"] - CAP_T
+SOCKET = PLATE - CAP_PEG["socket"]  # bottom of the sockets of the drawer
 
 
 # --- chamber back -------------------------------------------------------------------------------
@@ -39,14 +40,19 @@ def chamber_back():
 
 # --- drawer -------------------------------------------------------------------------------------
 def drawer_plate():
-    """Rear plate, with the sockets of the two pegs of the cap that fall on it."""
-    s = box(d.DIV_X[1] + BACK_GAP, FAR, DRAWER_Y, PLATE, -FAR, FAR) & hull(d.E + FLANK * GAP)
+    """Rear plate, with the sockets of the two pegs of the cap that fall on it.
+
+    The sockets are sunk from the rear: the plate prints rear face on the bed, nothing may stand out of it.
+    """
+    s = box(d.DIV_X[1] + BACK_GAP, FAR, DRAWER_Y, PLATE, -FAR, FAR)
     p = CAP_PEG
     inner = p["d"] + 2 * p["play"]
     for x, z in CAP_PEGS["drawer"]:
-        s += cyl_y(x, z, inner + 2 * p["rim"], PLATE - 1, PLATE + p["socket"])
-        s -= cyl_y(x, z, inner, PLATE, PLATE + p["socket"] + 1)
-        s -= cyl_y(x, z, MAGNET_SEAT["d"], PLATE - MAGNET_SEAT["depth"], PLATE + 1)
+        s += cyl_y(x, z, inner + 2 * p["rim"], SOCKET - MAGNET_SEAT["depth"] - p["wall"], PLATE)
+    s &= hull(d.E + FLANK * GAP)
+    for x, z in CAP_PEGS["drawer"]:
+        s -= cyl_y(x, z, inner, SOCKET, PLATE + 1)
+        s -= cyl_y(x, z, MAGNET_SEAT["d"], SOCKET - MAGNET_SEAT["depth"], PLATE + 1)
     for x, z in DRAWER_SCREWS:
         s -= Pos(x, PLATE, z) * Rot(-90, 0, 0) * countersink(hole(M3), M3_HEAD)
     return s
@@ -175,7 +181,7 @@ def rear_cap():
     around = rounded_y(n["x0"] - t, n["x1"] + t, PLATE + GAP, CAP_FLOOR + 1, n["z0"] - t, n["z1"] + t, n["r"] + t)
     s = s + around - room
     p = CAP_PEG
-    for seat, places in ((d.CHAMBER["y1"], CAP_PEGS["body"]), (PLATE, CAP_PEGS["drawer"])):
+    for seat, places in ((d.CHAMBER["y1"], CAP_PEGS["body"]), (SOCKET, CAP_PEGS["drawer"])):
         for x, z in places:
             s += cyl_y(x, z, p["d"], seat + p["end"], CAP_FLOOR + 2) & hull()
         for x, z in places:

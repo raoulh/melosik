@@ -42,7 +42,7 @@ NICHE = dict(x0=126.0, x1=201.0, z0=14.0 + d.BLOCK[1], z1=108.0 + d.BLOCK[1], r=
 MAGNET_SEAT = dict(d=d.MAGNET["d"] + 0.2, depth=d.MAGNET["t"] + 0.1)
 # Four pegs under the cap, a magnet at the end of each and one facing it: they centre it and hold it.
 # end: left between peg and seat, so that the cap rests on its edge.
-CAP_PEG = dict(d=9.0, play=0.3, end=0.3, rim=2.0, socket=2.5)
+CAP_PEG = dict(d=9.0, play=0.3, end=0.3, rim=2.0, socket=2.5, wall=1.0)
 CAP_PEGS = dict(body=((-4.4, 24.0), (-4.4, 96.0)), drawer=((214.0, 45.0), (214.0, 78.0)))  # (x, z)
 
 # --- plinth and air inlet -----------------------------------------------------------------------

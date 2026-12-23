@@ -2173,6 +2173,33 @@ mod tests {
         assert_eq!(banner(&m), None);
     }
 
+    /// The local alarm posts what LMS took, then what it reads: the last one may be all the
+    /// screen sees, equal to what it had before the tap.
+    #[test]
+    fn an_alarm_turned_on_here_then_off_elsewhere_shows_off() {
+        for seen_on in [true, false] {
+            let mut m = switched_off();
+            let (seq, ..) = turn_on(m.alarm_toggle(0));
+            m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+            if seen_on {
+                m.apply(&UiUpdate::AlarmsOn(true), S(0));
+            }
+            m.apply(&UiUpdate::AlarmsOn(false), S(0));
+            assert_eq!(shown(&m), [false; 3], "by the switch, seen on: {seen_on}");
+
+            let mut m = connected(Lang::En);
+            let (seq, ..) = turn_on(m.alarm_toggle(1));
+            m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+            if seen_on {
+                let mut taken = alarms();
+                taken[1].spec.enabled = true;
+                m.apply(&UiUpdate::Alarms(taken), S(0));
+            }
+            m.apply(&UiUpdate::Alarms(alarms()), S(0));
+            assert_eq!(shown(&m), [true, false, true], "by itself: {seen_on}");
+        }
+    }
+
     /// A second OK would add the alarm twice.
     #[test]
     fn an_alarm_added_but_left_off_closes_the_editor() {

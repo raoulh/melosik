@@ -942,6 +942,11 @@ async fn the_player_switch_reaches_the_screen_before_the_list_it_masks() {
         bridge.take(),
         [UiUpdate::AlarmsOn(true), UiUpdate::Alarms(Vec::new())]
     );
+    // Off and on again before the screen looked: a switch moved by a tap is put right by it.
+    switch.send_replace(false);
+    switch.send_replace(true);
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmsOn(true)]);
     drop(switch);
     task.await.unwrap();
 }

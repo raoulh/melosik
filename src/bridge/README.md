@@ -186,8 +186,9 @@ I2S, I2C, power and the sources of the header pins:
 GP8, GP9 and GP11 are low from the first instructions on. Before that, in reset, in BOOTSEL and
 without USB power, the pull-downs of the bridge board must hold them low.
 
-**Never wire GP8 to header pin 8**, directly or through a resistor: it is pulled up to 4.2 V on the AMP-PRO V3.2, above
-the RP2040 absolute maximum (IOVDD + 0.5 V, 3.8 V, RP2040 datasheet table 643).
+**Never wire GP8 to header pin 8**, directly or through a resistor: it is pulled up
+to 4.2 V on the AMP-PRO V3.2, above the RP2040 absolute maximum (IOVDD + 0.5 V, 3.8 V,
+RP2040 datasheet table 643).
 
 ### Which firmware goes with which wiring
 

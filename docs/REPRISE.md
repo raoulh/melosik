@@ -1,10 +1,10 @@
 # Resume: prototype A
 
-State as of 2026-12-22.
+State as of 2026-12-23.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 83 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 202 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D (SQ-10):
   `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
@@ -135,6 +135,10 @@ State as of 2026-12-22.
   stop an alarm deleted while it rings, so the app tells it to. An incomplete list from LMS is
   a failed read, not a deletion. The header of the local ring says when the server is
   unreachable: [software/alarm.md](software/alarm.md).
+  Night mode is merged (SQ-84): by the light sensor, or by the time without one, the Clock goes
+  to black with the time in amber, dimmed white or dark red, and the backlight follows the room.
+  The first touch only lights the day Clock; an alarm goes to full brightness at once. The lux
+  thresholds are starting values: [software/ui.md](software/ui.md#night-mode).
   The Settings and Language screens are merged (SQ-82): the waveform switch and the language
   apply at once and are kept in `settings.toml`, written 2 s after the last change and on a
   clean stop, tried again every 60 s when the disk refuses; a banner says when and why the
@@ -256,6 +260,9 @@ State as of 2026-12-22.
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
 - SQ-87: the steps of `scratch/SQ-87/notes.md`, 17 and 18 first (an alarm deleted while it rings
   or is snoozed stays silent), then the swipe on the real panel.
+- SQ-84: the steps of `scratch/SQ-84/notes.md`, once the light sensor is wired: lux readings
+  first (they set `dark_lux` and `light_lux`), then the lowest comfortable level, an alarm in the
+  dark, the CPU use at night.
 - SQ-81: the steps of `scratch/SQ-81/notes.md`, B2, B3, B4, B8 and B9 first: time and CPU of an
   analysis, no gap in the sound, fps of a list meanwhile, an alarm on time, a mains cut. Its
   steps 13 to 16 are the legibility, fps and CPU steps of SQ-80.
@@ -387,15 +394,23 @@ State as of 2026-12-22.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - The remaining UI screens are mocked up (SQ-16): no server found, alarm volume, deletion and
-  source, language. Their code is split in SQ-82 to SQ-88; server address, player name and
-  Wi-Fi setup have no screen yet and go to mockup round 6 (SQ-86).
+  source, language. Their code is split in SQ-82 to SQ-88. Round 6 (SQ-86) drew the on-screen
+  keyboard, the server, the player name, the network and the night theme preview: SQ-85 and
+  SQ-90 to SQ-93.
+- The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
+  SQ-97 (page slides, queue preloaded) come from there and go first: SQ-96 now, SQ-95 after
+  SQ-83, SQ-97 after SQ-94. Round 7 (SQ-98) drew the menu of an item and the management of
+  the queue, asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
 - Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
-  progress, as are SQ-83 (alarm volume) and SQ-84 (night mode). SQ-88 comes after SQ-83. SQ-49
-  and the SQ-5 follow-ups wait for board measurements.
-- Hardware and design: SQ-12 is launchable; SQ-86 (mockup round 6) is running. SQ-15 waits for
-  the human's measurements.
+  progress, as are SQ-83 (alarm volume), SQ-91 (network service) and SQ-94 (volume banner, Back,
+  place in Browse). SQ-96 is launchable. SQ-88, SQ-89, SQ-90 and SQ-95 come after SQ-83, SQ-97
+  after SQ-94. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
+  visible screws, proud speaker guard). SQ-99 draws new directions on its branch: print none of
+  the enclosure parts before the choice, the test pieces only. SQ-12 is launchable. SQ-15 waits
+  for the human's measurements.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

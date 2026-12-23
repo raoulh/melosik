@@ -130,3 +130,96 @@ No reason was given.
 
 The open points D11, D15, amber Snooze and language choice are closed. The full preview of
 the night themes stays postponed to round 6.
+
+## Round 6 feedback (copied as is)
+
+```
+## Retour Melosik UI — round 6
+- K1 (Clavier à l’écran) : C
+- S1 (Serveur LMS) : A
+- N1 (Nom du lecteur) : A
+- W1 (Wi-Fi) : A — Le menu ne doit pas s'appeler "Wifi" si il y a le reseau ethernet aussi affiché dedans. On peut faire plutot "Network" a la place.
+- T1 (Aperçu du thème de nuit) : B
+- R1 (Rouge sombre) : B
+```
+
+## Locked (R6)
+
+- K1-C: on-screen keyboard of six rows of five 140×88 keys, QWERTY in English and AZERTY in
+  French, pages "123" and "#+=", numeric pad for an address with "abc" for a host name. No
+  reason was given.
+- S1-A: LMS server as a single list ("Automatic search", servers found, "Enter an address"). No
+  reason was given.
+- N1-A: the "Player" row opens the keyboard on the current name; no list of rooms. No reason
+  was given.
+- W1-A with one change: the screen is called "Network" (French "Réseau"), not "Wi-Fi", because
+  it also lists the wired network. "Wi-Fi" is kept where the radio itself is meant.
+- T1-B: a theme of the list opens a full-screen preview; nothing changes before "Use this
+  theme". No reason was given.
+- R1-B: the dark red is #b81c1c (3.22:1 on black) instead of #a01818. No reason was given.
+
+## Rejected (R6)
+
+No reason was given.
+
+- K1-A: letters chosen in two steps, by groups.
+- K1-B: AZERTY in two halves.
+- S1-B: Automatic / Manual switch.
+- N1-B: suggested room names.
+- W1-B: connection card.
+- T1-A: trial of the theme, to confirm within 30 s.
+- R1-A: keep #a01818.
+- R1-C: #e52b2b.
+
+The full preview of the night themes and the colour of the dark red, open since the final
+round, are closed. How the dark red reads in the dark on the real screen is not yet judged.
+
+## Round 7 feedback (copied as is)
+
+```
+## Retour Melosik UI — round 7
+- M1 (Forme du sous-menu) : B
+- M2 (Comment on sait que le menu existe) : B
+- M2b (Confirmation de « Add to End ») : A
+- M3 (Où le menu s'applique) : B
+- F1 (Déplacer et retirer dans la file) : C
+- F2 (Vider la file et l'enregistrer) : A
+- P (Touches enfoncées (information)) : Il faudra aussi des changements d'etat appuyé pour les boutons "back" next play, etc...
+```
+
+## Locked (R7)
+
+No reason was given for any choice.
+
+- M1-B: the menu of an item is a bottom sheet with three big keys (Play, Play Next, Add to
+  End), then the other entries of LMS as rows.
+- M2-B: a "⋯" key on every list and queue row, long press everywhere; the grid has the long
+  press alone.
+- M2b-A: after adding, an opaque banner at the bottom for 2 s.
+- M3-B: the menu applies to Browse, to the queue and to the cover or title of Now playing; not
+  to the choice of an alarm source.
+- F1-C: a track is moved by "Move" in its menu then a tap on the new place, and removed by a
+  swipe left or from the menu.
+- F2-A: "Save as playlist" and "Clear queue" behind "⋯" in the queue header; clearing is
+  confirmed.
+- P: every key has a pressed state, Back and the transport keys included. Asked by the human;
+  it was shown for information, with no variant.
+
+## Rejected (R7)
+
+No reason was given.
+
+- M1-A: full page.
+- M1-C: bubble over the row.
+- M2-A: long press alone.
+- M2-C: long press and a hint.
+- M2b-B: check mark on the row.
+- M3-A: lists only.
+- M3-C: lists and a key on Now playing.
+- F1-A: drag handle and swipe.
+- F1-B: "Edit" mode.
+- F2-B: two keys at the bottom.
+- F2-C: behind "⋯", undo instead of a confirmation.
+
+The points of round 7 are closed. The dashed frames of the places a moved track can go were not
+a point of the round: the human has not judged them.

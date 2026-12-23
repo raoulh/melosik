@@ -19,6 +19,7 @@ use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
 
 use crate::alarm::TellAlarm;
+use crate::night::Activity;
 use crate::thumbs::{Thumb, ThumbKey};
 
 /// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
@@ -219,14 +220,23 @@ impl ShownVolume {
 }
 
 /// The knob turns of an input event, to each of `turns`: the banner in [`volume`] and the
-/// steps sent to LMS. While `taken`, they go to the screen only.
+/// steps sent to LMS. While `taken`, they go to the screen only. The turn that lights the
+/// screen at night does nothing else.
 pub fn knob_to(
     turns: Vec<mpsc::Sender<i32>>,
+    activity: Arc<Activity>,
     taken: Arc<AtomicBool>,
     bridge: Arc<Bridge>,
 ) -> impl FnMut(&HalEvent) + Send {
     move |event| {
-        if let HalEvent::Knob { delta } = event {
+        let used = matches!(
+            event,
+            HalEvent::Knob { .. } | HalEvent::Button { pressed: true, .. }
+        );
+        let wakes = used && activity.touched();
+        if let HalEvent::Knob { delta } = event
+            && !wakes
+        {
             if taken.load(Relaxed) {
                 bridge.post(UiUpdate::Knob(*delta));
                 return;

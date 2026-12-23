@@ -10,6 +10,7 @@ use tokio::sync::mpsc::{self, error::TrySendError};
 use tokio::time::Instant;
 
 use crate::alarm;
+use crate::night::Activity;
 
 /// LMS commands waiting behind the one in flight: room for a burst of taps during a slow
 /// request; past it the screen says busy rather than LMS replaying a stale backlog later.
@@ -30,6 +31,7 @@ pub struct CommandQueue {
     alarm: mpsc::Sender<AlarmInput>,
     settings: mpsc::Sender<SettingChange>,
     knob: Arc<AtomicBool>,
+    activity: Arc<Activity>,
 }
 
 impl CommandQueue {
@@ -39,12 +41,14 @@ impl CommandQueue {
         alarm: mpsc::Sender<AlarmInput>,
         settings: mpsc::Sender<SettingChange>,
         knob: Arc<AtomicBool>,
+        activity: Arc<Activity>,
     ) -> Self {
         Self {
             lms,
             alarm,
             settings,
             knob,
+            activity,
         }
     }
 }
@@ -62,6 +66,10 @@ impl CommandSink for CommandQueue {
             UiCommand::Setting(change) => offer(&self.settings, change),
             UiCommand::TakeKnob(taken) => {
                 self.knob.store(taken, Relaxed);
+                Ok(())
+            }
+            UiCommand::Touched => {
+                self.activity.touched();
                 Ok(())
             }
             other => {
@@ -100,7 +108,13 @@ mod tests {
         let (alarm_tx, alarm_rx) = mpsc::channel(4);
         let (settings_tx, _) = mpsc::channel(1);
         (
-            CommandQueue::new(lms_tx, alarm_tx, settings_tx, Arc::default()),
+            CommandQueue::new(
+                lms_tx,
+                alarm_tx,
+                settings_tx,
+                Arc::default(),
+                Arc::default(),
+            ),
             lms_rx,
             alarm_rx,
         )
@@ -176,12 +190,25 @@ mod tests {
         let (lms, mut lms_rx) = mpsc::channel(1);
         let (alarm, _alarm_rx) = mpsc::channel(1);
         let (settings, mut settings_rx) = mpsc::channel(1);
-        let queue = CommandQueue::new(lms, alarm, settings, Arc::default());
+        let queue = CommandQueue::new(lms, alarm, settings, Arc::default(), Arc::default());
         let change = SettingChange::Waveform(false);
         queue.send(UiCommand::Setting(change)).unwrap();
         assert_eq!(queue.send(UiCommand::Setting(change)), Err(Busy));
         assert_eq!(settings_rx.try_recv().unwrap(), change);
         assert!(lms_rx.try_recv().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_touch_reaches_the_night() {
+        let (lms, _lms_rx) = mpsc::channel(1);
+        let (alarm, _alarm_rx) = mpsc::channel(1);
+        let (settings, _settings_rx) = mpsc::channel(1);
+        let activity = Arc::new(Activity::default());
+        let queue = CommandQueue::new(lms, alarm, settings, Arc::default(), activity.clone());
+        queue.send(UiCommand::Touched).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(1), activity.seen.notified())
+            .await
+            .unwrap();
     }
 
     #[test]

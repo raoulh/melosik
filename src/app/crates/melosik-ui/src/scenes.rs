@@ -1,6 +1,7 @@
 //! Simulated states of the screens, for the screenshots and the UI tests.
 
 pub mod browse;
+mod night;
 pub mod queue;
 mod settings;
 mod volume;
@@ -18,8 +19,8 @@ use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
-    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData, Page,
-    RingingData, SettingsData, VolumeData,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData, NightThemeData,
+    Page, RingingData, SettingsData, VolumeData,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -101,6 +102,7 @@ pub struct Scene {
     pub editor_text: Option<EditorData>,
     pub settings_text: Option<SettingsData>,
     pub language_text: Option<LanguageData>,
+    pub night_theme_text: Option<NightThemeData>,
     pub volume_text: Option<VolumeData>,
 }
 
@@ -240,6 +242,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         confirm_text: None,
         settings_text: None,
         language_text: None,
+        night_theme_text: None,
         volume_text: None,
     }
 }
@@ -853,6 +856,7 @@ pub fn all() -> Vec<Scene> {
     ];
     scenes.extend(waveform::all());
     scenes.extend(settings::all());
+    scenes.extend(night::all());
     scenes.extend(volume::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(queue_scenes(playing(Lang::En)));

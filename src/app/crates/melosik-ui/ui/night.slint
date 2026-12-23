@@ -1,0 +1,171 @@
+import { Theme } from "theme.slint";
+import { AlarmIcon, Lines, RadioMark, Rule, Tap, WakeArea } from "components.slint";
+import { OverPage } from "settings.slint";
+
+export enum NightTint { amber, white, red }
+
+export struct NightData {
+    time: string,
+    date: string,
+    has-alarm: bool,
+    alarm-time: string,
+    tint: NightTint,
+}
+
+export struct NightThemeData {
+    title: string,
+    amber: string,
+    white: string,
+    red: string,
+    selected: NightTint,
+    sample: string,
+    note: string,
+}
+
+export global NightColors {
+    pure public function of(tint: NightTint) -> color {
+        if tint == NightTint.white {
+            return Theme.ng-white;
+        }
+        if tint == NightTint.red {
+            return Theme.ng-red;
+        }
+        return Theme.ng-amber;
+    }
+}
+
+export component NightClock inherits WakeArea {
+    in property <NightData> data;
+    property <color> tint: NightColors.of(root.data.tint);
+    background: Theme.bands;
+    clip: true;
+    Text {
+        y: Theme.ng-time-top;
+        width: parent.width;
+        height: Theme.ck-time-h;
+        text: root.data.time;
+        color: root.tint;
+        font-size: Theme.fs-clock;
+        font-weight: 200;
+        letter-spacing: Theme.clock-spacing;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        y: Theme.ng-date-top;
+        width: parent.width;
+        height: Theme.ck-date-h;
+        text: root.data.date;
+        color: root.tint;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.data.has-alarm: HorizontalLayout {
+        y: Theme.ng-alarm-top;
+        width: parent.width;
+        height: Theme.ng-icon;
+        alignment: center;
+        spacing: Theme.ng-icon-gap;
+        AlarmIcon {
+            width: Theme.ng-icon;
+            fill: root.tint;
+        }
+        Text {
+            text: root.data.alarm-time;
+            color: root.tint;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component ThemeRow inherits Tap {
+    in property <string> label;
+    in property <string> sample;
+    in property <NightTint> tint;
+    in property <NightTint> selected;
+    height: Theme.br-home-h;
+    Rectangle {
+        x: Theme.nt-tile-x;
+        width: Theme.nt-tile-w;
+        height: Theme.nt-tile-h;
+        border-radius: Theme.nt-tile-radius;
+        border-width: Theme.nt-tile-ring;
+        border-color: Theme.nt-tile-edge;
+        background: Theme.bands;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.sample;
+            color: NightColors.of(root.tint);
+            font-family: "Cantarell Preview";
+            font-size: Theme.fs-time;
+            font-weight: 200;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: Theme.nt-lbl-x;
+        width: Theme.nt-lbl-w;
+        height: root.height;
+        text: root.label;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    RadioMark {
+        x: root.width - Theme.sel-r - self.width;
+        on: root.tint == root.selected;
+    }
+    Rule { }
+}
+
+export component NightThemePage inherits OverPage {
+    in property <NightThemeData> data;
+    callback choose(NightTint);
+    title: root.data.title;
+    ThemeRow {
+        y: Theme.row-top;
+        label: root.data.amber;
+        sample: root.data.sample;
+        tint: NightTint.amber;
+        selected: root.data.selected;
+        clicked => {
+            root.choose(self.tint);
+        }
+    }
+    ThemeRow {
+        y: Theme.row-top + Theme.br-home-pitch;
+        label: root.data.white;
+        sample: root.data.sample;
+        tint: NightTint.white;
+        selected: root.data.selected;
+        clicked => {
+            root.choose(self.tint);
+        }
+    }
+    ThemeRow {
+        y: Theme.row-top + 2 * Theme.br-home-pitch;
+        label: root.data.red;
+        sample: root.data.sample;
+        tint: NightTint.red;
+        selected: root.data.selected;
+        clicked => {
+            root.choose(self.tint);
+        }
+    }
+    Lines {
+        x: Theme.state-side;
+        y: Theme.nt-note-y;
+        width: Theme.set-note-w;
+        height: Theme.set-note-h;
+        text: root.data.note;
+        color: Theme.fg-dim;
+    }
+}

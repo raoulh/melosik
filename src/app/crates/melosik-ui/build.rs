@@ -41,6 +41,13 @@ const SUBSETS: &[Subset] = &[
         texts: &["0123456789:"],
     },
     Subset {
+        name: "PREVIEW",
+        family: "Cantarell Preview",
+        size: 56.0,
+        weight: 200,
+        texts: &["0123456789:"],
+    },
+    Subset {
         name: "DIGITS",
         family: "Cantarell Digits",
         size: 80.0,

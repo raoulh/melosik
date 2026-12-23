@@ -2,14 +2,16 @@
 
 use std::time::Duration;
 
-use melosik_core::{ConnectionState, Language, NotKept, ServerAddress, SettingsView, UiUpdate};
+use melosik_core::{
+    ConnectionState, Language, NightTheme, NotKept, ServerAddress, SettingsView, UiUpdate,
+};
 
 use super::{Art, Scene, connected, model, now, scene, track, waveform};
 use crate::text::Lang;
 use crate::{LanguageData, Page, SettingsData};
 
 /// What the settings task posts for a player that follows a server.
-fn posted(language: Language) -> SettingsView {
+pub(super) fn posted(language: Language) -> SettingsView {
     let player = match language {
         Language::English => "Kitchen",
         Language::French => "Cuisine",
@@ -23,6 +25,7 @@ fn posted(language: Language) -> SettingsView {
             port: 9000,
         }),
         not_kept: None,
+        night_theme: NightTheme::Amber,
     }
 }
 
@@ -112,6 +115,7 @@ fn long_settings() -> SettingsData {
     SettingsData {
         title: "Alarm clock settings".into(),
         night: "Night display theme".into(),
+        night_sub: "Softly dimmed white".into(),
         waveform: "Playback progress waveform".into(),
         waveform_sub: "Plain bar when the waveform is off".into(),
         waveform_on: true,

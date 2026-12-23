@@ -271,16 +271,25 @@ fn shown_volume_waits_for_lms_then_follows_the_knob() {
     assert_eq!(v.turn(100), Some(100));
 }
 
-#[test]
-fn knob_to_forwards_only_turns() {
+#[tokio::test(start_paused = true)]
+async fn knob_to_forwards_only_turns() {
     let (tx, mut rx) = mpsc::channel(1);
     let (both, mut other) = mpsc::channel(4);
     let (bridge, _) = counting();
-    let mut f = knob_to(vec![tx, both], Arc::default(), bridge.clone());
+    let activity = Arc::new(Activity::default());
+    let mut f = knob_to(
+        vec![tx, both],
+        activity.clone(),
+        Arc::default(),
+        bridge.clone(),
+    );
     f(&HalEvent::Button {
         id: ButtonId::Snooze,
         pressed: true,
     });
+    tokio::time::timeout(Duration::from_secs(1), activity.seen.notified())
+        .await
+        .expect("a button is a use of the radio");
     f(&HalEvent::Knob { delta: -2 });
     f(&HalEvent::Knob { delta: 5 });
     assert_eq!(rx.try_recv(), Ok(-2));
@@ -295,7 +304,7 @@ fn a_screen_that_takes_the_knob_gets_every_notch_and_the_player_none() {
     let (tx, mut player) = mpsc::channel(4);
     let (bridge, _) = counting();
     let taken = Arc::new(AtomicBool::new(true));
-    let mut f = knob_to(vec![tx], taken.clone(), bridge.clone());
+    let mut f = knob_to(vec![tx], Arc::default(), taken.clone(), bridge.clone());
     f(&HalEvent::Knob { delta: 3 });
     f(&HalEvent::Knob { delta: -1 });
     f(&HalEvent::Knob { delta: 2 });
@@ -305,6 +314,39 @@ fn a_screen_that_takes_the_knob_gets_every_notch_and_the_player_none() {
     f(&HalEvent::Knob { delta: 1 });
     assert_eq!(bridge.take(), []);
     assert_eq!(player.try_recv(), Ok(1));
+}
+
+#[test]
+fn the_turn_that_lights_the_screen_leaves_the_volume() {
+    let (tx, mut rx) = mpsc::channel(4);
+    let activity = Arc::new(Activity::default());
+    let mut f = knob_to(vec![tx], activity.clone(), Arc::default(), counting().0);
+    activity.wakes.store(true, Relaxed);
+    f(&HalEvent::Knob { delta: 1 });
+    assert!(rx.try_recv().is_err());
+    activity.wakes.store(false, Relaxed);
+    f(&HalEvent::Knob { delta: 2 });
+    assert_eq!(rx.try_recv(), Ok(2));
+    activity.wakes.store(true, Relaxed);
+    activity.no_screen();
+    f(&HalEvent::Knob { delta: 3 });
+    assert_eq!(rx.try_recv(), Ok(3), "no screen to light");
+}
+
+#[test]
+fn the_turn_that_lights_the_screen_does_not_reach_a_page_that_holds_the_knob() {
+    let (tx, mut player) = mpsc::channel(4);
+    let (bridge, _) = counting();
+    let activity = Arc::new(Activity::default());
+    let taken = Arc::new(AtomicBool::new(true));
+    let mut f = knob_to(vec![tx], activity.clone(), taken, bridge.clone());
+    activity.wakes.store(true, Relaxed);
+    f(&HalEvent::Knob { delta: 3 });
+    assert_eq!(bridge.take(), []);
+    activity.wakes.store(false, Relaxed);
+    f(&HalEvent::Knob { delta: 2 });
+    assert_eq!(bridge.take(), [UiUpdate::Knob(2)]);
+    assert!(player.try_recv().is_err());
 }
 
 /// Fake knob → alarm button task → volume task → bridge → the model the UI thread presents.
@@ -318,7 +360,12 @@ async fn a_knob_turn_shows_the_volume_banner() {
     lms_tx.send_replace(Some(50));
     tokio::task::yield_now().await;
     let knob: Box<dyn InputSource> = Box::new(FakeInput::new([Ok(HalEvent::Knob { delta: 1 })]));
-    let to = knob_to(vec![turns_tx], Arc::default(), bridge.clone());
+    let to = knob_to(
+        vec![turns_tx],
+        Arc::default(),
+        Arc::default(),
+        bridge.clone(),
+    );
     crate::alarm::buttons(vec![knob], alarm, to).await;
     drop(lms_tx);
     shown.await.unwrap();

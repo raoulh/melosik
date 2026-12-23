@@ -1,6 +1,7 @@
 //! The loudness of a track over its length, as the Now Playing screen draws it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Levels evenly spread over the whole track: 0 is silence, 255 the loudest part. A clone
 /// shares them, so that an update can cross threads and be kept at no cost.
@@ -17,6 +18,14 @@ impl Waveform {
     pub fn levels(&self) -> &[u8; Self::LEVELS] {
         &self.0
     }
+}
+
+/// The track some levels are of. Its LMS id would not do: another server, or the same one after
+/// a rescan, gives it to another track.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaveformKey {
+    pub url: String,
+    pub duration: Duration,
 }
 
 #[cfg(test)]

@@ -97,8 +97,8 @@ async fn keep_session<T: Transport>(
                 CometdEvent::PlayerStatus(np) => {
                     // The subscription pushes the full state on every change: publish only diffs.
                     state.send_if_modified(|s| {
-                        let changed = s.now_playing.as_ref() != Some(&np);
-                        s.now_playing = Some(np);
+                        let changed = s.now_playing.as_ref() != Some(&*np);
+                        s.now_playing = Some(*np);
                         changed
                     });
                 }

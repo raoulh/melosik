@@ -6,15 +6,15 @@ use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use melosik_core::{Waveform, WaveformKey};
+use melosik_core::{Track, Waveform, WaveformKey};
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, Download, Kept, WaveformCache};
 use melosik_player::{EngineStatus, LevelsError, track_levels};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 /// The lowest priority there is, below the covers: nobody waits for a waveform.
 const NICE: i32 = 19;
@@ -24,11 +24,11 @@ const NICE: i32 = 19;
 const PIPE: usize = 64 << 10;
 
 #[derive(Clone, Copy)]
-struct Timing {
+pub(crate) struct Timing {
     /// From the start of a track to its analysis: a track skipped at once costs nothing.
-    delay: Duration,
+    pub(crate) delay: Duration,
     /// Between two looks at a closed gate.
-    poll: Duration,
+    pub(crate) poll: Duration,
 }
 
 const TIMING: Timing = Timing {
@@ -40,9 +40,20 @@ const TIMING: Timing = Timing {
 pub type Gate = Box<dyn Fn() -> bool + Send + Sync>;
 pub type Deliver = Box<dyn Fn(WaveformKey, Waveform) + Send + Sync>;
 
+/// The id of the alarm ringing, empty until the alarm runs.
+pub type Ringing = Arc<OnceLock<watch::Receiver<Option<String>>>>;
+
+/// Open while the player's stream is calm and no alarm rings.
+pub fn gate(status: Arc<EngineStatus>, ringing: Ringing) -> Gate {
+    Box::new(move || {
+        let quiet = ringing.get().is_none_or(|id| id.borrow().is_none());
+        quiet && stream_calm(&status)
+    })
+}
+
 /// False while the player's stream is late: the analysis shares the core and the network with
 /// it. Only reads atomics, the audio thread waits for nothing.
-pub fn stream_calm(status: &EngineStatus) -> bool {
+fn stream_calm(status: &EngineStatus) -> bool {
     let (fill, size) = (
         u64::from(EngineStatus::get(&status.stream_fill)),
         u64::from(EngineStatus::get(&status.stream_size)),
@@ -56,6 +67,19 @@ pub struct Source {
     pub key: WaveformKey,
     /// Its LMS id, unique on one server until a rescan.
     pub track: i64,
+}
+
+impl Source {
+    /// None for a radio, a remote track, one without a length, and a track of a cue sheet, whose
+    /// URL ends in `#<start>-<end>`: LMS would send the file of the whole album. A `#` of the
+    /// file's own name is escaped.
+    pub fn of(track: &Track) -> Option<Self> {
+        let id = track.id.filter(|id| *id > 0)?;
+        let file = |url: &str| url.starts_with("file:") && !url.contains('#');
+        track.url.as_deref().filter(|url| file(url))?;
+        let key = WaveformKey::of(track)?;
+        Some(Self { key, track: id })
+    }
 }
 
 /// The thread's owner: dropping it stops the analysis and waits for its thread.
@@ -176,7 +200,7 @@ impl WaveformThread {
         Self::with_timing(cache, gate, deliver, TIMING)
     }
 
-    fn with_timing(
+    pub(crate) fn with_timing(
         cache: WaveformCache,
         gate: Gate,
         deliver: Deliver,
@@ -257,6 +281,11 @@ impl Waveforms {
         }
         drop(state);
         self.shared.wake();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_track(&self) -> bool {
+        self.shared.lock().job.is_some()
     }
 
     /// Downloads what the analysis asks for, until its thread is gone.

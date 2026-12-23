@@ -26,7 +26,7 @@ pub enum CometdError {
 #[derive(Clone, Debug, PartialEq)]
 pub enum CometdEvent {
     Handshaken,
-    PlayerStatus(NowPlaying),
+    PlayerStatus(Box<NowPlaying>),
     ServerStatus { version: Option<String> },
 }
 
@@ -167,7 +167,7 @@ impl CometdSession {
         if rest == format!("/slim/playerstatus/{}", self.player) {
             return now_playing_from_status(data)
                 .ok()
-                .map(CometdEvent::PlayerStatus);
+                .map(|np| CometdEvent::PlayerStatus(Box::new(np)));
         }
         None
     }

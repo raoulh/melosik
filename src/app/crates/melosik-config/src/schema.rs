@@ -19,6 +19,8 @@ pub(crate) struct RawConfig {
     pub alarm: Alarm,
     pub eq: Option<Equalizer>,
     pub display: Option<RawDisplay>,
+    #[serde(default)]
+    pub ui: Ui,
     pub backlight: Option<Backlight>,
     pub light_sensor: Option<LightSensor>,
     pub battery: Option<Battery>,
@@ -312,6 +314,18 @@ pub(crate) enum Source {
 pub(crate) enum LineSpec {
     Offset(u32),
     Name(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ui {
+    pub waveform: bool,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Self { waveform: true }
+    }
 }
 
 #[derive(Debug, Deserialize)]

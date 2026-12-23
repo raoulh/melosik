@@ -42,7 +42,7 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   | `[inputs.<control>]` | the control does not exist; the touch screen stays the fallback |
 
   The other sections (`[player]`, `[server]`, `[audio]`, `[alarm]`, `[paths]`, `[log]`,
-  `[system]`) always apply, with the defaults below for the missing keys.
+  `[system]`, `[ui]`) always apply, with the defaults below for the missing keys.
 - An unknown section or key is an error (`deny_unknown_fields`): a typo must not silently
   disable a feature.
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
@@ -150,6 +150,12 @@ RS100-4 speaker: [hardware/audio.md](../hardware/audio.md#high-pass-filter).
 | `diagonal_mm` | float | absent | screen diagonal, for the scale ([architecture.md](architecture.md#adaptable-ui-d-16)) |
 | `scale` | float 0.5–3 | computed | forces the scale |
 | `rotation` | int 0, 90, 180, 270 | 0 | screen rotation on `linuxkms`, passed as `SLINT_KMS_ROTATION` unless that variable is already set; no effect on `winit` |
+
+### `[ui]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `waveform` | bool | `true` | draws the progress bar of a library track as its waveform, computed in the background from a second download of the file ([ui.md](ui.md#waveform-levels)); `false` computes nothing and shows the plain bar |
 
 ### `[backlight]` (absent: no brightness control)
 

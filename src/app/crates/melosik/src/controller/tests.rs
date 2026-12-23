@@ -3,15 +3,19 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
-use melosik_core::{AlarmSpec, Lane, MENU_PAGE, MenuItem, MenuPage, Track};
+use melosik_core::{AlarmSpec, Lane, MENU_PAGE, MenuItem, MenuPage, Track, WaveformKey};
 use melosik_lms::TransportError;
+use melosik_net::{Chunks, WaveformCache};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio::task::LocalSet;
 
 use super::*;
+use crate::waveforms::{Timing, WaveformThread};
 
 const MAC: Mac = Mac([0, 4, 32, 1, 2, 3]);
+/// A track of 5.12 s.
+const STEPS: &[u8] = include_bytes!("../../../melosik-player/tests/fixtures/steps.flac");
 /// How long a request may wait in the queue, as the command timeout in the app.
 const EXPIRY: Duration = Duration::from_secs(10);
 
@@ -98,6 +102,26 @@ impl Transport for Lms {
     }
 }
 
+/// A file sent in one chunk.
+struct File(Option<Vec<u8>>);
+
+impl Chunks for File {
+    type Chunk = Vec<u8>;
+
+    async fn chunk(&mut self) -> Result<Option<Vec<u8>>, TransportError> {
+        Ok(self.0.take())
+    }
+}
+
+impl Download for Lms {
+    type Body = File;
+
+    async fn download(&self, path: &str) -> Result<File, TransportError> {
+        self.gets.borrow_mut().push(path.to_owned());
+        Ok(File(Some(STEPS.to_vec())))
+    }
+}
+
 /// What was shown, the cover side the screen asks for, and its change signal.
 #[derive(Clone)]
 struct Shown(
@@ -172,6 +196,7 @@ fn commanded(
         turns,
         commands: Commands::new(commands, EXPIRY),
         thumbs: None,
+        waveforms: None,
     };
     (screen, posted, (turns_tx, commands_tx))
 }
@@ -779,7 +804,7 @@ async fn commands_reach_lms_one_at_a_time_in_the_order_asked() {
             vec!["pause", "1"],
             vec!["playlist", "index", "+1"],
             vec!["time", "61.500"],
-            vec!["status", "-", "1", "tags:aAlKcdj"],
+            vec!["status", "-", "1", "tags:aAlKcdju"],
         ]
     );
     let done = |seq| (seq, Ok(LmsReply::Done));
@@ -1046,6 +1071,14 @@ impl Transport for Down {
     }
 }
 
+impl Download for Down {
+    type Body = File;
+
+    async fn download(&self, _: &str) -> Result<File, TransportError> {
+        Err(TransportError::Status(503))
+    }
+}
+
 /// No route out of the board, found after a moment: the session sees `Connecting` first.
 #[derive(Clone)]
 struct NoRoute;
@@ -1061,6 +1094,14 @@ impl Transport for NoRoute {
     }
     fn get(&self, _: &str, _: usize) -> impl Future<Output = Result<Vec<u8>, TransportError>> {
         no_route()
+    }
+}
+
+impl Download for NoRoute {
+    type Body = File;
+
+    async fn download(&self, _: &str) -> Result<File, TransportError> {
+        no_route().await.map(|_| File(None))
     }
 }
 
@@ -1182,4 +1223,111 @@ async fn the_session_fetches_the_thumbnails_the_screen_wants() {
             .borrow()
             .contains(&"/music/t1/cover_72x72_m".to_owned())
     );
+}
+
+/// Analyses without delay, in `dir`.
+fn waveforms(
+    dir: &std::path::Path,
+    open: bool,
+) -> (WaveformThread, std::sync::mpsc::Receiver<WaveformKey>) {
+    let (deliver, delivered) = std::sync::mpsc::channel();
+    let thread = WaveformThread::with_timing(
+        WaveformCache::new(dir.join("waveforms")),
+        Box::new(move || open),
+        Box::new(move |key, _| {
+            let _ = deliver.send(key);
+        }),
+        Timing {
+            delay: Duration::ZERO,
+            poll: Duration::from_millis(1),
+        },
+    )
+    .unwrap();
+    (thread, delivered)
+}
+
+fn library_track(id: i64) -> Track {
+    Track {
+        id: Some(id),
+        url: Some(format!("file:///music/{id}.flac")),
+        duration: Some(Duration::from_millis(5120)),
+        ..Track::default()
+    }
+}
+
+fn on_track(track: Track, mode: PlayMode) -> LmsState {
+    connected(Some(NowPlaying {
+        track: Some(track),
+        mode,
+        ..NowPlaying::default()
+    }))
+}
+
+#[tokio::test]
+async fn the_session_computes_the_waveform_of_the_library_track_that_plays() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let (thread, delivered) = waveforms(dir.path(), true);
+    let (mut screen, _posted, _inputs) = commanded(dir.path(), Shown::default());
+    screen.waveforms = Some(thread.handle());
+    let (state_tx, state) = watch::channel(LmsState::default());
+    let rpc = Client::new(lms.clone(), MAC);
+    let downloads = || {
+        let gets = lms.gets.borrow();
+        let files = gets.iter().filter(|p| p.ends_with("/download"));
+        files.cloned().collect::<Vec<_>>()
+    };
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(on_track(library_track(6), PlayMode::Stop));
+            while !thread.handle().has_track() {
+                tokio::task::yield_now().await;
+            }
+            state_tx.send_replace(on_track(library_track(7), PlayMode::Play));
+            let got = tokio::task::spawn_blocking(move || {
+                delivered.recv_timeout(Duration::from_secs(10)).unwrap()
+            });
+            let key = WaveformKey::of(&library_track(7));
+            assert_eq!(Some(got.await.unwrap()), key);
+            let radio = Track {
+                id: Some(-1),
+                ..library_track(8)
+            };
+            state_tx.send_replace(on_track(radio, PlayMode::Play));
+            while thread.handle().has_track() {
+                tokio::task::yield_now().await;
+            }
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+    assert_eq!(downloads(), ["/music/7/download"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_track_of_a_server_is_forgotten_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (thread, _delivered) = waveforms(dir.path(), false);
+    let waves = thread.handle();
+    let (mut screen, _posted, _inputs) = commanded(dir.path(), Shown::default());
+    screen.waveforms = Some(waves.clone());
+    let (joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
+    let connect = |_: &Server| (Lms::default(), Lms::default());
+    let follower = follow(None, joined, 9000, connect, MAC, screen);
+    let driver = async {
+        settle().await;
+        waves.current(Source::of(&library_track(7)), true);
+        settle().await;
+        assert!(waves.has_track());
+        joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
+        settle().await;
+        assert!(!waves.has_track());
+    };
+    tokio::select! {
+        () = follower => panic!("follow ended"),
+        () = driver => {}
+    }
 }

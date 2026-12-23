@@ -8,8 +8,9 @@ use serde_json::Value;
 use crate::json::{as_bool, as_f64, field_str, field_u32};
 use crate::slimbrowse::{ModelError, cover_ref};
 
-/// Tags asked with every `status`: artist, album, duration, coverid, artwork flag and URL.
-pub const STATUS_TAGS: &str = "tags:aAlKcdj";
+/// Tags asked with every `status`: artist, album, duration, coverid, artwork flag and URL, and
+/// the URL of the track.
+pub const STATUS_TAGS: &str = "tags:aAlKcdju";
 
 fn seconds(v: Option<&Value>) -> Option<Duration> {
     v.and_then(as_f64)
@@ -31,6 +32,7 @@ fn track_from(item: &Value) -> Track {
         artist: field_str(item, "artist").unwrap_or_default(),
         album: field_str(item, "album").unwrap_or_default(),
         duration: seconds(item.get("duration")),
+        url: field_str(item, "url"),
         cover,
     }
 }
@@ -209,6 +211,7 @@ mod tests {
         assert_eq!(t.id, Some(1));
         assert_eq!(t.album, "Bench Album");
         assert_eq!(t.duration, Some(Duration::from_secs(20)));
+        assert_eq!(t.url.as_deref(), Some("file:///music/track1.flac"));
         assert_eq!(t.cover, None);
         let q = queue_from_status(&r).unwrap();
         assert_eq!(

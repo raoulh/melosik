@@ -14,7 +14,7 @@ pub use error::ConfigError;
 pub use inputs::{ButtonInput, DeviceRef, Inputs, KnobInput, LineRef};
 pub use schema::{
     Alarm, Audio, Backend, Backlight, Battery, CurrentSign, Equalizer, Filter, FilterKind, Level,
-    LightSensor, Limiter, Log, LogFormat, Player, Resample, Rtc, Server, System,
+    LightSensor, Limiter, Log, LogFormat, Player, Resample, Rtc, Server, System, Ui,
 };
 
 use schema::{RawConfig, RawDisplay, RawPaths};
@@ -130,6 +130,7 @@ pub struct Config {
     pub alarm: Alarm,
     pub eq: Option<Equalizer>,
     pub display: Option<Display>,
+    pub ui: Ui,
     pub backlight: Option<Backlight>,
     pub light_sensor: Option<LightSensor>,
     pub battery: Option<Battery>,
@@ -376,6 +377,7 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         alarm: raw.alarm,
         eq: raw.eq,
         display,
+        ui: raw.ui,
         backlight: raw.backlight,
         light_sensor: raw.light_sensor,
         battery: raw.battery,

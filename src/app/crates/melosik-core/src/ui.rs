@@ -1,6 +1,6 @@
 use crate::{
     ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NextAlarm, NowPlaying, QueuePage,
-    Waveform,
+    Waveform, WaveformKey,
 };
 
 // Placeholders: filled by the UI.
@@ -46,9 +46,9 @@ pub enum UiUpdate {
     /// Volume changed on the device (knob, keys), before LMS confirms it.
     Volume(u8),
     Answer(LmsAnswer),
-    /// The levels of the track with this LMS id, which may not be the current one any more.
+    /// The levels of a track, which may not be the current one any more.
     Waveform {
-        track: i64,
+        key: WaveformKey,
         levels: Waveform,
     },
 }

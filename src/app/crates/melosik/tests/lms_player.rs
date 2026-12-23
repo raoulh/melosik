@@ -660,7 +660,7 @@ fn lms_addresses(bench: &LmsBench) -> Vec<IpAddr> {
 }
 
 async fn status_shows(c: &Client<HyperTransport>, text: &str) -> bool {
-    let args = ["status", "-", "1", "tags:aAlKcdj"]
+    let args = ["status", "-", "1", "tags:aAlKcdju"]
         .map(String::from)
         .to_vec();
     c.player_request(args)
@@ -2486,6 +2486,7 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
         turns,
         commands: melosik::controller::Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
         thumbs: None,
+        waveforms: None,
     };
     let server = Server {
         host: bench.host().to_owned(),
@@ -2596,6 +2597,7 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         turns,
         commands: Commands::new(commands, RPC_TIMEOUT),
         thumbs: None,
+        waveforms: None,
     };
     let server = Server {
         host: bench.host().to_owned(),

@@ -365,8 +365,8 @@ impl Model {
                 self.now = Some(now.clone());
                 self.now_at = at;
             }
-            UiUpdate::Waveform { track, levels } => {
-                self.waveform = Some(Bars::new(*track, levels));
+            UiUpdate::Waveform { key, levels } => {
+                self.waveform = Some(Bars::new(key.clone(), levels));
             }
             UiUpdate::Volume(volume) => {
                 self.volume = *volume;
@@ -559,13 +559,13 @@ impl Model {
     }
 
     /// The bars and how many are played; `None` leaves the plain progress bar. Levels are
-    /// matched by track id here, not when they come: they can precede their track or outlive it.
+    /// matched with the track here, not when they come: they can precede their track or outlive it.
     pub fn waveform_view(&self, at: Duration) -> Option<(ModelRc<f32>, i32)> {
         let now = self.now.as_ref()?;
         let track = now.track.as_ref()?;
         let total = track.duration.filter(|total| !total.is_zero())?;
         let bars = self.waveform.as_ref()?;
-        (track.id == Some(bars.track)).then(|| {
+        bars.key.is_of(track).then(|| {
             let played = waveform::played(self.elapsed(now, track, at), total);
             (bars.heights.clone(), played)
         })
@@ -705,7 +705,7 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melosik_core::{AlarmDay, LmsReply, Ticket, Waveform};
+    use melosik_core::{AlarmDay, LmsReply, Ticket, Waveform, WaveformKey};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
 
@@ -769,9 +769,16 @@ mod tests {
         })
     }
 
+    fn url_of(id: i64) -> String {
+        format!("file:///music/{id}.flac")
+    }
+
     fn levels(track: i64, level: u8) -> UiUpdate {
         UiUpdate::Waveform {
-            track,
+            key: WaveformKey {
+                url: url_of(track),
+                duration: S(160),
+            },
             levels: Waveform::new([level; Waveform::LEVELS]),
         }
     }
@@ -779,6 +786,7 @@ mod tests {
     fn numbered(id: Option<i64>, duration: Option<Duration>) -> UiUpdate {
         let track = Track {
             id,
+            url: id.map(url_of),
             ..track("Massive Attack", duration)
         };
         playing(PlayMode::Play, 40, Some(track))
@@ -816,8 +824,24 @@ mod tests {
         assert_eq!(drawn(&m, S(0)), None);
     }
 
+    /// A rescan, or another server, gives the id to another track.
     #[test]
-    fn a_track_without_id_or_duration_keeps_the_bar() {
+    fn the_same_id_on_another_track_keeps_the_bar() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&levels(7, 255), S(0));
+        m.apply(&numbered(Some(7), Some(S(161))), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+        let other = Track {
+            url: Some(url_of(8)),
+            ..track("Massive Attack", Some(S(160)))
+        };
+        assert_eq!(other.id, Some(7));
+        m.apply(&playing(PlayMode::Play, 40, Some(other)), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+    }
+
+    #[test]
+    fn a_track_without_url_or_duration_keeps_the_bar() {
         let mut m = Model::new(Lang::En, "lms");
         m.apply(&levels(7, 255), S(0));
         for (id, duration) in [
@@ -839,6 +863,7 @@ mod tests {
             artist: artist.into(),
             album: "Mezzanine".into(),
             duration,
+            url: Some(url_of(7)),
             cover: None,
         }
     }

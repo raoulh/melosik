@@ -472,3 +472,52 @@ async fn an_analysis_in_progress_does_not_hold_the_end_of_the_app() {
     tokio::time::timeout(WAIT, both).await.expect("still there");
     assert!(r.asked.is_empty() && r.delivered.is_empty());
 }
+
+#[test]
+fn an_alarm_that_rings_closes_the_gate() {
+    let ringing = Ringing::default();
+    let gate = gate(Arc::default(), ringing.clone());
+    assert!(gate(), "before the alarm runs");
+    let (alarm, rung) = watch::channel(None);
+    ringing.set(rung).unwrap();
+    assert!(gate());
+    alarm.send_replace(Some("a1".to_owned()));
+    assert!(!gate());
+    alarm.send_replace(None);
+    assert!(gate());
+}
+
+#[test]
+fn a_late_stream_closes_the_gate() {
+    let status = Arc::new(EngineStatus::default());
+    status.stream_size.store(100, Relaxed);
+    let gate = gate(status.clone(), Ringing::default());
+    assert!(!gate());
+    status.stream_fill.store(50, Relaxed);
+    assert!(gate());
+}
+
+#[test]
+fn only_a_whole_library_file_with_a_length_has_a_source() {
+    let of = |id, url: Option<&str>, duration| {
+        Source::of(&Track {
+            id,
+            url: url.map(str::to_owned),
+            duration,
+            ..Track::default()
+        })
+    };
+    let (url, long) = (Some("file:///music/1.flac"), Some(STEPS));
+    assert_eq!(of(Some(1), url, long), Some(source(1)));
+    let hash = Some("file:///music/No%231.flac");
+    assert!(of(Some(1), hash, long).is_some());
+
+    assert_eq!(of(None, url, long), None);
+    assert_eq!(of(Some(-94_000), url, long), None, "a remote track");
+    assert_eq!(of(Some(1), None, long), None);
+    assert_eq!(of(Some(1), Some("http://radio/stream"), long), None);
+    assert_eq!(of(Some(1), url, None), None);
+    assert_eq!(of(Some(1), url, Some(Duration::ZERO)), None);
+    let cue = Some("file:///music/album.flac#0-185.2");
+    assert_eq!(of(Some(1), cue, long), None);
+}

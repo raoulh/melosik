@@ -19,13 +19,14 @@ use melosik::ready::{self, ReadyFile};
 use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
+use melosik::waveforms::{self, Ringing, WaveformThread, Waveforms};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Lane, Mac, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
-use melosik_net::{CoverCache, HyperTransport};
+use melosik_net::{CoverCache, HyperTransport, WaveformCache};
 use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse};
 use melosik_ui::queue_screen::{QueueScreen, wire_queue};
 use melosik_ui::{AppWindow, Lang, Model};
@@ -207,6 +208,21 @@ fn run(
             .ok()
         })
         .flatten();
+    let ringing = Ringing::default();
+    let waveforms = (screen.is_some() && config.ui.waveform)
+        .then(|| {
+            let cache = WaveformCache::new(config.paths.cache_dir.join(WAVEFORMS_DIR));
+            let gate = waveforms::gate(engine.status.clone(), ringing.clone());
+            WaveformThread::spawn(cache, gate, {
+                let bridge = bridge.clone();
+                Box::new(move |key, levels| bridge.post(UiUpdate::Waveform { key, levels }))
+            })
+            .inspect_err(
+                |e| tracing::warn!(error = %e, "waveforms: cannot start the thread; plain bar"),
+            )
+            .ok()
+        })
+        .flatten();
     let mut tasks = JoinSet::new();
     let (io_beats, alarm_beats, commands) = {
         let _io = rt.enter();
@@ -241,6 +257,7 @@ fn run(
             ToScreen {
                 art: art.as_ref().map(ArtThread::handle),
                 thumbs: thumbs.as_ref().map(ThumbThread::handle),
+                waveforms: waveforms.as_ref().map(WaveformThread::handle),
                 post: ui::post_with_resync(bridge.clone(), resync.clone()),
             },
             steps_rx,
@@ -253,6 +270,7 @@ fn run(
             resync,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let _ = ringing.set(handle.ringing.clone());
         let commands = CommandQueue::new(to_lms, handle.inputs.clone());
         let (turns, knob) = mpsc::channel(KNOB_QUEUE);
         tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
@@ -340,6 +358,7 @@ fn run(
         // Closes the handles too: no cover is fetched for a screen that is not there.
         drop(art);
         drop(thumbs);
+        drop(waveforms);
         rt.block_on(async {
             tokio::select! {
                 _ = serve_then_exit(hw, tasks, ready) => {}
@@ -387,6 +406,7 @@ fn run(
     // Headless from here on, so no cover is wanted; the io join only returns if io panics.
     drop(art);
     drop(thumbs);
+    drop(waveforms);
     io.join().map_err(|_| "the io thread panicked")?;
     Ok(())
 }
@@ -417,11 +437,15 @@ const LMS_TIMEOUT: Duration = Duration::from_secs(10);
 /// oldest first, except a `.part` being written, which its writer renames or removes.
 const COVERS_DIR: &str = "covers";
 
-/// What the controller feeds the screen through: the cover workers, if they run, and the
+/// Bounded on its own, by a number of files.
+const WAVEFORMS_DIR: &str = "waveforms";
+
+/// What the controller feeds the screen through: the background workers, if they run, and the
 /// bridge to the UI thread.
 struct ToScreen<P> {
     art: Option<ArtHandle>,
     thumbs: Option<Thumbs>,
+    waveforms: Option<Waveforms>,
     post: P,
 }
 
@@ -435,7 +459,12 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
 ) -> impl Future<Output = ()> + Send + 'static {
     let port = config.server.http_port;
     let configured = config.server.host.clone().map(|host| Server { host, port });
-    let ToScreen { art, thumbs, post } = to_screen;
+    let ToScreen {
+        art,
+        thumbs,
+        waveforms,
+        post,
+    } = to_screen;
     let screen = Screen {
         covers: art,
         cache: CoverCache::new(
@@ -447,6 +476,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         turns,
         commands: Commands::new(commands, LMS_TIMEOUT),
         thumbs,
+        waveforms,
     };
     let connect = |s: &Server| {
         (

@@ -114,7 +114,9 @@ fn scroll_to_end(ui: &crate::AppWindow) {
 
 const HOST: &str = "lms.local";
 /// The LMS id of the current track.
-pub(crate) const SONG: i64 = 4021;
+const SONG: i64 = 4021;
+const URL: &str = "file:///music/Mezzanine/03.flac";
+const LENGTH: Duration = Duration::from_secs(245);
 const T: Duration = Duration::from_secs(100);
 
 fn wall() -> WallClock {
@@ -133,7 +135,8 @@ fn track(title: &str, artist: &str, album: &str) -> Track {
         title: title.into(),
         artist: artist.into(),
         album: album.into(),
-        duration: Some(Duration::from_secs(245)),
+        duration: Some(LENGTH),
+        url: Some(URL.into()),
         cover: None,
     }
 }

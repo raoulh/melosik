@@ -99,13 +99,37 @@ unavailable() {
 	mount -t tmpfs -o size=16m,mode=755 tmpfs /data
 }
 
+# MELOSIK_ROOT prefixes the files, for the host tests.
+WPA=${MELOSIK_ROOT:-}/data/etc/wpa_supplicant.conf
+WPA_DEFAULT=${MELOSIK_ROOT:-}/etc/wpa_supplicant.conf.default
+
+# Without its ctrl_interface line neither the app nor wpa_cli can reach wpa_supplicant. The
+# file holds passwords: the damaged one is kept for a human, never printed.
+wifi_config() {
+	# Left by wpa_supplicant when the power is cut during a save.
+	rm -f "$WPA".tmp-* "$WPA.new"
+	grep -qs '^[[:space:]]*ctrl_interface=' "$WPA" && return
+	if ! { install -m 600 "$WPA_DEFAULT" "$WPA.new" && sync; }; then
+		log "cannot write the default wpa_supplicant.conf"
+		rm -f "$WPA.new"
+		return
+	fi
+	if [ -e "$WPA" ]; then
+		log "no ctrl_interface in wpa_supplicant.conf, installing the default one"
+		# Only the first one: a rename needs no room on a full partition.
+		if [ -s "$WPA" ] && [ ! -e "$WPA.damaged" ]; then
+			chmod 600 "$WPA" && mv "$WPA" "$WPA.damaged"
+		fi
+	fi
+	mv "$WPA.new" "$WPA"
+}
+
 populate() {
 	mkdir -p /data/etc/dropbear /data/etc/ssh-root /data/melosik /data/var/lib/seedrng
 	chmod 700 /data/etc/ssh-root /data/var/lib/seedrng
 	[ -e /data/etc/localtime ] || ln -s /usr/share/zoneinfo/Etc/UTC /data/etc/localtime
 	[ -e /data/etc/timezone ] || echo "Etc/UTC" >/data/etc/timezone
-	[ -e /data/etc/wpa_supplicant.conf ] ||
-		install -m 600 /etc/wpa_supplicant.conf.default /data/etc/wpa_supplicant.conf
+	wifi_config
 }
 
 start() {

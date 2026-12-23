@@ -212,13 +212,18 @@ U1 has one of its two places: see [Placement](#placement). The anchor of both fo
 pin 1: flip them with F, then type the position and the orientation above.
 
 **J1 follows the amp; the outline, the holes and the zones follow the enclosure.** Only the left
-edge goes with J1.
+edge goes with J1. Once J1 is placed with the measured distances, check that its body stays between
+Y 60 and Y 121: it runs from Y = 28.5 + b to 79.5 + b (b below). If it passes the front edge, move
+that edge, which is a choice; the places of U1 and the area of the wing on this page are for Y 60.
+The back edge cannot move past Y 121: if the body passes it, this board does not fit.
 
 The place of J1 is **assumed: header placed as on a Raspberry Pi HAT, pin 1 at the back**. The amp
 is not a HAT (55 × 65 mm): its header is **to be measured**. The assumption puts the middle of the
 40 pins 3.5 mm from the header edge and at half of the 65 mm side, that is X 174.5, Y 86.5. With
 the measured distances from that middle to the header edge (a) and to the front end of the circuit
 of the amp (b), pin 1 is at X = 176.73 - a, Y = 78.13 + b, and the left edge at X = 175 - a.
+If the amp header has pin 1 at the front, J1 pin 1 is at X = 179.27 - a, Y = 29.87 + b, orientation
+0° (KiCad x = X - 78, y = 200 - Y). With pin 1 at the back, the same expression gives pin 40.
 
 ### Outline and heights
 
@@ -238,8 +243,8 @@ The length of the pins that stick out above the amp is **to be measured**: it se
 every height moves with it. The capacitors of the amp come higher than the board; their distance to
 the header is **to be measured** too. The left edge at X 171.5 keeps its 1 mm only if they stay
 2.8 mm or more from the axis of the inner row (the odd pins, if pin 1 is at the back). If they are
-nearer, move the edge to X 171.9, along the body of J1, no further; nearer than 2.4 mm, this board
-does not fit.
+nearer, move the edge 0.4 mm towards J1, to X = 175.4 - a (171.9 with the assumed place), along the
+body of J1, no further; nearer than 2.4 mm, this board does not fit.
 
 Height of the parts above the board:
 
@@ -263,12 +268,13 @@ Bend its two leads and lay it flat. On `Dwgs.User`, draw the rectangle of its bo
   5.84 mm of body. The 1.5 mm is a choice, KEMET gives no bend radius.
 
 Keep every other part 1 mm away, that is 7.1 × 10.9 mm in all. The body hides the board: no pad
-under it.
+under it. The pads of C2 go on the side of hole 1, not towards the back edge, where their copper
+could be 0.2 mm from the edge.
 
 Its place is free on the wing, outside the two zones, the rings of the holes and the outline of
-the RP2040-Zero. One that fits with the module at either place: that area anywhere in X 178 to
-188.5, Y 109.5 to 121 (KiCad x 100 to 110.5, y 79 to 90.5), its long side along Y, behind
-hole 1.
+the RP2040-Zero. One that fits with the module at either place, with the back edge at Y 121: that
+area anywhere in X 178 to 188.5, Y 109.5 to 121 (KiCad x 100 to 110.5, y 79 to 90.5), its long side
+along Y, behind hole 1.
 
 ### Two zones under the Luckfox screws
 
@@ -341,9 +347,12 @@ Checked by computation on the footprints, seen from above:
   are at +2.54 mm on the right. That does not say which end of the amp header, front or back,
   carries pin 1: **to be read on the amp** before placing it. The positions of this page assume the
   back, as on a Raspberry Pi HAT: orientation 180° once on B.Cu. If the amp has pin 1 at the
-  front, the amp is right: orientation 0°, and pin 1 goes where the table puts pin 40.
-- After placing, compare pins 1 and 40 of J1 with the [table](#constraints-for-the-pcb): with
-  another orientation, pin 1 alone still falls right.
+  front, the amp is right: orientation 0°. With the assumed distances, pin 1 goes where the table
+  puts pin 40; with measured ones, use the [formula](#constraints-for-the-pcb).
+- After placing, compare pins 1 and 40 of J1 with the [table](#constraints-for-the-pcb) if J1 is at
+  the assumed place, otherwise with the two [formulas](#constraints-for-the-pcb): with another
+  orientation, pin 1 alone still falls right. With pin 1 at the front, pins 1 and 40 swap, in the
+  table as in the formulas.
 - U1: orientation 0° once on B.Cu. The parts of the module face down and its USB-C faces the
   front. Row **15 to 23 is on the side of J1**, row **1 to 9 on the side of the drawer wall**,
   10 to 14 at the back; pins 1 and 23 are the nearest to the front.

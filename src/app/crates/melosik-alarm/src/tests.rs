@@ -812,6 +812,7 @@ fn server_alarm_converts_to_a_local_alarm() {
             volume: Some(130),
             url: None,
             shuffle: None,
+            picked: None,
         },
     };
     assert_eq!(
@@ -843,6 +844,7 @@ fn a_local_alarm_gives_back_the_server_alarm_with_its_url() {
             volume: None,
             shuffle: Some(1),
             url: Some("http://radio.example/nova".into()),
+            picked: None,
         },
     };
     let local = LocalAlarm::from(&lms);

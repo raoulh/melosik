@@ -11,8 +11,9 @@ use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture, join};
 use melosik_alarm::{Accepted, LocalAlarm};
 use melosik_core::{
-    ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure,
-    LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
+    AlarmSpec, ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAlarm, LmsAnswer,
+    LmsFailure, LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket,
+    UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
@@ -523,10 +524,10 @@ enum After {
 }
 
 fn after(action: LmsAction, result: &Result<LmsReply, RpcError>) -> After {
-    let accepted = |id: &str, spec, replaces, turned_on| {
+    let accepted = |id: &str, mut spec: AlarmSpec, replaces, turned_on| {
         let alarm = LmsAlarm {
             id: id.to_owned(),
-            station: None,
+            station: spec.picked.take(),
             spec,
         };
         After::Accepted(Accepted {

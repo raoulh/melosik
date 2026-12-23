@@ -50,6 +50,8 @@ pub struct Editor {
     id: Option<String>,
     /// What OK sends besides the time, the days and the volume.
     base: AlarmSpec,
+    /// The name of the source, None when not known.
+    station: Option<String>,
     /// The volume LMS holds: OK sends a volume only when it moved from it. None once a request
     /// that carried a volume failed: LMS may have applied it.
     opened_volume: Option<AlarmVolume>,
@@ -79,6 +81,7 @@ impl Editor {
         Self {
             id: Some(alarm.id.clone()),
             base: alarm.spec.clone(),
+            station: alarm.station.clone(),
             opened_volume: Some(volume),
             volume,
             volume_sent: false,
@@ -100,6 +103,7 @@ impl Editor {
                 repeat: true,
                 ..AlarmSpec::default()
             },
+            station: None,
             opened_volume: Some(AlarmVolume::Default),
             volume: AlarmVolume::Default,
             volume_sent: false,
@@ -110,6 +114,22 @@ impl Editor {
             saving: false,
             failure: None,
         }
+    }
+
+    /// What the alarm plays, None for the current playlist.
+    pub fn url(&self) -> Option<&str> {
+        self.base.url.as_deref()
+    }
+
+    pub fn station(&self) -> Option<&str> {
+        self.station.as_deref()
+    }
+
+    pub fn source(&mut self, url: String, name: Option<String>) {
+        self.base.url = Some(url);
+        self.base.picked.clone_from(&name);
+        self.station = name;
+        self.failure = None;
     }
 
     pub fn hour(&self) -> u8 {
@@ -304,6 +324,8 @@ fn due(held: Duration) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use melosik_core::BUILT_IN_SOUND;
+
     use super::*;
 
     const DEFAULT: Option<u8> = Some(40);
@@ -320,6 +342,7 @@ mod tests {
                 volume: Some(35),
                 url: Some("http://radio/nova".into()),
                 shuffle: None,
+                picked: None,
             },
         }
     }
@@ -352,6 +375,7 @@ mod tests {
                 volume: None,
                 url: None,
                 shuffle: None,
+                picked: None,
             }))
         );
     }
@@ -406,6 +430,35 @@ mod tests {
                 id: "a1".into(),
                 spec
             })
+        );
+    }
+
+    #[test]
+    fn a_source_picked_leaves_with_ok_and_its_name() {
+        let mut editor = Editor::existing(&alarm(), DEFAULT);
+        assert_eq!(editor.url(), Some("http://radio/nova"));
+        editor.source("db:album.title=Kind".into(), Some("Kind of Blue".into()));
+        assert_eq!(editor.station(), Some("Kind of Blue"));
+        let mut spec = alarm().spec;
+        spec.volume = None;
+        spec.url = Some("db:album.title=Kind".into());
+        spec.picked = Some("Kind of Blue".into());
+        assert_eq!(
+            editor.action(DEFAULT),
+            Some(LmsAction::AlarmUpdate {
+                id: "a1".into(),
+                spec
+            })
+        );
+        // A second choice leaves nothing of the first one's name.
+        editor.source(BUILT_IN_SOUND.into(), None);
+        assert_eq!(editor.station(), None);
+        let Some(LmsAction::AlarmUpdate { spec, .. }) = editor.action(DEFAULT) else {
+            panic!("no update");
+        };
+        assert_eq!(
+            (spec.url.as_deref(), spec.picked),
+            (Some(BUILT_IN_SOUND), None)
         );
     }
 

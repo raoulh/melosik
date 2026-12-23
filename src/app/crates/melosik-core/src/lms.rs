@@ -172,6 +172,8 @@ pub struct MenuItem {
     /// A track (`type: audio`): its `go` may open a context menu or track info, but a tap
     /// plays it, as on the Squeezebox Radio.
     pub track: bool,
+    /// What an alarm plays for this entry (`favorites_url`); none on an entry that only opens.
+    pub url: Option<String>,
 }
 
 /// Entries asked per SlimBrowse page: sized against the JSON-RPC reply bound in
@@ -206,6 +208,10 @@ pub struct CoverImages {
 /// command instead of playing it, and this command does not exist: the server does nothing.
 pub const BUILT_IN_SOUND: &str = "cli://melosik__builtin";
 
+/// Longest `url` of an alarm the local copy keeps, in bytes: its file is written again at each
+/// change.
+pub const MAX_ALARM_URL: usize = 4096;
+
 /// An LMS alarm. Days: 0 = Sunday to 6; `time` from midnight.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct AlarmSpec {
@@ -218,6 +224,9 @@ pub struct AlarmSpec {
     pub volume: Option<u8>,
     /// None: the current playlist.
     pub url: Option<String>,
+    /// Name of the `url` just chosen on this device, for the local copy: LMS neither takes it
+    /// nor gives it back, and its list of names has no album.
+    pub picked: Option<String>,
     /// LMS `shufflemode`, 0 to 2. Sent: None leaves it as it is.
     pub shuffle: Option<u8>,
 }

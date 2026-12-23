@@ -16,6 +16,7 @@ fn night(theme: NightTheme, language: Language, alarm: bool) -> [UiUpdate; 5] {
         minute: 45,
         day: AlarmDay::Today,
         source: "Radio Nova".into(),
+        built_in: false,
     });
     [
         now(Some(track("Teardrop", "Massive Attack", "Mezzanine")), 35),

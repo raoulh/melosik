@@ -172,6 +172,7 @@ fn alarm() -> UiUpdate {
         minute: 0,
         day: AlarmDay::Tomorrow,
         source: "Radio Nova".into(),
+        built_in: false,
     }))
 }
 
@@ -194,6 +195,7 @@ fn local_alarm(id: &str, hour: u64, minute: u64, days: &[u8], station: &str) -> 
             volume: Some(35),
             url: Some(format!("http://radio.example/{id}")),
             shuffle: None,
+            picked: None,
         },
     }
 }
@@ -1100,6 +1102,8 @@ fn long_editor() -> EditorData {
         minute: "45".into(),
         days_label: "Repeat days".into(),
         days: ModelRc::new(VecModel::from(days)),
+        source: "Alarm source".into(),
+        source_sub: "Built-in sound, works without network".into(),
         volume: "Alarm volume level".into(),
         volume_sub: "Default volume · 35%".into(),
         banner: false,

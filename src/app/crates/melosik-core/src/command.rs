@@ -11,6 +11,8 @@ pub enum Lane {
     Alarms,
     /// The default alarm volume: its page can close while an alarm is being saved.
     AlarmDefault,
+    /// The lists of an alarm's source: Browse stays open under them, with its own requests.
+    Pick,
 }
 
 /// Given by the sender, increasing within its lane.

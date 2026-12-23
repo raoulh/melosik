@@ -1012,6 +1012,29 @@ fn the_alarm_learns_which_alarms_a_replacement_left() {
     ));
 }
 
+#[test]
+fn a_source_picked_reaches_the_local_alarm_with_its_name() {
+    let spec = AlarmSpec {
+        url: Some("db:album.title=Kind".into()),
+        picked: Some("Kind of Blue".into()),
+        ..AlarmSpec::default()
+    };
+    let update = LmsAction::AlarmUpdate {
+        id: "a".into(),
+        spec: spec.clone(),
+    };
+    for (action, reply) in [
+        (LmsAction::AlarmAdd(spec), LmsReply::AlarmId("a".into())),
+        (update, LmsReply::Done),
+    ] {
+        let After::Accepted(accepted) = after(action, &Ok(reply)) else {
+            panic!("not accepted");
+        };
+        assert_eq!(accepted.alarm.url.as_deref(), Some("db:album.title=Kind"));
+        assert_eq!(accepted.alarm.station.as_deref(), Some("Kind of Blue"));
+    }
+}
+
 /// The alarm "a" given back to the default volume.
 fn replace_a() -> LmsAction {
     LmsAction::AlarmReplace {
@@ -1025,6 +1048,7 @@ fn replace_a() -> LmsAction {
             volume: None,
             url: Some("u".into()),
             shuffle: Some(1),
+            picked: None,
         },
         default: Some(35),
         keep: false,

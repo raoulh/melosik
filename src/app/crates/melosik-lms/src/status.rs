@@ -206,6 +206,7 @@ fn alarm_from(a: &Value) -> Option<LmsAlarm> {
             repeat: a.get("repeat").and_then(as_bool).unwrap_or(true),
             volume: field_u32(a, "volume").map(|v| v.min(100) as u8),
             url,
+            picked: None,
             shuffle: field_u32(a, "shufflemode").and_then(|m| u8::try_from(m).ok()),
         },
     })

@@ -664,6 +664,7 @@ fn lms(id: &str) -> LmsAlarm {
             volume: None,
             url: None,
             shuffle: None,
+            picked: None,
         },
     }
 }

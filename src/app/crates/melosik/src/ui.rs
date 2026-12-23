@@ -371,6 +371,7 @@ fn next_alarm(next: &Upcoming, now: SystemTime) -> Option<NextAlarm> {
         minute: at.minute() as u8,
         day,
         source: next.station.clone().unwrap_or_default(),
+        built_in: next.built_in,
     })
 }
 

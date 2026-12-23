@@ -8,8 +8,8 @@ use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use melosik_core::{
-    AlarmSpec, BUILT_IN_SOUND, LmsAlarm, RingSound, Ringing, SNOOZE_RANGE, ServerAlarm,
-    ServerAlarmState,
+    AlarmSpec, BUILT_IN_SOUND, LmsAlarm, MAX_ALARM_URL, RingSound, Ringing, SNOOZE_RANGE,
+    ServerAlarm, ServerAlarmState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -28,8 +28,8 @@ pub const FUTURE_SLACK: Duration = Duration::from_secs(86_400);
 pub const SAME_ALARM: Duration = Duration::from_secs(30);
 /// An alarm due within this keeps its id: the server could still be replacing it when it rings.
 pub const ABOUT_TO_RING: Duration = Duration::from_secs(60);
-/// Longest `url` kept with an alarm, in bytes: the file is written again at each change.
-pub const MAX_URL: usize = 4096;
+/// Longest `url` kept with an alarm, in bytes.
+pub const MAX_URL: usize = MAX_ALARM_URL;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalAlarm {
@@ -91,6 +91,7 @@ impl From<&LocalAlarm> for LmsAlarm {
                 repeat: a.repeat,
                 volume: a.volume,
                 url: a.url.clone(),
+                picked: None,
                 shuffle: a.shuffle,
             },
         }
@@ -112,6 +113,7 @@ pub struct Upcoming {
     pub at: SystemTime,
     pub zone: TimeZone,
     pub station: Option<String>,
+    pub built_in: bool,
 }
 
 /// Contents of the alarm file.
@@ -374,6 +376,7 @@ impl Scheduler {
             at,
             zone: self.tz.clone(),
             station: self.station_of(id).map(str::to_owned),
+            built_in: self.alarms.iter().any(|a| a.id == id && a.is_built_in()),
         })
     }
 

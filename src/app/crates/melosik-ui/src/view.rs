@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use melosik_core::{
-    ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView, Tickets,
-    Track, UiCommand, UiUpdate,
+    BUILT_IN_SOUND, ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest,
+    NextAlarm, NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView,
+    Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -375,6 +375,26 @@ impl Model {
         self.editor = None;
     }
 
+    /// Whether the source can be chosen now; its lists would hide the answer to OK.
+    pub fn editor_can_pick(&self) -> bool {
+        self.editor.as_ref().is_some_and(|e| !e.saving)
+    }
+
+    pub fn editor_url(&self) -> Option<&str> {
+        self.editor.as_ref().and_then(Editor::url)
+    }
+
+    /// False when nothing changed: the editor is closed or waits for the answer to OK.
+    pub fn editor_source(&mut self, url: String, name: Option<String>) -> bool {
+        match self.editor.as_mut().filter(|e| !e.saving) {
+            Some(editor) => {
+                editor.source(url, name);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn editor_is_open(&self) -> bool {
         self.editor.is_some()
     }
@@ -591,7 +611,12 @@ impl Model {
         if let Some(next) = &self.next_alarm {
             data.has_alarm = true;
             data.alarm_time = text::clock_time(next.hour, next.minute).into();
-            data.alarm_label = lang.alarm_label(next.day, &next.source).into();
+            let source = if next.built_in {
+                lang.label(Label::BuiltInSound)
+            } else {
+                &next.source
+            };
+            data.alarm_label = lang.alarm_label(next.day, source).into();
         }
         let (card, label) = if !self.network_up {
             data.banner = true;
@@ -827,6 +852,15 @@ impl Model {
         UiCommand::Setting(SettingChange::Waveform(!self.settings.waveform))
     }
 
+    /// None for the current playlist and for a source whose name is not known.
+    fn source_name<'a>(&self, url: Option<&str>, station: Option<&'a str>) -> Option<&'a str> {
+        if url == Some(BUILT_IN_SOUND) {
+            Some(self.lang.label(Label::BuiltInSound))
+        } else {
+            station
+        }
+    }
+
     fn row(&self, alarm: &LmsAlarm) -> AlarmRow {
         let minutes = alarm.spec.time.as_secs() / 60 % (24 * 60);
         AlarmRow {
@@ -836,7 +870,7 @@ impl Model {
                 .alarm_row_label(
                     &alarm.spec.days,
                     alarm.spec.repeat,
-                    alarm.station.as_deref(),
+                    self.source_name(alarm.spec.url.as_deref(), alarm.station.as_deref()),
                 )
                 .into(),
             enabled: self.shown_enabled(alarm),
@@ -949,6 +983,12 @@ impl Model {
             minute: format!("{:02}", editor.minute()).into(),
             days_label: lang.label(Label::Days).into(),
             days: ModelRc::new(VecModel::from(days)),
+            source: lang.label(Label::Source).into(),
+            source_sub: match editor.url() {
+                None => lang.label(Label::CurrentPlaylist),
+                url => self.source_name(url, editor.station()).unwrap_or_default(),
+            }
+            .into(),
             volume: lang.label(Label::Volume).into(),
             volume_sub: volume.unwrap_or_default().into(),
             ..Default::default()
@@ -1143,6 +1183,7 @@ mod tests {
                 minute: 5,
                 day: AlarmDay::Today,
                 source: "Radio Nova".into(),
+                built_in: false,
             })),
             S(1),
         );
@@ -1366,6 +1407,7 @@ mod tests {
             minute: 5,
             day: AlarmDay::Tomorrow,
             source: "Radio Nova".into(),
+            built_in: false,
         };
         assert!(m.apply(&UiUpdate::NextAlarm(Some(next)), S(0)));
         let c = m.clock_view(&wall(), S(0));
@@ -1623,6 +1665,7 @@ mod tests {
             minute: 0,
             day,
             source: "Radio Nova".into(),
+            built_in: false,
         };
         m.apply(&UiUpdate::NextAlarm(Some(next(AlarmDay::Tomorrow))), S(0));
         let d = m.menu_view();
@@ -1913,6 +1956,7 @@ mod tests {
                 volume: Some(40),
                 url: Some(format!("http://radio/{id}")),
                 shuffle: None,
+                picked: None,
             },
         }
     }
@@ -2361,6 +2405,47 @@ mod tests {
             .iter()
             .map(|d| (d.name.to_string(), d.on))
             .collect()
+    }
+
+    #[test]
+    fn the_source_row_and_the_list_name_what_the_alarm_plays() {
+        for (lang, source, built_in, current) in [
+            (Lang::En, "Source", "Built-in sound", "Current playlist"),
+            (Lang::Fr, "Source", "Son intégré", "Playlist en cours"),
+        ] {
+            let mut m = connected(lang);
+            assert!(!m.editor_can_pick(), "closed");
+            assert!(!m.editor_source("u".into(), None), "closed");
+            m.editor_open(0);
+            let v = m.editor_view(S(0));
+            assert_eq!(
+                (v.source.as_str(), v.source_sub.as_str()),
+                (source, "France Inter")
+            );
+            assert!(m.editor_can_pick());
+            assert!(m.editor_source(BUILT_IN_SOUND.into(), None));
+            assert_eq!(m.editor_url(), Some(BUILT_IN_SOUND));
+            assert_eq!(m.editor_view(S(0)).source_sub, built_in);
+            assert!(m.editor_source("u".into(), Some("Kind of Blue".into())));
+            assert_eq!(m.editor_view(S(0)).source_sub, "Kind of Blue");
+            assert!(m.editor_ok().is_some());
+            assert!(!m.editor_can_pick(), "waits for the answer");
+            assert!(!m.editor_source("v".into(), None), "waits for the answer");
+            assert_eq!(m.editor_url(), Some("u"));
+            m.editor_close();
+            m.editor_new();
+            assert_eq!(m.editor_view(S(0)).source_sub, current);
+
+            let mut own = alarm("s", 7, 0, &[1], true);
+            own.spec.url = Some(BUILT_IN_SOUND.into());
+            let row = m.row(&own);
+            assert!(row.label.contains(built_in), "{}", row.label);
+            // Neither the current playlist nor a source without a name has one here.
+            own.spec.url = Some("http://unknown".into());
+            let unknown = m.row(&own).label;
+            own.spec.url = None;
+            assert_eq!(m.row(&own).label, unknown);
+        }
     }
 
     #[test]

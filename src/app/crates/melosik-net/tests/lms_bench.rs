@@ -398,6 +398,7 @@ async fn an_alarm_without_url_plays_the_current_playlist() {
         volume: None,
         url: None,
         shuffle: None,
+        picked: None,
     };
     let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
         panic!("no alarm id");
@@ -432,6 +433,7 @@ async fn a_deleted_alarm_is_gone_from_the_server_and_deleting_it_again_succeeds(
             volume: None,
             url: None,
             shuffle: None,
+            picked: None,
         };
         let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
             panic!("no alarm id");
@@ -498,6 +500,7 @@ async fn an_alarm_follows_the_default_volume_until_it_has_its_own() {
         volume: None,
         url: Some("randomplay://track".into()),
         shuffle: Some(1),
+        picked: None,
     };
     let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec.clone())).await.unwrap() else {
         panic!("no alarm id");
@@ -606,6 +609,7 @@ async fn the_player_switch_leaves_each_alarm_its_own_state() {
         volume: None,
         url: None,
         shuffle: None,
+        picked: None,
     };
     let add = async |spec: AlarmSpec| match c.perform(&LmsAction::AlarmAdd(spec)).await {
         Ok(Reply::AlarmId(id)) => id,
@@ -731,6 +735,7 @@ async fn an_alarm_with_the_built_in_sound_does_nothing_on_the_server() {
         volume: Some(40),
         url: Some(BUILT_IN.into()),
         shuffle: None,
+        picked: None,
     };
     // As LMS lists it.
     let mut kept = Vec::new();

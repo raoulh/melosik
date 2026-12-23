@@ -3050,6 +3050,7 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
             volume: None,
             url: None,
             shuffle: None,
+            picked: None,
         };
         let add = LmsAction::AlarmAdd(spec.clone());
         let Reply::AlarmId(id) = c.perform(&add).await.unwrap() else {

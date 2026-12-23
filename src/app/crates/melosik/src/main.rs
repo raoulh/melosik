@@ -621,7 +621,9 @@ fn show(
         let (updates, cover) = bridge.take_with_cover();
         for u in updates {
             match u {
-                UiUpdate::Answer(a) if matches!(a.ticket.lane, Lane::Browse | Lane::Queue) => {
+                UiUpdate::Answer(a)
+                    if matches!(a.ticket.lane, Lane::Browse | Lane::Pick | Lane::Queue) =>
+                {
                     screens.answer(&ui, a);
                 }
                 u => {

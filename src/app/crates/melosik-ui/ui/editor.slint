@@ -7,6 +7,7 @@ import {
     HeaderRight,
     MenuRow,
     NoteIcon,
+    RadioIcon,
     RepeatTap,
     Shield,
     Tap,
@@ -30,6 +31,9 @@ export struct EditorData {
     minute: string,
     days-label: string,
     days: [DayPill],
+    source: string,
+    // The name of what the alarm plays.
+    source-sub: string,
     volume: string,
     volume-sub: string,
     banner: bool,
@@ -108,6 +112,7 @@ export component EditorScreen inherits Rectangle {
     callback release;
     callback day(int);
     callback open-volume;
+    callback open-source;
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -201,6 +206,17 @@ export component EditorScreen inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
+    }
+    MenuRow {
+        y: Theme.ed-src-y;
+        label: root.data.source;
+        strong: true;
+        sub: root.data.source-sub;
+        opacity: root.data.editable ? 1 : Theme.al-off;
+        clicked => {
+            root.open-source();
+        }
+        RadioIcon { }
     }
     if !root.data.banner: MenuRow {
         y: Theme.ed-vol-y;

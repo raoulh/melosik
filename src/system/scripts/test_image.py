@@ -355,10 +355,10 @@ def main():
         broken("supervise-no-ready-file", "supervise: the app is started without --ready-file",
                sub(supervise, ' --ready-file "$READY"', ""))
         broken("supervise-ready-file-commented", "supervise: the app is started without --ready-file",
-               sub(supervise, ' --ready-file "$READY" >', ' > # --ready-file "$READY"\n#'))
+               sub(supervise, ' --ready-file "$READY"\n', ' # --ready-file "$READY"\n'))
         broken("supervise-ready-file-elsewhere", "supervise: the app is started without --ready-file",
-               sub(supervise, '"$APP" --config "$CONFIG" --ready-file "$READY" >',
-                   'echo --ready-file "$READY"\n\t"$APP" --config "$CONFIG" >'))
+               sub(supervise, 'exec "$APP" --config "$CONFIG" --ready-file "$READY"',
+                   'echo --ready-file "$READY"\n\t\texec "$APP" --config "$CONFIG"'))
         broken("supervise-ready-file-on-data",
                "supervise: the ready file /data/melosik/ready is not under /run",
                sub(supervise, "READY=$RUN/ready", "READY=$ROOT/data/melosik/ready"))

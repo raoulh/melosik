@@ -7,7 +7,8 @@ ROOT=${MELOSIK_ROOT:-}
 . "${0%/*}/reboot.sh"
 DELAY=300
 
-log() { logger -t melosik-confirm -- "$*"; }
+# Not waited for: a logger that blocks must not hold the reboot.
+log() { logger -t melosik-confirm -- "$*" & }
 
 slot=$(booted_slot)
 [ -n "$slot" ] || exit 0

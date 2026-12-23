@@ -37,9 +37,14 @@ killed=
 # Seconds since boot in $up, empty when they cannot be read. An empty value must never reach a
 # comparison: it would kill or reboot, so every user of $up waits instead.
 up=
-clock() { up=$(cut -d. -f1 "$UPTIME"); }
+clock() {
+	up=
+	read -r up _ 2>/dev/null <"$UPTIME"
+	up=${up%%.*}
+}
 
-log() { logger -t melosik-supervise "$1"; }
+# Not waited for: a logger that blocks must hold neither the reboot nor the restarts.
+log() { logger -t melosik-supervise "$1" & }
 
 # In the background so that TERM is handled at once, not after the command.
 in_background() {
@@ -125,13 +130,16 @@ launch() {
 	reader=$!
 	(
 		echo 0 >"$ROOT/proc/self/oom_score_adj"
-		# Recorded by the process that becomes the app: this script killed at any time never
-		# leaves an app that the next one does not know.
+		# Recorded by the process that becomes the app, so the next supervisor knows it. This
+		# script killed before that line is written still leaves an app the next one ignores.
 		read -r stat </proc/self/stat
 		pid=${stat%% *}
 		set -- ${stat##*) }
 		echo "$pid ${20}" >"$APP_RECORD"
-		exec "$APP" --config "$CONFIG" --ready-file "$READY" >"$RUN/log" 2>&1
+		# Opened even when stopped: the log reader waits for a writer.
+		exec >"$RUN/log" 2>&1
+		[ ! -e "$STOPPED" ] || exit
+		exec "$APP" --config "$CONFIG" --ready-file "$READY"
 	) &
 	child=$!
 }

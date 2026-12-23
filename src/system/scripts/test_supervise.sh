@@ -45,7 +45,7 @@ stub() {
 
 stub "$base/bin/now" <<'END'
 #!/bin/sh
-cut -d. -f1 "$T/proc/uptime"
+cut -d. -f1 "$T/clock"
 END
 
 stub "$base/bin/tick" <<'END'
@@ -54,15 +54,25 @@ until mkdir "$T/lock" 2>/dev/null; do
 	[ -d "$T" ] || exit 0
 	"$REAL_SLEEP" 0.01
 done
-echo "$(($(now) + $1)).00 0.00" >"$T/proc/next"
-mv "$T/proc/next" "$T/proc/uptime"
+echo "$(($(now) + $1)).00 0.00" >"$T/next"
+mv "$T/next" "$T/clock"
 rmdir "$T/lock"
 END
 
 # The real pause lets the other processes run between two ticks. A parked sleep lasts for ever.
 stub "$base/bin/sleep" <<'END'
 #!/bin/sh
+settle $PPID $$
 echo "$(now) sleep $1" >>"$T/events"
+# A 60 s wait follows a reboot, which runs next to it: not a tick before it is written.
+while [ $1 = 60 ] && ! grep -q '^[0-9]* reboot' "$T/events"; do "$REAL_SLEEP" 0.01; done
+# The shutdown that `reboot` starts sends TERM to the supervisor during that wait.
+if [ $1 = 60 ] && [ -e "$T/shutdown" ]; then
+	rm "$T/shutdown"
+	pid=$(cat "$T/run/melosik-supervise.pid")
+	kill -TERM $pid
+	while grep -qs '^State:.[^Z]' /proc/$pid/status; do "$REAL_SLEEP" 0.01; done
+fi
 "$REAL_SLEEP" ${PAUSE:-0.02}
 if [ -e "$T/park" ]; then
 	echo $$ >"$T/parking"
@@ -70,6 +80,19 @@ if [ -e "$T/park" ]; then
 	while [ -e "$T/park" ]; do "$REAL_SLEEP" 0.01; done
 fi
 [ -e "$T/hold" ] || tick "$1"
+END
+
+# The loggers are not waited for: the next event is held until they have written theirs. A child
+# with its parent's command line may be one of them before its exec.
+stub "$base/bin/settle" <<'END'
+#!/bin/sh
+for c in $(cat "/proc/$1/task/$1/children" 2>/dev/null); do
+	while [ $c -ne $2 ] && [ ! -e "$T/logger_hangs" ] &&
+		{ grep -qzx melosik-supervise /proc/$c/cmdline ||
+			cmp -s /proc/$c/cmdline /proc/$1/cmdline; } 2>/dev/null; do
+		"$REAL_SLEEP" 0.01
+	done
+done
 END
 
 # Called by the supervisor just before each launch.
@@ -88,9 +111,10 @@ shift 2
 if [ $# -gt 0 ]; then
 	case $* in
 		'exited with '*) rm -f "$T/hold" ;;
-		'cannot be killed'*) [ ! -e "$T/noclock_at_giveup" ] || : >"$T/noclock" ;;
+		'cannot be killed'*) [ ! -e "$T/noclock_at_giveup" ] || rm "$T/proc/uptime" ;;
 	esac
 	echo "$(now) $tag: $*" >>"$T/events"
+	while [ -e "$T/logger_hangs" ]; do "$REAL_SLEEP" 0.01; done
 else
 	while IFS= read -r line; do echo "$(now) $tag: $line" >>"$T/events"; done
 fi
@@ -99,7 +123,8 @@ END
 for command in sync reboot; do
 	stub "$base/bin/$command" <<'END'
 #!/bin/sh
-echo "$(now) ${0##*/}" >>"$T/events"
+settle $PPID $$
+echo "$(now) ${0##*/}${*:+ $*}" >>"$T/events"
 while [ -e "$T/${0##*/}_hangs" ]; do "$REAL_SLEEP" 0.01; done
 END
 done
@@ -127,6 +152,7 @@ END
 gcc -pthread -o "$base/bin/leader" "$base/leader.c"
 ln -s "$REAL_SLEEP" "$base/odd/a) Z 1 (b c"
 ln -s "$REAL_SLEEP" "$base/odd/melosik"
+ln -s "$REAL_SLEEP" "$base/odd/watchdog"
 
 # What each run does is a word of $T/plan. The milestone lines are the app's own output with
 # NO_COLOR, in both log formats.
@@ -178,7 +204,7 @@ case $kind in
 	late_clock)
 		: >"$ready"
 		seen 5
-		rm "$T/noclock"
+		ln -s ../clock "$T/proc/uptime"
 		go
 		run_for 100
 		hold
@@ -214,9 +240,9 @@ case $kind in
 		go
 		wait_until '[ -n "$asked" ]'
 		hold
-		if [ -e "$T/noclock" ]; then
+		if [ ! -e "$T/proc/uptime" ]; then
 			seen 1
-			rm "$T/noclock"
+			ln -s ../clock "$T/proc/uptime"
 		fi
 		eight_seconds
 		: >"$T/stopped"
@@ -264,7 +290,7 @@ case $kind in
 		;;
 	late_ready)
 		seen 1
-		rm "$T/noclock"
+		ln -s ../clock "$T/proc/uptime"
 		seen 1
 		: >"$ready"
 		go
@@ -286,21 +312,22 @@ END
 
 # No process outlives a real KILL here, so the supervisor's one is dropped when asked to. The
 # app then gets ready just too late, which must not save it.
-# The supervisor's own reads of the clock, not the fake apps', fail while $T/noclock is there.
 # In a file with the name of the real script, as the process then has it too.
 ln -s "$overlay/usr/libexec/melosik/reboot.sh" "$base/reboot.sh"
 { echo "#!$(command -v ${shell%% *})${shell#"${shell%% *}"}" && cat <<'END'; } | stub "$base/supervise"
-cut() {
-	[ ! -e "$T/noclock" ] || return 1
-	command cut "$@"
+# Only the app record has a space: S99melosik's flag then comes between the launch and the app.
+echo() {
+	command echo "$@"
+	case $* in *' '*) [ ! -e "$T/stop_at_launch" ] || : >"$T/run/melosik-stopped" ;; esac
 }
 kill() {
 	if [ "$2" = "$(command cat "$T/run/watchdog.pid")" ]; then
-		echo "$(command now) feeding stopped" >>"$T/events"
+		command echo "$(command now) feeding stopped" >>"$T/events"
 		[ -e "$T/always_fed" ] || command kill "$@"
 		return
 	fi
-	echo "$(command now) kill $*" >>"$T/events"
+	[ "$1" != -9 ] || command settle $$ 0
+	command echo "$(command now) kill $*" >>"$T/events"
 	if [ "$1" = -9 ] && [ -e "$T/unkillable" ]; then
 		: >"$T/run/melosik/ready"
 	else
@@ -345,11 +372,12 @@ start_supervisor() {  # start_supervisor <uptime> <plan> [flags]
 	mkdir -p "$t/proc/self" "$t/run"
 	ln -s "$base/usr" "$t/usr"
 	for flag in ${3:-}; do : >"$t/$flag"; done
-	echo "$1.00 0.00" >"$t/proc/uptime"
+	echo "$1.00 0.00" >"$t/clock"
+	[ -e "$t/noclock" ] || ln -s ../clock "$t/proc/uptime"
 	echo "$2" >"$t/plan"
 	echo 0 >"$t/runs"
 	: >"$t/events"
-	"$REAL_SLEEP" 600 &
+	"$base/odd/watchdog" 600 &
 	echo $! >"$t/run/watchdog.pid"
 	launch
 }
@@ -415,6 +443,10 @@ echo "ok: a TERM before the first launch ends the supervisor alone"
 start_supervisor 1000 'crash crash crash crash crash crash crash long silent leaves_file silent up'
 app_is up
 app=$(cat "$t/app.pid")
+zombies() {
+	for c in $(cat "/proc/$sup/task/$sup/children"); do grep -s '^State:.Z' "/proc/$c/status" || :; done
+}
+wait_for '[ -z "$(zombies)" ]' "the loggers left to end are never reaped"
 term "while the app runs"
 ! running "$app" || fail "TERM leaves the app running"
 echo "ok: TERM ends the app and the supervisor"
@@ -471,6 +503,9 @@ echo "ok: an app that ends 8 s after its ready file went is left alone"
 
 start_supervisor 1000 'slow_term'
 app_is slow_term
+# The app drives the clock once it has the TERM: a loaded host must not tick before that.
+wait_for '[ ! -e "$t/hold" ]' "the app never lets the clock run"
+: >"$t/hold"
 term "with a slow app"
 [ -e "$t/stopped" ] || fail "the supervisor ends before the app it stops"
 [ "$(count ' kill -9 ')" -eq 0 ] || fail "an app that takes 8 s to stop is killed"
@@ -526,17 +561,62 @@ for command in sync reboot; do
 done
 echo "ok: a sync or a reboot that hangs leaves the board to its hardware watchdog"
 
+# No sync, reboot's own included, and a forced reboot when the first one did not end the board.
+unsure() {  # unsure <case>
+	wait_for 'grep -q " reboot -n -f$" "$t/events"' "$1: no forced reboot after the first one"
+	[ "$(count 'may still be fed')" -eq 1 ] || fail "$1: a watchdog maybe still fed is not logged"
+	[ "$(count ' sync$')" -eq 0 ] || fail "$1: a sync that nothing would cut is run"
+	[ "$(sed -n 's/^[0-9]* reboot//p' "$t/events" | tr '\n' ,)" = " -n, -n -f," ] || fail "$1: wrong reboots"
+	[ $(($(at ' reboot -n -f') - $(at ' reboot -n'))) -ge 60 ] || fail "$1: a normal shutdown is cut short"
+	term "after the reboot"
+}
 start_supervisor 1000 stuck_end 'unkillable always_fed'
-wait_for 'grep -q " reboot$" "$t/events"' "no reboot when the feeding cannot be stopped"
-[ "$(count 'may still be fed')" -eq 1 ] || fail "a watchdog still fed is not logged"
-[ "$(count ' sync$')" -eq 0 ] || fail "a sync that nothing would cut is run"
-term "after the reboot"
+unsure "feeding not stopped"
 start_supervisor 1000 stuck_end unkillable
 : >"$t/run/watchdog.pid"
-wait_for 'grep -q " reboot$" "$t/events"' "no reboot without a watchdog process"
-[ "$(count 'may still be fed')" -eq 1 ] || fail "an unknown watchdog process is not logged"
-term "after the reboot"
-echo "ok: a hardware watchdog still fed is logged, and the reboot asked all the same"
+unsure "no number"
+start_supervisor 1000 stuck_end unkillable
+daemon=$(cat "$t/run/watchdog.pid")
+"$REAL_SLEEP" 600 &
+echo $! >"$t/run/watchdog.pid"
+kill $daemon
+unsure "another process"
+[ "$(count 'feeding stopped')" -eq 0 ] || fail "a process that got the daemon's number is killed"
+start_supervisor 1000 stuck_end unkillable
+kill "$(cat "$t/run/watchdog.pid")"
+: &
+gone=$!
+wait $gone
+echo $gone >"$t/run/watchdog.pid"
+unsure "daemon gone"
+[ "$(count 'feeding stopped')" -eq 0 ] || fail "a number that no process has is killed"
+start_supervisor 1000 stuck_end 'unkillable always_fed reboot_hangs'
+unsure "a reboot that hangs"
+rm "$t/reboot_hangs"
+start_supervisor 1000 stuck_end 'unkillable always_fed shutdown'
+wait_for 'grep -q " reboot -n -f$" "$t/events"' "the TERM of the shutdown loses the forced reboot"
+supervisor_ends "from the shutdown"
+echo "ok: a hardware watchdog maybe still fed gets no sync, and a forced reboot 60 s later"
+
+for flags in 'unkillable logger_hangs' 'unkillable always_fed logger_hangs'; do
+	start_supervisor 1000 stuck_end "$flags"
+	wait_for 'grep -q "^[0-9]* reboot" "$t/events"' "$flags: a logger that blocks holds the reboot"
+	wait_for 'grep -q "still there after" "$t/events" && grep -q "cannot be killed" "$t/events"' \
+		"$flags: the loggers are not run"
+	term "with loggers that block"
+	rm "$t/logger_hangs"
+done
+start_supervisor 1000 'crash up' logger_hangs
+wait_for '[ "$(runs)" = 2 ]' "a logger that blocks holds the restart"
+term "with loggers that block"
+rm "$t/logger_hangs"
+echo "ok: a logger that blocks holds neither the reboot nor a restart"
+
+start_supervisor 1000 'up' stop_at_launch
+wait_for 'grep -q "exited with" "$t/events"' "the launch of a stopped app is not seen to end"
+stays_stopped 0
+term "after a launch stopped"
+echo "ok: an app stopped between the fork and its exec is not started"
 
 for kind in stuck_end stuck_thread; do
 	start_supervisor 1000 $kind unkillable
@@ -595,7 +675,7 @@ start_supervisor 20 'stuck_start' 'unkillable noclock_at_giveup'
 # 350 s of waits, past the 300 s.
 wait_for '[ $(count " sleep 5$") -ge 70 ]' "the wait before the reboot ends without a clock"
 [ "$(count ' reboot$')" -eq 0 ] || fail "the board reboots on an unreadable clock"
-rm "$t/noclock"
+ln -s ../clock "$t/proc/uptime"
 wait_for 'grep -q " reboot$" "$t/events"' "no reboot once the clock is back"
 term "after the reboot"
 echo "ok: an unreadable clock holds the reboot until it can be read"

@@ -56,7 +56,8 @@ pub enum LmsReply {
     Done,
     Menu(MenuPage),
     Queue(QueuePage),
-    Alarms(Vec<LmsAlarm>),
+    /// The alarms read, then the ids of the entries that could not be.
+    Alarms(Vec<LmsAlarm>, Vec<String>),
     AlarmId(String),
 }
 

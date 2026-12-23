@@ -5,18 +5,21 @@ use std::time::Duration;
 
 use melosik_core::{
     ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NotKept, NowPlaying, PlayMode, SettingChange, SettingsView, Tickets, Track, UiCommand,
+    NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView, Tickets, Track, UiCommand,
     UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
 use crate::editor::{Editor, Field};
+use crate::swipe::RowSwipe;
 use crate::text::{self, Label, Lang};
 use crate::waveform::{self, Bars};
 use crate::{
     AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NowData,
     NowState, PlayCard, RingingData, SettingsData,
 };
+
+mod delete;
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -68,8 +71,7 @@ pub struct Model {
     transport: Tickets,
     /// The failure and when it came.
     transport_failure: Option<(LmsFailure, Duration)>,
-    /// The id of the ringing alarm.
-    ringing: Option<String>,
+    ringing: Option<Ringing>,
     snooze_min: u32,
     alarms: Vec<LmsAlarm>,
     alarm_lane: Tickets,
@@ -80,6 +82,8 @@ pub struct Model {
     editor: Option<Editor>,
     /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
     editor_opened: u64,
+    swipe: RowSwipe,
+    deletion: Option<delete::Deletion>,
     settings: SettingsView,
 }
 
@@ -109,6 +113,8 @@ impl Model {
             switch_pending: false,
             editor: None,
             editor_opened: 0,
+            swipe: RowSwipe::default(),
+            deletion: None,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -142,7 +148,7 @@ impl Model {
             (u32::from(wall.hour) * 60 + u32::from(wall.minute) + self.snooze_min % DAY) % DAY;
         let resume = text::clock_time((minutes / 60) as u8, (minutes % 60) as u8);
         RingingData {
-            header: lang.ringing_header(self.ringing_station()).into(),
+            header: self.ringing_header().into(),
             time: text::clock_time(wall.hour, wall.minute).into(),
             snooze: lang.label(Label::Snooze).into(),
             snooze_detail: lang.snooze_detail(self.snooze_min, &resume).into(),
@@ -205,10 +211,13 @@ impl Model {
         self.transport_failure = None;
     }
 
-    fn ringing_station(&self) -> Option<&str> {
-        let id = self.ringing.as_deref()?;
-        let alarm = self.alarms.iter().find(|a| a.id == id)?;
-        alarm.station.as_deref()
+    fn ringing_header(&self) -> String {
+        let Some(ring) = &self.ringing else {
+            return String::new();
+        };
+        let alarm = self.alarms.iter().find(|a| a.id == ring.id);
+        let station = alarm.and_then(|a| a.station.as_deref());
+        self.lang.ringing_header(ring.sound, station)
     }
 
     /// The alarms in the order of the list: by time, then by id so that equal times keep
@@ -273,6 +282,7 @@ impl Model {
     }
 
     fn show_editor(&mut self, editor: Editor) {
+        self.swipe.close();
         self.editor = Some(editor);
         self.editor_opened += 1;
     }
@@ -342,6 +352,7 @@ impl Model {
             if answer.result.is_err() {
                 self.switched.clear();
             }
+            self.delete_answered(answer.result.as_ref().err());
             if self.editor.as_ref().is_some_and(|e| e.saving) {
                 match answer.result.as_ref().err() {
                     None => self.editor = None,
@@ -396,13 +407,16 @@ impl Model {
             }
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
-            UiUpdate::AlarmRinging(id) => self.ringing = id.clone(),
+            UiUpdate::AlarmRinging(ring) => self.ringing = ring.clone(),
             UiUpdate::Settings(settings) => {
                 self.lang = settings.language.into();
                 self.settings = settings.clone();
             }
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Alarms(list) => {
+                if self.alarms != *list {
+                    self.swipe.close();
+                }
                 self.alarms = list.clone();
                 if !self.switch_pending {
                     self.switched.clear();
@@ -715,6 +729,7 @@ impl Model {
             empty_title: lang.label(Label::NoAlarm).into(),
             empty_text: lang.label(Label::AlarmsEmpty).into(),
             add: lang.label(Label::AddAlarm).into(),
+            delete: lang.label(Label::Delete).into(),
             ..Default::default()
         };
         if !self.network_up {
@@ -733,6 +748,33 @@ impl Model {
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
         }
         data
+    }
+
+    /// The title and subtitle of the banner over a change to an alarm. As on the list, the
+    /// network before the server; a refused change last, named by `refused`. The server's own
+    /// text goes to the log only.
+    fn edit_banner(
+        &self,
+        at: Duration,
+        failure: Option<&LmsFailure>,
+        refused: Label,
+    ) -> Option<(&'static str, String)> {
+        let lang = self.lang;
+        if !self.network_up {
+            let sub = lang.label(Label::WifiLost).to_owned();
+            return Some((lang.label(Label::NoNetwork), sub));
+        }
+        if let Some(secs) = self.retry_secs(at) {
+            let sub = lang.unreachable_host(&self.server_host, secs);
+            return Some((lang.label(Label::ServerUnreachable), sub));
+        }
+        failure.map(|failure| match failure {
+            LmsFailure::NotConnected => {
+                let sub = self.server_host.clone();
+                (lang.label(Label::ServerUnreachable), sub)
+            }
+            _ => (lang.label(refused), String::new()),
+        })
     }
 
     /// The editor, or a closed one.
@@ -763,24 +805,11 @@ impl Model {
             hint: lang.label(Label::LongPressHint).into(),
             ..Default::default()
         };
-        // As on the list, the network before the server; a failed save last. The server's own
-        // text goes to the log only.
-        if !self.network_up {
+        if let Some((title, sub)) = self.edit_banner(at, editor.failure.as_ref(), Label::SaveFailed)
+        {
             data.banner = true;
-            data.banner_title = lang.label(Label::NoNetwork).into();
-            data.banner_sub = lang.label(Label::WifiLost).into();
-        } else if let Some(secs) = self.retry_secs(at) {
-            data.banner = true;
-            data.banner_title = lang.label(Label::ServerUnreachable).into();
-            data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
-        } else if let Some(failure) = &editor.failure {
-            data.banner = true;
-            if *failure == LmsFailure::NotConnected {
-                data.banner_title = lang.label(Label::ServerUnreachable).into();
-                data.banner_sub = self.server_host.as_str().into();
-            } else {
-                data.banner_title = lang.label(Label::SaveFailed).into();
-            }
+            data.banner_title = title.into();
+            data.banner_sub = sub.into();
         }
         data
     }
@@ -789,9 +818,16 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melosik_core::{AlarmDay, LmsReply, Ticket, Waveform, WaveformKey};
+    use melosik_core::{AlarmDay, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
+
+    fn rung(id: &str) -> Ringing {
+        Ringing {
+            id: id.into(),
+            sound: RingSound::Server,
+        }
+    }
 
     fn wall() -> WallClock {
         WallClock {
@@ -804,10 +840,33 @@ mod tests {
     }
 
     #[test]
+    fn the_ring_screen_follows_a_language_change() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("1"))), S(0));
+        let english = m.ringing_view(&wall());
+        assert_eq!(english.stop, "Stop");
+        m.apply(
+            &UiUpdate::Settings(SettingsView {
+                language: melosik_core::Language::French,
+                ..Default::default()
+            }),
+            S(1),
+        );
+        assert!(m.ringing());
+        let ring = m.ringing_view(&wall());
+        assert_eq!(
+            (ring.snooze.as_str(), ring.stop.as_str()),
+            ("Répéter", "Arrêter")
+        );
+        assert_ne!(ring.header, english.header);
+        assert_ne!(ring.snooze_detail, english.snooze_detail);
+    }
+
+    #[test]
     fn the_ring_screen_follows_the_alarm_and_resumes_after_the_snooze() {
         let mut m = Model::new(Lang::En, "lms");
         assert!(!m.ringing());
-        assert!(m.apply(&UiUpdate::AlarmRinging(Some("1".into())), S(1)));
+        assert!(m.apply(&UiUpdate::AlarmRinging(Some(rung("1"))), S(1)));
         assert!(m.ringing());
         let ring = m.ringing_view(&wall());
         assert_eq!(ring.header, "Alarm");
@@ -842,7 +901,7 @@ mod tests {
             day.ringing_view(&wall()).snooze_detail,
             "1445 min · resumes at 06:47"
         );
-        m.apply(&UiUpdate::AlarmRinging(Some("1".into())), S(1));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("1"))), S(1));
         m.apply(&UiUpdate::AlarmRinging(None), S(2));
         assert!(!m.ringing());
     }
@@ -1690,12 +1749,33 @@ mod tests {
     #[test]
     fn the_ring_header_names_the_station_of_the_ringing_alarm() {
         let mut m = connected(Lang::En);
-        m.apply(&UiUpdate::AlarmRinging(Some("b".into())), S(0));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("b"))), S(0));
         assert_eq!(m.ringing_view(&wall()).header, "Alarm · France Inter");
-        m.apply(&UiUpdate::AlarmRinging(Some("a".into())), S(0));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("a"))), S(0));
         assert_eq!(m.ringing_view(&wall()).header, "Alarm", "no station");
-        m.apply(&UiUpdate::AlarmRinging(Some("gone".into())), S(0));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("gone"))), S(0));
         assert_eq!(m.ringing_view(&wall()).header, "Alarm", "not in the copy");
+    }
+
+    #[test]
+    fn the_ring_header_follows_the_sound_during_the_ring() {
+        let mut m = connected(Lang::En);
+        for (sound, header) in [
+            (RingSound::Server, "Alarm · France Inter"),
+            (
+                RingSound::Unreachable,
+                "Server unreachable · built-in sound",
+            ),
+            (RingSound::BuiltIn, "Alarm · Built-in sound"),
+            (RingSound::Server, "Alarm · France Inter"),
+        ] {
+            let ring = Ringing {
+                id: "b".into(),
+                sound,
+            };
+            assert!(m.apply(&UiUpdate::AlarmRinging(Some(ring)), S(0)));
+            assert_eq!(m.ringing_view(&wall()).header, header);
+        }
     }
 
     fn update(command: Option<UiCommand>) -> (u64, String, melosik_core::AlarmSpec) {

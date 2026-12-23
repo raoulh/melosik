@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use melosik_core::{AlarmDay, Language, ServerAddress};
+use melosik_core::{AlarmDay, Language, RingSound, ServerAddress};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -71,6 +71,9 @@ pub enum Label {
     Days,
     LongPressHint,
     SaveFailed,
+    DeleteAsk,
+    Cancel,
+    Delete,
     NightTheme,
     PlaybackWaveform,
     WaveformHint,
@@ -190,6 +193,12 @@ impl Lang {
             (Lang::Fr, LongPressHint) => "Appui long : défilement rapide",
             (Lang::En, SaveFailed) => "Couldn't save the alarm",
             (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
+            (Lang::En, DeleteAsk) => "Delete this alarm?",
+            (Lang::Fr, DeleteAsk) => "Supprimer ce réveil\u{a0}?",
+            (Lang::En, Cancel) => "Cancel",
+            (Lang::Fr, Cancel) => "Annuler",
+            (Lang::En, Delete) => "Delete",
+            (Lang::Fr, Delete) => "Supprimer",
             (Lang::En, NightTheme) => "Night theme",
             (Lang::Fr, NightTheme) => "Thème de nuit",
             (Lang::En, PlaybackWaveform) => "Playback waveform",
@@ -257,13 +266,23 @@ impl Lang {
         format!("{} {time}", self.day(day))
     }
 
-    /// "Alarm · {station}", or "Alarm" alone while the station is not known.
-    pub fn ringing_header(self, station: Option<&str>) -> String {
+    /// The sound that is heard: "Alarm · {station}", or "Alarm" alone while the station is not
+    /// known, when it is the server's.
+    pub fn ringing_header(self, sound: RingSound, station: Option<&str>) -> String {
         let alarm = self.label(Label::Alarm);
-        match station {
-            Some(name) if !name.is_empty() => format!("{alarm} · {name}"),
-            _ => alarm.to_owned(),
-        }
+        let text = match (sound, self) {
+            (RingSound::Server, _) => {
+                return match station {
+                    Some(name) if !name.is_empty() => format!("{alarm} · {name}"),
+                    _ => alarm.to_owned(),
+                };
+            }
+            (RingSound::Unreachable, Lang::En) => "Server unreachable · built-in sound",
+            (RingSound::Unreachable, Lang::Fr) => "Serveur injoignable · son intégré",
+            (RingSound::BuiltIn, Lang::En) => "Alarm · Built-in sound",
+            (RingSound::BuiltIn, Lang::Fr) => "Réveil · Son intégré",
+        };
+        text.to_owned()
     }
 
     /// "{n} min · resumes at {time}"
@@ -280,6 +299,11 @@ impl Lang {
             Lang::En => format!("{host} · retrying in {secs} s"),
             Lang::Fr => format!("{host} · nouvelle tentative dans {secs} s"),
         }
+    }
+
+    /// "{time} · {days} · {station}", from the two texts of a row of the alarm list.
+    pub fn alarm_line(time: &str, label: &str) -> String {
+        format!("{time} · {label}")
     }
 
     /// "Retrying in {n} s"
@@ -456,7 +480,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 59] = [
+    const LABELS: [Label; 62] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -505,6 +529,9 @@ mod tests {
         Label::Days,
         Label::LongPressHint,
         Label::SaveFailed,
+        Label::DeleteAsk,
+        Label::Cancel,
+        Label::Delete,
         Label::NightTheme,
         Label::PlaybackWaveform,
         Label::WaveformHint,
@@ -559,6 +586,26 @@ mod tests {
         assert_eq!(Lang::Fr.retrying_in(12), "Nouvelle tentative dans 12 s");
         assert_eq!(Lang::En.percent(35), "35%");
         assert_eq!(Lang::Fr.percent(35), "35\u{a0}%");
+        let header = |lang: Lang, station| lang.ringing_header(RingSound::Server, station);
+        assert_eq!(header(Lang::En, None), "Alarm");
+        assert_eq!(header(Lang::Fr, Some("")), "Réveil");
+        assert_eq!(header(Lang::Fr, Some("Radio Nova")), "Réveil · Radio Nova");
+        for (lang, sound, text) in [
+            (
+                Lang::En,
+                RingSound::Unreachable,
+                "Server unreachable · built-in sound",
+            ),
+            (
+                Lang::Fr,
+                RingSound::Unreachable,
+                "Serveur injoignable · son intégré",
+            ),
+            (Lang::En, RingSound::BuiltIn, "Alarm · Built-in sound"),
+            (Lang::Fr, RingSound::BuiltIn, "Réveil · Son intégré"),
+        ] {
+            assert_eq!(lang.ringing_header(sound, Some("Radio Nova")), text);
+        }
         let server = ServerAddress {
             host: "192.168.1.20".into(),
             port: 9000,
@@ -567,12 +614,6 @@ mod tests {
         assert_eq!(Lang::Fr.address(&server), "192.168.1.20\u{a0}:\u{a0}9000");
         assert_eq!(Lang::from(Language::English).name(), "English");
         assert_eq!(Lang::from(Language::French).name(), "Français");
-        assert_eq!(Lang::En.ringing_header(None), "Alarm");
-        assert_eq!(Lang::Fr.ringing_header(Some("")), "Réveil");
-        assert_eq!(
-            Lang::Fr.ringing_header(Some("Radio Nova")),
-            "Réveil · Radio Nova"
-        );
         assert_eq!(
             Lang::En.snooze_detail(9, "06:54"),
             "9 min · resumes at 06:54"
@@ -656,7 +697,13 @@ mod tests {
             all.push(lang.items(1));
             all.push(lang.items(2));
             all.push(lang.alarm_when(AlarmDay::Today, "x"));
-            all.push(lang.ringing_header(Some("x")));
+            for sound in [
+                RingSound::Server,
+                RingSound::Unreachable,
+                RingSound::BuiltIn,
+            ] {
+                all.push(lang.ringing_header(sound, Some("x")));
+            }
             all.push(lang.snooze_detail(9, "x"));
             for i in 0..12 {
                 all.push(lang.date(i, 1, i + 1));

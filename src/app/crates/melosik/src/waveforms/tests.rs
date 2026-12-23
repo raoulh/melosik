@@ -2,7 +2,7 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{OnceLock, mpsc};
 
-use melosik_core::SettingChange;
+use melosik_core::{RingSound, SettingChange};
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -778,7 +778,7 @@ fn a_detached_thread_is_not_waited_for() {
 }
 
 /// The thread as the app starts it, with `ui` as the section of the config.
-fn assembled(ui: &str, replies: [Reply; 1]) -> (Rig, Arc<Store>, watch::Sender<Option<String>>) {
+fn assembled(ui: &str, replies: [Reply; 1]) -> (Rig, Arc<Store>, watch::Sender<Option<Ringing>>) {
     let dir = temp();
     let config = crate::tests::config(&format!(
         "version = 1\n[ui]\n{ui}\n[paths]\ndata_dir = {0:?}\ncache_dir = {0:?}\n",
@@ -797,10 +797,17 @@ fn assembled(ui: &str, replies: [Reply; 1]) -> (Rig, Arc<Store>, watch::Sender<O
     (rig, store, ring)
 }
 
+fn a_ring() -> Ringing {
+    Ringing {
+        id: "a1".to_owned(),
+        sound: RingSound::Server,
+    }
+}
+
 #[tokio::test]
 async fn a_ringing_alarm_holds_the_analysis() {
     let (mut r, _store, ring) = assembled("", [file(FLAC)]);
-    ring.send_replace(Some("a1".to_owned()));
+    ring.send_replace(Some(a_ring()));
     r.waves.current(Some(source(1)), true);
     r.served(async |r| {
         r.reaches(Phase::Waiting).await;
@@ -839,7 +846,7 @@ fn an_alarm_that_rings_closes_the_gate() {
     let (alarm, ringing) = watch::channel(None);
     let gate = gate(Arc::default(), ringing);
     assert!(gate());
-    alarm.send_replace(Some("a1".to_owned()));
+    alarm.send_replace(Some(a_ring()));
     assert!(!gate());
     alarm.send_replace(None);
     assert!(gate());

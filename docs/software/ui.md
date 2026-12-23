@@ -671,6 +671,39 @@ switches stay inert. Before the first connection (disconnected, connecting) they
 without a banner. The banner sits above the button and may cover the last visible row, which
 the list scrolls out from under it.
 
+### Deleting an alarm
+
+Swiping a row left (SPEC D13-C) moves it aside and shows its white Delete key; the key opens
+"Delete this alarm?" with the time and the days, Cancel and Delete.
+
+The gesture is `RowSwipe` (`melosik-ui/src/swipe.rs`), pure Rust fed with distances in widths
+of the key, so it knows no screen size:
+
+- The first direction taken wins and is kept until the finger lifts: more vertical than
+  horizontal is the scroll of the list, leftwards is the row. A swipe right on a closed row is
+  not taken by the row; the Alarms page has no page slide of its own today.
+- Released past half of the key, the row stays open, otherwise it closes; an open row pushed
+  back closes by the same half.
+- One row is open at a time. A tap elsewhere, a scroll, leaving the page or a new list closes
+  it. While a row is open, a tap on another row only closes it, and the open row itself takes
+  no tap.
+- The row jumps to its end position on release, without an animation.
+
+The list's `Flickable` holds a press back for about 100 ms before the row gets it. A quicker
+swipe that ends on the row reaches it as a click with a drift, which `RowSwipe::tapped` turns
+into a swipe rather than a tap; one that ends outside the row within that time is lost.
+
+The key is as wide as its label needs: 128 px in English, wider for "Supprimer".
+
+Delete sends `alarm delete` once, on the `Alarms` lane, under the same conditions as the
+switches: without the server the key does nothing and the banner says why. The question closes
+on the answer, and the list shows the read-back that follows; the screen never edits the list
+itself. A command refused, expired or that found the queue full keeps the question open with the
+"Couldn't do that" banner, and Delete can be tapped again. An alarm already gone is no error: LMS
+answers an unknown id with success (checked on the bench LMS by `lms_bench`). Cancel closes the
+question; a request already sent goes on. The ring and the RTC wake follow the answer at once:
+[alarm.md](alarm.md#a-deleted-alarm).
+
 ### Alarm editor
 
 The editor (SPEC D7-B, `ui/editor.slint`, model `editor.rs`) covers the Alarms page: the hour
@@ -701,7 +734,7 @@ full, the server's text going to the log only. Back leaves without sending anyth
 
 ### Ringing screen
 
-While the local alarm rings (`UiUpdate::AlarmRinging(Some(id))`), the ring screen (D8-A) covers
+While the local alarm rings (`UiUpdate::AlarmRinging(Some(ringing))`), the ring screen (D8-A) covers
 every page, the menu and the volume banner, and takes every touch; the page and the menu
 beneath are left as they were and show again when it closes. Snooze sends `UiCommand::Snooze`,
 Stop `UiCommand::StopAlarm`: both go to the alarm's own queue, so they work with LMS down or
@@ -709,8 +742,16 @@ the session queue full. The screen closes only when the alarm posts
 `UiUpdate::AlarmRinging(None)`, never on the tap itself: a key refused by a full queue leaves
 the alarm ringing, and the screen must stay up for it to be tapped again. The resume time is
 the wall time plus the snooze duration, modulo 24 h; a clock change during the snooze is not
-foreseen. The header shows "Alarm · {station}", the name kept with the ringing alarm, or
-"Alarm" alone when it has none.
+foreseen.
+
+The ring state carries the sound heard (`RingSound`), and the header follows it during the ring
+(SPEC D12-A):
+
+| Sound | Header |
+|---|---|
+| `Server`: the stream, or nothing yet | "Alarm · {station}", the name kept with the ringing alarm, or "Alarm" alone when it has none |
+| `Unreachable`: the app's sound, the server or the network not answering | "Server unreachable · built-in sound" |
+| `BuiltIn`: the app's sound, the server answering | "Alarm · Built-in sound" |
 
 The ring state comes from the alarm task, which runs on the io thread's runtime: a stalled io
 thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is
@@ -1117,8 +1158,8 @@ pre-rendered glyphs (D-27).
 
 ## To do
 
-- Screens not mocked up: fallback alarm sound without a server, deleting an alarm, choosing
-  the sound or the station, full theme preview (SQ-16).
+- Screens mocked up, not built: choosing the sound or the station (D14-C). Full theme preview:
+  not mocked up.
 - Strip layout for enclosure B: mockup round to open when the time comes.
 - Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
 - Settings: the Night theme, LMS server, Player and Alarm volume rows open nothing yet.

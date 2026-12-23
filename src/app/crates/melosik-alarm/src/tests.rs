@@ -5,7 +5,7 @@ use jiff::tz::TimeZone;
 use melosik_core::{AlarmSpec, LmsAlarm};
 
 use super::*;
-use AlarmAction::*;
+use AlarmAction::{Ringing, *};
 use AlarmInput::*;
 
 const MIN: Duration = Duration::from_secs(60);
@@ -855,10 +855,10 @@ fn the_next_ring_and_the_ringing_alarm_carry_their_station() {
     let mut s = booted(vec![first, alarm("b", 8, 0)], now);
     let next = s.upcoming(now).unwrap();
     assert_eq!(next.station.as_deref(), Some("Radio Nova"));
-    assert_eq!(s.ringing_id(), None);
+    assert_eq!(s.ringing(), None);
 
     assert!(has(&s.on_input(Tick, at(2026, 6, 1, 7, 0)), &Ringing(true)));
-    assert_eq!(s.ringing_id(), Some("a"));
+    assert_eq!(s.current_id(), Some("a"));
     let after = s.upcoming(at(2026, 6, 1, 7, 30)).unwrap();
     assert_eq!(after.station, None);
 }
@@ -911,4 +911,104 @@ fn names_arriving_after_a_switch_keep_the_new_state() {
     s.on_input(Named(vec![pair]), now);
     assert!(!s.alarms[0].enabled);
     assert_eq!(s.alarms[0].station.as_deref(), Some("Radio Nova"));
+}
+
+fn heard(s: &Scheduler) -> Option<RingSound> {
+    s.ringing().map(|r| r.sound)
+}
+
+#[test]
+fn a_deleted_alarm_stops_ringing_and_the_next_one_still_rings() {
+    let now = at(2026, 6, 1, 7, 0);
+    for local in [false, true] {
+        let mut s = booted(vec![alarm("a", 7, 0), alarm("b", 8, 0)], now - MIN);
+        s.on_input(Tick, now);
+        if local {
+            assert!(plays(&s.on_input(Tick, now + DELAY)));
+        }
+        assert_eq!(s.current_id(), Some("a"));
+        let out = s.on_input(Deleted("a".into()), now + DELAY);
+        assert!(has(&out, &Ringing(false)), "{local}: {out:?}");
+        assert_eq!(has(&out, &StopLocal), local, "{out:?}");
+        assert!(has(&out, &Persist), "{local}: {out:?}");
+        assert_eq!(s.saved().alarms, [alarm("b", 8, 0)]);
+        assert_eq!(s.current_id(), None);
+        assert_eq!(rings(&run(&mut s, now + MIN, now + 59 * MIN, MIN)), 0);
+        assert!(has(&s.on_input(Tick, at(2026, 6, 1, 8, 0)), &Ringing(true)));
+    }
+}
+
+#[test]
+fn a_deleted_snoozed_alarm_does_not_ring_again_and_the_wake_is_cleared() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], now - MIN);
+    s.on_input(Tick, now);
+    s.on_input(Snooze, now);
+    assert_eq!(s.current_id(), Some("a"));
+    let out = s.on_input(Deleted("a".into()), now + MIN);
+    assert!(has(&out, &ClearRtcWake), "{out:?}");
+    assert_eq!(s.current_id(), None);
+    assert_eq!(s.upcoming(now + MIN), None);
+    let day = Duration::from_secs(25 * 3600);
+    assert_eq!(rings(&run(&mut s, now + MIN, now + day, MIN)), 0);
+}
+
+#[test]
+fn deleting_another_alarm_leaves_the_ring_and_an_unknown_id_changes_nothing() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0), alarm("b", 8, 0)], now - MIN);
+    s.on_input(Tick, now);
+    assert_eq!(s.on_input(Deleted("gone".into()), now), vec![]);
+    let out = s.on_input(Deleted("b".into()), now);
+    assert!(!has(&out, &Ringing(false)), "{out:?}");
+    assert_eq!(s.current_id(), Some("a"));
+}
+
+#[test]
+fn a_deletion_moves_the_wake_and_a_list_read_across_it_does_not_bring_the_alarm_back() {
+    let now = at(2026, 6, 1, 6, 0);
+    let both = || vec![alarm("a", 7, 0), alarm("b", 8, 0)];
+    let mut s = booted(both(), now);
+    let out = s.on_input(Deleted("a".into()), now);
+    assert!(has(&out, &SetRtcWake(at(2026, 6, 1, 8, 0))), "{out:?}");
+    let next = |s: &Scheduler| s.upcoming(now).unwrap().at;
+    assert_eq!(s.on_input(Synced(both()), now), vec![]);
+    assert_eq!(next(&s), at(2026, 6, 1, 8, 0));
+    s.on_input(Synced(both()), now);
+    assert_eq!(next(&s), at(2026, 6, 1, 8, 0));
+    s.on_input(Deleted("a".into()), now);
+    s.on_input(Synced(both()), now);
+    assert_eq!(next(&s), at(2026, 6, 1, 8, 0));
+    // Once a list no longer has it, the id is forgotten.
+    s.on_input(Synced(vec![alarm("b", 8, 0)]), now);
+    s.on_input(Synced(both()), now);
+    assert_eq!(next(&s), at(2026, 6, 1, 7, 0));
+}
+
+#[test]
+fn the_ring_says_which_sound_is_heard_and_follows_its_changes() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], now - MIN);
+    assert_eq!(heard(&s), None);
+    s.on_input(Tick, now);
+    assert_eq!(heard(&s), Some(RingSound::Server));
+    s.on_input(Tick, now + DELAY);
+    assert_eq!(heard(&s), Some(RingSound::BuiltIn));
+    s.on_input(Server { connected: false }, now + DELAY);
+    assert_eq!(heard(&s), Some(RingSound::Unreachable));
+    s.on_input(Server { connected: true }, now + DELAY);
+    assert_eq!(heard(&s), Some(RingSound::BuiltIn));
+    s.on_input(Player { playing: true }, now + DELAY + MIN);
+    assert_eq!(heard(&s), Some(RingSound::Server));
+    s.on_input(Snooze, now + DELAY + MIN);
+    assert_eq!(heard(&s), None);
+}
+
+#[test]
+fn a_ring_without_a_server_is_heard_as_unreachable_from_its_first_sound() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], now - MIN);
+    s.on_input(Server { connected: false }, now - MIN);
+    assert!(plays(&s.on_input(Tick, now)));
+    assert_eq!(heard(&s), Some(RingSound::Unreachable));
 }

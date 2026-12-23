@@ -4,13 +4,22 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use melosik_config::{Backend, Display};
-use melosik_core::{ButtonId, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, Ticket, UiUpdate};
+use melosik_core::{
+    ButtonId, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, RingSound, Ticket, UiUpdate,
+};
 use melosik_hal::InputSource;
 use melosik_testkit::fake::FakeInput;
 use melosik_ui::{Lang, Model};
 use tokio::sync::{mpsc, watch};
 
 use super::*;
+
+fn rung(id: &str) -> Ringing {
+    Ringing {
+        id: id.into(),
+        sound: RingSound::Unreachable,
+    }
+}
 
 fn slint(backend: Option<&str>) -> SlintEnv<'_> {
     SlintEnv {
@@ -159,7 +168,7 @@ fn a_ring_posted_while_the_ui_is_busy_opens_the_screen_at_the_next_take() {
         for v in 0..50 {
             io.post(UiUpdate::Volume(v));
         }
-        io.post(UiUpdate::AlarmRinging(Some("a".into())));
+        io.post(UiUpdate::AlarmRinging(Some(rung("a"))));
         io.post(UiUpdate::Network(false));
     })
     .join()
@@ -555,9 +564,9 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
             UiUpdate::SnoozeMinutes(9),
         ]
     );
-    ring.send_replace(Some("a".into()));
+    ring.send_replace(Some(rung("a")));
     tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some("a".into()))]);
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some(rung("a")))]);
     list.send_replace(Vec::new());
     tokio::task::yield_now().await;
     assert_eq!(bridge.take(), [UiUpdate::Alarms(Vec::new())]);
@@ -575,9 +584,16 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
     tokio::task::yield_now().await;
     bridge.take();
-    ring.send_replace(Some("a".into()));
+    ring.send_replace(Some(rung("a")));
     tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some("a".into()))]);
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some(rung("a")))]);
+    let other = Ringing {
+        sound: RingSound::BuiltIn,
+        ..rung("a")
+    };
+    ring.send_replace(Some(other.clone()));
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some(other))]);
     ring.send_replace(None);
     tokio::task::yield_now().await;
     assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(None)]);
@@ -621,7 +637,7 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
     )));
     assert!(!alarms_changed(&answer(
         Lane::Alarms,
-        Ok(LmsReply::Alarms(Vec::new()))
+        Ok(LmsReply::Alarms(Vec::new(), Vec::new()))
     )));
     assert!(!alarms_changed(&answer(
         Lane::Alarms,
@@ -631,7 +647,7 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
         Lane::Transport,
         Ok(LmsReply::Done)
     )));
-    assert!(!alarms_changed(&UiUpdate::AlarmRinging(Some("a".into()))));
+    assert!(!alarms_changed(&UiUpdate::AlarmRinging(Some(rung("a")))));
 }
 
 #[tokio::test(start_paused = true)]
@@ -640,7 +656,7 @@ async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_scr
     let (tell, news) = crate::alarm::server_news();
     let resync = news.resync;
     let post = post_with_resync(bridge.clone(), tell);
-    post(UiUpdate::AlarmRinging(Some("a".into())));
+    post(UiUpdate::AlarmRinging(Some(rung("a"))));
     let woken = tokio::time::timeout(Duration::from_millis(50), resync.notified()).await;
     assert!(woken.is_err());
     let done = UiUpdate::Answer(LmsAnswer {
@@ -656,6 +672,6 @@ async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_scr
         .expect("the alarm sync is woken");
     assert_eq!(
         bridge.take(),
-        vec![UiUpdate::AlarmRinging(Some("a".into())), done]
+        vec![UiUpdate::AlarmRinging(Some(rung("a"))), done]
     );
 }

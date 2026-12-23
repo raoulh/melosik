@@ -6,7 +6,8 @@ import { Page } from "page.slint";
 import { VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
-import { AlarmRow, AlarmsData, AlarmsPage } from "alarms.slint";
+import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
+import { ConfirmData, ConfirmDialog } from "confirm.slint";
 import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
@@ -14,7 +15,7 @@ import { DayPill, EditorData, EditorScreen } from "editor.slint";
 export {
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
-    QueueData, QueueRow, QueueState, SettingsData, LanguageData,
+    QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
 }
 
 export component AppWindow inherits Window {
@@ -39,6 +40,8 @@ export component AppWindow inherits Window {
     in property <SettingsData> settings;
     in property <LanguageData> language;
     in property <EditorData> editor;
+    in property <RowSwipeData> alarm-swipe;
+    in property <ConfirmData> confirm;
     in property <bool> ringing;
     in property <RingingData> ring;
     in property <BrowseData> browse-data;
@@ -70,6 +73,16 @@ export component AppWindow inherits Window {
     callback alarm-toggle(int);
     // The rest of the row: the editor on that alarm.
     callback alarm-open(int);
+    // A row dragged: its index and the distance from the press, in widths of the Delete key.
+    callback alarm-swiped(int, float, float);
+    callback alarm-swipe-released;
+    // A press and a release on a row, that far apart; true when it is a tap for that row.
+    callback alarm-tapped(int, float, float) -> bool;
+    // A tap or a scroll that is not for the row moved aside.
+    callback alarm-elsewhere;
+    callback alarm-delete(int);
+    callback confirm-cancel;
+    callback confirm-ok;
     callback toggle-waveform;
     // 0 English, 1 French.
     callback choose-language(int);
@@ -232,6 +245,12 @@ export component AppWindow inherits Window {
             back => { root.back(); }
             toggle(i) => { root.alarm-toggle(i); }
             open(i) => { root.alarm-open(i); }
+            swipe: root.alarm-swipe;
+            swiped(i, dx, dy) => { root.alarm-swiped(i, dx, dy); }
+            released => { root.alarm-swipe-released(); }
+            tapped(i, dx, dy) => { root.alarm-tapped(i, dx, dy) }
+            elsewhere => { root.alarm-elsewhere(); }
+            delete(i) => { root.alarm-delete(i); }
             add => { root.add-alarm(); }
         }
         if root.page == Page.settings: SettingsPage {
@@ -264,6 +283,13 @@ export component AppWindow inherits Window {
             press(field, delta) => { root.editor-press(field, delta); }
             release => { root.editor-release(); }
             day(i) => { root.editor-day(i); }
+        }
+        if root.confirm.open: ConfirmDialog {
+            width: root.side;
+            height: root.side;
+            data: root.confirm;
+            cancel => { root.confirm-cancel(); }
+            ok => { root.confirm-ok(); }
         }
         if root.menu-open: MenuScreen {
             width: root.side;

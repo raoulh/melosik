@@ -59,7 +59,7 @@ task file goes to `archive/tasks/`.
 | [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | sq-84-night-mode | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | complete the task file from the round 6 mockups, then launch |
 | [SQ-86](tasks/SQ-86.md) | Mockup round 6: text entry, server, player, Wi-Fi, night theme | sq-86-ui-round-6 | — | ui-designer | human | 🔨 | the human chose on 2026-12-23; SPEC and `current.html` in progress |
-| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
+| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | merged (PR #56) | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-87/notes.md` on the board, 17 and 18 first |
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -423,7 +423,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the `next_deadline` boundary (`melosik-alarm`), the `failing` guard of `sync`
     (`melosik/src/alarm.rs`).
 - The `lms_ctl` cache lifetime tests failed once while another task's `lms_bench` ran: they
-  depend on timing under load.
+  depend on timing under load. "the loop runs a private copy of the script" failed once in CI
+  (SQ-81, green on the next attempt): the test reads the loop's command line right after `up`,
+  maybe before the `exec`; not proven.
 - Player, left out of SQ-31:
   - a `Stream` that replaces a track still decoding truncates it and leaves a boundary for a
     track never played; not reached with LMS, which sends the next `strm s` after STMd;
@@ -607,6 +609,17 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (run 50561080397, first attempt): two reference squeezelites 3.25 ms apart on all four
   clicks, over the stamping budget of about 3 ms, with no load verdict; passed on the
   re-run. Measure the spread of that offset on the runner before widening the budget.
+- Alarm deletion, left out of SQ-87 (reviews in `scratch/SQ-87/`):
+  - a refused deletion clears the wait of a switch still unanswered (`view/delete.rs`, same in
+    `alarm_refused` and `editor_refused`);
+  - the Stop told to LMS after a deletion is tried once; none is sent if the app restarted
+    during the snooze, so LMS may play the deleted alarm again;
+  - an alarm disabled by another client while it rings ends the local ring, LMS is not told;
+  - offline, the banner of the page shows under the one of the question;
+  - SPEC: "Delete key 128 px, wider if the word needs it", with round 6 (SQ-86);
+  - some guards were never removed to see their test fail (P-9): list in PR #56;
+  - with the switch for all alarms off in LMS, an alarm already unreadable keeps its local copy
+    enabled and rings here (`fetch_alarms`, `melosik/src/alarm.rs`);
 - Waveform levels, left out of SQ-81 (reviews in `scratch/SQ-81/`):
   - no guard was removed to see its test fail (P-9): list in PR #54;
   - Vorbis peaks at 1876 KiB for the codebooks of the decoder, over the 1 MiB of the task: accepted;

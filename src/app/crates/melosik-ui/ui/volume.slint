@@ -76,7 +76,7 @@ export component VolumePage inherits OverPage {
         sign: "\u{2212}";
         ink: Theme.fg;
         background: Theme.disc;
-        opacity: root.data.editable ? 1 : Theme.al-off;
+        opacity: root.data.editable && root.data.percent > 0 ? 1 : Theme.al-off;
         pressed => {
             root.press(-1);
         }
@@ -89,7 +89,7 @@ export component VolumePage inherits OverPage {
         sign: "+";
         ink: Theme.base;
         background: Theme.fg;
-        opacity: root.data.editable ? 1 : Theme.al-off;
+        opacity: root.data.editable && root.data.percent < 100 ? 1 : Theme.al-off;
         pressed => {
             root.press(1);
         }

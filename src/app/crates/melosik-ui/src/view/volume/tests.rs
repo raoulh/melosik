@@ -89,6 +89,32 @@ fn leaving_without_a_new_value_sends_nothing() {
     assert_eq!(shown_default(&m), "62%");
 }
 
+/// Kept, the value at the limit would undo a change made on the server meanwhile.
+#[test]
+fn a_step_past_a_limit_keeps_nothing() {
+    for (limit, delta) in [(0, -2), (100, 2)] {
+        let mut m = model(Lang::En);
+        m.apply(&UiUpdate::AlarmDefaultVolume(Some(limit)), T);
+        m.volume_open_default();
+        assert!(!m.volume_step(delta));
+        m.apply(&UiUpdate::AlarmDefaultVolume(Some(62)), T);
+        assert_eq!(m.volume_view(T).value, "62%");
+        assert!(m.volume_leave().is_none());
+    }
+}
+
+#[test]
+fn an_editor_opened_before_the_new_list_takes_its_volume() {
+    let mut m = model(Lang::En);
+    m.apply(&UiUpdate::AlarmDefaultVolume(Some(50)), T);
+    m.editor_open(2);
+    assert_eq!(m.editor_view(T).volume_sub, "40%");
+    let mut list = alarm_list("Radio Nova", "Morning playlist");
+    list[1].spec.volume = Some(50);
+    m.apply(&UiUpdate::Alarms(list), T);
+    assert_eq!(m.editor_view(T).volume_sub, "Default · 50%");
+}
+
 #[test]
 fn without_a_server_the_default_is_shown_but_not_changed() {
     let mut m = model(Lang::En);
@@ -98,6 +124,7 @@ fn without_a_server_the_default_is_shown_but_not_changed() {
     assert!(view.banner && !view.editable);
     assert_eq!(view.banner_title, "Server unreachable");
     assert_eq!(view.value, "40%");
+    assert!(!view.knob, "left to the player");
     assert!(!m.volume_step(2));
     assert!(m.volume_leave().is_none());
 
@@ -107,6 +134,10 @@ fn without_a_server_the_default_is_shown_but_not_changed() {
     assert!(m.volume_step(2));
     m.apply(&UiUpdate::Network(false), T);
     assert_eq!(m.volume_view(T).banner_title, "No network");
+    assert!(!m.volume_view(T).knob);
+    m.apply(&UiUpdate::Network(true), T);
+    assert!(m.volume_view(T).knob, "back with the network");
+    m.apply(&UiUpdate::Network(false), T);
     assert!(m.volume_leave().is_none());
     assert_eq!(shown_default(&m), "40%");
 }
@@ -142,7 +173,7 @@ fn a_default_never_read_cannot_be_moved() {
     assert_eq!(shown_default(&m), "");
     m.volume_open_default();
     let view = m.volume_view(T);
-    assert!(!view.editable);
+    assert!(!view.editable && !view.knob);
     assert_eq!(view.value, "");
     assert!(!m.volume_step(2));
     assert!(m.volume_leave().is_none());

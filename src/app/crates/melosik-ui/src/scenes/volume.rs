@@ -8,13 +8,15 @@ use crate::text::Lang;
 use crate::view::Model;
 use crate::{Page, VolumeData};
 
-/// The editor on the first alarm, which rings at `volume`; the default is 35.
+const DEFAULT: u8 = 35;
+
+/// The editor on the first alarm, which rings at `volume`.
 fn editing(lang: Lang, volume: u8) -> Model {
     let mut list = alarm_list("Radio Nova", "Morning playlist");
     list[0].spec.volume = Some(volume);
     let updates = [
         connected(),
-        UiUpdate::AlarmDefaultVolume(Some(35)),
+        UiUpdate::AlarmDefaultVolume(Some(DEFAULT)),
         UiUpdate::Alarms(list),
     ];
     let mut m = model(lang, &updates, false);
@@ -28,7 +30,7 @@ fn for_alarm(lang: Lang, volume: u8) -> Model {
     m
 }
 
-fn from_settings(language: Language, state: UiUpdate) -> Model {
+fn from_settings(language: Language, state: UiUpdate, volume: u8) -> Model {
     let view = SettingsView {
         language,
         waveform: true,
@@ -37,7 +39,7 @@ fn from_settings(language: Language, state: UiUpdate) -> Model {
     let updates = [
         state,
         UiUpdate::Settings(view),
-        UiUpdate::AlarmDefaultVolume(Some(35)),
+        UiUpdate::AlarmDefaultVolume(Some(volume)),
     ];
     let mut m = model(Lang::En, &updates, false);
     m.volume_open_default();
@@ -61,8 +63,14 @@ fn long(scene: Scene) -> Scene {
 pub(super) fn all() -> Vec<Scene> {
     use Page::{AlarmVolume, Alarms};
     let warm = Some(Art::Warm);
-    let settings =
-        |name, language, state| scene(name, AlarmVolume, from_settings(language, state), None);
+    let settings = |name, language, state| {
+        let model = from_settings(language, state, DEFAULT);
+        scene(name, AlarmVolume, model, None)
+    };
+    let settings_at = |name, volume| {
+        let model = from_settings(Language::English, connected(), volume);
+        scene(name, AlarmVolume, model, None)
+    };
     let (en, fr) = (Language::English, Language::French);
     vec![
         scene("alarm-edit-own-volume", Alarms, editing(Lang::En, 45), warm),
@@ -105,9 +113,12 @@ pub(super) fn all() -> Vec<Scene> {
             for_alarm(Lang::Fr, 100),
             None,
         ),
+        scene("alarm-volume-empty", Alarms, for_alarm(Lang::En, 0), None),
         settings("alarm-volume-settings", en, connected()),
         settings("alarm-volume-settings-fr", fr, connected()),
         long(settings("alarm-volume-settings-30", en, connected())),
+        settings_at("alarm-volume-settings-empty", 0),
+        settings_at("alarm-volume-settings-full", 100),
         settings("alarm-volume-unreachable", en, retrying()),
         settings("alarm-volume-unreachable-fr", fr, retrying()),
         settings("alarm-volume-network-down", en, UiUpdate::Network(false)),

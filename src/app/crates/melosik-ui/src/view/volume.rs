@@ -111,8 +111,11 @@ impl Model {
                     return false;
                 };
                 let next = stepped(shown, delta);
+                if next == shown {
+                    return false;
+                }
                 *moved = Some(next);
-                next != shown
+                true
             }
             _ => false,
         }
@@ -159,9 +162,27 @@ impl Model {
         self.alarm_volume.sent = None;
     }
 
+    /// The volume the open page shows; None while unknown.
+    fn page_volume(&self) -> Option<u8> {
+        let default = self.alarm_volume.default_volume();
+        match self.alarm_volume.page? {
+            Page::Alarm => self.editor.as_ref()?.volume(default),
+            Page::Default(moved) => moved.or(default),
+        }
+    }
+
+    fn page_editable(&self) -> bool {
+        self.page_volume().is_some()
+            && match self.alarm_volume.page {
+                Some(Page::Alarm) => self.editor.as_ref().is_some_and(|e| !e.saving),
+                Some(Page::Default(_)) => self.alarms_editable(),
+                None => false,
+            }
+    }
+
     /// Whether the knob moves the page rather than the player. The ring screen covers the page.
     fn wants_knob(&self) -> bool {
-        self.alarm_volume.page.is_some() && !self.ringing()
+        self.page_editable() && !self.ringing()
     }
 
     /// The page, or a closed one.
@@ -174,40 +195,34 @@ impl Model {
         let mut data = VolumeData {
             title: lang.label(Label::AlarmVolume).into(),
             knob: self.wants_knob(),
+            editable: self.page_editable(),
             ..Default::default()
         };
-        let volume = match page {
+        match page {
             Page::Alarm => {
                 let Some(editor) = &self.editor else {
                     return VolumeData::default();
                 };
                 data.for_alarm = true;
-                data.editable = !editor.saving;
                 data.default_label = lang.label(Label::UseDefault).into();
                 data.default_sub = default
                     .map(|v| lang.same_as_settings(v))
                     .unwrap_or_default()
                     .into();
                 data.default_on = editor.follows(default);
-                editor.volume(default)
             }
-            Page::Default(moved) => {
-                data.editable = self.alarms_editable();
+            Page::Default(_) => {
                 data.note = lang.label(Label::DefaultVolumeNote).into();
                 if let Some((title, sub)) = self.edit_banner(at, None, Label::SaveFailed) {
                     data.banner = true;
                     data.banner_title = title.into();
                     data.banner_sub = sub.into();
                 }
-                moved.or(default)
             }
-        };
-        match volume {
-            Some(v) => {
-                data.value = lang.percent(v).into();
-                data.percent = f32::from(v);
-            }
-            None => data.editable = false,
+        }
+        if let Some(v) = self.page_volume() {
+            data.value = lang.percent(v).into();
+            data.percent = f32::from(v);
         }
         data
     }

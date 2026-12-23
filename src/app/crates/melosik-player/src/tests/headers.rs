@@ -156,6 +156,33 @@ fn an_mp4_sample_too_large_is_refused() {
     assert_eq!(refused(&file, STEPS), "MP4 sample of 1048576 bytes");
 }
 
+#[test]
+fn an_mp4_sample_is_let_through_up_to_its_limit() {
+    let stsz = at(M4A, b"stsz");
+    for field in [stsz + 12, stsz + 20 + 4 * 9] {
+        let sized = |size: u32| {
+            let mut file = M4A.to_vec();
+            file[field..field + 4].copy_from_slice(&size.to_be_bytes());
+            filtered(&file).map_err(|e| e.to_string())
+        };
+        assert!(sized(131_072).is_ok());
+        assert_eq!(sized(131_073).unwrap_err(), "MP4 sample of 131073 bytes");
+    }
+}
+
+#[test]
+fn the_tables_of_an_mp4_are_let_through_up_to_their_limit() {
+    let brand = u32::from_be_bytes(M4A[..4].try_into().unwrap());
+    let sized = |tables: u32| {
+        let mut file = M4A[..at(M4A, b"moov")].to_vec();
+        file.extend_from_slice(&(tables - brand).to_be_bytes());
+        file.extend_from_slice(b"stts");
+        filtered(&file).map_err(|e| e.to_string())
+    };
+    assert!(sized(262_144).is_ok());
+    assert_eq!(sized(262_145).unwrap_err(), "MP4 tables too large");
+}
+
 struct Page {
     head: Vec<u8>,
     lacing: Vec<u8>,

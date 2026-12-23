@@ -158,6 +158,15 @@ fn a_track_without_a_duration_has_no_levels() {
     assert!(refused(FLAC, Duration::ZERO).contains("without a duration"));
 }
 
+#[test]
+fn a_duration_too_long_for_the_count_of_frames_is_refused() {
+    let levels = |secs| Levels::new(256, 1, Duration::from_secs(secs));
+    let mut longest = levels((1 << 48) - 1).unwrap();
+    longest.feed(&[1 << 28; 512]).unwrap();
+    assert!(levels(1 << 48).is_err());
+    assert!(levels(u64::MAX).is_err());
+}
+
 /// Counts what is read of a file.
 struct Counted<R>(R, std::sync::Arc<std::sync::atomic::AtomicUsize>);
 

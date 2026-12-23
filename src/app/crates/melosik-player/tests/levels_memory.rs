@@ -52,7 +52,8 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// What is left of 1 MiB once the bytes on their way from the network are counted.
+/// What is left of 1 MiB once the bytes on their way from the network are counted: 64 KiB in
+/// the pipe of the analysis, and 64 KiB assumed, not measured, in the HTTP client.
 const BOUND: usize = 896 * 1024;
 /// The codebooks of a Vorbis stream, unpacked by the decoder: neither encoded bytes nor samples.
 const VORBIS_TABLES: usize = 1792 * 1024;
@@ -242,6 +243,24 @@ fn flac_192(blocks: usize) -> (File, Duration) {
     (File::new(parts), length)
 }
 
+/// Two seconds of 24 bits, 192 kHz stereo, behind a picture.
+fn wav_picture() -> (File, Duration) {
+    const SECOND: usize = 192_000 * 6;
+    let le32 = |n: usize| u32::try_from(n).unwrap().to_le_bytes();
+    let mut head = b"RIFF".to_vec();
+    head.extend(le32(4 + 24 + 8 + PICTURE + 8 + 2 * SECOND));
+    head.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    head.extend(le32(192_000));
+    head.extend(le32(SECOND));
+    head.extend(b"\x06\0\x18\0LIST");
+    head.extend(le32(PICTURE));
+    head.resize(head.len() + PICTURE, 0x55);
+    head.extend(b"data");
+    head.extend(le32(2 * SECOND));
+    let audio = vec![0x15; 2 * SECOND];
+    (File::new(vec![head, audio]), Duration::from_secs(2))
+}
+
 #[test]
 fn levels_stay_in_their_bound_whatever_the_track() {
     let whole = |bytes: Vec<u8>| (File::new(vec![bytes]), STEPS);
@@ -265,6 +284,7 @@ fn levels_stay_in_their_bound_whatever_the_track() {
         ("Opus picture", whole(ogg_picture("steps.opus")), BOUND),
         ("MP4 picture", whole(m4a(1, SAMPLES)), BOUND),
         ("FLAC 24/192", flac_192(50), BOUND),
+        ("WAV 24/192 picture", wav_picture(), BOUND),
     ];
     let mut peaks = Vec::new();
     for (what, (file, duration), bound) in cases {

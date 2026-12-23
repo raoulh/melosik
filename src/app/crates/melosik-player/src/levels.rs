@@ -112,7 +112,9 @@ pub(crate) struct Levels {
 impl Levels {
     pub fn new(rate: u32, channels: u16, duration: Duration) -> Result<Self, String> {
         let total = u64::try_from(duration.as_millis() * u128::from(rate) / 1000)
-            .map_err(|_| "track too long")?;
+            .ok()
+            .filter(|total| total.checked_mul(Waveform::LEVELS as u64).is_some())
+            .ok_or("track too long")?;
         if total == 0 || channels == 0 {
             return Err("track without a duration or a channel".into());
         }

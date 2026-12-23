@@ -53,6 +53,7 @@ fn alarm(id: &str, h: u32, m: u32) -> LocalAlarm {
         volume: Some(70),
         url: None,
         station: None,
+        shuffle: None,
     }
 }
 
@@ -159,6 +160,54 @@ fn local_sound_without_volume_uses_the_configured_one() {
         s.on_input(Tick, due + DELAY),
         vec![PlayLocal { volume: 50 }]
     );
+}
+
+#[test]
+fn local_sound_takes_the_alarm_volume_then_the_server_default() {
+    let due = at(2026, 6, 1, 7, 0);
+    for (own, volume) in [(None, 35), (Some(70), 70)] {
+        let mut a = alarm("a", 7, 0);
+        a.volume = own;
+        let mut s = booted(vec![a], due - MIN);
+        assert_eq!(s.on_input(DefaultVolume(35), due - MIN), vec![Persist]);
+        assert_eq!(s.on_input(DefaultVolume(35), due - MIN), vec![]);
+        let mut restarted = Scheduler::new(s.saved(), cfg(), paris());
+        assert_eq!(restarted.default_volume(), Some(35));
+        restarted.on_input(Server { connected: false }, due - MIN);
+        restarted.on_input(Boot, due - MIN);
+        let out = restarted.on_input(Tick, due);
+        assert!(has(&out, &PlayLocal { volume }), "{out:?}");
+    }
+}
+
+#[test]
+fn a_default_volume_out_of_range_is_bounded() {
+    let mut s = Scheduler::new(
+        Saved {
+            default_volume: Some(200),
+            ..Saved::default()
+        },
+        cfg(),
+        TimeZone::UTC,
+    );
+    assert_eq!(s.default_volume(), Some(100));
+    s.on_input(DefaultVolume(0), at(2026, 6, 1, 7, 0));
+    assert_eq!(s.default_volume(), Some(0));
+    s.on_input(DefaultVolume(101), at(2026, 6, 1, 7, 0));
+    assert_eq!(s.default_volume(), Some(100));
+}
+
+#[test]
+fn an_alarm_sounds_from_its_ring_to_the_end_of_its_snooze() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0), alarm("b", 8, 0)], due - MIN);
+    assert_eq!(s.sounding_id(), None);
+    s.on_input(Tick, due);
+    assert_eq!(s.sounding_id(), Some("a"));
+    s.on_input(Snooze, due);
+    assert_eq!((s.ringing_id(), s.sounding_id()), (None, Some("a")));
+    s.on_input(Stop, due);
+    assert_eq!(s.sounding_id(), None);
 }
 
 #[test]
@@ -711,6 +760,7 @@ fn server_alarm_converts_to_a_local_alarm() {
             repeat: false,
             volume: Some(130),
             url: None,
+            shuffle: None,
         },
     };
     assert_eq!(
@@ -724,6 +774,7 @@ fn server_alarm_converts_to_a_local_alarm() {
             volume: Some(100),
             url: None,
             station: None,
+            shuffle: None,
         }
     );
 }
@@ -739,6 +790,7 @@ fn a_local_alarm_gives_back_the_server_alarm_with_its_url() {
             enabled: false,
             repeat: true,
             volume: None,
+            shuffle: Some(1),
             url: Some("http://radio.example/nova".into()),
         },
     };

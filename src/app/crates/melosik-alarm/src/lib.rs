@@ -37,7 +37,7 @@ pub struct LocalAlarm {
     pub enabled: bool,
     /// `false`: rings once, then disables itself.
     pub repeat: bool,
-    /// 0 to 100; `None` takes the configured alarm volume.
+    /// 0 to 100; `None` takes the server's default alarm volume.
     #[serde(default)]
     pub volume: Option<u8>,
     /// What the server plays; kept so that an edit from the screen does not reset it.
@@ -46,6 +46,9 @@ pub struct LocalAlarm {
     /// Name of `url` as LMS lists it, kept so that it shows without LMS.
     #[serde(default)]
     pub station: Option<String>,
+    /// LMS `shufflemode`, kept for the same reason as `url`.
+    #[serde(default)]
+    pub shuffle: Option<u8>,
 }
 
 impl From<&LmsAlarm> for LocalAlarm {
@@ -59,6 +62,7 @@ impl From<&LmsAlarm> for LocalAlarm {
             volume: a.spec.volume.map(|v| v.min(100)),
             url: a.spec.url.clone(),
             station: a.station.clone(),
+            shuffle: a.spec.shuffle,
         }
     }
 }
@@ -75,6 +79,7 @@ impl From<&LocalAlarm> for LmsAlarm {
                 repeat: a.repeat,
                 volume: a.volume,
                 url: a.url.clone(),
+                shuffle: a.shuffle,
             },
         }
     }
@@ -109,6 +114,9 @@ pub struct Saved {
     /// The server's snooze duration, kept for when it does not answer.
     #[serde(default)]
     pub snooze_s: Option<u64>,
+    /// The server's default alarm volume, 0 to 100, kept like the snooze.
+    #[serde(default)]
+    pub default_volume: Option<u8>,
 }
 
 impl Default for Saved {
@@ -118,6 +126,7 @@ impl Default for Saved {
             alarms: Vec::new(),
             last_fired: None,
             snooze_s: None,
+            default_volume: None,
         }
     }
 }
@@ -132,7 +141,7 @@ pub struct AlarmConfig {
     pub snooze: Duration,
     /// A ring nobody answers stops by itself after this long.
     pub ring_max: Duration,
-    /// Local sound volume when the alarm has none, 0 to 100.
+    /// Local sound volume of an alarm without one, 0 to 100, until the server gives its default.
     pub volume: u8,
 }
 
@@ -159,6 +168,8 @@ pub enum AlarmInput {
     },
     /// The alarms as the server has them now.
     Synced(Vec<LocalAlarm>),
+    /// The server's default alarm volume.
+    DefaultVolume(u8),
     /// `(url, station)` pairs from the server's sound list; only fills alarms of that URL
     /// that have no name yet, so a stale answer never touches anything else.
     Named(Vec<(String, String)>),
@@ -263,6 +274,7 @@ pub struct Scheduler {
     snoozed: Option<Snoozed>,
     told: Option<Told>,
     server_snooze: Option<Duration>,
+    default_volume: Option<u8>,
     /// What the RTC was last asked to do: `Some(None)` cleared, `None` unknown.
     armed: Option<Option<SystemTime>>,
     rtc_retry: Option<SystemTime>,
@@ -289,6 +301,7 @@ impl Scheduler {
                 .snooze_s
                 .map(Duration::from_secs)
                 .filter(|d| SNOOZE_RANGE.contains(d)),
+            default_volume: saved.default_volume.map(|v| v.min(100)),
             armed: None,
             rtc_retry: None,
             dirty: false,
@@ -309,6 +322,17 @@ impl Scheduler {
         self.ring.as_ref().map(|r| r.id.as_str())
     }
 
+    /// The id of the alarm ringing or snoozed.
+    pub fn sounding_id(&self) -> Option<&str> {
+        self.ringing_id()
+            .or(self.snoozed.as_ref().map(|s| s.id.as_str()))
+    }
+
+    /// The server's default alarm volume; `None` until a server gave one.
+    pub fn default_volume(&self) -> Option<u8> {
+        self.default_volume
+    }
+
     fn station_of(&self, id: &str) -> Option<&str> {
         let alarm = self.alarms.iter().find(|a| a.id == id)?;
         alarm.station.as_deref()
@@ -323,6 +347,7 @@ impl Scheduler {
                     .map_or(0, |d| d.as_secs())
             }),
             snooze_s: self.server_snooze.map(|d| d.as_secs()),
+            default_volume: self.default_volume,
         }
     }
 
@@ -370,6 +395,11 @@ impl Scheduler {
             AlarmInput::ServerAlarm(Some(alarm)) => self.server_alarm(&alarm, now, &mut out),
             AlarmInput::Server { connected } => self.connected = connected,
             AlarmInput::Synced(alarms) => self.sync(alarms, now, &mut out),
+            AlarmInput::DefaultVolume(volume) => {
+                let volume = Some(volume.min(100));
+                self.dirty |= volume != self.default_volume;
+                self.default_volume = volume;
+            }
             AlarmInput::Named(names) => self.name(&names),
             AlarmInput::Snooze => self.snooze(now, &mut out),
             AlarmInput::Stop => self.stop(&mut out),
@@ -582,7 +612,10 @@ impl Scheduler {
             .max_by_key(|(t, _)| *t);
         let Some((at, i)) = due else { return };
         self.last_fired = Some(at);
-        let volume = self.alarms[i].volume.unwrap_or(self.cfg.volume);
+        let volume = self.alarms[i]
+            .volume
+            .or(self.default_volume)
+            .unwrap_or(self.cfg.volume);
         if !self.alarms[i].repeat {
             self.alarms[i].enabled = false;
         }

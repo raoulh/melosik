@@ -10,8 +10,8 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture};
 use melosik_core::{
-    ConnectionState, CoverImages, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest,
-    MENU_PAGE, Mac, MenuPage, NowPlaying, Ticket, UiUpdate,
+    AlarmSpec, ConnectionState, CoverImages, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply,
+    LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, LmsState, run_cometd};
@@ -249,7 +249,7 @@ where
         turns,
         commands,
         thumbs,
-        alarm: _,
+        alarm,
     } = screen;
     let mut read = pin!(Fuse::terminated());
     // One request at a time keeps them in the order they were asked.
@@ -367,13 +367,14 @@ where
             // Not connected, the queue is drained and answered at once rather than kept.
             Some(command) = commands.rx.recv(), if perform.is_terminated() || !connected(&last.connection) => {
                 match command {
-                    ToLms::Perform(request, asked) if connected(&last.connection) => {
+                    ToLms::Perform(mut request, asked) if connected(&last.connection) => {
                         if asked.elapsed() > commands.expiry {
                             tracing::debug!(ticket = ?request.ticket, "lms: command waited too long, dropped");
                             post(failed(request.ticket, LmsFailure::Expired));
                         } else {
                             tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
                             commands.in_flight = Some(request.ticket);
+                            keep_sounding(&mut request.action, |id| alarm.is_sounding(id));
                             perform.set(run(&rpc, request).fuse());
                         }
                     }
@@ -480,6 +481,24 @@ async fn fetch<T: Transport>(
 }
 
 /// Also says whether the command was a seek, the one change LMS sends no event for.
+/// An alarm that rings or is snoozed keeps its id, which Snooze and Stop refer to: it takes
+/// the default's value as its own volume instead of being replaced.
+fn keep_sounding(action: &mut LmsAction, sounding: impl Fn(&str) -> bool) {
+    if let LmsAction::AlarmFollowDefault {
+        id, spec, default, ..
+    } = action
+        && sounding(id)
+    {
+        *action = LmsAction::AlarmUpdate {
+            id: std::mem::take(id),
+            spec: AlarmSpec {
+                volume: Some(*default),
+                ..spec.clone()
+            },
+        };
+    }
+}
+
 async fn run<T: Transport>(
     rpc: &Client<T>,
     request: LmsRequest,
@@ -491,7 +510,10 @@ async fn run<T: Transport>(
     (
         request.ticket,
         matches!(request.action, LmsAction::Seek(_)),
-        result.map_err(|e| LmsFailure::Failed(e.to_string())),
+        result.map_err(|e| match e {
+            RpcError::AlarmLeft { copy, why } => LmsFailure::AlarmLeft { copy, why },
+            e => LmsFailure::Failed(e.to_string()),
+        }),
     )
 }
 

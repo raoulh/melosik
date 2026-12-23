@@ -85,6 +85,7 @@ pub struct AlarmLink {
 pub struct ServerNews {
     pub(crate) resync: Arc<Notify>,
     states: mpsc::UnboundedReceiver<Option<ServerAlarm>>,
+    sounding: watch::Sender<Option<String>>,
 }
 
 /// The controller's side of [`ServerNews`]. Neither side waits for the other, and no state is
@@ -93,22 +94,35 @@ pub struct ServerNews {
 pub struct TellAlarm {
     resync: Arc<Notify>,
     states: mpsc::UnboundedSender<Option<ServerAlarm>>,
+    sounding: watch::Receiver<Option<String>>,
 }
 
 pub fn server_news() -> (TellAlarm, ServerNews) {
     let resync = Arc::new(Notify::new());
     let (tx, states) = mpsc::unbounded_channel();
+    let (sounding_tx, sounding) = watch::channel(None);
     let tell = TellAlarm {
         resync: resync.clone(),
         states: tx,
+        sounding,
     };
-    (tell, ServerNews { resync, states })
+    let news = ServerNews {
+        resync,
+        states,
+        sounding: sounding_tx,
+    };
+    (tell, news)
 }
 
 impl TellAlarm {
     /// Has the server's alarms read again.
     pub fn resync(&self) {
         self.resync.notify_one();
+    }
+
+    /// Whether this alarm rings or is snoozed here: it must keep its id.
+    pub fn is_sounding(&self, id: &str) -> bool {
+        self.sounding.borrow().as_deref() == Some(id)
     }
 
     /// The server's alarm from a player status, which LMS also sends after an alarm changed;
@@ -133,6 +147,8 @@ pub struct AlarmHandle {
     pub alarms: watch::Receiver<Vec<LocalAlarm>>,
     /// How long a snooze lasts.
     pub snooze: watch::Receiver<Duration>,
+    /// The server's default alarm volume; `None` until a server gave one.
+    pub default_volume: watch::Receiver<Option<u8>>,
     /// No system time zone: alarms ring at the time of the last zone known, UTC at the start.
     pub zone_missing: watch::Receiver<bool>,
     /// Advanced at each tick, for the watchdog.
@@ -178,6 +194,7 @@ pub fn spawn(
     let (rates, resample) = sound_rates(&config.audio);
     let cfg = alarm_config(&config.alarm);
     let (snooze, snooze_rx) = watch::channel(cfg.snooze);
+    let (default_volume, default_rx) = watch::channel(None);
     let setup = Setup {
         path,
         sound: config.alarm.sound.clone(),
@@ -191,6 +208,8 @@ pub fn spawn(
         upcoming,
         alarms,
         snooze,
+        default_volume,
+        sounding: link.news.sounding,
         tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port, mac, snooze))),
         start_timeout: START_TIMEOUT,
     };
@@ -215,6 +234,7 @@ pub fn spawn(
         upcoming: next,
         alarms: list,
         snooze: snooze_rx,
+        default_volume: default_rx,
         zone_missing,
         beats,
     }
@@ -447,6 +467,13 @@ pub fn load_saved(path: &Path) -> (Saved, bool) {
     (loaded.value, true)
 }
 
+/// The player's alarms as LMS has them, with the volume of those without their own.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ServerAlarms {
+    pub alarms: Vec<LmsAlarm>,
+    pub default_volume: Option<u8>,
+}
+
 /// Reads the alarms of the connected server at each connection, every [`SYNC_PERIOD`] and
 /// when `resync` is notified, then no sooner than [`SYNC_GAP`] after the last read. An alarm
 /// URL that neither the read nor the `known` copy names is looked up with `names`, once per
@@ -462,7 +489,7 @@ pub async fn sync<F, Fut, N, NFut>(
     resync: Arc<Notify>,
 ) where
     F: Fn(Ipv4Addr) -> Fut,
-    Fut: Future<Output = Result<Vec<LmsAlarm>, String>>,
+    Fut: Future<Output = Result<ServerAlarms, String>>,
     N: Fn(Ipv4Addr) -> NFut,
     NFut: Future<Output = Result<Vec<(String, String)>, String>>,
 {
@@ -475,7 +502,10 @@ pub async fn sync<F, Fut, N, NFut>(
         };
         let Some(ip) = ip else { continue };
         match fetch(ip).await {
-            Ok(alarms) => {
+            Ok(ServerAlarms {
+                alarms,
+                default_volume,
+            }) => {
                 if failing {
                     tracing::info!("alarm: server alarms readable again");
                     failing = false;
@@ -486,6 +516,14 @@ pub async fn sync<F, Fut, N, NFut>(
                     .filter(|url| !unlisted.contains(*url))
                     .map(str::to_owned)
                     .collect();
+                if let Some(volume) = default_volume
+                    && inputs
+                        .send(AlarmInput::DefaultVolume(volume))
+                        .await
+                        .is_err()
+                {
+                    return;
+                }
                 if inputs
                     .send(AlarmInput::Synced(alarms.clone()))
                     .await
@@ -578,7 +616,7 @@ fn sound_names(alarms: &[LocalAlarm], sounds: &[(String, String)]) -> Vec<(Strin
 }
 
 /// The player's alarms, all disabled when its switch for all alarms is off.
-pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<Vec<LmsAlarm>, String> {
+pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<ServerAlarms, String> {
     let client = Client::new(
         HyperTransport::new(&ip.to_string(), port, SYNC_TIMEOUT),
         mac,
@@ -593,7 +631,14 @@ pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<Vec<LmsAl
             alarm.spec.enabled = false;
         }
     }
-    Ok(alarms)
+    let default_volume = client
+        .alarm_default_volume()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(ServerAlarms {
+        alarms,
+        default_volume,
+    })
 }
 
 pub async fn fetch_sound_names(
@@ -712,6 +757,9 @@ pub struct Setup {
     pub upcoming: watch::Sender<Option<Upcoming>>,
     pub alarms: watch::Sender<Vec<LocalAlarm>>,
     pub snooze: watch::Sender<Duration>,
+    pub default_volume: watch::Sender<Option<u8>>,
+    /// See [`TellAlarm::is_sounding`].
+    pub sounding: watch::Sender<Option<String>>,
     pub tell: Teller,
     /// See [`START_TIMEOUT`].
     pub start_timeout: Duration,
@@ -734,6 +782,8 @@ pub struct Alarm {
     upcoming: watch::Sender<Option<Upcoming>>,
     alarms: watch::Sender<Vec<LocalAlarm>>,
     snooze: watch::Sender<Duration>,
+    default_volume: watch::Sender<Option<u8>>,
+    sounding: watch::Sender<Option<String>>,
     tell: Teller,
     server: Option<Ipv4Addr>,
 }
@@ -789,6 +839,8 @@ impl Alarm {
             upcoming: setup.upcoming,
             alarms: setup.alarms,
             snooze: setup.snooze,
+            default_volume: setup.default_volume,
+            sounding: setup.sounding,
             tell: setup.tell,
             server: None,
         }
@@ -894,6 +946,17 @@ impl Alarm {
         let snooze = self.scheduler.snooze_duration();
         self.snooze
             .send_if_modified(|current| std::mem::replace(current, snooze) != snooze);
+        let volume = self.scheduler.default_volume();
+        self.default_volume
+            .send_if_modified(|current| std::mem::replace(current, volume) != volume);
+        let sounding = self.scheduler.sounding_id();
+        self.sounding.send_if_modified(|current| {
+            let changed = current.as_deref() != sounding;
+            if changed {
+                *current = sounding.map(str::to_owned);
+            }
+            changed
+        });
     }
 
     async fn act(&mut self, action: AlarmAction) -> Option<AlarmInput> {

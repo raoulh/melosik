@@ -397,6 +397,7 @@ async fn an_alarm_without_url_plays_the_current_playlist() {
         repeat: true,
         volume: None,
         url: None,
+        shuffle: None,
     };
     let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
         panic!("no alarm id");

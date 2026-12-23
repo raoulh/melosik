@@ -59,6 +59,9 @@ pub enum UiCommand {
     /// Retry on "Server unreachable": skip the rest of the reconnect wait.
     Reconnect,
     Setting(SettingChange),
+    /// The screen shown takes the knob: its turns come back as [`UiUpdate::Knob`] instead of
+    /// changing the volume that plays.
+    TakeKnob(bool),
     Snooze,
     StopAlarm,
     Standby(bool),
@@ -77,6 +80,8 @@ pub enum UiUpdate {
     Settings(SettingsView),
     Battery(Option<BatteryView>),
     Ambient(AmbientView),
+    /// The volume of the alarms without their own; `None` until a server gave it.
+    AlarmDefaultVolume(Option<u8>),
     /// The id of the alarm ringing, the screen offering Snooze and Stop; `None` when none is.
     AlarmRinging(Option<String>),
     /// How long a snooze lasts, in minutes rounded up.
@@ -86,6 +91,8 @@ pub enum UiUpdate {
     Network(bool),
     /// Volume changed on the device (knob, keys), before LMS confirms it.
     Volume(u8),
+    /// Knob notches for the screen that took it, see [`UiCommand::TakeKnob`].
+    Knob(i32),
     Answer(LmsAnswer),
     /// The levels of the track with this LMS id, which may not be the current one any more.
     Waveform {

@@ -33,6 +33,8 @@ pub enum RpcError {
     MissingInput,
     #[error("an alarm needs at least one day, each from 0 to 6")]
     InvalidAlarm,
+    #[error("alarm added again as {copy}, the old one not deleted: {why}")]
+    AlarmLeft { copy: String, why: String },
 }
 
 /// Result of [`Client::perform`]; defined in core so that the screens can read it.
@@ -121,6 +123,55 @@ impl<T: Transport> Client<T> {
         Ok(r.get("_p2").and_then(crate::json::as_bool).unwrap_or(true))
     }
 
+    /// The volume of the alarms without their own, 0 to 100; None when LMS does not say.
+    pub async fn alarm_default_volume(&self) -> Result<Option<u8>, RpcError> {
+        let r = self
+            .player_request(strings(&["playerpref", "alarmDefaultVolume", "?"]))
+            .await?;
+        Ok(crate::json::field_u32(&r, "_p2").map(|v| v.min(100) as u8))
+    }
+
+    async fn alarm_add(&self, spec: &AlarmSpec) -> Result<String, RpcError> {
+        let mut args = strings(&["alarm", "add"]);
+        alarm_args(spec, &mut args)?;
+        let result = self.player_request(args).await?;
+        crate::json::field_str(&result, "id")
+            .ok_or_else(|| RpcError::Malformed("no alarm id".into()))
+    }
+
+    /// Deletes `id` only once LMS gave the id of the alarm that replaces it: a failure leaves
+    /// two alarms at worst, never none.
+    async fn follow_default(
+        &self,
+        id: &str,
+        copy: Option<&str>,
+        spec: &AlarmSpec,
+    ) -> Result<String, RpcError> {
+        let spec = AlarmSpec {
+            volume: None,
+            ..spec.clone()
+        };
+        let mut kept = None;
+        if let Some(copy) = copy {
+            let mut args = vec!["alarm".into(), "update".into(), format!("id:{copy}")];
+            alarm_args(&spec, &mut args)?;
+            // Without an id in the reply, LMS no longer has this alarm.
+            kept = crate::json::field_str(&self.player_request(args).await?, "id");
+        }
+        let copy = match kept {
+            Some(copy) => copy,
+            None => self.alarm_add(&spec).await?,
+        };
+        let delete = vec!["alarm".into(), "delete".into(), format!("id:{id}")];
+        match self.player_request(delete).await {
+            Ok(_) => Ok(copy),
+            Err(e) => Err(RpcError::AlarmLeft {
+                copy,
+                why: e.to_string(),
+            }),
+        }
+    }
+
     /// URL and name of every sound LMS offers for an alarm (`alarm playlists`), the only place
     /// it names an alarm's URL. Read by pages, at most `ALARM_SOUND_PAGES` of them.
     pub async fn alarm_sounds(&self) -> Result<Vec<(String, String)>, RpcError> {
@@ -147,6 +198,16 @@ impl<T: Transport> Client<T> {
     }
 
     pub async fn perform(&self, action: &LmsAction) -> Result<Reply, RpcError> {
+        match action {
+            LmsAction::AlarmAdd(spec) => return self.alarm_add(spec).await.map(Reply::AlarmId),
+            LmsAction::AlarmFollowDefault { id, copy, spec, .. } => {
+                return self
+                    .follow_default(id, copy.as_deref(), spec)
+                    .await
+                    .map(Reply::AlarmId);
+            }
+            _ => {}
+        }
         let args = action_args(action)?;
         let result = self.player_request(args).await?;
         Ok(match action {
@@ -158,10 +219,6 @@ impl<T: Transport> Client<T> {
             }
             LmsAction::QueuePage { .. } => Reply::Queue(queue_from_status(&result)?),
             LmsAction::Alarms => Reply::Alarms(alarms_from_result(&result)?),
-            LmsAction::AlarmAdd(_) => Reply::AlarmId(
-                crate::json::field_str(&result, "id")
-                    .ok_or_else(|| RpcError::Malformed("no alarm id".into()))?,
-            ),
             _ => Reply::Done,
         })
     }
@@ -200,16 +257,19 @@ fn alarm_args(spec: &AlarmSpec, args: &mut Vec<String>) -> Result<(), RpcError> 
     args.push(format!("dow:{}", days.join(",")));
     args.push(format!("enabled:{}", u8::from(spec.enabled)));
     args.push(format!("repeat:{}", u8::from(spec.repeat)));
-    match spec.volume {
-        Some(v) => args.push(format!("volume:{}", v.min(100))),
-        None => args.push("usedefaultvolume:1".into()),
+    if let Some(v) = spec.volume {
+        args.push(format!("volume:{}", v.min(100)));
+    }
+    if let Some(mode) = spec.shuffle {
+        args.push(format!("shufflemode:{mode}"));
     }
     // `url:0` is the current playlist.
     args.push(format!("url:{}", spec.url.as_deref().unwrap_or("0")));
     Ok(())
 }
 
-/// The LMS command of an action. Every action targets the local player.
+/// The LMS command of an action, the first one when it takes several. Every action targets the
+/// local player.
 pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
     let n = |v: &u32| v.to_string();
     Ok(match action {
@@ -248,6 +308,17 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             args
         }
         LmsAction::AlarmDelete { id } => vec!["alarm".into(), "delete".into(), format!("id:{id}")],
+        LmsAction::AlarmDefaultVolume(v) => vec![
+            "alarm".into(),
+            "defaultvolume".into(),
+            format!("volume:{}", (*v).min(100)),
+        ],
+        LmsAction::AlarmFollowDefault { spec, .. } => {
+            return action_args(&LmsAction::AlarmAdd(AlarmSpec {
+                volume: None,
+                ..spec.clone()
+            }));
+        }
     })
 }
 
@@ -355,6 +426,7 @@ mod tests {
                 spec,
             },
             LmsAction::AlarmDelete { id: "e1".into() },
+            LmsAction::AlarmDefaultVolume(120),
         ]
     }
 
@@ -566,23 +638,150 @@ mod tests {
                 "dow:1,2",
                 "enabled:1",
                 "repeat:0",
-                "usedefaultvolume:1",
                 "url:0"
             ]
         );
         assert_eq!(args[15][..3], ["alarm", "update", "id:e1"]);
         assert_eq!(args[16], ["alarm", "delete", "id:e1"]);
+        assert_eq!(args[17], ["alarm", "defaultvolume", "volume:100"]);
         assert_eq!(action_args(&LmsAction::StepVolume(4)).unwrap()[2], "+4");
         let full = AlarmSpec {
             days: vec![0],
             volume: Some(120),
             url: Some("file:///a.m3u".into()),
+            shuffle: Some(2),
             ..Default::default()
         };
-        let args = action_args(&LmsAction::AlarmAdd(full)).unwrap();
-        assert!(
-            args.contains(&"volume:100".to_owned())
-                && args.contains(&"url:file:///a.m3u".to_owned())
+        let args = action_args(&LmsAction::AlarmAdd(full.clone())).unwrap();
+        assert_eq!(
+            args[6..],
+            ["volume:100", "shufflemode:2", "url:file:///a.m3u"]
+        );
+        let follow = LmsAction::AlarmFollowDefault {
+            id: "e1".into(),
+            copy: None,
+            spec: full,
+            default: 35,
+        };
+        let args = action_args(&follow).unwrap();
+        assert_eq!(args[..2], ["alarm", "add"]);
+        assert_eq!(args[6..], ["shufflemode:2", "url:file:///a.m3u"]);
+    }
+
+    type Answer = Result<Option<Value>, TransportError>;
+
+    /// Performs `AlarmFollowDefault` of e1; the commands sent, without their player.
+    fn followed(copy: Option<&str>, replies: Vec<Answer>) -> (Result<Reply, RpcError>, Vec<Value>) {
+        let client = Client::new(FakeTransport::default(), MAC);
+        client.transport().replies.borrow_mut().extend(replies);
+        let result = block(client.perform(&LmsAction::AlarmFollowDefault {
+            id: "e1".into(),
+            copy: copy.map(Into::into),
+            spec: AlarmSpec {
+                time: Duration::from_secs(60),
+                days: vec![1],
+                volume: Some(70),
+                shuffle: Some(1),
+                url: Some("file:///a.m3u".into()),
+                ..Default::default()
+            },
+            default: 35,
+        }));
+        let sent = client.transport().sent.borrow();
+        let commands = sent.iter().map(|(_, r)| r["params"][1].clone()).collect();
+        (result, commands)
+    }
+
+    fn spec_args(head: &[&str]) -> Value {
+        let tail = [
+            "time:60",
+            "dow:1",
+            "enabled:0",
+            "repeat:0",
+            "shufflemode:1",
+            "url:file:///a.m3u",
+        ];
+        json!([head, &tail[..]].concat())
+    }
+
+    #[test]
+    fn following_the_default_adds_the_alarm_again_then_deletes_the_old_one() {
+        let (result, sent) = followed(None, vec![Ok(Some(json!({"id": "e2"}))), Ok(None)]);
+        assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
+        assert_eq!(
+            sent,
+            [
+                spec_args(&["alarm", "add"]),
+                json!(["alarm", "delete", "id:e1"])
+            ]
+        );
+    }
+
+    #[test]
+    fn an_alarm_that_was_not_added_deletes_nothing() {
+        let lost = || TransportError::Timeout;
+        for reply in [Ok(None), Ok(Some(json!({"count": 1}))), Err(lost())] {
+            let (result, sent) = followed(None, vec![reply]);
+            assert!(result.is_err());
+            assert_eq!(sent, [spec_args(&["alarm", "add"])]);
+        }
+        let (result, sent) = followed(Some("e2"), vec![Err(lost())]);
+        assert!(result.is_err());
+        assert_eq!(sent, [spec_args(&["alarm", "update", "id:e2"])]);
+    }
+
+    #[test]
+    fn a_failed_delete_names_the_copy_and_a_new_try_uses_it() {
+        let failed = vec![Ok(Some(json!({"id": "e2"}))), Err(TransportError::Timeout)];
+        let (result, _) = followed(None, failed);
+        let Err(RpcError::AlarmLeft { copy, .. }) = result else {
+            panic!("{result:?}");
+        };
+        let delete = json!(["alarm", "delete", "id:e1"]);
+        let found = vec![Ok(Some(json!({"id": "e2"}))), Ok(None)];
+        let (result, sent) = followed(Some(&copy), found);
+        assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
+        assert_eq!(
+            sent,
+            [spec_args(&["alarm", "update", "id:e2"]), delete.clone()]
+        );
+        let gone = vec![Ok(None), Ok(Some(json!({"id": "e3"}))), Ok(None)];
+        let (result, sent) = followed(Some(&copy), gone);
+        assert_eq!(result, Ok(Reply::AlarmId("e3".into())));
+        assert_eq!(
+            sent,
+            [
+                spec_args(&["alarm", "update", "id:e2"]),
+                spec_args(&["alarm", "add"]),
+                delete
+            ]
+        );
+    }
+
+    #[test]
+    fn the_default_alarm_volume_is_a_player_preference() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        for (result, volume) in [
+            (json!({"_p2": "35"}), Some(35)),
+            (json!({"_p2": 0}), Some(0)),
+            (json!({"_p2": 300}), Some(100)),
+            (json!({"_p2": ""}), None),
+            (json!({}), None),
+        ] {
+            client
+                .transport()
+                .replies
+                .borrow_mut()
+                .push_back(Ok(Some(result.clone())));
+            assert_eq!(
+                block(client.alarm_default_volume()).unwrap(),
+                volume,
+                "{result}"
+            );
+        }
+        assert_eq!(
+            client.transport().sent.borrow()[0].1["params"],
+            json!([MAC.to_string(), ["playerpref", "alarmDefaultVolume", "?"]])
         );
     }
 

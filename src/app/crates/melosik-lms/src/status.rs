@@ -182,10 +182,6 @@ fn alarm_from(a: &Value) -> Option<LmsAlarm> {
         .filter(|d| !d.is_empty())
         .map(|d| d.trim().parse::<u8>().ok().filter(|d| *d <= 6))
         .collect::<Option<Vec<_>>>()?;
-    let default_volume = a
-        .get("usesdefaultvolume")
-        .and_then(as_bool)
-        .unwrap_or(false);
     let url = field_str(a, "url").filter(|u| u != "CURRENT_PLAYLIST");
     Some(LmsAlarm {
         id,
@@ -195,12 +191,9 @@ fn alarm_from(a: &Value) -> Option<LmsAlarm> {
             days,
             enabled: a.get("enabled").and_then(as_bool).unwrap_or(false),
             repeat: a.get("repeat").and_then(as_bool).unwrap_or(true),
-            volume: if default_volume {
-                None
-            } else {
-                field_u32(a, "volume").map(|v| v.min(100) as u8)
-            },
+            volume: field_u32(a, "volume").map(|v| v.min(100) as u8),
             url,
+            shuffle: field_u32(a, "shufflemode").and_then(|m| u8::try_from(m).ok()),
         },
     })
 }
@@ -401,14 +394,16 @@ mod tests {
         assert_eq!(a.spec.days, [1, 2, 3, 4, 5]);
         assert!(a.spec.enabled && a.spec.repeat);
         assert_eq!((a.spec.volume, a.spec.url.as_deref()), (Some(50), None));
+        assert_eq!(a.spec.shuffle, Some(0));
         let mixed = alarms_from_result(&json!({"alarms_loop": [
             {"id": "a", "time": 60, "dow": "0,9"},
             {"id": "b"},
-            {"id": "c", "time": "60", "dow": "", "usesdefaultvolume": 1, "volume": 80, "url": "file:///x.m3u"},
+            {"id": "c", "time": "60", "dow": "", "volume": "80", "shufflemode": 1, "url": "file:///x.m3u"},
         ]}))
         .unwrap();
         assert_eq!(mixed.len(), 1);
-        assert_eq!(mixed[0].spec.volume, None);
+        assert_eq!(mixed[0].spec.volume, Some(80));
+        assert_eq!(mixed[0].spec.shuffle, Some(1));
         assert_eq!(mixed[0].spec.url.as_deref(), Some("file:///x.m3u"));
         assert!(mixed[0].spec.days.is_empty());
         assert_eq!(

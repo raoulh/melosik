@@ -191,6 +191,7 @@ fn run(
     let audio_beats = engine.status.clone();
     let alarm_engine = engine.commands.clone();
 
+    let knob_taken = Arc::new(AtomicBool::new(false));
     let bridge = Bridge::new(|| {
         // Fails only before the event loop exists; the first refresh takes what came before.
         let _ = slint::invoke_from_event_loop(refresh);
@@ -278,7 +279,12 @@ fn run(
             news,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
-        let commands = CommandQueue::new(to_lms, handle.inputs.clone(), to_settings);
+        let commands = CommandQueue::new(
+            to_lms,
+            handle.inputs.clone(),
+            to_settings,
+            knob_taken.clone(),
+        );
         let (turns, knob) = mpsc::channel(KNOB_QUEUE);
         tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
         tasks.spawn(ui::next_alarm_card(
@@ -290,12 +296,13 @@ fn run(
             handle.alarms,
             handle.ringing,
             handle.snooze,
+            handle.default_volume,
             bridge.clone(),
         ));
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
-            ui::knob_to(vec![turns, steps]),
+            ui::knob_to(vec![turns, steps], knob_taken.clone(), bridge.clone()),
         ));
         (beats, handle.beats, commands)
     };
@@ -402,6 +409,8 @@ fn run(
         Err(_) => tracing::error!("display: the window panicked; running without a screen"),
     }
     ui_gone.store(true, Relaxed);
+    // A screen that died holding the knob would leave the volume without it.
+    knob_taken.store(false, Relaxed);
     // Headless from here on, so no cover is wanted; the io join only returns if io panics.
     drop(art);
     drop(thumbs);

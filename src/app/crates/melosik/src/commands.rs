@@ -1,6 +1,9 @@
 //! The screens' commands, sorted on the UI thread to the task that carries them out:
 //! docs/software/ui.md, "Command path".
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
 use melosik_alarm::AlarmInput;
 use melosik_core::{Busy, CommandSink, LmsRequest, SettingChange, UiCommand};
 use tokio::sync::mpsc::{self, error::TrySendError};
@@ -26,18 +29,22 @@ pub struct CommandQueue {
     lms: mpsc::Sender<ToLms>,
     alarm: mpsc::Sender<AlarmInput>,
     settings: mpsc::Sender<SettingChange>,
+    knob: Arc<AtomicBool>,
 }
 
 impl CommandQueue {
+    /// `knob`: whether the screen takes the knob, see [`crate::ui::knob_to`].
     pub fn new(
         lms: mpsc::Sender<ToLms>,
         alarm: mpsc::Sender<AlarmInput>,
         settings: mpsc::Sender<SettingChange>,
+        knob: Arc<AtomicBool>,
     ) -> Self {
         Self {
             lms,
             alarm,
             settings,
+            knob,
         }
     }
 }
@@ -53,6 +60,10 @@ impl CommandSink for CommandQueue {
             UiCommand::Lms(request) => offer(&self.lms, ToLms::Perform(request, Instant::now())),
             UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
             UiCommand::Setting(change) => offer(&self.settings, change),
+            UiCommand::TakeKnob(taken) => {
+                self.knob.store(taken, Relaxed);
+                Ok(())
+            }
             other => {
                 tracing::debug!(command = ?other, "ui: command not handled yet, dropped");
                 Ok(())
@@ -89,7 +100,7 @@ mod tests {
         let (alarm_tx, alarm_rx) = mpsc::channel(4);
         let (settings_tx, _) = mpsc::channel(1);
         (
-            CommandQueue::new(lms_tx, alarm_tx, settings_tx),
+            CommandQueue::new(lms_tx, alarm_tx, settings_tx, Arc::default()),
             lms_rx,
             alarm_rx,
         )
@@ -130,6 +141,15 @@ mod tests {
     }
 
     #[test]
+    fn the_screen_takes_and_gives_back_the_knob() {
+        let (queue, ..) = queue(1);
+        queue.send(UiCommand::TakeKnob(true)).unwrap();
+        assert!(queue.knob.load(Relaxed));
+        queue.send(UiCommand::TakeKnob(false)).unwrap();
+        assert!(!queue.knob.load(Relaxed));
+    }
+
+    #[test]
     fn snooze_and_stop_reach_the_alarm_inputs() {
         let (queue, mut lms, mut alarm) = queue(4);
         queue.send(UiCommand::Snooze).unwrap();
@@ -156,7 +176,7 @@ mod tests {
         let (lms, mut lms_rx) = mpsc::channel(1);
         let (alarm, _alarm_rx) = mpsc::channel(1);
         let (settings, mut settings_rx) = mpsc::channel(1);
-        let queue = CommandQueue::new(lms, alarm, settings);
+        let queue = CommandQueue::new(lms, alarm, settings, Arc::default());
         let change = SettingChange::Waveform(false);
         queue.send(UiCommand::Setting(change)).unwrap();
         assert_eq!(queue.send(UiCommand::Setting(change)), Err(Busy));

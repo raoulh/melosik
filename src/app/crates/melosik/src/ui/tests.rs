@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -266,7 +266,8 @@ fn shown_volume_waits_for_lms_then_follows_the_knob() {
 fn knob_to_forwards_only_turns() {
     let (tx, mut rx) = mpsc::channel(1);
     let (both, mut other) = mpsc::channel(4);
-    let mut f = knob_to(vec![tx, both]);
+    let (bridge, _) = counting();
+    let mut f = knob_to(vec![tx, both], Arc::default(), bridge.clone());
     f(&HalEvent::Button {
         id: ButtonId::Snooze,
         pressed: true,
@@ -277,6 +278,24 @@ fn knob_to_forwards_only_turns() {
     assert_eq!(other.try_recv(), Ok(-2));
     assert_eq!(other.try_recv(), Ok(5));
     assert!(rx.try_recv().is_err());
+    assert_eq!(bridge.take(), []);
+}
+
+#[test]
+fn a_screen_that_takes_the_knob_gets_every_notch_and_the_player_none() {
+    let (tx, mut player) = mpsc::channel(4);
+    let (bridge, _) = counting();
+    let taken = Arc::new(AtomicBool::new(true));
+    let mut f = knob_to(vec![tx], taken.clone(), bridge.clone());
+    f(&HalEvent::Knob { delta: 3 });
+    f(&HalEvent::Knob { delta: -1 });
+    f(&HalEvent::Knob { delta: 2 });
+    assert_eq!(bridge.take(), [UiUpdate::Knob(4)]);
+    assert!(player.try_recv().is_err());
+    taken.store(false, Relaxed);
+    f(&HalEvent::Knob { delta: 1 });
+    assert_eq!(bridge.take(), []);
+    assert_eq!(player.try_recv(), Ok(1));
 }
 
 /// Fake knob → alarm button task → volume task → bridge → the model the UI thread presents.
@@ -290,7 +309,8 @@ async fn a_knob_turn_shows_the_volume_banner() {
     lms_tx.send_replace(Some(50));
     tokio::task::yield_now().await;
     let knob: Box<dyn InputSource> = Box::new(FakeInput::new([Ok(HalEvent::Knob { delta: 1 })]));
-    crate::alarm::buttons(vec![knob], alarm, knob_to(vec![turns_tx])).await;
+    let to = knob_to(vec![turns_tx], Arc::default(), bridge.clone());
+    crate::alarm::buttons(vec![knob], alarm, to).await;
     drop(lms_tx);
     shown.await.unwrap();
 
@@ -535,17 +555,26 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
         volume: None,
         url: Some("radio://x".into()),
         station: Some("X".into()),
+        shuffle: None,
     };
     let (list, alarms) = watch::channel(vec![alarm.clone()]);
     let (ring, ringing) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
-    let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
+    let (_volumes, default) = watch::channel(None);
+    let task = tokio::spawn(alarm_screen(
+        alarms,
+        ringing,
+        snooze,
+        default,
+        bridge.clone(),
+    ));
     tokio::task::yield_now().await;
     let mut got = bridge.take();
     got.sort_by_key(|u| match u {
         UiUpdate::Alarms(_) => 0,
         UiUpdate::AlarmRinging(_) => 1,
-        _ => 2,
+        UiUpdate::SnoozeMinutes(_) => 2,
+        _ => 3,
     });
     assert_eq!(
         got,
@@ -553,6 +582,7 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
             UiUpdate::Alarms(vec![melosik_core::LmsAlarm::from(&alarm)]),
             UiUpdate::AlarmRinging(None),
             UiUpdate::SnoozeMinutes(9),
+            UiUpdate::AlarmDefaultVolume(None),
         ]
     );
     ring.send_replace(Some("a".into()));
@@ -572,7 +602,14 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     let (_list, alarms) = watch::channel(Vec::new());
     let (ring, ringing) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
-    let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
+    let (_volumes, default) = watch::channel(None);
+    let task = tokio::spawn(alarm_screen(
+        alarms,
+        ringing,
+        snooze,
+        default,
+        bridge.clone(),
+    ));
     tokio::task::yield_now().await;
     bridge.take();
     ring.send_replace(Some("a".into()));
@@ -586,12 +623,42 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_default_alarm_volume_reaches_the_screen() {
+    let (bridge, _) = counting();
+    let (_list, alarms) = watch::channel(Vec::new());
+    let (_ring, ringing) = watch::channel(None);
+    let (_snoozes, snooze) = watch::channel(Duration::from_secs(60));
+    let (volumes, default) = watch::channel(None);
+    let task = tokio::spawn(alarm_screen(
+        alarms,
+        ringing,
+        snooze,
+        default,
+        bridge.clone(),
+    ));
+    tokio::task::yield_now().await;
+    assert!(bridge.take().contains(&UiUpdate::AlarmDefaultVolume(None)));
+    volumes.send_replace(Some(35));
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmDefaultVolume(Some(35))]);
+    drop(volumes);
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_snooze_length_reaches_the_screen_in_minutes_rounded_up() {
     let (bridge, _) = counting();
     let (_list, alarms) = watch::channel(Vec::new());
     let (_ring, ringing) = watch::channel(None);
     let (snoozes, snooze) = watch::channel(Duration::from_secs(10));
-    let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
+    let (_volumes, default) = watch::channel(None);
+    let task = tokio::spawn(alarm_screen(
+        alarms,
+        ringing,
+        snooze,
+        default,
+        bridge.clone(),
+    ));
     let mut shown = Vec::new();
     for secs in [10, 60, 61, 540] {
         snoozes.send_replace(Duration::from_secs(secs));
@@ -607,7 +674,7 @@ async fn the_snooze_length_reaches_the_screen_in_minutes_rounded_up() {
 }
 
 #[test]
-fn only_an_accepted_alarm_change_reads_the_alarms_again() {
+fn only_an_alarm_change_that_reached_lms_reads_the_alarms_again() {
     let answer = |lane, result| {
         UiUpdate::Answer(LmsAnswer {
             ticket: Ticket { lane, seq: 1 },
@@ -626,6 +693,17 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
     assert!(!alarms_changed(&answer(
         Lane::Alarms,
         Err(LmsFailure::NotConnected)
+    )));
+    assert!(alarms_changed(&answer(
+        Lane::Alarms,
+        Err(LmsFailure::Failed("refused".into()))
+    )));
+    assert!(alarms_changed(&answer(
+        Lane::Alarms,
+        Err(LmsFailure::AlarmLeft {
+            copy: "b".into(),
+            why: "timeout".into(),
+        })
     )));
     assert!(!alarms_changed(&answer(
         Lane::Transport,

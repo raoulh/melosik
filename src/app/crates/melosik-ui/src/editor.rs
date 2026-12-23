@@ -190,6 +190,7 @@ mod tests {
                 repeat: true,
                 volume: Some(35),
                 url: Some("http://radio/nova".into()),
+                shuffle: None,
             },
         }
     }
@@ -221,6 +222,7 @@ mod tests {
                 repeat: true,
                 volume: None,
                 url: None,
+                shuffle: None,
             }))
         );
     }

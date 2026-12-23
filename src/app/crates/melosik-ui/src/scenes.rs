@@ -182,6 +182,7 @@ fn local_alarm(id: &str, hour: u64, minute: u64, days: &[u8], station: &str) -> 
             repeat: true,
             volume: Some(35),
             url: Some(format!("http://radio.example/{id}")),
+            shuffle: None,
         },
     }
 }

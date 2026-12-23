@@ -1596,6 +1596,7 @@ mod tests {
                 repeat: true,
                 volume: Some(40),
                 url: Some(format!("http://radio/{id}")),
+                shuffle: None,
             },
         }
     }

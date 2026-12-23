@@ -679,6 +679,40 @@ async fn a_browse_menu_leaves_the_io_thread_composed() {
 }
 
 #[test]
+fn a_sounding_alarm_keeps_its_id_and_takes_the_default_as_its_own_volume() {
+    let spec = AlarmSpec {
+        time: Duration::from_secs(7 * 3600),
+        days: vec![1],
+        enabled: true,
+        repeat: true,
+        volume: None,
+        url: Some("u".into()),
+        shuffle: Some(1),
+    };
+    let follow = LmsAction::AlarmFollowDefault {
+        id: "a".into(),
+        copy: None,
+        spec: spec.clone(),
+        default: 35,
+    };
+    let mut other = follow.clone();
+    keep_sounding(&mut other, |id| id == "b");
+    assert_eq!(other, follow);
+    let mut sounding = follow;
+    keep_sounding(&mut sounding, |id| id == "a");
+    assert_eq!(
+        sounding,
+        LmsAction::AlarmUpdate {
+            id: "a".into(),
+            spec: AlarmSpec {
+                volume: Some(35),
+                ..spec
+            },
+        }
+    );
+}
+
+#[test]
 fn a_menu_title_is_composed() {
     let mut page = MenuPage {
         title: Some("Re\u{301}cents".into()),

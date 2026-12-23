@@ -8,6 +8,8 @@ UDHCPC=/sbin/udhcpc
 PID=$ROOT/run/udhcpc.$1.pid
 # Name of the network the client was started on, as wpa_cli escapes it: always one line.
 JOINED=$ROOT/run/udhcpc.$1.network
+# Uptime of the last renewal asked, in seconds.
+RENEWED=$ROOT/run/udhcpc.$1.renewed
 
 signal() { start-stop-daemon -K -q -p "$PID" -x $UDHCPC "$@"; }
 start() { start-stop-daemon -S -q -b -m -p "$PID" -x $UDHCPC -- -f -S -i "$1"; }
@@ -17,10 +19,9 @@ stop() {
 	signal
 	i=0
 	while signal -t; do
-		if [ $i -ge 25 ]; then
-			signal -s KILL
-			return
-		fi
+		[ $i -ne 25 ] || signal -s KILL
+		# A process may take time to go even then, and `start` does nothing before it has.
+		[ $i -lt 30 ] || return
 		sleep 0.2
 		i=$((i + 1))
 	done
@@ -28,20 +29,36 @@ stop() {
 
 case "$2" in
 	start)
-		rm -f "$JOINED"
+		rm -f "$JOINED" "$RENEWED"
 		start "$1"
 		;;
 	CONNECTED)
 		name=$(wpa_cli -i "$1" status | sed -n 's/^ssid=//p')
+		before=$(cat "$JOINED" 2>/dev/null)
 		# Back on the same network: the address is kept if the server agrees, so that the
 		# connections of the app go on.
-		if [ -n "$name" ] && [ "$name" = "$(cat "$JOINED" 2>/dev/null)" ] && signal -s USR1; then
-			exit 0
+		if [ -n "$name" ] && [ "$name" = "$before" ]; then
+			read -r now _ <"$ROOT/proc/uptime"
+			now=${now%%.*}
+			last=$(cat "$RENEWED" 2>/dev/null)
+			# A second signal before the server has answered the first one makes udhcpc drop
+			# the address: it gives up by itself after about 12 s.
+			if [ -n "$last" ] && [ $((now - last)) -lt 15 ] && signal -t; then
+				exit 0
+			fi
+			if signal -s USR1; then
+				echo "$now" >"$RENEWED"
+				exit 0
+			fi
 		fi
-		logger -t melosik-wifi "another network, asking for an address"
-		rm -f "$JOINED"
+		why=
+		[ -z "$name" ] || [ -z "$before" ] || [ "$name" = "$before" ] || why="another network, "
+		logger -t melosik-wifi "${why}asking for an address"
+		rm -f "$JOINED" "$RENEWED"
 		stop
-		start "$1"
-		[ -z "$name" ] || printf '%s\n' "$name" >"$JOINED"
+		# Not remembered if the old client is still there: the next event tries again.
+		if start "$1" && [ -n "$name" ]; then
+			printf '%s\n' "$name" >"$JOINED"
+		fi
 		;;
 esac

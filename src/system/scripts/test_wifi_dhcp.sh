@@ -26,7 +26,7 @@ fail() {
 	exit 1
 }
 
-mkdir -p "$t/bin" "$t/run"
+mkdir -p "$t/bin" "$t/run" "$t/proc"
 stub() {
 	cat >"$t/bin/$1"
 	chmod +x "$t/bin/$1"
@@ -48,7 +48,7 @@ case $args in
 		;;
 	-K*" -t") [ -e "$T/client" ] ;;
 	-K*" -s USR1") [ -e "$T/client" ] && echo renew >>"$T/events" ;;
-	-K*" -s KILL") echo kill >>"$T/events"; rm -f "$T/client" ;;
+	-K*" -s KILL") echo kill >>"$T/events"; [ -e "$T/gone-after" ] || rm -f "$T/client" ;;
 	-K*/udhcpc) echo stop >>"$T/events"; [ -e "$T/stuck" ] || rm -f "$T/client" ;;
 	*) echo "unexpected: $args" >>"$T/events"; exit 1 ;;
 esac
@@ -66,6 +66,8 @@ END
 stub sleep <<'END'
 #!/bin/sh
 echo pause >>"$T/pauses"
+[ -e "$T/gone-after" ] || exit 0
+[ "$(grep -c pause "$T/pauses")" -lt "$(cat "$T/gone-after")" ] || rm -f "$T/client"
 END
 PATH=$t/bin:$PATH
 T=$t
@@ -82,24 +84,54 @@ expect() {
 event() {
 	: >"$t/events"
 	: >"$t/pauses"
+	cat "$t/log" >>"$t/logs" 2>/dev/null || true
+	: >"$t/log"
 	$shell "$script" wlan0 "$1" || fail "$1 failed"
 }
 on() { printf '%s' "$1" >"$t/ssid"; }
+up=100
+# later <seconds>
+later() {
+	up=$((up + $1))
+	echo "$up.57 12.34" >"$t/proc/uptime"
+}
+# logged <case> <message>: the only one of the last event.
+logged() {
+	[ "$(cat "$t/log")" = "-t melosik-wifi $2" ] || { cat "$t/log" >&2; fail "log: $1"; }
+	echo "ok: log: $1"
+}
+pauses() { [ "$(grep -c pause "$t/pauses")" = "$1" ] || fail "not $1 pauses"; }
+later 0
 
 event start
 expect "the client starts at boot" start
 on Home
 event CONNECTED
 expect "the first network starts it again" stop start
+logged "the first network" "asking for an address"
 event DISCONNECTED
 expect "a lost link leaves it alone"
 event CONNECTED
 expect "the same network renews the address" renew
+[ ! -s "$t/log" ] || fail "a renewal is logged"
+later 14
+event CONNECTED
+expect "a second drop does not disturb the renewal"
+later 1
+event CONNECTED
+expect "a later one renews again" renew
 on Cabin
 event CONNECTED
-expect "another network asks for a new address" stop start
+expect "another network does not wait" stop start
+logged "another network" "another network, asking for an address"
 event CONNECTED
 expect "the new network is the one remembered" renew
+rm -f "$t/client"
+event start
+event CONNECTED
+expect "a restart of Wi-Fi forgets the network" stop start
+event CONNECTED
+expect "and the last renewal" renew
 event CTRL-EVENT-CHANNEL-SWITCH
 expect "another event does nothing"
 
@@ -113,14 +145,21 @@ expect "a hostile name is recognised" renew
 on '$(touch $T/run/x) `id` \" \\ \n \xff **'
 event CONNECTED
 expect "a name is not a pattern" stop start
-if grep -q -e touch -e Home -e Cabin "$t/log"; then fail "a name is in the log"; fi
+if grep -q -e touch -e Home -e Cabin "$t/log" "$t/logs"; then fail "a name is in the log"; fi
 
 rm -f "$t/client"
 event CONNECTED
 expect "a client that has died is started" stop start
+logged "a client that has died" "asking for an address"
+event CONNECTED
+expect "it is renewed" renew
+rm -f "$t/client"
+event CONNECTED
+expect "a client that has died during a renewal is started" stop start
 : >"$t/no-daemon"
 event CONNECTED
 expect "an unknown name asks for a new address" stop start
+logged "an unknown name" "asking for an address"
 rm "$t/no-daemon"
 event CONNECTED
 expect "and is not remembered" stop start
@@ -129,4 +168,17 @@ expect "and is not remembered" stop start
 on Home
 event CONNECTED
 expect "a client that does not end is killed" stop kill start
-[ "$(grep -c pause "$t/pauses")" = 25 ] || fail "the wait is not bounded to 5 s"
+pauses 26
+echo 28 >"$t/gone-after"
+on Cabin
+event CONNECTED
+expect "a client slow to die is waited for" stop kill start
+pauses 28
+echo 99 >"$t/gone-after"
+on Home
+event CONNECTED
+expect "a client that does not die is not waited for" stop kill "already running"
+pauses 30
+rm "$t/gone-after" "$t/stuck"
+event CONNECTED
+expect "and the next event tries again" stop start

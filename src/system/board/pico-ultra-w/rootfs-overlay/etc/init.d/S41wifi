@@ -9,7 +9,9 @@ up() {
 	[ -d /sys/class/net/wlan0 ] || { echo "S41wifi: no wlan0"; return 1; }
 	wpa_supplicant -B -i wlan0 -c /data/etc/wpa_supplicant.conf -P /run/wpa_supplicant.pid
 	$DHCP wlan0 start
-	# -r: it waits for the daemon and attaches again if it restarts.
+	# -r: it waits for the daemon and attaches again if it restarts. A connection made in
+	# between is missed, and the address stays the one of the network before: restart Wi-Fi
+	# with this script, `stop` then `start`, not the daemon alone.
 	start-stop-daemon -S -q -b -m -p /run/wpa_cli.wlan0.pid -x /usr/sbin/wpa_cli -- \
 		-r -i wlan0 -a $DHCP
 }

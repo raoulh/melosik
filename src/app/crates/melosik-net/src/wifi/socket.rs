@@ -36,6 +36,13 @@ impl Daemon for ControlSocket {
     type Link = SocketLink;
 
     async fn connect(&mut self) -> io::Result<SocketLink> {
+        self.connect_after(|_| {}).await
+    }
+}
+
+impl ControlSocket {
+    /// `bound` runs while the socket has a name and no peer yet.
+    async fn connect_after(&mut self, bound: impl FnOnce(&SocketAddr)) -> io::Result<SocketLink> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         // The service replies to the address of the sender. An abstract one leaves no file
         // behind after a crash.
@@ -44,7 +51,9 @@ impl Daemon for ControlSocket {
             std::process::id(),
             COUNT.fetch_add(1, Ordering::Relaxed)
         );
-        let socket = StdDatagram::bind_addr(&SocketAddr::from_abstract_name(name)?)?;
+        let address = SocketAddr::from_abstract_name(name)?;
+        let socket = StdDatagram::bind_addr(&address)?;
+        bound(&address);
         connect_empty(&socket, &self.path)?;
         let mut link = SocketLink {
             socket: UnixDatagram::from_std(socket)?,
@@ -65,8 +74,12 @@ impl Daemon for ControlSocket {
 fn connect_empty(socket: &StdDatagram, path: &Path) -> io::Result<()> {
     socket.set_nonblocking(true)?;
     socket.connect(path)?;
+    drain(|| socket.recv(&mut [0]))
+}
+
+fn drain(mut read: impl FnMut() -> io::Result<usize>) -> io::Result<()> {
     for _ in 0..MAX_STRAY {
-        match socket.recv(&mut [0]) {
+        match read() {
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
             Err(error) => return Err(error),
@@ -217,6 +230,40 @@ mod tests {
         let length = socket.recv(&mut buffer).unwrap();
         assert_eq!(&buffer[..length], b"FAIL\n");
         assert!(socket.recv(&mut buffer).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_connection_drops_what_was_written_to_it_before() {
+        let mut peer = Peer::new("early");
+        let mut daemon = ControlSocket::new(peer.path.clone());
+        let stranger = StdDatagram::unbound().unwrap();
+        let connected = daemon.connect_after(|address| {
+            for _ in 0..3 {
+                stranger.send_to_addr(b"FAIL\n", address).unwrap();
+            }
+        });
+        let (link, ()) = tokio::join!(connected, async {
+            assert_eq!(peer.take().await, b"ATTACH");
+            peer.send(b"OK\n");
+        });
+        assert!(link.is_ok());
+    }
+
+    #[test]
+    fn a_socket_that_does_not_empty_is_given_up() {
+        for (queued, emptied) in [(MAX_STRAY - 1, true), (MAX_STRAY, false)] {
+            let mut read = 0;
+            let result = drain(|| {
+                read += 1;
+                if read <= queued {
+                    Ok(1)
+                } else {
+                    Err(io::ErrorKind::WouldBlock.into())
+                }
+            });
+            assert_eq!(result.is_ok(), emptied);
+            assert_eq!(read, MAX_STRAY);
+        }
     }
 
     #[tokio::test]

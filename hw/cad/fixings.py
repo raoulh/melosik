@@ -32,11 +32,16 @@ def plinth_bosses():
     return add
 
 
+def light_roof(outer):
+    """Underside of the wall above the light sensor, on which its board lies."""
+    return controls.surface(outer, d.LIGHT_BOARD["x"], d.LIGHT_BOARD["y"]) - d.E
+
+
 def light_seat(outer):
     """(added, removed): two grooves along Y, in which the board slides from the rear. The left one
     is in the material above the chamber."""
     b, g, t = d.LIGHT_BOARD, LIGHT_SEAT, LIGHT_SEAT["lip_t"]
-    roof = controls.surface(outer, b["x"], b["y"]) - d.E
+    roof = light_roof(outer)
     x0, x1 = b["x"] - b["w"] / 2 - g["play"], b["x"] + b["w"] / 2 + g["play"]
     front, rear = b["y0"] - g["play"], b["y0"] + b["l"]
     low = roof - b["t"] - g["play"]

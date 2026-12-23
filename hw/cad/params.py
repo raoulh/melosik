@@ -121,6 +121,7 @@ RIBBON_END = 2.0  # length of the ribbon next to a connector that may be closer 
 
 # --- chamber back and drawer -------------------------------------------------------------------
 BACK_GAP = 0.2  # each side of the seam between the two back plates
+FLANK = 1.1  # an inset of the hull is taken along X and Z: its slanted flanks are up to 8 % closer
 # Centres (x, z) of the screws of the chamber back, in the thick margins of the body. None along the
 # divider: the bead of sealant holds it there.
 BACK_SCREWS = ((-4.5, 44.0), (-4.5, 78.0), (30.0, 122.5), (98.0, 122.5), (30.0, -2.5), (98.0, -2.5))
@@ -130,7 +131,7 @@ DRAWER_SCREWS = ((118.0, 5.0), (118.0, 104.0), (213.0, 20.0), (213.0, 102.0))  #
 # measured.
 UPS_HOLES = (46.0, 86.0)
 UPS_RAIL_W = 9.0  # a countersunk M3 head fits in its underside
-UPS_TRAY = dict(z0=-0.8, x0=124.0, rim=12.0)  # floor under the rails
+UPS_TRAY = dict(z0=-1.0, x0=124.0, rim=12.0)  # floor under the rails
 # Under the UPS module, strip without pins or parts along each pair of holes. Assumed: to be
 # measured, it bounds the width of the rails.
 UPS_FREE_W = 11.0

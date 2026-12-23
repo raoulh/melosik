@@ -1,13 +1,14 @@
 """Space taken by the bought parts, at full travel, from the dimensions of dims.py.
 
 Missing here, so not checked: the jack and the panel switch, whose depth is not published; the
-light sensor, whose board size is known but not the place of its chip on it; the standby circuit,
-whose height is to be measured.
+standby circuit, whose height is to be measured. The light sensor board is drawn without the place
+of its chip on it, not published either.
 """
 
 from build123d import FilletPolyline, Part, Plane, Pos, Rectangle, Rot, import_step, sweep
 
 import front
+from fixings import light_roof
 from params import *
 from parts import CEIL, snooze_pins
 from shapes import (around_speaker, box, cyl_y, cyl_z, face_box, face_cyl, face_square, in_block, panel,
@@ -202,6 +203,12 @@ def screen_ribbon(end=0.0):
     return s
 
 
+def light_board():
+    b, roof = d.LIGHT_BOARD, light_roof(front.hull())
+    x0 = b["x"] - b["w"] / 2
+    return box(x0, x0 + b["w"], b["y0"], b["y0"] + b["l"], roof - b["t"], roof)
+
+
 def encoder():
     e, v = d.ENC, d.derived()
     x, y, top = e["x"], e["y"], v["enc_mount"]
@@ -264,6 +271,7 @@ ENVELOPES = {
     "rp2040": rp2040,
     "usb-plug": usb_plug,
     "luckfox": luckfox,
+    "light-board": light_board,
 }
 
 # Placed for the snooze bar of parts.py, which is not in PARTS: not checked.

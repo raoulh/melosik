@@ -21,7 +21,7 @@ def radiator_screws():
 
 def chamber_back():
     y0 = d.CHAMBER["y1"]
-    s = box(-FAR, BACK_SEAT_X - BACK_GAP, y0, SPLIT, -FAR, FAR) & hull(BACK_SEAT + BACK_GAP)
+    s = box(-FAR, BACK_SEAT_X - BACK_GAP, y0, SPLIT, -FAR, FAR) & hull(BACK_SEAT + FLANK * BACK_GAP)
     for x, z in radiator_screws():
         s += cyl_y(x, z, BOSS, SPLIT - PR_HOLE - INSERT["wall"], y0 + 1)
     for x, z in radiator_screws():
@@ -37,7 +37,7 @@ def chamber_back():
 # --- drawer -------------------------------------------------------------------------------------
 def drawer_plate():
     """Rear plate, with the sockets of the two pegs of the cap that fall on it."""
-    s = box(d.DIV_X[1] + BACK_GAP, FAR, DRAWER_Y, PLATE, -FAR, FAR) & hull(d.E + GAP)
+    s = box(d.DIV_X[1] + BACK_GAP, FAR, DRAWER_Y, PLATE, -FAR, FAR) & hull(d.E + FLANK * GAP)
     p = CAP_PEG
     inner = p["d"] + 2 * p["play"]
     for x, z in CAP_PEGS["drawer"]:
@@ -125,9 +125,11 @@ def plate_openings():
 
 
 def drawer():
-    s = drawer_plate() + (in_block(trays()) & hull(d.E + GAP)) - in_block(plate_openings())
-    under_knob = controls.heights(hull())["encoder"] - GAP
-    s -= cyl_z(KNOB["x"], KNOB["y"], KNOB["land"] + 2 * GAP, under_knob, FAR)
+    s = drawer_plate() + (in_block(trays()) & hull(d.E + FLANK * GAP)) - in_block(plate_openings())
+    # The lands of the knob and of the standby button hang below the top wall.
+    under = controls.heights(hull())
+    for part, name in ((KNOB, "encoder"), (STANDBY, "button")):
+        s -= cyl_z(part["x"], part["y"], part["land"] + 2 * GAP, under[name] - GAP, FAR)
     return single(s, "drawer")
 
 

@@ -10,17 +10,18 @@ from itertools import combinations
 from pathlib import Path
 
 import numpy as np
-from build123d import Rot, export_stl
+from build123d import export_stl
 
+from check_drawer import check_drawer, check_ribbon, check_sweep, check_vendor
 from envelopes import ENVELOPES
-from front import SPK_AT
-from params import *
+from fixings import DRAWER_Y, light_roof
+from front import SPK_AT, hull
+from measure import HW, OVERLAP, Report, overlap, spread
 from parts import PARTS
-from shapes import FAR, around_speaker, box, cyl_x, face_cyl, hole, slab
+from rear import PLATE, SPLIT, grille_holes, radiator_screws
+from shapes import *  # noqa: F403
 
-HW = Path(__file__).resolve().parent.parent
 INSIDE = (56, 60, 60)  # a point of the acoustic chamber
-OVERLAP = 0.01  # mm3, noise of the boolean operations
 SKIN = 0.05  # mm, cut away so that two faces that touch are not measured
 DEPTH_TOL = 0.01  # mm, noise of the boolean operations on a depth deduced from a volume
 STEEP = np.sin(np.radians(46))  # 45 degrees, plus the facets of the curved faces
@@ -54,38 +55,34 @@ CONTACTS = {
     ("bridge", "rp2040"): "module soldered under the board",
     ("rp2040", "usb-plug"): "plug in its connector",
     ("screen-adapter", "screen-tail-deep"): "tail in its connector",
+    ("body", "chamber-back"): "plate on its seat, sealant between them",
+    ("body", "drawer"): "rear plate on its bosses",
+    ("body", "rear-cap"): "rim against the body",
+    ("body", "plinth"): "screwed under the floor",
+    ("body", "light-board"): "board in its two grooves",
+    ("chamber-back", "radiator"): "flange on its gasket, body in its cutout",
+    ("chamber-back", "rear-cap"): "pegs in their holes",
+    ("drawer", "rear-cap"): "pegs in their sockets",
+    ("drawer", "bridge-support"): "foot on the lower tray",
+    ("drawer", "ups"): "board on its rails",
+    ("drawer", "luckfox"): "board on its standoffs",
+    ("bridge-support", "bridge"): "board on its two columns",
 }
 # The same tail, drawn at the two depths its fold may take.
 SAME = {"screen-tail", "screen-tail-deep"}
 
-SEAL = ("body",)  # the parts that seal the chamber
+SEAL = ("body", "chamber-back")  # the parts that seal the chamber
 
 # M3 pitch 0.5: five threads, reached only if the gasket is not pressed at all.
 MIN_THREAD = 2.5
-
-
-class Report:
-    def __init__(self):
-        self.failures = 0
-
-    def add(self, good, text):
-        self.failures += not good
-        print(("ok   " if good else "FAIL ") + text)
-
-    def gap(self, label, a, b, minimum=GAP):
-        gap = a.distance_to(b)
-        self.add(gap >= minimum - 1e-6, f"{label}: {gap:.2f} mm (minimum {minimum:g})")
-
-    def info(self, text):
-        print("     " + text)
+GRILLE_CM2 = 16  # open area drawn by the design study
 
 
 def chamber(parts):
     """Gross volume of the chamber in litres, None when it opens to the outside.
 
     Only the wanted openings are plugged, over the wall thickness and no wider: any other hole, a
-    through insert or a gap between two parts joins the chamber to the outside. The back of the
-    chamber is not modelled: a plate stands in for it.
+    through insert or a gap between two parts joins the chamber to the outside.
     """
     f, w, room = d.FORM, WIRE_HOLE, d.CHAMBER
     air = box(f["x0"] - 20, f["x1"] + 20, -60, f["rear"] + 20, f["z0"] - 20, f["z1"] + 20)
@@ -93,7 +90,7 @@ def chamber(parts):
         air -= parts[name]
     air -= face_cyl(*SPK_AT, SPK_CUT, 0, room["n0"])
     air -= cyl_x(w["y"], w["z"], hole(w["d"]), *d.DIV_X)
-    air -= box(room["x0"] - 1, room["x1"] + 1, room["y1"], room["y1"] + 1, room["z0"] - 1, room["z1"] + 1)
+    air -= cyl_y(d.PR["x"], d.PR["z"], d.PR["cut"] + 1, room["y1"], room["y1"] + 1)
     found = [solid for solid in air.solids() if solid.is_inside(INSIDE)]
     outside = air.bounding_box().min.X
     if len(found) != 1 or found[0].bounding_box().min.X <= outside + 1:
@@ -103,7 +100,7 @@ def chamber(parts):
 
 def check_chamber(report, parts):
     gross = chamber(parts)
-    report.add(gross is not None, "chamber closed, its openings plugged and a plate at its back")
+    report.add(gross is not None, "chamber closed, its three openings plugged")
     if gross is None:
         return
     net = gross - d.CHAMBER_DISPLACEMENT_L
@@ -111,21 +108,6 @@ def check_chamber(report, parts):
     report.add(abs(gap) <= VOLUME_TOL,
                f"chamber {gross:.3f} L gross, {net:.3f} L net, {gap:+.1%} of {VOLUME_L} L "
                f"(limit {VOLUME_TOL:.0%})")
-
-
-def spread(a, b):
-    """Distance between two bounding boxes, a cheap lower bound of the real one."""
-    p, q = a.bounding_box(), b.bounding_box()
-    low = np.maximum(np.array(tuple(p.min)), tuple(q.min))
-    high = np.minimum(np.array(tuple(p.max)), tuple(q.max))
-    return np.linalg.norm(np.maximum(low - high, 0))
-
-
-def overlap(a, b):
-    common = a & b
-    if common is None:
-        return 0.0
-    return sum(solid.volume for solid in common.solids())
 
 
 def check_pair(report, names, a, b):
@@ -169,18 +151,62 @@ def check_seats(report, parts, bought):
         report.gap(label, shape, other, minimum)
 
 
-def check_screws(report, parts):
-    """Speaker screws past the mouth of the insert hole, from the gasket fully pressed to not at all.
+def between(y0, y1):
+    return box(-FAR, FAR, y0, y1, -FAR, FAR)
 
-    The bottom of the holes is probed on the body.
+
+def check_rear_seats(report, parts, bought):
+    """The same for the parts of the rear, each against what it sits on."""
+    body, back, drawer, cap = (parts[name] for name in ("body", "chamber-back", "drawer", "rear-cap"))
+    seat = d.CHAMBER["y1"]
+    pegs = {name: sum((cyl_y(x, z, CAP_PEG["d"] + SKIN, -FAR, SPLIT) for x, z in places), Part())
+            for name, places in CAP_PEGS.items()}
+    sockets = sum((cyl_y(x, z, CAP_PEG["d"] + SKIN, -FAR, PLATE + CAP_PEG["socket"] + GAP)
+                   for x, z in CAP_PEGS["drawer"]), Part())
+    foot = box(-FAR, FAR, -FAR, FAR, -FAR, d.SHELF1["z1"] + d.BLOCK[1] + d.E / 2)
+    # The board lies on the roof of its slot: only what is below is compared.
+    ahead = between(-FAR, d.LIGHT_BOARD["y0"] + SKIN) & box(-FAR, FAR, -FAR, FAR, -FAR, light_roof(hull()) - SKIN)
+    for label, shape, other, minimum in (
+            ("bosses of the chamber back / body", back & between(-FAR, seat - SKIN), body, GAP),
+            ("drawer without its plate / body", drawer & between(-FAR, DRAWER_Y - SKIN), body, GAP),
+            ("rear cap without its pegs / drawer", cap - sockets, drawer, GAP),
+            ("bridge support above its foot / drawer", parts["bridge-support"] - foot, drawer, GAP),
+            # The play of the seats themselves, smaller than GAP.
+            ("chamber back / edge of its seat", back & between(seat + SKIN, FAR), body & between(seat + SKIN, FAR),
+             BACK_GAP),
+            ("drawer plate / edge of its opening", drawer & between(DRAWER_Y + SKIN, FAR),
+             body & between(DRAWER_Y + SKIN, FAR), BACK_GAP),
+            ("pegs of the cap / chamber back", cap & pegs["body"], back, CAP_PEG["play"]),
+            ("pegs of the cap / body", cap & pegs["body"], body, CAP_PEG["end"]),
+            ("pegs of the cap / drawer", cap & sockets, drawer, min(CAP_PEG["play"], CAP_PEG["end"])),
+            ("radiator in its cutout / chamber back", bought["radiator"] & between(-FAR, SPLIT - SKIN), back, 0.5),
+            ("light sensor board / front of its slot", bought["light-board"] & ahead, body & ahead,
+             LIGHT_SEAT["play"])):
+        report.gap(label, shape, other, minimum)
+
+
+def check_screws(report, parts):
+    """Screws past the mouth of the insert hole, from the gasket fully pressed to not at all.
+
+    The bottom of the holes is probed on the part that carries them.
     """
-    reach = INSERT["depth"] + 1
-    probes = [face_cyl(x, s, 1, 0, reach) for x, s in around_speaker(SPK_BOLT, SPK_SCREWS)]
-    most, least = (SPK_SCREW - WASHER_T - d.SPK["flange_t"] - gasket for gasket in GASKET_RANGE)
-    bottom = min(reach * (1 - overlap(probe, parts["body"]) / probe.volume) for probe in probes)
-    report.add(most < bottom - DEPTH_TOL and least >= MIN_THREAD,
-               f"speaker screws M3 x {SPK_SCREW:g}: {least:.1f} to {most:.1f} mm past the mouth of the "
-               f"insert hole (minimum {MIN_THREAD:g}, bottom at {bottom:.1f})")
+    speaker = [face_cyl(x, s, 1, 0, INSERT["depth"] + 1) for x, s in around_speaker(SPK_BOLT, SPK_SCREWS)]
+    radiator = [cyl_y(x, z, 1, SPLIT - PR_HOLE - 1, SPLIT) for x, z in radiator_screws()]
+    for name, part, length, held, reach, probes in (
+            ("speaker", "body", SPK_SCREW, WASHER_T + d.SPK["flange_t"], INSERT["depth"] + 1, speaker),
+            ("radiator", "chamber-back", PR_SCREW, d.PR["flange_t"], PR_HOLE + 1, radiator)):
+        most, least = (length - held - gasket for gasket in GASKET_RANGE)
+        bottom = min(reach * (1 - overlap(probe, parts[part]) / probe.volume) for probe in probes)
+        report.add(most < bottom - DEPTH_TOL and least >= MIN_THREAD,
+                   f"{name} screws M3 x {length:g}: {least:.1f} to {most:.1f} mm past the mouth of the "
+                   f"insert hole (minimum {MIN_THREAD:g}, bottom at {bottom:.1f})")
+
+
+def check_grille(report):
+    holes = grille_holes()
+    area = sum(np.pi / 4 * dia ** 2 for _, _, dia in holes) / 100
+    report.add(area >= GRILLE_CM2, f"grille of the radiator: {len(holes)} holes, {area:.1f} cm2 "
+                                   f"(minimum {GRILLE_CM2:g})")
 
 
 def on_bed(name, shape):
@@ -236,7 +262,7 @@ def check_mesh(report, name, shape, path):
 
 def write_stl(folder, name, shape):
     path = folder / f"a-{name}.stl"
-    if not export_stl(on_bed(name, shape), str(path), tolerance=0.05, angular_tolerance=0.2):
+    if not export_stl(on_bed(name, shape), str(path), tolerance=0.05, angular_tolerance=0.1):
         raise RuntimeError(f"{path}: export failed")
     return path
 
@@ -248,7 +274,15 @@ def run(parts, folder):
     bought = {name: make() for name, make in ENVELOPES.items()}
     check_clearances(report, parts, bought)
     check_seats(report, parts, bought)
+    check_rear_seats(report, parts, bought)
     check_screws(report, parts)
+    check_grille(report)
+    # Drawn at full excursion.
+    report.gap("radiator at full travel / rear cap", bought["radiator"], parts["rear-cap"])
+    check_drawer(report, parts, bought)
+    check_ribbon(report, bought)
+    check_sweep(report, parts, bought)
+    check_vendor(report, parts)
     for name, shape in parts.items():
         check_mesh(report, name, shape, folder / f"a-{name}.stl")
     plan = subprocess.run([sys.executable, HW / "enclosure-a" / "plan.py", "--check"],

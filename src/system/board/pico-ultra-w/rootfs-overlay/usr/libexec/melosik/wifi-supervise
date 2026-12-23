@@ -1,0 +1,74 @@
+#!/bin/sh
+# Keeps wpa_supplicant and its event client running on the interface $1, and a DHCP client
+# while a network is joined. Run by S41wifi.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+IF=$1
+DHCP=$ROOT/usr/libexec/melosik/wifi-dhcp
+# Also the delay between two starts of a program that cannot start.
+TICK=5
+
+log() { logger -t melosik-wifi "$1"; }
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+joined() { wpa_cli -i "$IF" status 2>/dev/null | grep -qx 'wpa_state=COMPLETED'; }
+
+# Silenced: parse errors of the configuration quote the line, which may hold a password.
+start_daemon() {
+	wpa_supplicant -i "$IF" -c "$ROOT/data/etc/wpa_supplicant.conf" >/dev/null 2>&1 &
+	daemon=$!
+	echo "$daemon" >"$ROOT/run/wpa_supplicant.pid"
+}
+# -r attaches again to a restarted daemon, but the events sent in between are lost.
+start_events() {
+	wpa_cli -r -i "$IF" -a "$DHCP" >/dev/null 2>&1 &
+	events=$!
+	echo "$events" >"$ROOT/run/wpa_cli.$IF.pid"
+}
+
+# Only noted: a signal must not come between a start and the write of its pid file.
+stopping=
+trap 'stopping=1' TERM INT
+
+start_daemon
+"$DHCP" "$IF" start
+start_events
+# The DHCP client has to be told of the network joined.
+tell=
+# A program that ends again before it was seen running is not logged twice.
+daemon_logged=
+events_logged=
+while [ -z "$stopping" ]; do
+	sleep $TICK &
+	nap=$!
+	wait $nap
+	[ -z "$stopping" ] || break
+	if alive "$daemon"; then
+		daemon_logged=
+	else
+		wait "$daemon"
+		rc=$?
+		[ -n "$daemon_logged" ] || log "wpa_supplicant ended ($rc), starting it again"
+		daemon_logged=1
+		tell=1
+		start_daemon
+		continue
+	fi
+	if alive "$events"; then
+		events_logged=
+	else
+		wait "$events"
+		rc=$?
+		[ -n "$events_logged" ] || log "wpa_cli ended ($rc), starting it again"
+		events_logged=1
+		tell=1
+		start_events
+	fi
+	client=
+	read -r client 2>/dev/null <"$ROOT/run/udhcpc.$IF.pid"
+	if { [ -n "$tell" ] || ! alive "$client"; } && joined; then
+		"$DHCP" "$IF" CONNECTED &
+		wait $!
+		tell=
+	fi
+done
+kill "$nap" 2>/dev/null

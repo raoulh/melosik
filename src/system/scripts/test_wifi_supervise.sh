@@ -1,0 +1,285 @@
+#!/bin/sh
+# Runs S41wifi and wifi-supervise against stubbed programs that only stay alive, and the
+# configuration repair of S00data on a scratch /data.
+# usage: test_wifi_supervise.sh [shell]; without a shell, under dash then under BusyBox's ash,
+# which the board runs.
+set -eu
+
+if [ $# -eq 0 ]; then
+	for s in dash 'busybox ash'; do
+		echo "wifi-supervise under $s"
+		sh "$0" "$s" || exit 1
+	done
+	exit 0
+fi
+shell=$1
+
+here=$(cd "$(dirname "$0")" && pwd)
+overlay=$here/../board/pico-ultra-w/rootfs-overlay
+t=$(mktemp -d)
+cleanup() {
+	for f in "$t"/all/*; do
+		[ ! -e "$f" ] || kill -9 "${f##*/}" 2>/dev/null || true
+	done
+	rm -rf "$t"
+}
+trap cleanup EXIT
+
+fail() {
+	echo "FAILED: $1" >&2
+	for f in log starts dhcp dev/console; do
+		[ ! -e "$t/$f" ] || { echo "-- $f" >&2; tail -n 20 "$t/$f" >&2; }
+	done
+	exit 1
+}
+
+mkdir -p "$t/bin" "$t/all" "$t/run" "$t/dev" "$t/etc" "$t/data/etc" "$t/sys/class/net/wlan0" \
+	"$t/usr/libexec/melosik"
+stub() {
+	cat >"$1"
+	chmod +x "$1"
+}
+
+# The 5 s of the supervisor are shortened; the other delays are real.
+stub "$t/bin/sleep" <<'END'
+#!/bin/sh
+[ "$1" != 5 ] || set -- "$(cat "$T/tick")"
+exec /bin/sleep "$1"
+END
+stub "$t/bin/modprobe" <<'END'
+#!/bin/sh
+END
+stub "$t/bin/logger" <<'END'
+#!/bin/sh
+echo "$3" >>"$T/log"
+END
+stub "$t/bin/wpa_supplicant" <<'END'
+#!/bin/sh
+echo daemon >>"$T/starts"
+[ ! -e "$T/daemon-ends" ] || exit 3
+[ ! -e "$T/daemon-deaf" ] || trap '' TERM
+: >"$T/all/$$"
+exec /bin/sleep 60
+END
+stub "$t/bin/wpa_cli" <<'END'
+#!/bin/sh
+[ "$1" = -r ] || { cat "$T/status"; exit 0; }
+echo events >>"$T/starts"
+: >"$T/all/$$"
+exec /bin/sleep 60
+END
+stub "$t/usr/libexec/melosik/wifi-dhcp" <<'END'
+#!/bin/sh
+echo "$2" >>"$T/dhcp"
+if [ -e "$T/dhcp-slow" ] && [ "$2" = CONNECTED ]; then
+	: >"$T/slow-begin"
+	/bin/sleep 1
+	: >"$T/slow-done"
+fi
+pid=$(cat "$T/run/udhcpc.$1.pid" 2>/dev/null)
+if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+	/bin/sleep 60 </dev/null >/dev/null 2>&1 &
+	echo $! >"$T/run/udhcpc.$1.pid"
+	: >"$T/all/$!"
+fi
+END
+# S41wifi runs it by its first line, which has to name the shell under test.
+args=
+[ "$shell" = "${shell#* }" ] || args=${shell#* }
+sed "1s|.*|#!$(command -v "${shell%% *}") $args|" "$overlay/usr/libexec/melosik/wifi-supervise" \
+	>"$t/usr/libexec/melosik/wifi-supervise"
+chmod +x "$t/usr/libexec/melosik/wifi-supervise"
+
+export T="$t" MELOSIK_ROOT="$t" PATH="$t/bin:$PATH"
+wifi() { $shell "$overlay/etc/init.d/S41wifi" "$1"; }
+await() {
+	i=0
+	while ! "$@"; do
+		[ $i -lt 100 ] || return 1
+		/bin/sleep 0.05
+		i=$((i + 1))
+	done
+}
+count() { grep -c -- "$2" "$t/$1" 2>/dev/null || true; }
+at_least() { [ "$(count "$1" "$2")" -ge "$3" ]; }
+pid_of() { cat "$t/run/$1.pid" 2>/dev/null || true; }
+dead() { [ ! -e "/proc/$1" ] || grep -q '^State:.*Z' "/proc/$1/status" 2>/dev/null; }
+replaced() {
+	new=$(pid_of "$1")
+	[ -n "$new" ] && [ "$new" != "$2" ] && ! dead "$new"
+}
+running="melosik-wifi wpa_supplicant wpa_cli.wlan0 udhcpc.wlan0"
+all_up() {
+	for p in $running; do
+		pid=$(pid_of $p)
+		[ -n "$pid" ] && ! dead "$pid" || return 1
+	done
+}
+# Stops, then checks that everything started before is gone and stays so.
+stop_all() {
+	pids=
+	for p in $running; do pids="$pids $(pid_of $p)"; done
+	wifi stop
+	for pid in $pids; do dead "$pid" || fail "process $pid alive after stop"; done
+	starts=$(count starts .)
+	/bin/sleep 0.5
+	[ "$(count starts .)" = "$starts" ] || fail "a program was started after stop"
+	for p in $running; do [ ! -e "$t/run/$p.pid" ] || fail "$p.pid left after stop"; done
+}
+reset() { : >"$t/starts"; : >"$t/dhcp"; : >"$t/log"; }
+
+echo 0.1 >"$t/tick"
+echo wpa_state=COMPLETED >"$t/status"
+reset
+
+wifi start
+await all_up || fail "not everything started"
+/bin/sleep 0.5
+[ "$(cat "$t/dhcp")" = start ] || fail "the DHCP client was told of a network at start"
+
+old=$(pid_of wpa_supplicant)
+kill "$old"
+await replaced wpa_supplicant "$old" || fail "daemon not started again"
+await at_least dhcp CONNECTED 1 || fail "network not told after a daemon restart"
+/bin/sleep 0.5
+[ "$(count dhcp CONNECTED)" = 1 ] || fail "network told more than once"
+[ "$(count log 'wpa_supplicant ended')" = 1 ] || fail "daemon end not logged once"
+
+old=$(pid_of wpa_cli.wlan0)
+kill "$old"
+await replaced wpa_cli.wlan0 "$old" || fail "event client not started again"
+await at_least dhcp CONNECTED 2 || fail "network not told after an event client restart"
+
+old=$(pid_of udhcpc.wlan0)
+kill "$old"
+await replaced udhcpc.wlan0 "$old" || fail "DHCP client not started again"
+
+supervisor=$(pid_of melosik-wifi)
+wifi start | grep -q 'already running' || fail "a second start ran"
+[ "$(pid_of melosik-wifi)" = "$supervisor" ] || fail "second supervisor"
+
+stop_all
+
+# Not joined: no DHCP client is started.
+reset
+echo wpa_state=SCANNING >"$t/status"
+wifi start
+await all_up || fail "start right after stop"
+old=$(pid_of udhcpc.wlan0)
+told=$(count dhcp .)
+kill "$old"
+/bin/sleep 0.6
+[ "$(count dhcp .)" = "$told" ] || fail "DHCP client started while not joined"
+wifi stop
+echo wpa_state=COMPLETED >"$t/status"
+
+# A daemon deaf to TERM is still gone when stop returns.
+reset
+: >"$t/daemon-deaf"
+wifi start
+await all_up || fail "start"
+/bin/sleep 0.3
+stop_all
+rm "$t/daemon-deaf"
+wifi start
+await all_up || fail "start after a kill"
+stop_all
+
+# A daemon that cannot start: one start per delay, one line in the log.
+reset
+: >"$t/daemon-ends"
+wifi start
+await at_least starts daemon 4 || fail "daemon not tried again"
+[ "$(count log 'wpa_supplicant ended (3)')" = 1 ] || fail "failing daemon not logged once"
+echo 3 >"$t/tick"
+/bin/sleep 0.5
+starts=$(count starts daemon)
+/bin/sleep 1
+[ "$(count starts daemon)" = "$starts" ] || fail "no delay between two starts"
+before=$(date +%s)
+wifi stop
+[ $(($(date +%s) - before)) -le 1 ] || fail "stop waited for the delay"
+/bin/sleep 3.5
+[ "$(count starts daemon)" = "$starts" ] || fail "daemon started after stop"
+rm "$t/daemon-ends"
+echo 0.1 >"$t/tick"
+
+# A wifi-dhcp still running is waited for.
+reset
+wifi start
+await all_up || fail "start"
+: >"$t/dhcp-slow"
+kill "$(pid_of wpa_supplicant)"
+await test -e "$t/slow-begin" || fail "wifi-dhcp not called"
+wifi stop
+[ -e "$t/slow-done" ] || fail "stop did not wait for wifi-dhcp"
+rm "$t/dhcp-slow"
+for f in "$t"/all/*; do dead "${f##*/}" || fail "process ${f##*/} left"; done
+
+# The configuration repair of S00data.
+body=$(sed '/^case "\$1" in/,$d' "$overlay/etc/init.d/S00data")
+conf=$t/data/etc/wpa_supplicant.conf
+repair_conf() {
+	: >"$t/log"
+	$shell -c "$body
+log() { echo \"\$*\" >>\"\$T/log\"; }
+wifi_config" >>"$t/log" 2>&1
+}
+printf 'ctrl_interface=/run/wpa_supplicant\nupdate_config=1\n' >"$t/etc/wpa_supplicant.conf.default"
+is_default() { cmp -s "$conf" "$t/etc/wpa_supplicant.conf.default"; }
+mode() { stat -c %a "$1"; }
+# $1: the case; the file must be replaced, and kept aside when $2 is not empty.
+replaces() {
+	repair_conf
+	is_default || fail "$1: default not installed"
+	[ "$(mode "$conf")" = 600 ] || fail "$1: mode"
+	[ ! -e "$conf.new" ] || fail "$1: temporary file left"
+}
+keeps() {
+	cp "$conf" "$t/before"
+	repair_conf
+	cmp -s "$conf" "$t/before" || fail "$1: file changed"
+	[ ! -e "$conf.damaged" ] || fail "$1: file kept aside"
+	[ ! -s "$t/log" ] || fail "$1: logged"
+}
+
+replaces absent
+[ ! -e "$conf.damaged" ] || fail "absent: something kept aside"
+
+printf 'ctrl_interface=/run/wpa_supplicant\nnetwork={\n\tssid="a"\n\tpsk="secret"\n}\n' >"$conf"
+: >"$conf.tmp-4f2a"
+keeps whole
+[ ! -e "$conf.tmp-4f2a" ] || fail "temporary file of a save left"
+
+printf 'ctrl_interface=/run/wpa_supplicant\nnetwork={\n\tpsk="sec' >"$conf"
+keeps "cut after ctrl_interface"
+
+: >"$conf"
+replaces empty
+[ ! -e "$conf.damaged" ] || fail "empty: kept aside"
+
+printf 'network={\n\tpsk="secret"\n}\nctrl_int' >"$conf"
+cp "$conf" "$t/before"
+chmod 660 "$conf"
+replaces "cut before ctrl_interface"
+cmp -s "$conf.damaged" "$t/before" || fail "damaged file not kept"
+[ "$(mode "$conf.damaged")" = 600 ] || fail "damaged file readable"
+[ "$(count log 'no ctrl_interface')" = 1 ] || fail "repair not logged"
+[ "$(count log secret)" = 0 ] || fail "password logged"
+
+printf 'psk="other"' >"$conf"
+replaces "damaged again"
+cmp -s "$conf.damaged" "$t/before" || fail "first damaged file overwritten"
+
+# /data full or read-only: nothing can be written, the file is left as it is.
+stub "$t/bin/install" <<'END'
+#!/bin/sh
+exit 1
+END
+rm "$conf.damaged"
+printf 'psk="secret"' >"$conf"
+cp "$conf" "$t/before"
+repair_conf
+cmp -s "$conf" "$t/before" || fail "unwritable: file changed"
+[ ! -e "$conf.damaged" ] || fail "unwritable: file moved"
+[ "$(count log 'cannot write')" = 1 ] || fail "unwritable: not logged"

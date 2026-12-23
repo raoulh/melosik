@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { Banner, Header, HeaderLeft, PlayIcon, Rule, Shield, StatePanel, Tap } from "components.slint";
-import { SkeletonRow, Thumb } from "browse.slint";
+import { Banner, Header, HeaderLeft, PlayIcon, Rule, Shield, Skeleton, StatePanel, Tap } from "components.slint";
+import { Thumb } from "browse.slint";
 
 export enum QueueState { ready, loading, empty, error }
 
@@ -31,12 +31,37 @@ export struct QueueData {
     jump: int,
 }
 
+// In the places of the row's cover and of its two lines, which take over without moving.
+component SkeletonQueueRow inherits Rectangle {
+    in property <int> step;
+    property <length> line-top: (root.height - 2 * Theme.lh-body) / 2;
+    Skeleton {
+        x: Theme.row-ic-x;
+        y: Theme.br-cover-y;
+        width: Theme.br-cover;
+        height: Theme.br-cover;
+        border-radius: Theme.cover-radius;
+    }
+    Skeleton {
+        x: Theme.br-lbl-x;
+        y: root.line-top + (Theme.lh-body - self.height) / 2;
+        width: Theme.br-sk1-w - mod(root.step, 6) * Theme.br-sk1-step;
+        height: Theme.br-sk1-h;
+    }
+    Skeleton {
+        x: Theme.br-lbl-x;
+        y: root.line-top + Theme.lh-body + (Theme.lh-body - self.height) / 2;
+        width: Theme.br-sk2-w - mod(root.step, 6) * Theme.br-sk2-step;
+        height: Theme.br-sk2-h;
+    }
+}
+
 component QueueRowView inherits Tap {
     in property <QueueRow> data;
     in property <int> index;
     height: Theme.row-h;
     property <length> label-w: root.data.current ? Theme.qu-lbl-cur-w : Theme.br-lbl-w;
-    if !root.data.loaded: SkeletonRow {
+    if !root.data.loaded: SkeletonQueueRow {
         step: root.index;
     }
     if root.data.loaded: Thumb {
@@ -117,11 +142,14 @@ export component QueuePage inherits Rectangle {
     }
     property <int> jump: root.data.jump;
     property <int> total: root.data.total;
-    changed jump => {
+    function put-view() {
         list.viewport-y = -clamp(root.data.start * root.pitch, 0,
             max(0, list.viewport-height - list.height));
         root.report();
     }
+    // The page may be built with its rows there already.
+    init => { root.put-view(); }
+    changed jump => { root.put-view(); }
     changed total => { root.clamp-view(); }
     changed pitch => { root.clamp-view(); }
     // Room below the last row, so that it scrolls clear of the banner. It goes in the
@@ -163,7 +191,7 @@ export component QueuePage inherits Rectangle {
     if root.data.state == QueueState.loading: Rectangle {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
-        for i in 6: SkeletonRow {
+        for i in 6: SkeletonQueueRow {
             y: i * Theme.row-pitch;
             height: Theme.row-h;
             step: i;

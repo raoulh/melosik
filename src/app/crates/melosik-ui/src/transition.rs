@@ -85,7 +85,8 @@ impl Seen {
         let page = ui.get_page();
         let last = model.transition.page.replace(page);
         let moved = last.is_some_and(|last| last != page) || ui.get_sliding();
-        let covered = ui.get_menu_open() || ui.get_editor().open;
+        // A menu that closes still shows over the page until its shade is gone.
+        let covered = ui.get_menu_open() || ui.get_menu_shade() > 0.0 || ui.get_editor().open;
         if moved || covered || model.asleep() || model.ringing() {
             return Self::default();
         }

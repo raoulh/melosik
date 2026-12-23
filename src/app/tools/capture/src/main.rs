@@ -6,7 +6,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use melosik_ui::{Capture, offscreen_window, render_capture, scenes, show_scene};
+use melosik_ui::{Capture, capture_scene, offscreen_window, scenes};
 
 /// 720 is compared to the mockups; 480 and 1080 must not overflow; the two wide screens must
 /// not crash.
@@ -36,8 +36,7 @@ fn run(out: &Path) -> Res<usize> {
     let mut count = 0;
     for scene in scenes::all() {
         for (w, h) in SIZES {
-            show_scene(&ui, &scene, w, h)?;
-            let cap = render_capture(&ui, w, h)?;
+            let cap = capture_scene(&ui, &scene, w, h)?;
             write_png(&out.join(format!("{}-{w}x{h}.png", scene.name)), &cap)?;
             count += 1;
         }

@@ -867,7 +867,41 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(volume::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(queue_scenes(playing(Lang::En)));
+    scenes.extend(queue_slides(playing));
     scenes
+}
+
+/// The Queue on its way in over Now Playing.
+fn queue_slides(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
+    use queue::{Kind, QueueScene};
+    let sliding = |kind| QueueScene {
+        sliding: true,
+        ..QueueScene::new(kind)
+    };
+    [
+        ("queue-sliding", sliding(Kind::Tracks)),
+        (
+            "queue-sliding-fr",
+            QueueScene {
+                lang: Lang::Fr,
+                ..sliding(Kind::Tracks)
+            },
+        ),
+        (
+            "queue-sliding-long",
+            QueueScene {
+                long_labels: true,
+                ..sliding(Kind::Tracks)
+            },
+        ),
+        ("queue-loading-sliding", sliding(Kind::Loading)),
+    ]
+    .into_iter()
+    .map(|(name, q)| Scene {
+        queue: Some(q),
+        ..scene(name, Page::NowPlaying, playing(q.lang), Some(Art::Warm))
+    })
+    .collect()
 }
 
 fn queue_scenes(model: Model) -> Vec<Scene> {

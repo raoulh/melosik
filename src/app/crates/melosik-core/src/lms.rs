@@ -53,7 +53,8 @@ pub enum LmsAction {
         copy: Option<String>,
         /// `volume: None` follows the default.
         spec: AlarmSpec,
-        /// The default volume when it is known; only read with `keep`.
+        /// The default volume when it is known; needed by an update without a volume, so with
+        /// `keep` or a `copy`.
         default: Option<u8>,
         /// `id` is updated instead, with the default as its own volume, and `copy` is deleted.
         /// Only the controller knows when the command leaves its queue: false from a screen.

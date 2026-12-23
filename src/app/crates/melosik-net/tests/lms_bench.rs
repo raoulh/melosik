@@ -564,7 +564,15 @@ async fn an_alarm_follows_the_default_volume_until_it_has_its_own() {
     assert_eq!(kept, Ok(Reply::AlarmId(new.clone())));
     c.perform(&default(60)).await.unwrap();
     assert_eq!(only(&new).await, with(50), "the default as its own volume");
-    c.perform(&LmsAction::AlarmDelete { id: new })
+
+    let Reply::AlarmId(copy) = c.perform(&LmsAction::AlarmAdd(spec.clone())).await.unwrap() else {
+        panic!("no alarm id");
+    };
+    let updated = c.perform(&replace(&new, Some(&copy), false)).await;
+    assert_eq!(updated, Ok(Reply::AlarmId(copy.clone())));
+    c.perform(&default(40)).await.unwrap();
+    assert_eq!(only(&copy).await, with(50), "a copy cannot follow again");
+    c.perform(&LmsAction::AlarmDelete { id: copy })
         .await
         .unwrap();
 }

@@ -765,8 +765,10 @@ server refused the command, when the command expired or when the queue to the io
 full, the server's text going to the log only. Back leaves without sending anything.
 
 A volume change that failed once sent leaves the server's volume unknown: every later OK sends
-the volume shown. A copy left on the server by `AlarmReplace` serves every later OK. A list read
-while the editor is open corrects only a volume the user has not touched.
+the volume shown. A copy left on the server by `AlarmReplace` serves every later OK; one that
+goes back to the default this way takes its value, and does not follow it if it moves afterwards
+([lms.md](lms.md#alarms)). A list read while the editor is open corrects only a volume the user
+has not touched.
 
 ### Alarm volume
 

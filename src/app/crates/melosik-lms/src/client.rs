@@ -35,6 +35,8 @@ pub enum RpcError {
     InvalidAlarm,
     #[error("LMS has no alarm {0}")]
     UnknownAlarm(String),
+    #[error("LMS did not say its default alarm volume")]
+    NoDefaultVolume,
     #[error("two alarms left, the copy is {copy}: {why}")]
     AlarmLeft { copy: String, why: String },
 }
@@ -149,15 +151,17 @@ impl<T: Transport> Client<T> {
     }
 
     /// Deletes `id` only once LMS gave the id of the alarm that replaces it: a failure leaves
-    /// two alarms at worst, never none.
+    /// two alarms at worst, never none. A `copy` may have a volume of its own, which an update
+    /// cannot take back: it gets the value of the default.
     async fn alarm_replace(
         &self,
         id: &str,
         copy: Option<&str>,
         spec: &AlarmSpec,
+        default: Option<u8>,
     ) -> Result<String, RpcError> {
         let updated = match copy {
-            Some(copy) => match self.alarm_update(copy, spec).await {
+            Some(copy) => match self.alarm_update(copy, &with_volume(spec, default)?).await {
                 Err(RpcError::UnknownAlarm(_)) => None,
                 updated => Some(updated?),
             },
@@ -237,10 +241,10 @@ impl<T: Transport> Client<T> {
             } => {
                 let copy = copy.as_deref();
                 let left = if *keep {
-                    self.alarm_keep(id, copy, &with_volume(spec, *default))
+                    self.alarm_keep(id, copy, &with_volume(spec, *default)?)
                         .await
                 } else {
-                    self.alarm_replace(id, copy, spec).await
+                    self.alarm_replace(id, copy, spec, *default).await
                 };
                 return left.map(Reply::AlarmId);
             }
@@ -356,7 +360,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             default,
             keep: true,
             ..
-        } => update_args(id, &with_volume(spec, *default))?,
+        } => update_args(id, &with_volume(spec, *default)?)?,
         LmsAction::AlarmReplace { spec, .. } => {
             return action_args(&LmsAction::AlarmAdd(spec.clone()));
         }
@@ -369,12 +373,14 @@ fn update_args(id: &str, spec: &AlarmSpec) -> Result<Vec<String>, RpcError> {
     Ok(args)
 }
 
-/// `spec`, with `default` as its own volume when it has none.
-fn with_volume(spec: &AlarmSpec, default: Option<u8>) -> AlarmSpec {
-    AlarmSpec {
-        volume: spec.volume.or(default),
+/// `spec`, with `default` as its own volume when it has none. Sent without a volume, an update
+/// would leave the alarm the one it has, and LMS would answer that all went well.
+fn with_volume(spec: &AlarmSpec, default: Option<u8>) -> Result<AlarmSpec, RpcError> {
+    let volume = spec.volume.or(default).ok_or(RpcError::NoDefaultVolume)?;
+    Ok(AlarmSpec {
+        volume: Some(volume),
         ..spec.clone()
-    }
+    })
 }
 
 #[cfg(test)]
@@ -745,6 +751,16 @@ mod tests {
         keep: bool,
         replies: Vec<Answer>,
     ) -> (Result<Reply, RpcError>, Vec<Value>) {
+        replaced_with(Some(35), copy, volume, keep, replies)
+    }
+
+    fn replaced_with(
+        default: Option<u8>,
+        copy: Option<&str>,
+        volume: Option<u8>,
+        keep: bool,
+        replies: Vec<Answer>,
+    ) -> (Result<Reply, RpcError>, Vec<Value>) {
         let client = Client::new(FakeTransport::default(), MAC);
         client.transport().replies.borrow_mut().extend(replies);
         let result = block(client.perform(&LmsAction::AlarmReplace {
@@ -758,7 +774,7 @@ mod tests {
                 url: Some("file:///a.m3u".into()),
                 ..Default::default()
             },
-            default: Some(35),
+            default,
             keep,
         }));
         let sent = client.transport().sent.borrow();
@@ -783,7 +799,8 @@ mod tests {
     #[test]
     fn a_replaced_alarm_is_added_again_then_the_old_one_is_deleted() {
         for (volume, arg) in [(None, None), (Some(70), Some("volume:70"))] {
-            let (result, sent) = replaced(None, volume, false, vec![id("e2"), Ok(None)]);
+            let replies = vec![id("e2"), Ok(None)];
+            let (result, sent) = replaced(None, volume, false, replies);
             assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
             assert_eq!(
                 sent,
@@ -802,7 +819,37 @@ mod tests {
         }
         let (result, sent) = replaced(Some("e2"), None, false, vec![Err(lost())]);
         assert!(result.is_err());
-        assert_eq!(sent, [spec_args(UPDATE_COPY, None)]);
+        assert_eq!(sent, [spec_args(UPDATE_COPY, Some("volume:35"))]);
+    }
+
+    #[test]
+    fn a_copy_given_back_to_the_default_takes_its_value() {
+        let found = vec![id("e2"), Ok(None)];
+        let (result, sent) = replaced(Some("e2"), None, false, found);
+        assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
+        assert_eq!(
+            sent,
+            [
+                spec_args(UPDATE_COPY, Some("volume:35")),
+                json!(["alarm", "delete", "id:e1"])
+            ]
+        );
+    }
+
+    #[test]
+    fn an_alarm_is_not_left_at_its_volume_when_the_default_is_unknown() {
+        for (copy, keep) in [(None, true), (Some("e2"), true), (Some("e2"), false)] {
+            let replies = || vec![id("e1"), Ok(None)];
+            let (result, sent) = replaced_with(None, copy, None, keep, replies());
+            assert_eq!(result, Err(RpcError::NoDefaultVolume), "{copy:?} {keep}");
+            assert_eq!(sent, Vec::<Value>::new());
+            let (result, _) = replaced_with(None, copy, Some(70), keep, replies());
+            assert!(result.is_ok(), "{copy:?} {keep}: {result:?}");
+        }
+        // A new alarm follows the default, known or not.
+        let replies = vec![id("e2"), Ok(None)];
+        let (result, _) = replaced_with(None, None, None, false, replies);
+        assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
     }
 
     #[test]
@@ -824,7 +871,11 @@ mod tests {
         assert_eq!(result, Ok(Reply::AlarmId("e3".into())));
         assert_eq!(
             sent,
-            [spec_args(UPDATE_COPY, None), spec_args(ADD, None), delete]
+            [
+                spec_args(UPDATE_COPY, Some("volume:35")),
+                spec_args(ADD, None),
+                delete
+            ]
         );
     }
 

@@ -171,13 +171,17 @@ JSON decoding.
   left two alarms. It takes the alarm, the copy an earlier try left if any, the fields to
   write, and the default when it is known:
   - The alarm goes: the copy is updated, or added without one, with every field `alarms`
-    returned (time, days, repeat, enabled, URL, shuffle mode). It carries a volume only when the
-    user chose one, else it follows the default. Then `alarm delete` of the old alarm, once the
-    reply gave an id.
+    returned (time, days, repeat, enabled, URL, shuffle mode). An added copy carries a volume
+    only when the user chose one, else it follows the default. An updated copy may have its own
+    volume from an earlier try, so it always gets one: the user's, else the value of the
+    default, which it then keeps when the default moves. Then `alarm delete` of the old alarm,
+    once the reply gave an id.
   - The alarm stays, when the local alarm needs its id
     ([alarm.md](alarm.md#sources-of-truth)): `alarm update` with the volume the user chose, else
     the default, then `alarm delete` of the copy if there is one. The controller decides it when
     the command leaves the queue, not when it is queued.
+  - When an alarm must get the value of the default and the app does not know it, nothing is
+    sent and the answer is an error (`NoDefaultVolume`).
   - When the delete fails, the answer names the copy (`AlarmLeft`), to be given back with the
     next try, so that no third alarm is added.
 - The alarms are read again after a failed alarm command, and after one whose session was cut

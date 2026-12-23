@@ -19,10 +19,12 @@ mod failed_seams;
 pub(crate) mod faulty;
 mod gapless;
 mod gaps;
+mod headers;
 mod hostile;
 mod idle;
 mod idle_edges;
 mod invariants;
+mod levels;
 mod local;
 #[cfg(feature = "opus")]
 mod opus;

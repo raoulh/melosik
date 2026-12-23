@@ -130,3 +130,46 @@ No reason was given.
 
 The open points D11, D15, amber Snooze and language choice are closed. The full preview of
 the night themes stays postponed to round 6.
+
+## Round 6 feedback (copied as is)
+
+```
+## Retour Melosik UI — round 6
+- K1 (Clavier à l’écran) : C
+- S1 (Serveur LMS) : A
+- N1 (Nom du lecteur) : A
+- W1 (Wi-Fi) : A — Le menu ne doit pas s'appeler "Wifi" si il y a le reseau ethernet aussi affiché dedans. On peut faire plutot "Network" a la place.
+- T1 (Aperçu du thème de nuit) : B
+- R1 (Rouge sombre) : B
+```
+
+## Locked (R6)
+
+- K1-C: on-screen keyboard of six rows of five 140×88 keys, QWERTY in English and AZERTY in
+  French, pages "123" and "#+=", numeric pad for an address with "abc" for a host name. No
+  reason was given.
+- S1-A: LMS server as a single list ("Automatic search", servers found, "Enter an address"). No
+  reason was given.
+- N1-A: the "Player" row opens the keyboard on the current name; no list of rooms. No reason
+  was given.
+- W1-A with one change: the screen is called "Network" (French "Réseau"), not "Wi-Fi", because
+  it also lists the wired network. "Wi-Fi" is kept where the radio itself is meant.
+- T1-B: a theme of the list opens a full-screen preview; nothing changes before "Use this
+  theme". No reason was given.
+- R1-B: the dark red is #b81c1c (3.22:1 on black) instead of #a01818. No reason was given.
+
+## Rejected (R6)
+
+No reason was given.
+
+- K1-A: letters chosen in two steps, by groups.
+- K1-B: AZERTY in two halves.
+- S1-B: Automatic / Manual switch.
+- N1-B: suggested room names.
+- W1-B: connection card.
+- T1-A: trial of the theme, to confirm within 30 s.
+- R1-A: keep #a01818.
+- R1-C: #e52b2b.
+
+The full preview of the night themes and the colour of the dark red, open since the final
+round, are closed. How the dark red reads in the dark on the real screen is not yet judged.

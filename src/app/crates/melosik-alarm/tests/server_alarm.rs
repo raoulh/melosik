@@ -301,7 +301,7 @@ fn an_alarm_taking_over_on_the_server_is_told_apart_by_its_due_time() {
     let next = Some(unix(7, 0, 0));
     tell_next(&mut s, ServerAlarmState::Ringing, next, at(6, 59, 1));
     s.on_input(Tick, at(7, 0, 0));
-    assert_eq!(s.ringing_id(), Some("b"));
+    assert_eq!(s.current_id(), Some("b"));
     tell(&mut s, ServerAlarmState::Ringing, at(7, 0, 1));
     let out = tell(&mut s, Idle, at(7, 0, 9));
     assert!(out.contains(&Ringing(false)));

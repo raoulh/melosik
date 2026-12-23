@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use melosik_core::{
     AlarmDay, AlarmSpec, ConnectionState, LmsAlarm, LmsAnswer, LmsFailure, NextAlarm, NowPlaying,
-    PlayMode, Track, UiCommand, UiUpdate,
+    PlayMode, RingSound, Ringing, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -244,10 +244,12 @@ pub fn all() -> Vec<Scene> {
         m.apply(&UiUpdate::Volume(42), T);
         m
     };
-    let ring = |mut m: Model| {
-        m.apply(&UiUpdate::AlarmRinging(Some("1".into())), T);
+    let rung = |mut m: Model, sound| {
+        let id = "1".into();
+        m.apply(&UiUpdate::AlarmRinging(Some(Ringing { id, sound })), T);
         m
     };
+    let ring = |m| rung(m, RingSound::Server);
     let mut error = playing(Lang::En);
     error.apply(&retrying(), T);
     let alarms = |lang, list: Vec<LmsAlarm>, state: UiUpdate| {
@@ -515,8 +517,47 @@ pub fn all() -> Vec<Scene> {
             ..scene("ringing-over-menu", Now, ring(volume()), Some(Art::Warm))
         },
         Scene {
-            ring_text: Some(long_ring()),
+            ring_text: Some(long_ring("Morning alarm · Radio Nova")),
             ..scene("ringing-long", Clock, ring(playing(Lang::En)), None)
+        },
+        scene(
+            "ringing-built-in",
+            Clock,
+            rung(playing(Lang::En), RingSound::BuiltIn),
+            None,
+        ),
+        scene(
+            "ringing-built-in-fr",
+            Clock,
+            rung(playing(Lang::Fr), RingSound::BuiltIn),
+            None,
+        ),
+        Scene {
+            ring_text: Some(long_ring("Morning alarm · Built-in sound")),
+            ..scene("ringing-built-in-30", Clock, ring(playing(Lang::En)), None)
+        },
+        scene(
+            "ringing-unreachable",
+            Clock,
+            rung(playing(Lang::En), RingSound::Unreachable),
+            None,
+        ),
+        scene(
+            "ringing-unreachable-fr",
+            Clock,
+            rung(playing(Lang::Fr), RingSound::Unreachable),
+            None,
+        ),
+        Scene {
+            ring_text: Some(long_ring(
+                "The server is unreachable · built-in alarm sound",
+            )),
+            ..scene(
+                "ringing-unreachable-30",
+                Clock,
+                ring(playing(Lang::En)),
+                None,
+            )
         },
         scene(
             "alarms",
@@ -1034,9 +1075,9 @@ fn long_question() -> ConfirmData {
 
 /// The texts of the mockup's +30 % ring screen at 28 px. The 48 px labels stay those of the
 /// catalog: that size carries only their glyphs.
-fn long_ring() -> RingingData {
+fn long_ring(header: &str) -> RingingData {
     RingingData {
-        header: "Morning alarm · Radio Nova".into(),
+        header: header.into(),
         time: "06:42".into(),
         snooze: "Snooze".into(),
         snooze_detail: "9 min · resumes at 06:51 on Radio Nova".into(),

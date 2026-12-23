@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use melosik_core::{
     ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NowPlaying, PlayMode, Tickets, Track, UiCommand, UiUpdate,
+    NowPlaying, PlayMode, Ringing, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -69,8 +69,7 @@ pub struct Model {
     transport: Tickets,
     /// The failure and when it came.
     transport_failure: Option<(LmsFailure, Duration)>,
-    /// The id of the ringing alarm.
-    ringing: Option<String>,
+    ringing: Option<Ringing>,
     snooze_min: u32,
     alarms: Vec<LmsAlarm>,
     alarm_lane: Tickets,
@@ -136,7 +135,7 @@ impl Model {
             (u32::from(wall.hour) * 60 + u32::from(wall.minute) + self.snooze_min % DAY) % DAY;
         let resume = text::clock_time((minutes / 60) as u8, (minutes % 60) as u8);
         RingingData {
-            header: lang.ringing_header(self.ringing_station()).into(),
+            header: self.ringing_header().into(),
             time: text::clock_time(wall.hour, wall.minute).into(),
             snooze: lang.label(Label::Snooze).into(),
             snooze_detail: lang.snooze_detail(self.snooze_min, &resume).into(),
@@ -199,10 +198,13 @@ impl Model {
         self.transport_failure = None;
     }
 
-    fn ringing_station(&self) -> Option<&str> {
-        let id = self.ringing.as_deref()?;
-        let alarm = self.alarms.iter().find(|a| a.id == id)?;
-        alarm.station.as_deref()
+    fn ringing_header(&self) -> String {
+        let Some(ring) = &self.ringing else {
+            return String::new();
+        };
+        let alarm = self.alarms.iter().find(|a| a.id == ring.id);
+        let station = alarm.and_then(|a| a.station.as_deref());
+        self.lang.ringing_header(ring.sound, station)
     }
 
     /// The alarms in the order of the list: by time, then by id so that equal times keep
@@ -384,7 +386,7 @@ impl Model {
             }
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
-            UiUpdate::AlarmRinging(id) => self.ringing = id.clone(),
+            UiUpdate::AlarmRinging(ring) => self.ringing = ring.clone(),
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Alarms(list) => {
                 if self.alarms != *list {
@@ -734,9 +736,16 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melosik_core::{AlarmDay, LmsReply, Ticket, Waveform};
+    use melosik_core::{AlarmDay, LmsReply, RingSound, Ticket, Waveform};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
+
+    fn rung(id: &str) -> Ringing {
+        Ringing {
+            id: id.into(),
+            sound: RingSound::Server,
+        }
+    }
 
     fn wall() -> WallClock {
         WallClock {
@@ -752,7 +761,7 @@ mod tests {
     fn the_ring_screen_follows_the_alarm_and_resumes_after_the_snooze() {
         let mut m = Model::new(Lang::En, "lms");
         assert!(!m.ringing());
-        assert!(m.apply(&UiUpdate::AlarmRinging(Some("1".into())), S(1)));
+        assert!(m.apply(&UiUpdate::AlarmRinging(Some(rung("1"))), S(1)));
         assert!(m.ringing());
         let ring = m.ringing_view(&wall());
         assert_eq!(ring.header, "Alarm");
@@ -787,7 +796,7 @@ mod tests {
             day.ringing_view(&wall()).snooze_detail,
             "1445 min · resumes at 06:47"
         );
-        m.apply(&UiUpdate::AlarmRinging(Some("1".into())), S(1));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("1"))), S(1));
         m.apply(&UiUpdate::AlarmRinging(None), S(2));
         assert!(!m.ringing());
     }
@@ -1517,12 +1526,33 @@ mod tests {
     #[test]
     fn the_ring_header_names_the_station_of_the_ringing_alarm() {
         let mut m = connected(Lang::En);
-        m.apply(&UiUpdate::AlarmRinging(Some("b".into())), S(0));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("b"))), S(0));
         assert_eq!(m.ringing_view(&wall()).header, "Alarm · France Inter");
-        m.apply(&UiUpdate::AlarmRinging(Some("a".into())), S(0));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("a"))), S(0));
         assert_eq!(m.ringing_view(&wall()).header, "Alarm", "no station");
-        m.apply(&UiUpdate::AlarmRinging(Some("gone".into())), S(0));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("gone"))), S(0));
         assert_eq!(m.ringing_view(&wall()).header, "Alarm", "not in the copy");
+    }
+
+    #[test]
+    fn the_ring_header_follows_the_sound_during_the_ring() {
+        let mut m = connected(Lang::En);
+        for (sound, header) in [
+            (RingSound::Server, "Alarm · France Inter"),
+            (
+                RingSound::Unreachable,
+                "Server unreachable · built-in sound",
+            ),
+            (RingSound::BuiltIn, "Alarm · Built-in sound"),
+            (RingSound::Server, "Alarm · France Inter"),
+        ] {
+            let ring = Ringing {
+                id: "b".into(),
+                sound,
+            };
+            assert!(m.apply(&UiUpdate::AlarmRinging(Some(ring)), S(0)));
+            assert_eq!(m.ringing_view(&wall()).header, header);
+        }
     }
 
     fn update(command: Option<UiCommand>) -> (u64, String, melosik_core::AlarmSpec) {

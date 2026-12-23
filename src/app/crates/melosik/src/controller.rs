@@ -249,7 +249,7 @@ where
         turns,
         commands,
         thumbs,
-        alarm: _,
+        alarm,
     } = screen;
     let mut read = pin!(Fuse::terminated());
     // One request at a time keeps them in the order they were asked.
@@ -352,14 +352,17 @@ where
                 }
                 None
             }
-            (ticket, moved, result) = &mut perform => {
+            (ticket, after, result) = &mut perform => {
                 commands.in_flight = None;
-                match &result {
-                    Err(e) => tracing::warn!(?ticket, "lms: command: {e}"),
+                match (&result, after) {
+                    (Err(e), _) => tracing::warn!(?ticket, "lms: command: {e}"),
                     // LMS pushes no status for a seek: without a read the bar keeps counting
                     // from the old position until the next event, maybe the end of the track.
-                    Ok(_) if moved => read.set(now_playing(&rpc, latest.begin()).fuse()),
-                    Ok(_) => {}
+                    (Ok(_), After::Reread) => {
+                        read.set(now_playing(&rpc, latest.begin()).fuse());
+                    }
+                    (Ok(_), After::Deleted(id)) => alarm.deleted(id),
+                    (Ok(_), After::Nothing) => {}
                 }
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
@@ -479,18 +482,30 @@ async fn fetch<T: Transport>(
     (cover, images)
 }
 
-/// Also says whether the command was a seek, the one change LMS sends no event for.
+/// What a command that LMS accepted leaves to do here.
+enum After {
+    Nothing,
+    /// A seek is the one change LMS sends no event for.
+    Reread,
+    Deleted(String),
+}
+
 async fn run<T: Transport>(
     rpc: &Client<T>,
     request: LmsRequest,
-) -> (Ticket, bool, Result<LmsReply, LmsFailure>) {
+) -> (Ticket, After, Result<LmsReply, LmsFailure>) {
     let mut result = rpc.perform(&request.action).await;
     if let Ok(LmsReply::Menu(page)) = &mut result {
         composed_menu(page);
     }
+    let after = match request.action {
+        LmsAction::Seek(_) => After::Reread,
+        LmsAction::AlarmDelete { id } => After::Deleted(id),
+        _ => After::Nothing,
+    };
     (
         request.ticket,
-        matches!(request.action, LmsAction::Seek(_)),
+        after,
         result.map_err(|e| LmsFailure::Failed(e.to_string())),
     )
 }

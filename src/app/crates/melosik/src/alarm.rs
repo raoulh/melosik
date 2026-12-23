@@ -20,8 +20,8 @@ use melosik_alarm::{
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
-    ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayerCommand, ServerAlarm,
-    UiCommand,
+    ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayerCommand, Ringing,
+    ServerAlarm, UiCommand,
 };
 use melosik_hal::{InputSource, OutputFormat, Rtc};
 use melosik_lms::Client;
@@ -84,25 +84,25 @@ pub struct AlarmLink {
 /// What the LMS controller learns of the server's alarms, on the alarm's side.
 pub struct ServerNews {
     pub(crate) resync: Arc<Notify>,
-    states: mpsc::UnboundedReceiver<Option<ServerAlarm>>,
+    pub(crate) inputs: mpsc::UnboundedReceiver<AlarmInput>,
 }
 
-/// The controller's side of [`ServerNews`]. Neither side waits for the other, and no state is
+/// The controller's side of [`ServerNews`]. Neither side waits for the other, and no news is
 /// skipped: an alarm snoozed then stopped within a moment is two answers.
 #[derive(Clone)]
 pub struct TellAlarm {
     resync: Arc<Notify>,
-    states: mpsc::UnboundedSender<Option<ServerAlarm>>,
+    inputs: mpsc::UnboundedSender<AlarmInput>,
 }
 
 pub fn server_news() -> (TellAlarm, ServerNews) {
     let resync = Arc::new(Notify::new());
-    let (tx, states) = mpsc::unbounded_channel();
+    let (tx, inputs) = mpsc::unbounded_channel();
     let tell = TellAlarm {
         resync: resync.clone(),
-        states: tx,
+        inputs: tx,
     };
-    (tell, ServerNews { resync, states })
+    (tell, ServerNews { resync, inputs })
 }
 
 impl TellAlarm {
@@ -117,16 +117,26 @@ impl TellAlarm {
         if alarm.is_some() {
             self.resync();
         }
+        self.tell(AlarmInput::ServerAlarm(alarm));
+    }
+
+    /// The server deleted this alarm for the screen: neither its ring nor the RTC wait for the
+    /// next list.
+    pub fn deleted(&self, id: String) {
+        self.tell(AlarmInput::Deleted(id));
+    }
+
+    fn tell(&self, input: AlarmInput) {
         // The alarm only stops with the app.
-        let _ = self.states.send(alarm);
+        let _ = self.inputs.send(input);
     }
 }
 
 pub struct AlarmHandle {
     /// Snooze and Stop, from the buttons or the screen.
     pub inputs: mpsc::Sender<AlarmInput>,
-    /// The id of the alarm ringing; `None` when none rings or one is snoozed.
-    pub ringing: watch::Receiver<Option<String>>,
+    /// The alarm ringing; `None` when none rings or one is snoozed.
+    pub ringing: watch::Receiver<Option<Ringing>>,
     /// The next ring, republished after every change; `None` when nothing is due.
     pub upcoming: watch::Receiver<Option<Upcoming>>,
     /// The local copy of the server alarms, republished after every change.
@@ -195,13 +205,13 @@ pub fn spawn(
         start_timeout: START_TIMEOUT,
     };
     let beat = beats.clone();
-    let states = link.news.states;
+    let news = link.news.inputs;
     tasks.spawn(async move {
         let alarm = beating(&beat, Alarm::start(setup, link.engine, ringing)).await;
         alarm
             .run(
                 received,
-                states,
+                news,
                 link.server,
                 link.status,
                 beat,
@@ -727,7 +737,7 @@ pub struct Alarm {
     unsent: Option<PlayerCommand>,
     sound: LocalSound,
     rtc: Option<RtcCell>,
-    ringing: watch::Sender<Option<String>>,
+    ringing: watch::Sender<Option<Ringing>>,
     /// To the writer, so that the disk never holds the alarm.
     saves: watch::Sender<Option<Saved>>,
     writable: bool,
@@ -744,7 +754,7 @@ impl Alarm {
     pub async fn start(
         setup: Setup,
         engine: SyncSender<EngineCommand>,
-        ringing: watch::Sender<Option<String>>,
+        ringing: watch::Sender<Option<Ringing>>,
     ) -> Self {
         let limit = setup.start_timeout;
         let path = setup.path.clone();
@@ -797,7 +807,7 @@ impl Alarm {
     pub async fn run(
         mut self,
         mut inputs: mpsc::Receiver<AlarmInput>,
-        mut states: mpsc::UnboundedReceiver<Option<ServerAlarm>>,
+        mut news: mpsc::UnboundedReceiver<AlarmInput>,
         mut server: watch::Receiver<Option<Ipv4Addr>>,
         status: Arc<EngineStatus>,
         beats: Arc<AtomicU64>,
@@ -832,8 +842,8 @@ impl Alarm {
                     self.feed(AlarmInput::Tick, now).await;
                 }
                 Some(input) = inputs.recv() => self.feed(input, clock()).await,
-                Some(alarm) = states.recv() => {
-                    self.feed(AlarmInput::ServerAlarm(alarm), clock()).await;
+                Some(input) = news.recv() => {
+                    self.feed(input, clock()).await;
                 }
                 changed = server.changed(), if server_open => match changed {
                     Ok(()) => {
@@ -848,11 +858,19 @@ impl Alarm {
     }
 
     async fn feed(&mut self, input: AlarmInput, now: SystemTime) {
-        let snooze = match input {
+        let current = self.scheduler.current_id();
+        let gone = |id: &str| match &input {
+            AlarmInput::Deleted(deleted) => deleted == id,
+            AlarmInput::Synced(alarms) => alarms.iter().all(|a| a.id != id),
+            _ => false,
+        };
+        let snooze = match &input {
             AlarmInput::Snooze if self.scheduler.is_ringing() => Some(true),
             AlarmInput::Stop if self.scheduler.is_ringing() || self.scheduler.is_snoozed() => {
                 Some(false)
             }
+            // The server keeps ringing an alarm deleted while it rings.
+            _ if current.is_some_and(gone) => Some(false),
             _ => None,
         };
         if let Some(snooze) = snooze
@@ -868,10 +886,10 @@ impl Alarm {
                 }
             });
         }
-        let mut actions = VecDeque::from(self.scheduler.on_input(input, now));
+        let mut actions = VecDeque::from(self.step(input, now));
         while let Some(action) = actions.pop_front() {
             if let Some(next) = self.act(action).await {
-                actions.extend(self.scheduler.on_input(next, now));
+                actions.extend(self.step(next, now));
             }
         }
         // Only a moved deadline wakes the screen, not every tick.
@@ -896,6 +914,21 @@ impl Alarm {
             .send_if_modified(|current| std::mem::replace(current, snooze) != snooze);
     }
 
+    /// The ring is published before its actions are run: a slow RTC must not hold the screen,
+    /// and the sound of a ring changes without any [`AlarmAction::Ringing`].
+    fn step(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {
+        let actions = self.scheduler.on_input(input, now);
+        let ringing = self.scheduler.ringing();
+        self.ringing.send_if_modified(|current| {
+            let changed = *current != ringing;
+            if changed {
+                *current = ringing;
+            }
+            changed
+        });
+        actions
+    }
+
     async fn act(&mut self, action: AlarmAction) -> Option<AlarmInput> {
         match action {
             AlarmAction::PlayLocal { volume } => {
@@ -906,11 +939,7 @@ impl Alarm {
                 }));
             }
             AlarmAction::StopLocal => self.send(PlayerCommand::StopLocal),
-            AlarmAction::Ringing(on) => {
-                tracing::info!(on, "alarm: ringing");
-                let id = on.then(|| self.scheduler.ringing_id()).flatten();
-                self.ringing.send_replace(id.map(str::to_owned));
-            }
+            AlarmAction::Ringing(on) => tracing::info!(on, "alarm: ringing"),
             AlarmAction::SetRtcWake(at) => {
                 return self.rtc_call(move |r| r.set_wake(at).map(|()| None)).await;
             }

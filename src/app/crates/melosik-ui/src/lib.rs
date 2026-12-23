@@ -1832,7 +1832,10 @@ mod tests {
         let ui = offscreen_window().unwrap();
         let mut model = Model::new(Lang::En, "lms");
         model.apply(
-            &melosik_core::UiUpdate::AlarmRinging(Some("1".into())),
+            &melosik_core::UiUpdate::AlarmRinging(Some(melosik_core::Ringing {
+                id: "1".into(),
+                sound: melosik_core::RingSound::Server,
+            })),
             Duration::ZERO,
         );
         let wall = scenes::all()[0].wall;

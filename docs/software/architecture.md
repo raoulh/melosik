@@ -571,12 +571,29 @@ then touches no network.
   5 s because some changes have no event and an event can be lost. While the state is watched,
   a service that is absent is tried again every 2 s.
 - **One join at a time**; a second one is ignored until the first ends. It ends as joined, or
-  as wrong password, not found, no answer (30 s), refused or unavailable.
+  as wrong password, not found, no answer (30 s), refused or unavailable. A name neither known
+  nor in the list is not found at once, and nothing is added: there is no support for hidden
+  networks, and the screen that asks for a password must keep watching the list. Once the access
+  point has been tried, a join that goes on failing ends as no answer, not as not found.
+- **A file that could not be saved is told.** A join then ends as joined with `saved` false: the
+  link is kept, but the network is lost at the next start. A forget that is not saved, or that
+  the service did not answer, is told by `forget_failed`. Asking again for the same thing tries
+  again.
 - **A join that does not succeed leaves no trace.** The service saves its file only once the
   new network is joined, and writes it to a temporary file that it renames. On a failure or a
   cancel, the added network is removed, a known one gets back its state, the other networks
-  are enabled again and the one of before is joined. If the app stops halfway, its next start
-  makes the service read its file again.
+  are enabled again and the one of before is joined, even if its link was down as the join
+  started. If the app stops halfway, or if the service does not answer for 60 s, the next contact
+  looks for networks left disabled, and only then makes the service read its file again: this
+  cuts the link, so it is done once. With no screen open, that contact is the next screen that
+  asks or the next start of the app.
+- **The address is that of the interface**, not of the network. After a change of network the
+  one of before is not shown: the address stays empty until it changes, for 10 s at most.
+- **One row per name.** When its access points do not have the same protection, the row is
+  `mixed` and shows the highest protection this device can join. The limit: a name is all there
+  is to tell a network from its copy. An open row may be the twin of a network this device cannot
+  join, which only `mixed` tells, and an access point with the same name and the same protection
+  cannot be told apart.
 - **Names and passwords are hostile input.** A name is bytes, not text: it is sent in
   hexadecimal and compared as bytes, and the screens show its lossy UTF-8. A password is 8 to
   63 bytes without control characters. The service's file cannot hold every pair of quote and

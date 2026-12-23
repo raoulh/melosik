@@ -136,10 +136,17 @@ network is there, RTC otherwise. SSH access only in development images.
 - `wpa_supplicant` does not tell the DHCP client that the network has changed. `S41wifi`
   leaves a `wpa_cli` in the background that runs `/usr/libexec/melosik/wifi-dhcp` at each
   connection:
-  - back on the same network, `udhcpc` renews its lease and the address stays, so a short
-    drop does not cut the stream;
-  - on another network, `udhcpc` is started again: an address of the old network would be
-    kept until its lease ends.
+  - back on the same network, `udhcpc` renews its lease. The address stays if the DHCP server
+    answers, so a short drop does not cut the stream. If the server is silent, `udhcpc` asks
+    for about 12 s, then removes the address and goes on asking;
+  - a second renewal before the server has answered the first would remove the address at once:
+    none is asked within 15 s of the last;
+  - on another network, `udhcpc` is started again without waiting: an address of the old network
+    would be kept until its lease ends.
+- Restart Wi-Fi with `/etc/init.d/S41wifi stop`, then `start`, never `wpa_supplicant` alone:
+  `wpa_cli` misses a connection made before it is attached again, and the address then stays the
+  one of the network before.
+- Never add `-K` to `wpa_supplicant`: it would write the passwords in the log.
 - After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
   signal, not the last one joined. Forgetting the unwanted one is the only choice today.
 - Cable and Wi-Fi can be up together; nothing chooses between them.

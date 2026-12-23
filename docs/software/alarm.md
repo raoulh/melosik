@@ -28,10 +28,10 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
 - An alarm rings at its own volume, or at the server's default for an alarm without one. LMS
   gives one volume per alarm, its own or the default, and does not say which: the copy keeps
   that value, and the default serves an alarm that comes without a volume. The default is read
-  last and applied before the list. When only that read fails, it is logged at WARN, the list
-  is taken all the same and the last default known stays. `alarm.volume` applies only while no
-  server ever gave a default. The volume is looked up each time the sound may start, so a ring
-  after a snooze takes the volume set during that snooze.
+  last and applied before the list. When only that read fails, it is logged at WARN once until
+  it works again, the list is taken all the same and the last default known stays.
+  `alarm.volume` applies only while no server ever gave a default. The volume is looked up each
+  time the sound may start, so a ring after a snooze takes the volume set during that snooze.
 - LMS cannot take a volume back from an alarm. "Use default" therefore adds the same alarm
   without a volume, then deletes the old one once LMS gave the new id: a failure in between
   leaves two alarms at worst, never none, and the read that follows shows both. The new alarm

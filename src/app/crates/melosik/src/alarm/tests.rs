@@ -642,6 +642,7 @@ fn all(alarms: Vec<LmsAlarm>) -> ServerAlarms {
         alarms,
         unread: Vec::new(),
         default_volume: None,
+        default_volume_error: None,
     }
 }
 
@@ -681,6 +682,52 @@ async fn the_default_volume_comes_before_the_alarms_it_applies_to() {
     assert_eq!(got.recv().await, Some(AlarmInput::DefaultVolume(35)));
     assert!(matches!(got.recv().await, Some(AlarmInput::Synced(_))));
     task.abort();
+}
+
+#[test]
+fn an_unreadable_default_volume_is_logged_once_and_never_holds_the_alarms() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    let ((), log) = crate::tests::logged(|| {
+        rt.block_on(async {
+            let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
+            let (tx, mut got) = mpsc::channel(4);
+            let reads = std::cell::Cell::new(0);
+            // Unreadable three times, readable twice, then unreadable again.
+            let fetch = |_| {
+                let n = reads.replace(reads.get() + 1);
+                let readable = (3..5).contains(&n);
+                std::future::ready(Ok(ServerAlarms {
+                    default_volume: readable.then_some(35),
+                    default_volume_error: (!readable).then(|| "timeout".into()),
+                    ..all(vec![lms("x")])
+                }))
+            };
+            let known = watch::channel(Vec::new()).1;
+            let reading = sync(rx, fetch, no_names, known, tx, Arc::new(Notify::new()));
+            let inputs = async {
+                let mut synced = 0;
+                while synced < 7 {
+                    match got.recv().await {
+                        Some(AlarmInput::Synced(_)) => synced += 1,
+                        Some(AlarmInput::DefaultVolume(35)) => {}
+                        other => panic!("{other:?}"),
+                    }
+                }
+            };
+            tokio::select! {
+                () = reading => panic!("sync ended"),
+                () = inputs => {}
+            }
+        });
+    });
+    let count = |text: &str| log.matches(text).count();
+    let failed = "cannot read the default alarm volume: timeout";
+    assert_eq!(count(failed), 2, "{log}");
+    assert_eq!(count("default alarm volume readable again"), 1, "{log}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1057,6 +1104,7 @@ async fn server_alarms_are_read_over_json_rpc() {
     let mac = Mac([2, 0, 0, 0, 0, 1]);
     let read = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
     assert_eq!(read.default_volume, Some(50));
+    assert_eq!(read.default_volume_error, None);
     let alarms = read.alarms;
     assert_eq!(alarms.len(), 1);
     assert_eq!(alarms[0].id, "e1f43ade");
@@ -1074,6 +1122,7 @@ async fn the_alarms_are_kept_when_only_the_default_volume_is_unreadable() {
     assert_eq!(read.alarms.len(), 1);
     assert!(read.alarms[0].spec.enabled);
     assert_eq!(read.default_volume, None);
+    assert!(read.default_volume_error.is_some());
     requests.recv().await.unwrap();
     requests.recv().await.unwrap();
     assert!(

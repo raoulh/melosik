@@ -484,14 +484,16 @@ pub struct ServerAlarms {
     pub alarms: Vec<LmsAlarm>,
     pub unread: Vec<String>,
     pub default_volume: Option<u8>,
+    /// Why the default volume could not be read, the alarms being kept.
+    pub default_volume_error: Option<String>,
 }
 
 /// Reads the alarms of the connected server at each connection, every [`SYNC_PERIOD`] and
 /// when `resync` is notified, then no sooner than [`SYNC_GAP`] after the last read. An alarm
 /// URL that neither the read nor the `known` copy names is looked up with `names`, once per
 /// connection when LMS does not list it; the alarms are sent before that lookup, which only
-/// renames them, so a slow one never holds the alarms back. Logs only when the reads or the
-/// lookups start failing.
+/// renames them, so a slow one never holds the alarms back. Logs only when the reads, the
+/// default volume or the lookups start failing, and when the first two work again.
 pub async fn sync<F, Fut, N, NFut>(
     mut server: watch::Receiver<Option<Ipv4Addr>>,
     fetch: F,
@@ -506,6 +508,7 @@ pub async fn sync<F, Fut, N, NFut>(
     NFut: Future<Output = Result<Vec<(String, String)>, String>>,
 {
     let mut failing = false;
+    let mut default_failing = false;
     let mut names_failing = false;
     let mut unlisted = HashSet::new();
     loop {
@@ -518,10 +521,22 @@ pub async fn sync<F, Fut, N, NFut>(
                 alarms,
                 unread,
                 default_volume,
+                default_volume_error,
             }) => {
                 if failing {
                     tracing::info!("alarm: server alarms readable again");
                     failing = false;
+                }
+                match default_volume_error {
+                    Some(e) if !default_failing => {
+                        tracing::warn!("alarm: cannot read the default alarm volume: {e}");
+                        default_failing = true;
+                    }
+                    None if default_failing => {
+                        tracing::info!("alarm: default alarm volume readable again");
+                        default_failing = false;
+                    }
+                    _ => {}
                 }
                 let mut alarms: Vec<LocalAlarm> = alarms.iter().map(LocalAlarm::from).collect();
                 name_stations(&mut alarms, &known.borrow());
@@ -654,17 +669,15 @@ pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<ServerAla
     }
     // Only an alarm without a volume needs it, and the last one known serves: never worth
     // losing the list.
-    let default_volume = match client.alarm_default_volume().await {
-        Ok(volume) => volume,
-        Err(e) => {
-            tracing::warn!("alarm: cannot read the default alarm volume: {e}");
-            None
-        }
+    let (default_volume, default_volume_error) = match client.alarm_default_volume().await {
+        Ok(volume) => (volume, None),
+        Err(e) => (None, Some(e.to_string())),
     };
     Ok(ServerAlarms {
         alarms,
         unread,
         default_volume,
+        default_volume_error,
     })
 }
 

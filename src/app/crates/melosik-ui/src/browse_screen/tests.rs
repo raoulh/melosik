@@ -1479,3 +1479,23 @@ fn what_changed_during_a_slide_is_there_at_the_next_opening() {
     assert_ne!(rig.data().title, english);
     assert!(rig.data().banner);
 }
+
+#[test]
+fn a_slide_from_the_menu_turned_round_finds_the_level_where_it_was_scrolled() {
+    let part = std::time::Duration::from_millis(50);
+    let screen = Sized::new(720, 720);
+    screen.folders(100, false);
+    screen.scroll(30.3 * screen.pitch(false));
+    screen.serve(100, 100);
+    let scrolled = screen.above_banner();
+    let ui = &screen.rig.ui;
+    ui.invoke_open_menu();
+    crate::render_capture(ui, 720, 720).unwrap();
+    ui.invoke_choose(Page::Settings);
+    crate::render::render_after(ui, 720, 720, part).unwrap();
+    assert!(ui.get_sliding());
+    ui.invoke_back();
+    ui.invoke_close_menu();
+    assert_eq!(ui.get_page(), Page::Browse);
+    assert!(screen.above_banner() == scrolled);
+}

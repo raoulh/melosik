@@ -250,8 +250,8 @@ component GridCell inherits Tap {
 // Opaque: it replaces the playing pages rather than blending over them.
 export component BrowsePage inherits Rectangle {
     in property <BrowseData> data;
-    // Under an opaque overlay: nothing may keep moving there.
-    in property <bool> covered;
+    // Under an opaque overlay, or on a slide: nothing may move of its own.
+    in property <bool> still;
     // Opened by a link: the home has back rather than the menu.
     in property <bool> over;
     in property <[BrowseHome]> home-rows;
@@ -371,7 +371,7 @@ export component BrowsePage inherits Rectangle {
         }
     }
     // The banner takes the spinner's place: nothing loads while the network is down.
-    if root.data.state == BrowseState.loading && !root.data.banner && !root.covered: StatePanel {
+    if root.data.state == BrowseState.loading && !root.data.banner && !root.still: StatePanel {
         y: Theme.pl-loading-top;
         width: parent.width;
         spinner: true;

@@ -1049,3 +1049,28 @@ fn the_menu_over_the_queue_does_not_ask_a_failed_read_again() {
     assert_eq!(rig.data().state, QueueState::Error);
     assert!(rig.fresh().is_empty());
 }
+
+#[test]
+fn a_slide_from_the_menu_turned_round_finds_the_queue_where_it_was_scrolled() {
+    let size = (720, 720);
+    let rig = Rig::new();
+    rig.open(5, 60);
+    render_capture(&rig.ui, size.0, size.1).unwrap();
+    drag(&rig.ui, size, 700.0);
+    let scrolled = render_capture(&rig.ui, size.0, size.1).unwrap();
+    rig.ui.invoke_open_menu();
+    render_capture(&rig.ui, size.0, size.1).unwrap();
+
+    let part = std::time::Duration::from_millis(50);
+    rig.ui.invoke_choose(Page::Settings);
+    crate::render::render_after(&rig.ui, size.0, size.1, part).unwrap();
+    assert!(rig.ui.get_sliding());
+    rig.ui.invoke_back();
+    crate::render::render_after(&rig.ui, size.0, size.1, part / 2).unwrap();
+    assert!(rig.ui.get_sliding() && rig.ui.get_menu_open());
+    // Closed before the end of the slide.
+    rig.ui.invoke_close_menu();
+    assert_eq!(rig.ui.get_page(), Page::Queue);
+    let back = render_capture(&rig.ui, size.0, size.1).unwrap();
+    assert!(back.pixels == scrolled.pixels);
+}

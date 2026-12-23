@@ -184,8 +184,16 @@ export component AppWindow inherits Window {
             : left != root.forward ? root.side * (1 - root.front)
             : -root.side * root.front
     }
+    // Whether the page exists: one that leaves is kept until the slide ends, so that a slide
+    // turned round finds it where it was scrolled.
     pure function holds(page: Page) -> bool {
-        page == root.page || (root.sliding && !root.menu-left && page == root.page-left)
+        page == root.page || (root.sliding && page == root.page-left)
+    }
+    // The menu is opaque and moves over its page, which would be drawn for nothing: the
+    // software renderer paints every layer.
+    pure function seen(page: Page) -> bool {
+        root.holds(page)
+            && !(root.sliding && (page == root.page ? root.menu-open : root.menu-left))
     }
     pure function x-of(page: Page) -> length {
         root.place(page != root.page)
@@ -236,7 +244,7 @@ export component AppWindow inherits Window {
                 }
                 Rectangle {
                     ClockPage {
-                        visible: root.holds(Page.clock);
+                        visible: root.seen(Page.clock);
                         x: root.x-of(Page.clock);
                         width: root.side;
                         height: root.side;
@@ -253,7 +261,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     NowPlayingPage {
-                        visible: root.holds(Page.now-playing);
+                        visible: root.seen(Page.now-playing);
                         x: root.x-of(Page.now-playing);
                         width: root.side;
                         height: root.side;
@@ -276,11 +284,12 @@ export component AppWindow inherits Window {
                 }
             }
             if root.holds(Page.browse): BrowsePage {
+                visible: root.seen(Page.browse);
                 x: root.x-of(Page.browse);
                 width: root.side;
                 height: root.side;
                 data: root.browse-data;
-                covered: root.menu-open || root.ringing;
+                still: root.menu-open || root.ringing || root.sliding;
                 home-rows: root.browse-home;
                 rows: root.browse-rows;
                 first: root.browse-first;
@@ -303,6 +312,7 @@ export component AppWindow inherits Window {
                 scrolled(first, count) => { root.browse-scrolled(first, count); }
             }
             if root.holds(Page.queue): QueuePage {
+                visible: root.seen(Page.queue);
                 x: root.x-of(Page.queue);
                 width: root.side;
                 height: root.side;
@@ -320,6 +330,7 @@ export component AppWindow inherits Window {
                 scrolled(first, count) => { root.queue-scrolled(first, count); }
             }
             if root.holds(Page.alarms): AlarmsPage {
+                visible: root.seen(Page.alarms);
                 x: root.x-of(Page.alarms);
                 width: root.side;
                 height: root.side;
@@ -338,6 +349,7 @@ export component AppWindow inherits Window {
                 add => { root.add-alarm(); }
             }
             if root.holds(Page.settings): SettingsPage {
+                visible: root.seen(Page.settings);
                 x: root.x-of(Page.settings);
                 width: root.side;
                 height: root.side;
@@ -350,6 +362,7 @@ export component AppWindow inherits Window {
                 toggle-waveform => { root.toggle-waveform(); }
             }
             if root.holds(Page.language): LanguagePage {
+                visible: root.seen(Page.language);
                 x: root.x-of(Page.language);
                 width: root.side;
                 height: root.side;
@@ -360,6 +373,7 @@ export component AppWindow inherits Window {
                 choose(i) => { root.choose-language(i); }
             }
             if root.holds(Page.night-theme): NightThemePage {
+                visible: root.seen(Page.night-theme);
                 x: root.x-of(Page.night-theme);
                 width: root.side;
                 height: root.side;

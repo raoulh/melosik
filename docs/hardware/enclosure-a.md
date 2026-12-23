@@ -63,17 +63,15 @@ margin for the print.
 
 - 5 V and I2C gauge: from the 2×4 connector of the UPS module to the Luckfox pins.
 - Amp: battery output of the module to its power terminal.
-- Luckfox to amp, through the USB to I2S bridge (D-30): a USB cable from the Luckfox USB-A port
-  to the RP2040-Zero, which takes its power from it; then from the RP2040-Zero to the amp
-  header, I2S (data, bit clock, word clock), I2C (SDA, SCL), ground and the bridge 3.3 V to
-  the booster line (header pin 11), with 2.2 kΩ I2C pull-ups to 3.3 V on the bridge side and a
-  jumper from the amp /ENABLE (header pin 8) to ground: without them the AMP-PRO V3.2 stays
-  off. No 5 V between the bridge and the amp, and pin 8 never wired straight to the bridge (its
-  pull-up reads 4.2 V). One GND wire, short, next to the I2S
-  wires: with the USB ground and the battery ground shared by the amp and the board, it closes
-  a loop; if a hum shows at idle, note it. Pin table and open points:
-  [audio.md](audio.md#usb-to-i2s-bridge). The bridge is not on the drawings
-  yet: its place, the USB cable and the wires to the amp are counted when it is laid out.
+- Luckfox to amp, through the USB to I2S bridge (D-30): a USB cable from the Luckfox USB-A port to
+  the RP2040-Zero of the [bridge board](../../hw/bridge-board/README.md), which takes its power from
+  it. The board plugs onto the 40-pin header of the amp and carries I2S, I2C with its pull-ups, the
+  booster, /ENABLE and /MUTE lines: no loose wire between the two. The bench, on a breadboard, uses
+  wires instead: [audio.md](audio.md#usb-to-i2s-bridge). No 5 V between the bridge and the amp, and
+  pin 8 (/ENABLE, its pull-up reads 4.2 V) never wired straight to the RP2040. The USB ground and
+  the battery ground shared by the amp and the Luckfox close a loop: if a hum shows at idle, note
+  it. The bridge board is not on the drawings yet: the heights, areas and holes it was given are in
+  its [constraints for the PCB](../../hw/bridge-board/README.md#constraints-for-the-pcb).
 - **The USB cable of the bridge has no route.** The USB-A port faces the rear opening: a cable
   plugged there comes out of the enclosure and has no way back in. `a-drawer` is not printed
   before a route is chosen: [three options](#choices-to-confirm-before-printing).
@@ -263,7 +261,7 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
    | `a-front-shell` | screen thickness; distance of the screen tail behind the front face of the glass; left and right edges of the tail, compared with the [reserve](#screen-tail) (-23 to +30.3 mm from the axis of the glass); speaker basket and flange holes; height under the UPS module, which sets the floor pocket |
    | `a-chamber-back` | depth of the passive radiator |
    | `a-top` | height of the switches; bore of the volume knob |
-   | `a-drawer` | height under the UPS module, which sets the rails; its free strips and holes; place and fixing of the RP2040-Zero bridge, decided; jack and switch; holes of the amp used; route of the USB cable and rear UPS nuts, decided |
+   | `a-drawer` | height under the UPS module, which sets the rails; its free strips and holes; what holds the [bridge board](../../hw/bridge-board/README.md#two-holes-to-hold-the-board), decided (two holes are reserved in it, a support would rise from tray 1); jack and switch; holes of the amp used; route of the USB cable and rear UPS nuts, decided |
    | `a-speaker-grille` | tightened gasket of the speaker; rest position of the cone |
 
 2. **Chamber**: `a-front-shell`, `a-chamber-back`, `a-top`. Fit the inserts, close the chamber
@@ -353,6 +351,11 @@ panel for the shell. Parameters are in `hw/cad/params.py`, unless noted.
 - On the AMP Pro wired to the bridge: how its MA12070P gets its clock without MCLK on the
   header, and whether it plays at 9.0 V (9 V minimum in its readme, 12 V in its manual). See
   [audio.md](audio.md#usb-to-i2s-bridge).
+- The head of the M2.5 screws that hold the Luckfox, diameter and height (taken as Ø4.5 × 2.5 mm):
+  two of them hang over the bridge board and limit its parts to 3.8 mm.
+- For the bridge board: the length of the pins above the AMP Pro, the distance from its capacitors
+  to its header, and the plug of the USB cable. The whole list is in
+  [before ordering the PCB](../../hw/bridge-board/README.md#before-ordering-the-pcb).
 - The bore depth of the volume knob.
 
 After measuring, correct [hw/enclosure-a/dims.py](../../hw/enclosure-a/dims.py) (or
@@ -367,7 +370,7 @@ After measuring, correct [hw/enclosure-a/dims.py](../../hw/enclosure-a/dims.py) 
 | Choice in the model | Consequence | Alternative |
 |---|---|---|
 | Light sensor under the top at X 136, Y 90, not in the model: no window, no fixing | the top is printed without waiting; the Ø6 mm window is drilled by hand after the test; the fixing is still to be designed, glued or a separate part | [two other places under the top](#places-for-the-light-sensor) if the test refuses this one, none behind the front panel; or no light sensor |
-| USB cable of the bridge: no route | `a-drawer` is not printed before the choice | three options, none checked: (1) a notch in the plate and a short loop outside: cable visible, one more opening; (2) wires soldered on the USB-A pads under the board: soldering on the Luckfox, port no longer free; (3) Luckfox set back from the plate, with an angled plug: tray 2, the plate opening and the access to the RJ45 to be redrawn |
+| USB cable of the bridge: no route; the socket faces the front, under the [bridge board](../../hw/bridge-board/README.md#place-and-clearances) | `a-drawer` is not printed before the choice | three options, none checked: (1) a notch in the plate and a short loop outside: cable visible, one more opening; (2) wires soldered on the USB-A pads under the board: soldering on the Luckfox, port no longer free; (3) Luckfox set back from the plate, with an angled plug: tray 2, the plate opening and the access to the RJ45 to be redrawn |
 | Rear UPS nuts loose under tray 1 | hard to hold while the screw is tightened | captive nuts or inserts in the rails, to be designed |
 | EVA gasket, 10 × 3 mm strip, under the speaker and the radiator | its tightened thickness sets the grille and the screws | another gasket: `GASKET`, the grille and the screws to be checked again |
 | Grille face 11.5 mm in front of the panel (flange 3, gap 6.5, bars 2) | visible relief, needed by the cone at full travel | none without moving the speaker back |

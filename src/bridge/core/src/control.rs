@@ -5,8 +5,8 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::amp::{
-    CONFIRM_MS, MUTE_RAMP_MS, Op, RELOCK_MS, SETTLE_MS, SETTLE_TOTAL_MS, SETTLING_ERRORS, START,
-    STOP, STOP_AFTER_CUT,
+    BOOSTER_REST_MS, CONFIRM_MS, MUTE_RAMP_MS, Op, RELOCK_MS, SETTLE_MS, SETTLE_TOTAL_MS,
+    SETTLING_ERRORS, START, STOP, STOP_AFTER_CUT,
 };
 use crate::indicator::AmpState;
 
@@ -189,6 +189,9 @@ pub async fn check<B: ErrorBus>(
 /// Upper bound of a wait, so the task heartbeat the watchdog looks at keeps moving.
 pub const WAIT_MAX_MS: u32 = 100;
 pub const CHECK_MS: u64 = 300;
+/// Shortest time between two checks asked for by the error line: a line that falls at each
+/// check would otherwise hold back the volume changes and the serial commands.
+pub const LINE_CHECK_GAP_MS: u64 = 50;
 /// Consecutive failed checks before the amplifier is dropped. On a long or loose I2C wiring
 /// some checks still fail after the retry (rate in `docs/hardware/audio.md`, "USB to I2S
 /// bridge"); dropping the amplifier mutes and power-cycles it, an audible gap, while the
@@ -196,6 +199,10 @@ pub const CHECK_MS: u64 = 300;
 pub const CHECK_FAILS_MAX: u8 = 3;
 pub const BACKOFF_MIN_MS: u32 = 250;
 pub const BACKOFF_MAX_MS: u32 = 8000;
+/// Time without a cut since the power-up before the backoff starts again from the shortest
+/// one. Longer than `SETTLE_MS`, so that a line falling each time just after the settling
+/// window does not restart the amplifier at the shortest backoff for ever.
+pub const BACKOFF_RESET_MS: u64 = 30_000;
 
 /// Where the amplifier is in the supply sequences, with the step to run next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,6 +223,8 @@ pub struct Supervisor {
     fell: bool,
     /// The registers were checked since the last power-up with the line low.
     line_checked: bool,
+    /// Before then a fall of the error line does not ask for another check.
+    line_check_at: u64,
     found: bool,
     powered: bool,
     rate: u32,
@@ -224,6 +233,8 @@ pub struct Supervisor {
     /// No check has passed since the last power-up.
     fresh: bool,
     backoff: u32,
+    /// Last power-up: `BACKOFF_RESET_MS` is counted from there.
+    up_at: u64,
     retry_at: u64,
     check_at: u64,
     check_fails: u8,
@@ -234,13 +245,16 @@ pub struct Supervisor {
 }
 
 impl Supervisor {
-    /// `rate` is the one the I2S clock starts at.
+    /// `rate` is the one the I2S clock starts at. The times given to the other methods count
+    /// from the boot of the chip: after a watchdog reset all the lines fall together, without
+    /// `STOP`, and only this first delay gives the supply its rest.
     pub const fn new(rate: u32) -> Supervisor {
         Supervisor {
             supply: Supply::Off,
             missing: false,
             fell: false,
             line_checked: false,
+            line_check_at: 0,
             found: false,
             powered: false,
             rate,
@@ -248,7 +262,8 @@ impl Supervisor {
             fault: false,
             fresh: false,
             backoff: BACKOFF_MIN_MS,
-            retry_at: 0,
+            up_at: 0,
+            retry_at: BOOSTER_REST_MS as u64,
             check_at: 0,
             check_fails: 0,
             settle_until: 0,
@@ -270,7 +285,7 @@ impl Supervisor {
     }
 
     /// Set by an error the amplifier reports, or by a reset it cannot recover from;
-    /// cleared by the next clean check.
+    /// cleared by the next clean check, or once the amplifier is off without a host.
     pub fn fault(&self) -> bool {
         self.fault
     }
@@ -303,7 +318,7 @@ impl Supervisor {
         self.fell = true;
     }
 
-    pub fn next(&self, w: &Wanted, now: u64) -> Action {
+    pub fn next(&mut self, w: &Wanted, now: u64) -> Action {
         if w.error_low && self.cuts(Action::Cut, now) {
             return Action::Cut;
         }
@@ -311,7 +326,12 @@ impl Supervisor {
             return Action::Retime { rate: w.rate };
         }
         match self.supply {
-            Supply::Off if !w.bus => return Action::Wait(WAIT_MAX_MS),
+            Supply::Off if !w.bus => {
+                // Nothing is going to be tried again without a host.
+                self.missing = false;
+                self.fault = false;
+                return Action::Wait(WAIT_MAX_MS);
+            }
             Supply::Off if now < self.retry_at => return wait(self.retry_at - now),
             Supply::Off => return Action::Start { step: 0 },
             Supply::Starting(step) if w.bus => return Action::Start { step },
@@ -328,8 +348,10 @@ impl Supervisor {
         if !w.bus {
             return Action::PowerDown;
         }
+        let asked = self.fell || (w.error_low && !self.line_checked);
         if let Some((volume, mute)) = self.out
-            && (self.fell || (w.error_low && !self.line_checked))
+            && asked
+            && now >= self.line_check_at
         {
             return Action::LineCheck { volume, mute };
         }
@@ -337,10 +359,15 @@ impl Supervisor {
         if self.out != Some((volume, mute)) {
             return Action::Output { volume, mute };
         }
-        if now < self.check_at {
-            return wait(self.check_at - now);
+        let due = if asked {
+            self.check_at.min(self.line_check_at)
+        } else {
+            self.check_at
+        };
+        if now < due {
+            return wait(due - now);
         }
-        if w.error_low {
+        if w.error_low || self.fell {
             Action::LineCheck { volume, mute }
         } else {
             Action::Check { volume, mute }
@@ -364,6 +391,7 @@ impl Supervisor {
         if let Action::LineCheck { .. } = action {
             self.fell = false;
             self.line_checked = true;
+            self.line_check_at = now + LINE_CHECK_GAP_MS;
         }
         let is_check = matches!(action, Action::Check { .. } | Action::LineCheck { .. });
         match (action, outcome) {
@@ -433,6 +461,7 @@ impl Supervisor {
                 self.fresh = true;
                 self.check_fails = 0;
                 self.ok_at = now;
+                self.up_at = now;
                 self.check_at = now + CHECK_MS;
                 self.settle_until = now + u64::from(SETTLE_MS);
                 self.fell = false;
@@ -462,7 +491,9 @@ impl Supervisor {
                 self.fault = false;
                 self.fresh = false;
                 self.ok_at = now;
-                self.backoff = BACKOFF_MIN_MS;
+                if now >= self.up_at + BACKOFF_RESET_MS {
+                    self.backoff = BACKOFF_MIN_MS;
+                }
                 self.check_at = now + CHECK_MS;
                 false
             }
@@ -730,12 +761,14 @@ mod tests {
     const START_MS: u64 = 300;
     const STOP_MS: u64 = 430;
     const CUT_STOP_MS: u64 = 400;
+    const REST_MS: u64 = 200;
 
     /// A supervisor past its start sequence, whose lines the test does not follow.
     fn started() -> Supervisor {
         let mut s = Supervisor::new(R);
         while s.supply != Supply::On {
-            s.report(s.next(&wanted(), 0), Outcome::Done, 0);
+            let a = s.next(&wanted(), REST_MS);
+            s.report(a, Outcome::Done, REST_MS);
         }
         s
     }
@@ -800,7 +833,21 @@ mod tests {
         let mut s = Supervisor::new(R);
         assert_eq!(s.next(&w, 0), Action::Retime { rate: 44_100 });
         assert!(!s.report(Action::Retime { rate: 44_100 }, Outcome::Done, 0));
-        assert_eq!(s.next(&w, 0), Action::Start { step: 0 });
+        assert_eq!(s.next(&w, REST_MS), Action::Start { step: 0 });
+    }
+
+    #[test]
+    fn the_first_start_leaves_the_supply_its_rest() {
+        let mut s = Supervisor::new(R);
+        let w = wanted();
+        assert_eq!(s.next(&w, 0), Action::Wait(WAIT_MAX_MS));
+        assert_eq!(s.next(&w, REST_MS - 1), Action::Wait(1));
+        assert_eq!(s.next(&w, REST_MS), Action::Start { step: 0 });
+        assert_eq!(STOP.last(), Some(&Op::DelayMs(REST_MS as u16)));
+        // The clock still follows the host in the meantime.
+        let mut w = w;
+        w.rate = 44_100;
+        assert_eq!(s.next(&w, 0), Action::Retime { rate: 44_100 });
     }
 
     #[test]
@@ -858,7 +905,7 @@ mod tests {
     }
 
     #[test]
-    fn clean_check_resets_the_backoff() {
+    fn only_a_long_clean_run_resets_the_backoff() {
         let mut s = Supervisor::new(R);
         let mut amp = FakeAmp::new();
         let w = wanted();
@@ -869,9 +916,34 @@ mod tests {
         let now = settle(&mut s, &mut amp, &w, 10_000);
         assert!(s.powered());
         assert_eq!(s.backoff, 1000, "a power-up alone proves nothing");
-        let a = s.next(&w, now + CHECK_MS);
-        assert!(matches!(a, Action::Check { .. }));
-        assert!(!s.report(a, amp.run(a), now + CHECK_MS));
+        assert!(!due_check(&mut s, &w, now + CHECK_MS, Outcome::Done));
+        assert_eq!(s.backoff, 1000, "nor does one check");
+        let end = s.up_at + BACKOFF_RESET_MS;
+        assert!(!due_check(&mut s, &w, end - 2 * CHECK_MS, Outcome::Failed));
+        assert!(!due_check(&mut s, &w, end - 1, Outcome::Done));
+        assert_eq!(s.backoff, 1000);
+        // The failed check above was tolerated: the time still counts from the power-up.
+        assert!(!due_check(&mut s, &w, end + CHECK_MS, Outcome::Done));
+        assert_eq!(s.backoff, BACKOFF_MIN_MS);
+    }
+
+    #[test]
+    fn a_new_power_up_counts_the_clean_run_again() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let w = wanted();
+        assert!(!s.report(Action::Probe, Outcome::Failed, 0));
+        let backoff = s.backoff;
+        assert!(backoff > BACKOFF_MIN_MS);
+        let now = settle(&mut s, &mut amp, &w, 0) + CHECK_MS;
+        assert!(!due_check(&mut s, &w, now, Outcome::Done));
+        let end = s.up_at + BACKOFF_RESET_MS;
+        assert!(!due_check(&mut s, &w, end - CHECK_MS, Outcome::Reset));
+        settle(&mut s, &mut amp, &w, end - CHECK_MS);
+        assert!(!due_check(&mut s, &w, end + CHECK_MS, Outcome::Done));
+        assert_eq!(s.backoff, backoff);
+        let end = s.up_at + BACKOFF_RESET_MS;
+        assert!(!due_check(&mut s, &w, end, Outcome::Done));
         assert_eq!(s.backoff, BACKOFF_MIN_MS);
     }
 
@@ -1466,6 +1538,7 @@ mod tests {
         }
         assert!(s.powered());
     }
+
     fn starts() -> Vec<Action> {
         (0..START.len() as u8)
             .map(|step| Action::Start { step })
@@ -1535,16 +1608,16 @@ mod tests {
             let mut amp = FakeAmp::new();
             let mut w = wanted();
             for _ in 0..step {
-                let a = s.next(&w, 0);
+                let a = s.next(&w, REST_MS);
                 let o = amp.run(a);
-                amp.report(&mut s, a, o, 0);
+                amp.report(&mut s, a, o, REST_MS);
             }
-            assert_eq!(s.next(&w, 0), Action::Start { step });
+            assert_eq!(s.next(&w, REST_MS), Action::Start { step });
             w.bus = false;
             amp.log.clear();
-            let now = settle(&mut s, &mut amp, &w, 0);
+            let now = settle(&mut s, &mut amp, &w, REST_MS);
             assert_eq!(amp.log, stops(0));
-            assert_eq!(now, STOP_MS);
+            assert_eq!(now, REST_MS + STOP_MS);
             assert_eq!(amp.lines, Lines::SAFE);
             assert_eq!(s.next(&w, now), Action::Wait(WAIT_MAX_MS));
         }
@@ -1590,7 +1663,7 @@ mod tests {
         let mut amp = FakeAmp::new();
         let w = wanted();
         amp.fail_writes = true;
-        let mut now = 0;
+        let mut now = REST_MS;
         loop {
             let a = s.next(&w, now);
             let o = amp.run(a);
@@ -1726,6 +1799,35 @@ mod tests {
     }
 
     #[test]
+    fn falls_just_after_the_window_back_off_too() {
+        let w = wanted();
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut now = settle(&mut s, &mut amp, &w, 0);
+        let mut downtimes = Vec::new();
+        for _ in 0..7 {
+            now += CHECK_MS;
+            assert!(!due_check(&mut s, &w, now, Outcome::Done));
+            assert!(!s.fault());
+            now += u64::from(SETTLE_MS);
+            assert!(s.cuts(Action::Cut, now));
+            assert!(amp.report(&mut s, Action::Cut, Outcome::ErrorLine, now));
+            let cut = now;
+            now = settle(&mut s, &mut amp, &w, now);
+            downtimes.push(now - cut);
+        }
+        let ready = |backoff: u64| backoff.max(CUT_STOP_MS) + START_MS;
+        assert_eq!(
+            downtimes,
+            [250, 500, 1000, 2000, 4000, 8000, 8000].map(ready)
+        );
+        now += BACKOFF_RESET_MS;
+        assert!(!due_check(&mut s, &w, now, Outcome::Done));
+        assert!(amp.report(&mut s, Action::Cut, Outcome::ErrorLine, now));
+        assert_eq!(settle(&mut s, &mut amp, &w, now) - now, ready(250));
+    }
+
+    #[test]
     fn a_line_stuck_low_does_not_loop() {
         let mut s = Supervisor::new(R);
         let mut amp = FakeAmp::new();
@@ -1777,9 +1879,10 @@ mod tests {
         assert_eq!(s.next(&w, now), Action::Wait(WAIT_MAX_MS));
         assert_eq!(s.next(&w, now + CHECK_MS), line_check);
         assert!(s.powered() && s.state() == AmpState::Ok);
-        // Another edge does not wait for the pace.
+        // Another edge does not wait for the pace of the checks, only for the gap.
         s.error_fell();
-        assert_eq!(s.next(&w, now), line_check);
+        assert_eq!(s.next(&w, now), Action::Wait(LINE_CHECK_GAP_MS as u32));
+        assert_eq!(s.next(&w, now + LINE_CHECK_GAP_MS), line_check);
 
         // A pulse that is over already.
         let (mut s, mut amp, now) = base();
@@ -1805,6 +1908,96 @@ mod tests {
             assert_eq!(s.state(), state);
             assert_eq!(s.next(&w, now), Action::Stop { step: 3 });
         }
+    }
+
+    #[test]
+    fn repeated_edges_starve_neither_the_volume_nor_the_waits() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let start = settle(&mut s, &mut amp, &w, 0);
+        s.error_fell();
+        w.volume = -9 * DB;
+        amp.log.clear();
+        let mut now = start;
+        while now < start + 1000 {
+            let a = s.next(&w, now);
+            let o = amp.run(a);
+            now += match a {
+                Action::Wait(ms) => u64::from(ms),
+                a => duration(a),
+            };
+            assert!(!amp.report(&mut s, a, o, now));
+            if matches!(a, Action::LineCheck { .. }) {
+                s.error_fell();
+            }
+        }
+        let output = Action::Output {
+            volume: w.volume,
+            mute: false,
+        };
+        assert!(matches!(amp.log[0], Action::LineCheck { .. }));
+        assert_eq!(amp.log[1], output);
+        let checks: Vec<usize> = (0..amp.log.len())
+            .filter(|i| matches!(amp.log[*i], Action::LineCheck { .. }))
+            .collect();
+        assert!(checks.len() >= 15, "no edge is lost: {:?}", amp.log);
+        for c in checks.windows(2) {
+            let between = &amp.log[c[0]..c[1]];
+            assert!(
+                between.iter().any(|a| matches!(a, Action::Wait(_))),
+                "{between:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_gap_between_line_checks_delays_neither_a_cut_nor_a_power_down() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let now = settle(&mut s, &mut amp, &w, 0);
+        let end = s.up_at + u64::from(SETTLE_MS);
+        for t in [now, end - 1] {
+            s.error_fell();
+            let a = s.next(&w, t);
+            assert!(matches!(a, Action::LineCheck { .. }));
+            assert!(!s.report(a, Outcome::Done, t));
+            s.error_fell();
+            assert!(matches!(s.next(&w, t), Action::Wait(_)));
+        }
+        w.bus = false;
+        assert_eq!(s.next(&w, end - 1), Action::PowerDown);
+        w.error_low = true;
+        assert_eq!(s.next(&w, end), Action::Cut);
+    }
+
+    #[test]
+    fn a_fault_or_a_missing_amplifier_is_shown_only_with_a_host() {
+        let mut w = wanted();
+        let (mut s, mut amp, mut now) = playing_past_the_window(&w);
+        assert!(amp.report(&mut s, Action::Cut, Outcome::ErrorLine, now));
+        while s.supply != Supply::Off {
+            let a = s.next(&w, now);
+            now += duration(a);
+            assert!(!s.report(a, Outcome::Done, now));
+        }
+        assert!(matches!(s.next(&w, now), Action::Start { .. }));
+        assert_eq!(s.state(), AmpState::Fault);
+        w.bus = false;
+        assert_eq!(s.next(&w, now), Action::Wait(WAIT_MAX_MS));
+        assert_eq!(s.state(), AmpState::Off);
+
+        // The host leaves while the lines are still on their way down.
+        let mut s = started();
+        assert!(!s.report(Action::Probe, Outcome::Failed, REST_MS));
+        assert!(matches!(s.next(&w, REST_MS), Action::Stop { .. }));
+        assert_eq!(s.state(), AmpState::Missing);
+        let backoff = s.backoff;
+        settle(&mut s, &mut amp, &w, REST_MS);
+        assert_eq!(s.supply, Supply::Off);
+        assert_eq!(s.state(), AmpState::Off);
+        assert_eq!(s.backoff, backoff);
     }
 
     #[test]
@@ -1847,16 +2040,17 @@ mod tests {
         let mut w = wanted();
         w.error_low = true;
         s.error_fell();
-        assert_eq!(s.next(&w, 0), Action::Start { step: 0 });
+        assert_eq!(s.next(&w, REST_MS), Action::Start { step: 0 });
         while !s.powered() {
-            let a = s.next(&w, 0);
-            assert!(!s.cuts(a, 0), "{a:?}");
+            let a = s.next(&w, REST_MS);
+            assert!(!s.cuts(a, REST_MS), "{a:?}");
             let o = amp.run(a);
-            assert!(!amp.report(&mut s, a, o, 0));
+            assert!(!amp.report(&mut s, a, o, REST_MS));
         }
         // The falls of the start are forgotten, the level is not.
+        assert!(matches!(s.next(&w, REST_MS), Action::LineCheck { .. }));
         w.error_low = false;
-        assert!(matches!(s.next(&w, 0), Action::Output { .. }));
+        assert!(matches!(s.next(&w, REST_MS), Action::Output { .. }));
     }
 
     #[test]
@@ -1895,9 +2089,9 @@ mod tests {
     }
 
     #[test]
-    fn no_action_holds_the_heartbeat() {
-        // The watchdog gives the amplifier task about 0.9 s between two passes; what is not
-        // a delay here is transfers.
+    fn no_delay_holds_the_heartbeat() {
+        // The watchdog gives the amplifier task about 0.9 s between two passes. The transfers
+        // come on top, and the checks, which are only transfers, are not in this bound.
         const DELAY_MAX_MS: u64 = 200;
         let mut actions = starts();
         actions.extend(stops(0));

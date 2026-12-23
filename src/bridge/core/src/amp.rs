@@ -4,7 +4,7 @@
 
 use crate::volume;
 
-/// Control line of the amplifier board, in its logical sense: `Set(Mute, true)` silences.
+/// Control lines of the amplifier board, in their logical sense: `Set(Mute, true)` silences.
 /// They do nothing on a board that does not bring them out, nor on the TAS5756M.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
@@ -53,9 +53,9 @@ pub enum Amp {
     Tas5756m,
 }
 
-/// From the safe state to an amplifier that answers on I2C, still muted: the order and the
-/// delays of the Linux driver (`ma120x0p.c`). The amplifier must have its I2S clocks before
-/// it is enabled.
+/// From the safe state to an amplifier that answers on I2C, still muted: the order of the
+/// Linux driver (`ma120x0p.c`) and its delays, except the first one. The amplifier must have
+/// its I2S clocks before it is enabled.
 pub const START: [Op; 8] = [
     Op::Set(Line::Mute, true),
     Op::Set(Line::Enable, false),
@@ -67,6 +67,9 @@ pub const START: [Op; 8] = [
     Op::DelayMs(50),
 ];
 
+/// Time the supply of the power stage stays off before it may be switched on again.
+pub const BOOSTER_REST_MS: u16 = 200;
+
 /// Back to the safe state, with the rest the supply needs before the next `START`.
 pub const STOP: [Op; 6] = [
     Op::Set(Line::Mute, true),
@@ -74,7 +77,7 @@ pub const STOP: [Op; 6] = [
     Op::Set(Line::Enable, false),
     Op::DelayMs(200),
     Op::Set(Line::Booster, false),
-    Op::DelayMs(200),
+    Op::DelayMs(BOOSTER_REST_MS),
 ];
 
 /// Where `STOP` resumes once a fault has cut the mute and enable lines without a delay.

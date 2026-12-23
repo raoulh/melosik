@@ -375,7 +375,7 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language), each with whether the menu or a link opened it, and whether the full-screen
+Settings, Language, Night theme), each with whether the menu or a link opened it, and whether the full-screen
 menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
 `menu-open` back from it. `wire_navigation` connects the window callbacks to it on the UI
 thread; every step is a few vector operations, nothing waits.
@@ -610,6 +610,7 @@ the key gets `Busy` back at once, and the UI thread never waits.
 | `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8) |
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
 | `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
+| `Touched` | [night mode](#night-mode), without a queue: a burst is one touch |
 | `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
 
 The routing is done in the sink rather than on the io thread, so that one queue per consumer
@@ -787,15 +788,16 @@ busy opens the screen at its next take.
 
 ### Settings screen
 
-Opened from the menu, its header shows back, which leads to the menu. Two pages: `SettingsPage`
-and `LanguagePage` (`melosik-ui/ui/settings.slint`). They show the last `UiUpdate::Settings`
+Opened from the menu, its header shows back, which leads to the menu. Three pages: `SettingsPage`
+and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage`
+(`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
 [architecture.md](architecture.md#persistent-data).
 
 | Row | Value shown | Tap |
 |---|---|---|
-| Night theme | none yet | nothing |
+| Night theme | the theme chosen | opens the Night theme page |
 | Playback waveform | switch, with its note | `SettingChange::Waveform` |
 | LMS server | configured host and port, else the address joined; "Server unreachable" while the server does not answer | nothing |
 | Player | name of the player, renamed by LMS included | nothing |
@@ -813,6 +815,8 @@ after each change; the file and its rules are in
 - **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
+- **Night theme**: amber, dimmed white or dark red, each row with a sample of the time in its
+  color. Kept in `settings.toml`, used the next time the night Clock shows.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
   says so at the bottom of the Settings page, and the list scrolls above it, its last visible
   row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
@@ -829,9 +833,43 @@ never permanent automatic scrolling).
 ## Night mode
 
 #000 background, time, date and next alarm only. Three themes to choose from: amber #b8741a,
-dimmed white #8a8a8a, dark red #a01818. The light sensor switches the screen; the threshold
-and the hysteresis are to be defined. Without a sensor in the config, night mode follows the
-time (D-15).
+dimmed white #8a8a8a, dark red #b81c1c.
+
+The policy is `Night` (`melosik-core/src/night.rs`): no clock, sensor or screen in it. The
+night task (`melosik/src/night.rs`), on the io thread, feeds it, posts `UiUpdate::Ambient` and
+drives the backlight. Keys: [config.md](config.md#night).
+
+**Night or day**
+- With a light sensor: night at or below `dark_lux`, day at or above `light_lux`. Between the
+  two the last state stays, and a change needs every reading of `hold_s` past the threshold:
+  a hand over the sensor, or a lamp close to a threshold, does not make the screen blink.
+- Without a sensor (D-15), or when it has not answered for `hold_s` (three reads at least), the
+  local time decides, between `from` and `to`. The sensor takes over again when it answers.
+- Something laid on the sensor reads as the dark: the night Clock then shows by day, until a
+  touch.
+- Without a sensor and with the time not set yet, the night Clock may show in daylight until the
+  time is set.
+
+**Night Clock**
+- It shows when it is night and nobody touched the screen or the knob for `idle_s`. It
+  replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
+  being edited is dropped without being saved**.
+- The first touch, or the first notch of the knob, lights the day Clock at full brightness and
+  does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
+  that a page is in use, once a second at most; on a desktop, moving the mouse counts.
+- Without a screen, or once it has failed, the first notch changes the volume.
+- An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night). During the
+  second after its end, a touch or a notch on the night Clock does nothing.
+- Its data (`NightData`) holds no playback state and the pages are hidden underneath: it is
+  drawn once a minute, whatever plays.
+
+**Backlight**
+- 100 % by day, after a touch and while an alarm rings, always at once. On the night Clock, from
+  `backlight.min_percent` in the dark to `night.max_percent` at `light_lux`, by steps of 4
+  points every 100 ms; without a reading, `min_percent`. A change under 2 points is ignored.
+- One write at a time, off the UI and io threads. A write refused, or blocked for more than 2 s,
+  is logged once and tried again: every 500 ms for 100 %, every 5 s for a dim level.
+- Without `[backlight]` in the config, only the colors change.
 
 ## Planned SPEC to Slint mapping
 
@@ -1189,7 +1227,7 @@ pre-rendered glyphs (D-27).
 - Screens mocked up, not built: choosing the sound or the station (D14-C). Full theme preview:
   not mocked up.
 - Strip layout for enclosure B: mockup round to open when the time comes.
-- Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
-- Settings: the Night theme, LMS server, Player and Alarm volume rows open nothing yet.
+- Settings: the LMS server, Player and Alarm volume rows open nothing yet.
+- Night mode: the thresholds and the levels are starting values, to be set on the board.
 - Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

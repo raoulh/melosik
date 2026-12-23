@@ -1,6 +1,8 @@
 //! The Settings and Language screens, and Now Playing with the waveform off.
 
-use melosik_core::{Language, NotKept, ServerAddress, SettingsView, UiUpdate};
+use std::time::Duration;
+
+use melosik_core::{ConnectionState, Language, NotKept, ServerAddress, SettingsView, UiUpdate};
 
 use super::{Art, SONG, Scene, model, now, scene, track, waveform};
 use crate::text::Lang;
@@ -35,6 +37,22 @@ fn shown(name: &'static str, page: Page, view: SettingsView, art: Option<Art>) -
     scene(name, page, model(Lang::En, &updates, has_cover), art)
 }
 
+fn unreachable() -> Scene {
+    let updates = [
+        UiUpdate::Settings(posted(Language::English)),
+        UiUpdate::Connection(ConnectionState::Retrying {
+            attempt: 2,
+            delay: Duration::from_secs(5),
+        }),
+    ];
+    scene(
+        "settings-unreachable",
+        Page::Settings,
+        model(Lang::En, &updates, false),
+        None,
+    )
+}
+
 pub(super) fn all() -> Vec<Scene> {
     let en = || posted(Language::English);
     let fr = || posted(Language::French);
@@ -62,6 +80,7 @@ pub(super) fn all() -> Vec<Scene> {
         shown("settings-not-kept", Page::Settings, not_kept(en()), warm),
         shown("settings-not-kept-fr", Page::Settings, not_kept(fr()), None),
         shown("settings-newer-version-fr", Page::Settings, newer(fr()), warm),
+        unreachable(),
         // Before the settings task has read the file.
         scene(
             "settings-empty",

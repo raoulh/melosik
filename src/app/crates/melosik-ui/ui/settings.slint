@@ -85,6 +85,7 @@ export component SettingsPage inherits OverPage {
         MenuRow {
             y: 0;
             label: root.data.night;
+            strong: true;
             sub: root.data.night-sub;
             MoonIcon { }
         }
@@ -93,6 +94,7 @@ export component SettingsPage inherits OverPage {
             height: Theme.row-h;
             MenuRow {
                 label: root.data.waveform;
+                strong: true;
                 sub: root.data.waveform-sub;
                 label-w: Theme.set-sw-lbl-w;
                 chevron: false;
@@ -113,24 +115,28 @@ export component SettingsPage inherits OverPage {
         MenuRow {
             y: 2 * Theme.row-pitch;
             label: root.data.server;
+            strong: true;
             sub: root.data.server-sub;
             CloudIcon { }
         }
         MenuRow {
             y: 3 * Theme.row-pitch;
             label: root.data.player;
+            strong: true;
             sub: root.data.player-sub;
             RadioIcon { }
         }
         MenuRow {
             y: 4 * Theme.row-pitch;
             label: root.data.volume;
+            strong: true;
             sub: root.data.volume-sub;
             NoteIcon { }
         }
         MenuRow {
             y: 5 * Theme.row-pitch;
             label: root.data.language;
+            strong: true;
             sub: root.data.language-sub;
             clicked => {
                 root.open-language();

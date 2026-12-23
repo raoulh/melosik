@@ -54,6 +54,7 @@ pub struct Model {
     server_host: String,
     connection: ConnectionState,
     connection_at: Duration,
+    unreachable: bool,
     network_up: bool,
     now: Option<NowPlaying>,
     now_at: Duration,
@@ -88,6 +89,7 @@ impl Model {
             server_host: server_host.into(),
             connection: ConnectionState::default(),
             connection_at: Duration::ZERO,
+            unreachable: false,
             network_up: true,
             now: None,
             now_at: Duration::ZERO,
@@ -360,6 +362,14 @@ impl Model {
             UiUpdate::Connection(state) => {
                 self.connection = state.clone();
                 self.connection_at = at;
+                // A new attempt says nothing yet: the last failure stands until it answers.
+                match state {
+                    ConnectionState::Retrying { .. } => self.unreachable = true,
+                    ConnectionState::Connected { .. } | ConnectionState::Disconnected => {
+                        self.unreachable = false;
+                    }
+                    ConnectionState::Connecting => {}
+                }
                 // "Server unreachable" stops being true, and the banner covers the keys that
                 // would clear it.
                 if matches!(state, ConnectionState::Connected { .. })
@@ -618,7 +628,11 @@ impl Model {
     /// A value the app does not have yet leaves its row with the label alone.
     pub fn settings_view(&self) -> SettingsData {
         let lang = self.lang;
-        let server = self.settings.server.as_ref().map(|s| lang.address(s));
+        let server = if self.unreachable {
+            Some(lang.label(Label::ServerUnreachable).to_string())
+        } else {
+            self.settings.server.as_ref().map(|s| lang.address(s))
+        };
         let mut data = SettingsData {
             title: lang.label(Label::Settings).into(),
             night: lang.label(Label::NightTheme).into(),
@@ -923,6 +937,39 @@ mod tests {
             S(0),
         );
         assert_eq!(m.settings_view().banner_sub, "Saved by a newer version");
+    }
+
+    #[test]
+    fn the_server_row_says_when_the_server_does_not_answer() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(
+            &settings(SettingsView {
+                server: Some(melosik_core::ServerAddress {
+                    host: "192.168.1.20".into(),
+                    port: 9000,
+                }),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let retrying = ConnectionState::Retrying {
+            attempt: 1,
+            delay: Duration::from_secs(5),
+        };
+        for (state, sub) in [
+            (retrying, "Server unreachable"),
+            (ConnectionState::Connecting, "Server unreachable"),
+            (
+                ConnectionState::Connected {
+                    version: "9.1.2".into(),
+                },
+                "192.168.1.20:9000",
+            ),
+            (ConnectionState::Connecting, "192.168.1.20:9000"),
+        ] {
+            m.apply(&UiUpdate::Connection(state), S(0));
+            assert_eq!(m.settings_view().server_sub, sub);
+        }
     }
 
     #[test]

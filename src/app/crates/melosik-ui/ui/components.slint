@@ -38,6 +38,7 @@ export component VolumeIcon inherits Icon {
 export component MoonIcon inherits Icon {
     commands: "M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6z";
 }
+
 export component NoteIcon inherits Icon {
     commands: "M12 3v10.6A4 4 0 1 0 14 17V7h5V3z";
 }
@@ -289,6 +290,8 @@ export component MenuRow inherits Tap {
     in property <string> sub;
     in property <length> label-w: Theme.row-lbl-w;
     in property <bool> chevron: true;
+    // Keeps the two-line weight on a row whose value is not known.
+    in property <bool> strong;
     height: Theme.row-h;
     Rectangle {
         x: Theme.row-ic-x;
@@ -305,7 +308,7 @@ export component MenuRow inherits Tap {
         text: root.label;
         color: Theme.fg;
         font-size: Theme.fs-body;
-        font-weight: root.sub == "" ? 300 : 600;
+        font-weight: root.sub == "" && !root.strong ? 300 : 600;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -383,7 +386,6 @@ export component AddButton inherits Tap {
     }
 }
 
-// On/off switch: the tap area is wider and taller than the track it draws.
 // One choice of a list where a single row is on.
 export component RadioRow inherits Tap {
     in property <string> label;
@@ -417,6 +419,8 @@ export component RadioRow inherits Tap {
     }
     Rule { }
 }
+
+// On/off switch: the tap area is wider and taller than the track it draws.
 export component Switch inherits Tap {
     in property <bool> on;
     width: Theme.sw-tap-w;

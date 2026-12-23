@@ -52,7 +52,7 @@ task file goes to `archive/tasks/`.
 | [SQ-75](tasks/SQ-75.md) | Supervisor: ready signal outside the log, an app that cannot be killed | merged (PR #46) | SQ-74 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-75/notes.md` (steps 1 to 4), with those of SQ-73 and SQ-74 |
 | [SQ-77](tasks/SQ-77.md) | Supervisor: a reboot that always happens, a supervisor that always comes back | merged (PR #50) | SQ-75 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-77/notes.md` (sections 1 to 9), with those of SQ-57 and SQ-75 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
-| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: on hold until the new look is chosen (SQ-99): test pieces and measurements only; then print and dry fit in 8 steps, `docs/hardware/enclosure-a.md` (Printing and dry fit); four choices to confirm before the parts they block |
+| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: print none of these parts, the form changes (D-45, D-46); measurements only; then print and dry fit in 8 steps, `docs/hardware/enclosure-a.md` (Printing and dry fit); four choices to confirm before the parts they block |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
@@ -65,19 +65,22 @@ task file goes to `archive/tasks/`.
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; how the built-in sound is stored in LMS is checked first |
 | [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | sq-89-all-alarms-off | SQ-83 | implementer | reviewer, embedded-reviewer | 📋 | launch; a missed wake-up otherwise, on `main` too |
 | [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | sq-90-keyboard | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
-| [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | sq-91-network-service | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | 📋 | launch |
-| [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 and SQ-91 |
+| [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | merged (PR #63) | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | ⏸ | human: part 1 of `scratch/SQ-91/notes.md` on the board (13 steps, by hand with `wpa_cli`), part 2 with SQ-92 |
+| [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 |
 | [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | launch |
 | [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | merged (PR #62) | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 19 steps of `scratch/SQ-94/notes.md` on the board |
 | [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23, first of the UI tasks |
 | [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | merged (PR #64) | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-96/notes.md` on the board, frame rate first |
-| [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | sq-97-page-slides | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23 |
+| [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | merged (PR #65) | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-97/notes.md` on the board, bench first |
+| [SQ-99](tasks/SQ-99.md) | Enclosure A: form study | sq-99-enclosure-form | SQ-10 | general-purpose (fable, asked by the human) | human | ⏸ | merged (PR #66): form and finish chosen (D-45, D-46), test pieces ready and sliced. Human: print the three files of `scratch/SQ-99/essais.md`, black and screen first, send the measures back. SQ-110 carries the form into the CAD |
 | [SQ-102](tasks/SQ-102.md) | LMS: the menu of an item, without the screens | sq-102-context-menu-lms | SQ-83, SQ-98 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-97 and SQ-102; asked by the human on 2026-12-23 |
+| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-95 and SQ-102; asked by the human on 2026-12-23 |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
-| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | sq-106-bridge-bootsel | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | sq-108-wifi-supervision | SQ-77, SQ-91 | implementer-light | embedded-reviewer | 📋 | launch |
+| [SQ-109](tasks/SQ-109.md) | Wi-Fi service: a cut join never reaches the saved file | sq-109-wifi-clean-save | SQ-91 | implementer-light | reviewer | 📋 | launch |
 | [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | sq-110-hublot-cad | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | 🔨 | in progress: model and fixings first, then drawings and docs; the test pieces of SQ-99 tune its parameters |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -677,6 +680,27 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `default_failing` and `failing` (`melosik/src/alarm.rs`) survive a change of server: a warning
     missing or a misleading "readable again" in the log; reset them when the address changes, not
     at each reconnection;
+- Network service, left out of SQ-91 (reviews in `scratch/SQ-91/`):
+  - the `wpa_cli` of `S41wifi` pings the service every 5 s: measure its CPU on the board;
+  - a crowd of false access points can push real networks out of the list; known ones stay;
+  - `wpa_supplicant` restarted just after a saved join: the join can end as `NoAnswer`, the state
+    read next is right;
+  - `S41wifi stop` during a `wifi-dhcp` can leave a `udhcpc`;
+  - a failed undo given up after 60 s is repaired only at the next contact: a screen that asks, or
+    the next start of the app;
+- Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
+  - the levels of Browse do not slide: decided with the frame rates of the board;
+  - the alarm editor and the dialogs show at once, without a slide;
+  - the first frame of a page is not timed on its own;
+  - if the slides are under 40 fps on the board: lighten them (backdrop, shade of the menu, cover
+    shadow) before thinking of removing them;
+  - the skeleton of Browse has the place of an icon, not that of the rows with covers;
+  - `QueueScreen::scrolled` ignores the scroll while the page leaves: after a slide turned round the
+    rows in view can be out of date for a moment;
+  - a tap on a row accepted late can turn the Queue away as it opens;
+  - no test proves that the page under the menu is not drawn during a slide;
+  - the Queue being read shows a skeleton, not the spinner of SPEC section 4;
+  - no capture shows the alarm volume page in the middle of a slide;
 - Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
   - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
     first reading, or the window, says night;
@@ -759,6 +783,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the hold-off of the /ERROR task and the panic handler of the scan tool have no host test;
   - `hw/bridge-board/README.md`, last check of J1: "pins 1 and 40 swap" can be read as a second
     swap; say that with pin 1 at the front, the two formulas and the table give the same place.
+  - a rate change that never applies would leave `d`, `c` or `t` without an answer, and a later
+    `bootsel` unread: check that the watchdog ends that state (SQ-106).
 - Bridge bench protocol: check the AMP Pro screw terminal polarity with the meter (minus to
   header pin 6) rather than the board marking; bound step 14's second fault (amp powered
   within 10 s); step 14's "amp stops answering": move the wire in one motion at low volume,

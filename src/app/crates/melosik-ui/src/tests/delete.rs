@@ -252,6 +252,7 @@ fn leaving_the_list_closes_the_row() {
     for list in LISTS {
         let (ui, model, _sink) = opened(list);
         ui.invoke_choose(Page::Alarms);
+        ui.invoke_end_slide();
         tap(&ui, BACK.0, BACK.1);
         render_capture(&ui, 720, 720).unwrap();
         assert_eq!(ui.get_page(), Page::Clock, "{list}");

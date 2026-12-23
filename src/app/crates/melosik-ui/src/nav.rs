@@ -17,6 +17,8 @@ pub struct Navigator {
     /// The pages opened over the root, each at most once.
     over: Vec<Step>,
     menu_open: bool,
+    /// Whether the last page shown came over the one before, rather than back under it.
+    forward: bool,
 }
 
 impl Default for Navigator {
@@ -32,6 +34,7 @@ impl Navigator {
             root: Page::Clock,
             over: Vec::new(),
             menu_open: false,
+            forward: true,
         };
         nav.choose(page);
         nav.menu_open = menu_open;
@@ -49,6 +52,10 @@ impl Navigator {
     /// Whether back leads to the page holding the link to this one, not to the menu.
     pub fn linked(&self) -> bool {
         self.over.last().is_some_and(|s| !s.from_menu)
+    }
+
+    pub fn forward(&self) -> bool {
+        self.forward
     }
 
     pub fn depth(&self) -> usize {
@@ -81,6 +88,8 @@ impl Navigator {
     fn go(&mut self, page: Page, from_menu: bool) {
         self.menu_open = false;
         if is_root(page) {
+            // Now playing sits to the right of the Clock.
+            self.forward = self.over.is_empty() && page == Page::NowPlaying;
             self.root = page;
             self.over.clear();
             return;
@@ -92,11 +101,13 @@ impl Navigator {
             if !from_menu && end == self.over.len() {
                 // A link back to a page the current one was opened from.
                 self.over.truncate(at + 1);
+                self.forward = false;
                 return;
             }
             self.over.drain(at..end);
         }
         self.over.push(Step { page, from_menu });
+        self.forward = true;
     }
 
     pub fn back(&mut self) -> bool {
@@ -106,6 +117,7 @@ impl Navigator {
         match self.over.pop() {
             Some(step) => {
                 self.menu_open = step.from_menu;
+                self.forward = false;
                 true
             }
             None => false,
@@ -118,6 +130,7 @@ impl Navigator {
             return false;
         }
         self.root = to;
+        self.forward = to == Page::NowPlaying;
         true
     }
 }

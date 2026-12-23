@@ -139,7 +139,10 @@ echo "ok: update calls rauc for an https URL only"
 
 # confirm-guard
 # The guard does not wait for its logger: the pipe holds until every line is written.
-guard() { sh "$libexec/confirm-guard" | cat; }
+guard() {
+	{ rc=0; sh "$libexec/confirm-guard" || rc=$?; echo $rc >"$t/guard.rc"; } | cat
+	return "$(cat "$t/guard.rc")"
+}
 reset A A 2 0
 guard
 [ -e "$STUB/reboot" ] && fail "guard rebooted a board with one slot"
@@ -157,6 +160,14 @@ kill $! 2>/dev/null && fail "guard rebooted with the hardware watchdog fed"
 logged "rebooting towards slot A" "fallback"
 [ "$(cat "$STUB/reboot")" = "$(printf 'sync\nreboot ')" ] && ! grep -q "while fed" "$STUB/log" ||
 	fail "guard does not stop the feeding, sync, then reboot: $(cat "$STUB/reboot" "$STUB/log")"
+reset B "B A" 3 2
+: >"$MELOSIK_ROOT/run/watchdog.pid"
+# The forced reboot must not overtake the plain one, which runs next to it.
+stub sleep '[ $1 != 60 ] || while [ ! -s "$STUB/reboot" ]; do command -p sleep 0.01; done'
+guard
+stub sleep ':'
+[ "$(cat "$STUB/reboot")" = "$(printf 'reboot -n\nreboot -n -f')" ] ||
+	fail "guard does not force the reboot of a board maybe still fed: $(cat "$STUB/reboot")"
 reset B "B A" 0 2
 guard
 [ -e "$STUB/reboot" ] && fail "guard rebooted towards a slot without tries"

@@ -43,8 +43,9 @@ clock() {
 	up=${up%%.*}
 }
 
-# Not waited for: a logger that blocks must hold neither the reboot nor the restarts.
-log() { logger -t melosik-supervise "$1" & }
+# Not waited for: a logger that blocks must hold neither the reboot nor the restarts. Left to
+# init by the subshell: ash would keep a job entry for each one.
+log() { ( logger -t melosik-supervise "$1" & ); }
 
 # In the background so that TERM is handled at once, not after the command.
 in_background() {
@@ -90,6 +91,15 @@ kill_app() {
 
 read_record() { read -r child born 2>/dev/null <"$APP_RECORD"; }
 
+# Not by its number alone: the shell may have reaped it and the number gone to another process.
+end_reader() {
+	if [ -n "$reader" ] && read -r stat 2>/dev/null <"/proc/$reader/stat"; then
+		set -- ${stat##*) }
+		[ "$2" != $$ ] || kill $reader 2>/dev/null
+	fi
+	reader=
+}
+
 terminate() {
 	trap '' TERM INT
 	kill $nap 2>/dev/null
@@ -99,7 +109,7 @@ terminate() {
 		kill $child 2>/dev/null
 		gone_within $END_BUDGET || kill_app
 	fi
-	kill $reader 2>/dev/null
+	end_reader
 	exit 0
 }
 trap terminate TERM INT
@@ -181,14 +191,14 @@ while :; do
 	if [ -n "$reader" ]; then
 		wait $child
 		rc=$?
-		wait $reader
 	fi
 	child=
-	reader=
 	# A crash loop backs off to 32 s; a run longer than a minute resets the delay.
 	clock
 	if [ -n "$up" ] && [ -n "$started" ] && [ $((up - started)) -gt 60 ]; then delay=1; fi
 	log "exited with $rc, restart in ${delay}s"
 	in_background sleep $delay
+	# The reader had that long for the last lines. One that still runs is blocked.
+	end_reader
 	[ $delay -lt 32 ] && delay=$((delay * 2))
 done

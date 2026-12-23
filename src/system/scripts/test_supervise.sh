@@ -74,6 +74,7 @@ if [ $1 = 60 ] && [ -e "$T/shutdown" ]; then
 	while grep -qs '^State:.[^Z]' /proc/$pid/status; do "$REAL_SLEEP" 0.01; done
 fi
 "$REAL_SLEEP" ${PAUSE:-0.02}
+if [ -e "$T/park_restart" ] && grep -q "exited with" "$T/events"; then : >"$T/park"; fi
 if [ -e "$T/park" ]; then
 	echo $$ >"$T/parking"
 	mv "$T/parking" "$T/parked"
@@ -82,14 +83,24 @@ fi
 [ -e "$T/hold" ] || tick "$1"
 END
 
-# The loggers are not waited for: the next event is held until they have written theirs. A child
-# with its parent's command line may be one of them before its exec.
+# The loggers are not waited for: the next event is held until they have written theirs. One left
+# by its subshell is no child any more, and has the supervisor's command line before its exec. The
+# app's log reader is given the time to end once its app is gone, as the restart delay does.
 stub "$base/bin/settle" <<'END'
 #!/bin/sh
+main=$(cat "$T/run/melosik-supervise.pid" 2>/dev/null)
+for c in $(grep -lzx -e melosik-supervise -e '.*/supervise' /proc/[0-9]*/cmdline 2>/dev/null); do
+	c=${c#/proc/}
+	c=${c%/cmdline}
+	while [ $c != $1 ] && [ $c != $2 ] && [ $c != "$main" ] && [ ! -e "$T/logger_hangs" ] &&
+		grep -qzx "T=$T" /proc/$c/environ 2>/dev/null &&
+		grep -qzx -e melosik-supervise -e '.*/supervise' /proc/$c/cmdline 2>/dev/null; do
+		"$REAL_SLEEP" 0.01
+	done
+done
 for c in $(cat "/proc/$1/task/$1/children" 2>/dev/null); do
-	while [ $c -ne $2 ] && [ ! -e "$T/logger_hangs" ] &&
-		{ grep -qzx melosik-supervise /proc/$c/cmdline ||
-			cmp -s /proc/$c/cmdline /proc/$1/cmdline; } 2>/dev/null; do
+	while [ $c != $2 ] && [ ! -e "$T/reader_hangs" ] && [ -s "$T/app.pid" ] &&
+		[ ! -e "/proc/$(cat "$T/app.pid")" ] && grep -qzx melosik /proc/$c/cmdline 2>/dev/null; do
 		"$REAL_SLEEP" 0.01
 	done
 done
@@ -116,6 +127,8 @@ if [ $# -gt 0 ]; then
 	echo "$(now) $tag: $*" >>"$T/events"
 	while [ -e "$T/logger_hangs" ]; do "$REAL_SLEEP" 0.01; done
 else
+	[ ! -e "$T/reader_slow" ] || "$REAL_SLEEP" 0.3
+	while [ -e "$T/reader_hangs" ]; do "$REAL_SLEEP" 0.01; done
 	while IFS= read -r line; do echo "$(now) $tag: $line" >>"$T/events"; done
 fi
 END
@@ -193,6 +206,10 @@ eight_seconds() {
 stay() { exec "$T/../odd/melosik" 600; }
 case $kind in
 	crash) exit 70 ;;
+	panic)
+		echo "thread 'main' panicked at the end"
+		exit 101
+		;;
 	long)
 		: >"$ready"
 		go
@@ -446,7 +463,7 @@ app=$(cat "$t/app.pid")
 zombies() {
 	for c in $(cat "/proc/$sup/task/$sup/children"); do grep -s '^State:.Z' "/proc/$c/status" || :; done
 }
-wait_for '[ -z "$(zombies)" ]' "the loggers left to end are never reaped"
+wait_for '[ -z "$(zombies)" ]' "an ended child is never reaped"
 term "while the app runs"
 ! running "$app" || fail "TERM leaves the app running"
 echo "ok: TERM ends the app and the supervisor"
@@ -573,8 +590,10 @@ unsure() {  # unsure <case>
 start_supervisor 1000 stuck_end 'unkillable always_fed'
 unsure "feeding not stopped"
 start_supervisor 1000 stuck_end unkillable
+daemon=$(cat "$t/run/watchdog.pid")
 : >"$t/run/watchdog.pid"
 unsure "no number"
+kill $daemon
 start_supervisor 1000 stuck_end unkillable
 daemon=$(cat "$t/run/watchdog.pid")
 "$REAL_SLEEP" 600 &
@@ -603,6 +622,10 @@ for flags in 'unkillable logger_hangs' 'unkillable always_fed logger_hangs'; do
 	wait_for 'grep -q "^[0-9]* reboot" "$t/events"' "$flags: a logger that blocks holds the reboot"
 	wait_for 'grep -q "still there after" "$t/events" && grep -q "cannot be killed" "$t/events"' \
 		"$flags: the loggers are not run"
+	case $flags in *always_fed*)
+		wait_for 'grep -q " reboot -n -f$" "$t/events"' "$flags: a logger that blocks holds the forced reboot"
+		;;
+	esac
 	term "with loggers that block"
 	rm "$t/logger_hangs"
 done
@@ -611,6 +634,35 @@ wait_for '[ "$(runs)" = 2 ]' "a logger that blocks holds the restart"
 term "with loggers that block"
 rm "$t/logger_hangs"
 echo "ok: a logger that blocks holds neither the reboot nor a restart"
+
+start_supervisor 1000 'panic up' reader_slow
+app_is up
+grep -q "melosik: thread 'main' panicked at the end$" "$t/events" || fail "the app's last lines are lost"
+[ "$(count 'exited with 101,')" -eq 1 ] || fail "the app's exit code is lost"
+term "after a panic"
+echo "ok: the app's last lines and its exit code reach the log"
+
+# The log readers of the running supervisor.
+readers() {
+	for c in $(cat "/proc/$sup/task/$sup/children" 2>/dev/null); do
+		! grep -qzx melosik "/proc/$c/cmdline" 2>/dev/null || echo $c
+	done
+}
+start_supervisor 1000 'crash crash up' reader_hangs
+app_is up
+wait_for '[ $(readers | wc -l) -eq 1 ]' "blocked log readers pile up with the restarts"
+reader=$(readers)
+term "with a blocked log reader"
+wait_for '! running $reader' "TERM leaves a blocked log reader"
+rm "$t/reader_hangs"
+start_supervisor 1000 'crash up' 'reader_hangs park_restart'
+wait_for '[ -e "$t/parked" ]' "a blocked log reader holds the restart delay"
+wait_for '[ $(readers | wc -l) -eq 1 ]' "the log reader is not left the restart delay"
+reader=$(readers)
+term "during the restart delay"
+wait_for '! running $reader' "TERM during the restart delay leaves a blocked log reader"
+rm "$t/reader_hangs" "$t/park" "$t/park_restart"
+echo "ok: a blocked log reader holds no restart and does not outlive it"
 
 start_supervisor 1000 'up' stop_at_launch
 wait_for 'grep -q "exited with" "$t/events"' "the launch of a stopped app is not seen to end"

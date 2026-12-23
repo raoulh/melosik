@@ -4,7 +4,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_alarm::AlarmInput;
-use melosik_core::{AlarmSpec, Lane, MENU_PAGE, MenuItem, MenuPage, Track, WaveformKey};
+use melosik_core::{
+    AlarmSpec, ItemEntry, Lane, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Track, WaveformKey,
+};
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, WaveformCache};
 use serde_json::{Value, json};
@@ -727,6 +729,21 @@ fn a_menu_title_is_composed() {
     composed_menu(&mut page);
     assert_eq!(page.title.as_deref(), Some("R\u{e9}cents"));
     assert_eq!(page.items[0].text, "Ni\u{f1}o");
+}
+
+#[test]
+fn the_texts_of_an_item_menu_are_composed() {
+    let mut menu = ItemMenu {
+        title: Some("Re\u{301}cents".into()),
+        entries: vec![ItemEntry {
+            text: "Nin\u{303}o".into(),
+            command: MenuCommand::default(),
+        }],
+        ..ItemMenu::default()
+    };
+    composed_item_menu(&mut menu);
+    assert_eq!(menu.title.as_deref(), Some("R\u{e9}cents"));
+    assert_eq!(menu.entries[0].text, "Ni\u{f1}o");
 }
 
 #[test]

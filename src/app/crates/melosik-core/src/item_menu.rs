@@ -1,0 +1,290 @@
+//! The menu LMS gives for one item, a row of Browse or a track of the queue:
+//! docs/software/lms.md, "Menu of an item".
+
+use crate::{
+    ActionKind, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest, MENU_PAGE,
+    MenuCommand, MenuItem, Tickets, Track,
+};
+
+/// What a menu is asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuOf {
+    /// A Browse row, by its `more` command.
+    Row(MenuCommand),
+    /// A track of the queue at `index`; LMS answers with commands on that index.
+    Queued { track: i64, index: u32 },
+}
+
+/// The actions the screens draw as keys, told by their command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KnownAction {
+    Play,
+    PlayNext,
+    AddToEnd,
+    /// Queue only.
+    Remove,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemEntry {
+    /// In the server's language.
+    pub text: String,
+    pub command: MenuCommand,
+}
+
+impl ItemEntry {
+    /// Opens a list; otherwise it acts and its answer holds nothing to show.
+    pub fn opens(&self) -> bool {
+        self.command.paged
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ItemMenu {
+    pub title: Option<String>,
+    /// Each action at most once; one that LMS left out is absent.
+    pub known: Vec<(KnownAction, MenuCommand)>,
+    /// The other entries, in LMS order.
+    pub entries: Vec<ItemEntry>,
+}
+
+impl ItemMenu {
+    pub fn known(&self, action: KnownAction) -> Option<&MenuCommand> {
+        self.known
+            .iter()
+            .find(|(k, _)| *k == action)
+            .map(|(_, c)| c)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.known.is_empty() && self.entries.is_empty()
+    }
+}
+
+impl MenuItem {
+    /// None: this row has no menu.
+    pub fn menu(&self) -> Option<MenuOf> {
+        self.actions
+            .iter()
+            .find(|(kind, _)| *kind == ActionKind::More)
+            .map(|(_, command)| MenuOf::Row(command.clone()))
+    }
+}
+
+impl Track {
+    /// The menu of this track at `index` of the queue; None without an id to ask it by.
+    pub fn menu(&self, index: u32) -> Option<MenuOf> {
+        self.id.map(|track| MenuOf::Queued { track, index })
+    }
+}
+
+/// The requests of the item menu, one menu open at a time. The menu and the commands run from
+/// it have their own lane: closing a menu drops its answer, not the failure of a command.
+#[derive(Debug)]
+pub struct ItemMenuRequests {
+    menus: Tickets,
+    runs: Tickets,
+}
+
+/// An answer still awaited.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ItemMenuAnswer<'a> {
+    Menu(Result<&'a ItemMenu, &'a LmsFailure>),
+    Ran(Result<(), &'a LmsFailure>),
+}
+
+impl Default for ItemMenuRequests {
+    fn default() -> Self {
+        Self {
+            menus: Tickets::new(Lane::ItemMenu),
+            runs: Tickets::new(Lane::ItemRun),
+        }
+    }
+}
+
+impl ItemMenuRequests {
+    /// Opens a menu, or asks it again; the answer of the one before is no longer awaited.
+    pub fn open(&mut self, of: MenuOf) -> LmsRequest {
+        LmsRequest {
+            ticket: self.menus.issue(),
+            action: LmsAction::ItemMenu(of),
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.menus.forget();
+    }
+
+    /// Runs a command that acts. One that opens a list goes to Browse, which pages it.
+    pub fn run(&mut self, command: &MenuCommand) -> LmsRequest {
+        LmsRequest {
+            ticket: self.runs.issue(),
+            action: LmsAction::Menu {
+                command: MenuCommand {
+                    paged: false,
+                    ..command.clone()
+                },
+                input: None,
+                start: 0,
+                count: MENU_PAGE,
+            },
+        }
+    }
+
+    /// None: a late answer, or one that is not for the item menu.
+    pub fn answer<'a>(&self, answer: &'a LmsAnswer) -> Option<ItemMenuAnswer<'a>> {
+        if self.menus.is_latest(answer.ticket) {
+            match &answer.result {
+                Ok(LmsReply::ItemMenu(menu)) => Some(ItemMenuAnswer::Menu(Ok(menu))),
+                Ok(_) => None,
+                Err(why) => Some(ItemMenuAnswer::Menu(Err(why))),
+            }
+        } else if self.runs.is_latest(answer.ticket) {
+            Some(ItemMenuAnswer::Ran(answer.result.as_ref().map(|_| ())))
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn command(paged: bool) -> MenuCommand {
+        MenuCommand {
+            cmd: vec!["albuminfo".into(), "items".into()],
+            params: vec![("album_id".into(), "1".into())],
+            paged,
+            next_window: None,
+        }
+    }
+
+    fn queued(index: u32) -> MenuOf {
+        MenuOf::Queued { track: -7, index }
+    }
+
+    fn menu(title: &str) -> ItemMenu {
+        ItemMenu {
+            title: Some(title.into()),
+            ..ItemMenu::default()
+        }
+    }
+
+    fn reply(request: &LmsRequest, result: Result<LmsReply, LmsFailure>) -> LmsAnswer {
+        LmsAnswer {
+            ticket: request.ticket,
+            result,
+        }
+    }
+
+    #[test]
+    fn a_row_has_a_menu_by_its_more_action_only() {
+        let mut item = MenuItem {
+            text: "Album".into(),
+            actions: vec![(ActionKind::Go, command(true))],
+            ..MenuItem::default()
+        };
+        assert_eq!(item.menu(), None);
+        let more = MenuCommand {
+            cmd: vec!["trackinfo".into(), "items".into()],
+            ..command(true)
+        };
+        item.actions.push((ActionKind::More, more.clone()));
+        assert_eq!(item.menu(), Some(MenuOf::Row(more)));
+    }
+
+    #[test]
+    fn a_queued_track_has_a_menu_by_its_id() {
+        let mut track = Track::default();
+        assert_eq!(track.menu(2), None);
+        track.id = Some(-7);
+        assert_eq!(track.menu(2), Some(queued(2)));
+    }
+
+    #[test]
+    fn an_absent_action_is_none_and_a_menu_can_be_empty() {
+        let mut m = menu("t");
+        assert!(m.is_empty());
+        m.known.push((KnownAction::Remove, command(false)));
+        assert!(!m.is_empty());
+        assert_eq!(m.known(KnownAction::Remove), Some(&command(false)));
+        assert_eq!(m.known(KnownAction::Play), None);
+        let mut m = menu("t");
+        m.entries.push(ItemEntry {
+            text: "More Info".into(),
+            command: command(true),
+        });
+        assert!(!m.is_empty());
+        assert!(m.entries[0].opens());
+        m.entries[0].command.paged = false;
+        assert!(!m.entries[0].opens());
+    }
+
+    #[test]
+    fn opening_a_second_menu_drops_the_answer_of_the_first() {
+        let mut r = ItemMenuRequests::default();
+        let first = r.open(queued(1));
+        assert_eq!(first.action, LmsAction::ItemMenu(queued(1)));
+        let second = r.open(queued(2));
+        let late = reply(&first, Ok(LmsReply::ItemMenu(menu("first"))));
+        assert_eq!(r.answer(&late), None);
+        let expected = menu("second");
+        let current = reply(&second, Ok(LmsReply::ItemMenu(expected.clone())));
+        assert_eq!(
+            r.answer(&current),
+            Some(ItemMenuAnswer::Menu(Ok(&expected)))
+        );
+    }
+
+    #[test]
+    fn closing_a_menu_drops_its_answer_and_its_failure() {
+        let mut r = ItemMenuRequests::default();
+        let asked = r.open(queued(1));
+        r.close();
+        let late = reply(&asked, Ok(LmsReply::ItemMenu(menu("late"))));
+        assert_eq!(r.answer(&late), None);
+        assert_eq!(r.answer(&reply(&asked, Err(LmsFailure::Expired))), None);
+        let again = r.open(queued(1));
+        assert_eq!(
+            r.answer(&reply(&again, Err(LmsFailure::NotConnected))),
+            Some(ItemMenuAnswer::Menu(Err(&LmsFailure::NotConnected)))
+        );
+    }
+
+    #[test]
+    fn a_run_is_sent_unpaged_and_answered_after_the_menu_closed() {
+        let mut r = ItemMenuRequests::default();
+        r.open(queued(1));
+        let run = r.run(&command(true));
+        r.close();
+        match &run.action {
+            LmsAction::Menu { command, input, .. } => {
+                assert!(!command.paged);
+                assert_eq!(command.params, [("album_id".into(), "1".into())]);
+                assert_eq!(*input, None);
+            }
+            other => panic!("{other:?}"),
+        }
+        let done = reply(&run, Ok(LmsReply::Done));
+        assert_eq!(r.answer(&done), Some(ItemMenuAnswer::Ran(Ok(()))));
+        let failure = LmsFailure::Failed("timeout".into());
+        let failed = reply(&run, Err(failure.clone()));
+        assert_eq!(r.answer(&failed), Some(ItemMenuAnswer::Ran(Err(&failure))));
+        r.run(&command(false));
+        assert_eq!(r.answer(&failed), None);
+    }
+
+    #[test]
+    fn an_answer_of_another_lane_or_kind_is_not_a_menu() {
+        let mut r = ItemMenuRequests::default();
+        let asked = r.open(queued(1));
+        assert_eq!(r.answer(&reply(&asked, Ok(LmsReply::Done))), None);
+        let mut browse = Tickets::new(Lane::Browse);
+        let other = LmsAnswer {
+            ticket: browse.issue(),
+            result: Ok(LmsReply::Done),
+        };
+        assert_eq!(r.answer(&other), None);
+    }
+}

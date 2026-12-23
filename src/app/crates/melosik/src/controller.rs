@@ -10,8 +10,8 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture, join};
 use melosik_core::{
-    ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
+    ConnectionState, CoverImages, CoverRef, ItemMenu, Lane, LmsAction, LmsAnswer, LmsFailure,
+    LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
@@ -481,6 +481,15 @@ fn composed_menu(page: &mut MenuPage) {
     }
 }
 
+fn composed_item_menu(menu: &mut ItemMenu) {
+    if let Some(title) = &mut menu.title {
+        compose(title);
+    }
+    for entry in &mut menu.entries {
+        compose(&mut entry.text);
+    }
+}
+
 fn compose(s: &mut String) {
     if !is_nfc(s) {
         *s = s.nfc().collect();
@@ -532,6 +541,9 @@ async fn run<T: Transport>(
     let mut result = rpc.perform(&request.action).await;
     if let Ok(LmsReply::Menu(page)) = &mut result {
         composed_menu(page);
+    }
+    if let Ok(LmsReply::ItemMenu(menu)) = &mut result {
+        composed_item_menu(menu);
     }
     let after = match request.action {
         LmsAction::Seek(_) => After::Reread,

@@ -8,6 +8,7 @@ pub mod client;
 pub mod cometd;
 pub mod cover;
 pub mod discovery;
+pub mod item_menu;
 pub mod json;
 pub mod slimbrowse;
 pub mod stale;
@@ -18,6 +19,7 @@ pub use client::{Client, RpcError};
 pub use cometd::{CONNECT_HOLD, CometdError, CometdEvent, CometdSession};
 pub use cover::{cover_cache_key, cover_url};
 pub use discovery::ServerInfo;
+pub use item_menu::item_menu_from_slimbrowse;
 pub use slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
 pub use stale::{Latest, Ticket};
 pub use status::{

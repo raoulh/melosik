@@ -15,6 +15,8 @@ pub enum ModelError {
     BadField(&'static str),
     #[error("LMS result is incomplete: `{0}`")]
     Malformed(&'static str),
+    #[error("LMS could not answer: {0}")]
+    Refused(String),
 }
 
 const KINDS: [(ActionKind, &str); 5] = [
@@ -25,8 +27,8 @@ const KINDS: [(ActionKind, &str); 5] = [
     (ActionKind::More, "more"),
 ];
 
-const INPUT: &str = "__INPUT__";
-const TAGGED_INPUT: &str = "__TAGGEDINPUT__";
+pub(crate) const INPUT: &str = "__INPUT__";
+pub(crate) const TAGGED_INPUT: &str = "__TAGGEDINPUT__";
 
 /// Decodes one page asked at `start`. An entry that cannot be decoded is logged and kept as an
 /// unreadable placeholder: a buggy plugin must not empty the whole menu, nor move the entries
@@ -119,7 +121,7 @@ pub fn cover_ref(s: &str) -> CoverRef {
     }
 }
 
-fn resolve(
+pub(crate) fn resolve(
     item: &Map<String, Value>,
     base: Option<&Map<String, Value>>,
     kind: &str,

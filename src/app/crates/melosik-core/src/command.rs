@@ -1,6 +1,6 @@
 //! Requests from the screens to LMS and their answers: docs/software/ui.md, "Command path".
 
-use crate::{LmsAction, LmsAlarm, MenuPage, QueuePage};
+use crate::{ItemMenu, LmsAction, LmsAlarm, MenuPage, QueuePage};
 
 /// Who asked: each lane has its own ticket sequence and keeps one pending answer at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -11,6 +11,10 @@ pub enum Lane {
     Alarms,
     /// The default alarm volume: its page can close while an alarm is being saved.
     AlarmDefault,
+    /// The menu of an item, whatever screen opened it.
+    ItemMenu,
+    /// The commands run from it: closing the menu must not hide that one failed.
+    ItemRun,
 }
 
 /// Given by the sender, increasing within its lane.
@@ -40,6 +44,11 @@ impl Tickets {
         }
     }
 
+    /// The answer still pending is no longer wanted.
+    pub fn forget(&mut self) {
+        self.last += 1;
+    }
+
     /// Whether `ticket` is this lane's latest request; any older answer is stale.
     pub fn is_latest(&self, ticket: Ticket) -> bool {
         ticket.lane == self.lane && ticket.seq == self.last && self.last != 0
@@ -61,6 +70,7 @@ pub enum LmsReply {
     /// The alarms read, then the ids of the entries that could not be.
     Alarms(Vec<LmsAlarm>, Vec<String>),
     AlarmId(String),
+    ItemMenu(ItemMenu),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -108,6 +118,17 @@ mod tests {
         assert_eq!(other.seq, first.seq);
         assert!(!transport.is_latest(other));
         assert!(!browse.is_latest(first));
+    }
+
+    #[test]
+    fn a_forgotten_ticket_is_stale_and_the_next_one_is_current() {
+        let mut tickets = Tickets::new(Lane::ItemMenu);
+        let asked = tickets.issue();
+        tickets.forget();
+        assert!(!tickets.is_latest(asked));
+        let next = tickets.issue();
+        assert!(tickets.is_latest(next));
+        assert!(!tickets.is_latest(asked));
     }
 
     #[test]

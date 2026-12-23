@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use crate::MenuOf;
+
 /// What the UI asks of LMS. Every command targets the local player: none carries a player id.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LmsAction {
@@ -13,11 +15,14 @@ pub enum LmsAction {
     StepVolume(i8),
     Seek(Duration),
     QueuePlay(u32),
+    /// `to` is the index the track has once moved, up or down.
     QueueMove {
         from: u32,
         to: u32,
     },
     QueueRemove(u32),
+    /// Stops and empties the queue.
+    QueueClear,
     QueuePage {
         start: u32,
         count: u32,
@@ -34,6 +39,8 @@ pub enum LmsAction {
         start: u32,
         count: u32,
     },
+    /// The menu of an item, bounded to its first page.
+    ItemMenu(MenuOf),
     Alarms,
     AlarmAdd(AlarmSpec),
     AlarmUpdate {

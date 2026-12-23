@@ -1086,13 +1086,16 @@ with the Cortex-A7: these only show the relative cost of the scenes.
 | 1080×1080 | pre-rendered | 0.41 | 2.55 | 2.12 | 1.39 | 29 MB |
 | 1080×1080 | run time | 0.49 | 2.54 | 2.22 | 1.32 | 30 MB |
 
-The slide to a full Queue, measured later (2026-12-23) on a loaded host, medians of 5 runs of
+The slides of a full list, measured later (2026-12-23) on a loaded host, medians of 5 runs of
 300 frames, pre-rendered font, so to compare within this table only:
 
-| Size | slide | queue | list | Peak RSS |
-|---|---|---|---|---|
-| 720×720 | 1.00 | 1.19 | 0.96 | 23 MB |
-| 1080×1080 | 2.13 | 2.36 | 1.81 | 33 MB |
+| Size | slide | queue | menu | list | Peak RSS |
+|---|---|---|---|---|---|
+| 720×720 | 0.95 | 1.55 | 1.71 | 0.93 | 24 MB |
+| 1080×1080 | 2.19 | 3.09 | 3.53 | 1.88 | 34 MB |
+
+A page over an image backdrop costs 1.4 to 1.6 times the plain slide, the way back to the
+shaded menu 1.6 to 1.8 times. Neither scene has been measured on the board yet.
 
 armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 

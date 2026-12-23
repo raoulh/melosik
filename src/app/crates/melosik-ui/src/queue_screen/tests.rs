@@ -394,6 +394,40 @@ fn loading_then_empty_and_its_button_opens_browse() {
         y += 8.0;
     }
     assert_eq!(rig.ui.get_page(), Page::Browse);
+    tap_left_key(&rig);
+    assert_eq!(rig.ui.get_page(), Page::Queue);
+    assert!(!rig.ui.get_menu_open());
+    // The queue itself was chosen in the menu.
+    tap_left_key(&rig);
+    assert!(rig.ui.get_menu_open());
+}
+
+/// The left key of the header, at the scale of the SPEC.
+fn tap_left_key(rig: &Rig) {
+    render_capture(&rig.ui, 720, 720).unwrap();
+    let position = slint::LogicalPosition::new(60.0, 44.0);
+    let button = PointerEventButton::Left;
+    rig.ui
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    rig.release(position);
+}
+
+#[test]
+fn the_first_level_of_browse_leads_back_where_it_was_opened() {
+    let rig = Rig::new();
+    render_capture(&rig.ui, 720, 720).unwrap();
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_browse();
+    assert!(rig.ui.get_browse_data().home);
+    tap_left_key(&rig);
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+    assert!(!rig.ui.get_menu_open());
+
+    rig.ui.invoke_choose(Page::Browse);
+    tap_left_key(&rig);
+    assert_eq!(rig.ui.get_page(), Page::Browse);
+    assert!(rig.ui.get_menu_open(), "chosen in the menu");
 }
 
 #[test]

@@ -12,12 +12,14 @@ import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings
 import { NightClock, NightColors, NightData, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
+import { VolumeData, VolumePage } from "volume.slint";
 
 export {
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
     NightData, NightThemeData, NightTint,
+    VolumeData,
 }
 
 export component AppWindow inherits Window {
@@ -25,7 +27,7 @@ export component AppWindow inherits Window {
     in property <length> side: min(self.width, self.height);
     // Set by the app's navigator, which the navigation callbacks below drive.
     in property <Page> page: Page.clock;
-    // The page is opened over another one, which Back returns to.
+    // The page was opened by a link, not in the menu: its header has back.
     in property <bool> page-over;
     in property <bool> menu-open;
     in property <ClockData> clock;
@@ -33,10 +35,18 @@ export component AppWindow inherits Window {
     in property <bool> wave-shown;
     in property <[float]> wave-heights;
     in property <int> wave-played;
+    in property <bool> wave-was-shown;
+    in property <[float]> wave-from;
+    in property <float> wave-rise: 1;
     in property <image> cover;
     in property <image> clock-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    in property <image> old-cover;
+    in property <image> old-clock-cover;
+    in property <image> old-backdrop;
+    in property <bool> had-cover;
+    in property <float> fade: 1;
     in property <MenuData> menu;
     in property <AlarmsData> alarms;
     in property <SettingsData> settings;
@@ -48,12 +58,17 @@ export component AppWindow inherits Window {
     in property <EditorData> editor;
     in property <RowSwipeData> alarm-swipe;
     in property <ConfirmData> confirm;
+    in property <VolumeData> alarm-volume;
+    property <bool> knob-taken: root.alarm-volume.knob;
+    changed knob-taken => { root.take-knob(root.knob-taken); }
     in property <bool> ringing;
     in property <RingingData> ring;
     in property <BrowseData> browse-data;
     in property <[BrowseHome]> browse-home;
     in property <[BrowseRow]> browse-rows;
     in property <int> browse-first;
+    // Height above the view when a row was last tapped.
+    out property <length> browse-above;
     in property <QueueData> queue-data;
     in property <[QueueRow]> queue-rows;
     in property <int> queue-first;
@@ -103,6 +118,14 @@ export component AppWindow inherits Window {
     callback editor-release;
     // A day pill, Monday first.
     callback editor-day(int);
+    // The Alarm volume page: true for the alarm in the editor, false for the default volume.
+    callback volume-open(bool);
+    callback volume-back;
+    // The minus or plus key held (-1 or 1); `editor-release` lets it go.
+    callback volume-press(int);
+    callback volume-default;
+    // Whether the knob moves the page shown instead of the player's volume.
+    callback take-knob(bool);
     callback open-playing;
     callback toggle;
     callback previous;
@@ -115,10 +138,15 @@ export component AppWindow inherits Window {
     // Deferred by Slint: unlike `page-shown`, never run while the caller holds its models.
     callback page-changed();
     changed page => { root.page-changed(); }
+    // True from the change of page on: reading an animated property starts its animation.
+    out property <bool> sliding: pages.x != (root.page == Page.clock ? 0 : -pages.width / 2);
     // Whatever was left open, the touch that wakes the screen finds the Clock.
     changed asleep => {
         if root.asleep {
-            root.editor-back();
+            // Only with an editor: it would also close the default volume page before it sends.
+            if root.editor.open {
+                root.editor-back();
+            }
             root.choose(Page.clock);
         }
     }
@@ -177,7 +205,7 @@ export component AppWindow inherits Window {
                     root.slide(self.current-position.x < self.pressed-position.x
                         ? Page.now-playing : Page.clock);
                 }
-                Rectangle {
+                pages := Rectangle {
                     x: root.page == Page.clock ? 0 : -parent.width;
                     width: 2 * parent.width;
                     animate x {
@@ -192,12 +220,13 @@ export component AppWindow inherits Window {
                         cover: root.clock-cover;
                         backdrop: root.backdrop;
                         has-backdrop: root.has-backdrop;
+                        old-cover: root.old-clock-cover;
+                        old-backdrop: root.old-backdrop;
+                        had-cover: root.had-cover;
+                        fade: root.fade;
                         menu => { root.open-menu(); }
                         open-alarms => { root.open(Page.alarms); }
-                        add-alarm => {
-                            root.open(Page.alarms);
-                            root.add-alarm();
-                        }
+                        add-alarm => { root.add-alarm(); }
                         open-playing => {
                             root.slide(Page.now-playing);
                             root.open-playing();
@@ -211,9 +240,16 @@ export component AppWindow inherits Window {
                         cover: root.cover;
                         backdrop: root.backdrop;
                         has-backdrop: root.has-backdrop;
+                        old-cover: root.old-cover;
+                        old-backdrop: root.old-backdrop;
+                        had-cover: root.had-cover;
+                        fade: root.fade;
                         wave-shown: root.wave-shown;
                         wave-heights: root.wave-heights;
                         wave-played: root.wave-played;
+                        wave-was-shown: root.wave-was-shown;
+                        wave-from: root.wave-from;
+                        wave-rise: root.wave-rise;
                         menu => { root.open-menu(); }
                         queue => { root.open(Page.queue); }
                         toggle => { root.toggle(); }
@@ -234,11 +270,21 @@ export component AppWindow inherits Window {
                 rows: root.browse-rows;
                 first: root.browse-first;
                 menu => { root.open-menu(); }
-                back => { root.browse-back(); }
+                over: root.page-over;
+                back => {
+                    if root.browse-data.home {
+                        root.back();
+                    } else {
+                        root.browse-back();
+                    }
+                }
                 toggle => { root.browse-toggle(); }
                 retry => { root.browse-retry(); }
                 open-home(i) => { root.browse-open-home(i); }
-                open(i) => { root.browse-open(i); }
+                open(i) => {
+                    root.browse-above = self.above;
+                    root.browse-open(i);
+                }
                 scrolled(first, count) => { root.browse-scrolled(first, count); }
             }
             if root.page == Page.queue: QueuePage {
@@ -253,7 +299,7 @@ export component AppWindow inherits Window {
                 menu => { root.open-menu(); }
                 back => { root.back(); }
                 retry => { root.queue-retry(); }
-                browse => { root.choose(Page.browse); }
+                browse => { root.browse(); }
                 play(i) => { root.queue-play(i); }
                 scrolled(first, count) => { root.queue-scrolled(first, count); }
             }
@@ -283,6 +329,10 @@ export component AppWindow inherits Window {
                 back => { root.back(); }
                 open-night => { root.open(Page.night-theme); }
                 open-language => { root.open(Page.language); }
+                open-volume => {
+                    root.volume-open(false);
+                    root.open(Page.alarm-volume);
+                }
                 toggle-waveform => { root.toggle-waveform(); }
             }
             if root.page == Page.language: LanguagePage {
@@ -303,6 +353,16 @@ export component AppWindow inherits Window {
                 back => { root.back(); }
                 choose(tint) => { root.choose-night-theme(tint); }
             }
+            if root.page == Page.alarm-volume: VolumePage {
+                width: root.side;
+                height: root.side;
+                data: root.alarm-volume;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                press(delta) => { root.volume-press(delta); }
+                release => { root.editor-release(); }
+            }
             if root.editor.open: EditorScreen {
                 width: root.side;
                 height: root.side;
@@ -314,6 +374,18 @@ export component AppWindow inherits Window {
                 press(field, delta) => { root.editor-press(field, delta); }
                 release => { root.editor-release(); }
                 day(i) => { root.editor-day(i); }
+                open-volume => { root.volume-open(true); }
+            }
+            if root.alarm-volume.for-alarm: VolumePage {
+                width: root.side;
+                height: root.side;
+                data: root.alarm-volume;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.volume-back(); }
+                press(delta) => { root.volume-press(delta); }
+                release => { root.editor-release(); }
+                use-default => { root.volume-default(); }
             }
             if root.confirm.open: ConfirmDialog {
                 width: root.side;

@@ -83,6 +83,11 @@ def make_tree(root):
     open(os.path.join(fw, "fmacfw_8800dc.bin"), "w").close()
     keyring = os.path.join(root, "keyring.pem")
     write(keyring, "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n")
+    # Buildroot's own, in a tree that a previous build has already been through.
+    write(os.path.join(tree, "etc/inittab"),
+          "::sysinit:/etc/init.d/rcS\nttyFIQ0::respawn:/sbin/getty -L ttyFIQ0 0 vt100\n"
+          "::shutdown:/etc/init.d/rcK\n"
+          "null::respawn:/usr/libexec/melosik/supervise\n")
     os.makedirs(os.path.join(tree, "etc/ssl/certs"))
     write(os.path.join(tree, "etc/ssl/certs/ca-certificates.crt"), "")
     env = dict(os.environ, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw, MELOSIK_KEYRING=keyring,
@@ -350,13 +355,51 @@ def main():
         broken("supervise-no-ready-file", "supervise: the app is started without --ready-file",
                sub(supervise, ' --ready-file "$READY"', ""))
         broken("supervise-ready-file-commented", "supervise: the app is started without --ready-file",
-               sub(supervise, ' --ready-file "$READY" >', ' > # --ready-file "$READY"\n#'))
+               sub(supervise, ' --ready-file "$READY"\n', ' # --ready-file "$READY"\n'))
         broken("supervise-ready-file-elsewhere", "supervise: the app is started without --ready-file",
-               sub(supervise, '"$APP" --config "$CONFIG" --ready-file "$READY" >',
-                   'echo --ready-file "$READY"\n\t"$APP" --config "$CONFIG" >'))
+               sub(supervise, 'exec "$APP" --config "$CONFIG" --ready-file "$READY"',
+                   'echo --ready-file "$READY"\n\t\texec "$APP" --config "$CONFIG"'))
         broken("supervise-ready-file-on-data",
                "supervise: the ready file /data/melosik/ready is not under /run",
                sub(supervise, "READY=$RUN/ready", "READY=$ROOT/data/melosik/ready"))
+        broken("supervise-not-launched", "supervise: the app is started without --ready-file",
+               sub(supervise, 'exec "$APP" ', 'exec echo "$APP" '))
+        respawn = "null::respawn:/usr/libexec/melosik/supervise\n"
+        broken("supervise-no-respawn", "supervise: 0 respawn lines in /etc/inittab",
+               sub("etc/inittab", respawn, ""))
+        broken("supervise-respawn-commented", "supervise: 0 respawn lines in /etc/inittab",
+               sub("etc/inittab", respawn, "#" + respawn))
+        broken("supervise-respawn-once", "supervise: 0 respawn lines in /etc/inittab",
+               sub("etc/inittab", respawn, respawn.replace("respawn", "once")))
+        broken("supervise-respawn-twice", "supervise: 2 respawn lines in /etc/inittab",
+               sub("etc/inittab", respawn, respawn * 2))
+        broken("supervise-no-oom-adj", "supervise: oom_score_adj must be set to -1000",
+               sub(supervise, "echo -1000 >", "echo -500 >"))
+        broken("supervise-app-oom-adj", "supervise: the app's oom_score_adj must be set back to 0",
+               sub(supervise, 'echo 0 >"$ROOT/proc/self/oom_score_adj"', ":"))
+        app_init = "etc/init.d/S99melosik"
+        broken("supervise-other-pid", "supervise: PID is /run/melosik-supervise.pid, /run/supervise.pid",
+               sub(app_init, "run/melosik-supervise.pid", "run/supervise.pid"))
+        broken("supervise-other-flag", "supervise: STOPPED is /run/melosik-stopped, /run/stopped",
+               sub(app_init, "run/melosik-stopped", "run/stopped"))
+        # Kept over a restart of the board, the flag would keep the app stopped for good.
+        broken("supervise-flag-on-data", "supervise: STOPPED is /data/melosik-stopped",
+               lambda t: [sub(f, "$ROOT/run/melosik-stopped", "$ROOT/data/melosik-stopped")(t)
+                          for f in (supervise, app_init)])
+        reboot_sh = "usr/libexec/melosik/reboot.sh"
+        broken("reboot-missing", "reboot: /usr/libexec/melosik/supervise does not load",
+               lambda t: os.remove(os.path.join(t, reboot_sh)))
+        broken("reboot-supervise-plain", "reboot: /usr/libexec/melosik/supervise does not load",
+               sub(supervise, '. "${0%/*}/reboot.sh"\n', ""))
+        guard = "usr/libexec/melosik/confirm-guard"
+        broken("reboot-guard-plain", "reboot: /usr/libexec/melosik/confirm-guard does not load",
+               sub(guard, '. "${0%/*}/reboot.sh"\n', ""))
+        broken("reboot-other-pid", "reads the watchdog's number in /run/wd.pid, written in /run/watchdog.pid",
+               sub(reboot_sh, "run/watchdog.pid", "run/wd.pid"))
+        broken("reboot-daemon-other-pid", "in /run/watchdog.pid, written in /run/wd.pid",
+               sub("etc/init.d/S00-watchdog", "/run/watchdog.pid", "/run/wd.pid"))
+        broken("no-pidof", "tools: pidof missing from the image",
+               lambda t: os.remove(os.path.join(t, "usr/bin/pidof")))
         broken("unresolved", "not resolved", sub("etc/init.d/S00data", ">/data/etc/timezone", ">$TZFILE"))
         broken("localtime-in-rootfs", "writes: /etc/localtime resolves",
                lambda t: (os.remove(os.path.join(t, "etc/localtime")),

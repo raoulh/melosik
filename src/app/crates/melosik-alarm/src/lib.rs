@@ -25,6 +25,8 @@ pub const FUTURE_SLACK: Duration = Duration::from_secs(86_400);
 /// The clocks of the server and of the board may differ by this for a due time of the server
 /// to be the one of a local alarm. Alarms are set to the minute.
 pub const SAME_ALARM: Duration = Duration::from_secs(30);
+/// An alarm due within this keeps its id: the server could still be replacing it when it rings.
+pub const ABOUT_TO_RING: Duration = Duration::from_secs(60);
 /// Longest `url` kept with an alarm, in bytes: the file is written again at each change.
 pub const MAX_URL: usize = 4096;
 
@@ -39,7 +41,7 @@ pub struct LocalAlarm {
     pub enabled: bool,
     /// `false`: rings once, then disables itself.
     pub repeat: bool,
-    /// 0 to 100; `None` takes the configured alarm volume.
+    /// 0 to 100; `None` takes the server's default alarm volume.
     #[serde(default)]
     pub volume: Option<u8>,
     /// What the server plays; kept so that an edit from the screen does not reset it.
@@ -48,6 +50,9 @@ pub struct LocalAlarm {
     /// Name of `url` as LMS lists it, kept so that it shows without LMS.
     #[serde(default)]
     pub station: Option<String>,
+    /// LMS `shufflemode`, kept for the same reason as `url`.
+    #[serde(default)]
+    pub shuffle: Option<u8>,
 }
 
 impl From<&LmsAlarm> for LocalAlarm {
@@ -61,6 +66,7 @@ impl From<&LmsAlarm> for LocalAlarm {
             volume: a.spec.volume.map(|v| v.min(100)),
             url: a.spec.url.clone(),
             station: a.station.clone(),
+            shuffle: a.spec.shuffle,
         }
     }
 }
@@ -77,6 +83,7 @@ impl From<&LocalAlarm> for LmsAlarm {
                 repeat: a.repeat,
                 volume: a.volume,
                 url: a.url.clone(),
+                shuffle: a.shuffle,
             },
         }
     }
@@ -111,6 +118,9 @@ pub struct Saved {
     /// The server's snooze duration, kept for when it does not answer.
     #[serde(default)]
     pub snooze_s: Option<u64>,
+    /// The server's default alarm volume, 0 to 100, kept like the snooze.
+    #[serde(default)]
+    pub default_volume: Option<u8>,
 }
 
 impl Default for Saved {
@@ -120,6 +130,7 @@ impl Default for Saved {
             alarms: Vec::new(),
             last_fired: None,
             snooze_s: None,
+            default_volume: None,
         }
     }
 }
@@ -134,7 +145,7 @@ pub struct AlarmConfig {
     pub snooze: Duration,
     /// A ring nobody answers stops by itself after this long.
     pub ring_max: Duration,
-    /// Local sound volume when the alarm has none, 0 to 100.
+    /// Local sound volume of an alarm without one, 0 to 100, until the server gives its default.
     pub volume: u8,
 }
 
@@ -163,6 +174,8 @@ pub enum AlarmInput {
     Synced(Vec<LocalAlarm>),
     /// The server no longer has the alarm of this id, deleted from this device.
     Deleted(String),
+    /// The server's default alarm volume.
+    DefaultVolume(u8),
     /// `(url, station)` pairs from the server's sound list; only fills alarms of that URL
     /// that have no name yet, so a stale answer never touches anything else.
     Named(Vec<(String, String)>),
@@ -208,7 +221,6 @@ struct Ring {
 #[derive(Clone, Debug)]
 struct Snoozed {
     id: String,
-    volume: u8,
     due: SystemTime,
     until: SystemTime,
 }
@@ -253,6 +265,11 @@ impl Told {
     }
 }
 
+/// Whether an alarm can still hold a ring: a one-shot alarm is disabled by its own ring.
+fn is_live(a: &LocalAlarm) -> bool {
+    a.enabled || !a.repeat
+}
+
 pub struct Scheduler {
     alarms: Vec<LocalAlarm>,
     cfg: AlarmConfig,
@@ -267,6 +284,7 @@ pub struct Scheduler {
     snoozed: Option<Snoozed>,
     told: Option<Told>,
     server_snooze: Option<Duration>,
+    default_volume: Option<u8>,
     /// What the RTC was last asked to do: `Some(None)` cleared, `None` unknown.
     armed: Option<Option<SystemTime>>,
     rtc_retry: Option<SystemTime>,
@@ -295,6 +313,7 @@ impl Scheduler {
                 .snooze_s
                 .map(Duration::from_secs)
                 .filter(|d| SNOOZE_RANGE.contains(d)),
+            default_volume: saved.default_volume.map(|v| v.min(100)),
             armed: None,
             rtc_retry: None,
             deleted: Vec::new(),
@@ -329,6 +348,28 @@ impl Scheduler {
         ring.or_else(|| self.snoozed.as_ref().map(|s| s.id.as_str()))
     }
 
+    /// The alarms whose id must not change: the one that rings or is snoozed, which Snooze and
+    /// Stop name, and any that its own due time brings within [`ABOUT_TO_RING`].
+    pub fn kept_ids(&self, now: SystemTime) -> Vec<String> {
+        let current = self.current_id();
+        self.alarms
+            .iter()
+            .filter(|a| {
+                current == Some(a.id.as_str())
+                    || a.enabled
+                        && self
+                            .next_after(a, now)
+                            .is_some_and(|due| due <= now + ABOUT_TO_RING)
+            })
+            .map(|a| a.id.clone())
+            .collect()
+    }
+
+    /// The server's default alarm volume; `None` until a server gave one.
+    pub fn default_volume(&self) -> Option<u8> {
+        self.default_volume
+    }
+
     fn station_of(&self, id: &str) -> Option<&str> {
         let alarm = self.alarms.iter().find(|a| a.id == id)?;
         alarm.station.as_deref()
@@ -343,6 +384,7 @@ impl Scheduler {
                     .map_or(0, |d| d.as_secs())
             }),
             snooze_s: self.server_snooze.map(|d| d.as_secs()),
+            default_volume: self.default_volume,
         }
     }
 
@@ -391,6 +433,11 @@ impl Scheduler {
             AlarmInput::Server { connected } => self.connected = connected,
             AlarmInput::Synced(alarms) => self.sync(alarms, now, &mut out),
             AlarmInput::Deleted(id) => self.delete(id, &mut out),
+            AlarmInput::DefaultVolume(volume) => {
+                let volume = Some(volume.min(100));
+                self.dirty |= volume != self.default_volume;
+                self.default_volume = volume;
+            }
             AlarmInput::Named(names) => self.name(&names),
             AlarmInput::Snooze => self.snooze(now, &mut out),
             AlarmInput::Stop => self.stop(&mut out),
@@ -505,19 +552,42 @@ impl Scheduler {
         if too_long {
             tracing::warn!("alarm: a url over {MAX_URL} bytes is not kept");
         }
+        if let Some(id) = self.successor(&alarms).map(str::to_owned) {
+            tracing::info!(id, "alarm: the ring goes on under a new id");
+            if let Some(r) = self.ring.as_mut() {
+                r.id = id;
+            } else if let Some(s) = self.snoozed.as_mut() {
+                s.id = id;
+            }
+        }
         self.alarms = alarms;
         self.dirty = true;
-        // A one-shot alarm is disabled by its own ring.
-        let live = |id: &str| {
-            let mut alarms = self.alarms.iter();
-            alarms.any(|a| a.id == id && (a.enabled || !a.repeat))
-        };
+        let live = |id: &str| self.alarms.iter().any(|a| a.id == id && is_live(a));
         if self.snoozed.as_ref().is_some_and(|s| !live(&s.id)) {
             self.snoozed = None;
         }
         if self.ring.as_ref().is_some_and(|r| !live(&r.id)) {
             self.end_ring(out);
         }
+    }
+
+    /// The alarm of a list just read that takes over the ring or the snooze of the one that left
+    /// it: LMS puts an alarm back on the default volume only by adding a copy and deleting the
+    /// original, and the copy never rings again for the time that already rang.
+    pub fn successor<'a>(&self, alarms: &'a [LocalAlarm]) -> Option<&'a str> {
+        let id = self.current_id()?;
+        if alarms.iter().any(|a| a.id == id) {
+            return None;
+        }
+        let old = self.alarms.iter().find(|a| a.id == id)?;
+        let same_days =
+            |a: &LocalAlarm| (0..7).all(|d| a.days.contains(&d) == old.days.contains(&d));
+        alarms
+            .iter()
+            .filter(|a| is_live(a) && !self.deleted.contains(&a.id))
+            .filter(|a| a.time_s == old.time_s && a.repeat == old.repeat && same_days(a))
+            .find(|a| self.alarms.iter().all(|known| known.id != a.id))
+            .map(|a| a.id.as_str())
     }
 
     fn delete(&mut self, id: String, out: &mut Vec<AlarmAction>) {
@@ -537,7 +607,6 @@ impl Scheduler {
             self.end_ring(out);
             self.snoozed = Some(Snoozed {
                 id: r.id,
-                volume: r.volume,
                 due: r.due,
                 until: now + self.snooze_duration(),
             });
@@ -563,11 +632,17 @@ impl Scheduler {
     fn start_ring(
         &mut self,
         id: String,
-        volume: u8,
         due: SystemTime,
         now: SystemTime,
         out: &mut Vec<AlarmAction>,
     ) {
+        let volume = self
+            .alarms
+            .iter()
+            .find(|a| a.id == id)
+            .and_then(|a| a.volume)
+            .or(self.default_volume)
+            .unwrap_or(self.cfg.volume);
         self.end_ring(out);
         self.snoozed = None;
         self.ring = Some(Ring {
@@ -587,7 +662,7 @@ impl Scheduler {
         if self.snoozed.as_ref().is_some_and(|s| now >= s.until)
             && let Some(s) = self.snoozed.take()
         {
-            self.start_ring(s.id, s.volume, s.due, now, out);
+            self.start_ring(s.id, s.due, now, out);
         }
         self.cover(now, out);
         self.arm(now, out);
@@ -617,13 +692,12 @@ impl Scheduler {
             .max_by_key(|(t, _)| *t);
         let Some((at, i)) = due else { return };
         self.last_fired = Some(at);
-        let volume = self.alarms[i].volume.unwrap_or(self.cfg.volume);
         if !self.alarms[i].repeat {
             self.alarms[i].enabled = false;
         }
         let id = self.alarms[i].id.clone();
         self.dirty = true;
-        self.start_ring(id, volume, at, now, out);
+        self.start_ring(id, at, now, out);
     }
 
     /// The server rings its own alarm; the local sound covers while the stream is silent, for

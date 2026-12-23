@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::mem::discriminant;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering::AcqRel, Ordering::Release};
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering::AcqRel, Ordering::Relaxed, Ordering::Release};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -12,10 +13,12 @@ use jiff::Timestamp;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsReply, NextAlarm, Ringing, UiUpdate,
+    AlarmDay, ConnectionState, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply,
+    NextAlarm, Ringing, UiUpdate,
 };
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 use crate::alarm::TellAlarm;
 use crate::night::Activity;
@@ -129,7 +132,7 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// `wake` asks the UI thread to call [`Bridge::take`]; it must not block.
+    /// `wake` asks the UI thread to call [`Bridge::take_with_cover`]; it must not block.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             pending: Mutex::default(),
@@ -145,7 +148,7 @@ impl Bridge {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             match pending.iter_mut().find(|u| same_slot(u, &update)) {
                 Some(kept) if older(kept, &update) => {}
-                Some(slot) => *slot = update,
+                Some(slot) => *slot = merged(slot, update),
                 None => pending.push(update),
             }
         }
@@ -171,14 +174,21 @@ impl Bridge {
         }
     }
 
-    pub fn take(&self) -> Vec<UiUpdate> {
+    /// The updates, and the latest cover posted since the last call, if any.
+    pub fn take_with_cover(&self) -> (Vec<UiUpdate>, Option<Option<CoverPixels>>) {
+        // The cover first: its track is posted before it, so it is in the updates taken next.
+        // The other way round, a cover posted in between would come without its track.
+        let cover = self.take_cover();
+        (self.take(), cover)
+    }
+
+    fn take(&self) -> Vec<UiUpdate> {
         self.scheduled.store(false, Release);
         std::mem::take(&mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// The latest cover posted since the last call, if any. Clearing the flag here too can
-    /// only cost an extra wake-up, never a lost one.
-    pub fn take_cover(&self) -> Option<Option<CoverPixels>> {
+    /// Clearing the flag here too can only cost an extra wake-up, never a lost one.
+    fn take_cover(&self) -> Option<Option<CoverPixels>> {
         self.scheduled.store(false, Release);
         self.cover
             .lock()
@@ -193,20 +203,60 @@ impl Bridge {
 }
 
 /// Volume points per knob notch, shown at once; LMS still sets the volume that plays.
-pub const KNOB_STEP: i32 = 2;
+pub const KNOB_STEP: i32 = melosik_ui::VOLUME_STEP;
 
-/// The volume the banner shows: the last one LMS set, moved by the knob until LMS answers.
-#[derive(Default)]
-pub struct ShownVolume {
+/// How long the knob keeps the last word after a notch: LMS sends the status 1.3 s after the
+/// change, and the ones read in between still carry the volume from before.
+pub const KNOB_HOLD: Duration = Duration::from_millis(2500);
+
+/// The player volume as the LMS status tells it: the preference, which the fades LMS plays on
+/// a pause or a track start leave alone, unlike the volume frames sent to the player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LmsVolume {
+    /// Counts the losses of the server: one may be over before the banner task sees it.
+    losses: u32,
     level: Option<u8>,
 }
 
+impl LmsVolume {
+    /// Returns whether `update` changed anything.
+    pub fn follow(&mut self, update: &UiUpdate) -> bool {
+        match update {
+            UiUpdate::Connection(state) => {
+                let lost = !matches!(state, ConnectionState::Connected { .. });
+                if lost && self.level.is_some() {
+                    self.losses = self.losses.wrapping_add(1);
+                    self.level = None;
+                    return true;
+                }
+                false
+            }
+            UiUpdate::NowPlaying(now) if self.level != Some(now.volume) => {
+                self.level = Some(now.volume);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The volume the banner shows: the last one LMS told, moved by the knob while it turns.
+#[derive(Default)]
+pub struct ShownVolume {
+    level: Option<u8>,
+    lms: LmsVolume,
+    turning: bool,
+}
+
 impl ShownVolume {
-    /// Returns the volume to show; the first one LMS sends at connection is not shown.
-    pub fn lms(&mut self, volume: u8) -> Option<u8> {
-        let show = self.level.is_some_and(|l| l != volume);
-        self.level = Some(volume);
-        show.then_some(volume)
+    /// Returns the volume to show; the first one after a connection is not shown.
+    pub fn lms(&mut self, told: LmsVolume) -> Option<u8> {
+        if told.losses != self.lms.losses || told.level.is_none() {
+            self.level = None;
+            self.turning = false;
+        }
+        self.lms = told;
+        self.agree()
     }
 
     /// Nothing to show before LMS has told the volume.
@@ -214,15 +264,34 @@ impl ShownVolume {
         let level = i32::from(self.level?);
         let next = u8::try_from((level + notches * KNOB_STEP).clamp(0, 100)).ok()?;
         self.level = Some(next);
+        self.turning = true;
         Some(next)
+    }
+
+    /// The knob rests: LMS has the last word again, a step it refused included.
+    pub fn settle(&mut self) -> Option<u8> {
+        self.turning = false;
+        self.agree()
+    }
+
+    fn agree(&mut self) -> Option<u8> {
+        if self.turning || self.level == self.lms.level {
+            return None;
+        }
+        let known = self.level.is_some();
+        self.level = self.lms.level;
+        self.level.filter(|_| known)
     }
 }
 
 /// The knob turns of an input event, to each of `turns`: the banner in [`volume`] and the
-/// steps sent to LMS. The turn that lights the screen at night does not change the volume.
+/// steps sent to LMS. While `taken`, they go to the screen only. The turn that lights the
+/// screen at night does nothing else.
 pub fn knob_to(
     turns: Vec<mpsc::Sender<i32>>,
     activity: Arc<Activity>,
+    taken: Arc<AtomicBool>,
+    bridge: Arc<Bridge>,
 ) -> impl FnMut(&HalEvent) + Send {
     move |event| {
         let used = matches!(
@@ -233,6 +302,10 @@ pub fn knob_to(
         if let HalEvent::Knob { delta } = event
             && !wakes
         {
+            if taken.load(Relaxed) {
+                bridge.post(UiUpdate::Knob(*delta));
+                return;
+            }
             for to in &turns {
                 if to.try_send(*delta).is_err() {
                     tracing::debug!("knob: busy, turn dropped");
@@ -242,9 +315,9 @@ pub fn knob_to(
     }
 }
 
-/// Posts the volume banner when LMS changes the volume or the knob turns.
+/// Posts the volume banner when the volume set in LMS changes or the knob turns.
 pub async fn volume(
-    mut lms: watch::Receiver<Option<u8>>,
+    mut lms: watch::Receiver<LmsVolume>,
     mut turns: mpsc::Receiver<i32>,
     bridge: Arc<Bridge>,
 ) {
@@ -252,22 +325,27 @@ pub async fn volume(
     let mut lms_open = true;
     // With no input configured or opened, the turns close at start: LMS still moves the volume.
     let mut turns_open = true;
+    let mut hold = pin!(tokio::time::sleep(Duration::ZERO));
     while lms_open || turns_open {
         let show = tokio::select! {
             changed = lms.changed(), if lms_open => match changed {
-                Ok(()) => (*lms.borrow_and_update()).and_then(|v| shown.lms(v)),
+                Ok(()) => shown.lms(*lms.borrow_and_update()),
                 Err(_) => {
                     lms_open = false;
                     None
                 }
             },
             turn = turns.recv(), if turns_open => match turn {
-                Some(notches) => shown.turn(notches),
+                Some(notches) => {
+                    hold.as_mut().reset(Instant::now() + KNOB_HOLD);
+                    shown.turn(notches)
+                }
                 None => {
                     turns_open = false;
                     None
                 }
             },
+            () = hold.as_mut(), if shown.turning => shown.settle(),
         };
         if let Some(v) = show {
             bridge.post(UiUpdate::Volume(v));
@@ -327,17 +405,20 @@ pub async fn next_alarm_card(
     }
 }
 
-/// Posts the alarm list, the ringing state and the snooze length from the local alarm, so that
-/// the ring screen shows and the list is up to date without the network or the controller.
+/// Posts the alarm list, the ringing state, the snooze length and the default volume from the
+/// local alarm, so that the ring screen shows and the list is up to date without the network
+/// or the controller.
 pub async fn alarm_screen(
     mut alarms: watch::Receiver<Vec<LocalAlarm>>,
     mut ringing: watch::Receiver<Option<Ringing>>,
     mut snooze: watch::Receiver<Duration>,
+    mut default_volume: watch::Receiver<Option<u8>>,
     bridge: Arc<Bridge>,
 ) {
     alarms.mark_changed();
     ringing.mark_changed();
     snooze.mark_changed();
+    default_volume.mark_changed();
     loop {
         tokio::select! {
             changed = alarms.changed() => {
@@ -362,25 +443,40 @@ pub async fn alarm_screen(
                 let minutes = u32::try_from(minutes).unwrap_or(u32::MAX);
                 bridge.post(UiUpdate::SnoozeMinutes(minutes));
             }
+            changed = default_volume.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let volume = *default_volume.borrow_and_update();
+                bridge.post(UiUpdate::AlarmDefaultVolume(volume));
+            }
         }
     }
 }
 
-/// A change made from the Alarms screen and accepted by LMS: the local copy is read again
-/// without waiting for the event LMS sends over a second later.
+/// A change made from the screen and accepted by LMS: the local copy is read again without
+/// waiting for the event LMS sends over a second later. A failed change may still have been
+/// made, or half made: only the server's list tells.
 pub fn alarms_changed(update: &UiUpdate) -> bool {
     matches!(
         update,
         UiUpdate::Answer(LmsAnswer {
             ticket,
-            result: Ok(LmsReply::Done | LmsReply::AlarmId(_)),
-        }) if ticket.lane == Lane::Alarms
+            result: Ok(LmsReply::Done | LmsReply::AlarmId(_))
+                | Err(LmsFailure::Failed(_) | LmsFailure::AlarmLeft { .. }),
+        }) if matches!(ticket.lane, Lane::Alarms | Lane::AlarmDefault)
     )
 }
 
-/// What the LMS controller posts to the screen, waking the alarm sync after an alarm change.
-pub fn post_with_resync(bridge: Arc<Bridge>, alarm: TellAlarm) -> impl Fn(UiUpdate) + Send {
+/// What the LMS controller posts to the screen, waking the alarm sync after an alarm change and
+/// telling [`volume`] the volume LMS holds.
+pub fn post_with_resync(
+    bridge: Arc<Bridge>,
+    alarm: TellAlarm,
+    volume: watch::Sender<LmsVolume>,
+) -> impl Fn(UiUpdate) + Send {
     move |update| {
+        volume.send_if_modified(|v| v.follow(&update));
         if alarms_changed(&update) {
             alarm.resync();
         }
@@ -393,6 +489,16 @@ fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
     match (a, b) {
         (UiUpdate::Answer(a), UiUpdate::Answer(b)) => a.ticket.lane == b.ticket.lane,
         _ => discriminant(a) == discriminant(b),
+    }
+}
+
+/// Notches add up; anything else is its latest value.
+fn merged(kept: &UiUpdate, update: UiUpdate) -> UiUpdate {
+    match (kept, update) {
+        (UiUpdate::Knob(turned), UiUpdate::Knob(more)) => {
+            UiUpdate::Knob(turned.saturating_add(more))
+        }
+        (_, update) => update,
     }
 }
 

@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use melosik_bench::{
     Command, FrameStats, Options, Record, Scene, USAGE, clock_text, compute_scale, frame_stats,
-    parse_proc_cpu_ticks, parse_status_kib, parse_system_ticks, picture_rgb, proc_cpu_percent,
-    scene_offset, square_side, system_cpu_percent,
+    parse_proc_cpu_ticks, parse_status_kib, parse_system_ticks, picture_rgb, ping_pong,
+    proc_cpu_percent, scene_offset, square_side, system_cpu_percent,
 };
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
@@ -18,12 +18,13 @@ use slint::{
     ComponentHandle, Image, ModelRc, PlatformError, Rgb8Pixel, SharedPixelBuffer, VecModel,
 };
 
-use crate::ui::{Bench, Row, Theme};
+use crate::ui::{Bench, NowData, NowState, Row, Theme, UiTheme};
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
 const LIST_ROWS: u32 = 50;
 const GRID_COVERS: u32 = 30;
+const WAVE_BARS: u16 = 55;
 /// Virtual frame period of the off-screen run, so that the motion matches a 60 Hz panel.
 const OFFSCREEN_FRAME: Duration = Duration::from_nanos(16_666_667);
 
@@ -125,6 +126,8 @@ struct Geometry {
     scale: f32,
     content_list: f32,
     content_grid: f32,
+    fade_seconds: f32,
+    rise_seconds: f32,
 }
 
 /// Sizes the UI for a `width`×`height` window and loads the pictures, decoded once at their
@@ -148,21 +151,66 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
     let cell = ui.get_cell().round() as u32;
     let covers: Vec<Image> = (0..GRID_COVERS).map(|i| image(100 + i, cell)).collect();
     ui.set_covers(ModelRc::new(VecModel::from(covers)));
+    let (fade_seconds, rise_seconds) = setup_now_playing(ui, scale, side);
     Geometry {
         side: side as f32,
         scale,
         content_list: ui.get_list_height(),
         content_grid: ui.get_grid_height(),
+        fade_seconds,
+        rise_seconds,
     }
+}
+
+/// Loads the app's Now playing page with two tracks. Returns the time the app gives to a fade
+/// and to a rise of the bars.
+fn setup_now_playing(ui: &Bench, scale: f32, side: u32) -> (f32, f32) {
+    let theme = ui.global::<UiTheme>();
+    theme.set_scale(scale);
+    let cover = theme.get_pl_cover().round() as u32;
+    ui.set_cover(image(201, cover));
+    ui.set_old_cover(image(200, cover));
+    ui.set_old_backdrop(image(1, side));
+    let heights = |step: u16| {
+        let bars: Vec<f32> = (0..WAVE_BARS)
+            .map(|i| f32::from(i * step % WAVE_BARS) / f32::from(WAVE_BARS))
+            .collect();
+        ModelRc::new(VecModel::from(bars))
+    };
+    ui.set_heights(heights(17));
+    ui.set_old_heights(heights(23));
+    ui.set_now(NowData {
+        state: NowState::Playing,
+        title: "Écoute en cours".into(),
+        artist: "Artiste".into(),
+        album: "Album".into(),
+        elapsed: "2:41".into(),
+        total: "4:05".into(),
+        progress: 0.66,
+        playing: true,
+        has_cover: true,
+        ..Default::default()
+    });
+    let seconds = |ms: i64| ms as f32 / 1000.0;
+    (
+        seconds(theme.get_fade_time()),
+        seconds(theme.get_wave_rise_time()),
+    )
 }
 
 fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration) {
     let content = match scene {
         Scene::List => geo.content_list,
         Scene::Grid => geo.content_grid,
-        Scene::Slide | Scene::Clock => 0.0,
+        Scene::Slide | Scene::Clock | Scene::Fade | Scene::Bars => 0.0,
     };
     ui.set_offset(scene_offset(scene, t.as_secs_f32(), geo.side, content));
+    // A new step at every frame, unlike the app: the frame time is that of a drawn step.
+    match scene {
+        Scene::Fade => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.fade_seconds, 1.0)),
+        Scene::Bars => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.rise_seconds, 1.0)),
+        _ => {}
+    }
     if scene == Scene::Clock {
         ui.set_time(clock_text(t).into());
     }

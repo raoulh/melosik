@@ -81,6 +81,7 @@ fn the_night_finds_the_clock_whatever_was_open() {
     for name in [
         "settings",
         "language",
+        "night-theme",
         "menu",
         "alarms",
         "alarm-edit",
@@ -100,6 +101,9 @@ fn the_night_finds_the_clock_whatever_was_open() {
         assert!(!ui.get_alarm_swipe().open, "{name}");
         assert!(!model.borrow().delete_is_asked(), "{name}");
         assert!(sink.sent.borrow().is_empty(), "{name}: nothing is saved");
+        ui.invoke_back();
+        assert_eq!(ui.get_page(), Page::Clock, "{name}: nothing is left below");
+        assert!(!ui.get_menu_open(), "{name}: nothing is left below");
     }
 }
 
@@ -197,6 +201,7 @@ fn plain_cover(secs: u64) -> CoverPixels {
         cover: side(320),
         card: side(96),
         backdrop: side(720),
+        of: None,
     }
 }
 
@@ -219,6 +224,8 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     };
     for secs in 1..60 {
         scene.model.apply(&playing(secs), S(secs));
+        let volume = UiUpdate::Volume((secs % 100) as u8);
+        scene.model.apply(&volume, S(secs));
         present(&ui, &scene.model, &scene.wall, S(secs));
         set_cover_pixels(&ui, Some(&plain_cover(secs)));
         assert!(!redrawn(S(1)), "second {secs}");
@@ -232,6 +239,7 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     present(&ui, &scene.model, &scene.wall, S(61));
     assert!(redrawn(S(1)));
     scene.model.apply(&playing(70), S(70));
+    scene.model.apply(&UiUpdate::Volume(70), S(70));
     present(&ui, &scene.model, &scene.wall, S(70));
     assert!(redrawn(S(1)), "the title and the volume");
     set_cover_pixels(&ui, Some(&plain_cover(70)));

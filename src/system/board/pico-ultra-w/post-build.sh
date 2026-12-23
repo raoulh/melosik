@@ -17,6 +17,11 @@ link /data/etc/dropbear /etc/dropbear
 link /data/etc/ssh-root /root/.ssh
 link /data/var/lib/seedrng /var/lib/seedrng
 
+# Appended here rather than a whole inittab in the overlay, which would undo Buildroot's own
+# edits. The tree is reused from one build to the next.
+sed -i '/melosik\/supervise$/d' "$t/etc/inittab"
+echo 'null::respawn:/usr/libexec/melosik/supervise' >>"$t/etc/inittab"
+
 # Public certificate only: the signing key never enters the build tree.
 install -D -m 0644 "$MELOSIK_KEYRING" "$t/etc/rauc/keyring.pem"
 mkdir -p "$t/etc/melosik"

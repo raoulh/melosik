@@ -365,7 +365,16 @@ impl Browse {
 
     /// Returns false at the home, which has no level to close.
     pub fn back(&mut self) -> bool {
-        self.levels.pop().is_some()
+        let Some(left) = self.levels.pop() else {
+            return false;
+        };
+        // The level shown again may miss pages of its own: they do not wait for this one.
+        if let Some((_, Want::Fetch(Fetch::Page { level, .. }))) = self.pending
+            && level == left.id
+        {
+            self.pending = None;
+        }
+        true
     }
 
     /// The rows shown, `first` to `first + count`: pages around them are read, those far

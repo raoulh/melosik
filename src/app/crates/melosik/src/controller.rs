@@ -10,8 +10,8 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture, join};
 use melosik_core::{
-    ConnectionState, CoverImages, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest,
-    MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
+    ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
+    LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
@@ -115,10 +115,11 @@ impl Commands {
         }
     }
 
-    fn abandon(&mut self, post: &impl Fn(UiUpdate)) {
-        if let Some(ticket) = self.in_flight.take() {
-            post(not_connected(ticket));
-        }
+    /// Answers the command in flight, which LMS may have performed, and returns its ticket.
+    fn abandon(&mut self, post: &impl Fn(UiUpdate)) -> Option<Ticket> {
+        let ticket = self.in_flight.take()?;
+        post(not_connected(ticket));
+        Some(ticket)
     }
 }
 
@@ -198,7 +199,11 @@ pub async fn follow<T, F, C, P>(
             }
         };
         no_network = seen.borrow().no_network;
-        screen.commands.abandon(&screen.post);
+        if let Some(Lane::Alarms | Lane::AlarmDefault) =
+            screen.commands.abandon(&screen.post).map(|t| t.lane)
+        {
+            screen.alarm.resync();
+        }
         // The next server may not have the track, and a new session says it again if it does.
         if let Some(waveforms) = &screen.waveforms {
             waveforms.current(None, false);
@@ -386,13 +391,14 @@ where
             // Not connected, the queue is drained and answered at once rather than kept.
             Some(command) = commands.rx.recv(), if perform.is_terminated() || !connected(&last.connection) => {
                 match command {
-                    ToLms::Perform(request, asked) if connected(&last.connection) => {
+                    ToLms::Perform(mut request, asked) if connected(&last.connection) => {
                         if asked.elapsed() > commands.expiry {
                             tracing::debug!(ticket = ?request.ticket, "lms: command waited too long, dropped");
                             post(failed(request.ticket, LmsFailure::Expired));
                         } else {
                             tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
                             commands.in_flight = Some(request.ticket);
+                            keep_id(&mut request.action, |id| alarm.keeps_id(id));
                             perform.set(run(&rpc, request).fuse());
                         }
                     }
@@ -511,6 +517,14 @@ enum After {
     Deleted(String),
 }
 
+/// An alarm that rings, is snoozed or is about to ring here is not replaced: LMS and the local
+/// alarm both know the current ring by its id.
+fn keep_id(action: &mut LmsAction, kept: impl Fn(&str) -> bool) {
+    if let LmsAction::AlarmReplace { id, keep, .. } = action {
+        *keep = kept(id);
+    }
+}
+
 async fn run<T: Transport>(
     rpc: &Client<T>,
     request: LmsRequest,
@@ -527,7 +541,10 @@ async fn run<T: Transport>(
     (
         request.ticket,
         after,
-        result.map_err(|e| LmsFailure::Failed(e.to_string())),
+        result.map_err(|e| match e {
+            RpcError::AlarmLeft { copy, why } => LmsFailure::AlarmLeft { copy, why },
+            e => LmsFailure::Failed(e.to_string()),
+        }),
     )
 }
 

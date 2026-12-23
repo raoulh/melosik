@@ -1,5 +1,7 @@
 import { Theme } from "theme.slint";
-import { Banner, Button, Cover, Lines, MenuButton, NoteIcon, Tap, WarnIcon } from "components.slint";
+import {
+    Backdrop, Banner, Button, Cover, Lines, MenuButton, NoteIcon, Tap, WarnIcon,
+} from "components.slint";
 
 export enum PlayCard { track, nothing, warn }
 
@@ -48,6 +50,11 @@ export component ClockPage inherits Rectangle {
     in property <image> cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    in property <image> old-cover;
+    in property <image> old-backdrop;
+    in property <bool> had-cover;
+    // From 0, the old cover and background alone, to 1, the new ones alone.
+    in property <float> fade: 1;
     callback menu;
     callback open-alarms;
     callback add-alarm;
@@ -56,11 +63,14 @@ export component ClockPage inherits Rectangle {
     background: Theme.base;
     clip: true;
 
-    if root.has-backdrop: Image {
+    Backdrop {
         width: parent.width;
         height: parent.height;
         source: root.backdrop;
-        image-fit: fill;
+        present: root.has-backdrop;
+        old-source: root.old-backdrop;
+        was-present: root.had-cover;
+        fade: root.fade;
     }
     MenuButton {
         clicked => {
@@ -150,6 +160,9 @@ export component ClockPage inherits Rectangle {
             height: Theme.card-cover;
             source: root.cover;
             present: root.data.has-cover;
+            old-source: root.old-cover;
+            was-present: root.had-cover;
+            fade: root.fade;
         }
         if root.data.play == PlayCard.nothing: NoteIcon {
             x: Theme.card-icon-x;

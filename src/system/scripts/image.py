@@ -522,6 +522,54 @@ def check_app(tree, p):
 
 
 SUPERVISE = "/usr/libexec/melosik/supervise"
+CONFIRM_GUARD = "/usr/libexec/melosik/confirm-guard"
+REBOOT = "/usr/libexec/melosik/reboot.sh"
+APP_INIT = "/etc/init.d/S99melosik"
+
+
+def oom_values(text):
+    """What a script writes to its own oom_score_adj, in order."""
+    return re.findall(r"^\s*echo\s+(-?\d+)\s*>\s*\"?(?:\$ROOT)?/proc/self/oom_score_adj\"?\s*$",
+                      text, re.M)
+
+
+def script_text(tree, path):
+    path = target_path(tree, path)
+    return read_text(path) if os.path.isfile(path) else ""
+
+
+def check_supervisor_returns(tree, text, p):
+    """init is the only one to start supervise again, and the stop only holds if both scripts
+    name the same files."""
+    lines = re.findall(rf"^[^#:\n]*:[^:\n]*:respawn:{SUPERVISE}[ \t]*$",
+                       script_text(tree, "/etc/inittab"), re.M)
+    if len(lines) != 1:
+        p.error(f"supervise: {len(lines)} respawn lines in /etc/inittab, one expected")
+    if oom_values(text)[:1] != ["-1000"]:
+        p.error("supervise: oom_score_adj must be set to -1000")
+    # Inherited by the app: the OOM killer would have nothing left to pick.
+    if oom_values(text)[1:] != ["0"]:
+        p.error("supervise: the app's oom_score_adj must be set back to 0")
+    init = script_text(tree, APP_INIT)
+    for name in ("PID", "STOPPED"):
+        ours, theirs = (expand(f"${name}", shell_variables(t)) for t in (text, init))
+        if ours != theirs or not ours.startswith("/run/"):
+            p.error(f"supervise: {name} is {ours}, {theirs} in {APP_INIT}")
+
+
+def check_forced_reboot(tree, feeder, p):
+    """A reboot that a dead eMMC cannot hang: the feeding of the hardware watchdog stops first,
+    which takes the daemon's own pid file."""
+    text = script_text(tree, REBOOT)
+    for user in (SUPERVISE, CONFIRM_GUARD):
+        if not text or not re.search(r"^\. \S*/reboot\.sh\"?[ \t]*$", script_text(tree, user), re.M):
+            p.error(f"reboot: {user} does not load {REBOOT}")
+    read = re.search(r"^\s*read -r feeder [^\n]*<\"?([^\s\"]+)", text, re.M)
+    pid = expand(read[1], {"ROOT": ""}) if read else None
+    init = re.search(r"\s-S\b[^\n]*\s-p\s+\"?([^\s\"]+)", feeder)
+    init = expand(init[1], shell_variables(feeder)) if init else None
+    if pid is None or pid != init:
+        p.error(f"reboot: {REBOOT} reads the watchdog's number in {pid}, written in {init}")
 
 
 def check_supervise(tree, p):
@@ -531,8 +579,9 @@ def check_supervise(tree, p):
         p.error(f"supervise: {SUPERVISE} missing")
         return
     text = read_text(path)
+    check_supervisor_returns(tree, text, p)
     # On the line that launches the app: another command may name the option too.
-    option = re.search(r"^[ \t]*\"?\$\{?APP\}?\"?[ \t][^#\n]*--ready-file[ =]\"?([^\s\"]+)", text, re.M)
+    option = re.search(r"^[ \t]*(?:exec[ \t]+)?\"?\$\{?APP\}?\"?[ \t][^#\n]*--ready-file[ =]\"?([^\s\"]+)", text, re.M)
     if not option:
         p.error("supervise: the app is started without --ready-file")
         return
@@ -546,9 +595,9 @@ def bin_exists(tree, name):
                for d in ("/bin", "/sbin", "/usr/bin", "/usr/sbin"))
 
 
-# Run by the update scripts and by RAUC's U-Boot backend.
+# Run by the init and update scripts, and by RAUC's U-Boot backend.
 TOOLS = ("fw_printenv", "fw_setenv", "timeout", "logger", "reboot", "sync",
-         "start-stop-daemon")
+         "start-stop-daemon", "pidof")
 
 
 # The board checks of the sound card (docs/software/audio.md#on-board-validation); a misspelt
@@ -695,8 +744,9 @@ def check_watchdog(tree, p):
     # A TERM leaves the kernel feeding the device, so a stuck shutdown would never reset.
     if not re.search(r"start-stop-daemon\b[^\n]*\s-K\b[^\n]*\s-s\s+KILL\b", text):
         p.error(f"watchdog: /etc/init.d/{name} must stop the daemon with KILL")
-    if not re.search(r"^\s*echo\s+-1000\s*>\s*/proc/self/oom_score_adj\s*$", text, re.M):
+    if oom_values(text) != ["-1000"]:
         p.error(f"watchdog: /etc/init.d/{name} must set oom_score_adj to -1000")
+    check_forced_reboot(tree, text, p)
 
 
 def check_config(tree, ref, p):

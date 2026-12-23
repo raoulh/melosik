@@ -4,6 +4,8 @@ pub mod browse;
 mod night;
 pub mod queue;
 mod settings;
+pub mod transition;
+mod volume;
 pub(crate) mod waveform;
 
 use std::time::Duration;
@@ -19,7 +21,7 @@ use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
     AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData, NightThemeData,
-    Page, RingingData, SettingsData,
+    Page, RingingData, SettingsData, VolumeData,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -102,6 +104,9 @@ pub struct Scene {
     pub settings_text: Option<SettingsData>,
     pub language_text: Option<LanguageData>,
     pub night_theme_text: Option<NightThemeData>,
+    pub volume_text: Option<VolumeData>,
+    /// A frame of a change of track, over the final state of the model.
+    pub midway: Option<transition::Midway>,
 }
 
 /// A wheel turn longer than any list here, at the middle of the window.
@@ -188,6 +193,7 @@ fn local_alarm(id: &str, hour: u64, minute: u64, days: &[u8], station: &str) -> 
             repeat: true,
             volume: Some(35),
             url: Some(format!("http://radio.example/{id}")),
+            shuffle: None,
         },
     }
 }
@@ -240,18 +246,22 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         settings_text: None,
         language_text: None,
         night_theme_text: None,
+        volume_text: None,
+        midway: None,
     }
+}
+
+fn long_track() -> Track {
+    track(
+        "Concerto pour piano et orchestre n° 2 en fa mineur, op. 21 : II. Larghetto",
+        "Orchestre philharmonique de Varsovie, Krystian Zimerman",
+        "Chopin : les deux concertos pour piano, édition du bicentenaire",
+    )
 }
 
 pub fn all() -> Vec<Scene> {
     let song = || Some(track("Teardrop", "Massive Attack", "Mezzanine"));
-    let long = || {
-        Some(track(
-            "Concerto pour piano et orchestre n° 2 en fa mineur, op. 21 : II. Larghetto",
-            "Orchestre philharmonique de Varsovie, Krystian Zimerman",
-            "Chopin : les deux concertos pour piano, édition du bicentenaire",
-        ))
-    };
+    let long = || Some(long_track());
     let playing = |lang| model(lang, &[alarm(), now(song(), 35)], true);
     let volume = || {
         let mut m = playing(Lang::En);
@@ -267,7 +277,8 @@ pub fn all() -> Vec<Scene> {
     let mut error = playing(Lang::En);
     error.apply(&retrying(), T);
     let alarms = |lang, list: Vec<LmsAlarm>, state: UiUpdate| {
-        model(lang, &[state, UiUpdate::Alarms(list)], false)
+        let default = UiUpdate::AlarmDefaultVolume(Some(35));
+        model(lang, &[state, default, UiUpdate::Alarms(list)], false)
     };
     let list = || alarm_list("Radio Nova", "Morning playlist");
     let six = || {
@@ -850,8 +861,10 @@ pub fn all() -> Vec<Scene> {
         ),
     ];
     scenes.extend(waveform::all());
+    scenes.extend(transition::all());
     scenes.extend(settings::all());
     scenes.extend(night::all());
+    scenes.extend(volume::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes
@@ -1028,7 +1041,8 @@ fn long_editor() -> EditorData {
         minute: "45".into(),
         days_label: "Repeat days".into(),
         days: ModelRc::new(VecModel::from(days)),
-        hint: "Long press: fast scroll of the values".into(),
+        volume: "Alarm volume level".into(),
+        volume_sub: "Default volume · 35%".into(),
         banner: false,
         banner_title: "Music server unreachable".into(),
         banner_sub: "lms.local · trying again in 5 s".into(),

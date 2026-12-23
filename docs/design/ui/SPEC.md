@@ -57,8 +57,8 @@ The Alarm volume screen is reached from the alarm editor and from Settings, Lang
 - Network (23): list with and without cable, connecting, wrong password, open network, detail, forget, no network, first start.
 - Night theme preview (7): full-screen preview of each theme.
 - Network, LMS server and Player are rows of Settings, and Night theme preview is reached from the Night theme screen; the keyboard is opened by these screens.
-Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`). The left key follows how the page was opened (D-40): opened from the menu, the header shows the menu key; pushed from another page, it shows back `<`. The Queue shows the menu key when chosen from the menu and back when opened from Now playing's queue key (added 2026-12-21).
-Back returns to the screen one came from (D-42). With a sheet open, Back closes the sheet and stays on the page. While a queue track is being moved, Back and "Cancel" both drop the move.
+Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`). The left key follows how the page was opened (D-40): opened from the menu, the header shows the menu key; pushed from another page, it shows back `<`. The Queue shows the menu key when chosen from the menu and back when opened from Now playing's queue key (added 2026-12-21); Browse does the same at its first level. Back undoes the last step (D-42): a page chosen from the menu goes back to the menu, a page opened by a link to the page holding the link, a Browse level to the level above, at the row left.
+With a sheet open, Back closes the sheet and stays on the page. While a queue track is being moved, Back and "Cancel" both drop the move.
 
 ## 3. Kit and tokens (`kit/kit.css`)
 - Targets: `--touch` 88 px; rows `.row.m` 100 px, `.row.l` 120 px.
@@ -104,7 +104,7 @@ No pressed state is drawn for the black screens (night, ringing) beyond the ambe
 ## 4. States and behaviors
 - Loading: `.skel` skeletons + `.spin`, never an empty screen. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
 - Long texts: title 2 lines then ellipsis; never permanent automatic scrolling. Missing cover art: `.cover.none` square with a note.
-- Long press ▲▼: fast scroll. The "Long press: fast scroll" hint is removed from the editing screen because the Volume row takes its place (the application still shows it, to be removed from the code).
+- Long press ▲▼: fast scroll. The "Long press: fast scroll" hint is removed from the editing screen because the Volume row takes its place.
 - No server found: banner "No server found · searching again in {n} s", rows "Search again" (searches at once) and "Enter a server" (opens the address entry of Settings).
 - Alarm volume: one screen for one alarm and for the default. For one alarm, "Use default" shows active when the alarm's volume equals the default volume.
   - LMS 9.1.2 keeps a volume per alarm (`alarm update id:… volume:…`) and a default (`alarm defaultvolume volume:…`).
@@ -189,6 +189,16 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - No animated zoom or rotation of the cover art.
 - Allowed: whole-page slide, short fades, small areas.
 - Waveform: fallback D5-B (solid bar) if data is missing or the setting is off.
+- Change of track, on Now playing and on the Clock card: the new cover and background fade in
+  over the old ones in 300 ms, at the same place and size. The old ones stay, with their title,
+  artist and album, until the new ones are ready, 2 s at most; the texts change with the first
+  frame of the fade. The same cover on the next track does not fade. After the 2 s, the "no cover"
+  state fades in, and a later cover fades in over it; on quick skips, the texts follow after 2 s
+  and one fade shows the last cover. The time and the play state follow the new track at once.
+- Waveform levels that come during the track: the solid bar fades out while the bars rise from
+  its line to their height, in 400 ms. Levels known from the start come with the fade.
+- Neither is played on a hidden page, under the menu or the alarm editor, on the night Clock or
+  while an alarm rings.
 - The bottom sheet is opaque and only it slides. The veil behind it is fixed, not animated.
 - No row follows the finger to move a track.
 

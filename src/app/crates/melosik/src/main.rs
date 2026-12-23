@@ -32,6 +32,7 @@ use melosik_lms::CONNECT_HOLD;
 use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse};
 use melosik_ui::queue_screen::{QueueScreen, wire_queue};
+use melosik_ui::transition::{self, Motion};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
 use tokio::signal::unix::{SignalKind, signal};
@@ -199,6 +200,7 @@ fn run(
     let audio_beats = engine.status.clone();
     let alarm_engine = engine.commands.clone();
 
+    let knob_taken = Arc::new(AtomicBool::new(false));
     let bridge = Bridge::new(|| {
         // Fails only before the event loop exists; the first refresh takes what came before.
         let _ = slint::invoke_from_event_loop(refresh);
@@ -250,7 +252,6 @@ fn run(
         let player::IoLinks {
             beats,
             server,
-            lms_volume,
             player_name,
         } = player::spawn_io(
             &mut tasks,
@@ -264,6 +265,7 @@ fn run(
         let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
         let (tell_alarm, news) = alarm::server_news();
+        let (tell_volume, lms_volume) = watch::channel(ui::LmsVolume::default());
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status: status.clone(),
@@ -286,7 +288,7 @@ fn run(
                 art: art.as_ref().map(ArtThread::handle),
                 thumbs: thumbs.as_ref().map(ThumbThread::handle),
                 waveforms: waveforms.as_ref().map(WaveformThread::handle),
-                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
+                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone(), tell_volume),
                 alarm: tell_alarm,
             },
             steps_rx,
@@ -305,9 +307,14 @@ fn run(
             tasks.spawn(service);
             to_network
         });
-        let commands =
-            CommandQueue::new(to_lms, handle.inputs.clone(), to_settings, activity.clone())
-                .with_network(to_network);
+        let commands = CommandQueue::new(
+            to_lms,
+            handle.inputs.clone(),
+            to_settings,
+            knob_taken.clone(),
+            activity.clone(),
+        )
+        .with_network(to_network);
         let post = bridge.clone();
         tasks.spawn(night::run(
             night::rules(&config),
@@ -331,12 +338,18 @@ fn run(
             handle.alarms,
             handle.ringing,
             handle.snooze,
+            handle.default_volume,
             bridge.clone(),
         ));
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
-            ui::knob_to(vec![turns, steps], activity.clone()),
+            ui::knob_to(
+                vec![turns, steps],
+                activity.clone(),
+                knob_taken.clone(),
+                bridge.clone(),
+            ),
         ));
         (beats, handle.beats, commands, waveforms)
     };
@@ -448,6 +461,8 @@ fn run(
         Err(_) => tracing::error!("display: the window panicked; running without a screen"),
     }
     ui_gone.store(true, Relaxed);
+    // A screen that died holding the knob would leave the volume without it.
+    knob_taken.store(false, Relaxed);
     activity.no_screen();
     // Headless from here on, so no cover is wanted; the io join only returns if io panics.
     drop(art);
@@ -552,7 +567,7 @@ fn show(
     beats: &Arc<AtomicU64>,
     milestones: &Arc<Milestones>,
     feeds: Feeds,
-    model: Model,
+    mut model: Model,
 ) -> Result<(), slint::PlatformError> {
     let Feeds {
         bridge,
@@ -562,6 +577,7 @@ fn show(
     } = feeds;
     let commands: Rc<dyn CommandSink> = Rc::new(commands);
     let lang = model.lang();
+    model.set_motion(Motion::of(window));
     let model = Rc::new(RefCell::new(model));
     let thumbs = thumbs.map(|t| Rc::new(t) as Rc<dyn Thumbnails>);
     let browse = wire_browse(
@@ -603,7 +619,8 @@ fn show(
         let fit = &mut *fit.borrow_mut();
         let mut browse = browse.borrow_mut();
         let mut queue = queue.borrow_mut();
-        for u in bridge.take() {
+        let (updates, cover) = bridge.take_with_cover();
+        for u in updates {
             match u {
                 UiUpdate::Answer(a) if a.ticket.lane == Lane::Browse => browse.answer(&ui, a),
                 UiUpdate::Answer(a) if a.ticket.lane == Lane::Queue => queue.answer(&ui, a),
@@ -628,10 +645,6 @@ fn show(
         }
         drop(browse);
         drop(queue);
-        if let Some(cover) = bridge.take_cover() {
-            model.set_has_cover(cover.is_some());
-            melosik_ui::set_cover_pixels(&ui, cover.as_ref());
-        }
         let size = ui.window().size();
         if fit.changed(size.width, size.height) {
             let (screen, forced) = ui::screen(&display, size.width, size.height);
@@ -641,6 +654,7 @@ fn show(
                 art.resize(melosik_ui::cover_sizes(&ui, size.width, size.height));
             }
         }
+        transition::follow(&ui, model, cover, at);
         let wall = ui::wall_clock(&jiff::Timestamp::now().to_zoned(zone.clone()));
         melosik_ui::present(&ui, model, &wall, at);
         melosik_ui::arm_hide(&hide, model, at, refresh);

@@ -123,6 +123,8 @@ export component AppWindow inherits Window {
     // Deferred by Slint: unlike `page-shown`, never run while the caller holds its models.
     callback page-changed();
     changed page => { root.page-changed(); }
+    // True from the change of page on: reading an animated property starts its animation.
+    out property <bool> sliding: pages.x != (root.page == Page.clock ? 0 : -pages.width / 2);
     // Whatever was left open, the touch that wakes the screen finds the Clock.
     changed asleep => {
         if root.asleep {
@@ -185,7 +187,7 @@ export component AppWindow inherits Window {
                     root.slide(self.current-position.x < self.pressed-position.x
                         ? Page.now-playing : Page.clock);
                 }
-                Rectangle {
+                pages := Rectangle {
                     x: root.page == Page.clock ? 0 : -parent.width;
                     width: 2 * parent.width;
                     animate x {

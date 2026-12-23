@@ -204,7 +204,9 @@ pub fn wire_commands(
         model.delete_close();
         show(&model);
         if let Some(ui) = page_ui.upgrade() {
-            delete::show(&ui, &model, page_clock());
+            let at = page_clock();
+            delete::show(&ui, &model, at);
+            transition::leave(&ui, &mut model, at);
         }
     });
     let send_clock = clock.clone();

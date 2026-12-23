@@ -79,11 +79,15 @@ struct Seen {
 }
 
 impl Seen {
-    fn of(ui: &AppWindow, model: &Model) -> Self {
-        if ui.get_menu_open() || model.asleep() || model.ringing() {
+    /// The one place that tells that a page slides or has changed: a slide redraws the whole
+    /// window at each frame, a fade on top of it would cost frames to both.
+    fn of(ui: &AppWindow, model: &mut Model) -> Self {
+        let page = ui.get_page();
+        let last = model.transition.page.replace(page);
+        let moved = last.is_some_and(|last| last != page) || ui.get_sliding();
+        if moved || ui.get_menu_open() || model.asleep() || model.ringing() {
             return Self::default();
         }
-        let page = ui.get_page();
         Self {
             cover: matches!(page, Page::Clock | Page::NowPlaying),
             bar: page == Page::NowPlaying,
@@ -107,6 +111,8 @@ pub struct WaveView {
 #[derive(Clone, Debug, Default)]
 pub struct Transition {
     motion: Option<Motion>,
+    /// At the last look: a fade or a rise ends with the page it began on.
+    page: Option<Page>,
     /// Of the set on the window; `None` also for one that came without its key.
     cover: Option<CoverRef>,
     pub(crate) has_cover: bool,
@@ -114,6 +120,8 @@ pub struct Transition {
     awaited: Option<Duration>,
     /// The track whose texts stay with its cover, and until when.
     held: Option<(Track, Duration)>,
+    /// How far the bars that stay with that cover were played.
+    held_played: Option<i32>,
     fade: Option<Run>,
     bars: Option<Bars>,
     bars_before: Option<Bars>,
@@ -125,8 +133,14 @@ impl Transition {
         self.motion = Some(motion);
     }
 
-    /// The current track goes from `old` to `new`.
-    pub(crate) fn change(&mut self, old: Option<&Track>, new: Option<&Track>, at: Duration) {
+    /// The current track goes from `old`, played up to the bar `played`, to `new`.
+    pub(crate) fn change(
+        &mut self,
+        old: Option<&Track>,
+        played: i32,
+        new: Option<&Track>,
+        at: Duration,
+    ) {
         if self.motion.is_none() {
             return;
         }
@@ -149,6 +163,7 @@ impl Transition {
         }
         let until = at + COVER_WAIT;
         self.awaited = Some(until);
+        self.held_played.get_or_insert(played);
         // Not restarted by each of a run of skips, which would freeze the title.
         if self.held.as_ref().is_none_or(|(_, end)| *end <= at) {
             self.held = old.map(|old| (old.clone(), until));
@@ -158,6 +173,7 @@ impl Transition {
     fn release(&mut self) {
         self.awaited = None;
         self.held = None;
+        self.held_played = None;
     }
 
     /// The track whose title goes with the cover on the window.
@@ -180,7 +196,15 @@ impl Transition {
                 return Some(Some(covers));
             }
             // While a cover is waited for, this may be about the one before it.
-            Some(None) if self.awaited.is_none() => return self.has_cover.then_some(None),
+            Some(None) if self.awaited.is_none() => {
+                // About a track without a cover that came and went in the same turn: the set on
+                // the window, already the right one, is on its way again.
+                if self.motion.is_some() && self.shows(current) {
+                    self.awaited = Some(at + COVER_WAIT);
+                    return None;
+                }
+                return self.has_cover.then_some(None);
+            }
             _ => {}
         }
         let given_up = self.awaited.is_some_and(|until| until <= at);
@@ -189,6 +213,10 @@ impl Transition {
             return self.has_cover.then_some(None);
         }
         None
+    }
+
+    fn shows(&self, current: Option<&CoverRef>) -> bool {
+        self.has_cover && current.is_some() && current == self.cover.as_ref()
     }
 
     /// `covers` goes on the window: whether it fades in over the one there.
@@ -213,12 +241,26 @@ impl Transition {
         self.fade.is_some()
     }
 
-    fn follow_bars(&mut self, bars: Option<Bars>, seen: Seen, at: Duration) {
-        if !seen.bar || self.rise.is_some_and(|run| run.next(at).is_none()) {
+    /// Ends what is not seen any more, or is over.
+    fn settle(&mut self, seen: Seen, at: Duration) {
+        let over = |run: Option<Run>| run.is_some_and(|run| run.next(at).is_none());
+        if !seen.cover || over(self.fade) {
+            self.fade = None;
+        }
+        if !seen.bar || over(self.rise) {
             self.rise = None;
         }
+    }
+
+    fn follow_bars(
+        &mut self,
+        current: Option<&CoverRef>,
+        bars: Option<Bars>,
+        seen: Seen,
+        at: Duration,
+    ) {
         // They change with the cover, not before it.
-        if self.awaited.is_some() {
+        if self.awaited.is_some() && !self.shows(current) {
             return;
         }
         if bars.as_ref().map(|b| &b.key) == self.bars.as_ref().map(|b| &b.key) {
@@ -252,7 +294,7 @@ impl Transition {
             shown: bars.is_some(),
             heights: bars.map(|b| b.heights.clone()).unwrap_or_default(),
             rise: 1.0,
-            played,
+            played: self.held_played.unwrap_or(played),
             ..Default::default()
         };
         let progress = self.rise.map_or(1.0, |run| run.progress(at));
@@ -302,9 +344,7 @@ pub fn follow(
     let bars = model.current_bars().cloned();
     let playing = model.track().is_some();
     let transition = &mut model.transition;
-    if !seen.cover || transition.fade.is_some_and(|run| run.next(at).is_none()) {
-        transition.fade = None;
-    }
+    transition.settle(seen, at);
     if let Some(covers) = transition.due(current.as_ref(), arrived, at) {
         let same = covers.as_ref().is_some_and(|c| same_cover(ui, c));
         let had_cover = transition.has_cover;
@@ -322,7 +362,14 @@ pub fn follow(
             set_cover_pixels(ui, covers.as_ref());
         }
     }
-    transition.follow_bars(bars, seen, at);
+    transition.follow_bars(current.as_ref(), bars, seen, at);
+}
+
+/// The page has changed: before its first frame, and without waiting for the next [`follow`].
+pub(crate) fn leave(ui: &AppWindow, model: &mut Model, at: Duration) {
+    let seen = Seen::of(ui, model);
+    model.transition.settle(seen, at);
+    show(ui, model, at);
 }
 
 /// LMS gives each track of an album its own cover id: only the pixels tell it is one cover.

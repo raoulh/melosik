@@ -25,7 +25,7 @@ impl Model {
         self.waveform.as_ref().filter(|bars| bars.key.is_of(track))
     }
 
-    fn bars_played(&self, at: Duration) -> i32 {
+    pub(super) fn bars_played(&self, at: Duration) -> i32 {
         let Some(now) = &self.now else { return 0 };
         let Some(track) = &now.track else { return 0 };
         track

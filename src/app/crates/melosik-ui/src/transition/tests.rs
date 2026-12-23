@@ -2,14 +2,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use melosik_core::{
-    AmbientView, ConnectionState, NowPlaying, PlayMode, RingSound, Ringing, SettingsView, UiUpdate,
-    Waveform, WaveformKey,
+    AmbientView, Busy, CommandSink, ConnectionState, NowPlaying, PlayMode, RingSound, Ringing,
+    SettingsView, UiCommand, UiUpdate, Waveform, WaveformKey,
 };
 use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::*;
 use crate::render::{advance_clock, offscreen_window, redrawn, render_capture};
-use crate::{Lang, NowState, ScreenInfo, WallClock, arm_hide, present, set_screen};
+use crate::{Lang, NowState, ScreenInfo, WallClock, arm_hide, present, set_screen, wire_commands};
 
 const MS: fn(u64) -> Duration = Duration::from_millis;
 const START: Duration = Duration::from_secs(100);
@@ -92,6 +92,8 @@ impl Rig {
             diagonal_mm: None,
         };
         set_screen(&ui, screen, None);
+        // The pages slide over the width of the window: without a size, nothing ever slides.
+        ui.window().set_size(slint::PhysicalSize::new(720, 720));
         ui.set_page(Page::NowPlaying);
         let mut model = Model::new(Lang::En, "lms");
         model.set_motion(Motion::of(&ui));
@@ -120,6 +122,21 @@ impl Rig {
     fn step(&mut self, arrived: Option<Option<CoverPixels>>, at: Duration) {
         follow(&self.ui, &mut self.model, arrived, at);
         present(&self.ui, &self.model, &WALL, at);
+    }
+
+    /// Slides to `page` and rests there, a fade before that over.
+    fn rest_on(&mut self, page: Page, at: Duration) {
+        self.ui.set_page(page);
+        self.step(None, at);
+        self.slid();
+        self.step(None, at);
+    }
+
+    /// Lets the slide end, on the clock of Slint.
+    fn slid(&self) {
+        while self.ui.get_sliding() {
+            advance_clock(MS(10));
+        }
     }
 
     fn title(&self) -> String {
@@ -231,9 +248,8 @@ fn a_late_frame_skips_steps_and_a_zero_time_is_immediate() {
 #[test]
 fn the_clock_card_fades_with_its_title() {
     let mut rig = Rig::new();
-    rig.ui.set_page(Page::Clock);
+    rig.rest_on(Page::Clock, START + MS(900));
     let text = |rig: &Rig| rig.ui.get_clock().play_text.to_string();
-    rig.step(None, START + MS(900));
     let before = text(&rig);
     let at = START + MS(1000);
     rig.play(&song("two", Some("two")), at);
@@ -357,10 +373,14 @@ fn a_late_cover_leaves_the_missing_state_after_the_wait_then_fades_in() {
 }
 
 #[test]
-fn a_cover_lost_when_none_is_waited_for_gives_the_missing_state() {
+fn a_cover_lost_when_none_is_waited_for_gives_the_missing_state_after_the_wait() {
     let mut rig = Rig::new();
-    let at = START + MS(1000);
-    rig.step(Some(None), at);
+    let lost = START + MS(1000);
+    rig.step(Some(None), lost);
+    assert!(rig.ui.get_now().has_cover, "it may be on its way again");
+    let at = lost + COVER_WAIT;
+    assert_eq!(rig.next(lost), Some(at));
+    rig.step(None, at);
     assert!(!rig.ui.get_now().has_cover);
     assert_eq!(rig.ui.get_fade(), 0.125);
     rig.step(None, at + MS(300));
@@ -498,6 +518,169 @@ fn a_change_that_is_not_seen_is_immediate() {
     }
 }
 
+const BETWEEN: [(Page, Page); 2] = [
+    (Page::NowPlaying, Page::Clock),
+    (Page::Clock, Page::NowPlaying),
+];
+
+#[test]
+fn a_page_that_changes_ends_the_fade_at_once() {
+    for (from, to) in BETWEEN {
+        // While the page slides, and once it has slid between two looks.
+        for slid in [false, true] {
+            let mut rig = Rig::new();
+            rig.rest_on(from, START + MS(500));
+            let at = START + MS(1000);
+            rig.play(&song("two", Some("two")), at);
+            rig.step(Some(Some(pixels("two", 55))), at);
+            assert_eq!(rig.ui.get_fade(), 0.125);
+            rig.ui.set_page(to);
+            assert!(rig.ui.get_sliding());
+            if slid {
+                rig.slid();
+            }
+            rig.step(None, at + MS(40));
+            assert_eq!(rig.ui.get_fade(), 1.0, "to {to:?}, slid: {slid}");
+            assert!(rig.freed());
+            assert_eq!(gray_of(&rig.ui.get_cover()), Some(55));
+            assert_eq!(rig.next(at + MS(40)), None);
+            // It does not start again, and the next change fades on the new page.
+            rig.slid();
+            rig.step(None, at + MS(80));
+            assert_eq!(rig.ui.get_fade(), 1.0);
+            let at = at + MS(500);
+            rig.play(&song("three", Some("three")), at);
+            rig.step(Some(Some(pixels("three", 99))), at);
+            assert_eq!(rig.ui.get_fade(), 0.125, "on {to:?}");
+        }
+    }
+}
+
+#[test]
+fn a_page_that_changes_ends_the_rise_at_once() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    rig.model.apply(&levels("one"), at);
+    rig.step(None, at);
+    assert!(rig.ui.get_wave_rise() < 1.0);
+    // To the Clock and back before the next look: the page is the same, but it slides.
+    rig.ui.set_page(Page::Clock);
+    assert!(rig.ui.get_sliding());
+    advance_clock(MS(50));
+    // Read as a frame does: a page that no frame has moved has nothing to slide back.
+    assert!(rig.ui.get_sliding());
+    rig.ui.set_page(Page::NowPlaying);
+    rig.step(None, at + MS(50));
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+    assert_eq!(rig.ui.get_wave_rise(), 1.0);
+    assert!(rig.ui.get_wave_shown());
+    assert_eq!(rig.next(at + MS(50)), None);
+}
+
+#[test]
+fn what_arrives_while_a_page_slides_is_final_at_once() {
+    for (from, to) in BETWEEN {
+        let mut rig = Rig::new();
+        rig.rest_on(from, START + MS(500));
+        let at = START + MS(1000);
+        rig.play(&song("two", Some("two")), at);
+        rig.model.apply(&levels("two"), at);
+        rig.step(None, at);
+        rig.ui.set_page(to);
+        // The change of page has been seen: only the slide is left.
+        rig.step(None, at + MS(10));
+        assert_eq!(rig.title(), "one", "still waited for");
+        advance_clock(MS(100));
+        assert!(rig.ui.get_sliding());
+        rig.step(Some(Some(pixels("two", 55))), at + MS(110));
+        assert_eq!(rig.title(), "two");
+        let shown = (rig.ui.get_fade(), rig.ui.get_wave_rise());
+        assert_eq!(shown, (1.0, 1.0), "to {to:?}");
+        assert!(rig.freed() && rig.ui.get_wave_shown());
+        assert_eq!(gray_of(&rig.ui.get_cover()), Some(55));
+        assert_eq!(rig.next(at + MS(110)), None);
+        rig.slid();
+        rig.step(None, at + MS(400));
+        assert_eq!(rig.ui.get_fade(), 1.0);
+    }
+}
+
+struct Unsent;
+
+impl CommandSink for Unsent {
+    fn send(&self, _: UiCommand) -> Result<(), Busy> {
+        Ok(())
+    }
+}
+
+/// The binary looks at the next update or step only: the slide would begin over the fade.
+#[test]
+fn the_first_frame_of_a_slide_has_no_fade() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    rig.play(&song("two", Some("two")), at);
+    rig.model.apply(&levels("two"), at);
+    rig.step(Some(Some(pixels("two", 55))), at);
+    render_capture(&rig.ui, 720, 720).unwrap();
+    let Rig { ui, model } = rig;
+    let model = Rc::new(RefCell::new(model));
+    wire_commands(&ui, model.clone(), Rc::new(Unsent), move || at + MS(40));
+    assert!(ui.get_fade() < 1.0 && ui.get_wave_rise() < 1.0);
+    ui.set_page(Page::Clock);
+    advance_clock(MS(1));
+    assert!(ui.get_sliding());
+    assert_eq!((ui.get_fade(), ui.get_wave_rise()), (1.0, 1.0));
+    assert_eq!(ui.get_old_backdrop(), Image::default());
+    assert_eq!(model.borrow().transition.next(at + MS(40)), None);
+}
+
+#[test]
+fn back_to_the_track_shown_before_the_other_cover_is_decoded() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    rig.play(&song("two", Some("two")), at);
+    rig.step(None, at);
+    assert_eq!(rig.next(at), Some(at + COVER_WAIT));
+    rig.play(&song("one", Some("one")), at + MS(100));
+    rig.step(None, at + MS(100));
+    assert_eq!(rig.next(at + MS(100)), None, "nothing is waited for");
+    // Too late, then the cover of the track that is back, asked again.
+    for late in [pixels("two", 55), pixels("one", 255)] {
+        rig.step(Some(Some(late)), at + MS(200));
+        assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("one", 1.0));
+        assert_eq!(gray_of(&rig.ui.get_cover()), Some(255));
+        assert_eq!(rig.next(at + MS(200)), None);
+    }
+}
+
+#[test]
+fn a_track_without_a_cover_gone_in_the_same_turn_leaves_the_cover() {
+    let there_and_back = |rig: &mut Rig, at| {
+        rig.play(&song("bare", None), at);
+        rig.play(&song("one", Some("one")), at);
+        rig.step(Some(None), at);
+        assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("one", 1.0));
+        assert!(rig.ui.get_now().has_cover);
+        assert_eq!(gray_of(&rig.ui.get_cover()), Some(255));
+    };
+    let at = START + MS(1000);
+    let mut rig = Rig::new();
+    there_and_back(&mut rig, at);
+    // The bars are those of this cover: they do not wait for it.
+    rig.model.apply(&levels("one"), at + MS(50));
+    rig.step(None, at + MS(50));
+    assert!(rig.ui.get_wave_shown());
+    rig.step(Some(Some(pixels("one", 255))), at + MS(500));
+    assert_eq!(rig.ui.get_fade(), 1.0);
+    assert_eq!(rig.next(at + MS(500)), None);
+    // Its cover does not come again.
+    let mut rig = Rig::new();
+    there_and_back(&mut rig, at);
+    rig.step(None, at + COVER_WAIT);
+    assert_eq!(rig.ui.get_fade(), 0.125);
+    assert!(!rig.ui.get_now().has_cover);
+}
+
 #[test]
 fn the_bars_rise_from_the_plain_bar_when_their_levels_come() {
     let mut rig = Rig::new();
@@ -600,6 +783,26 @@ fn levels_already_there_come_with_the_fade_of_the_cover() {
     }
     assert!(rig.freed());
     assert_eq!(rig.ui.get_wave_from(), ModelRc::default());
+}
+
+#[test]
+fn bars_that_wait_for_a_cover_keep_their_played_part() {
+    let mut rig = Rig::new();
+    let at = START + LENGTH / 2;
+    rig.model.apply(&levels("one"), at);
+    rig.step(None, at);
+    let half = crate::waveform::played(LENGTH / 2, LENGTH);
+    // The second skip leaves the bars of the first track too.
+    for (name, after) in [("two", 1000), ("three", 1500)] {
+        rig.play(&song(name, Some(name)), at + MS(after));
+        rig.step(None, at + MS(after));
+        assert_eq!(rig.title(), "one");
+        assert_eq!(rig.ui.get_wave_played(), half, "{name}");
+    }
+    rig.step(Some(Some(pixels("three", 55))), at + MS(1600));
+    let start = crate::waveform::played(MS(100), LENGTH);
+    assert!(start < half);
+    assert_eq!(rig.ui.get_wave_played(), start);
 }
 
 #[test]

@@ -428,8 +428,9 @@ impl Model {
                     self.volume_at = Some(at);
                 }
                 self.volume = now.volume;
+                let played = self.bars_played(at);
                 let old = self.now.as_ref().and_then(|n| n.track.as_ref());
-                self.transition.change(old, now.track.as_ref(), at);
+                self.transition.change(old, played, now.track.as_ref(), at);
                 self.now = Some(now.clone());
                 self.now_at = at;
             }

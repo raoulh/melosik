@@ -27,7 +27,8 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   that rang, so that a restart never rings it twice.
 - The local copy is replaced as a whole by the server's list: an alarm the server deleted or
   disabled never rings locally, and stops ringing if it was, except a one-shot alarm, which LMS
-  disables itself when it starts it (see [Time and RTC](#time-and-rtc)). Editing alarms without
+  disables itself when it starts it (see [Time and RTC](#time-and-rtc)). An alarm deleted from
+  the screen leaves the copy before that list ([below](#a-deleted-alarm)). Editing alarms without
   a server is not offered (SQ-16 decides the screens); there is no merge.
 - A file the app cannot read is moved aside as `alarms.toml.bad` and logged at ERROR; a file
   written by a newer app (`version` higher than known) is left untouched, never overwritten,
@@ -46,6 +47,11 @@ the screen and the controls then offer Répéter and Arrêter (`UiUpdate::AlarmR
 No double sound: the local sound gives way as soon as a server stream plays, and starts again
 if the stream then stays silent for `alarm.fallback_delay_s`. A ring nobody answers ends after
 `alarm.ring_max_min` (60 min).
+
+The ring state posted to the screen says which sound is heard, and is posted again when it
+changes: the server's, the app's own because the server or the network does not answer, or the
+app's own with the server connected (a silent or failed stream). A file set in `alarm.sound` is
+the app's own sound too, so the header calls it "built-in sound" as well.
 
 A stream that starts at most `alarm.fallback_delay_s` before the ring, or during it, is taken
 for the server's own alarm. Two things answer a ring: Répéter or Arrêter on Melosik, and an
@@ -100,6 +106,26 @@ change is saved behind it. At start the reads of `alarms.toml` and of the sound 
 to 5 s each, and the alarm task's heartbeat keeps moving while they run: past that, the app
 runs with the built-in sound, or without saved alarms and without saving them until the next
 start.
+
+### A deleted alarm
+
+Deleting an alarm that rings or is snoozed ends its ring, whichever side deleted it.
+
+- From the screen: once the server has answered `alarm delete`, the alarm leaves the local copy,
+  its ring or pending snooze ends, the copy is saved and the RTC wake moves to the next alarm, or
+  is cleared, without waiting for the next read. A list the app was reading while the deletion
+  was made may still hold the alarm: lists are taken without it until one no longer has it.
+- From another client: the same happens on the next list, within 5 s. A list that may lack an
+  alarm (no `count`, fewer entries than it, an entry without an id) is refused as a failed read,
+  and an alarm listed but not readable keeps its local copy.
+- LMS does not stop an alarm deleted while it rings or is snoozed (`Slim/Utils/Alarm.pm`,
+  `delete`, 9.1.2): its stream would go on, or start again after the snooze. The app therefore
+  tells it to stop, as Arrêter does, in both cases.
+
+Two limits remain. That stop is sent once and given up after 3 s: if it is lost, or if the app
+restarted during the snooze, LMS may play the deleted alarm again when the snooze ends, without
+a ring screen; pause silences it, as any playback. An alarm disabled elsewhere while it rings
+ends the local ring, and LMS is not told.
 
 ### Answer given on the server
 
@@ -239,8 +265,7 @@ on the alarm screen.
 
 ## Still to design
 
-- Fallback alarm sound screen without a server, deleting an alarm, choosing the sound: not
-  mocked up (SQ-16).
+- Choosing the sound: mocked up (D14-C), not built.
 - Amber Répéter key on the dark red night theme: keep or tint.
 
 ## Tests
@@ -264,5 +289,7 @@ on the alarm screen.
 6. App restart just before the time: the alarm is not lost.
 7. Alarm snoozed, then stopped, from another LMS controller: the ring screen closes, comes back
    after the server's snooze duration, then closes for good.
+8. Alarm deleted while it is snoozed: it does not ring again, and the LMS web page no longer
+   lists it.
 
 The full protocol, with the daylight saving, power cut and memory checks, goes with the task.

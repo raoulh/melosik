@@ -125,8 +125,13 @@ pub fn queue_from_status(result: &Value) -> Result<QueuePage, ModelError> {
     })
 }
 
-/// Alarms from `alarms <start> <count> filter:all`; malformed entries are skipped and logged.
-pub fn alarms_from_result(result: &Value) -> Result<Vec<LmsAlarm>, ModelError> {
+/// Entries asked for in the one page of `alarms`.
+pub(crate) const ALARM_PAGE: usize = 100;
+
+/// Alarms from `alarms 0 <ALARM_PAGE> filter:all`, then the ids of the entries that could not
+/// be read. A list that may lack an alarm is an error: the alarm would be taken as deleted.
+/// Beyond the page, alarms are not seen.
+pub fn alarms_from_result(result: &Value) -> Result<(Vec<LmsAlarm>, Vec<String>), ModelError> {
     if !result.is_object() {
         return Err(ModelError::NotAnObject);
     }
@@ -135,16 +140,22 @@ pub fn alarms_from_result(result: &Value) -> Result<Vec<LmsAlarm>, ModelError> {
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    Ok(items
-        .iter()
-        .filter_map(|a| {
-            let alarm = alarm_from(a);
-            if alarm.is_none() {
+    let count = field_u32(result, "count").ok_or(ModelError::Malformed("count"))?;
+    if items.len() < ALARM_PAGE.min(count as usize) {
+        return Err(ModelError::Malformed("alarms_loop"));
+    }
+    let (mut alarms, mut unread) = (Vec::new(), Vec::new());
+    for item in items {
+        let id = field_str(item, "id").ok_or(ModelError::Malformed("id"))?;
+        match alarm_from(item) {
+            Some(alarm) => alarms.push(alarm),
+            None => {
                 tracing::warn!("LMS alarm entry ignored");
+                unread.push(id);
             }
-            alarm
-        })
-        .collect())
+        }
+    }
+    Ok((alarms, unread))
 }
 
 /// A page of `alarm playlists <start> <count>`: the URL and name of each sound that has a URL,
@@ -396,21 +407,22 @@ mod tests {
     #[test]
     fn decodes_alarms() {
         let r = fixture(include_str!("../fixtures/alarms_one.json"));
-        let alarms = alarms_from_result(&r).unwrap();
-        assert_eq!(alarms.len(), 1);
+        let (alarms, unread) = alarms_from_result(&r).unwrap();
+        assert_eq!((alarms.len(), unread.len()), (1, 0));
         let a = &alarms[0];
         assert_eq!(a.id, "e1f43ade");
         assert_eq!(a.spec.time, Duration::from_secs(7 * 3600));
         assert_eq!(a.spec.days, [1, 2, 3, 4, 5]);
         assert!(a.spec.enabled && a.spec.repeat);
         assert_eq!((a.spec.volume, a.spec.url.as_deref()), (Some(50), None));
-        let mixed = alarms_from_result(&json!({"alarms_loop": [
+        let (mixed, unread) = alarms_from_result(&json!({"count": 3, "alarms_loop": [
             {"id": "a", "time": 60, "dow": "0,9"},
             {"id": "b"},
             {"id": "c", "time": "60", "dow": "", "usesdefaultvolume": 1, "volume": 80, "url": "file:///x.m3u"},
         ]}))
         .unwrap();
         assert_eq!(mixed.len(), 1);
+        assert_eq!(unread, ["a", "b"]);
         assert_eq!(mixed[0].spec.volume, None);
         assert_eq!(mixed[0].spec.url.as_deref(), Some("file:///x.m3u"));
         assert!(mixed[0].spec.days.is_empty());
@@ -418,6 +430,30 @@ mod tests {
             alarms_from_result(&json!(null)),
             Err(ModelError::NotAnObject)
         );
+    }
+
+    #[test]
+    fn an_alarm_list_that_may_lack_an_alarm_is_refused() {
+        let alarm = json!({"id": "a", "time": 60, "dow": "0"});
+        for (result, field) in [
+            (json!({"count": 1}), "alarms_loop"),
+            (json!({"alarms_loop": [alarm]}), "count"),
+            (json!({"count": 2, "alarms_loop": [alarm]}), "alarms_loop"),
+            (json!({"count": 1, "alarms_loop": [{"time": 60}]}), "id"),
+        ] {
+            assert_eq!(
+                alarms_from_result(&result),
+                Err(ModelError::Malformed(field)),
+                "{result}"
+            );
+        }
+        assert_eq!(
+            alarms_from_result(&json!({"count": 0})),
+            Ok((Vec::new(), Vec::new()))
+        );
+        // Only the page asked for is expected.
+        let page = json!({"count": ALARM_PAGE + 1, "alarms_loop": vec![alarm; ALARM_PAGE]});
+        assert_eq!(alarms_from_result(&page).unwrap().0.len(), ALARM_PAGE);
     }
 
     #[test]

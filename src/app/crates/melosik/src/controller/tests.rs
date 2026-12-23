@@ -3,6 +3,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
+use melosik_alarm::AlarmInput;
 use melosik_core::{AlarmSpec, Lane, MENU_PAGE, MenuItem, MenuPage, Track, WaveformKey};
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, WaveformCache};
@@ -27,6 +28,8 @@ struct Lms {
     gets: Rc<RefCell<Vec<String>>>,
     gate: Rc<Semaphore>,
     no_covers: Rc<Cell<bool>>,
+    /// Refuses the alarm commands.
+    no_alarms: Rc<Cell<bool>>,
 }
 
 impl Default for Lms {
@@ -37,6 +40,7 @@ impl Default for Lms {
             gets: Rc::default(),
             gate: Rc::new(Semaphore::new(0)),
             no_covers: Rc::default(),
+            no_alarms: Rc::default(),
         }
     }
 }
@@ -70,6 +74,7 @@ impl Transport for Lms {
             me.sent.borrow_mut().push(cmd.clone());
             me.gate.acquire().await.unwrap().forget();
             let result = match cmd[0].as_str() {
+                "alarm" if me.no_alarms.get() => return Err(TransportError::Status(500)),
                 "status" => me.status.borrow().clone(),
                 "menu" => json!({
                     "count": 1,
@@ -810,6 +815,45 @@ async fn commands_reach_lms_one_at_a_time_in_the_order_asked() {
     );
     let done = |seq| (seq, Ok(LmsReply::Done));
     assert_eq!(answers(&posted), [done(1), done(2), done(3)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_alarm_learns_of_a_deletion_the_server_did_and_of_no_other() {
+    let dir = tempfile::tempdir().unwrap();
+    for (fail, told) in [
+        (false, Some(AlarmInput::Deleted("b1e5".into()))),
+        (true, None),
+    ] {
+        let lms = Lms::open();
+        lms.no_alarms.set(fail);
+        let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+        let (tell, mut news) = crate::alarm::server_news();
+        screen.alarm = tell;
+        let (state_tx, state) = watch::channel(LmsState::default());
+        let rpc = Client::new(lms.clone(), MAC);
+        LocalSet::new()
+            .run_until(async {
+                let task = tokio::task::spawn_local(async move {
+                    session(rpc, state, &mut screen).await;
+                });
+                state_tx.send_replace(connected(None));
+                settle().await;
+                let id = "b1e5".to_owned();
+                commands
+                    .send(ask(1, LmsAction::AlarmDelete { id }))
+                    .await
+                    .unwrap();
+                settle().await;
+                drop(state_tx);
+                task.await.unwrap();
+            })
+            .await;
+        assert_eq!(answers(&posted).len(), 1);
+        assert_eq!(answers(&posted)[0].1.is_err(), fail);
+        let deleted = std::iter::from_fn(|| news.inputs.try_recv().ok())
+            .find(|i| matches!(i, AlarmInput::Deleted(_)));
+        assert_eq!(deleted, told, "{fail}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

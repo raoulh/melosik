@@ -12,7 +12,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use melosik_config::Config;
-use melosik_core::{Track, UiUpdate, Waveform, WaveformKey};
+use melosik_core::{Ringing, Track, UiUpdate, Waveform, WaveformKey};
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, Download, Kept, WaveformCache};
 use melosik_player::{EngineStatus, LevelsError, track_levels};
@@ -48,13 +48,13 @@ const TIMING: Timing = Timing {
 pub(crate) type Gate = Box<dyn Fn() -> bool + Send + Sync>;
 pub(crate) type Deliver = Box<dyn Fn(WaveformKey, Waveform) + Send + Sync>;
 
-/// `ringing` is the id of the alarm ringing. `store` switches the analysis on and off: the thread
+/// `ringing` is the alarm ringing, if one does. `store` switches the analysis on and off: the thread
 /// starts even when the setting is off. None when it cannot start.
 pub fn start(
     config: &Config,
     store: &Store,
     status: Arc<EngineStatus>,
-    ringing: watch::Receiver<Option<String>>,
+    ringing: watch::Receiver<Option<Ringing>>,
     post: impl Fn(UiUpdate) + Send + Sync + 'static,
 ) -> Option<WaveformThread> {
     start_with(config, store, status, ringing, post, TIMING)
@@ -64,7 +64,7 @@ fn start_with(
     config: &Config,
     store: &Store,
     status: Arc<EngineStatus>,
-    ringing: watch::Receiver<Option<String>>,
+    ringing: watch::Receiver<Option<Ringing>>,
     post: impl Fn(UiUpdate) + Send + Sync + 'static,
     timing: Timing,
 ) -> Option<WaveformThread> {
@@ -81,7 +81,7 @@ fn start_with(
 }
 
 /// Open while the player's stream is calm and no alarm rings.
-fn gate(status: Arc<EngineStatus>, ringing: watch::Receiver<Option<String>>) -> Gate {
+fn gate(status: Arc<EngineStatus>, ringing: watch::Receiver<Option<Ringing>>) -> Gate {
     Box::new(move || {
         // The guard must go at once: this nice 19 thread, preempted while it holds it, would
         // delay the alarm that writes the value.

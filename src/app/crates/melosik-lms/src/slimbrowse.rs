@@ -13,6 +13,8 @@ pub enum ModelError {
     NotAnObject,
     #[error("`{0}` has an unexpected type")]
     BadField(&'static str),
+    #[error("LMS result is incomplete: `{0}`")]
+    Malformed(&'static str),
 }
 
 const KINDS: [(ActionKind, &str); 5] = [

@@ -2860,7 +2860,7 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
     let mac = player.mac();
     let c = client(&bench, mac);
     seen(&c).await;
-    let Reply::Alarms(left) = c.perform(&LmsAction::Alarms).await.unwrap() else {
+    let Reply::Alarms(left, _) = c.perform(&LmsAction::Alarms).await.unwrap() else {
         panic!("no alarm list");
     };
     for a in left {
@@ -2982,8 +2982,8 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
         let due = u32::try_from(due).unwrap();
         let moved = becomes(&mut alarm.alarms, "moved alarm", FOLLOWED, at(due)).await;
 
-        let rings = |r: &Option<String>| r.as_ref() == Some(&id);
-        let quiet = |r: &Option<String>| r.is_none();
+        let rings = |r: &Option<melosik_core::Ringing>| r.as_ref().is_some_and(|r| r.id == id);
+        let quiet = |r: &Option<melosik_core::Ringing>| r.is_none();
         let ring = Duration::from_secs(90);
         becomes(&mut alarm.ringing, "ring", ring, rings).await;
         becomes(

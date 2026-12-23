@@ -130,6 +130,11 @@ State as of 2026-12-22.
   once, also in a sync group; a changed alarm is read within a few seconds; the snooze length is
   that of LMS, kept for the ring without a server:
   [software/alarm.md](software/alarm.md).
+  An alarm is deleted from the screen (SQ-87): a row swiped left shows its Delete key, a
+  question confirms, and the ring, the local copy and the RTC wake follow at once. LMS does not
+  stop an alarm deleted while it rings, so the app tells it to. An incomplete list from LMS is
+  a failed read, not a deletion. The header of the local ring says when the server is
+  unreachable: [software/alarm.md](software/alarm.md).
   The Settings and Language screens are merged (SQ-82): the waveform switch and the language
   apply at once and are kept in `settings.toml`, written 2 s after the last change and on a
   clean stop, tried again every 60 s when the disk refuses; a banner says when and why the
@@ -249,6 +254,8 @@ State as of 2026-12-22.
   To choose: route of the USB cable, seal of the drivers, rear UPS nuts, sealant of the top.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
+- SQ-87: the steps of `scratch/SQ-87/notes.md`, 17 and 18 first (an alarm deleted while it rings
+  or is snoozed stays silent), then the swipe on the real panel.
 - SQ-81: the steps of `scratch/SQ-81/notes.md`, B2, B3, B4, B8 and B9 first: time and CPU of an
   analysis, no gap in the sound, fps of a list meanwhile, an alarm on time, a mains cut. Its
   steps 13 to 16 are the legibility, fps and CPU steps of SQ-80.
@@ -385,8 +392,8 @@ State as of 2026-12-22.
 
 ## Next launchable tasks
 - Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
-  progress, as are SQ-87 (delete an alarm), SQ-83 (alarm volume) and SQ-84 (night mode). SQ-88
-  comes after SQ-83. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+  progress, as are SQ-83 (alarm volume) and SQ-84 (night mode). SQ-88 comes after SQ-83. SQ-49
+  and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: SQ-12 is launchable; SQ-86 (mockup round 6) is running. SQ-15 waits for
   the human's measurements.
 

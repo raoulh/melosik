@@ -421,7 +421,7 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme), each with whether the menu or a link opened it, and whether the full-screen
+Settings, Language, Night theme, its preview), each with whether the menu or a link opened it, and whether the full-screen
 menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
 `menu-open` back from it. `wire_navigation` connects the window callbacks to it on the UI
 thread; every step is a few vector operations, nothing waits.
@@ -910,8 +910,8 @@ busy opens the screen at its next take.
 
 ### Settings screen
 
-Opened from the menu, its header shows back, which leads to the menu. Three pages: `SettingsPage`
-and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage`
+Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`
+and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
 (`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
@@ -938,12 +938,29 @@ after each change; the file and its rules are in
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
 - **Night theme**: amber, dimmed white or dark red, each row with a sample of the time in its
-  color. Kept in `settings.toml`, used the next time the night Clock shows.
+  color. A row opens the [preview](#night-theme-preview) of its theme and changes nothing by
+  itself. The choice is kept in `settings.toml`, used the next time the night Clock shows.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
   says so at the bottom of the Settings page, and the list scrolls above it, its last visible
   row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
   marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
   newer version of the app.
+
+### Night theme preview
+
+The night Clock itself (`NightClock`) in the theme shown, with the current time, date and next
+alarm, the theme name, a dot per theme and "Use this theme". The alarm line is higher than on
+the night Clock, to leave room for the dots and the key.
+
+- A horizontal swipe or a notch of the knob goes to the next or previous theme, in the order of
+  the list, and stops at both ends. The theme changes at once: nothing slides over the black.
+- "Use this theme" sends `SettingChange::NightTheme` and goes back to the list; the close key
+  goes back without sending anything.
+- The page takes the knob with `UiCommand::TakeKnob` like [Alarm volume](#alarm-volume), so
+  the player volume does not move. It is given back when the page is left, under a ringing
+  alarm and under the night Clock.
+- It reports itself as in use once a second, so it stays open until left, whatever the light
+  sensor says. The backlight stays at the day level.
 
 ## States
 

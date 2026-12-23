@@ -20,8 +20,8 @@ use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
-    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData, NightThemeData,
-    Page, RingingData, SettingsData, VolumeData,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData,
+    NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -104,6 +104,7 @@ pub struct Scene {
     pub settings_text: Option<SettingsData>,
     pub language_text: Option<LanguageData>,
     pub night_theme_text: Option<NightThemeData>,
+    pub night_preview_text: Option<NightPreviewData>,
     pub volume_text: Option<VolumeData>,
     /// A frame of a change of track, over the final state of the model.
     pub midway: Option<transition::Midway>,
@@ -246,6 +247,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         settings_text: None,
         language_text: None,
         night_theme_text: None,
+        night_preview_text: None,
         volume_text: None,
         midway: None,
     }

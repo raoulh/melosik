@@ -1,4 +1,5 @@
-//! The night clock in its three themes, the alarm that rings over it, and the Night theme page.
+//! The night clock in its three themes, the alarm that rings over it, the Night theme page and
+//! its preview.
 
 use melosik_core::{
     AlarmDay, AmbientView, Language, NextAlarm, NightTheme, RingSound, Ringing, SettingsView,
@@ -7,7 +8,7 @@ use melosik_core::{
 
 use super::{Art, Scene, model, now, scene, settings::posted, track, waveform};
 use crate::text::Lang;
-use crate::{NightThemeData, NightTint, Page};
+use crate::{NightPreviewData, NightThemeData, NightTint, Page};
 
 /// Asleep over a playing track, which the night clock does not show.
 fn night(theme: NightTheme, language: Language, alarm: bool) -> [UiUpdate; 5] {
@@ -53,6 +54,21 @@ fn choice(name: &'static str, theme: NightTheme, language: Language) -> Scene {
     scene(name, Page::NightTheme, model, Some(Art::Warm))
 }
 
+fn preview(name: &'static str, theme: NightTheme, language: Language, alarm: bool) -> Scene {
+    let [now, waveform, settings, next, _] = night(theme, language, alarm);
+    let mut model = model(Lang::En, &[now, waveform, settings, next], true);
+    model.preview_open(theme);
+    scene(name, Page::NightPreview, model, Some(Art::Warm))
+}
+
+fn long_preview() -> NightPreviewData {
+    NightPreviewData {
+        theme: NightTint::White,
+        name: "Softly dimmed white".into(),
+        use_label: "Use this night theme".into(),
+    }
+}
+
 pub(super) fn all() -> Vec<Scene> {
     use Language::{English, French};
     use NightTheme::{Amber, Red, White};
@@ -78,6 +94,17 @@ pub(super) fn all() -> Vec<Scene> {
         Scene {
             night_theme_text: Some(long_choice()),
             ..choice("night-theme-30", White, English)
+        },
+        preview("night-preview-amber", Amber, English, true),
+        preview("night-preview-white", White, English, true),
+        preview("night-preview-red", Red, English, true),
+        preview("night-preview-amber-fr", Amber, French, true),
+        preview("night-preview-white-fr", White, French, true),
+        preview("night-preview-red-fr", Red, French, true),
+        preview("night-preview-amber-no-alarm", Amber, English, false),
+        Scene {
+            night_preview_text: Some(long_preview()),
+            ..preview("night-preview-30", White, English, true)
         },
     ]
 }

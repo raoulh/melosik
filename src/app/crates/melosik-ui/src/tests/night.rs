@@ -82,6 +82,7 @@ fn the_night_finds_the_clock_whatever_was_open() {
         "settings",
         "language",
         "night-theme",
+        "night-preview-amber",
         "menu",
         "alarms",
         "alarm-edit",
@@ -100,7 +101,12 @@ fn the_night_finds_the_clock_whatever_was_open() {
         assert!(!ui.get_confirm().open, "{name}");
         assert!(!ui.get_alarm_swipe().open, "{name}");
         assert!(!model.borrow().delete_is_asked(), "{name}");
-        assert!(sink.sent.borrow().is_empty(), "{name}: nothing is saved");
+        let sent = sink.sent.borrow().clone();
+        assert!(
+            sent.iter().all(|c| matches!(c, UiCommand::TakeKnob(_))),
+            "{name}: nothing is saved"
+        );
+        assert_ne!(sent.last(), Some(&UiCommand::TakeKnob(true)), "{name}");
         ui.invoke_back();
         ui.invoke_end_slide();
         assert_eq!(ui.get_page(), Page::Clock, "{name}: nothing is left below");
@@ -323,18 +329,6 @@ fn a_page_left_alone_tells_nothing() {
         advance_clock(S(1));
     }
     assert_eq!(sink.touches.get(), 0);
-}
-
-#[test]
-fn a_night_theme_row_asks_for_its_theme() {
-    let (ui, _model, sink) = alarms_with_sink("night-theme");
-    for y in [408.0, 284.0, 160.0] {
-        tap(&ui, 400.0, y);
-    }
-    let asked = [NightTheme::Red, NightTheme::White, NightTheme::Amber]
-        .map(|theme| UiCommand::Setting(SettingChange::NightTheme(theme)));
-    assert_eq!(*sink.sent.borrow(), asked);
-    assert_eq!(ui.get_page(), Page::NightTheme);
 }
 
 /// Each row shows its own color, whatever is selected.

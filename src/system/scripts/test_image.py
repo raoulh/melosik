@@ -652,7 +652,7 @@ def main():
                lambda t: os.chmod(os.path.join(t, "usr/libexec/melosik/wifi-dhcp"), 0o644))
         broken("no-wifi-supervise", "listing: /usr/libexec/melosik/wifi-supervise missing",
                lambda t: os.remove(os.path.join(t, "usr/libexec/melosik/wifi-supervise")))
-        broken("env-no-ro","sys_bootargs must have ro", lambda t: None,
+        broken("env-no-ro", "sys_bootargs must have ro", lambda t: None,
                env_override=env_with(sys_bootargs="root=/dev/mmcblk0p6 rootfstype=squashfs rw"))
         broken("env-no-squashfs", "sys_bootargs must have rootfstype=squashfs", lambda t: None,
                env_override=env_with(sys_bootargs="root=/dev/mmcblk0p6 rootfstype=ext4 ro"))

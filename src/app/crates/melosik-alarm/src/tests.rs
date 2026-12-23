@@ -1324,6 +1324,40 @@ fn the_player_switch_off_leaves_the_ring_of_a_one_shot_alarm() {
     assert_eq!(s.current_id(), Some("a"));
 }
 
+#[test]
+fn the_player_switch_off_ends_the_snooze_of_a_one_shot_alarm() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut once = alarm("a", 7, 0);
+    once.repeat = false;
+    let mut rung = once.clone();
+    rung.enabled = false;
+    let mut s = booted(vec![once], now - MIN);
+    s.on_input(Tick, now);
+    s.on_input(Snooze, now + MIN);
+    // Disabled by the server because it rang: its snooze goes on.
+    s.on_input(Synced(vec![rung]), now + MIN);
+    assert!(s.is_snoozed());
+    let out = s.on_input(AlarmsOn(false), now + 2 * MIN);
+    assert_eq!(out, [ClearRtcWake, Persist]);
+    assert!(!s.is_snoozed());
+    let later = now + 2 * MIN;
+    assert_eq!((s.upcoming(later), s.next_deadline(later)), (None, None));
+    assert_eq!(rings(&run(&mut s, later, now + 30 * MIN, MIN)), 0);
+}
+
+#[test]
+fn a_one_shot_alarm_snoozed_while_the_player_switch_is_off_rings_again() {
+    let now = at(2026, 6, 1, 7, 0);
+    let mut once = alarm("a", 7, 0);
+    once.repeat = false;
+    let mut s = booted(vec![once], now - MIN);
+    s.on_input(Tick, now);
+    s.on_input(AlarmsOn(false), now + MIN);
+    s.on_input(Snooze, now + 2 * MIN);
+    s.on_input(AlarmsOn(false), now + 3 * MIN);
+    assert_eq!(rings(&run(&mut s, now + 3 * MIN, now + 30 * MIN, MIN)), 1);
+}
+
 /// The server disables a one-shot alarm when it rings, which may be just before our time.
 #[test]
 fn a_one_shot_alarm_the_player_switch_holds_off_gets_no_grace() {

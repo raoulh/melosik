@@ -472,6 +472,11 @@ impl Scheduler {
             AlarmInput::Server { connected } => self.connected = connected,
             AlarmInput::Synced(alarms) => self.sync(alarms, now, &mut out),
             AlarmInput::AlarmsOn(on) => {
+                // The copy cannot tell a one-shot alarm that rang from one turned off: only the
+                // switch going off ends its snooze. One asked while off was asked on the device.
+                if self.alarms_on && !on {
+                    self.snoozed = None;
+                }
                 self.dirty |= on != self.alarms_on;
                 self.alarms_on = on;
                 self.end_dead_ring(&mut out);

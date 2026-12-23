@@ -245,7 +245,8 @@ rings only when both are on.
   went off never look on, not even for a moment.
 - While it is off, no alarm is armed, the RTC included, and the ring or the snooze of a repeating
   alarm ends. A one-shot alarm that already rings goes on, as when LMS disables it
-  ([Time and RTC](#time-and-rtc)); one that does not ring yet has no 30 s grace.
+  ([Time and RTC](#time-and-rtc)); one that does not ring yet has no 30 s grace. Its snooze ends
+  when the switch goes off, but not when LMS disables the alarm because it rang.
 - On the screen every alarm is off, and there is no next alarm. The editor saves the alarm's own
   state, not the one shown.
 - An alarm turned on or added from the device turns the player's switch on too, once LMS took

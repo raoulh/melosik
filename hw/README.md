@@ -8,9 +8,9 @@ documentation (choices, dimensions, sources, bill of materials) is in
 
 | Folder | Content |
 |---|---|
-| `enclosure-a/` | `dims.py`: the dimensions of enclosure A, shared with the CAD; `plan.py`: dimensioned drawings of enclosure A, to scale, and clearance check |
+| `enclosure-a/` | `dims.py`: the dimensions of enclosure A, shared with the CAD; `form.py`: the outer form in plain numbers, for the drawings; `plan.py`: dimensioned drawings of enclosure A, to scale, and clearance check |
 | `vendor/` | manufacturers' 3D models and datasheets, not versioned: see [vendor/README.md](vendor/README.md) |
-| `cad/` | parametric 3D model of enclosure A. Parts: `parts.py` (list of the printed parts), `front.py` (body, face, speaker ring, screen clamp), `rear.py` (chamber back, drawer, rear cap, plinth), `controls.py` (openings of the top, encoder and standby seats), `snooze.py` (snooze pad and its stop), `fixings.py` (seats, bosses and inserts of the body), `envelopes.py` (bought parts), `shapes.py` (solids in the frame of the box or of its tilted front), `params.py` (dimensions of the printed details). Checks: `check.py`, which runs `check_drawer.py`, `check_controls.py` and `check_assembly.py` (assembly order, screwdrivers), reported by `measure.py`. `build.py`: STEP, STL, PNG views in `cad/build/`, not versioned |
+| `cad/` | parametric 3D model of enclosure A. Parts: `parts.py` (list of the printed parts), `front.py` (body, face, speaker ring, screen clamp), `rear.py` (chamber back, drawer, rear cap, plinth), `controls.py` (openings of the top, encoder and standby seats), `snooze.py` (snooze pad and its stop), `fixings.py` (seats, bosses and inserts of the body), `envelopes.py` (bought parts), `shapes.py` (solids in the frame of the box or of its tilted front), `params.py` (dimensions of the printed details). Checks: `check.py`, which runs `check_drawer.py`, `check_controls.py`, `check_assembly.py` (assembly order, screwdrivers) and `check_form.py` (`form.py` against the solids), reported by `measure.py`. `build.py`: STEP, STL, PNG views in `cad/build/`, not versioned |
 | `acoustics/` | `speaker_box.py`: simulation of the speaker and passive radiator in the chamber |
 | `bridge-board/` | KiCad schematic of the RP2040 board that plugs onto the AMP Pro: [README](bridge-board/README.md) |
 
@@ -38,8 +38,9 @@ project distributes neither the image nor its packages, and what they export is 
 
 ## Coordinate system
 
-In mm. X from left to right seen from the front, Y from front to back, Z upward. Origin at
-the bottom edge of the front panel, left side. The same system is used by plan.py, the CAD and
+In mm. X from left to right seen from the front, Y from front to back, Z upward. The origin
+is on the plane the speaker gasket sits on, tilted by 9°; the visible front is 8 mm in front of
+it. The same system is used by plan.py, the CAD and
 the dimensions of [docs/hardware/enclosure-a.md](../docs/hardware/enclosure-a.md).
 
 ## Conventions
@@ -59,7 +60,8 @@ python3 hw/enclosure-a/plan.py           # rewrites the drawing sheets of docs/c
 python3 hw/enclosure-a/plan.py --check   # writes nothing; fails if a clearance < 1 mm or if the page is not up to date
 ```
 
-The script prints the clearances between parts and the chamber volumes. It rewrites the blocks
+The script prints the clearances between parts and the net volume of the chamber. A clearance
+against a curved or cut-out printed part is only known on the solids: `cad/check.py` measures it. It rewrites the blocks
 between `<!-- plan-a:NAME:start -->` and `<!-- plan-a:NAME:end -->` of the concept page
 (`overview`, `sections`, `top`): do not edit these blocks by hand.
 

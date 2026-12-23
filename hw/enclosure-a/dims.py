@@ -1,16 +1,15 @@
 """Dimensions of enclosure A, in mm: the only copy, read by plan.py and by hw/cad.
 
-Sources: docs/hardware/. Frame: X left to right seen from the front, Y front to back, Z up,
-origin at the bottom edge of the front panel, on the left side.
+Sources: docs/hardware/. Frame: X left to right seen from the front, Y front to back, Z up.
+The origin is on the plane the speaker gasket sits on, tilted by 9°.
 """
 import math
 
-W, H, D = 210.0, 120.0, 125.0
+D = 125.0  # back of the drawer plate, before BLOCK moves it
 E = 3.0
 GAP = 1.0  # smallest clearance between two parts
 TILT = math.radians(9)
 SIN, COS, TAN = math.sin(TILT), math.cos(TILT), math.tan(TILT)
-ALONG = (SIN, COS)  # along the front panel, upwards, as (Y, Z)
 INWARD = (COS, -SIN)  # front panel normal, pointing inward
 
 DIV_X = (109.0, 112.0)
@@ -19,12 +18,9 @@ DIV_X = (109.0, 112.0)
 SPK = dict(x=56.0, z=62.0, flange=98.0, flange_t=3.0, cut=77.2, basket=84.0,
            depth=50.0, magnet=70.0, magnet_l=23.0, xmax=4.0)
 # EVA gasket under the flange of the speaker and of the radiator, 3 mm before compression. Its
-# thickness once screwed is assumed: to be measured, it sets the grille and both screws.
+# thickness once screwed is assumed: to be measured, it sets the ring and both sets of screws.
 GASKET = 1.5
 GASKET_FREE = 3.0
-# From the front of the flange, taken without its gasket, to the grille. The rest position of the
-# cone and surround is to be measured: they are taken level with the front of the flange.
-GRILLE_GAP = SPK["xmax"] + GAP + GASKET
 # Passive radiator depth measured from the front face of its flange, nut included.
 PR = dict(x=56.0, z=60.0, flange=104.0, flange_t=3.0, cut=98.0, cone=83.0,
           depth=51.9, frame=20.0, nut=20.0, xmax=9.0, bolt=128.7, cone_t=2.0)
@@ -80,12 +76,8 @@ LF = dict(x0=145.0, x1=195.0, y0=70.0, y1=120.0, spacer=3.5, pcb=1.6, top=14.15,
 # USB-A and RJ45 together in the Luckfox STEP file, only 0.88 mm apart: X from the left edge of
 # the board, Z above its upper face.
 LF_PORTS = dict(x0=19.6, x1=43.9, z1=14.2)
-# Bourns PEC11R: the M7 bushing is only 5 mm long, hence the top thinned to 2 mm around the hole.
-ENC = dict(x=175.0, y=92.0, knob=35.0, knob_h=16.3, knob_gap=1.0, panel_local=2.0, body=6.5, body_w=13.4, pins=3.7)
-# Omron D2F-01F: plunger at most 7.5 mm above the circuit.
-SNOOZE = dict(x0=118.0, x1=176.0, y0=28.0, y1=46.0, h=6.0, sw_pcb=107.0, pcb_t=1.6)
-SNOOZE["sw_top"] = SNOOZE["sw_pcb"] + SNOOZE["pcb_t"] + 7.5
-STANDBY = dict(x=192.0, y=37.0, d=9.5, h=3.0)
+# Bourns PEC11R: the M7 bushing is only 5 mm long, hence the floor of its dish, 2 mm thick (hw/cad/params.py).
+ENC = dict(knob=35.0, knob_h=16.3, knob_gap=1.0, body=6.5, body_w=13.4, pins=3.7)
 # Board between the amp and the Luckfox, and the RP2040-Zero soldered under it: values of
 # hw/bridge-board/README.md. x0 of the board, z0 and the place of its socket (J1) depend on the header
 # of the amp: to be measured. top: parts above the board, low_top: under the screws of the Luckfox.
@@ -103,11 +95,10 @@ JACK = dict(x=192.0, z=24.0, d=10.9)
 SWITCH = dict(x=168.0, z=24.0, d=16.0)
 # Slots of the rear plate, from the first one.
 VENTS = dict(x0=122.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
-PLATE_SCREWS = ((118, 8), (204, 8), (118, 112), (204, 112))  # (x, z)
 
 
-def face_y(z, inner=False):
-    return TAN * z + (E / COS if inner else 0.0)
+def face_y(z):
+    return TAN * z
 
 
 def derived():
@@ -119,11 +110,5 @@ def derived():
     d["lf_face"] = d["lf_pcb"] + LF["pcb"]
     d["lf_top"] = d["lf_pcb"] + LF["pcb"] + LF["top"]
     d["lf_bottom"] = d["lf_pcb"] - LF["under"]
-    d["enc_mount"] = H - ENC["panel_local"]
-    d["enc_low"] = d["enc_mount"] - ENC["body"] - ENC["pins"]
-    d["knob_top"] = H + ENC["knob_gap"] + ENC["knob_h"]
-    c = (face_y(SPK["z"]), SPK["z"])
-    d["spk_face"] = c
-    d["spk_rear"] = (c[0] + (SPK["depth"] - GASKET) * INWARD[0], c[1] + (SPK["depth"] - GASKET) * INWARD[1])
     d["pr_tip"] = D + GASKET + PR["flange_t"] - PR["depth"]
     return d

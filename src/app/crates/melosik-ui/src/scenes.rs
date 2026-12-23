@@ -2,6 +2,7 @@
 
 pub mod browse;
 pub mod queue;
+mod settings;
 pub(crate) mod waveform;
 
 use std::time::Duration;
@@ -15,7 +16,10 @@ use slint::{ModelRc, VecModel};
 use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
-use crate::{AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, MenuData, Page, RingingData};
+use crate::{
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData, Page,
+    RingingData, SettingsData,
+};
 
 /// Generated cover art: no picture file in the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +98,8 @@ pub struct Scene {
     pub confirm_text: Option<ConfirmData>,
     /// Replaces the alarm editor strings of the model, to check longer labels.
     pub editor_text: Option<EditorData>,
+    pub settings_text: Option<SettingsData>,
+    pub language_text: Option<LanguageData>,
 }
 
 /// A wheel turn longer than any list here, at the middle of the window.
@@ -226,6 +232,8 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         alarms_text: None,
         editor_text: None,
         confirm_text: None,
+        settings_text: None,
+        language_text: None,
     }
 }
 
@@ -836,6 +844,7 @@ pub fn all() -> Vec<Scene> {
         ),
     ];
     scenes.extend(waveform::all());
+    scenes.extend(settings::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes

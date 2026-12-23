@@ -39,6 +39,10 @@ export component VolumeIcon inherits Icon {
     commands: "M3 9v6h4l5 5V4L7 9zM15 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM17.8 5.7a9 9 0 0 1 0 12.6l-1.4-1.4a7 7 0 0 0 0-9.8z";
 }
 
+export component MoonIcon inherits Icon {
+    commands: "M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6z";
+}
+
 export component NoteIcon inherits Icon {
     commands: "M12 3v10.6A4 4 0 1 0 14 17V7h5V3z";
 }
@@ -113,10 +117,6 @@ export component DownIcon inherits Icon {
 }
 export component CloseIcon inherits Icon {
     commands: "M5.6 4L4 5.6 10.4 12 4 18.4 5.6 20 12 13.6 18.4 20 20 18.4 13.6 12 20 5.6 18.4 4 12 10.4z";
-}
-
-export component MoonIcon inherits Icon {
-    commands: "M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6z";
 }
 
 export component StopIcon inherits Icon {
@@ -354,6 +354,10 @@ export component Header inherits Rectangle {
 export component MenuRow inherits Tap {
     in property <string> label;
     in property <string> sub;
+    in property <length> label-w: Theme.row-lbl-w;
+    in property <bool> chevron: true;
+    // Keeps the two-line weight on a row whose value is not known.
+    in property <bool> strong;
     height: Theme.row-h;
     Rectangle {
         x: Theme.row-ic-x;
@@ -365,19 +369,19 @@ export component MenuRow inherits Tap {
     Text {
         x: Theme.row-lbl-x;
         y: root.sub == "" ? 0 : (root.height - 2 * Theme.lh-body) / 2;
-        width: Theme.row-lbl-w;
+        width: root.label-w;
         height: root.sub == "" ? root.height : Theme.lh-body;
         text: root.label;
         color: Theme.fg;
         font-size: Theme.fs-body;
-        font-weight: root.sub == "" ? 300 : 600;
+        font-weight: root.sub == "" && !root.strong ? 300 : 600;
         overflow: elide;
         vertical-alignment: center;
     }
     if root.sub != "": Text {
         x: Theme.row-lbl-x;
         y: root.height / 2;
-        width: Theme.row-lbl-w;
+        width: root.label-w;
         height: Theme.lh-body;
         text: root.sub;
         color: Theme.fg-dim;
@@ -386,7 +390,7 @@ export component MenuRow inherits Tap {
         overflow: elide;
         vertical-alignment: center;
     }
-    ChevronIcon {
+    if root.chevron: ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
         y: Theme.row-chev-y;
         width: Theme.ic-s;
@@ -448,6 +452,40 @@ export component AddButton inherits Tap {
             vertical-alignment: center;
         }
     }
+}
+
+// One choice of a list where a single row is on.
+export component RadioRow inherits Tap {
+    in property <string> label;
+    in property <bool> on;
+    height: Theme.row-h;
+    Text {
+        x: Theme.sel-r;
+        width: Theme.sel-lbl-w;
+        height: root.height;
+        text: root.label;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: root.width - Theme.sel-r - self.width;
+        width: Theme.sel-side;
+        height: Theme.sel-side;
+        border-radius: self.height / 2;
+        background: root.on ? Theme.fg : transparent;
+        border-width: root.on ? 0 : Theme.sel-ring;
+        border-color: Theme.sel-off;
+        if root.on: Rectangle {
+            width: Theme.sel-dot;
+            height: Theme.sel-dot;
+            border-radius: self.height / 2;
+            background: Theme.base;
+        }
+    }
+    Rule { }
 }
 
 // On/off switch: the tap area is wider and taller than the track it draws.

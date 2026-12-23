@@ -17,6 +17,7 @@ pub mod keys;
 pub mod logs;
 pub mod milestones;
 pub mod network;
+pub mod night;
 pub mod output;
 pub mod player;
 pub mod ready;
@@ -99,17 +100,18 @@ fn format_version(version: &str, commit: Option<&str>) -> String {
     }
 }
 
-/// Threads of the io runtime's blocking pool, which is shared: each sensor and the server name
-/// lookup keep at most one call in flight, so with one thread per sensor plus three, a hung
-/// driver and a hung lookup together still leave a thread for the save of the player name and
-/// one for the save of the settings.
+/// Threads of the io runtime's blocking pool, which is shared: each sensor, the backlight and the
+/// server name lookup keep at most one call in flight, so with one thread per device plus three,
+/// a hung driver and a hung lookup together still leave a thread for the save of the player name
+/// and one for the save of the settings.
 pub fn blocking_threads(config: &Config) -> usize {
-    let sensors = [
+    let devices = [
+        config.backlight.is_some(),
         config.light_sensor.is_some(),
         config.battery.is_some(),
         config.rtc.is_some(),
     ];
-    sensors.iter().filter(|s| **s).count() + 3
+    devices.iter().filter(|s| **s).count() + 3
 }
 
 /// A single core: the UI loop owns the main thread, everything else shares one async thread.
@@ -126,12 +128,18 @@ pub struct Panicked(pub String);
 
 /// Runs the opened hardware next to `tasks`. Returns only when a task panics; a task that ends
 /// normally, or no task at all, leaves the rest running. The RTC and the inputs are the alarm's:
-/// see [`alarm::spawn`] and [`alarm::buttons`].
-pub async fn serve(mut hw: Hardware, mut tasks: tokio::task::JoinSet<()>) -> Panicked {
+/// see [`alarm::spawn`] and [`alarm::buttons`]. `lux` gets every reading of the light sensor,
+/// for [`night::run`], which has the backlight.
+pub async fn serve(
+    mut hw: Hardware,
+    lux: tokio::sync::watch::Sender<Option<f32>>,
+    mut tasks: tokio::task::JoinSet<()>,
+) -> Panicked {
     if let Some((sensor, period)) = hw.light.take() {
         let sensor = Blocking::new(sensor, READ_TIMEOUT, |s| s.read_lux());
-        tasks.spawn(poll("light_sensor", period, sensor, |lux| {
-            tracing::debug!(lux, "light_sensor");
+        tasks.spawn(poll("light_sensor", period, sensor, move |read| {
+            tracing::debug!(lux = read, "light_sensor");
+            lux.send_replace(Some(read));
         }));
     }
     if let Some((gauge, period)) = hw.gauge.take() {

@@ -17,6 +17,8 @@ pub(crate) struct RawConfig {
     pub audio: Audio,
     #[serde(default)]
     pub alarm: Alarm,
+    #[serde(default)]
+    pub night: Night,
     pub eq: Option<Equalizer>,
     pub display: Option<RawDisplay>,
     pub backlight: Option<Backlight>,
@@ -126,6 +128,55 @@ impl Default for Alarm {
             ring_max_min: 60,
             volume: 50,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Night {
+    pub dark_lux: f64,
+    pub light_lux: f64,
+    pub hold_s: u32,
+    pub from: TimeOfDay,
+    pub to: TimeOfDay,
+    pub idle_s: u32,
+    pub max_percent: u8,
+}
+
+impl Default for Night {
+    fn default() -> Self {
+        Self {
+            dark_lux: 2.0,
+            light_lux: 6.0,
+            hold_s: 30,
+            from: TimeOfDay { minutes: 22 * 60 },
+            to: TimeOfDay { minutes: 7 * 60 },
+            idle_s: 60,
+            max_percent: 20,
+        }
+    }
+}
+
+/// A local wall clock time, written "HH:MM".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct TimeOfDay {
+    /// Since midnight.
+    pub minutes: u16,
+}
+
+impl TryFrom<String> for TimeOfDay {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        let two = |s: &str, below: u16| {
+            let digits = s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit());
+            s.parse::<u16>().ok().filter(|v| digits && *v < below)
+        };
+        text.split_once(':')
+            .and_then(|(h, m)| Some(two(h, 24)? * 60 + two(m, 60)?))
+            .map(|minutes| Self { minutes })
+            .ok_or_else(|| format!("\"{text}\" is not a time, expected \"HH:MM\""))
     }
 }
 

@@ -289,6 +289,19 @@ fn values_out_of_range_are_refused() {
         ("[alarm]\nsound = \"rel.wav\"", "alarm.sound"),
         ("[alarm]\nsnooze_min = 0", "alarm.snooze_min"),
         ("[alarm]\nring_max_min = 0", "alarm.ring_max_min"),
+        ("[night]\ndark_lux = -1.0", "night.dark_lux"),
+        ("[night]\ndark_lux = nan", "night.dark_lux"),
+        ("[night]\nlight_lux = inf", "night.light_lux"),
+        ("[night]\ndark_lux = 6.0", "night.light_lux"),
+        ("[night]\nhold_s = 0", "night.hold_s"),
+        ("[night]\nhold_s = 3601", "night.hold_s"),
+        ("[night]\nidle_s = 4", "night.idle_s"),
+        ("[night]\nmax_percent = 0", "night.max_percent"),
+        ("[night]\nmax_percent = 101", "night.max_percent"),
+        (
+            "[night]\nmax_percent = 4\n[backlight]\npath = \"/b\"",
+            "night.max_percent",
+        ),
         ("[backlight]\npath = \"rel\"", "backlight.path"),
         (
             "[backlight]\npath = \"/b\"\nmin_percent = 101",
@@ -355,6 +368,33 @@ fn values_out_of_range_are_refused() {
     let c = ok(floors);
     assert_eq!(c.audio.stream_buffer_kb, 64);
     assert_eq!(c.light_sensor.unwrap().poll_ms, 100);
+}
+
+#[test]
+fn the_night_has_defaults_and_takes_its_keys() {
+    let n = ok("version = 1\n").night;
+    assert_eq!((n.dark_lux, n.light_lux), (2.0, 6.0));
+    assert_eq!((n.hold_s, n.idle_s, n.max_percent), (30, 60, 20));
+    assert_eq!((n.from.minutes, n.to.minutes), (22 * 60, 7 * 60));
+    let n = ok(
+        "version = 1\n[night]\ndark_lux = 0\nlight_lux = 1\nhold_s = 1\nidle_s = 5\n\
+         from = \"23:59\"\nto = \"00:00\"\nmax_percent = 5\n[backlight]\npath = \"/b\"\n",
+    )
+    .night;
+    assert_eq!((n.dark_lux, n.light_lux), (0.0, 1.0));
+    assert_eq!((n.hold_s, n.idle_s, n.max_percent), (1, 5, 5));
+    assert_eq!((n.from.minutes, n.to.minutes), (1439, 0));
+}
+
+#[test]
+fn a_time_that_is_not_one_names_its_key() {
+    for bad in [
+        "24:00", "7:00", "07:60", "07", "+7:00", "07:0", "", "07:00:00",
+    ] {
+        let e = fail(&format!("version = 1\n[night]\nfrom = \"{bad}\"\n"));
+        assert_eq!(e.key, "night.from", "{bad}");
+        assert!(e.problem.contains("expected \"HH:MM\""), "{}", e.problem);
+    }
 }
 
 #[test]

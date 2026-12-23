@@ -28,10 +28,20 @@ pub enum Language {
     French,
 }
 
+/// The color of the night Clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NightTheme {
+    #[default]
+    Amber,
+    White,
+    Red,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingChange {
     Language(Language),
     Waveform(bool),
+    NightTheme(NightTheme),
 }
 
 /// Where the web server of LMS answers.
@@ -56,6 +66,7 @@ pub struct SettingsView {
     pub language: Language,
     /// The levels of the track in Now Playing, or the plain bar.
     pub waveform: bool,
+    pub night_theme: NightTheme,
     pub player_name: String,
     /// `None` until a server is configured or found.
     pub server: Option<ServerAddress>,
@@ -63,11 +74,15 @@ pub struct SettingsView {
     pub not_kept: Option<NotKept>,
 }
 
-// Placeholders: filled by the UI.
+// Placeholder: filled by the UI.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BatteryView;
-#[derive(Clone, Debug, PartialEq)]
-pub struct AmbientView;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmbientView {
+    /// The night Clock is on: dark, and nobody has touched the screen for a while.
+    pub asleep: bool,
+}
 
 /// UI thread → io thread.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +90,8 @@ pub enum UiCommand {
     Lms(LmsRequest),
     /// Retry on "Server unreachable": skip the rest of the reconnect wait.
     Reconnect,
+    /// Someone uses the screen: it stays lit, or lights up at night.
+    Touched,
     Setting(SettingChange),
     Network(NetworkCommand),
     Snooze,

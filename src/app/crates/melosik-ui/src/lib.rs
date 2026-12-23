@@ -23,7 +23,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use editor::{Field, REPEAT_TICK, Repeat};
-use melosik_core::{CommandSink, Language, SettingChange, UiCommand};
+use melosik_core::{CommandSink, Language, NightTheme, SettingChange, UiCommand};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
@@ -84,6 +84,9 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_alarms(alarms);
     ui.set_settings(model.settings_view());
     ui.set_language(model.language_view());
+    ui.set_night_theme(model.night_theme_view());
+    ui.set_night(model.night_view(wall));
+    ui.set_asleep(model.asleep());
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     ui.set_editor(editor);
@@ -257,6 +260,20 @@ pub fn wire_commands(
             _ => Language::French,
         };
         let _ = s.send(UiCommand::Setting(SettingChange::Language(language)));
+    });
+    let s = sink.clone();
+    ui.on_choose_night_theme(move |tint| {
+        let theme = NightTheme::from(tint);
+        let _ = s.send(UiCommand::Setting(SettingChange::NightTheme(theme)));
+    });
+    // A lost touch only brings the night clock back sooner, or is repeated to wake it.
+    let s = sink.clone();
+    ui.on_touched(move || {
+        let _ = s.send(UiCommand::Touched);
+    });
+    let s = sink.clone();
+    ui.on_wake(move || {
+        let _ = s.send(UiCommand::Touched);
     });
     wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
@@ -624,6 +641,9 @@ pub fn show_scene(
     if let Some(settings) = &scene.settings_text {
         ui.set_settings(settings.clone());
     }
+    if let Some(night_theme) = &scene.night_theme_text {
+        ui.set_night_theme(night_theme.clone());
+    }
     if let Some(language) = &scene.language_text {
         ui.set_language(language.clone());
     }
@@ -643,6 +663,8 @@ pub fn show_scene(
 
 #[cfg(test)]
 mod tests {
+    mod night;
+
     use super::*;
 
     mod delete;
@@ -687,7 +709,13 @@ mod tests {
                 let side = w.min(h);
                 let (x0, y0) = ((w - side) / 2, (h - side) / 2);
                 let lit = cap.pixels.iter().filter(|p| luma(**p) > 0).count();
-                assert!(lit > (side * side / 4) as usize, "{} {w}x{h}", scene.name);
+                let night = ui.get_asleep() && !ui.get_ringing();
+                let least = if night { 100 } else { 4 };
+                assert!(
+                    lit > (side * side / least) as usize,
+                    "{} {w}x{h}",
+                    scene.name
+                );
                 if x0 > 0 {
                     assert_eq!(luma(cap.pixel(x0 / 2, h / 2)), 0, "{} {w}x{h}", scene.name);
                 }
@@ -985,19 +1013,22 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_without_a_screen_do_nothing_and_language_opens_its_own() {
+    fn the_rows_without_a_screen_do_nothing_and_the_others_open_their_own() {
         let (ui, _model, sink) = alarms_with_sink("settings");
-        for index in [0, 2, 3, 4] {
+        for index in [2, 3, 4] {
             let (x, y) = settings_row(index);
             tap(&ui, x, y);
             assert_eq!(ui.get_page(), Page::Settings, "row {index}");
         }
-        let (x, y) = settings_row(5);
-        tap(&ui, x, y);
-        assert_eq!(ui.get_page(), Page::Language);
-        render_capture(&ui, 720, 720).unwrap();
-        tap(&ui, 60.0, 44.0);
-        assert_eq!(ui.get_page(), Page::Settings);
+        for (index, page) in [(5, Page::Language), (0, Page::NightTheme)] {
+            let (x, y) = settings_row(index);
+            tap(&ui, x, y);
+            assert_eq!(ui.get_page(), page);
+            render_capture(&ui, 720, 720).unwrap();
+            tap(&ui, 60.0, 44.0);
+            assert_eq!(ui.get_page(), Page::Settings);
+            render_capture(&ui, 720, 720).unwrap();
+        }
         assert!(sink.sent.borrow().is_empty());
     }
 
@@ -1509,7 +1540,9 @@ mod tests {
 
     #[derive(Default)]
     struct Sink {
+        /// All but the touches, which come with every tap.
         sent: RefCell<Vec<UiCommand>>,
+        touches: std::cell::Cell<usize>,
         full: std::cell::Cell<bool>,
     }
 
@@ -1518,7 +1551,11 @@ mod tests {
             if self.full.get() {
                 return Err(melosik_core::Busy);
             }
-            self.sent.borrow_mut().push(cmd);
+            if cmd == UiCommand::Touched {
+                self.touches.set(self.touches.get() + 1);
+            } else {
+                self.sent.borrow_mut().push(cmd);
+            }
             Ok(())
         }
     }

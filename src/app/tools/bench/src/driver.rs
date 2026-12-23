@@ -138,6 +138,8 @@ fn setup(ui: &Bench, opts: &Options, width: u32, height: u32) -> Geometry {
     ui.global::<Theme>().set_scale(scale);
     ui.set_side(side as f32);
     ui.set_backdrop(image(0, side));
+    let cover = ui.global::<Theme>().get_cover().round() as u32;
+    ui.set_cover(image(99, cover));
     // Read back from the theme so the pictures always match the layout's sizes.
     let thumb = ui.global::<Theme>().get_thumb().round() as u32;
     let rows: Vec<Row> = (0..LIST_ROWS)
@@ -202,7 +204,7 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration) {
     let content = match scene {
         Scene::List => geo.content_list,
         Scene::Grid => geo.content_grid,
-        Scene::Slide | Scene::Clock | Scene::Fade | Scene::Bars => 0.0,
+        Scene::Slide | Scene::Queue | Scene::Menu | Scene::Clock | Scene::Fade | Scene::Bars => 0.0,
     };
     ui.set_offset(scene_offset(scene, t.as_secs_f32(), geo.side, content));
     // A new step at every frame, unlike the app: the frame time is that of a drawn step.

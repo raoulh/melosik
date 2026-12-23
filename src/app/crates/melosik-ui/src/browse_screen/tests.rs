@@ -142,6 +142,7 @@ struct Rig {
     thumbs: Rc<Thumbs>,
     screen: Rc<RefCell<BrowseScreen>>,
     queue: Rc<RefCell<QueueScreen>>,
+    screens: crate::Screens,
 }
 
 impl Rig {
@@ -158,13 +159,14 @@ impl Rig {
             &ui,
             QueueScreen::new(Lang::En, sink.clone(), Some(thumbs.clone())),
         );
-        crate::wire_pages(&ui, screen.clone(), queue.clone());
+        let screens = crate::wire_pages(&ui, screen.clone(), queue.clone());
         Self {
             ui,
             sink,
             thumbs,
             screen,
             queue,
+            screens,
         }
     }
 
@@ -182,7 +184,7 @@ impl Rig {
                     ticket: request.ticket,
                     result: Ok(LmsReply::Queue(queue_page(start, total, Some(4)))),
                 };
-                self.queue.borrow_mut().answer(&self.ui, answer);
+                self.screens.answer(&self.ui, answer);
             }
         }
     }
@@ -200,7 +202,7 @@ impl Rig {
             ticket: ticket(cmd),
             result,
         };
-        self.screen.borrow_mut().answer(&self.ui, answer);
+        self.screens.answer(&self.ui, answer);
     }
 
     /// Answers each request until the screen asks nothing more, the Favorites count with
@@ -230,6 +232,7 @@ impl Rig {
 
     fn home(&self) {
         self.ui.invoke_choose(Page::Browse);
+        self.ui.invoke_end_slide();
         self.settle(3, &|_| page(0, 0));
     }
 
@@ -252,6 +255,7 @@ impl Rig {
 fn the_home_shows_the_menu_key_and_its_entries() {
     let rig = Rig::new();
     rig.ui.invoke_choose(Page::Browse);
+    rig.ui.invoke_end_slide();
     assert_eq!(rig.data().state, BrowseState::Loading);
     rig.settle(12, &|_| page(0, 0));
     let data = rig.data();
@@ -562,6 +566,8 @@ fn a_played_station_goes_to_now_playing_and_a_failure_shows_a_banner() {
     let play = rig.last();
     rig.reply(&play, Ok(LmsReply::Done));
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+    assert!(!rig.rows().is_empty(), "the page still slides out");
+    rig.ui.invoke_end_slide();
     assert!(rig.rows().is_empty(), "the screen let go of its rows");
     assert_eq!(rig.thumbs.asked.borrow().last().unwrap().0, []);
 
@@ -753,6 +759,7 @@ fn a_hidden_screen_leaves_the_covers_of_the_shown_one() {
     assert_eq!(rig.asked().len(), asked);
 
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     rig.settle_queue(300);
     let queue_covers = rig.asked().last().cloned().unwrap();
     assert!(queue_covers.0.contains(&CoverRef::Artwork("c4".into())));
@@ -771,6 +778,7 @@ fn a_hidden_screen_leaves_the_covers_of_the_shown_one() {
 
     // Shown again, the Queue asks its covers again although its own set did not change.
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     rig.settle_queue(300);
     assert_eq!(rig.asked().last(), Some(&queue_covers));
 }
@@ -813,8 +821,10 @@ fn the_page_entered_keeps_its_covers_whatever_the_order() {
 fn the_server_back_asks_nothing_for_a_browse_left() {
     let rig = Rig::new();
     rig.ui.invoke_choose(Page::Browse);
+    rig.ui.invoke_end_slide();
     rig.reply(&rig.last(), Err(LmsFailure::NotConnected));
     rig.ui.invoke_choose(Page::Clock);
+    rig.ui.invoke_end_slide();
     let sent = rig.sink.sent.borrow().len();
     let connected = UiUpdate::Connection(ConnectionState::Connected {
         version: "9".into(),
@@ -835,6 +845,7 @@ fn a_network_cut_says_that_the_list_stays() {
         "Wi-Fi lost · the list stays displayed"
     );
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     rig.settle_queue(300);
     rig.queue.borrow_mut().apply(&rig.ui, &cut);
     assert_eq!(
@@ -849,6 +860,7 @@ fn browse_never_opened_leaves_the_queue_covers() {
     let update = UiUpdate::NowPlaying(playing(4, 300, 1.0));
     rig.queue.borrow_mut().apply(&rig.ui, &update);
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     rig.settle_queue(300);
     let asked = rig.asked().len();
     let to_browse = |u: UiUpdate| rig.screen.borrow_mut().apply(&rig.ui, &u);
@@ -1404,4 +1416,107 @@ fn the_home_keeps_its_place_under_a_level() {
         screen.rig.ui.invoke_browse_back();
         assert!(screen.above_banner() == top, "{at}");
     }
+}
+
+#[test]
+fn the_first_opening_slides_its_skeleton_in() {
+    let rig = Rig::new();
+    rig.ui.invoke_choose(Page::Browse);
+    assert!(rig.ui.get_sliding());
+    let first = rig.data();
+    assert_eq!(first.state, BrowseState::Loading);
+    assert!(first.home && !first.title.is_empty());
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.data().state, BrowseState::Loading);
+    rig.settle(3, &|_| page(0, 0));
+    assert_eq!(rig.data().state, BrowseState::Ready);
+}
+
+#[test]
+fn a_root_menu_that_failed_slides_its_skeleton_in_the_next_time() {
+    let rig = Rig::new();
+    rig.ui.invoke_choose(Page::Browse);
+    rig.ui.invoke_end_slide();
+    rig.reply(&rig.last(), Err(LmsFailure::Failed("no".into())));
+    assert_eq!(rig.data().state, BrowseState::Error);
+    // Only the menu moved: the failure stays.
+    let sent = rig.sink.sent.borrow().len();
+    rig.ui.invoke_open_menu();
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_close_menu();
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.data().state, BrowseState::Error);
+    assert_eq!(rig.sink.sent.borrow().len(), sent);
+
+    rig.ui.invoke_choose(Page::Clock);
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_choose(Page::Browse);
+    assert!(rig.ui.get_sliding());
+    assert_eq!(rig.data().state, BrowseState::Loading);
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.sink.sent.borrow().len(), sent + 1);
+}
+
+#[test]
+fn what_changed_during_a_slide_is_there_at_the_next_opening() {
+    let rig = Rig::new();
+    let english = rig.data().title;
+    let apply = |update| rig.screen.borrow_mut().apply(&rig.ui, &update);
+    rig.ui.invoke_choose(Page::Settings);
+    assert!(rig.ui.get_sliding());
+    apply(UiUpdate::Settings(melosik_core::SettingsView {
+        language: melosik_core::Language::French,
+        ..Default::default()
+    }));
+    apply(UiUpdate::Network(false));
+    assert_eq!(
+        (rig.data().title, rig.data().banner),
+        (english.clone(), false)
+    );
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_choose(Page::Browse);
+    assert!(rig.ui.get_sliding());
+    assert_ne!(rig.data().title, english);
+    assert!(rig.data().banner);
+}
+
+#[test]
+fn a_slide_from_the_menu_turned_round_finds_the_level_where_it_was_scrolled() {
+    let part = std::time::Duration::from_millis(50);
+    let screen = Sized::new(720, 720);
+    screen.folders(100, false);
+    screen.scroll(30.3 * screen.pitch(false));
+    screen.serve(100, 100);
+    let scrolled = screen.above_banner();
+    let ui = &screen.rig.ui;
+    ui.invoke_open_menu();
+    crate::render_capture(ui, 720, 720).unwrap();
+    ui.invoke_choose(Page::Settings);
+    crate::render::render_after(ui, 720, 720, part).unwrap();
+    assert!(ui.get_sliding());
+    ui.invoke_back();
+    ui.invoke_close_menu();
+    assert_eq!(ui.get_page(), Page::Browse);
+    assert!(screen.above_banner() == scrolled);
+}
+
+#[test]
+fn a_page_built_with_a_level_open_is_placed_where_the_level_is() {
+    let screen = Sized::new(720, 720);
+    screen.folders(100, false);
+    let top = screen.above_banner();
+    let start = 30.0 * screen.pitch(false);
+    screen.scroll(start);
+    screen.serve(100, 100);
+    let scrolled = screen.above_banner();
+    assert!(scrolled != top);
+    let ui = &screen.rig.ui;
+    ui.set_page(Page::Clock);
+    screen.draw();
+    ui.set_browse_data(BrowseData {
+        start,
+        ..screen.rig.data()
+    });
+    ui.set_page(Page::Browse);
+    assert!(screen.above_banner() == scrolled);
 }

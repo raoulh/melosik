@@ -38,6 +38,9 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   | `[light_sensor]` | night mode follows the time (`from` and `to` of [`[night]`](#night)) |
   | `[battery]` | no battery indicator, no low-battery behavior |
   | `[rtc]` | no wake by RTC; the local alarm sounds only if the app runs |
+  | `network.wpa_socket` | no Wi-Fi: no list, no join |
+  | `network.wired` | the cable is not shown |
+  | both `[network]` keys | the "Network" row of the settings is not shown |
   | `[eq]` | no equalizer, no limiter: the signal is untouched |
   | `[inputs.<control>]` | the control does not exist; the touch screen stays the fallback |
 
@@ -208,6 +211,17 @@ If the first reading exceeds the second, the screen lights its own sensor and no
 |---|---|---|---|
 | `device` | path | required | RTC device whose wake alarm is set (`/dev/rtcN`) |
 | `wake` | bool | true | program the next alarm as the RTC wake time |
+
+### `[network]` (absent: networks managed outside the app)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `wpa_socket` | path | absent: no Wi-Fi | control socket of `wpa_supplicant` for the Wi-Fi interface (`<ctrl_interface>/<interface>`); its config must have `update_config=1`, or a joined network is lost at the next start |
+| `wired` | string | absent: no wired row | name of the wired interface, 15 bytes at most |
+
+Left out on a desktop: the app then neither reads nor changes the networks of the machine. A
+socket that does not exist yet is not an error: the app tries again while a screen shows the
+networks. See [system.md](system.md#network).
 
 ### `[inputs.<control>]` (absent: control missing)
 
@@ -444,6 +458,10 @@ full_mv = 12600                 # 3S pack, 4.2 V per cell
 
 [rtc]
 device = "/dev/rtc0"            # SQ-17
+
+[network]
+wpa_socket = "/run/wpa_supplicant/wlan0"
+wired = "eth0"
 
 [inputs.snooze]
 source = "gpio"

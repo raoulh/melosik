@@ -12,7 +12,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "enclosure-a"))
 import dims as d  # noqa: E402
 
-BED = 256.0
+# Bambu Lab H2D, 325 x 320 x 325 with one nozzle, 300 wide with two:
+# https://bambulab.com/es/h2d/tech-specs, read on 2026-12-23.
+BED = (300.0, 320.0, 325.0)
 GAP = d.GAP
 VOLUME_L, VOLUME_TOL = 1.12, 0.05  # docs/hardware/enclosure-a.md
 
@@ -29,40 +31,61 @@ M3 = 3.4  # ISO 273, medium fit
 M3_HEAD = 6.8  # ISO 10642 countersunk head, 6.72 at most
 M25 = 2.9  # ISO 273, medium fit
 
-# --- front shell -----------------------------------------------------------------------------
+# --- body --------------------------------------------------------------------------------------
 SPK_BOLT, SPK_SCREWS = 90.0, 6  # Dayton RS100-4 datasheet
-SPK_BOSS_N = 8.0  # end of the bosses, from the outside face
+SPK_BOSS_N = 8.0  # end of the bosses inside the chamber
 # Pan head screws, ISO lengths. Whatever the compression of the gasket, they hold in the insert and
 # do not reach the bottom of its hole.
 SPK_SCREW, PR_SCREW = 10.0, 12.0
 WASHER_T = 0.5  # ISO 7089, M3
 GASKET_RANGE = (0.0, d.GASKET_FREE)
+SPK_CUT, SPK_FLANGE = d.SPK["cut"] + 1.0, d.SPK["flange"] + 2.0  # openings of the body
 WIRE_HOLE = dict(y=60.0, z=56.0, d=5.0)  # both speaker wires, sealed after assembly
-# (x, y) of the M3 screws of the top, clear of the bar, the knob and the standby cap.
-TOP_SCREWS = [(8.0, 27.0), (104.0, 27.0), (8.0, 108.0), (117.0, 108.0), (202.0, 108.0), (202.0, 52.0)]
-TOP_BLOCK_H = 10.0
+BACK_SEAT = 1.5  # depth, in the outer wall, of the seat of the chamber back
+BACK_SEAT_X = 110.5  # it ends in the middle of the partition
 
-# The screen sits between ribs; the frame holds it from behind through a foam strip. The thickness of
-# the screen is to be measured: the foam takes up the difference, so its own thickness follows it.
-SCREEN_FIT = 0.5
-SCREEN_RIB = 1.6
-# Ribs under the glass, from its axis: they carry it by its two lower corners, on each side of
-# the tail.
-SCREEN_LOW_RIBS = ((-34.0, d.TAIL["x0"] - GAP), (d.TAIL["x1"] + GAP, 42.0))
-FRAME = dict(t=3.0, overlap=3.0, foam=1.0, rim=2.0, boss_s=48.0, boss_n=9.0, top_x=(124.0, 187.0), low_x=(124.0, 195.0))
+# --- face, screen and clamp --------------------------------------------------------------------
+# The glass lies in the pocket on its own adhesive tape, never proud of the face: seven layers of
+# 0.2, 0.05 more than the glass and the tape. glass_gap to be set on the test piece.
+POCKET = 1.4
+GLASS_GAP = 0.3
+LIP_T = 1.0  # face in front of the module and of the fold of the flexes
+MODULE_GAP = dict(face=0.6, body=1.5)
+# Room for the fold of the flexes under the glass. How far they stand out is to be measured: this
+# holds a half circle for an adapter 6 mm behind the glass, more than TAIL["fold"].
+FOLD_ROOM = 5.5
+# Holes to push the glass out from behind, through the wall of the body and the face.
+PUSH = dict(s=30.0, body=3.2, face=2.2)
+# The clamp presses the module forwards through a strip of foam and its screws hold the face.
+# ISO 4762 M3 x 8 through the clamp and the wall, tapping in the face: 2 mm of thread.
+CLAMP = dict(t=3.0, screw_x=30.0, screw_low=10.8, screw_top=6.6, head_d=5.5, head_k=3.0, tap=2.5, bite=2.5)
+FOAM_T = 1.0
+PAD_H = 2.8  # pads of the clamp in front of its plate, to be set on the test piece
+# Crush of the foam: none, and the module is not held; 0.2, and the tape alone resists the push on
+# the glass.
+SQUEEZE = d.FRONT + d.SCREEN["thick"] + FOAM_T - (d.FRONT_ROOM - PAD_H)
+if not 0.0 < SQUEEZE < 0.2:
+    raise ValueError(f"foam behind the screen crushed by {SQUEEZE:.2f} mm, out of 0 to 0.2")
+
+# --- ring --------------------------------------------------------------------------------------
+RING_GAP = 0.4  # around it, in the face: it comes off by hand
+RING_HEAD = dict(d=7.0, bolt=90.8, n0=-6.45)  # pockets for the heads of the speaker screws
+MAGNET_BOLT = 93.0  # as far out as the ring allows, still over the heads
+MAGNET_HOLE = dict(d=d.MAGNET["d"] + 0.2, n0=-8.5)
+
+# --- openings on top ---------------------------------------------------------------------------
+# (x, y) of their axes; the surface is curved there, so their heights follow from the hull.
+TOP_ROOF = 3.0  # thickness of the material around them, under the lowest point of the surface
+PAD = dict(x=148.0, y=52.0, half_l=23.0, half_w=12.0, rim=4.0)
+KNOB = dict(x=148.0, y=102.0, dish=6.0, gap=2.0, flare=0.5, land=46.0, panel=2.0)
+STANDBY = dict(x=179.0, y=102.0, land=19.0, hole=11.0)
+LIGHT = dict(x=117.0, y=102.0, d=3.5)
 
 # --- screen ribbon ------------------------------------------------------------------------------
 # 40 wires, 0.5 mm apart, 150 mm long: docs/hardware/cpu-display.md. Width, thickness, smallest bend
 # radius and height of the 45 degree fold are to be measured, these are upper bounds.
 RIBBON = dict(w=21.0, t=0.5, length=150.0, bend=3.0, fold=2.0)
 RIBBON_END = 2.0  # length of the ribbon next to a connector that may be closer than GAP to it
-
-# --- grille ----------------------------------------------------------------------------------
-# The spine ties the bars together, which are too supple on their own over the diameter. A peg is
-# narrower than the ring: as wide, it would be tangent to both its faces and the mesh would not
-# close.
-GRILLE = dict(gap=d.GRILLE_GAP, face=2.0, ring_in=100.0, ring_out=106.0, slot=4.0, bar=2.4, spine=2.4,
-              peg=2.8, peg_len=5.0, peg_fit=0.2, peg_angles=(30, 150, 210, 330))
 
 # --- chamber back and drawer -------------------------------------------------------------------
 BACK_GAP = 0.2  # each side of the seam between the two back plates

@@ -1,10 +1,10 @@
 # Resume: prototype A
 
-State as of 2026-12-22.
+State as of 2026-12-23.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 83 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 167 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D (SQ-10):
   `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
@@ -387,15 +387,19 @@ State as of 2026-12-22.
   offset is measured; LMS takes a play point from each STAT (SQ-46). SQ-49 follows: the
   pause accounting at a group resume, after board measurements.
 - The remaining UI screens are mocked up (SQ-16): no server found, alarm volume, deletion and
-  source, language. Their code is split in SQ-82 to SQ-88; server address, player name and
-  Wi-Fi setup have no screen yet and go to mockup round 6 (SQ-86).
+  source, language. Their code is split in SQ-82 to SQ-88. Round 6 (SQ-86) drew the on-screen
+  keyboard, the server, the player name, the network and the night theme preview: SQ-85 and
+  SQ-90 to SQ-93.
+- The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
+  SQ-97 (page slides, queue preloaded) come from there and go first once SQ-83 and SQ-84 are
+  merged.
 
 ## Next launchable tasks
 - Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
-  progress, as are SQ-83 (alarm volume) and SQ-84 (night mode). SQ-88 comes after SQ-83. SQ-49
+  progress, as are SQ-83 (alarm volume) and SQ-84 (night mode). SQ-91 (network
+  service) is launchable. SQ-88, SQ-89 and SQ-90 come after SQ-83. SQ-49
   and the SQ-5 follow-ups wait for board measurements.
-- Hardware and design: SQ-12 is launchable; SQ-86 (mockup round 6) is running. SQ-15 waits for
-  the human's measurements.
+- Hardware and design: SQ-12 is launchable. SQ-15 waits for the human's measurements.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

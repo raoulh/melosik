@@ -959,6 +959,52 @@ async fn a_failed_join_whose_network_cannot_be_removed_is_not_saved() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_network_left_by_a_failed_join_is_written_once_the_user_asks_for_it() {
+    let (fake, mut client) = at_home().await;
+    // Nothing else is left to save.
+    client.command(join(HOME, None)).await;
+    fake.state().refuse = Some("REMOVE_NETWORK");
+    client.command(join(CABIN, Some("not this one"))).await;
+    pass(&mut client, 1).await;
+    {
+        let mut state = fake.state();
+        state.networks[1].disabled = false;
+        state.current = Some(1);
+    }
+    client.command(join(CABIN, None)).await;
+    assert_eq!(state(&client), Some(JOINED));
+    assert_eq!(fake.count("SAVE_CONFIG"), 2);
+    assert_eq!(fake.saved_names(), [HOME, CABIN]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_password_kept_by_a_join_cut_before_its_save_is_written_later() {
+    let (fake, mut client) = at_home().await;
+    // Nothing else is left to save.
+    client.command(join(HOME, None)).await;
+    fake.remove_access_point(HOME);
+    fake.access_point(HOME, -65, Some("a new password"));
+    fake.state().lose_reply = Some("REMOVE_NETWORK");
+    client.command(join(HOME, Some("a new password"))).await;
+    pass(&mut client, 1).await;
+    {
+        let mut state = fake.state();
+        state.lose_reply = None;
+        state.hung = true;
+    }
+    pass(&mut client, 40).await;
+    fake.state().hung = false;
+    pass(&mut client, 3).await;
+    assert_eq!(fake.count("SAVE_CONFIG"), 1);
+
+    client.command(join(HOME, None)).await;
+    assert_eq!(state(&client), Some(JOINED));
+    assert_eq!(fake.count("SAVE_CONFIG"), 2);
+    let state = fake.state();
+    assert_eq!(state.saved[0].psk.as_deref(), Some(&b"a new password"[..]));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_known_network_that_could_not_be_disabled_again_is_not_saved_as_enabled() {
     let fake = Fake::started();
     fake.access_point(CABIN, -50, Some(CABIN_KEY));

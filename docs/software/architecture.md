@@ -596,7 +596,9 @@ then touches no network.
   again first, without cutting the link when that network is the one in use, and it is saved
   only once the user joins it. One exception: a join with a new password removes the old entry
   just before the save. Cut there, the new entry is the only one left of that network: it is
-  kept, enabled. After a restart of the app the added network is not known any more: it stays
+  kept, enabled, unless the silence lasts more than 60 s and the service then accepts to read
+  its file again, which cuts the link and brings back the old password: the new one has to be
+  typed again. After a restart of the app the added network is not known any more: it stays
   in the service and can be saved with the next change.
 - **The address is that of the interface**, not of the network. After a change of network the
   one of before is not shown: the address stays empty until it changes, for 10 s at most. If

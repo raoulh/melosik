@@ -31,12 +31,34 @@ M3 = 3.4  # ISO 273, medium fit
 M3_HEAD = 6.8  # ISO 10642 countersunk head, 6.72 at most
 M25 = 2.9  # ISO 273, medium fit
 
+# --- rear cap -----------------------------------------------------------------------------------
+CAP_T = 2.5
+# Holes behind the radiator: 283 of them, 16 cm2 in all.
+GRILLE = dict(r=47.0, pitch=5.2, centre=3.8, fall=2.2, power=1.6)
+# Recess of the connectors, open to the rear so that they are reached with the cap on.
+NICHE = dict(x0=126.0, x1=201.0, z0=14.0 + d.BLOCK[1], z1=108.0 + d.BLOCK[1], r=10.0, t=1.5)
+MAGNET_SEAT = dict(d=d.MAGNET["d"] + 0.2, depth=d.MAGNET["t"] + 0.1)
+# Four pegs under the cap, a magnet at the end of each and one facing it: they centre it and hold it.
+# end: left between peg and seat, so that the cap rests on its edge.
+CAP_PEG = dict(d=9.0, play=0.3, end=0.3, rim=2.0, socket=2.5)
+CAP_PEGS = dict(body=((-4.4, 24.0), (-4.4, 96.0)), drawer=((214.0, 45.0), (214.0, 78.0)))  # (x, z)
+
+# --- plinth and air inlet -----------------------------------------------------------------------
+PLINTH = dict(x0=40.0, x1=176.0, y0=14.0, y1=124.0, h=4.0, r=25.0)
+PLINTH_SCREWS = ((64.0, 30.0), (64.0, 104.0), (166.0, 30.0), (166.0, 104.0))  # (x, y)
+INLET = dict(x0=121.0, pitch=7.0, count=5, w=3.0, y0=40.0, y1=96.0)  # slots of the floor
+PLINTH_AIR = dict(x0=117.0, x1=157.0, y0=36.0, y1=100.0)
+
+# --- light sensor -------------------------------------------------------------------------------
+# Grooves holding the two long edges of the board. Free width along these edges: to be measured.
+LIGHT_SEAT = dict(play=0.3, lip=1.5, lip_t=1.5, wall=2.0)
+
 # --- body --------------------------------------------------------------------------------------
 SPK_BOLT, SPK_SCREWS = 90.0, 6  # Dayton RS100-4 datasheet
 SPK_BOSS_N = 8.0  # end of the bosses inside the chamber
 # Pan head screws, ISO lengths. Whatever the compression of the gasket, they hold in the insert and
 # do not reach the bottom of its hole.
-SPK_SCREW, PR_SCREW = 10.0, 12.0
+SPK_SCREW, PR_SCREW = 10.0, 10.0
 WASHER_T = 0.5  # ISO 7089, M3
 GASKET_RANGE = (0.0, d.GASKET_FREE)
 SPK_CUT, SPK_FLANGE = d.SPK["cut"] + 1.0, d.SPK["flange"] + 2.0  # openings of the body
@@ -99,22 +121,25 @@ RIBBON_END = 2.0  # length of the ribbon next to a connector that may be closer 
 
 # --- chamber back and drawer -------------------------------------------------------------------
 BACK_GAP = 0.2  # each side of the seam between the two back plates
-PLATE_TOP_GAP = 0.3  # the rear plate of the drawer slides under the top
-UPS_POCKET = 1.0  # the pins under the UPS module reach the floor without it
+# Centres (x, z) of the screws of the chamber back, in the thick margins of the body. None along the
+# divider: the bead of sealant holds it there.
+BACK_SCREWS = ((-4.5, 44.0), (-4.5, 78.0), (30.0, 122.5), (98.0, 122.5), (30.0, -2.5), (98.0, -2.5))
+PR_HOLE = 7.5  # depth of the holes of the radiator inserts, for the longest reach of the screw
+DRAWER_SCREWS = ((118.0, 5.0), (118.0, 104.0), (213.0, 20.0), (213.0, 102.0))  # (x, z)
 # Hole spacing of the UPS module: Waveshare CAD. Centred on the board, for M3 screws: both to be
 # measured.
 UPS_HOLES = (46.0, 86.0)
 UPS_RAIL_W = 9.0  # a countersunk M3 head fits in its underside
-UPS_RAIL_LIFT = 0.2  # above the pocket floor, on which the rails slide
+UPS_TRAY = dict(z0=-0.8, x0=124.0, rim=12.0)  # floor under the rails
 # Under the UPS module, strip without pins or parts along each pair of holes. Assumed: to be
 # measured, it bounds the width of the rails.
 UPS_FREE_W = 11.0
-# Amp4 STEP file: 4 holes Ø3.5, 58 x 49 mm apart, along Y and X here. Placeholder: the AMP Pro
-# and the RP2040-Zero go on the same tray, their hole positions are to be measured.
-AMP4_HOLES = (49.0, 58.0)
 AMP_PRO_HOLES = []  # (x, y, diameter), to be measured
-BRIDGE_HOLES = []  # (x, y, diameter), to be measured
 WIRING_HOLES = []  # (x, y, diameter), to be measured
+# hw/bridge-board/README.md: two holes and the ring kept clear around them. To be measured.
+BRIDGE_HOLES = [(183.0, 106.0), (196.0, 106.0)]
+BRIDGE_COLUMN = 7.0
+VENTS_HIGH = dict(x0=131.0, pitch=7.0, count=10, w=3.0, z0=97.0, z1=106.0)  # above the Luckfox
 LF_HOLE_INSET = d.LF["hole"]  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
 LF_STANDOFF = 5.2
 LF_REAR_PARTS = 44.3  # Luckfox STEP file: rear end of the parts under the board, before the holes

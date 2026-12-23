@@ -5,6 +5,7 @@ from functools import cache
 from build123d import Axis, Plane, Polygon, Pos, RectangleRounded, Rot, fillet, loft, revolve
 
 import controls
+import fixings
 from shapes import *  # noqa: F403
 
 F = d.FORM
@@ -75,6 +76,8 @@ def body():
     for at in screws:
         s += face_cyl(*at, BOSS, d.E - 1, SPK_BOSS_N)
     add, cut = controls.openings(hull())
+    s = s + (add & before_split()) - cut
+    add, cut = fixings.fixings(hull())
     s = s + (add & before_split()) - cut
 
     front = d.FRONT - 1

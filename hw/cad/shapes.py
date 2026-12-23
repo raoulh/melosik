@@ -7,7 +7,7 @@ along the face.
 import math
 
 from build123d import (
-    Box, Cone, Cylinder, Plane, Polygon, Pos, RectangleRounded, Rot, Solid, extrude,
+    Box, Cone, Cylinder, Part, Plane, Polygon, Pos, RectangleRounded, Rot, Solid, extrude,
 )
 
 from params import *  # noqa: F403
@@ -40,6 +40,10 @@ def cyl_y(x, z, dia, y0, y1):
 
 def cyl_z(x, y, dia, z0, z1):
     return Pos(x, y, (z0 + z1) / 2) * Cylinder(dia / 2, z1 - z0)
+
+
+def in_block(shape):
+    return Pos(0, *d.BLOCK) * shape
 
 
 def panel(x, z):

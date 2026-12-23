@@ -10,8 +10,8 @@ from build123d import FilletPolyline, Part, Plane, Pos, Rectangle, Rot, import_s
 import front
 from params import *
 from parts import CEIL, snooze_pins
-from shapes import (around_speaker, box, cyl_y, cyl_z, face_box, face_cyl, face_square, panel, panel_box,
-                    panel_cyl)
+from shapes import (around_speaker, box, cyl_y, cyl_z, face_box, face_cyl, face_square, in_block, panel,
+                    panel_box, panel_cyl)
 
 BEHIND = d.FRONT + d.SCREEN["thick"]  # back of the screen module
 # Thickness reserved for the module before the part was measured. A flex that folds that far back
@@ -37,7 +37,9 @@ def radiator():
     p, x, z, half = d.PR, d.PR["x"], d.PR["z"], d.PR["flange"] / 2
     seat = d.D + d.GASKET
     inner = seat - p["frame"]
+    face = seat + p["flange_t"]
     return (box(x - half, x + half, seat, seat + p["flange_t"], z - half, z + half)
+            + cyl_y(x, z, p["cut"], face, face + p["xmax"] + 1)
             + cyl_y(x, z, p["cut"], inner, seat)
             + cyl_y(x, z, p["cone"], inner - p["cone_t"] - p["xmax"], inner)
             + cyl_y(x, z, p["nut"], d.derived()["pr_tip"] - p["xmax"], inner))
@@ -92,10 +94,6 @@ def clamp_heads():
 def clamp_foam():
     """Squeezed between the pads of the clamp and the back of the module."""
     return Part() + [face_box(a, b, *front.pad_span(), BEHIND, d.FRONT_ROOM - PAD_H) for a, b in front.clamp_pads()]
-
-
-def in_block(shape):
-    return Pos(0, *d.BLOCK) * shape
 
 
 def ups_under():

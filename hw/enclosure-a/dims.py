@@ -97,7 +97,8 @@ RP2040 = dict(x0=181.5, x1=199.5, y0=61.2, y1=84.7, z0=57.47)
 USB_C = dict(w=9.0, z0=54.22, z=55.84)
 USB_PLUG = dict(w=12.8, h=7.0, length=30.0)
 # BH1750 board, docs/hardware/controls.md. The place of the sensor on it is to be measured.
-LIGHT_BOARD = dict(x=117.0, y=102.0, w=18.5, h=13.5, t=2.3)
+# Long side along Y, between the material above the chamber and the knob; y0 keeps it off the drawer.
+LIGHT_BOARD = dict(x=117.0, y=102.0, w=13.5, l=18.5, t=2.3, y0=91.0)
 JACK = dict(x=192.0, z=24.0, d=10.9)
 SWITCH = dict(x=168.0, z=24.0, d=16.0)
 # Slots of the rear plate, from the first one.

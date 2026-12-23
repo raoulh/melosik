@@ -8,6 +8,7 @@ pub mod slimproto;
 pub mod stream;
 pub mod transport;
 pub mod waveforms;
+pub mod wifi;
 
 pub use cometd::{LmsState, run_cometd};
 pub use cover::{CoverCache, CoverError, MAX_ENCODED};

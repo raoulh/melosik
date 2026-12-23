@@ -147,6 +147,9 @@ State as of 2026-12-23.
   is not measured: [software/ui.md](software/ui.md).
   An alarm has its own volume or follows the default (SQ-83), set from its editor and from the
   Settings, by touch or with the knob: [software/alarm.md](software/alarm.md).
+  The network service is merged (SQ-91), without its screens (SQ-92): Wi-Fi and wired state,
+  search, join, cancel and forget through `wpa_supplicant`, a new address asked after a change of
+  network: [software/architecture.md](software/architecture.md).
   The Settings and Language screens are merged (SQ-82): the waveform switch and the language
   apply at once and are kept in `settings.toml`, written 2 s after the last change and on a
   clean stop, tried again every 60 s when the disk refuses; a banner says when and why the
@@ -285,6 +288,8 @@ State as of 2026-12-23.
   FLAC plays, memory over 20 tracks), and whether it looks right.
 - SQ-83: the steps of `scratch/SQ-83/notes.md` (an alarm at its own volume, one at the default,
   with LMS then without network). To decide, optional: a minimum alarm volume.
+- SQ-91: part 1 of `scratch/SQ-91/notes.md` (two networks joined by hand and their addresses,
+  short drops during a stream, channels and country of the driver, cable in and out).
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
   cut, a full or read-only `/data`, a language change while a FLAC plays).
 - SQ-78: the 21 steps of `scratch/SQ-78/notes.md` (alarm followed from another controller,
@@ -429,10 +434,10 @@ State as of 2026-12-23.
   the queue, asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-89 (all alarms off), SQ-90 (keyboard), SQ-91 (network service), SQ-97
-  (page slides, queue ready), SQ-102 (menu of an item) and SQ-107 (knob volume). SQ-88, SQ-93
-  and SQ-106 are launchable, SQ-95 once SQ-97 is merged. SQ-49 and the SQ-5 follow-ups wait for
-  board measurements.
+- Code, in progress: SQ-89 (all alarms off), SQ-90 (keyboard), SQ-97 (page slides, queue ready),
+  SQ-102 (menu of an item) and SQ-107 (knob volume). SQ-88, SQ-93, SQ-106, SQ-108 and SQ-109 are
+  launchable, SQ-95 once SQ-97 is merged. SQ-49 and the SQ-5 follow-ups wait for board
+  measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard). SQ-99 draws new directions on its branch: print none of
   the enclosure parts before the choice, the test pieces only. SQ-12 is launchable. SQ-15 waits

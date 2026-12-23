@@ -203,6 +203,7 @@ mod tests {
             (Page::NowPlaying, Page::Browse),
             (Page::Queue, Page::Browse),
             (Page::Settings, Page::Language),
+            (Page::Settings, Page::NightTheme),
         ] {
             let mut nav = Navigator::at(from, false);
             assert!(nav.open(page));

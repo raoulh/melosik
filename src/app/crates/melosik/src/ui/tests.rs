@@ -463,6 +463,25 @@ fn the_turn_that_lights_the_screen_leaves_the_volume() {
     assert_eq!(rx.try_recv(), Ok(3), "no screen to light");
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_banner_counts_from_the_value_shown_after_the_waking_notch() {
+    let (bridge, _) = counting();
+    let (lms_tx, lms) = watch::channel(LmsVolume::default());
+    let (turns_tx, turns) = mpsc::channel(8);
+    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
+    lms_tx.send_replace(told(50));
+    tokio::task::yield_now().await;
+    let activity = Arc::new(Activity::default());
+    let mut f = knob_to(vec![turns_tx], activity.clone());
+    activity.wakes.store(true, Relaxed);
+    f(&HalEvent::Knob { delta: 5 });
+    activity.wakes.store(false, Relaxed);
+    f(&HalEvent::Knob { delta: 1 });
+    drop((f, lms_tx));
+    shown.await.unwrap();
+    assert_eq!(bridge.take(), [UiUpdate::Volume(52)]);
+}
+
 /// Fake knob → alarm button task → volume task → bridge → the model the UI thread presents.
 #[tokio::test(start_paused = true)]
 async fn a_knob_turn_shows_the_volume_banner() {

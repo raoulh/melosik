@@ -7,8 +7,8 @@ use std::rc::Rc;
 use melosik_core::{CommandSink, CoverRef, LmsAnswer, LmsFailure, NowPlaying, UiUpdate};
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
-use crate::browse_screen::{MAX_ROWS, ThumbPixels, Thumbnails};
-use crate::covers::Covers;
+use crate::browse_screen::{MAX_ROWS, Thumbnails};
+use crate::covers::{Arrived, Covers};
 use crate::queue::{Change, Outcome, Queue, Status};
 use crate::text::{Label, Lang};
 use crate::window::{FIRST_WINDOW, rows_around};
@@ -58,24 +58,25 @@ impl QueueScreen {
     }
 
     /// A queue answer; one arriving after the page was left changes nothing.
-    pub fn answer(&mut self, ui: &AppWindow, answer: LmsAnswer) {
+    /// Returns whether Now Playing is to be shown: the track tapped plays.
+    #[must_use]
+    pub fn answer(&mut self, ui: &AppWindow, answer: LmsAnswer) -> bool {
         if !self.queue.answer(answer) {
-            return;
+            return false;
         }
         match self.queue.take_outcome() {
             Some(Outcome::Played) => {
                 self.failed = None;
-                // Left here: the page dispatcher finds the screen borrowed.
-                self.page_shown(ui, Page::NowPlaying);
-                ui.invoke_choose(Page::NowPlaying);
-                return;
+                // A page on its way out does not lead anywhere any more.
+                return ui.get_page() == Page::Queue;
             }
             Some(Outcome::Failed(failure)) => self.failed = Some(failure),
             None => {}
         }
         self.place();
-        self.pump();
+        self.pump(ui);
         self.show(ui);
+        false
     }
 
     /// Network, connection, player and language changes; answers go to `answer`.
@@ -89,7 +90,7 @@ impl QueueScreen {
                 self.show(ui);
             }
         } else if self.queue.apply(update) {
-            self.pump();
+            self.pump(ui);
             self.show(ui);
         }
     }
@@ -97,10 +98,22 @@ impl QueueScreen {
     fn now_playing(&mut self, ui: &AppWindow, np: &NowPlaying) {
         match self.queue.now_playing(np) {
             Change::None => {}
-            Change::Mark => self.show_rows(ui),
+            Change::Mark if self.queue.shown() || ui.get_page() == Page::Queue => {
+                self.show_rows(ui);
+            }
+            Change::Mark => {
+                self.placed = false;
+                self.place();
+                self.pump(ui);
+                self.show(ui);
+            }
             Change::Reload => {
+                if !self.queue.shown() {
+                    self.placed = false;
+                    self.place();
+                }
                 self.covers.clear();
-                self.pump();
+                self.pump(ui);
                 self.show(ui);
             }
         }
@@ -121,30 +134,40 @@ impl QueueScreen {
     }
 
     /// Covers prepared since the last call; one no longer in the window is dropped.
-    pub fn thumbs(&mut self, ui: &AppWindow, arrived: Vec<(CoverRef, u32, Option<ThumbPixels>)>) {
+    pub fn thumbs(&mut self, ui: &AppWindow, arrived: Vec<Arrived>) {
         if self.covers.arrived(arrived) {
             self.show_rows(ui);
         }
     }
 
-    /// The page now on screen: entering Queue reads the playlist, leaving it drops the rows.
+    /// The page now on screen. Now Playing reads the rows Queue opens on, Queue the others,
+    /// any other page drops the rows and their covers.
     pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
-        let shown = page == Page::Queue;
-        if shown == self.covers.shown() {
-            return;
+        match page {
+            Page::Queue => {
+                if !self.queue.shown() {
+                    self.failed = None;
+                    self.queue.enter();
+                }
+            }
+            Page::NowPlaying => {
+                self.failed = None;
+                self.placed = false;
+                self.queue.prepare();
+            }
+            _ if self.queue.away() => return,
+            _ => {
+                self.failed = None;
+                self.placed = false;
+                self.queue.leave();
+                self.covers.leave();
+                self.show(ui);
+                return;
+            }
         }
-        self.failed = None;
-        self.placed = false;
-        if shown {
-            self.covers.enter();
-            self.queue.enter();
-            self.visible = (self.queue.current().unwrap_or(0), FIRST_WINDOW);
-            self.pump();
-        } else {
-            self.queue.leave();
-            self.covers.leave();
-            self.rows.set_vec(Vec::new());
-        }
+        self.covers.enter();
+        self.place();
+        self.pump(ui);
         self.show(ui);
     }
 
@@ -156,8 +179,10 @@ impl QueueScreen {
         }
         self.placed = true;
         let current = self.queue.current().unwrap_or(0);
-        self.visible = (current, FIRST_WINDOW);
-        self.queue.set_window(current, FIRST_WINDOW);
+        // The list stops at its last row.
+        let first = current.min(self.queue.total().saturating_sub(FIRST_WINDOW));
+        self.visible = (first, FIRST_WINDOW);
+        self.queue.set_window(first, FIRST_WINDOW);
         self.start = current;
         self.jump = self.jump.wrapping_add(1);
     }
@@ -179,14 +204,15 @@ impl QueueScreen {
     fn retry(&mut self, ui: &AppWindow) {
         self.failed = None;
         self.queue.retry();
-        self.pump();
+        self.pump(ui);
         self.show(ui);
     }
 
     fn scrolled(&mut self, ui: &AppWindow, first: i32, count: i32) {
         let first = u32::try_from(first).unwrap_or(0);
         let count = u32::try_from(count).unwrap_or(0);
-        if (first, count) == self.visible {
+        // A list dropped with its page may still report.
+        if (first, count) == self.visible || ui.get_page() != Page::Queue {
             return;
         }
         self.visible = (first, count);
@@ -194,7 +220,7 @@ impl QueueScreen {
         let state = |q: &Queue| (q.status(), q.failure().map(std::mem::discriminant));
         let before = state(&self.queue);
         self.queue.set_window(first, count);
-        self.pump();
+        self.pump(ui);
         if state(&self.queue) == before {
             self.show_rows(ui);
         } else {
@@ -203,8 +229,11 @@ impl QueueScreen {
     }
 
     /// A refused request is marked failed and not asked again until a retry or a scroll, so
-    /// this ends.
-    fn pump(&mut self) {
+    /// this ends. Nothing is asked while a page slides: its end comes here again.
+    fn pump(&mut self, ui: &AppWindow) {
+        if ui.get_sliding() {
+            return;
+        }
         while let Some(command) = self.queue.next_command() {
             if self.sink.send(command).is_ok() {
                 return;
@@ -226,9 +255,18 @@ impl QueueScreen {
         self.lang.label(label).to_owned()
     }
 
+    /// Nothing changes on a page that slides; the end of the slide shows it all.
     fn show(&mut self, ui: &AppWindow) {
+        if ui.get_sliding() {
+            return;
+        }
         let q = &self.queue;
-        let status = q.status();
+        // Opened from another page than Now Playing, the page slides in before its rows.
+        let status = if q.away() {
+            Status::Loading
+        } else {
+            q.status()
+        };
         let none = || (String::new(), String::new(), String::new());
         let (state, (state_title, state_sub, state_action)) = match &status {
             Status::Ready => (QueueState::Ready, none()),
@@ -282,9 +320,21 @@ impl QueueScreen {
     /// so a finger held on a row keeps its press while scrolling. A changed queue rebuilds
     /// the rows, so a press held across it does not play the track that moved under it.
     fn show_rows(&mut self, ui: &AppWindow) {
+        if ui.get_sliding() {
+            return;
+        }
+        if self.queue.away() {
+            self.rows.set_vec(Vec::new());
+            return;
+        }
         let total = self.queue.total().min(MAX_ROWS);
         let (vis_first, vis_count) = self.visible;
-        let (first, len) = rows_around(self.visible, total);
+        // Ahead, the rows in view only: the frame of the tap builds them all.
+        let (first, len) = if self.queue.shown() {
+            rows_around(self.visible, total)
+        } else {
+            (vis_first, vis_count.min(total))
+        };
         let end = first + len;
         let side = ui.global::<Theme>().get_br_cover().round().max(1.0) as u32;
         let cover = |q: &Queue, i| q.row(i).and_then(|r| r.cover.cloned());
@@ -295,6 +345,9 @@ impl QueueScreen {
         self.covers.keep(&window);
         let rows: Vec<QueueRow> = (first..end).map(|i| self.row(i)).collect();
         let generation = self.queue.generation();
+        if self.rows_generation == generation {
+            self.widen(&rows, first, ui.get_queue_first());
+        }
         if self.rows.row_count() == rows.len() && self.rows_generation == generation {
             for (i, row) in rows.into_iter().enumerate() {
                 // `Image` equality compares the buffer pointers, not the pixels.
@@ -309,6 +362,26 @@ impl QueueScreen {
         if ui.get_queue_first() != first as i32 {
             ui.set_queue_first(first as i32);
         }
+    }
+
+    /// Adds the rows of `wider` around those held, which keep their elements: a list opened on
+    /// rows read ahead is not built again. `first` and `held` are the indexes of their first
+    /// rows.
+    fn widen(&self, wider: &[QueueRow], first: u32, held: i32) {
+        let Some(before) = usize::try_from(held)
+            .ok()
+            .and_then(|held| held.checked_sub(first as usize))
+        else {
+            return;
+        };
+        let count = self.rows.row_count();
+        if count == 0 || count >= wider.len() || before + count > wider.len() {
+            return;
+        }
+        for (i, row) in wider[..before].iter().enumerate() {
+            self.rows.insert(i, row.clone());
+        }
+        self.rows.extend(wider[before + count..].iter().cloned());
     }
 
     fn row(&self, index: u32) -> QueueRow {

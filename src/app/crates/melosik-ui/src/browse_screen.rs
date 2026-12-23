@@ -8,7 +8,7 @@ use melosik_core::{ActionKind, CommandSink, CoverRef, LmsAnswer, LmsFailure, UiC
 use slint::{ComponentHandle, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 use crate::browse::{Browse, HomeEntry, Outcome, Status, Style};
-use crate::covers::Covers;
+use crate::covers::{Arrived, Covers};
 use crate::text::{Label, Lang};
 use crate::window::{FIRST_WINDOW, rows_around};
 use crate::{AppWindow, BrowseData, BrowseHome, BrowseIcon, BrowseRow, BrowseState, Page, Theme};
@@ -90,25 +90,26 @@ impl BrowseScreen {
     }
 
     /// A browse answer; one for a level left or a page closed changes nothing.
-    pub fn answer(&mut self, ui: &AppWindow, answer: LmsAnswer) {
+    /// Returns whether Now Playing is to be shown: the action asked for it.
+    #[must_use]
+    pub fn answer(&mut self, ui: &AppWindow, answer: LmsAnswer) -> bool {
         if !self.browse.answer(answer) {
-            return;
+            return false;
         }
         match self.browse.take_outcome() {
             Some(Outcome::Done { next_window }) => {
                 self.failed = None;
                 if next_window.as_deref() == Some("nowPlaying") {
-                    // Left here: the page dispatcher finds the screen borrowed.
-                    self.page_shown(ui, Page::NowPlaying);
-                    ui.invoke_choose(Page::NowPlaying);
-                    return;
+                    // A page on its way out does not lead anywhere any more.
+                    return ui.get_page() == Page::Browse;
                 }
             }
             Some(Outcome::Failed { action, failure }) => self.failed = Some((action, failure)),
             None => {}
         }
-        self.pump();
+        self.pump(ui);
         self.show(ui);
+        false
     }
 
     /// Network, connection and language changes; answers go to `answer`.
@@ -123,7 +124,7 @@ impl BrowseScreen {
             return;
         }
         if self.browse.apply(update) {
-            self.pump();
+            self.pump(ui);
             self.show(ui);
         }
     }
@@ -144,7 +145,7 @@ impl BrowseScreen {
     }
 
     /// Covers prepared since the last call; one no longer in the window is dropped.
-    pub fn thumbs(&mut self, ui: &AppWindow, arrived: Vec<(CoverRef, u32, Option<ThumbPixels>)>) {
+    pub fn thumbs(&mut self, ui: &AppWindow, arrived: Vec<Arrived>) {
         if self.covers.arrived(arrived) {
             self.show_rows(ui);
         }
@@ -154,6 +155,11 @@ impl BrowseScreen {
     pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
         let shown = page == Page::Browse;
         if shown == self.covers.shown() {
+            // A slide away turned round: what came meanwhile was held back.
+            if shown {
+                self.pump(ui);
+                self.show(ui);
+            }
             return;
         }
         self.failed = None;
@@ -162,7 +168,7 @@ impl BrowseScreen {
             self.covers.enter();
             self.browse.enter();
             self.new_level(Place::TOP);
-            self.pump();
+            self.pump(ui);
         } else {
             self.browse.leave();
             self.covers.leave();
@@ -219,7 +225,7 @@ impl BrowseScreen {
             });
             self.new_level(Place::TOP);
         }
-        self.pump();
+        self.pump(ui);
         self.show(ui);
     }
 
@@ -228,7 +234,7 @@ impl BrowseScreen {
             self.failed = None;
             let place = self.places.pop().unwrap_or(Place::TOP);
             self.new_level(place);
-            self.pump();
+            self.pump(ui);
             self.show(ui);
         }
     }
@@ -241,7 +247,7 @@ impl BrowseScreen {
     fn retry(&mut self, ui: &AppWindow) {
         self.failed = None;
         self.browse.retry();
-        self.pump();
+        self.pump(ui);
         self.show(ui);
     }
 
@@ -256,7 +262,7 @@ impl BrowseScreen {
         let state = |b: &Browse| (b.status(), b.failure().map(std::mem::discriminant));
         let before = state(&self.browse);
         self.browse.set_window(first, count);
-        self.pump();
+        self.pump(ui);
         if state(&self.browse) == before {
             self.show_rows(ui);
         } else {
@@ -278,8 +284,11 @@ impl BrowseScreen {
     }
 
     /// A refused request is marked failed and not asked again until a retry or a scroll, so
-    /// this ends.
-    fn pump(&mut self) {
+    /// this ends. Nothing is asked while a page slides: its end comes here again.
+    fn pump(&mut self, ui: &AppWindow) {
+        if ui.get_sliding() {
+            return;
+        }
         while let Some(command) = self.browse.next_command() {
             if self.sink.send(command).is_ok() {
                 return;
@@ -301,7 +310,11 @@ impl BrowseScreen {
         self.lang.label(label).to_owned()
     }
 
+    /// Nothing changes on a page that slides; the end of the slide shows it all.
     fn show(&mut self, ui: &AppWindow) {
+        if ui.get_sliding() {
+            return;
+        }
         let b = &self.browse;
         let status = b.status();
         let (state, state_title, state_sub, state_action) = match &status {
@@ -394,6 +407,9 @@ impl BrowseScreen {
     /// held on one loses its press. A new level rebuilds them too, so a press held across it
     /// does not open the row the new level puts under the finger.
     fn show_rows(&mut self, ui: &AppWindow) {
+        if ui.get_sliding() {
+            return;
+        }
         let b = &self.browse;
         let total = b.total().min(MAX_ROWS);
         let (vis_first, vis_count) = self.visible;

@@ -40,12 +40,23 @@ enum Want {
     Play,
 }
 
+/// How far the queue is followed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    /// Another page is shown: nothing is asked. What was read ahead is kept until the playlist
+    /// changes, so that coming back to Now Playing asks nothing.
+    Away,
+    /// Now Playing is shown: only the page of the current track is read.
+    Ahead,
+    Shown,
+}
+
 /// Lives on the UI thread: it parses nothing and copies one page per answer.
 pub struct Queue {
     tickets: Tickets,
     /// The latest request on the lane, the only answer read.
     pending: Option<(Ticket, Want)>,
-    active: bool,
+    role: Role,
     network_up: bool,
     rows: Paged<Track>,
     failure: Option<LmsFailure>,
@@ -68,7 +79,7 @@ impl Queue {
         Self {
             tickets: Tickets::new(Lane::Queue),
             pending: None,
-            active: false,
+            role: Role::Away,
             network_up: true,
             rows: Paged::bounded(),
             failure: None,
@@ -79,19 +90,43 @@ impl Queue {
         }
     }
 
-    /// The page is shown: the playlist is read from the server, around the current track.
+    /// The page is shown: the pages around the window are read, those read ahead kept.
     pub fn enter(&mut self) {
-        self.active = true;
-        self.forget();
-        self.rows
-            .set_window(self.current.unwrap_or(0), FIRST_WINDOW);
-        self.generation += 1;
+        self.follow(Role::Shown);
     }
 
-    /// The page is left: nothing more is asked, and an answer still on its way is dropped.
+    /// Now Playing is shown: the page of the current track is read, then kept up to date.
+    pub fn prepare(&mut self) {
+        self.follow(Role::Ahead);
+    }
+
+    /// Neither is shown: nothing more is asked. An answer still on its way is kept only if it
+    /// was asked ahead.
     pub fn leave(&mut self) {
-        self.active = false;
-        self.forget();
+        if self.role == Role::Shown {
+            self.forget();
+        }
+        self.failure = None;
+        self.role = Role::Away;
+    }
+
+    fn follow(&mut self, role: Role) {
+        if self.role == Role::Away {
+            self.generation += 1;
+        }
+        self.failure = None;
+        self.outcome = None;
+        self.role = role;
+        self.rows
+            .set_window(self.current.unwrap_or(0), FIRST_WINDOW);
+    }
+
+    pub fn away(&self) -> bool {
+        self.role == Role::Away
+    }
+
+    pub fn shown(&self) -> bool {
+        self.role == Role::Shown
     }
 
     fn forget(&mut self) {
@@ -117,7 +152,10 @@ impl Queue {
         self.current = current;
         let changed = stamp != self.stamp;
         self.stamp = stamp;
-        if !self.active {
+        if self.away() {
+            if changed {
+                self.forget();
+            }
             return Change::None;
         }
         if !changed {
@@ -147,13 +185,19 @@ impl Queue {
 
     /// The next page to read, if nothing is in flight. To call after each change.
     pub fn next_command(&mut self) -> Option<UiCommand> {
-        if !self.active || !self.network_up || self.pending.is_some() || self.failure.is_some() {
+        if self.away() || !self.network_up || self.pending.is_some() || self.failure.is_some() {
             return None;
         }
         // The first page read is the current track's: the list opens on it.
+        let current = self.current.unwrap_or(0);
         let page = match self.rows.total() {
-            None => self.current.unwrap_or(0) / MENU_PAGE,
-            Some(_) => self.rows.missing()?,
+            // Before the player state, the playlist it brings would be asked twice.
+            _ if self.role == Role::Ahead && (self.stamp.1 == 0 || self.rows.answered(current)) => {
+                return None;
+            }
+            Some(total) if self.role == Role::Ahead && current >= total => return None,
+            Some(_) if self.role == Role::Shown => self.rows.missing()?,
+            _ => current / MENU_PAGE,
         };
         let action = LmsAction::QueuePage {
             start: page * MENU_PAGE,
@@ -216,7 +260,7 @@ impl Queue {
     /// Takes the answer by value: the page moves in without a copy on the UI thread.
     /// Returns whether it changes the screen.
     pub fn answer(&mut self, answer: LmsAnswer) -> bool {
-        let Some((ticket, want)) = self.pending.filter(|_| self.active) else {
+        let Some((ticket, want)) = self.pending else {
             return false;
         };
         if !self.tickets.is_latest(answer.ticket) || ticket != answer.ticket {

@@ -117,11 +117,14 @@ export component QueuePage inherits Rectangle {
     }
     property <int> jump: root.data.jump;
     property <int> total: root.data.total;
-    changed jump => {
+    function put-view() {
         list.viewport-y = -clamp(root.data.start * root.pitch, 0,
             max(0, list.viewport-height - list.height));
         root.report();
     }
+    // The page may be built with its rows there already.
+    init => { root.put-view(); }
+    changed jump => { root.put-view(); }
     changed total => { root.clamp-view(); }
     changed pitch => { root.clamp-view(); }
     // Room below the last row, so that it scrolls clear of the banner. It goes in the

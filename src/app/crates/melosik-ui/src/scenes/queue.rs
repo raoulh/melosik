@@ -97,7 +97,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     let covers = Rc::new(Covers { missing: None });
     let browse = wire_browse(ui, BrowseScreen::new(scene.lang, sink.clone(), None));
     let queue = wire_queue(ui, QueueScreen::new(scene.lang, sink.clone(), Some(covers)));
-    crate::wire_pages(ui, browse, queue.clone());
+    let screens = crate::wire_pages(ui, browse, queue.clone());
     let empty = scene.kind == Kind::Empty;
     let tracks = if empty {
         Vec::new()
@@ -119,6 +119,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     } else {
         ui.invoke_open(Page::Queue);
     }
+    ui.invoke_end_slide();
     let mut done = 0;
     while sink.sent.borrow().len() > done {
         let cmd = sink.sent.borrow()[done].clone();
@@ -144,7 +145,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
             ticket: request.ticket,
             result,
         };
-        queue.borrow_mut().answer(ui, answer);
+        screens.answer(ui, answer);
     }
     if scene.kind == Kind::NetworkDown {
         queue.borrow_mut().apply(ui, &UiUpdate::Network(false));
@@ -180,7 +181,7 @@ fn refuse_play(ui: &AppWindow, queue: &RefCell<QueueScreen>, sink: &Sink) -> Res
         ticket,
         result: Err(LmsFailure::Failed("track not found".into())),
     };
-    queue.borrow_mut().answer(ui, answer);
+    let _ = queue.borrow_mut().answer(ui, answer);
     Ok(())
 }
 

@@ -7,7 +7,7 @@ use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::*;
 use crate::browse_screen::tests::{BANNER, BOTTOM, GAP, SIZES, at, drag};
-use crate::browse_screen::{BrowseScreen, wire_browse};
+use crate::browse_screen::{BrowseScreen, ThumbPixels, wire_browse};
 use crate::queue::tests::{page, playing};
 use crate::{Navigator, offscreen_window, render_capture, wire_navigation};
 
@@ -51,6 +51,7 @@ struct Rig {
     sink: Rc<Sink>,
     thumbs: Rc<Thumbs>,
     screen: Rc<RefCell<QueueScreen>>,
+    screens: crate::Screens,
     /// Requests already answered or looked at.
     seen: Cell<usize>,
 }
@@ -66,12 +67,13 @@ impl Rig {
             &ui,
             QueueScreen::new(Lang::En, sink.clone(), Some(thumbs.clone())),
         );
-        crate::wire_pages(&ui, browse, screen.clone());
+        let screens = crate::wire_pages(&ui, browse, screen.clone());
         Self {
             ui,
             sink,
             thumbs,
             screen,
+            screens,
             seen: Cell::new(0),
         }
     }
@@ -95,7 +97,7 @@ impl Rig {
 
     fn reply(&self, ticket: Ticket, result: Result<LmsReply, LmsFailure>) {
         let answer = LmsAnswer { ticket, result };
-        self.screen.borrow_mut().answer(&self.ui, answer);
+        self.screens.answer(&self.ui, answer);
     }
 
     /// Answers each page request from a queue of `total` tracks, until none is asked.
@@ -117,6 +119,7 @@ impl Rig {
     fn open(&self, current: u32, total: u32) {
         self.player(playing(current, total, 1.0));
         self.ui.invoke_choose(Page::Queue);
+        self.ui.invoke_end_slide();
         self.settle(total, Some(current));
     }
 
@@ -187,15 +190,20 @@ fn now_playings_key_opens_the_queue_with_back() {
     let rig = Rig::new();
     rig.player(playing(0, 3, 1.0));
     rig.ui.invoke_choose(Page::NowPlaying);
-    assert!(rig.fresh().is_empty());
+    rig.ui.invoke_end_slide();
+    rig.settle(3, Some(0));
     rig.ui.invoke_open(Page::Queue);
+    rig.ui.invoke_end_slide();
     assert_eq!(rig.ui.get_page(), Page::Queue);
     assert!(rig.ui.get_page_over());
-    assert_eq!(rig.data().state, QueueState::Loading);
-    rig.settle(3, Some(0));
+    assert_eq!(rig.data().state, QueueState::Ready);
     assert_eq!(rig.rows().len(), 3);
     rig.ui.invoke_back();
+    rig.ui.invoke_end_slide();
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+    assert_eq!(rig.rows().len(), 3, "ready for the next time");
+    rig.ui.invoke_choose(Page::Clock);
+    rig.ui.invoke_end_slide();
     assert!(rig.rows().is_empty(), "the rows are dropped with the page");
 }
 
@@ -204,6 +212,7 @@ fn the_page_opens_on_the_current_track() {
     let rig = Rig::new();
     rig.player(playing(250, 500, 1.0));
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     let fresh = rig.fresh();
     assert_eq!(
         fresh.iter().map(|(_, a)| a.clone()).collect::<Vec<_>>(),
@@ -229,6 +238,7 @@ fn the_page_opens_on_the_current_track() {
 fn the_first_page_gives_the_current_track_when_the_player_state_has_none() {
     let rig = Rig::new();
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     rig.settle(200, Some(120));
     let data = rig.data();
     assert_eq!(data.start, 120);
@@ -281,7 +291,8 @@ fn a_tap_plays_the_track_and_slides_to_now_playing() {
     assert_eq!(rig.ui.get_page(), Page::Queue);
     rig.reply(fresh[0].0, Ok(LmsReply::Done));
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
-    assert!(rig.rows().is_empty());
+    assert!(rig.ui.get_sliding());
+    rig.ui.invoke_end_slide();
     // An answer for the page left changes nothing.
     rig.reply(fresh[0].0, Ok(LmsReply::Done));
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
@@ -373,6 +384,7 @@ fn a_moved_index_moves_the_mark_without_a_request() {
 fn loading_then_empty_and_its_button_opens_browse() {
     let rig = Rig::new();
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     assert_eq!(rig.data().state, QueueState::Loading);
     rig.settle(0, None);
     let data = rig.data();
@@ -411,6 +423,7 @@ fn tap_left_key(rig: &Rig) {
         .window()
         .dispatch_event(WindowEvent::PointerPressed { position, button });
     rig.release(position);
+    rig.ui.invoke_end_slide();
 }
 
 #[test]
@@ -418,13 +431,16 @@ fn the_first_level_of_browse_leads_back_where_it_was_opened() {
     let rig = Rig::new();
     render_capture(&rig.ui, 720, 720).unwrap();
     rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
     rig.ui.invoke_browse();
+    rig.ui.invoke_end_slide();
     assert!(rig.ui.get_browse_data().home);
     tap_left_key(&rig);
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
     assert!(!rig.ui.get_menu_open());
 
     rig.ui.invoke_choose(Page::Browse);
+    rig.ui.invoke_end_slide();
     tap_left_key(&rig);
     assert_eq!(rig.ui.get_page(), Page::Browse);
     assert!(rig.ui.get_menu_open(), "chosen in the menu");
@@ -434,6 +450,7 @@ fn the_first_level_of_browse_leads_back_where_it_was_opened() {
 fn an_error_offers_retry() {
     let rig = Rig::new();
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     let (t, _) = rig.fresh()[0].clone();
     rig.reply(t, Err(LmsFailure::Failed("500 Internal".into())));
     let data = rig.data();
@@ -450,6 +467,7 @@ fn an_error_offers_retry() {
 fn a_server_down_shows_where_it_is_and_its_countdown() {
     let rig = Rig::new();
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     let (t, _) = rig.fresh()[0].clone();
     rig.reply(t, Err(LmsFailure::NotConnected));
     rig.screen
@@ -515,8 +533,10 @@ fn an_answer_after_leaving_changes_nothing() {
     let rig = Rig::new();
     rig.player(playing(0, 6, 1.0));
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     let (t, _) = rig.fresh()[0].clone();
     rig.ui.invoke_choose(Page::Clock);
+    rig.ui.invoke_end_slide();
     let asked = rig.thumbs.asked.borrow().len();
     rig.reply(t, Ok(LmsReply::Queue(page(0, 6, Some(0)))));
     assert!(rig.rows().is_empty());
@@ -561,6 +581,7 @@ fn a_short_page_shows_unavailable_rows() {
     let rig = Rig::new();
     rig.player(playing(0, 6, 1.0));
     rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
     let (t, _) = rig.fresh()[0].clone();
     let mut short = page(0, 6, Some(0));
     short.items.truncate(4);

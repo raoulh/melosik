@@ -59,6 +59,8 @@ The dimensions taken from them are copied, with their source, into
 | onsemi PN2222A datasheet, PN2222/D (read 2026-12-23) | https://www.onsemi.com/download/data-sheet/pdf/pn2222-d.pdf |
 | onsemi P2N2222A datasheet, P2N2222A/D (read 2026-12-23) | https://www.onsemi.com/download/data-sheet/pdf/p2n2222a-d.pdf |
 | KEMET radial X7R capacitors, C1050 (read 2026-12-23) | https://content.kemet.com/datasheets/KEM_C1050_GOLDMAX_X7R.pdf |
+| Harwin M20-999 male pin strip, drawing DRG-00479 (read 2026-12-23) | https://content.harwin.com/m/0df15f6e0f9f48e2/original/DRG-00479-Technical-Drawing-Datasheet-M20-999-pdf.pdf |
+| USB Type-C specification R2.5, plug dimensions (read 2026-12-23) | https://www.usb.org/sites/default/files/USB%20Type-C%202.5%20Release%20202603.zip |
 
 A dead URL is replaced here, with the date of the new reading; a dimension that changes is
 carried over into docs/hardware and `hw/enclosure-a/dims.py`.

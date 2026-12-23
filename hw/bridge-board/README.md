@@ -154,7 +154,7 @@ Prices: none was read; about €5 in all without the PCB (estimated).
 
 | Reference | Value | Footprint | Qty | Part | In hand |
 |---|---|---|---|---|---|
-| U1 | RP2040-Zero | `bridge-board:RP2040-Zero` | 1 | AYWHP RP2040-Zero, clone of the Waveshare | yes |
+| U1 | RP2040-Zero | `bridge-board:RP2040-Zero`, on the **underside** | 1 | AYWHP RP2040-Zero, clone of the Waveshare | yes |
 | J1 | 2×20 female, 2.54 mm | `PinSocket_2x20_P2.54mm_Vertical`, on the **underside** | 1 | socket, 8.5 mm high (assumed) | to buy |
 | Q1 | 2N3904 | `TO-92_W4.0mm_StaggerEven_Horizontal_FlatSideDown` | 1 | onsemi 2N3904 or equal, TO-92 | yes |
 | R1, R2, R3 | 100 Ω | `R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal` | 3 | 1/4 W, 1 or 5 % | to buy |
@@ -166,7 +166,7 @@ Prices: none was read; about €5 in all without the PCB (estimated).
 | C2 | 10 µF, 25 V | `C_Rect_L4.6mm_W4.6mm_P2.50mm_MKS02_FKP02` | 1 | KEMET C320C106K3R5TA class (X7R, 5.84 mm high) | to buy |
 | JP1, JP2 | 1×2, 2.54 mm, right angle | `PinHeader_1x02_P2.54mm_Horizontal` | 2 | pin header and jumper cap | to buy |
 | TP1 to TP13 | pad, hole Ø1.0 mm | `TestPoint_THTPad_D2.0mm_Drill1.0mm` | 13 | none, bare pads | - |
-| for U1 | spacer 1.2 to 1.6 mm, male strip 2.54 mm | - | 1 | see below | to buy |
+| for U1 | male strip, 1 row, 2.54 mm | - | 1 | 23 pins, cut in 9 + 5 + 9; plastic 2.54 mm high, as Harwin M20-999 | to buy |
 
 No electrolytic for C2: one of 10 µF lying flat takes more room, and the X7R part fits upright
 with 0.16 mm of margin. Its body, 5.08 × 4.07 mm, is a little longer than the drawn one: leave
@@ -174,46 +174,117 @@ with 0.16 mm of margin. Its body, 5.08 × 4.07 mm, is a little longer than the d
 
 ## Constraints for the PCB
 
+Heights and positions are in the frame of enclosure A: X from left to right seen from the front,
+Y from front to back, Z up.
+
 - Outline: 22 mm at most past the edge of the header, up to X 200 in the enclosure; 65 mm deep
   at most. The AMP Pro is 55 × 65 mm and its header edge is at X 178.
-- Height: board plane at about Z 61.1 to 62.7; 6 mm at most above the board, 22 mm free under
-  it past the edge of the amp. The capacitors of the amp rise 13.7 mm above its circuit.
-- The height of the plane assumes a socket 8.5 mm high, mated with the pins that stick out above
-  the amp. The length of those pins is **to be measured**: it sets the socket.
-- USB-C towards the front of the enclosure, its shell at the board edge or past it, with room
-  for the body of the plug.
+- The board plane is at Z 61.1 to 62.7, for a socket 8.5 mm high (assumed), mated with the pins
+  that stick out above the amp. The length of those pins is **to be measured**: it sets the
+  socket, and every height below moves with it.
+- Above the board: 6 mm at most. Q1 lies down, the jumpers are right-angled. The height of a
+  jumper cap on its side is to be checked on the part.
+- Under the board, past the edge of the amp: 22 mm free down to the tray. Over the amp: nothing
+  but J1, the capacitors of the amp rise 13.7 mm above its circuit. They come higher than the
+  board, and their distance to the header is **to be measured**: it sets how far J1 and the edge
+  of the board may go towards the middle of the amp.
+- No lead of a through-hole part inside the outlines of J1 and of the RP2040-Zero: both sit
+  against the underside.
+- USB-C towards the front of the enclosure, with room for the plug (see
+  [its place](#place-and-clearances)).
 - I2S lines short, side by side, over a continuous ground plane; R1 to R3 next to the
   RP2040-Zero, R4 and R5 too, C1 next to pin 21, Q1 next to header pin 8.
-- Nothing taller than 6 mm: Q1 lying down, right-angle jumpers. The height of a jumper cap on
-  its side is to be checked on the part.
 
-### The header is on the underside
+### J1 and U1 are on the underside
 
-J1 must be **placed on the bottom layer (B.Cu) with KiCad's flip (key F)**, never drawn on top.
-On top, its two rows are swapped: odd pins fall on even pins and 5 V lands on 3.3 V.
+J1 and U1 must be **placed on the bottom layer (B.Cu) with KiCad's flip (key F)**, never drawn on
+top. On top, both are mirrored: the odd pins of J1 fall on the even pins and 5 V lands on 3.3 V;
+the two side rows of the RP2040-Zero are swapped.
 
-Checked by computation on the KiCad footprint: seen from above, with pin 1 at the origin and the
-pairs going down, the even pins of a Raspberry Pi header are at +2.54 mm on the right. Pad 2 of
-the socket footprint is at x = −2.54 mm on the top layer: only the 20 odd pads fall on their pin,
-the even row is on the wrong side. Flipped to the bottom layer, pad 2 is at
-+2.54 mm and the 40 pads fall on the pin of the same number. That does not say which end of the
-amp header, front or back, carries pin 1: **to be read on the amp** before placing it.
+Checked by computation on the footprints, seen from above:
+
+| | Pads on the pin of the same number, flipped (B.Cu) | Not flipped (F.Cu) |
+|---|---|---|
+| J1 | 40 of 40 | 20 of 40, the odd row |
+| U1 | 23 of 23 | 9 of 23 |
+
+- J1: with pin 1 at the origin and the pairs going down, the even pins of a Raspberry Pi header
+  are at +2.54 mm on the right. That does not say which end of the amp header, front or back,
+  carries pin 1: **to be read on the amp** before placing it.
+- U1: the parts of the module face down and its USB-C faces the front. Row **15 to 23 is on the
+  side of J1**, row **1 to 9 on the side of the drawer wall**, 10 to 14 at the back; pins 1 and
+  23 are the nearest to the front.
+- For the routing: on the side of J1 there are only 3V3 (21) and GND (22). DATA, BCLK, LRCLK
+  (3 to 5), SDA, SCL (7, 8) and AMP_EN (9) start from the far row and have to cross or go around
+  the module.
 
 ### Mounting the RP2040-Zero
 
-An ordinary strip with its 2.54 mm plastic would give 2.54 + 1.09 + 3.25 = 6.88 mm, over the
-6 mm. Two ways fit:
+The module is soldered **under the board**, on an ordinary 2.54 mm male strip, its parts facing
+down. The ground plane stays whole above it.
 
-| | Spacer of 1.2 to 1.6 mm | Flat on the board, over a cut-out |
+| From the underside of the board down | Thickness | Z |
 |---|---|---|
-| Height, to the top of the USB-C | 5.54 to 5.94 mm | 4.34 mm |
-| Parts under the module, 1.0 mm high | over the board, 0.2 mm of air or more | in the cut-out |
-| Ground plane | continuous | cut under the module |
-| Pads | normal | 0.47 to 0.77 mm from the edge of the cut-out, on the far row |
+| Underside of the board | - | 61.10 |
+| Plastic of the strip | 2.54 mm | 58.56, back of the module |
+| Board of the module | 1.09 mm | 57.47, its component face |
+| USB-C | 3.25 mm | 54.22, axis at 55.84 |
 
-The spacer is the proposal: only masked ground, no track and no via, under the parts at the back
-of the module. The footprint draws their zone on the `Dwgs.User` layer. A plug pushes on the
-USB-C, so the module is soldered on its 23 pins, not on a few.
+That is 6.88 mm in all. The parts at the back of the module, 1.0 mm high, keep 1.54 mm to the
+board.
+
+#### Place and clearances
+
+The whole module stays past the edge of the amp, at X 181.5 to 199.5. Planned at Y 76 to 99.5; it
+clears everything from Y 61.2 (its USB-C at the front edge of the board) to Y 88.
+
+| Clearance | Module | USB-C |
+|---|---|---|
+| Bridge board, above | 2.54 mm | 3.63 mm |
+| Side wall of the drawer | 3.5 mm | 7.7 mm |
+| J1 | 4.5 mm | 8.7 mm |
+| Circuit of the amp | 6.0 mm | 7.9 mm |
+| Capacitors of the amp, position estimated | 8.5 mm | 12.7 mm |
+| Tray, below | 18.5 mm | 15.2 mm |
+
+The body of a USB-C plug is taken as 12.8 × 7.0 mm, the largest right-angle plug of the USB
+specification, 30 to 35 mm long; the plug in hand is **to be measured**. It passes 1.76 mm under
+the board and 6.1 mm from the amp and from the drawer. Its position along Y is a choice:
+
+- **At the front edge of the board**, no lead can touch the plug, but the end of a 35 mm plug is
+  3.8 mm from the frame of the screen: only a right-angle or short plug fits.
+- **At Y 76**, there are 18.6 mm between that end and the frame, but if the board starts at Y 60,
+  the first 15 mm of the plug run under it. In that band, 14.8 mm wide and centred on the USB-C,
+  put no through-hole part, or cut its leads to 0.7 mm.
+
+The wires and the path of the USB cable are not in the enclosure model yet.
+
+#### Soldering order
+
+The pads of J1 and of U1 are soldered from the top. The other parts sit on top and are soldered
+from below, where the module and J1 hide the board afterwards.
+
+1. Parts of the top side: solder from below and cut the leads. A lead that has to fall under the
+   module is cut to 0.5 mm at most, which leaves 1.0 mm to the parts at its back; never one
+   under the plastic of a strip.
+2. Cut the strip in 9 + 5 + 9 pins and file the ends: nominally, the three pieces touch at the
+   corners. Put them in the holes of the bridge board to hold them square.
+3. Solder the strips on the module, plastic against its back, short side of the pins through it.
+4. Put the module under the board and solder from the top. The long side of the pins, 6.10 mm,
+   stands 4.5 mm above the board, within the 6 mm; the short side, 3.00 mm, stands 1.9 mm under
+   the module, less than the USB-C.
+5. J1, from the top.
+
+Solder the 23 pins, not a few: the plug pushes on the module.
+
+The plastic of the end strip passes 0.35 mm from the zone of the parts at the back of the module,
+1.4 mm for the side strips. The footprint draws that zone on `Dwgs.User`: check it on the clone.
+
+#### Seen and reached from below only
+
+The LED, BOOT, RESET and the USB-C are under the board. In the enclosure, the tray is 18.5 mm
+under them: BOOT, RESET and the USB-C need the drawer out, and the
+LED faces the tray.
 
 ### The footprint comes from the Waveshare drawing
 
@@ -235,9 +306,12 @@ first.
 
 | To measure | Why | What changes |
 |---|---|---|
-| The RP2040-Zero in hand: outline, rows, pitch, holes, back parts | footprint from the original | footprint, spacer |
+| The RP2040-Zero in hand: outline, rows, pitch, holes, back parts | footprint from the original | footprint |
+| Strip bought: height of the plastic, length of the pins | taken from the Harwin drawing | height of the module |
+| USB-C plug and cable: section and length of the body | taken from the USB specification | place of the module along Y |
 | End of the amp header that carries pin 1 | not published | placement of J1 |
 | Length of the pins above the amp | sets the socket | J1, board plane |
+| Capacitors of the amp to the pins of its header | estimated: the envelope taken overlaps J1 by 1 mm | J1, edge of the board |
 | Pin 8 to GND through an ammeter, amp on | pull-up unknown | R6 1 kΩ above 6 mA |
 | Pins 10 and 11 to GND, ohmmeter, amp off | pull-downs unknown | R8, R10 if under 4.8 kΩ |
 | Booster with pin 11 through 1 kΩ, 10 kΩ to GND | threshold unknown | R10 |
@@ -258,7 +332,7 @@ supplies each time.
    seen on the amp: 0 Ω. Pins 2 and 4 of the amp to TP1 to TP13: no 0 Ω anywhere
    (a pull-up of the amp may show some kΩ).
 3. **Bridge alone, USB only, before it goes on the amp.** TP6: 3.3 V. TP10 and TP11: 0 V in
-   BOOTSEL (hold BOOT while plugging USB).
+   BOOTSEL (board turned over, hold BOOT while plugging USB).
 4. **Amp on, bridge fitted, no USB.** TP9: about 4.2 V. TP10 and TP11: under 0.2 V. TP12: about
    3 V. TP6: under 1.2 V. Amp supply current: about 0 A.
 5. **Amp on, then USB with the RP2040 in BOOTSEL.** Same values, TP6 at 3.3 V, TP4 and TP5 at
@@ -286,8 +360,12 @@ Datasheets and drawings are not in the repository; URLs in
   (November 2018), P2N2222A/D Rev. 7 (January 2013), onsemi, read 2026-12-23.
 - RP2040-Zero: drawing, pinout, schematic and STEP of Waveshare, read 2026-12-23.
 - Capacitors: KEMET C1050 (2025-08-05), read 2026-12-23.
+- Male strip: Harwin drawing DRG-00479 (M20-999, issue 23), read 2026-12-23: plastic
+  2.54 ± 0.10 mm, pins 0.64 mm square, 6.10 and 3.00 mm long.
+- USB-C plug: USB Type-C specification R2.5 (March 2026), figure 3-4 p.56, read 2026-12-23. It
+  gives no section for the body of a straight plug, only a length of 35 mm (figure 3-3 p.53).
 - Order of the lines: `ma120x0p.c` of the Raspberry Pi Linux kernel.
 - AMP Pro 55 × 65 mm, header at the edge, capacitors 13.7 mm above the circuit: measured on the
   amp, 2026-12-22 and 2026-12-23.
-- Dimensions of the wing (22 mm, 65 mm, Z 61.1 to 62.7, 6 mm): study of enclosure A, 2026-12-23,
-  not yet checked on a printed part.
+- Dimensions of the wing (22 mm, 65 mm, Z 61.1 to 62.7, 6 mm) and clearances of the module:
+  computed on the 3D model of enclosure A, 2026-12-23, not yet checked on a printed part.

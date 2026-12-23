@@ -416,7 +416,8 @@ used on the bench (same
 
 ### Bridge board
 
-A board carries the RP2040-Zero and plugs onto the 40-pin header of the AMP Pro. Schematic,
+A board carries the RP2040-Zero, soldered under it, and plugs onto the 40-pin header of the AMP
+Pro. Schematic,
 values with their computation, parts and checks before ordering:
 [hw/bridge-board/README.md](../../hw/bridge-board/README.md). Not built yet. The I2S and I2C
 pins are those of the table above; the board also wires the amp control pins:

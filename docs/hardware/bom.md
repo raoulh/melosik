@@ -98,7 +98,7 @@ of the budget; the PCB itself is not priced.
 | 10 µF 25 V X7R capacitor, 2.5 mm pitch, 6 mm high at most | 1 | to buy |
 | 2×20 female header, 2.54 mm | 1 | to buy, once the pins above the amp are measured |
 | right-angle 1×2 pin header with its jumper cap | 2 | to buy |
-| male strip and 1.2 to 1.6 mm spacer for the RP2040-Zero | 1 | to buy |
+| male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | to buy |
 
 ## Screws, inserts and small hardware
 

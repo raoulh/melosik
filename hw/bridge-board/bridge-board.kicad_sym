@@ -852,7 +852,7 @@
 				)
 			)
 		)
-		(property "Description" "RP2040-Zero module, 23 through holes. The SMD pads on its back (GP17 to GP25) are not drawn."
+		(property "Description" "RP2040-Zero module, 23 through holes, on the underside of the board. The SMD pads on its back (GP17 to GP25) are not drawn."
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)

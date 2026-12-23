@@ -3,7 +3,7 @@
 	(generator "pcbnew")
 	(generator_version "10.0")
 	(layer "F.Cu")
-	(descr "RP2040-Zero module seen from above, USB-C up, 23 holes on a 2.54 mm grid. Dimensions: Waveshare drawing and STEP model. Check the outline and the holes on the actual part.")
+	(descr "RP2040-Zero module seen from above, USB-C up, 23 holes on a 2.54 mm grid. Goes on the bottom side: flip it with F. Dimensions: Waveshare drawing and STEP model. Check the outline and the holes on the actual part.")
 	(tags "RP2040-Zero")
 	(property "Reference" "REF**"
 		(at -7.62 -4.2 0)
@@ -118,25 +118,25 @@
 		(layer "F.Fab")
 		(uuid "0e2198d7-8b95-58a4-b68e-3e26ee74010e")
 	)
-	(fp_text user "parts on the back"
-		(at -7.62 9.2 0)
+	(fp_text user "parts face the PCB"
+		(at -7.55 9.2 0)
 		(layer "Dwgs.User")
 		(uuid "501f54c6-af73-5165-b40a-068d01d3ab11")
 		(effects
 			(font
-				(size 0.8 0.8)
-				(thickness 0.12)
+				(size 0.6 0.6)
+				(thickness 0.09)
 			)
 		)
 	)
-	(fp_text user "1.0 mm high"
-		(at -7.62 10.6 0)
+	(fp_text user "no leads here"
+		(at -7.55 10.6 0)
 		(layer "Dwgs.User")
 		(uuid "9c558006-3407-5b74-bbf9-39afe6c2815c")
 		(effects
 			(font
-				(size 0.8 0.8)
-				(thickness 0.12)
+				(size 0.6 0.6)
+				(thickness 0.09)
 			)
 		)
 	)

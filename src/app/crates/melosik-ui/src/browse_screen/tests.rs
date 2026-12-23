@@ -1499,3 +1499,24 @@ fn a_slide_from_the_menu_turned_round_finds_the_level_where_it_was_scrolled() {
     assert_eq!(ui.get_page(), Page::Browse);
     assert!(screen.above_banner() == scrolled);
 }
+
+#[test]
+fn a_page_built_with_a_level_open_is_placed_where_the_level_is() {
+    let screen = Sized::new(720, 720);
+    screen.folders(100, false);
+    let top = screen.above_banner();
+    let start = 30.0 * screen.pitch(false);
+    screen.scroll(start);
+    screen.serve(100, 100);
+    let scrolled = screen.above_banner();
+    assert!(scrolled != top);
+    let ui = &screen.rig.ui;
+    ui.set_page(Page::Clock);
+    screen.draw();
+    ui.set_browse_data(BrowseData {
+        start,
+        ..screen.rig.data()
+    });
+    ui.set_page(Page::Browse);
+    assert!(screen.above_banner() == scrolled);
+}

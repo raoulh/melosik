@@ -420,8 +420,8 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme), each with whether the menu or a link opened it, and whether the full-screen
-menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
+Settings, Language, Night theme, Player name), each with whether the menu or a link opened it, and
+whether the full-screen menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
 `menu-open` back from it. `wire_navigation` connects the window callbacks to it on the UI
 thread; every step is a few vector operations, nothing waits.
 
@@ -652,7 +652,7 @@ the key gets `Busy` back at once, and the UI thread never waits.
 
 | Command | Goes to |
 |---|---|
-| `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8) |
+| `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8); the name of a `Rename` goes first to the player, which keeps it even when the queue is full |
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
 | `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
 | `Touched` | [night mode](#night-mode), without a queue: a burst is one touch |
@@ -874,7 +874,7 @@ after each change; the file and its rules are in
 | Night theme | the theme chosen | opens the Night theme page |
 | Playback waveform | switch, with its note | `SettingChange::Waveform` |
 | LMS server | configured host and port, else the address joined; "Server unreachable" while the server does not answer | nothing |
-| Player | name of the player, renamed by LMS included | nothing |
+| Player | name of the player, renamed by LMS included; "Kitchen · Saved" for 4 s after a rename; a lock when `-n` gave it | opens the [Player name](#player-name) page |
 | Alarm volume | default alarm volume of the player, once a server gave it | opens the [Alarm volume](#alarm-volume) page |
 | Language | the language in its own words | opens the Language page |
 
@@ -896,6 +896,65 @@ after each change; the file and its rules are in
   row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
   marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
   newer version of the app.
+
+### Keyboard
+
+The keyboard of the SPEC (K1-C) is one component for every text field of the app: the player
+name today, the server address and the Wi-Fi password later. The text model is pure Rust
+(`melosik-ui/src/keyboard.rs` and `keyboard/`), `keyboard_screen.rs` puts it on the window and
+`ui/keyboard.slint` draws it.
+
+| Field (`FieldKind`) | Limit | Opens on | Primary key | Greyed or refused |
+|---|---|---|---|---|
+| `Name` | 63 characters | letters | Save | greyed while the name is empty or only spaces |
+| `Password` | 63 characters, with "n/63" | letters | Connect | greyed under 8 characters |
+| `Address` | 259 characters (host of 253, `:` and port) | numeric pad | Connect | greyed while empty; "Not a valid address" when pressed, until the next key |
+
+- **Key maps are data** (`keyboard/keys.rs`): QWERTY in English, AZERTY in French, pages
+  "123" and "#+=", the numeric pad. A test types every printable ASCII character in both
+  languages.
+- **Letters are typed when the finger lands**, the other keys act when it lifts. Two quick
+  taps therefore keep their order, and a tap while the popup of the previous key is still
+  there (120 ms after the finger left) is a tap like any other: the popup takes no touch.
+- **One finger at a time.** Slint follows one touch point. When a second finger lands before
+  the first has left, its letter is typed only once the first finger lifts; if the second
+  finger lifts first, its letter is lost.
+- **What a key redraws**: itself, its popup and the field. The field, the keys and the frame
+  are three separate properties, and the rows of keys that did not change are kept. A letter
+  after Shift redraws the keys once, since they go back to small letters. A test reads the
+  areas Slint draws again.
+- **Field**: the model breaks the text on two lines and places the cursor from the width of
+  each character, measured once per scale. A text longer than two lines shows the two lines
+  around the cursor. The cursor does not blink.
+- **A character is a grapheme**: Delete and the knob never split an accented letter. A name
+  set from LMS with letters the keyboard lacks is shown whole and can be edited around them,
+  also when it is longer than the limit.
+- **Knob**: while the keyboard is shown it moves the cursor, and the volume does not move
+  (`UiCommand::TakeKnob`, as on the [Alarm volume](#alarm-volume) page). The volume gets it
+  back when the page is left, while an alarm rings and while the night Clock is on.
+- **Address**: `keyboard/address.rs` accepts an IPv4 address or a host name, with a port or
+  not. A text whose last part is a number must be a whole IPv4 address. IPv6 is refused. The
+  `:9000` key sets the default port, replacing the one typed.
+
+A new field gives the `Keyboard` its `FieldKind`, its first text and its placeholder; the
+page decides what the text sent by the primary key does.
+
+### Player name
+
+The Player row of Settings opens the keyboard on the current name (`view/player_name.rs`,
+`ui/player_name.slint`). Close and Back drop what was typed.
+
+| State | Shown |
+|---|---|
+| Save pressed | "Saving…" |
+| LMS took the name | back to Settings, the Player row says "Saved" for 4 s |
+| LMS did not take it (away, slow, refused, queue full) | "Saved on this player only" |
+| name given by `-n` | no keyboard: the name, and why it cannot be changed here |
+
+- The player has the new name as soon as Save is pressed, before LMS answers: it is written
+  to `identity.toml` and given to LMS at each connection
+  ([lms.md](lms.md#player-identity)). An answer of LMS only changes what the page says.
+- The page can be left while saving. The rename goes on, and its result is not shown.
 
 ## States
 
@@ -1038,7 +1097,8 @@ by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSE
 Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
 times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
-editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +).
+editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +,
+`Cantarell Keyboard` for the 40 px keys and `Cantarell Pad` for the 48 px numeric pad).
 `melosik_ui::new_window` registers them with the software renderer just after the window is
 created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font
@@ -1319,7 +1379,7 @@ pre-rendered glyphs (D-27).
 - Screens mocked up, not built: choosing the sound or the station (D14-C). Full theme preview:
   not mocked up.
 - Strip layout for enclosure B: mockup round to open when the time comes.
-- Settings: the LMS server and Player rows open nothing yet.
+- Settings: the LMS server row opens nothing yet.
 - Night mode: the thresholds and the levels are starting values, to be set on the board.
 - Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

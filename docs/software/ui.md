@@ -260,7 +260,8 @@ tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read on
   the new set is decoded, then all change with the first step. A track without a cover changes
   at once, fading to the "no cover" state. When a cover does not come within 2 s
   (`COVER_WAIT`), which includes one that cannot be decoded, the page takes the "no cover"
-  state; a set that comes later still fades in. The time, the play state and the keys follow the new track all along.
+  state; a set that comes later still fades in. The time, the play state and the keys follow
+  the new track all along.
 - **Quick changes.** A change during a fade ends it, and only the newest set is waited for: ten
   quick "next" give one fade. The old texts are held for 2 s from the first of them, so that
   the title follows someone who keeps skipping, over a cover that waits for the last one.
@@ -1043,12 +1044,20 @@ For the clock, only the CPU counts.
 Off-screen, x86_64 host, 60 frames, mean frame time in ms. The host CPU is not comparable
 with the Cortex-A7: these only show the relative cost of the scenes.
 
-| Size | Font | clock | slide | list | grid | Peak RSS |
-|---|---|---|---|---|---|---|
-| 720×720 | pre-rendered | 0.17 | 1.20 | 1.13 | 0.67 | 19 MB |
-| 720×720 | run time | 0.24 | 1.20 | 1.18 | 0.67 | 20 MB |
-| 1080×1080 | pre-rendered | 0.41 | 2.55 | 2.12 | 1.39 | 29 MB |
-| 1080×1080 | run time | 0.49 | 2.54 | 2.22 | 1.32 | 30 MB |
+Measured on 2026-12-23, all the scenes in one run:
+
+| Size | Font | clock | slide | list | grid | fade | bars | Peak RSS |
+|---|---|---|---|---|---|---|---|---|
+| 720×720 | pre-rendered | 0.21 | 1.26 | 1.20 | 0.70 | 4.24 | 0.25 | 27 MB |
+| 720×720 | run time | 0.26 | 1.13 | 1.20 | 0.67 | 3.91 | 0.25 | 29 MB |
+| 1080×1080 | pre-rendered | 0.34 | 2.09 | 1.79 | 1.15 | 8.01 | 0.43 | 41 MB |
+| 1080×1080 | run time | 0.38 | 2.41 | 1.88 | 1.14 | 8.00 | 0.44 | 42 MB |
+
+A step of the fade costs 3.3 to 4.7 times a frame of `slide` over the runs, because of the
+full-screen blend; replacing the images at once, in one frame, costs 1.8 ms at 720 and 3.5 ms at
+1080. Not yet measured on the board. If the ratio holds there, from 14.7 ms for `slide`, a step
+takes 50 to 70 ms: the fade then shows 4 to 6 steps instead of 8 and keeps the core busy for its
+300 ms.
 
 armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
@@ -1060,6 +1069,8 @@ armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
 In `melosik-bench`, which embeds only the ASCII and Latin-1 set, the pre-rendered glyphs cost
 about 14 MB at five sizes and three scales.
+With the Now Playing page of the app for `fade` and `bars` (2026-12-23), the release files are
+46.3 MB for `melosik-bench` and 25.8 MB for `melosik-bench-sysfonts` (stripped: not measured).
 
 Once `melosik` runs the `melosik-ui` screens (2026-12-20, armv7 release; MB = 10^6 bytes;
 "before" is the tree without Greek, Cyrillic and Latin Extended (D-36), "after" with them):

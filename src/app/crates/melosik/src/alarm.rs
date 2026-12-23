@@ -20,7 +20,8 @@ use melosik_alarm::{
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
-    ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayerCommand, UiCommand,
+    ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayerCommand, ServerAlarm,
+    UiCommand,
 };
 use melosik_hal::{InputSource, OutputFormat, Rtc};
 use melosik_lms::Client;
@@ -37,8 +38,11 @@ use crate::{Blocking, READ_TIMEOUT};
 pub const FILE: &str = "alarms.toml";
 /// Also the longest delay before a change of the system clock or of the player is noticed.
 pub const TICK: Duration = Duration::from_secs(1);
-/// Alarms edited on the server are picked up within this, or at the next connection.
+/// The server's alarms are read again at each of its events, and within this if one was
+/// missed.
 pub const SYNC_PERIOD: Duration = Duration::from_secs(60);
+/// Least time between two reads asked by events: a volume or a track change sends some too.
+pub const SYNC_GAP: Duration = Duration::from_secs(2);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(10);
 /// A change of the system time zone is taken within this, without a restart.
 pub const ZONE_PERIOD: Duration = Duration::from_secs(60);
@@ -74,8 +78,48 @@ pub struct AlarmLink {
     pub status: Arc<EngineStatus>,
     /// The server's address while it is connected.
     pub server: watch::Receiver<Option<Ipv4Addr>>,
-    /// Reads the server alarms again at once: LMS sends no event when they change.
-    pub resync: Arc<Notify>,
+    pub news: ServerNews,
+}
+
+/// What the LMS controller learns of the server's alarms, on the alarm's side.
+pub struct ServerNews {
+    pub(crate) resync: Arc<Notify>,
+    states: mpsc::UnboundedReceiver<Option<ServerAlarm>>,
+}
+
+/// The controller's side of [`ServerNews`]. Neither side waits for the other, and no state is
+/// skipped: an alarm snoozed then stopped within a moment is two answers.
+#[derive(Clone)]
+pub struct TellAlarm {
+    resync: Arc<Notify>,
+    states: mpsc::UnboundedSender<Option<ServerAlarm>>,
+}
+
+pub fn server_news() -> (TellAlarm, ServerNews) {
+    let resync = Arc::new(Notify::new());
+    let (tx, states) = mpsc::unbounded_channel();
+    let tell = TellAlarm {
+        resync: resync.clone(),
+        states: tx,
+    };
+    (tell, ServerNews { resync, states })
+}
+
+impl TellAlarm {
+    /// Has the server's alarms read again.
+    pub fn resync(&self) {
+        self.resync.notify_one();
+    }
+
+    /// The server's alarm from a player status, which LMS also sends after an alarm changed;
+    /// `None` when the connection starts or is lost.
+    pub fn server_alarm(&self, alarm: Option<ServerAlarm>) {
+        if alarm.is_some() {
+            self.resync();
+        }
+        // The alarm only stops with the app.
+        let _ = self.states.send(alarm);
+    }
 }
 
 pub struct AlarmHandle {
@@ -87,6 +131,8 @@ pub struct AlarmHandle {
     pub upcoming: watch::Receiver<Option<Upcoming>>,
     /// The local copy of the server alarms, republished after every change.
     pub alarms: watch::Receiver<Vec<LocalAlarm>>,
+    /// How long a snooze lasts.
+    pub snooze: watch::Receiver<Duration>,
     /// No system time zone: alarms ring at the time of the last zone known, UTC at the start.
     pub zone_missing: watch::Receiver<bool>,
     /// Advanced at each tick, for the watchdog.
@@ -114,7 +160,7 @@ pub fn spawn(
         move |ip| fetch_sound_names(ip, port, mac),
         list.clone(),
         inputs.clone(),
-        link.resync.clone(),
+        link.news.resync,
     ));
     let tz = system_zone();
     if tz.is_none() {
@@ -130,26 +176,37 @@ pub fn spawn(
         Arc::new(|path, saved| Box::pin(save_file(path, saved))),
     ));
     let (rates, resample) = sound_rates(&config.audio);
+    let cfg = alarm_config(&config.alarm);
+    let (snooze, snooze_rx) = watch::channel(cfg.snooze);
     let setup = Setup {
         path,
         sound: config.alarm.sound.clone(),
         rates,
         resample,
-        cfg: alarm_config(&config.alarm),
+        cfg,
         rtc,
         wake: config.rtc.as_ref().is_some_and(|r| r.wake),
         tz: tz.unwrap_or(TimeZone::UTC),
         saves,
         upcoming,
         alarms,
+        snooze,
         tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port, mac, snooze))),
         start_timeout: START_TIMEOUT,
     };
     let beat = beats.clone();
+    let states = link.news.states;
     tasks.spawn(async move {
         let alarm = beating(&beat, Alarm::start(setup, link.engine, ringing)).await;
         alarm
-            .run(received, link.server, link.status, beat, SystemTime::now)
+            .run(
+                received,
+                states,
+                link.server,
+                link.status,
+                beat,
+                SystemTime::now,
+            )
             .await;
     });
     AlarmHandle {
@@ -157,6 +214,7 @@ pub fn spawn(
         ringing: rung,
         upcoming: next,
         alarms: list,
+        snooze: snooze_rx,
         zone_missing,
         beats,
     }
@@ -390,10 +448,11 @@ pub fn load_saved(path: &Path) -> (Saved, bool) {
 }
 
 /// Reads the alarms of the connected server at each connection, every [`SYNC_PERIOD`] and
-/// when `resync` is notified. An alarm URL that neither the read nor the `known` copy names is
-/// looked up with `names`, once per connection when LMS does not list it; the alarms are sent
-/// before that lookup, which only renames them, so a slow one never holds the alarms back.
-/// Logs only when the reads or the lookups start failing.
+/// when `resync` is notified, then no sooner than [`SYNC_GAP`] after the last read. An alarm
+/// URL that neither the read nor the `known` copy names is looked up with `names`, once per
+/// connection when LMS does not list it; the alarms are sent before that lookup, which only
+/// renames them, so a slow one never holds the alarms back. Logs only when the reads or the
+/// lookups start failing.
 pub async fn sync<F, Fut, N, NFut>(
     mut server: watch::Receiver<Option<Ipv4Addr>>,
     fetch: F,
@@ -470,9 +529,14 @@ pub async fn sync<F, Fut, N, NFut>(
             }
             Err(_) => {}
         }
+        // The `Notify` keeps what is asked during the gap or the read above.
+        let asked = async {
+            tokio::time::sleep(SYNC_GAP).await;
+            resync.notified().await;
+        };
         tokio::select! {
             () = tokio::time::sleep(SYNC_PERIOD) => {}
-            () = resync.notified() => {}
+            () = asked => {}
             changed = server.changed() => {
                 if changed.is_err() {
                     return;
@@ -647,6 +711,7 @@ pub struct Setup {
     /// A watch: nobody has to be listening, and readers only borrow it briefly.
     pub upcoming: watch::Sender<Option<Upcoming>>,
     pub alarms: watch::Sender<Vec<LocalAlarm>>,
+    pub snooze: watch::Sender<Duration>,
     pub tell: Teller,
     /// See [`START_TIMEOUT`].
     pub start_timeout: Duration,
@@ -668,6 +733,7 @@ pub struct Alarm {
     writable: bool,
     upcoming: watch::Sender<Option<Upcoming>>,
     alarms: watch::Sender<Vec<LocalAlarm>>,
+    snooze: watch::Sender<Duration>,
     tell: Teller,
     server: Option<Ipv4Addr>,
 }
@@ -722,6 +788,7 @@ impl Alarm {
             writable,
             upcoming: setup.upcoming,
             alarms: setup.alarms,
+            snooze: setup.snooze,
             tell: setup.tell,
             server: None,
         }
@@ -730,6 +797,7 @@ impl Alarm {
     pub async fn run(
         mut self,
         mut inputs: mpsc::Receiver<AlarmInput>,
+        mut states: mpsc::UnboundedReceiver<Option<ServerAlarm>>,
         mut server: watch::Receiver<Option<Ipv4Addr>>,
         status: Arc<EngineStatus>,
         beats: Arc<AtomicU64>,
@@ -764,6 +832,9 @@ impl Alarm {
                     self.feed(AlarmInput::Tick, now).await;
                 }
                 Some(input) = inputs.recv() => self.feed(input, clock()).await,
+                Some(alarm) = states.recv() => {
+                    self.feed(AlarmInput::ServerAlarm(alarm), clock()).await;
+                }
                 changed = server.changed(), if server_open => match changed {
                     Ok(()) => {
                         self.server = *server.borrow_and_update();
@@ -820,6 +891,9 @@ impl Alarm {
             }
             changed
         });
+        let snooze = self.scheduler.snooze_duration();
+        self.snooze
+            .send_if_modified(|current| std::mem::replace(current, snooze) != snooze);
     }
 
     async fn act(&mut self, action: AlarmAction) -> Option<AlarmInput> {

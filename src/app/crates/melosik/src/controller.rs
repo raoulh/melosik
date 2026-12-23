@@ -8,20 +8,22 @@ use std::pin::pin;
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use futures_util::future::{Fuse, FusedFuture};
+use futures_util::future::{Fuse, FusedFuture, join};
 use melosik_core::{
     ConnectionState, CoverImages, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest,
-    MENU_PAGE, Mac, MenuPage, NowPlaying, Ticket, UiUpdate,
+    MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
-use melosik_net::{CoverCache, CoverError, LmsState, run_cometd};
+use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
 use tokio::sync::{mpsc, watch};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
+use crate::alarm::TellAlarm;
 use crate::art::ArtHandle;
 use crate::commands::ToLms;
 use crate::thumbs::Thumbs;
 use crate::ui::KNOB_STEP;
+use crate::waveforms::{Source, Waveforms};
 
 /// Where covers go: the art thread, or nowhere without a screen.
 pub trait Covers {
@@ -82,6 +84,9 @@ pub struct Screen<C, P> {
     pub commands: Commands,
     /// None without a screen.
     pub thumbs: Option<Thumbs>,
+    /// None without a screen.
+    pub waveforms: Option<Waveforms>,
+    pub alarm: TellAlarm,
 }
 
 /// The screens' requests, and the one being performed: whoever drops the session answers it.
@@ -148,7 +153,7 @@ pub async fn follow<T, F, C, P>(
     player: Mac,
     mut screen: Screen<C, P>,
 ) where
-    T: Transport,
+    T: Transport + Download,
     F: Fn(&Server) -> (T, T),
     C: Covers,
     P: Fn(UiUpdate),
@@ -182,8 +187,10 @@ pub async fn follow<T, F, C, P>(
             ..LmsState::default()
         });
         let seen = state_tx.subscribe();
+        let alarm = screen.alarm.clone();
+        let told = |a| alarm.server_alarm(a);
         let carry_on = tokio::select! {
-            () = run_cometd(cometd, player, Backoff::default(), state_tx) => false,
+            () = run_cometd(cometd, player, Backoff::default(), state_tx, told) => false,
             end = session(Client::new(rpc, player), state, &mut screen) => end == End::Reconnect,
             next = next_server(&mut joined, &server, port, fixed) => {
                 target = Some(next);
@@ -192,6 +199,10 @@ pub async fn follow<T, F, C, P>(
         };
         no_network = seen.borrow().no_network;
         screen.commands.abandon(&screen.post);
+        // The next server may not have the track, and a new session says it again if it does.
+        if let Some(waveforms) = &screen.waveforms {
+            waveforms.current(None, false);
+        }
         if !carry_on {
             return;
         }
@@ -234,7 +245,7 @@ pub(crate) async fn session<T, C, P>(
     screen: &mut Screen<C, P>,
 ) -> End
 where
-    T: Transport,
+    T: Transport + Download,
     C: Covers,
     P: Fn(UiUpdate),
 {
@@ -245,18 +256,28 @@ where
         turns,
         commands,
         thumbs,
+        waveforms,
+        alarm: _,
     } = screen;
+    let waveforms = waveforms.as_ref();
     let mut read = pin!(Fuse::terminated());
     // One request at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
     let mut cover = pin!(Fuse::terminated());
     let mut step = pin!(Fuse::terminated());
     let mut serving = pin!(
-        async {
-            if let Some(thumbs) = thumbs {
-                thumbs.serve(cache, rpc.transport()).await;
-            }
-        }
+        join(
+            async {
+                if let Some(thumbs) = thumbs {
+                    thumbs.serve(cache, rpc.transport()).await;
+                }
+            },
+            async {
+                if let Some(waveforms) = waveforms {
+                    waveforms.serve(rpc.transport()).await;
+                }
+            },
+        )
         .fuse()
     );
     let mut latest = Latest::default();
@@ -329,7 +350,7 @@ where
                 }
                 None
             }
-            () = &mut serving => None,
+            _ = &mut serving => None,
             Some(delta) = turns.recv() => {
                 if connected(&last.connection) {
                     notches = notches.saturating_add(delta);
@@ -386,7 +407,12 @@ where
         latest.cancel();
         let want = np.track.as_ref().and_then(|t| t.cover.clone());
         composed(&mut np);
+        let source = np.track.as_ref().and_then(Source::of);
+        let playing = np.mode != PlayMode::Stop;
         post(UiUpdate::NowPlaying(np));
+        if let Some(waveforms) = waveforms {
+            waveforms.current(source, playing);
+        }
         if shown.as_ref() == Some(&want) {
             continue;
         }

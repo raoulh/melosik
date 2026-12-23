@@ -1,0 +1,735 @@
+//! What the user changes on the Settings page: `settings.toml`, over the config.
+//! Contract: docs/software/architecture.md, "Persistent data".
+
+use std::io;
+use std::net::Ipv4Addr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc as sync_mpsc};
+use std::time::Duration;
+
+use melosik_config::{Config, store};
+use melosik_core::{Language, NotKept, ServerAddress, SettingChange, SettingsView, UiUpdate};
+use tokio::sync::{mpsc, watch};
+use tokio::time::timeout;
+use toml::{Table, Value};
+
+pub const FILE: &str = "settings.toml";
+const FILE_VERSION: i64 = 1;
+
+const LANGUAGE: &str = "language";
+const WAVEFORM: &str = "waveform";
+
+/// Changes waiting for the task: more taps than this at once are a stuck io thread.
+pub const CHANGE_QUEUE: usize = 8;
+
+/// Flash wear: a burst of taps is one write.
+const SAVE_DELAY: Duration = Duration::from_secs(2);
+
+/// After a failed write: rare enough not to matter on a partition that stays broken.
+const RETRY_DELAY: Duration = Duration::from_secs(60);
+
+/// A disk that hangs must not hold the process past what a supervisor grants a stop.
+const EXIT_WAIT: Duration = Duration::from_secs(2);
+
+/// Filled once the settings are read; a stop asked before has nothing to write.
+pub type Opened = OnceLock<Arc<Store>>;
+
+/// The settings in memory and their file. The file is kept as a table: a missing key means
+/// "never changed", and a key this version does not know is written back as it was read.
+pub struct Store {
+    path: PathBuf,
+    default_waveform: bool,
+    /// The data folder is known not to survive a restart.
+    lost: bool,
+    /// The file belongs to a newer version: it is never overwritten.
+    read_only: bool,
+    state: Mutex<State>,
+    /// Held during a write, so that a stop waits for the one in progress.
+    writing: Mutex<()>,
+    /// Told of each change of the waveform setting, before anything is written.
+    waveform_switch: OnceLock<Box<dyn Fn(bool) + Send + Sync>>,
+    /// Told each time a write is about to wait for `writing`.
+    #[cfg(test)]
+    entered: OnceLock<mpsc::UnboundedSender<()>>,
+}
+
+struct State {
+    table: Table,
+    unsaved: bool,
+    /// The last write failed.
+    failed: bool,
+}
+
+impl Store {
+    /// Reads the file: at start-up only, before the window and the io tasks.
+    pub fn open(config: &Config) -> Arc<Self> {
+        let path = config.paths.data_dir.join(FILE);
+        let loaded = store::load::<Table>(&path);
+        if let Some(problem) = loaded.problem {
+            tracing::error!("{problem}");
+        }
+        let mut table = loaded.value;
+        // A version that cannot be read may be newer: the file is left alone.
+        let read_only = table
+            .get("version")
+            .is_some_and(|v| v.as_integer().is_none_or(|v| v > FILE_VERSION));
+        if read_only {
+            tracing::error!(
+                "{}: its version is newer than {FILE_VERSION} or not a number; kept as is, \
+                 no saved setting used",
+                path.display()
+            );
+            table.clear();
+        }
+        for (key, known) in [
+            (LANGUAGE, language(&table).is_some()),
+            (WAVEFORM, waveform(&table).is_some()),
+        ] {
+            if let Some(value) = table.get(key).filter(|_| !known) {
+                tracing::warn!("{}: {key} = {value} ignored", path.display());
+            }
+        }
+        let lost = config.paths.data_unavailable.as_ref();
+        let lost = lost.is_some_and(|marker| marker.exists());
+        if lost {
+            tracing::warn!("settings: the data folder is not kept, changes are lost at restart");
+        }
+        Arc::new(Self {
+            path,
+            default_waveform: config.ui.waveform,
+            lost,
+            read_only,
+            state: Mutex::new(State {
+                table,
+                unsaved: false,
+                failed: false,
+            }),
+            writing: Mutex::new(()),
+            waveform_switch: OnceLock::new(),
+            #[cfg(test)]
+            entered: OnceLock::new(),
+        })
+    }
+
+    pub fn language(&self) -> Language {
+        language(&lock(&self.state).table).unwrap_or_default()
+    }
+
+    pub fn waveform(&self) -> bool {
+        waveform(&lock(&self.state).table).unwrap_or(self.default_waveform)
+    }
+
+    /// Calls `switch` with the setting at once, then on the io thread at each change of it. It
+    /// must not block.
+    pub(crate) fn follow_waveform(&self, switch: impl Fn(bool) + Send + Sync + 'static) {
+        let switch = self.waveform_switch.get_or_init(|| Box::new(switch));
+        switch(self.waveform());
+    }
+
+    fn failed(&self) -> bool {
+        lock(&self.state).failed
+    }
+
+    /// Why a change would not outlive this run.
+    fn not_kept(&self) -> Option<NotKept> {
+        if self.read_only {
+            Some(NotKept::NewerVersion)
+        } else {
+            (self.lost || self.failed()).then_some(NotKept::Storage)
+        }
+    }
+
+    /// Memory only; the caller has it written later.
+    pub fn apply(&self, change: SettingChange) {
+        let (key, value) = match change {
+            SettingChange::Language(l) => (LANGUAGE, Value::from(code(l))),
+            SettingChange::Waveform(on) => (WAVEFORM, Value::from(on)),
+        };
+        let mut state = lock(&self.state);
+        // Flash wear: the value already in place is not a change.
+        if state.table.insert(key.into(), value.clone()) != Some(value) {
+            state.unsaved = !self.read_only;
+        }
+        drop(state);
+        if let (SettingChange::Waveform(on), Some(switch)) = (change, self.waveform_switch.get()) {
+            switch(on);
+        }
+    }
+
+    /// Writes what is not written yet. Blocks on the disk.
+    fn flush(&self) {
+        #[cfg(test)]
+        if let Some(entered) = self.entered.get() {
+            let _ = entered.send(());
+        }
+        let _writing = lock(&self.writing);
+        let mut table = {
+            let mut state = lock(&self.state);
+            if !std::mem::take(&mut state.unsaved) {
+                return;
+            }
+            state.table.clone()
+        };
+        table.insert("version".into(), Value::from(FILE_VERSION));
+        let written = self.write(&table);
+        let mut state = lock(&self.state);
+        // One line per series of failures: retries go on as long as the disk refuses.
+        if let Err(e) = &written
+            && !state.failed
+        {
+            tracing::error!("{}: settings not saved: {e}", self.path.display());
+        }
+        state.failed = written.is_err();
+        state.unsaved |= state.failed;
+    }
+
+    fn write(&self, table: &Table) -> io::Result<()> {
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        store::save(&self.path, table)
+    }
+
+    /// For a clean stop: writes the pending change, waiting `wait` at most.
+    fn flush_within(self: &Arc<Self>, wait: Duration) {
+        let store = self.clone();
+        let (done, ended) = sync_mpsc::channel();
+        // A failed spawn drops `done`: it is reported like a write that takes too long.
+        let _ = std::thread::Builder::new()
+            .name("melosik-save".into())
+            .spawn(move || {
+                store.flush();
+                let _ = done.send(());
+            });
+        if ended.recv_timeout(wait).is_err() {
+            tracing::error!("settings: the last change may be lost, the disk did not answer");
+        }
+    }
+}
+
+/// Called on every clean stop, whatever the state of the io thread.
+pub fn before_exit(opened: &Opened) {
+    if let Some(store) = opened.get() {
+        store.flush_within(EXIT_WAIT);
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn code(language: Language) -> &'static str {
+    match language {
+        Language::English => "en",
+        Language::French => "fr",
+    }
+}
+
+fn language(table: &Table) -> Option<Language> {
+    let written = table.get(LANGUAGE)?.as_str()?;
+    [Language::English, Language::French]
+        .into_iter()
+        .find(|l| code(*l) == written)
+}
+
+fn waveform(table: &Table) -> Option<bool> {
+    table.get(WAVEFORM)?.as_bool()
+}
+
+/// What the page shows and other tasks know.
+pub struct Known {
+    configured: Option<ServerAddress>,
+    http_port: u16,
+    joined: watch::Receiver<Option<Ipv4Addr>>,
+    player: watch::Receiver<String>,
+}
+
+impl Known {
+    pub fn new(
+        config: &Config,
+        joined: watch::Receiver<Option<Ipv4Addr>>,
+        player: watch::Receiver<String>,
+    ) -> Self {
+        let http_port = config.server.http_port;
+        let configured = config.server.host.clone().map(|host| ServerAddress {
+            host,
+            port: http_port,
+        });
+        Self {
+            configured,
+            http_port,
+            joined,
+            player,
+        }
+    }
+
+    fn view(&mut self, store: &Store) -> SettingsView {
+        let joined = *self.joined.borrow_and_update();
+        SettingsView {
+            language: store.language(),
+            waveform: store.waveform(),
+            player_name: self.player.borrow_and_update().clone(),
+            server: self.configured.clone().or_else(|| {
+                joined.map(|ip| ServerAddress {
+                    host: ip.to_string(),
+                    port: self.http_port,
+                })
+            }),
+            not_kept: store.not_kept(),
+        }
+    }
+}
+
+/// Applies the changes of the screen, posts the view at once and after each of them, and has
+/// them written. Ends when the screen is gone, once everything is written.
+pub async fn run(
+    store: Arc<Store>,
+    changes: mpsc::Receiver<SettingChange>,
+    known: Known,
+    post: impl Fn(UiUpdate),
+) {
+    let (changed, to_save) = watch::channel(());
+    let (health, health_changed) = watch::channel(());
+    tokio::join!(
+        apply_each(&store, changes, known, post, changed, health_changed),
+        save_when_quiet(&store, to_save, health),
+    );
+}
+
+async fn apply_each(
+    store: &Store,
+    mut changes: mpsc::Receiver<SettingChange>,
+    mut known: Known,
+    post: impl Fn(UiUpdate),
+    changed: watch::Sender<()>,
+    mut health: watch::Receiver<()>,
+) {
+    loop {
+        post(UiUpdate::Settings(known.view(store)));
+        tokio::select! {
+            change = changes.recv() => {
+                let Some(change) = change else { return };
+                store.apply(change);
+                changed.send_replace(());
+            }
+            Ok(()) = known.joined.changed() => {}
+            Ok(()) = known.player.changed() => {}
+            Ok(()) = health.changed() => {}
+        }
+    }
+}
+
+/// Apart from the changes, which must not wait for a disk that hangs. `health` is told when
+/// writes start or stop failing.
+async fn save_when_quiet(
+    store: &Arc<Store>,
+    mut changed: watch::Receiver<()>,
+    health: watch::Sender<()>,
+) {
+    let mut failed = false;
+    loop {
+        let woken = if failed {
+            timeout(RETRY_DELAY, changed.changed()).await.ok()
+        } else {
+            Some(changed.changed().await)
+        };
+        match woken {
+            Some(Err(_)) => return,
+            // Each change starts the delay again; the end of the changes cuts it short.
+            Some(Ok(())) => while let Ok(Ok(())) = timeout(SAVE_DELAY, changed.changed()).await {},
+            None => {}
+        }
+        let writer = store.clone();
+        let _ = tokio::task::spawn_blocking(move || writer.flush()).await;
+        if store.failed() != failed {
+            failed = !failed;
+            health.send_replace(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use tempfile::TempDir;
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    use super::*;
+    use crate::tests::{config, logged};
+
+    const FRENCH: SettingChange = SettingChange::Language(Language::French);
+
+    fn settings(dir: &Path, more: &str) -> Config {
+        config(&format!(
+            "version = 1\n{more}\n[paths]\ndata_dir = {dir:?}\ncache_dir = {dir:?}\n\
+             data_unavailable = {:?}\n",
+            dir.join("marker")
+        ))
+    }
+
+    fn open(dir: &Path) -> Arc<Store> {
+        Store::open(&settings(dir, ""))
+    }
+
+    fn file(dir: &Path) -> String {
+        fs::read_to_string(dir.join(FILE)).unwrap_or_default()
+    }
+
+    /// The task over `store`, with what it posts.
+    struct Task {
+        changes: Option<mpsc::Sender<SettingChange>>,
+        joined: watch::Sender<Option<Ipv4Addr>>,
+        player: watch::Sender<String>,
+        posts: UnboundedReceiver<SettingsView>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    fn start(store: &Arc<Store>, config: &Config) -> Task {
+        let (changes, changes_rx) = mpsc::channel(CHANGE_QUEUE);
+        let (joined, joined_rx) = watch::channel(None);
+        let (player, player_rx) = watch::channel("Kitchen".to_owned());
+        let (post, posts) = mpsc::unbounded_channel();
+        let known = Known::new(config, joined_rx, player_rx);
+        let task = tokio::spawn(run(store.clone(), changes_rx, known, move |u| {
+            if let UiUpdate::Settings(view) = u {
+                let _ = post.send(view);
+            }
+        }));
+        Task {
+            changes: Some(changes),
+            joined,
+            player,
+            posts,
+            task,
+        }
+    }
+
+    impl Task {
+        async fn change(&mut self, change: SettingChange) -> SettingsView {
+            self.changes.as_ref().unwrap().send(change).await.unwrap();
+            self.posts.recv().await.unwrap()
+        }
+    }
+
+    #[test]
+    fn without_a_file_the_defaults_and_the_config_apply() {
+        let dir = TempDir::new().unwrap();
+        let (store, log) = logged(|| open(dir.path()));
+        assert_eq!(store.language(), Language::English);
+        assert!(store.waveform());
+        assert_eq!(store.not_kept(), None);
+        assert!(log.is_empty(), "{log}");
+        let off = Store::open(&settings(dir.path(), "[ui]\nwaveform = false"));
+        assert!(!off.waveform());
+        off.flush();
+        assert!(!dir.path().join(FILE).exists(), "nothing was changed");
+    }
+
+    #[test]
+    fn a_change_survives_a_restart_and_the_rest_follows_the_config() {
+        let dir = TempDir::new().unwrap();
+        let store = open(&dir.path().join("made"));
+        store.apply(FRENCH);
+        store.flush();
+        let text = file(&dir.path().join("made"));
+        assert_eq!(text, "language = \"fr\"\nversion = 1\n");
+        let off = settings(&dir.path().join("made"), "[ui]\nwaveform = false");
+        let store = Store::open(&off);
+        assert_eq!(store.language(), Language::French);
+        assert!(!store.waveform(), "never changed: the config decides");
+        store.apply(SettingChange::Waveform(true));
+        store.flush();
+        assert!(Store::open(&off).waveform(), "changed: the file decides");
+    }
+
+    #[test]
+    fn the_waveform_switch_follows_the_value_that_counts_before_any_write() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(&settings(dir.path(), "[ui]\nwaveform = false"));
+        // A disk that does not answer.
+        let _writing = lock(&store.writing);
+        let (switched, switches) = sync_mpsc::channel();
+        let follower = store.clone();
+        store.follow_waveform(move |on| {
+            // Called without the lock of the settings.
+            assert_eq!(follower.waveform(), on);
+            switched.send(on).unwrap();
+        });
+        store.apply(FRENCH);
+        store.apply(SettingChange::Waveform(true));
+        store.apply(SettingChange::Waveform(false));
+        let got: Vec<bool> = switches.try_iter().collect();
+        assert_eq!(got, [false, true, false]);
+        assert!(!dir.path().join(FILE).exists());
+    }
+
+    #[test]
+    fn a_key_of_a_newer_version_is_kept() {
+        let dir = TempDir::new().unwrap();
+        let text = "version = 1\nlanguage = \"fr\"\nnight = \"amber\"\n";
+        fs::write(dir.path().join(FILE), text).unwrap();
+        let (store, log) = logged(|| open(dir.path()));
+        assert!(log.is_empty(), "{log}");
+        store.apply(SettingChange::Language(Language::English));
+        store.flush();
+        assert_eq!(
+            file(dir.path()),
+            "language = \"en\"\nnight = \"amber\"\nversion = 1\n"
+        );
+    }
+
+    #[test]
+    fn a_value_that_cannot_be_used_counts_as_never_changed() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join(FILE),
+            "version = 1\nlanguage = \"xx\"\nwaveform = 3\n",
+        )
+        .unwrap();
+        let (store, log) = logged(|| open(dir.path()));
+        assert_eq!(store.language(), Language::English);
+        assert!(store.waveform());
+        assert!(log.contains("language = \"xx\" ignored"), "{log}");
+        assert!(log.contains("waveform = 3 ignored"), "{log}");
+    }
+
+    #[test]
+    fn a_damaged_file_goes_aside() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join(FILE), "language = \"f").unwrap();
+        let (store, log) = logged(|| open(dir.path()));
+        assert_eq!(store.language(), Language::English);
+        assert!(log.contains("ERROR"), "{log}");
+        assert!(!dir.path().join(FILE).exists());
+        assert!(dir.path().join("settings.toml.bad").exists());
+        store.apply(FRENCH);
+        store.flush();
+        assert_eq!(open(dir.path()).language(), Language::French);
+    }
+
+    #[test]
+    fn the_file_of_a_newer_version_is_never_overwritten() {
+        let dir = TempDir::new().unwrap();
+        let text = "version = 2\nlanguage = \"fr\"\n";
+        fs::write(dir.path().join(FILE), text).unwrap();
+        let (store, log) = logged(|| open(dir.path()));
+        assert_eq!(store.language(), Language::English);
+        assert_eq!(store.not_kept(), Some(NotKept::NewerVersion));
+        assert!(log.contains("newer than 1"), "{log}");
+        store.apply(FRENCH);
+        assert_eq!(store.language(), Language::French, "for this run");
+        store.flush();
+        assert_eq!(file(dir.path()), text);
+    }
+
+    #[test]
+    fn a_version_that_is_not_a_number_is_never_overwritten() {
+        for version in ["\"2\"", "1.5", "true"] {
+            let dir = TempDir::new().unwrap();
+            let text = format!("version = {version}\nlanguage = \"fr\"\n");
+            fs::write(dir.path().join(FILE), &text).unwrap();
+            let store = open(dir.path());
+            assert_eq!(store.language(), Language::English, "{version}");
+            assert_eq!(store.not_kept(), Some(NotKept::NewerVersion));
+            store.apply(FRENCH);
+            store.flush();
+            assert_eq!(file(dir.path()), text);
+        }
+    }
+
+    #[test]
+    fn the_value_in_place_is_not_written_again() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        // The default, but absent from the file: the choice is kept.
+        store.apply(SettingChange::Language(Language::English));
+        store.flush();
+        assert!(file(dir.path()).contains("en"));
+        fs::remove_file(dir.path().join(FILE)).unwrap();
+        store.apply(SettingChange::Language(Language::English));
+        store.flush();
+        assert!(!dir.path().join(FILE).exists());
+    }
+
+    #[test]
+    fn the_marker_of_a_lost_partition_is_seen() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("marker"), "").unwrap();
+        let (store, log) = logged(|| open(dir.path()));
+        assert_eq!(store.not_kept(), Some(NotKept::Storage));
+        assert!(log.contains("lost at restart"), "{log}");
+        store.apply(FRENCH);
+        store.flush();
+        assert!(file(dir.path()).contains("fr"), "kept while the app runs");
+    }
+
+    #[test]
+    fn a_series_of_write_errors_is_logged_once() {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().join("data");
+        fs::write(&data, "not a folder").unwrap();
+        let store = open(&data);
+        store.apply(FRENCH);
+        let ((), log) = logged(|| {
+            store.flush();
+            store.flush();
+        });
+        assert_eq!(log.matches("settings not saved").count(), 1, "{log}");
+        assert!(log.contains("ERROR"), "{log}");
+        assert_eq!(store.not_kept(), Some(NotKept::Storage));
+        assert_eq!(store.language(), Language::French);
+        fs::remove_file(&data).unwrap();
+        store.flush();
+        assert!(file(&data).contains("fr"));
+        assert_eq!(store.not_kept(), None);
+        fs::remove_dir_all(&data).unwrap();
+        fs::write(&data, "not a folder").unwrap();
+        store.apply(SettingChange::Waveform(false));
+        let ((), log) = logged(|| store.flush());
+        assert!(log.contains("settings not saved"), "{log}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_write_is_retried_alone_and_shown_meanwhile() {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().join("data");
+        fs::write(&data, "not a folder").unwrap();
+        let store = open(&data);
+        let mut task = start(&store, &settings(&data, ""));
+        task.posts.recv().await.unwrap();
+        assert_eq!(task.change(FRENCH).await.not_kept, None);
+        let view = task.posts.recv().await.unwrap();
+        assert_eq!(view.not_kept, Some(NotKept::Storage));
+        fs::remove_file(&data).unwrap();
+        let failed_at = tokio::time::Instant::now();
+        let view = timeout(RETRY_DELAY * 2, task.posts.recv()).await;
+        assert_eq!(view.expect("no retry").unwrap().not_kept, None);
+        assert!(failed_at.elapsed() >= RETRY_DELAY);
+        assert!(file(&data).contains("fr"));
+    }
+
+    #[test]
+    fn a_clean_stop_writes_the_pending_change() {
+        let dir = TempDir::new().unwrap();
+        let opened = Opened::new();
+        before_exit(&opened);
+        let store = opened.get_or_init(|| open(dir.path())).clone();
+        store.apply(FRENCH);
+        assert_eq!(file(dir.path()), "");
+        before_exit(&opened);
+        assert!(file(dir.path()).contains("fr"));
+    }
+
+    #[test]
+    fn a_clean_stop_does_not_wait_for_a_hung_disk() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        store.apply(FRENCH);
+        let hung = lock(&store.writing);
+        let ((), log) = logged(|| store.flush_within(Duration::from_millis(1)));
+        assert!(log.contains("may be lost"), "{log}");
+        drop(hung);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ten_changes_in_a_row_write_once_after_the_last() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        let mut task = start(&store, &settings(dir.path(), ""));
+        assert!(task.posts.recv().await.unwrap().waveform);
+        for i in 0..10 {
+            let on = i % 2 == 1;
+            let view = task.change(SettingChange::Waveform(on)).await;
+            assert_eq!(view.waveform, on);
+            tokio::time::sleep(Duration::from_millis(190)).await;
+            assert_eq!(file(dir.path()), "", "nothing is written during a burst");
+        }
+        tokio::time::sleep(Duration::from_millis(1800)).await;
+        assert_eq!(
+            file(dir.path()),
+            "",
+            "2 s after the last change, not before"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(file(dir.path()), "version = 1\nwaveform = true\n");
+        // A second write would bring the file back.
+        fs::remove_file(dir.path().join(FILE)).unwrap();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(file(dir.path()), "");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_end_of_the_changes_writes_the_last_one_and_ends_the_task() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        let mut task = start(&store, &settings(dir.path(), ""));
+        task.posts.recv().await.unwrap();
+        assert_eq!(task.change(FRENCH).await.language, Language::French);
+        task.changes = None;
+        task.task.await.unwrap();
+        assert!(file(dir.path()).contains("fr"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_server_joined_and_the_player_name_are_followed() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        let mut task = start(&store, &settings(dir.path(), "[server]\nhttp_port = 9001"));
+        let view = task.posts.recv().await.unwrap();
+        assert_eq!((view.server, view.player_name.as_str()), (None, "Kitchen"));
+        task.joined
+            .send_replace(Some(Ipv4Addr::new(192, 168, 1, 20)));
+        let server = task.posts.recv().await.unwrap().server.unwrap();
+        assert_eq!((server.host.as_str(), server.port), ("192.168.1.20", 9001));
+        task.player.send_replace("Bedroom".into());
+        assert_eq!(task.posts.recv().await.unwrap().player_name, "Bedroom");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_configured_server_is_shown_before_it_is_joined() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        let config = settings(dir.path(), "[server]\nhost = \"lms.local\"");
+        let mut task = start(&store, &config);
+        let server = task.posts.recv().await.unwrap().server.unwrap();
+        assert_eq!((server.host.as_str(), server.port), ("lms.local", 9000));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hung_write_does_not_hold_the_next_changes() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        let mut task = start(&store, &settings(dir.path(), ""));
+        task.posts.recv().await.unwrap();
+        let (entered_tx, mut entered) = mpsc::unbounded_channel();
+        store.entered.set(entered_tx).unwrap();
+        let (release, hung) = sync_mpsc::channel::<()>();
+        let (held, is_held) = sync_mpsc::channel();
+        let holder = {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                let _writing = lock(&store.writing);
+                held.send(()).unwrap();
+                // Bounded so that changes waiting for the disk fail the test, not hang it.
+                let _ = hung.recv_timeout(Duration::from_secs(10));
+            })
+        };
+        is_held.recv().unwrap();
+        task.change(FRENCH).await;
+        entered.recv().await.unwrap();
+        assert!(!task.change(SettingChange::Waveform(false)).await.waveform);
+        assert_eq!(file(dir.path()), "");
+        release.send(()).unwrap();
+        holder.join().unwrap();
+        task.changes = None;
+        task.task.await.unwrap();
+        let text = file(dir.path());
+        assert!(
+            text.contains("fr") && text.contains("waveform = false"),
+            "{text}"
+        );
+    }
+}

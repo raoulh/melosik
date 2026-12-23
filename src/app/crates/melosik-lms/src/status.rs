@@ -2,19 +2,24 @@
 
 use std::time::Duration;
 
-use melosik_core::{AlarmSpec, CoverRef, LmsAlarm, NowPlaying, PlayMode, QueuePage, Track};
+use melosik_core::{
+    AlarmSpec, CoverRef, LmsAlarm, NowPlaying, PlayMode, QueuePage, SNOOZE_RANGE, ServerAlarm,
+    ServerAlarmState, Track,
+};
 use serde_json::Value;
 
 use crate::json::{as_bool, as_f64, field_str, field_u32};
 use crate::slimbrowse::{ModelError, cover_ref};
 
-/// Tags asked with every `status`: artist, album, duration, coverid, artwork flag and URL.
-pub const STATUS_TAGS: &str = "tags:aAlKcdj";
+/// Tags asked with every `status`: artist, album, duration, coverid, artwork flag and URL, and
+/// the URL of the track.
+pub const STATUS_TAGS: &str = "tags:aAlKcdju";
+
+pub(crate) const SNOOZE_FIELD: &str = "alarm_snooze_seconds";
 
 fn seconds(v: Option<&Value>) -> Option<Duration> {
     v.and_then(as_f64)
-        .filter(|f| f.is_finite() && *f >= 0.0)
-        .map(Duration::from_secs_f64)
+        .and_then(|f| Duration::try_from_secs_f64(f).ok())
 }
 
 fn track_from(item: &Value) -> Track {
@@ -26,10 +31,12 @@ fn track_from(item: &Value) -> Track {
         _ => None,
     };
     Track {
+        id: field_str(item, "id").and_then(|id| id.parse().ok()),
         title: field_str(item, "title").unwrap_or_default(),
         artist: field_str(item, "artist").unwrap_or_default(),
         album: field_str(item, "album").unwrap_or_default(),
         duration: seconds(item.get("duration")),
+        url: field_str(item, "url"),
         cover,
     }
 }
@@ -80,6 +87,25 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
             .filter(|t| t.is_finite()),
         track,
     })
+}
+
+/// The server's alarm for this player, from a `status` asked with `alarmData:1`. A snooze
+/// duration out of [`SNOOZE_RANGE`] is left out.
+pub fn server_alarm_from_status(result: &Value) -> ServerAlarm {
+    let state = match result.get("alarm_state").and_then(Value::as_str) {
+        Some("active") => Some(ServerAlarmState::Ringing),
+        Some("snooze") => Some(ServerAlarmState::Snoozed),
+        // `none` only means nothing within 24 hours.
+        Some("set" | "none") => Some(ServerAlarmState::Idle),
+        _ => None,
+    };
+    ServerAlarm {
+        state,
+        next: field_u32(result, "alarm_next2")
+            .filter(|t| *t > 0)
+            .map(u64::from),
+        snooze: seconds(result.get(SNOOZE_FIELD)).filter(|d| SNOOZE_RANGE.contains(d)),
+    }
 }
 
 /// One queue page from `status <start> <count>`.
@@ -205,8 +231,10 @@ mod tests {
         assert_eq!(np.index, Some(0));
         assert_eq!(np.playlist_timestamp, Some(1797405554.3024));
         let t = np.track.unwrap();
+        assert_eq!(t.id, Some(1));
         assert_eq!(t.album, "Bench Album");
         assert_eq!(t.duration, Some(Duration::from_secs(20)));
+        assert_eq!(t.url.as_deref(), Some("file:///music/track1.flac"));
         assert_eq!(t.cover, None);
         let q = queue_from_status(&r).unwrap();
         assert_eq!(
@@ -223,6 +251,62 @@ mod tests {
         assert_eq!(np.volume, 37);
         assert_eq!(np.mode, PlayMode::Stop);
         assert_eq!(np.playlist_timestamp, Some(1797405554.3024));
+    }
+
+    #[test]
+    fn an_alarm_state_not_known_is_no_state() {
+        assert_eq!(
+            server_alarm_from_status(&json!({"mode": "play"})),
+            ServerAlarm::default()
+        );
+        for state in [
+            json!("ringing"),
+            json!(""),
+            json!("Active"),
+            json!(1),
+            json!(null),
+        ] {
+            let alarm = server_alarm_from_status(&json!({"alarm_state": state}));
+            assert_eq!(alarm.state, None, "{state}");
+        }
+        for (state, want) in [
+            ("active", ServerAlarmState::Ringing),
+            ("snooze", ServerAlarmState::Snoozed),
+            ("set", ServerAlarmState::Idle),
+            ("none", ServerAlarmState::Idle),
+        ] {
+            let alarm = server_alarm_from_status(&json!({"alarm_state": state}));
+            assert_eq!(alarm.state, Some(want), "{state}");
+        }
+    }
+
+    #[test]
+    fn the_next_alarm_and_the_snooze_are_bounded() {
+        let next = |v: Value| server_alarm_from_status(&json!({"alarm_next2": v})).next;
+        assert_eq!(next(json!(0)), None);
+        assert_eq!(next(json!("1797965280")), Some(1_797_965_280));
+        assert_eq!(next(json!(-1)), None);
+        assert_eq!(next(json!("soon")), None);
+        let snooze = |v: Value| {
+            let alarm = server_alarm_from_status(&json!({"alarm_snooze_seconds": v}));
+            alarm.snooze.map(|d| d.as_secs())
+        };
+        for (value, want) in [
+            (json!(9), None),
+            (json!(10), Some(10)),
+            (json!("540"), Some(540)),
+            (json!(86_400), Some(86_400)),
+            (json!(86_401), None),
+            (json!(0), None),
+            (json!(-540), None),
+            (json!("NaN"), None),
+            (json!("inf"), None),
+            (json!(1e300), None),
+            (json!("nine"), None),
+            (json!(null), None),
+        ] {
+            assert_eq!(snooze(value.clone()), want, "{value}");
+        }
     }
 
     #[test]
@@ -266,6 +350,15 @@ mod tests {
         );
         let by_id = track_from(&json!({"coverart": 1, "id": 7}));
         assert_eq!(by_id.cover, Some(CoverRef::Artwork("7".into())));
+    }
+
+    #[test]
+    fn track_id_is_kept_when_it_is_a_number() {
+        assert_eq!(track_from(&json!({"id": "7"})).id, Some(7));
+        assert_eq!(track_from(&json!({"id": -94737234})).id, Some(-94737234));
+        for other in [json!({}), json!({"id": null}), json!({"id": "x7"})] {
+            assert_eq!(track_from(&other).id, None, "{other}");
+        }
     }
 
     #[test]

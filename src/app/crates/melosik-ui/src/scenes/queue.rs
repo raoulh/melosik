@@ -78,10 +78,12 @@ fn playlist(long: bool) -> Vec<Track> {
                 (*title, *artist)
             };
             Track {
+                id: None,
                 title: title.into(),
                 artist: artist.into(),
                 album: String::new(),
                 duration: None,
+                url: None,
                 cover: Some(CoverRef::Artwork(format!("q{i}"))),
             }
         })

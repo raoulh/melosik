@@ -49,13 +49,25 @@ clearance planned, top of knob at Z 137.3 in plan.py).
 | Price | €1.53 (TME), €1.84 (DigiKey) | read in Dec 2026 |
 | Bar | X 118 to 176, Y 28 to 46, 6 mm high | plan.py |
 | Switch circuit | at Z 107, plunger at most 7.5 mm above | plan.py |
+| Bar travel | 2.6 mm at the front edge, 1.26 mm at the plungers | model (`hw/cad/`), calculated |
+| Left before the stop once a switch has worked | 0.26 to 0.86 mm of bar travel at the plunger | model, calculated from the Omron tolerances |
+| Overtravel left with the latest switch | 0.14 mm | model, calculated |
+| Finger force at the front edge | about 1.7 N | calculated, PETG at 2000 MPa (estimated) |
+| Pivot | 2 steel pins Ø2 × 14 mm, tight in the bar, free in the bracket | model |
+
+Nothing in the "model" rows has been measured: printed test pieces of the tab and of the
+leaf spring come first, see
+[enclosure-a.md](enclosure-a.md#printing-and-dry-fit).
 
 Mechanical principle:
 
 - The bar pivots on its rear edge: it does not jam when tapped at one end.
-- It presses the two micro switches through flexible printed tabs, and stops against the top:
-  the D2F only allow 0.25 mm of overtravel.
-- A printed leaf spring lifts it back.
+- It presses the two micro switches through two printed tabs, 0.8 mm thick and held at both
+  ends. The D2F only allow 0.25 mm of overtravel: the tab bends to take the rest, up to 0.61 mm
+  with the earliest switch (0.70 mm allowed), until the bar meets its stop.
+- A leaf spring cut in the top, 1 × 5 × 19 mm (model), presses on a foot of the bar and lifts it
+  back; a heel stops it upwards.
+- The bracket that carries the pins and the switch circuit are screwed under the top.
 - The two switches are wired in parallel on a single input: the board has no second free
   input for them (see "Pins"). A dead switch is not detected; the bar still works from the
   other one.
@@ -147,10 +159,21 @@ The SARADC inputs take at most 1.8 V: nothing on them may be pulled to 3.3 V. De
 
 ## Light sensor
 
-Used to switch to a night clock on a black background. Placed above the screen, in the front
-panel (X 200, Z 110 in plan.py), with a window in the front panel.
+Used to switch to a night clock on a black background. It sits under the top, window at X, Y =
+136, 90, behind the snooze bar, left of the knob
+([D-41](../DECISIONS.md#d-41--light-sensor-under-the-top-behind-the-snooze-bar-2026-12-22-decided)).
+The 3D model cuts no window and has no fixing for it: the top is printed without waiting, and the
+Ø6 mm window is drilled by hand once the place of the chip on the module is measured and the lux test
+passed. The test can still refuse the place. It is described in
+[enclosure-a.md](enclosure-a.md#places-for-the-light-sensor), with the two fallback places and the
+reason why the front panel has none.
 
-Proposed: BH1750 on a GY-302 module (purchase to be decided, [bom.md](bom.md)), on I2C2 at
+There the sensor sees the ceiling, not the screen. The threshold must still be readable: the lux
+measured in the dark, with the screen off, on the night clock and on a bright screen, must all stay
+below those of a lit room. A hand on the snooze bar or on the knob shades it for a moment, so a short
+dark reading must not switch the clock.
+
+Module: BH1750 on a GY-302 (purchase accepted on 2026-12-19, not ordered yet, [bom.md](bom.md)), on I2C2 at
 0x23 (ADDR low), kernel `bh1750` IIO driver. 3 to 5 V supply, 18.5 × 13.5 × 2.3 mm (BerryBase,
 read 2026-12-19); the ADDR level and the pull-ups fitted on the module are **to be checked**.
 The SARADC is also an IIO device, so `iio:deviceN` follows probe order: a udev rule links the

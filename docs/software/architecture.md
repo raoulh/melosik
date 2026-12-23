@@ -405,16 +405,17 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | io | tokio current-thread runtime: SlimProto, HTTP stream, the LMS controller (JSON-RPC, Cometd, cover downloads and their cache, [lms.md](lms.md#expected-behavior)), discovery, input sources, sensor polling, alarm timer, state writes | normal |
 | audio | engine: stream buffer → decoding → replay gain → equalizer (filters, limiter) → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
-| thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's | nice 10 |
+| thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's, which go first | nice 10 |
+| melosik-waves | levels of the waveform of the current track: decoding of a second download of its file, and their cache on disk ([ui.md](ui.md#waveform-levels)). Started and stopped by main like art, but never waited for when the display fails; its download runs on the io thread. It sleeps while the Playback waveform setting is off, and waits while the player's stream is under half full and while an alarm rings | nice 19 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | started before every other thread: bounds the start, then wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
 - The tokio blocking pool runs file reads and writes, sysfs reads and the server name lookup
   (`spawn_blocking`). It is shared, with one thread per configured sensor (`[light_sensor]`,
-  `[battery]`, `[rtc]`) plus two. Each sensor and the name lookup keep at most one call in
+  `[battery]`, `[rtc]`) plus three. Each sensor and the name lookup keep at most one call in
   flight: a lookup past its timeout is awaited again by the next attempt instead of being
-  doubled. So a driver hung in a read and a hung lookup together still leave a thread, and
-  the save of a name set by LMS goes through. No long-lived loop runs in it.
+  doubled. So a driver hung in a read and a hung lookup together still leave a thread for
+  the save of a name set by LMS, and one for the save of the settings. No long-lived loop runs in it.
 - Without a screen (`--headless`, or no `[display]`) io runs on the main thread; with one, io
   runs on a `melosik-io` thread and the main thread runs the Slint loop.
 - Audio events go through a dedicated `audio-events` thread rather than a `spawn_blocking`
@@ -447,14 +448,17 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 
 | From → to | Channel | When full |
 |---|---|---|
-| UI → io | tokio `mpsc` bounded at 64, `try_send` | the UI drops the command and logs it; no wait on the UI thread |
+| UI → io | tokio `mpsc`, one per consumer (LMS and settings: 8, alarm: 16), `try_send` | the UI drops the command and logs it; no wait on the UI thread |
 | io → UI | `slint::invoke_from_event_loop` | updates are coalesced on the io side: one pending update per kind |
 | io → audio, bytes | SPSC byte ring (`stream_ring`, crate `rtrb`) | the stream reader stops reading the socket |
 | io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
-| audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns, starvations), read on each STAT | — |
+| audio → io, status | atomics in `EngineStatus` (elapsed, buffer fill, underruns, starvations), read on each STAT; the fill is also read by melosik-waves | — |
 | audio → io, events | `sync_channel(64)`, `try_send`; the `audio-events` thread reads it with `recv` and forwards to io over a tokio `mpsc` | `DecodeComplete` and `PlaybackEnded` are held (up to 16) and sent again on the next steps; any other event is dropped, counted in `events_dropped`, and `events_lost` makes the session send a STAT at once; the audio thread never waits |
 | io → art | `ArtHandle`, a clonable handle on a one-slot mailbox (`Mutex<Slot>` + `Condvar`, `melosik::art`): `request` overwrites the slot and notifies, `clear` shows the missing state at once, `resize` is called by the UI on a scale change | a pending request is replaced, the latest track wins; a caller never waits for a preparation, only for a delivery in progress (the bridge post, done under the lock so a stale result cannot overwrite a newer clear) |
 | art → UI | the UI bridge: one cover slot, sharing the wake (`invoke_from_event_loop`) of the io updates; a result whose track changed meanwhile is dropped by art | the latest cover replaces a pending one |
+| io → melosik-waves | `Waveforms`, a clonable handle on one job (`Mutex<State>` + `Condvar`, `melosik::waveforms`): the current track; the bytes of its file go through a 64 KiB queue of blocks, handed over under the same lock, copied and decoded outside it, like the look at the player's stream and at the alarm | a new track replaces the job and empties the queue; when it is full the download stops reading the socket |
+| settings → melosik-waves | `Store::follow_waveform` calls `Waveforms::enable` with the value that counts at once, then on the io thread at each change and before the settings file is written | off drops the analysis and its download but keeps the track, on takes it up again |
+| melosik-waves → UI | the UI bridge, sharing the wake of the io updates; levels whose track changed meanwhile are dropped | the latest levels replace pending ones |
 | any → watchdog | one heartbeat counter per thread (atomic) | — |
 
 ### Watchdog and "app alive"
@@ -468,7 +472,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - The start is bounded too. The watchdog thread is the first one started, and the start must
   hand it the counters within 30 s of the process start, or within `system.watchdog_s` when
   that is longer; past it, the app logs the step it is stuck at (io runtime, hardware,
-  identity, audio output, player and alarm) and exits with code 70. 30 s is the window in
+  identity, settings, audio output, player and alarm) and exits with code 70. 30 s is the window in
   which a start may still confirm its slot (below): a cold flash takes a few seconds, and a
   sound card that is not there yet fails its first probe at once and is retried later. The
   config is read and the display chosen before that thread exists: on the board, the
@@ -527,8 +531,9 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
     `WARN` naming the option and the path, and the app goes on.
   - A process killed from outside (`SIGKILL`, `SIGXCPU`, out of memory) or that crashes leaves
     the file: the supervisor watches the process too, and removes the file before each start.
-  - With the option, the app handles `SIGTERM` and `SIGINT` itself and exits with code 0;
-    without it, nothing changes.
+  - With or without the option, the app handles `SIGTERM` and `SIGINT` itself: it writes the
+    pending settings (2 s at most, a hung disk does not hold the stop) and exits with
+    code 0.
 
 ## Player and controller
 
@@ -568,19 +573,38 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   directory. At start, leftover `.tmp` files are removed. A file that does not parse is
   renamed `name.bad` (the previous `.bad` is replaced) and the defaults are used, with an
   error in the log. A power cut thus leaves either the old or the new file, never a mix.
+  The cover cache skips the directory `fsync`: a cover lost by a power cut is fetched again.
 - Settings writes are delayed 2 s after the last change, so a knob turn does not write ten
-  files. Alarm and identity writes are immediate.
-- A power cut inside the 2 s window loses only the settings changed less than 2 s before it;
+  files, and done at once on a clean stop. Alarm and identity writes are immediate.
+- **`settings.toml`** holds only what the user changed: a missing key means "never
+  changed", and the config or the built-in default decides. Keys: `language` (`"en"` or
+  `"fr"`, default English) and `waveform` (boolean, over `ui.waveform`).
+  - A known key with an unusable value counts as never changed, with a warning in the log.
+  - An unknown key is ignored, kept, and written back as it was read. Adding a key
+    therefore does not change `version`: going back to an older app loses nothing.
+  - A file from a newer `version`, or whose `version` is not an integer, is never overwritten: changes apply until the restart,
+    and the Settings page says they are not kept.
+  - A write error is logged and the Settings page says that changes are not kept; the write
+    is tried again 60 s later, at the next change and at the clean stop.
+  - Choosing the value already in place writes nothing.
+  - `paths.data_unavailable` names a marker file ([config.md](config.md)): when it exists
+    at start-up, the Settings page says that changes will not be kept.
+- A power cut or an exit with code 70 (watchdog, panic) inside the 2 s window loses only the
+  settings changed less than 2 s before it;
   the file on disk stays the previous valid one, never a corrupted one.
 - **Identity**: the MAC comes from `player.mac` or `-m`; otherwise from `identity.toml`;
   otherwise a random locally administered unicast MAC is drawn at the first start and saved.
   The name: `-n` > the name set by LMS (saved in `identity.toml`) > `player.name` > the host
   name > `Melosik`. A corrupt `identity.toml` is logged and replaced, never fatal. This replaces squeezelite's `-N`.
-- **Cover art cache**: limited by `paths.cover_cache_mb` (default 32 MB), oldest files removed
-  first. In memory, at most the previous, current and next covers, already decoded and at
-  screen size (about 2 MB each at 720×720), plus their blurred backgrounds in RGB (about
-  1.5 MB each): about 10 MB in all. A cache entry that does not decode is removed and
+- **Cover art cache**: limited by `paths.cover_cache_mb` (default 32 MB), files written first
+  removed first, down to a margin below it ([config.md](config.md)). In memory, at most the
+  previous, current and next covers, already decoded and at screen size (about 2 MB each at
+  720×720), plus their blurred backgrounds in RGB (about 1.5 MB each): about 10 MB in all. A
+  cache entry that does not decode, or over 8 MiB, is removed and
   downloaded again. No full-size image is kept (256 MB of RAM).
+- **Waveforms**: `waveforms/` in `paths.cache_dir`, 2000 files of 261 bytes at most, outside
+  `paths.cover_cache_mb`. In memory, the levels of one track, and about 1 MiB while they are
+  computed ([ui.md](ui.md#waveform-levels)).
 
 ## Logging and measurements
 

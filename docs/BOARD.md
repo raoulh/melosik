@@ -21,13 +21,17 @@ task file goes to `archive/tasks/`.
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
 | [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | merged (PR #19) | SQ-47 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13), after SQ-4 |
+| [SQ-78](tasks/SQ-78.md) | Local alarm: follow the alarm state of the server | merged (PR #48) | SQ-8, SQ-61 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 21 steps of `scratch/SQ-78/notes.md` on the board |
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
+| [SQ-79](tasks/SQ-79.md) | Covers: memory and disk bounds that hold in every case | merged (PR #51) | SQ-58, SQ-64 | implementer | reviewer, embedded-reviewer | ⏸ | human: parts A to D of `scratch/SQ-79/notes.md` on the board |
 | [SQ-60](tasks/SQ-60.md) | UI: Browse screen | sq-60-ui-browse | SQ-59, SQ-62, SQ-63, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | merged (PR #34); human: the 8 board checks in the task file (steps in `scratch/SQ-60/notes.md`) |
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
 | [SQ-76](tasks/SQ-76.md) | UI: the bottom banner no longer hides the last rows | merged (PR #47) | SQ-72 | implementer-light | reviewer, ui-reviewer | ⏸ | human: with the steps of SQ-60 and SQ-69, scroll to the last row of Browse and the Queue with the network cut |
+| [SQ-80](tasks/SQ-80.md) | UI: the waveform on Now Playing, drawn from given levels | merged (PR #52) | SQ-7, SQ-72 | implementer | reviewer, ui-reviewer | ⏸ | human: step 5 of `scratch/SQ-80/notes.md`; steps 1 to 4 are steps 13 to 16 of SQ-81 |
+| [SQ-81](tasks/SQ-81.md) | Waveform levels computed from the track, in the background | merged (PR #54) | SQ-79, SQ-80 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-81/notes.md` on the board, B2, B3, B4, B8 and B9 first |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
@@ -45,23 +49,21 @@ task file goes to `archive/tasks/`.
 | [SQ-74](tasks/SQ-74.md) | Supervisor: let the app end its own stuck start | merged (PR #43) | SQ-73 | implementer-light | embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-74/notes.md` (steps 1 to 5), with those of SQ-73 |
 | [SQ-75](tasks/SQ-75.md) | Supervisor: ready signal outside the log, an app that cannot be killed | merged (PR #46) | SQ-74 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-75/notes.md` (steps 1 to 4), with those of SQ-73 and SQ-74 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
-| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | sq-10-enclosure-a-cad | — | hw-designer | hw-reviewer | 🔨 | running (hw-designer), the chamber first |
+| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: print and dry fit in 8 steps, `docs/hardware/enclosure-a.md` (Printing and dry fit), test pieces and measurements first; four choices to confirm before the parts they block |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
-| [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | sq-82-ui-settings | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch once SQ-80 is merged |
-| [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | sq-83-alarm-volume | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-82; fixes the default volume pinned by an edit |
-| [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | sq-84-night-mode | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-82 |
+| [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | merged (PR #53) | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 17 steps of `scratch/SQ-82/notes.md` on the board |
+| [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | sq-83-alarm-volume | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; fixes the default volume pinned by an edit |
+| [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | sq-84-night-mode | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | complete the task file from the round 6 mockups, then launch |
-| [SQ-86](tasks/SQ-86.md) | Mockup round 6: text entry, server, player, Wi-Fi, night theme | sq-86-ui-round-6 | — | ui-designer | human | 🧑 | page ready: `docs/design/ui/round-6.html`, six choices wait for the human |
-| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch once SQ-78 and SQ-80 are merged |
+| [SQ-86](tasks/SQ-86.md) | Mockup round 6: text entry, server, player, Wi-Fi, night theme | sq-86-ui-round-6 | — | ui-designer | human | 🔨 | the human chose on 2026-12-23; SPEC and `current.html` in progress |
+| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
 
-SQ-10 and SQ-12 can run together: only SQ-10 modifies `hw/enclosure-a/`, the concept page,
-`enclosure-a.md`, `controls.md` and `bom.md`; SQ-12 writes `cpu-display.md`.
-
-SQ-10 and SQ-15 both edit `hw/enclosure-a/plan.py`: never at the same time.
+SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
+measurements into that file.
 
 SQ-7 (merged) wrote the Clock and Now Playing screens in `melosik-ui`, with the theme, the
 scale, the layouts and the captures; SQ-47 runs them in the binary, SQ-51 (merged) adds the art
@@ -107,6 +109,16 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 
 ## Noted follow-ups
 
+- Enclosure model, left out of SQ-10 (reviews in `scratch/SQ-10/`):
+  - before the first power-on: wire gauge and fuse between the UPS module and the amp are not
+    chosen;
+  - no air outlet at the top of the electronics compartment;
+  - the feet are not modelled;
+  - the fixing of the light sensor and the cover of its window are still to design;
+  - `check_screws` misses a sideways shift of 1.5 mm or less and a hole that is too deep;
+    `check_seats` only checks minimum plays (`hw/cad/check.py`);
+  - the heights of the 40-wire ribbon are typed in `plan.py`, not computed from `dims.py`;
+  - the ribbon is not checked with the adapter board at the shifted place of the tail.
 - Acoustics (SQ-11): the concept page says 87 dB (87.5 on the sheet) and 130 Hz sealed, which
   is the 1.12 L chamber (0.8 L gives 142 Hz); the net volume of `plan.py` does not deduct the
   radiator's own volume (10 % less moves the tuning to 71 Hz); `speaker_box.py --check` runs in
@@ -139,8 +151,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a release image (no dropbear, a root password) is still to define;
   - the image is not built in CI (27 min cold), so `bin/test <wt> image` only runs locally;
   - boot time not measured yet (step 7 of `scratch/SQ-4/notes.md`);
-  - the app reads neither `/run/data-unavailable` (settings lost at the next restart: SQ-82)
-    nor `/run/data-repaired` (some files may be in `lost+found`);
+  - the app does not read `/run/data-repaired` (some files may be in `lost+found`);
   - `e2fsck -fy` can move `/data/etc` files to `lost+found`; the e2fsck harness runs GNU
     tools under dash, not BusyBox (the on-board 3c steps cover it).
 - Art thread, left out of SQ-51 (reasons in `scratch/SQ-51/notes.md`):
@@ -163,12 +174,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     up, linkdown routes stay and the screen shows "Server unreachable"; step 4 of the
     protocol decides; if confirmed, a system task (`ignore_routes_with_linkdown`);
   - a lookup that returns no address skips the route probe;
-  - a failed store (storage full) does not trim, so the cache stays full until a restart
-    (older than SQ-58);
   - a second cover request may happen at startup when LMS answers before the first layout:
     measure on the board;
   - the route probe test depends on the host's routes and its failure message says nothing;
-  - `remove_file` is duplicated in `cover.rs`;
   - a comment in `controller.rs` ("Done here rather…") reads as history;
   - the truncated PNG is proven at the art level only, with no controller test end to end.
 - Menu and navigation, left out of SQ-59 (reviews in `scratch/SQ-59/`):
@@ -220,16 +228,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     the board (task file check 7);
   - the held-row test across back does not assert the window length before back; `scrolled`
     still clones the failure text while the level is in error;
-  - the 31 MiB bound of a preparation counts the decoder's input copies for a progressive
-    JPEG only: a baseline JPEG near 8 MiB encoded may reach about 37 MiB (`art.rs`,
-    `check_jpeg`);
-  - the 8 MiB bound of a cover read does not cover a read from the disk cache, and during fast
-    track skips the blocking store keeps its bytes, one more cover in flight (`cover.rs`);
   - CI: `lms_player::a_crossfade_overlaps_the_tracks_like_the_reference` (gain error 0.91,
     221,455 frames for 220,500) and `two_grouped_references_read_in_sync_on_their_stamps`
     (two references only) each failed without a "host too loaded" verdict: an underrun during
     the overlap, or load not detected? The second one failed again on 2026-12-22 (run
-    51063907255, a branch without code): four clicks 3.11 ms apart for a budget of 3.03 ms.
+    51063907255, a branch without code): four clicks 3.11 ms apart for a budget of 3.03 ms;
+  - CI: `lms_long` failed on 2026-12-22 (run 51185528801) with the host too loaded: the
+    reference squeezelite restarted its schedule 33 to 58 times per minute, 4 of 8 minutes
+    were never quiet, Melosik never moved.
 - Queue screen, left out of SQ-69 (reviews in `scratch/SQ-69/`):
   - the UI thread takes the `Thumbs` lock for the Queue too (the SQ-60 item);
   - a burst of playlist changes queues one `status` page per change, only the last useful
@@ -255,25 +261,28 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a station renamed on LMS is never looked up again: the stored name stays;
   - the 56 px time does not grow with labels +30 %: say so in the SPEC or the task notes;
   - `alarms_view` allocates a `Vec` and a `VecModel` at each tick;
-  - the JSON-RPC body of `alarm playlists` has no size bound;
   - one `alarm playlists` request at each boot, `known` being empty at the first fetch;
   - `software/alarm.md` line 22 runs past the paragraph's wrap.
 - Alarm data, left out of SQ-61 (reviews in `scratch/SQ-61/`):
-  - the alarm `url` comes from LMS and is copied into `alarms.toml` with no bound on its
-    length: check that the controller bounds the response body, or bound the field;
   - the bridge keeps one pending update per kind: a ring that starts and stops between two
     frames is never shown, which matters only for an "alarm missed" notice;
   - an accepted change while LMS is unreachable leaves one wake pending: one extra read
     after the reconnection, harmless;
+- Covers, left out of SQ-79 (reviews in `scratch/SQ-79/`):
+  - a reply cut in the middle of its body is not asked again (`Http` errors, `thumbs.rs`);
+  - while a silent server is waited for, the thumbnails already in the disk cache wait too; and a
+    disk hit counts as an answer of the server;
+  - a fetch dropped by a scroll before its timeout teaches nothing: at first, a silent server
+    gets one request per scroll step;
+  - the header check of a large JPEG runs on the io thread: 25 to 40 ms estimated on the board;
+  - eviction goes by the wall clock: covers stored before the clock is set look oldest or newest;
+  - the start lists the folder twice; a long eviction runs under the write turn; a write that
+    hangs logs nothing;
+  - `cover_cache_mb = 0` still writes each cover before it evicts it;
+  - `clean()` removes the `.part` files of another cache on the same folder;
+  - the `art_memory` tests take about 65 s in a debug build.
 - Thumbnails, left out of SQ-64 (reviews in `scratch/SQ-64/`):
-  - `software/ui.md` (Thumbnails) says Now playing waits at most one thumbnail preparation:
-    the std `Mutex` is not fair and the worker can take the lock again first (`art.rs`);
-  - each thumbnail stored in the cover cache costs two fsyncs and a full directory scan, and
-    can evict Now playing's cover (`cover.rs`);
-  - a store detached after a cancel makes a fourth cover in flight (`cover.rs`);
   - `deliver` runs under the state lock;
-  - a transient network error leaves a thumbnail missing until the window changes (`failed`
-    cleared only when `serve` starts);
   - no direct test of a request cancelled before its fetch; a 20 ms sleep is a negative test;
 - Command path, left out of SQ-62 (reviews in `scratch/SQ-62/`):
   - Retry restarts Cometd only, not SlimProto: if step 6 of the protocol shows Play failing
@@ -366,11 +375,41 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - SQ-30 bench: `cargo-mutants` reaches neither what only `lms_bench` exercises
   (`ReferencePlayer::options`) nor the write-retry paths of `FakeRadio::serve` (all-zero
   body).
+- Settings, left out of SQ-82 (reviews in `scratch/SQ-82/`):
+  - four guards were never removed to see their test fail: the 60 s retry, the value already in
+    place, a `version` that is not an integer, the write off the async thread (P-9). The
+    reviewer followed each test by hand: all four would fail;
+  - `settings.rs`: the test of the retry hangs instead of failing when the banner is not posted
+    (bound its `recv`), and the test of the hung write does not see `state` locked during it;
+  - `settings.rs`: once the window is gone, a failed write waits for the clean stop; the error
+    is logged with `state` locked; the note on a newer file omits an unreadable `version`;
+  - log and banner of the save: a write that hangs shows nothing before the stop, a recovery is
+    not logged, a last attempt that fails at the stop adds no line;
+  - `architecture.md` promises 2 s of changes lost at most, false while the storage refuses
+    writes: every change since the first failure is lost;
+  - `player.rs`: the note of `Fault::UnsavedSetting` says "only a stop writes it", the next
+    change writes it too; one line of `architecture.md` is not wrapped;
+  - in French the note of the Language page leaves "pas." alone on its second line;
+  - two very quick taps on the switch count as one;
+  - the inert rows keep their chevron until SQ-83, SQ-84 and SQ-85 give them a screen.
+- Local alarm, left out of SQ-78 (reviews in `scratch/SQ-78/`):
+  - an alarm whose URL over 4096 bytes was dropped goes to the current playlist if it is edited
+    on the screen (`alarm_args`, `melosik-lms/src/client.rs`);
+  - Arrêter tapped before a late server starts its ring is ignored by LMS, which then plays
+    (`melosik/src/alarm.rs`);
+  - a ring whose due time is unknown can be taken for that of a second, close alarm
+    (`melosik-alarm/src/lib.rs`);
+  - an HTTP client is opened for each read of the list (`melosik/src/alarm.rs`);
+  - a Répéter whose command to LMS failed is not sent again;
+  - a snooze the server took, then rang again before the local one ended (server snooze clearly
+    shorter): a stop made on the server ends the ring only, and the alarm rings again here
+    (`melosik-alarm/src/lib.rs`, `server_alarm`). No test on that sequence;
+  - no test of a restart or a clock set back in the 30 s before a one-shot alarm; kept enabled by
+    that rule, then missed with the app off, it can ring at the next matching day;
+  - three sentences of `software/alarm.md` say more than the code: which snooze is kept, "every
+    alarm of the local copy is disabled" (not the one-shot due within 30 s), "every answer given
+    on the server is ignored" (only with a known, different due time).
 - Local alarm, left out of SQ-8 (limits in `software/alarm.md`):
-  - alarms are polled every 60 s and at each connection: subscribe to the Cometd alarm
-    notification, which also fixes the stop sent to a sync group not counting as an answer;
-  - the server snooze pref is not read: after a snooze the server re-rings on its own
-    duration, with no local cover for that second ring;
   - the knob does not change the alarm volume during a ring: it still sets the LMS volume,
     its banner hidden under the ring screen;
     `zone_missing` has no reader and the SPEC has no state for it;
@@ -379,10 +418,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
     5 min (time zone cache of `jiff`): the settings screen should tell the alarm directly;
   - the fallback beeps are computed on the audio thread: measure the cost on the board;
-  - no `lms_bench` test of `jivealarm`: checking the server's own ring needs the bench player
-    to play it for over a minute (covered by cases 4 and 7 of the on-board protocol);
-  - the fixtures `alarms_enabled_*.json` and `jivealarm_stop.json` are written by hand:
-    record them from the test LMS;
   - `cargo-mutants` misses: the format dispatch and header arithmetic of `decode_sound` and
     the waveform of `beeps` (`melosik-player/src/sound.rs`, 23), `Scheduler::is_snoozed` and
     the `next_deadline` boundary (`melosik-alarm`), the `failing` guard of `sync`
@@ -572,6 +607,26 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (run 50561080397, first attempt): two reference squeezelites 3.25 ms apart on all four
   clicks, over the stamping budget of about 3 ms, with no load verdict; passed on the
   re-run. Measure the spread of that offset on the runner before widening the budget.
+- Waveform levels, left out of SQ-81 (reviews in `scratch/SQ-81/`):
+  - no guard was removed to see its test fail (P-9): list in PR #54;
+  - Vorbis peaks at 1876 KiB for the codebooks of the decoder, over the 1 MiB of the task: accepted;
+  - a file whose server closes the connection cleanly mid-track counts as whole, so its levels
+    are kept short; a connection reset has no test of its own;
+  - an alarm that LMS rings and the local copy does not hold does not stop an analysis;
+  - `folder.rs`: the entry count is one too high after an overwrite, so the eviction may come a
+    file early; a nice 19 refused is only logged;
+  - `headers.rs`: a file full of zeros is skipped one byte at a time, an `ftyp` box of 8 bytes
+    shifts the parse by 4;
+  - the 64 KiB kept by the HTTP client are assumed, not measured;
+- Waveform, left out of SQ-80 (reviews in `scratch/SQ-80/`):
+  - its pixels are painted again every second, as the bar's: elapsed and progress are fields of
+    `NowData` with the texts; out of it, only a new bar would repaint the area;
+  - a tap is lost if the waveform and the bar swap between press and release: two `SeekArea`
+    (`melosik-ui/ui/now_playing.slint:134`, `:145`);
+  - `SeekArea` has no accessible role or label, as the seek bar before it;
+  - the bars not played yet are about 2.2:1 on a light cover (`--wave-off`,
+    `design/ui/kit/kit.css:35`): a design question, after the look at one metre;
+  - a test comment says 80.03 s for 80.02 s (`melosik-ui/src/lib.rs:1701`).
 - UI, left out of SQ-7:
   - the "Playing" card of Now Playing wraps on two lines (cosmetic);
   - the Next alarm card shows no station: `LocalAlarm` keeps no station name (SQ-52);

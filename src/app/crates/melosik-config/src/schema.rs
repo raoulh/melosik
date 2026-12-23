@@ -28,6 +28,8 @@ pub(crate) struct RawConfig {
     #[serde(default)]
     pub paths: RawPaths,
     #[serde(default)]
+    pub ui: Ui,
+    #[serde(default)]
     pub log: Log,
     #[serde(default)]
     pub system: System,
@@ -321,6 +323,7 @@ pub(crate) struct RawPaths {
     pub cache_dir: Option<PathBuf>,
     #[serde(default = "default_cover_cache_mb")]
     pub cover_cache_mb: u32,
+    pub data_unavailable: Option<PathBuf>,
 }
 
 impl Default for RawPaths {
@@ -329,12 +332,26 @@ impl Default for RawPaths {
             data_dir: None,
             cache_dir: None,
             cover_cache_mb: default_cover_cache_mb(),
+            data_unavailable: None,
         }
     }
 }
 
 fn default_cover_cache_mb() -> u32 {
     32
+}
+
+/// What the settings of the screen start from.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ui {
+    pub waveform: bool,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Self { waveform: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

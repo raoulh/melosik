@@ -85,13 +85,10 @@ fn warn(path: &Path, error: &io::Error) {
     );
 }
 
-/// With a path, removes the file then calls `stop` on SIGTERM or SIGINT. On a thread and a
-/// runtime of its own: these signals no longer kill the process by themselves, and a stuck io
+/// Removes the file, if there is one, then calls `stop` on SIGTERM or SIGINT. On a thread and
+/// a runtime of its own: these signals no longer kill the process by themselves, and a stuck io
 /// thread must not make it ignore them.
 pub fn on_stop_signal(ready: &Arc<ReadyFile>, stop: impl FnOnce() + Send + 'static) {
-    let Some(path) = &ready.path else {
-        return;
-    };
     let on_signal = ready.clone();
     let listening = tokio::runtime::Builder::new_current_thread()
         .enable_io()
@@ -119,9 +116,8 @@ pub fn on_stop_signal(ready: &Arc<ReadyFile>, stop: impl FnOnce() + Send + 'stat
         });
     if let Err(e) = listening {
         tracing::warn!(
-            path = %path.display(),
             error = %e,
-            "--ready-file: no signal handler; the file is not removed on SIGTERM or SIGINT"
+            "no signal handler: SIGTERM and SIGINT leave the ready file and lose unsaved settings"
         );
     }
 }
@@ -238,7 +234,6 @@ mod tests {
             ready.clear();
             ready.create();
             ready.create_with(|_| panic!("no path to create"));
-            on_stop_signal(&ready, || panic!("no signal is listened to"));
             ready.end();
         });
         assert!(log.is_empty(), "{log}");

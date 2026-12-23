@@ -7,13 +7,14 @@ import { VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage } from "alarms.slint";
+import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 
 export {
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
-    QueueData, QueueRow, QueueState,
+    QueueData, QueueRow, QueueState, SettingsData, LanguageData,
 }
 
 export component AppWindow inherits Window {
@@ -26,12 +27,17 @@ export component AppWindow inherits Window {
     in property <bool> menu-open;
     in property <ClockData> clock;
     in property <NowData> now;
+    in property <bool> wave-shown;
+    in property <[float]> wave-heights;
+    in property <int> wave-played;
     in property <image> cover;
     in property <image> clock-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
     in property <MenuData> menu;
     in property <AlarmsData> alarms;
+    in property <SettingsData> settings;
+    in property <LanguageData> language;
     in property <EditorData> editor;
     in property <bool> ringing;
     in property <RingingData> ring;
@@ -64,6 +70,9 @@ export component AppWindow inherits Window {
     callback alarm-toggle(int);
     // The rest of the row: the editor on that alarm.
     callback alarm-open(int);
+    callback toggle-waveform;
+    // 0 English, 1 French.
+    callback choose-language(int);
     callback editor-back;
     callback editor-ok;
     // A ▲▼ key held (field 0 the hour, 1 the minute; delta ±1), then let go.
@@ -168,6 +177,9 @@ export component AppWindow inherits Window {
                     cover: root.cover;
                     backdrop: root.backdrop;
                     has-backdrop: root.has-backdrop;
+                    wave-shown: root.wave-shown;
+                    wave-heights: root.wave-heights;
+                    wave-played: root.wave-played;
                     menu => { root.open-menu(); }
                     queue => { root.open(Page.queue); }
                     toggle => { root.toggle(); }
@@ -221,6 +233,25 @@ export component AppWindow inherits Window {
             toggle(i) => { root.alarm-toggle(i); }
             open(i) => { root.alarm-open(i); }
             add => { root.add-alarm(); }
+        }
+        if root.page == Page.settings: SettingsPage {
+            width: root.side;
+            height: root.side;
+            data: root.settings;
+            backdrop: root.backdrop;
+            has-backdrop: root.has-backdrop;
+            back => { root.back(); }
+            open-language => { root.open(Page.language); }
+            toggle-waveform => { root.toggle-waveform(); }
+        }
+        if root.page == Page.language: LanguagePage {
+            width: root.side;
+            height: root.side;
+            data: root.language;
+            backdrop: root.backdrop;
+            has-backdrop: root.has-backdrop;
+            back => { root.back(); }
+            choose(i) => { root.choose-language(i); }
         }
         if root.editor.open: EditorScreen {
             width: root.side;

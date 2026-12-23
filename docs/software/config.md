@@ -41,8 +41,8 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   | `[eq]` | no equalizer, no limiter: the signal is untouched |
   | `[inputs.<control>]` | the control does not exist; the touch screen stays the fallback |
 
-  The other sections (`[player]`, `[server]`, `[audio]`, `[alarm]`, `[paths]`, `[log]`,
-  `[system]`) always apply, with the defaults below for the missing keys.
+  The other sections (`[player]`, `[server]`, `[audio]`, `[alarm]`, `[paths]`, `[ui]`,
+  `[log]`, `[system]`) always apply, with the defaults below for the missing keys.
 - An unknown section or key is an error (`deny_unknown_fields`): a typo must not silently
   disable a feature.
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
@@ -116,7 +116,7 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 | `sound` | path | built-in sound | file played by the local alarm; unreadable: built-in sound, error logged |
 | `fallback_delay_s` | int | 30 | delay D after the alarm time before the local sound plays if no server stream is heard (a stream at volume 0 is not) |
 | `catch_up_max_min` | int | 10 | at start or after a clock jump, an alarm missed by less than this sounds |
-| `snooze_min` | int ≥ 1 | 9 | snooze duration |
+| `snooze_min` | int ≥ 1 | 9 | snooze duration until the server has told its own (`alarmSnoozeSeconds`) |
 | `ring_max_min` | int ≥ 1 | 60 | an alarm nobody stops or snoozes ends by itself after this long |
 | `volume` | int 0–100 | 50 | local alarm sound volume until the user changes it (then `settings.toml`) |
 
@@ -204,15 +204,33 @@ missing at boot or goes away is opened again, every 1 s doubling up to 30 s; a w
 |---|---|---|---|
 | `data_dir` | path | `$XDG_DATA_HOME/melosik` (`~/.local/share/melosik`) | settings, alarms, identity; the board config sets `/data/melosik` |
 | `cache_dir` | path | `$XDG_CACHE_HOME/melosik` (`~/.cache/melosik`) | cover art cache; the board config sets `/data/melosik/cache` |
-| `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims the folder to the bound. Every write is followed by a trim, a cancelled one included. The bound is cut to a quarter of the filesystem's size, and a cover is not written when it would leave less than 2 MiB free on it: see below |
+| `cover_cache_mb` | int | 32 | size limit of the cover art cache, kept in `cache_dir/covers` (one file per cover and side). Every file in that folder counts in the bound and is evicted oldest first, except the `.part` files: a `.part` is a cover being written, neither counted nor evicted, renamed or removed by its writer even when the fetch is cancelled; the ones a power cut left are removed at start, which then trims a folder over the bound. The folder is read at start, then its size is counted at each write, a cancelled one included; over the bound, the files written first go until the folder is an eighth below it. The bound is cut to a quarter of the filesystem's size, and a cover that would leave less than 2 MiB free on it first evicts older ones: see below |
+| `data_unavailable` | path | absent | marker file: when it exists at start, `data_dir` is a stand-in lost at the next restart, and the Settings page says so. The board config sets `/run/data-unavailable`, written by the image when the data partition cannot be mounted ([system.md](system.md#pico-ultra-w-image)) |
 
 The cover cache shares its filesystem with the alarm copy, the identity and the settings,
 a few KiB together. On the board, `/data` falls back to a 16 MiB tmpfs when the partition
 cannot be mounted (see [system.md](system.md#pico-ultra-w-image)): a quarter is 4 MiB, a
 dozen covers at 720 px, and the 2 MiB reserve keeps room for the state files, whose atomic
 write needs a second copy while it is renamed. On a desktop or the eMMC partition the
-quarter is far above 32 MiB and `cover_cache_mb` decides. A cover refused by these bounds is
-still shown, only not cached.
+quarter is far above 32 MiB and `cover_cache_mb` decides.
+
+When a cover does not fit with the reserve, the covers written first are evicted until it does
+or none is left, and the write is tried once more. A cover that still does not fit is shown,
+only not cached. A cover is synced before it takes its name, so a power cut never leaves a
+truncated one; the folder itself is not synced, and a cut may lose the last covers, which are
+fetched again. A cached file over 8 MiB, the bound of a cover read, is removed without being
+kept in memory.
+
+### `[ui]`
+
+Where the settings of the screen start from. A setting changed on the screen is kept in
+`settings.toml` and wins over the config; one never changed follows the config, even when the
+config changes later (see
+[architecture.md](architecture.md#persistent-data)).
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `waveform` | bool | `true` | draws the progress bar of a library track as its waveform, computed in the background from a second download of the file ([ui.md](ui.md#waveform-levels)); `false` computes and downloads nothing and shows the plain bar. The Playback waveform setting of the screen, once changed, wins over this key; off, it does the same |
 
 ### `[log]`
 
@@ -424,6 +442,7 @@ active_low = true
 [paths]
 data_dir = "/data/melosik"
 cache_dir = "/data/melosik/cache"
+data_unavailable = "/run/data-unavailable"
 
 [log]
 level = "info"

@@ -660,7 +660,7 @@ fn lms_addresses(bench: &LmsBench) -> Vec<IpAddr> {
 }
 
 async fn status_shows(c: &Client<HyperTransport>, text: &str) -> bool {
-    let args = ["status", "-", "1", "tags:aAlKcdj"]
+    let args = ["status", "-", "1", "tags:aAlKcdju"]
         .map(String::from)
         .to_vec();
     c.player_request(args)
@@ -2486,6 +2486,8 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
         turns,
         commands: melosik::controller::Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
         thumbs: None,
+        waveforms: None,
+        alarm: melosik::alarm::server_news().0,
     };
     let server = Server {
         host: bench.host().to_owned(),
@@ -2578,7 +2580,8 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
     let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
     let (to_lms, commands) = tokio::sync::mpsc::channel(COMMAND_QUEUE);
     let (to_alarm, _alarm) = tokio::sync::mpsc::channel(1);
-    let sink = CommandQueue::new(to_lms, to_alarm);
+    let (to_settings, _settings) = tokio::sync::mpsc::channel(1);
+    let sink = CommandQueue::new(to_lms, to_alarm, to_settings);
     let screen = Screen {
         covers: None::<Shown>,
         cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
@@ -2596,6 +2599,8 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         turns,
         commands: Commands::new(commands, RPC_TIMEOUT),
         thumbs: None,
+        waveforms: None,
+        alarm: melosik::alarm::server_news().0,
     };
     let server = Server {
         host: bench.host().to_owned(),
@@ -2664,5 +2669,367 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
     assert!(
         answers.iter().all(|a| a.result == Ok(LmsReply::Done)),
         "{answers:?}"
+    );
+}
+
+/// Slices of the click track that hold a click: one of 3 ms every 500 ms, 60 in 30 s.
+fn clicked_slices() -> Vec<usize> {
+    (0..60).map(|click| click * 256 / 60).collect()
+}
+
+/// Where the output ran dry, from the times its blocks were heard.
+fn output_gaps(blocks: &[Block], rate: i64) -> Vec<(usize, i64)> {
+    // The times are rounded down to the nanosecond, once for each block.
+    const ROUNDING_NS: i64 = 2;
+    blocks
+        .windows(2)
+        .map(|w| {
+            let len = w[0].frames as i64 * 1_000_000_000 / rate;
+            (w[1].first, w[1].at_ns - w[0].at_ns - len)
+        })
+        .filter(|(_, gap)| gap.abs() > ROUNDING_NS)
+        .collect()
+}
+
+#[test]
+fn a_block_heard_late_is_a_gap_of_the_output() {
+    let block = |first, at_ns| Block {
+        first,
+        frames: 441,
+        at_ns,
+        late_ns: 0,
+        pipe_bytes: 0,
+    };
+    let blocks = [block(0, 5), block(441, 10_000_004), block(882, 21_000_004)];
+    assert_eq!(output_gaps(&blocks, 44_100), [(882, 1_000_000)]);
+}
+
+/// The player runs in the test, so that the analysis waits on the stream of the real engine.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_library_track_gives_its_levels_while_it_plays_without_an_underrun() {
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik::{identity::Stored, milestones::Milestones, output, player};
+    use melosik_core::{PlayerIdentity, UiUpdate, WaveformKey};
+    use std::sync::Arc;
+
+    let bench = bench();
+    let dir = tempfile::tempdir().unwrap();
+    let record = dir.path().join("out.rec");
+    // The audio thread has no real-time priority here: a buffer of 40 ms, the default, would
+    // run dry whenever the host is busy with something else.
+    let text = format!(
+        "version = 1\n[server]\nhost = {:?}\n[audio]\noutput = \"file:{}\"\n\
+         file_stamps = {record:?}\nalsa_buffer_ms = 200\n\
+         [paths]\ndata_dir = {:?}\ncache_dir = {:?}\n",
+        bench.host(),
+        dir.path().join("out.raw").display(),
+        dir.path().join("data"),
+        dir.path().join("cache"),
+    );
+    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+    let who = PlayerIdentity {
+        mac: Mac([0x02, 0x00, 0x00, 0x00, 0x29, 81]),
+        name: NAME.into(),
+    };
+    let out = output::build(&output::spec(&config.audio), &config.audio).unwrap();
+    let out = output::Output::ready(out);
+    let engine = player::start_engine(out, &config.audio, None, player::Fault::None).unwrap();
+
+    let (levels_tx, mut levels) = tokio::sync::mpsc::unbounded_channel();
+    let waves = melosik::waveforms::start(
+        &config,
+        &melosik::settings::Store::open(&config),
+        engine.status.clone(),
+        tokio::sync::watch::channel(None).1,
+        move |update| {
+            if let UiUpdate::Waveform { key, levels } = update {
+                levels_tx.send((key, levels)).unwrap();
+            }
+        },
+    )
+    .unwrap();
+    let mut tasks = tokio::task::JoinSet::new();
+    let started = std::time::Instant::now();
+    let _links = player::spawn_io(
+        &mut tasks,
+        &config,
+        &who,
+        Stored::default(),
+        engine,
+        Arc::new(Milestones::new(started, || None)),
+        started,
+    );
+
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(dir.path().join("covers"), 8, melosik::art::readable),
+        post: |_| {},
+        turns,
+        commands: Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: Some(waves.handle()),
+        alarm: melosik::alarm::server_news().0,
+    };
+    let server = Server {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(Some(server), joined, 0, connect, who.mac, screen);
+    let c = client(&bench, who.mac);
+    let script = async {
+        seen(&c).await;
+        request(&c, &["playlist", "play", "/music/album/04.flac"]).await;
+        let np = until(&c, "playback", EVENT_TIMEOUT, playing).await;
+        let (key, wave) = tokio::time::timeout(EVENT_TIMEOUT, levels.recv())
+            .await
+            .expect("levels before the end of the track")
+            .unwrap();
+        let after = c.now_playing().await.unwrap();
+        assert!(playing(&after), "the levels came after the end: {after:?}");
+        let track = np.track.expect("a track");
+        assert_eq!(title(&after), track.title);
+        assert_eq!(Some(key), WaveformKey::of(&track));
+        // Every click has the loudness of the others, and the rest is the noise of the dither.
+        let loud: Vec<usize> = (0..256).filter(|i| wave.levels()[*i] > 0).collect();
+        assert_eq!(loud, clicked_slices());
+        assert!(loud.iter().all(|i| wave.levels()[*i] > 250), "{wave:?}");
+        // What follows the analysis is heard too.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
+    let blocks = read_stamps(&record);
+    let heard: usize = blocks.iter().map(|b| b.frames).sum();
+    assert!(heard > 5 * 44_100, "only {heard} frames heard");
+    assert_eq!(output_gaps(&blocks, 44_100), [], "the output ran dry");
+    let kept = std::fs::read_dir(config.paths.cache_dir.join("waveforms")).unwrap();
+    assert_eq!(kept.count(), 1, "the levels are kept on disk");
+}
+
+/// Waits for `pred` on what the alarm publishes, and returns how long that took.
+async fn becomes<T: std::fmt::Debug>(
+    rx: &mut tokio::sync::watch::Receiver<T>,
+    what: &str,
+    timeout: Duration,
+    pred: impl Fn(&T) -> bool,
+) -> Duration {
+    let start = Instant::now();
+    let waited = tokio::time::timeout(timeout, rx.wait_for(|v| pred(v)))
+        .await
+        .map(|r| r.map(drop));
+    match waited {
+        Ok(Ok(())) => start.elapsed(),
+        Ok(Err(_)) => panic!("the alarm ended while waiting for {what}"),
+        Err(_) => panic!("no {what} after {timeout:?}: {:?}", rx.borrow()),
+    }
+}
+
+/// Another client changes, snoozes and stops the alarm on the server; the local alarm, fed by
+/// Cometd as in the app, follows. Takes up to 3 minutes: LMS sets alarms to the minute.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_local_alarm_follows_the_one_of_the_server() {
+    use melosik::alarm::{AlarmLink, server_news, spawn};
+    use melosik_core::{AlarmSpec, LmsAction, ServerAlarmState};
+    use melosik_lms::client::Reply;
+    use melosik_net::{LmsState, run_cometd};
+    use std::cell::RefCell;
+    use tokio::sync::watch;
+
+    // Well under the 60 s between two reads without an event.
+    const FOLLOWED: Duration = Duration::from_secs(5);
+    const SNOOZE: Duration = Duration::from_secs(15);
+    const RUNG_AGAIN: Duration = Duration::from_secs(25);
+    const DAY: u64 = 86_400;
+
+    let started = Instant::now();
+    let bench = bench();
+    let player = ReferencePlayer::start(&bench, reference_mac(78), PLAYER_TIMEOUT).unwrap();
+    let mac = player.mac();
+    let c = client(&bench, mac);
+    seen(&c).await;
+    let Reply::Alarms(left) = c.perform(&LmsAction::Alarms).await.unwrap() else {
+        panic!("no alarm list");
+    };
+    for a in left {
+        c.perform(&LmsAction::AlarmDelete { id: a.id })
+            .await
+            .unwrap();
+    }
+    // What the alarm plays: it has no URL of its own.
+    request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/03.flac"]).await;
+    request(&c, &["stop"]).await;
+
+    let data = tempfile::tempdir().unwrap();
+    let text = format!(
+        "version = 1\n[server]\nhost = {:?}\nhttp_port = {}\n[paths]\ndata_dir = {:?}\n\
+         cache_dir = {:?}\n",
+        bench.host(),
+        bench.http_port(),
+        data.path(),
+        data.path(),
+    );
+    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+    let ip = lms_addresses(&bench).into_iter().find_map(|a| match a {
+        IpAddr::V4(ip) => Some(ip),
+        IpAddr::V6(_) => None,
+    });
+    let (_server, connected) = watch::channel(Some(ip.expect("an IPv4 address")));
+    // Room for every command of the run: nothing plays them.
+    let (engine, _commands) = std::sync::mpsc::sync_channel(1024);
+    let (tell, news) = server_news();
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut alarm = spawn(
+        &mut tasks,
+        &config,
+        mac,
+        None,
+        AlarmLink {
+            engine,
+            status: std::sync::Arc::default(),
+            server: connected,
+            news,
+        },
+    );
+
+    let (state, mut told) = watch::channel(None);
+    let states = RefCell::new(Vec::new());
+    let on_alarm = |a: Option<melosik_core::ServerAlarm>| {
+        if let Some(s) = a.as_ref().and_then(|a| a.state) {
+            let mut states = states.borrow_mut();
+            if states.last() != Some(&s) {
+                states.push(s);
+            }
+            state.send_replace(Some(s));
+        }
+        tell.server_alarm(a);
+    };
+    let (lms, _lms) = watch::channel(LmsState::default());
+    let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+    let cometd = run_cometd(
+        HyperTransport::new(bench.host(), bench.http_port(), hold),
+        mac,
+        melosik_lms::Backoff::new(Duration::from_millis(500), Duration::from_secs(5)),
+        lms,
+        on_alarm,
+    );
+
+    let script = async {
+        let is = |want| move |s: &Option<ServerAlarmState>| *s == Some(want);
+        becomes(
+            &mut told,
+            "first state",
+            EVENT_TIMEOUT,
+            is(ServerAlarmState::Idle),
+        )
+        .await;
+
+        let mut spec = AlarmSpec {
+            time: Duration::from_secs(7 * 3600),
+            days: (0..7).collect(),
+            enabled: false,
+            repeat: true,
+            volume: None,
+            url: None,
+        };
+        let add = LmsAction::AlarmAdd(spec.clone());
+        let Reply::AlarmId(id) = c.perform(&add).await.unwrap() else {
+            panic!("no alarm id");
+        };
+        let at = |time_s| {
+            let id = id.clone();
+            move |list: &Vec<melosik_alarm::LocalAlarm>| {
+                list.len() == 1 && list[0].id == id && list[0].time_s == time_s
+            }
+        };
+        let added = becomes(&mut alarm.alarms, "added alarm", FOLLOWED, at(7 * 3600)).await;
+
+        let snooze = SNOOZE.as_secs().to_string();
+        request(&c, &["playerpref", "alarmSnoozeSeconds", &snooze]).await;
+        becomes(&mut alarm.snooze, "snooze duration", FOLLOWED, |d| {
+            *d == SNOOZE
+        })
+        .await;
+
+        // The bench LMS and this test both run in UTC. The minute after the next one when the
+        // next is too close for the change to be read in time.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let due = ((now + 15) / 60 + 1) * 60 % DAY;
+        spec.time = Duration::from_secs(due);
+        spec.enabled = true;
+        let update = LmsAction::AlarmUpdate {
+            id: id.clone(),
+            spec,
+        };
+        c.perform(&update).await.unwrap();
+        let due = u32::try_from(due).unwrap();
+        let moved = becomes(&mut alarm.alarms, "moved alarm", FOLLOWED, at(due)).await;
+
+        let rings = |r: &Option<String>| r.as_ref() == Some(&id);
+        let quiet = |r: &Option<String>| r.is_none();
+        let ring = Duration::from_secs(90);
+        becomes(&mut alarm.ringing, "ring", ring, rings).await;
+        becomes(
+            &mut told,
+            "server ring",
+            EVENT_TIMEOUT,
+            is(ServerAlarmState::Ringing),
+        )
+        .await;
+
+        request(&c, &["jivealarm", "snooze:1"]).await;
+        let snoozed = becomes(&mut alarm.ringing, "snooze", FOLLOWED, quiet).await;
+        let again = becomes(&mut alarm.ringing, "second ring", RUNG_AGAIN, rings).await;
+        assert!(again + snoozed >= SNOOZE, "rang again after {again:?}");
+        becomes(
+            &mut told,
+            "second server ring",
+            RUNG_AGAIN,
+            is(ServerAlarmState::Ringing),
+        )
+        .await;
+
+        request(&c, &["jivealarm", "stop:1"]).await;
+        let stopped = becomes(&mut alarm.ringing, "stop", FOLLOWED, quiet).await;
+        let late = tokio::time::timeout(SNOOZE + Duration::from_secs(3), async {
+            alarm.ringing.wait_for(rings).await.map(drop)
+        })
+        .await;
+        assert!(late.is_err(), "rang after the stop on the server");
+        c.perform(&LmsAction::AlarmDelete { id: id.clone() })
+            .await
+            .unwrap();
+        eprintln!(
+            "added {added:?}, moved {moved:?}, snoozed {snoozed:?}, rang again {again:?}, \
+             stopped {stopped:?}, whole case {:?}",
+            started.elapsed()
+        );
+    };
+    tokio::select! {
+        () = cometd => panic!("the Cometd loop ended"),
+        () = script => {}
+    }
+    use ServerAlarmState::{Idle, Ringing, Snoozed};
+    assert_eq!(
+        *states.borrow(),
+        [Idle, Ringing, Snoozed, Ringing, Idle],
+        "what the server told"
     );
 }

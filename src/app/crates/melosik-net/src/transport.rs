@@ -130,10 +130,14 @@ impl HyperTransport {
         }
     }
 
-    async fn connect(&self) -> Result<TcpStream, TransportError> {
+    /// `open` on each address of the server, until one answers.
+    pub(crate) async fn connect_with(
+        &self,
+        open: impl AsyncFn(SocketAddr) -> io::Result<TcpStream>,
+    ) -> Result<TcpStream, TransportError> {
         let mut last = None;
         for addr in self.addrs().await? {
-            match TcpStream::connect(addr).await {
+            match open(addr).await {
                 Ok(stream) => return Ok(stream),
                 Err(e) => last = Some(e),
             }
@@ -148,6 +152,10 @@ impl HyperTransport {
         &self.authority
     }
 
+    pub(crate) fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
     async fn exchange(
         &self,
         method: Method,
@@ -155,7 +163,7 @@ impl HyperTransport {
         body: Vec<u8>,
         limit: usize,
     ) -> Result<Vec<u8>, TransportError> {
-        let stream = self.connect().await?;
+        let stream = self.connect_with(TcpStream::connect).await?;
         let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
             .await
             .map_err(http_error)?;
@@ -231,7 +239,7 @@ fn connect_error(e: io::Error) -> TransportError {
     }
 }
 
-fn http_error(e: hyper::Error) -> TransportError {
+pub(crate) fn http_error(e: hyper::Error) -> TransportError {
     // LMS answers an unknown command or player by closing the socket.
     if e.is_incomplete_message() {
         TransportError::Empty

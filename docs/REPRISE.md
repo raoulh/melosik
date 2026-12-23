@@ -5,7 +5,8 @@ State as of 2026-12-22.
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
 - UI mocked up and validated on 83 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
-- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py`; parts chosen.
+- Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D (SQ-10):
+  `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
@@ -111,6 +112,11 @@ State as of 2026-12-22.
   decoded and resized off the UI thread without blur, kept in an 8 MiB cache, dropped when
   they leave the visible window; no screen uses it yet:
   [software/ui.md](software/ui.md#thumbnails).
+  The bounds of the covers hold in every case (SQ-79): a cached file too large is never read, a
+  full data partition evicts the oldest covers, storing one costs one fsync and no folder scan,
+  a cover too costly to decode is refused from its headers, Now playing goes before the
+  thumbnails, and a thumbnail lost to a passing failure is asked again; under 96 MiB in all:
+  [software/ui.md](software/ui.md#art-thread).
   The alarm data for the Alarms screens is merged (SQ-61): the local alarm posts its copy of
   the alarms and its ring state to the UI, with LMS down too; an alarm change LMS accepts is
   read back at once rather than within 60 s; each alarm keeps its URL:
@@ -119,6 +125,16 @@ State as of 2026-12-22.
   local alarm rings, LMS down too, and sends Snooze and Stop to the alarm's own queue; its
   48 px labels are a glyph subset built by `build.rs` (D-39):
   [software/ui.md](software/ui.md#ringing-screen).
+  The local alarm follows the alarm state of the server (SQ-78): the player status pushes of
+  Cometd say ring, snooze or stop, so a stop or a snooze made on another controller is taken at
+  once, also in a sync group; a changed alarm is read within a few seconds; the snooze length is
+  that of LMS, kept for the ring without a server:
+  [software/alarm.md](software/alarm.md).
+  The Settings and Language screens are merged (SQ-82): the waveform switch and the language
+  apply at once and are kept in `settings.toml`, written 2 s after the last change and on a
+  clean stop, tried again every 60 s when the disk refuses; a banner says when and why the
+  changes are not kept. The rows of night theme, server, player and alarm volume are inert:
+  [software/ui.md](software/ui.md), [software/config.md](software/config.md).
   The Alarms list is merged (SQ-67): one row per local alarm in time order, days read
   `Mon–Fri` or `Once`, the station name looked up from LMS once and kept in `alarms.toml`, so
   the list, the Clock card and the ringing header show it with LMS down; the switch sends the
@@ -150,6 +166,12 @@ State as of 2026-12-22.
   whole pixels at every size, two-line titles, a spinner while a Browse level loads, the
   grid/list button drawn, a banner of 4 s when a transport key fails, and "No network" worded
   for lists:
+  [software/ui.md](software/ui.md).
+  Now Playing draws the waveform of the track from 256 levels (SQ-80), tap to seek as on the
+  bar. The app computes them (SQ-81): it downloads the track a second time from LMS, decodes it
+  in a thread at nice 19 that waits while the player still fills its buffer or an alarm rings,
+  and keeps them in `cache_dir/waveforms`. A radio keeps the plain bar; the switch of the
+  Settings screen stops the computation too. Its cost on the board is not measured:
   [software/ui.md](software/ui.md).
   A decoder or a rate conversion that panics ends its track as a decode error, and a stuck
   start is cut (SQ-73): the audio thread goes on with the next track and the alarm:
@@ -221,9 +243,19 @@ State as of 2026-12-22.
 - SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
-  into `hw/enclosure-a/plan.py`.
+  into `hw/enclosure-a/dims.py`.
+- SQ-10: 3D model merged; print the test pieces, measure what blocks each part, then print and
+  dry fit in 8 steps: [hardware/enclosure-a.md](hardware/enclosure-a.md#printing-and-dry-fit).
+  To choose: route of the USB cable, seal of the drivers, rear UPS nuts, sealant of the top.
 - SQ-29: basic player merged; on-board protocol in `scratch/SQ-29/notes.md` (55 steps,
   includes those of SQ-27 and SQ-28), once the board image (SQ-4) and the amp (SQ-5) exist.
+- SQ-81: the steps of `scratch/SQ-81/notes.md`, B2, B3, B4, B8 and B9 first: time and CPU of an
+  analysis, no gap in the sound, fps of a list meanwhile, an alarm on time, a mains cut. Its
+  steps 13 to 16 are the legibility, fps and CPU steps of SQ-80.
+- SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
+  cut, a full or read-only `/data`, a language change while a FLAC plays).
+- SQ-78: the 21 steps of `scratch/SQ-78/notes.md` (alarm followed from another controller,
+  LMS and Wi-Fi cuts, clock skew, power cut), LMS 9.1.2 and a second controller at hand.
 - SQ-8: local alarm merged; on-board protocol in `scratch/SQ-8/notes.md` (21 cases), once
   the board image (SQ-4), the amp (SQ-5) and the controls (SQ-17) exist. Merged before the
   test with the human's approval.
@@ -303,6 +335,11 @@ State as of 2026-12-22.
   stopped, rules and titles by eye.
 - SQ-76: with the steps of SQ-60 and SQ-69, the last rows of Browse and the Queue reached with the
   network cut.
+- SQ-79: parts A to D of `scratch/SQ-79/notes.md` (memory while scrolling a covers grid with
+  track skips, nearly full data partition, passing failures, cost of the writes) and the board
+  points at the end of `scratch/SQ-79/review-emb-0b30f00.md`.
+- SQ-80: step 5 of `scratch/SQ-80/notes.md`: the plain bar as before, a tap seeks. Its steps 1
+  to 4 are done with SQ-81.
 - SQ-73: the board checks in [tasks/SQ-73.md](tasks/SQ-73.md#notes-at-merge), steps in
   `scratch/SQ-73/notes.md`: bridge plugged late, time to the armed watchdog, CPU before and
   after, a spinning audio thread, limits of the child, a corrupt radio, an alarm meanwhile.
@@ -347,11 +384,11 @@ State as of 2026-12-22.
   Wi-Fi setup have no screen yet and go to mockup round 6 (SQ-86).
 
 ## Next launchable tasks
-- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back). SQ-82
-  (Settings) after SQ-80, SQ-87 (delete an alarm) after SQ-78 and SQ-80, then SQ-83, SQ-84 and
-  SQ-88. SQ-49 and the SQ-5 follow-ups wait for board measurements.
-- Hardware and design: SQ-10 is running; SQ-12 is launchable; SQ-86
-  (mockup round 6) is launchable. SQ-10 and SQ-15 both edit `plan.py`, one at a time.
+- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
+  progress, as are SQ-87 (delete an alarm), SQ-83 (alarm volume) and SQ-84 (night mode). SQ-88
+  comes after SQ-83. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Hardware and design: SQ-12 is launchable; SQ-86 (mockup round 6) is running. SQ-15 waits for
+  the human's measurements.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

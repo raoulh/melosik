@@ -54,6 +54,8 @@ pub enum Fault {
     PanicIoOnSignal,
     /// The start gets [`SHORT_START`] instead of its real limit, too long for a test.
     ShortStart,
+    /// The language is changed behind the back of the saver: only a stop writes it.
+    UnsavedSetting,
 }
 
 impl Fault {
@@ -66,6 +68,7 @@ impl Fault {
             Some("panic-io-on-signal") => Self::PanicIoOnSignal,
             Some("spin-audio") => Self::SpinAudio,
             Some("short-start") => Self::ShortStart,
+            Some("unsaved-setting") => Self::UnsavedSetting,
             Some(other) => {
                 tracing::warn!("{FAULT_VAR}={other:?} is not a known fault; ignored");
                 return Self::None;
@@ -202,8 +205,19 @@ pub fn realtime(priority: u8, set: impl FnOnce(u8) -> io::Result<()>) {
     }
 }
 
+/// What the io tasks tell the rest of the app.
+pub struct IoLinks {
+    /// Read by the watchdog.
+    pub beats: Arc<AtomicU64>,
+    /// Address of the server the player joined.
+    pub server: watch::Receiver<Option<Ipv4Addr>>,
+    pub lms_volume: watch::Receiver<Option<u8>>,
+    /// Follows a rename from LMS.
+    pub player_name: watch::Receiver<String>,
+}
+
 /// Spawns the SlimProto link, the name keeper, the milestone of the first server answer and
-/// the io beat. Returns the beat the watchdog reads.
+/// the io beat.
 pub fn spawn_io(
     tasks: &mut JoinSet<()>,
     config: &Config,
@@ -212,11 +226,7 @@ pub fn spawn_io(
     engine: EngineLink,
     milestones: Arc<Milestones>,
     started: Instant,
-) -> (
-    Arc<AtomicU64>,
-    watch::Receiver<Option<Ipv4Addr>>,
-    watch::Receiver<Option<u8>>,
-) {
+) -> IoLinks {
     let ring = config.audio.stream_buffer_kb as usize * 1024;
     let slimproto = SlimprotoConfig::new(
         config.server.host.clone(),
@@ -232,6 +242,7 @@ pub fn spawn_io(
     let (name, names) = watch::channel(identity.name.clone());
     let (connected, mut is_connected) = watch::channel(None);
     let server = is_connected.clone();
+    let player_name = names.clone();
     let (volume, lms_volume) = watch::channel(None);
     let link = PlayerLink {
         engine: engine.commands,
@@ -256,7 +267,12 @@ pub fn spawn_io(
     });
     let beats = Arc::new(AtomicU64::new(0));
     tasks.spawn(beat(beats.clone()));
-    (beats, server, lms_volume)
+    IoLinks {
+        beats,
+        server,
+        lms_volume,
+        player_name,
+    }
 }
 
 /// Bumped by the io thread for the watchdog: it stops when a task blocks the thread.
@@ -534,7 +550,7 @@ mod tests {
         };
         let milestones = Arc::new(Milestones::new(Instant::now(), || None));
         let mut tasks = JoinSet::new();
-        let (beats, server, _) = spawn_io(
+        let IoLinks { beats, server, .. } = spawn_io(
             &mut tasks,
             &config,
             &identity,

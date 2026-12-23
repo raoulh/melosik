@@ -2,13 +2,22 @@
 
 use std::time::Duration;
 
-use melosik_core::AlarmDay;
+use melosik_core::{AlarmDay, Language, ServerAddress};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
     #[default]
     En,
     Fr,
+}
+
+impl From<Language> for Lang {
+    fn from(language: Language) -> Self {
+        match language {
+            Language::English => Lang::En,
+            Language::French => Lang::Fr,
+        }
+    }
 }
 
 /// A label of the Clock, Now Playing and Menu screens (SPEC §9).
@@ -62,6 +71,17 @@ pub enum Label {
     Days,
     LongPressHint,
     SaveFailed,
+    NightTheme,
+    PlaybackWaveform,
+    WaveformHint,
+    LmsServer,
+    Player,
+    AlarmVolume,
+    Language,
+    LanguageNote,
+    NotKept,
+    StorageUnavailable,
+    SavedByNewer,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -170,6 +190,45 @@ impl Lang {
             (Lang::Fr, LongPressHint) => "Appui long : défilement rapide",
             (Lang::En, SaveFailed) => "Couldn't save the alarm",
             (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
+            (Lang::En, NightTheme) => "Night theme",
+            (Lang::Fr, NightTheme) => "Thème de nuit",
+            (Lang::En, PlaybackWaveform) => "Playback waveform",
+            (Lang::Fr, PlaybackWaveform) => "Onde de lecture",
+            (Lang::En, WaveformHint) => "Plain bar when off",
+            (Lang::Fr, WaveformHint) => "Barre simple si désactivée",
+            (Lang::En, LmsServer) => "LMS server",
+            (Lang::Fr, LmsServer) => "Serveur LMS",
+            (Lang::En, Player) => "Player",
+            (Lang::Fr, Player) => "Lecteur",
+            (Lang::En, AlarmVolume) => "Alarm volume",
+            (Lang::Fr, AlarmVolume) => "Volume du réveil",
+            (Lang::En, Language) => "Language",
+            (Lang::Fr, Language) => "Langue",
+            (Lang::En, LanguageNote) => "Applies at once. The server is not restarted.",
+            (Lang::Fr, LanguageNote) => "S’applique tout de suite. Le serveur ne redémarre pas.",
+            (Lang::En, NotKept) => "Settings won't be kept",
+            (Lang::Fr, NotKept) => "Réglages non conservés",
+            (Lang::En, StorageUnavailable) => "Storage unavailable",
+            (Lang::Fr, StorageUnavailable) => "Stockage indisponible",
+            (Lang::En, SavedByNewer) => "Saved by a newer version",
+            (Lang::Fr, SavedByNewer) => "Enregistrés par une version plus récente",
+        }
+    }
+
+    /// The language in itself, the same whatever the language of the screens.
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Fr => "Français",
+        }
+    }
+
+    /// "{host}:{port}", with no-break spaces around the colon in French.
+    pub fn address(self, server: &ServerAddress) -> String {
+        let ServerAddress { host, port } = server;
+        match self {
+            Lang::En => format!("{host}:{port}"),
+            Lang::Fr => format!("{host}\u{a0}:\u{a0}{port}"),
         }
     }
 
@@ -397,7 +456,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 48] = [
+    const LABELS: [Label; 59] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -446,6 +505,17 @@ mod tests {
         Label::Days,
         Label::LongPressHint,
         Label::SaveFailed,
+        Label::NightTheme,
+        Label::PlaybackWaveform,
+        Label::WaveformHint,
+        Label::LmsServer,
+        Label::Player,
+        Label::AlarmVolume,
+        Label::Language,
+        Label::LanguageNote,
+        Label::NotKept,
+        Label::StorageUnavailable,
+        Label::SavedByNewer,
     ];
 
     #[test]
@@ -489,6 +559,14 @@ mod tests {
         assert_eq!(Lang::Fr.retrying_in(12), "Nouvelle tentative dans 12 s");
         assert_eq!(Lang::En.percent(35), "35%");
         assert_eq!(Lang::Fr.percent(35), "35\u{a0}%");
+        let server = ServerAddress {
+            host: "192.168.1.20".into(),
+            port: 9000,
+        };
+        assert_eq!(Lang::En.address(&server), "192.168.1.20:9000");
+        assert_eq!(Lang::Fr.address(&server), "192.168.1.20\u{a0}:\u{a0}9000");
+        assert_eq!(Lang::from(Language::English).name(), "English");
+        assert_eq!(Lang::from(Language::French).name(), "Français");
         assert_eq!(Lang::En.ringing_header(None), "Alarm");
         assert_eq!(Lang::Fr.ringing_header(Some("")), "Réveil");
         assert_eq!(

@@ -267,6 +267,9 @@ export global Theme {
     // Without rows the banner goes under the header and the empty state below it, so that
     // its button stays in sight.
     out property <length> al-state-banner-y: 260px * scale;
+    out property <length> al-del-w: 128px * scale;
+    // Where a move stops being a tap and has a direction.
+    out property <length> al-swipe-min: 8px * scale;
     out property <length> sw-tap-w: 136px * scale;
     out property <length> sw-w: 112px * scale;
     out property <length> sw-h: 64px * scale;
@@ -298,4 +301,20 @@ export global Theme {
     out property <length> ed-ok-w: 104px * scale;
     // The compact banner of the Clock, in place of the hint: the list's would cover the days.
     out property <length> ed-banner-y: 618px * scale;
+
+    // Confirmation over a page.
+    out property <color> cf-scrim: #0000008c;
+    out property <length> cf-x: 48px * scale;
+    out property <length> cf-y: 190px * scale;
+    out property <length> cf-w: 624px * scale;
+    out property <length> cf-h: 340px * scale;
+    out property <length> cf-title-y: 36px * scale;
+    out property <length> cf-title-h: 44px * scale;
+    out property <length> cf-text-x: 24px * scale;
+    // Centred on the mocked line, tall enough for two.
+    out property <length> cf-text-y: 78px * scale;
+    out property <length> cf-text-w: 576px * scale;
+    out property <length> cf-text-h: 72px * scale;
+    out property <length> cf-btn-y: 212px * scale;
+    out property <length> cf-btn-w: 280px * scale;
 }

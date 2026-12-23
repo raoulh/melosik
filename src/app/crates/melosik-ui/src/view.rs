@@ -10,12 +10,15 @@ use melosik_core::{
 use slint::{ModelRc, VecModel};
 
 use crate::editor::{Editor, Field};
+use crate::swipe::RowSwipe;
 use crate::text::{self, Label, Lang};
 use crate::waveform::{self, Bars};
 use crate::{
     AlarmRow, AlarmsData, ClockData, DayPill, EditorData, MenuData, NowData, NowState, PlayCard,
     RingingData,
 };
+
+mod delete;
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -78,6 +81,8 @@ pub struct Model {
     editor: Option<Editor>,
     /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
     editor_opened: u64,
+    swipe: RowSwipe,
+    deletion: Option<delete::Deletion>,
 }
 
 impl Model {
@@ -105,6 +110,8 @@ impl Model {
             switch_pending: false,
             editor: None,
             editor_opened: 0,
+            swipe: RowSwipe::default(),
+            deletion: None,
         }
     }
 
@@ -260,6 +267,7 @@ impl Model {
     }
 
     fn show_editor(&mut self, editor: Editor) {
+        self.swipe.close();
         self.editor = Some(editor);
         self.editor_opened += 1;
     }
@@ -329,6 +337,7 @@ impl Model {
             if answer.result.is_err() {
                 self.switched.clear();
             }
+            self.delete_answered(answer.result.as_ref().err());
             if self.editor.as_ref().is_some_and(|e| e.saving) {
                 match answer.result.as_ref().err() {
                     None => self.editor = None,
@@ -378,6 +387,9 @@ impl Model {
             UiUpdate::AlarmRinging(id) => self.ringing = id.clone(),
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Alarms(list) => {
+                if self.alarms != *list {
+                    self.swipe.close();
+                }
                 self.alarms = list.clone();
                 if !self.switch_pending {
                     self.switched.clear();
@@ -633,6 +645,7 @@ impl Model {
             empty_title: lang.label(Label::NoAlarm).into(),
             empty_text: lang.label(Label::AlarmsEmpty).into(),
             add: lang.label(Label::AddAlarm).into(),
+            delete: lang.label(Label::Delete).into(),
             ..Default::default()
         };
         if !self.network_up {
@@ -651,6 +664,33 @@ impl Model {
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
         }
         data
+    }
+
+    /// The title and subtitle of the banner over a change to an alarm. As on the list, the
+    /// network before the server; a refused change last, named by `refused`. The server's own
+    /// text goes to the log only.
+    fn edit_banner(
+        &self,
+        at: Duration,
+        failure: Option<&LmsFailure>,
+        refused: Label,
+    ) -> Option<(&'static str, String)> {
+        let lang = self.lang;
+        if !self.network_up {
+            let sub = lang.label(Label::WifiLost).to_owned();
+            return Some((lang.label(Label::NoNetwork), sub));
+        }
+        if let Some(secs) = self.retry_secs(at) {
+            let sub = lang.unreachable_host(&self.server_host, secs);
+            return Some((lang.label(Label::ServerUnreachable), sub));
+        }
+        failure.map(|failure| match failure {
+            LmsFailure::NotConnected => {
+                let sub = self.server_host.clone();
+                (lang.label(Label::ServerUnreachable), sub)
+            }
+            _ => (lang.label(refused), String::new()),
+        })
     }
 
     /// The editor, or a closed one.
@@ -681,24 +721,11 @@ impl Model {
             hint: lang.label(Label::LongPressHint).into(),
             ..Default::default()
         };
-        // As on the list, the network before the server; a failed save last. The server's own
-        // text goes to the log only.
-        if !self.network_up {
+        if let Some((title, sub)) = self.edit_banner(at, editor.failure.as_ref(), Label::SaveFailed)
+        {
             data.banner = true;
-            data.banner_title = lang.label(Label::NoNetwork).into();
-            data.banner_sub = lang.label(Label::WifiLost).into();
-        } else if let Some(secs) = self.retry_secs(at) {
-            data.banner = true;
-            data.banner_title = lang.label(Label::ServerUnreachable).into();
-            data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
-        } else if let Some(failure) = &editor.failure {
-            data.banner = true;
-            if *failure == LmsFailure::NotConnected {
-                data.banner_title = lang.label(Label::ServerUnreachable).into();
-                data.banner_sub = self.server_host.as_str().into();
-            } else {
-                data.banner_title = lang.label(Label::SaveFailed).into();
-            }
+            data.banner_title = title.into();
+            data.banner_sub = sub.into();
         }
         data
     }

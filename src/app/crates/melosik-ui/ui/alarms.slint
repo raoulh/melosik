@@ -2,14 +2,16 @@ import { Theme } from "theme.slint";
 import {
     AddButton,
     Banner,
+    DragTap,
+    DragWatch,
     Header,
     HeaderLeft,
     Lines,
     Rule,
-    Shield,
     StatePanel,
     Switch,
     Tap,
+    TrashIcon,
 } from "components.slint";
 
 export struct AlarmRow {
@@ -18,12 +20,21 @@ export struct AlarmRow {
     enabled: bool,
 }
 
+// The row moved aside: how much of its Delete key shows, from 0 to 1, and whether the key can
+// be tapped.
+export struct RowSwipeData {
+    row: int,
+    shown: float,
+    open: bool,
+}
+
 export struct AlarmsData {
     title: string,
     rows: [AlarmRow],
     empty-title: string,
     empty-text: string,
     add: string,
+    delete: string,
     banner: bool,
     banner-title: string,
     banner-sub: string,
@@ -38,8 +49,24 @@ export component AlarmsPage inherits Rectangle {
     callback toggle(int);
     callback add;
     callback open(int);
+    in property <RowSwipeData> swipe;
+    // A finger moving a row: the row, then the distance from its press in widths of the key.
+    callback swiped(int, float, float);
+    callback released;
+    // The same for a press and a release; true when the row takes it as a tap.
+    callback tapped(int, float, float) -> bool;
+    callback elsewhere;
+    callback delete(int);
+    // The key holds one word whole, longer in some languages.
+    property <length> key-w: max(Theme.al-del-w, key-word.preferred-width + Theme.gap);
     background: Theme.base;
     clip: true;
+    key-word := Text {
+        visible: false;
+        text: root.data.delete;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+    }
     if root.has-backdrop: Image {
         width: parent.width;
         height: parent.height;
@@ -47,7 +74,11 @@ export component AlarmsPage inherits Rectangle {
         image-fit: fill;
     }
     // Takes the taps and swipes meant for the page underneath.
-    Shield { }
+    Tap {
+        clicked => {
+            root.elsewhere();
+        }
+    }
     Header {
         title: root.data.title;
         left-button: HeaderLeft.back;
@@ -55,49 +86,118 @@ export component AlarmsPage inherits Rectangle {
             root.back();
         }
     }
-    if root.data.rows.length > 0: Flickable {
+    if root.data.rows.length > 0: Rectangle {
         y: Theme.row-top;
-        width: parent.width;
         height: root.data.banner ? Theme.al-list-banner-h : Theme.al-list-h;
-        viewport-height: root.data.rows.length * Theme.al-row-pitch;
-        for row[i] in root.data.rows: Rectangle {
-            y: i * Theme.al-row-pitch;
-            height: Theme.al-row-h;
-            opacity: row.enabled ? 1 : Theme.al-off;
-            Tap {
-                clicked => {
-                    root.open(i);
+        watch := DragWatch {
+            scroll: list.viewport-y;
+            clicked => {
+                root.elsewhere();
+            }
+            list := Flickable {
+                viewport-height: root.data.rows.length * Theme.al-row-pitch;
+                interactive: !rows.swiping && !watch.sideways;
+                flicked => {
+                    root.elsewhere();
+                }
+                // Takes the vertical moves too, or a row would follow a finger that turned
+                // sideways, in a list too short to scroll.
+                rows := SwipeGestureHandler {
+                    height: root.data.rows.length * Theme.al-row-pitch;
+                    handle-swipe-left: true;
+                    handle-swipe-right: root.swipe.shown > 0;
+                    handle-swipe-up: true;
+                    handle-swipe-down: true;
+                    moved => {
+                        root.swiped(floor(self.pressed-position.y / Theme.al-row-pitch),
+                            (self.current-position.x - self.pressed-position.x) / root.key-w,
+                            (self.current-position.y - self.pressed-position.y) / root.key-w);
+                    }
+                    swiped => {
+                        root.released();
+                    }
+                    cancelled => {
+                        root.released();
+                    }
+                    for row[i] in root.data.rows: Rectangle {
+                        property <length> shown: root.swipe.row == i
+                            ? root.swipe.shown * root.key-w : 0;
+                        y: i * Theme.al-row-pitch;
+                        height: Theme.al-row-h;
+                        Rectangle {
+                            x: -parent.shown;
+                            width: parent.width;
+                            opacity: row.enabled ? 1 : Theme.al-off;
+                            Text {
+                                x: Theme.al-time-x;
+                                y: Theme.al-time-y;
+                                width: Theme.al-time-w;
+                                height: Theme.lh-time;
+                                text: row.time;
+                                color: Theme.fg;
+                                font-family: "Cantarell Time";
+                                font-size: Theme.fs-time;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            Lines {
+                                x: Theme.al-lbl-x;
+                                y: (parent.height - self.height) / 2;
+                                width: Theme.al-lbl-w;
+                                height: Theme.al-lbl-h;
+                                text: row.label;
+                                horizontal-alignment: left;
+                            }
+                            switch := Switch {
+                                x: Theme.al-sw-x;
+                                y: Theme.al-sw-y;
+                                on: row.enabled;
+                            }
+                            Rule { }
+                            // Over the switch as well: a quick swipe may start and end on it.
+                            DragTap {
+                                tapped(x, y, dx, dy) => {
+                                    if (root.tapped(i, dx / root.key-w, dy / root.key-w)) {
+                                        if (x >= switch.x && x < switch.x + switch.width
+                                            && y >= switch.y && y < switch.y + switch.height) {
+                                            root.toggle(i);
+                                        } else {
+                                            root.open(i);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if self.shown > 0: Rectangle {
+                            x: parent.width - parent.shown;
+                            width: root.key-w;
+                            background: Theme.rg-stop;
+                            TrashIcon {
+                                y: (parent.height - self.height - Theme.fs-body * 1.25) / 2;
+                                width: Theme.ic;
+                                height: Theme.ic;
+                                fill: Theme.rg-ink;
+                            }
+                            Text {
+                                y: (parent.height + Theme.ic - self.height) / 2;
+                                width: parent.width;
+                                height: Theme.fs-body * 1.25;
+                                text: root.data.delete;
+                                color: Theme.rg-ink;
+                                font-size: Theme.fs-body;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            if root.swipe.open: Tap {
+                                clicked => {
+                                    root.delete(i);
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            Text {
-                x: Theme.al-time-x;
-                y: Theme.al-time-y;
-                width: Theme.al-time-w;
-                height: Theme.lh-time;
-                text: row.time;
-                color: Theme.fg;
-                font-family: "Cantarell Time";
-                font-size: Theme.fs-time;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            Lines {
-                x: Theme.al-lbl-x;
-                y: (parent.height - self.height) / 2;
-                width: Theme.al-lbl-w;
-                height: Theme.al-lbl-h;
-                text: row.label;
-                horizontal-alignment: left;
-            }
-            Switch {
-                x: Theme.al-sw-x;
-                y: Theme.al-sw-y;
-                on: row.enabled;
-                clicked => {
-                    root.toggle(i);
-                }
-            }
-            Rule { }
         }
     }
     if root.data.rows.length > 0: AddButton {
@@ -130,5 +230,12 @@ export component AlarmsPage inherits Rectangle {
         text-h: Theme.err-text-h;
         title: root.data.banner-title;
         subtitle: root.data.banner-sub;
+    }
+    if root.data.banner && root.swipe.shown > 0: Tap {
+        y: root.data.rows.length > 0 ? Theme.al-banner-y : Theme.row-top;
+        height: Theme.err-h;
+        clicked => {
+            root.elsewhere();
+        }
     }
 }

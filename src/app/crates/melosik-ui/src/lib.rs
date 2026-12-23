@@ -4,6 +4,7 @@ pub mod art;
 pub mod browse;
 pub mod browse_screen;
 mod covers;
+mod delete;
 pub mod editor;
 pub mod nav;
 pub mod queue;
@@ -11,6 +12,7 @@ pub mod queue_screen;
 pub mod render;
 pub mod scale;
 pub mod scenes;
+pub mod swipe;
 pub mod text;
 pub mod view;
 pub mod waveform;
@@ -83,6 +85,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     ui.set_editor(editor);
+    delete::show(ui, model, at);
     let ringing = model.ringing();
     // The ring view is read only while the screen is up.
     if ringing {
@@ -190,10 +193,16 @@ pub fn wire_commands(
         }
     });
     let (shared, show) = (model.clone(), show_now.clone());
+    let (page_ui, page_clock) = (ui.as_weak(), clock.clone());
     ui.on_page_changed(move || {
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
+        model.row_close();
+        model.delete_close();
         show(&model);
+        if let Some(ui) = page_ui.upgrade() {
+            delete::show(&ui, &model, page_clock());
+        }
     });
     let send_clock = clock.clone();
     let send = move |key: TransportKey| {
@@ -233,6 +242,7 @@ pub fn wire_commands(
             ui.get_alarms().rows.set_row_data(index, row);
         }
     });
+    delete::wire(ui, alarm_model.clone(), sink.clone(), clock.clone());
     wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
     // thread lags, and then the tap is lost and can be repeated.
@@ -375,6 +385,8 @@ fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
     let mut fresh = model.editor_view(at);
     fresh.days = kept_rows(ui.get_editor().days, fresh.days);
     ui.set_editor(fresh);
+    // The editor opening closed the row moved aside.
+    ui.set_alarm_swipe(model.swipe_view());
 }
 
 /// What the window shows of the `Navigator`, read before the window is changed: setting a
@@ -591,6 +603,9 @@ pub fn show_scene(
             ..editor.clone()
         });
     }
+    if let Some(confirm) = &scene.confirm_text {
+        ui.set_confirm(confirm.clone());
+    }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     use slint::ComponentHandle;
     // A scene that scrolls its list needs the layout of this size already.
@@ -608,6 +623,8 @@ pub fn show_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod delete;
 
     const SIZES: [(u32, u32); 5] = [
         (720, 720),

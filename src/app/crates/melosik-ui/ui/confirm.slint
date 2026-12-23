@@ -1,0 +1,82 @@
+import { Theme } from "theme.slint";
+import { Banner, Button, Lines, Shield } from "components.slint";
+
+export struct ConfirmData {
+    open: bool,
+    title: string,
+    detail: string,
+    cancel: string,
+    ok: string,
+    banner: bool,
+    banner-title: string,
+    banner-sub: string,
+}
+
+// A question over the page it is about, which stays in sight under a fixed scrim.
+export component ConfirmDialog inherits Rectangle {
+    in property <ConfirmData> data;
+    callback cancel;
+    callback ok;
+    background: Theme.cf-scrim;
+    Shield { }
+    Rectangle {
+        x: Theme.cf-x;
+        y: Theme.cf-y;
+        width: Theme.cf-w;
+        height: Theme.cf-h;
+        border-radius: Theme.radius;
+        background: Theme.card-solid;
+        border-width: Theme.line;
+        border-color: Theme.inset;
+        Text {
+            y: Theme.cf-title-y;
+            width: parent.width;
+            height: Theme.cf-title-h;
+            text: root.data.title;
+            color: Theme.fg;
+            font-size: Theme.fs-title;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Lines {
+            x: Theme.cf-text-x;
+            y: Theme.cf-text-y;
+            width: Theme.cf-text-w;
+            height: Theme.cf-text-h;
+            text: root.data.detail;
+            color: Theme.fg-dim;
+        }
+        Button {
+            x: Theme.cf-text-x;
+            y: Theme.cf-btn-y;
+            width: Theme.cf-btn-w;
+            text: root.data.cancel;
+            clicked => {
+                root.cancel();
+            }
+        }
+        Button {
+            x: parent.width - Theme.cf-text-x - self.width;
+            y: Theme.cf-btn-y;
+            width: Theme.cf-btn-w;
+            text: root.data.ok;
+            strong: true;
+            clicked => {
+                root.ok();
+            }
+        }
+    }
+    if root.data.banner: Banner {
+        x: Theme.gap;
+        y: Theme.ed-banner-y;
+        width: Theme.ovl-w;
+        height: Theme.ck-banner-h;
+        icon-y: Theme.ck-banner-icon-top;
+        text-y: Theme.ck-banner-text-top;
+        text-h: Theme.ck-banner-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+}

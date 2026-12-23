@@ -15,7 +15,7 @@ use slint::{ModelRc, VecModel};
 use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
-use crate::{AlarmRow, AlarmsData, DayPill, EditorData, MenuData, Page, RingingData};
+use crate::{AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, MenuData, Page, RingingData};
 
 /// Generated cover art: no picture file in the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +91,7 @@ pub struct Scene {
     pub queue: Option<queue::QueueScene>,
     /// Replaces the Alarms screen strings of the model, to check longer labels.
     pub alarms_text: Option<AlarmsData>,
+    pub confirm_text: Option<ConfirmData>,
     /// Replaces the alarm editor strings of the model, to check longer labels.
     pub editor_text: Option<EditorData>,
 }
@@ -224,6 +225,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         queue: None,
         alarms_text: None,
         editor_text: None,
+        confirm_text: None,
     }
 }
 
@@ -265,6 +267,24 @@ pub fn all() -> Vec<Scene> {
     let editing = |lang, state: UiUpdate| {
         let mut m = alarms(lang, list(), state);
         m.editor_open(0);
+        m
+    };
+    // The row at 06:45, its key in full.
+    let swiped = |lang, playlist, state: UiUpdate| {
+        let mut m = alarms(lang, alarm_list("Radio Nova", playlist), state);
+        m.row_moved(0, -1.0, 0.0);
+        m.row_released();
+        m
+    };
+    let asking = |lang, playlist, state: UiUpdate| {
+        let mut m = swiped(lang, playlist, state);
+        m.delete_ask(0);
+        m
+    };
+    let not_deleted = |lang, playlist| {
+        let mut m = asking(lang, playlist, connected());
+        assert!(m.delete_confirm().is_some(), "a request to refuse");
+        m.delete_refused();
         m
     };
     let no_day = || {
@@ -512,6 +532,75 @@ pub fn all() -> Vec<Scene> {
                 alarm_list("Radio Nova", "Playlist Matin"),
                 connected(),
             ),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-swipe",
+            Alarms,
+            swiped(Lang::En, "Morning playlist", connected()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-swipe-fr",
+            Alarms,
+            swiped(Lang::Fr, "Playlist Matin", connected()),
+            Some(Art::Warm),
+        ),
+        Scene {
+            alarms_text: Some(long_alarms(&[
+                ("06:45", "Mon–Fri · Radio Nova · volume 35%", true),
+                ("07:15", "Just once · Radio Nova", false),
+            ])),
+            ..scene(
+                "alarms-swipe-30",
+                Alarms,
+                swiped(Lang::En, "Morning playlist", connected()),
+                Some(Art::Warm),
+            )
+        },
+        scene(
+            "alarms-swipe-offline",
+            Alarms,
+            swiped(Lang::En, "Morning playlist", retrying()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "delete",
+            Alarms,
+            asking(Lang::En, "Morning playlist", connected()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "delete-fr",
+            Alarms,
+            asking(Lang::Fr, "Playlist Matin", connected()),
+            Some(Art::Warm),
+        ),
+        Scene {
+            confirm_text: Some(long_question()),
+            ..scene(
+                "delete-30",
+                Alarms,
+                asking(Lang::En, "Morning playlist", connected()),
+                Some(Art::Warm),
+            )
+        },
+        scene(
+            "delete-refused",
+            Alarms,
+            not_deleted(Lang::En, "Morning playlist"),
+            Some(Art::Warm),
+        ),
+        scene(
+            "delete-refused-fr",
+            Alarms,
+            not_deleted(Lang::Fr, "Playlist Matin"),
+            Some(Art::Warm),
+        ),
+        scene(
+            "delete-offline",
+            Alarms,
+            asking(Lang::En, "Morning playlist", retrying()),
             Some(Art::Warm),
         ),
         Scene {
@@ -906,6 +995,7 @@ fn long_alarms(rows: &[(&str, &str, bool)]) -> AlarmsData {
         empty_title: "No alarm set yet".into(),
         empty_text: "Add one to be woken up to music".into(),
         add: "Add a new alarm".into(),
+        delete: "Delete now".into(),
         banner: false,
         banner_title: "Music server unreachable".into(),
         banner_sub: "lms.local · trying again in 5 s".into(),
@@ -925,6 +1015,20 @@ fn long_menu() -> MenuData {
         alarms: "Scheduled alarms".into(),
         alarms_sub: "Tomorrow morning 06:45".into(),
         settings: "Alarm clock settings".into(),
+    }
+}
+
+/// A question whose texts are 30 % longer.
+fn long_question() -> ConfirmData {
+    ConfirmData {
+        open: true,
+        title: "Delete this alarm for good?".into(),
+        detail: "06:45 · Mon, Tue, Wed, Thu, Fri · Radio Nova Classics".into(),
+        cancel: "Keep it".into(),
+        ok: "Delete now".into(),
+        banner: true,
+        banner_title: "Couldn’t do that right now".into(),
+        banner_sub: Default::default(),
     }
 }
 

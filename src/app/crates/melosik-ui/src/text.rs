@@ -62,6 +62,9 @@ pub enum Label {
     Days,
     LongPressHint,
     SaveFailed,
+    DeleteAsk,
+    Cancel,
+    Delete,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -170,6 +173,12 @@ impl Lang {
             (Lang::Fr, LongPressHint) => "Appui long : défilement rapide",
             (Lang::En, SaveFailed) => "Couldn't save the alarm",
             (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
+            (Lang::En, DeleteAsk) => "Delete this alarm?",
+            (Lang::Fr, DeleteAsk) => "Supprimer ce réveil\u{a0}?",
+            (Lang::En, Cancel) => "Cancel",
+            (Lang::Fr, Cancel) => "Annuler",
+            (Lang::En, Delete) => "Delete",
+            (Lang::Fr, Delete) => "Supprimer",
         }
     }
 
@@ -221,6 +230,11 @@ impl Lang {
             Lang::En => format!("{host} · retrying in {secs} s"),
             Lang::Fr => format!("{host} · nouvelle tentative dans {secs} s"),
         }
+    }
+
+    /// "{time} · {days} · {station}", from the two texts of a row of the alarm list.
+    pub fn alarm_line(time: &str, label: &str) -> String {
+        format!("{time} · {label}")
     }
 
     /// "Retrying in {n} s"
@@ -397,7 +411,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 48] = [
+    const LABELS: [Label; 51] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -446,6 +460,9 @@ mod tests {
         Label::Days,
         Label::LongPressHint,
         Label::SaveFailed,
+        Label::DeleteAsk,
+        Label::Cancel,
+        Label::Delete,
     ];
 
     #[test]

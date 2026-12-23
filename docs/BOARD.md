@@ -62,7 +62,7 @@ task file goes to `archive/tasks/`.
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
 | [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | sq-89-all-alarms-off | SQ-83 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83; a missed wake-up otherwise, on `main` too |
 | [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | sq-90-keyboard | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83 |
-| [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | sq-91-network-service | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | 📋 | launch |
+| [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | sq-91-network-service | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | 🔨 | running (implementer) |
 | [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 and SQ-91 |
 | [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83 and SQ-84 |
 | [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83 and SQ-84; asked by the human on 2026-12-23, first of the UI tasks |

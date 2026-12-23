@@ -16,8 +16,8 @@ Chosen by the human on the round 2 page of SQ-99:
 - printer: Bambu Lab H2D, 325 × 320 × 325 mm with one nozzle, 300 mm wide with two
   (<https://bambulab.com/es/h2d/tech-specs>, read on 2026-12-23): the body is printed in one part.
 
-Measured by the human with a caliper: 3.34 mm for the whole screen, 1.35 mm at the rim where the
-glass is alone. The model assumed 6 mm and 1.3 mm.
+Measured by the human: 3.34 mm for the whole screen, 1.35 mm at the rim of the glass with the tape
+already on it. The model assumed 6 mm and 1.3 mm.
 
 Matt PLA is for the prototype only: it softens from 52 to 58 °C (heat deflection in Bambu Lab's
 data sheet), which a radio left in the sun or a warm amp can reach. The final material is still

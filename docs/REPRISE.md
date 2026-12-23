@@ -4,7 +4,7 @@ State as of 2026-12-23.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 167 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 202 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D (SQ-10):
   `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
@@ -139,6 +139,9 @@ State as of 2026-12-23.
   to black with the time in amber, dimmed white or dark red, and the backlight follows the room.
   The first touch only lights the day Clock; an alarm goes to full brightness at once. The lux
   thresholds are starting values: [software/ui.md](software/ui.md#night-mode).
+  Back returns to the screen one came from, the menu included (SQ-94, D-42); the volume banner
+  shows the volume of LMS, so a fade no longer opens it; Browse comes back at the place it was
+  left: [software/ui.md](software/ui.md).
   The Settings and Language screens are merged (SQ-82): the waveform switch and the language
   apply at once and are kept in `settings.toml`, written 2 s after the last change and on a
   clean stop, tried again every 60 s when the disk refuses; a banner says when and why the
@@ -236,8 +239,9 @@ State as of 2026-12-23.
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
   the bench, an AYWHP RP2040-Zero in the enclosure; firmware in Rust on embassy (D-33), merged
-  (SQ-42); board side in SQ-5. On the bench the AMP-PRO V3.2 needs /ENABLE on GND, the booster
-  on 3V3 and 2.2 kOhm I2C pull-ups: [hardware/audio.md](hardware/audio.md#usb-to-i2s-bridge).
+  (SQ-42); board side in SQ-5. The bridge moves from jumper wires to a small PCB plugged on the
+  AMP Pro, which also drives /ENABLE, /MUTE and the booster (D-43, D-44): schematic merged
+  (SQ-100), [hw/bridge-board/README.md](../hw/bridge-board/README.md).
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated, and so are the concept page, the mockups and the drawing generator
@@ -266,6 +270,9 @@ State as of 2026-12-23.
 - SQ-81: the steps of `scratch/SQ-81/notes.md`, B2, B3, B4, B8 and B9 first: time and CPU of an
   analysis, no gap in the sound, fps of a list meanwhile, an alarm on time, a mains cut. Its
   steps 13 to 16 are the legibility, fps and CPU steps of SQ-80.
+- SQ-99: shape of enclosure A, page `scratch/SQ-99/round-1.html`: four choices, E1 to E4.
+- SQ-94: the 19 steps of `scratch/SQ-94/notes.md` (banner at pause and with the knob, Back from
+  every screen, place kept in a long list).
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
   cut, a full or read-only `/data`, a language change while a FLAC plays).
 - SQ-78: the 21 steps of `scratch/SQ-78/notes.md` (alarm followed from another controller,
@@ -371,11 +378,13 @@ State as of 2026-12-23.
   `scratch/SQ-71/notes.md`: first thing to run on the rewired bench, /MUTE before `t`.
 - SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
-  wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
-  the AMP Pro /ENABLE and booster through an external transistor, or the fixed wires stay.
-  Bench paused on 2026-12-22: the human replaces the breadboard wires with a PCB. State: the
+  wait for a speaker (amp supply first, then the bridge USB).
+  Bench paused on 2026-12-22: the human replaces the breadboard wires with a PCB (SQ-100). State: the
   amp answers, shows no error and switches, but no sound; notes in
   `scratch/SQ-42/bench-2026-12-21/findings.md`.
+- SQ-100: the measurements of
+  [hw/bridge-board/README.md](../hw/bridge-board/README.md#before-ordering-the-pcb), then the
+  PCB; the firmware of SQ-101 goes on the RP2040-Zero before it is soldered.
 - SQ-11: impedance measurement in
   [hardware/audio.md](hardware/audio.md#measuring-the-tuning-without-a-microphone), once the
   chamber is printed and closed. Stay under 12 W with the filter running, and under 3.8 W, about
@@ -399,13 +408,14 @@ State as of 2026-12-23.
   SQ-90 to SQ-93.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
   SQ-97 (page slides, queue preloaded) come from there and go first: SQ-96 now, SQ-95 after
-  SQ-83, SQ-97 after SQ-94.
+  SQ-83, SQ-97 now. Round 7 (SQ-98) drew the menu of an item and the management of
+  the queue, asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
 - Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
-  progress, as are SQ-83 (alarm volume), SQ-91 (network service) and SQ-94 (volume banner, Back,
-  place in Browse). SQ-96 is launchable. SQ-88, SQ-89, SQ-90 and SQ-95 come after SQ-83, SQ-97
-  after SQ-94. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+  progress, as are SQ-83 (alarm volume), SQ-91 (network service) and SQ-96
+  (soft track change). SQ-97 is launchable. SQ-88, SQ-89, SQ-90, SQ-95, SQ-102
+  and SQ-107 come after SQ-83. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard). SQ-99 draws new directions on its branch: print none of
   the enclosure parts before the choice, the test pieces only. SQ-12 is launchable. SQ-15 waits

@@ -249,7 +249,6 @@ fn run(
         let player::IoLinks {
             beats,
             server,
-            lms_volume,
             player_name,
         } = player::spawn_io(
             &mut tasks,
@@ -263,6 +262,7 @@ fn run(
         let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
         let (tell_alarm, news) = alarm::server_news();
+        let (tell_volume, lms_volume) = watch::channel(ui::LmsVolume::default());
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status: status.clone(),
@@ -285,7 +285,7 @@ fn run(
                 art: art.as_ref().map(ArtThread::handle),
                 thumbs: thumbs.as_ref().map(ThumbThread::handle),
                 waveforms: waveforms.as_ref().map(WaveformThread::handle),
-                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
+                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone(), tell_volume),
                 alarm: tell_alarm,
             },
             steps_rx,

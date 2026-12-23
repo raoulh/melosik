@@ -43,6 +43,7 @@ task file goes to `archive/tasks/`.
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | merged (PR #37) | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-5/notes.md`; USB-C unplugged, board on its 5 V pins |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: the bench is rewired on a PCB first (no sound so far, cause open), then bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file, starting with the `t` data test of SQ-71 |
 | [SQ-101](tasks/SQ-101.md) | Bridge: booster, enable and mute lines driven as the Linux driver does | sq-101-bridge-lines | SQ-71 | implementer | reviewer, embedded-reviewer | 🔨 | the present firmware must not run on the SQ-100 board |
+| [SQ-100](tasks/SQ-100.md) | Bridge board on the AMP Pro: KiCad schematic | merged (PR #60) | SQ-42 | hw-designer | hw-reviewer, embedded-reviewer | ⏸ | human: the measurements and the fixing of the board, "Before ordering the PCB" in `hw/bridge-board/README.md`, then draw the PCB; firmware of SQ-101 needed on it |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
@@ -66,9 +67,16 @@ task file goes to `archive/tasks/`.
 | [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | sq-91-network-service | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | 📋 | launch |
 | [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 and SQ-91 |
 | [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83 |
-| [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83; asked by the human on 2026-12-23, first of the UI tasks |
+| [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | merged (PR #62) | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 19 steps of `scratch/SQ-94/notes.md` on the board |
+| [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83; asked by the human on 2026-12-23, first of the UI tasks |
 | [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | sq-96-track-transitions | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23 |
-| [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | sq-97-page-slides | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-94; asked by the human on 2026-12-23 |
+| [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | sq-97-page-slides | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23 |
+| [SQ-102](tasks/SQ-102.md) | LMS: the menu of an item, without the screens | sq-102-context-menu-lms | SQ-83, SQ-98 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83 |
+| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-97 and SQ-102; asked by the human on 2026-12-23 |
+| [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
+| [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
+| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | sq-106-bridge-bootsel | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | 📋 | after SQ-101 |
+| [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83 |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -627,6 +635,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - some guards were never removed to see their test fail (P-9): list in PR #56;
   - with the switch for all alarms off in LMS, an alarm already unreadable keeps its local copy
     enabled and rings here (`fetch_alarms`, `melosik/src/alarm.rs`);
+- Volume banner, Back and Browse, left out of SQ-94 (reviews in `scratch/SQ-94/`):
+  - on a desktop, a resized window shifts the places kept in the levels above;
+  - Browse left and opened again starts at the top of its first level;
+  - Back tapped while a flicked list still glides: the parent list goes on gliding from the place
+    left (Slint 1.19.1 keeps the fling when the position is set). Stop the fling first, with a test;
+    also check it on the levels of SQ-97 and SQ-103;
+  - the volume knob: SQ-107;
 - Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
   - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
     first reading, or the window, says night;
@@ -701,11 +716,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   USB_DPRAM through the PAC around embassy-usb 0.6 (revisit on a bump); `i2s::start` takes 8
   arguments under an allow; the `amplifier()` doc counts "2 x (1 + registers)" transfers,
   one error register too many for the TAS5756M.
-- Bridge, AMP-PRO V3.2 /ENABLE and booster (human decision pending: firmware or fixed wires):
-  through an external N-MOSFET or NPN with a gate pull-down (`docs/hardware/audio.md`), GP8
-  polarity inverted in firmware before any wire goes on GP8, booster first, 200 ms, then
-  /ENABLE low; measure the pin 8 pull-up first (ohmmeter pin 8 to pins 2 and 4, amp
-  unpowered). Today GP8 is driven push-pull high: never wire it to pin 8.
+- Bridge firmware before SQ-101: GP8 is driven push-pull high, never wire it to header pin 8,
+  and it keeps the amp of the bridge board (SQ-100) disabled.
 - Bridge bench protocol: check the AMP Pro screw terminal polarity with the meter (minus to
   header pin 6) rather than the board marking; bound step 14's second fault (amp powered
   within 10 s); step 14's "amp stops answering": move the wire in one motion at low volume,
@@ -739,8 +751,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reports) once bridge step 11 gives the value: LMS `playDelay` is lost with a new server or
     a player reset, and the delay belongs to the hardware (D-15);
   - power order in the enclosure: the bridge drives I2S and booster pin 11 into an unpowered
-    AMP Pro; keep these pins in high impedance (or low) while no amp answers, or add series
-    resistors; urgency set by board check 10 of SQ-5;
+    AMP Pro. The bridge board (SQ-100) has series resistors on all of them, which protect the
+    RP2040; no limit is published for the amp. BCLK and LRCLK run from boot: in the finished
+    radio, stop them while no amp answers, or guarantee that the amp is powered first; board
+    check 10 of SQ-5 on that board;
   - `image.py`: the "USB_VID and USB_PID not found" branch has no broken case and
     `BRIDGE_MAIN` cannot be overridden (around line 595); the comment "otg would never take
     the host role" states a board fact not checked (around line 861);

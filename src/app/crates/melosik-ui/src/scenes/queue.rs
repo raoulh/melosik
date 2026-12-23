@@ -41,6 +41,8 @@ pub struct QueueScene {
     pub from_menu: bool,
     /// The list scrolled as far as it goes.
     pub to_end: bool,
+    /// Still sliding in over Now Playing, on what was read before the key was touched.
+    pub sliding: bool,
 }
 
 impl QueueScene {
@@ -51,6 +53,7 @@ impl QueueScene {
             long_labels: false,
             from_menu: false,
             to_end: false,
+            sliding: false,
         }
     }
 }
@@ -97,7 +100,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     let covers = Rc::new(Covers { missing: None });
     let browse = wire_browse(ui, BrowseScreen::new(scene.lang, sink.clone(), None));
     let queue = wire_queue(ui, QueueScreen::new(scene.lang, sink.clone(), Some(covers)));
-    crate::wire_pages(ui, browse, queue.clone());
+    let screens = crate::wire_pages(ui, browse, queue.clone());
     let empty = scene.kind == Kind::Empty;
     let tracks = if empty {
         Vec::new()
@@ -114,11 +117,14 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     queue
         .borrow_mut()
         .set_server(ui, scene.lang.unreachable_host("lms.local", 5));
-    if scene.from_menu {
+    if scene.sliding {
+        ui.invoke_page_shown(Page::NowPlaying);
+    } else if scene.from_menu {
         ui.invoke_choose(Page::Queue);
     } else {
         ui.invoke_open(Page::Queue);
     }
+    ui.invoke_end_slide();
     let mut done = 0;
     while sink.sent.borrow().len() > done {
         let cmd = sink.sent.borrow()[done].clone();
@@ -144,7 +150,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
             ticket: request.ticket,
             result,
         };
-        queue.borrow_mut().answer(ui, answer);
+        screens.answer(ui, answer);
     }
     if scene.kind == Kind::NetworkDown {
         queue.borrow_mut().apply(ui, &UiUpdate::Network(false));
@@ -158,6 +164,9 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     }
     if scene.long_labels {
         lengthen(ui, scene.kind);
+    }
+    if scene.sliding {
+        ui.invoke_open(Page::Queue);
     }
     Ok(())
 }
@@ -180,7 +189,7 @@ fn refuse_play(ui: &AppWindow, queue: &RefCell<QueueScreen>, sink: &Sink) -> Res
         ticket,
         result: Err(LmsFailure::Failed("track not found".into())),
     };
-    queue.borrow_mut().answer(ui, answer);
+    let _ = queue.borrow_mut().answer(ui, answer);
     Ok(())
 }
 

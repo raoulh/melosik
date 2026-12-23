@@ -457,6 +457,13 @@ pub fn load_saved(path: &Path) -> (Saved, bool) {
     (loaded.value, true)
 }
 
+/// The server alarms read, and the ids of those listed but not readable.
+#[derive(Debug, Default)]
+pub struct ServerAlarms {
+    pub alarms: Vec<LmsAlarm>,
+    pub unread: Vec<String>,
+}
+
 /// Reads the alarms of the connected server at each connection, every [`SYNC_PERIOD`] and
 /// when `resync` is notified, then no sooner than [`SYNC_GAP`] after the last read. An alarm
 /// URL that neither the read nor the `known` copy names is looked up with `names`, once per
@@ -472,7 +479,7 @@ pub async fn sync<F, Fut, N, NFut>(
     resync: Arc<Notify>,
 ) where
     F: Fn(Ipv4Addr) -> Fut,
-    Fut: Future<Output = Result<Vec<LmsAlarm>, String>>,
+    Fut: Future<Output = Result<ServerAlarms, String>>,
     N: Fn(Ipv4Addr) -> NFut,
     NFut: Future<Output = Result<Vec<(String, String)>, String>>,
 {
@@ -485,13 +492,21 @@ pub async fn sync<F, Fut, N, NFut>(
         };
         let Some(ip) = ip else { continue };
         match fetch(ip).await {
-            Ok(alarms) => {
+            Ok(ServerAlarms { alarms, unread }) => {
                 if failing {
                     tracing::info!("alarm: server alarms readable again");
                     failing = false;
                 }
                 let mut alarms: Vec<LocalAlarm> = alarms.iter().map(LocalAlarm::from).collect();
                 name_stations(&mut alarms, &known.borrow());
+                // An unreadable alarm is not a deleted one: its copy stays.
+                alarms.extend(
+                    known
+                        .borrow()
+                        .iter()
+                        .filter(|a| unread.contains(&a.id))
+                        .cloned(),
+                );
                 let unnamed: HashSet<String> = unnamed(&alarms)
                     .filter(|url| !unlisted.contains(*url))
                     .map(str::to_owned)
@@ -588,13 +603,13 @@ fn sound_names(alarms: &[LocalAlarm], sounds: &[(String, String)]) -> Vec<(Strin
 }
 
 /// The player's alarms, all disabled when its switch for all alarms is off.
-pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<Vec<LmsAlarm>, String> {
+pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<ServerAlarms, String> {
     let client = Client::new(
         HyperTransport::new(&ip.to_string(), port, SYNC_TIMEOUT),
         mac,
     );
-    let mut alarms = match client.perform(&LmsAction::Alarms).await {
-        Ok(Reply::Alarms(alarms)) => alarms,
+    let (mut alarms, unread) = match client.perform(&LmsAction::Alarms).await {
+        Ok(Reply::Alarms(alarms, unread)) => (alarms, unread),
         Ok(other) => return Err(format!("unexpected reply {other:?}")),
         Err(e) => return Err(e.to_string()),
     };
@@ -603,7 +618,7 @@ pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<Vec<LmsAl
             alarm.spec.enabled = false;
         }
     }
-    Ok(alarms)
+    Ok(ServerAlarms { alarms, unread })
 }
 
 pub async fn fetch_sound_names(

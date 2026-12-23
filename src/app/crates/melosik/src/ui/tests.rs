@@ -637,7 +637,7 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
     )));
     assert!(!alarms_changed(&answer(
         Lane::Alarms,
-        Ok(LmsReply::Alarms(Vec::new()))
+        Ok(LmsReply::Alarms(Vec::new(), Vec::new()))
     )));
     assert!(!alarms_changed(&answer(
         Lane::Alarms,

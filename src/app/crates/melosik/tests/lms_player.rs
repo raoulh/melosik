@@ -2712,7 +2712,7 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
     let mac = player.mac();
     let c = client(&bench, mac);
     seen(&c).await;
-    let Reply::Alarms(left) = c.perform(&LmsAction::Alarms).await.unwrap() else {
+    let Reply::Alarms(left, _) = c.perform(&LmsAction::Alarms).await.unwrap() else {
         panic!("no alarm list");
     };
     for a in left {

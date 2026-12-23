@@ -34,11 +34,11 @@ fn asleep(name: &'static str, theme: NightTheme, language: Language, alarm: bool
     scene(name, Page::Clock, model, Some(Art::Warm))
 }
 
-fn ringing() -> Scene {
-    let mut updates = night(NightTheme::Red, Language::English, true).to_vec();
+fn ringing(name: &'static str, theme: NightTheme, language: Language) -> Scene {
+    let mut updates = night(theme, language, true).to_vec();
     updates.push(UiUpdate::AlarmRinging(Some("1".into())));
     let model = model(Lang::En, &updates, true);
-    scene("night-red-ringing", Page::Clock, model, Some(Art::Warm))
+    scene(name, Page::Clock, model, Some(Art::Warm))
 }
 
 fn choice(name: &'static str, theme: NightTheme, language: Language) -> Scene {
@@ -66,7 +66,10 @@ pub(super) fn all() -> Vec<Scene> {
         asleep("night-amber-no-alarm-fr", Amber, French, false),
         asleep("night-white-no-alarm-fr", White, French, false),
         asleep("night-red-no-alarm-fr", Red, French, false),
-        ringing(),
+        ringing("night-amber-ringing", Amber, English),
+        ringing("night-white-ringing", White, English),
+        ringing("night-red-ringing", Red, English),
+        ringing("night-red-ringing-fr", Red, French),
         choice("night-theme", Amber, English),
         choice("night-theme-fr", Red, French),
         Scene {

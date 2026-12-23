@@ -237,7 +237,8 @@ Night mode on a #000 background (amber, dimmed white or dark red), switched by t
 sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
 
 - An alarm, from LMS or local, lights the screen fully at once, without a fade, on the alarm
-  screen in its day colors. Répéter stays amber in every theme (SPEC, Q1-A).
+  screen. Above the night Clock, its header and its time take the color of the night theme;
+  Répéter stays amber and Arrêter white in every theme (SPEC, Q1-A).
 - The night Clock stays underneath. After Stop or Répéter it is back, dimmed, without passing
   through the day Clock: the touch that ends the alarm, and what follows within a second, do
   not count as a use of the screen. If the screen was in use when the alarm rang, the usual

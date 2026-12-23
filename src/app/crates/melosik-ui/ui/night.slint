@@ -22,7 +22,7 @@ export struct NightThemeData {
     note: string,
 }
 
-global NightColors {
+export global NightColors {
     pure public function of(tint: NightTint) -> color {
         if tint == NightTint.white {
             return Theme.ng-white;

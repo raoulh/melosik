@@ -96,9 +96,54 @@ fn the_night_finds_the_clock_whatever_was_open() {
     }
 }
 
+const HEADER: std::ops::Range<usize> = 720 * 20..720 * 60;
+const TIME: std::ops::Range<usize> = 720 * 60..720 * 240;
+/// The Snooze and Stop keys.
+const KEYS: std::ops::RangeFrom<usize> = 720 * 250..;
+
+#[test]
+fn the_alarm_screen_takes_the_night_color_but_for_its_keys() {
+    let ui = offscreen_window().unwrap();
+    let by_day = capture_of(&ui, "ringing");
+    let white = Rgb8Pixel::new(255, 255, 255);
+    assert!(by_day[TIME].contains(&white));
+    assert!(by_day[HEADER].iter().all(|p| p.r < 255 && p.r == p.g));
+    for (name, tint) in TINTS {
+        let night = capture_of(&ui, &format!("{name}-ringing"));
+        assert!(night[HEADER].contains(&tint), "{name}: the header");
+        assert!(night[TIME].contains(&tint), "{name}: the time");
+        let above = ..KEYS.start;
+        assert!(night[above].iter().all(|p| shade_of(*p, tint)), "{name}");
+        for (day, night) in by_day[above].iter().zip(&night[above]) {
+            assert!(luma(*day) < 32 || luma(*night) > 0, "{name}: same shapes");
+            assert!(luma(*day) > 0 || luma(*night) == 0, "{name}: same shapes");
+        }
+        assert!(night[KEYS] == by_day[KEYS], "{name}: the keys");
+        let key = |y: usize| night[720 * y + 360];
+        assert_eq!(key(262), Rgb8Pixel::new(0xf0, 0xa0, 0x30), "{name}: Snooze");
+        assert_eq!(key(486), white, "{name}: Stop");
+    }
+}
+
+#[test]
+fn the_alarm_screen_follows_the_night_clock_underneath() {
+    let ui = offscreen_window().unwrap();
+    let by_day = capture_of(&ui, "ringing");
+    let by_night = capture_of(&ui, "night-white-ringing");
+    let mut scene = scene_named("night-white-ringing");
+    for asleep in [false, true, false] {
+        let update = UiUpdate::Ambient(AmbientView { asleep });
+        scene.model.apply(&update, S(1));
+        present(&ui, &scene.model, &scene.wall, S(1));
+        let shown = render_capture(&ui, 720, 720).unwrap().pixels;
+        let expected = if asleep { &by_night } else { &by_day };
+        assert!(shown == *expected, "asleep: {asleep}");
+    }
+}
+
 #[test]
 fn an_alarm_rings_over_the_night_then_gives_it_back() {
-    let by_day = capture_of(&offscreen_window().unwrap(), "ringing");
+    let expected = capture_of(&offscreen_window().unwrap(), "night-red-ringing");
     let (ui, model, sink) = alarms_with_sink("night-red");
     let wall = scene_named("night-red").wall;
     let night = render_capture(&ui, 720, 720).unwrap().pixels;
@@ -109,7 +154,7 @@ fn an_alarm_rings_over_the_night_then_gives_it_back() {
         render_capture(&ui, 720, 720).unwrap().pixels
     };
     let rung = show(Some("1"));
-    assert!(rung == by_day);
+    assert!(rung == expected);
     assert!(show(None) == night);
     assert_eq!(sink.touches.get(), 0);
 }

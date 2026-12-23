@@ -8,7 +8,7 @@ import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage } from "alarms.slint";
 import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
-import { NightClock, NightData, NightThemeData, NightThemePage, NightTint } from "night.slint";
+import { NightClock, NightColors, NightData, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 
@@ -320,6 +320,8 @@ export component AppWindow inherits Window {
             width: root.side;
             height: root.side;
             data: root.ring;
+            night: root.asleep;
+            tint: NightColors.of(root.night.tint);
             snooze => { root.snooze(); }
             stop => { root.stop-alarm(); }
         }

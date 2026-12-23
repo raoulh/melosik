@@ -118,7 +118,7 @@
 		(layer "F.Fab")
 		(uuid "0e2198d7-8b95-58a4-b68e-3e26ee74010e")
 	)
-	(fp_text user "parts face the PCB"
+	(fp_text user "back of module, small parts"
 		(at -7.55 9.2 0)
 		(layer "Dwgs.User")
 		(uuid "501f54c6-af73-5165-b40a-068d01d3ab11")

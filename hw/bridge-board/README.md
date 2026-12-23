@@ -61,15 +61,20 @@ Limits used: MA12070P logic inputs, VIH 2 V min and VIL 0.8 V max (Table 6-1); R
 
 - They limit the current pushed into the amp when USB is there and the amp is off. The input
   of the unpowered amp is taken as a diode to its dead rail, 0.6 V: (3.3 − 0.6) / (100 + 22) =
-  22 mA while a line is high, 11 mA on average for a clock, 33 mA for the three. With the 2.7 mA
-  each of R8 and R10 and the 1.2 mA each of R4 and R5, 41 mA: under the 50 mA of the RP2040. With
-  33 Ω the I2S lines alone would reach 74 mA.
+  22 mA while a line is high, 11 mA on average for a line that is high half of the time, 33 mA for
+  the three. With the 2.7 mA each of R8 and R10, the 1.2 mA each of R4 and R5 and the 0.8 to
+  1.2 mA of GP8, 42 mA on average: under the 50 mA of the RP2040. With 33 Ω the I2S lines alone
+  would reach 74 mA.
+- That is an average, not a limit. If the three lines stay high, which a stalled PIO can do for up
+  to 1 s before the watchdog of the firmware resets the chip, they take 66 mA alone, about 75 mA
+  with the rest. This is an upper bound: the impedance of the outputs is left out.
 - They round the edges without slowing the clock: the driver is worth (3.3 − 2.62) / 4 mA =
   170 Ω, plus 100 and 22 Ω, 292 Ω. With 30 pF of load (assumed) the time constant is 9 ns,
-  against a BCLK half period of 163 ns at 48 kHz and 81 ns at 96 kHz.
+  against a BCLK half period of 163 ns at 48 kHz. The firmware takes 44.1 and 48 kHz; at 96 kHz,
+  81 ns, it is margin only.
 - **To be measured**: the edges on TP1 to TP3. The input capacitance and the setup and hold
-  times of the MA12070P are not published. If an edge takes more than about 40 ns, go down to
-  33 Ω, and then the firmware must hold the lines low while the amp is off.
+  times of the MA12070P are not published. If an edge takes more than about 40 ns, change the
+  firmware, not the resistors: fast slew first, then 8 mA of drive (today slow slew, 4 mA).
 
 ### R4 and R5, I2C pull-ups: 2.2 kΩ
 
@@ -90,7 +95,8 @@ current is chosen for the smallest pull-up Q1 can hold low.
   5.25 V, the highest rail of the amp logic. A usual 4.7 to 100 kΩ pull-up draws 1.1 mA at most.
 - The gain is not the limit: at 1 mA it is at least 70 (VCE 1 V), and 1 mA with 0.62 mA of base
   asks for less than 2.
-- GP8 gives 0.8 to 1.2 mA.
+- GP8 gives 0.8 to 1.2 mA. It has no test point: measure it on its leg of R6 or on pin 9 of the
+  module. It must never read above 3.6 V.
 - Floating, GP8 leaks 1 µA at most: 1 µA × 4.7 k = 5 mV on the base, Q1 off, 50 nA in the
   collector. Even with the internal pull-up of the RP2040 (50 kΩ at least) the base stays at
   0.28 V.
@@ -137,12 +143,16 @@ capacitors are on the RP2040-Zero. The load of this board on 3V3 is 3 mA (R4 and
 | Amp on, firmware before the start | 4.2 V, GP8 low | GP9 low | GP11 low | bus idle at 3.3 V | disabled, muted, booster off |
 | Amp on, playing | under 0.2 V | 3.0 V | 3.0 V | running | on |
 | USB on, amp off, lines low | 0 V | 0 V | 0 V | R4 and R5: 1.2 mA each | off; 2.4 mA into the amp |
-| USB on, amp off, lines high or running | 0 V | 2.7 mA at most | 2.7 mA at most | 22 mA peak a line, 33 mA on average for the three | off; 41 mA into the amp |
+| USB on, amp off, lines high or running | 0 V | 2.7 mA at most | 2.7 mA at most | 22 mA peak a line, 33 mA on average for the three | off; 42 mA on average into the amp |
 | Bridge not plugged | 4.2 V | 0.2 V read | 0 V read | - | disabled, muted, booster off |
 
-- No published figure says what an unpowered MA12070P accepts on its inputs. The resistors keep
-  the RP2040 within its limits; the safe rule for the amp is that the firmware keeps every
-  output low while the amp does not answer.
+- **Supply order: the amp first, then USB. To stop, USB first, then the amp.** The firmware runs
+  BCLK and LRCLK from its boot, amp there or not: without the amp they push about 22 mA on average
+  into it. The resistors keep the RP2040 under its limit; nothing published says what an unpowered
+  MA12070P accepts on its inputs.
+- The finished radio cannot rely on that order by hand: either the firmware stops the clocks while
+  the amp does not answer, or the supplies are switched in that order. The PCB is the same in both
+  cases.
 - The dead 3V3 could be fed through R4 and R5 by about 1 mA at 1.15 V at most: too low to start
   the RP2040. **To be measured**: TP6 with the amp on and no USB.
 - Start and stop order, from the Linux `merus-amp` driver: booster, then 200 ms, then /ENABLE,
@@ -162,36 +172,107 @@ Prices: none was read; about €5 in all without the PCB (estimated).
 | R7 | 4.7 kΩ | same | 1 | same | yes |
 | R8, R10 | 1 kΩ | same | 2 | same | to buy |
 | R9, R11 | 10 kΩ | same | 2 | same | to buy |
-| C1 | 100 nF | `C_Disc_D3.8mm_W2.6mm_P2.50mm` | 1 | KEMET C315C104K5R5TA (X7R, 3.14 mm high) | to buy |
-| C2 | 10 µF, 25 V | `C_Rect_L4.6mm_W4.6mm_P2.50mm_MKS02_FKP02` | 1 | KEMET C320C106K3R5TA class (X7R, 5.84 mm high) | to buy |
+| C1 | 100 nF | `C_Disc_D3.8mm_W2.6mm_P2.50mm` | 1 | KEMET C315C104K5R5TA (X7R), upright | to buy |
+| C2 | 10 µF, 25 V | `C_Disc_D5.0mm_W2.5mm_P2.50mm`, mounted **lying** | 1 | KEMET C320C106K3R5TA class (X7R) | to buy |
 | JP1, JP2 | 1×2, 2.54 mm, right angle | `PinHeader_1x02_P2.54mm_Horizontal` | 2 | pin header and jumper cap | to buy |
 | TP1 to TP13 | pad, hole Ø1.0 mm | `TestPoint_THTPad_D2.0mm_Drill1.0mm` | 13 | none, bare pads | - |
 | for U1 | male strip, 1 row, 2.54 mm | - | 1 | 23 pins, cut in 9 + 5 + 9; plastic 2.54 mm high, as Harwin M20-999 | to buy |
+| for U1 | USB cable from the USB-A port of the Luckfox to the USB-C of the module | - | 1 | **to be chosen before the layout**: its plug sets the place of U1 | to choose |
 
-No electrolytic for C2: one of 10 µF lying flat takes more room, and the X7R part fits upright
-with 0.16 mm of margin. Its body, 5.08 × 4.07 mm, is a little longer than the drawn one: leave
-1 mm around.
+The footprint of C2 only gives its two holes; it draws an upright disc. KiCad has none for a radial
+capacitor lying at this pitch: [draw its area by hand](#c2-lies-on-the-board).
 
 ## Constraints for the PCB
 
-Heights and positions are in the frame of enclosure A: X from left to right seen from the front,
-Y from front to back, Z up.
+Positions are in the frame of enclosure A: X from left to right seen from the front, Y from front
+to back, Z up. The header edge of the amp is at X 178: "+5" means 5 mm past it.
 
-- Outline: 22 mm at most past the edge of the header, up to X 200 in the enclosure; 65 mm deep
-  at most. The AMP Pro is 55 × 65 mm and its header edge is at X 178.
-- The board plane is at Z 61.1 to 62.7, for a socket 8.5 mm high (assumed), mated with the pins
-  that stick out above the amp. The length of those pins is **to be measured**: it sets the
-  socket, and every height below moves with it.
-- Above the board: 6 mm at most. Q1 lies down, the jumpers are right-angled. The height of a
-  jumper cap on its side is to be checked on the part.
-- Under the board, past the edge of the amp: 22 mm free down to the tray. Over the amp: nothing
-  but J1, the capacitors of the amp rise 13.7 mm above its circuit. They come higher than the
-  board, and their distance to the header is **to be measured**: it sets how far J1 and the edge
-  of the board may go towards the middle of the amp.
-- No lead of a through-hole part inside the outlines of J1 and of the RP2040-Zero: both sit
-  against the underside.
-- USB-C towards the front of the enclosure, with room for the plug (see
-  [its place](#place-and-clearances)).
+### Outline and heights
+
+| Limit | Value | From |
+|---|---|---|
+| Wing past the header edge | 22 mm at most, X 178 to 200 | wall of the drawer at X 203 |
+| Depth | 65 mm at most, that of the amp | AMP Pro, 55 × 65 mm |
+| Board plane | Z 61.1 to 62.7 | socket 8.5 mm high (assumed), 1.6 mm board |
+| Parts above the board | **6 mm at most** | tray 2 at Z 70, 7.3 mm above, less 1 mm |
+| Parts above the board, under the Luckfox screws | **3.8 mm at most** | [two zones](#two-zones-under-the-luckfox-screws) |
+| Under the wing | 22 mm free, to the tray | tray 1 at Z 39 |
+| Under the board, over the amp | nothing but J1 | its capacitors rise 13.7 mm above its circuit |
+
+The length of the pins that stick out above the amp is **to be measured**: it sets the socket, and
+every height moves with it. The capacitors of the amp come higher than the board; their distance to
+the header is **to be measured** too: it sets how far J1 and the edge of the board may go towards
+the middle of the amp.
+
+Height of the parts above the board:
+
+| Part | Height | Under the Luckfox screws |
+|---|---|---|
+| R1 to R12, lying | 2.5 mm (diameter of the footprint) | allowed |
+| TP1 to TP13, bare pads | 0 | allowed |
+| C1, upright | 3.14 + 1.52 mm of coating on the leads = 4.66 mm | **no** |
+| C2, **lying** | 4.07 mm; upright it would be 7.36 mm, too high | **no** |
+| Pins of U1, seen from the top | 4.5 mm | **no** |
+| Q1, lying | **to be measured**, 6 mm at most | **no** |
+| JP1, JP2 with the cap on its side | **to be measured**, 6 mm at most | **no** |
+
+### C2 lies on the board
+
+Bend its two leads and lay it flat. On `Dwgs.User`, draw the rectangle of its body:
+
+- **5.1 mm wide**, centred between the two pads: the body of 5.08 mm;
+- **8.9 mm long**, from the line of the pads: 1.5 mm for the bend, 1.52 mm of coating on the leads,
+  5.84 mm of body. The 1.5 mm is a choice, KEMET gives no bend radius.
+
+Keep every other part 1 mm away, that is 7.1 × 10.9 mm in all. The body hides the board: no pad
+under it.
+
+### Two zones under the Luckfox screws
+
+The heads of two M2.5 screws of the Luckfox hang under tray 2, over the wing.
+
+| Zone | Centre | Area | On the board if |
+|---|---|---|---|
+| 1 | X 192.5 (+14.5), Y 72.5 | radius 4 mm: X 188.5 to 196.5, Y 68.5 to 76.5 | always |
+| 2 | X 192.5 (+14.5), Y 117.5 | radius 4 mm: X 188.5 to 196.5, Y 113.5 to 121.5 | the wing goes past Y 113.5 |
+
+- Height: 7.3 mm under the tray, less a head of 2.5 mm, less 1 mm: **3.8 mm**.
+- Radius: 2.25 mm of head, 0.2 mm of play in its Ø2.9 hole, 1 mm: 3.45 mm, rounded up to 4 mm.
+- The head, Ø4.5 × 2.5 mm, is **to be measured** on the screws bought.
+
+U1 stays clear of both: at Y 76 its nearest pin is 7.6 mm from the centre of zone 1. Over all the
+places it may take (front edge at Y 61.2 to 88) no pin comes closer than 5.6 mm. It would enter
+zone 1 with its front edge at Y 55 or less, zone 2 from Y 91.2.
+
+### Two holes to hold the board
+
+J1 and the push of the USB plug would otherwise load the solder joints alone. What holds the board
+is [not decided](#before-ordering-the-pcb); reserve two holes for M2.5 screws, which cost nothing if
+they stay empty.
+
+| Hole | Centre | Nearest things to the centre |
+|---|---|---|
+| 1 | **X 183 (+5), Y 106** | J1 6.0 mm, module 6.5 mm, a pin of U1 8 mm |
+| 2 | **X 196 (+18), Y 106** | edge of the board 4.0 mm, module 6.5 mm, wall of the drawer 7.0 mm |
+
+- `MountingHole:MountingHole_2.7mm_M2.5`: Ø2.7 mm, not plated, added in the PCB editor (they are
+  not in the schematic).
+- **Clear ring of 3.5 mm radius on both faces**: no part, pad or track. It takes a head (2.25 mm),
+  its play (0.1 mm) and 1 mm.
+- Under each hole, a printed support Ø7 mm may rise 22.1 mm from tray 1: it passes 1.5 mm from the
+  circuit of the amp, 2.5 mm from J1 and 3.0 mm from the module. It is designed with the enclosure.
+- The module fits in front of them at Y 76 as at the front edge of the board. Further back than
+  Y 76, compute the clearances again.
+
+### Placement
+
+- Fix the place of U1 first, then the rest: the wing is **dense**. Of its 1430 mm², the module
+  takes 423, the parts about 585 and the rings of the two holes 98, before the tracks. If there is
+  no room left, move the module to the front edge of the board: 40 mm of depth stay free behind it,
+  but only a right-angle or short USB plug fits (see [its place](#place-and-clearances)).
+- USB-C towards the front of the enclosure, with room for the plug.
+- No lead of a through-hole part inside the outlines of J1 and of the RP2040-Zero: both sit against
+  the underside.
 - I2S lines short, side by side, over a continuous ground plane; R1 to R3 next to the
   RP2040-Zero, R4 and R5 too, C1 next to pin 21, Q1 next to header pin 8.
 
@@ -210,7 +291,8 @@ Checked by computation on the footprints, seen from above:
 
 - J1: with pin 1 at the origin and the pairs going down, the even pins of a Raspberry Pi header
   are at +2.54 mm on the right. That does not say which end of the amp header, front or back,
-  carries pin 1: **to be read on the amp** before placing it.
+  carries pin 1: **to be read on the amp** before placing it. As a cross-check, the layout of a
+  Raspberry Pi HAT would put pin 1 at the back; if the amp says otherwise, the amp is right.
 - U1: the parts of the module face down and its USB-C faces the front. Row **15 to 23 is on the
   side of J1**, row **1 to 9 on the side of the drawer wall**, 10 to 14 at the back; pins 1 and
   23 are the nearest to the front.
@@ -264,18 +346,18 @@ The wires and the path of the USB cable are not in the enclosure model yet.
 The pads of J1 and of U1 are soldered from the top. The other parts sit on top and are soldered
 from below, where the module and J1 hide the board afterwards.
 
-1. Parts of the top side: solder from below and cut the leads. A lead that has to fall under the
-   module is cut to 0.5 mm at most, which leaves 1.0 mm to the parts at its back; never one
-   under the plastic of a strip.
+1. Parts of the top side: solder from below and cut the leads. None falls under the module or J1.
+   Lay C2 down before soldering it.
 2. Cut the strip in 9 + 5 + 9 pins and file the ends: nominally, the three pieces touch at the
-   corners. Put them in the holes of the bridge board to hold them square.
+   corners. Put them in the bridge board **from its underside, long side of the pins in the
+   board**, to hold them square.
 3. Solder the strips on the module, plastic against its back, short side of the pins through it.
 4. Put the module under the board and solder from the top. The long side of the pins, 6.10 mm,
    stands 4.5 mm above the board, within the 6 mm; the short side, 3.00 mm, stands 1.9 mm under
    the module, less than the USB-C.
 5. J1, from the top.
 
-Solder the 23 pins, not a few: the plug pushes on the module.
+Solder the 23 pins, not a few: the plug pushes on the module, and so far only the solder holds it.
 
 The plastic of the end strip passes 0.35 mm from the zone of the parts at the back of the module,
 1.4 mm for the side strips. The footprint draws that zone on `Dwgs.User`: check it on the clone.
@@ -308,9 +390,12 @@ first.
 |---|---|---|
 | The RP2040-Zero in hand: outline, rows, pitch, holes, back parts | footprint from the original | footprint |
 | Strip bought: height of the plastic, length of the pins | taken from the Harwin drawing | height of the module |
-| USB-C plug and cable: section and length of the body | taken from the USB specification | place of the module along Y |
-| End of the amp header that carries pin 1 | not published | placement of J1 |
-| Length of the pins above the amp | sets the socket | J1, board plane |
+| USB cable, **to be chosen**: section and length of the body of its plug | taken from the USB specification | place of the module along Y |
+| **What holds the board: to be decided** | J1 and the USB plug load the solder joints alone | proposed: [two M2.5 holes](#two-holes-to-hold-the-board), support designed with the enclosure |
+| Head of the M2.5 screws of the Luckfox: diameter, height | taken from a search result, not from a datasheet | [the two low zones](#two-zones-under-the-luckfox-screws), the rings of the holes |
+| Jumper cap on its side, and Q1 lying: height | not published for the parts bought | place of JP1, JP2 and Q1, or a lower part above 6 mm |
+| End of the amp header that carries pin 1 | not published; expected at the back | placement of J1 |
+| Length of the pins above the amp | sets the socket | J1, board plane, every height |
 | Capacitors of the amp to the pins of its header | estimated: the envelope taken overlaps J1 by 1 mm | J1, edge of the board |
 | Pin 8 to GND through an ammeter, amp on | pull-up unknown | R6 1 kΩ above 6 mA |
 | Pins 10 and 11 to GND, ohmmeter, amp off | pull-downs unknown | R8, R10 if under 4.8 kΩ |
@@ -321,27 +406,34 @@ The three electrical tests of the values can be done on the breadboard with the 
 
 ## Before the first power-up
 
-The AMP Pro manual forbids plugging or unplugging its header with the power on. Remove both
-supplies each time.
+**Order of the supplies: the amp first, then USB. To stop, USB first, then the amp.** The AMP Pro
+manual forbids plugging or unplugging its header with the power on: remove both supplies first.
 
-1. **Board alone, no supply, ohmmeter.** Header pins 6, 9, 14, 20, 25, 30, 34 and 39 to GND:
-   0 Ω. Pins 1, 2, 4 and 17 to GND and to 3V3: open. Pin 23 of the RP2040-Zero to every header
-   pin: open. 3V3 to GND: no short. Collector of Q1 to pin 8, emitter to GND: 0 Ω.
-2. **Board on the amp, no supply, ohmmeter.** From GND of the bridge to the ground of the amp
+1. **Flash the firmware of this wiring before the board goes on the amp.** It must drive GP8 as an
+   active-high enable. An older build, made for the bench wiring, holds GP8 high from its boot: Q1
+   then enables the amp with the booster off, still muted by GP9.
+2. **Board alone, no supply, ohmmeter.** Header pins 6, 9, 14, 20, 25, 30, 34 and 39 to GND:
+   0 Ω. Pins 1, 2, 4 and 17 to GND and to 3V3: open. 3V3 to GND: no short. Collector of Q1 to
+   pin 8, emitter to GND: 0 Ω.
+   **Way round of the module**, before any USB: TP7 to the shell of its USB-C, 0 Ω; TP6 to its
+   3V3 pin (21), 0 Ω; its 5V pin (23) to TP6, to TP7 and to every header pin, open. If not, the
+   module is mirrored: stop.
+3. **Bridge alone, USB in BOOTSEL, not on the amp** (board turned over, hold BOOT while plugging
+   USB). TP6: 3.3 V. TP10 and TP11: 0 V. Then Q1, with 10 kΩ from TP9 (header pin 8) to TP6, in
+   place of the pull-up of the amp: TP9 at 3.3 V. Join TP6 to the GP8 leg of R6 through 1 kΩ: TP9
+   falls under 0.2 V. Remove both resistors.
+4. **Board on the amp, no supply, ohmmeter.** From GND of the bridge to the ground of the amp
    supply: 0 Ω. If not, the header is mirrored or shifted: stop. From TP9 to the header pin 8
    seen on the amp: 0 Ω. Pins 2 and 4 of the amp to TP1 to TP13: no 0 Ω anywhere
    (a pull-up of the amp may show some kΩ).
-3. **Bridge alone, USB only, before it goes on the amp.** TP6: 3.3 V. TP10 and TP11: 0 V in
-   BOOTSEL (board turned over, hold BOOT while plugging USB).
-4. **Amp on, bridge fitted, no USB.** TP9: about 4.2 V. TP10 and TP11: under 0.2 V. TP12: about
-   3 V. TP6: under 1.2 V. Amp supply current: about 0 A.
-5. **Amp on, then USB with the RP2040 in BOOTSEL.** Same values, TP6 at 3.3 V, TP4 and TP5 at
+5. **Amp on, bridge fitted, no USB.** TP9: about 4.2 V. TP10 and TP11: under 0.2 V. TP12: about
+   3 V. TP6: under 1.2 V. GP8, on its leg of R6: 0 V. Amp supply current: about 0 A.
+6. **Amp on, then USB with the RP2040 in BOOTSEL.** Same values, TP6 at 3.3 V, TP4 and TP5 at
    about 3.2 V. The amp stays at 0 A.
-6. **Amp on, then USB with the firmware**, speaker unplugged: TP11 then TP9 change in that order,
+7. **Amp on, then USB with the firmware**, speaker unplugged: TP11 then TP9 change in that order,
    TP9 falls under 0.2 V, the amp answers at 0x20.
 
-Firmware for this wiring only: with a build that leaves GP8, GP9 and GP11 alone, the amp stays
-disabled.
+With a build that leaves GP8, GP9 and GP11 alone, the amp stays disabled.
 
 ## Sources
 
@@ -359,7 +451,13 @@ Datasheets and drawings are not in the repository; URLs in
 - 2N3904/D Rev. 3 (October 2024), BC550/D Rev. 6 (February 2026), PN2222/D Rev. 2
   (November 2018), P2N2222A/D Rev. 7 (January 2013), onsemi, read 2026-12-23.
 - RP2040-Zero: drawing, pinout, schematic and STEP of Waveshare, read 2026-12-23.
-- Capacitors: KEMET C1050 (2025-08-05), read 2026-12-23.
+- Capacitors: KEMET C1050 (2025-08-05), dimensions and note 1 of the C320 (thickness 4.07 mm from
+  4.7 µF up), coating on the leads 1.52 mm at most, read 2026-12-23.
+- M2.5 screw head, Ø4.5 × 2.5 mm: values shown by a search engine for the ISO 4762 pages of
+  [MISUMI](https://us.misumi-ec.com/blog/metric-socket-head-cap-screws-dimensions/) and
+  [Würth](https://eshop.wuerth.de/Hexagon-Socket-Head-Cap-Screw-SCR-CYL-ISO4762-A2-70-IH2-M25X4/009425%204.sku/en/US/EUR/),
+  2026-12-23. The pages themselves could not be opened: to be measured.
+- Fixing hole Ø2.7 mm: KiCad 10 footprint, the diameter of the holes of the Luckfox in its STEP.
 - Male strip: Harwin drawing DRG-00479 (M20-999, issue 23), read 2026-12-23: plastic
   2.54 ± 0.10 mm, pins 0.64 mm square, 6.10 and 3.00 mm long.
 - USB-C plug: USB Type-C specification R2.5 (March 2026), figure 3-4 p.56, read 2026-12-23. It
@@ -367,5 +465,5 @@ Datasheets and drawings are not in the repository; URLs in
 - Order of the lines: `ma120x0p.c` of the Raspberry Pi Linux kernel.
 - AMP Pro 55 × 65 mm, header at the edge, capacitors 13.7 mm above the circuit: measured on the
   amp, 2026-12-22 and 2026-12-23.
-- Dimensions of the wing (22 mm, 65 mm, Z 61.1 to 62.7, 6 mm) and clearances of the module:
-  computed on the 3D model of enclosure A, 2026-12-23, not yet checked on a printed part.
+- Dimensions of the wing, screw zones, fixing holes and clearances of the module: computed on the
+  3D model of enclosure A, 2026-12-23, not yet checked on a printed part.

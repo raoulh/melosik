@@ -95,10 +95,12 @@ of the budget; the PCB itself is not priced.
 | 1 kΩ resistor | 2 | to buy |
 | 10 kΩ resistor | 2 | to buy |
 | 100 nF X7R capacitor, 2.5 mm pitch | 1 | to buy |
-| 10 µF 25 V X7R capacitor, 2.5 mm pitch, 6 mm high at most | 1 | to buy |
+| 10 µF 25 V X7R capacitor, 2.5 mm pitch, 4.07 mm thick at most, mounted lying (KEMET C320 class) | 1 | to buy |
 | 2×20 female header, 2.54 mm | 1 | to buy, once the pins above the amp are measured |
 | right-angle 1×2 pin header with its jumper cap | 2 | to buy |
 | male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | to buy |
+| USB cable, USB-A to USB-C, from the Luckfox to the RP2040-Zero | 1 | to be chosen before the layout: its plug sets the place of the module |
+| M2.5 screws and printed support that hold the board | - | not decided |
 
 ## Screws, inserts and small hardware
 

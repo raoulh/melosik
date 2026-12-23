@@ -432,6 +432,11 @@ pins are those of the table above; the board also wires the amp control pins:
 
 - Firmware order, that of the `merus-amp` driver: booster on, 200 ms, /ENABLE low (GP8 high),
   50 ms, then mute released.
+- Supply order: the amp first, then USB; to stop, USB first. The firmware runs its clocks from its
+  boot: into an unpowered amp each I2S line pushes about 22 mA at its peaks, 33 mA on average for
+  the three (computed), and no published limit covers it. The finished radio needs the clocks
+  stopped while the amp does not answer, or that supply order guaranteed:
+  [state of the lines](../../hw/bridge-board/README.md#state-of-the-lines).
 - Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: the bridge is powered by
   USB only, the amp by its own supply.
 

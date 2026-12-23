@@ -2863,6 +2863,17 @@
 		)
 		(uuid "df2134ec-284a-549d-8d09-4ee109dd2766")
 	)
+	(text "C2 LIES FLAT, 4.07 mm high; upright, too high.\nIts body takes 5.1 x 8.9 mm: see the README."
+		(exclude_from_sim no)
+		(at 26.67 279.4 0)
+		(effects
+			(font
+				(size 1.3 1.3)
+			)
+			(justify left top)
+		)
+		(uuid "b7c0f64c-9b9f-41b5-bec6-c93a086d416a")
+	)
 	(text "3V3 SUPPLY (from U1)"
 		(exclude_from_sim no)
 		(at 15.24 252.222 0)
@@ -7077,7 +7088,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_THT:C_Rect_L4.6mm_W4.6mm_P2.50mm_MKS02_FKP02"
+		(property "Footprint" "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P2.50mm"
 			(at 48.26 269.24 0)
 			(hide yes)
 			(show_name no)

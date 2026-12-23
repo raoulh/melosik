@@ -4,7 +4,7 @@ State as of 2026-12-23.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 167 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 202 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D (SQ-10):
   `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
@@ -392,7 +392,8 @@ State as of 2026-12-23.
   SQ-90 to SQ-93.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
   SQ-97 (page slides, queue preloaded) come from there and go first once SQ-83 and SQ-84 are
-  merged.
+  merged. Round 7 (SQ-98) drew the menu of an item and the management of the queue, asked the
+  same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
 - Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in

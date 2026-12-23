@@ -138,7 +138,7 @@ pub enum PlayerEvent {            // audio thread → io thread
 }
 pub enum UiCommand {              // UI thread → io thread
     Lms(LmsRequest), Setting(SettingChange),
-    Snooze, StopAlarm, Standby(bool), Backlight(u8), …
+    Snooze, StopAlarm, Touched, Standby(bool), Backlight(u8), …
 }
 pub enum UiUpdate {               // io thread → UI thread
     Connection(ConnectionState), NowPlaying(NowPlaying), Menu(MenuPage), Queue(QueuePage),
@@ -574,7 +574,8 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   files, and done at once on a clean stop. Alarm and identity writes are immediate.
 - **`settings.toml`** holds only what the user changed: a missing key means "never
   changed", and the config or the built-in default decides. Keys: `language` (`"en"` or
-  `"fr"`, default English) and `waveform` (boolean, over `ui.waveform`).
+  `"fr"`, default English), `night_theme` (`"amber"`, `"white"` or `"red"`, default amber) and
+  `waveform` (boolean, over `ui.waveform`).
   - A known key with an unusable value counts as never changed, with a warning in the log.
   - An unknown key is ignored, kept, and written back as it was read. Adding a key
     therefore does not change `version`: going back to an older app loses nothing.

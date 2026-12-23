@@ -4,6 +4,26 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-46 — Enclosure A: finish, rear cap and printer (2026-12-23): decided
+Chosen by the human on the round 2 page of SQ-99:
+- face printed in matt black, left as printed: the glass melts into it;
+- ring with a pewter look (metallic wax on black) in the end, in the colour of the body on the
+  first prototype;
+- rear cap with a field of small holes in front of the passive radiator: 16 cm² of opening, air
+  under 7 m/s by calculation;
+- sand body. The first prototype is printed in matt PLA and left as printed; paint is decided
+  after seeing it;
+- printer: Bambu Lab H2D, 325 × 320 × 325 mm with one nozzle, 300 mm wide with two
+  (<https://bambulab.com/es/h2d/tech-specs>, read on 2026-12-23): the body is printed in one part.
+
+Measured by the human with a caliper: 3.34 mm for the whole screen, 1.35 mm at the rim where the
+glass is alone. The model assumed 6 mm and 1.3 mm.
+
+Matt PLA is for the prototype only: it softens from 52 to 58 °C (heat deflection in Bambu Lab's
+data sheet), which a radio left in the sun or a warm amp can reach. The final material is still
+open, PETG or ASA. The tape of the screen stays the only thing that keeps the glass from leaving
+by the front: this was told to the human, who has not answered on it.
+
 ## D-45 — Enclosure A takes the Hublot form (2026-12-23): decided
 Chosen by the human among the three directions of SQ-99, whose starting point was the refusal of
 the box of D-9 (square, visible screws, proud speaker guard): a pill-shaped face that gets squarer

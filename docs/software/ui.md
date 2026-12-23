@@ -805,7 +805,7 @@ never permanent automatic scrolling).
 ## Night mode
 
 #000 background, time, date and next alarm only. Three themes to choose from: amber #b8741a,
-dimmed white #8a8a8a, dark red #a01818.
+dimmed white #8a8a8a, dark red #b81c1c.
 
 The policy is `Night` (`melosik-core/src/night.rs`): no clock, sensor or screen in it. The
 night task (`melosik/src/night.rs`), on the io thread, feeds it, posts `UiUpdate::Ambient` and

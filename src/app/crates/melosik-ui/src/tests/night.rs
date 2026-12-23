@@ -11,7 +11,7 @@ const S: fn(u64) -> Duration = Duration::from_secs;
 const TINTS: [(&str, Rgb8Pixel); 3] = [
     ("night-amber", Rgb8Pixel::new(0xb8, 0x74, 0x1a)),
     ("night-white", Rgb8Pixel::new(0x8a, 0x8a, 0x8a)),
-    ("night-red", Rgb8Pixel::new(0xa0, 0x18, 0x18)),
+    ("night-red", Rgb8Pixel::new(0xb8, 0x1c, 0x1c)),
 ];
 
 /// Between black and `tint`, the edges of the glyphs included.

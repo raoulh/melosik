@@ -3,6 +3,18 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-9 — Guard removal: task files ask for it, a hook refuses it    state: proposed
+- Repository: melosik (`docs/rules/tasks.md`), claude-config if the hook changes
+- Revealed by: SQ-82 and SQ-81, implementers, hook `subagent_sandbox`, 2026-12-23
+- Gap: SQ-79 and SQ-81 ask the implementer to remove each guard once and see its test fail. The
+  hook keeps such runs for `bin/verify`, started by the orchestrator, and refused one in SQ-82.
+  `bin/verify` only runs them with `mutation: true`, which also runs cargo-mutants on every
+  changed line: too long for a large task.
+- Proposal: `bin/verify` runs `docs/tasks/<ID>.mut.json` whenever the file exists, and
+  cargo-mutants only with `mutation: true`. The reviewer writes the file, five guards at most.
+  Task files stop asking the implementer for it.
+- Impact: until then these proofs are not done, and the PR says so.
+
 ## P-8 — `hw-designer` is compacted after 50 000 tokens of work    state: proposed
 - Repository: melosik
 - Revealed by: SQ-10, two hw-designer runs, 2026-12-22

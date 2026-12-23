@@ -126,8 +126,12 @@ impl Lang {
             (Lang::Fr, SavedHereHint) => "Le serveur recevra le nom à son retour.",
             (Lang::En, NameFixed) => "Set at start-up",
             (Lang::Fr, NameFixed) => "Fixé au démarrage",
-            (Lang::En, NameFixedNote) => "This name was set at start-up. It cannot be changed here.",
-            (Lang::Fr, NameFixedNote) => "Ce nom a été fixé au démarrage. Il ne peut pas être changé ici.",
+            (Lang::En, NameFixedNote) => {
+                "This name was set at start-up. It cannot be changed here."
+            }
+            (Lang::Fr, NameFixedNote) => {
+                "Ce nom a été fixé au démarrage. Il ne peut pas être changé ici."
+            }
             (Lang::En, Space) => "space",
             (Lang::Fr, Space) => "espace",
             (Lang::En, Save) => "Save",

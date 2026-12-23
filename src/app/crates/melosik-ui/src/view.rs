@@ -25,8 +25,8 @@ mod player_name;
 mod transition;
 mod typing;
 mod volume;
-pub use volume::VOLUME_STEP;
 use player_name::NameState;
+pub use volume::VOLUME_STEP;
 use volume::VolumeState;
 
 /// The snooze length when the config gives none, as in the alarm config.
@@ -485,8 +485,7 @@ impl Model {
                 return matches!(
                     answer.ticket.lane,
                     Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName
-                )
-                    || self.transport_failure != banner;
+                ) || self.transport_failure != banner;
             }
             UiUpdate::AlarmDefaultVolume(volume) => {
                 self.alarm_volume.set_default(*volume);
@@ -1192,7 +1191,10 @@ mod tests {
             }),
             S(0),
         );
-        assert_eq!(m.settings_view(Duration::ZERO).banner_sub, "Saved by a newer version");
+        assert_eq!(
+            m.settings_view(Duration::ZERO).banner_sub,
+            "Saved by a newer version"
+        );
     }
 
     #[test]

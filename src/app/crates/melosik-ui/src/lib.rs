@@ -1099,7 +1099,10 @@ mod tests {
                     "{sent:?}"
                 );
                 // The switch follows the settings task, not the finger.
-                assert_eq!(model.borrow().settings_view(Duration::ZERO).waveform_on, !asked);
+                assert_eq!(
+                    model.borrow().settings_view(Duration::ZERO).waveform_on,
+                    !asked
+                );
             }
         }
     }

@@ -172,11 +172,7 @@ pub(crate) fn show(ui: &AppWindow, model: &Model) {
     ui.set_keyboard_knob(model.keyboard_knob());
 }
 
-pub(crate) fn wire(
-    ui: &AppWindow,
-    model: Rc<RefCell<Model>>,
-    sink: Rc<dyn CommandSink>,
-) {
+pub(crate) fn wire(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {
     let (weak, shared) = (ui.as_weak(), model.clone());
     ui.on_keyboard_typed(move |index| {
         let Some(ui) = weak.upgrade() else { return };

@@ -33,6 +33,15 @@ pub struct Sources {
     pub hostname: Option<String>,
 }
 
+impl Sources {
+    /// Whether the command line sets the name, over any rename.
+    pub fn name_is_fixed(&self) -> bool {
+        self.cli_name
+            .as_deref()
+            .is_some_and(|n| !n.trim().is_empty())
+    }
+}
+
 /// MAC: config > stored > drawn. Name: command line > set from LMS > config > host name.
 /// Returns whether `stored` changed and must be saved.
 pub fn resolve(
@@ -112,7 +121,7 @@ pub fn random_mac() -> Mac {
     Mac([(a & 0xfc) | 0x02, b, c, d, e, f])
 }
 
-/// Saves every name LMS sets, so that a rename made in the server survives a restart.
+/// Saves every new name, from LMS or from the screen, so that it survives a restart.
 pub async fn keep_name(
     data_dir: PathBuf,
     mut stored: Stored,
@@ -129,7 +138,7 @@ pub async fn keep_name(
         stored.name = Some(name.clone());
         let (dir, copy) = (data_dir.clone(), stored.clone());
         match tokio::task::spawn_blocking(move || save(&dir, &copy)).await {
-            Ok(Ok(())) => tracing::info!(name, "player renamed from the server"),
+            Ok(Ok(())) => tracing::info!(name, "player renamed"),
             Ok(Err(e)) => tracing::error!("player name {name:?} not saved: {e}"),
             Err(e) => tracing::error!("player name {name:?} not saved: {e}"),
         }
@@ -240,6 +249,17 @@ mod tests {
         };
         assert_eq!(name(&mut stored, &src), "host");
         assert_eq!(name(&mut stored, &Sources::default()), FALLBACK_NAME);
+    }
+
+    #[test]
+    fn only_a_name_on_the_command_line_is_fixed() {
+        let with = |cli_name: Option<&str>| Sources {
+            cli_name: cli_name.map(Into::into),
+            ..sources()
+        };
+        assert!(with(Some("Kitchen")).name_is_fixed());
+        assert!(!with(Some("  ")).name_is_fixed());
+        assert!(!with(None).name_is_fixed());
     }
 
     #[test]

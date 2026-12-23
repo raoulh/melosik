@@ -266,13 +266,16 @@ pub struct Known {
     http_port: u16,
     joined: watch::Receiver<Option<Ipv4Addr>>,
     player: watch::Receiver<String>,
+    player_locked: bool,
 }
 
 impl Known {
+    /// `player_locked`: the name was given on the command line, the screen cannot change it.
     pub fn new(
         config: &Config,
         joined: watch::Receiver<Option<Ipv4Addr>>,
         player: watch::Receiver<String>,
+        player_locked: bool,
     ) -> Self {
         let http_port = config.server.http_port;
         let configured = config.server.host.clone().map(|host| ServerAddress {
@@ -284,6 +287,7 @@ impl Known {
             http_port,
             joined,
             player,
+            player_locked,
         }
     }
 
@@ -293,7 +297,7 @@ impl Known {
             language: store.language(),
             waveform: store.waveform(),
             night_theme: store.night_theme(),
-            player_locked: false,
+            player_locked: self.player_locked,
             player_name: self.player.borrow_and_update().clone(),
             server: self.configured.clone().or_else(|| {
                 joined.map(|ip| ServerAddress {
@@ -414,11 +418,15 @@ mod tests {
     }
 
     fn start(store: &Arc<Store>, config: &Config) -> Task {
+        start_named(store, config, false)
+    }
+
+    fn start_named(store: &Arc<Store>, config: &Config, locked: bool) -> Task {
         let (changes, changes_rx) = mpsc::channel(CHANGE_QUEUE);
         let (joined, joined_rx) = watch::channel(None);
         let (player, player_rx) = watch::channel("Kitchen".to_owned());
         let (post, posts) = mpsc::unbounded_channel();
-        let known = Known::new(config, joined_rx, player_rx);
+        let known = Known::new(config, joined_rx, player_rx, locked);
         let task = tokio::spawn(run(store.clone(), changes_rx, known, move |u| {
             if let UiUpdate::Settings(view) = u {
                 let _ = post.send(view);
@@ -732,6 +740,16 @@ mod tests {
         assert_eq!((server.host.as_str(), server.port), ("192.168.1.20", 9001));
         task.player.send_replace("Bedroom".into());
         assert_eq!(task.posts.recv().await.unwrap().player_name, "Bedroom");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_name_given_on_the_command_line_is_shown_locked() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        for locked in [false, true] {
+            let mut task = start_named(&store, &settings(dir.path(), ""), locked);
+            assert_eq!(task.posts.recv().await.unwrap().player_locked, locked);
+        }
     }
 
     #[tokio::test(start_paused = true)]

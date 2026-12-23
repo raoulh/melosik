@@ -205,6 +205,17 @@ limiter.threshold_db = -3.0
 }
 
 #[test]
+fn each_part_of_the_network_is_optional() {
+    assert_eq!(ok("version = 1\n").network, Network::default());
+    let c = ok("version = 1\n[network]\nwired = \"fifteen-letters\"\n");
+    assert_eq!(c.network.wired.as_deref(), Some("fifteen-letters"));
+    assert_eq!(c.network.wpa_socket, None);
+    let c = ok("version = 1\n[network]\nwpa_socket = \"/run/wpa/wlan0\"\n");
+    assert_eq!(c.network.wpa_socket, Some("/run/wpa/wlan0".into()));
+    assert_eq!(c.network.wired, None);
+}
+
+#[test]
 fn an_unknown_key_is_named_with_its_position() {
     let e = fail("version = 1\n\n[displya]\nsize = \"1x1\"\n");
     assert_eq!(e.key, "displya");
@@ -309,6 +320,12 @@ fn values_out_of_range_are_refused() {
             "battery.poll_s",
         ),
         ("[rtc]\ndevice = \"rtc0\"", "rtc.device"),
+        ("[network]\nwpa_socket = \"wlan0\"", "network.wpa_socket"),
+        ("[network]\nwired = \"\"", "network.wired"),
+        ("[network]\nwired = \"..\"", "network.wired"),
+        ("[network]\nwired = \"../rtc\"", "network.wired"),
+        ("[network]\nwired = \"eth 0\"", "network.wired"),
+        ("[network]\nwired = \"sixteen-letters-\"", "network.wired"),
         ("[log]\nmetrics_interval_s = 0", "log.metrics_interval_s"),
         ("[system]\nwatchdog_s = 2", "system.watchdog_s"),
         ("[display]\nrotation = 45", "display.rotation"),

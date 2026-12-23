@@ -1,0 +1,321 @@
+//! The network as the screens see it, and what they may ask of it.
+
+use std::fmt;
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::sync::atomic::{Ordering, compiler_fence};
+
+/// A Wi-Fi network name: 1 to 32 bytes chosen by whoever set up the access point, in no known
+/// encoding. `Display` is for people; only the bytes identify the network.
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Ssid(Vec<u8>);
+
+impl Ssid {
+    pub const MAX_BYTES: usize = 32;
+
+    /// `None` for an empty name (a hidden network) or one longer than the standard allows.
+    pub fn new(bytes: impl Into<Vec<u8>>) -> Option<Self> {
+        let bytes = bytes.into();
+        (1..=Self::MAX_BYTES)
+            .contains(&bytes.len())
+            .then_some(Self(bytes))
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Display for Ssid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for c in String::from_utf8_lossy(&self.0).chars() {
+            let shown = if c.is_control() {
+                char::REPLACEMENT_CHARACTER
+            } else {
+                c
+            };
+            write!(f, "{shown}")?;
+        }
+        Ok(())
+    }
+}
+
+/// Escaped, so that a name cannot forge a log line.
+impl fmt::Debug for Ssid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Ssid(\"{}\")", self.0.escape_ascii())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasswordError {
+    TooShort,
+    TooLong,
+    /// A line break or another control character: no access point accepts one.
+    ControlCharacter,
+}
+
+/// A Wi-Fi password. `Debug` shows nothing of it, clones share one copy, and the last one to go
+/// overwrites the bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Password(Arc<Secret>);
+
+impl Password {
+    /// In bytes, as the access point counts them: an accent takes two.
+    pub const MIN_BYTES: usize = 8;
+    pub const MAX_BYTES: usize = 63;
+
+    /// Takes the text over: a refused one is overwritten too.
+    pub fn new(text: String) -> Result<Self, PasswordError> {
+        let secret = Secret::new(text.into_bytes());
+        let bytes = secret.as_bytes();
+        if bytes.len() < Self::MIN_BYTES {
+            Err(PasswordError::TooShort)
+        } else if bytes.len() > Self::MAX_BYTES {
+            Err(PasswordError::TooLong)
+        } else if bytes.iter().any(u8::is_ascii_control) {
+            Err(PasswordError::ControlCharacter)
+        } else {
+            Ok(Self(Arc::new(secret)))
+        }
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+}
+
+impl fmt::Debug for Password {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Password(..)")
+    }
+}
+
+/// Bytes overwritten when dropped, and that `Debug` does not show.
+#[derive(PartialEq, Eq)]
+pub struct Secret(Vec<u8>);
+
+impl Secret {
+    /// `bytes` must not have been reallocated while it was filled: the copies left behind are
+    /// out of reach.
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        wipe(&mut self.0);
+    }
+}
+
+fn wipe(bytes: &mut [u8]) {
+    bytes.fill(0);
+    // Without them the compiler may drop writes that nothing reads before the memory is freed.
+    std::hint::black_box(&mut *bytes);
+    compiler_fence(Ordering::SeqCst);
+}
+
+/// What the screens show. A part the config does not name is `None`; both `None`: the device
+/// has no network of its own to set up.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NetworkView {
+    pub wired: Option<Wired>,
+    pub wifi: Option<Wifi>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wired {
+    /// The interface is not there.
+    #[default]
+    Absent,
+    NoCable,
+    /// `address` is `None` until the network gives one.
+    Connected {
+        address: Option<IpAddr>,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wifi {
+    /// The Wi-Fi service answers. It starts after the app, and may restart.
+    pub ready: bool,
+    pub current: Option<CurrentWifi>,
+    /// One row per name, best level first. `None` until a first search has ended.
+    pub networks: Option<Vec<WifiNetwork>>,
+    pub searching: bool,
+    /// The last join asked, kept once it has ended until `Cancel`, another join, or no screen
+    /// watches anymore.
+    pub join: Option<Join>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurrentWifi {
+    pub ssid: Ssid,
+    /// `None` until a search has found it.
+    pub level: Option<Level>,
+    pub address: Option<IpAddr>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WifiNetwork {
+    pub ssid: Ssid,
+    pub level: Level,
+    pub security: Security,
+    /// Joined before: no password to ask.
+    pub known: bool,
+}
+
+/// The three steps of the level icon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Weak,
+    Fair,
+    Good,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Security {
+    /// A kind of protection this device cannot join with a password.
+    Unsupported,
+    Open,
+    Password,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Join {
+    pub ssid: Ssid,
+    pub state: JoinState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinState {
+    Connecting,
+    Joined,
+    Failed(JoinError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinError {
+    WrongPassword,
+    /// The network is not in range.
+    NotFound,
+    /// The network is there but the connection did not complete in time.
+    NoAnswer,
+    /// The Wi-Fi service is not there.
+    Unavailable,
+    /// The Wi-Fi service refuses the network, or could not read its name or password back
+    /// after a restart.
+    Refused,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum NetworkCommand {
+    /// What the screen on display needs. Nothing is read, and no search runs, without one.
+    Watch(Watch),
+    /// Search now rather than at the next round.
+    Search,
+    /// `password` is `None` for an open network or a known one. Ignored while a join runs.
+    Join {
+        ssid: Ssid,
+        password: Option<Password>,
+    },
+    /// End the join that runs and go back to the network of before, or dismiss how the last
+    /// one ended.
+    Cancel,
+    Forget(Ssid),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Watch {
+    #[default]
+    Nothing,
+    /// The state and the address of each network.
+    State,
+    /// The state and the networks in range.
+    Networks,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_has_1_to_32_bytes_of_any_value() {
+        assert_eq!(Ssid::new(""), None);
+        assert_eq!(Ssid::new([b'a'; 33]), None);
+        assert_eq!(Ssid::new([0xff; 32]).unwrap().as_bytes(), [0xff; 32]);
+        assert_eq!(Ssid::new("a").unwrap().as_bytes(), b"a");
+    }
+
+    #[test]
+    fn a_name_is_shown_without_its_control_characters() {
+        let shown = |bytes: &[u8]| Ssid::new(bytes).unwrap().to_string();
+        assert_eq!(
+            shown("Café \"d'en\" face\\".as_bytes()),
+            "Café \"d'en\" face\\"
+        );
+        assert_eq!(shown(b"a\nb\x1b[2J"), "a\u{fffd}b\u{fffd}[2J");
+        assert_eq!(shown(b"\xffhome"), "\u{fffd}home");
+    }
+
+    #[test]
+    fn a_name_cannot_break_a_log_line() {
+        let ssid = Ssid::new(b"a\n\"b\xe9".as_slice()).unwrap();
+        assert_eq!(format!("{ssid:?}"), r#"Ssid("a\n\"b\xe9")"#);
+    }
+
+    #[test]
+    fn a_password_is_8_to_63_bytes_without_control_characters() {
+        let check = |text: &str| Password::new(text.to_string()).map(|p| p.as_bytes().to_vec());
+        assert_eq!(check("1234567"), Err(PasswordError::TooShort));
+        assert_eq!(check(&"é".repeat(32)), Err(PasswordError::TooLong));
+        for bad in ["pass\nword", "password\0", "password\x7f", "\tpassword"] {
+            assert_eq!(check(bad), Err(PasswordError::ControlCharacter), "{bad:?}");
+        }
+        for good in ["12345678", " \"a\\ é b\" ", &"x".repeat(63)] {
+            assert_eq!(check(good), Ok(good.as_bytes().to_vec()));
+        }
+    }
+
+    #[test]
+    fn a_password_shows_nowhere_in_a_debug_print() {
+        let command = NetworkCommand::Join {
+            ssid: Ssid::new("home").unwrap(),
+            password: Some(Password::new("correct horse".to_string()).unwrap()),
+        };
+        assert_eq!(
+            format!("{command:?}"),
+            r#"Join { ssid: Ssid("home"), password: Some(Password(..)) }"#
+        );
+        assert_eq!(
+            format!("{:?}", Secret::new(b"horse".to_vec())),
+            "Secret(..)"
+        );
+    }
+
+    #[test]
+    fn clones_of_a_password_share_one_copy() {
+        let password = Password::new("correct horse".to_string()).unwrap();
+        let clone = password.clone();
+        assert_eq!(password.as_bytes().as_ptr(), clone.as_bytes().as_ptr());
+        assert_eq!(password, clone);
+    }
+
+    #[test]
+    fn wiping_leaves_nothing() {
+        let mut bytes = b"correct horse".to_vec();
+        wipe(&mut bytes);
+        assert_eq!(bytes, vec![0; 13]);
+    }
+}

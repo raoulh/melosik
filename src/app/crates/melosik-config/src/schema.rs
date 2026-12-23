@@ -24,6 +24,8 @@ pub(crate) struct RawConfig {
     pub battery: Option<Battery>,
     pub rtc: Option<Rtc>,
     #[serde(default)]
+    pub network: Network,
+    #[serde(default)]
     pub inputs: RawInputs,
     #[serde(default)]
     pub paths: RawPaths,
@@ -264,6 +266,14 @@ pub struct Rtc {
     pub device: PathBuf,
     #[serde(default = "default_true")]
     pub wake: bool,
+}
+
+/// Each part is off without its key.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Network {
+    pub wpa_socket: Option<PathBuf>,
+    pub wired: Option<String>,
 }
 
 fn default_true() -> bool {

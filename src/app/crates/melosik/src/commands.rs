@@ -2,7 +2,7 @@
 //! docs/software/ui.md, "Command path".
 
 use melosik_alarm::AlarmInput;
-use melosik_core::{Busy, CommandSink, LmsRequest, SettingChange, UiCommand};
+use melosik_core::{Busy, CommandSink, LmsRequest, NetworkCommand, SettingChange, UiCommand};
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tokio::time::Instant;
 
@@ -26,6 +26,7 @@ pub struct CommandQueue {
     lms: mpsc::Sender<ToLms>,
     alarm: mpsc::Sender<AlarmInput>,
     settings: mpsc::Sender<SettingChange>,
+    network: Option<mpsc::Sender<NetworkCommand>>,
 }
 
 impl CommandQueue {
@@ -38,7 +39,13 @@ impl CommandQueue {
             lms,
             alarm,
             settings,
+            network: None,
         }
+    }
+
+    /// `None` when the config names no network: its commands are then dropped.
+    pub fn with_network(self, network: Option<mpsc::Sender<NetworkCommand>>) -> Self {
+        Self { network, ..self }
     }
 }
 
@@ -53,6 +60,10 @@ impl CommandSink for CommandQueue {
             UiCommand::Lms(request) => offer(&self.lms, ToLms::Perform(request, Instant::now())),
             UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
             UiCommand::Setting(change) => offer(&self.settings, change),
+            UiCommand::Network(command) => match &self.network {
+                Some(network) => offer(network, command),
+                None => Ok(()),
+            },
             other => {
                 tracing::debug!(command = ?other, "ui: command not handled yet, dropped");
                 Ok(())
@@ -162,6 +173,20 @@ mod tests {
         assert_eq!(queue.send(UiCommand::Setting(change)), Err(Busy));
         assert_eq!(settings_rx.try_recv().unwrap(), change);
         assert!(lms_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_network_command_reaches_its_service_when_there_is_one() {
+        let (without, mut lms, _alarm) = queue(1);
+        let search = NetworkCommand::Search;
+        without.send(UiCommand::Network(search.clone())).unwrap();
+        assert!(lms.try_recv().is_err());
+
+        let (network, mut network_rx) = mpsc::channel(1);
+        let with = queue(1).0.with_network(Some(network));
+        with.send(UiCommand::Network(search.clone())).unwrap();
+        assert_eq!(with.send(UiCommand::Network(search.clone())), Err(Busy));
+        assert_eq!(network_rx.try_recv().unwrap(), search);
     }
 
     #[test]

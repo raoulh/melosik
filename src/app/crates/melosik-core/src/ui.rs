@@ -1,6 +1,6 @@
 use crate::{
-    ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NextAlarm, NowPlaying, QueuePage,
-    Waveform, WaveformKey,
+    ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NetworkCommand, NetworkView,
+    NextAlarm, NowPlaying, QueuePage, Waveform, WaveformKey,
 };
 
 /// An alarm that rings, snoozes aside.
@@ -76,6 +76,7 @@ pub enum UiCommand {
     /// Retry on "Server unreachable": skip the rest of the reconnect wait.
     Reconnect,
     Setting(SettingChange),
+    Network(NetworkCommand),
     Snooze,
     StopAlarm,
     Standby(bool),
@@ -101,6 +102,8 @@ pub enum UiUpdate {
     NextAlarm(Option<NextAlarm>),
     /// The network link is up; down, the clock keeps running and shows a banner.
     Network(bool),
+    /// The wired and Wi-Fi networks, whole after each change.
+    Networks(NetworkView),
     /// Volume changed on the device (knob, keys), before LMS confirms it.
     Volume(u8),
     Answer(LmsAnswer),

@@ -13,6 +13,7 @@ use melosik::commands::{COMMAND_QUEUE, CommandQueue, ToLms};
 use melosik::controller::{self, Commands, Screen, Server};
 use melosik::healthy;
 use melosik::milestones::{self, Milestones};
+use melosik::network;
 use melosik::output;
 use melosik::player::{self, Fault};
 use melosik::ready::{self, ReadyFile};
@@ -287,7 +288,17 @@ fn run(
         let known = settings::Known::new(&config, server, player_name);
         let post = bridge.clone();
         tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
-        let commands = CommandQueue::new(to_lms, handle.inputs.clone(), to_settings);
+        let post = bridge.clone();
+        let class = Path::new(melosik_linux::NET_CLASS);
+        let network = network::service(&config.network, class, move |view| {
+            post.post(UiUpdate::Networks(view));
+        });
+        let to_network = network.map(|(to_network, service)| {
+            tasks.spawn(service);
+            to_network
+        });
+        let commands =
+            CommandQueue::new(to_lms, handle.inputs.clone(), to_settings).with_network(to_network);
         let (turns, knob) = mpsc::channel(KNOB_QUEUE);
         tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
         tasks.spawn(ui::next_alarm_card(

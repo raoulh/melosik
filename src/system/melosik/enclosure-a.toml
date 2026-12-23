@@ -57,6 +57,10 @@ full_mv = 12600                 # 3S pack, 4.2 V per cell
 [rtc]
 device = "/dev/rtc0"
 
+[network]
+wpa_socket = "/run/wpa_supplicant/wlan0"
+wired = "eth0"
+
 # The three buttons are adc-keys nodes on the two SARADC inputs; the knob is read on GPIO1_B0
 # and GPIO1_B1, offsets 8 and 9 of the chip labelled gpio1.
 [inputs.snooze]

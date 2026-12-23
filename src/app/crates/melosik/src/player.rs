@@ -211,7 +211,6 @@ pub struct IoLinks {
     pub beats: Arc<AtomicU64>,
     /// Address of the server the player joined.
     pub server: watch::Receiver<Option<Ipv4Addr>>,
-    pub lms_volume: watch::Receiver<Option<u8>>,
     /// Follows a rename from LMS.
     pub player_name: watch::Receiver<String>,
 }
@@ -243,14 +242,12 @@ pub fn spawn_io(
     let (connected, mut is_connected) = watch::channel(None);
     let server = is_connected.clone();
     let player_name = names.clone();
-    let (volume, lms_volume) = watch::channel(None);
     let link = PlayerLink {
         engine: engine.commands,
         events: engine.events,
         status: engine.status,
         name,
         connected,
-        volume,
     };
     tasks.spawn(run_slimproto(slimproto, session, link));
     let data_dir: PathBuf = config.paths.data_dir.clone();
@@ -270,7 +267,6 @@ pub fn spawn_io(
     IoLinks {
         beats,
         server,
-        lms_volume,
         player_name,
     }
 }

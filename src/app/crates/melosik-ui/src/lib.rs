@@ -14,6 +14,7 @@ pub mod scale;
 pub mod scenes;
 pub mod swipe;
 pub mod text;
+pub mod transition;
 pub mod view;
 pub mod waveform;
 pub mod window;
@@ -23,7 +24,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use editor::{Field, REPEAT_TICK, Repeat};
-use melosik_core::{CommandSink, Language, NightTheme, SettingChange, UiCommand};
+use melosik_core::{CommandSink, CoverRef, Language, NightTheme, SettingChange, UiCommand};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
@@ -77,7 +78,7 @@ pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (L
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
-    show_waveform(ui, model, at);
+    transition::show(ui, model, at);
     ui.set_menu(model.menu_view());
     let mut alarms = model.alarms_view(at);
     alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
@@ -99,28 +100,19 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_ringing(ringing);
 }
 
-/// Apart from `NowData`, which changes every second: until the next bar is reached, these
-/// properties are set to the value they have, which changes nothing on the waveform.
-fn show_waveform(ui: &AppWindow, model: &Model, at: Duration) {
-    let view = model.waveform_view(at);
-    ui.set_wave_shown(view.is_some());
-    if let Some((heights, played)) = view {
-        ui.set_wave_heights(heights);
-        ui.set_wave_played(played);
-    }
-}
-
-/// When something shown now goes away by itself: the volume overlay, or the banner of a failed
-/// transport key. None when nothing does, so that the caller keeps no timer running.
+/// When something shown now changes by itself: the volume overlay or the banner of a failed
+/// transport key goes away, a change of track moves on. None when nothing does, so that the
+/// caller keeps no timer running.
 fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     // Also under the menu or the ring screen: closing them must not bring back a banner
     // past its time.
     let banner = model.transport_hide_at(at);
     let volume = model.volume_hide_at().filter(|end| *end > at);
-    volume.into_iter().chain(banner).min()
+    let track = model.transition.next(at);
+    volume.into_iter().chain(banner).chain(track).min()
 }
 
-/// Arms `timer` to run `refresh` when the next thing shown goes away, or stops it.
+/// Arms `timer` to run `refresh` when the next thing shown changes by itself, or stops it.
 pub fn arm_hide(
     timer: &slint::Timer,
     model: &Model,
@@ -128,7 +120,13 @@ pub fn arm_hide(
     refresh: impl FnMut() + 'static,
 ) {
     match next_hide(model, at) {
-        Some(when) => timer.start(slint::TimerMode::SingleShot, when - at, refresh),
+        Some(when) => {
+            // The timers count whole milliseconds, rounded down: too early, nothing is due and
+            // the timer is armed again for nothing.
+            let wait = when.saturating_sub(at).as_nanos().div_ceil(1_000_000);
+            let wait = Duration::from_millis(u64::try_from(wait).unwrap_or(u64::MAX));
+            timer.start(slint::TimerMode::SingleShot, wait, refresh);
+        }
         None => timer.stop(),
     }
 }
@@ -537,6 +535,8 @@ pub struct CoverPixels {
     pub cover: SharedPixelBuffer<Rgb8Pixel>,
     pub card: SharedPixelBuffer<Rgb8Pixel>,
     pub backdrop: SharedPixelBuffer<Rgb8Pixel>,
+    /// Which cover it is; `None` stands for the one of the current track.
+    pub of: Option<CoverRef>,
 }
 
 impl From<&CoverSet> for CoverPixels {
@@ -548,6 +548,7 @@ impl From<&CoverSet> for CoverPixels {
             cover: buffer(&set.cover),
             card: buffer(&set.card),
             backdrop: buffer(&set.backdrop),
+            of: None,
         }
     }
 }
@@ -611,6 +612,9 @@ pub fn show_scene(
         .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
+    if let Some(midway) = scene.midway {
+        midway.show(ui, sides);
+    }
     if let Some((title, subtitle)) = scene.now_banner {
         let mut now = ui.get_now();
         now.error_title = title.into();

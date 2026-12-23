@@ -13,13 +13,15 @@ use slint::{ModelRc, VecModel};
 use crate::editor::{Editor, Field};
 use crate::swipe::RowSwipe;
 use crate::text::{self, Label, Lang};
-use crate::waveform::{self, Bars};
+use crate::transition::Transition;
+use crate::waveform::Bars;
 use crate::{
     AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NightData,
     NightThemeData, NightTint, NowData, NowState, PlayCard, RingingData, SettingsData,
 };
 
 mod delete;
+mod transition;
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -64,7 +66,7 @@ pub struct Model {
     now_at: Duration,
     /// Of the last track whose levels came, the current one or not.
     waveform: Option<Bars>,
-    has_cover: bool,
+    pub(crate) transition: Transition,
     volume: u8,
     volume_at: Option<Duration>,
     next_alarm: Option<NextAlarm>,
@@ -129,7 +131,7 @@ impl Model {
             now: None,
             now_at: Duration::ZERO,
             waveform: None,
-            has_cover: false,
+            transition: Transition::default(),
             volume: 0,
             volume_at: None,
             next_alarm: None,
@@ -426,6 +428,8 @@ impl Model {
                     self.volume_at = Some(at);
                 }
                 self.volume = now.volume;
+                let old = self.now.as_ref().and_then(|n| n.track.as_ref());
+                self.transition.change(old, now.track.as_ref(), at);
                 self.now = Some(now.clone());
                 self.now_at = at;
             }
@@ -469,17 +473,12 @@ impl Model {
         self.lang.label(label)
     }
 
-    /// The decoded cover of the current track is ready, or gone.
-    pub fn set_has_cover(&mut self, has_cover: bool) {
-        self.has_cover = has_cover;
-    }
-
     /// When the volume overlay must be hidden, for the caller's single-shot timer.
     pub fn volume_hide_at(&self) -> Option<Duration> {
         self.volume_at.map(|t| t + VOLUME_HIDE_AFTER)
     }
 
-    fn track(&self) -> Option<&Track> {
+    pub(crate) fn track(&self) -> Option<&Track> {
         self.now.as_ref().and_then(|n| n.track.as_ref())
     }
 
@@ -527,7 +526,8 @@ impl Model {
                 lang.label(Label::ServerUnreachable).to_owned(),
             )
         } else if let Some(track) = self.track() {
-            data.has_cover = self.has_cover;
+            data.has_cover = self.transition.has_cover;
+            let track = self.transition.texts(track, at);
             let label = if track.artist.is_empty() {
                 track.title.clone()
             } else {
@@ -615,11 +615,12 @@ impl Model {
             }
         }
         data.elapsed = text::duration(elapsed).into();
+        let track = self.transition.texts(track, at);
         data.title = track.title.as_str().into();
         data.artist = track.artist.as_str().into();
         data.album = track.album.as_str().into();
         data.playing = now.mode == PlayMode::Play;
-        data.has_cover = self.has_cover;
+        data.has_cover = self.transition.has_cover;
         data
     }
 
@@ -629,22 +630,6 @@ impl Model {
             elapsed += at.saturating_sub(self.now_at);
         }
         track.duration.map_or(elapsed, |total| elapsed.min(total))
-    }
-
-    /// The bars and how many are played; `None` leaves the plain progress bar. Levels are
-    /// matched with the track here, not when they come: they can precede their track or outlive it.
-    pub fn waveform_view(&self, at: Duration) -> Option<(ModelRc<f32>, i32)> {
-        if !self.settings.waveform {
-            return None;
-        }
-        let now = self.now.as_ref()?;
-        let track = now.track.as_ref()?;
-        let total = track.duration.filter(|total| !total.is_zero())?;
-        let bars = self.waveform.as_ref()?;
-        bars.key.is_of(track).then(|| {
-            let played = waveform::played(self.elapsed(now, track, at), total);
-            (bars.heights.clone(), played)
-        })
     }
 
     pub fn menu_view(&self) -> MenuData {
@@ -882,6 +867,8 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transition::WaveView;
+    use crate::waveform;
     use melosik_core::{AlarmDay, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
@@ -1006,7 +993,15 @@ mod tests {
     /// The height of the first bar and the number of played ones, `None` for the plain bar.
     fn drawn(m: &Model, at: Duration) -> Option<(f32, i32)> {
         use slint::Model as _;
-        let (heights, played) = m.waveform_view(at)?;
+        let WaveView {
+            shown: true,
+            heights,
+            played,
+            ..
+        } = m.wave_view(at)
+        else {
+            return None;
+        };
         assert_eq!(heights.row_count(), waveform::BARS);
         Some((heights.row_data(0)?, played))
     }

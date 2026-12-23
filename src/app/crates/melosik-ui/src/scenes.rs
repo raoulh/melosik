@@ -4,6 +4,7 @@ pub mod browse;
 mod night;
 pub mod queue;
 mod settings;
+pub mod transition;
 pub(crate) mod waveform;
 
 use std::time::Duration;
@@ -102,6 +103,8 @@ pub struct Scene {
     pub settings_text: Option<SettingsData>,
     pub language_text: Option<LanguageData>,
     pub night_theme_text: Option<NightThemeData>,
+    /// A frame of a change of track, over the final state of the model.
+    pub midway: Option<transition::Midway>,
 }
 
 /// A wheel turn longer than any list here, at the middle of the window.
@@ -240,18 +243,21 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         settings_text: None,
         language_text: None,
         night_theme_text: None,
+        midway: None,
     }
+}
+
+fn long_track() -> Track {
+    track(
+        "Concerto pour piano et orchestre n° 2 en fa mineur, op. 21 : II. Larghetto",
+        "Orchestre philharmonique de Varsovie, Krystian Zimerman",
+        "Chopin : les deux concertos pour piano, édition du bicentenaire",
+    )
 }
 
 pub fn all() -> Vec<Scene> {
     let song = || Some(track("Teardrop", "Massive Attack", "Mezzanine"));
-    let long = || {
-        Some(track(
-            "Concerto pour piano et orchestre n° 2 en fa mineur, op. 21 : II. Larghetto",
-            "Orchestre philharmonique de Varsovie, Krystian Zimerman",
-            "Chopin : les deux concertos pour piano, édition du bicentenaire",
-        ))
-    };
+    let long = || Some(long_track());
     let playing = |lang| model(lang, &[alarm(), now(song(), 35)], true);
     let volume = || {
         let mut m = playing(Lang::En);
@@ -850,6 +856,7 @@ pub fn all() -> Vec<Scene> {
         ),
     ];
     scenes.extend(waveform::all());
+    scenes.extend(transition::all());
     scenes.extend(settings::all());
     scenes.extend(night::all());
     scenes.extend(browse_scenes(playing(Lang::En)));

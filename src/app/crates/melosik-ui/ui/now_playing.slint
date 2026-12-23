@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    Banner, Cover, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, QueueIcon,
-    SeekBar, Skeleton, StatePanel, Tap, Waveform,
+    Backdrop, Banner, Cover, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, QueueIcon,
+    SeekBar, Skeleton, StatePanel, Tap,
 } from "components.slint";
 
 export enum NowState { playing, loading, nothing, unreachable }
@@ -42,10 +42,18 @@ export component NowPlayingPage inherits Rectangle {
     in property <image> cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    in property <image> old-cover;
+    in property <image> old-backdrop;
+    in property <bool> had-cover;
+    // From 0, the old cover and background alone, to 1, the new ones alone.
+    in property <float> fade: 1;
     // Apart from `data`, which changes every second and would change every bar with it.
     in property <bool> wave-shown;
     in property <[float]> wave-heights;
     in property <int> wave-played;
+    in property <bool> wave-was-shown;
+    in property <[float]> wave-from;
+    in property <float> wave-rise: 1;
     callback menu;
     callback queue;
     callback toggle;
@@ -59,11 +67,14 @@ export component NowPlayingPage inherits Rectangle {
     clip: true;
 
     // Loading and full-screen states use the plain background of a missing cover.
-    if root.has-backdrop && root.data.state == NowState.playing: Image {
+    if root.data.state == NowState.playing: Backdrop {
         width: parent.width;
         height: parent.height;
         source: root.backdrop;
-        image-fit: fill;
+        present: root.has-backdrop;
+        old-source: root.old-backdrop;
+        was-present: root.had-cover;
+        fade: root.fade;
     }
     if root.data.state != NowState.playing: Rectangle {
         background: Theme.art-none;
@@ -95,6 +106,9 @@ export component NowPlayingPage inherits Rectangle {
             height: Theme.pl-cover;
             source: root.cover;
             present: root.data.has-cover;
+            old-source: root.old-cover;
+            was-present: root.had-cover;
+            fade: root.fade;
         }
         Lines {
             x: Theme.pl-text-x;
@@ -131,23 +145,18 @@ export component NowPlayingPage inherits Rectangle {
             text: root.data.total;
             horizontal-alignment: right;
         }
-        if root.wave-shown: Waveform {
-            x: Theme.pl-bar-x;
-            y: Theme.pl-bar-y;
-            width: Theme.pl-bar-w;
-            height: Theme.touch;
-            heights: root.wave-heights;
-            played: root.wave-played;
-            seek(f) => {
-                root.seek(f);
-            }
-        }
-        if !root.wave-shown: SeekBar {
+        SeekBar {
             x: Theme.pl-bar-x;
             y: Theme.pl-bar-y;
             width: Theme.pl-bar-w;
             height: Theme.touch;
             progress: root.data.progress;
+            wave-shown: root.wave-shown;
+            heights: root.wave-heights;
+            played: root.wave-played;
+            wave-was-shown: root.wave-was-shown;
+            from: root.wave-from;
+            rise: root.wave-rise;
             seek(f) => {
                 root.seek(f);
             }

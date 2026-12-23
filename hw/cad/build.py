@@ -10,29 +10,40 @@ from build123d import Compound, export_step
 
 import check
 from envelopes import ENVELOPES
-from params import d
-from parts import PARTS, box
+from params import *
+from parts import PARTS
 from render import mesh, render
+from shapes import FAR, box
 
 COLOURS = [(222, 214, 200), (150, 178, 190), (200, 170, 130), (170, 190, 150), (190, 160, 180)]
 BOUGHT = (120, 120, 125)
 
 
-def section(shape):
-    """What is left of the plane through the speaker axis, seen from the right."""
-    return shape & box(-10, d.SPK["x"], -30, d.D + 30, -10, d.H + 40)
+def cut_at(x):
+    """What is left of the plane at x, seen from the right."""
+    return lambda shape: shape & box(-FAR, x, -FAR, FAR, -FAR, FAR)
 
+
+def cut_top(shape):
+    """What is below the axis of the speaker and of the screen, seen from above."""
+    return shape & box(-FAR, FAR, -FAR, FAR, -FAR, d.SCREEN["z"])
+
+
+SCREEN = ("screen", "screen-tail", "screen-adapter", "clamp-foam", "clamp-heads")
+SPEAKER = ("speaker", "speaker-heads", "magnets")
 
 # File name: shapes shown, azimuth, elevation, transformation.
 VIEWS = {
-    "front": (tuple(PARTS), 30, 22, None),
-    "back": (tuple(PARTS), 150, 22, None),
-    "front-shell-inside": (("front-shell",), 160, 40, None),
-    "screen-frame": (("front-shell", "screen-frame"), 160, 25, None),
-    "chamber-back": (("chamber-back",), 25, 15, None),
-    "top-below": (("top",), 20, -45, None),
-    "drawer": (("drawer",), 215, 25, None),
-    "chamber-section": (("front-shell", "chamber-back", "top", "speaker", "radiator"), 270, 0, section),
+    "front": ((*PARTS, "screen", "speaker"), 30, 22, None),
+    "back": ((*PARTS, *SCREEN, "speaker"), 150, 22, None),
+    "body-inside": (("body",), 160, 40, None),
+    "body-front": (("body",), 20, 15, None),
+    "face-inside": (("face",), 160, 25, None),
+    "speaker-ring": (("speaker-ring",), 200, 25, None),
+    "screen-clamp": (("screen-clamp",), 30, 25, None),
+    "screen-section": ((*PARTS, *SCREEN), 270, 0, cut_at(d.SCREEN["x"])),
+    "speaker-section": ((*PARTS, *SPEAKER), 270, 0, cut_at(d.SPK["x"])),
+    "top-section": ((*PARTS, *SCREEN, *SPEAKER), 0, 89, cut_top),
 }
 
 
@@ -42,7 +53,9 @@ def views(parts, folder):
         shown = []
         for name in names:
             shape = parts[name] if name in parts else ENVELOPES[name]()
-            shown.append((*mesh(change(shape) if change else shape), colours.get(name, BOUGHT)))
+            shape = change(shape) if change else shape
+            if shape.solids():
+                shown.append((*mesh(shape), colours.get(name, BOUGHT)))
         render(shown, folder / f"a-{view}.png", azimuth, elevation, 700)
 
 
@@ -58,7 +71,7 @@ def main():
     export_step(Compound(label="enclosure-a", children=list(parts.values())),
                 str(folder / "enclosure-a.step"))
     views(parts, folder)
-    return 0 if check.run(parts, folder, vendor=True) else 1
+    return 0 if check.run(parts, folder) else 1
 
 
 if __name__ == "__main__":

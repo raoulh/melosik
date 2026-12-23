@@ -10,7 +10,7 @@ documentation (choices, dimensions, sources, bill of materials) is in
 |---|---|
 | `enclosure-a/` | `dims.py`: the dimensions of enclosure A, shared with the CAD; `plan.py`: dimensioned drawings of enclosure A, to scale, and clearance check |
 | `vendor/` | manufacturers' 3D models and datasheets, not versioned: see [vendor/README.md](vendor/README.md) |
-| `cad/` | parametric 3D model of enclosure A: `parts.py` (printed parts), `envelopes.py` (components), `params.py` (dimensions of the printed details), `check.py` (checks), `build.py` (STEP, STL, PNG views in `cad/build/`, not versioned) |
+| `cad/` | parametric 3D model of enclosure A: `parts.py` (list of the printed parts, drawer and snooze bar), `front.py` (body, face, speaker ring, screen clamp), `controls.py` (openings of the snooze pad and of the knob), `envelopes.py` (components), `shapes.py` (solids in the frame of the box or of its tilted front), `params.py` (dimensions of the printed details), `check.py` (checks), `check_inside.py` (checks of the drawer and the snooze bar, not run yet: they are written for the flat box), `build.py` (STEP, STL, PNG views in `cad/build/`, not versioned) |
 | `acoustics/` | `speaker_box.py`: simulation of the speaker and passive radiator in the chamber |
 | `bridge-board/` | KiCad schematic of the RP2040 board that plugs onto the AMP Pro: [README](bridge-board/README.md) |
 

@@ -105,24 +105,30 @@ async fn unknown_and_truncated_messages_are_skipped() {
 }
 
 #[tokio::test]
-async fn the_volume_lms_sets_is_published() {
+async fn every_volume_frame_of_a_fade_reaches_the_engine() {
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
-    let mut p = start(config(Some("127.0.0.1"), port(&lms)));
+    let p = start(config(Some("127.0.0.1"), port(&lms)));
 
     let mut conn = Conn::accept(&lms).await;
     conn.expect(b"HELO").await;
-    let mut audg = Vec::new();
-    for g in [0u32, 0] {
+    let gains = [65536u32, 32768, 0];
+    for g in gains {
+        let mut audg = vec![0; 8];
+        audg.extend([1, 255]);
         audg.extend(g.to_be_bytes());
-    }
-    audg.extend([1, 255]);
-    for g in [65536u32, 65536] {
         audg.extend(g.to_be_bytes());
+        conn.send(b"audg", &audg).await;
     }
-    conn.send(b"audg", &audg).await;
-    let volume = p.volume.wait_for(Option::is_some).await.unwrap();
-    assert_eq!(*volume, Some(100));
-    drop(volume);
+    let mut played = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while played.len() < gains.len() {
+        assert!(Instant::now() < deadline, "{played:?}");
+        match p.engine.try_recv() {
+            Ok(EngineCommand::Player(PlayerCommand::Volume(g))) => played.push(g.left),
+            _ => time::sleep(Duration::from_millis(5)).await,
+        }
+    }
+    assert_eq!(played, gains);
     p.task.abort();
 }
 

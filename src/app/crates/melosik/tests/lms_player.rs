@@ -2672,6 +2672,108 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
     );
 }
 
+/// LMS fades the volume by itself on a pause, a resume and a track start: the player hears it,
+/// the banner does not show it.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik::ui::{Bridge, LmsVolume, post_with_resync, volume};
+    use melosik_core::UiUpdate;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // LMS sends its status up to 2.5 s after what it tells.
+    const LAST_STATUS: Duration = Duration::from_secs(4);
+    const SET: u8 = 37;
+
+    let bench = bench();
+    let player = Player::start(&bench, 74);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+    full_volume(&c).await;
+    let _fade = Undo::new(&bench, player.mac, &["playerpref", "fadeInDuration", "0"]);
+    request(&c, &["playerpref", "fadeInDuration", "2"]).await;
+    assert_eq!(player_pref(&c, "fadeInDuration").await, "2");
+    request(&c, &["playlist", "play", "/music/album/01.flac"]).await;
+    request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+    until(&c, "playback", EVENT_TIMEOUT, playing).await;
+
+    let cache = tempfile::tempdir().unwrap();
+    let last = Rc::new(RefCell::new(None));
+    let bridge = Bridge::new(|| {});
+    let (tell_volume, lms_volume) = tokio::sync::watch::channel(LmsVolume::default());
+    let (_knob, notches) = tokio::sync::mpsc::channel(1);
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
+        post: {
+            let last = last.clone();
+            let post =
+                post_with_resync(bridge.clone(), melosik::alarm::server_news().0, tell_volume);
+            move |u: UiUpdate| {
+                if let UiUpdate::NowPlaying(np) = &u {
+                    *last.borrow_mut() = Some(np.clone());
+                }
+                post(u);
+            }
+        },
+        turns,
+        commands: Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: melosik::alarm::server_news().0,
+    };
+    let server = Server {
+        host: bench.host().to_owned(),
+        port: bench.http_port(),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(Some(server), joined, 0, connect, player.mac, screen);
+    let volumes = || {
+        let volume = |u: UiUpdate| match u {
+            UiUpdate::Volume(v) => Some(v),
+            _ => None,
+        };
+        bridge.take().into_iter().find_map(volume)
+    };
+    let script = async {
+        let mode = |m: PlayMode| move |np: &NowPlaying| np.mode == m;
+        let first = shown(&last, "playback", EVENT_TIMEOUT, mode(PlayMode::Play)).await;
+        assert_eq!(first.volume, 100);
+        request(&c, &["pause", "1"]).await;
+        shown(&last, "pause", EVENT_TIMEOUT, mode(PlayMode::Pause)).await;
+        tokio::time::sleep(LAST_STATUS).await;
+        assert_eq!(volumes(), None, "on the pause");
+        request(&c, &["pause", "0"]).await;
+        shown(&last, "resume", EVENT_TIMEOUT, mode(PlayMode::Play)).await;
+        tokio::time::sleep(LAST_STATUS).await;
+        assert_eq!(volumes(), None, "on the resume");
+        request(&c, &["playlist", "index", "+1"]).await;
+        shown(&last, "next track", EVENT_TIMEOUT, |np| np.index == Some(1)).await;
+        tokio::time::sleep(LAST_STATUS).await;
+        assert_eq!(volumes(), None, "on the next track");
+
+        request(&c, &["mixer", "volume", &SET.to_string()]).await;
+        shown(&last, "volume set", EVENT_TIMEOUT, |np| np.volume == SET).await;
+        tokio::time::sleep(POLL).await;
+        assert_eq!(volumes(), Some(SET));
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = volume(lms_volume, notches, bridge.clone()) => panic!("the volume task ended"),
+        () = script => {}
+    }
+}
+
 /// Slices of the click track that hold a click: one of 3 ms every 500 ms, 60 in 30 s.
 fn clicked_slices() -> Vec<usize> {
     (0..60).map(|click| click * 256 / 60).collect()

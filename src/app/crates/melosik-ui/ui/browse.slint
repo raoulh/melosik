@@ -41,8 +41,10 @@ export struct BrowseData {
     banner-sub: string,
     // Rows of the level, clamped.
     total: int,
-    // Changes with each level, to bring the list back to its top.
+    // Changes with each level shown, to bring the list to `start`.
     level: int,
+    // Height above the view when the level comes on screen.
+    start: length,
 }
 
 // A cover of the list without the shadow of the playing screen: many are drawn per frame.
@@ -250,6 +252,8 @@ export component BrowsePage inherits Rectangle {
     in property <BrowseData> data;
     // Under an opaque overlay: nothing may keep moving there.
     in property <bool> covered;
+    // Opened by a link: the home has back rather than the menu.
+    in property <bool> over;
     in property <[BrowseHome]> home-rows;
     in property <[BrowseRow]> rows;
     // Index of `rows[0]`, apart from `data` so a scroll does not set the whole screen.
@@ -268,34 +272,45 @@ export component BrowsePage inherits Rectangle {
 
     property <length> pitch: root.data.grid ? Theme.br-cell-pitch-y : Theme.row-pitch;
     property <int> per-line: root.data.grid ? 3 : 1;
+    // Height of the rows above the view. Not a number of lines: brought back to a length, it
+    // could round to the next pixel.
+    out property <length> above: -list.viewport-y;
+    // The level the view is placed for: until then it still holds the place of the level
+    // before, which is neither reported nor clamped to the new one.
+    property <int> placed;
+    init => { root.placed = root.data.level; }
     function report() {
-        root.scrolled(
-            floor(-list.viewport-y / root.pitch) * root.per-line,
-            (ceil(list.height / root.pitch) + 1) * root.per-line);
+        if root.placed == root.data.level {
+            root.scrolled(
+                floor(root.above / root.pitch) * root.per-line,
+                (ceil(list.height / root.pitch) + 1) * root.per-line);
+        }
     }
     // Slint leaves a view beyond the end where it is when its content shrinks.
     function clamp-view() {
-        list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
-        root.report();
+        if root.placed == root.data.level {
+            list.viewport-y = max(list.viewport-y, min(0, list.height - list.viewport-height));
+            root.report();
+        }
     }
     changed pitch => { root.clamp-view(); }
     // Room below the last row, so that it scrolls clear of the banner. It goes in the
     // viewport, not the view: the list still runs under the banner.
     property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap : 0;
-    changed reserve => { root.clamp-view(); }
     changed level => {
-        list.viewport-y = 0;
-        root.report();
+        root.placed = root.data.level;
+        list.viewport-y = -root.data.start;
+        root.clamp-view();
     }
     property <int> level: root.data.level;
 
     Header {
         title: root.data.title;
-        left-button: root.data.home ? HeaderLeft.menu : HeaderLeft.back;
+        left-button: root.data.home && !root.over ? HeaderLeft.menu : HeaderLeft.back;
         right-button: !root.data.can-toggle ? HeaderRight.none
             : root.data.grid ? HeaderRight.list : HeaderRight.grid;
         left-clicked => {
-            if root.data.home {
+            if root.data.home && !root.over {
                 root.menu();
             } else {
                 root.back();
@@ -304,9 +319,11 @@ export component BrowsePage inherits Rectangle {
         right-clicked => { root.toggle(); }
     }
 
-    if root.data.home && root.data.state == BrowseState.ready: Flickable {
+    // Hidden rather than removed: it keeps its place while a level is open.
+    Flickable {
         y: Theme.row-top;
         height: root.height - Theme.row-top;
+        visible: root.data.home && root.data.state == BrowseState.ready;
         viewport-height: root.data.banner
             ? root.home-rows.length * Theme.br-home-pitch + root.reserve : self.height;
         property <length> scroll-end: min(0, self.height - self.viewport-height);
@@ -324,6 +341,7 @@ export component BrowsePage inherits Rectangle {
         visible: !root.data.home && root.data.state == BrowseState.ready;
         viewport-height: ceil(root.data.total / root.per-line) * root.pitch + root.reserve;
         changed viewport-y => { root.report(); }
+        changed viewport-height => { root.clamp-view(); }
         for r[i] in root.rows: Rectangle {
             property <int> index: root.first + i;
             x: root.data.grid ? Theme.br-cell-x + mod(self.index, root.per-line) * Theme.br-cell-pitch : 0;

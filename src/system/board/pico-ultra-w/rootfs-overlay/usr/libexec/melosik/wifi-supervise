@@ -9,7 +9,9 @@ DHCP=$ROOT/usr/libexec/melosik/wifi-dhcp
 TICK=5
 
 log() { logger -t melosik-wifi "$1"; }
-alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+alive() { kill -0 "$1" 2>/dev/null; }
+# By its program too: the number of a client that died may be another process's.
+client() { start-stop-daemon -K -q -t -p "$ROOT/run/udhcpc.$IF.pid" -x /sbin/udhcpc; }
 joined() { wpa_cli -i "$IF" status 2>/dev/null | grep -qx 'wpa_state=COMPLETED'; }
 
 # Silenced: parse errors of the configuration quote the line, which may hold a password.
@@ -63,9 +65,7 @@ while [ -z "$stopping" ]; do
 		tell=1
 		start_events
 	fi
-	client=
-	read -r client 2>/dev/null <"$ROOT/run/udhcpc.$IF.pid"
-	if { [ -n "$tell" ] || ! alive "$client"; } && joined; then
+	if { [ -n "$tell" ] || ! client; } && joined; then
 		"$DHCP" "$IF" CONNECTED &
 		wait $!
 		tell=

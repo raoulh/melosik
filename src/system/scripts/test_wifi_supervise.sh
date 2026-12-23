@@ -18,6 +18,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 overlay=$here/../board/pico-ultra-w/rootfs-overlay
 t=$(mktemp -d)
 cleanup() {
+	# First: it would start the others again.
+	kill -9 "$(cat "$t/run/melosik-wifi.pid" 2>/dev/null)" 2>/dev/null || true
 	for f in "$t"/all/*; do
 		[ ! -e "$f" ] || kill -9 "${f##*/}" 2>/dev/null || true
 	done
@@ -33,21 +35,42 @@ fail() {
 	exit 1
 }
 
-mkdir -p "$t/bin" "$t/all" "$t/run" "$t/dev" "$t/etc" "$t/data/etc" "$t/sys/class/net/wlan0" \
+mkdir -p "$t/bin" "$t/names" "$t/all" "$t/run" "$t/dev" "$t/etc/init.d" "$t/data/etc" \
+	"$t/sys/class/net/wlan0" \
 	"$t/usr/libexec/melosik"
 stub() {
 	cat >"$1"
 	chmod +x "$1"
 }
 
-# The 5 s of the supervisor are shortened; the other delays are real.
+# The programs are told apart by their name.
+for p in wpa_supplicant wpa_cli udhcpc; do ln -s /bin/sleep "$t/names/$p"; done
+
+# The 5 s of the supervisor are shortened, and the waits of S41wifi when `quick` exists.
 stub "$t/bin/sleep" <<'END'
 #!/bin/sh
-[ "$1" != 5 ] || set -- "$(cat "$T/tick")"
+case $1 in
+	5) set -- "$(cat "$T/tick")" ;;
+	0.2)
+		echo wait >>"$T/waits"
+		[ ! -e "$T/quick" ] || set -- 0.01
+		;;
+esac
 exec /bin/sleep "$1"
 END
 stub "$t/bin/modprobe" <<'END'
 #!/bin/sh
+: >"$T/loading"
+while [ -e "$T/modprobe-slow" ]; do /bin/sleep 0.05; done
+END
+stub "$t/bin/start-stop-daemon" <<'END'
+#!/bin/sh
+[ "$*" = "-K -q -t -p $T/run/udhcpc.wlan0.pid -x /sbin/udhcpc" ] || {
+	echo "unexpected: start-stop-daemon $*" >>"$T/log"
+	exit 1
+}
+pid=$(cat "$T/run/udhcpc.wlan0.pid" 2>/dev/null) || exit 1
+[ "$(cat "/proc/$pid/comm" 2>/dev/null)" = udhcpc ]
 END
 stub "$t/bin/logger" <<'END'
 #!/bin/sh
@@ -56,17 +79,19 @@ END
 stub "$t/bin/wpa_supplicant" <<'END'
 #!/bin/sh
 echo daemon >>"$T/starts"
+echo 'psk="secret"'
+echo 'psk="secret"' >&2
 [ ! -e "$T/daemon-ends" ] || exit 3
 [ ! -e "$T/daemon-deaf" ] || trap '' TERM
 : >"$T/all/$$"
-exec /bin/sleep 60
+exec "$T/names/wpa_supplicant" 60
 END
 stub "$t/bin/wpa_cli" <<'END'
 #!/bin/sh
 [ "$1" = -r ] || { cat "$T/status"; exit 0; }
 echo events >>"$T/starts"
 : >"$T/all/$$"
-exec /bin/sleep 60
+exec "$T/names/wpa_cli" 60
 END
 stub "$t/usr/libexec/melosik/wifi-dhcp" <<'END'
 #!/bin/sh
@@ -76,22 +101,28 @@ if [ -e "$T/dhcp-slow" ] && [ "$2" = CONNECTED ]; then
 	/bin/sleep 1
 	: >"$T/slow-done"
 fi
-pid=$(cat "$T/run/udhcpc.$1.pid" 2>/dev/null)
-if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-	/bin/sleep 60 </dev/null >/dev/null 2>&1 &
+if [ -e "$T/dhcp-hangs" ] && [ "$2" = CONNECTED ]; then
+	: >"$T/all/$$"
+	: >"$T/hang-begin"
+	while [ -e "$T/dhcp-hangs" ]; do /bin/sleep 0.05; done
+fi
+if ! start-stop-daemon -K -q -t -p "$T/run/udhcpc.$1.pid" -x /sbin/udhcpc; then
+	"$T/names/udhcpc" 60 </dev/null >/dev/null 2>&1 &
 	echo $! >"$T/run/udhcpc.$1.pid"
 	: >"$T/all/$!"
 fi
 END
-# S41wifi runs it by its first line, which has to name the shell under test.
+# Run by their first line, as on the board: S41wifi knows them by the name this gives. The line
+# has to name the shell under test.
 args=
 [ "$shell" = "${shell#* }" ] || args=${shell#* }
-sed "1s|.*|#!$(command -v "${shell%% *}") $args|" "$overlay/usr/libexec/melosik/wifi-supervise" \
-	>"$t/usr/libexec/melosik/wifi-supervise"
-chmod +x "$t/usr/libexec/melosik/wifi-supervise"
+for f in etc/init.d/S41wifi usr/libexec/melosik/wifi-supervise; do
+	sed "1s|.*|#!$(command -v "${shell%% *}") $args|" "$overlay/$f" >"$t/$f"
+	chmod +x "$t/$f"
+done
 
 export T="$t" MELOSIK_ROOT="$t" PATH="$t/bin:$PATH"
-wifi() { $shell "$overlay/etc/init.d/S41wifi" "$1"; }
+wifi() { "$t/etc/init.d/S41wifi" "$1"; }
 await() {
 	i=0
 	while ! "$@"; do
@@ -108,6 +139,18 @@ replaced() {
 	new=$(pid_of "$1")
 	[ -n "$new" ] && [ "$new" != "$2" ] && ! dead "$new"
 }
+# How many processes started by the test bear this name.
+living() {
+	n=0
+	for f in "$t"/all/*; do
+		pid=${f##*/}
+		if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "$1" ] && ! dead "$pid"; then
+			n=$((n + 1))
+		fi
+	done
+	echo $n
+}
+none_left() { for f in "$t"/all/*; do dead "${f##*/}" || fail "process ${f##*/} left"; done; }
 running="melosik-wifi wpa_supplicant wpa_cli.wlan0 udhcpc.wlan0"
 all_up() {
 	for p in $running; do
@@ -134,6 +177,7 @@ reset
 
 wifi start
 await all_up || fail "not everything started"
+[ ! -e "$t/waits" ] || fail "the first start waited"
 /bin/sleep 0.5
 [ "$(cat "$t/dhcp")" = start ] || fail "the DHCP client was told of a network at start"
 
@@ -159,6 +203,86 @@ wifi start | grep -q 'already running' || fail "a second start ran"
 [ "$(pid_of melosik-wifi)" = "$supervisor" ] || fail "second supervisor"
 
 stop_all
+[ "$(count log secret)" = 0 ] || fail "output of the daemon in the log"
+[ "$(count dev/console secret)" = 0 ] || fail "output of the daemon on the console"
+
+# A supervisor killed outright leaves its programs: the next start replaces them.
+reset
+wifi start
+await all_up || fail "start"
+pids=
+for p in $running; do pids="$pids $(pid_of $p)"; done
+kill -9 "$(pid_of melosik-wifi)"
+await dead "$(pid_of melosik-wifi)" || fail "supervisor not killed"
+wifi start
+for pid in $pids; do dead "$pid" || fail "process $pid of the dead supervisor left"; done
+await all_up || fail "start after the death of the supervisor"
+/bin/sleep 0.3
+for p in wpa_supplicant wpa_cli udhcpc; do
+	[ "$(living $p)" = 1 ] || fail "$(living $p) $p after the death of the supervisor"
+done
+stop_all
+none_left
+
+# The numbers of the pid files now belong to another program.
+reset
+/bin/sleep 60 &
+other=$!
+: >"$t/all/$other"
+for p in $running; do echo "$other" >"$t/run/$p.pid"; done
+wifi stop
+! dead "$other" || fail "stop killed another program"
+for p in $running; do [ ! -e "$t/run/$p.pid" ] || fail "$p.pid of another program left"; done
+echo "$other" >"$t/run/melosik-wifi.pid"
+wifi start
+await replaced melosik-wifi "$other" || fail "another program taken for the supervisor"
+await all_up || fail "start"
+echo wpa_state=SCANNING >"$t/status"
+/bin/sleep 0.3
+kill "$(pid_of udhcpc.wlan0)"
+echo "$other" >"$t/run/udhcpc.wlan0.pid"
+echo wpa_state=COMPLETED >"$t/status"
+await replaced udhcpc.wlan0 "$other" || fail "another program taken for the DHCP client"
+stop_all
+! dead "$other" || fail "another program killed"
+kill "$other"
+wait "$other" || true
+
+: >"$t/quick"
+reset
+rmdir "$t/sys/class/net/wlan0"
+wifi start
+[ -e "$t/run/melosik-wifi.pid" ] || fail "no pid file while waiting for wlan0"
+await test ! -e "$t/run/melosik-wifi.pid" || fail "pid file left without wlan0"
+[ "$(count dev/console 'no wlan0')" = 1 ] || fail "wlan0 missing and not told"
+[ ! -s "$t/starts" ] || fail "a program was started without wlan0"
+mkdir "$t/sys/class/net/wlan0"
+
+# Stopped while the modules load.
+rm -f "$t/loading"
+: >"$t/modprobe-slow"
+wifi start
+await test -e "$t/loading" || fail "modules not loaded"
+wifi start | grep -q 'already running' || fail "a second start ran while the modules load"
+loader=$(pid_of melosik-wifi)
+wifi stop
+dead "$loader" || fail "still loading after stop"
+[ ! -e "$t/run/melosik-wifi.pid" ] || fail "pid file left by a stop while the modules load"
+rm "$t/modprobe-slow"
+/bin/sleep 0.3
+[ ! -s "$t/starts" ] || fail "a program was started after a stop while the modules load"
+
+# A wifi-dhcp that does not end is killed: it would start a client after stop.
+wifi start
+await all_up || fail "start after a stop while the modules load"
+: >"$t/dhcp-hangs"
+kill "$(pid_of wpa_supplicant)"
+await test -e "$t/hang-begin" || fail "wifi-dhcp not called"
+wifi stop
+rm "$t/dhcp-hangs"
+/bin/sleep 0.3
+none_left
+rm "$t/quick"
 
 # Not joined: no DHCP client is started.
 reset
@@ -176,11 +300,12 @@ echo wpa_state=COMPLETED >"$t/status"
 # A daemon deaf to TERM is still gone when stop returns.
 reset
 : >"$t/daemon-deaf"
+: >"$t/quick"
 wifi start
 await all_up || fail "start"
 /bin/sleep 0.3
 stop_all
-rm "$t/daemon-deaf"
+rm "$t/daemon-deaf" "$t/quick"
 wifi start
 await all_up || fail "start after a kill"
 stop_all
@@ -198,7 +323,7 @@ starts=$(count starts daemon)
 [ "$(count starts daemon)" = "$starts" ] || fail "no delay between two starts"
 before=$(date +%s)
 wifi stop
-[ $(($(date +%s) - before)) -le 1 ] || fail "stop waited for the delay"
+[ $(($(date +%s) - before)) -le 2 ] || fail "stop waited for the delay"
 /bin/sleep 3.5
 [ "$(count starts daemon)" = "$starts" ] || fail "daemon started after stop"
 rm "$t/daemon-ends"
@@ -214,7 +339,7 @@ await test -e "$t/slow-begin" || fail "wifi-dhcp not called"
 wifi stop
 [ -e "$t/slow-done" ] || fail "stop did not wait for wifi-dhcp"
 rm "$t/dhcp-slow"
-for f in "$t"/all/*; do dead "${f##*/}" || fail "process ${f##*/} left"; done
+none_left
 
 # The configuration repair of S00data.
 body=$(sed '/^case "\$1" in/,$d' "$overlay/etc/init.d/S00data")

@@ -3,7 +3,6 @@
 # Networks are added by the app or with wpa_cli, and saved in /data/etc/wpa_supplicant.conf.
 # MELOSIK_ROOT prefixes the files, for the host tests.
 ROOT=${MELOSIK_ROOT:-}
-DHCP=$ROOT/usr/libexec/melosik/wifi-dhcp
 SUPERVISE=$ROOT/usr/libexec/melosik/wifi-supervise
 SUPERVISOR=$ROOT/run/melosik-wifi.pid
 
@@ -11,7 +10,11 @@ up() {
 	for m in aic8800_bsp aic8800_fdrv aic8800_btlpm; do modprobe "$m"; done
 	i=0
 	while [ ! -d "$ROOT/sys/class/net/wlan0" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
-	[ -d "$ROOT/sys/class/net/wlan0" ] || { echo "S41wifi: no wlan0"; return 1; }
+	[ -d "$ROOT/sys/class/net/wlan0" ] || {
+		echo "S41wifi: no wlan0"
+		rm -f "$SUPERVISOR"
+		return 1
+	}
 	exec "$SUPERVISE" wlan0
 }
 
@@ -25,36 +28,60 @@ wait_end() {
 	done
 }
 
-# Ends the process of the pid file $1 and waits for it.
-end() {
-	pid=
+# Sets pid from the pid file $1 if that process is named $2 or $3: the number of a program that
+# died may be another process's.
+owner() {
+	pid= name=
 	read -r pid 2>/dev/null <"$1"
-	[ -n "$pid" ] || return 0
-	if kill "$pid" 2>/dev/null && ! wait_end kill -0 "$pid"; then
-		kill -9 "$pid" 2>/dev/null
-		wait_end kill -0 "$pid"
-	fi
-	rm -f "$1"
+	[ -n "$pid" ] && read -r name 2>/dev/null <"/proc/$pid/comm"
+	[ -n "$name" ] && { [ "$name" = "$2" ] || [ "$name" = "${3:-}" ]; }
 }
 
+# Named after this script until the modules are loaded.
+supervised() { owner "$SUPERVISOR" wifi-supervise S41wifi; }
+
+# Ends the program that the command $2... finds in the pid file $1, and waits for it.
+end() {
+	file=$1
+	shift
+	if "$@"; then
+		kill "$pid" 2>/dev/null
+		if ! wait_end "$@" && "$@"; then
+			kill -9 "$pid" 2>/dev/null
+			wait_end "$@"
+		fi
+	fi
+	rm -f "$file"
+}
+end_named() { end "$1" owner "$1" "$2"; }
+
+# Status of grep: only -q ignores a process that ends while it reads.
+dhcp_running() { grep -qsx wifi-dhcp /proc/[0-9]*/comm; }
+
 stop() {
-	end "$SUPERVISOR"
+	end "$SUPERVISOR" supervised
 	# Before the DHCP client: the event client would start it again, and so would a wifi-dhcp
-	# still running. The bracket keeps grep from finding itself.
-	end "$ROOT/run/wpa_cli.wlan0.pid"
-	wait_end grep -qs "${DHCP%p}[p]" /proc/[0-9]*/cmdline
-	end "$ROOT/run/udhcpc.wlan0.pid"
-	end "$ROOT/run/wpa_supplicant.pid"
+	# still running.
+	end_named "$ROOT/run/wpa_cli.wlan0.pid" wpa_cli
+	if ! wait_end dhcp_running; then
+		for f in $(grep -lsx wifi-dhcp /proc/[0-9]*/comm); do
+			f=${f%/comm}
+			kill -9 "${f#/proc/}" 2>/dev/null
+		done
+		wait_end dhcp_running
+	fi
+	end_named "$ROOT/run/udhcpc.wlan0.pid" udhcpc
+	end_named "$ROOT/run/wpa_supplicant.pid" wpa_supplicant
 }
 
 case "$1" in
 	start)
-		pid=
-		read -r pid 2>/dev/null <"$SUPERVISOR"
-		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+		if supervised; then
 			echo "S41wifi: already running"
 			exit 0
 		fi
+		# A supervisor killed outright leaves its programs, which the next one does not know.
+		stop
 		up </dev/null >"$ROOT/dev/console" 2>&1 &
 		echo $! >"$SUPERVISOR"
 		;;

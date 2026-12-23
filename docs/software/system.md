@@ -139,9 +139,11 @@ network is there, RTC otherwise. SSH access only in development images.
     answers, so a short drop does not cut the stream. If the server is silent, `udhcpc` asks
     for about 12 s, then removes the address and goes on asking;
   - a second renewal before the server has answered the first would remove the address at once:
-    none is asked within 15 s of the last;
+    none is asked within 15 s of the last, nor of the start of the client;
   - on another network, `udhcpc` is started again without waiting: an address of the old network
-    would be kept until its lease ends.
+    would be kept until its lease ends;
+  - the supervisor below runs it too, so a lock (`/run/udhcpc.wlan0.lock`) lets one run at a
+    time. The next one waits for the first, about 24 s at most when `wpa_supplicant` hangs.
 - `S41wifi` leaves `/usr/libexec/melosik/wifi-supervise` in the background. It starts
   `wpa_supplicant`, the DHCP client and `wpa_cli`, then looks at them every 5 s:
   - `wpa_supplicant` or `wpa_cli` gone is started again, one start per 5 s at most for a program
@@ -150,11 +152,17 @@ network is there, RTC otherwise. SSH access only in development images.
     DHCP client is told of the network joined, changed or not;
   - a DHCP client gone while a network is joined is started again;
   - while the daemon keeps failing, the two clients are not looked at.
+- Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not
+  started again until the next boot or `/etc/init.d/S41wifi start`, which first stops what the
+  dead supervisor left.
 - `/etc/init.d/S41wifi stop` stops everything until the next `start` or boot, and waits for the
   programs to end (10 s each, then KILL), so that `start` may follow at once. Killing
   `wpa_supplicant` alone restarts it.
 - The output of `wpa_supplicant` is discarded: its parse errors quote the configuration line,
-  which may hold a password. Never add `-K` to it, nor send its output to the log.
+  which may hold a password. Never add `-K` to it, nor send its output to the log. To read it,
+  from the serial console: `/etc/init.d/S41wifi stop`, then
+  `wpa_supplicant -i wlan0 -c /data/etc/wpa_supplicant.conf`, Ctrl-C and
+  `/etc/init.d/S41wifi start`. Do not copy this output anywhere: it may show a password.
 - After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
   signal, not the last one joined. Forgetting the unwanted one is the only choice today.
 - Cable and Wi-Fi can be up together; nothing chooses between them.
@@ -311,7 +319,10 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
   daemon. The new file is synced before it takes the name. The replaced file, unless empty, is
   kept once as `wpa_supplicant.conf.damaged` (mode 600, may hold passwords, never logged); a
   later damaged file does not overwrite it. A file with the line is never replaced, even if it
-  was cut further down.
+  was cut further down: `wpa_supplicant` may then refuse it at each start, and Wi-Fi stays down.
+  Recovery, from the serial console or over Ethernet: `/etc/init.d/S41wifi stop`,
+  `rm /data/etc/wpa_supplicant.conf`, `reboot`. The boot installs the default file, and the
+  networks have to be joined again.
 
   Recovery, once the content of the partition is known to be disposable (`/data` is the
   partition 8 of the table above, `/dev/mmcblk0p8`, the end of the disk): from the serial

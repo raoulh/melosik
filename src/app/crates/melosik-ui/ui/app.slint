@@ -35,10 +35,18 @@ export component AppWindow inherits Window {
     in property <bool> wave-shown;
     in property <[float]> wave-heights;
     in property <int> wave-played;
+    in property <bool> wave-was-shown;
+    in property <[float]> wave-from;
+    in property <float> wave-rise: 1;
     in property <image> cover;
     in property <image> clock-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    in property <image> old-cover;
+    in property <image> old-clock-cover;
+    in property <image> old-backdrop;
+    in property <bool> had-cover;
+    in property <float> fade: 1;
     in property <MenuData> menu;
     in property <AlarmsData> alarms;
     in property <SettingsData> settings;
@@ -130,6 +138,8 @@ export component AppWindow inherits Window {
     // Deferred by Slint: unlike `page-shown`, never run while the caller holds its models.
     callback page-changed();
     changed page => { root.page-changed(); }
+    // True from the change of page on: reading an animated property starts its animation.
+    out property <bool> sliding: pages.x != (root.page == Page.clock ? 0 : -pages.width / 2);
     // Whatever was left open, the touch that wakes the screen finds the Clock.
     changed asleep => {
         if root.asleep {
@@ -195,7 +205,7 @@ export component AppWindow inherits Window {
                     root.slide(self.current-position.x < self.pressed-position.x
                         ? Page.now-playing : Page.clock);
                 }
-                Rectangle {
+                pages := Rectangle {
                     x: root.page == Page.clock ? 0 : -parent.width;
                     width: 2 * parent.width;
                     animate x {
@@ -210,6 +220,10 @@ export component AppWindow inherits Window {
                         cover: root.clock-cover;
                         backdrop: root.backdrop;
                         has-backdrop: root.has-backdrop;
+                        old-cover: root.old-clock-cover;
+                        old-backdrop: root.old-backdrop;
+                        had-cover: root.had-cover;
+                        fade: root.fade;
                         menu => { root.open-menu(); }
                         open-alarms => { root.open(Page.alarms); }
                         add-alarm => { root.add-alarm(); }
@@ -226,9 +240,16 @@ export component AppWindow inherits Window {
                         cover: root.cover;
                         backdrop: root.backdrop;
                         has-backdrop: root.has-backdrop;
+                        old-cover: root.old-cover;
+                        old-backdrop: root.old-backdrop;
+                        had-cover: root.had-cover;
+                        fade: root.fade;
                         wave-shown: root.wave-shown;
                         wave-heights: root.wave-heights;
                         wave-played: root.wave-played;
+                        wave-was-shown: root.wave-was-shown;
+                        wave-from: root.wave-from;
+                        wave-rise: root.wave-rise;
                         menu => { root.open-menu(); }
                         queue => { root.open(Page.queue); }
                         toggle => { root.toggle(); }

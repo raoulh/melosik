@@ -1,4 +1,8 @@
 import "../../../crates/melosik-ui/fonts/Cantarell-VF.otf";
+import { NowData, NowPlayingPage, NowState } from "../../../crates/melosik-ui/ui/now_playing.slint";
+import { Theme as UiTheme } from "../../../crates/melosik-ui/ui/theme.slint";
+
+export { NowData, NowState, UiTheme }
 
 // SPEC tokens, defined for 720×720 on 4", multiplied by the scale computed at launch.
 export global Theme {
@@ -106,7 +110,7 @@ component Card inherits Rectangle {
 }
 
 export component Bench inherits Window {
-    // 0 page slide, 1 list, 2 grid, 3 clock.
+    // 0 page slide, 1 list, 2 grid, 3 clock, 4 change of track, 5 rise of the waveform.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
@@ -117,6 +121,14 @@ export component Bench inherits Window {
     in property <[image]> covers;
     in property <string> time: "07:30";
     in property <string> date: "Mercredi 16 décembre";
+    // Now playing, with the images and the bars of two tracks: `step` goes from 0 to 1.
+    in property <NowData> now;
+    in property <image> cover;
+    in property <image> old-cover;
+    in property <image> old-backdrop;
+    in property <[float]> heights;
+    in property <[float]> old-heights;
+    in property <float> step: 1;
     out property <length> list-height: rows.length * Theme.row-m;
     out property <length> grid-height: ceil(covers.length / 3) * (self.cell + Theme.gap) + Theme.gap;
     out property <length> cell: (self.side - 4 * Theme.gap) / 3;
@@ -239,6 +251,24 @@ export component Bench inherits Window {
                 label: "Lecture";
                 value: "Radio";
             }
+        }
+
+        // The page of the app itself, so that the bench cannot drift from it.
+        if root.scene >= 4: NowPlayingPage {
+            data: root.now;
+            cover: root.cover;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+            old-cover: root.old-cover;
+            old-backdrop: root.old-backdrop;
+            had-cover: true;
+            fade: root.scene == 4 ? root.step : 1;
+            wave-shown: true;
+            wave-heights: root.heights;
+            wave-played: 36;
+            wave-was-shown: root.scene == 4;
+            wave-from: root.scene == 4 ? root.old-heights : [];
+            wave-rise: root.step;
         }
     }
 }

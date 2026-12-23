@@ -2744,7 +2744,7 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
             UiUpdate::Volume(v) => Some(v),
             _ => None,
         };
-        bridge.take().into_iter().find_map(volume)
+        bridge.take_with_cover().0.into_iter().find_map(volume)
     };
     let script = async {
         let mode = |m: PlayMode| move |np: &NowPlaying| np.mode == m;

@@ -288,7 +288,8 @@ State as of 2026-12-23.
 - SQ-81: the steps of `scratch/SQ-81/notes.md`, B2, B3, B4, B8 and B9 first: time and CPU of an
   analysis, no gap in the sound, fps of a list meanwhile, an alarm on time, a mains cut. Its
   steps 13 to 16 are the legibility, fps and CPU steps of SQ-80.
-- SQ-99: shape of enclosure A, page `scratch/SQ-99/round-1.html`: four choices, E1 to E4.
+- SQ-99 (merged): enclosure A, Hublot form and finish chosen (D-45, D-46); print the test pieces
+  of `scratch/SQ-99/essais.md`, black and screen files first, and send the measures back.
 - SQ-94: the 19 steps of `scratch/SQ-94/notes.md` (banner at pause and with the knob, Back from
   every screen, place kept in a long list).
 - SQ-96: the steps of `scratch/SQ-96/notes.md` (frame rate of the fade, then the real app while a
@@ -450,9 +451,9 @@ State as of 2026-12-23.
   SQ-102 (menu of an item), SQ-107 (knob volume), SQ-108 (Wi-Fi supervision) and SQ-109 (clean
   Wi-Fi save). SQ-88 is launchable. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
-  visible screws, proud speaker guard). SQ-99 draws new directions on its branch: print none of
-  the enclosure parts before the choice, the test pieces only. SQ-12 is launchable. SQ-15 waits
-  for the human's measurements.
+  visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
+  Print none of the present enclosure parts, the test pieces of SQ-99 only; SQ-110, in progress,
+  carries the form into the CAD. SQ-12 is launchable. SQ-15 waits for the human's measurements.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

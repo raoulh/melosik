@@ -48,9 +48,10 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 ## P-5 — `lms_ctl`: the "private copy" check reads the process once    state: proposed
 - Repository: melosik
 - Revealed by: SQ-73, CI run 51039548494 on edb3cfb, 2026-12-22; again the same day, run
-  51063907255 on cb51d02, a branch without code
+  51063907255 on cb51d02, a branch without code; then SQ-81, SQ-107 (run 51404935644, first
+  attempt) and SQ-97 (run 51408489501, first attempt), 2026-12-23
 - Gap: `bin/lib/test_lms_bench.sh:139` reads `/proc/<pid>/cmdline` once, right after `up`.
-  It failed twice on the 2-core runner on branches that do not touch `bin/`; six local
+  It failed five times on the 2-core runner on branches that do not touch `bin/`; six local
   repeats pass. Cause not proven: the failure prints neither the command line read nor which
   half of the check failed.
 - Proposal: read again for up to 5 s, split the check in two (command line, identical copy)
@@ -58,7 +59,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   With it, a small one in `bin/`: `WT=$(sq_worktree …)` in `bin/test`, `bin/build` and
   `bin/verify` goes on with an empty worktree when the argument is not a folder (seen with
   `--help`); stop there.
-- Impact: a false red costs a CI run of about 20 minutes.
+- Impact: a false red costs a CI run, about an hour, and holds the merges behind it.
 
 ## P-4 — `bin/test` replays the acoustic model    state: proposed
 - Repository: melosik

@@ -413,3 +413,48 @@ async fn an_alarm_without_url_plays_the_current_playlist() {
     let stored = stored.unwrap_or_else(|| panic!("{id} not read back: {raw}"));
     assert_eq!(stored["url"], "CURRENT_PLAYLIST", "{stored}");
 }
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_deleted_alarm_is_gone_from_the_server_and_deleting_it_again_succeeds() {
+    let bench = bench();
+    let player = player(&bench, 11);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let mut ids = Vec::new();
+    for hour in [7, 8] {
+        let spec = AlarmSpec {
+            time: Duration::from_secs(hour * 3600),
+            days: vec![1, 2, 3, 4, 5],
+            enabled: true,
+            repeat: true,
+            volume: None,
+            url: None,
+        };
+        let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
+            panic!("no alarm id");
+        };
+        ids.push(id);
+    }
+    let listed = async || -> Vec<String> {
+        let command = ["alarms", "0", "100", "filter:all"].map(String::from);
+        let raw = c.player_request(command.to_vec()).await.unwrap();
+        let all = raw.get("alarms_loop").and_then(|l| l.as_array());
+        let ids = all.into_iter().flatten().map(|a| &a["id"]);
+        ids.map(|id| id.as_str().map_or(id.to_string(), String::from))
+            .collect()
+    };
+    let before = listed().await;
+    assert!(ids.iter().all(|id| before.contains(id)), "{before:?}");
+
+    let delete = LmsAction::AlarmDelete { id: ids[0].clone() };
+    assert_eq!(c.perform(&delete).await.unwrap(), Reply::Done);
+    let after = listed().await;
+    assert!(!after.contains(&ids[0]), "{after:?}");
+    assert!(after.contains(&ids[1]), "{after:?}");
+    assert_eq!(c.perform(&delete).await.unwrap(), Reply::Done);
+    assert_eq!(listed().await, after);
+
+    let id = ids.swap_remove(1);
+    c.perform(&LmsAction::AlarmDelete { id }).await.unwrap();
+}

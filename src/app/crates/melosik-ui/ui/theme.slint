@@ -43,6 +43,12 @@ export global Theme {
     // Page slide. A fixed motion: there is no reduced-motion setting yet.
     out property <duration> slide-time: 250ms;
     out property <easing> slide-easing: ease-out;
+    // Change of track. A step is a frame, of the whole screen for the fade: fewer steps for a
+    // slower board, one for no animation.
+    out property <duration> fade-time: 300ms;
+    out property <int> fade-steps: 8;
+    out property <duration> wave-rise-time: 400ms;
+    out property <int> wave-rise-steps: 16;
 
     // Shared geometry.
     out property <length> touch: 88px * scale;
@@ -214,7 +220,7 @@ export global Theme {
     out property <length> qu-lbl-cur-w: 500px * scale;
     out property <length> qu-state-top: 200px * scale;
 
-    // Ringing alarm (D8-A): the same colors on every theme.
+    // Ringing alarm (D8-A): the two keys keep their colors on every theme (Q1-A).
     out property <color> rg-bg: #000000;
     out property <color> rg-snooze: #f0a030;
     out property <color> rg-stop: #ffffff;
@@ -335,4 +341,22 @@ export global Theme {
     out property <length> set-note-y: 330px * scale;
     out property <length> set-note-w: 624px * scale;
     out property <length> set-note-h: 68px * scale;
+    // Night: the colors of the clock on black, then its positions.
+    out property <color> ng-amber: #b8741a;
+    out property <color> ng-white: #8a8a8a;
+    out property <color> ng-red: #b81c1c;
+    out property <length> ng-time-top: 150px * scale;
+    out property <length> ng-date-top: 360px * scale;
+    out property <length> ng-alarm-top: 560px * scale;
+    out property <length> ng-icon: 36px * scale;
+    out property <length> ng-icon-gap: 8px * scale;
+    out property <length> nt-tile-x: 24px * scale;
+    out property <length> nt-tile-w: 200px * scale;
+    out property <length> nt-tile-h: 80px * scale;
+    out property <length> nt-tile-radius: 12px * scale;
+    out property <length> nt-tile-ring: 2px * scale;
+    out property <color> nt-tile-edge: #ffffff33;
+    out property <length> nt-lbl-x: 260px * scale;
+    out property <length> nt-lbl-w: 320px * scale;
+    out property <length> nt-note-y: 490px * scale;
 }

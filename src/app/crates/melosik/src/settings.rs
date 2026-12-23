@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc as sync_mpsc
 use std::time::Duration;
 
 use melosik_config::{Config, store};
-use melosik_core::{Language, NotKept, ServerAddress, SettingChange, SettingsView, UiUpdate};
+use melosik_core::{
+    Language, NightTheme, NotKept, ServerAddress, SettingChange, SettingsView, UiUpdate,
+};
 use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 use toml::{Table, Value};
@@ -18,6 +20,7 @@ const FILE_VERSION: i64 = 1;
 
 const LANGUAGE: &str = "language";
 const WAVEFORM: &str = "waveform";
+const NIGHT_THEME: &str = "night_theme";
 
 /// Changes waiting for the task: more taps than this at once are a stuck io thread.
 pub const CHANGE_QUEUE: usize = 8;
@@ -84,6 +87,7 @@ impl Store {
         for (key, known) in [
             (LANGUAGE, language(&table).is_some()),
             (WAVEFORM, waveform(&table).is_some()),
+            (NIGHT_THEME, night_theme(&table).is_some()),
         ] {
             if let Some(value) = table.get(key).filter(|_| !known) {
                 tracing::warn!("{}: {key} = {value} ignored", path.display());
@@ -119,6 +123,10 @@ impl Store {
         waveform(&lock(&self.state).table).unwrap_or(self.default_waveform)
     }
 
+    pub fn night_theme(&self) -> NightTheme {
+        night_theme(&lock(&self.state).table).unwrap_or_default()
+    }
+
     /// Calls `switch` with the setting at once, then on the io thread at each change of it. It
     /// must not block.
     pub(crate) fn follow_waveform(&self, switch: impl Fn(bool) + Send + Sync + 'static) {
@@ -144,6 +152,7 @@ impl Store {
         let (key, value) = match change {
             SettingChange::Language(l) => (LANGUAGE, Value::from(code(l))),
             SettingChange::Waveform(on) => (WAVEFORM, Value::from(on)),
+            SettingChange::NightTheme(t) => (NIGHT_THEME, Value::from(theme_code(t))),
         };
         let mut state = lock(&self.state);
         // Flash wear: the value already in place is not a change.
@@ -236,6 +245,21 @@ fn waveform(table: &Table) -> Option<bool> {
     table.get(WAVEFORM)?.as_bool()
 }
 
+fn theme_code(theme: NightTheme) -> &'static str {
+    match theme {
+        NightTheme::Amber => "amber",
+        NightTheme::White => "white",
+        NightTheme::Red => "red",
+    }
+}
+
+fn night_theme(table: &Table) -> Option<NightTheme> {
+    let written = table.get(NIGHT_THEME)?.as_str()?;
+    [NightTheme::Amber, NightTheme::White, NightTheme::Red]
+        .into_iter()
+        .find(|t| theme_code(*t) == written)
+}
+
 /// What the page shows and other tasks know.
 pub struct Known {
     configured: Option<ServerAddress>,
@@ -268,6 +292,7 @@ impl Known {
         SettingsView {
             language: store.language(),
             waveform: store.waveform(),
+            night_theme: store.night_theme(),
             player_name: self.player.borrow_and_update().clone(),
             server: self.configured.clone().or_else(|| {
                 joined.map(|ip| ServerAddress {
@@ -446,6 +471,24 @@ mod tests {
     }
 
     #[test]
+    fn each_night_theme_is_read_back_and_amber_is_the_first() {
+        let dir = TempDir::new().unwrap();
+        assert_eq!(open(dir.path()).night_theme(), NightTheme::Amber);
+        for (theme, written) in [
+            (NightTheme::Red, "red"),
+            (NightTheme::White, "white"),
+            (NightTheme::Amber, "amber"),
+        ] {
+            let store = open(dir.path());
+            store.apply(SettingChange::NightTheme(theme));
+            store.flush();
+            let text = file(dir.path());
+            assert_eq!(text, format!("night_theme = \"{written}\"\nversion = 1\n"));
+            assert_eq!(open(dir.path()).night_theme(), theme);
+        }
+    }
+
+    #[test]
     fn the_waveform_switch_follows_the_value_that_counts_before_any_write() {
         let dir = TempDir::new().unwrap();
         let store = Store::open(&settings(dir.path(), "[ui]\nwaveform = false"));
@@ -486,12 +529,14 @@ mod tests {
         let dir = TempDir::new().unwrap();
         fs::write(
             dir.path().join(FILE),
-            "version = 1\nlanguage = \"xx\"\nwaveform = 3\n",
+            "version = 1\nlanguage = \"xx\"\nwaveform = 3\nnight_theme = \"blue\"\n",
         )
         .unwrap();
         let (store, log) = logged(|| open(dir.path()));
         assert_eq!(store.language(), Language::English);
         assert!(store.waveform());
+        assert_eq!(store.night_theme(), NightTheme::Amber);
+        assert!(log.contains("night_theme = \"blue\" ignored"), "{log}");
         assert!(log.contains("language = \"xx\" ignored"), "{log}");
         assert!(log.contains("waveform = 3 ignored"), "{log}");
     }

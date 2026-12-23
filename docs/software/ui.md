@@ -19,7 +19,7 @@ sizes.
 |---|---|---|
 | Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
 | Now playing (Lecture en cours) | cover art on the left, text on the right, [waveform](#waveform) or plain bar, three buttons | D1-B, D5-A, D5-B |
-| Volume | opaque banner at the bottom when the knob turns, on every page and above the menu | D6-A |
+| Volume | opaque banner at the bottom when the knob turns or LMS changes the volume set, on every page and above the menu | D6-A |
 | Menu | full screen, opened from the header of each view | D2-C |
 | Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
 | Queue (File d'attente) | thumbnail, title, artist, current track marked | — |
@@ -29,8 +29,9 @@ sizes.
 | Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
 Navigation: menu from every header, back `<` on the left, contextual action on the right
-(model: [Navigation](#navigation)). The left key follows how the page was opened (D-40): a page
-chosen from the menu shows the menu key, a page pushed from another shows back.
+(model: [Navigation](#navigation)). The left key follows how the page was opened (D-40): Queue
+and Browse chosen from the menu show the menu key, a page opened by a link shows back. Back
+undoes the last step (D-42).
 
 ## Screen adaptation
 
@@ -61,7 +62,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   as a still image. Never a blur recomputed during an animation.
 - Only opaque surfaces move. No translucent panel in motion.
 - No animated zoom or rotation of the cover art.
-- Allowed animations: full-page slide, short fades, small areas.
+- Allowed animations: full-page slide, short fades, small areas. The change of track is one of
+  them: [below](#change-of-track).
 - Cover art resized once to the sizes used at the current scale, then cached: scrolling only
   does opaque copies.
 
@@ -92,7 +94,8 @@ thread:
   current scale's sizes, once per track.
 - **Hand-over**: the three pixel buffers go through the UI bridge, which keeps only the latest
   and shares the wake of the other updates. The UI thread only swaps the images; the old cover
-  stays shown until the new one is ready.
+  stays shown until the new one is ready, then the new one
+  [fades in over it](#change-of-track).
 
 Peak heap per cover, above what was live before, measured by `tests/art_memory.rs` and held
 under **32 MiB** by that test:
@@ -222,22 +225,65 @@ term at its bound (not yet checked on the board):
 | One preparation, thumbnail or art (one turn) | 31 MiB |
 | Encoded covers of the art thread: the one prepared and the one waiting, two of 8 MiB | 16 MiB |
 | Encoded cover of a newer track, being read on the io thread | 8 MiB |
-| Now Playing covers kept, old and new set during the swap: 2 × 4.0 MiB | 8 MiB |
+| Now Playing covers kept: old and new set during the fade, and a prepared one the UI thread has not taken yet: 3 × 4.0 MiB | 12 MiB |
 | Browse images, shared with the thumbnail cache | 0 |
 | Browse rows: three screens of grid cells, their strings and the read pages | < 1 MiB |
-| **Total** | **under 96 MiB** |
+| **Total** | **under 100 MiB** |
 
 Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads a newer
 track's cover while the art thread still prepares one and holds another waiting, so the three
 can be alive at once; a cover being written by a cancelled fetch takes the place of the one
-being read, never adds to it. Handing it over drops the one waiting. The Browse images are the
-thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106 this leaves
-room for the player's buffers and the system, but no second cover path may be added beside
-these without taking from this sum.
+being read, never adds to it. Handing it over drops the one waiting. A prepared set replaces the
+one the UI thread has not taken yet, so at most one waits there. The window drops the old set at
+the last frame of the fade; a set that comes during a fade ends it and takes its place, so the
+window never has three. Its buffers are freed with their last reference: whether the page off
+screen, drawn before the change, keeps one until it is drawn again is not checked. The Browse
+images are the thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106
+this leaves room for the player's buffers and the system, but no second cover path may be added
+beside these without taking from this sum.
 
 One cost stays outside this sum: the io thread checks the headers of a cover just read, and the
 decoder copies its metadata until the check ends. That is almost nothing for a usual cover, and
 about 16 MiB at worst, for a cover of 8 MiB made of extended XMP only.
+
+### Change of track
+
+The logic is `melosik_ui::transition`, driven by the time it is given; the drawing is `Cover`,
+`Backdrop` and `SeekBar` in `components.slint`. The durations and the number of steps are theme
+tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read once at launch.
+
+- **Steps, not `animate`.** Slint's `animate` redraws at every refresh of the screen. Here a
+  single-shot timer sets one progress value per step: 8 steps in 300 ms for the fade, 16 in
+  400 ms for the bars. A slow board skips steps and still ends on time; fewer steps leave more
+  of the core to the decoder.
+- **Cost of a step of the fade**: the page is drawn once with the old background, then the new
+  one is blended over it. It is the only full-screen blend of the app
+  ([measurements](#host-results-indicative)).
+- **Waiting for the cover.** The old cover, its background, title, artist and album stay until
+  the new set is decoded, then all change with the first step. A track without a cover changes
+  at once, fading to the "no cover" state. When a cover does not come within 2 s
+  (`COVER_WAIT`), which includes one that cannot be decoded, the page takes the "no cover"
+  state; a set that comes later still fades in. The time, the play state and the keys follow
+  the new track all along. The bars of the old track keep the part played when it ended, so a
+  seek made during the wait shows on them only once the new cover is there.
+- **The shown cover said missing.** A track without a cover that comes and goes within one turn
+  of the UI thread leaves only its "no cover", while the current track is the one shown. The
+  cover then stays, and "no cover" is taken after 2 s if no set confirms it.
+- **Quick changes.** A change during a fade ends it, and only the newest set is waited for: ten
+  quick "next" give one fade. The old texts are held for 2 s from the first of them, so that
+  the title follows someone who keeps skipping, over a cover that waits for the last one.
+- **No fade** when the next track has the same cover, by its key or by its pixels, when a resize
+  prepares the shown cover again, and when nothing is played.
+- **Waveform.** Levels that come while the plain bar is shown make the bars rise from its line
+  while the plain bar fades out. Levels already there wait for the cover and rise with the fade.
+  The played part and the touch area do not depend on the step.
+- **A page that slides or has changed** ends the fade and the rise at once, between the Clock and
+  Now Playing too: a slide already redraws the whole window at each frame. What comes during the
+  slide takes its final state at once. `Seen::of` is the only place that reads this, from the
+  page of the last look and `AppWindow.sliding`; another slide only has to be added there.
+- **Not seen, not played.** On a page other than Now Playing and the Clock, under the menu or the
+  alarm editor, which opens over the Clock without a change of page, on the night Clock and while
+  an alarm rings, the final state is set at once and no timer runs.
 
 ### Waveform
 
@@ -356,7 +402,14 @@ The screens are fed by the controller on the io thread ([lms.md](lms.md#expected
   or a failed name lookup with no route out, gives the "Network down" banner, content kept;
   a failed lookup with a route out is "Server unreachable";
 - Now Playing, its strings already NFC-normalised on the io thread;
-- the volume: the banner shows on every change, from LMS or from the knob, on every page.
+- the volume: the banner shows on every page when the volume set changes, in LMS or by the
+  knob. It follows the `mixer volume` of the status, which LMS reads from its preference, not
+  the volume frames of the player: LMS sends one every 50 ms to fade a pause, a resume or a
+  track start, and only the audio output follows those. The first status after a connection
+  shows nothing.
+  While the knob turns, the banner counts its notches from the value shown and ignores the
+  status: LMS sends it 1.3 s after a change, so one read in between is older. 2.5 s after the
+  last notch (`KNOB_HOLD`), the last status has the final word, a step LMS refused included.
 
 The cover is asked from LMS at the side the layout shows it (720 before the first layout),
 cached on disk, then handed to the art thread. A resize that changes the cover side asks it
@@ -366,19 +419,30 @@ new one cannot be fetched.
 ### Navigation
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
-It holds a stack of pages (Clock, Now playing, Queue, Browse, Alarms, Settings, Language) and
-whether the full-screen menu is open; the window only reads `page` (top of the stack) and `menu-open`
-back from it. `wire_navigation` connects the window callbacks to it on the UI thread; every
-step is a few vector operations, nothing waits.
+It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
+Settings, Language, Night theme), each with whether the menu or a link opened it, and whether the full-screen
+menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
+`menu-open` back from it. `wire_navigation` connects the window callbacks to it on the UI
+thread; every step is a few vector operations, nothing waits.
 
 | Callback | Effect |
 |---|---|
 | `open-menu` | opens the menu over the current page, from the header of every view |
 | `close-menu` | closes it (the ✕ of the menu header), the page under it unchanged |
-| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes; Alarms and Settings, whose header has back, go over the root page (Clock or Now playing) instead |
-| `open(page)` | a link inside a page (the queue key of Now playing): pushes the page, whose header then shows back |
-| `back` | closes the menu if open, else pops one level; the root page is never popped |
+| `choose(page)` | a menu entry: Clock or Now playing becomes the root page, alone; another page goes over the one under the menu, which closes |
+| `open(page)` | a link inside a page (the queue key of Now playing): the page goes over the one holding the link |
+| `back` | closes the menu if open, else leaves the page: to the menu, over the page that was under it, when the menu opened it, to the page holding the link otherwise; the root page is never left |
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
+
+Back undoes the last step (D-42), with this one rule and no case per page. A page is in the
+stack once at most, which bounds it: opened again, it moves to the top and the pages linked
+from it leave the stack, while a link to a page the current one was opened from goes back to it.
+So from Now playing, after the queue key, "Browse" and Queue in the menu, back leads to the
+menu, over Now playing.
+
+The levels of Browse are not in this stack: back pops them first, then leaves the page. The
+alarm editor is a view over the current page: it closes on the page it was opened from, the
+Clock or the list.
 
 A screen that holds resources while shown (Browse and Queue: their rows, covers and
 requests) learns the page change through `page-shown(Page)`, called by `show_navigation`
@@ -395,9 +459,10 @@ hidden.
 Adding a screen:
 
 1. build the page as its own component, with the shared `Header` (`components.slint`):
-   `left-button: back` for a page reached by `open`, `menu` for a menu root, and
+   `left-button: back`, or `menu` when the page has a menu key and `page-over` is false, and
    `right-button` for its action, and `Rule` under its rows, which stays one physical pixel
-   thick when the scale goes below 1;
+   thick when the scale goes below 1. The back key raises `back`, whatever
+   opened the page, and the menu key `open-menu`;
 2. place it in `app.slint` under `root.page == Page.<page>`, opaque and drawn under the menu
    and the volume banner, which stay on top of every page;
 3. add its menu subtitle, if any, to `Model::menu_view`;
@@ -436,7 +501,8 @@ Opening an entry, in this order:
   Squeezebox Radio (Jive): the root menu's "Turn Off" is such an entry.
 
 `play` and `add` run the entry's action, inherited from the page's `base` when the entry has
-none ([lms.md](lms.md#slimbrowse-menus)). `back` pops one level and never the home.
+none ([lms.md](lms.md#slimbrowse-menus)). `back` pops one level and never the home; the
+page the level left was waiting for is given up, so the level above asks its own at once.
 
 A level is read by pages of `MENU_PAGE` entries ([lms.md](lms.md#page-size)). The window
 reports the rows it shows with `set_window(first, count)`; the pages under them, plus half a
@@ -488,7 +554,8 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
 `take_thumbs`; its commands leave through the same `CommandSink` as Now Playing's.
 
 - **Root and levels**: the home is a list of the LMS entries with their subtitles; the header
-  shows the menu key at the home and back from the first level down (D-40). A row taps open
+  shows back from the first level down, and at the home the menu key, or back when a link
+  opened Browse (D-40). A row taps open
   when it opens a level, otherwise it plays, and a row with only a `do` (the root menu's
   "Turn Off") runs it: to Now Playing when its `nextWindow` says so, else it stays on the
   level; a level of albums opens as a grid, and the
@@ -498,6 +565,12 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   rebuilt when the view leaves them; `set_window` gets the rows in view, so the pages read
   follow the scroll. A level of more than 50,000 rows (`MAX_ROWS`) shows the first 50,000:
   past that the viewport height leaves what Slint lays out reliably.
+- **Place**: each level under the one shown keeps the height its list was scrolled by and the
+  rows in view, not the rows. Back places the list there before the first frame and asks first
+  the pages missing around it, their rows being skeletons until then; a level that got shorter
+  shows its last rows. The home keeps its place too. Opened again, Browse starts at the top of
+  the home. The height is that of the window size at the time: a desktop window resized in
+  between comes back on another row.
 - **Covers**: asked from `Thumbnails` for the rows in view only, at the side the layout draws
   them (row or grid cell); an image is kept for the rows of the window and dropped with them.
   A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
@@ -582,6 +655,7 @@ the key gets `Busy` back at once, and the UI thread never waits.
 | `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8) |
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
 | `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
+| `Touched` | [night mode](#night-mode), without a queue: a burst is one touch |
 | `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
 
 The routing is done in the sink rather than on the io thread, so that one queue per consumer
@@ -759,15 +833,16 @@ busy opens the screen at its next take.
 
 ### Settings screen
 
-Opened from the menu, over the root page, so its header shows back. Two pages: `SettingsPage`
-and `LanguagePage` (`melosik-ui/ui/settings.slint`). They show the last `UiUpdate::Settings`
+Opened from the menu, its header shows back, which leads to the menu. Three pages: `SettingsPage`
+and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage`
+(`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
 [architecture.md](architecture.md#persistent-data).
 
 | Row | Value shown | Tap |
 |---|---|---|
-| Night theme | none yet | nothing |
+| Night theme | the theme chosen | opens the Night theme page |
 | Playback waveform | switch, with its note | `SettingChange::Waveform` |
 | LMS server | configured host and port, else the address joined; "Server unreachable" while the server does not answer | nothing |
 | Player | name of the player, renamed by LMS included | nothing |
@@ -785,6 +860,8 @@ after each change; the file and its rules are in
 - **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
+- **Night theme**: amber, dimmed white or dark red, each row with a sample of the time in its
+  color. Kept in `settings.toml`, used the next time the night Clock shows.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
   says so at the bottom of the Settings page, and the list scrolls above it, its last visible
   row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
@@ -801,9 +878,43 @@ never permanent automatic scrolling).
 ## Night mode
 
 #000 background, time, date and next alarm only. Three themes to choose from: amber #b8741a,
-dimmed white #8a8a8a, dark red #a01818. The light sensor switches the screen; the threshold
-and the hysteresis are to be defined. Without a sensor in the config, night mode follows the
-time (D-15).
+dimmed white #8a8a8a, dark red #b81c1c.
+
+The policy is `Night` (`melosik-core/src/night.rs`): no clock, sensor or screen in it. The
+night task (`melosik/src/night.rs`), on the io thread, feeds it, posts `UiUpdate::Ambient` and
+drives the backlight. Keys: [config.md](config.md#night).
+
+**Night or day**
+- With a light sensor: night at or below `dark_lux`, day at or above `light_lux`. Between the
+  two the last state stays, and a change needs every reading of `hold_s` past the threshold:
+  a hand over the sensor, or a lamp close to a threshold, does not make the screen blink.
+- Without a sensor (D-15), or when it has not answered for `hold_s` (three reads at least), the
+  local time decides, between `from` and `to`. The sensor takes over again when it answers.
+- Something laid on the sensor reads as the dark: the night Clock then shows by day, until a
+  touch.
+- Without a sensor and with the time not set yet, the night Clock may show in daylight until the
+  time is set.
+
+**Night Clock**
+- It shows when it is night and nobody touched the screen or the knob for `idle_s`. It
+  replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
+  being edited is dropped without being saved**.
+- The first touch, or the first notch of the knob, lights the day Clock at full brightness and
+  does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
+  that a page is in use, once a second at most; on a desktop, moving the mouse counts.
+- Without a screen, or once it has failed, the first notch changes the volume.
+- An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night). During the
+  second after its end, a touch or a notch on the night Clock does nothing.
+- Its data (`NightData`) holds no playback state and the pages are hidden underneath: it is
+  drawn once a minute, whatever plays.
+
+**Backlight**
+- 100 % by day, after a touch and while an alarm rings, always at once. On the night Clock, from
+  `backlight.min_percent` in the dark to `night.max_percent` at `light_lux`, by steps of 4
+  points every 100 ms; without a reading, `min_percent`. A change under 2 points is ignored.
+- One write at a time, off the UI and io threads. A write refused, or blocked for more than 2 s,
+  is logged once and tried again: every 500 ms for 100 %, every 5 s for a dim level.
+- Without `[backlight]` in the config, only the colors change.
 
 ## Planned SPEC to Slint mapping
 
@@ -937,6 +1048,12 @@ Scenes (`--scene`, default `all`, one after the other):
 | `list` | 50 rows of 100 px with 76 px covers, scrolled back and forth | queue, menus |
 | `grid` | 3-column cover grid, scrolled back and forth | album browsing |
 | `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
+| `fade` | the Now Playing page of the app, between two covers, backgrounds and waveforms | change of track |
+| `bars` | the same page, its bars between the plain bar and their height | waveform that comes during the track |
+
+`fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
+every frame, where the app draws only 8 and 16: their fps is what the board can do, not what the
+app asks for.
 
 Per scene, the bench reports on the console, and appends to the CSV (`--csv`):
 
@@ -965,12 +1082,20 @@ For the clock, only the CPU counts.
 Off-screen, x86_64 host, 60 frames, mean frame time in ms. The host CPU is not comparable
 with the Cortex-A7: these only show the relative cost of the scenes.
 
-| Size | Font | clock | slide | list | grid | Peak RSS |
-|---|---|---|---|---|---|---|
-| 720×720 | pre-rendered | 0.17 | 1.20 | 1.13 | 0.67 | 19 MB |
-| 720×720 | run time | 0.24 | 1.20 | 1.18 | 0.67 | 20 MB |
-| 1080×1080 | pre-rendered | 0.41 | 2.55 | 2.12 | 1.39 | 29 MB |
-| 1080×1080 | run time | 0.49 | 2.54 | 2.22 | 1.32 | 30 MB |
+Measured on 2026-12-23, all the scenes in one run:
+
+| Size | Font | clock | slide | list | grid | fade | bars | Peak RSS |
+|---|---|---|---|---|---|---|---|---|
+| 720×720 | pre-rendered | 0.21 | 1.26 | 1.20 | 0.70 | 4.24 | 0.25 | 27 MB |
+| 720×720 | run time | 0.26 | 1.13 | 1.20 | 0.67 | 3.91 | 0.25 | 29 MB |
+| 1080×1080 | pre-rendered | 0.34 | 2.09 | 1.79 | 1.15 | 8.01 | 0.43 | 41 MB |
+| 1080×1080 | run time | 0.38 | 2.41 | 1.88 | 1.14 | 8.00 | 0.44 | 42 MB |
+
+A step of the fade costs 3.3 to 4.7 times a frame of `slide` over the runs, because of the
+full-screen blend; replacing the images at once, in one frame, costs 1.8 ms at 720 and 3.5 ms at
+1080. Not yet measured on the board. If the ratio holds there, from 14.7 ms for `slide`, a step
+takes 50 to 70 ms: the fade then shows 4 to 6 steps instead of 8 and keeps the core busy for its
+300 ms.
 
 armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
@@ -982,6 +1107,8 @@ armv7 binary sizes (release, then after `arm-linux-gnueabihf-strip`):
 
 In `melosik-bench`, which embeds only the ASCII and Latin-1 set, the pre-rendered glyphs cost
 about 14 MB at five sizes and three scales.
+With the Now Playing page of the app for `fade` and `bars` (2026-12-23), the release files are
+46.3 MB for `melosik-bench` and 25.8 MB for `melosik-bench-sysfonts` (stripped: not measured).
 
 Once `melosik` runs the `melosik-ui` screens (2026-12-20, armv7 release; MB = 10^6 bytes;
 "before" is the tree without Greek, Cyrillic and Latin Extended (D-36), "after" with them):
@@ -1088,7 +1215,7 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
      (`alsa-utils`) is then optional: step 7 has a path without it.
 6. Open a shell on the board, `ssh -t pico@172.32.0.70`. `scp` copied the binaries to the
    home folder, where the shell starts; run everything from there. Idle system, 20 s per
-   scene, about 1 min 30 per command. Every command runs under `sudo`, so that all three
+   scene, about 2 min per command. Every command runs under `sudo`, so that all three
    can append to the same root-owned `bench.csv`:
    ```
    sudo ./melosik-bench --backend linuxkms --seconds 20 --csv bench.csv --label idle
@@ -1161,7 +1288,7 @@ pre-rendered glyphs (D-27).
 - Screens mocked up, not built: choosing the sound or the station (D14-C). Full theme preview:
   not mocked up.
 - Strip layout for enclosure B: mockup round to open when the time comes.
-- Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
-- Settings: the Night theme, LMS server, Player and Alarm volume rows open nothing yet.
+- Settings: the LMS server, Player and Alarm volume rows open nothing yet.
+- Night mode: the thresholds and the levels are starting values, to be set on the board.
 - Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

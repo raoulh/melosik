@@ -5,21 +5,23 @@ use std::time::Duration;
 
 use melosik_core::{
     ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView, Tickets, Track, UiCommand,
-    UiUpdate,
+    NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView, Tickets,
+    Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
 use crate::editor::{Editor, Field};
 use crate::swipe::RowSwipe;
 use crate::text::{self, Label, Lang};
-use crate::waveform::{self, Bars};
+use crate::transition::Transition;
+use crate::waveform::Bars;
 use crate::{
-    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NowData,
-    NowState, PlayCard, RingingData, SettingsData,
+    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NightData,
+    NightThemeData, NightTint, NowData, NowState, PlayCard, RingingData, SettingsData,
 };
 
 mod delete;
+mod transition;
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -64,7 +66,7 @@ pub struct Model {
     now_at: Duration,
     /// Of the last track whose levels came, the current one or not.
     waveform: Option<Bars>,
-    has_cover: bool,
+    pub(crate) transition: Transition,
     volume: u8,
     volume_at: Option<Duration>,
     next_alarm: Option<NextAlarm>,
@@ -72,6 +74,8 @@ pub struct Model {
     /// The failure and when it came.
     transport_failure: Option<(LmsFailure, Duration)>,
     ringing: Option<Ringing>,
+    /// The night clock is shown.
+    asleep: bool,
     snooze_min: u32,
     alarms: Vec<LmsAlarm>,
     alarm_lane: Tickets,
@@ -87,6 +91,34 @@ pub struct Model {
     settings: SettingsView,
 }
 
+fn theme_label(theme: NightTheme) -> Label {
+    match theme {
+        NightTheme::Amber => Label::Amber,
+        NightTheme::White => Label::DimmedWhite,
+        NightTheme::Red => Label::DarkRed,
+    }
+}
+
+impl From<NightTheme> for NightTint {
+    fn from(theme: NightTheme) -> Self {
+        match theme {
+            NightTheme::Amber => Self::Amber,
+            NightTheme::White => Self::White,
+            NightTheme::Red => Self::Red,
+        }
+    }
+}
+
+impl From<NightTint> for NightTheme {
+    fn from(tint: NightTint) -> Self {
+        match tint {
+            NightTint::Amber => Self::Amber,
+            NightTint::White => Self::White,
+            NightTint::Red => Self::Red,
+        }
+    }
+}
+
 impl Model {
     pub fn new(lang: Lang, server_host: impl Into<String>) -> Self {
         Self {
@@ -99,7 +131,7 @@ impl Model {
             now: None,
             now_at: Duration::ZERO,
             waveform: None,
-            has_cover: false,
+            transition: Transition::default(),
             volume: 0,
             volume_at: None,
             next_alarm: None,
@@ -107,6 +139,7 @@ impl Model {
             transport_failure: None,
             ringing: None,
             snooze_min: DEFAULT_SNOOZE_MIN,
+            asleep: false,
             alarms: Vec::new(),
             alarm_lane: Tickets::new(Lane::Alarms),
             switched: Vec::new(),
@@ -391,10 +424,9 @@ impl Model {
                 }
             }
             UiUpdate::NowPlaying(now) => {
-                if self.now.is_some() && now.volume != self.volume {
-                    self.volume_at = Some(at);
-                }
-                self.volume = now.volume;
+                let played = self.bars_played(at);
+                let old = self.now.as_ref().and_then(|n| n.track.as_ref());
+                self.transition.change(old, played, now.track.as_ref(), at);
                 self.now = Some(now.clone());
                 self.now_at = at;
             }
@@ -412,6 +444,7 @@ impl Model {
                 self.lang = settings.language.into();
                 self.settings = settings.clone();
             }
+            UiUpdate::Ambient(ambient) => self.asleep = ambient.asleep,
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Alarms(list) => {
                 if self.alarms != *list {
@@ -437,17 +470,12 @@ impl Model {
         self.lang.label(label)
     }
 
-    /// The decoded cover of the current track is ready, or gone.
-    pub fn set_has_cover(&mut self, has_cover: bool) {
-        self.has_cover = has_cover;
-    }
-
     /// When the volume overlay must be hidden, for the caller's single-shot timer.
     pub fn volume_hide_at(&self) -> Option<Duration> {
         self.volume_at.map(|t| t + VOLUME_HIDE_AFTER)
     }
 
-    fn track(&self) -> Option<&Track> {
+    pub(crate) fn track(&self) -> Option<&Track> {
         self.now.as_ref().and_then(|n| n.track.as_ref())
     }
 
@@ -495,7 +523,8 @@ impl Model {
                 lang.label(Label::ServerUnreachable).to_owned(),
             )
         } else if let Some(track) = self.track() {
-            data.has_cover = self.has_cover;
+            data.has_cover = self.transition.has_cover;
+            let track = self.transition.texts(track, at);
             let label = if track.artist.is_empty() {
                 track.title.clone()
             } else {
@@ -583,11 +612,12 @@ impl Model {
             }
         }
         data.elapsed = text::duration(elapsed).into();
+        let track = self.transition.texts(track, at);
         data.title = track.title.as_str().into();
         data.artist = track.artist.as_str().into();
         data.album = track.album.as_str().into();
         data.playing = now.mode == PlayMode::Play;
-        data.has_cover = self.has_cover;
+        data.has_cover = self.transition.has_cover;
         data
     }
 
@@ -597,22 +627,6 @@ impl Model {
             elapsed += at.saturating_sub(self.now_at);
         }
         track.duration.map_or(elapsed, |total| elapsed.min(total))
-    }
-
-    /// The bars and how many are played; `None` leaves the plain progress bar. Levels are
-    /// matched with the track here, not when they come: they can precede their track or outlive it.
-    pub fn waveform_view(&self, at: Duration) -> Option<(ModelRc<f32>, i32)> {
-        if !self.settings.waveform {
-            return None;
-        }
-        let now = self.now.as_ref()?;
-        let track = now.track.as_ref()?;
-        let total = track.duration.filter(|total| !total.is_zero())?;
-        let bars = self.waveform.as_ref()?;
-        bars.key.is_of(track).then(|| {
-            let played = waveform::played(self.elapsed(now, track, at), total);
-            (bars.heights.clone(), played)
-        })
     }
 
     pub fn menu_view(&self) -> MenuData {
@@ -651,6 +665,7 @@ impl Model {
         let mut data = SettingsData {
             title: lang.label(Label::Settings).into(),
             night: lang.label(Label::NightTheme).into(),
+            night_sub: lang.label(theme_label(self.settings.night_theme)).into(),
             waveform: lang.label(Label::PlaybackWaveform).into(),
             waveform_sub: lang.label(Label::WaveformHint).into(),
             waveform_on: self.settings.waveform,
@@ -686,6 +701,37 @@ impl Model {
                 Lang::Fr => 1,
             },
             note: self.lang.label(Label::LanguageNote).into(),
+        }
+    }
+
+    pub fn asleep(&self) -> bool {
+        self.asleep
+    }
+
+    pub fn night_view(&self, wall: &WallClock) -> NightData {
+        let next = self.next_alarm.as_ref();
+        NightData {
+            time: text::clock_time(wall.hour, wall.minute).into(),
+            date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
+            has_alarm: next.is_some(),
+            alarm_time: next
+                .map(|n| text::clock_time(n.hour, n.minute))
+                .unwrap_or_default()
+                .into(),
+            tint: self.settings.night_theme.into(),
+        }
+    }
+
+    pub fn night_theme_view(&self) -> NightThemeData {
+        let lang = self.lang;
+        NightThemeData {
+            title: lang.label(Label::NightTheme).into(),
+            amber: lang.label(theme_label(NightTheme::Amber)).into(),
+            white: lang.label(theme_label(NightTheme::White)).into(),
+            red: lang.label(theme_label(NightTheme::Red)).into(),
+            selected: self.settings.night_theme.into(),
+            sample: text::clock_time(6, 45).into(),
+            note: lang.label(Label::NightPreview).into(),
         }
     }
 
@@ -818,6 +864,8 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transition::WaveView;
+    use crate::waveform;
     use melosik_core::{AlarmDay, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
@@ -942,7 +990,15 @@ mod tests {
     /// The height of the first bar and the number of played ones, `None` for the plain bar.
     fn drawn(m: &Model, at: Duration) -> Option<(f32, i32)> {
         use slint::Model as _;
-        let (heights, played) = m.waveform_view(at)?;
+        let WaveView {
+            shown: true,
+            heights,
+            played,
+            ..
+        } = m.wave_view(at)
+        else {
+            return None;
+        };
         assert_eq!(heights.row_count(), waveform::BARS);
         Some((heights.row_data(0)?, played))
     }
@@ -970,6 +1026,80 @@ mod tests {
     }
 
     #[test]
+    fn the_night_clock_has_the_time_the_date_and_the_next_alarm() {
+        let mut m = Model::new(Lang::En, "lms");
+        let night = m.night_view(&wall());
+        assert_eq!((night.time.as_str(), night.has_alarm), ("06:42", false));
+        assert_eq!(
+            (night.date.as_str(), night.alarm_time.as_str()),
+            ("Monday, November 30", "")
+        );
+        assert_eq!(night.tint, NightTint::Amber);
+        m.apply(
+            &UiUpdate::NextAlarm(Some(melosik_core::NextAlarm {
+                hour: 7,
+                minute: 5,
+                day: AlarmDay::Today,
+                source: "Radio Nova".into(),
+            })),
+            S(1),
+        );
+        m.apply(
+            &settings(SettingsView {
+                language: melosik_core::Language::French,
+                night_theme: NightTheme::Red,
+                ..Default::default()
+            }),
+            S(1),
+        );
+        let night = m.night_view(&wall());
+        assert_eq!(
+            (night.alarm_time.as_str(), night.has_alarm),
+            ("07:05", true)
+        );
+        assert_eq!(
+            (night.date.as_str(), night.tint),
+            ("Lundi 30 novembre", NightTint::Red)
+        );
+    }
+
+    #[test]
+    fn the_night_theme_page_and_its_row_follow_the_settings() {
+        let mut m = Model::new(Lang::En, "lms");
+        for (theme, label) in [
+            (NightTheme::Amber, "Amber"),
+            (NightTheme::White, "Dimmed white"),
+            (NightTheme::Red, "Dark red"),
+        ] {
+            m.apply(
+                &settings(SettingsView {
+                    night_theme: theme,
+                    ..Default::default()
+                }),
+                S(1),
+            );
+            assert_eq!(m.settings_view().night_sub, label);
+            assert_eq!(NightTheme::from(m.night_theme_view().selected), theme);
+        }
+        let page = m.night_theme_view();
+        let labels = [&page.amber, &page.white, &page.red].map(|l| l.as_str());
+        assert_eq!(labels, ["Amber", "Dimmed white", "Dark red"]);
+    }
+
+    #[test]
+    fn the_night_comes_and_goes_with_the_night_task() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert!(!m.asleep());
+        for asleep in [true, false] {
+            m.apply(
+                &UiUpdate::Ambient(melosik_core::AmbientView { asleep }),
+                S(1),
+            );
+            assert_eq!(m.asleep(), asleep);
+        }
+    }
+
+    #[test]
     fn a_setting_without_a_value_leaves_its_row_with_the_label() {
         let mut m = Model::new(Lang::En, "lms");
         let view = m.settings_view();
@@ -979,7 +1109,7 @@ mod tests {
         );
         assert_eq!(
             (view.night_sub.as_str(), view.volume_sub.as_str()),
-            ("", "")
+            ("Amber", "")
         );
         assert!(!view.banner);
         m.apply(
@@ -1330,10 +1460,10 @@ mod tests {
         let mut m = Model::new(Lang::Fr, "lms");
         m.apply(&playing(PlayMode::Play, 30, Some(track("a", None))), S(0));
         assert_eq!(m.volume_hide_at(), None);
-        m.apply(&playing(PlayMode::Play, 30, Some(track("a", None))), S(1));
-        assert_eq!(m.volume_hide_at(), None);
+        m.apply(&playing(PlayMode::Play, 35, Some(track("a", None))), S(1));
+        assert_eq!(m.volume_hide_at(), None, "a status is not the banner");
 
-        m.apply(&playing(PlayMode::Play, 35, Some(track("a", None))), S(3));
+        m.apply(&UiUpdate::Volume(35), S(3));
         assert_eq!(m.volume_hide_at(), Some(S(5)));
         let n = m.now_view(S(4));
         assert!(n.volume_shown);

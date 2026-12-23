@@ -42,26 +42,42 @@ task file goes to `archive/tasks/`.
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | merged (PR #37) | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-5/notes.md`; USB-C unplugged, board on its 5 V pins |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: the bench is rewired on a PCB first (no sound so far, cause open), then bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file, starting with the `t` data test of SQ-71 |
+| [SQ-100](tasks/SQ-100.md) | Bridge board on the AMP Pro: KiCad schematic | merged (PR #60) | SQ-42 | hw-designer | hw-reviewer, embedded-reviewer | ⏸ | human: the measurements and the fixing of the board, "Before ordering the PCB" in `hw/bridge-board/README.md`, then draw the PCB; firmware of SQ-101 needed on it |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
 | [SQ-74](tasks/SQ-74.md) | Supervisor: let the app end its own stuck start | merged (PR #43) | SQ-73 | implementer-light | embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-74/notes.md` (steps 1 to 5), with those of SQ-73 |
 | [SQ-75](tasks/SQ-75.md) | Supervisor: ready signal outside the log, an app that cannot be killed | merged (PR #46) | SQ-74 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-75/notes.md` (steps 1 to 4), with those of SQ-73 and SQ-74 |
+| [SQ-77](tasks/SQ-77.md) | Supervisor: a reboot that always happens, a supervisor that always comes back | merged (PR #50) | SQ-75 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-77/notes.md` (sections 1 to 9), with those of SQ-57 and SQ-75 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
-| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: print and dry fit in 8 steps, `docs/hardware/enclosure-a.md` (Printing and dry fit), test pieces and measurements first; four choices to confirm before the parts they block |
+| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: on hold until the new look is chosen (SQ-99): test pieces and measurements only; then print and dry fit in 8 steps, `docs/hardware/enclosure-a.md` (Printing and dry fit); four choices to confirm before the parts they block |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | merged (PR #53) | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 17 steps of `scratch/SQ-82/notes.md` on the board |
 | [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | sq-83-alarm-volume | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; fixes the default volume pinned by an edit |
-| [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | sq-84-night-mode | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
-| [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | complete the task file from the round 6 mockups, then launch |
-| [SQ-86](tasks/SQ-86.md) | Mockup round 6: text entry, server, player, Wi-Fi, night theme | sq-86-ui-round-6 | — | ui-designer | human | 📋 | launch |
+| [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | merged (PR #55) | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-84/notes.md` on the board, lux readings first |
+| [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86, SQ-90 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-90; task file completed from round 6 |
 | [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | merged (PR #56) | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-87/notes.md` on the board, 17 and 18 first |
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
-| [SQ-99](tasks/SQ-99.md) | Enclosure A: form study, round 1 | sq-99-enclosure-form | SQ-10 | hw-designer (fable, asked by the human) | human | 🔨 | the look of SQ-10 was refused on 2026-12-23; then the human chooses a direction, and a new task carries it into the CAD |
+| [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | sq-89-all-alarms-off | SQ-83 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83; a missed wake-up otherwise, on `main` too |
+| [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | sq-90-keyboard | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83 |
+| [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | sq-91-network-service | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | 📋 | launch |
+| [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 and SQ-91 |
+| [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83 |
+| [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | merged (PR #62) | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 19 steps of `scratch/SQ-94/notes.md` on the board |
+| [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83; asked by the human on 2026-12-23, first of the UI tasks |
+| [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | merged (PR #64) | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-96/notes.md` on the board, frame rate first |
+| [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | sq-97-page-slides | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23 |
+| [SQ-99](tasks/SQ-99.md) | Enclosure A: form study | sq-99-enclosure-form | SQ-10 | general-purpose (fable, asked by the human) | human | 🔨 | round 1 answered on 2026-12-23: Hublot (D-45); round 2: flush screen, printed ring, quiet back, finishes; then a new task carries the form into the CAD |
+| [SQ-102](tasks/SQ-102.md) | LMS: the menu of an item, without the screens | sq-102-context-menu-lms | SQ-83, SQ-98 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83 |
+| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-97 and SQ-102; asked by the human on 2026-12-23 |
+| [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
+| [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
+| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | sq-106-bridge-bootsel | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | 📋 | after SQ-101 |
+| [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83 |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -392,7 +408,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     change writes it too; one line of `architecture.md` is not wrapped;
   - in French the note of the Language page leaves "pas." alone on its second line;
   - two very quick taps on the switch count as one;
-  - the inert rows keep their chevron until SQ-83, SQ-84 and SQ-85 give them a screen.
+  - the inert rows keep their chevron until SQ-83 and SQ-85 give them a screen.
 - Local alarm, left out of SQ-78 (reviews in `scratch/SQ-78/`):
   - an alarm whose URL over 4096 bytes was dropped goes to the current playlist if it is edited
     on the screen (`alarm_args`, `melosik-lms/src/client.rs`);
@@ -559,13 +575,26 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no `bin/` command times a test in a release build, so the host figure is an upper bound;
   - `bin/README.md` does not say that `image_check` compares the `[eq]` of the board config with
     the test copy.
-- Supervisor, left out of SQ-75 (reviews in `scratch/SQ-75/`; the other points are in SQ-77):
+- Supervisor, left out of SQ-75 (reviews in `scratch/SQ-75/`):
   - a crashed app whose main thread is stuck looks alive to `supervise` as long as its ready file
     is there;
   - two paths of `supervise` without a test: a pid used again by another process, a second TERM
     ignored;
   - `check_supervise` (`image.py`): one broken case has no red proof of its own;
   - `SUPERVISE=<script> bin/test <worktree> update_scripts` does not reach the container.
+- Forced reboot and supervisor, left out of SQ-77 (reviews in `scratch/SQ-77/`):
+  - `supervise` killed inside a launch, a few milliseconds wide and without a test: `S99melosik stop`
+    can miss an app about to start, or a second app can start;
+  - a forced reboot whose programs fail at once, with a feeder that cannot be named: no reset. Check
+    `/proc/sysrq-trigger` on the board, then `echo b` to it as the last step;
+  - `stop` reads the pid file twice: a supervisor born in between gets TERM, and the app KILL;
+  - `image.py` accepts an `oom_score_adj` of 0 on `supervise` itself, and an `S99melosik` that starts
+    a second supervisor;
+  - log reader of `supervise`: `wait` on a reader already gone, so that no job entry stays in ash
+    (under 100 KB a day in a crash loop, computed); say in `system.md` that a reader stuck on a hung
+    eMMC cannot be ended, one may stay per restart;
+  - `test_update.sh`: bound the loop of the `sleep` stub in the maybe-fed case; no test for the
+    parent check of `end_reader` nor for the subshell of `log`;
 - Slot confirmation, left out of SQ-53:
   - the audio criterion is the sticky `audio_open` milestone: an output lost later is not
     seen; an `audio_ok` flag held by the output thread would close it;
@@ -617,10 +646,41 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     during the snooze, so LMS may play the deleted alarm again;
   - an alarm disabled by another client while it rings ends the local ring, LMS is not told;
   - offline, the banner of the page shows under the one of the question;
-  - SPEC: "Delete key 128 px, wider if the word needs it", with round 6 (SQ-86);
   - some guards were never removed to see their test fail (P-9): list in PR #56;
   - with the switch for all alarms off in LMS, an alarm already unreadable keeps its local copy
     enabled and rings here (`fetch_alarms`, `melosik/src/alarm.rs`);
+- Volume banner, Back and Browse, left out of SQ-94 (reviews in `scratch/SQ-94/`):
+  - on a desktop, a resized window shifts the places kept in the levels above;
+  - Browse left and opened again starts at the top of its first level;
+  - Back tapped while a flicked list still glides: the parent list goes on gliding from the place
+    left (Slint 1.19.1 keeps the fling when the position is set). Stop the fling first, with a test;
+    also check it on the levels of SQ-97 and SQ-103;
+  - the volume knob: SQ-107;
+- Soft track change, left out of SQ-96 (reviews in `scratch/SQ-96/`):
+  - the fade of the full background is the costly part: if the board cannot hold it, lower
+    `fade-steps`, else fade the cover only;
+  - the size of the stripped `melosik-bench` for armv7 is not measured;
+  - whether a page off screen keeps a cover set alive is not checked: step 13 of the notes tells;
+  - no test for a track without a cover arriving while another cover is awaited (the code is
+    right: it shows at once); `Seen::of` copies the editor struct to read `open`, while the model
+    has `editor_is_open()`;
+- Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
+  - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
+    first reading, or the window, says night;
+  - `backlight.min_percent` above 20 without `night.max_percent` refuses the start (the message
+    names both keys): take the larger of the two as the default;
+  - `Zoned::now` runs on the io thread at every event; the alarm reads its zone off it;
+  - a knob notch during a blocked backlight write follows the state from before the write;
+  - 1280×400: the date and the next alarm are small and faint in dark red; in French
+    at 720×720, "noir." stays alone on the second line of the Night theme note;
+  - if the board shows the lit screen above `dark_lux` on the sensor: ignore the readings while a
+    touch or an alarm lights it;
+  - some guards were never removed to see their test fail (P-9): said in PR #55;
+  - the two calls to `no_screen()` in `melosik/src/main.rs` have no test: without one of them, the
+    first notch of the knob is lost again on a board without a screen;
+  - no capture shows the settings row with the red theme chosen;
+  - dark red on black is 3.22:1, enough for large text only: the date and the next alarm in thin
+    strokes stay pale, worst at 480×480. To judge on the real screen, in the dark;
 - Waveform levels, left out of SQ-81 (reviews in `scratch/SQ-81/`):
   - no guard was removed to see its test fail (P-9): list in PR #54;
   - Vorbis peaks at 1876 KiB for the codebooks of the decoder, over the 1 MiB of the task: accepted;
@@ -678,11 +738,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   USB_DPRAM through the PAC around embassy-usb 0.6 (revisit on a bump); `i2s::start` takes 8
   arguments under an allow; the `amplifier()` doc counts "2 x (1 + registers)" transfers,
   one error register too many for the TAS5756M.
-- Bridge, AMP-PRO V3.2 /ENABLE and booster (human decision pending: firmware or fixed wires):
-  through an external N-MOSFET or NPN with a gate pull-down (`docs/hardware/audio.md`), GP8
-  polarity inverted in firmware before any wire goes on GP8, booster first, 200 ms, then
-  /ENABLE low; measure the pin 8 pull-up first (ohmmeter pin 8 to pins 2 and 4, amp
-  unpowered). Today GP8 is driven push-pull high: never wire it to pin 8.
+- Bridge firmware before SQ-101: GP8 is driven push-pull high, never wire it to header pin 8,
+  and it keeps the amp of the bridge board (SQ-100) disabled.
 - Bridge bench protocol: check the AMP Pro screw terminal polarity with the meter (minus to
   header pin 6) rather than the board marking; bound step 14's second fault (amp powered
   within 10 s); step 14's "amp stops answering": move the wire in one motion at low volume,
@@ -716,8 +773,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     reports) once bridge step 11 gives the value: LMS `playDelay` is lost with a new server or
     a player reset, and the delay belongs to the hardware (D-15);
   - power order in the enclosure: the bridge drives I2S and booster pin 11 into an unpowered
-    AMP Pro; keep these pins in high impedance (or low) while no amp answers, or add series
-    resistors; urgency set by board check 10 of SQ-5;
+    AMP Pro. The bridge board (SQ-100) has series resistors on all of them, which protect the
+    RP2040; no limit is published for the amp. BCLK and LRCLK run from boot: in the finished
+    radio, stop them while no amp answers, or guarantee that the amp is powered first; board
+    check 10 of SQ-5 on that board;
   - `image.py`: the "USB_VID and USB_PID not found" branch has no broken case and
     `BRIDGE_MAIN` cannot be overridden (around line 595); the comment "otg would never take
     the host role" states a board fact not checked (around line 861);

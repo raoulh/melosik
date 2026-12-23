@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (83 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (202 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -19,7 +19,7 @@ next to them; section 9 is the complete table.
 | D6-A | Volume: opaque banner at the bottom | No moving translucent panel |
 | D7-B | Alarm editing: ▲▼ hour/minute, long press = fast scroll, days as 88 px pills | No animated wheel |
 | D8-A | Ringing alarm: Snooze (amber) above, Stop (white) below | Big stacked blocks, safe gesture when half awake |
-| D9 | Three night themes on #000: amber #b8741a, dimmed white #8a8a8a, dark red #a01818 | Chosen in settings, preview included |
+| D9 | Three night themes on #000: amber #b8741a, dimmed white #8a8a8a, dark red #b81c1c | Chosen in settings, preview included |
 | D10-C | Cantarell font | Human's choice |
 | Q1-C | Nothing more on the home screen | See constraint below |
 | D12-A | Ringing screen on the built-in sound: same layout, header says "Server unreachable · built-in sound" | Same gestures whatever the source |
@@ -29,6 +29,18 @@ next to them; section 9 is the complete table.
 | D15-C | Alarm volume: a row next to the source in the alarm editor opens a full "Alarm volume" screen; Settings holds the default on the same layout | Large control, room to say which value applies |
 | Q1-A | Ringing: the Snooze key is amber in every night theme, dark red included | Found at once when half awake |
 | Q5-A | Language: a "Language" screen with radio rows, opened from Settings | Same pattern as the other choice lists |
+| K1-C | On-screen keyboard: rows of five keys 140×88, QWERTY in English, AZERTY in French, pages "123" and "#+=", numeric pad for an address | Large keys, no narrow target on 720 px |
+| S1-A | LMS server: one list, "Automatic search" at top, found servers, "Enter an address" | Every way to reach a server on one screen |
+| N1-A | Player name: the "Player" row of Settings opens the keyboard with the current name | No intermediate screen, no room list |
+| W1-A | Network: one list, wired network and Wi-Fi networks; the screen and its row are called "Network", cable or not | "Wi-Fi" is wrong for a list that also shows Ethernet |
+| T1-B | Night theme: touching a theme opens a full-screen preview, nothing changes before "Use this theme" | The theme is seen as it will be at night |
+| R1-B | Dark red night theme is #b81c1c (3.22:1 on black) | Reaches the large-text threshold and stays dim |
+| M1-B | Context menu: a bottom sheet with the item and a close key, three big keys, then the other entries as rows | The three usual actions are always in the same place; the list stays visible behind |
+| M2-B | A "⋯" key on every list row, long press everywhere; no key on the grid | The menu is visible on lists, at the cost of 76 px of title width |
+| M2b-A | After adding, an opaque banner at the bottom for 2 s | The result of an action that changes nothing on screen is said in words |
+| M3-B | The menu applies to Browse rows and grid, queue rows, and the cover or title of Now playing | The playing track has its menu without a key added to Now playing |
+| F1-C | Queue: "Move" then a tap on the new place; swipe left to remove | No row follows the finger; removing uses the gesture of the alarms |
+| F2-A | Queue: "Save as playlist" and "Clear queue" behind "⋯" in the header, clearing is confirmed | The two rare actions take no row of the list |
 
 Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Browse, Favorites, radio).
 
@@ -36,9 +48,17 @@ Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C
 Screen names are the section names of the mockup (the French name in parentheses).
 - Clock (Horloge) (13): day, no alarm or playback, LMS unreachable, no server found (EN, French, +30%), network down (banner), 3 nights, night without alarm, French translation, +30%.
 - Now playing (Lecture) (12): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
-- Menu (3), Queue (File d'attente) (4), Browse (Parcourir) (11), Alarms (Réveils) (20, including D7-B editing, source row, swiped row, delete confirm, Pick a source, Alarm volume of one alarm), Ringing alarm (Réveil qui sonne) (8, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (12, including night theme choice, Default alarm volume and Language).
+- Menu (3), Queue (File d'attente) (17), Browse (Parcourir) (11), Context menu (17), Alarms (Réveils) (20, including D7-B editing, source row, swiped row, delete confirm, Pick a source, Alarm volume of one alarm), Ringing alarm (Réveil qui sonne) (8, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
+- Pressed states (5): each kind of target at rest and pressed (section 3).
 The Alarm volume screen is reached from the alarm editor and from Settings, Language from Settings.
-Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`). The left key follows how the page was opened (D-40): opened from the menu, the header shows the menu key; pushed from another page, it shows back `<`. The Queue shows the menu key when chosen from the menu and back when opened from Now playing's queue key (added 2026-12-21).
+- Keyboard (18): Wi-Fi password (empty, typing with key popup, masked, revealed, 63 characters), pages "123" and "#+=", numeric pad and its error, in English, French and +30%.
+- LMS server (19): list, search, connecting, failures, no server, address typed, server set at start-up.
+- Player name (13): keyboard with the current name, empty name, saving, saved, server unreachable, name set at start-up.
+- Network (23): list with and without cable, connecting, wrong password, open network, detail, forget, no network, first start.
+- Night theme preview (7): full-screen preview of each theme.
+- Network, LMS server and Player are rows of Settings, and Night theme preview is reached from the Night theme screen; the keyboard is opened by these screens.
+Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`). The left key follows how the page was opened (D-40): opened from the menu, the header shows the menu key; pushed from another page, it shows back `<`. The Queue shows the menu key when chosen from the menu and back when opened from Now playing's queue key (added 2026-12-21); Browse does the same at its first level. Back undoes the last step (D-42): a page chosen from the menu goes back to the menu, a page opened by a link to the page holding the link, a Browse level to the level above, at the row left.
+With a sheet open, Back closes the sheet and stays on the page. While a queue track is being moved, Back and "Cancel" both drop the move.
 
 ## 3. Kit and tokens (`kit/kit.css`)
 - Targets: `--touch` 88 px; rows `.row.m` 100 px, `.row.l` 120 px.
@@ -48,6 +68,38 @@ Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual a
 - Text `--fg` #fff, `--fg-dim` white .92, `--line` white .18, `--disc` white .16.
 - Components: `.pl-*` (now playing), `.ck-*` and `.card` (clock), `.row`, `.sw`/`.swt` (switch), `.sel` (radio), `.day` (day pill), `.btn`, `.banner`, `.state`, `.spin`, `.skel`, `.ovl`, covers `.art-a..f`, `.art-w`, `.art-k`, `.art-none`/`.cover.none`.
 - Icons: solid SVG sprite `<use href="#i-...">`, including stop, moon, plus, warn.
+- Keyboard: field with cursor, placeholder, eye toggle and character counter; letter keys 140×88, six rows of five; bottom row with page key, space and primary key; key popup; numeric pad. Its styles are in `current.html`, not in the kit.
+- Icons of the Network and Settings screens (level, wired network, lock) are in the sprite of `current.html`.
+- Row "⋯" key: 88×88 at x=628, 6 px under the top of the row; the row text narrows to 484 px in Browse and 412 px in the queue, where the play mark of the current track sits 112 px from the right.
+
+### Bottom sheet
+
+- Opaque `--card-solid`, top corners 28 px, a static veil over the page behind. Header: cover 88×88 at 24 px from the left and 16 px under the sheet top, title and artist, close key 88×88 at x=616.
+- Three action keys 208×136 at x=24, 256 and 488, 120 px under the sheet top, `--disc` fill, radius 20 px, icon above the label. A long label wraps on two lines.
+- Other entries: rows of 88 px under the keys, with an icon and, for an entry that opens a list, a chevron.
+- The sheet is as high as its entries, its top never above y=96. Album menu drawn: top 352, one row. Track menu: top 96, four rows visible below y=368, the others scroll; header and three keys stay in place.
+- Waiting and server error: top 360, height 360. Queue header menu: top 392, height 328, two rows of 100 px at y=504 and 608.
+- Banner over a list: 672×88 at (24, 608). Move hint: 672×80 at (24, 624).
+
+### Pressed states
+
+They apply to the whole application, Back and the transport keys included.
+
+| Kind | At rest | Pressed |
+|---|---|---|
+| Icon only (Back, Menu, "⋯") 88×88 | icon alone | round `--disc` plate |
+| Previous / Next 88×88 | icon alone | round `--fg` fill, `--base` icon |
+| Play / pause 120×120 | round `--disc`, 64 px icon | round `--fg` fill, `--base` icon |
+| Outlined key | `.btn` | `--disc` layer over `--card-solid` |
+| White key | #fff, text #1a1214 | `--card` layer over #fff (about #b3b3b3) |
+| Amber key | #f0a030, text #1a1214 | `--card` layer over #f0a030 (about #a87022) |
+| Row | no fill | `--disc` fill |
+| Card | `--card` | `--disc` layer over `--card` |
+| Grid thumbnail | cover and title | `--disc` plate extending 8 px around the tile, radius 6 px |
+| Up / Down 88×88 | icon alone | round `--disc` plate |
+| Sheet action key 208×136 | `--disc`, radius 20 px | `--fg` fill, `--base` text and icon |
+
+No pressed state is drawn for the black screens (night, ringing) beyond the amber key, nor for disabled keys.
 
 ## 4. States and behaviors
 - Loading: `.skel` skeletons + `.spin`, never an empty screen. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
@@ -60,9 +112,76 @@ Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual a
 - Language: applies at once; the server is not restarted.
 - Ringing alarm: black background, time 200 px, amber Snooze (duration and resume time), white Stop.
 - Ringing alarm on the built-in sound (server or network unreachable): same screen, header "Alarm · Built-in sound" or "Server unreachable · built-in sound".
-- Delete: swiping a row left by 128 px reveals a 128×120 white "Delete" key (`i-trash`); it opens "Delete this alarm?" with Cancel and Delete. Nothing is deleted without that confirmation.
+- Delete: swiping a row left reveals a white "Delete" key (`i-trash`), 120 px high and at least 128 px wide, wider if the word needs it ("Supprimer", longer languages); the row moves by the width of the key. It opens "Delete this alarm?" with Cancel and Delete. Nothing is deleted without that confirmation.
 - Browse in selection mode (from "Pick a source"): the same lists, tapping an entry picks it as the alarm source and goes back to the editor.
 - Night: #000, time + date + next alarm only, color of the chosen theme.
+- Settings list: seven rows of 90 px, in this order: Night theme, Waveform, Network, LMS server, Player, Alarm volume, Language. They fit 720×720 without scrolling; a smaller screen scrolls the list. The Network row shows the Wi-Fi name with its level icon, or "Wired". A server or a name set at start-up keeps its value, with a lock instead of the chevron.
+- Night theme preview: the Night theme list marks the current theme. Touching a theme shows it full screen with its name, the time, date and next alarm, three dots and "Use this theme". A swipe or the knob moves between themes. "Use this theme" applies it and returns to the list; the close key (top left, 88×88) or Back returns to the list and changes nothing.
+
+### Keyboard
+
+- English letter rows: qwert, yuiop, asdfg, hjkl., zxcv + Shift, bnm + Delete (two cells). French: azert, yuiop, qsdfg, hjklm, wxc + Shift (wide), vbn + Delete (wide).
+- Page "123": 1234567 / 890-_.: / /@!?#$% / &*+=,() then "abc", "#+=", space, Delete, primary key. Page "#+=": the signs '";<>[] / {}\|^~` then "abc", "123", space, Delete, primary key.
+- Shift applies to one letter, then releases. Delete removes the character before the cursor. A tap in the field places the cursor; the knob moves it by one character. A key popup shows the character being typed.
+- Limits: 63 characters for a Wi-Fi password, shown as "n/63"; "Connect" is greyed under 8 characters. A field at its limit takes no more characters. "Save" is greyed while the player name is empty.
+- A password is masked; the eye key shows it.
+- Address: IP address or host name, optional port, 9000 by default. The numeric pad has 1 to 9, ".", "0", ":", a ":9000" key, Delete, "abc" (letters, for a host name) and the primary key. A malformed address shows "Not a valid address" in the field and greys the primary key until the text changes. The primary key of the pad is 140 px wide: its label holds about 10 characters.
+- The close key (top left) and Back leave the keyboard for the screen that opened it and drop what was typed.
+
+### Network
+
+- List: "Wired network" row, checked, only while a cable is plugged; Wi-Fi networks with level icon, lock if protected, "Connected" and a check on the current one. No network in range shows "No network in range" and "Search again".
+- A protected network opens the keyboard; an open one connects at once. "Connecting…" carries the network name and "Cancel", which returns to the list.
+- Wrong password: "Wrong password", with "Correct it" (keyboard, text kept) and "Cancel" (list).
+- A connected network opens its detail (signal, IP address, "Forget this network"). Forgetting asks for confirmation and says that without a cable the player goes offline.
+- First start: "Choose your network", with "Skip".
+- Back: detail and failure return to the list, the list returns to Settings.
+
+### LMS server
+
+- List: "Automatic search" at top (subtitle "Now: {name} · {address}" when selected), found servers with name and address, "Enter an address".
+- Choosing a server or saving an address shows "Connecting to {address}…" with "Cancel" (back to the list); success shows "Connected to {name}".
+- A server that does not answer shows "{address} is not answering", with "Edit the address" (keyboard, text kept) and "Back to automatic search".
+- A search that finds nothing shows "No server found", with "Search again" and "Enter a server".
+- A server set at start-up (`server.host` of the config or the command-line option) wins over the on-screen choice: the screen shows it and says it cannot be changed here.
+- Back returns to Settings from the list, and to the list from the other screens.
+
+### Player name
+
+- The "Player" row opens the keyboard holding the current name. "Save" shows "Saving…", then returns to Settings, where the row shows the new name and "Saved" for a short time.
+- Server unreachable: "Saved on this player only", with "OK" (back to Settings).
+- A name given at launch (`-n`) cannot be changed: the screen says so. The `player.name` of the config does not lock the name, a rename wins over it.
+- Back and the close key leave without renaming.
+
+No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": the values are left to the implementation.
+
+### Context menu
+
+- It applies to the rows and the grid of Browse, the rows of the queue, and the cover and title of Now playing (one block of 688×316 at (16, 96), filled with `--disc` and ringed with 4 px of `--fg` while held). It does not apply to the choice of an alarm source, where a tap picks.
+- List and queue rows carry a "⋯" key that opens it; the grid has none. A long press opens it everywhere it applies.
+- Long press: about 0.5 s. It is given up if the finger moves or the list scrolls, so a swipe left on a queue row, the scroll of a list and the page slide win over it. Lifting the finger afterwards does not run the action of a short tap.
+- A key or block outside a list lights up on contact; a row or thumbnail of a scrolling list follows the rule of "Pressed states" below.
+- The sheet slides up from the bottom. It closes with the close key, a tap above it, or Back.
+- The three big keys are "Play", "Play Next" and "Add to End" ("Play this track", "Play Next" and "Move" for a queue row). Their labels, like "Remove", are those of the application, in the language of the player: a key is recognised by the command its entry carries, not by its text. The other entries follow in the order LMS gives them, with the text of LMS.
+- An entry with a chevron opens a Browse page; Back returns from it to the list the menu was opened from.
+- Waiting for LMS: the header is already there, with a 96 px loader and "Loading…", no key yet. Server unreachable: "Server unreachable" and a white "Retry" key 256×88 at (232, 592).
+- After an action the sheet closes. A banner then shows for 2 s with a short fade: "Added to end" after "Add to End", "Plays next" after "Play Next", "Saved" after "Save to Favorites". "Play" shows none: the current row follows LMS. An action LMS refuses shows the error banner of the application, "Couldn’t do that".
+
+### Queue
+
+- A row's menu (long press or "⋯"): "Play this track", "Play Next", "Move", then "Remove" and the entries of LMS for the track.
+- "Move": the sheet closes, the track's row turns white with `--base` text, every place it can go has a dashed frame (704×88, 3 px `--fg-dim`), five rows show above a hint that stays for the whole move, and "Cancel" replaces "⋯" in the header. The list scrolls as usual; a tap on a place moves the track there.
+- Swipe left on a row: it moves 168 px and shows a white "Remove" key 168×100. Removing one track asks for no confirmation.
+- Removing the current track goes to the next one.
+- "⋯" in the header: a sheet titled "Queue, {n} tracks" ("Queue, 1 track" for one) with "Save as playlist" and "Clear queue".
+- "Save as playlist" asks for the name with the on-screen keyboard of section 4, then shows the banner "Playlist saved". The keyboard's title is left to the implementation.
+- "Clear queue" opens a full opaque confirmation screen with two keys 300×104 at y=496 (outlined "Cancel" at x=48, white "Clear" at x=372). Clearing stops the music.
+- Empty queue: "Queue is empty", "Add tracks from Browse" and a "Browse" key; the header has no "⋯".
+
+### Pressed states
+
+- The pressed look of section 3 shows before LMS has answered. A key outside a list lights up on contact. A row or thumbnail of a scrolling list lights up once the press is no longer a scroll (a short delay, left to the implementation) and goes out if a scroll starts.
+- A very short tap stays visible for at least 120 ms; a fade lasts at most 150 ms.
 
 ## 5. Rendering rules without a GPU
 - Background blur precomputed once per track (static image), never recomputed during animation.
@@ -70,6 +189,18 @@ Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual a
 - No animated zoom or rotation of the cover art.
 - Allowed: whole-page slide, short fades, small areas.
 - Waveform: fallback D5-B (solid bar) if data is missing or the setting is off.
+- Change of track, on Now playing and on the Clock card: the new cover and background fade in
+  over the old ones in 300 ms, at the same place and size. The old ones stay, with their title,
+  artist and album, until the new ones are ready, 2 s at most; the texts change with the first
+  frame of the fade. The same cover on the next track does not fade. After the 2 s, the "no cover"
+  state fades in, and a later cover fades in over it; on quick skips, the texts follow after 2 s
+  and one fade shows the last cover. The time and the play state follow the new track at once.
+- Waveform levels that come during the track: the solid bar fades out while the bars rise from
+  its line to their height, in 400 ms. Levels known from the start come with the fade.
+- Neither is played on a hidden page, under the menu or the alarm editor, on the night Clock or
+  while an alarm rings.
+- The bottom sheet is opaque and only it slides. The veil behind it is fixed, not animated.
+- No row follows the finger to move a track.
 
 ## 6. Measured contrast (headless Chrome, pixel by pixel, worst pixel of each text's rectangle)
 Background rendered without text, WCAG ratio with the real text. Thresholds: 4.5:1 normal text, 3:1 large text (28 px and up = large).
@@ -84,13 +215,17 @@ The screens added with D12 to D14 sit on black or on `--card-solid` #1f1618, not
 Not measured: text on the other screens (lists, grids: backgrounds darkened the same way), night themes (text on #000).
 
 ## 7. Checks
-Done on the 83 screens (headless DOM check and hit test): all 720×720, no overflow, no text under 28 px, no target under 88 px, no overlapping targets. The only intended exceptions are the 2-line clamp of long texts and the time of the four swiped-row screens, translated out of the screen with its row. The new screens have French and +30% versions (the dark red ringing screen has French only).
-Contrast of the new screens: AA, except the dark red theme: #a01818 on #000 gives 2.64:1 on the alarm name and the time of the ringing screen. Captures looked at, icons included.
+Done on the 202 screens (headless DOM check and hit test): all 720×720, no text under 28 px, no target under 88 px. The deviations reported on the 167 earlier screens are unchanged: clamp of long texts, rows translated out of the screen by a swipe, content left under an overlay. The 35 screens added by round 7 report one kind only: the "Added to end" banner drawn over the list, on purpose. What lies behind a sheet is not checked. The older screens have French and +30% versions (the dark red ringing screen has French only); not every round 7 screen has both.
+Contrast of the D12 to D15 screens: AA, except the dark red theme: #b81c1c on #000 gives 3.22:1, above the large-text threshold (3:1) and below 4.5:1, on the dark red night time, the ringing screen and the theme preview (date and next alarm are 28 px). Captures looked at, icons included.
+Keyboard, LMS server, Player name, Network and Night theme preview (80 screens) and Settings: no overflow or clipping beyond what the 83 earlier screens already report for long text and swipe rows; lowest text contrast 7.37:1 (Keyboard, Network, Player name) and 13.13:1 (LMS server), 3.22:1 on the dark red preview. The greyed "Connect" and "Save" keys give 2.25:1 (disabled controls). The contrast of icons is not measured.
+The contrast of the round 7 screens and of the pressed states is not measured.
 Not done: contrast measured separately on the French and +30% variants (same colours as English), rendering on the Cortex-A7 target, real Slint/LVGL fonts, real LMS data, animation performance.
 
 ## 8. Open questions
-1. Full night theme preview: postponed to round 6.
-2. Dark red night theme: #a01818 is a validated colour below the AA contrast (§7); keep it or lighten it, round 6.
+1. Dark red night theme: #b81c1c is to be judged in the dark on the real screen.
+2. Player name with the server unreachable: "Saved on this player only", sent to the server when it returns, is a proposal not yet validated.
+3. The dashed frames on the places a moved track can go are a choice of the mockup, not one the human made.
+4. The entries under the three keys of a menu come in the language of the server, the rest of the sheet in the language of the player: a sheet can mix the two when they differ.
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.
@@ -208,7 +343,6 @@ which is the reference for the catalogue.
 | Delete, title | Delete this alarm? | Supprimer ce réveil ? |
 | Delete, buttons | Cancel / Delete | Annuler / Supprimer |
 | Delete, header | Delete alarm | Supprimer le réveil |
-| Night theme, preview text | Preview: time, date and next alarm on black. | Aperçu : heure, date et prochain réveil sur fond noir. |
 | Clock, no server, banner | No server found · searching again in {n} s | Aucun serveur trouvé · nouvelle recherche dans {n} s |
 | Clock, no server, row | Search again | Chercher encore |
 | Clock, no server, row detail | Next search in {n} s | Prochaine recherche dans {n} s |
@@ -222,3 +356,88 @@ which is the reference for the catalogue.
 | Default alarm volume, detail | Default for new alarms and the built-in sound. | Valeur des nouveaux réveils et du son intégré. |
 | Language, title | Language | Langue |
 | Language, note | Applies at once. The server is not restarted. | S’applique tout de suite. Le serveur ne redémarre pas. |
+| Settings, row | Network | Réseau |
+| Settings, row value | Wired | Filaire |
+| Settings, forced rows | Set at start-up | Fixé au démarrage |
+| Night theme, hint | Tap a theme to see it full screen. | Touchez un thème pour le voir en plein écran. |
+| Night theme preview, button | Use this theme | Choisir ce thème |
+| Keyboard, password title | Password for {ssid} | Mot de passe de {ssid} |
+| Keyboard, counter | {n}/63 | {n}/63 |
+| Keyboard, page keys | 123 / abc / #+= | 123 / abc / #+= |
+| Keyboard, space | space | espace |
+| Keyboard, primary key | Connect | Connecter |
+| Keyboard, primary key | Save | Enregistrer |
+| Keyboard, address error | Not a valid address | Adresse non valide |
+| LMS server, search | Searching for servers… | Recherche des serveurs… |
+| LMS server, row and title | Enter an address | Saisir une adresse |
+| LMS server, row | Automatic search | Recherche automatique |
+| LMS server, row detail | Now: {name} · {ip} | Actuel : {name} · {ip} |
+| LMS server, row detail | Find a server on the network | Chercher un serveur sur le réseau |
+| LMS server, connecting | Connecting to {address}… | Connexion à {address}… |
+| LMS server, failure | {address} is not answering | {address} ne répond pas |
+| LMS server, failure text | Check that the server is on and the address is right. | Vérifiez que le serveur est allumé et que l’adresse est bonne. |
+| LMS server, button | Edit the address | Modifier l’adresse |
+| LMS server, button | Back to automatic search | Revenir à la recherche auto |
+| LMS server, empty | No server found | Aucun serveur trouvé |
+| LMS server, empty text | Check that LMS is running on this network. | Vérifiez que LMS tourne sur ce réseau. |
+| LMS server, button | Search again | Chercher à nouveau |
+| LMS server, done | Connected to {name} | Connecté à {name} |
+| LMS server, forced | This server was set at start-up. It cannot be changed here. | Ce serveur a été fixé au démarrage. Il ne peut pas être changé ici. |
+| Player name, title | Player name | Nom du lecteur |
+| Player name, saving title | Player name | Lecteur |
+| Player name, saving | Saving… | Enregistrement… |
+| Settings, Player row after saving | {name} · Saved | {name} · Enregistré |
+| Player name, server unreachable | Saved on this player only | Enregistré sur ce lecteur |
+| Player name, server unreachable text | The server gets the name when it is back. | Le serveur recevra le nom à son retour. |
+| Player name, forced | This name was set at start-up. It cannot be changed here. | Ce nom a été fixé au démarrage. Il ne peut pas être changé ici. |
+| Network, row | Wired network | Réseau filaire |
+| Network, row detail | Connected · {ip} | Connecté · {ip} |
+| Network, row detail | Connected | Connecté |
+| Network, row detail | Open network | Réseau ouvert |
+| Network, connecting | Connecting… | Connexion… |
+| Dialog, button | Cancel | Annuler |
+| Network, failure | Wrong password | Mot de passe refusé |
+| Network, failure text | {ssid} did not accept it. What you typed is kept. | {ssid} ne l’a pas accepté. Votre saisie est conservée. |
+| Network, button | Correct it | Corriger |
+| Network, done | Connected to {ssid} | Connecté à {ssid} |
+| Network, detail | Signal: good | Signal : bon |
+| Network, detail | IP address: {ip} | Adresse IP : {ip} |
+| Network, detail button | Forget this network | Oublier ce réseau |
+| Network, confirmation | Forget {ssid}? | Oublier {ssid} ? |
+| Network, confirmation text | The password is erased. Without a cable, the player goes offline. | Le mot de passe est effacé. Sans câble, le lecteur sera hors ligne. |
+| Network, confirmation button | Forget | Oublier |
+| Network, empty | No network in range | Aucun réseau à portée |
+| Network, empty text | Check that the router is on and close enough. | Vérifiez que la box est allumée et assez proche. |
+| Network, first start title | Choose your network | Choisissez votre réseau |
+| Network, first start button | Skip | Passer |
+| Context menu, key | Play | Lire |
+| Context menu, key | Play Next | Lire ensuite |
+| Context menu, key | Add to End | Ajouter à la fin |
+| Context menu, key of a queue row | Play this track | Lire ce morceau |
+| Context menu and queue, key and row | Move | Déplacer |
+| Queue menu row and swipe key | Remove | Retirer |
+| Context menu, banner after adding | Added to end | Ajouté à la fin de la liste |
+| Context menu, banner after Play Next | Plays next | Sera lu ensuite |
+| Context menu, banner after saving to favorites | Saved | Enregistré |
+| Queue, banner after saving the playlist | Playlist saved | Liste enregistrée |
+| Queue, move hint | Tap where to put {title} | Touchez la nouvelle place |
+| Queue menu, title | Queue, {n} tracks | File d'attente, {n} titres |
+| Queue menu, title (one track) | Queue, 1 track | File d'attente, 1 titre |
+| Queue menu, row | Save as playlist | Enregistrer comme liste de lecture |
+| Queue menu, row | Clear queue | Vider la file |
+| Clear confirmation, title | Clear the queue? | Vider la file d'attente ? |
+| Clear confirmation, text | {n} tracks will be removed and the music stops. | {n} titres seront retirés et la musique s'arrête. |
+| Clear confirmation, button | Clear | Vider |
+
+The context menu reuses "Loading…", "Server unreachable", "Retry", "Cancel" and "Couldn’t do that" (action refused) from the rows above.
+
+The labels below come from LMS, in the language of the server: they are not in the catalogue of the application. The French is what `current.html` shows.
+
+| Context menu entry | English | French |
+|---|---|---|
+| Row | Save to Favorites | Enregistrer dans les favoris |
+| Row | Artist: {name} | Artiste : {name} |
+| Row | Album: {name} | Album : {name} |
+| Row | Year: {year} | Année : {year} |
+| Row | Genre: {name} | Genre : {name} |
+| Row | More info | Plus d'infos |

@@ -3,12 +3,13 @@ import { ClockData, ClockPage, PlayCard } from "clock.slint";
 import { NowData, NowPlayingPage, NowState } from "now_playing.slint";
 import { MenuData, MenuScreen } from "menu.slint";
 import { Page } from "page.slint";
-import { VolumeOverlay, WheelArea } from "components.slint";
+import { ActivityArea, VolumeOverlay, WheelArea } from "components.slint";
 import { RingingData, RingingScreen } from "ringing.slint";
 import { BrowseData, BrowseHome, BrowseIcon, BrowsePage, BrowseRow, BrowseState } from "browse.slint";
 import { AlarmRow, AlarmsData, AlarmsPage, RowSwipeData } from "alarms.slint";
 import { ConfirmData, ConfirmDialog } from "confirm.slint";
 import { LanguageData, LanguagePage, SettingsData, SettingsPage } from "settings.slint";
+import { NightClock, NightColors, NightData, NightThemeData, NightThemePage, NightTint } from "night.slint";
 import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 
@@ -16,6 +17,7 @@ export {
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
+    NightData, NightThemeData, NightTint,
 }
 
 export component AppWindow inherits Window {
@@ -23,7 +25,7 @@ export component AppWindow inherits Window {
     in property <length> side: min(self.width, self.height);
     // Set by the app's navigator, which the navigation callbacks below drive.
     in property <Page> page: Page.clock;
-    // The page is opened over another one, which Back returns to.
+    // The page was opened by a link, not in the menu: its header has back.
     in property <bool> page-over;
     in property <bool> menu-open;
     in property <ClockData> clock;
@@ -31,14 +33,26 @@ export component AppWindow inherits Window {
     in property <bool> wave-shown;
     in property <[float]> wave-heights;
     in property <int> wave-played;
+    in property <bool> wave-was-shown;
+    in property <[float]> wave-from;
+    in property <float> wave-rise: 1;
     in property <image> cover;
     in property <image> clock-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    in property <image> old-cover;
+    in property <image> old-clock-cover;
+    in property <image> old-backdrop;
+    in property <bool> had-cover;
+    in property <float> fade: 1;
     in property <MenuData> menu;
     in property <AlarmsData> alarms;
     in property <SettingsData> settings;
     in property <LanguageData> language;
+    in property <NightThemeData> night-theme;
+    // The night clock covers the pages.
+    in property <bool> asleep;
+    in property <NightData> night;
     in property <EditorData> editor;
     in property <RowSwipeData> alarm-swipe;
     in property <ConfirmData> confirm;
@@ -48,6 +62,8 @@ export component AppWindow inherits Window {
     in property <[BrowseHome]> browse-home;
     in property <[BrowseRow]> browse-rows;
     in property <int> browse-first;
+    // Height above the view when a row was last tapped.
+    out property <length> browse-above;
     in property <QueueData> queue-data;
     in property <[QueueRow]> queue-rows;
     in property <int> queue-first;
@@ -86,6 +102,10 @@ export component AppWindow inherits Window {
     callback toggle-waveform;
     // 0 English, 1 French.
     callback choose-language(int);
+    callback choose-night-theme(NightTint);
+    // A touch by day, at most one a second, and the one that wakes the night clock.
+    callback touched;
+    callback wake;
     callback editor-back;
     callback editor-ok;
     // A ▲▼ key held (field 0 the hour, 1 the minute; delta ±1), then let go.
@@ -105,6 +125,15 @@ export component AppWindow inherits Window {
     // Deferred by Slint: unlike `page-shown`, never run while the caller holds its models.
     callback page-changed();
     changed page => { root.page-changed(); }
+    // True from the change of page on: reading an animated property starts its animation.
+    out property <bool> sliding: pages.x != (root.page == Page.clock ? 0 : -pages.width / 2);
+    // Whatever was left open, the touch that wakes the screen finds the Clock.
+    changed asleep => {
+        if root.asleep {
+            root.editor-back();
+            root.choose(Page.clock);
+        }
+    }
     callback browse-open-home(int);
     callback browse-open(int);
     callback browse-back;
@@ -148,168 +177,207 @@ export component AppWindow inherits Window {
         height: root.side;
         clip: true;
 
-        // Page slide: both pages are opaque, only whole pages move.
-        SwipeGestureHandler {
-            handle-swipe-left: root.page == Page.clock;
-            handle-swipe-right: root.page == Page.now-playing;
-            swiped => {
-                root.slide(self.current-position.x < self.pressed-position.x
-                    ? Page.now-playing : Page.clock);
-            }
-            Rectangle {
-                x: root.page == Page.clock ? 0 : -parent.width;
-                width: 2 * parent.width;
-                animate x {
-                    duration: Theme.slide-time;
-                    easing: Theme.slide-easing;
+        // Hidden at night: what changes on the pages, a track or its time, redraws nothing.
+        ActivityArea {
+            visible: !root.asleep;
+            touched => { root.touched(); }
+            // Page slide: both pages are opaque, only whole pages move.
+            SwipeGestureHandler {
+                handle-swipe-left: root.page == Page.clock;
+                handle-swipe-right: root.page == Page.now-playing;
+                swiped => {
+                    root.slide(self.current-position.x < self.pressed-position.x
+                        ? Page.now-playing : Page.clock);
                 }
-                ClockPage {
-                    x: 0;
-                    width: root.side;
-                    height: root.side;
-                    data: root.clock;
-                    cover: root.clock-cover;
-                    backdrop: root.backdrop;
-                    has-backdrop: root.has-backdrop;
-                    menu => { root.open-menu(); }
-                    open-alarms => { root.open(Page.alarms); }
-                    add-alarm => {
-                        root.open(Page.alarms);
-                        root.add-alarm();
+                pages := Rectangle {
+                    x: root.page == Page.clock ? 0 : -parent.width;
+                    width: 2 * parent.width;
+                    animate x {
+                        duration: Theme.slide-time;
+                        easing: Theme.slide-easing;
                     }
-                    open-playing => {
-                        root.slide(Page.now-playing);
-                        root.open-playing();
+                    ClockPage {
+                        x: 0;
+                        width: root.side;
+                        height: root.side;
+                        data: root.clock;
+                        cover: root.clock-cover;
+                        backdrop: root.backdrop;
+                        has-backdrop: root.has-backdrop;
+                        old-cover: root.old-clock-cover;
+                        old-backdrop: root.old-backdrop;
+                        had-cover: root.had-cover;
+                        fade: root.fade;
+                        menu => { root.open-menu(); }
+                        open-alarms => { root.open(Page.alarms); }
+                        add-alarm => { root.add-alarm(); }
+                        open-playing => {
+                            root.slide(Page.now-playing);
+                            root.open-playing();
+                        }
+                    }
+                    NowPlayingPage {
+                        x: root.side;
+                        width: root.side;
+                        height: root.side;
+                        data: root.now;
+                        cover: root.cover;
+                        backdrop: root.backdrop;
+                        has-backdrop: root.has-backdrop;
+                        old-cover: root.old-cover;
+                        old-backdrop: root.old-backdrop;
+                        had-cover: root.had-cover;
+                        fade: root.fade;
+                        wave-shown: root.wave-shown;
+                        wave-heights: root.wave-heights;
+                        wave-played: root.wave-played;
+                        wave-was-shown: root.wave-was-shown;
+                        wave-from: root.wave-from;
+                        wave-rise: root.wave-rise;
+                        menu => { root.open-menu(); }
+                        queue => { root.open(Page.queue); }
+                        toggle => { root.toggle(); }
+                        previous => { root.previous(); }
+                        next => { root.next(); }
+                        seek(f) => { root.seek(f); }
+                        retry => { root.retry(); }
+                        browse => { root.browse(); }
                     }
                 }
-                NowPlayingPage {
-                    x: root.side;
-                    width: root.side;
-                    height: root.side;
-                    data: root.now;
-                    cover: root.cover;
-                    backdrop: root.backdrop;
-                    has-backdrop: root.has-backdrop;
-                    wave-shown: root.wave-shown;
-                    wave-heights: root.wave-heights;
-                    wave-played: root.wave-played;
-                    menu => { root.open-menu(); }
-                    queue => { root.open(Page.queue); }
-                    toggle => { root.toggle(); }
-                    previous => { root.previous(); }
-                    next => { root.next(); }
-                    seek(f) => { root.seek(f); }
-                    retry => { root.retry(); }
-                    browse => { root.browse(); }
+            }
+            if root.page == Page.browse: BrowsePage {
+                width: root.side;
+                height: root.side;
+                data: root.browse-data;
+                covered: root.menu-open || root.ringing;
+                home-rows: root.browse-home;
+                rows: root.browse-rows;
+                first: root.browse-first;
+                menu => { root.open-menu(); }
+                over: root.page-over;
+                back => {
+                    if root.browse-data.home {
+                        root.back();
+                    } else {
+                        root.browse-back();
+                    }
                 }
+                toggle => { root.browse-toggle(); }
+                retry => { root.browse-retry(); }
+                open-home(i) => { root.browse-open-home(i); }
+                open(i) => {
+                    root.browse-above = self.above;
+                    root.browse-open(i);
+                }
+                scrolled(first, count) => { root.browse-scrolled(first, count); }
+            }
+            if root.page == Page.queue: QueuePage {
+                width: root.side;
+                height: root.side;
+                data: root.queue-data;
+                rows: root.queue-rows;
+                first: root.queue-first;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                over: root.page-over;
+                menu => { root.open-menu(); }
+                back => { root.back(); }
+                retry => { root.queue-retry(); }
+                browse => { root.browse(); }
+                play(i) => { root.queue-play(i); }
+                scrolled(first, count) => { root.queue-scrolled(first, count); }
+            }
+            if root.page == Page.alarms: AlarmsPage {
+                width: root.side;
+                height: root.side;
+                data: root.alarms;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                toggle(i) => { root.alarm-toggle(i); }
+                open(i) => { root.alarm-open(i); }
+                swipe: root.alarm-swipe;
+                swiped(i, dx, dy) => { root.alarm-swiped(i, dx, dy); }
+                released => { root.alarm-swipe-released(); }
+                tapped(i, dx, dy) => { root.alarm-tapped(i, dx, dy) }
+                elsewhere => { root.alarm-elsewhere(); }
+                delete(i) => { root.alarm-delete(i); }
+                add => { root.add-alarm(); }
+            }
+            if root.page == Page.settings: SettingsPage {
+                width: root.side;
+                height: root.side;
+                data: root.settings;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                open-night => { root.open(Page.night-theme); }
+                open-language => { root.open(Page.language); }
+                toggle-waveform => { root.toggle-waveform(); }
+            }
+            if root.page == Page.language: LanguagePage {
+                width: root.side;
+                height: root.side;
+                data: root.language;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(i) => { root.choose-language(i); }
+            }
+            if root.page == Page.night-theme: NightThemePage {
+                width: root.side;
+                height: root.side;
+                data: root.night-theme;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+                choose(tint) => { root.choose-night-theme(tint); }
+            }
+            if root.editor.open: EditorScreen {
+                width: root.side;
+                height: root.side;
+                data: root.editor;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.editor-back(); }
+                ok => { root.editor-ok(); }
+                press(field, delta) => { root.editor-press(field, delta); }
+                release => { root.editor-release(); }
+                day(i) => { root.editor-day(i); }
+            }
+            if root.confirm.open: ConfirmDialog {
+                width: root.side;
+                height: root.side;
+                data: root.confirm;
+                cancel => { root.confirm-cancel(); }
+                ok => { root.confirm-ok(); }
+            }
+            if root.menu-open: MenuScreen {
+                width: root.side;
+                height: root.side;
+                data: root.menu;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                close => { root.close-menu(); }
+                choose(page) => { root.choose(page); }
+            }
+            // Above every page and the menu: the knob turns the volume whatever is shown.
+            if root.now.volume-shown: VolumeOverlay {
+                volume: root.now.volume;
+                label: root.now.volume-text;
             }
         }
-        if root.page == Page.browse: BrowsePage {
-            width: root.side;
-            height: root.side;
-            data: root.browse-data;
-            covered: root.menu-open || root.ringing;
-            home-rows: root.browse-home;
-            rows: root.browse-rows;
-            first: root.browse-first;
-            menu => { root.open-menu(); }
-            back => { root.browse-back(); }
-            toggle => { root.browse-toggle(); }
-            retry => { root.browse-retry(); }
-            open-home(i) => { root.browse-open-home(i); }
-            open(i) => { root.browse-open(i); }
-            scrolled(first, count) => { root.browse-scrolled(first, count); }
-        }
-        if root.page == Page.queue: QueuePage {
-            width: root.side;
-            height: root.side;
-            data: root.queue-data;
-            rows: root.queue-rows;
-            first: root.queue-first;
-            backdrop: root.backdrop;
-            has-backdrop: root.has-backdrop;
-            over: root.page-over;
-            menu => { root.open-menu(); }
-            back => { root.back(); }
-            retry => { root.queue-retry(); }
-            browse => { root.choose(Page.browse); }
-            play(i) => { root.queue-play(i); }
-            scrolled(first, count) => { root.queue-scrolled(first, count); }
-        }
-        if root.page == Page.alarms: AlarmsPage {
-            width: root.side;
-            height: root.side;
-            data: root.alarms;
-            backdrop: root.backdrop;
-            has-backdrop: root.has-backdrop;
-            back => { root.back(); }
-            toggle(i) => { root.alarm-toggle(i); }
-            open(i) => { root.alarm-open(i); }
-            swipe: root.alarm-swipe;
-            swiped(i, dx, dy) => { root.alarm-swiped(i, dx, dy); }
-            released => { root.alarm-swipe-released(); }
-            tapped(i, dx, dy) => { root.alarm-tapped(i, dx, dy) }
-            elsewhere => { root.alarm-elsewhere(); }
-            delete(i) => { root.alarm-delete(i); }
-            add => { root.add-alarm(); }
-        }
-        if root.page == Page.settings: SettingsPage {
-            width: root.side;
-            height: root.side;
-            data: root.settings;
-            backdrop: root.backdrop;
-            has-backdrop: root.has-backdrop;
-            back => { root.back(); }
-            open-language => { root.open(Page.language); }
-            toggle-waveform => { root.toggle-waveform(); }
-        }
-        if root.page == Page.language: LanguagePage {
-            width: root.side;
-            height: root.side;
-            data: root.language;
-            backdrop: root.backdrop;
-            has-backdrop: root.has-backdrop;
-            back => { root.back(); }
-            choose(i) => { root.choose-language(i); }
-        }
-        if root.editor.open: EditorScreen {
-            width: root.side;
-            height: root.side;
-            data: root.editor;
-            backdrop: root.backdrop;
-            has-backdrop: root.has-backdrop;
-            back => { root.editor-back(); }
-            ok => { root.editor-ok(); }
-            press(field, delta) => { root.editor-press(field, delta); }
-            release => { root.editor-release(); }
-            day(i) => { root.editor-day(i); }
-        }
-        if root.confirm.open: ConfirmDialog {
-            width: root.side;
-            height: root.side;
-            data: root.confirm;
-            cancel => { root.confirm-cancel(); }
-            ok => { root.confirm-ok(); }
-        }
-        if root.menu-open: MenuScreen {
-            width: root.side;
-            height: root.side;
-            data: root.menu;
-            backdrop: root.backdrop;
-            has-backdrop: root.has-backdrop;
-            close => { root.close-menu(); }
-            choose(page) => { root.choose(page); }
-        }
-        // Above every page and the menu: the knob turns the volume whatever is shown.
-        if root.now.volume-shown: VolumeOverlay {
-            volume: root.now.volume;
-            label: root.now.volume-text;
+        if root.asleep: NightClock {
+            data: root.night;
+            touched => { root.wake(); }
         }
         // Above everything else: the alarm is answered before anything on the page.
         if root.ringing: RingingScreen {
             width: root.side;
             height: root.side;
             data: root.ring;
+            night: root.asleep;
+            tint: NightColors.of(root.night.tint);
             snooze => { root.snooze(); }
             stop => { root.stop-alarm(); }
         }

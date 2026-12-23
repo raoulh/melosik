@@ -25,6 +25,22 @@ pub trait Thumbnails {
 /// Rows past this are not shown: the viewport height stays within what Slint lays out.
 pub const MAX_ROWS: u32 = 50_000;
 
+/// Where a level was left: a position, its rows are the level's own.
+#[derive(Clone, Copy)]
+struct Place {
+    /// Height of the rows above the view.
+    above: f32,
+    /// First row in view and how many.
+    visible: (u32, u32),
+}
+
+impl Place {
+    const TOP: Self = Self {
+        above: 0.0,
+        visible: (0, FIRST_WINDOW),
+    };
+}
+
 pub struct BrowseScreen {
     browse: Browse,
     lang: Lang,
@@ -35,6 +51,10 @@ pub struct BrowseScreen {
     /// First row in view and how many.
     visible: (u32, u32),
     level: i32,
+    /// Height above the view when the level came on screen.
+    start: f32,
+    /// One per level under the one shown, the home first.
+    places: Vec<Place>,
     /// The level `rows` was filled for.
     rows_level: i32,
     favorites: bool,
@@ -55,6 +75,8 @@ impl BrowseScreen {
             rows: Rc::new(VecModel::default()),
             visible: (0, FIRST_WINDOW),
             level: 0,
+            start: 0.0,
+            places: Vec::new(),
             rows_level: 0,
             favorites: false,
             failed: None,
@@ -135,10 +157,11 @@ impl BrowseScreen {
             return;
         }
         self.failed = None;
+        self.places.clear();
         if shown {
             self.covers.enter();
             self.browse.enter();
-            self.new_level();
+            self.new_level(Place::TOP);
             self.pump();
         } else {
             self.browse.leave();
@@ -190,7 +213,11 @@ impl BrowseScreen {
             self.send(command);
         }
         if self.browse.depth() != depth {
-            self.new_level();
+            self.places.push(Place {
+                above: ui.get_browse_above(),
+                visible: self.visible,
+            });
+            self.new_level(Place::TOP);
         }
         self.pump();
         self.show(ui);
@@ -199,7 +226,8 @@ impl BrowseScreen {
     fn back(&mut self, ui: &AppWindow) {
         if self.browse.back() {
             self.failed = None;
-            self.new_level();
+            let place = self.places.pop().unwrap_or(Place::TOP);
+            self.new_level(place);
             self.pump();
             self.show(ui);
         }
@@ -236,9 +264,10 @@ impl BrowseScreen {
         }
     }
 
-    fn new_level(&mut self) {
+    fn new_level(&mut self, place: Place) {
         self.level = self.level.wrapping_add(1);
-        self.visible = (0, FIRST_WINDOW);
+        self.start = place.above;
+        self.visible = place.visible;
         self.covers.clear();
     }
 
@@ -340,6 +369,7 @@ impl BrowseScreen {
             banner_sub: banner_sub.into(),
             total: b.total().min(MAX_ROWS) as i32,
             level: self.level,
+            start: self.start,
         };
         let home: Vec<BrowseHome> = b
             .home()

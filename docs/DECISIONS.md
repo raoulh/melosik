@@ -4,6 +4,40 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-45 — Enclosure A takes the Hublot form (2026-12-23): decided
+Chosen by the human among the three directions of SQ-99, whose starting point was the refusal of
+the box of D-9 (square, visible screws, proud speaker guard): a pill-shaped face that gets squarer
+towards the back, a bare speaker behind a clean ring that hides its screws, no fabric (the human
+does not know how to make it), a snooze pad hollowed along its length. Asked with it:
+- the glass of the screen flush with the front panel, held by its own tape;
+- the passive radiator less visible at the back;
+- parts printed for the most part, then finished by hand; nothing that needs a machine shop.
+
+The colour is still open. The outer size grows to about 245 × 152 × 146 mm; the 9° tilt, the
+chamber of about 1.1 L and the drawer that leaves from the back stay. D-10 and D-41 will be
+amended with the final form.
+
+## D-44 — The RP2040-Zero is soldered under the bridge board (2026-12-23): decided
+Chosen by the human over the two ways to keep it on top (thin spacer, or cut-out in the
+board): on top there are 6 mm, under the wing 22 mm. An ordinary 2.54 mm pin strip fits, no
+part is added and the ground plane stays whole. The whole module stays past the edge of the
+amp, like the wing (SQ-100).
+
+## D-43 — The bridge drives the control lines of the amp (2026-12-23): decided
+Asked by the human for the board that replaces the jumper wires: the RP2040 drives the booster,
+/ENABLE and /MUTE of the AMP Pro and reads /ERROR, in the order and with the delays of the Linux
+driver (`ma120x0p.c`, `merus-amp` overlay): booster, then enable, then mute released only while
+playing. /ENABLE goes through a transistor, its 4.2 V being over what an RP2040 pin stands. Every
+line falls to its safe state while the bridge is in reset or without power. Schematic:
+`hw/bridge-board/` (SQ-100); firmware: SQ-101.
+
+## D-42 — Back returns to the screen one came from, the menu included (2026-12-23): decided
+Asked by the human after using the app: Menu > Alarms > back led to Now playing. Back always
+undoes the last step: a page chosen in the menu goes back to the menu, a page opened by a link
+goes back to the page that holds the link, a level of Browse to the level above at the row left.
+D-40 stands: a page chosen in the menu may show the menu key instead of back, both lead to the
+menu.
+
 ## D-41 — Light sensor under the top, behind the snooze bar (2026-12-22): decided
 The light sensor sits under the top of enclosure A, window centred on X 136, Y 90: behind the
 snooze bar, left of the knob. Reason: the human's choice among the three free places, and the

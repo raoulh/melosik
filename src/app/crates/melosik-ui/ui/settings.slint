@@ -46,7 +46,7 @@ export struct LanguageData {
 }
 
 // Opaque, so that they cover the pages that slide underneath.
-component OverPage inherits Rectangle {
+export component OverPage inherits Rectangle {
     in property <string> title;
     in property <image> backdrop;
     in property <bool> has-backdrop;
@@ -74,6 +74,7 @@ component OverPage inherits Rectangle {
 // A row without a `clicked` has no screen yet: it shows its value and does nothing.
 export component SettingsPage inherits OverPage {
     in property <SettingsData> data;
+    callback open-night;
     callback open-language;
     callback toggle-waveform;
     title: root.data.title;
@@ -87,6 +88,9 @@ export component SettingsPage inherits OverPage {
             label: root.data.night;
             strong: true;
             sub: root.data.night-sub;
+            clicked => {
+                root.open-night();
+            }
             MoonIcon { }
         }
         Rectangle {

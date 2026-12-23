@@ -55,6 +55,9 @@ component RingBlock inherits Tap {
 // page beneath, which is left as it was.
 export component RingingScreen inherits Rectangle {
     in property <RingingData> data;
+    // The night Clock is underneath, and its color.
+    in property <bool> night;
+    in property <color> tint;
     callback snooze;
     callback stop;
     background: Theme.rg-bg;
@@ -69,12 +72,12 @@ export component RingingScreen inherits Rectangle {
             AlarmIcon {
                 width: Theme.rg-hdr-ic;
                 height: Theme.rg-hdr-ic;
-                fill: Theme.fg-dim;
+                fill: root.night ? root.tint : Theme.fg-dim;
             }
         }
         Text {
             text: root.data.header;
-            color: Theme.fg-dim;
+            color: root.night ? root.tint : Theme.fg-dim;
             font-size: Theme.fs-body;
             vertical-alignment: center;
             overflow: elide;
@@ -85,7 +88,7 @@ export component RingingScreen inherits Rectangle {
         width: parent.width;
         height: Theme.ck-time-h;
         text: root.data.time;
-        color: Theme.fg;
+        color: root.night ? root.tint : Theme.fg;
         font-size: Theme.fs-clock;
         font-weight: 600;
         letter-spacing: Theme.clock-spacing;

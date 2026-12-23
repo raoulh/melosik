@@ -4,18 +4,18 @@
 # flashed board has slot A alone and would reboot forever.
 ROOT=${MELOSIK_ROOT:-}
 . "${0%/*}/slot.sh"
+. "${0%/*}/reboot.sh"
 DELAY=300
 
-log() { logger -t melosik-confirm -- "$*"; }
+# Not waited for: a logger that blocks must not hold the reboot.
+log() { ( logger -t melosik-confirm -- "$*" & ); }
 
 slot=$(booted_slot)
 [ -n "$slot" ] || exit 0
 sleep "$DELAY"
 slot_confirmed "$slot" && exit 0
 if other=$(fallback_slot "$slot"); then
-	log "slot $slot not confirmed ${DELAY}s after boot, rebooting towards slot $other"
-	sync
-	reboot
+	forced_reboot "slot $slot not confirmed ${DELAY}s after boot, rebooting towards slot $other"
 else
 	log "slot $slot not confirmed, but no other slot to fall back to"
 fi

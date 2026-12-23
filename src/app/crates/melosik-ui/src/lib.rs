@@ -14,6 +14,7 @@ pub mod scale;
 pub mod scenes;
 pub mod swipe;
 pub mod text;
+pub mod transition;
 pub mod view;
 pub mod waveform;
 pub mod window;
@@ -23,7 +24,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use editor::{Field, REPEAT_TICK, Repeat};
-use melosik_core::{CommandSink, Language, SettingChange, UiCommand};
+use melosik_core::{CommandSink, CoverRef, Language, NightTheme, SettingChange, UiCommand};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
@@ -77,13 +78,16 @@ pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (L
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
-    show_waveform(ui, model, at);
+    transition::show(ui, model, at);
     ui.set_menu(model.menu_view());
     let mut alarms = model.alarms_view(at);
     alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
     ui.set_alarms(alarms);
     ui.set_settings(model.settings_view());
     ui.set_language(model.language_view());
+    ui.set_night_theme(model.night_theme_view());
+    ui.set_night(model.night_view(wall));
+    ui.set_asleep(model.asleep());
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     ui.set_editor(editor);
@@ -96,28 +100,19 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_ringing(ringing);
 }
 
-/// Apart from `NowData`, which changes every second: until the next bar is reached, these
-/// properties are set to the value they have, which changes nothing on the waveform.
-fn show_waveform(ui: &AppWindow, model: &Model, at: Duration) {
-    let view = model.waveform_view(at);
-    ui.set_wave_shown(view.is_some());
-    if let Some((heights, played)) = view {
-        ui.set_wave_heights(heights);
-        ui.set_wave_played(played);
-    }
-}
-
-/// When something shown now goes away by itself: the volume overlay, or the banner of a failed
-/// transport key. None when nothing does, so that the caller keeps no timer running.
+/// When something shown now changes by itself: the volume overlay or the banner of a failed
+/// transport key goes away, a change of track moves on. None when nothing does, so that the
+/// caller keeps no timer running.
 fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     // Also under the menu or the ring screen: closing them must not bring back a banner
     // past its time.
     let banner = model.transport_hide_at(at);
     let volume = model.volume_hide_at().filter(|end| *end > at);
-    volume.into_iter().chain(banner).min()
+    let track = model.transition.next(at);
+    volume.into_iter().chain(banner).chain(track).min()
 }
 
-/// Arms `timer` to run `refresh` when the next thing shown goes away, or stops it.
+/// Arms `timer` to run `refresh` when the next thing shown changes by itself, or stops it.
 pub fn arm_hide(
     timer: &slint::Timer,
     model: &Model,
@@ -125,7 +120,13 @@ pub fn arm_hide(
     refresh: impl FnMut() + 'static,
 ) {
     match next_hide(model, at) {
-        Some(when) => timer.start(slint::TimerMode::SingleShot, when - at, refresh),
+        Some(when) => {
+            // The timers count whole milliseconds, rounded down: too early, nothing is due and
+            // the timer is armed again for nothing.
+            let wait = when.saturating_sub(at).as_nanos().div_ceil(1_000_000);
+            let wait = Duration::from_millis(u64::try_from(wait).unwrap_or(u64::MAX));
+            timer.start(slint::TimerMode::SingleShot, wait, refresh);
+        }
         None => timer.stop(),
     }
 }
@@ -173,7 +174,7 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     let s = step.clone();
     ui.on_open(move |page| s(&|n| n.open(page)));
     let s = step.clone();
-    ui.on_browse(move || s(&|n| n.choose(Page::Browse)));
+    ui.on_browse(move || s(&|n| n.open(Page::Browse)));
     ui.on_slide(move |page| step(&|n| n.slide(page)));
 }
 
@@ -203,7 +204,9 @@ pub fn wire_commands(
         model.delete_close();
         show(&model);
         if let Some(ui) = page_ui.upgrade() {
-            delete::show(&ui, &model, page_clock());
+            let at = page_clock();
+            delete::show(&ui, &model, at);
+            transition::leave(&ui, &mut model, at);
         }
     });
     let send_clock = clock.clone();
@@ -257,6 +260,20 @@ pub fn wire_commands(
             _ => Language::French,
         };
         let _ = s.send(UiCommand::Setting(SettingChange::Language(language)));
+    });
+    let s = sink.clone();
+    ui.on_choose_night_theme(move |tint| {
+        let theme = NightTheme::from(tint);
+        let _ = s.send(UiCommand::Setting(SettingChange::NightTheme(theme)));
+    });
+    // A lost touch only brings the night clock back sooner, or is repeated to wake it.
+    let s = sink.clone();
+    ui.on_touched(move || {
+        let _ = s.send(UiCommand::Touched);
+    });
+    let s = sink.clone();
+    ui.on_wake(move || {
+        let _ = s.send(UiCommand::Touched);
     });
     wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
@@ -418,7 +435,7 @@ impl Shown {
         Self {
             page: nav.page(),
             menu_open: nav.menu_open(),
-            over: nav.depth() > 1,
+            over: nav.linked(),
         }
     }
 }
@@ -520,6 +537,8 @@ pub struct CoverPixels {
     pub cover: SharedPixelBuffer<Rgb8Pixel>,
     pub card: SharedPixelBuffer<Rgb8Pixel>,
     pub backdrop: SharedPixelBuffer<Rgb8Pixel>,
+    /// Which cover it is; `None` stands for the one of the current track.
+    pub of: Option<CoverRef>,
 }
 
 impl From<&CoverSet> for CoverPixels {
@@ -531,6 +550,7 @@ impl From<&CoverSet> for CoverPixels {
             cover: buffer(&set.cover),
             card: buffer(&set.card),
             backdrop: buffer(&set.backdrop),
+            of: None,
         }
     }
 }
@@ -594,6 +614,9 @@ pub fn show_scene(
         .and_then(|a| art::derive(&a.render(600), sides.cover, sides.card, sides.viewport));
     set_cover(ui, covers.as_ref());
     present(ui, &scene.model, &scene.wall, scene.at);
+    if let Some(midway) = scene.midway {
+        midway.show(ui, sides);
+    }
     if let Some((title, subtitle)) = scene.now_banner {
         let mut now = ui.get_now();
         now.error_title = title.into();
@@ -624,6 +647,9 @@ pub fn show_scene(
     if let Some(settings) = &scene.settings_text {
         ui.set_settings(settings.clone());
     }
+    if let Some(night_theme) = &scene.night_theme_text {
+        ui.set_night_theme(night_theme.clone());
+    }
     if let Some(language) = &scene.language_text {
         ui.set_language(language.clone());
     }
@@ -643,6 +669,8 @@ pub fn show_scene(
 
 #[cfg(test)]
 mod tests {
+    mod night;
+
     use super::*;
 
     mod delete;
@@ -687,7 +715,13 @@ mod tests {
                 let side = w.min(h);
                 let (x0, y0) = ((w - side) / 2, (h - side) / 2);
                 let lit = cap.pixels.iter().filter(|p| luma(**p) > 0).count();
-                assert!(lit > (side * side / 4) as usize, "{} {w}x{h}", scene.name);
+                let night = ui.get_asleep() && !ui.get_ringing();
+                let least = if night { 100 } else { 4 };
+                assert!(
+                    lit > (side * side / least) as usize,
+                    "{} {w}x{h}",
+                    scene.name
+                );
                 if x0 > 0 {
                     assert_eq!(luma(cap.pixel(x0 / 2, h / 2)), 0, "{} {w}x{h}", scene.name);
                 }
@@ -837,8 +871,8 @@ mod tests {
         assert_eq!(ui.get_page(), Page::Settings);
         assert_eq!(toggles.get(), 0, "the page under the menu took a tap");
         tap_at(60.0, 44.0);
+        assert!(ui.get_menu_open(), "back leads to the menu it came from");
         assert_eq!(ui.get_page(), Page::NowPlaying);
-        tap_at(60.0, 44.0);
         tap_at(660.0, 44.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
@@ -875,10 +909,8 @@ mod tests {
         assert_eq!(ui.get_page(), Page::Alarms);
         // The Alarms header has back where the others have the menu.
         tap_at(60.0, 44.0);
-        assert!(!ui.get_menu_open());
+        assert!(ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
-
-        tap_at(60.0, 44.0);
         tap_at(360.0, 356.0);
         assert_eq!(ui.get_page(), Page::Queue);
         assert!(
@@ -985,19 +1017,22 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_without_a_screen_do_nothing_and_language_opens_its_own() {
+    fn the_rows_without_a_screen_do_nothing_and_the_others_open_their_own() {
         let (ui, _model, sink) = alarms_with_sink("settings");
-        for index in [0, 2, 3, 4] {
+        for index in [2, 3, 4] {
             let (x, y) = settings_row(index);
             tap(&ui, x, y);
             assert_eq!(ui.get_page(), Page::Settings, "row {index}");
         }
-        let (x, y) = settings_row(5);
-        tap(&ui, x, y);
-        assert_eq!(ui.get_page(), Page::Language);
-        render_capture(&ui, 720, 720).unwrap();
-        tap(&ui, 60.0, 44.0);
-        assert_eq!(ui.get_page(), Page::Settings);
+        for (index, page) in [(5, Page::Language), (0, Page::NightTheme)] {
+            let (x, y) = settings_row(index);
+            tap(&ui, x, y);
+            assert_eq!(ui.get_page(), page);
+            render_capture(&ui, 720, 720).unwrap();
+            tap(&ui, 60.0, 44.0);
+            assert_eq!(ui.get_page(), Page::Settings);
+            render_capture(&ui, 720, 720).unwrap();
+        }
         assert!(sink.sent.borrow().is_empty());
     }
 
@@ -1086,6 +1121,7 @@ mod tests {
         assert_eq!(ui.get_page(), Page::Settings);
         ui.invoke_back();
         assert_eq!(ui.get_page(), Page::NowPlaying);
+        assert!(ui.get_menu_open());
     }
 
     #[test]
@@ -1235,6 +1271,41 @@ mod tests {
     }
 
     #[test]
+    fn an_alarm_added_from_the_clock_leads_back_to_the_clock() {
+        use melosik_core::{ConnectionState, LmsAnswer, LmsReply, UiUpdate};
+        const ADD_ON_CLOCK: (f32, f32) = (160.0, 590.0);
+        for saved in [false, true] {
+            let (ui, model, sink) = alarms_with_sink("clock-no-alarm");
+            let connected = UiUpdate::Connection(ConnectionState::Connected {
+                version: "9".into(),
+            });
+            model.borrow_mut().apply(&connected, Duration::ZERO);
+            tap(&ui, ADD_ON_CLOCK.0, ADD_ON_CLOCK.1);
+            assert!(ui.get_editor().open);
+            assert_eq!(ui.get_page(), Page::Clock);
+            if saved {
+                tap(&ui, OK.0, OK.1);
+                let [UiCommand::Lms(request)] = &sink.sent.borrow().clone()[..] else {
+                    panic!("nothing sent");
+                };
+                let answer = UiUpdate::Answer(LmsAnswer {
+                    ticket: request.ticket,
+                    result: Ok(LmsReply::Done),
+                });
+                let wall = &scenes::all()[0].wall;
+                model.borrow_mut().apply(&answer, Duration::ZERO);
+                present(&ui, &model.borrow(), wall, Duration::ZERO);
+            } else {
+                tap(&ui, BACK.0, BACK.1);
+                assert!(sink.sent.borrow().is_empty());
+            }
+            assert!(!ui.get_editor().open);
+            assert_eq!(ui.get_page(), Page::Clock);
+            assert!(!ui.get_menu_open());
+        }
+    }
+
+    #[test]
     fn ok_with_the_server_unreachable_sends_nothing() {
         for name in ["alarms-unreachable", "alarms-network-down"] {
             let (ui, _model, sink) = alarms_with_sink(name);
@@ -1363,7 +1434,8 @@ mod tests {
         let (ui, _model, _sink) = alarms_with_sink("clock-no-alarm");
         tap(&ui, 186.0, 594.0);
         render_capture(&ui, 720, 720).unwrap();
-        assert_eq!(ui.get_page(), Page::Alarms);
+        assert_eq!(ui.get_page(), Page::Clock);
+        assert!(ui.get_editor().open);
         assert_eq!(shown_time(&ui), "07:00");
     }
 
@@ -1509,7 +1581,9 @@ mod tests {
 
     #[derive(Default)]
     struct Sink {
+        /// All but the touches, which come with every tap.
         sent: RefCell<Vec<UiCommand>>,
+        touches: std::cell::Cell<usize>,
         full: std::cell::Cell<bool>,
     }
 
@@ -1518,7 +1592,11 @@ mod tests {
             if self.full.get() {
                 return Err(melosik_core::Busy);
             }
-            self.sent.borrow_mut().push(cmd);
+            if cmd == UiCommand::Touched {
+                self.touches.set(self.touches.get() + 1);
+            } else {
+                self.sent.borrow_mut().push(cmd);
+            }
             Ok(())
         }
     }

@@ -588,9 +588,15 @@ then touches no network.
   cuts the link, so it is done once. With no screen open, that contact is the next screen that
   asks or the next start of the app. This reading also loses a network joined but never saved, and
   a file that itself holds a disabled network makes the link drop once at each start of the app.
-  If the service refuses to read its file, the disabled networks are only enabled again.
+  If the service refuses to read its file, the disabled networks are only enabled again, and
+  the network the cut join added is removed, one it had enabled being disabled again. After a
+  restart of the app the added network is not known any more: it stays in the service and can
+  be saved with the next change.
 - **The address is that of the interface**, not of the network. After a change of network the
-  one of before is not shown: the address stays empty until it changes, for 10 s at most.
+  one of before is not shown: the address stays empty until it changes, for 10 s at most. If
+  that of before was never read, the first one read is taken for it. An address that changed
+  while no screen was open waits the same way, even when the network is the same: the service
+  may have gone elsewhere and back unseen.
 - **One row per name.** When its access points do not have the same protection, the row is
   `mixed` and shows the highest protection this device can join. The limit: a name is all there
   is to tell a network from its copy. An open row may be the twin of a network this device cannot

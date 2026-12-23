@@ -513,15 +513,18 @@ async fn a_network_the_service_does_not_remove_is_not_forgotten() {
     });
     let forget = || NetworkCommand::Forget(ssid(HOME));
     let (fake, mut client) = at_home().await;
+    fake.saved(CABIN, Some(CABIN_KEY));
     fake.state().refuse = Some("REMOVE_NETWORK");
     client.command(forget()).await;
     assert_eq!(client.view().forget_failed, unavailable);
-    assert_as_before(&fake);
+    assert_eq!(fake.joined().as_deref(), Some(HOME));
+    assert_eq!(fake.saved_names(), [HOME, CABIN]);
+    assert_eq!(fake.count("SAVE_CONFIG"), 0);
     assert_eq!(fake.count("REASSOCIATE"), 0);
     fake.state().refuse = None;
     client.command(forget()).await;
     assert_eq!(client.view().forget_failed, None);
-    assert!(fake.saved_names().is_empty());
+    assert_eq!(fake.saved_names(), [CABIN]);
 
     // Only the entry in use goes: the service still has to look for another network.
     let (fake, mut client) = at_home().await;
@@ -532,6 +535,11 @@ async fn a_network_the_service_does_not_remove_is_not_forgotten() {
     assert_eq!(client.view().forget_failed, unavailable);
     assert_eq!(fake.names(), [CABIN, HOME]);
     assert_eq!(fake.joined().as_deref(), Some(CABIN));
+    assert_eq!(fake.saved_names(), [HOME, CABIN, HOME]);
+    fake.state().refuse = None;
+    client.command(forget()).await;
+    assert_eq!(client.view().forget_failed, None);
+    assert_eq!(fake.saved_names(), [CABIN]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -691,8 +699,10 @@ async fn an_address_is_still_the_right_one_after_a_time_without_a_screen() {
     assert_eq!(reopened(&mut client, 10).await, same);
 
     fake.state().address = Some("10.0.0.7");
+    // It may be the one of a network seen by nobody.
     let other = on(CABIN, Some("10.0.0.7"));
-    assert_eq!(reopened(&mut client, 1).await, other);
+    assert_eq!(reopened(&mut client, 1).await, on(CABIN, None));
+    assert_eq!(reopened(&mut client, 10).await, other);
 
     // The service goes to another network by itself, and the DHCP client has not followed yet.
     fake.state().current = Some(0);
@@ -704,6 +714,214 @@ async fn an_address_is_still_the_right_one_after_a_time_without_a_screen() {
     fake.state().current = None;
     fake.state().completed = false;
     assert_eq!(reopened(&mut client, 1).await, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_address_read_late_is_not_taken_for_the_one_of_the_new_network() {
+    let address = |client: &Client<Fake>| client.view().current.as_ref().unwrap().address;
+    let watch = |watch| NetworkCommand::Watch(watch);
+    let (fake, _) = at_home().await;
+    fake.saved(CABIN, Some(CABIN_KEY));
+    fake.state().address = None;
+    let mut client = Client::new(fake.clone());
+    client.command(watch(Watch::State)).await;
+    pass(&mut client, 1).await;
+    assert_eq!(address(&client), None);
+
+    // The address of `HOME` comes once nobody looks, and stays on `CABIN` for a while.
+    client.command(watch(Watch::Nothing)).await;
+    fake.state().address = Some("192.168.1.20");
+    fake.state().current = Some(1);
+    client.command(watch(Watch::State)).await;
+    pass(&mut client, 1).await;
+    assert_eq!(address(&client), None);
+    fake.state().address = Some("10.0.0.7");
+    pass(&mut client, 6).await;
+    assert_eq!(address(&client), "10.0.0.7".parse().ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_address_of_a_network_left_again_before_the_screen_opens_is_not_shown() {
+    let address = |client: &Client<Fake>| client.view().current.as_ref().unwrap().address;
+    let watch = |watch| NetworkCommand::Watch(watch);
+    let (fake, mut client) = at_home().await;
+    // To `CABIN` and back with nobody looking: the interface still has the address of `CABIN`.
+    client.command(watch(Watch::Nothing)).await;
+    fake.state().address = Some("10.0.0.7");
+    client.command(watch(Watch::State)).await;
+    pass(&mut client, 1).await;
+    assert_eq!(address(&client), None);
+    fake.state().address = Some("192.168.1.20");
+    pass(&mut client, 6).await;
+    assert_eq!(address(&client), "192.168.1.20".parse().ok());
+
+    // To `CABIN` with a screen, which closes before its address comes, and back.
+    fake.state().late_dhcp = true;
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    pass(&mut client, 1).await;
+    client.command(watch(Watch::Nothing)).await;
+    fake.state().address = Some("10.0.0.7");
+    fake.state().current = Some(0);
+    client.command(watch(Watch::State)).await;
+    pass(&mut client, 1).await;
+    assert_eq!(address(&client), None);
+}
+
+/// A join of `CABIN` cut by a silent service, which then refuses to read its file.
+async fn cut_and_not_read_again(password: Option<&str>) -> (Fake, Client<Fake>) {
+    let (fake, mut client) = at_home().await;
+    if password.is_none() {
+        fake.saved(CABIN, Some("an old password"));
+        let mut state = fake.state();
+        state.networks[1].disabled = true;
+        state.saved[1].disabled = true;
+    }
+    fake.silence(CABIN);
+    client.command(join(CABIN, password)).await;
+    fake.state().refuse = Some("RECONFIGURE");
+    fake.state().hung = true;
+    client.command(NetworkCommand::Cancel).await;
+    pass(&mut client, 70).await;
+    fake.state().hung = false;
+    pass(&mut client, 3).await;
+    assert_eq!(fake.count("RECONFIGURE"), 1);
+    assert_eq!(fake.joined().as_deref(), Some(HOME));
+    (fake, client)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_network_added_by_a_cut_join_is_not_saved_later() {
+    let (fake, mut client) = cut_and_not_read_again(Some(CABIN_KEY)).await;
+    assert_eq!(fake.names(), [HOME]);
+    client.command(join(HOME, None)).await;
+    assert_eq!(state(&client), Some(JOINED));
+    assert_eq!(fake.count("SAVE_CONFIG"), 1);
+    assert_eq!(fake.saved_names(), [HOME]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_network_disabled_before_a_cut_join_is_disabled_again() {
+    let (fake, mut client) = cut_and_not_read_again(None).await;
+    client.command(join(HOME, None)).await;
+    assert_eq!(fake.count("SAVE_CONFIG"), 1);
+    assert_eq!(fake.saved_names(), [HOME, CABIN]);
+    let saved = fake
+        .state()
+        .saved
+        .iter()
+        .map(|n| n.disabled)
+        .collect::<Vec<_>>();
+    assert_eq!(saved, [false, true]);
+}
+
+/// A nameless entry left by a lost answer, and the app knows of no join to undo.
+async fn with_a_nameless_entry() -> (Fake, Client<Fake>) {
+    let (fake, mut client) = at_home().await;
+    fake.state().lose_reply = Some("ADD_NETWORK");
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    fake.state().lose_reply = None;
+    assert_eq!(fake.state().networks.len(), 2);
+    (fake, client)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_nameless_entry_is_not_saved() {
+    let (fake, mut client) = with_a_nameless_entry().await;
+    client.command(join(HOME, None)).await;
+    assert_eq!(state(&client), Some(JOINED));
+    client
+        .command(NetworkCommand::Forget(ssid("Nowhere")))
+        .await;
+    assert_eq!(client.view().forget_failed, None);
+    assert_eq!(fake.saved_names(), [HOME]);
+    assert_eq!(fake.names(), [HOME]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_file_is_not_written_while_a_nameless_entry_cannot_be_removed() {
+    let (fake, mut client) = with_a_nameless_entry().await;
+    fake.state().refuse = Some("REMOVE_NETWORK");
+    client.command(join(HOME, None)).await;
+    let unsaved = Some(JoinState::Joined { saved: false });
+    assert_eq!(state(&client), unsaved);
+    client
+        .command(NetworkCommand::Forget(ssid("Nowhere")))
+        .await;
+    let failed = client.view().forget_failed.as_ref();
+    assert_eq!(failed.map(|f| f.error), Some(ForgetError::NotSaved));
+    assert_eq!(fake.count("SAVE_CONFIG"), 0);
+    assert_eq!(fake.saved_names(), [HOME]);
+
+    // The answer to a removal is lost in the middle of the same work.
+    fake.state().refuse = None;
+    fake.state().lose_reply = Some("REMOVE_NETWORK");
+    client.command(join(HOME, None)).await;
+    assert_eq!(fake.count("SAVE_CONFIG"), 0);
+    fake.state().lose_reply = None;
+    client.command(join(HOME, None)).await;
+    assert_eq!(state(&client), Some(JOINED));
+    assert_eq!(fake.count("SAVE_CONFIG"), 1);
+    assert_eq!(fake.saved_names(), [HOME]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_network_to_put_back_is_an_enabled_one_of_its_name() {
+    let fake = Fake::started();
+    fake.access_point(HOME, -65, Some(HOME_KEY));
+    fake.access_point(CABIN, -50, Some(CABIN_KEY));
+    fake.saved(HOME, Some("an old password"));
+    fake.saved(HOME, Some(HOME_KEY));
+    fake.state().current = Some(1);
+    fake.state().completed = true;
+    let mut client = Client::new(fake.clone());
+    client.command(NetworkCommand::Watch(Watch::Networks)).await;
+    pass(&mut client, 1).await;
+    {
+        let mut state = fake.state();
+        state.current = None;
+        state.completed = false;
+        // A service that has restarted numbers its networks again.
+        state.networks[0].disabled = true;
+        state.networks[0].id = 5;
+        state.networks[1].id = 6;
+    }
+    client.command(join(CABIN, Some("in the wood"))).await;
+    pass(&mut client, 1).await;
+    assert_eq!(fake.count("SELECT_NETWORK 6"), 1);
+    assert_eq!(fake.count("SELECT_NETWORK 5"), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_join_and_a_forget_that_work_send_the_same_commands() {
+    let (fake, mut client) = at_home().await;
+    let changes = |fake: &Fake| {
+        let state = fake.state();
+        let commands = state.commands.iter();
+        let read = ["STATUS", "LIST_NETWORKS", "SIGNAL_POLL", "SCAN"];
+        let changes = commands.filter(|c| !read.iter().any(|r| c.starts_with(r)));
+        changes
+            .map(|c| c.split(' ').next().unwrap_or_default().to_owned())
+            .collect::<Vec<_>>()
+    };
+    fake.state().commands.clear();
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    pass(&mut client, 1).await;
+    let joined = [
+        "ADD_NETWORK",
+        "SET_NETWORK",
+        "SET_NETWORK",
+        "SET_NETWORK",
+        "SELECT_NETWORK",
+        "ENABLE_NETWORK",
+        "SAVE_CONFIG",
+    ];
+    assert_eq!(changes(&fake), joined);
+    fake.state().commands.clear();
+    client.command(NetworkCommand::Forget(ssid(CABIN))).await;
+    assert_eq!(
+        changes(&fake),
+        ["REMOVE_NETWORK", "SAVE_CONFIG", "REASSOCIATE"]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -776,7 +994,13 @@ async fn networks_left_disabled_are_enabled_if_the_file_cannot_be_read_again() {
             fake.state().hung = false;
         }
         pass(&mut client, 3).await;
-        assert_eq!(disabled(&fake), [false, true, false]);
+        // Only a join the app still knows of can be told from the rest and removed.
+        let left: &[bool] = if restarted {
+            &[false, true, false]
+        } else {
+            &[false, true]
+        };
+        assert_eq!(disabled(&fake), left);
         assert_eq!(fake.joined().as_deref(), Some(HOME));
 
         // Once, even if the service is lost and found again.
@@ -790,6 +1014,12 @@ async fn networks_left_disabled_are_enabled_if_the_file_cannot_be_read_again() {
         // The service still holds what its file does not.
         client.command(join(HOME, None)).await;
         assert_eq!(fake.count("SAVE_CONFIG"), 1);
+        let saved: &[&str] = if restarted {
+            &[HOME, CABIN]
+        } else {
+            &[HOME, "Shed"]
+        };
+        assert_eq!(fake.saved_names(), saved);
     }
 }
 

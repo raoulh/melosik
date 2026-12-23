@@ -14,8 +14,10 @@ stub() { printf '#!/bin/sh\n%s\n' "$2" >"$t/bin/$1"; chmod 755 "$t/bin/$1"; }
 stub fw_printenv '[ "$1" = -n ] && cat "$STUB/env/$2" 2>/dev/null'
 stub logger 'shift 3; echo "$*" >>"$STUB/log"'
 stub sleep ':'
-stub sync ':'
-stub reboot 'echo reboot >>"$STUB/reboot"'
+stub sync 'grep -q "^State:.Z" "/proc/$(cat "$STUB/feeder")/status" 2>/dev/null ||
+	! kill -0 "$(cat "$STUB/feeder")" 2>/dev/null || echo "sync while fed" >>"$STUB/log"
+echo sync >>"$STUB/reboot"'
+stub reboot 'echo "reboot $*" >>"$STUB/reboot"'
 stub timeout 'shift; exec "$@"'
 stub rauc 'echo "$*" >>"$STUB/rauc"
 case $1 in
@@ -136,7 +138,11 @@ update
 echo "ok: update calls rauc for an https URL only"
 
 # confirm-guard
-guard() { sh "$libexec/confirm-guard"; }
+# The guard does not wait for its logger: the pipe holds until every line is written.
+guard() {
+	{ rc=0; sh "$libexec/confirm-guard" || rc=$?; echo $rc >"$t/guard.rc"; } | cat
+	return "$(cat "$t/guard.rc")"
+}
 reset A A 2 0
 guard
 [ -e "$STUB/reboot" ] && fail "guard rebooted a board with one slot"
@@ -145,9 +151,36 @@ reset B "B A" 3 3
 guard
 [ -e "$STUB/reboot" ] && fail "guard rebooted a confirmed slot"
 reset B "B A" 3 2
+ln -s "$(command -p -v sleep)" "$t/watchdog"
+"$t/watchdog" 600 &
+echo $! | tee "$STUB/feeder" >"$MELOSIK_ROOT/run/watchdog.pid"
+# The shell forks before it execs, and guard only kills a process already named watchdog.
+n=0
+until grep -q '(watchdog) ' "/proc/$!/stat" 2>/dev/null; do
+	n=$((n + 1))
+	[ $n -lt 3000 ] || fail "the fake watchdog never starts"
+	command -p sleep 0.01
+done
+# guard gives the killed process five of these to die: an instant one leaves it no time.
+stub sleep '[ $1 != 1 ] || command -p sleep 0.2'
 guard
+stub sleep ':'
+# A dead process not yet reaped still takes a signal.
+stat=
+read -r stat 2>/dev/null <"/proc/$!/stat" || :
+case $stat in *') '[!Z]*) fail "guard rebooted with the hardware watchdog fed" ;; esac
 [ -e "$STUB/reboot" ] || fail "guard kept an unconfirmed slot with a fallback"
 logged "rebooting towards slot A" "fallback"
+[ "$(cat "$STUB/reboot")" = "$(printf 'sync\nreboot ')" ] && ! grep -q "while fed" "$STUB/log" ||
+	fail "guard does not stop the feeding, sync, then reboot: $(cat "$STUB/reboot" "$STUB/log")"
+reset B "B A" 3 2
+: >"$MELOSIK_ROOT/run/watchdog.pid"
+# The forced reboot must not overtake the plain one, which runs next to it.
+stub sleep '[ $1 != 60 ] || while [ ! -s "$STUB/reboot" ]; do command -p sleep 0.01; done'
+guard
+stub sleep ':'
+[ "$(cat "$STUB/reboot")" = "$(printf 'reboot -n\nreboot -n -f')" ] ||
+	fail "guard does not force the reboot of a board maybe still fed: $(cat "$STUB/reboot")"
 reset B "B A" 0 2
 guard
 [ -e "$STUB/reboot" ] && fail "guard rebooted towards a slot without tries"

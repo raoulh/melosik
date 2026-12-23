@@ -120,7 +120,7 @@ RIBBON = dict(w=21.0, t=0.5, length=150.0, bend=3.0, fold=2.0)
 RIBBON_END = 2.0  # length of the ribbon next to a connector that may be closer than GAP to it
 
 # --- chamber back and drawer -------------------------------------------------------------------
-BACK_GAP = 0.2  # each side of the seam between the two back plates
+BACK_GAP = 0.2  # play around the chamber back and the drawer plate
 FLANK = 1.1  # an inset of the hull is taken along X and Z: its slanted flanks are up to 8 % closer
 # Centres (x, z) of the screws of the chamber back, in the thick margins of the body. None along the
 # divider: the bead of sealant holds it there.
@@ -157,9 +157,9 @@ LF_LOW = dict(y=27.0, top=8.5)
 # Luckfox STEP file: 40-pin connector of the screen, centre from the left and front edges.
 # Its section shows a slot open upwards: entry from the top, to be confirmed on the board.
 LF_FPC = dict(x=41.2, y=13.0, w=3.5, top=d.LF["fpc"])
-DRAWER_WALL_Z0 = 14.0  # clears the lower screw blocks of the shell
+DRAWER_WALL_Z0 = 14.0
 # Side walls of the drawer. The left one stays under the hole of the speaker wires, the right one
-# under the upper screw blocks and, at the front, behind the tilted screen.
+# is lower at the front, behind the tilted screen.
 DRAWER_LEFT = dict(x0=113.0, x1=116.0, z1=50.0)
 DRAWER_RIGHT = dict(x0=203.0, x1=206.0, z1=106.0, front_z=50.0)
 TRAY_RIB = 6.0

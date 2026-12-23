@@ -1,5 +1,6 @@
 use std::io::Write;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, channel, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -617,23 +618,34 @@ fn stop_and_flush_free_the_buffer_and_close_the_stream() {
 }
 
 #[test]
-fn a_stream_is_received_once_its_sender_has_left() {
+fn a_stream_is_received_once_the_server_has_sent_it_whole() {
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
-    let received = |r: &Rig| {
-        r.status
-            .stream_received
-            .load(std::sync::atomic::Ordering::Relaxed)
-    };
+    let received = |r: &Rig| r.status.stream_received.load(Relaxed);
     r.engine.step();
     assert!(received(&r), "nothing to receive without a stream");
     let sender = r.stream(start(raw_le(), true), &long(4), true).unwrap();
     r.engine.step();
     assert!(!received(&r));
+    r.status.stream_whole.store(true, Relaxed);
+    r.engine.step();
+    assert!(!received(&r), "its last bytes are not in the ring yet");
     drop(sender);
     r.engine.step();
     assert!(received(&r));
     r.until(&PlayerEvent::PlaybackEnded);
     assert!(received(&r));
+}
+
+#[test]
+fn a_stream_cut_short_is_not_received() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.stream(start(raw_le(), true), &long(2), false);
+    r.engine.step();
+    let (fill, size) = (&r.status.stream_fill, &r.status.stream_size);
+    assert!(EngineStatus::get(fill) * 2 < EngineStatus::get(size));
+    assert!(!r.status.stream_received.load(Relaxed));
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert!(r.status.stream_received.load(Relaxed), "nothing is left");
 }
 
 #[test]

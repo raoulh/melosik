@@ -734,6 +734,7 @@ fn a_stream_is_calm_from_half_full_or_once_received() {
         stream_calm(&status)
     };
     assert!(!calm(49, 100, false));
+    assert!(!calm(1, 100, false));
     assert!(calm(50, 100, false));
     assert!(calm(49, 100, true));
     assert!(!calm(u32::MAX / 2, u32::MAX, false));

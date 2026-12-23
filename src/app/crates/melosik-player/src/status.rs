@@ -21,6 +21,10 @@ pub struct EngineStatus {
     pub stream_fill: AtomicU32,
     /// No byte is left to receive: the stream was sent whole, or there is none.
     pub stream_received: AtomicBool,
+    /// The server ended the current stream itself, where a stream that broke or fell silent
+    /// was cut. A server that stops in the middle of a track closes it the same way. Written
+    /// by the stream task, not by the engine.
+    pub stream_whole: AtomicBool,
     pub output_size: AtomicU32,
     pub output_fill: AtomicU32,
     /// Written by the stream task, not by the engine.

@@ -203,7 +203,8 @@ State as of 2026-12-23.
   The bridge reports the amp state on a USB serial port (SQ-70): one line a second while the
   port is open, `d` dumps the amp registers, `c` clears the MA12070P error accumulator, `t`
   tells whether audio data reaches the amp, per channel (SQ-71, not tried on the bench yet);
-  the board kernel has CDC ACM:
+  the board kernel has CDC ACM. It drives the booster, /ENABLE and /MUTE of the amp and cuts them
+  on /ERROR (SQ-101, D-43), in the order of the Linux driver; not run on a board yet:
   [src/bridge/README.md](../src/bridge/README.md#diagnostics).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
@@ -384,7 +385,10 @@ State as of 2026-12-23.
   `scratch/SQ-42/bench-2026-12-21/findings.md`.
 - SQ-100: the measurements of
   [hw/bridge-board/README.md](../hw/bridge-board/README.md#before-ordering-the-pcb), then the
-  PCB; the firmware of SQ-101 goes on the RP2040-Zero before it is soldered.
+  PCB. The firmware of `main` goes on the RP2040-Zero before it is soldered; an image older than
+  SQ-101 must not run on that board.
+- SQ-101: first power-up of that board, with a multimeter: steps 1 to 11 of
+  `scratch/SQ-101/notes.md`.
 - SQ-11: impedance measurement in
   [hardware/audio.md](hardware/audio.md#measuring-the-tuning-without-a-microphone), once the
   chamber is printed and closed. Stay under 12 W with the filter running, and under 3.8 W, about
@@ -412,9 +416,9 @@ State as of 2026-12-23.
   the queue, asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
-- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
-  progress, as are SQ-83 (alarm volume), SQ-91 (network service) and SQ-96
-  (soft track change). SQ-97 is launchable. SQ-88, SQ-89, SQ-90, SQ-95, SQ-102
+- Code, in progress: SQ-77 (supervisor), SQ-83 (alarm volume), SQ-91 (network service), SQ-96
+  (soft track change) and SQ-97 (page slides, queue ready). SQ-106 is
+  launchable. SQ-88, SQ-89, SQ-90, SQ-95, SQ-102
   and SQ-107 come after SQ-83. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard). SQ-99 draws new directions on its branch: print none of

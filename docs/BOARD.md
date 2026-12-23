@@ -42,6 +42,7 @@ task file goes to `archive/tasks/`.
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | merged (PR #37) | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-5/notes.md`; USB-C unplugged, board on its 5 V pins |
 | [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: the bench is rewired on a PCB first (no sound so far, cause open), then bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file, starting with the `t` data test of SQ-71 |
+| [SQ-101](tasks/SQ-101.md) | Bridge: booster, enable and mute lines driven as the Linux driver does | merged (PR #61) | SQ-71 | implementer | reviewer, embedded-reviewer | ⏸ | human: the first power-up, steps 1 to 11 of `scratch/SQ-101/notes.md`, once the bridge board is made |
 | [SQ-100](tasks/SQ-100.md) | Bridge board on the AMP Pro: KiCad schematic | merged (PR #60) | SQ-42 | hw-designer | hw-reviewer, embedded-reviewer | ⏸ | human: the measurements and the fixing of the board, "Before ordering the PCB" in `hw/bridge-board/README.md`, then draw the PCB; firmware of SQ-101 needed on it |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
@@ -75,7 +76,7 @@ task file goes to `archive/tasks/`.
 | [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-97 and SQ-102; asked by the human on 2026-12-23 |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
-| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | sq-106-bridge-bootsel | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | 📋 | after SQ-101 |
+| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | sq-106-bridge-bootsel | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -741,16 +742,22 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Bridge supervision: two corrupted reads in a row of one register still give Reset (about
   one every 3 to 4 h of playback on the breadboard): count a confirmed mismatch as a failed
   check and reset only when the next check confirms it, once a Reset counter over 1 h at
-  48 kHz on a soldered harness shows it matters; use the sticky `error_acc` 0x6D (read once a
-  second for the serial line) and /ERROR (GP10) as fault sources; read back right after an
+  48 kHz on a soldered harness shows it matters; read back right after an
   Output write; count lost iso packets and ring underruns; the I2C recovery busy-waits up to
   about 2.4 ms on core 0 (yield between pulses or move the amp loop to a lower-priority
   executor if board clicks line up with I2C errors); `enable_stream_endpoints()` pokes
   USB_DPRAM through the PAC around embassy-usb 0.6 (revisit on a bump); `i2s::start` takes 8
   arguments under an allow; the `amplifier()` doc counts "2 x (1 + registers)" transfers,
   one error register too many for the TAS5756M.
-- Bridge firmware before SQ-101: GP8 is driven push-pull high, never wire it to header pin 8,
-  and it keeps the amp of the bridge board (SQ-100) disabled.
+- Bridge lines, left out of SQ-101 (reviews in `scratch/SQ-101/`):
+  - read `0x6D` in the line check, PLL bit masked, once its value after a start is measured;
+  - an amp that resets while it plays may play at 0 dB for up to about 0.3 s; about 1 s unmuted
+    without clocks if core 1 stops: listen on the board, then decide;
+  - an amp that resets after every passing check is set up again every 300 to 600 ms, with no
+    growing delay (`control.rs`, `Reset`);
+  - the hold-off of the /ERROR task and the panic handler of the scan tool have no host test;
+  - `hw/bridge-board/README.md`, last check of J1: "pins 1 and 40 swap" can be read as a second
+    swap; say that with pin 1 at the front, the two formulas and the table give the same place.
 - Bridge bench protocol: check the AMP Pro screw terminal polarity with the meter (minus to
   header pin 6) rather than the board marking; bound step 14's second fault (amp powered
   within 10 s); step 14's "amp stops answering": move the wire in one motion at low volume,

@@ -4,6 +4,7 @@ pub mod art;
 pub mod browse;
 pub mod browse_screen;
 mod covers;
+mod delete;
 pub mod editor;
 pub mod nav;
 pub mod queue;
@@ -11,8 +12,10 @@ pub mod queue_screen;
 pub mod render;
 pub mod scale;
 pub mod scenes;
+pub mod swipe;
 pub mod text;
 pub mod view;
+pub mod waveform;
 pub mod window;
 
 use std::cell::RefCell;
@@ -20,7 +23,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use editor::{Field, REPEAT_TICK, Repeat};
-use melosik_core::{CommandSink, UiCommand};
+use melosik_core::{CommandSink, Language, NightTheme, SettingChange, UiCommand};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
 // The code Slint generates unwraps internally; the workspace lints are for hand-written code.
@@ -74,19 +77,37 @@ pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (L
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     ui.set_clock(model.clock_view(wall, at));
     ui.set_now(model.now_view(at));
+    show_waveform(ui, model, at);
     ui.set_menu(model.menu_view());
     let mut alarms = model.alarms_view(at);
     alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
     ui.set_alarms(alarms);
+    ui.set_settings(model.settings_view());
+    ui.set_language(model.language_view());
+    ui.set_night_theme(model.night_theme_view());
+    ui.set_night(model.night_view(wall));
+    ui.set_asleep(model.asleep());
     let mut editor = model.editor_view(at);
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     ui.set_editor(editor);
+    delete::show(ui, model, at);
     let ringing = model.ringing();
     // The ring view is read only while the screen is up.
     if ringing {
         ui.set_ring(model.ringing_view(wall));
     }
     ui.set_ringing(ringing);
+}
+
+/// Apart from `NowData`, which changes every second: until the next bar is reached, these
+/// properties are set to the value they have, which changes nothing on the waveform.
+fn show_waveform(ui: &AppWindow, model: &Model, at: Duration) {
+    let view = model.waveform_view(at);
+    ui.set_wave_shown(view.is_some());
+    if let Some((heights, played)) = view {
+        ui.set_wave_heights(heights);
+        ui.set_wave_played(played);
+    }
 }
 
 /// When something shown now goes away by itself: the volume overlay, or the banner of a failed
@@ -177,10 +198,16 @@ pub fn wire_commands(
         }
     });
     let (shared, show) = (model.clone(), show_now.clone());
+    let (page_ui, page_clock) = (ui.as_weak(), clock.clone());
     ui.on_page_changed(move || {
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
+        model.row_close();
+        model.delete_close();
         show(&model);
+        if let Some(ui) = page_ui.upgrade() {
+            delete::show(&ui, &model, page_clock());
+        }
     });
     let send_clock = clock.clone();
     let send = move |key: TransportKey| {
@@ -219,6 +246,34 @@ pub fn wire_commands(
         if let (Some(ui), Some(row)) = (weak.upgrade(), model.alarm_row(index)) {
             ui.get_alarms().rows.set_row_data(index, row);
         }
+    });
+    delete::wire(ui, alarm_model.clone(), sink.clone(), clock.clone());
+    // A refused setting keeps the value shown, and the tap can be repeated.
+    let (s, settings_model) = (sink.clone(), alarm_model.clone());
+    ui.on_toggle_waveform(move || {
+        let _ = s.send(settings_model.borrow().waveform_toggle());
+    });
+    let s = sink.clone();
+    ui.on_choose_language(move |index| {
+        let language = match index {
+            0 => Language::English,
+            _ => Language::French,
+        };
+        let _ = s.send(UiCommand::Setting(SettingChange::Language(language)));
+    });
+    let s = sink.clone();
+    ui.on_choose_night_theme(move |tint| {
+        let theme = NightTheme::from(tint);
+        let _ = s.send(UiCommand::Setting(SettingChange::NightTheme(theme)));
+    });
+    // A lost touch only brings the night clock back sooner, or is repeated to wake it.
+    let s = sink.clone();
+    ui.on_touched(move || {
+        let _ = s.send(UiCommand::Touched);
+    });
+    let s = sink.clone();
+    ui.on_wake(move || {
+        let _ = s.send(UiCommand::Touched);
     });
     wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
@@ -362,6 +417,8 @@ fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
     let mut fresh = model.editor_view(at);
     fresh.days = kept_rows(ui.get_editor().days, fresh.days);
     ui.set_editor(fresh);
+    // The editor opening closed the row moved aside.
+    ui.set_alarm_swipe(model.swipe_view());
 }
 
 /// What the window shows of the `Navigator`, read before the window is changed: setting a
@@ -578,6 +635,18 @@ pub fn show_scene(
             ..editor.clone()
         });
     }
+    if let Some(confirm) = &scene.confirm_text {
+        ui.set_confirm(confirm.clone());
+    }
+    if let Some(settings) = &scene.settings_text {
+        ui.set_settings(settings.clone());
+    }
+    if let Some(night_theme) = &scene.night_theme_text {
+        ui.set_night_theme(night_theme.clone());
+    }
+    if let Some(language) = &scene.language_text {
+        ui.set_language(language.clone());
+    }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     use slint::ComponentHandle;
     // A scene that scrolls its list needs the layout of this size already.
@@ -594,7 +663,11 @@ pub fn show_scene(
 
 #[cfg(test)]
 mod tests {
+    mod night;
+
     use super::*;
+
+    mod delete;
 
     const SIZES: [(u32, u32); 5] = [
         (720, 720),
@@ -636,7 +709,13 @@ mod tests {
                 let side = w.min(h);
                 let (x0, y0) = ((w - side) / 2, (h - side) / 2);
                 let lit = cap.pixels.iter().filter(|p| luma(**p) > 0).count();
-                assert!(lit > (side * side / 4) as usize, "{} {w}x{h}", scene.name);
+                let night = ui.get_asleep() && !ui.get_ringing();
+                let least = if night { 100 } else { 4 };
+                assert!(
+                    lit > (side * side / least) as usize,
+                    "{} {w}x{h}",
+                    scene.name
+                );
                 if x0 > 0 {
                     assert_eq!(luma(cap.pixel(x0 / 2, h / 2)), 0, "{} {w}x{h}", scene.name);
                 }
@@ -780,10 +859,14 @@ mod tests {
         };
         tap_at(60.0, 44.0);
         assert!(ui.get_menu_open());
-        // The Settings row lies over play/pause; it is not built, so the menu stays.
+        // The Settings row lies over play/pause.
         tap_at(360.0, 620.0);
-        assert!(ui.get_menu_open());
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_page(), Page::Settings);
         assert_eq!(toggles.get(), 0, "the page under the menu took a tap");
+        tap_at(60.0, 44.0);
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+        tap_at(60.0, 44.0);
         tap_at(660.0, 44.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
@@ -808,8 +891,6 @@ mod tests {
         assert_eq!(ui.get_page(), Page::NowPlaying);
 
         tap_at(60.0, 44.0);
-        tap_at(360.0, 665.0);
-        assert!(ui.get_menu_open(), "the settings row is not built yet");
         ui.invoke_back();
         assert!(!ui.get_menu_open());
         ui.invoke_back();
@@ -907,6 +988,150 @@ mod tests {
         let at = scene.at + later;
         wire_commands(&ui, model.clone(), sink.clone(), move || at);
         (ui, model, sink)
+    }
+
+    /// Middle of the six rows of Settings, at scale 1.
+    fn settings_row(index: u8) -> (f32, f32) {
+        (300.0, 152.0 + 103.0 * f32::from(index))
+    }
+
+    #[test]
+    fn a_tap_on_the_waveform_row_or_its_switch_asks_for_the_other_value() {
+        for (name, asked) in [("settings", false), ("settings-waveform-off", true)] {
+            for (x, y) in [settings_row(1), (636.0, 253.0)] {
+                let (ui, model, sink) = alarms_with_sink(name);
+                tap(&ui, x, y);
+                let sent = sink.sent.borrow().clone();
+                assert!(
+                    matches!(sent[..], [UiCommand::Setting(SettingChange::Waveform(on))] if on == asked),
+                    "{sent:?}"
+                );
+                // The switch follows the settings task, not the finger.
+                assert_eq!(model.borrow().settings_view().waveform_on, !asked);
+            }
+        }
+    }
+
+    #[test]
+    fn the_rows_without_a_screen_do_nothing_and_the_others_open_their_own() {
+        let (ui, _model, sink) = alarms_with_sink("settings");
+        for index in [2, 3, 4] {
+            let (x, y) = settings_row(index);
+            tap(&ui, x, y);
+            assert_eq!(ui.get_page(), Page::Settings, "row {index}");
+        }
+        for (index, page) in [(5, Page::Language), (0, Page::NightTheme)] {
+            let (x, y) = settings_row(index);
+            tap(&ui, x, y);
+            assert_eq!(ui.get_page(), page);
+            render_capture(&ui, 720, 720).unwrap();
+            tap(&ui, 60.0, 44.0);
+            assert_eq!(ui.get_page(), Page::Settings);
+            render_capture(&ui, 720, 720).unwrap();
+        }
+        assert!(sink.sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_language_row_asks_for_its_language() {
+        let (ui, _model, sink) = alarms_with_sink("language");
+        for index in [1, 0] {
+            let (x, y) = settings_row(index);
+            tap(&ui, x, y);
+        }
+        let sent = sink.sent.borrow().clone();
+        assert!(
+            matches!(
+                sent[..],
+                [
+                    UiCommand::Setting(SettingChange::Language(Language::French)),
+                    UiCommand::Setting(SettingChange::Language(Language::English)),
+                ]
+            ),
+            "{sent:?}"
+        );
+    }
+
+    /// With the banner the list is cut above it: the last row is reached by a scroll.
+    #[test]
+    fn the_list_scrolls_above_the_storage_banner() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let (ui, _model, _sink) = alarms_with_sink("settings-not-kept");
+        let (x, y) = settings_row(5);
+        tap(&ui, x, y);
+        assert_eq!(ui.get_page(), Page::Settings, "the banner covers the row");
+        let button = PointerEventButton::Left;
+        let at = |y: f32| slint::LogicalPosition::new(300.0, y);
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: at(560.0),
+            button,
+        });
+        for step in 1..=10_u8 {
+            let position = at(560.0 - 30.0 * f32::from(step));
+            ui.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+        }
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: at(260.0),
+            button,
+        });
+        render_capture(&ui, 720, 720).unwrap();
+        held_for(2000);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, 300.0, 560.0);
+        assert_eq!(ui.get_page(), Page::Language);
+    }
+
+    /// The page on screen and those under it are relabelled, and none is closed.
+    #[test]
+    fn a_language_change_relabels_every_page_and_keeps_the_stack() {
+        let (ui, model, _sink) = alarms_with_sink("now-waveform-dark");
+        let wall = scenes::all()[0].wall;
+        ui.invoke_open_menu();
+        ui.invoke_choose(Page::Settings);
+        ui.invoke_open(Page::Language);
+        let change = |language| {
+            model.borrow_mut().apply(
+                &melosik_core::UiUpdate::Settings(melosik_core::SettingsView {
+                    language,
+                    waveform: true,
+                    ..Default::default()
+                }),
+                Duration::ZERO,
+            );
+            present(&ui, &model.borrow(), &wall, Duration::ZERO);
+        };
+        change(Language::English);
+        let date = ui.get_clock().date;
+        assert_eq!(ui.get_language().selected, 0);
+        change(Language::French);
+        assert_eq!(ui.get_page(), Page::Language);
+        assert_eq!(ui.get_language().title, "Langue");
+        assert_eq!(ui.get_language().selected, 1);
+        assert_eq!(ui.get_settings().title, "Réglages");
+        assert_eq!(ui.get_settings().language_sub, "Français");
+        assert_eq!(ui.get_menu().clock, "Horloge");
+        assert_eq!(ui.get_alarms().title, "Réveils");
+        assert_ne!(ui.get_clock().date, date);
+        ui.invoke_back();
+        assert_eq!(ui.get_page(), Page::Settings);
+        ui.invoke_back();
+        assert_eq!(ui.get_page(), Page::NowPlaying);
+    }
+
+    #[test]
+    fn a_setting_refused_by_a_full_queue_keeps_the_value_shown() {
+        let (ui, model, sink) = alarms_with_sink("settings");
+        sink.full.set(true);
+        tap(&ui, 636.0, 253.0);
+        present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+        assert!(ui.get_settings().waveform_on);
+        let (ui, model, sink) = alarms_with_sink("language");
+        sink.full.set(true);
+        let (x, y) = settings_row(1);
+        tap(&ui, x, y);
+        present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+        assert_eq!(ui.get_language().selected, 0);
     }
 
     fn first_row(ui: &AppWindow) -> AlarmRow {
@@ -1315,7 +1540,9 @@ mod tests {
 
     #[derive(Default)]
     struct Sink {
+        /// All but the touches, which come with every tap.
         sent: RefCell<Vec<UiCommand>>,
+        touches: std::cell::Cell<usize>,
         full: std::cell::Cell<bool>,
     }
 
@@ -1324,7 +1551,11 @@ mod tests {
             if self.full.get() {
                 return Err(melosik_core::Busy);
             }
-            self.sent.borrow_mut().push(cmd);
+            if cmd == UiCommand::Touched {
+                self.touches.set(self.touches.get() + 1);
+            } else {
+                self.sent.borrow_mut().push(cmd);
+            }
             Ok(())
         }
     }
@@ -1507,6 +1738,195 @@ mod tests {
         }
     }
 
+    /// Left, top, width and height of the waveform, at scale 1.
+    const WAVE: (f32, f32, f32, f32) = (112.0, 456.0, 496.0, 64.0);
+
+    fn waveform_of(ui: &AppWindow, heights: &[f32], w: u32, h: u32) -> render::Capture {
+        ui.set_wave_heights(ModelRc::from(heights));
+        render_capture(ui, w, h).unwrap()
+    }
+
+    /// Start and length of each run of `line` where the two captures differ.
+    fn runs(line: std::ops::Range<u32>, differs: impl Fn(u32) -> bool) -> Vec<(u32, u32)> {
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        for at in line.filter(|&at| differs(at)) {
+            match runs.last_mut() {
+                Some((start, length)) if *start + *length == at => *length += 1,
+                _ => runs.push((at, 1)),
+            }
+        }
+        runs
+    }
+
+    #[test]
+    fn the_waveform_has_all_its_bars_at_every_size() {
+        let ui = offscreen_window().unwrap();
+        let scene = scene_named("now-waveform-light");
+        for (w, h) in SIZES {
+            show_scene(&ui, &scene, w, h).unwrap();
+            let side = w.min(h);
+            let scale = side as f32 / 720.0;
+            let near = |found: u32, expected: f32| (found as f32 - expected).abs() <= 1.0;
+            let (left, top) = ((w - side) / 2, (h - side) / 2);
+            let middle = top + ((WAVE.1 + WAVE.3 / 2.0) * scale) as u32;
+
+            let none = waveform_of(&ui, &[], w, h);
+            let full = waveform_of(&ui, &[1.0; waveform::BARS], w, h);
+            let silent = waveform_of(&ui, &[0.0; waveform::BARS], w, h);
+            // Above the line, and above a silent bar.
+            let row = middle - (12.0 * scale) as u32;
+            let bars = runs(left..left + side, |x| {
+                none.pixel(x, row) != full.pixel(x, row)
+            });
+            assert_eq!(bars.len(), waveform::BARS, "{w}x{h}: {bars:?}");
+            for (bar, (start, length)) in bars.iter().enumerate() {
+                assert!(near(start - left, (WAVE.0 + 9.0 * bar as f32) * scale));
+                assert!(near(*length, 6.0 * scale), "{w}x{h}: {length}");
+            }
+            for (capture, height) in [(&full, 56.0), (&silent, 10.0)] {
+                let column = bars[0].0 + bars[0].1 / 2;
+                let bar = runs(top..top + side, |y| {
+                    none.pixel(column, y) != capture.pixel(column, y)
+                });
+                let [(start, length)] = bar[..] else {
+                    panic!("{w}x{h}: {bar:?}");
+                };
+                assert!(near(length, height * scale), "{w}x{h}: {length}");
+                let below = start + length - middle;
+                assert!(below.abs_diff(middle - start) <= 1, "{w}x{h}: {bar:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_waveform_line_is_drawn_at_every_size() {
+        let ui = offscreen_window().unwrap();
+        let scene = scene_named("now-waveform-dark");
+        for (w, h) in SIZES {
+            show_scene(&ui, &scene, w, h).unwrap();
+            let line = waveform_of(&ui, &[], w, h);
+            let side = w.min(h);
+            let scale = side as f32 / 720.0;
+            let x = (w - side) / 2 + ((WAVE.0 + WAVE.2 - 2.0) * scale) as u32;
+            let top = (h - side) / 2 + ((WAVE.1 + 2.0) * scale) as u32;
+            let ground = luma(line.pixel(x, top));
+            let lit = (top..top + (60.0 * scale) as u32)
+                .filter(|&y| luma(line.pixel(x, y)) > ground + 150)
+                .count();
+            assert_eq!(lit as f32, scale.round().max(1.0), "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_waveform_and_the_bar_take_the_same_place() {
+        let ui = offscreen_window().unwrap();
+        let scene = scene_named("now-waveform-light");
+        for (w, h) in SIZES {
+            show_scene(&ui, &scene, w, h).unwrap();
+            assert!(ui.get_wave_shown());
+            let waveform = render_capture(&ui, w, h).unwrap();
+            ui.set_wave_shown(false);
+            let bar = render_capture(&ui, w, h).unwrap();
+            let side = w.min(h);
+            let scale = side as f32 / 720.0;
+            let (left, top) = ((w - side) / 2, (h - side) / 2);
+            let across = |x: u32| {
+                let x = (x as f32 - left as f32) / scale;
+                (WAVE.0 - 1.0..=WAVE.0 + WAVE.2 + 1.0).contains(&x)
+            };
+            let down = |y: u32| {
+                let y = (y as f32 - top as f32) / scale;
+                (WAVE.1 - 1.0..=WAVE.1 + WAVE.3 + 1.0).contains(&y)
+            };
+            let changed: Vec<_> = (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .filter(|&(x, y)| waveform.pixel(x, y) != bar.pixel(x, y))
+                .collect();
+            assert!(!changed.is_empty());
+            let outside = changed.iter().find(|(x, y)| !across(*x) || !down(*y));
+            assert_eq!(outside, None, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn a_tap_on_the_waveform_seeks_as_on_the_bar() {
+        use melosik_core::{LmsAction, LmsRequest};
+        // A tap at `x`, `y` from the corner of the waveform, on it or on the bar.
+        let seek = |waveform: bool, x: f32, y: f32| {
+            let ui = offscreen_window().unwrap();
+            let scene = scene_named("now-waveform-light");
+            show_scene(&ui, &scene, 720, 720).unwrap();
+            ui.set_wave_shown(waveform);
+            render_capture(&ui, 720, 720).unwrap();
+            let sink = Rc::new(Sink::default());
+            let at = scene.at;
+            let model = Rc::new(RefCell::new(scene.model));
+            wire_commands(&ui, model, sink.clone(), move || at);
+            tap(&ui, WAVE.0 + x, WAVE.1 + y);
+            let sent = sink.sent.borrow();
+            match &sent[..] {
+                [] => None,
+                [
+                    UiCommand::Lms(LmsRequest {
+                        action: LmsAction::Seek(to),
+                        ..
+                    }),
+                ] => Some(*to),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(
+            seek(true, 248.0, 32.0),
+            Some(Duration::from_millis(122_500))
+        );
+        // The edges of the area, between two bars, and above what can be touched.
+        for (x, y) in [
+            (1.0, 1.0),
+            (494.0, 62.0),
+            (124.0, 2.0),
+            (187.0, 61.0),
+            (248.0, -20.0),
+        ] {
+            assert_eq!(seek(true, x, y), seek(false, x, y), "{x} {y}");
+            assert_eq!(seek(true, x, y).is_some(), y > 0.0, "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn the_progress_changes_the_waveform_only_when_it_reaches_a_bar() {
+        use slint::private_unstable_api::re_exports::PropertyTracker;
+        let ui = offscreen_window().unwrap();
+        let scene = scene_named("now-waveform-light");
+        show_scene(&ui, &scene, 720, 720).unwrap();
+        let tracker = Box::pin(PropertyTracker::<false>::default());
+        let watch = || {
+            tracker
+                .as_ref()
+                .evaluate(|| {
+                    (
+                        ui.get_wave_shown(),
+                        ui.get_wave_heights(),
+                        ui.get_wave_played(),
+                    )
+                })
+                .2
+        };
+        let show = |s: u64| {
+            let at = scene.at + Duration::from_secs(s);
+            present(&ui, &scene.model, &scene.wall, at);
+            ui.get_now().elapsed.to_string()
+        };
+        // A bar of this track lasts 4.4 s; the scene is 80 s in, the 19th bar 80.03 s.
+        show(1);
+        assert_eq!(watch(), 19);
+        assert_eq!(show(2), "1:22");
+        assert_eq!(show(4), "1:24");
+        assert!(!tracker.is_dirty());
+        assert_eq!(show(5), "1:25");
+        assert!(tracker.is_dirty());
+        assert_eq!(watch(), 20);
+    }
+
     /// Thickness of each line across most of the square, brighter than what is just above it.
     fn rules(cap: &render::Capture) -> Vec<u32> {
         let side = cap.width.min(cap.height);
@@ -1613,7 +2033,10 @@ mod tests {
         let ui = offscreen_window().unwrap();
         let mut model = Model::new(Lang::En, "lms");
         model.apply(
-            &melosik_core::UiUpdate::AlarmRinging(Some("1".into())),
+            &melosik_core::UiUpdate::AlarmRinging(Some(melosik_core::Ringing {
+                id: "1".into(),
+                sound: melosik_core::RingSound::Server,
+            })),
             Duration::ZERO,
         );
         let wall = scenes::all()[0].wall;

@@ -15,7 +15,9 @@ export global Theme {
     out property <color> card-solid: #1f1618;
     out property <color> inset: #ffffff59;
     out property <color> disc: #ffffff29;
+    out property <color> wave-on: #ffffffeb;
     out property <color> wave-off: #ffffff59;
+    out property <color> wave-mid: #ffffff8c;
     out property <color> track-off: #ffffff4d;
     out property <color> skeleton: #ffffff24;
     out property <color> shadow: #0000008c;
@@ -124,6 +126,11 @@ export global Theme {
     out property <length> pl-bar-w: 496px * scale;
     out property <length> pl-track-h: 8px * scale;
     out property <length> pl-knob: 28px * scale;
+    // waveform.rs counts the bars from the ratio of the pitch to pl-bar-w.
+    out property <length> pl-wave-pitch: 9px * scale;
+    out property <length> pl-wave-bar: 6px * scale;
+    out property <length> pl-wave-min: 10px * scale;
+    out property <length> pl-wave-max: 56px * scale;
     out property <length> pl-prev-x: 168px * scale;
     out property <length> pl-next-x: 464px * scale;
     out property <length> pl-ctl-y: 576px * scale;
@@ -207,7 +214,7 @@ export global Theme {
     out property <length> qu-lbl-cur-w: 500px * scale;
     out property <length> qu-state-top: 200px * scale;
 
-    // Ringing alarm (D8-A): the same colors on every theme.
+    // Ringing alarm (D8-A): the two keys keep their colors on every theme (Q1-A).
     out property <color> rg-bg: #000000;
     out property <color> rg-snooze: #f0a030;
     out property <color> rg-stop: #ffffff;
@@ -260,6 +267,9 @@ export global Theme {
     // Without rows the banner goes under the header and the empty state below it, so that
     // its button stays in sight.
     out property <length> al-state-banner-y: 260px * scale;
+    out property <length> al-del-w: 128px * scale;
+    // Where a move stops being a tap and has a direction.
+    out property <length> al-swipe-min: 8px * scale;
     out property <length> sw-tap-w: 136px * scale;
     out property <length> sw-w: 112px * scale;
     out property <length> sw-h: 64px * scale;
@@ -291,4 +301,56 @@ export global Theme {
     out property <length> ed-ok-w: 104px * scale;
     // The compact banner of the Clock, in place of the hint: the list's would cover the days.
     out property <length> ed-banner-y: 618px * scale;
+
+    // Confirmation over a page.
+    out property <color> cf-scrim: #0000008c;
+    out property <length> cf-x: 48px * scale;
+    out property <length> cf-y: 190px * scale;
+    out property <length> cf-w: 624px * scale;
+    out property <length> cf-h: 340px * scale;
+    out property <length> cf-title-y: 36px * scale;
+    out property <length> cf-title-h: 44px * scale;
+    out property <length> cf-text-x: 24px * scale;
+    // Top of the first line, where the mocked one sits; room for a second below it.
+    out property <length> cf-text-y: 96px * scale;
+    out property <length> cf-text-w: 576px * scale;
+    out property <length> cf-text-h: 72px * scale;
+    out property <length> cf-btn-y: 212px * scale;
+    out property <length> cf-btn-w: 280px * scale;
+    // The list's error banner, placed to cover "Add an alarm" and stay clear of the card.
+    out property <length> cf-banner-y: 552px * scale;
+
+    // Settings and Language. With the banner, the list ends above it and scrolls.
+    out property <length> set-list-h: 620px * scale;
+    out property <length> set-list-banner-h: 465px * scale;
+    out property <length> set-sw-lbl-w: 444px * scale;
+    out property <length> set-sw-r: 16px * scale;
+    out property <length> set-sw-y: 6px * scale;
+    out property <color> sel-off: #ffffff99;
+    out property <length> sel-r: 28px * scale;
+    out property <length> sel-lbl-w: 560px * scale;
+    out property <length> sel-side: 44px * scale;
+    out property <length> sel-ring: 3px * scale;
+    out property <length> sel-dot: 16px * scale;
+    out property <length> set-note-y: 330px * scale;
+    out property <length> set-note-w: 624px * scale;
+    out property <length> set-note-h: 68px * scale;
+    // Night: the colors of the clock on black, then its positions.
+    out property <color> ng-amber: #b8741a;
+    out property <color> ng-white: #8a8a8a;
+    out property <color> ng-red: #b81c1c;
+    out property <length> ng-time-top: 150px * scale;
+    out property <length> ng-date-top: 360px * scale;
+    out property <length> ng-alarm-top: 560px * scale;
+    out property <length> ng-icon: 36px * scale;
+    out property <length> ng-icon-gap: 8px * scale;
+    out property <length> nt-tile-x: 24px * scale;
+    out property <length> nt-tile-w: 200px * scale;
+    out property <length> nt-tile-h: 80px * scale;
+    out property <length> nt-tile-radius: 12px * scale;
+    out property <length> nt-tile-ring: 2px * scale;
+    out property <color> nt-tile-edge: #ffffff33;
+    out property <length> nt-lbl-x: 260px * scale;
+    out property <length> nt-lbl-w: 320px * scale;
+    out property <length> nt-note-y: 490px * scale;
 }

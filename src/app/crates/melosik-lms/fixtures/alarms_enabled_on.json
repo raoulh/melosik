@@ -1,1 +1,1 @@
-{"id":2,"method":"slim.request","params":["02:00:00:00:00:01",["playerpref","alarmsEnabled","?"]],"result":{"_p2":"1"}}
+{"params":["02:00:00:00:00:01",["playerpref","alarmsEnabled","?"]],"method":"slim.request","result":{"_p2":"1"},"id":2}

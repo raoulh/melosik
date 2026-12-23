@@ -159,11 +159,29 @@ JSON decoding.
   commands, as Jive does). They act on the alarm the server is ringing and do nothing without
   one. They are sent without waiting, with a 3 s timeout; a failure is logged at WARN and never
   delays the local stop.
-- The fixtures `alarms_enabled_*.json` and `jivealarm_stop.json` are shaped from the LMS
-  source, not recorded from the bench server yet.
+- The `status` subscription asks `alarmData:1` (LMS 9.1.2, `Slim/Control/Queries.pm`,
+  `statusQuery`). LMS pushes a status after every `alarm` notification of the player and every
+  change of `alarmSnoozeSeconds`, about 1 s later. It adds:
+
+  | Field | Value |
+  |---|---|
+  | `alarm_state` | `active` (rings), `snooze`, `set` (one due within 24 h), `none` |
+  | `alarm_next` | epoch of the alarm due within 24 h; 0 while one rings or is snoozed |
+  | `alarm_next2` | epoch of the next alarm, however far; absent without one |
+  | `alarm_snooze_seconds` | snooze duration of the player, 540 by default |
+  | `alarm_timeout_seconds` | after which LMS ends its alarm; not used |
+
+  None of them names the alarm that rings. An alarm whose sound is a `cli://` command never
+  goes `active`. What the local alarm does with them: [alarm.md](alarm.md#answer-given-on-the-server).
+- The alarm fixtures (`cometd_alarm_*.json`, `alarms_enabled_*.json`, `jivealarm_*.json`) are
+  recorded from LMS 9.1.2; only the Cometd `clientId` was replaced by that of
+  `cometd_handshake.json`.
 - `alarms` gives an alarm's sound as a URL only. Its name comes from `alarm playlists <start>
   <count>` (player command, a flat `item_loop` of `category`, `title` and `url`), read by
   pages of 100, ten at most; an entry without a URL ("Use Current Playlist") is skipped.
+  Each page is bounded like every reply, at 4 MiB (`MAX_REPLY`, `melosik-net/src/transport.rs`).
+  An alarm URL longer than 4096 bytes is not kept in the local copy, with a WARN: such an alarm
+  still rings, but editing it from the screen sets it to the current playlist.
   The fixture `alarm_playlists.json` is recorded from the bench server (LMS 9.1.2).
 
 ## Radios: ICY metadata and dropped streams

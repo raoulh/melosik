@@ -67,6 +67,18 @@ pub fn advance_clock(by: Duration) {
     slint::platform::update_timers_and_animations();
 }
 
+/// Whether the last window created on this thread draws anything `by` later.
+#[cfg(test)]
+pub(crate) fn redrawn(by: Duration) -> bool {
+    advance_clock(by);
+    let window = WINDOW.with(|w| w.borrow().clone()).expect("a window");
+    let size = window.size();
+    let mut pixels = vec![Rgb8Pixel::default(); (size.width * size.height) as usize];
+    window.draw_if_needed(|r| {
+        r.render(&mut pixels, size.width as usize);
+    })
+}
+
 /// Renders the last window created on this thread at `width`×`height`.
 pub fn render_capture(
     ui: &impl ComponentHandle,

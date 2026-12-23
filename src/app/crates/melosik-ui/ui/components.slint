@@ -7,6 +7,10 @@ component Icon inherits Path {
     fill: Theme.fg;
 }
 
+export component TrashIcon inherits Icon {
+    commands: "M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8H6zM15.5 4l-1-1h-5l-1 1H5v2h14V4z";
+}
+
 export component MenuIcon inherits Icon {
     commands: "M3 6h18v2.4H3zM3 10.8h18v2.4H3zM3 15.6h18v2.4H3z";
 }
@@ -33,6 +37,10 @@ export component NextIcon inherits Icon {
 
 export component VolumeIcon inherits Icon {
     commands: "M3 9v6h4l5 5V4L7 9zM15 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM17.8 5.7a9 9 0 0 1 0 12.6l-1.4-1.4a7 7 0 0 0 0-9.8z";
+}
+
+export component MoonIcon inherits Icon {
+    commands: "M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6z";
 }
 
 export component NoteIcon inherits Icon {
@@ -111,10 +119,6 @@ export component CloseIcon inherits Icon {
     commands: "M5.6 4L4 5.6 10.4 12 4 18.4 5.6 20 12 13.6 18.4 20 20 18.4 13.6 12 20 5.6 18.4 4 12 10.4z";
 }
 
-export component MoonIcon inherits Icon {
-    commands: "M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6z";
-}
-
 export component StopIcon inherits Icon {
     commands: "M6 6h12v12H6z";
 }
@@ -149,9 +153,116 @@ export component RepeatTap inherits Rectangle {
     }
 }
 
+// A tap told with where it was pressed and how far the finger had moved when it let go: a quick
+// swipe comes as a tap too.
+export component DragTap inherits Rectangle {
+    callback tapped(length, length, length, length);
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    TouchArea {
+        clicked => {
+            root.tapped(self.pressed-x, self.pressed-y, self.mouse-x - self.pressed-x,
+                self.mouse-y - self.pressed-y);
+        }
+    }
+}
+
+// Around a scrolling list, to see the moves of a finger before the list does: it scrolls after a
+// few pixels down, even when the finger mostly goes sideways and a row should follow it.
+export component DragWatch inherits Rectangle {
+    // The position of the list.
+    in property <length> scroll;
+    // False as soon as the finger is gone: the list must be interactive to see it leave, or it
+    // believes it is still pressed and swallows the next press anywhere on the page.
+    out property <bool> sideways: touch.fresh && touch.has-hover
+        && root.scroll == touch.start-scroll && (touch.locked || touch.dx > touch.dy);
+    callback clicked;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    touch := TouchArea {
+        property <length> start-x;
+        property <length> start-y;
+        property <length> start-scroll;
+        // A finger brings the hover with it. A mouse has it before its press, so this ends
+        // with the time the list has to take a move as a scroll.
+        property <bool> fresh;
+        property <bool> locked;
+        property <length> dx: abs(self.mouse-x - self.start-x);
+        property <length> dy: abs(self.mouse-y - self.start-y);
+        changed has-hover => {
+            self.start-x = self.mouse-x;
+            self.start-y = self.mouse-y;
+            self.start-scroll = root.scroll;
+            self.locked = false;
+            self.fresh = self.has-hover;
+        }
+        changed mouse-x => {
+            if (self.dx > Theme.al-swipe-min && self.dx > self.dy) {
+                self.locked = true;
+            }
+        }
+        clicked => {
+            root.clicked();
+        }
+        Timer {
+            interval: 500ms;
+            running: touch.fresh;
+            triggered => {
+                touch.fresh = false;
+            }
+        }
+        @children
+    }
+}
+
 // Keeps taps and swipes from reaching what lies beneath.
 export component Shield inherits Rectangle {
     TouchArea { }
+}
+
+// Takes every touch, told as soon as the finger lands.
+export component WakeArea inherits Rectangle {
+    callback touched;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.touched();
+            }
+        }
+    }
+}
+
+// Tells that the content is in use, at most once a second. The position, not `pressed`: it
+// changes even when a child takes the event.
+export component ActivityArea inherits Rectangle {
+    callback touched;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    function seen() {
+        if !hold.running {
+            hold.running = true;
+            root.touched();
+        }
+    }
+    hold := Timer {
+        interval: 1s;
+        running: false;
+        triggered => {
+            self.running = false;
+        }
+    }
+    TouchArea {
+        changed has-hover => {
+            if self.has-hover {
+                root.seen();
+            }
+        }
+        changed mouse-x => { root.seen(); }
+        changed mouse-y => { root.seen(); }
+        @children
+    }
 }
 
 // The mouse wheel of a desktop, which has no knob.
@@ -182,13 +293,16 @@ export component MenuButton inherits Tap {
 export enum HeaderLeft { none, menu, back }
 export enum HeaderRight { none, close, text, grid, list }
 
+// Whole pixels: 1.5 draws 1 or 2 depending on where the line lands, and below scale 1 a hairline
+// would vanish.
+component Hairline inherits Rectangle {
+    height: max(1, round(Theme.scale)) * (Theme.hairline / Theme.scale);
+}
+
 // Line at the bottom of the list row it fills.
 export component Rule inherits Rectangle {
-    Rectangle {
+    Hairline {
         y: root.height - self.height;
-        // Whole pixels: 1.5 draws 1 or 2 depending on where the row lands, and below scale 1
-        // a hairline would vanish.
-        height: max(1, round(Theme.scale)) * (Theme.hairline / Theme.scale);
         background: Theme.rule;
     }
 }
@@ -285,6 +399,10 @@ export component Header inherits Rectangle {
 export component MenuRow inherits Tap {
     in property <string> label;
     in property <string> sub;
+    in property <length> label-w: Theme.row-lbl-w;
+    in property <bool> chevron: true;
+    // Keeps the two-line weight on a row whose value is not known.
+    in property <bool> strong;
     height: Theme.row-h;
     Rectangle {
         x: Theme.row-ic-x;
@@ -296,19 +414,19 @@ export component MenuRow inherits Tap {
     Text {
         x: Theme.row-lbl-x;
         y: root.sub == "" ? 0 : (root.height - 2 * Theme.lh-body) / 2;
-        width: Theme.row-lbl-w;
+        width: root.label-w;
         height: root.sub == "" ? root.height : Theme.lh-body;
         text: root.label;
         color: Theme.fg;
         font-size: Theme.fs-body;
-        font-weight: root.sub == "" ? 300 : 600;
+        font-weight: root.sub == "" && !root.strong ? 300 : 600;
         overflow: elide;
         vertical-alignment: center;
     }
     if root.sub != "": Text {
         x: Theme.row-lbl-x;
         y: root.height / 2;
-        width: Theme.row-lbl-w;
+        width: root.label-w;
         height: Theme.lh-body;
         text: root.sub;
         color: Theme.fg-dim;
@@ -317,7 +435,7 @@ export component MenuRow inherits Tap {
         overflow: elide;
         vertical-alignment: center;
     }
-    ChevronIcon {
+    if root.chevron: ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
         y: Theme.row-chev-y;
         width: Theme.ic-s;
@@ -329,11 +447,13 @@ export component MenuRow inherits Tap {
 
 export component Button inherits Tap {
     in property <string> text;
+    // The one key of a choice that acts.
+    in property <bool> strong;
     in property <bool> icon-plus;
     height: Theme.touch;
     border-radius: Theme.radius;
-    background: Theme.card-solid;
-    border-width: Theme.line;
+    background: root.strong ? Theme.rg-stop : Theme.card-solid;
+    border-width: root.strong ? 0 : Theme.line;
     border-color: Theme.inset;
     if root.icon-plus: PlusIcon {
         width: Theme.ic-s;
@@ -341,7 +461,7 @@ export component Button inherits Tap {
     }
     if !root.icon-plus: Text {
         text: root.text;
-        color: Theme.fg;
+        color: root.strong ? Theme.rg-ink : Theme.fg;
         font-size: Theme.fs-body;
         font-weight: 600;
         horizontal-alignment: center;
@@ -377,6 +497,45 @@ export component AddButton inherits Tap {
             vertical-alignment: center;
         }
     }
+}
+
+export component RadioMark inherits Rectangle {
+    in property <bool> on;
+    width: Theme.sel-side;
+    height: Theme.sel-side;
+    border-radius: self.height / 2;
+    background: root.on ? Theme.fg : transparent;
+    border-width: root.on ? 0 : Theme.sel-ring;
+    border-color: Theme.sel-off;
+    if root.on: Rectangle {
+        width: Theme.sel-dot;
+        height: Theme.sel-dot;
+        border-radius: self.height / 2;
+        background: Theme.base;
+    }
+}
+
+// One choice of a list where a single row is on.
+export component RadioRow inherits Tap {
+    in property <string> label;
+    in property <bool> on;
+    height: Theme.row-h;
+    Text {
+        x: Theme.sel-r;
+        width: Theme.sel-lbl-w;
+        height: root.height;
+        text: root.label;
+        color: Theme.fg;
+        font-size: Theme.fs-body;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    RadioMark {
+        x: root.width - Theme.sel-r - self.width;
+        on: root.on;
+    }
+    Rule { }
 }
 
 // On/off switch: the tap area is wider and taller than the track it draws.
@@ -579,12 +738,41 @@ export component StatePanel inherits VerticalLayout {
     }
 }
 
-// Bar fallback of the waveform (D5-B): a tap seeks to the touched fraction.
-export component SeekBar inherits Rectangle {
-    in property <float> progress;
+// The touch of the track progress, whatever draws it: a tap seeks to the touched fraction.
+component SeekArea inherits Rectangle {
     callback seek(float);
     min-width: Theme.touch;
     min-height: Theme.touch;
+    TouchArea {
+        clicked => {
+            root.seek(self.pressed-x / self.width);
+        }
+    }
+}
+
+// Track progress over its levels (D5-A). It takes the count of played bars, not the progress:
+// a property that changes every second would change every bar every second.
+export component Waveform inherits SeekArea {
+    // From 0, silence, to 1, full scale.
+    in property <[float]> heights;
+    in property <int> played;
+    Hairline {
+        y: (parent.height - self.height) / 2;
+        background: Theme.wave-mid;
+    }
+    for level[index] in root.heights: Rectangle {
+        x: index * Theme.pl-wave-pitch;
+        y: (parent.height - self.height) / 2;
+        width: Theme.pl-wave-bar;
+        height: Theme.pl-wave-min + level * (Theme.pl-wave-max - Theme.pl-wave-min);
+        border-radius: self.width / 2;
+        background: index < root.played ? Theme.wave-on : Theme.wave-off;
+    }
+}
+
+// Bar fallback of the waveform (D5-B).
+export component SeekBar inherits SeekArea {
+    in property <float> progress;
     Rectangle {
         y: (parent.height - self.height) / 2;
         height: Theme.pl-track-h;
@@ -605,11 +793,6 @@ export component SeekBar inherits Rectangle {
         background: Theme.fg;
         drop-shadow-blur: Theme.pl-track-h;
         drop-shadow-color: Theme.shadow;
-    }
-    TouchArea {
-        clicked => {
-            root.seek(self.pressed-x / self.width);
-        }
     }
 }
 

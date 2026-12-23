@@ -32,7 +32,7 @@ No part has been tried with the others yet. Whatever no manufacturer publishes i
  │  ├─ 40-pin RGB ribbon ──▶ LF40-720720-ARK screen + GT911    │
  │  ├─ GPIO ◀── PEC11R encoder (A, B, click)                   │
  │  ├─ GPIO ◀── snooze bar (2 × D2F-01F), standby (B3F-4055)   │
- │  ├─ I2C ◀── light sensor (to be chosen), INA219 gauge       │
+ │  ├─ I2C ◀── light sensor (BH1750), INA219 gauge             │
  │  └─ backed-up RTC (coin cell or supercap: to be checked)    │
  └─────────────────────────────────────────────────────────────┘
 ```

@@ -5,16 +5,21 @@ use std::time::Duration;
 
 use melosik_core::{
     ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NowPlaying, PlayMode, Tickets, UiCommand, UiUpdate,
+    NightTheme, NotKept, NowPlaying, PlayMode, Ringing, SettingChange, SettingsView, Tickets,
+    Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
 use crate::editor::{Editor, Field};
+use crate::swipe::RowSwipe;
 use crate::text::{self, Label, Lang};
+use crate::waveform::{self, Bars};
 use crate::{
-    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, MenuData, NowData, NowState, PlayCard,
-    RingingData,
+    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NightData,
+    NightThemeData, NightTint, NowData, NowState, PlayCard, RingingData, SettingsData,
 };
+
+mod delete;
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -53,9 +58,12 @@ pub struct Model {
     server_host: String,
     connection: ConnectionState,
     connection_at: Duration,
+    unreachable: bool,
     network_up: bool,
     now: Option<NowPlaying>,
     now_at: Duration,
+    /// Of the last track whose levels came, the current one or not.
+    waveform: Option<Bars>,
     has_cover: bool,
     volume: u8,
     volume_at: Option<Duration>,
@@ -63,8 +71,9 @@ pub struct Model {
     transport: Tickets,
     /// The failure and when it came.
     transport_failure: Option<(LmsFailure, Duration)>,
-    /// The id of the ringing alarm.
-    ringing: Option<String>,
+    ringing: Option<Ringing>,
+    /// The night clock is shown.
+    asleep: bool,
     snooze_min: u32,
     alarms: Vec<LmsAlarm>,
     alarm_lane: Tickets,
@@ -75,6 +84,37 @@ pub struct Model {
     editor: Option<Editor>,
     /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
     editor_opened: u64,
+    swipe: RowSwipe,
+    deletion: Option<delete::Deletion>,
+    settings: SettingsView,
+}
+
+fn theme_label(theme: NightTheme) -> Label {
+    match theme {
+        NightTheme::Amber => Label::Amber,
+        NightTheme::White => Label::DimmedWhite,
+        NightTheme::Red => Label::DarkRed,
+    }
+}
+
+impl From<NightTheme> for NightTint {
+    fn from(theme: NightTheme) -> Self {
+        match theme {
+            NightTheme::Amber => Self::Amber,
+            NightTheme::White => Self::White,
+            NightTheme::Red => Self::Red,
+        }
+    }
+}
+
+impl From<NightTint> for NightTheme {
+    fn from(tint: NightTint) -> Self {
+        match tint {
+            NightTint::Amber => Self::Amber,
+            NightTint::White => Self::White,
+            NightTint::Red => Self::Red,
+        }
+    }
 }
 
 impl Model {
@@ -84,9 +124,11 @@ impl Model {
             server_host: server_host.into(),
             connection: ConnectionState::default(),
             connection_at: Duration::ZERO,
+            unreachable: false,
             network_up: true,
             now: None,
             now_at: Duration::ZERO,
+            waveform: None,
             has_cover: false,
             volume: 0,
             volume_at: None,
@@ -95,19 +137,32 @@ impl Model {
             transport_failure: None,
             ringing: None,
             snooze_min: DEFAULT_SNOOZE_MIN,
+            asleep: false,
             alarms: Vec::new(),
             alarm_lane: Tickets::new(Lane::Alarms),
             switched: Vec::new(),
             switch_pending: false,
             editor: None,
             editor_opened: 0,
+            swipe: RowSwipe::default(),
+            deletion: None,
+            // Until the settings come: a drawn waveform must not blink into the bar.
+            settings: SettingsView {
+                waveform: true,
+                ..Default::default()
+            },
         }
     }
 
-    /// The snooze length of the alarm config, for the resume time the ring screen shows.
+    /// The snooze length of the alarm config, for the resume time the ring screen shows
+    /// until the alarm posts the one it uses.
     pub fn with_snooze_min(mut self, minutes: u32) -> Self {
         self.snooze_min = minutes;
         self
+    }
+
+    pub fn lang(&self) -> Lang {
+        self.lang
     }
 
     /// Whether the ring screen covers everything else.
@@ -124,7 +179,7 @@ impl Model {
             (u32::from(wall.hour) * 60 + u32::from(wall.minute) + self.snooze_min % DAY) % DAY;
         let resume = text::clock_time((minutes / 60) as u8, (minutes % 60) as u8);
         RingingData {
-            header: lang.ringing_header(self.ringing_station()).into(),
+            header: self.ringing_header().into(),
             time: text::clock_time(wall.hour, wall.minute).into(),
             snooze: lang.label(Label::Snooze).into(),
             snooze_detail: lang.snooze_detail(self.snooze_min, &resume).into(),
@@ -187,10 +242,13 @@ impl Model {
         self.transport_failure = None;
     }
 
-    fn ringing_station(&self) -> Option<&str> {
-        let id = self.ringing.as_deref()?;
-        let alarm = self.alarms.iter().find(|a| a.id == id)?;
-        alarm.station.as_deref()
+    fn ringing_header(&self) -> String {
+        let Some(ring) = &self.ringing else {
+            return String::new();
+        };
+        let alarm = self.alarms.iter().find(|a| a.id == ring.id);
+        let station = alarm.and_then(|a| a.station.as_deref());
+        self.lang.ringing_header(ring.sound, station)
     }
 
     /// The alarms in the order of the list: by time, then by id so that equal times keep
@@ -255,6 +313,7 @@ impl Model {
     }
 
     fn show_editor(&mut self, editor: Editor) {
+        self.swipe.close();
         self.editor = Some(editor);
         self.editor_opened += 1;
     }
@@ -324,6 +383,7 @@ impl Model {
             if answer.result.is_err() {
                 self.switched.clear();
             }
+            self.delete_answered(answer.result.as_ref().err());
             if self.editor.as_ref().is_some_and(|e| e.saving) {
                 match answer.result.as_ref().err() {
                     None => self.editor = None,
@@ -345,6 +405,14 @@ impl Model {
             UiUpdate::Connection(state) => {
                 self.connection = state.clone();
                 self.connection_at = at;
+                // A new attempt says nothing yet: the last failure stands until it answers.
+                match state {
+                    ConnectionState::Retrying { .. } => self.unreachable = true,
+                    ConnectionState::Connected { .. } | ConnectionState::Disconnected => {
+                        self.unreachable = false;
+                    }
+                    ConnectionState::Connecting => {}
+                }
                 // "Server unreachable" stops being true, and the banner covers the keys that
                 // would clear it.
                 if matches!(state, ConnectionState::Connected { .. })
@@ -361,14 +429,26 @@ impl Model {
                 self.now = Some(now.clone());
                 self.now_at = at;
             }
+            UiUpdate::Waveform { key, levels } => {
+                self.waveform = Some(Bars::new(key.clone(), levels));
+            }
             UiUpdate::Volume(volume) => {
                 self.volume = *volume;
                 self.volume_at = Some(at);
             }
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
-            UiUpdate::AlarmRinging(id) => self.ringing = id.clone(),
+            UiUpdate::AlarmRinging(ring) => self.ringing = ring.clone(),
+            UiUpdate::Settings(settings) => {
+                self.lang = settings.language.into();
+                self.settings = settings.clone();
+            }
+            UiUpdate::Ambient(ambient) => self.asleep = ambient.asleep,
+            UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Alarms(list) => {
+                if self.alarms != *list {
+                    self.swipe.close();
+                }
                 self.alarms = list.clone();
                 if !self.switch_pending {
                     self.switched.clear();
@@ -399,7 +479,7 @@ impl Model {
         self.volume_at.map(|t| t + VOLUME_HIDE_AFTER)
     }
 
-    fn track(&self) -> Option<&melosik_core::Track> {
+    fn track(&self) -> Option<&Track> {
         self.now.as_ref().and_then(|n| n.track.as_ref())
     }
 
@@ -527,12 +607,8 @@ impl Model {
         let (Some(now), Some(track)) = (&self.now, self.track()) else {
             return data;
         };
-        let mut elapsed = now.elapsed;
-        if now.mode == PlayMode::Play {
-            elapsed += at.saturating_sub(self.now_at);
-        }
+        let elapsed = self.elapsed(now, track, at);
         if let Some(total) = track.duration {
-            elapsed = elapsed.min(total);
             data.total = text::duration(total).into();
             if !total.is_zero() {
                 data.progress = (elapsed.as_secs_f64() / total.as_secs_f64()) as f32;
@@ -545,6 +621,30 @@ impl Model {
         data.playing = now.mode == PlayMode::Play;
         data.has_cover = self.has_cover;
         data
+    }
+
+    fn elapsed(&self, now: &NowPlaying, track: &Track, at: Duration) -> Duration {
+        let mut elapsed = now.elapsed;
+        if now.mode == PlayMode::Play {
+            elapsed += at.saturating_sub(self.now_at);
+        }
+        track.duration.map_or(elapsed, |total| elapsed.min(total))
+    }
+
+    /// The bars and how many are played; `None` leaves the plain progress bar. Levels are
+    /// matched with the track here, not when they come: they can precede their track or outlive it.
+    pub fn waveform_view(&self, at: Duration) -> Option<(ModelRc<f32>, i32)> {
+        if !self.settings.waveform {
+            return None;
+        }
+        let now = self.now.as_ref()?;
+        let track = now.track.as_ref()?;
+        let total = track.duration.filter(|total| !total.is_zero())?;
+        let bars = self.waveform.as_ref()?;
+        bars.key.is_of(track).then(|| {
+            let played = waveform::played(self.elapsed(now, track, at), total);
+            (bars.heights.clone(), played)
+        })
     }
 
     pub fn menu_view(&self) -> MenuData {
@@ -570,6 +670,92 @@ impl Model {
             alarms_sub: alarms_sub.into(),
             settings: lang.label(Label::Settings).into(),
         }
+    }
+
+    /// A value the app does not have yet leaves its row with the label alone.
+    pub fn settings_view(&self) -> SettingsData {
+        let lang = self.lang;
+        let server = if self.unreachable {
+            Some(lang.label(Label::ServerUnreachable).to_string())
+        } else {
+            self.settings.server.as_ref().map(|s| lang.address(s))
+        };
+        let mut data = SettingsData {
+            title: lang.label(Label::Settings).into(),
+            night: lang.label(Label::NightTheme).into(),
+            night_sub: lang.label(theme_label(self.settings.night_theme)).into(),
+            waveform: lang.label(Label::PlaybackWaveform).into(),
+            waveform_sub: lang.label(Label::WaveformHint).into(),
+            waveform_on: self.settings.waveform,
+            server: lang.label(Label::LmsServer).into(),
+            server_sub: server.unwrap_or_default().into(),
+            player: lang.label(Label::Player).into(),
+            player_sub: self.settings.player_name.as_str().into(),
+            volume: lang.label(Label::AlarmVolume).into(),
+            language: lang.label(Label::Language).into(),
+            language_sub: lang.name().into(),
+            ..Default::default()
+        };
+        if let Some(why) = self.settings.not_kept {
+            data.banner = true;
+            data.banner_title = lang.label(Label::NotKept).into();
+            data.banner_sub = lang
+                .label(match why {
+                    NotKept::Storage => Label::StorageUnavailable,
+                    NotKept::NewerVersion => Label::SavedByNewer,
+                })
+                .into();
+        }
+        data
+    }
+
+    pub fn language_view(&self) -> LanguageData {
+        LanguageData {
+            title: self.lang.label(Label::Language).into(),
+            english: Lang::En.name().into(),
+            french: Lang::Fr.name().into(),
+            selected: match self.lang {
+                Lang::En => 0,
+                Lang::Fr => 1,
+            },
+            note: self.lang.label(Label::LanguageNote).into(),
+        }
+    }
+
+    pub fn asleep(&self) -> bool {
+        self.asleep
+    }
+
+    pub fn night_view(&self, wall: &WallClock) -> NightData {
+        let next = self.next_alarm.as_ref();
+        NightData {
+            time: text::clock_time(wall.hour, wall.minute).into(),
+            date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
+            has_alarm: next.is_some(),
+            alarm_time: next
+                .map(|n| text::clock_time(n.hour, n.minute))
+                .unwrap_or_default()
+                .into(),
+            tint: self.settings.night_theme.into(),
+        }
+    }
+
+    pub fn night_theme_view(&self) -> NightThemeData {
+        let lang = self.lang;
+        NightThemeData {
+            title: lang.label(Label::NightTheme).into(),
+            amber: lang.label(theme_label(NightTheme::Amber)).into(),
+            white: lang.label(theme_label(NightTheme::White)).into(),
+            red: lang.label(theme_label(NightTheme::Red)).into(),
+            selected: self.settings.night_theme.into(),
+            sample: text::clock_time(6, 45).into(),
+            note: lang.label(Label::NightPreview).into(),
+        }
+    }
+
+    /// Nothing moves here: the switch shows the value the settings task posts back.
+    pub fn waveform_toggle(&self) -> UiCommand {
+        UiCommand::Setting(SettingChange::Waveform(!self.settings.waveform))
     }
 
     fn row(&self, alarm: &LmsAlarm) -> AlarmRow {
@@ -607,6 +793,7 @@ impl Model {
             empty_title: lang.label(Label::NoAlarm).into(),
             empty_text: lang.label(Label::AlarmsEmpty).into(),
             add: lang.label(Label::AddAlarm).into(),
+            delete: lang.label(Label::Delete).into(),
             ..Default::default()
         };
         if !self.network_up {
@@ -625,6 +812,33 @@ impl Model {
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
         }
         data
+    }
+
+    /// The title and subtitle of the banner over a change to an alarm. As on the list, the
+    /// network before the server; a refused change last, named by `refused`. The server's own
+    /// text goes to the log only.
+    fn edit_banner(
+        &self,
+        at: Duration,
+        failure: Option<&LmsFailure>,
+        refused: Label,
+    ) -> Option<(&'static str, String)> {
+        let lang = self.lang;
+        if !self.network_up {
+            let sub = lang.label(Label::WifiLost).to_owned();
+            return Some((lang.label(Label::NoNetwork), sub));
+        }
+        if let Some(secs) = self.retry_secs(at) {
+            let sub = lang.unreachable_host(&self.server_host, secs);
+            return Some((lang.label(Label::ServerUnreachable), sub));
+        }
+        failure.map(|failure| match failure {
+            LmsFailure::NotConnected => {
+                let sub = self.server_host.clone();
+                (lang.label(Label::ServerUnreachable), sub)
+            }
+            _ => (lang.label(refused), String::new()),
+        })
     }
 
     /// The editor, or a closed one.
@@ -655,24 +869,11 @@ impl Model {
             hint: lang.label(Label::LongPressHint).into(),
             ..Default::default()
         };
-        // As on the list, the network before the server; a failed save last. The server's own
-        // text goes to the log only.
-        if !self.network_up {
+        if let Some((title, sub)) = self.edit_banner(at, editor.failure.as_ref(), Label::SaveFailed)
+        {
             data.banner = true;
-            data.banner_title = lang.label(Label::NoNetwork).into();
-            data.banner_sub = lang.label(Label::WifiLost).into();
-        } else if let Some(secs) = self.retry_secs(at) {
-            data.banner = true;
-            data.banner_title = lang.label(Label::ServerUnreachable).into();
-            data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
-        } else if let Some(failure) = &editor.failure {
-            data.banner = true;
-            if *failure == LmsFailure::NotConnected {
-                data.banner_title = lang.label(Label::ServerUnreachable).into();
-                data.banner_sub = self.server_host.as_str().into();
-            } else {
-                data.banner_title = lang.label(Label::SaveFailed).into();
-            }
+            data.banner_title = title.into();
+            data.banner_sub = sub.into();
         }
         data
     }
@@ -681,9 +882,16 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melosik_core::{AlarmDay, LmsReply, Ticket, Track};
+    use melosik_core::{AlarmDay, LmsReply, RingSound, Ticket, Waveform, WaveformKey};
 
     const S: fn(u64) -> Duration = Duration::from_secs;
+
+    fn rung(id: &str) -> Ringing {
+        Ringing {
+            id: id.into(),
+            sound: RingSound::Server,
+        }
+    }
 
     fn wall() -> WallClock {
         WallClock {
@@ -696,10 +904,33 @@ mod tests {
     }
 
     #[test]
+    fn the_ring_screen_follows_a_language_change() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("1"))), S(0));
+        let english = m.ringing_view(&wall());
+        assert_eq!(english.stop, "Stop");
+        m.apply(
+            &UiUpdate::Settings(SettingsView {
+                language: melosik_core::Language::French,
+                ..Default::default()
+            }),
+            S(1),
+        );
+        assert!(m.ringing());
+        let ring = m.ringing_view(&wall());
+        assert_eq!(
+            (ring.snooze.as_str(), ring.stop.as_str()),
+            ("Répéter", "Arrêter")
+        );
+        assert_ne!(ring.header, english.header);
+        assert_ne!(ring.snooze_detail, english.snooze_detail);
+    }
+
+    #[test]
     fn the_ring_screen_follows_the_alarm_and_resumes_after_the_snooze() {
         let mut m = Model::new(Lang::En, "lms");
         assert!(!m.ringing());
-        assert!(m.apply(&UiUpdate::AlarmRinging(Some("1".into())), S(1)));
+        assert!(m.apply(&UiUpdate::AlarmRinging(Some(rung("1"))), S(1)));
         assert!(m.ringing());
         let ring = m.ringing_view(&wall());
         assert_eq!(ring.header, "Alarm");
@@ -717,20 +948,24 @@ mod tests {
             m.ringing_view(&late).snooze_detail,
             "9 min · resumes at 00:07"
         );
-        let m = Model::new(Lang::Fr, "lms").with_snooze_min(30);
+        let mut m = Model::new(Lang::Fr, "lms").with_snooze_min(30);
         let ring = m.ringing_view(&late);
         assert_eq!(ring.snooze_detail, "30 min · reprend à 00:28");
         assert_eq!(
             (ring.snooze.as_str(), ring.stop.as_str()),
             ("Répéter", "Arrêter")
         );
+        m.apply(&UiUpdate::SnoozeMinutes(5), S(1));
+        assert_eq!(
+            m.ringing_view(&late).snooze_detail,
+            "5 min · reprend à 00:03"
+        );
         let day = Model::new(Lang::En, "lms").with_snooze_min(24 * 60 + 5);
         assert_eq!(
             day.ringing_view(&wall()).snooze_detail,
             "1445 min · resumes at 06:47"
         );
-        let mut m = m;
-        m.apply(&UiUpdate::AlarmRinging(Some("1".into())), S(1));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("1"))), S(1));
         m.apply(&UiUpdate::AlarmRinging(None), S(2));
         assert!(!m.ringing());
     }
@@ -745,12 +980,268 @@ mod tests {
         })
     }
 
+    fn url_of(id: i64) -> String {
+        format!("file:///music/{id}.flac")
+    }
+
+    fn levels(track: i64, level: u8) -> UiUpdate {
+        UiUpdate::Waveform {
+            key: WaveformKey {
+                url: url_of(track),
+                duration: S(160),
+            },
+            levels: Waveform::new([level; Waveform::LEVELS]),
+        }
+    }
+
+    fn numbered(id: Option<i64>, duration: Option<Duration>) -> UiUpdate {
+        let track = Track {
+            id,
+            url: id.map(url_of),
+            ..track("Massive Attack", duration)
+        };
+        playing(PlayMode::Play, 40, Some(track))
+    }
+
+    /// The height of the first bar and the number of played ones, `None` for the plain bar.
+    fn drawn(m: &Model, at: Duration) -> Option<(f32, i32)> {
+        use slint::Model as _;
+        let (heights, played) = m.waveform_view(at)?;
+        assert_eq!(heights.row_count(), waveform::BARS);
+        Some((heights.row_data(0)?, played))
+    }
+
+    fn settings(view: SettingsView) -> UiUpdate {
+        UiUpdate::Settings(view)
+    }
+
+    #[test]
+    fn the_waveform_setting_off_draws_the_plain_bar() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&numbered(Some(4021), Some(S(160))), S(0));
+        m.apply(&levels(4021, 255), S(0));
+        assert!(drawn(&m, S(0)).is_some(), "drawn before the settings come");
+        m.apply(&settings(SettingsView::default()), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+        m.apply(
+            &settings(SettingsView {
+                waveform: true,
+                ..Default::default()
+            }),
+            S(0),
+        );
+        assert!(drawn(&m, S(0)).is_some());
+    }
+
+    #[test]
+    fn the_night_clock_has_the_time_the_date_and_the_next_alarm() {
+        let mut m = Model::new(Lang::En, "lms");
+        let night = m.night_view(&wall());
+        assert_eq!((night.time.as_str(), night.has_alarm), ("06:42", false));
+        assert_eq!(
+            (night.date.as_str(), night.alarm_time.as_str()),
+            ("Monday, November 30", "")
+        );
+        assert_eq!(night.tint, NightTint::Amber);
+        m.apply(
+            &UiUpdate::NextAlarm(Some(melosik_core::NextAlarm {
+                hour: 7,
+                minute: 5,
+                day: AlarmDay::Today,
+                source: "Radio Nova".into(),
+            })),
+            S(1),
+        );
+        m.apply(
+            &settings(SettingsView {
+                language: melosik_core::Language::French,
+                night_theme: NightTheme::Red,
+                ..Default::default()
+            }),
+            S(1),
+        );
+        let night = m.night_view(&wall());
+        assert_eq!(
+            (night.alarm_time.as_str(), night.has_alarm),
+            ("07:05", true)
+        );
+        assert_eq!(
+            (night.date.as_str(), night.tint),
+            ("Lundi 30 novembre", NightTint::Red)
+        );
+    }
+
+    #[test]
+    fn the_night_theme_page_and_its_row_follow_the_settings() {
+        let mut m = Model::new(Lang::En, "lms");
+        for (theme, label) in [
+            (NightTheme::Amber, "Amber"),
+            (NightTheme::White, "Dimmed white"),
+            (NightTheme::Red, "Dark red"),
+        ] {
+            m.apply(
+                &settings(SettingsView {
+                    night_theme: theme,
+                    ..Default::default()
+                }),
+                S(1),
+            );
+            assert_eq!(m.settings_view().night_sub, label);
+            assert_eq!(NightTheme::from(m.night_theme_view().selected), theme);
+        }
+        let page = m.night_theme_view();
+        let labels = [&page.amber, &page.white, &page.red].map(|l| l.as_str());
+        assert_eq!(labels, ["Amber", "Dimmed white", "Dark red"]);
+    }
+
+    #[test]
+    fn the_night_comes_and_goes_with_the_night_task() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert!(!m.asleep());
+        for asleep in [true, false] {
+            m.apply(
+                &UiUpdate::Ambient(melosik_core::AmbientView { asleep }),
+                S(1),
+            );
+            assert_eq!(m.asleep(), asleep);
+        }
+    }
+
+    #[test]
+    fn a_setting_without_a_value_leaves_its_row_with_the_label() {
+        let mut m = Model::new(Lang::En, "lms");
+        let view = m.settings_view();
+        assert_eq!(
+            (view.server_sub.as_str(), view.player_sub.as_str()),
+            ("", "")
+        );
+        assert_eq!(
+            (view.night_sub.as_str(), view.volume_sub.as_str()),
+            ("Amber", "")
+        );
+        assert!(!view.banner);
+        m.apply(
+            &settings(SettingsView {
+                language: melosik_core::Language::French,
+                player_name: "Cuisine".into(),
+                not_kept: Some(NotKept::Storage),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let view = m.settings_view();
+        assert_eq!(view.player_sub, "Cuisine");
+        assert!(view.banner);
+        assert_eq!(view.banner_title, "Réglages non conservés");
+        assert_eq!(view.banner_sub, "Stockage indisponible");
+        assert_eq!(m.lang(), Lang::Fr);
+        m.apply(
+            &settings(SettingsView {
+                not_kept: Some(NotKept::NewerVersion),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        assert_eq!(m.settings_view().banner_sub, "Saved by a newer version");
+    }
+
+    #[test]
+    fn the_server_row_says_when_the_server_does_not_answer() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(
+            &settings(SettingsView {
+                server: Some(melosik_core::ServerAddress {
+                    host: "192.168.1.20".into(),
+                    port: 9000,
+                }),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let retrying = ConnectionState::Retrying {
+            attempt: 1,
+            delay: Duration::from_secs(5),
+        };
+        for (state, sub) in [
+            (retrying, "Server unreachable"),
+            (ConnectionState::Connecting, "Server unreachable"),
+            (
+                ConnectionState::Connected {
+                    version: "9.1.2".into(),
+                },
+                "192.168.1.20:9000",
+            ),
+            (ConnectionState::Connecting, "192.168.1.20:9000"),
+        ] {
+            m.apply(&UiUpdate::Connection(state), S(0));
+            assert_eq!(m.settings_view().server_sub, sub);
+        }
+    }
+
+    #[test]
+    fn the_waveform_shows_only_on_its_own_track() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert_eq!(drawn(&m, S(0)), None);
+        assert!(m.apply(&levels(7, 255), S(0)));
+        assert_eq!(drawn(&m, S(0)), None);
+        // The levels came before their track.
+        m.apply(&numbered(Some(7), Some(S(160))), S(0));
+        assert_eq!(drawn(&m, S(0)), Some((1.0, 28)));
+        assert_eq!(drawn(&m, S(40)), Some((1.0, 42)));
+        assert_eq!(drawn(&m, S(4000)), Some((1.0, 55)));
+
+        // Another track: the levels kept are not its own, whether its own come or not.
+        m.apply(&numbered(Some(8), Some(S(160))), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+        m.apply(&levels(7, 255), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+        m.apply(&levels(8, 0), S(0));
+        assert_eq!(drawn(&m, S(0)), Some((0.0, 28)));
+
+        m.apply(&playing(PlayMode::Stop, 40, None), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+    }
+
+    /// A rescan, or another server, gives the id to another track.
+    #[test]
+    fn the_same_id_on_another_track_keeps_the_bar() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&levels(7, 255), S(0));
+        m.apply(&numbered(Some(7), Some(S(161))), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+        let other = Track {
+            url: Some(url_of(8)),
+            ..track("Massive Attack", Some(S(160)))
+        };
+        assert_eq!(other.id, Some(7));
+        m.apply(&playing(PlayMode::Play, 40, Some(other)), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+    }
+
+    #[test]
+    fn a_track_without_url_or_duration_keeps_the_bar() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&levels(7, 255), S(0));
+        for (id, duration) in [
+            (None, Some(S(160))),
+            (Some(7), None),
+            (Some(7), Some(S(0))),
+            // A radio.
+            (Some(-7), None),
+        ] {
+            m.apply(&numbered(id, duration), S(0));
+            assert_eq!(drawn(&m, S(0)), None, "{id:?} {duration:?}");
+        }
+    }
+
     fn track(artist: &str, duration: Option<Duration>) -> Track {
         Track {
+            id: Some(7),
             title: "Teardrop".into(),
             artist: artist.into(),
             album: "Mezzanine".into(),
             duration,
+            url: Some(url_of(7)),
             cover: None,
         }
     }
@@ -1396,12 +1887,33 @@ mod tests {
     #[test]
     fn the_ring_header_names_the_station_of_the_ringing_alarm() {
         let mut m = connected(Lang::En);
-        m.apply(&UiUpdate::AlarmRinging(Some("b".into())), S(0));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("b"))), S(0));
         assert_eq!(m.ringing_view(&wall()).header, "Alarm · France Inter");
-        m.apply(&UiUpdate::AlarmRinging(Some("a".into())), S(0));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("a"))), S(0));
         assert_eq!(m.ringing_view(&wall()).header, "Alarm", "no station");
-        m.apply(&UiUpdate::AlarmRinging(Some("gone".into())), S(0));
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("gone"))), S(0));
         assert_eq!(m.ringing_view(&wall()).header, "Alarm", "not in the copy");
+    }
+
+    #[test]
+    fn the_ring_header_follows_the_sound_during_the_ring() {
+        let mut m = connected(Lang::En);
+        for (sound, header) in [
+            (RingSound::Server, "Alarm · France Inter"),
+            (
+                RingSound::Unreachable,
+                "Server unreachable · built-in sound",
+            ),
+            (RingSound::BuiltIn, "Alarm · Built-in sound"),
+            (RingSound::Server, "Alarm · France Inter"),
+        ] {
+            let ring = Ringing {
+                id: "b".into(),
+                sound,
+            };
+            assert!(m.apply(&UiUpdate::AlarmRinging(Some(ring)), S(0)));
+            assert_eq!(m.ringing_view(&wall()).header, header);
+        }
     }
 
     fn update(command: Option<UiCommand>) -> (u64, String, melosik_core::AlarmSpec) {

@@ -1,12 +1,15 @@
 //! The screens' commands, sorted on the UI thread to the task that carries them out:
 //! docs/software/ui.md, "Command path".
 
+use std::sync::Arc;
+
 use melosik_alarm::AlarmInput;
-use melosik_core::{Busy, CommandSink, LmsRequest, UiCommand};
+use melosik_core::{Busy, CommandSink, LmsRequest, SettingChange, UiCommand};
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tokio::time::Instant;
 
 use crate::alarm;
+use crate::night::Activity;
 
 /// LMS commands waiting behind the one in flight: room for a burst of taps during a slow
 /// request; past it the screen says busy rather than LMS replaying a stale backlog later.
@@ -25,11 +28,23 @@ pub enum ToLms {
 pub struct CommandQueue {
     lms: mpsc::Sender<ToLms>,
     alarm: mpsc::Sender<AlarmInput>,
+    settings: mpsc::Sender<SettingChange>,
+    activity: Arc<Activity>,
 }
 
 impl CommandQueue {
-    pub fn new(lms: mpsc::Sender<ToLms>, alarm: mpsc::Sender<AlarmInput>) -> Self {
-        Self { lms, alarm }
+    pub fn new(
+        lms: mpsc::Sender<ToLms>,
+        alarm: mpsc::Sender<AlarmInput>,
+        settings: mpsc::Sender<SettingChange>,
+        activity: Arc<Activity>,
+    ) -> Self {
+        Self {
+            lms,
+            alarm,
+            settings,
+            activity,
+        }
     }
 }
 
@@ -43,6 +58,11 @@ impl CommandSink for CommandQueue {
         match command {
             UiCommand::Lms(request) => offer(&self.lms, ToLms::Perform(request, Instant::now())),
             UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
+            UiCommand::Setting(change) => offer(&self.settings, change),
+            UiCommand::Touched => {
+                self.activity.touched();
+                Ok(())
+            }
             other => {
                 tracing::debug!(command = ?other, "ui: command not handled yet, dropped");
                 Ok(())
@@ -77,7 +97,12 @@ mod tests {
     ) {
         let (lms_tx, lms_rx) = mpsc::channel(lms);
         let (alarm_tx, alarm_rx) = mpsc::channel(4);
-        (CommandQueue::new(lms_tx, alarm_tx), lms_rx, alarm_rx)
+        let (settings_tx, _) = mpsc::channel(1);
+        (
+            CommandQueue::new(lms_tx, alarm_tx, settings_tx, Arc::default()),
+            lms_rx,
+            alarm_rx,
+        )
     }
 
     fn play(seq: u64) -> LmsRequest {
@@ -134,6 +159,32 @@ mod tests {
         assert_eq!(alarm.try_recv().unwrap(), AlarmInput::Snooze);
         assert_eq!(performed(lms.try_recv().unwrap()), play(1));
         assert!(lms.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_setting_reaches_its_task() {
+        let (lms, mut lms_rx) = mpsc::channel(1);
+        let (alarm, _alarm_rx) = mpsc::channel(1);
+        let (settings, mut settings_rx) = mpsc::channel(1);
+        let queue = CommandQueue::new(lms, alarm, settings, Arc::default());
+        let change = SettingChange::Waveform(false);
+        queue.send(UiCommand::Setting(change)).unwrap();
+        assert_eq!(queue.send(UiCommand::Setting(change)), Err(Busy));
+        assert_eq!(settings_rx.try_recv().unwrap(), change);
+        assert!(lms_rx.try_recv().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_touch_reaches_the_night() {
+        let (lms, _lms_rx) = mpsc::channel(1);
+        let (alarm, _alarm_rx) = mpsc::channel(1);
+        let (settings, _settings_rx) = mpsc::channel(1);
+        let activity = Arc::new(Activity::default());
+        let queue = CommandQueue::new(lms, alarm, settings, activity.clone());
+        queue.send(UiCommand::Touched).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(1), activity.seen.notified())
+            .await
+            .unwrap();
     }
 
     #[test]

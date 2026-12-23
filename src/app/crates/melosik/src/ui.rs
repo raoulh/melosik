@@ -11,10 +11,14 @@ use std::time::{Duration, SystemTime};
 use jiff::Timestamp;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
-use melosik_core::{AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsReply, NextAlarm, UiUpdate};
+use melosik_core::{
+    AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsReply, NextAlarm, Ringing, UiUpdate,
+};
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 
+use crate::alarm::TellAlarm;
+use crate::night::Activity;
 use crate::thumbs::{Thumb, ThumbKey};
 
 /// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
@@ -215,10 +219,20 @@ impl ShownVolume {
 }
 
 /// The knob turns of an input event, to each of `turns`: the banner in [`volume`] and the
-/// steps sent to LMS.
-pub fn knob_to(turns: Vec<mpsc::Sender<i32>>) -> impl FnMut(&HalEvent) + Send {
+/// steps sent to LMS. The turn that lights the screen at night does not change the volume.
+pub fn knob_to(
+    turns: Vec<mpsc::Sender<i32>>,
+    activity: Arc<Activity>,
+) -> impl FnMut(&HalEvent) + Send {
     move |event| {
-        if let HalEvent::Knob { delta } = event {
+        let used = matches!(
+            event,
+            HalEvent::Knob { .. } | HalEvent::Button { pressed: true, .. }
+        );
+        let wakes = used && activity.touched();
+        if let HalEvent::Knob { delta } = event
+            && !wakes
+        {
             for to in &turns {
                 if to.try_send(*delta).is_err() {
                     tracing::debug!("knob: busy, turn dropped");
@@ -313,15 +327,17 @@ pub async fn next_alarm_card(
     }
 }
 
-/// Posts the alarm list and the ringing state from the local alarm, so that the ring screen
-/// shows and the list is up to date without the network or the controller.
+/// Posts the alarm list, the ringing state and the snooze length from the local alarm, so that
+/// the ring screen shows and the list is up to date without the network or the controller.
 pub async fn alarm_screen(
     mut alarms: watch::Receiver<Vec<LocalAlarm>>,
-    mut ringing: watch::Receiver<Option<String>>,
+    mut ringing: watch::Receiver<Option<Ringing>>,
+    mut snooze: watch::Receiver<Duration>,
     bridge: Arc<Bridge>,
 ) {
     alarms.mark_changed();
     ringing.mark_changed();
+    snooze.mark_changed();
     loop {
         tokio::select! {
             changed = alarms.changed() => {
@@ -335,15 +351,23 @@ pub async fn alarm_screen(
                 if changed.is_err() {
                     return;
                 }
-                let id = ringing.borrow_and_update().clone();
-                bridge.post(UiUpdate::AlarmRinging(id));
+                let ring = ringing.borrow_and_update().clone();
+                bridge.post(UiUpdate::AlarmRinging(ring));
+            }
+            changed = snooze.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let minutes = snooze.borrow_and_update().as_secs().div_ceil(60);
+                let minutes = u32::try_from(minutes).unwrap_or(u32::MAX);
+                bridge.post(UiUpdate::SnoozeMinutes(minutes));
             }
         }
     }
 }
 
-/// A change made from the Alarms screen and accepted by LMS: the local copy must be read
-/// again, since LMS sends no event for it.
+/// A change made from the Alarms screen and accepted by LMS: the local copy is read again
+/// without waiting for the event LMS sends over a second later.
 pub fn alarms_changed(update: &UiUpdate) -> bool {
     matches!(
         update,
@@ -355,10 +379,10 @@ pub fn alarms_changed(update: &UiUpdate) -> bool {
 }
 
 /// What the LMS controller posts to the screen, waking the alarm sync after an alarm change.
-pub fn post_with_resync(bridge: Arc<Bridge>, resync: Arc<Notify>) -> impl Fn(UiUpdate) + Send {
+pub fn post_with_resync(bridge: Arc<Bridge>, alarm: TellAlarm) -> impl Fn(UiUpdate) + Send {
     move |update| {
         if alarms_changed(&update) {
-            resync.notify_one();
+            alarm.resync();
         }
         bridge.post(update);
     }

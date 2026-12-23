@@ -46,6 +46,13 @@ path = "/sys/class/backlight/backlight"
 [light_sensor]
 path = "/run/sensors/light"     # BH1750, linked by a udev rule: iio:deviceN follows probe order
 
+# Not measured on the board yet: the sensor reads through a window in the top, so less than
+# the light of the room.
+[night]
+dark_lux = 2.0
+light_lux = 6.0
+max_percent = 20
+
 [battery]
 hwmon_name = "ina219"
 voltage = "in1_input"
@@ -85,6 +92,7 @@ code = "KEY_PLAYPAUSE"
 [paths]
 data_dir = "/data/melosik"
 cache_dir = "/data/melosik/cache"
+data_unavailable = "/run/data-unavailable"
 
 [log]
 level = "info"

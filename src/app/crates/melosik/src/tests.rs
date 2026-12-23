@@ -8,6 +8,7 @@ use melosik_core::{ButtonId, HalEvent};
 use melosik_hal::EventStream;
 use melosik_linux::keyboard::WindowInput;
 
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use super::*;
@@ -34,8 +35,12 @@ fn run(args: &[&str]) -> Start {
     start(args.iter().map(|a| a.to_string()), &env())
 }
 
-fn config(text: &str) -> Config {
+pub(crate) fn config(text: &str) -> Config {
     melosik_config::parse(text, None, &env()).unwrap()
+}
+
+fn unread() -> watch::Sender<Option<f32>> {
+    watch::channel(None).0
 }
 
 fn roots(dir: &Path) -> Roots {
@@ -265,7 +270,10 @@ code = "KEY_ENTER"
             .map(|line| line.split(':').next().unwrap())
             .collect();
         assert_eq!(functions, ["backlight", "light_sensor", "battery", "rtc"]);
-        let served = tokio::time::timeout(Duration::from_millis(50), serve(hw, JoinSet::new()));
+        let served = tokio::time::timeout(
+            Duration::from_millis(50),
+            serve(hw, unread(), JoinSet::new()),
+        );
         assert!(
             served.await.is_err(),
             "nothing to serve still runs until the app stops"
@@ -490,8 +498,11 @@ device = "/dev/rtc0"
         assert_eq!(reading.source, melosik_core::PowerSource::Mains);
         assert_eq!(*period, Duration::from_secs(1));
         assert!(hw.rtc.is_some());
-        let served =
-            tokio::time::timeout(Duration::from_millis(50), serve(hw, JoinSet::new())).await;
+        let served = tokio::time::timeout(
+            Duration::from_millis(50),
+            serve(hw, unread(), JoinSet::new()),
+        )
+        .await;
         assert!(
             served.is_err(),
             "the sensors are polled until the app stops"
@@ -728,7 +739,11 @@ mod running {
         let rt = io_runtime(2).unwrap();
         let (served, log) = logged(|| {
             rt.block_on(async {
-                tokio::time::timeout(Duration::from_millis(300), serve(hw, JoinSet::new())).await
+                tokio::time::timeout(
+                    Duration::from_millis(300),
+                    serve(hw, unread(), JoinSet::new()),
+                )
+                .await
             })
         });
         assert!(served.is_err(), "serve runs until the app stops");
@@ -748,9 +763,12 @@ mod running {
         }
         let (panicked, log) = logged(|| {
             rt.block_on(async {
-                tokio::time::timeout(Duration::from_secs(10), serve(Hardware::default(), tasks))
-                    .await
-                    .unwrap_or_else(|_| panic!("a panicked task did not end serve"))
+                tokio::time::timeout(
+                    Duration::from_secs(10),
+                    serve(Hardware::default(), unread(), tasks),
+                )
+                .await
+                .unwrap_or_else(|_| panic!("a panicked task did not end serve"))
             })
         });
         assert!(panicked.0.contains("panicked"), "{panicked:?}");
@@ -764,9 +782,11 @@ mod running {
         [battery]\nhwmon_name = \"ina219\"\nempty_mv = 9000\nfull_mv = 12600\n";
 
     #[test]
-    fn the_blocking_pool_has_a_thread_per_sensor_plus_lookup_and_writes() {
-        assert_eq!(blocking_threads(&config("version = 1\n")), 2);
-        assert_eq!(blocking_threads(&config(SENSORS)), 4);
+    fn the_blocking_pool_has_a_thread_per_device_plus_lookup_and_writes() {
+        assert_eq!(blocking_threads(&config("version = 1\n")), 3);
+        assert_eq!(blocking_threads(&config(SENSORS)), 5);
+        let backlight = "version = 1\n[backlight]\npath = \"/none/bl\"\n";
+        assert_eq!(blocking_threads(&config(backlight)), 4);
     }
 
     /// Two sensor reads hung in their driver and a hung name lookup: does a file write still
@@ -806,9 +826,9 @@ mod running {
     fn a_hung_sensor_driver_does_not_hold_the_file_writes() {
         let pool = blocking_threads(&config(SENSORS));
         assert!(write_through_hung_drivers(pool, Duration::from_secs(10)));
-        // Without the thread kept for writes, the same write waits behind the hung reads.
+        // Without the threads kept for writes, the same write waits behind the hung reads.
         assert!(!write_through_hung_drivers(
-            pool - 1,
+            pool - 2,
             Duration::from_millis(100)
         ));
     }

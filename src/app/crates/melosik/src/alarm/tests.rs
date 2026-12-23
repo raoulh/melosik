@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, sync_channel};
 
+use melosik_core::{RingSound, ServerAlarmState};
 use melosik_testkit::fake::FakeRtc;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -53,9 +54,12 @@ struct Rig {
     inputs: mpsc::Sender<AlarmInput>,
     server: watch::Sender<Option<Ipv4Addr>>,
     status: Arc<EngineStatus>,
-    ringing: watch::Receiver<Option<String>>,
+    ringing: watch::Receiver<Option<Ringing>>,
     upcoming: watch::Receiver<Option<Upcoming>>,
     alarms: watch::Receiver<Vec<LocalAlarm>>,
+    /// What the controller tells of the server's alarms.
+    news: mpsc::UnboundedSender<AlarmInput>,
+    snooze: watch::Receiver<Duration>,
     rtc: FakeRtc,
     dir: TempDir,
     task: JoinHandle<()>,
@@ -121,6 +125,8 @@ async fn rig_with(
     let (ringing_tx, ringing) = watch::channel(None);
     let (upcoming_tx, upcoming) = watch::channel(None);
     let (alarms_tx, alarms) = watch::channel(Vec::new());
+    let (news, news_rx) = mpsc::unbounded_channel();
+    let (snooze_tx, snooze) = watch::channel(cfg().snooze);
     let status = Arc::new(EngineStatus::default());
     let fake = rtc
         .as_ref()
@@ -141,6 +147,7 @@ async fn rig_with(
         saves,
         upcoming: upcoming_tx,
         alarms: alarms_tx,
+        snooze: snooze_tx,
         tell: Arc::new(move |ip, snooze| {
             told.lock().unwrap().push((ip, snooze));
             Box::pin(std::future::pending())
@@ -155,7 +162,7 @@ async fn rig_with(
     let task = tokio::spawn(async move {
         let alarm = Alarm::start(setup, engine_tx, ringing_tx).await;
         alarm
-            .run(received, server_rx, st, beat, move || {
+            .run(received, news_rx, server_rx, st, beat, move || {
                 base() + start.elapsed()
             })
             .await;
@@ -171,6 +178,8 @@ async fn rig_with(
         ringing,
         upcoming,
         alarms,
+        news,
+        snooze,
         rtc: fake,
         dir,
         task,
@@ -572,6 +581,13 @@ async fn newer_alarm_file_is_never_overwritten() {
     r.task.abort();
 }
 
+fn all(alarms: Vec<LmsAlarm>) -> ServerAlarms {
+    ServerAlarms {
+        alarms,
+        unread: Vec::new(),
+    }
+}
+
 fn lms(id: &str) -> LmsAlarm {
     LmsAlarm {
         id: id.into(),
@@ -602,7 +618,7 @@ async fn sync_reads_at_each_connection_and_every_period() {
                 if n == 1 {
                     Err("refused".to_string())
                 } else {
-                    Ok(vec![lms("x")])
+                    Ok(all(vec![lms("x")]))
                 }
             }
         },
@@ -643,7 +659,7 @@ async fn sync_ends_when_the_alarm_is_gone() {
     drop(got);
     let task = tokio::spawn(sync(
         rx,
-        |_| async { Ok(vec![]) },
+        |_| async { Ok(all(vec![])) },
         no_names,
         watch::channel(Vec::new()).1,
         tx,
@@ -662,18 +678,85 @@ async fn sync_reads_again_at_once_when_told() {
     let resync = Arc::new(Notify::new());
     let task = tokio::spawn(sync(
         rx,
-        |_| async { Ok(vec![lms("x")]) },
+        |_| async { Ok(all(vec![lms("x")])) },
         no_names,
         watch::channel(Vec::new()).1,
         tx,
         resync.clone(),
     ));
     assert!(matches!(got.recv().await, Some(AlarmInput::Synced(_))));
+    tokio::time::sleep(SYNC_GAP + TICK).await;
     resync.notify_one();
     tokio::time::timeout(TICK, got.recv())
         .await
         .expect("read again before the period");
     task.abort();
+}
+
+/// The server's list as a counter: each read gives how many changes it has had.
+#[tokio::test(start_paused = true)]
+async fn a_burst_of_changes_is_read_once_or_twice_with_the_last_one_kept() {
+    let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
+    let (tx, mut got) = mpsc::channel(16);
+    let (tell, news) = server_news();
+    let changes = Arc::new(AtomicU64::new(0));
+    let list = changes.clone();
+    let task = tokio::spawn(sync(
+        rx,
+        move |_| {
+            let read = list.load(Relaxed);
+            async move {
+                // Slow: a change during the read is not in its reply.
+                tokio::time::sleep(TICK / 10).await;
+                Ok(all(vec![lms(&read.to_string())]))
+            }
+        },
+        no_names,
+        watch::channel(Vec::new()).1,
+        tx,
+        news.resync,
+    ));
+    let id = |input: Option<AlarmInput>| match input {
+        Some(AlarmInput::Synced(alarms)) => alarms[0].id.clone(),
+        other => panic!("not a list: {other:?}"),
+    };
+    assert_eq!(id(got.recv().await), "0");
+    tokio::time::sleep(SYNC_GAP * 2).await;
+    for _ in 0..20 {
+        changes.fetch_add(1, Relaxed);
+        tell.server_alarm(Some(ServerAlarm::default()));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(SYNC_PERIOD / 2).await;
+    let mut reads = Vec::new();
+    while let Ok(input) = got.try_recv() {
+        reads.push(id(Some(input)));
+    }
+    assert!((1..=2).contains(&reads.len()), "{reads:?}");
+    assert_eq!(reads.last().map(String::as_str), Some("20"));
+    task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_status_of_the_server_has_its_alarms_read_and_a_lost_connection_does_not() {
+    let (tell, mut news) = server_news();
+    let asked = async |news: &ServerNews| {
+        tokio::time::timeout(TICK, news.resync.notified())
+            .await
+            .is_ok()
+    };
+    tell.server_alarm(None);
+    assert!(!asked(&news).await);
+    tell.server_alarm(Some(ServerAlarm::default()));
+    assert!(asked(&news).await);
+    tell.deleted("a".into());
+    for input in [
+        AlarmInput::ServerAlarm(None),
+        AlarmInput::ServerAlarm(Some(ServerAlarm::default())),
+        AlarmInput::Deleted("a".into()),
+    ] {
+        assert_eq!(news.inputs.recv().await, Some(input));
+    }
 }
 
 async fn no_names(_: Ipv4Addr) -> Result<Vec<(String, String)>, String> {
@@ -706,7 +789,7 @@ async fn named(
         rx,
         move |_| {
             let alarms = alarms.clone();
-            async move { Ok(alarms) }
+            async move { Ok(all(alarms)) }
         },
         move |_| {
             counted.fetch_add(1, Relaxed);
@@ -768,7 +851,7 @@ async fn sync_sends_the_alarms_while_the_names_lag() {
     let (_server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
     let task = tokio::spawn(sync(
         rx,
-        |_| async { Ok(vec![on("a", Some("u"))]) },
+        |_| async { Ok(all(vec![on("a", Some("u"))])) },
         |_| std::future::pending(),
         watch::channel(Vec::new()).1,
         tx,
@@ -891,7 +974,8 @@ async fn server_alarms_are_read_over_json_rpc() {
     let on = include_str!("../../../melosik-lms/fixtures/alarms_enabled_on.json");
     let (port, _) = serve(vec![body, on]).await;
     let mac = Mac([2, 0, 0, 0, 0, 1]);
-    let alarms = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
+    let read = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
+    let alarms = read.alarms;
     assert_eq!(alarms.len(), 1);
     assert_eq!(alarms[0].id, "e1f43ade");
     assert_eq!(alarms[0].spec.time, Duration::from_secs(25200));
@@ -904,7 +988,8 @@ async fn alarms_switched_off_for_the_player_are_all_disabled() {
     let off = include_str!("../../../melosik-lms/fixtures/alarms_enabled_off.json");
     let (port, mut requests) = serve(vec![body, off]).await;
     let mac = Mac([2, 0, 0, 0, 0, 1]);
-    let alarms = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
+    let read = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
+    let alarms = read.alarms;
     assert_eq!(alarms.len(), 1);
     assert!(!alarms[0].spec.enabled);
     requests.recv().await.unwrap();
@@ -913,14 +998,26 @@ async fn alarms_switched_off_for_the_player_are_all_disabled() {
 
 #[tokio::test]
 async fn alarm_answers_reach_the_server_as_jive_alarm_commands() {
-    let body = include_str!("../../../melosik-lms/fixtures/jivealarm_stop.json");
-    let (port, mut requests) = serve(vec![body]).await;
-    let mac = Mac([2, 0, 0, 0, 0, 1]);
-    answer_alarm(Ipv4Addr::LOCALHOST, port, mac, false)
-        .await
-        .unwrap();
-    let request = requests.recv().await.unwrap();
-    assert!(request.contains(r#"["jivealarm","stop:1"]"#), "{request}");
+    for (body, snooze, args) in [
+        (
+            include_str!("../../../melosik-lms/fixtures/jivealarm_stop.json"),
+            false,
+            r#"["jivealarm","stop:1"]"#,
+        ),
+        (
+            include_str!("../../../melosik-lms/fixtures/jivealarm_snooze.json"),
+            true,
+            r#"["jivealarm","snooze:1"]"#,
+        ),
+    ] {
+        let (port, mut requests) = serve(vec![body]).await;
+        let mac = Mac([2, 0, 0, 0, 0, 1]);
+        answer_alarm(Ipv4Addr::LOCALHOST, port, mac, snooze)
+            .await
+            .unwrap();
+        let request = requests.recv().await.unwrap();
+        assert!(request.contains(args), "{request}");
+    }
 }
 
 #[tokio::test]
@@ -1294,6 +1391,7 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         saves,
         upcoming: watch::channel(None).0,
         alarms: watch::channel(Vec::new()).0,
+        snooze: watch::channel(cfg().snooze).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
         start_timeout: Duration::from_millis(200),
     };
@@ -1349,7 +1447,7 @@ async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
         engine,
         status: Arc::default(),
         server: watched,
-        resync: Arc::new(Notify::new()),
+        news: server_news().1,
     };
     // Ends the hung read even when an assert fails: the runtime waits for it at shutdown.
     struct Unblock(PathBuf);
@@ -1412,5 +1510,199 @@ async fn server_alarm_that_goes_silent_while_connected_gets_the_local_sound() {
     r.status.stream_audible.store(true, Relaxed);
     tokio::time::sleep(TICK * 2).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    r.task.abort();
+}
+
+fn told(state: ServerAlarmState, snooze: Duration) -> AlarmInput {
+    AlarmInput::ServerAlarm(Some(ServerAlarm {
+        state: Some(state),
+        next: None,
+        snooze: Some(snooze),
+    }))
+}
+
+/// The stream stop comes first, as another client's Snooze makes it: it answers nothing, the
+/// state that follows does, for the server's duration.
+#[tokio::test(start_paused = true)]
+async fn a_snooze_told_by_the_server_reaches_the_alarm_and_the_screen() {
+    let theirs = Duration::from_secs(90);
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    assert_eq!(*r.snooze.borrow(), cfg().snooze);
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.news.send(AlarmInput::ServerAlarm(None)).unwrap();
+    r.news.send(told(ServerAlarmState::Idle, theirs)).unwrap();
+    r.until("the snooze of the server", |r| *r.snooze.borrow() == theirs)
+        .await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    r.news
+        .send(told(ServerAlarmState::Ringing, theirs))
+        .unwrap();
+    r.status.stream_playing.store(true, Relaxed);
+    r.status.stream_audible.store(true, Relaxed);
+    tokio::time::sleep(TICK * 3).await;
+    r.status.server_stops.fetch_add(1, Relaxed);
+    r.status.stream_playing.store(false, Relaxed);
+    r.status.stream_audible.store(false, Relaxed);
+    tokio::time::sleep(TICK * 3).await;
+    assert!(r.ringing.borrow().is_some(), "a stream stop is no answer");
+    r.news
+        .send(told(ServerAlarmState::Snoozed, theirs))
+        .unwrap();
+    tokio::time::sleep(TICK).await;
+    assert!(r.ringing.borrow().is_none());
+    tokio::time::sleep(theirs - TICK * 2).await;
+    assert!(r.ringing.borrow().is_none());
+    tokio::time::sleep(TICK * 3).await;
+    assert!(r.ringing.borrow().is_some(), "rings again");
+    // The answer came from the server: it is not told back.
+    assert_eq!(r.tells(), vec![]);
+    assert_eq!(r.commands(), vec![]);
+    let (kept, _) = load_saved(&r.path());
+    assert_eq!(kept.snooze_s, Some(theirs.as_secs()));
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_snooze_of_the_server_is_kept_across_a_restart_without_it() {
+    let file = Saved {
+        snooze_s: Some(300),
+        ..saved(vec![seven(None)])
+    };
+    let r = rig(Some(&toml_of(&file)), None, 8).await;
+    r.until("published", |r| {
+        *r.snooze.borrow() == Duration::from_secs(300)
+    })
+    .await;
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_alarm_goes_on_when_the_controller_is_gone() {
+    let mut r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.news = mpsc::unbounded_channel().0;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    assert!(is_play(&r.commands()[0]));
+    r.task.abort();
+}
+
+fn sound(r: &Rig) -> Option<RingSound> {
+    r.ringing.borrow().as_ref().map(|ring| ring.sound)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_ring_ends_at_once_when_the_server_deleted_its_alarm() {
+    let rtc = FakeRtc::new(base());
+    let next = LocalAlarm {
+        id: "b".into(),
+        time_s: 8 * 3600,
+        ..seven(None)
+    };
+    let file = toml_of(&saved(vec![seven(None), next]));
+    let r = rig(Some(&file), Some((rtc, true)), 8).await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    tokio::time::sleep(cfg().fallback_delay + TICK * 2).await;
+    assert!(is_play(&r.commands()[0]));
+    r.news.send(AlarmInput::Deleted("a".into())).unwrap();
+    r.until("ended", |r| r.ringing.borrow().is_none()).await;
+    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, false)]);
+    r.until("the wake is for the next alarm", |r| {
+        r.rtc.wake() == Some(base() + Duration::from_secs(3610))
+    })
+    .await;
+    assert_eq!(r.alarms.borrow().len(), 1);
+    r.until("written", |r| load_saved(&r.path()).0.alarms.len() == 1)
+        .await;
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_server_is_told_to_stop_only_when_the_current_alarm_is_gone() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    r.news.send(AlarmInput::Deleted("b".into())).unwrap();
+    r.inputs
+        .send(AlarmInput::Synced(vec![seven(None)]))
+        .await
+        .unwrap();
+    tokio::time::sleep(TICK * 2).await;
+    assert!(r.ringing.borrow().is_some());
+    assert_eq!(r.tells(), vec![]);
+    r.inputs.send(AlarmInput::Snooze).await.unwrap();
+    r.until("snoozed", |r| r.ringing.borrow().is_none()).await;
+    // Deleted from another client: only the list says it, and the server still holds its snooze.
+    r.inputs.send(AlarmInput::Synced(vec![])).await.unwrap();
+    r.until("told", |r| r.tells().len() == 2).await;
+    assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, false));
+    tokio::time::sleep(cfg().snooze + TICK * 2).await;
+    assert!(r.ringing.borrow().is_none());
+    r.task.abort();
+}
+
+/// Rings alarm "a", then reads server lists without it, which name it in `unread` or not.
+async fn ring_then_read(unread: Vec<String>) -> (Rig, tokio::task::JoinHandle<()>) {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    let reads = tokio::spawn(sync(
+        r.server.subscribe(),
+        move |_| {
+            let unread = unread.clone();
+            async move {
+                Ok(ServerAlarms {
+                    alarms: Vec::new(),
+                    unread,
+                })
+            }
+        },
+        no_names,
+        r.alarms.clone(),
+        r.inputs.clone(),
+        Arc::new(Notify::new()),
+    ));
+    tokio::time::sleep(SYNC_PERIOD * 2).await;
+    (r, reads)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_ring_goes_on_when_its_alarm_is_listed_but_unreadable() {
+    let (r, reads) = ring_then_read(vec!["a".into()]).await;
+    assert!(r.ringing.borrow().is_some());
+    assert_eq!(r.tells(), vec![]);
+    assert_eq!(*r.alarms.borrow(), [seven(None)]);
+    reads.abort();
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_ring_ends_when_the_server_list_is_empty() {
+    let (r, reads) = ring_then_read(Vec::new()).await;
+    assert!(r.ringing.borrow().is_none());
+    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, false)]);
+    assert!(r.alarms.borrow().is_empty());
+    reads.abort();
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_screen_learns_which_sound_rings_and_when_it_changes() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    assert_eq!(sound(&r), Some(RingSound::Server));
+    r.until("silent server", |r| sound(r) == Some(RingSound::BuiltIn))
+        .await;
+    r.server.send_replace(None);
+    r.until("lost", |r| sound(r) == Some(RingSound::Unreachable))
+        .await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("back", |r| sound(r) == Some(RingSound::BuiltIn))
+        .await;
+    r.status.stream_playing.store(true, Relaxed);
+    r.status.stream_audible.store(true, Relaxed);
+    r.until("the station", |r| sound(r) == Some(RingSound::Server))
+        .await;
     r.task.abort();
 }

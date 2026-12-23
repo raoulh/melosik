@@ -78,10 +78,16 @@ impl QueueScreen {
         self.show(ui);
     }
 
-    /// Network, connection and player changes; answers go to `answer`.
+    /// Network, connection, player and language changes; answers go to `answer`.
     pub fn apply(&mut self, ui: &AppWindow, update: &UiUpdate) {
         if let UiUpdate::NowPlaying(np) = update {
             self.now_playing(ui, np);
+        } else if let UiUpdate::Settings(settings) = update {
+            let lang = Lang::from(settings.language);
+            if lang != self.lang {
+                self.lang = lang;
+                self.show(ui);
+            }
         } else if self.queue.apply(update) {
             self.pump();
             self.show(ui);

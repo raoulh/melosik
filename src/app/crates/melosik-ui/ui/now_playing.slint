@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
     Banner, Cover, Lines, MenuButton, NextIcon, PauseIcon, PlayIcon, PrevIcon, QueueIcon,
-    SeekBar, Skeleton, StatePanel, Tap,
+    SeekBar, Skeleton, StatePanel, Tap, Waveform,
 } from "components.slint";
 
 export enum NowState { playing, loading, nothing, unreachable }
@@ -42,6 +42,10 @@ export component NowPlayingPage inherits Rectangle {
     in property <image> cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    // Apart from `data`, which changes every second and would change every bar with it.
+    in property <bool> wave-shown;
+    in property <[float]> wave-heights;
+    in property <int> wave-played;
     callback menu;
     callback queue;
     callback toggle;
@@ -127,7 +131,18 @@ export component NowPlayingPage inherits Rectangle {
             text: root.data.total;
             horizontal-alignment: right;
         }
-        SeekBar {
+        if root.wave-shown: Waveform {
+            x: Theme.pl-bar-x;
+            y: Theme.pl-bar-y;
+            width: Theme.pl-bar-w;
+            height: Theme.touch;
+            heights: root.wave-heights;
+            played: root.wave-played;
+            seek(f) => {
+                root.seek(f);
+            }
+        }
+        if !root.wave-shown: SeekBar {
             x: Theme.pl-bar-x;
             y: Theme.pl-bar-y;
             width: Theme.pl-bar-w;

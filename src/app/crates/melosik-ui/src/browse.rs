@@ -183,6 +183,11 @@ impl Browse {
         }
     }
 
+    /// The levels keep the titles the server gave: Settings is never opened over them.
+    pub fn set_lang(&mut self, lang: Lang) {
+        self.lang = lang;
+    }
+
     /// Browse is shown: back to its home, whose entries are read again from the server.
     pub fn enter(&mut self) {
         self.active = true;

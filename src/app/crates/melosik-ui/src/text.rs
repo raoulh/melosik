@@ -2,13 +2,22 @@
 
 use std::time::Duration;
 
-use melosik_core::AlarmDay;
+use melosik_core::{AlarmDay, Language, RingSound, ServerAddress};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
     #[default]
     En,
     Fr,
+}
+
+impl From<Language> for Lang {
+    fn from(language: Language) -> Self {
+        match language {
+            Language::English => Lang::En,
+            Language::French => Lang::Fr,
+        }
+    }
 }
 
 /// A label of the Clock, Now Playing and Menu screens (SPEC §9).
@@ -62,6 +71,24 @@ pub enum Label {
     Days,
     LongPressHint,
     SaveFailed,
+    DeleteAsk,
+    Cancel,
+    Delete,
+    NightTheme,
+    Amber,
+    DimmedWhite,
+    DarkRed,
+    NightPreview,
+    PlaybackWaveform,
+    WaveformHint,
+    LmsServer,
+    Player,
+    AlarmVolume,
+    Language,
+    LanguageNote,
+    NotKept,
+    StorageUnavailable,
+    SavedByNewer,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -170,6 +197,59 @@ impl Lang {
             (Lang::Fr, LongPressHint) => "Appui long : défilement rapide",
             (Lang::En, SaveFailed) => "Couldn't save the alarm",
             (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
+            (Lang::En, DeleteAsk) => "Delete this alarm?",
+            (Lang::Fr, DeleteAsk) => "Supprimer ce réveil\u{a0}?",
+            (Lang::En, Cancel) => "Cancel",
+            (Lang::Fr, Cancel) => "Annuler",
+            (Lang::En, Delete) => "Delete",
+            (Lang::Fr, Delete) => "Supprimer",
+            (Lang::En, NightTheme) => "Night theme",
+            (Lang::Fr, NightTheme) => "Thème de nuit",
+            (Lang::En, Amber) => "Amber",
+            (Lang::Fr, Amber) => "Ambre",
+            (Lang::En, DimmedWhite) => "Dimmed white",
+            (Lang::Fr, DimmedWhite) => "Blanc atténué",
+            (Lang::En, DarkRed) => "Dark red",
+            (Lang::Fr, DarkRed) => "Rouge sombre",
+            (Lang::En, NightPreview) => "Preview: time, date and next alarm on black.",
+            (Lang::Fr, NightPreview) => "Aperçu : heure, date et prochain réveil sur fond noir.",
+            (Lang::En, PlaybackWaveform) => "Playback waveform",
+            (Lang::Fr, PlaybackWaveform) => "Onde de lecture",
+            (Lang::En, WaveformHint) => "Plain bar when off",
+            (Lang::Fr, WaveformHint) => "Barre simple si désactivée",
+            (Lang::En, LmsServer) => "LMS server",
+            (Lang::Fr, LmsServer) => "Serveur LMS",
+            (Lang::En, Player) => "Player",
+            (Lang::Fr, Player) => "Lecteur",
+            (Lang::En, AlarmVolume) => "Alarm volume",
+            (Lang::Fr, AlarmVolume) => "Volume du réveil",
+            (Lang::En, Language) => "Language",
+            (Lang::Fr, Language) => "Langue",
+            (Lang::En, LanguageNote) => "Applies at once. The server is not restarted.",
+            (Lang::Fr, LanguageNote) => "S’applique tout de suite. Le serveur ne redémarre pas.",
+            (Lang::En, NotKept) => "Settings won't be kept",
+            (Lang::Fr, NotKept) => "Réglages non conservés",
+            (Lang::En, StorageUnavailable) => "Storage unavailable",
+            (Lang::Fr, StorageUnavailable) => "Stockage indisponible",
+            (Lang::En, SavedByNewer) => "Saved by a newer version",
+            (Lang::Fr, SavedByNewer) => "Enregistrés par une version plus récente",
+        }
+    }
+
+    /// The language in itself, the same whatever the language of the screens.
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Fr => "Français",
+        }
+    }
+
+    /// "{host}:{port}", with no-break spaces around the colon in French.
+    pub fn address(self, server: &ServerAddress) -> String {
+        let ServerAddress { host, port } = server;
+        match self {
+            Lang::En => format!("{host}:{port}"),
+            Lang::Fr => format!("{host}\u{a0}:\u{a0}{port}"),
         }
     }
 
@@ -198,13 +278,23 @@ impl Lang {
         format!("{} {time}", self.day(day))
     }
 
-    /// "Alarm · {station}", or "Alarm" alone while the station is not known.
-    pub fn ringing_header(self, station: Option<&str>) -> String {
+    /// The sound that is heard: "Alarm · {station}", or "Alarm" alone while the station is not
+    /// known, when it is the server's.
+    pub fn ringing_header(self, sound: RingSound, station: Option<&str>) -> String {
         let alarm = self.label(Label::Alarm);
-        match station {
-            Some(name) if !name.is_empty() => format!("{alarm} · {name}"),
-            _ => alarm.to_owned(),
-        }
+        let text = match (sound, self) {
+            (RingSound::Server, _) => {
+                return match station {
+                    Some(name) if !name.is_empty() => format!("{alarm} · {name}"),
+                    _ => alarm.to_owned(),
+                };
+            }
+            (RingSound::Unreachable, Lang::En) => "Server unreachable · built-in sound",
+            (RingSound::Unreachable, Lang::Fr) => "Serveur injoignable · son intégré",
+            (RingSound::BuiltIn, Lang::En) => "Alarm · Built-in sound",
+            (RingSound::BuiltIn, Lang::Fr) => "Réveil · Son intégré",
+        };
+        text.to_owned()
     }
 
     /// "{n} min · resumes at {time}"
@@ -221,6 +311,11 @@ impl Lang {
             Lang::En => format!("{host} · retrying in {secs} s"),
             Lang::Fr => format!("{host} · nouvelle tentative dans {secs} s"),
         }
+    }
+
+    /// "{time} · {days} · {station}", from the two texts of a row of the alarm list.
+    pub fn alarm_line(time: &str, label: &str) -> String {
+        format!("{time} · {label}")
     }
 
     /// "Retrying in {n} s"
@@ -397,7 +492,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 48] = [
+    const LABELS: [Label; 66] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -446,6 +541,24 @@ mod tests {
         Label::Days,
         Label::LongPressHint,
         Label::SaveFailed,
+        Label::DeleteAsk,
+        Label::Cancel,
+        Label::Delete,
+        Label::NightTheme,
+        Label::Amber,
+        Label::DimmedWhite,
+        Label::DarkRed,
+        Label::NightPreview,
+        Label::PlaybackWaveform,
+        Label::WaveformHint,
+        Label::LmsServer,
+        Label::Player,
+        Label::AlarmVolume,
+        Label::Language,
+        Label::LanguageNote,
+        Label::NotKept,
+        Label::StorageUnavailable,
+        Label::SavedByNewer,
     ];
 
     #[test]
@@ -489,12 +602,34 @@ mod tests {
         assert_eq!(Lang::Fr.retrying_in(12), "Nouvelle tentative dans 12 s");
         assert_eq!(Lang::En.percent(35), "35%");
         assert_eq!(Lang::Fr.percent(35), "35\u{a0}%");
-        assert_eq!(Lang::En.ringing_header(None), "Alarm");
-        assert_eq!(Lang::Fr.ringing_header(Some("")), "Réveil");
-        assert_eq!(
-            Lang::Fr.ringing_header(Some("Radio Nova")),
-            "Réveil · Radio Nova"
-        );
+        let header = |lang: Lang, station| lang.ringing_header(RingSound::Server, station);
+        assert_eq!(header(Lang::En, None), "Alarm");
+        assert_eq!(header(Lang::Fr, Some("")), "Réveil");
+        assert_eq!(header(Lang::Fr, Some("Radio Nova")), "Réveil · Radio Nova");
+        for (lang, sound, text) in [
+            (
+                Lang::En,
+                RingSound::Unreachable,
+                "Server unreachable · built-in sound",
+            ),
+            (
+                Lang::Fr,
+                RingSound::Unreachable,
+                "Serveur injoignable · son intégré",
+            ),
+            (Lang::En, RingSound::BuiltIn, "Alarm · Built-in sound"),
+            (Lang::Fr, RingSound::BuiltIn, "Réveil · Son intégré"),
+        ] {
+            assert_eq!(lang.ringing_header(sound, Some("Radio Nova")), text);
+        }
+        let server = ServerAddress {
+            host: "192.168.1.20".into(),
+            port: 9000,
+        };
+        assert_eq!(Lang::En.address(&server), "192.168.1.20:9000");
+        assert_eq!(Lang::Fr.address(&server), "192.168.1.20\u{a0}:\u{a0}9000");
+        assert_eq!(Lang::from(Language::English).name(), "English");
+        assert_eq!(Lang::from(Language::French).name(), "Français");
         assert_eq!(
             Lang::En.snooze_detail(9, "06:54"),
             "9 min · resumes at 06:54"
@@ -578,7 +713,13 @@ mod tests {
             all.push(lang.items(1));
             all.push(lang.items(2));
             all.push(lang.alarm_when(AlarmDay::Today, "x"));
-            all.push(lang.ringing_header(Some("x")));
+            for sound in [
+                RingSound::Server,
+                RingSound::Unreachable,
+                RingSound::BuiltIn,
+            ] {
+                all.push(lang.ringing_header(sound, Some("x")));
+            }
             all.push(lang.snooze_detail(9, "x"));
             for i in 0..12 {
                 all.push(lang.date(i, 1, i + 1));
@@ -679,6 +820,16 @@ mod tests {
     }
 
     #[test]
+    fn preview_size_has_its_glyphs() {
+        let font = &crate::fonts::PREVIEW;
+        let map = font.character_map.as_slice();
+        assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
+        assert_eq!(font.family_name.as_slice(), b"Cantarell Preview");
+        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+        assert_eq!(sizes, [31, 37, 56, 84]);
+    }
+
+    #[test]
     fn digits_size_has_its_glyphs() {
         let font = &crate::fonts::DIGITS;
         let map = font.character_map.as_slice();
@@ -720,10 +871,11 @@ mod tests {
             .collect();
         let two_digits: Vec<String> = (0..60).map(|n| format!("{n:02}")).collect();
         let colon = vec![":".to_owned()];
-        // Widths of the layout at scale 1 (al-time-w, rg-text-w, ed-col-w and ed-colon-w), at
+        // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w and ed-colon-w), at
         // the sizes of scale 1 (fs-time, fs-label and fs-digits).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
+            (&crate::fonts::PREVIEW, &times, 200.0, 56),
             (&crate::fonts::LABEL, &labels, 520.0, 48),
             (&crate::fonts::DIGITS, &two_digits, 200.0, 120),
             (&crate::fonts::DIGITS, &colon, 60.0, 120),

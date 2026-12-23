@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image]…
+# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image|cad]…
 # Release build of src/app in the Rust container, and of the RP2040 bridge firmware in
-# src/bridge; without --target, all of them but the image.
+# src/bridge; without --target, all of them but the image and cad.
 # image (never by default): the board image, Buildroot and the Luckfox SDK in their container,
 # and its RAUC bundle signed with the development key.
+# cad (never by default): the STEP, STL and PNG views of the enclosure, in hw/cad/build/.
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/rust.sh
@@ -22,11 +23,12 @@ while [ $# -gt 0 ]; do
         --target=armv7) triples+=(armv7-unknown-linux-gnueabihf) ;;
         --target=bridge) bridge=1 ;;
         --target=image) image=1 ;;
-        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image]…)" ;;
+        --target=cad) cad=1 ;;
+        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image|cad]…)" ;;
     esac
     shift
 done
-if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ] && [ -z "${image:-}" ]; then
+if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ] && [ -z "${image:-}" ] && [ -z "${cad:-}" ]; then
     [ ! -f "$WT/src/app/Cargo.toml" ] ||
         triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
     [ ! -f "$WT/src/bridge/Cargo.toml" ] || bridge=1
@@ -49,6 +51,10 @@ if { [ ${#triples[@]} -gt 0 ] || [ -n "${image:-}" ]; } && [ ! -f "$WT/src/app/C
 fi
 if [ $bridge -eq 1 ] && [ ! -f "$WT/src/bridge/Cargo.toml" ]; then
     echo "nothing to build locally: no src/bridge/Cargo.toml in $WT"
+    exit 3
+fi
+if [ -n "${cad:-}" ] && [ ! -f "$WT/hw/cad/Dockerfile" ]; then
+    echo "nothing to build locally: no hw/cad/Dockerfile in $WT"
     exit 3
 fi
 
@@ -118,6 +124,15 @@ image() {
     [ "${PIPESTATUS[0]}" -eq 0 ] || return 2
 }
 
+build_cad() {
+    local out=$WT/hw/cad/build f
+    rm -rf "$out"
+    sq_cad "$WT" "$out" python3 build.py /out || return 2
+    for f in "$out"/*; do
+        [ ! -f "$f" ] || echo "summary: $f: $(stat -c %s "$f") bytes"
+    done
+}
+
 logs=()
 if [ ${#triples[@]} -gt 0 ]; then
     logs+=("$(sq_log "$WT" build)")
@@ -134,6 +149,11 @@ if [ -n "${image:-}" ]; then
     . "$SQ_LIB/rauc.sh"
     ilog=$(sq_log "$WT" image)
     run_step image "$ilog" image || exit 2
+fi
+if [ -n "${cad:-}" ]; then
+    # shellcheck source=lib/cad.sh
+    . "$SQ_LIB/cad.sh"
+    run_step cad "$(sq_log "$WT" cad)" build_cad || exit 2
 fi
 [ ${#logs[@]} -eq 0 ] ||
     echo "compiled: $(cat "${logs[@]}" | grep -c -E '^ +Compiling ') crates (log: ${logs[*]})"

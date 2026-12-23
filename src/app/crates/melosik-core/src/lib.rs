@@ -7,8 +7,10 @@ pub mod command;
 pub mod hal;
 pub mod identity;
 pub mod lms;
+pub mod night;
 pub mod player;
 pub mod ui;
+pub mod waveform;
 
 pub use alarm::*;
 pub use clock::*;
@@ -16,5 +18,7 @@ pub use command::*;
 pub use hal::*;
 pub use identity::*;
 pub use lms::*;
+pub use night::*;
 pub use player::*;
 pub use ui::*;
+pub use waveform::*;

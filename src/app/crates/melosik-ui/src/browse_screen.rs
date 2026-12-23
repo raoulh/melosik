@@ -89,8 +89,17 @@ impl BrowseScreen {
         self.show(ui);
     }
 
-    /// Network and connection changes; answers go to `answer`.
+    /// Network, connection and language changes; answers go to `answer`.
     pub fn apply(&mut self, ui: &AppWindow, update: &UiUpdate) {
+        if let UiUpdate::Settings(settings) = update {
+            let lang = Lang::from(settings.language);
+            if lang != self.lang {
+                self.lang = lang;
+                self.browse.set_lang(lang);
+                self.show(ui);
+            }
+            return;
+        }
         if self.browse.apply(update) {
             self.pump();
             self.show(ui);

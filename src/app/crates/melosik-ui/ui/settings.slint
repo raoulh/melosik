@@ -1,0 +1,192 @@
+import { Theme } from "theme.slint";
+import {
+    Banner,
+    CloudIcon,
+    GearIcon,
+    Header,
+    HeaderLeft,
+    Lines,
+    MenuRow,
+    MoonIcon,
+    NoteIcon,
+    QueueIcon,
+    RadioIcon,
+    RadioRow,
+    Shield,
+    Switch,
+} from "components.slint";
+
+export struct SettingsData {
+    title: string,
+    night: string,
+    night-sub: string,
+    waveform: string,
+    waveform-sub: string,
+    waveform-on: bool,
+    server: string,
+    server-sub: string,
+    player: string,
+    player-sub: string,
+    volume: string,
+    volume-sub: string,
+    language: string,
+    language-sub: string,
+    banner: bool,
+    banner-title: string,
+    banner-sub: string,
+}
+
+export struct LanguageData {
+    title: string,
+    english: string,
+    french: string,
+    // 0 English, 1 French.
+    selected: int,
+    note: string,
+}
+
+// Opaque, so that they cover the pages that slide underneath.
+export component OverPage inherits Rectangle {
+    in property <string> title;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    callback back;
+    background: Theme.base;
+    clip: true;
+    if root.has-backdrop: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    // Takes the taps and swipes meant for the page underneath.
+    Shield { }
+    Header {
+        title: root.title;
+        left-button: HeaderLeft.back;
+        left-clicked => {
+            root.back();
+        }
+    }
+    @children
+}
+
+// A row without a `clicked` has no screen yet: it shows its value and does nothing.
+export component SettingsPage inherits OverPage {
+    in property <SettingsData> data;
+    callback open-night;
+    callback open-language;
+    callback toggle-waveform;
+    title: root.data.title;
+    Flickable {
+        y: Theme.row-top;
+        width: parent.width;
+        height: root.data.banner ? Theme.set-list-banner-h : Theme.set-list-h;
+        viewport-height: 5 * Theme.row-pitch + Theme.row-h;
+        MenuRow {
+            y: 0;
+            label: root.data.night;
+            strong: true;
+            sub: root.data.night-sub;
+            clicked => {
+                root.open-night();
+            }
+            MoonIcon { }
+        }
+        Rectangle {
+            y: Theme.row-pitch;
+            height: Theme.row-h;
+            MenuRow {
+                label: root.data.waveform;
+                strong: true;
+                sub: root.data.waveform-sub;
+                label-w: Theme.set-sw-lbl-w;
+                chevron: false;
+                clicked => {
+                    root.toggle-waveform();
+                }
+                QueueIcon { }
+            }
+            Switch {
+                x: parent.width - Theme.set-sw-r - self.width;
+                y: Theme.set-sw-y;
+                on: root.data.waveform-on;
+                clicked => {
+                    root.toggle-waveform();
+                }
+            }
+        }
+        MenuRow {
+            y: 2 * Theme.row-pitch;
+            label: root.data.server;
+            strong: true;
+            sub: root.data.server-sub;
+            CloudIcon { }
+        }
+        MenuRow {
+            y: 3 * Theme.row-pitch;
+            label: root.data.player;
+            strong: true;
+            sub: root.data.player-sub;
+            RadioIcon { }
+        }
+        MenuRow {
+            y: 4 * Theme.row-pitch;
+            label: root.data.volume;
+            strong: true;
+            sub: root.data.volume-sub;
+            NoteIcon { }
+        }
+        MenuRow {
+            y: 5 * Theme.row-pitch;
+            label: root.data.language;
+            strong: true;
+            sub: root.data.language-sub;
+            clicked => {
+                root.open-language();
+            }
+            GearIcon { }
+        }
+    }
+    if root.data.banner: Banner {
+        x: Theme.gap;
+        y: Theme.ed-banner-y;
+        width: Theme.ovl-w;
+        height: Theme.ck-banner-h;
+        icon-y: Theme.ck-banner-icon-top;
+        text-y: Theme.ck-banner-text-top;
+        text-h: Theme.ck-banner-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+}
+
+export component LanguagePage inherits OverPage {
+    in property <LanguageData> data;
+    callback choose(int);
+    title: root.data.title;
+    RadioRow {
+        y: Theme.row-top;
+        label: root.data.english;
+        on: root.data.selected == 0;
+        clicked => {
+            root.choose(0);
+        }
+    }
+    RadioRow {
+        y: Theme.row-top + Theme.row-pitch;
+        label: root.data.french;
+        on: root.data.selected == 1;
+        clicked => {
+            root.choose(1);
+        }
+    }
+    Lines {
+        x: Theme.state-side;
+        y: Theme.set-note-y;
+        width: Theme.set-note-w;
+        height: Theme.set-note-h;
+        text: root.data.note;
+        color: Theme.fg-dim;
+    }
+}

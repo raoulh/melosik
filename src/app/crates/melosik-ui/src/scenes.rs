@@ -1,20 +1,26 @@
 //! Simulated states of the screens, for the screenshots and the UI tests.
 
 pub mod browse;
+mod night;
 pub mod queue;
+mod settings;
+pub(crate) mod waveform;
 
 use std::time::Duration;
 
 use melosik_core::{
     AlarmDay, AlarmSpec, ConnectionState, LmsAlarm, LmsAnswer, LmsFailure, NextAlarm, NowPlaying,
-    PlayMode, Track, UiCommand, UiUpdate,
+    PlayMode, RingSound, Ringing, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
 use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
-use crate::{AlarmRow, AlarmsData, DayPill, EditorData, MenuData, Page, RingingData};
+use crate::{
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData, NightThemeData,
+    Page, RingingData, SettingsData,
+};
 
 /// Generated cover art: no picture file in the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,8 +96,12 @@ pub struct Scene {
     pub queue: Option<queue::QueueScene>,
     /// Replaces the Alarms screen strings of the model, to check longer labels.
     pub alarms_text: Option<AlarmsData>,
+    pub confirm_text: Option<ConfirmData>,
     /// Replaces the alarm editor strings of the model, to check longer labels.
     pub editor_text: Option<EditorData>,
+    pub settings_text: Option<SettingsData>,
+    pub language_text: Option<LanguageData>,
+    pub night_theme_text: Option<NightThemeData>,
 }
 
 /// A wheel turn longer than any list here, at the middle of the window.
@@ -112,6 +122,10 @@ fn scroll_to_end(ui: &crate::AppWindow) {
 }
 
 const HOST: &str = "lms.local";
+/// The LMS id of the current track.
+const SONG: i64 = 4021;
+const URL: &str = "file:///music/Mezzanine/03.flac";
+const LENGTH: Duration = Duration::from_secs(245);
 const T: Duration = Duration::from_secs(100);
 
 fn wall() -> WallClock {
@@ -126,10 +140,12 @@ fn wall() -> WallClock {
 
 fn track(title: &str, artist: &str, album: &str) -> Track {
     Track {
+        id: Some(SONG),
         title: title.into(),
         artist: artist.into(),
         album: album.into(),
-        duration: Some(Duration::from_secs(245)),
+        duration: Some(LENGTH),
+        url: Some(URL.into()),
         cover: None,
     }
 }
@@ -220,6 +236,10 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         queue: None,
         alarms_text: None,
         editor_text: None,
+        confirm_text: None,
+        settings_text: None,
+        language_text: None,
+        night_theme_text: None,
     }
 }
 
@@ -238,10 +258,12 @@ pub fn all() -> Vec<Scene> {
         m.apply(&UiUpdate::Volume(42), T);
         m
     };
-    let ring = |mut m: Model| {
-        m.apply(&UiUpdate::AlarmRinging(Some("1".into())), T);
+    let rung = |mut m: Model, sound| {
+        let id = "1".into();
+        m.apply(&UiUpdate::AlarmRinging(Some(Ringing { id, sound })), T);
         m
     };
+    let ring = |m| rung(m, RingSound::Server);
     let mut error = playing(Lang::En);
     error.apply(&retrying(), T);
     let alarms = |lang, list: Vec<LmsAlarm>, state: UiUpdate| {
@@ -261,6 +283,24 @@ pub fn all() -> Vec<Scene> {
     let editing = |lang, state: UiUpdate| {
         let mut m = alarms(lang, list(), state);
         m.editor_open(0);
+        m
+    };
+    // The row at 06:45, its key in full.
+    let swiped = |lang, playlist, state: UiUpdate| {
+        let mut m = alarms(lang, alarm_list("Radio Nova", playlist), state);
+        m.row_moved(0, -1.0, 0.0);
+        m.row_released();
+        m
+    };
+    let asking = |lang, playlist, state: UiUpdate| {
+        let mut m = swiped(lang, playlist, state);
+        m.delete_ask(0);
+        m
+    };
+    let not_deleted = |lang, playlist| {
+        let mut m = asking(lang, playlist, connected());
+        assert!(m.delete_confirm().is_some(), "a request to refuse");
+        m.delete_refused();
         m
     };
     let no_day = || {
@@ -491,8 +531,47 @@ pub fn all() -> Vec<Scene> {
             ..scene("ringing-over-menu", Now, ring(volume()), Some(Art::Warm))
         },
         Scene {
-            ring_text: Some(long_ring()),
+            ring_text: Some(long_ring("Morning alarm · Radio Nova")),
             ..scene("ringing-long", Clock, ring(playing(Lang::En)), None)
+        },
+        scene(
+            "ringing-built-in",
+            Clock,
+            rung(playing(Lang::En), RingSound::BuiltIn),
+            None,
+        ),
+        scene(
+            "ringing-built-in-fr",
+            Clock,
+            rung(playing(Lang::Fr), RingSound::BuiltIn),
+            None,
+        ),
+        Scene {
+            ring_text: Some(long_ring("Morning alarm · Built-in sound")),
+            ..scene("ringing-built-in-30", Clock, ring(playing(Lang::En)), None)
+        },
+        scene(
+            "ringing-unreachable",
+            Clock,
+            rung(playing(Lang::En), RingSound::Unreachable),
+            None,
+        ),
+        scene(
+            "ringing-unreachable-fr",
+            Clock,
+            rung(playing(Lang::Fr), RingSound::Unreachable),
+            None,
+        ),
+        Scene {
+            ring_text: Some(long_ring(
+                "The server is unreachable · built-in alarm sound",
+            )),
+            ..scene(
+                "ringing-unreachable-30",
+                Clock,
+                ring(playing(Lang::En)),
+                None,
+            )
         },
         scene(
             "alarms",
@@ -508,6 +587,75 @@ pub fn all() -> Vec<Scene> {
                 alarm_list("Radio Nova", "Playlist Matin"),
                 connected(),
             ),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-swipe",
+            Alarms,
+            swiped(Lang::En, "Morning playlist", connected()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-swipe-fr",
+            Alarms,
+            swiped(Lang::Fr, "Playlist Matin", connected()),
+            Some(Art::Warm),
+        ),
+        Scene {
+            alarms_text: Some(long_alarms(&[
+                ("06:45", "Mon–Fri · Radio Nova · volume 35%", true),
+                ("07:15", "Just once · Radio Nova", false),
+            ])),
+            ..scene(
+                "alarms-swipe-30",
+                Alarms,
+                swiped(Lang::En, "Morning playlist", connected()),
+                Some(Art::Warm),
+            )
+        },
+        scene(
+            "alarms-swipe-offline",
+            Alarms,
+            swiped(Lang::En, "Morning playlist", retrying()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "delete",
+            Alarms,
+            asking(Lang::En, "Morning playlist", connected()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "delete-fr",
+            Alarms,
+            asking(Lang::Fr, "Playlist Matin", connected()),
+            Some(Art::Warm),
+        ),
+        Scene {
+            confirm_text: Some(long_question()),
+            ..scene(
+                "delete-30",
+                Alarms,
+                asking(Lang::En, "Morning playlist", connected()),
+                Some(Art::Warm),
+            )
+        },
+        scene(
+            "delete-refused",
+            Alarms,
+            not_deleted(Lang::En, "Morning playlist"),
+            Some(Art::Warm),
+        ),
+        scene(
+            "delete-refused-fr",
+            Alarms,
+            not_deleted(Lang::Fr, "Playlist Matin"),
+            Some(Art::Warm),
+        ),
+        scene(
+            "delete-offline",
+            Alarms,
+            asking(Lang::En, "Morning playlist", retrying()),
             Some(Art::Warm),
         ),
         Scene {
@@ -701,6 +849,9 @@ pub fn all() -> Vec<Scene> {
             None,
         ),
     ];
+    scenes.extend(waveform::all());
+    scenes.extend(settings::all());
+    scenes.extend(night::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes
@@ -901,6 +1052,7 @@ fn long_alarms(rows: &[(&str, &str, bool)]) -> AlarmsData {
         empty_title: "No alarm set yet".into(),
         empty_text: "Add one to be woken up to music".into(),
         add: "Add a new alarm".into(),
+        delete: "Delete now".into(),
         banner: false,
         banner_title: "Music server unreachable".into(),
         banner_sub: "lms.local · trying again in 5 s".into(),
@@ -923,11 +1075,25 @@ fn long_menu() -> MenuData {
     }
 }
 
+/// A question whose texts are 30 % longer.
+fn long_question() -> ConfirmData {
+    ConfirmData {
+        open: true,
+        title: "Delete this alarm for good?".into(),
+        detail: "06:45 · Mon, Tue, Wed, Thu, Fri · Radio Nova Classics".into(),
+        cancel: "Keep it".into(),
+        ok: "Delete now".into(),
+        banner: true,
+        banner_title: "Couldn’t do that right now".into(),
+        banner_sub: Default::default(),
+    }
+}
+
 /// The texts of the mockup's +30 % ring screen at 28 px. The 48 px labels stay those of the
 /// catalog: that size carries only their glyphs.
-fn long_ring() -> RingingData {
+fn long_ring(header: &str) -> RingingData {
     RingingData {
-        header: "Morning alarm · Radio Nova".into(),
+        header: header.into(),
         time: "06:42".into(),
         snooze: "Snooze".into(),
         snooze_detail: "9 min · resumes at 06:51 on Radio Nova".into(),

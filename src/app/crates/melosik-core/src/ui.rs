@@ -1,16 +1,88 @@
 use crate::{
     ConnectionState, LmsAlarm, LmsAnswer, LmsRequest, MenuPage, NextAlarm, NowPlaying, QueuePage,
+    Waveform, WaveformKey,
 };
 
-// Placeholders: filled by the UI.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SettingChange;
-#[derive(Clone, Debug, PartialEq)]
-pub struct SettingsView;
+/// An alarm that rings, snoozes aside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ringing {
+    pub id: String,
+    pub sound: RingSound,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RingSound {
+    /// The alarm's own sound, played or about to be played by the server.
+    Server,
+    /// The sound of the app, the server or the network being out of reach.
+    Unreachable,
+    /// The sound of the app, the server answering without playing.
+    BuiltIn,
+}
+
+/// Of the screens; the menus LMS sends are in the language of the server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Language {
+    #[default]
+    English,
+    French,
+}
+
+/// The color of the night Clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NightTheme {
+    #[default]
+    Amber,
+    White,
+    Red,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingChange {
+    Language(Language),
+    Waveform(bool),
+    NightTheme(NightTheme),
+}
+
+/// Where the web server of LMS answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerAddress {
+    pub host: String,
+    pub port: u16,
+}
+
+/// Why the changes of the settings do not outlive the run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotKept {
+    /// The data folder does not keep what is written, or refuses the write.
+    Storage,
+    /// The saved file is left to the version that wrote it.
+    NewerVersion,
+}
+
+/// The settings as they apply now, the config and the changes of the user put together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettingsView {
+    pub language: Language,
+    /// The levels of the track in Now Playing, or the plain bar.
+    pub waveform: bool,
+    pub night_theme: NightTheme,
+    pub player_name: String,
+    /// `None` until a server is configured or found.
+    pub server: Option<ServerAddress>,
+    /// Why a change applies but is lost at the next restart, when it is.
+    pub not_kept: Option<NotKept>,
+}
+
+// Placeholder: filled by the UI.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BatteryView;
-#[derive(Clone, Debug, PartialEq)]
-pub struct AmbientView;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmbientView {
+    /// The night Clock is on: dark, and nobody has touched the screen for a while.
+    pub asleep: bool,
+}
 
 /// UI thread → io thread.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +90,8 @@ pub enum UiCommand {
     Lms(LmsRequest),
     /// Retry on "Server unreachable": skip the rest of the reconnect wait.
     Reconnect,
+    /// Someone uses the screen: it stays lit, or lights up at night.
+    Touched,
     Setting(SettingChange),
     Snooze,
     StopAlarm,
@@ -37,14 +111,21 @@ pub enum UiUpdate {
     Settings(SettingsView),
     Battery(Option<BatteryView>),
     Ambient(AmbientView),
-    /// The id of the alarm ringing, the screen offering Snooze and Stop; `None` when none is.
-    AlarmRinging(Option<String>),
+    /// The alarm ringing, the screen offering Snooze and Stop; `None` when none is.
+    AlarmRinging(Option<Ringing>),
+    /// How long a snooze lasts, in minutes rounded up.
+    SnoozeMinutes(u32),
     NextAlarm(Option<NextAlarm>),
     /// The network link is up; down, the clock keeps running and shows a banner.
     Network(bool),
     /// Volume changed on the device (knob, keys), before LMS confirms it.
     Volume(u8),
     Answer(LmsAnswer),
+    /// The levels of a track, which may not be the current one any more.
+    Waveform {
+        key: WaveformKey,
+        levels: Waveform,
+    },
 }
 
 /// The command queue is full: the UI drops the command rather than block.

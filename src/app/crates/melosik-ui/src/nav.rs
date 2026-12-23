@@ -35,15 +35,6 @@ impl Navigator {
         self.stack.len()
     }
 
-    /// Whether a page has its screen. A menu entry or a link to a page without one does
-    /// nothing, so the entry can be shown before its screen exists.
-    pub fn built(page: Page) -> bool {
-        matches!(
-            page,
-            Page::Clock | Page::NowPlaying | Page::Queue | Page::Browse | Page::Alarms
-        )
-    }
-
     pub fn open_menu(&mut self) -> bool {
         !std::mem::replace(&mut self.menu_open, true)
     }
@@ -55,10 +46,7 @@ impl Navigator {
     /// A menu entry: the page becomes the only one on the stack, or, for a page whose header
     /// has back instead of the menu, goes over the root page so that back has a page to return to.
     pub fn choose(&mut self, page: Page) -> bool {
-        if !Self::built(page) {
-            return false;
-        }
-        self.stack = if matches!(page, Page::Alarms) {
+        self.stack = if matches!(page, Page::Alarms | Page::Settings) {
             let root = self
                 .stack
                 .first()
@@ -75,7 +63,7 @@ impl Navigator {
 
     /// A link from the current page to a page under it, which back leaves.
     pub fn open(&mut self, page: Page) -> bool {
-        if !Self::built(page) || page == self.page() {
+        if page == self.page() {
             return false;
         }
         self.stack.push(page);
@@ -112,13 +100,15 @@ impl Navigator {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 6] = [
+    const ALL: [Page; 8] = [
         Page::Clock,
         Page::NowPlaying,
         Page::Queue,
         Page::Browse,
         Page::Alarms,
         Page::Settings,
+        Page::Language,
+        Page::NightTheme,
     ];
 
     #[test]
@@ -149,20 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_without_its_screen_does_nothing() {
-        assert!(!Navigator::built(Page::Settings));
-        let mut nav = Navigator::at(Page::NowPlaying, true);
-        assert!(!nav.choose(Page::Settings));
-        assert!(!nav.open(Page::Settings));
-        assert_eq!(
-            (nav.page(), nav.depth(), nav.menu_open()),
-            (Page::NowPlaying, 1, true)
-        );
-        assert!(Navigator::built(Page::Clock));
-        assert!(Navigator::built(Page::NowPlaying));
-        assert!(Navigator::built(Page::Queue));
-        assert!(Navigator::built(Page::Browse));
-        assert!(Navigator::built(Page::Alarms));
+    fn browse_opens_alone_from_the_menu() {
         let mut nav = Navigator::at(Page::NowPlaying, true);
         assert!(nav.choose(Page::Browse));
         assert_eq!(
@@ -184,18 +161,17 @@ mod tests {
     }
 
     #[test]
-    fn the_alarms_entry_goes_over_the_root_page_that_back_returns_to() {
-        for (from, root) in [
-            (Page::NowPlaying, Page::NowPlaying),
-            (Page::Clock, Page::Clock),
-            (Page::Alarms, Page::Clock),
+    fn alarms_and_settings_go_over_the_root_page_that_back_returns_to() {
+        for (from, page, root) in [
+            (Page::NowPlaying, Page::Alarms, Page::NowPlaying),
+            (Page::Clock, Page::Alarms, Page::Clock),
+            (Page::Alarms, Page::Alarms, Page::Clock),
+            (Page::NowPlaying, Page::Settings, Page::NowPlaying),
+            (Page::Browse, Page::Settings, Page::Clock),
         ] {
             let mut nav = Navigator::at(from, true);
-            assert!(nav.choose(Page::Alarms));
-            assert_eq!(
-                (nav.page(), nav.depth(), nav.menu_open()),
-                (Page::Alarms, 2, false)
-            );
+            assert!(nav.choose(page));
+            assert_eq!((nav.page(), nav.depth(), nav.menu_open()), (page, 2, false));
             assert!(!nav.slide(Page::Clock));
             assert!(nav.back());
             assert_eq!((nav.page(), nav.depth()), (root, 1));
@@ -209,6 +185,18 @@ mod tests {
             Page::Clock,
             "the page opened over the root is left"
         );
+    }
+
+    #[test]
+    fn language_opens_over_settings_and_back_returns_there() {
+        let mut nav = Navigator::at(Page::NowPlaying, true);
+        nav.choose(Page::Settings);
+        assert!(nav.open(Page::Language));
+        assert_eq!((nav.page(), nav.depth()), (Page::Language, 3));
+        assert!(nav.back());
+        assert_eq!((nav.page(), nav.depth()), (Page::Settings, 2));
+        assert!(nav.back());
+        assert_eq!((nav.page(), nav.depth()), (Page::NowPlaying, 1));
     }
 
     #[test]
@@ -247,7 +235,8 @@ mod tests {
         assert_eq!((nav.page(), nav.depth()), (Page::NowPlaying, 1));
         assert!(nav.slide(Page::Clock));
         assert_eq!(nav.page(), Page::Clock);
-        for page in [Page::Queue, Page::Browse, Page::Alarms, Page::Settings] {
+        for page in &ALL[2..] {
+            let page = *page;
             assert!(!nav.slide(page));
             assert!(!Navigator::at(page, false).slide(Page::Clock));
         }

@@ -18,7 +18,7 @@ sizes.
 | Screen | Contents | Decision |
 |---|---|---|
 | Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
-| Now playing (Lecture en cours) | cover art on the left, text on the right, waveform, three buttons | D1-B, D5-A |
+| Now playing (Lecture en cours) | cover art on the left, text on the right, [waveform](#waveform) or plain bar, three buttons | D1-B, D5-A, D5-B |
 | Volume | opaque banner at the bottom when the knob turns, on every page and above the menu | D6-A |
 | Menu | full screen, opened from the header of each view | D2-C |
 | Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
@@ -80,9 +80,11 @@ thread:
   the pixels: a profile that inflates past it is dropped, as covers are shown without colour
   management, while a compressed iCCP chunk, a text or an EXIF chunk over 2 MiB refuses the
   cover. A JPEG must end with its end marker (zero padding after it is accepted): the decoder
-  fills a cut file with grey instead of failing. A progressive JPEG too costly to decode is
-  refused from its frame header, and so is a JPEG whose headers the decoder reads otherwise
-  (below). A refused, cut or undecodable cover shows the missing state.
+  fills a cut file with grey instead of failing. A JPEG too costly to decode, by its pixels or
+  by its metadata, is refused from its headers, and so is a JPEG whose headers the decoder reads
+  otherwise (below). A cover up to 2048² and about 3 MiB, metadata included, is not refused for
+  its weight, except a progressive one in 4:4:4 or CMYK over the sides given below. A refused,
+  cut or undecodable cover shows the missing state.
 - **Failure**: a panic in the preparation is caught; the cover shows the missing state, a
   warning is logged, and the thread takes the next cover. If the thread cannot start, the app
   runs without covers, like a headless display.
@@ -107,6 +109,11 @@ under **32 MiB** by that test:
 | PNG 2048² with alpha and a 1 MiB ICC profile | | 28 MiB |
 | PNG 2048² with alpha and a 15 MiB ICC profile | | 28 MiB |
 | PNG 1×1 with a 64 MiB ICC profile | 8.3 MiB | |
+| JPEG 2048², baseline RGB or CMYK, 7.5 to 8.3 MB of pixels | | 21.3 MiB |
+| JPEG 2048², baseline, 8.3 MB with its ICC profile | | 26.5 MiB |
+| JPEG 2048², baseline, 7.5 MB with its extended XMP | | 30.6 MiB |
+| JPEG 2048², progressive 4:2:0, 750 KB of small segments after its last scan | | 27.1 MiB |
+| PNG 2048² with alpha, 7.8 MB of pixels | | 28 MiB |
 
 The PNG peak is the decoded RGBA buffer and its RGB copy, both alive for a moment; the JPEG peak
 at 1080 is the source plus the backdrop's float buffer. The covers kept for the screen take
@@ -116,14 +123,18 @@ viewport of 1080 or less; a larger desktop window costs more.
 A progressive JPEG keeps the 16-bit coefficients of every component for the whole image until
 its last scan, then writes the RGB output while they are still alive. So does a baseline JPEG
 whose first scan lacks a component, as `cjpeg -scans` can write one: the decoder keeps every
-coefficient until the other scans come. The peak of both is
+coefficient until the other scans come. The peak of any JPEG is counted as
 
-    Σ over components (MCUs × 64 × Hi × Vi × 2) + 3 × width × height + 2 × the encoded size
+    coefficients + 3 × width × height + the encoded size + the metadata the decoder keeps
+    coefficients = Σ over components (MCUs × 64 × Hi × Vi × 2), or 0 when it decodes by blocks
 
-with the MCUs padded as the decoder does (a single component counts as 1×1). The encoded size
-counts twice: the decoder holds a copy of the input, plus copies of its EXIF, XMP and ICC
-segments, which no allocation limit sees. This matches the measurements within 0.1 MiB: at
-2048², 36.2 MiB in 4:4:4 and 44.2 MiB in CMYK, over the bound. The art thread finds the frame
+with the MCUs padded as the decoder does (a single component counts as 1×1). No allocation limit
+of the decoder sees the metadata. It keeps each APP segment, plus a record of it, counted as 128
+bytes: a file made of tiny segments costs several times its size. APP1 counts twice, as extended
+XMP is kept in parts, then joined. Segments between or after the scans are kept too and count
+the same. At 2048², a progressive JPEG would take 36 MiB in 4:4:4 and 44 MiB in CMYK, and a
+baseline one of 8.3 MB took 32.9 MiB with extended XMP and 36.4 MiB with tiny ICC segments: all
+are over the bound and refused. The art thread finds the frame
 header by the decoder's own marker walk, so that a dummy segment cannot hide it, and reads its
 type, size, sampling factors and the number of components in the first scan. The decoder's
 header pass must then report the same size, component count, progressive flag and largest
@@ -133,11 +144,14 @@ frame. The decoder reports neither the factors of each component nor the number 
 in the first scan, so those come from the walk alone, which mirrors the decoder's version
 (pinned for that reason). Only baseline, extended and progressive Huffman frames (SOF0 to SOF2)
 are accepted; the other coding processes, which the decoder cannot decode, are
-refused. A progressive JPEG, or a baseline one whose first scan lacks a component, whose sum is
-over 31 MiB is refused, the last MiB being left to the decoder's small buffers. The largest
-squares kept are 1896² in 4:4:4, 1712² in CMYK, and 2048² in 4:2:0 or greyscale. A baseline
-JPEG whose first scan holds every component decodes block by block and is never refused this
-way.
+refused. A JPEG whose sum is over 31 MiB is refused, the last MiB being left to the decoder's
+small buffers. The largest squares kept with their coefficients are 1896² in 4:4:4, 1712² in
+CMYK, and 2048² in 4:2:0 or greyscale. A baseline JPEG whose first scan holds every component
+decodes block by block: only its metadata can have it refused.
+
+The art and `thumbs` threads prepare one cover at a time, by turns, so that their peaks never
+add. When both wait, Now Playing's cover goes first; a thumbnail in progress is not interrupted,
+so Now Playing waits for one thumbnail preparation at most. A panic gives the turn back.
 
 ### Thumbnails
 
@@ -154,8 +168,16 @@ Playing's single cover:
 - **Work**: the `thumbs` thread (nice 10) applies the art thread's header check and bounds,
   decodes, shrinks and resizes to side × side, without blur. A refused or undecodable cover,
   or a panic in the preparation, gives the missing state (`.cover.none`) and is cached as
-  such. A cover that could not be fetched (network, 404) is also delivered missing, but not
-  cached: it is asked again when wanted anew or at the next session.
+  such. A cover that could not be fetched is also delivered missing, but not cached.
+- **Retries**: a cover not fetched for a reason that may pass (no connection, no network,
+  timeout, closed without a reply, HTTP 5xx) is asked again on its own while it is wanted: after
+  5 s, then twice as long each time, up to 60 s. A successful fetch goes back to 5 s. There is
+  one delay for the whole worker, and one request at its end: the others follow only if it
+  succeeds. During the delay, the covers never asked are fetched at once if the server answers
+  (HTTP 5xx, closed without a reply); if it does not (no connection, no network, timeout), they
+  wait for the same deadline. A try dropped by a scroll while the server is silent waits the
+  current delay again, without lengthening it. Any other failure, a 404 for one, is asked again
+  when wanted anew or at the next session. No timer runs when nothing wanted is left to ask again.
 - **Hand-over**: each thumbnail goes through the UI bridge keyed by `ThumbKey`, the latest one
   per key kept until the UI thread takes them all with `take_thumbs`, sharing the wake of the
   other updates. The UI thread applies each one to its row; it never decodes nor copies the
@@ -168,7 +190,6 @@ The least recently used thumbnail not wanted goes first. The wanted keys are nev
 `want` keeps only the first keys whose sum of bounds fits the 8 MiB; the others are ignored
 until the window shrinks.
 
-The thumbnail preparation and the art thread take one shared lock, so their peaks never add.
 Peak heap per thumbnail, above what was live before, measured by `tests/thumbs_memory.rs` and
 held under **32 MiB** by that test:
 
@@ -181,7 +202,13 @@ held under **32 MiB** by that test:
 The peak is the decode of the source, the same as for Now Playing: the side changes little.
 The worker also holds at most three encoded covers at a time, each at most 8 MiB, the bound of
 a cover read: the one being fetched, the one waiting for the worker and the one being prepared.
-The lock costs Now Playing at most one thumbnail preparation of delay.
+A fetch cancelled while its cover is written to the disk cache leaves the bytes to that write;
+no other cover starts to be read, from the network or the disk, before it ends, so the count
+stands however fast tracks and rows change.
+
+The disk cache evicts by date of writing, not of use, and thumbnails share it with Now Playing:
+a long scroll may push Now Playing's cover out of it. That costs one more download after a
+restart or a resize, its pixels being kept in memory until then.
 
 #### Worst case of the cover paths
 
@@ -192,7 +219,7 @@ term at its bound (not yet checked on the board):
 |---|---|
 | Decoded thumbnail cache | 8 MiB |
 | Encoded covers in the thumbnail worker: three of 8 MiB | 24 MiB |
-| One preparation, thumbnail or art (one lock) | 31 MiB |
+| One preparation, thumbnail or art (one turn) | 31 MiB |
 | Encoded covers of the art thread: the one prepared and the one waiting, two of 8 MiB | 16 MiB |
 | Encoded cover of a newer track, being read on the io thread | 8 MiB |
 | Now Playing covers kept, old and new set during the swap: 2 × 4.0 MiB | 8 MiB |
@@ -202,10 +229,122 @@ term at its bound (not yet checked on the board):
 
 Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads a newer
 track's cover while the art thread still prepares one and holds another waiting, so the three
-can be alive at once; handing it over drops the one waiting. The Browse images are the
+can be alive at once; a cover being written by a cancelled fetch takes the place of the one
+being read, never adds to it. Handing it over drops the one waiting. The Browse images are the
 thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106 this leaves
 room for the player's buffers and the system, but no second cover path may be added beside
 these without taking from this sum.
+
+One cost stays outside this sum: the io thread checks the headers of a cover just read, and the
+decoder copies its metadata until the check ends. That is almost nothing for a usual cover, and
+about 16 MiB at worst, for a cover of 8 MiB made of extended XMP only.
+
+### Waveform
+
+Now Playing draws the levels it is given in `UiUpdate::Waveform`: 256 levels of one byte, spread
+evenly over the track, with the URL and the duration of that track. They come from
+[an analysis in the background](#waveform-levels); until then the track keeps the plain bar.
+
+- The model keeps one waveform, the last one received, and matches its URL and duration with the
+  current track when it draws. The LMS id would not do: another server, or a rescan, gives the
+  same one to another track. New levels replace those shown, so they are sent only while their
+  track is the current one.
+- The plain bar stays when they differ, and for a radio, a track without a URL and a track
+  without a duration, and always when the Playback waveform [setting](#settings-screen) is
+  off. It takes the same place and the same touch: a tap seeks to the touched fraction on
+  either.
+- 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. A bar shows the mean of the levels
+  from its left edge to the next one, the last bar to the end of the track. They are computed
+  once, when the levels come.
+- A bar is played once the progress reaches its left edge: the first one is lit from the start.
+- The waveform takes the number of played bars, not the progress, apart from the texts of the
+  page: between two bars, a progress update changes none of its properties.
+
+The texts do change every second, title and artist included, since they are fields of one
+structure. The renderer merges what it redraws into three rectangles at most, and one of them
+then covers the waveform: at 720x720, 672 x 240 from y 280. Its bars are painted again there
+every second, unchanged, as the plain bar is.
+
+### Waveform levels
+
+LMS gives no levels, and the player sees the samples only as it plays them. So the app
+downloads the file of the track a second time, decodes it in the background
+(`melosik::waveforms`, `melosik_player::track_levels`) and keeps the levels on disk. Nothing is
+computed without a screen, nor while the Playback waveform [setting](#settings-screen) is off:
+switching it off stops the analysis and its download at once and keeps nothing of them, switching
+it on again takes up the current track without a word from LMS, and retries an analysis that had
+failed.
+
+**Source**: `GET /music/<track id>/download`, with the headers of every other request to LMS.
+Read in LMS 9.1.2 (`Slim/Web/HTTP.pm`): it sends the original file with its length, and a 404 for
+anything but a library file. No request is made for a track without a duration, for one whose
+`url` (tag `u` of `status`) is not a `file:` one, nor for a track of a cue sheet: its `url` ends
+in `#<start>-<end>`, and LMS would send the file of the whole album.
+
+**Levels**: each is the RMS of 1/256 of the track, all channels together, scaled so that the
+loudest is 255. The slices come from the duration LMS gives, so nothing has to be kept until the
+end. A track that lasts more than 2 s or 2 % (the larger one) away from it has no waveform; the
+decoding stops as soon as it is exceeded.
+
+**Formats**: those the player decodes. These are given up, from their header alone when it says
+so:
+
+- an MP4 whose header is at its end, or one made of fragments;
+- an MP4 whose sample tables exceed 256 KiB: about 25 minutes of AAC;
+- a FLAC with blocks over 64 Ki samples, an MP4 sample or an Ogg packet over 128 KiB.
+
+**When it runs**: on the `melosik-waves` thread, nice 19, below the covers.
+
+- It starts 5 s after the track does. Levels already on disk are shown without this delay.
+- A track change stops it at once and closes the download. A stop does not start one, a pause
+  lets it go on.
+- It waits, download included, while the player's stream buffer is under half full and not fully
+  received, and while an alarm rings. A stream is fully received once the server has closed it; one
+  that was cut is not. It reads the fill in the atomics of `EngineStatus`: the audio thread shares
+  no lock with it. While it waits it looks again every 500 ms; with nothing to compute no timer
+  runs.
+- If LMS closes the waiting download, which a long alarm may cause, the track keeps the plain bar
+  until it is played again, or the setting is switched off then on. Whether and when LMS does so
+  was not checked.
+- The download stops while the analysis waits: 64 KiB wait for the decoder, then the socket is no
+  longer read.
+- A panic of the decoder ends that analysis only, and counts as a file that cannot be decoded.
+
+**Memory**: encoded bytes and samples hold in 1 MiB, whatever the track. The network side is
+counted for 128 KiB: the 64 KiB above, held by construction, and 64 KiB assumed, not measured, in
+the HTTP client. The rest is bounded at 896 KiB by `melosik-player/tests/levels_memory.rs`. Peak
+heap of the decoding, measured there:
+
+| Track | Peak |
+|---|---|
+| FLAC 16/44.1 | 171 KiB |
+| FLAC 24/192, blocks of 4096 | 460 KiB |
+| FLAC 24/192, blocks of 32768, not compressed | 838 KiB |
+| MP3 with a 3 MiB picture | 431 KiB |
+| AAC, in ADTS or MP4 | 158 KiB |
+| AAC in MP4, tables of 25 minutes | 736 KiB |
+| Ogg Vorbis | 1876 KiB |
+
+Pictures and tags are skipped as they arrive. Vorbis is over the sum because of its codebooks,
+which the decoder unpacks whole: neither encoded bytes nor samples, and the same amount as when
+the player plays the track.
+
+**Cost**: not measured on the board yet. Playing a FLAC took about 10 % of its core, which puts a
+4-minute track at about 25 s of it, once.
+
+**Cache**: `waveforms/` in `paths.cache_dir`, one file of 261 bytes per track, 2000 at most, the
+ones written first removed first.
+
+- The key is the `url` and the duration, not the id, which a rescan changes. The download does
+  go by id: if a full rescan gives the id the player still holds to another file, whose length is
+  within the tolerance above, the levels of that file are kept under the first `url`. Whether LMS
+  reuses ids this way was not checked.
+- A file is written whole or not at all; one with a wrong size or header is removed and the track
+  computed again. A full partition or a folder that cannot be written costs only the caching.
+- What will never work is kept as such and not tried again: a 404, a format, a length, a decoding
+  error. A network error or an analysis cut short keeps nothing; the track is tried again the next
+  time it is played, or with the next session with LMS. Stopping then starting the same track
+  counts as playing it again; a pause, a seek to the start or a repeat without a stop does not.
 
 ### LMS controller
 
@@ -227,8 +366,8 @@ new one cannot be fetched.
 ### Navigation
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
-It holds a stack of pages (Clock, Now playing, Queue, Browse, Alarms, Settings) and whether
-the full-screen menu is open; the window only reads `page` (top of the stack) and `menu-open`
+It holds a stack of pages (Clock, Now playing, Queue, Browse, Alarms, Settings, Language) and
+whether the full-screen menu is open; the window only reads `page` (top of the stack) and `menu-open`
 back from it. `wire_navigation` connects the window callbacks to it on the UI thread; every
 step is a few vector operations, nothing waits.
 
@@ -236,14 +375,10 @@ step is a few vector operations, nothing waits.
 |---|---|
 | `open-menu` | opens the menu over the current page, from the header of every view |
 | `close-menu` | closes it (the ✕ of the menu header), the page under it unchanged |
-| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes; Alarms, whose header has back, goes over the root page (Clock or Now playing) instead |
+| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes; Alarms and Settings, whose header has back, go over the root page (Clock or Now playing) instead |
 | `open(page)` | a link inside a page (the queue key of Now playing): pushes the page, whose header then shows back |
 | `back` | closes the menu if open, else pops one level; the root page is never popped |
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
-
-A page that is not built yet is refused by `Navigator::built`: its menu entry and its links
-do nothing, without a log. Today Clock, Now playing, Queue, Browse and Alarms are built;
-Settings is listed in the menu and inert.
 
 A screen that holds resources while shown (Browse and Queue: their rows, covers and
 requests) learns the page change through `page-shown(Page)`, called by `show_navigation`
@@ -265,7 +400,7 @@ Adding a screen:
    thick when the scale goes below 1;
 2. place it in `app.slint` under `root.page == Page.<page>`, opaque and drawn under the menu
    and the volume banner, which stay on top of every page;
-3. add the page to `Navigator::built`, and its menu subtitle, if any, to `Model::menu_view`;
+3. add its menu subtitle, if any, to `Model::menu_view`;
 4. add its scenes to `scenes.rs`: the captures and the render test pick them up.
 
 The menu strings come from `Model::menu_view`: the Now playing subtitle is the current track,
@@ -446,7 +581,9 @@ the key gets `Busy` back at once, and the UI thread never waits.
 |---|---|
 | `Lms(LmsRequest)`, `Reconnect` | the controller session, queue of `COMMAND_QUEUE` (8) |
 | `Snooze`, `StopAlarm` | the alarm, through `alarm::from_command`, on its own queue |
-| `Setting`, `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
+| `Setting` | the settings task (`melosik/src/settings.rs`), queue of `CHANGE_QUEUE` (8) |
+| `Touched` | [night mode](#night-mode), without a queue: a burst is one touch |
+| `Standby`, `Backlight` | dropped with a debug log, no consumer yet |
 
 The routing is done in the sink rather than on the io thread, so that one queue per consumer
 is enough: a backlog of LMS commands (a server slow to answer) never holds Snooze or Stop.
@@ -535,6 +672,39 @@ switches stay inert. Before the first connection (disconnected, connecting) they
 without a banner. The banner sits above the button and may cover the last visible row, which
 the list scrolls out from under it.
 
+### Deleting an alarm
+
+Swiping a row left (SPEC D13-C) moves it aside and shows its white Delete key; the key opens
+"Delete this alarm?" with the time and the days, Cancel and Delete.
+
+The gesture is `RowSwipe` (`melosik-ui/src/swipe.rs`), pure Rust fed with distances in widths
+of the key, so it knows no screen size:
+
+- The first direction taken wins and is kept until the finger lifts: more vertical than
+  horizontal is the scroll of the list, leftwards is the row. A swipe right on a closed row is
+  not taken by the row; the Alarms page has no page slide of its own today.
+- Released past half of the key, the row stays open, otherwise it closes; an open row pushed
+  back closes by the same half.
+- One row is open at a time. A tap elsewhere, a scroll, leaving the page or a new list closes
+  it. While a row is open, a tap on another row only closes it, and the open row itself takes
+  no tap.
+- The row jumps to its end position on release, without an animation.
+
+The list's `Flickable` holds a press back for about 100 ms before the row gets it. A quicker
+swipe that ends on the row reaches it as a click with a drift, which `RowSwipe::tapped` turns
+into a swipe rather than a tap; one that ends outside the row within that time is lost.
+
+The key is as wide as its label needs: 128 px in English, wider for "Supprimer".
+
+Delete sends `alarm delete` once, on the `Alarms` lane, under the same conditions as the
+switches: without the server the key does nothing and the banner says why. The question closes
+on the answer, and the list shows the read-back that follows; the screen never edits the list
+itself. A command refused, expired or that found the queue full keeps the question open with the
+"Couldn't do that" banner, and Delete can be tapped again. An alarm already gone is no error: LMS
+answers an unknown id with success (checked on the bench LMS by `lms_bench`). Cancel closes the
+question; a request already sent goes on. The ring and the RTC wake follow the answer at once:
+[alarm.md](alarm.md#a-deleted-alarm).
+
 ### Alarm editor
 
 The editor (SPEC D7-B, `ui/editor.slint`, model `editor.rs`) covers the Alarms page: the hour
@@ -565,20 +735,65 @@ full, the server's text going to the log only. Back leaves without sending anyth
 
 ### Ringing screen
 
-While the local alarm rings (`UiUpdate::AlarmRinging(Some(id))`), the ring screen (D8-A) covers
+While the local alarm rings (`UiUpdate::AlarmRinging(Some(ringing))`), the ring screen (D8-A) covers
 every page, the menu and the volume banner, and takes every touch; the page and the menu
 beneath are left as they were and show again when it closes. Snooze sends `UiCommand::Snooze`,
 Stop `UiCommand::StopAlarm`: both go to the alarm's own queue, so they work with LMS down or
 the session queue full. The screen closes only when the alarm posts
 `UiUpdate::AlarmRinging(None)`, never on the tap itself: a key refused by a full queue leaves
 the alarm ringing, and the screen must stay up for it to be tapped again. The resume time is
-the wall time plus `alarm.snooze_min`, modulo 24 h; a clock change during the snooze is not
-foreseen. The header shows "Alarm · {station}", the name kept with the ringing alarm, or
-"Alarm" alone when it has none.
+the wall time plus the snooze duration, modulo 24 h; a clock change during the snooze is not
+foreseen.
+
+The ring state carries the sound heard (`RingSound`), and the header follows it during the ring
+(SPEC D12-A):
+
+| Sound | Header |
+|---|---|
+| `Server`: the stream, or nothing yet | "Alarm · {station}", the name kept with the ringing alarm, or "Alarm" alone when it has none |
+| `Unreachable`: the app's sound, the server or the network not answering | "Server unreachable · built-in sound" |
+| `BuiltIn`: the app's sound, the server answering | "Alarm · Built-in sound" |
 
 The ring state comes from the alarm task, which runs on the io thread's runtime: a stalled io
 thread is ended by the watchdog and the process restarts. A ring posted while the UI thread is
 busy opens the screen at its next take.
+
+### Settings screen
+
+Opened from the menu, over the root page, so its header shows back. Three pages: `SettingsPage`
+and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage`
+(`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
+(`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
+after each change; the file and its rules are in
+[architecture.md](architecture.md#persistent-data).
+
+| Row | Value shown | Tap |
+|---|---|---|
+| Night theme | the theme chosen | opens the Night theme page |
+| Playback waveform | switch, with its note | `SettingChange::Waveform` |
+| LMS server | configured host and port, else the address joined; "Server unreachable" while the server does not answer | nothing |
+| Player | name of the player, renamed by LMS included | nothing |
+| Alarm volume | none yet | nothing |
+| Language | the language in its own words | opens the Language page |
+
+- A row without a screen is drawn like an inert menu entry, and a value the app does not have
+  is left out rather than replaced by a sample.
+- **No optimistic state**: a tap sends the change, and the switch or the radio follows the
+  view that comes back. When the queue is full (io stuck) the tap is lost with a log line and
+  the row keeps showing the real value.
+- **Playback waveform** off: Now Playing shows the plain bar even when the levels are there, and
+  [nothing is computed](#waveform-levels). It wins over `ui.waveform` of the config
+  ([config.md](config.md#ui)).
+- **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
+  and number formats included. The page stack, the rows and the playback are not touched. The
+  titles LMS gave to the Browse levels stay as they were received.
+- **Night theme**: amber, dimmed white or dark red, each row with a sample of the time in its
+  color. Kept in `settings.toml`, used the next time the night Clock shows.
+- **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
+  says so at the bottom of the Settings page, and the list scrolls above it, its last visible
+  row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
+  marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
+  newer version of the app.
 
 ## States
 
@@ -590,9 +805,43 @@ never permanent automatic scrolling).
 ## Night mode
 
 #000 background, time, date and next alarm only. Three themes to choose from: amber #b8741a,
-dimmed white #8a8a8a, dark red #a01818. The light sensor switches the screen; the threshold
-and the hysteresis are to be defined. Without a sensor in the config, night mode follows the
-time (D-15).
+dimmed white #8a8a8a, dark red #b81c1c.
+
+The policy is `Night` (`melosik-core/src/night.rs`): no clock, sensor or screen in it. The
+night task (`melosik/src/night.rs`), on the io thread, feeds it, posts `UiUpdate::Ambient` and
+drives the backlight. Keys: [config.md](config.md#night).
+
+**Night or day**
+- With a light sensor: night at or below `dark_lux`, day at or above `light_lux`. Between the
+  two the last state stays, and a change needs every reading of `hold_s` past the threshold:
+  a hand over the sensor, or a lamp close to a threshold, does not make the screen blink.
+- Without a sensor (D-15), or when it has not answered for `hold_s` (three reads at least), the
+  local time decides, between `from` and `to`. The sensor takes over again when it answers.
+- Something laid on the sensor reads as the dark: the night Clock then shows by day, until a
+  touch.
+- Without a sensor and with the time not set yet, the night Clock may show in daylight until the
+  time is set.
+
+**Night Clock**
+- It shows when it is night and nobody touched the screen or the knob for `idle_s`. It
+  replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
+  being edited is dropped without being saved**.
+- The first touch, or the first notch of the knob, lights the day Clock at full brightness and
+  does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
+  that a page is in use, once a second at most; on a desktop, moving the mouse counts.
+- Without a screen, or once it has failed, the first notch changes the volume.
+- An alarm that rings goes over it: [alarm.md](alarm.md#screen-during-the-night). During the
+  second after its end, a touch or a notch on the night Clock does nothing.
+- Its data (`NightData`) holds no playback state and the pages are hidden underneath: it is
+  drawn once a minute, whatever plays.
+
+**Backlight**
+- 100 % by day, after a touch and while an alarm rings, always at once. On the night Clock, from
+  `backlight.min_percent` in the dark to `night.max_percent` at `light_lux`, by steps of 4
+  points every 100 ms; without a reading, `min_percent`. A change under 2 points is ignored.
+- One write at a time, off the UI and io threads. A write refused, or blocked for more than 2 s,
+  is logged once and tried again: every 500 ms for 100 %, every 5 s for a dim level.
+- Without `[backlight]` in the config, only the colors change.
 
 ## Planned SPEC to Slint mapping
 
@@ -603,7 +852,7 @@ time (D-15).
 | `.sw`, `.sel`, `.day`, `.btn` | `Switch`, `Select`, `DayPill`, `Button` |
 | `.banner`, `.state`, `.spin`, `.skel` | `Banner`, `StateView`, `Spinner`, `Skeleton` |
 | cover art, `.cover.none` | `Cover` with a "missing" state |
-| waveform (D5-A), bar (D5-B) | `Waveform` and `ProgressBar`, chosen by setting and by data availability |
+| waveform (D5-A), bar (D5-B) | `Waveform` and `SeekBar`, chosen by data availability and by the Playback waveform setting |
 | volume banner (D6-A) | opaque `VolumeBar`, shown by the knob |
 | SVG icon sprite | embedded SVG or PNG images, rendered at the sizes used |
 | screens of current.html | one component per screen and per layout, a page stack for navigation |
@@ -947,12 +1196,10 @@ pre-rendered glyphs (D-27).
 
 ## To do
 
-- Screens not mocked up: fallback alarm sound without a server, deleting an alarm, choosing
-  the sound or the station, choosing the language, full theme preview (SQ-16).
+- Screens mocked up, not built: choosing the sound or the station (D14-C). Full theme preview:
+  not mocked up.
 - Strip layout for enclosure B: mockup round to open when the time comes.
-- Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
-- Source of the waveform: LMS plugin, or computed by the built-in player, which already
-  decodes the stream; otherwise a plain bar.
-- Settings: built with the locked components, without variants.
+- Settings: the LMS server, Player and Alarm volume rows open nothing yet.
+- Night mode: the thresholds and the levels are starting values, to be set on the board.
 - Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

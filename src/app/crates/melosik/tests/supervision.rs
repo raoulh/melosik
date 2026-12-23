@@ -18,7 +18,7 @@ const BOUND: Duration = Duration::from_secs(60);
 struct Player {
     child: Child,
     lines: Receiver<String>,
-    _dir: TempDir,
+    dir: TempDir,
 }
 
 impl Player {
@@ -113,11 +113,7 @@ impl Player {
                 }
             });
         }
-        Self {
-            child,
-            lines,
-            _dir: dir,
-        }
+        Self { child, lines, dir }
     }
 
     fn wait_exit(&mut self) -> (ExitStatus, String) {
@@ -308,6 +304,34 @@ fn the_ready_file_is_gone_after_a_stop() {
         let (status, log) = player.wait_exit();
         assert_eq!(status.code(), Some(0), "{name}: {log}");
         assert!(!ready.exists(), "{name}: {log}");
+    }
+}
+
+#[test]
+fn a_stop_writes_the_pending_setting() {
+    for name in ["TERM", "INT"] {
+        let (mut player, _) = Player::with_ready_file(Some("unsaved-setting"), 10, "");
+        player.wait_lines("injected unsaved setting", 1);
+        let settings = player.dir.path().join("data").join("settings.toml");
+        assert!(!settings.exists(), "{name}: written before the stop");
+        player.signal(name);
+        let (status, log) = player.wait_exit();
+        assert_eq!(status.code(), Some(0), "{name}: {log}");
+        let written = std::fs::read_to_string(&settings).unwrap_or_default();
+        assert!(written.contains("\"fr\""), "{name}: {written:?} {log}");
+    }
+}
+
+#[test]
+fn a_stop_without_a_ready_file_exits_with_0() {
+    for name in ["TERM", "INT"] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut player = Player::run_in(dir, Some("unsaved-setting"), 10, "null", "");
+        // Logged once the signals are handled.
+        player.wait_lines("injected unsaved setting", 1);
+        player.signal(name);
+        let (status, log) = player.wait_exit();
+        assert_eq!(status.code(), Some(0), "{name}: {log}");
     }
 }
 

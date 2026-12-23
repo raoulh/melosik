@@ -4,13 +4,22 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use melosik_config::{Backend, Display};
-use melosik_core::{ButtonId, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, Ticket, UiUpdate};
+use melosik_core::{
+    ButtonId, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, RingSound, Ticket, UiUpdate,
+};
 use melosik_hal::InputSource;
 use melosik_testkit::fake::FakeInput;
 use melosik_ui::{Lang, Model};
 use tokio::sync::{mpsc, watch};
 
 use super::*;
+
+fn rung(id: &str) -> Ringing {
+    Ringing {
+        id: id.into(),
+        sound: RingSound::Unreachable,
+    }
+}
 
 fn slint(backend: Option<&str>) -> SlintEnv<'_> {
     SlintEnv {
@@ -159,7 +168,7 @@ fn a_ring_posted_while_the_ui_is_busy_opens_the_screen_at_the_next_take() {
         for v in 0..50 {
             io.post(UiUpdate::Volume(v));
         }
-        io.post(UiUpdate::AlarmRinging(Some("a".into())));
+        io.post(UiUpdate::AlarmRinging(Some(rung("a"))));
         io.post(UiUpdate::Network(false));
     })
     .join()
@@ -262,21 +271,42 @@ fn shown_volume_waits_for_lms_then_follows_the_knob() {
     assert_eq!(v.turn(100), Some(100));
 }
 
-#[test]
-fn knob_to_forwards_only_turns() {
+#[tokio::test(start_paused = true)]
+async fn knob_to_forwards_only_turns() {
     let (tx, mut rx) = mpsc::channel(1);
     let (both, mut other) = mpsc::channel(4);
-    let mut f = knob_to(vec![tx, both]);
+    let activity = Arc::new(Activity::default());
+    let mut f = knob_to(vec![tx, both], activity.clone());
     f(&HalEvent::Button {
         id: ButtonId::Snooze,
         pressed: true,
     });
+    tokio::time::timeout(Duration::from_secs(1), activity.seen.notified())
+        .await
+        .expect("a button is a use of the radio");
     f(&HalEvent::Knob { delta: -2 });
     f(&HalEvent::Knob { delta: 5 });
     assert_eq!(rx.try_recv(), Ok(-2));
     assert_eq!(other.try_recv(), Ok(-2));
     assert_eq!(other.try_recv(), Ok(5));
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn the_turn_that_lights_the_screen_leaves_the_volume() {
+    let (tx, mut rx) = mpsc::channel(4);
+    let activity = Arc::new(Activity::default());
+    let mut f = knob_to(vec![tx], activity.clone());
+    activity.wakes.store(true, Relaxed);
+    f(&HalEvent::Knob { delta: 1 });
+    assert!(rx.try_recv().is_err());
+    activity.wakes.store(false, Relaxed);
+    f(&HalEvent::Knob { delta: 2 });
+    assert_eq!(rx.try_recv(), Ok(2));
+    activity.wakes.store(true, Relaxed);
+    activity.no_screen();
+    f(&HalEvent::Knob { delta: 3 });
+    assert_eq!(rx.try_recv(), Ok(3), "no screen to light");
 }
 
 /// Fake knob → alarm button task → volume task → bridge → the model the UI thread presents.
@@ -290,7 +320,7 @@ async fn a_knob_turn_shows_the_volume_banner() {
     lms_tx.send_replace(Some(50));
     tokio::task::yield_now().await;
     let knob: Box<dyn InputSource> = Box::new(FakeInput::new([Ok(HalEvent::Knob { delta: 1 })]));
-    crate::alarm::buttons(vec![knob], alarm, knob_to(vec![turns_tx])).await;
+    crate::alarm::buttons(vec![knob], alarm, knob_to(vec![turns_tx], Arc::default())).await;
     drop(lms_tx);
     shown.await.unwrap();
 
@@ -538,20 +568,26 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
     };
     let (list, alarms) = watch::channel(vec![alarm.clone()]);
     let (ring, ringing) = watch::channel(None);
-    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
+    let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
+    let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
     tokio::task::yield_now().await;
     let mut got = bridge.take();
-    got.sort_by_key(|u| matches!(u, UiUpdate::AlarmRinging(_)));
+    got.sort_by_key(|u| match u {
+        UiUpdate::Alarms(_) => 0,
+        UiUpdate::AlarmRinging(_) => 1,
+        _ => 2,
+    });
     assert_eq!(
         got,
         [
             UiUpdate::Alarms(vec![melosik_core::LmsAlarm::from(&alarm)]),
-            UiUpdate::AlarmRinging(None)
+            UiUpdate::AlarmRinging(None),
+            UiUpdate::SnoozeMinutes(9),
         ]
     );
-    ring.send_replace(Some("a".into()));
+    ring.send_replace(Some(rung("a")));
     tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some("a".into()))]);
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some(rung("a")))]);
     list.send_replace(Vec::new());
     tokio::task::yield_now().await;
     assert_eq!(bridge.take(), [UiUpdate::Alarms(Vec::new())]);
@@ -565,16 +601,45 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     let (bridge, _) = counting();
     let (_list, alarms) = watch::channel(Vec::new());
     let (ring, ringing) = watch::channel(None);
-    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
+    let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
+    let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
     tokio::task::yield_now().await;
     bridge.take();
-    ring.send_replace(Some("a".into()));
+    ring.send_replace(Some(rung("a")));
     tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some("a".into()))]);
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some(rung("a")))]);
+    let other = Ringing {
+        sound: RingSound::BuiltIn,
+        ..rung("a")
+    };
+    ring.send_replace(Some(other.clone()));
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(Some(other))]);
     ring.send_replace(None);
     tokio::task::yield_now().await;
     assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(None)]);
     drop(ring);
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_snooze_length_reaches_the_screen_in_minutes_rounded_up() {
+    let (bridge, _) = counting();
+    let (_list, alarms) = watch::channel(Vec::new());
+    let (_ring, ringing) = watch::channel(None);
+    let (snoozes, snooze) = watch::channel(Duration::from_secs(10));
+    let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
+    let mut shown = Vec::new();
+    for secs in [10, 60, 61, 540] {
+        snoozes.send_replace(Duration::from_secs(secs));
+        tokio::task::yield_now().await;
+        shown.extend(bridge.take().into_iter().filter_map(|u| match u {
+            UiUpdate::SnoozeMinutes(m) => Some(m),
+            _ => None,
+        }));
+    }
+    assert_eq!(shown, [1, 1, 2, 9]);
+    drop(snoozes);
     task.await.unwrap();
 }
 
@@ -593,7 +658,7 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
     )));
     assert!(!alarms_changed(&answer(
         Lane::Alarms,
-        Ok(LmsReply::Alarms(Vec::new()))
+        Ok(LmsReply::Alarms(Vec::new(), Vec::new()))
     )));
     assert!(!alarms_changed(&answer(
         Lane::Alarms,
@@ -603,15 +668,16 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
         Lane::Transport,
         Ok(LmsReply::Done)
     )));
-    assert!(!alarms_changed(&UiUpdate::AlarmRinging(Some("a".into()))));
+    assert!(!alarms_changed(&UiUpdate::AlarmRinging(Some(rung("a")))));
 }
 
 #[tokio::test(start_paused = true)]
 async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_screen() {
     let (bridge, _) = counting();
-    let resync = Arc::new(tokio::sync::Notify::new());
-    let post = post_with_resync(bridge.clone(), resync.clone());
-    post(UiUpdate::AlarmRinging(Some("a".into())));
+    let (tell, news) = crate::alarm::server_news();
+    let resync = news.resync;
+    let post = post_with_resync(bridge.clone(), tell);
+    post(UiUpdate::AlarmRinging(Some(rung("a"))));
     let woken = tokio::time::timeout(Duration::from_millis(50), resync.notified()).await;
     assert!(woken.is_err());
     let done = UiUpdate::Answer(LmsAnswer {
@@ -627,6 +693,6 @@ async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_scr
         .expect("the alarm sync is woken");
     assert_eq!(
         bridge.take(),
-        vec![UiUpdate::AlarmRinging(Some("a".into())), done]
+        vec![UiUpdate::AlarmRinging(Some(rung("a"))), done]
     );
 }

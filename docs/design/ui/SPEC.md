@@ -1,6 +1,6 @@
 # SPEC — Melosik (720×720 radio alarm clock, LMS/Lyrion client)
 
-Visual reference: `current.html` (58 screens, openable via `file://`), `kit/kit.css` (tokens and components).
+Visual reference: `current.html` (167 screens, openable via `file://`), `kit/kit.css` (tokens and components).
 Square 720×720 screen at scale 1, touch, no GPU. Labels are English by default with a complete
 French translation (D-29). `current.html` shows the English labels; the screens titled "French
 translation" show the French ones. Labels are quoted in English below, with the French label
@@ -19,17 +19,37 @@ next to them; section 9 is the complete table.
 | D6-A | Volume: opaque banner at the bottom | No moving translucent panel |
 | D7-B | Alarm editing: ▲▼ hour/minute, long press = fast scroll, days as 88 px pills | No animated wheel |
 | D8-A | Ringing alarm: Snooze (amber) above, Stop (white) below | Big stacked blocks, safe gesture when half awake |
-| D9 | Three night themes on #000: amber #b8741a, dimmed white #8a8a8a, dark red #a01818 | Chosen in settings, preview included |
+| D9 | Three night themes on #000: amber #b8741a, dimmed white #8a8a8a, dark red #b81c1c | Chosen in settings, preview included |
 | D10-C | Cantarell font | Human's choice |
 | Q1-C | Nothing more on the home screen | See constraint below |
+| D12-A | Ringing screen on the built-in sound: same layout, header says "Server unreachable · built-in sound" | Same gestures whatever the source |
+| D13-C | Deleting an alarm: swipe the row left to reveal a white Delete key, then a confirm screen | No delete key in the list at rest, confirm before any loss |
+| D14-C | Alarm source: a "Source" row in the editor opens a "Pick a source" screen (Built-in sound, Favorites, Playlists, Albums, Folders) | Keeps the editor short, works offline for the built-in sound |
+| D11-A | No server found at start-up: the Clock screen stays, with a banner giving the next search and two rows, "Search again" and "Enter a server" | The clock and the alarm stay usable |
+| D15-C | Alarm volume: a row next to the source in the alarm editor opens a full "Alarm volume" screen; Settings holds the default on the same layout | Large control, room to say which value applies |
+| Q1-A | Ringing: the Snooze key is amber in every night theme, dark red included | Found at once when half awake |
+| Q5-A | Language: a "Language" screen with radio rows, opened from Settings | Same pattern as the other choice lists |
+| K1-C | On-screen keyboard: rows of five keys 140×88, QWERTY in English, AZERTY in French, pages "123" and "#+=", numeric pad for an address | Large keys, no narrow target on 720 px |
+| S1-A | LMS server: one list, "Automatic search" at top, found servers, "Enter an address" | Every way to reach a server on one screen |
+| N1-A | Player name: the "Player" row of Settings opens the keyboard with the current name | No intermediate screen, no room list |
+| W1-A | Network: one list, wired network and Wi-Fi networks; the screen and its row are called "Network", cable or not | "Wi-Fi" is wrong for a list that also shows Ethernet |
+| T1-B | Night theme: touching a theme opens a full-screen preview, nothing changes before "Use this theme" | The theme is seen as it will be at night |
+| R1-B | Dark red night theme is #b81c1c (3.22:1 on black) | Reaches the large-text threshold and stays dim |
 
 Constraint lifted: the brief limited to three touches; the human lifted it. Q1-C leaves 4 touches (menu, Browse, Favorites, radio).
 
 ## 2. Screens (sections of current.html)
 Screen names are the section names of the mockup (the French name in parentheses).
-- Clock (Horloge) (10): day, no alarm or playback, LMS unreachable, network down (banner), 3 nights, night without alarm, French translation, +30%.
+- Clock (Horloge) (13): day, no alarm or playback, LMS unreachable, no server found (EN, French, +30%), network down (banner), 3 nights, night without alarm, French translation, +30%.
 - Now playing (Lecture) (12): waveform, bar fallback, volume, light cover art `.art-w`, dark `.art-k`, long texts, missing cover art, loading, nothing playing, LMS unreachable, network down, error banner.
-- Menu (3), Queue (File d'attente) (4), Browse (Parcourir) (11), Alarms (Réveils) (9, including D7-B editing), Ringing alarm (Réveil qui sonne) (3), Settings (Réglages) (6, including night theme choice).
+- Menu (3), Queue (File d'attente) (4), Browse (Parcourir) (11), Alarms (Réveils) (20, including D7-B editing, source row, swiped row, delete confirm, Pick a source, Alarm volume of one alarm), Ringing alarm (Réveil qui sonne) (8, including the built-in sound variant and dark red with amber Snooze), Settings (Réglages) (16, including night theme choice, Default alarm volume and Language).
+The Alarm volume screen is reached from the alarm editor and from Settings, Language from Settings.
+- Keyboard (18): Wi-Fi password (empty, typing with key popup, masked, revealed, 63 characters), pages "123" and "#+=", numeric pad and its error, in English, French and +30%.
+- LMS server (19): list, search, connecting, failures, no server, address typed, server set at start-up.
+- Player name (13): keyboard with the current name, empty name, saving, saved, server unreachable, name set at start-up.
+- Network (23): list with and without cable, connecting, wrong password, open network, detail, forget, no network, first start.
+- Night theme preview (7): full-screen preview of each theme.
+- Network, LMS server and Player are rows of Settings, and Night theme preview is reached from the Night theme screen; the keyboard is opened by these screens.
 Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`). The left key follows how the page was opened (D-40): opened from the menu, the header shows the menu key; pushed from another page, it shows back `<`. The Queue shows the menu key when chosen from the menu and back when opened from Now playing's queue key (added 2026-12-21).
 
 ## 3. Kit and tokens (`kit/kit.css`)
@@ -40,13 +60,62 @@ Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual a
 - Text `--fg` #fff, `--fg-dim` white .92, `--line` white .18, `--disc` white .16.
 - Components: `.pl-*` (now playing), `.ck-*` and `.card` (clock), `.row`, `.sw`/`.swt` (switch), `.sel` (radio), `.day` (day pill), `.btn`, `.banner`, `.state`, `.spin`, `.skel`, `.ovl`, covers `.art-a..f`, `.art-w`, `.art-k`, `.art-none`/`.cover.none`.
 - Icons: solid SVG sprite `<use href="#i-...">`, including stop, moon, plus, warn.
+- Keyboard: field with cursor, placeholder, eye toggle and character counter; letter keys 140×88, six rows of five; bottom row with page key, space and primary key; key popup; numeric pad. Its styles are in `current.html`, not in the kit.
+- Icons of the Network and Settings screens (level, wired network, lock) are in the sprite of `current.html`.
 
 ## 4. States and behaviors
 - Loading: `.skel` skeletons + `.spin`, never an empty screen. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
 - Long texts: title 2 lines then ellipsis; never permanent automatic scrolling. Missing cover art: `.cover.none` square with a note.
-- Long press ▲▼: fast scroll (hint shown under the days).
+- Long press ▲▼: fast scroll. The "Long press: fast scroll" hint is removed from the editing screen because the Volume row takes its place (the application still shows it, to be removed from the code).
+- No server found: banner "No server found · searching again in {n} s", rows "Search again" (searches at once) and "Enter a server" (opens the address entry of Settings).
+- Alarm volume: one screen for one alarm and for the default. For one alarm, "Use default" shows active when the alarm's volume equals the default volume.
+  - LMS 9.1.2 keeps a volume per alarm (`alarm update id:… volume:…`) and a default (`alarm defaultvolume volume:…`).
+  - The `alarms` list always returns a `volume`, the default when the alarm has none of its own, without saying which case applies, and no command brings an existing alarm back to the default. How "Use default" is applied (recreating the alarm without a volume) is left to the implementation.
+- Language: applies at once; the server is not restarted.
 - Ringing alarm: black background, time 200 px, amber Snooze (duration and resume time), white Stop.
+- Ringing alarm on the built-in sound (server or network unreachable): same screen, header "Alarm · Built-in sound" or "Server unreachable · built-in sound".
+- Delete: swiping a row left reveals a white "Delete" key (`i-trash`), 120 px high and at least 128 px wide, wider if the word needs it ("Supprimer", longer languages); the row moves by the width of the key. It opens "Delete this alarm?" with Cancel and Delete. Nothing is deleted without that confirmation.
+- Browse in selection mode (from "Pick a source"): the same lists, tapping an entry picks it as the alarm source and goes back to the editor.
 - Night: #000, time + date + next alarm only, color of the chosen theme.
+- Settings list: seven rows of 90 px, in this order: Night theme, Waveform, Network, LMS server, Player, Alarm volume, Language. They fit 720×720 without scrolling; a smaller screen scrolls the list. The Network row shows the Wi-Fi name with its level icon, or "Wired". A server or a name set at start-up keeps its value, with a lock instead of the chevron.
+- Night theme preview: the Night theme list marks the current theme. Touching a theme shows it full screen with its name, the time, date and next alarm, three dots and "Use this theme". A swipe or the knob moves between themes. "Use this theme" applies it and returns to the list; the close key (top left, 88×88) or Back returns to the list and changes nothing.
+
+### Keyboard
+
+- English letter rows: qwert, yuiop, asdfg, hjkl., zxcv + Shift, bnm + Delete (two cells). French: azert, yuiop, qsdfg, hjklm, wxc + Shift (wide), vbn + Delete (wide).
+- Page "123": 1234567 / 890-_.: / /@!?#$% / &*+=,() then "abc", "#+=", space, Delete, primary key. Page "#+=": the signs '";<>[] / {}\|^~` then "abc", "123", space, Delete, primary key.
+- Shift applies to one letter, then releases. Delete removes the character before the cursor. A tap in the field places the cursor; the knob moves it by one character. A key popup shows the character being typed.
+- Limits: 63 characters for a Wi-Fi password, shown as "n/63"; "Connect" is greyed under 8 characters. A field at its limit takes no more characters. "Save" is greyed while the player name is empty.
+- A password is masked; the eye key shows it.
+- Address: IP address or host name, optional port, 9000 by default. The numeric pad has 1 to 9, ".", "0", ":", a ":9000" key, Delete, "abc" (letters, for a host name) and the primary key. A malformed address shows "Not a valid address" in the field and greys the primary key until the text changes. The primary key of the pad is 140 px wide: its label holds about 10 characters.
+- The close key (top left) and Back leave the keyboard for the screen that opened it and drop what was typed.
+
+### Network
+
+- List: "Wired network" row, checked, only while a cable is plugged; Wi-Fi networks with level icon, lock if protected, "Connected" and a check on the current one. No network in range shows "No network in range" and "Search again".
+- A protected network opens the keyboard; an open one connects at once. "Connecting…" carries the network name and "Cancel", which returns to the list.
+- Wrong password: "Wrong password", with "Correct it" (keyboard, text kept) and "Cancel" (list).
+- A connected network opens its detail (signal, IP address, "Forget this network"). Forgetting asks for confirmation and says that without a cable the player goes offline.
+- First start: "Choose your network", with "Skip".
+- Back: detail and failure return to the list, the list returns to Settings.
+
+### LMS server
+
+- List: "Automatic search" at top (subtitle "Now: {name} · {address}" when selected), found servers with name and address, "Enter an address".
+- Choosing a server or saving an address shows "Connecting to {address}…" with "Cancel" (back to the list); success shows "Connected to {name}".
+- A server that does not answer shows "{address} is not answering", with "Edit the address" (keyboard, text kept) and "Back to automatic search".
+- A search that finds nothing shows "No server found", with "Search again" and "Enter a server".
+- A server set at start-up (`server.host` of the config or the command-line option) wins over the on-screen choice: the screen shows it and says it cannot be changed here.
+- Back returns to Settings from the list, and to the list from the other screens.
+
+### Player name
+
+- The "Player" row opens the keyboard holding the current name. "Save" shows "Saving…", then returns to Settings, where the row shows the new name and "Saved" for a short time.
+- Server unreachable: "Saved on this player only", with "OK" (back to Settings).
+- A name given at launch (`-n`) cannot be changed: the screen says so. The `player.name` of the config does not lock the name, a rename wins over it.
+- Back and the close key leave without renaming.
+
+No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": the values are left to the implementation.
 
 ## 5. Rendering rules without a GPU
 - Background blur precomputed once per track (static image), never recomputed during animation.
@@ -64,19 +133,18 @@ Background rendered without text, WCAG ratio with the real text. Thresholds: 4.5
 | Dark `.art-k` (before correction) | >= 15 | >= 15 | >= 15 | >= 15 (20.6 in pure white) |
 | Colored `.art-a`, after correction | 14.4 | 13.7 | 11.8 | 15.6 |
 Correction applied: `--shade` .5 to .6 and `--fg-dim` .86 to .92. Dim remeasured at .92 on the white cover art: 5.16 (4.75 with .86, previous value). Dark: 17.4; colored: 11.8.
+The screens added with D12 to D14 sit on black or on `--card-solid` #1f1618, not on cover art: white on #1f1618 17.7:1, dim #ebebeb 14.9:1, amber #f0a030 on black 9.8:1, black text on the amber or white key 9.8:1 and 21:1 (computed from the tokens).
 Not measured: text on the other screens (lists, grids: backgrounds darkened the same way), night themes (text on #000).
 
 ## 7. Checks
-Done: 58 screens at 720×720 with no overflow, no target under 88 px, no text under 28 px (headless DOM check); the only intended exception is the 2-line clamp of long texts; labels +30% and the French translation on the main screens; one capture looked at per section.
-Not done: rendering on the Cortex-A7 target, real Slint/LVGL fonts (Cantarell to be embedded), real LMS data, animation performance.
+Done on the 167 screens (headless DOM check and hit test): all 720×720, no overflow, no text under 28 px, no target under 88 px, no overlapping targets. The only intended exceptions are the 2-line clamp of long texts and the time of the four swiped-row screens, translated out of the screen with its row. The new screens have French and +30% versions (the dark red ringing screen has French only).
+Contrast of the new screens: AA, except the dark red theme: #b81c1c on #000 gives 3.22:1, above the large-text threshold (3:1) and below 4.5:1, on the dark red night time, the ringing screen and the theme preview (date and next alarm are 28 px). Captures looked at, icons included.
+Keyboard, LMS server, Player name, Network and Night theme preview (80 screens) and Settings: no overflow or clipping beyond what the 83 earlier screens already report for long text and swipe rows; lowest text contrast 7.37:1 (Keyboard, Network, Player name) and 13.13:1 (LMS server), 3.22:1 on the dark red preview. The greyed "Connect" and "Save" keys give 2.25:1 (disabled controls). The contrast of icons is not measured.
+Not done: contrast measured separately on the French and +30% variants (same colours as English), rendering on the Cortex-A7 target, real Slint/LVGL fonts, real LMS data, animation performance.
 
 ## 8. Open questions
-1. Amber Snooze #f0a030 on the dark red night theme: not decided, the rendering stays as mocked up (bright amber on the ringing screen whatever the theme). To be decided: keep it, or tint the button per theme.
-2. Alarm when LMS or the network is unreachable at the time: local fallback sound? Not mocked up.
-3. Deleting an alarm, choosing the sound or the station: not mocked up.
-4. Queue and Settings: built with the locked components, no variants.
-5. Full theme preview and language choice screens: not mocked up.
-6. Extra points listed in DECISIONS.md.
+1. Dark red night theme: #b81c1c is to be judged in the dark on the real screen.
+2. Player name with the server unreachable: "Saved on this player only", sent to the server when it returns, is a proposal not yet validated.
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.
@@ -163,7 +231,6 @@ which is the reference for the catalogue.
 | Alarm editing, confirm | OK | OK |
 | Alarm editing, section | Days | Jours |
 | Alarm editing, days | Mon Tue Wed Thu Fri Sat Sun | Lun Mar Mer Jeu Ven Sam Dim |
-| Alarm editing, hint | Long press: fast scroll | Appui long : défilement rapide |
 | Alarm editing, save refused (added 2026-12-21) | Couldn't save the alarm | Impossible d'enregistrer le réveil |
 | Ringing, header | Alarm · {station} | Réveil · {station} |
 | Ringing, amber block | Snooze | Répéter |
@@ -180,5 +247,85 @@ which is the reference for the catalogue.
 | Settings, row | Alarm volume | Volume du réveil |
 | Settings, row | Language | Langue |
 | Settings, language value | English | Français |
+| Settings, storage unavailable banner (added 2026-12-23), title then subtitle | Settings won't be kept: storage unavailable | Réglages non conservés : stockage indisponible |
+| Settings, newer version banner (added 2026-12-23), title then subtitle | Settings won't be kept: saved by a newer version | Réglages non conservés : enregistrés par une version plus récente |
 | Night theme, title | Night theme | Thème de nuit |
-| Night theme, preview text | Preview: time, date and next alarm on black. | Aperçu : heure, date et prochain réveil sur fond noir. |
+| Alarm editing, row | Source | Source |
+| Pick a source, title | Pick a source | Choisir une source |
+| Pick a source, entries | Built-in sound / Favorites / Playlists / Albums / Folders | Son intégré / Favoris / Playlists / Albums / Dossiers |
+| Pick a source, built-in detail | Built-in, works without network | Intégré, fonctionne sans réseau |
+| Pick a source, browse | Browse… | Parcourir… |
+| Alarm sound, title | Alarm sound | Son du réveil |
+| Ringing, header (built-in sound) | Alarm · Built-in sound | Réveil · Son intégré |
+| Ringing, header (fallback) | Server unreachable · built-in sound | Serveur injoignable · son intégré |
+| Alarms, swipe key | Delete | Supprimer |
+| Delete, title | Delete this alarm? | Supprimer ce réveil ? |
+| Delete, buttons | Cancel / Delete | Annuler / Supprimer |
+| Delete, header | Delete alarm | Supprimer le réveil |
+| Clock, no server, banner | No server found · searching again in {n} s | Aucun serveur trouvé · nouvelle recherche dans {n} s |
+| Clock, no server, row | Search again | Chercher encore |
+| Clock, no server, row detail | Next search in {n} s | Prochaine recherche dans {n} s |
+| Clock, no server, row | Enter a server | Saisir un serveur |
+| Clock, no server, row detail | Settings · LMS server | Réglages · Serveur LMS |
+| Alarm editing, row | Volume | Volume |
+| Alarm editing, default volume | Default · {n}% | Par défaut · {n} % |
+| Alarm volume, title | Alarm volume | Volume du réveil |
+| Alarm volume, button | Use default | Volume par défaut |
+| Alarm volume, detail | Same as Settings: {n}% | Comme dans Réglages : {n} % |
+| Default alarm volume, detail | Default for new alarms and the built-in sound. | Valeur des nouveaux réveils et du son intégré. |
+| Language, title | Language | Langue |
+| Language, note | Applies at once. The server is not restarted. | S’applique tout de suite. Le serveur ne redémarre pas. |
+| Settings, row | Network | Réseau |
+| Settings, row value | Wired | Filaire |
+| Settings, forced rows | Set at start-up | Fixé au démarrage |
+| Night theme, hint | Tap a theme to see it full screen. | Touchez un thème pour le voir en plein écran. |
+| Night theme preview, button | Use this theme | Choisir ce thème |
+| Keyboard, password title | Password for {ssid} | Mot de passe de {ssid} |
+| Keyboard, counter | {n}/63 | {n}/63 |
+| Keyboard, page keys | 123 / abc / #+= | 123 / abc / #+= |
+| Keyboard, space | space | espace |
+| Keyboard, primary key | Connect | Connecter |
+| Keyboard, primary key | Save | Enregistrer |
+| Keyboard, address error | Not a valid address | Adresse non valide |
+| LMS server, search | Searching for servers… | Recherche des serveurs… |
+| LMS server, row and title | Enter an address | Saisir une adresse |
+| LMS server, row | Automatic search | Recherche automatique |
+| LMS server, row detail | Now: {name} · {ip} | Actuel : {name} · {ip} |
+| LMS server, row detail | Find a server on the network | Chercher un serveur sur le réseau |
+| LMS server, connecting | Connecting to {address}… | Connexion à {address}… |
+| LMS server, failure | {address} is not answering | {address} ne répond pas |
+| LMS server, failure text | Check that the server is on and the address is right. | Vérifiez que le serveur est allumé et que l’adresse est bonne. |
+| LMS server, button | Edit the address | Modifier l’adresse |
+| LMS server, button | Back to automatic search | Revenir à la recherche auto |
+| LMS server, empty | No server found | Aucun serveur trouvé |
+| LMS server, empty text | Check that LMS is running on this network. | Vérifiez que LMS tourne sur ce réseau. |
+| LMS server, button | Search again | Chercher à nouveau |
+| LMS server, done | Connected to {name} | Connecté à {name} |
+| LMS server, forced | This server was set at start-up. It cannot be changed here. | Ce serveur a été fixé au démarrage. Il ne peut pas être changé ici. |
+| Player name, title | Player name | Nom du lecteur |
+| Player name, saving title | Player name | Lecteur |
+| Player name, saving | Saving… | Enregistrement… |
+| Settings, Player row after saving | {name} · Saved | {name} · Enregistré |
+| Player name, server unreachable | Saved on this player only | Enregistré sur ce lecteur |
+| Player name, server unreachable text | The server gets the name when it is back. | Le serveur recevra le nom à son retour. |
+| Player name, forced | This name was set at start-up. It cannot be changed here. | Ce nom a été fixé au démarrage. Il ne peut pas être changé ici. |
+| Network, row | Wired network | Réseau filaire |
+| Network, row detail | Connected · {ip} | Connecté · {ip} |
+| Network, row detail | Connected | Connecté |
+| Network, row detail | Open network | Réseau ouvert |
+| Network, connecting | Connecting… | Connexion… |
+| Dialog, button | Cancel | Annuler |
+| Network, failure | Wrong password | Mot de passe refusé |
+| Network, failure text | {ssid} did not accept it. What you typed is kept. | {ssid} ne l’a pas accepté. Votre saisie est conservée. |
+| Network, button | Correct it | Corriger |
+| Network, done | Connected to {ssid} | Connecté à {ssid} |
+| Network, detail | Signal: good | Signal : bon |
+| Network, detail | IP address: {ip} | Adresse IP : {ip} |
+| Network, detail button | Forget this network | Oublier ce réseau |
+| Network, confirmation | Forget {ssid}? | Oublier {ssid} ? |
+| Network, confirmation text | The password is erased. Without a cable, the player goes offline. | Le mot de passe est effacé. Sans câble, le lecteur sera hors ligne. |
+| Network, confirmation button | Forget | Oublier |
+| Network, empty | No network in range | Aucun réseau à portée |
+| Network, empty text | Check that the router is on and close enough. | Vérifiez que la box est allumée et assez proche. |
+| Network, first start title | Choose your network | Choisissez votre réseau |
+| Network, first start button | Skip | Passer |

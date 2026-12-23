@@ -14,7 +14,8 @@ pub use error::ConfigError;
 pub use inputs::{ButtonInput, DeviceRef, Inputs, KnobInput, LineRef};
 pub use schema::{
     Alarm, Audio, Backend, Backlight, Battery, CurrentSign, Equalizer, Filter, FilterKind, Level,
-    LightSensor, Limiter, Log, LogFormat, Player, Resample, Rtc, Server, System,
+    LightSensor, Limiter, Log, LogFormat, Night, Player, Resample, Rtc, Server, System, TimeOfDay,
+    Ui,
 };
 
 use schema::{RawConfig, RawDisplay, RawPaths};
@@ -117,6 +118,8 @@ pub struct Paths {
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub cover_cache_mb: u32,
+    /// Exists when `data_dir` is a stand-in whose content is lost at the next restart.
+    pub data_unavailable: Option<PathBuf>,
 }
 
 /// The loaded config. A hardware section that is `None` disables its feature.
@@ -128,6 +131,7 @@ pub struct Config {
     pub server: Server,
     pub audio: Audio,
     pub alarm: Alarm,
+    pub night: Night,
     pub eq: Option<Equalizer>,
     pub display: Option<Display>,
     pub backlight: Option<Backlight>,
@@ -136,6 +140,7 @@ pub struct Config {
     pub rtc: Option<Rtc>,
     pub inputs: Inputs,
     pub paths: Paths,
+    pub ui: Ui,
     pub log: Log,
     pub system: System,
 }
@@ -289,9 +294,19 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
     if let Some(sound) = &raw.alarm.sound {
         must_be_absolute(sound).map_err(|e| err("alarm.sound", e))?;
     }
+    night(&raw.night, &err)?;
     if let Some(b) = &raw.backlight {
         must_be_absolute(&b.path).map_err(|e| err("backlight.path", e))?;
         in_range(u32::from(b.min_percent), 0, 100).map_err(|e| err("backlight.min_percent", e))?;
+        if raw.night.max_percent < b.min_percent {
+            return Err(err(
+                "night.max_percent",
+                format!(
+                    "{} is below backlight.min_percent ({})",
+                    raw.night.max_percent, b.min_percent
+                ),
+            ));
+        }
     }
     if let Some(l) = &raw.light_sensor {
         must_be_absolute(&l.path).map_err(|e| err("light_sensor.path", e))?;
@@ -374,6 +389,7 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         server: raw.server,
         audio: raw.audio,
         alarm: raw.alarm,
+        night: raw.night,
         eq: raw.eq,
         display,
         backlight: raw.backlight,
@@ -382,9 +398,25 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         rtc: raw.rtc,
         inputs,
         paths,
+        ui: raw.ui,
         log: raw.log,
         system: raw.system,
     })
+}
+
+fn night(n: &Night, err: &impl Fn(&str, String) -> ConfigError) -> Result<(), ConfigError> {
+    let (min, max) = LUX;
+    between(n.dark_lux, min, max).map_err(|e| err("night.dark_lux", e))?;
+    between(n.light_lux, min, max).map_err(|e| err("night.light_lux", e))?;
+    if n.light_lux <= n.dark_lux {
+        return Err(err(
+            "night.light_lux",
+            format!("{} must be above dark_lux ({})", n.light_lux, n.dark_lux),
+        ));
+    }
+    in_range(n.hold_s, 1, 3600).map_err(|e| err("night.hold_s", e))?;
+    in_range(n.idle_s, 5, 3600).map_err(|e| err("night.idle_s", e))?;
+    in_range(u32::from(n.max_percent), 1, 100).map_err(|e| err("night.max_percent", e))
 }
 
 fn display(
@@ -444,6 +476,11 @@ fn paths(
             env.xdg(&env.xdg_cache_home, ".cache"),
         )?,
         cover_cache_mb: p.cover_cache_mb,
+        data_unavailable: p
+            .data_unavailable
+            .map(|p| must_be_absolute(&p).map(|()| p))
+            .transpose()
+            .map_err(|e| err("paths.data_unavailable", e))?,
     })
 }
 
@@ -559,6 +596,8 @@ const EQ_FREQ_HZ: (f64, f64) = (1.0, 384_000.0);
 const EQ_Q: (f64, f64) = (0.1, 100.0);
 const EQ_GAIN_DB: (f64, f64) = (-24.0, 24.0);
 const EQ_THRESHOLD_DB: (f64, f64) = (-60.0, 0.0);
+/// The upper bound is direct sunlight.
+const LUX: (f64, f64) = (0.0, 120_000.0);
 
 /// Refuses a NaN, which TOML can write.
 fn between(v: f64, min: f64, max: f64) -> Result<(), String> {

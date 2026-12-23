@@ -15,7 +15,10 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   LMS pushes, which it also does when an alarm changes, whoever changed it: a change is in
   the copy within 5 s. Two reads asked by events are 2 s apart at least and the last event is
   always followed by a read; a read every minute stays as a safety net, also for a read that
-  failed. The copy is saved only when it changes. The Alarms screen shows this copy, kept with
+  failed. An alarm added or changed from the device does not wait for a read: LMS's answer puts
+  it in the copy as sent, with the player's switch when it came on too, and a deletion takes it
+  out. A read that began before such an answer is dropped and done again: it may show the list
+  as it was before the change. The copy is saved only when it changes. The Alarms screen shows this copy, kept with
   each alarm's source URL so that an edit from the screen does not reset it, and with the
   URL's name (`station`), so that the screen names the source without LMS. LMS gives the name
   only in `alarm playlists` ([lms.md](lms.md#alarms)): the scheduler keeps the names of its copy
@@ -246,9 +249,8 @@ rings only when both are on.
 - On the screen every alarm is off, and there is no next alarm. The editor saves the alarm's own
   state, not the one shown.
 - An alarm turned on or added from the device turns the player's switch on too, once LMS took
-  the alarm: the other alarms whose own state is on come back with it. The local alarm learns it
-  from the answer, without waiting for the next list. When LMS takes the alarm but not the
-  switch, the alarm shows off, with a banner that says so
+  the alarm: the other alarms whose own state is on come back with it. When LMS takes the alarm
+  but not the switch, the alarm shows off, with a banner that says so
   ([ui.md](ui.md#alarms-screen)); turning it on again sends both commands again.
 - The device has no screen for this switch alone.
 

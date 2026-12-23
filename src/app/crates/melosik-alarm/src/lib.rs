@@ -158,6 +158,17 @@ pub struct AlarmConfig {
     pub volume: u8,
 }
 
+/// An alarm as the server just took it from this device: known before any new read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Accepted {
+    /// A volume or a shuffle mode of `None` was left as it is on the server.
+    pub alarm: LocalAlarm,
+    /// Alarms the server deleted in favour of this one.
+    pub replaces: Vec<String>,
+    /// The server turned the player's switch on with it. `false` says nothing of the switch.
+    pub turned_on: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AlarmInput {
     /// Periodic check; also how a change of the system clock is noticed.
@@ -184,6 +195,9 @@ pub enum AlarmInput {
     /// The player's switch for all its alarms, as the server has it now. Given before the
     /// alarms read with it.
     AlarmsOn(bool),
+    /// The alarm and the switch together: one without the other would not ring, or would let
+    /// the old time ring.
+    Accepted(Accepted),
     /// The server no longer has the alarm of this id, deleted from this device.
     Deleted(String),
     /// The server's default alarm volume.
@@ -462,6 +476,12 @@ impl Scheduler {
                 self.alarms_on = on;
                 self.end_dead_ring(&mut out);
             }
+            AlarmInput::Accepted(accepted) => {
+                self.dirty |= accepted.turned_on && !self.alarms_on;
+                self.alarms_on |= accepted.turned_on;
+                let alarms = self.with_accepted(&accepted);
+                self.adopt(alarms, &mut out);
+            }
             AlarmInput::Deleted(id) => self.delete(id, &mut out),
             AlarmInput::DefaultVolume(volume) => {
                 let volume = Some(volume.min(100));
@@ -563,10 +583,36 @@ impl Scheduler {
     fn sync(&mut self, mut alarms: Vec<LocalAlarm>, now: SystemTime, out: &mut Vec<AlarmAction>) {
         self.deleted.retain(|d| alarms.iter().any(|a| a.id == *d));
         alarms.retain(|a| !self.deleted.contains(&a.id));
+        for a in &mut alarms {
+            a.enabled |= self.is_one_shot_about_to_ring(a, now);
+        }
+        self.adopt(alarms, out);
+    }
+
+    /// The alarms once the server took `accepted`. One deleted from this device does not come
+    /// back.
+    pub fn with_accepted(&self, accepted: &Accepted) -> Vec<LocalAlarm> {
+        let mut alarms = self.alarms.clone();
+        let mut alarm = accepted.alarm.clone();
+        if self.deleted.contains(&alarm.id) {
+            return alarms;
+        }
+        alarms.retain(|a| a.id == alarm.id || !accepted.replaces.contains(&a.id));
+        match alarms.iter_mut().find(|a| a.id == alarm.id) {
+            Some(known) => {
+                alarm.volume = alarm.volume.or(known.volume);
+                alarm.shuffle = alarm.shuffle.or(known.shuffle);
+                *known = alarm;
+            }
+            None => alarms.push(alarm),
+        }
+        alarms
+    }
+
+    fn adopt(&mut self, mut alarms: Vec<LocalAlarm>, out: &mut Vec<AlarmAction>) {
         let mut too_long = false;
         for a in &mut alarms {
             too_long |= a.url.take_if(|u| u.len() > MAX_URL).is_some();
-            a.enabled |= self.is_one_shot_about_to_ring(a, now);
         }
         // The stored copy keeps the names the server list no longer (or not yet) gives.
         for a in alarms.iter_mut().filter(|a| a.station.is_none()) {

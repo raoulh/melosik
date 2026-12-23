@@ -39,8 +39,8 @@ pub enum RpcError {
     NoDefaultVolume,
     #[error("two alarms left, the copy is {copy}: {why}")]
     AlarmLeft { copy: String, why: String },
-    #[error("alarm saved, the player's alarms not turned on: {0}")]
-    AlarmsLeftOff(String),
+    #[error("alarm saved, the player's alarms not turned on: {why}")]
+    AlarmsLeftOff { id: String, why: String },
 }
 
 /// Result of [`Client::perform`]; defined in core so that the screens can read it.
@@ -131,11 +131,14 @@ impl<T: Transport> Client<T> {
 
     /// Only once LMS took the alarm: turned on first, the others would ring again for an alarm
     /// that was not saved.
-    async fn turn_alarms_on(&self) -> Result<(), RpcError> {
+    async fn turn_alarms_on(&self, id: &str) -> Result<(), RpcError> {
         self.player_request(strings(&["playerpref", "alarmsEnabled", "1"]))
             .await
             .map(|_| ())
-            .map_err(|e| RpcError::AlarmsLeftOff(e.to_string()))
+            .map_err(|e| RpcError::AlarmsLeftOff {
+                id: id.into(),
+                why: e.to_string(),
+            })
     }
 
     /// The volume of the alarms without their own, 0 to 100; None when LMS does not say.
@@ -259,13 +262,13 @@ impl<T: Transport> Client<T> {
             LmsAction::AlarmAdd(spec) => {
                 let id = self.alarm_add(spec).await?;
                 if spec.enabled {
-                    self.turn_alarms_on().await?;
+                    self.turn_alarms_on(&id).await?;
                 }
                 return Ok(Reply::AlarmId(id));
             }
             LmsAction::AlarmTurnOn { id, spec } => {
                 self.alarm_update(id, spec).await?;
-                self.turn_alarms_on().await?;
+                self.turn_alarms_on(id).await?;
                 return Ok(Reply::Done);
             }
             LmsAction::AlarmUpdate { id, spec } => {
@@ -1055,7 +1058,10 @@ mod tests {
             let (result, sent) = performed(&action, lost);
             assert_eq!(
                 result,
-                Err(RpcError::AlarmsLeftOff(TransportError::Timeout.to_string()))
+                Err(RpcError::AlarmsLeftOff {
+                    id: "e1".into(),
+                    why: TransportError::Timeout.to_string(),
+                })
             );
             assert_eq!(sent.len(), 2);
         }

@@ -1052,7 +1052,7 @@ fn only_an_alarm_change_that_reached_lms_reads_the_alarms_again() {
 async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_screen() {
     let (bridge, _) = counting();
     let (tell, news) = crate::alarm::server_news();
-    let resync = news.resync;
+    let resync = news.tell.resync;
     let post = post_with_resync(bridge.clone(), tell, watch::channel(LmsVolume::default()).0);
     post(UiUpdate::AlarmRinging(Some(rung("a"))));
     let woken = tokio::time::timeout(Duration::from_millis(50), resync.notified()).await;

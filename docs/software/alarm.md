@@ -241,6 +241,10 @@ rings only when both are on.
   player's switch next to them (`alarms_on`), saved together. A file without `alarms_on` reads as
   on: the app that wrote it had already saved every alarm off when the switch was off, and the
   next list gives back their own states.
+- An update rolled back by RAUC puts an older app on the same file. It ignores `alarms_on`, so
+  that with the switch off it arms the alarms whose own state is on, until its first read of LMS
+  saves them off: without LMS after the rollback, they ring. `FILE_VERSION` stays 1: another
+  version would leave it without any saved alarm.
 - The switch is applied before the alarms read with it: alarms that were on under a switch that
   went off never look on, not even for a moment.
 - While it is off, no alarm is armed, the RTC included, and the ring or the snooze of a repeating

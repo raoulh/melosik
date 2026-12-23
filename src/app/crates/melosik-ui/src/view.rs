@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use melosik_core::{
     ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NowPlaying, PlayMode, SettingChange, SettingsView, Tickets, Track, UiCommand, UiUpdate,
+    NotKept, NowPlaying, PlayMode, SettingChange, SettingsView, Tickets, Track, UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -634,10 +634,15 @@ impl Model {
             language_sub: lang.name().into(),
             ..Default::default()
         };
-        if self.settings.not_kept {
+        if let Some(why) = self.settings.not_kept {
             data.banner = true;
             data.banner_title = lang.label(Label::NotKept).into();
-            data.banner_sub = lang.label(Label::StorageUnavailable).into();
+            data.banner_sub = lang
+                .label(match why {
+                    NotKept::Storage => Label::StorageUnavailable,
+                    NotKept::NewerVersion => Label::SavedByNewer,
+                })
+                .into();
         }
         data
     }
@@ -899,7 +904,7 @@ mod tests {
             &settings(SettingsView {
                 language: melosik_core::Language::French,
                 player_name: "Cuisine".into(),
-                not_kept: true,
+                not_kept: Some(NotKept::Storage),
                 ..Default::default()
             }),
             S(0),
@@ -910,6 +915,14 @@ mod tests {
         assert_eq!(view.banner_title, "Réglages non conservés");
         assert_eq!(view.banner_sub, "Stockage indisponible");
         assert_eq!(m.lang(), Lang::Fr);
+        m.apply(
+            &settings(SettingsView {
+                not_kept: Some(NotKept::NewerVersion),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        assert_eq!(m.settings_view().banner_sub, "Saved by a newer version");
     }
 
     #[test]

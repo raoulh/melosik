@@ -81,6 +81,7 @@ pub enum Label {
     LanguageNote,
     NotKept,
     StorageUnavailable,
+    SavedByNewer,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -209,6 +210,8 @@ impl Lang {
             (Lang::Fr, NotKept) => "Réglages non conservés",
             (Lang::En, StorageUnavailable) => "Storage unavailable",
             (Lang::Fr, StorageUnavailable) => "Stockage indisponible",
+            (Lang::En, SavedByNewer) => "Saved by a newer version",
+            (Lang::Fr, SavedByNewer) => "Enregistrés par une version plus récente",
         }
     }
 
@@ -453,7 +456,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 58] = [
+    const LABELS: [Label; 59] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -512,6 +515,7 @@ mod tests {
         Label::LanguageNote,
         Label::NotKept,
         Label::StorageUnavailable,
+        Label::SavedByNewer,
     ];
 
     #[test]

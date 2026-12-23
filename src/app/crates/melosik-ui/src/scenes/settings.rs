@@ -1,6 +1,6 @@
 //! The Settings and Language screens, and Now Playing with the waveform off.
 
-use melosik_core::{Language, ServerAddress, SettingsView, UiUpdate};
+use melosik_core::{Language, NotKept, ServerAddress, SettingsView, UiUpdate};
 
 use super::{Art, SONG, Scene, model, now, scene, track, waveform};
 use crate::text::Lang;
@@ -20,7 +20,7 @@ fn posted(language: Language) -> SettingsView {
             host: "192.168.1.20".into(),
             port: 9000,
         }),
-        not_kept: false,
+        not_kept: None,
     }
 }
 
@@ -39,7 +39,11 @@ pub(super) fn all() -> Vec<Scene> {
     let en = || posted(Language::English);
     let fr = || posted(Language::French);
     let not_kept = |view| SettingsView {
-        not_kept: true,
+        not_kept: Some(NotKept::Storage),
+        ..view
+    };
+    let newer = |view| SettingsView {
+        not_kept: Some(NotKept::NewerVersion),
         ..view
     };
     let off = |view| SettingsView {
@@ -57,6 +61,7 @@ pub(super) fn all() -> Vec<Scene> {
         shown("settings-waveform-off", Page::Settings, off(en()), warm),
         shown("settings-not-kept", Page::Settings, not_kept(en()), warm),
         shown("settings-not-kept-fr", Page::Settings, not_kept(fr()), None),
+        shown("settings-newer-version-fr", Page::Settings, newer(fr()), warm),
         // Before the settings task has read the file.
         scene(
             "settings-empty",

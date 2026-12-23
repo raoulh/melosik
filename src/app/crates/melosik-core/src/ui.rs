@@ -24,6 +24,15 @@ pub struct ServerAddress {
     pub port: u16,
 }
 
+/// Why the changes of the settings do not outlive the run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotKept {
+    /// The data folder does not keep what is written, or refuses the write.
+    Storage,
+    /// The saved file is left to the version that wrote it.
+    NewerVersion,
+}
+
 /// The settings as they apply now, the config and the changes of the user put together.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SettingsView {
@@ -33,8 +42,8 @@ pub struct SettingsView {
     pub player_name: String,
     /// `None` until a server is configured or found.
     pub server: Option<ServerAddress>,
-    /// A change applies but is lost at the next restart.
-    pub not_kept: bool,
+    /// Why a change applies but is lost at the next restart, when it is.
+    pub not_kept: Option<NotKept>,
 }
 
 // Placeholders: filled by the UI.

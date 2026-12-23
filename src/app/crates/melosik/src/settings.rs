@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc as sync_mpsc
 use std::time::Duration;
 
 use melosik_config::{Config, store};
-use melosik_core::{Language, ServerAddress, SettingChange, SettingsView, UiUpdate};
+use melosik_core::{Language, NotKept, ServerAddress, SettingChange, SettingsView, UiUpdate};
 use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 use toml::{Table, Value};
@@ -25,6 +25,9 @@ pub const CHANGE_QUEUE: usize = 8;
 /// Flash wear: a burst of taps is one write.
 const SAVE_DELAY: Duration = Duration::from_secs(2);
 
+/// After a failed write: rare enough not to matter on a partition that stays broken.
+const RETRY_DELAY: Duration = Duration::from_secs(60);
+
 /// A disk that hangs must not hold the process past what a supervisor grants a stop.
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 
@@ -36,18 +39,23 @@ pub type Opened = OnceLock<Arc<Store>>;
 pub struct Store {
     path: PathBuf,
     default_waveform: bool,
-    /// Why no change outlives this run, when something forbids it.
-    not_kept: bool,
+    /// The data folder is known not to survive a restart.
+    lost: bool,
     /// The file belongs to a newer version: it is never overwritten.
     read_only: bool,
     state: Mutex<State>,
     /// Held during a write, so that a stop waits for the one in progress.
     writing: Mutex<()>,
+    /// Told each time a write is about to wait for `writing`.
+    #[cfg(test)]
+    entered: OnceLock<mpsc::UnboundedSender<()>>,
 }
 
 struct State {
     table: Table,
     unsaved: bool,
+    /// The last write failed.
+    failed: bool,
 }
 
 impl Store {
@@ -59,11 +67,14 @@ impl Store {
             tracing::error!("{problem}");
         }
         let mut table = loaded.value;
-        let version = table.get("version").and_then(Value::as_integer);
-        let read_only = version.is_some_and(|v| v > FILE_VERSION);
+        // A version that cannot be read may be newer: the file is left alone.
+        let read_only = table
+            .get("version")
+            .is_some_and(|v| v.as_integer().is_none_or(|v| v > FILE_VERSION));
         if read_only {
             tracing::error!(
-                "{}: its version is newer than {FILE_VERSION}; kept as is, no saved setting used",
+                "{}: its version is newer than {FILE_VERSION} or not a number; kept as is, \
+                 no saved setting used",
                 path.display()
             );
             table.clear();
@@ -84,13 +95,16 @@ impl Store {
         Arc::new(Self {
             path,
             default_waveform: config.ui.waveform,
-            not_kept: lost || read_only,
+            lost,
             read_only,
             state: Mutex::new(State {
                 table,
                 unsaved: false,
+                failed: false,
             }),
             writing: Mutex::new(()),
+            #[cfg(test)]
+            entered: OnceLock::new(),
         })
     }
 
@@ -102,6 +116,19 @@ impl Store {
         waveform(&lock(&self.state).table).unwrap_or(self.default_waveform)
     }
 
+    fn failed(&self) -> bool {
+        lock(&self.state).failed
+    }
+
+    /// Why a change would not outlive this run.
+    fn not_kept(&self) -> Option<NotKept> {
+        if self.read_only {
+            Some(NotKept::NewerVersion)
+        } else {
+            (self.lost || self.failed()).then_some(NotKept::Storage)
+        }
+    }
+
     /// Memory only; the caller has it written later.
     fn apply(&self, change: SettingChange) {
         let (key, value) = match change {
@@ -109,12 +136,18 @@ impl Store {
             SettingChange::Waveform(on) => (WAVEFORM, Value::from(on)),
         };
         let mut state = lock(&self.state);
-        state.table.insert(key.into(), value);
-        state.unsaved = !self.read_only;
+        // Flash wear: the value already in place is not a change.
+        if state.table.insert(key.into(), value.clone()) != Some(value) {
+            state.unsaved = !self.read_only;
+        }
     }
 
     /// Writes what is not written yet. Blocks on the disk.
     fn flush(&self) {
+        #[cfg(test)]
+        if let Some(entered) = self.entered.get() {
+            let _ = entered.send(());
+        }
         let _writing = lock(&self.writing);
         let mut table = {
             let mut state = lock(&self.state);
@@ -124,11 +157,16 @@ impl Store {
             state.table.clone()
         };
         table.insert("version".into(), Value::from(FILE_VERSION));
-        if let Err(e) = self.write(&table) {
-            // Tried again with the next change, or on a clean stop.
-            lock(&self.state).unsaved = true;
+        let written = self.write(&table);
+        let mut state = lock(&self.state);
+        // One line per series of failures: retries go on as long as the disk refuses.
+        if let Err(e) = &written
+            && !state.failed
+        {
             tracing::error!("{}: settings not saved: {e}", self.path.display());
         }
+        state.failed = written.is_err();
+        state.unsaved |= state.failed;
     }
 
     fn write(&self, table: &Table) -> io::Result<()> {
@@ -223,7 +261,7 @@ impl Known {
                     port: self.http_port,
                 })
             }),
-            not_kept: store.not_kept,
+            not_kept: store.not_kept(),
         }
     }
 }
@@ -237,9 +275,10 @@ pub async fn run(
     post: impl Fn(UiUpdate),
 ) {
     let (changed, to_save) = watch::channel(());
+    let (health, health_changed) = watch::channel(());
     tokio::join!(
-        apply_each(&store, changes, known, post, changed),
-        save_when_quiet(&store, to_save),
+        apply_each(&store, changes, known, post, changed, health_changed),
+        save_when_quiet(&store, to_save, health),
     );
 }
 
@@ -249,6 +288,7 @@ async fn apply_each(
     mut known: Known,
     post: impl Fn(UiUpdate),
     changed: watch::Sender<()>,
+    mut health: watch::Receiver<()>,
 ) {
     loop {
         post(UiUpdate::Settings(known.view(store)));
@@ -260,17 +300,37 @@ async fn apply_each(
             }
             Ok(()) = known.joined.changed() => {}
             Ok(()) = known.player.changed() => {}
+            Ok(()) = health.changed() => {}
         }
     }
 }
 
-/// Apart from the changes, which must not wait for a disk that hangs.
-async fn save_when_quiet(store: &Arc<Store>, mut changed: watch::Receiver<()>) {
-    while changed.changed().await.is_ok() {
-        // Each change starts the delay again; the end of the changes cuts it short.
-        while let Ok(Ok(())) = timeout(SAVE_DELAY, changed.changed()).await {}
-        let store = store.clone();
-        let _ = tokio::task::spawn_blocking(move || store.flush()).await;
+/// Apart from the changes, which must not wait for a disk that hangs. `health` is told when
+/// writes start or stop failing.
+async fn save_when_quiet(
+    store: &Arc<Store>,
+    mut changed: watch::Receiver<()>,
+    health: watch::Sender<()>,
+) {
+    let mut failed = false;
+    loop {
+        let woken = if failed {
+            timeout(RETRY_DELAY, changed.changed()).await.ok()
+        } else {
+            Some(changed.changed().await)
+        };
+        match woken {
+            Some(Err(_)) => return,
+            // Each change starts the delay again; the end of the changes cuts it short.
+            Some(Ok(())) => while let Ok(Ok(())) = timeout(SAVE_DELAY, changed.changed()).await {},
+            None => {}
+        }
+        let writer = store.clone();
+        let _ = tokio::task::spawn_blocking(move || writer.flush()).await;
+        if store.failed() != failed {
+            failed = !failed;
+            health.send_replace(());
+        }
     }
 }
 
@@ -346,7 +406,7 @@ mod tests {
         let (store, log) = logged(|| open(dir.path()));
         assert_eq!(store.language(), Language::English);
         assert!(store.waveform());
-        assert!(!store.not_kept);
+        assert_eq!(store.not_kept(), None);
         assert!(log.is_empty(), "{log}");
         let off = Store::open(&settings(dir.path(), "[ui]\nwaveform = false"));
         assert!(!off.waveform());
@@ -422,7 +482,7 @@ mod tests {
         fs::write(dir.path().join(FILE), text).unwrap();
         let (store, log) = logged(|| open(dir.path()));
         assert_eq!(store.language(), Language::English);
-        assert!(store.not_kept);
+        assert_eq!(store.not_kept(), Some(NotKept::NewerVersion));
         assert!(log.contains("newer than 1"), "{log}");
         store.apply(FRENCH);
         assert_eq!(store.language(), Language::French, "for this run");
@@ -431,11 +491,40 @@ mod tests {
     }
 
     #[test]
+    fn a_version_that_is_not_a_number_is_never_overwritten() {
+        for version in ["\"2\"", "1.5", "true"] {
+            let dir = TempDir::new().unwrap();
+            let text = format!("version = {version}\nlanguage = \"fr\"\n");
+            fs::write(dir.path().join(FILE), &text).unwrap();
+            let store = open(dir.path());
+            assert_eq!(store.language(), Language::English, "{version}");
+            assert_eq!(store.not_kept(), Some(NotKept::NewerVersion));
+            store.apply(FRENCH);
+            store.flush();
+            assert_eq!(file(dir.path()), text);
+        }
+    }
+
+    #[test]
+    fn the_value_in_place_is_not_written_again() {
+        let dir = TempDir::new().unwrap();
+        let store = open(dir.path());
+        // The default, but absent from the file: the choice is kept.
+        store.apply(SettingChange::Language(Language::English));
+        store.flush();
+        assert!(file(dir.path()).contains("en"));
+        fs::remove_file(dir.path().join(FILE)).unwrap();
+        store.apply(SettingChange::Language(Language::English));
+        store.flush();
+        assert!(!dir.path().join(FILE).exists());
+    }
+
+    #[test]
     fn the_marker_of_a_lost_partition_is_seen() {
         let dir = TempDir::new().unwrap();
         fs::write(dir.path().join("marker"), "").unwrap();
         let (store, log) = logged(|| open(dir.path()));
-        assert!(store.not_kept);
+        assert_eq!(store.not_kept(), Some(NotKept::Storage));
         assert!(log.contains("lost at restart"), "{log}");
         store.apply(FRENCH);
         store.flush();
@@ -443,20 +532,47 @@ mod tests {
     }
 
     #[test]
-    fn a_write_error_is_logged_and_tried_again() {
+    fn a_series_of_write_errors_is_logged_once() {
         let dir = TempDir::new().unwrap();
         let data = dir.path().join("data");
         fs::write(&data, "not a folder").unwrap();
         let store = open(&data);
         store.apply(FRENCH);
-        let ((), log) = logged(|| store.flush());
-        assert!(
-            log.contains("ERROR") && log.contains("settings not saved"),
-            "{log}"
-        );
+        let ((), log) = logged(|| {
+            store.flush();
+            store.flush();
+        });
+        assert_eq!(log.matches("settings not saved").count(), 1, "{log}");
+        assert!(log.contains("ERROR"), "{log}");
+        assert_eq!(store.not_kept(), Some(NotKept::Storage));
         assert_eq!(store.language(), Language::French);
         fs::remove_file(&data).unwrap();
         store.flush();
+        assert!(file(&data).contains("fr"));
+        assert_eq!(store.not_kept(), None);
+        fs::remove_dir_all(&data).unwrap();
+        fs::write(&data, "not a folder").unwrap();
+        store.apply(SettingChange::Waveform(false));
+        let ((), log) = logged(|| store.flush());
+        assert!(log.contains("settings not saved"), "{log}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_write_is_retried_alone_and_shown_meanwhile() {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().join("data");
+        fs::write(&data, "not a folder").unwrap();
+        let store = open(&data);
+        let mut task = start(&store, &settings(&data, ""));
+        task.posts.recv().await.unwrap();
+        assert_eq!(task.change(FRENCH).await.not_kept, None);
+        let view = task.posts.recv().await.unwrap();
+        assert_eq!(view.not_kept, Some(NotKept::Storage));
+        fs::remove_file(&data).unwrap();
+        let failed_at = tokio::time::Instant::now();
+        let view = timeout(RETRY_DELAY * 2, task.posts.recv()).await;
+        assert_eq!(view.expect("no retry").unwrap().not_kept, None);
+        assert!(failed_at.elapsed() >= RETRY_DELAY);
         assert!(file(&data).contains("fr"));
     }
 
@@ -553,6 +669,8 @@ mod tests {
         let store = open(dir.path());
         let mut task = start(&store, &settings(dir.path(), ""));
         task.posts.recv().await.unwrap();
+        let (entered_tx, mut entered) = mpsc::unbounded_channel();
+        store.entered.set(entered_tx).unwrap();
         let (release, hung) = sync_mpsc::channel::<()>();
         let (held, is_held) = sync_mpsc::channel();
         let holder = {
@@ -560,15 +678,13 @@ mod tests {
             std::thread::spawn(move || {
                 let _writing = lock(&store.writing);
                 held.send(()).unwrap();
-                let _ = hung.recv();
+                // Bounded so that changes waiting for the disk fail the test, not hang it.
+                let _ = hung.recv_timeout(Duration::from_secs(10));
             })
         };
         is_held.recv().unwrap();
         task.change(FRENCH).await;
-        // Past the delay the write waits for the lock, on the blocking pool. The paused clock
-        // does not move by itself while that pool works.
-        tokio::time::advance(SAVE_DELAY + Duration::from_millis(1)).await;
-        tokio::task::yield_now().await;
+        entered.recv().await.unwrap();
         assert!(!task.change(SettingChange::Waveform(false)).await.waveform);
         assert_eq!(file(dir.path()), "");
         release.send(()).unwrap();

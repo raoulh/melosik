@@ -711,8 +711,8 @@ drives the backlight. Keys: [config.md](config.md#night).
 - 100 % by day, after a touch and while an alarm rings, always at once. On the night Clock, from
   `backlight.min_percent` in the dark to `night.max_percent` at `light_lux`, by steps of 4
   points every 100 ms; without a reading, `min_percent`. A change under 2 points is ignored.
-- One write at a time, off the UI and io threads. A refused write is logged once and tried
-  again every 5 s.
+- One write at a time, off the UI and io threads. A write refused, or blocked for more than 2 s,
+  is logged once and tried again: every 500 ms for 100 %, every 5 s for a dim level.
 - Without `[backlight]` in the config, only the colors change.
 
 ## Planned SPEC to Slint mapping

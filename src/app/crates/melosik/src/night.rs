@@ -17,8 +17,10 @@ use crate::{Blocking, READ_TIMEOUT};
 
 const TICK: Duration = Duration::from_secs(1);
 const FADE_PERIOD: Duration = Duration::from_millis(100);
-/// A refused level is not worth more: the screen stays readable, only too bright or too dim.
+/// A refused dim level is not worth more: the screen stays readable, only too bright.
 const RETRY: Duration = Duration::from_secs(5);
+/// Full brightness is waited for: an alarm rings, or a finger is on a screen still dim.
+const RETRY_FULL: Duration = Duration::from_millis(500);
 /// A sensor is silent after this many reads missed in a row.
 const READS_MISSED: u32 = 3;
 
@@ -178,7 +180,12 @@ impl Dimmer {
                     tracing::warn!("backlight: {e}");
                 }
                 self.level = None;
-                self.next = Instant::now() + RETRY;
+                let retry = if wanted < FULL_PERCENT {
+                    RETRY
+                } else {
+                    RETRY_FULL
+                };
+                self.next = Instant::now() + retry;
             }
         }
     }

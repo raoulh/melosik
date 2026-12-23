@@ -974,6 +974,8 @@ fn a_deletion_moves_the_wake_and_a_list_read_across_it_does_not_bring_the_alarm_
     let next = |s: &Scheduler| s.upcoming(now).unwrap().at;
     assert_eq!(s.on_input(Synced(both()), now), vec![]);
     assert_eq!(next(&s), at(2026, 6, 1, 8, 0));
+    s.on_input(Synced(both()), now);
+    assert_eq!(next(&s), at(2026, 6, 1, 8, 0));
     s.on_input(Deleted("a".into()), now);
     s.on_input(Synced(both()), now);
     assert_eq!(next(&s), at(2026, 6, 1, 8, 0));

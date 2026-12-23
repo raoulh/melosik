@@ -130,6 +130,7 @@ pub(crate) const ALARM_PAGE: usize = 100;
 
 /// Alarms from `alarms 0 <ALARM_PAGE> filter:all`, then the ids of the entries that could not
 /// be read. A list that may lack an alarm is an error: the alarm would be taken as deleted.
+/// Beyond the page, alarms are not seen.
 pub fn alarms_from_result(result: &Value) -> Result<(Vec<LmsAlarm>, Vec<String>), ModelError> {
     if !result.is_object() {
         return Err(ModelError::NotAnObject);

@@ -58,7 +58,9 @@ fn open_row(ui: &AppWindow) -> Option<i32> {
 #[test]
 fn a_page_change_closes_the_question() {
     let (ui, model, _) = asked("alarms");
-    ui.invoke_page_changed();
+    ui.set_page(Page::Clock);
+    // Slint runs the change handler on its next turn.
+    render::advance_clock(Duration::ZERO);
     assert!(!ui.get_confirm().open);
     assert!(!model.borrow().delete_is_asked());
 }

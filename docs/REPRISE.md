@@ -153,6 +153,7 @@ State as of 2026-12-23.
   The network service is merged (SQ-91), without its screens (SQ-92): Wi-Fi and wired state,
   search, join, cancel and forget through `wpa_supplicant`, a new address asked after a change of
   network: [software/architecture.md](software/architecture.md).
+  A Wi-Fi join that was cut never reaches the saved file (SQ-109).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -447,9 +448,9 @@ State as of 2026-12-23.
   asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-90 (keyboard), SQ-93 (night theme preview), SQ-95 (press feedback),
-  SQ-102 (menu of an item), SQ-107 (knob volume), SQ-108 (Wi-Fi supervision) and SQ-109 (clean
-  Wi-Fi save). SQ-88 is launchable. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-88 (source of an alarm), SQ-90 (keyboard), SQ-93 (night theme preview),
+  SQ-95 (press feedback), SQ-102 (menu of an item), SQ-107 (knob volume) and SQ-108 (Wi-Fi
+  supervision). SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   Print none of the present enclosure parts, the test pieces of SQ-99 only; SQ-110, in progress,

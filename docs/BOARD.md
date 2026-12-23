@@ -62,8 +62,8 @@ task file goes to `archive/tasks/`.
 | [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | merged (PR #55) | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-84/notes.md` on the board, lux readings first |
 | [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86, SQ-90 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-90; task file completed from round 6 |
 | [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | merged (PR #56) | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-87/notes.md` on the board, 17 and 18 first |
-| [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; how the built-in sound is stored in LMS is checked first |
-| [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | sq-89-all-alarms-off | SQ-83 | implementer | reviewer, embedded-reviewer | 📋 | launch; a missed wake-up otherwise, on `main` too |
+| [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; how the built-in sound is stored in LMS is checked first; takes the small findings of SQ-89 (follow-ups) |
+| [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | merged (PR #70) | SQ-83 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-89/notes.md` on the board |
 | [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | sq-90-keyboard | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | merged (PR #63) | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | ⏸ | human: part 1 of `scratch/SQ-91/notes.md` on the board (13 steps, by hand with `wpa_cli`), part 2 with SQ-92 |
 | [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 |
@@ -679,6 +679,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `default_failing` and `failing` (`melosik/src/alarm.rs`) survive a change of server: a warning
     missing or a misleading "readable again" in the log; reset them when the address changes, not
     at each reconnection;
+- All alarms off, left out of SQ-89 (reviews in `scratch/SQ-89/`); the first five go with SQ-88,
+  same code:
+  - "Alarm saved, but off" can show long after its action, if the switch goes off hours after a
+    refused second command: keep the time of the failure, drop it after about a minute
+    (`melosik-ui/src/view.rs`, `left_off`);
+  - two tests assert less than their name says (`melosik/src/alarm/tests.rs`): the stop told to
+    the server for a replaced alarm (`tells()`), the two reads around a deletion;
+  - no test fails if the UI gets its answer before the local alarm (`controller.rs`), and the
+    double send test of `ui/tests.rs` is red only some of the time without `biased`;
+  - a repeating alarm turned off while it rings ends here, but LMS is not told to stop;
+  - a source the copy does not know has no station name until the next read;
+  - the Alarms screen does not say that the player's switch is why every alarm shows off;
+  - after an update from the previous version, saving from the editor before the first read of LMS
+    sends the alarm off;
+  - the alarms file is written twice per read;
+  - an alarm LMS returns unreadable, right after a change, is kept one step late until the next
+    read;
+  - not known: what LMS does with its own ring and snooze when the switch goes off.
 - Network service, left out of SQ-91 (reviews in `scratch/SQ-91/`):
   - the `wpa_cli` of `S41wifi` pings the service every 5 s: measure its CPU on the board;
   - a crowd of false access points can push real networks out of the list; known ones stay;

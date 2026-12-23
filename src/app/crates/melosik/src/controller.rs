@@ -383,6 +383,7 @@ where
                         read.set(now_playing(&rpc, latest.begin()).fuse());
                     }
                     (Ok(_), After::Deleted(id)) => alarm.deleted(id),
+                    (Ok(_), After::AlarmsOn) => alarm.alarms_on(),
                     (Ok(_), After::Nothing) => {}
                 }
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
@@ -515,6 +516,8 @@ enum After {
     /// A seek is the one change LMS sends no event for.
     Reread,
     Deleted(String),
+    /// The player's switch for all its alarms went on with one of them.
+    AlarmsOn,
 }
 
 /// An alarm that rings, is snoozed or is about to ring here is not replaced: LMS and the local
@@ -536,6 +539,8 @@ async fn run<T: Transport>(
     let after = match request.action {
         LmsAction::Seek(_) => After::Reread,
         LmsAction::AlarmDelete { id } => After::Deleted(id),
+        LmsAction::AlarmTurnOn { .. } => After::AlarmsOn,
+        LmsAction::AlarmAdd(spec) if spec.enabled => After::AlarmsOn,
         _ => After::Nothing,
     };
     (
@@ -543,6 +548,7 @@ async fn run<T: Transport>(
         after,
         result.map_err(|e| match e {
             RpcError::AlarmLeft { copy, why } => LmsFailure::AlarmLeft { copy, why },
+            RpcError::AlarmsLeftOff(why) => LmsFailure::AlarmsLeftOff(why),
             e => LmsFailure::Failed(e.to_string()),
         }),
     )

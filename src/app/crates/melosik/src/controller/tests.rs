@@ -30,6 +30,8 @@ struct Lms {
     no_covers: Rc<Cell<bool>>,
     /// Refuses the alarm commands.
     no_alarms: Rc<Cell<bool>>,
+    /// Refuses the player's switch for all its alarms.
+    no_switch: Rc<Cell<bool>>,
 }
 
 impl Default for Lms {
@@ -41,6 +43,7 @@ impl Default for Lms {
             gate: Rc::new(Semaphore::new(0)),
             no_covers: Rc::default(),
             no_alarms: Rc::default(),
+            no_switch: Rc::default(),
         }
     }
 }
@@ -75,6 +78,7 @@ impl Transport for Lms {
             me.gate.acquire().await.unwrap().forget();
             let result = match cmd[0].as_str() {
                 "alarm" if me.no_alarms.get() => return Err(TransportError::Status(500)),
+                "playerpref" if me.no_switch.get() => return Err(TransportError::Status(500)),
                 "alarm" if cmd[1] == "add" => json!({"id": "new1"}),
                 "alarm" if cmd[1] == "update" => json!({"id": cmd[2].strip_prefix("id:")}),
                 "alarms" => json!({
@@ -859,6 +863,65 @@ async fn the_alarm_learns_of_a_deletion_the_server_did_and_of_no_other() {
         let deleted = std::iter::from_fn(|| news.inputs.try_recv().ok())
             .find(|i| matches!(i, AlarmInput::Deleted(_)));
         assert_eq!(deleted, told, "{fail}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_alarm_learns_that_the_player_switch_came_on_only_once_lms_took_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let off = AlarmSpec {
+        days: vec![1],
+        ..AlarmSpec::default()
+    };
+    let on = AlarmSpec {
+        enabled: true,
+        ..off.clone()
+    };
+    let turn_on = LmsAction::AlarmTurnOn {
+        id: "a".into(),
+        spec: on.clone(),
+    };
+    let left_off =
+        |answer: &Result<LmsReply, LmsFailure>| matches!(answer, Err(LmsFailure::AlarmsLeftOff(_)));
+    for (action, no_alarms, no_switch, told) in [
+        (turn_on.clone(), false, false, true),
+        (turn_on.clone(), false, true, false),
+        (turn_on, true, false, false),
+        (LmsAction::AlarmAdd(on.clone()), false, false, true),
+        (LmsAction::AlarmAdd(on), false, true, false),
+        (LmsAction::AlarmAdd(off), false, false, false),
+    ] {
+        let lms = Lms::open();
+        lms.no_alarms.set(no_alarms);
+        lms.no_switch.set(no_switch);
+        let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+        let (tell, mut news) = crate::alarm::server_news();
+        screen.alarm = tell;
+        let (state_tx, state) = watch::channel(LmsState::default());
+        let rpc = Client::new(lms.clone(), MAC);
+        let sent = action.clone();
+        LocalSet::new()
+            .run_until(async {
+                let task = tokio::task::spawn_local(async move {
+                    session(rpc, state, &mut screen).await;
+                });
+                state_tx.send_replace(connected(None));
+                settle().await;
+                commands.send(ask(1, sent)).await.unwrap();
+                settle().await;
+                drop(state_tx);
+                task.await.unwrap();
+            })
+            .await;
+        let answers = answers(&posted);
+        assert_eq!(answers.len(), 1, "{action:?}");
+        assert_eq!(answers[0].1.is_err(), no_alarms || no_switch, "{action:?}");
+        assert_eq!(left_off(&answers[0].1), no_switch, "{action:?}");
+        let heard = std::iter::from_fn(|| news.inputs.try_recv().ok())
+            .any(|i| i == AlarmInput::AlarmsOn(true));
+        assert_eq!(heard, told, "{action:?}");
+        let switched = lms.commands("playerpref").len();
+        assert_eq!(switched, usize::from(told || no_switch), "{action:?}");
     }
 }
 

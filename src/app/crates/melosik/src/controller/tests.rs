@@ -726,10 +726,10 @@ fn a_sounding_alarm_keeps_its_id_and_takes_the_default_as_its_own_volume() {
         default: 35,
     };
     let mut other = follow.clone();
-    keep_sounding(&mut other, |id| id == "b");
+    keep_id(&mut other, |id| id == "b");
     assert_eq!(other, follow);
     let mut sounding = follow;
-    keep_sounding(&mut sounding, |id| id == "a");
+    keep_id(&mut sounding, |id| id == "a");
     assert_eq!(
         sounding,
         LmsAction::AlarmUpdate {

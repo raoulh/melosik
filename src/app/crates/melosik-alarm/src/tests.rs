@@ -211,6 +211,27 @@ fn an_alarm_sounds_from_its_ring_to_the_end_of_its_snooze() {
 }
 
 #[test]
+fn an_alarm_keeps_its_id_from_a_minute_before_it_rings_to_the_end_of_its_snooze() {
+    let second = Duration::from_secs(1);
+    let due = at(2026, 6, 1, 7, 0);
+    let mut off = alarm("off", 7, 0);
+    off.enabled = false;
+    let alarms = vec![alarm("a", 7, 0), alarm("b", 7, 1), off];
+    let mut s = booted(alarms, due - 5 * MIN);
+    let none: [&str; 0] = [];
+    assert_eq!(s.kept_ids(due - 5 * MIN), none);
+    assert_eq!(s.kept_ids(due - MIN - second), none);
+    assert_eq!(s.kept_ids(due - MIN), ["a"]);
+    assert_eq!(s.kept_ids(due - 30 * second), ["a"], "b has its own time");
+    s.on_input(Tick, due);
+    assert_eq!(s.kept_ids(due), ["a", "b"]);
+    s.on_input(Snooze, due);
+    assert_eq!(s.kept_ids(due), ["a", "b"]);
+    s.on_input(Stop, due);
+    assert_eq!(s.kept_ids(due), ["b"]);
+}
+
+#[test]
 fn unreachable_server_rings_locally_at_once() {
     let due = at(2026, 6, 1, 7, 0);
     let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);

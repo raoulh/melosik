@@ -62,7 +62,7 @@ struct Rig {
     news: mpsc::UnboundedSender<AlarmInput>,
     snooze: watch::Receiver<Duration>,
     default_volume: watch::Receiver<Option<u8>>,
-    sounding: watch::Receiver<Option<String>>,
+    kept: watch::Receiver<Vec<String>>,
     rtc: FakeRtc,
     dir: TempDir,
     task: JoinHandle<()>,
@@ -131,7 +131,7 @@ async fn rig_with(
     let (news, news_rx) = mpsc::unbounded_channel();
     let (snooze_tx, snooze) = watch::channel(cfg().snooze);
     let (default_tx, default_volume) = watch::channel(None);
-    let (sounding_tx, sounding) = watch::channel(None);
+    let (kept_tx, kept) = watch::channel(Vec::new());
     let status = Arc::new(EngineStatus::default());
     let fake = rtc
         .as_ref()
@@ -154,7 +154,7 @@ async fn rig_with(
         alarms: alarms_tx,
         snooze: snooze_tx,
         default_volume: default_tx,
-        sounding: sounding_tx,
+        kept: kept_tx,
         tell: Arc::new(move |ip, snooze| {
             told.lock().unwrap().push((ip, snooze));
             Box::pin(std::future::pending())
@@ -188,7 +188,7 @@ async fn rig_with(
         news,
         snooze,
         default_volume,
-        sounding,
+        kept,
         rtc: fake,
         dir,
         task,
@@ -494,20 +494,22 @@ async fn the_default_volume_is_kept_and_rings_an_alarm_without_its_own() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_alarm_that_rings_or_is_snoozed_is_known_until_it_stops() {
+async fn an_alarm_keeps_its_id_from_just_before_its_ring_until_it_stops() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    let mut changes = r.kept.clone();
+    r.until("about to ring", |r| *r.kept.borrow() == ["a"])
+        .await;
+    assert_eq!(*r.ringing.borrow(), None);
+    changes.mark_unchanged();
+    tokio::time::sleep(TICK * 3).await;
+    assert!(!changes.has_changed().unwrap(), "told again at each tick");
     r.until("ringing", |r| r.ringing.borrow().is_some()).await;
-    let id = r
-        .ringing
-        .borrow()
-        .as_ref()
-        .map(|ringing| ringing.id.clone());
-    assert_eq!(*r.sounding.borrow(), id);
+    assert_eq!(*r.kept.borrow(), ["a"]);
     r.inputs.send(AlarmInput::Snooze).await.unwrap();
     r.until("snoozed", |r| r.ringing.borrow().is_none()).await;
-    assert_eq!(*r.sounding.borrow(), id);
+    assert_eq!(*r.kept.borrow(), ["a"]);
     r.inputs.send(AlarmInput::Stop).await.unwrap();
-    r.until("stopped", |r| r.sounding.borrow().is_none()).await;
+    r.until("stopped", |r| r.kept.borrow().is_empty()).await;
     r.task.abort();
 }
 
@@ -1474,7 +1476,7 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         alarms: watch::channel(Vec::new()).0,
         snooze: watch::channel(cfg().snooze).0,
         default_volume: watch::channel(None).0,
-        sounding: watch::channel(None).0,
+        kept: watch::channel(Vec::new()).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
         start_timeout: Duration::from_millis(200),
     };
@@ -1743,7 +1745,7 @@ async fn a_ring_goes_on_with_the_copy_of_its_alarm_and_the_server_is_not_stopped
             .is_some_and(|ring| ring.id == id)
     };
     r.until("the ring has the new id", |r| rings(r, "c")).await;
-    assert_eq!(r.sounding.borrow().as_deref(), Some("c"));
+    assert_eq!(*r.kept.borrow(), ["c"]);
     assert_eq!(r.commands(), vec![]);
     assert_eq!(r.tells(), vec![]);
     r.inputs.send(AlarmInput::Stop).await.unwrap();

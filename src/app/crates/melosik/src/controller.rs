@@ -393,7 +393,7 @@ where
                         } else {
                             tracing::debug!(ticket = ?request.ticket, action = ?request.action, "lms: command");
                             commands.in_flight = Some(request.ticket);
-                            keep_sounding(&mut request.action, |id| alarm.is_sounding(id));
+                            keep_id(&mut request.action, |id| alarm.keeps_id(id));
                             perform.set(run(&rpc, request).fuse());
                         }
                     }
@@ -512,13 +512,13 @@ enum After {
     Deleted(String),
 }
 
-/// An alarm that rings or is snoozed keeps its id, which Snooze and Stop refer to: it takes
-/// the default's value as its own volume instead of being replaced.
-fn keep_sounding(action: &mut LmsAction, sounding: impl Fn(&str) -> bool) {
+/// An alarm that rings, is snoozed or is about to ring keeps its id: it takes the default's
+/// value as its own volume instead of being replaced.
+fn keep_id(action: &mut LmsAction, kept: impl Fn(&str) -> bool) {
     if let LmsAction::AlarmFollowDefault {
         id, spec, default, ..
     } = action
-        && sounding(id)
+        && kept(id)
     {
         *action = LmsAction::AlarmUpdate {
             id: std::mem::take(id),

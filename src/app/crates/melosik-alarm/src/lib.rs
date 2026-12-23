@@ -25,6 +25,8 @@ pub const FUTURE_SLACK: Duration = Duration::from_secs(86_400);
 /// The clocks of the server and of the board may differ by this for a due time of the server
 /// to be the one of a local alarm. Alarms are set to the minute.
 pub const SAME_ALARM: Duration = Duration::from_secs(30);
+/// An alarm due within this keeps its id: the server could still be replacing it when it rings.
+pub const ABOUT_TO_RING: Duration = Duration::from_secs(60);
 /// Longest `url` kept with an alarm, in bytes: the file is written again at each change.
 pub const MAX_URL: usize = 4096;
 
@@ -345,6 +347,23 @@ impl Scheduler {
     pub fn current_id(&self) -> Option<&str> {
         let ring = self.ring.as_ref().map(|r| r.id.as_str());
         ring.or_else(|| self.snoozed.as_ref().map(|s| s.id.as_str()))
+    }
+
+    /// The alarms whose id must not change: the one that rings or is snoozed, which Snooze and
+    /// Stop name, and any that its own due time brings within [`ABOUT_TO_RING`].
+    pub fn kept_ids(&self, now: SystemTime) -> Vec<String> {
+        let current = self.current_id();
+        self.alarms
+            .iter()
+            .filter(|a| {
+                current == Some(a.id.as_str())
+                    || a.enabled
+                        && self
+                            .next_after(a, now)
+                            .is_some_and(|due| due <= now + ABOUT_TO_RING)
+            })
+            .map(|a| a.id.clone())
+            .collect()
     }
 
     /// The server's default alarm volume; `None` until a server gave one.

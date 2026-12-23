@@ -85,7 +85,7 @@ pub struct AlarmLink {
 pub struct ServerNews {
     pub(crate) resync: Arc<Notify>,
     pub(crate) inputs: mpsc::UnboundedReceiver<AlarmInput>,
-    sounding: watch::Sender<Option<String>>,
+    pub(crate) kept: watch::Sender<Vec<String>>,
 }
 
 /// The controller's side of [`ServerNews`]. Neither side waits for the other, and no news is
@@ -94,22 +94,22 @@ pub struct ServerNews {
 pub struct TellAlarm {
     resync: Arc<Notify>,
     inputs: mpsc::UnboundedSender<AlarmInput>,
-    sounding: watch::Receiver<Option<String>>,
+    kept: watch::Receiver<Vec<String>>,
 }
 
 pub fn server_news() -> (TellAlarm, ServerNews) {
     let resync = Arc::new(Notify::new());
     let (tx, inputs) = mpsc::unbounded_channel();
-    let (sounding_tx, sounding) = watch::channel(None);
+    let (kept_tx, kept) = watch::channel(Vec::new());
     let tell = TellAlarm {
         resync: resync.clone(),
         inputs: tx,
-        sounding,
+        kept,
     };
     let news = ServerNews {
         resync,
         inputs,
-        sounding: sounding_tx,
+        kept: kept_tx,
     };
     (tell, news)
 }
@@ -120,9 +120,9 @@ impl TellAlarm {
         self.resync.notify_one();
     }
 
-    /// Whether this alarm rings or is snoozed here: it must keep its id.
-    pub fn is_sounding(&self, id: &str) -> bool {
-        self.sounding.borrow().as_deref() == Some(id)
+    /// Whether this alarm rings, is snoozed or is about to ring here: it must keep its id.
+    pub fn keeps_id(&self, id: &str) -> bool {
+        self.kept.borrow().iter().any(|kept| kept == id)
     }
 
     /// The server's alarm from a player status, which LMS also sends after an alarm changed;
@@ -219,7 +219,7 @@ pub fn spawn(
         alarms,
         snooze,
         default_volume,
-        sounding: link.news.sounding,
+        kept: link.news.kept,
         tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port, mac, snooze))),
         start_timeout: START_TIMEOUT,
     };
@@ -780,8 +780,8 @@ pub struct Setup {
     pub alarms: watch::Sender<Vec<LocalAlarm>>,
     pub snooze: watch::Sender<Duration>,
     pub default_volume: watch::Sender<Option<u8>>,
-    /// See [`TellAlarm::is_sounding`].
-    pub sounding: watch::Sender<Option<String>>,
+    /// See [`TellAlarm::keeps_id`].
+    pub kept: watch::Sender<Vec<String>>,
     pub tell: Teller,
     /// See [`START_TIMEOUT`].
     pub start_timeout: Duration,
@@ -805,7 +805,7 @@ pub struct Alarm {
     alarms: watch::Sender<Vec<LocalAlarm>>,
     snooze: watch::Sender<Duration>,
     default_volume: watch::Sender<Option<u8>>,
-    sounding: watch::Sender<Option<String>>,
+    kept: watch::Sender<Vec<String>>,
     tell: Teller,
     server: Option<Ipv4Addr>,
 }
@@ -862,7 +862,7 @@ impl Alarm {
             alarms: setup.alarms,
             snooze: setup.snooze,
             default_volume: setup.default_volume,
-            sounding: setup.sounding,
+            kept: setup.kept,
             tell: setup.tell,
             server: None,
         }
@@ -981,18 +981,11 @@ impl Alarm {
         let volume = self.scheduler.default_volume();
         self.default_volume
             .send_if_modified(|current| std::mem::replace(current, volume) != volume);
-        let sounding = self.scheduler.current_id();
-        self.sounding.send_if_modified(|current| {
-            let changed = current.as_deref() != sounding;
-            if changed {
-                *current = sounding.map(str::to_owned);
-            }
-            changed
-        });
     }
 
-    /// The ring is published before its actions are run: a slow RTC must not hold the screen,
-    /// and the sound of a ring changes without any [`AlarmAction::Ringing`].
+    /// The ring and the ids to keep are published before the actions are run: a slow RTC must
+    /// hold neither the screen nor a command that would replace the alarm that rings. The sound
+    /// of a ring changes without any [`AlarmAction::Ringing`].
     fn step(&mut self, input: AlarmInput, now: SystemTime) -> Vec<AlarmAction> {
         let actions = self.scheduler.on_input(input, now);
         let ringing = self.scheduler.ringing();
@@ -1000,6 +993,14 @@ impl Alarm {
             let changed = *current != ringing;
             if changed {
                 *current = ringing;
+            }
+            changed
+        });
+        let kept = self.scheduler.kept_ids(now);
+        self.kept.send_if_modified(|current| {
+            let changed = *current != kept;
+            if changed {
+                *current = kept;
             }
             changed
         });

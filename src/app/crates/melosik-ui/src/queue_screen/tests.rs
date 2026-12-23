@@ -1032,3 +1032,20 @@ fn the_first_opening_from_the_menu_slides_its_skeleton_in() {
         (QueueState::Loading, "Queue")
     );
 }
+
+#[test]
+fn the_menu_over_the_queue_does_not_ask_a_failed_read_again() {
+    let rig = Rig::new();
+    rig.player(playing(0, 6, 1.0));
+    rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
+    let (t, _) = rig.fresh()[0].clone();
+    rig.reply(t, Err(LmsFailure::Failed("no".into())));
+    assert_eq!(rig.data().state, QueueState::Error);
+    rig.ui.invoke_open_menu();
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_close_menu();
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.data().state, QueueState::Error);
+    assert!(rig.fresh().is_empty());
+}

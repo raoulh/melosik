@@ -241,3 +241,15 @@ fn a_page_chosen_in_the_menu_slides_over_it_and_back_shows_it_again() {
     assert_side_by_side(&ui, &later(&ui, part), &menu, &settings);
     assert!(rest(&ui) == menu);
 }
+
+#[test]
+fn the_menu_over_a_page_that_stays_is_no_visit() {
+    let (ui, _model, _sink) = alarms_with_sink("now-playing");
+    rest(&ui);
+    let told = told(&ui);
+    ui.invoke_open_menu();
+    rest(&ui);
+    ui.invoke_close_menu();
+    rest(&ui);
+    assert!(told.borrow().is_empty());
+}

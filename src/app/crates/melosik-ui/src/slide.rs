@@ -65,7 +65,11 @@ impl Slides {
         if to.page == at.page || still(ui) {
             self.shown.set(to);
             to.set(ui);
-            ui.invoke_page_shown(to.page);
+            // The menu over a page that stays is no visit: a read that failed there would be
+            // asked again.
+            if to.page != at.page {
+                ui.invoke_page_shown(to.page);
+            }
             return;
         }
         ui.invoke_put_front(if forward { 0.0 } else { 1.0 });

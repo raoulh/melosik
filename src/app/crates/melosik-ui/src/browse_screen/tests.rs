@@ -1433,6 +1433,31 @@ fn the_first_opening_slides_its_skeleton_in() {
 }
 
 #[test]
+fn a_root_menu_that_failed_slides_its_skeleton_in_the_next_time() {
+    let rig = Rig::new();
+    rig.ui.invoke_choose(Page::Browse);
+    rig.ui.invoke_end_slide();
+    rig.reply(&rig.last(), Err(LmsFailure::Failed("no".into())));
+    assert_eq!(rig.data().state, BrowseState::Error);
+    // Only the menu moved: the failure stays.
+    let sent = rig.sink.sent.borrow().len();
+    rig.ui.invoke_open_menu();
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_close_menu();
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.data().state, BrowseState::Error);
+    assert_eq!(rig.sink.sent.borrow().len(), sent);
+
+    rig.ui.invoke_choose(Page::Clock);
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_choose(Page::Browse);
+    assert!(rig.ui.get_sliding());
+    assert_eq!(rig.data().state, BrowseState::Loading);
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.sink.sent.borrow().len(), sent + 1);
+}
+
+#[test]
 fn what_changed_during_a_slide_is_there_at_the_next_opening() {
     let rig = Rig::new();
     let english = rig.data().title;

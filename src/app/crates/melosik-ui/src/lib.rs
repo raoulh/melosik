@@ -6,6 +6,7 @@ pub mod browse_screen;
 mod covers;
 mod delete;
 pub mod editor;
+pub mod keyboard;
 pub mod nav;
 pub mod queue;
 pub mod queue_screen;

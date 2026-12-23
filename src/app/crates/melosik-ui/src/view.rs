@@ -8,7 +8,7 @@ use melosik_core::{
     NotKept, NowPlaying, PlayMode, SettingChange, SettingsView, Tickets, Track, UiCommand,
     UiUpdate,
 };
-use slint::{ModelRc, VecModel};
+use slint::{ModelRc, SharedString, VecModel};
 
 use crate::editor::{Editor, Field};
 use crate::text::{self, Label, Lang};
@@ -17,6 +17,10 @@ use crate::{
     AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NowData,
     NowState, PlayCard, RingingData, SettingsData,
 };
+
+mod volume;
+pub use volume::VOLUME_STEP;
+use volume::VolumeState;
 
 /// The snooze length when the config gives none, as in the alarm config.
 pub const DEFAULT_SNOOZE_MIN: u32 = 9;
@@ -80,6 +84,7 @@ pub struct Model {
     editor: Option<Editor>,
     /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
     editor_opened: u64,
+    alarm_volume: VolumeState,
     settings: SettingsView,
 }
 
@@ -109,6 +114,7 @@ impl Model {
             switch_pending: false,
             editor: None,
             editor_opened: 0,
+            alarm_volume: VolumeState::new(),
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -241,6 +247,8 @@ impl Model {
         let id = alarm.id.clone();
         let mut spec = alarm.spec.clone();
         spec.enabled = !self.shown_enabled(alarm);
+        // Sent back, a default volume would become the alarm's own.
+        spec.volume = None;
         self.switched.retain(|(other, _)| *other != id);
         self.switched.push((id.clone(), spec.enabled));
         self.switch_pending = true;
@@ -264,7 +272,7 @@ impl Model {
         // A switch the server took but has not read back yet: OK must not undo it.
         let mut alarm = alarm.clone();
         alarm.spec.enabled = self.shown_enabled(&alarm);
-        self.show_editor(Editor::existing(&alarm));
+        self.show_editor(Editor::existing(&alarm, self.alarm_volume.default_volume()));
         true
     }
 
@@ -273,6 +281,7 @@ impl Model {
     }
 
     fn show_editor(&mut self, editor: Editor) {
+        self.alarm_volume.close();
         self.editor = Some(editor);
         self.editor_opened += 1;
     }
@@ -284,6 +293,7 @@ impl Model {
 
     /// Leaves without saving.
     pub fn editor_close(&mut self) {
+        self.alarm_volume.close();
         self.editor = None;
     }
 
@@ -314,7 +324,7 @@ impl Model {
             return None;
         }
         let editor = self.editor.as_mut().filter(|e| !e.saving)?;
-        let action = editor.action()?;
+        let action = editor.action(self.alarm_volume.default_volume())?;
         editor.saving = true;
         editor.failure = None;
         self.switch_pending = true;
@@ -337,6 +347,8 @@ impl Model {
     fn answer(&mut self, answer: &LmsAnswer, at: Duration) {
         if self.transport.is_latest(answer.ticket) {
             self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
+        } else if answer.ticket.lane == Lane::AlarmDefault {
+            self.alarm_volume.answer(answer);
         } else if self.alarm_lane.is_latest(answer.ticket) {
             self.switch_pending = false;
             if answer.result.is_err() {
@@ -344,10 +356,13 @@ impl Model {
             }
             if self.editor.as_ref().is_some_and(|e| e.saving) {
                 match answer.result.as_ref().err() {
-                    None => self.editor = None,
+                    None => self.editor_close(),
                     Some(failure) => {
                         tracing::warn!(%failure, "alarm not saved");
                         if let Some(editor) = self.editor.as_mut() {
+                            if let LmsFailure::AlarmLeft { copy, .. } = failure {
+                                editor.copy = Some(copy.clone());
+                            }
                             editor.saving = false;
                             editor.failure = Some(failure.clone());
                         }
@@ -411,9 +426,12 @@ impl Model {
             UiUpdate::Answer(answer) => {
                 let banner = self.transport_failure.clone();
                 self.answer(answer, at);
-                // An alarm answer can move a switch back.
-                return answer.ticket.lane == Lane::Alarms || self.transport_failure != banner;
+                // An alarm answer can move a switch or the default volume back.
+                return matches!(answer.ticket.lane, Lane::Alarms | Lane::AlarmDefault)
+                    || self.transport_failure != banner;
             }
+            UiUpdate::AlarmDefaultVolume(volume) => self.alarm_volume.set_default(*volume),
+            UiUpdate::Knob(turns) => return self.volume_step(turns.saturating_mul(VOLUME_STEP)),
             _ => return false,
         }
         true
@@ -645,6 +663,12 @@ impl Model {
             player: lang.label(Label::Player).into(),
             player_sub: self.settings.player_name.as_str().into(),
             volume: lang.label(Label::AlarmVolume).into(),
+            volume_sub: self
+                .alarm_volume
+                .default_volume()
+                .map(|v| lang.percent(v))
+                .unwrap_or_default()
+                .into(),
             language: lang.label(Label::Language).into(),
             language_sub: lang.name().into(),
             ..Default::default()
@@ -735,12 +759,37 @@ impl Model {
         data
     }
 
+    /// Why nothing can be saved, as a title and a subtitle: as on the list, the network before
+    /// the server.
+    fn server_banner(&self, at: Duration) -> Option<(SharedString, SharedString)> {
+        let lang = self.lang;
+        if !self.network_up {
+            return Some((
+                lang.label(Label::NoNetwork).into(),
+                lang.label(Label::WifiLost).into(),
+            ));
+        }
+        let secs = self.retry_secs(at)?;
+        Some((
+            lang.label(Label::ServerUnreachable).into(),
+            lang.unreachable_host(&self.server_host, secs).into(),
+        ))
+    }
+
     /// The editor, or a closed one.
     pub fn editor_view(&self, at: Duration) -> EditorData {
         let Some(editor) = &self.editor else {
             return EditorData::default();
         };
         let lang = self.lang;
+        let default = self.alarm_volume.default_volume();
+        let volume = editor.volume(default).map(|v| {
+            if editor.follows(default) {
+                lang.default_volume(v)
+            } else {
+                lang.percent(v)
+            }
+        });
         let days: Vec<DayPill> = lang
             .short_days()
             .into_iter()
@@ -754,25 +803,23 @@ impl Model {
             open: true,
             title: lang.label(Label::Alarm).into(),
             ok: lang.label(Label::Ok).into(),
-            ok_enabled: self.alarms_editable() && !editor.saving && editor.action().is_some(),
+            ok_enabled: self.alarms_editable()
+                && !editor.saving
+                && editor.action(default).is_some(),
             editable: !editor.saving,
             hour: format!("{:02}", editor.hour()).into(),
             minute: format!("{:02}", editor.minute()).into(),
             days_label: lang.label(Label::Days).into(),
             days: ModelRc::new(VecModel::from(days)),
-            hint: lang.label(Label::LongPressHint).into(),
+            volume: lang.label(Label::Volume).into(),
+            volume_sub: volume.unwrap_or_default().into(),
             ..Default::default()
         };
-        // As on the list, the network before the server; a failed save last. The server's own
-        // text goes to the log only.
-        if !self.network_up {
+        // A failed save comes last. The server's own text goes to the log only.
+        if let Some((title, sub)) = self.server_banner(at) {
             data.banner = true;
-            data.banner_title = lang.label(Label::NoNetwork).into();
-            data.banner_sub = lang.label(Label::WifiLost).into();
-        } else if let Some(secs) = self.retry_secs(at) {
-            data.banner = true;
-            data.banner_title = lang.label(Label::ServerUnreachable).into();
-            data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
+            data.banner_title = title;
+            data.banner_sub = sub;
         } else if let Some(failure) = &editor.failure {
             data.banner = true;
             if *failure == LmsFailure::NotConnected {
@@ -1697,6 +1744,7 @@ mod tests {
         })
     }
 
+    /// Sent back, the volume read would become the alarm's own.
     #[test]
     fn the_switch_sends_the_spec_with_only_enabled_flipped_and_moves_at_once() {
         let mut m = connected(Lang::En);
@@ -1704,7 +1752,8 @@ mod tests {
         assert_eq!((seq, id.as_str()), (1, "a"));
         let mut expected = alarms()[1].spec.clone();
         expected.enabled = true;
-        assert_eq!(spec, expected, "url, volume, days and time unchanged");
+        expected.volume = None;
+        assert_eq!(spec, expected, "url, days and time unchanged");
         assert!(rows(&m)[1].2, "moves before the answer");
         assert!(m.alarm_row(1).is_some_and(|r| r.enabled));
         // A sync that crossed the request still shows the switch where the user put it.
@@ -1817,9 +1866,10 @@ mod tests {
             ("Alarm", "OK", "06", "30")
         );
         assert_eq!(
-            (v.days_label.as_str(), v.hint.as_str()),
-            ("Days", "Long press: fast scroll")
+            (v.days_label.as_str(), v.volume.as_str()),
+            ("Days", "Volume")
         );
+        assert_eq!(v.volume_sub, "40%");
         let on: Vec<bool> = days_shown(&m).into_iter().map(|(_, on)| on).collect();
         assert_eq!(on, [true, true, true, true, true, false, false]);
         assert_eq!(days_shown(&m)[0].0, "Mon");
@@ -1839,7 +1889,8 @@ mod tests {
         let mut expected = alarms()[2].spec.clone();
         expected.time = S(7 * 3600 + 59 * 60);
         expected.days = vec![2, 3, 4, 5, 6];
-        assert_eq!(spec, expected, "url, volume, repeat and enabled unchanged");
+        expected.volume = None;
+        assert_eq!(spec, expected, "url, repeat and enabled unchanged");
         assert!(!m.editor_view(S(0)).ok_enabled, "saving");
         assert_eq!(m.editor_ok(), None, "one request at a time");
         assert!(m.apply(&alarm_answer(1, Ok(LmsReply::Done)), S(0)));

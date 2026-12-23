@@ -46,7 +46,7 @@ export struct LanguageData {
 }
 
 // Opaque, so that they cover the pages that slide underneath.
-component OverPage inherits Rectangle {
+export component OverPage inherits Rectangle {
     in property <string> title;
     in property <image> backdrop;
     in property <bool> has-backdrop;
@@ -75,6 +75,7 @@ component OverPage inherits Rectangle {
 export component SettingsPage inherits OverPage {
     in property <SettingsData> data;
     callback open-language;
+    callback open-volume;
     callback toggle-waveform;
     title: root.data.title;
     Flickable {
@@ -131,6 +132,9 @@ export component SettingsPage inherits OverPage {
             label: root.data.volume;
             strong: true;
             sub: root.data.volume-sub;
+            clicked => {
+                root.open-volume();
+            }
             NoteIcon { }
         }
         MenuRow {

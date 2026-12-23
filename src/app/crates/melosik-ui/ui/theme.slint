@@ -294,9 +294,9 @@ export global Theme {
     out property <length> ed-days-w: 664px * scale;
     out property <length> ed-pill-y: 520px * scale;
     out property <length> ed-pill-pitch: 96px * scale;
-    out property <length> ed-hint-y: 636px * scale;
+    out property <length> ed-vol-y: 595px * scale;
     out property <length> ed-ok-w: 104px * scale;
-    // The compact banner of the Clock, in place of the hint: the list's would cover the days.
+    // The compact banner of the Clock, in place of the volume row: the list's would cover the days.
     out property <length> ed-banner-y: 618px * scale;
 
     // Settings and Language. With the banner, the list ends above it and scrolls.
@@ -314,4 +314,20 @@ export global Theme {
     out property <length> set-note-y: 330px * scale;
     out property <length> set-note-w: 624px * scale;
     out property <length> set-note-h: 68px * scale;
+
+    // Alarm volume. Both sizes are drawn from glyph subsets of build.rs: digits and the percent
+    // sign for the value, minus and plus for the keys.
+    out property <length> fs-volume: 128px * scale;
+    out property <length> fs-key: 72px * scale;
+    out property <length> av-value-y: 110px * scale;
+    out property <length> av-value-h: 150px * scale;
+    out property <length> av-side: 96px * scale;
+    out property <length> av-w: 528px * scale;
+    out property <length> av-bar-y: 280px * scale;
+    out property <length> av-bar-h: 12px * scale;
+    out property <length> av-key-y: 326px * scale;
+    out property <length> av-key-w: 240px * scale;
+    out property <length> av-key-h: 120px * scale;
+    out property <length> av-low-y: 540px * scale;
+    out property <length> av-lbl-w: 480px * scale;
 }

@@ -47,6 +47,20 @@ const SUBSETS: &[Subset] = &[
         weight: 600,
         texts: &["0123456789:"],
     },
+    Subset {
+        name: "VOLUME",
+        family: "Cantarell Volume",
+        size: 128.0,
+        weight: 600,
+        texts: &["0123456789%\u{a0}"],
+    },
+    Subset {
+        name: "KEY",
+        family: "Cantarell Key",
+        size: 72.0,
+        weight: 600,
+        texts: &["\u{2212}+"],
+    },
 ];
 
 // Every subset also carries the ellipsis Slint draws when a label overflows its box.

@@ -5,6 +5,8 @@ import {
     Header,
     HeaderLeft,
     HeaderRight,
+    MenuRow,
+    NoteIcon,
     RepeatTap,
     Shield,
     Tap,
@@ -28,7 +30,8 @@ export struct EditorData {
     minute: string,
     days-label: string,
     days: [DayPill],
-    hint: string,
+    volume: string,
+    volume-sub: string,
     banner: bool,
     banner-title: string,
     banner-sub: string,
@@ -104,6 +107,7 @@ export component EditorScreen inherits Rectangle {
     callback press(int, int);
     callback release;
     callback day(int);
+    callback open-volume;
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -198,16 +202,16 @@ export component EditorScreen inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    if !root.data.banner: Text {
-        x: Theme.gap;
-        y: Theme.ed-hint-y;
-        width: Theme.ovl-w;
-        height: Theme.lh-body;
-        text: root.data.hint;
-        color: Theme.fg-dim;
-        overflow: elide;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    if !root.data.banner: MenuRow {
+        y: Theme.ed-vol-y;
+        label: root.data.volume;
+        strong: true;
+        sub: root.data.volume-sub;
+        opacity: root.data.editable ? 1 : Theme.al-off;
+        clicked => {
+            root.open-volume();
+        }
+        NoteIcon { }
     }
     if root.data.banner: Banner {
         x: Theme.gap;

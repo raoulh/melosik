@@ -192,7 +192,7 @@ impl Bridge {
 }
 
 /// Volume points per knob notch, shown at once; LMS still sets the volume that plays.
-pub const KNOB_STEP: i32 = 2;
+pub const KNOB_STEP: i32 = melosik_ui::VOLUME_STEP;
 
 /// The volume the banner shows: the last one LMS set, moved by the knob until LMS answers.
 #[derive(Default)]
@@ -383,7 +383,7 @@ pub fn alarms_changed(update: &UiUpdate) -> bool {
             ticket,
             result: Ok(LmsReply::Done | LmsReply::AlarmId(_))
                 | Err(LmsFailure::Failed(_) | LmsFailure::AlarmLeft { .. }),
-        }) if ticket.lane == Lane::Alarms
+        }) if matches!(ticket.lane, Lane::Alarms | Lane::AlarmDefault)
     )
 }
 

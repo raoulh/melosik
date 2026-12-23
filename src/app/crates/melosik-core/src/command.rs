@@ -9,6 +9,8 @@ pub enum Lane {
     Browse,
     Queue,
     Alarms,
+    /// The default alarm volume: its page can close while an alarm is being saved.
+    AlarmDefault,
 }
 
 /// Given by the sender, increasing within its lane.

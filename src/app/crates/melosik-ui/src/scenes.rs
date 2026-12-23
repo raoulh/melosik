@@ -3,6 +3,7 @@
 pub mod browse;
 pub mod queue;
 mod settings;
+mod volume;
 pub(crate) mod waveform;
 
 use std::time::Duration;
@@ -18,7 +19,7 @@ use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
     AlarmRow, AlarmsData, DayPill, EditorData, LanguageData, MenuData, Page, RingingData,
-    SettingsData,
+    SettingsData, VolumeData,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -99,6 +100,7 @@ pub struct Scene {
     pub editor_text: Option<EditorData>,
     pub settings_text: Option<SettingsData>,
     pub language_text: Option<LanguageData>,
+    pub volume_text: Option<VolumeData>,
 }
 
 /// A wheel turn longer than any list here, at the middle of the window.
@@ -233,6 +235,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         editor_text: None,
         settings_text: None,
         language_text: None,
+        volume_text: None,
     }
 }
 
@@ -258,7 +261,8 @@ pub fn all() -> Vec<Scene> {
     let mut error = playing(Lang::En);
     error.apply(&retrying(), T);
     let alarms = |lang, list: Vec<LmsAlarm>, state: UiUpdate| {
-        model(lang, &[state, UiUpdate::Alarms(list)], false)
+        let default = UiUpdate::AlarmDefaultVolume(Some(35));
+        model(lang, &[state, default, UiUpdate::Alarms(list)], false)
     };
     let list = || alarm_list("Radio Nova", "Morning playlist");
     let six = || {
@@ -716,6 +720,7 @@ pub fn all() -> Vec<Scene> {
     ];
     scenes.extend(waveform::all());
     scenes.extend(settings::all());
+    scenes.extend(volume::all());
     scenes.extend(browse_scenes(playing(Lang::En)));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes
@@ -892,7 +897,8 @@ fn long_editor() -> EditorData {
         minute: "45".into(),
         days_label: "Repeat days".into(),
         days: ModelRc::new(VecModel::from(days)),
-        hint: "Long press: fast scroll of the values".into(),
+        volume: "Alarm volume level".into(),
+        volume_sub: "Default volume · 35%".into(),
         banner: false,
         banner_title: "Music server unreachable".into(),
         banner_sub: "lms.local · trying again in 5 s".into(),

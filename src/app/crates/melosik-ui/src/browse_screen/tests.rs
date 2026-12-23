@@ -1190,3 +1190,218 @@ fn a_language_change_relabels_browse_on_screen() {
     assert_eq!(change(English), english);
     assert_eq!(change(French), french);
 }
+
+/// Rows that open a level of the same kind, told apart by their command.
+fn folders(start: u32, total: u32) -> MenuPage {
+    let folder = |i: u32| MenuItem {
+        text: format!("Folder {i}"),
+        icon: Some(CoverRef::Artwork(format!("{i}"))),
+        actions: vec![(
+            ActionKind::Go,
+            command("radios items", &[("item", &i.to_string())], true),
+        )],
+        ..MenuItem::default()
+    };
+    MenuPage {
+        items: (start..total.min(start + MENU_PAGE)).map(folder).collect(),
+        ..page(start, total)
+    }
+}
+
+impl Sized {
+    /// Answers what was asked for a first level of `parent` folders and for those under it,
+    /// of `child` folders each.
+    fn serve(&self, parent: u32, child: u32) {
+        let mut done = 0;
+        loop {
+            self.draw();
+            let sent = self.rig.sink.sent.borrow()[done..].to_vec();
+            if sent.is_empty() {
+                return;
+            }
+            done += sent.len();
+            for cmd in sent {
+                let UiCommand::Lms(request) = &cmd else {
+                    continue;
+                };
+                if let LmsAction::Menu { command, start, .. } = &request.action {
+                    let under = command.params.iter().any(|p| p.0 == "item");
+                    let total = if under { child } else { parent };
+                    self.rig
+                        .reply(&cmd, Ok(LmsReply::Menu(folders(*start, total))));
+                }
+            }
+        }
+    }
+
+    fn folders(&self, total: u32, grid: bool) {
+        self.rig.home();
+        self.rig.ui.invoke_browse_open_home(1);
+        self.serve(total, total);
+        if self.rig.data().grid != grid {
+            self.rig.ui.invoke_browse_toggle();
+        }
+        self.serve(total, total);
+        assert_eq!(self.rig.data().grid, grid);
+    }
+
+    /// A length of the theme, in the pixels of the SPEC.
+    fn spec(&self, length: f32) -> f32 {
+        length / (self.at(0.0, 1.0).y - self.at(0.0, 0.0).y)
+    }
+
+    fn pitch(&self, grid: bool) -> f32 {
+        let theme = self.rig.ui.global::<Theme>();
+        self.spec(if grid {
+            theme.get_br_cell_pitch_y()
+        } else {
+            theme.get_row_pitch()
+        })
+    }
+
+    /// The first whole line in view, when a third of the one above is out of it.
+    fn first_line(&self, grid: bool) -> f32 {
+        let top = self.spec(self.rig.ui.global::<Theme>().get_row_top());
+        top + 0.8 * self.pitch(grid)
+    }
+
+    /// The offset of the pages asked since the first `sent` requests.
+    fn starts(&self, sent: usize) -> Vec<u32> {
+        let start = |cmd: &UiCommand| match cmd {
+            UiCommand::Lms(request) => match &request.action {
+                LmsAction::Menu { start, .. } => Some(*start),
+                _ => None,
+            },
+            _ => None,
+        };
+        self.rig.sink.sent.borrow()[sent..]
+            .iter()
+            .filter_map(start)
+            .collect()
+    }
+
+    fn sent(&self) -> usize {
+        self.rig.sink.sent.borrow().len()
+    }
+
+    fn depth(&self) -> usize {
+        self.rig.screen.borrow().browse().depth()
+    }
+}
+
+/// The first column of the grid, also on the row of the list.
+const LEFT: f32 = 100.0;
+
+#[test]
+fn back_shows_each_level_where_it_was_left() {
+    for (width, height) in SIZES {
+        for grid in [false, true] {
+            let at = format!("{width}x{height} grid {grid}");
+            let screen = Sized::new(width, height);
+            screen.folders(1000, grid);
+            screen.scroll(300.3 * screen.pitch(grid));
+            screen.serve(1000, 400);
+            let first = screen.above_banner();
+            let row = screen.station_at(LEFT, screen.first_line(grid));
+            let line = if grid { 903 } else { 301 };
+            assert_eq!(row, Some(line), "{at}");
+            screen.serve(1000, 400);
+            assert_eq!(screen.rig.rows()[0].title, "Folder 0", "{at}");
+
+            screen.scroll(50.3 * screen.pitch(grid));
+            screen.serve(1000, 400);
+            let second = screen.above_banner();
+            let row = screen.station_at(LEFT, screen.first_line(grid));
+            assert_eq!(row, Some(if grid { 153 } else { 51 }), "{at}");
+            screen.serve(1000, 400);
+            assert_eq!(screen.depth(), 3, "{at}");
+
+            // The first frame drawn after each step.
+            let sent = screen.sent();
+            screen.rig.ui.invoke_browse_back();
+            assert!(screen.above_banner() == second, "second level, {at}");
+            screen.rig.ui.invoke_browse_back();
+            assert!(screen.above_banner() == first, "first level, {at}");
+            assert_eq!(screen.starts(sent), [] as [u32; 0], "{at}");
+            let row = screen.station_at(LEFT, screen.first_line(grid));
+            assert_eq!(row, Some(line), "{at}");
+        }
+    }
+}
+
+/// A view across the first page and the second, which is not read yet.
+fn across_two_pages(screen: &Sized, grid: bool) {
+    screen.folders(1000, grid);
+    let line = if grid { 32.3 } else { 98.3 };
+    screen.scroll(line * screen.pitch(grid));
+    screen.draw();
+    assert!(screen.rig.rows().iter().any(|r| r.loaded));
+    assert!(screen.rig.rows().iter().any(|r| !r.loaded));
+}
+
+#[test]
+fn back_asks_first_the_pages_missing_around_the_place() {
+    for (width, height) in SIZES {
+        for grid in [false, true] {
+            let at = format!("{width}x{height} grid {grid}");
+            let screen = Sized::new(width, height);
+            across_two_pages(&screen, grid);
+            let left = screen.above_banner();
+            let row = screen.station_at(LEFT, screen.first_line(grid));
+            assert_eq!(row, Some(99), "{at}");
+            assert_eq!(screen.depth(), 2, "{at}");
+
+            // The page of the level left is still on its way.
+            let sent = screen.sent();
+            screen.rig.ui.invoke_browse_back();
+            assert_eq!(screen.starts(sent), [100], "{at}");
+            assert!(screen.above_banner() == left, "skeletons, {at}");
+            screen.serve(1000, 1000);
+            assert!(!screen.starts(sent).contains(&0), "{at}");
+            let row = screen.station_at(LEFT, screen.first_line(grid));
+            assert_eq!(row, Some(99), "{at}");
+        }
+    }
+}
+
+#[test]
+fn a_level_shorter_on_the_way_back_shows_its_last_rows() {
+    for (width, height) in SIZES {
+        for (grid, x, under) in VIEWS {
+            let at = format!("{width}x{height} grid {grid}");
+            let screen = Sized::new(width, height);
+            across_two_pages(&screen, grid);
+            let row = screen.station_at(LEFT, screen.first_line(grid));
+            assert_eq!(row, Some(99), "{at}");
+            screen.rig.ui.invoke_browse_back();
+            screen.serve(102, 102);
+            assert_eq!(screen.rig.data().total, 102, "{at}");
+            let last = screen.station_at(x, BOTTOM - under - 2.0);
+            assert_eq!(last, Some(101), "{at}");
+        }
+    }
+}
+
+#[test]
+fn the_home_keeps_its_place_under_a_level() {
+    for (width, height) in SIZES {
+        let at = format!("{width}x{height}");
+        let screen = Sized::new(width, height);
+        screen.rig.home();
+        let top = screen.above_banner();
+        screen.network(false);
+        screen.scroll(300.0);
+        let scrolled = screen.above_banner();
+        assert!(scrolled != top, "not scrolled, {at}");
+        screen.tap(300.0, 290.0);
+        assert_eq!(screen.depth(), 1, "{at}");
+        screen.rig.ui.invoke_browse_back();
+        assert!(screen.above_banner() == scrolled, "{at}");
+
+        // Nothing is hidden any more once the banner is gone.
+        screen.tap(300.0, 290.0);
+        screen.network(true);
+        screen.rig.ui.invoke_browse_back();
+        assert!(screen.above_banner() == top, "{at}");
+    }
+}

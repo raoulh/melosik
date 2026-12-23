@@ -57,8 +57,8 @@ The Alarm volume screen is reached from the alarm editor and from Settings, Lang
 - Network (23): list with and without cable, connecting, wrong password, open network, detail, forget, no network, first start.
 - Night theme preview (7): full-screen preview of each theme.
 - Network, LMS server and Player are rows of Settings, and Night theme preview is reached from the Night theme screen; the keyboard is opened by these screens.
-Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`). The left key follows how the page was opened (D-40): opened from the menu, the header shows the menu key; pushed from another page, it shows back `<`. The Queue shows the menu key when chosen from the menu and back when opened from Now playing's queue key (added 2026-12-21).
-Back returns to the screen one came from (D-42). With a sheet open, Back closes the sheet and stays on the page. While a queue track is being moved, Back and "Cancel" both drop the move.
+Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual action on the right (`hdr-r`). The left key follows how the page was opened (D-40): opened from the menu, the header shows the menu key; pushed from another page, it shows back `<`. The Queue shows the menu key when chosen from the menu and back when opened from Now playing's queue key (added 2026-12-21); Browse does the same at its first level. Back undoes the last step (D-42): a page chosen from the menu goes back to the menu, a page opened by a link to the page holding the link, a Browse level to the level above, at the row left.
+With a sheet open, Back closes the sheet and stays on the page. While a queue track is being moved, Back and "Cancel" both drop the move.
 
 ## 3. Kit and tokens (`kit/kit.css`)
 - Targets: `--touch` 88 px; rows `.row.m` 100 px, `.row.l` 120 px.

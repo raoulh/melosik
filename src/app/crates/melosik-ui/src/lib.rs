@@ -176,7 +176,7 @@ pub fn wire_navigation(ui: &AppWindow, nav: Navigator) {
     let s = step.clone();
     ui.on_open(move |page| s(&|n| n.open(page)));
     let s = step.clone();
-    ui.on_browse(move || s(&|n| n.choose(Page::Browse)));
+    ui.on_browse(move || s(&|n| n.open(Page::Browse)));
     ui.on_slide(move |page| step(&|n| n.slide(page)));
 }
 
@@ -435,7 +435,7 @@ impl Shown {
         Self {
             page: nav.page(),
             menu_open: nav.menu_open(),
-            over: nav.depth() > 1,
+            over: nav.linked(),
         }
     }
 }
@@ -865,8 +865,8 @@ mod tests {
         assert_eq!(ui.get_page(), Page::Settings);
         assert_eq!(toggles.get(), 0, "the page under the menu took a tap");
         tap_at(60.0, 44.0);
+        assert!(ui.get_menu_open(), "back leads to the menu it came from");
         assert_eq!(ui.get_page(), Page::NowPlaying);
-        tap_at(60.0, 44.0);
         tap_at(660.0, 44.0);
         assert!(!ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
@@ -903,10 +903,8 @@ mod tests {
         assert_eq!(ui.get_page(), Page::Alarms);
         // The Alarms header has back where the others have the menu.
         tap_at(60.0, 44.0);
-        assert!(!ui.get_menu_open());
+        assert!(ui.get_menu_open());
         assert_eq!(ui.get_page(), Page::NowPlaying);
-
-        tap_at(60.0, 44.0);
         tap_at(360.0, 356.0);
         assert_eq!(ui.get_page(), Page::Queue);
         assert!(
@@ -1117,6 +1115,7 @@ mod tests {
         assert_eq!(ui.get_page(), Page::Settings);
         ui.invoke_back();
         assert_eq!(ui.get_page(), Page::NowPlaying);
+        assert!(ui.get_menu_open());
     }
 
     #[test]
@@ -1266,6 +1265,41 @@ mod tests {
     }
 
     #[test]
+    fn an_alarm_added_from_the_clock_leads_back_to_the_clock() {
+        use melosik_core::{ConnectionState, LmsAnswer, LmsReply, UiUpdate};
+        const ADD_ON_CLOCK: (f32, f32) = (160.0, 590.0);
+        for saved in [false, true] {
+            let (ui, model, sink) = alarms_with_sink("clock-no-alarm");
+            let connected = UiUpdate::Connection(ConnectionState::Connected {
+                version: "9".into(),
+            });
+            model.borrow_mut().apply(&connected, Duration::ZERO);
+            tap(&ui, ADD_ON_CLOCK.0, ADD_ON_CLOCK.1);
+            assert!(ui.get_editor().open);
+            assert_eq!(ui.get_page(), Page::Clock);
+            if saved {
+                tap(&ui, OK.0, OK.1);
+                let [UiCommand::Lms(request)] = &sink.sent.borrow().clone()[..] else {
+                    panic!("nothing sent");
+                };
+                let answer = UiUpdate::Answer(LmsAnswer {
+                    ticket: request.ticket,
+                    result: Ok(LmsReply::Done),
+                });
+                let wall = &scenes::all()[0].wall;
+                model.borrow_mut().apply(&answer, Duration::ZERO);
+                present(&ui, &model.borrow(), wall, Duration::ZERO);
+            } else {
+                tap(&ui, BACK.0, BACK.1);
+                assert!(sink.sent.borrow().is_empty());
+            }
+            assert!(!ui.get_editor().open);
+            assert_eq!(ui.get_page(), Page::Clock);
+            assert!(!ui.get_menu_open());
+        }
+    }
+
+    #[test]
     fn ok_with_the_server_unreachable_sends_nothing() {
         for name in ["alarms-unreachable", "alarms-network-down"] {
             let (ui, _model, sink) = alarms_with_sink(name);
@@ -1394,7 +1428,8 @@ mod tests {
         let (ui, _model, _sink) = alarms_with_sink("clock-no-alarm");
         tap(&ui, 186.0, 594.0);
         render_capture(&ui, 720, 720).unwrap();
-        assert_eq!(ui.get_page(), Page::Alarms);
+        assert_eq!(ui.get_page(), Page::Clock);
+        assert!(ui.get_editor().open);
         assert_eq!(shown_time(&ui), "07:00");
     }
 

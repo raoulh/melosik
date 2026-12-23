@@ -60,11 +60,12 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
         _ => PlayMode::Stop,
     };
     let index = field_u32(result, "playlist_cur_index");
-    // A muted player reports a negative volume.
+    // A muted player reports its volume as a negative number: what plays is silence, and a
+    // volume counted from the number would end it at once.
     let volume = result
         .get("mixer volume")
         .and_then(as_f64)
-        .map_or(0.0, |v| v.abs().min(100.0)) as u8;
+        .map_or(0.0, |v| v.clamp(0.0, 100.0)) as u8;
     let track = playlist(result)
         .iter()
         .find(|t| index.is_some() && field_u32(t, "playlist index") == index)
@@ -323,7 +324,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(np.mode, PlayMode::Pause);
-        assert_eq!(np.volume, 30);
+        assert_eq!(np.volume, 0, "muted");
         assert_eq!(np.playlist_timestamp, None);
         assert_eq!(np.elapsed, Duration::from_millis(12500));
         let t = np.track.unwrap();

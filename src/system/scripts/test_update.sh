@@ -161,7 +161,10 @@ until grep -q '(watchdog) ' "/proc/$!/stat" 2>/dev/null; do
 	[ $n -lt 3000 ] || fail "the fake watchdog never starts"
 	command -p sleep 0.01
 done
+# guard gives the killed process five of these to die: an instant one leaves it no time.
+stub sleep '[ $1 != 1 ] || command -p sleep 0.2'
 guard
+stub sleep ':'
 # A dead process not yet reaped still takes a signal.
 stat=
 read -r stat 2>/dev/null <"/proc/$!/stat" || :

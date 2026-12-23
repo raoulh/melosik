@@ -5,8 +5,10 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::amp::{
-    CONFIRM_MS, MUTE_RAMP_MS, RELOCK_MS, SETTLE_MS, SETTLE_TOTAL_MS, SETTLING_ERRORS,
+    CONFIRM_MS, MUTE_RAMP_MS, Op, RELOCK_MS, SETTLE_MS, SETTLE_TOTAL_MS, SETTLING_ERRORS, START,
+    STOP, STOP_AFTER_CUT,
 };
+use crate::indicator::AmpState;
 
 /// State the host asks for, as the amplifier task last read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,10 +21,21 @@ pub struct Wanted {
     pub volume: i16,
     pub mute: bool,
     pub rate: u32,
+    /// Level of the amplifier's error line, high (`false`) when it is not wired.
+    pub error_low: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// Run one step of `amp::START`. One step per pass, so that the task heartbeat moves
+    /// between the delays.
+    Start {
+        step: u8,
+    },
+    /// Run one step of `amp::STOP`.
+    Stop {
+        step: u8,
+    },
     Probe,
     /// Run the power-up sequence; it leaves the amplifier muted.
     PowerUp {
@@ -42,8 +55,34 @@ pub enum Action {
         volume: i16,
         mute: bool,
     },
+    /// The same reads as `Check`, asked for by the error line.
+    LineCheck {
+        volume: i16,
+        mute: bool,
+    },
+    /// Nothing to run: report `Outcome::ErrorLine`, which cuts the lines.
+    Cut,
     /// Nothing to do before this many milliseconds, or before the USB side signals.
     Wait(u32),
+}
+
+impl Action {
+    /// The step of the supply sequence this action runs.
+    pub fn op(self) -> Option<Op> {
+        match self {
+            Action::Start { step } => START.get(usize::from(step)).copied(),
+            Action::Stop { step } => STOP.get(usize::from(step)).copied(),
+            _ => None,
+        }
+    }
+
+    pub fn is_last_step(self) -> bool {
+        match self {
+            Action::Start { step } => usize::from(step) + 1 == START.len(),
+            Action::Stop { step } => usize::from(step) + 1 == STOP.len(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +98,8 @@ pub enum Outcome {
     Settling,
     /// The I2S feeder did not take the new divider in time: the clock has not moved.
     NotApplied,
+    /// The error line fell where `Supervisor::cuts` says it cuts: the action was abandoned.
+    ErrorLine,
 }
 
 /// Verdict of a check from the error register (when the amp has one) and the read-back.
@@ -156,8 +197,25 @@ pub const CHECK_FAILS_MAX: u8 = 3;
 pub const BACKOFF_MIN_MS: u32 = 250;
 pub const BACKOFF_MAX_MS: u32 = 8000;
 
+/// Where the amplifier is in the supply sequences, with the step to run next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Supply {
+    Off,
+    Starting(u8),
+    /// The I2C bus may be used in this state only.
+    On,
+    Stopping(u8),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Supervisor {
+    supply: Supply,
+    /// The last probe or transfer that counted got no answer.
+    missing: bool,
+    /// The error line fell and no check has looked at the registers since.
+    fell: bool,
+    /// The registers were checked since the last power-up with the line low.
+    line_checked: bool,
     found: bool,
     powered: bool,
     rate: u32,
@@ -179,6 +237,10 @@ impl Supervisor {
     /// `rate` is the one the I2S clock starts at.
     pub const fn new(rate: u32) -> Supervisor {
         Supervisor {
+            supply: Supply::Off,
+            missing: false,
+            fell: false,
+            line_checked: false,
             found: false,
             powered: false,
             rate,
@@ -213,39 +275,80 @@ impl Supervisor {
         self.fault
     }
 
+    pub fn state(&self) -> AmpState {
+        if self.fault {
+            AmpState::Fault
+        } else if self.missing {
+            AmpState::Missing
+        } else if self.found {
+            AmpState::Ok
+        } else {
+            AmpState::Off
+        }
+    }
+
+    /// The PLL error may still be set, so the error line alone proves nothing.
+    fn settling(&self, now: u64) -> bool {
+        now < self.settle_until && now < self.ok_at + u64::from(SETTLE_TOTAL_MS)
+    }
+
+    /// True when a fall of the error line during `action` must abandon it and cut the lines.
+    /// Moving the clock unlocks the amplifier's PLL, so a rate change is judged afterwards.
+    pub fn cuts(&self, action: Action, now: u64) -> bool {
+        self.powered && !self.settling(now) && !matches!(action, Action::Retime { .. })
+    }
+
+    /// The error line fell and `cuts` said no: the registers are to be checked at once.
+    pub fn error_fell(&mut self) {
+        self.fell = true;
+    }
+
     pub fn next(&self, w: &Wanted, now: u64) -> Action {
+        if w.error_low && self.cuts(Action::Cut, now) {
+            return Action::Cut;
+        }
         if w.rate != self.rate {
             return Action::Retime { rate: w.rate };
         }
-        if !self.found {
-            return if now >= self.retry_at {
-                Action::Probe
-            } else {
-                wait(self.retry_at - now)
-            };
+        match self.supply {
+            Supply::Off if !w.bus => return Action::Wait(WAIT_MAX_MS),
+            Supply::Off if now < self.retry_at => return wait(self.retry_at - now),
+            Supply::Off => return Action::Start { step: 0 },
+            Supply::Starting(step) if w.bus => return Action::Start { step },
+            Supply::Stopping(step) => return Action::Stop { step },
+            Supply::On if w.bus || self.powered => {}
+            Supply::Starting(_) | Supply::On => return Action::Stop { step: 0 },
         }
-        if w.bus != self.powered {
-            return if w.bus {
-                Action::PowerUp { volume: w.volume }
-            } else {
-                Action::PowerDown
-            };
+        if !self.found {
+            return Action::Probe;
         }
         if !self.powered {
-            return Action::Wait(WAIT_MAX_MS);
+            return Action::PowerUp { volume: w.volume };
+        }
+        if !w.bus {
+            return Action::PowerDown;
+        }
+        if let Some((volume, mute)) = self.out
+            && (self.fell || (w.error_low && !self.line_checked))
+        {
+            return Action::LineCheck { volume, mute };
         }
         let (volume, mute) = (w.volume, w.mute || !w.playing);
         if self.out != Some((volume, mute)) {
             return Action::Output { volume, mute };
         }
-        if now >= self.check_at {
-            return Action::Check { volume, mute };
+        if now < self.check_at {
+            return wait(self.check_at - now);
         }
-        wait(self.check_at - now)
+        if w.error_low {
+            Action::LineCheck { volume, mute }
+        } else {
+            Action::Check { volume, mute }
+        }
     }
 
     /// Records how `action` went. True when the firmware must drive the amplifier safe
-    /// through its control lines (mute, then disable) before anything else.
+    /// through its control lines (mute, then disable) before anything else, without I2C.
     pub fn report(&mut self, action: Action, outcome: Outcome, now: u64) -> bool {
         if let Action::Retime { rate } = action {
             // The clock has moved even when the amplifier did not answer. When it has not,
@@ -258,22 +361,50 @@ impl Supervisor {
                 self.out = Some((v, true));
             }
         }
+        if let Action::LineCheck { .. } = action {
+            self.fell = false;
+            self.line_checked = true;
+        }
+        let is_check = matches!(action, Action::Check { .. } | Action::LineCheck { .. });
         match (action, outcome) {
-            (Action::Wait(_), _) | (_, Outcome::NotApplied) => false,
-            (Action::Check { .. }, Outcome::Reset) if !self.fresh => {
-                self.powered = false;
-                self.out = None;
+            (_, Outcome::NotApplied) => false,
+            (_, Outcome::ErrorLine) => {
+                self.fault = true;
+                self.forget(now, STOP_AFTER_CUT as u8);
                 true
             }
-            (Action::Check { .. }, Outcome::Settling)
-                if now < self.settle_until && now < self.ok_at + u64::from(SETTLE_TOTAL_MS) =>
-            {
+            (Action::Wait(_) | Action::Cut, _) => false,
+            (Action::Start { step }, _) => {
+                self.supply = if action.is_last_step() {
+                    Supply::On
+                } else {
+                    Supply::Starting(step + 1)
+                };
+                false
+            }
+            (Action::Stop { step }, _) => {
+                self.found = false;
+                self.supply = if action.is_last_step() {
+                    Supply::Off
+                } else {
+                    Supply::Stopping(step + 1)
+                };
+                false
+            }
+            // Its registers are back to unmuted, 0 dB: the power-up that follows at once
+            // begins by holding the mute line.
+            (_, Outcome::Reset) if is_check && !self.fresh => {
+                self.powered = false;
+                self.out = None;
+                false
+            }
+            (_, Outcome::Settling) if is_check && self.settling(now) => {
                 self.check_at = now + CHECK_MS;
                 false
             }
-            (Action::Check { .. }, Outcome::Reset | Outcome::Fault | Outcome::Settling) => {
+            (_, Outcome::Reset | Outcome::Fault | Outcome::Settling) if is_check => {
                 self.fault = true;
-                self.forget(now);
+                self.forget(now, STOP_AFTER_CUT as u8);
                 true
             }
             (Action::Check { .. }, Outcome::Failed) if self.check_fails + 1 < CHECK_FAILS_MAX => {
@@ -282,16 +413,18 @@ impl Supervisor {
                 false
             }
             (Action::Probe, Outcome::Failed) => {
-                self.forget(now);
+                self.missing = true;
+                self.forget(now, 0);
                 false
             }
-            // A failed power-up may have enabled the amplifier already.
             (_, Outcome::Failed) => {
-                self.forget(now);
+                self.missing = true;
+                self.forget(now, STOP_AFTER_CUT as u8);
                 true
             }
             (Action::Probe, _) => {
                 self.found = true;
+                self.missing = false;
                 false
             }
             (Action::PowerUp { volume }, _) => {
@@ -302,15 +435,26 @@ impl Supervisor {
                 self.ok_at = now;
                 self.check_at = now + CHECK_MS;
                 self.settle_until = now + u64::from(SETTLE_MS);
+                self.fell = false;
+                self.line_checked = false;
                 false
             }
             (Action::PowerDown, _) => {
+                self.found = false;
                 self.powered = false;
                 self.out = None;
+                self.supply = Supply::Stopping(0);
                 false
             }
             (Action::Output { volume, mute }, _) => {
                 self.out = Some((volume, mute));
+                false
+            }
+            // Clean registers behind a low line prove nothing: the fault and the backoff
+            // stay, or a line stuck low would restart the amplifier at the shortest one.
+            (Action::LineCheck { .. }, _) => {
+                self.check_fails = 0;
+                self.check_at = now + CHECK_MS;
                 false
             }
             (Action::Check { .. }, _) => {
@@ -326,7 +470,9 @@ impl Supervisor {
         }
     }
 
-    fn forget(&mut self, now: u64) {
+    /// Drops the amplifier; `STOP` runs from `stop_step` and the backoff alongside it.
+    fn forget(&mut self, now: u64, stop_step: u8) {
+        self.supply = Supply::Stopping(stop_step);
         self.found = false;
         self.powered = false;
         self.out = None;
@@ -347,6 +493,8 @@ pub enum Step {
     /// Ramp the amplifier's digital mute down.
     Mute,
     WaitMs(u16),
+    /// Let the amplifier's mute line fall, the digital mute being down.
+    HoldMute,
     /// Stop the stream from feeding the ring and flush it.
     Flush,
     /// Hand the new divider to the I2S feeder.
@@ -360,7 +508,7 @@ pub enum Step {
 /// The amplifier never sees the clock change unmuted, and never plays before its clocks
 /// have settled again; unmuting is left to the normal convergence once the ring plays.
 pub fn handshake(powered: bool) -> impl Iterator<Item = Step> {
-    let amp = [Step::Mute, Step::WaitMs(MUTE_RAMP_MS)];
+    let amp = [Step::Mute, Step::WaitMs(MUTE_RAMP_MS), Step::HoldMute];
     amp.into_iter()
         .filter(move |_| powered)
         .chain([Step::Flush, Step::Publish, Step::AwaitApplied, Step::Seed])
@@ -429,7 +577,7 @@ impl PendingDivider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::amp::Amp;
+    use crate::amp::{Amp, Line, Lines, Seq};
     use crate::volume::{self, DB};
     use core::future::Future;
     use core::pin::pin;
@@ -444,11 +592,14 @@ mod tests {
             volume: -20 * DB,
             mute: false,
             rate: R,
+            error_low: false,
         }
     }
 
     /// Amplifier with registers, driven the way the firmware does.
     struct FakeAmp {
+        amp: Amp,
+        lines: Lines,
         regs: Vec<(u8, u8)>,
         error: u8,
         fail_writes: bool,
@@ -457,7 +608,13 @@ mod tests {
 
     impl FakeAmp {
         fn new() -> FakeAmp {
+            FakeAmp::of(Amp::Ma12070p)
+        }
+
+        fn of(amp: Amp) -> FakeAmp {
             FakeAmp {
+                amp,
+                lines: Lines::SAFE,
                 regs: Vec::new(),
                 error: 0,
                 fail_writes: false,
@@ -465,14 +622,16 @@ mod tests {
             }
         }
 
-        fn write(&mut self, seq: &crate::amp::Seq) -> Outcome {
-            if self.fail_writes {
-                return Outcome::Failed;
-            }
+        fn write(&mut self, seq: &Seq) -> Outcome {
             for op in seq.as_slice() {
-                if let crate::amp::Op::Write(r, v) = *op {
-                    self.regs.retain(|x| x.0 != r);
-                    self.regs.push((r, v));
+                match *op {
+                    Op::Set(line, on) => self.lines.set(line, on),
+                    Op::Write(..) if self.fail_writes => return Outcome::Failed,
+                    Op::Write(r, v) => {
+                        self.regs.retain(|x| x.0 != r);
+                        self.regs.push((r, v));
+                    }
+                    Op::DelayMs(_) => {}
                 }
             }
             Outcome::Done
@@ -480,14 +639,34 @@ mod tests {
 
         fn run(&mut self, a: Action) -> Outcome {
             self.log.push(a);
-            let amp = Amp::Ma12070p;
+            let amp = self.amp;
+            let i2c = !matches!(
+                a,
+                Action::Start { .. } | Action::Stop { .. } | Action::Wait(_) | Action::Cut
+            );
+            // A rate change without an amplifier moves the clock only.
+            if i2c && !matches!(a, Action::Retime { .. }) {
+                assert!(self.lines.booster && self.lines.enable, "{a:?}");
+            }
             match a {
+                Action::Start { .. } | Action::Stop { .. } => {
+                    let op = a.op().unwrap();
+                    if let Op::Set(line, on) = op {
+                        self.lines.set(line, on);
+                    }
+                    if !self.lines.enable {
+                        self.regs.clear();
+                    }
+                    Outcome::Done
+                }
+                Action::Cut => Outcome::ErrorLine,
                 Action::Probe | Action::Wait(_) => Outcome::Done,
                 Action::PowerUp { volume } => self.write(&amp.power_up(volume)),
                 Action::PowerDown => self.write(&amp.power_down()),
                 Action::Output { volume, mute } => self.write(&amp.output(volume, mute)),
+                Action::Retime { .. } if !self.lines.enable => Outcome::Done,
                 Action::Retime { .. } => self.write(&amp.output(volume::MIN, true)),
-                Action::Check { volume, mute } => {
+                Action::Check { volume, mute } | Action::LineCheck { volume, mute } => {
                     let exp = amp.expected(volume, mute);
                     let mismatch = exp.as_slice().iter().any(|e| !self.regs.contains(e));
                     judge(Some(self.error), mismatch)
@@ -495,23 +674,70 @@ mod tests {
             }
         }
 
+        /// Reports `outcome` and drives the lines safe when told to.
+        fn report(&mut self, s: &mut Supervisor, a: Action, outcome: Outcome, now: u64) -> bool {
+            let cut = s.report(a, outcome, now);
+            if cut {
+                self.lines.set(Line::Mute, true);
+                self.lines.set(Line::Enable, false);
+            }
+            cut
+        }
+
         fn muted(&self) -> bool {
             self.regs.contains(&(0x36, 0x81))
         }
     }
 
-    /// Runs the actions due now; returns once only a wait or a check is left.
+    /// Runs the actions due, the clock moving with their waits, until the amplifier plays
+    /// what is wanted; returns once only a wait or a periodic check is left.
     fn settle(s: &mut Supervisor, amp: &mut FakeAmp, w: &Wanted, mut now: u64) -> u64 {
         loop {
             match s.next(w, now) {
-                Action::Wait(ms) if !s.found() => now += u64::from(ms),
+                Action::Wait(ms) if w.bus && !s.found() => now += u64::from(ms),
                 Action::Wait(_) | Action::Check { .. } => return now,
                 a => {
                     let o = amp.run(a);
-                    s.report(a, o, now);
+                    now += duration(a);
+                    amp.report(s, a, o, now);
                 }
             }
         }
+    }
+
+    /// What the delays of the action last, transfers left out.
+    fn duration(a: Action) -> u64 {
+        let amp = Amp::Ma12070p;
+        let seq = match a {
+            Action::PowerUp { volume } => amp.power_up(volume),
+            Action::PowerDown => amp.power_down(),
+            Action::Output { volume, mute } => amp.output(volume, mute),
+            Action::Retime { .. } => return u64::from(MUTE_RAMP_MS + RELOCK_MS),
+            _ => {
+                return match a.op() {
+                    Some(Op::DelayMs(ms)) => u64::from(ms),
+                    _ => 0,
+                };
+            }
+        };
+        let delays = seq.as_slice().iter().map(|op| match *op {
+            Op::DelayMs(ms) => u64::from(ms),
+            _ => 0,
+        });
+        delays.sum()
+    }
+
+    const START_MS: u64 = 300;
+    const STOP_MS: u64 = 430;
+    const CUT_STOP_MS: u64 = 400;
+
+    /// A supervisor past its start sequence, whose lines the test does not follow.
+    fn started() -> Supervisor {
+        let mut s = Supervisor::new(R);
+        while s.supply != Supply::On {
+            s.report(s.next(&wanted(), 0), Outcome::Done, 0);
+        }
+        s
     }
 
     #[test]
@@ -548,7 +774,8 @@ mod tests {
         w.bus = false;
         settle(&mut s, &mut amp, &w, now);
         assert!(!s.powered());
-        assert_eq!(s.next(&w, now), Action::Wait(WAIT_MAX_MS));
+        assert_eq!(s.next(&w, now + STOP_MS), Action::Wait(WAIT_MAX_MS));
+        assert_eq!(amp.lines, Lines::SAFE);
     }
 
     #[test]
@@ -573,7 +800,7 @@ mod tests {
         let mut s = Supervisor::new(R);
         assert_eq!(s.next(&w, 0), Action::Retime { rate: 44_100 });
         assert!(!s.report(Action::Retime { rate: 44_100 }, Outcome::Done, 0));
-        assert_eq!(s.next(&w, 0), Action::Probe);
+        assert_eq!(s.next(&w, 0), Action::Start { step: 0 });
     }
 
     #[test]
@@ -583,31 +810,51 @@ mod tests {
         let mut w = wanted();
         let now = settle(&mut s, &mut amp, &w, 0);
         w.rate = 96_000;
-        assert!(s.report(Action::Retime { rate: 96_000 }, Outcome::Failed, now));
+        let a = Action::Retime { rate: 96_000 };
+        assert!(amp.report(&mut s, a, Outcome::Failed, now));
         assert!(!s.found());
-        assert!(matches!(s.next(&w, now), Action::Wait(_)));
-        assert_eq!(settle(&mut s, &mut amp, &w, now), now + 250);
+        assert_eq!(s.state(), AmpState::Missing);
+        // The rest the supply needs is longer than the shortest backoff.
+        const { assert!(CUT_STOP_MS > BACKOFF_MIN_MS as u64) };
+        amp.log.clear();
+        settle(&mut s, &mut amp, &w, now);
+        assert_eq!(
+            amp.log[..2],
+            [Action::Stop { step: 3 }, Action::Stop { step: 4 }]
+        );
         assert!(s.powered());
     }
 
     #[test]
     fn absent_amp_is_probed_with_growing_backoff() {
-        let mut s = Supervisor::new(R);
+        let mut s = started();
         let w = wanted();
         let mut now = 0;
         let mut gaps = Vec::new();
         for _ in 0..8 {
             assert_eq!(s.next(&w, now), Action::Probe);
             assert!(!s.report(Action::Probe, Outcome::Failed, now));
-            let start = now;
-            while let Action::Wait(ms) = s.next(&w, now) {
-                assert!(ms > 0 && ms <= WAIT_MAX_MS);
-                now += u64::from(ms);
+            assert_eq!(s.state(), AmpState::Missing);
+            let failed = now;
+            loop {
+                match s.next(&w, now) {
+                    Action::Probe => break,
+                    Action::Wait(ms) => {
+                        assert!(ms > 0 && ms <= WAIT_MAX_MS);
+                        now += u64::from(ms);
+                    }
+                    a => {
+                        now += duration(a);
+                        assert!(!s.report(a, Outcome::Done, now));
+                    }
+                }
             }
-            gaps.push(now - start);
+            gaps.push(now - failed);
         }
-        assert_eq!(gaps[..6], [250, 500, 1000, 2000, 4000, 8000]);
-        assert_eq!(gaps[7], 8000);
+        // The stop sequence runs during the backoff, the start sequence after both.
+        let gap = |backoff: u64| backoff.max(STOP_MS) + START_MS;
+        assert_eq!(gaps[..6], [250, 500, 1000, 2000, 4000, 8000].map(gap));
+        assert_eq!(gaps[7], gap(8000));
     }
 
     #[test]
@@ -705,18 +952,19 @@ mod tests {
         now += CHECK_MS;
         let a = s.next(&w, now);
         assert_eq!(amp.run(a), Outcome::Reset);
-        assert!(
-            s.report(a, Outcome::Reset, now),
-            "a reset amp may play loud"
-        );
+        assert!(!s.report(a, Outcome::Reset, now));
         assert!(s.found() && !s.fault());
-        assert_eq!(
-            s.next(&w, now),
-            Action::PowerUp { volume: w.volume },
-            "power-up leaves it muted"
-        );
+        // A reset amp may play loud: what follows at once first holds the mute line, and
+        // does not toggle the enable line without the delays of the stop sequence.
+        let a = s.next(&w, now);
+        assert_eq!(a, Action::PowerUp { volume: w.volume });
+        let up = Amp::Ma12070p.power_up(w.volume);
+        assert_eq!(up.as_slice()[0], Op::Set(Line::Mute, true));
+        assert_eq!(amp.run(a), Outcome::Done);
+        assert!(amp.muted() && amp.lines.mute);
+        s.report(a, Outcome::Done, now);
         settle(&mut s, &mut amp, &w, now);
-        assert!(!amp.muted());
+        assert!(!amp.muted() && !amp.lines.mute);
     }
 
     #[test]
@@ -768,11 +1016,11 @@ mod tests {
         };
         assert!(s.report(a, amp.run(a), now));
         assert!(!s.found() && !s.powered());
-        // A failed power-up leaves the lines driven too: it may have enabled the amp.
-        let mut s = Supervisor::new(R);
+        // The start sequence has enabled the amp: a failed power-up cuts it too.
+        let mut s = started();
         assert!(!s.report(Action::Probe, Outcome::Done, 0));
         assert!(s.report(Action::PowerUp { volume: 0 }, Outcome::Failed, 0));
-        let mut s = Supervisor::new(R);
+        let mut s = started();
         s.report(Action::Probe, Outcome::Done, 0);
         s.report(Action::PowerUp { volume: 0 }, Outcome::Done, 0);
         let check = Action::Check {
@@ -794,8 +1042,13 @@ mod tests {
         let now = settle(&mut s, &mut amp, &w, 0);
         w.bus = false;
         assert_eq!(s.next(&w, now), Action::PowerDown);
-        assert!(!s.report(Action::PowerDown, Outcome::Done, now));
+        assert!(!amp.report(&mut s, Action::PowerDown, Outcome::Done, now));
+        assert_eq!(s.next(&w, now), Action::Stop { step: 0 });
+        amp.log.clear();
+        let now = settle(&mut s, &mut amp, &w, now);
         assert_eq!(s.next(&w, now), Action::Wait(WAIT_MAX_MS));
+        let stop = (0..STOP.len() as u8).map(|step| Action::Stop { step });
+        assert_eq!(amp.log, stop.collect::<Vec<_>>());
     }
 
     #[test]
@@ -806,6 +1059,7 @@ mod tests {
             [
                 Step::Mute,
                 Step::WaitMs(MUTE_RAMP_MS),
+                Step::HoldMute,
                 Step::Flush,
                 Step::Publish,
                 Step::AwaitApplied,
@@ -1203,7 +1457,7 @@ mod tests {
             assert!(!due_check(&mut s, &w, now, Outcome::Failed));
         }
         now += CHECK_MS;
-        assert!(due_check(&mut s, &w, now, Outcome::Reset));
+        assert!(!due_check(&mut s, &w, now, Outcome::Reset));
         now = settle(&mut s, &mut amp, &w, now);
         now += CHECK_MS;
         for _ in 0..CHECK_FAILS_MAX - 1 {
@@ -1211,5 +1465,457 @@ mod tests {
             now += CHECK_MS;
         }
         assert!(s.powered());
+    }
+    fn starts() -> Vec<Action> {
+        (0..START.len() as u8)
+            .map(|step| Action::Start { step })
+            .collect()
+    }
+
+    fn stops(first: usize) -> Vec<Action> {
+        (first as u8..STOP.len() as u8)
+            .map(|step| Action::Stop { step })
+            .collect()
+    }
+
+    #[test]
+    fn the_amplifier_is_supplied_before_any_transfer() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        w.bus = false;
+        assert_eq!(s.state(), AmpState::Off);
+        assert_eq!(
+            s.next(&w, 0),
+            Action::Wait(WAIT_MAX_MS),
+            "no host, no supply"
+        );
+        w.bus = true;
+        let now = settle(&mut s, &mut amp, &w, 0);
+        let mut want = starts();
+        want.extend([
+            Action::Probe,
+            Action::PowerUp { volume: w.volume },
+            Action::Output {
+                volume: w.volume,
+                mute: false,
+            },
+        ]);
+        assert_eq!(amp.log, want);
+        assert!(now >= START_MS);
+        assert_eq!(s.state(), AmpState::Ok);
+        assert_eq!(
+            amp.lines,
+            Lines {
+                booster: true,
+                enable: true,
+                mute: false
+            }
+        );
+    }
+
+    #[test]
+    fn only_the_supply_sequences_have_steps() {
+        assert_eq!(Action::Start { step: 0 }.op(), Some(START[0]));
+        assert_eq!(Action::Stop { step: 5 }.op(), Some(STOP[5]));
+        assert_eq!(Action::Start { step: 8 }.op(), None);
+        assert_eq!(Action::Stop { step: 6 }.op(), None);
+        assert_eq!(Action::Probe.op(), None);
+        assert!(Action::Start { step: 7 }.is_last_step());
+        assert!(!Action::Start { step: 6 }.is_last_step());
+        assert!(Action::Stop { step: 5 }.is_last_step());
+        assert!(!Action::Stop { step: 4 }.is_last_step());
+        assert!(!Action::Probe.is_last_step());
+    }
+
+    #[test]
+    fn a_host_lost_during_the_start_stops_in_order() {
+        for step in 1..START.len() as u8 {
+            let mut s = Supervisor::new(R);
+            let mut amp = FakeAmp::new();
+            let mut w = wanted();
+            for _ in 0..step {
+                let a = s.next(&w, 0);
+                let o = amp.run(a);
+                amp.report(&mut s, a, o, 0);
+            }
+            assert_eq!(s.next(&w, 0), Action::Start { step });
+            w.bus = false;
+            amp.log.clear();
+            let now = settle(&mut s, &mut amp, &w, 0);
+            assert_eq!(amp.log, stops(0));
+            assert_eq!(now, STOP_MS);
+            assert_eq!(amp.lines, Lines::SAFE);
+            assert_eq!(s.next(&w, now), Action::Wait(WAIT_MAX_MS));
+        }
+    }
+
+    #[test]
+    fn a_host_lost_before_the_power_up_stops_in_order() {
+        for probed in [false, true] {
+            let mut s = started();
+            if probed {
+                s.report(Action::Probe, Outcome::Done, 0);
+            }
+            let mut w = wanted();
+            w.bus = false;
+            assert_eq!(s.next(&w, 0), Action::Stop { step: 0 });
+        }
+    }
+
+    #[test]
+    fn a_host_back_during_the_stop_waits_for_its_end() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let now = settle(&mut s, &mut amp, &w, 0);
+        w.bus = false;
+        for _ in 0..2 {
+            let a = s.next(&w, now);
+            let o = amp.run(a);
+            amp.report(&mut s, a, o, now);
+        }
+        w.bus = true;
+        amp.log.clear();
+        settle(&mut s, &mut amp, &w, now);
+        let mut want = stops(1);
+        want.extend(starts());
+        assert_eq!(amp.log[..want.len()], want);
+        assert!(s.powered());
+    }
+
+    #[test]
+    fn a_failed_power_up_cuts_then_starts_again() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let w = wanted();
+        amp.fail_writes = true;
+        let mut now = 0;
+        loop {
+            let a = s.next(&w, now);
+            let o = amp.run(a);
+            now += duration(a);
+            if amp.report(&mut s, a, o, now) {
+                break;
+            }
+        }
+        assert_eq!(
+            amp.lines,
+            Lines {
+                booster: true,
+                enable: false,
+                mute: true
+            }
+        );
+        amp.fail_writes = false;
+        amp.log.clear();
+        settle(&mut s, &mut amp, &w, now);
+        let mut want = stops(STOP_AFTER_CUT);
+        want.extend(starts());
+        assert_eq!(amp.log[..want.len()], want);
+        assert!(s.powered());
+        assert_eq!(s.state(), AmpState::Ok);
+    }
+
+    #[test]
+    fn the_mute_line_follows_the_stream() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        w.playing = false;
+        let mut now = settle(&mut s, &mut amp, &w, 0);
+        assert!(amp.lines.mute, "nothing plays");
+        w.playing = true;
+        now = settle(&mut s, &mut amp, &w, now);
+        assert!(!amp.lines.mute);
+        w.mute = true;
+        now = settle(&mut s, &mut amp, &w, now);
+        assert!(amp.lines.mute, "host mute");
+        w.mute = false;
+        now = settle(&mut s, &mut amp, &w, now);
+        assert!(!amp.lines.mute);
+        w.playing = false;
+        now = settle(&mut s, &mut amp, &w, now);
+        assert!(amp.lines.mute, "pause");
+        w.playing = true;
+        now = settle(&mut s, &mut amp, &w, now);
+        // A rate change holds the line, and only the convergence that follows releases it.
+        w.rate = 44_100;
+        let a = s.next(&w, now);
+        assert_eq!(a, Action::Retime { rate: 44_100 });
+        s.report(a, amp.run(a), now);
+        assert!(amp.lines.mute && amp.muted());
+        settle(&mut s, &mut amp, &w, now);
+        assert!(!amp.lines.mute && !amp.muted());
+    }
+
+    /// An amplifier that plays, its settling window over.
+    fn playing_past_the_window(w: &Wanted) -> (Supervisor, FakeAmp, u64) {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut now = settle(&mut s, &mut amp, w, 0) + u64::from(SETTLE_MS);
+        assert_eq!(check_due(&mut s, &mut amp, w, now), (Outcome::Done, false));
+        now += 1;
+        amp.log.clear();
+        (s, amp, now)
+    }
+
+    #[test]
+    fn an_error_line_past_the_window_cuts_at_once() {
+        let mut w = wanted();
+        let (mut s, mut amp, now) = playing_past_the_window(&w);
+        let wait = s.next(&w, now);
+        assert!(matches!(wait, Action::Wait(_)));
+        // The edge abandons whatever runs, except a rate change.
+        for a in [
+            wait,
+            Action::Output {
+                volume: 0,
+                mute: false,
+            },
+            Action::Check {
+                volume: 0,
+                mute: false,
+            },
+            Action::PowerDown,
+        ] {
+            assert!(s.cuts(a, now), "{a:?}");
+        }
+        assert!(!s.cuts(Action::Retime { rate: 44_100 }, now));
+        // Seen as a level, it comes before all the rest.
+        w.error_low = true;
+        w.rate = 44_100;
+        w.bus = false;
+        assert_eq!(s.next(&w, now), Action::Cut);
+        let o = amp.run(Action::Cut);
+        assert_eq!(o, Outcome::ErrorLine);
+        assert!(amp.report(&mut s, Action::Cut, o, now));
+        assert_eq!(s.state(), AmpState::Fault);
+        assert!(!s.powered());
+        assert!(!s.cuts(Action::Wait(1), now), "already cut");
+        assert_eq!(s.next(&w, now), Action::Retime { rate: 44_100 });
+        w.rate = R;
+        // Then the rest of the stop sequence, and no transfer before the next start.
+        w.bus = true;
+        amp.log.clear();
+        w.error_low = false;
+        settle(&mut s, &mut amp, &w, now);
+        let mut want = stops(STOP_AFTER_CUT);
+        want.extend(starts());
+        assert_eq!(amp.log[..want.len()], want);
+        assert!(s.powered());
+        assert_eq!(s.state(), AmpState::Fault, "until a check passes");
+    }
+
+    #[test]
+    fn repeated_error_falls_back_off() {
+        let w = wanted();
+        let (mut s, mut amp, mut now) = playing_past_the_window(&w);
+        let mut downtimes = Vec::new();
+        for _ in 0..7 {
+            assert!(amp.report(&mut s, Action::Cut, Outcome::ErrorLine, now));
+            let cut = now;
+            now = settle(&mut s, &mut amp, &w, now);
+            downtimes.push(now - cut);
+        }
+        let ready = |backoff: u64| backoff.max(CUT_STOP_MS) + START_MS;
+        assert_eq!(
+            downtimes,
+            [250, 500, 1000, 2000, 4000, 8000, 8000].map(ready)
+        );
+    }
+
+    #[test]
+    fn a_line_stuck_low_does_not_loop() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        w.error_low = true;
+        let mut now = 0;
+        let mut cuts = Vec::new();
+        while cuts.len() < 7 {
+            assert!(now < 10 * 60_000);
+            let a = s.next(&w, now);
+            let o = amp.run(a);
+            now += match a {
+                Action::Wait(ms) => u64::from(ms),
+                a => duration(a),
+            };
+            if amp.report(&mut s, a, o, now) {
+                assert_eq!(a, Action::Cut);
+                cuts.push(now);
+            }
+        }
+        let gaps: Vec<u64> = cuts.windows(2).map(|c| c[1] - c[0]).collect();
+        assert!(gaps.iter().all(|g| *g > u64::from(SETTLE_MS)), "{gaps:?}");
+        assert!(gaps.windows(2).all(|g| g[1] + 100 >= g[0]), "{gaps:?}");
+        assert!(gaps[5] > gaps[0] + 7_000, "the backoff grows: {gaps:?}");
+    }
+
+    #[test]
+    fn an_error_line_within_the_window_asks_the_registers() {
+        let mut w = wanted();
+        let line_check = Action::LineCheck {
+            volume: w.volume,
+            mute: false,
+        };
+        let base = || {
+            let mut s = Supervisor::new(R);
+            let mut amp = FakeAmp::new();
+            let now = settle(&mut s, &mut amp, &wanted(), 0);
+            (s, amp, now)
+        };
+        // Low already at the power-up: looked at once, then at the pace of the checks.
+        let (mut s, mut amp, now) = base();
+        amp.error = 0x04;
+        w.error_low = true;
+        assert!(!s.cuts(Action::Wait(1), now));
+        assert_eq!(s.next(&w, now), line_check);
+        let o = amp.run(line_check);
+        assert_eq!(o, Outcome::Settling);
+        assert!(!amp.report(&mut s, line_check, o, now));
+        assert_eq!(s.next(&w, now), Action::Wait(WAIT_MAX_MS));
+        assert_eq!(s.next(&w, now + CHECK_MS), line_check);
+        assert!(s.powered() && s.state() == AmpState::Ok);
+        // Another edge does not wait for the pace.
+        s.error_fell();
+        assert_eq!(s.next(&w, now), line_check);
+
+        // A pulse that is over already.
+        let (mut s, mut amp, now) = base();
+        w.error_low = false;
+        s.error_fell();
+        assert_eq!(s.next(&w, now), line_check);
+        let o = amp.run(line_check);
+        assert_eq!(o, Outcome::Done);
+        assert!(!amp.report(&mut s, line_check, o, now));
+        assert!(matches!(s.next(&w, now), Action::Wait(_)));
+        assert!(s.powered());
+
+        // Any other error, a reset amplifier or no answer cuts.
+        for (outcome, state) in [
+            (Outcome::Fault, AmpState::Fault),
+            (Outcome::Reset, AmpState::Fault),
+            (Outcome::Failed, AmpState::Missing),
+        ] {
+            let (mut s, mut amp, now) = base();
+            s.error_fell();
+            assert_eq!(s.next(&w, now), line_check);
+            assert!(amp.report(&mut s, line_check, outcome, now), "{outcome:?}");
+            assert_eq!(s.state(), state);
+            assert_eq!(s.next(&w, now), Action::Stop { step: 3 });
+        }
+    }
+
+    #[test]
+    fn a_line_still_low_when_the_window_ends_cuts() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let start = settle(&mut s, &mut amp, &w, 0);
+        w.error_low = true;
+        let end = start + u64::from(SETTLE_MS);
+        assert!(matches!(s.next(&w, end - 1), Action::LineCheck { .. }));
+        assert_eq!(s.next(&w, end), Action::Cut);
+    }
+
+    #[test]
+    fn an_error_during_a_rate_change_is_judged_after_it() {
+        let mut w = wanted();
+        let (mut s, mut amp, now) = playing_past_the_window(&w);
+        w.rate = 44_100;
+        let a = s.next(&w, now);
+        assert!(!s.cuts(a, now));
+        let o = amp.run(a);
+        assert!(!amp.report(&mut s, a, o, now));
+        s.error_fell();
+        w.error_low = true;
+        // Within the window the change opened, with the registers still muted.
+        assert_eq!(
+            s.next(&w, now),
+            Action::LineCheck {
+                volume: w.volume,
+                mute: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_line_low_without_power_changes_nothing() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        w.error_low = true;
+        s.error_fell();
+        assert_eq!(s.next(&w, 0), Action::Start { step: 0 });
+        while !s.powered() {
+            let a = s.next(&w, 0);
+            assert!(!s.cuts(a, 0), "{a:?}");
+            let o = amp.run(a);
+            assert!(!amp.report(&mut s, a, o, 0));
+        }
+        // The falls of the start are forgotten, the level is not.
+        w.error_low = false;
+        assert!(matches!(s.next(&w, 0), Action::Output { .. }));
+    }
+
+    #[test]
+    fn an_amplifier_that_ignores_the_lines_still_plays_and_recovers() {
+        // Supply and enable wired straight on, or a TAS5756M: the error line never falls.
+        for amp in [Amp::Ma12070p, Amp::Tas5756m] {
+            let mut s = Supervisor::new(R);
+            let mut fake = FakeAmp::of(amp);
+            let w = wanted();
+            let playing = amp.expected(w.volume, false);
+            let plays = |f: &FakeAmp| playing.as_slice().iter().all(|e| f.regs.contains(e));
+            let mut now = settle(&mut s, &mut fake, &w, 0) + u64::from(SETTLE_MS);
+            assert!(plays(&fake), "{amp:?}");
+            assert_eq!(fake.lines.mute, amp == Amp::Tas5756m);
+            fake.log.clear();
+            for _ in 0..100 {
+                let a = s.next(&w, now);
+                assert!(matches!(a, Action::Wait(_) | Action::Check { .. }), "{a:?}");
+                let o = fake.run(a);
+                assert!(!fake.report(&mut s, a, o, now));
+                now += u64::from(WAIT_MAX_MS);
+            }
+            fake.error = 0x02;
+            while !s.fault() {
+                let a = s.next(&w, now);
+                let o = fake.run(a);
+                fake.report(&mut s, a, o, now);
+                now += u64::from(WAIT_MAX_MS);
+            }
+            fake.error = 0;
+            for _ in 0..100 {
+                now = settle(&mut s, &mut fake, &w, now) + u64::from(WAIT_MAX_MS);
+            }
+            assert!(s.powered() && plays(&fake), "{amp:?}");
+        }
+    }
+
+    #[test]
+    fn no_action_holds_the_heartbeat() {
+        // The watchdog gives the amplifier task about 0.9 s between two passes; what is not
+        // a delay here is transfers.
+        const DELAY_MAX_MS: u64 = 200;
+        let mut actions = starts();
+        actions.extend(stops(0));
+        actions.extend([
+            Action::PowerUp { volume: 0 },
+            Action::PowerDown,
+            Action::Output {
+                volume: 0,
+                mute: true,
+            },
+            Action::Retime { rate: 44_100 },
+        ]);
+        for a in &actions {
+            assert!(duration(*a) <= DELAY_MAX_MS, "{a:?}");
+        }
+        let total = |v: Vec<Action>| v.into_iter().map(duration).sum::<u64>();
+        assert_eq!(total(starts()), START_MS);
+        assert_eq!(total(stops(0)), STOP_MS);
+        assert_eq!(total(stops(STOP_AFTER_CUT)), CUT_STOP_MS);
     }
 }

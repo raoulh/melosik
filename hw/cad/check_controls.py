@@ -110,6 +110,11 @@ def check_control_seats(report, parts, bought):
              (STANDBY["hole"] - B3F["cap"][0]) / 2 - 0.01),
             ("encoder in its frame / body", bought["encoder"] & below(plane - ENC_FIT - 0.1), body, ENC_FIT - 0.01)):
         report.gap(label, shape, other, minimum)
+    opened = controls.openings(hull())[1]
+    left = overlap(body, opened)
+    report.add(left <= OVERLAP, f"material of the body in the openings of the top: {left:.2f} mm3")
+    report.gap("inserts of the standby board / openings of the top", controls.fixings_on_top(hull())[1], opened,
+               INSERT["wall"])
     axis = Pos(KNOB["x"], KNOB["y"], 0)
     for side in (-1, 1):
         turned = axis * Rot(0, 0, side * TURN) * axis.inverse() * bought["encoder"]

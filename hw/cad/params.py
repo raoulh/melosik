@@ -202,6 +202,6 @@ TOUCH_SCREW = 16.0  # M3 ISO 4762, from under the board to the inserts of the ro
 # flat version of the switch, plunger included; cap: diameter, underside and top above the board.
 B3F = dict(side=12.0, case_h=4.3, cap=(9.5, 4.5, 11.5))
 STANDBY_OUT = 1.5  # top of the cap above the surface, on its axis
-STANDBY_BOARD = dict(x0=165.0, x1=197.0, y0=85.0, y1=109.0, screws=((170.2, 90.2), (190.4, 104.0)))
+STANDBY_BOARD = dict(x0=165.0, x1=197.0, y0=85.0, y1=109.0, screws=((170.4, 89.9), (190.4, 104.0)))
 STANDBY_SCREW = 6.0
 M3_CAP = dict(d=5.5, h=3.0)  # head of ISO 4762 M3

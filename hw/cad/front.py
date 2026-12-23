@@ -76,9 +76,12 @@ def body():
     screws = around_speaker(SPK_BOLT, SPK_SCREWS)
     for at in screws:
         s += face_cyl(*at, BOSS, d.E - 1, SPK_BOSS_N)
-    for part in (controls.openings, controls.fixings_on_top, snooze.bosses, fixings.fixings):
-        add, cut = part(hull())
-        s = s + (add & before_split()) - cut
+    # The holes last: a boss would otherwise stand in the opening next to it.
+    parts = [part(hull()) for part in (controls.openings, controls.fixings_on_top, snooze.bosses, fixings.fixings)]
+    for add, _ in parts:
+        s += add & before_split()
+    for _, cut in parts:
+        s -= cut
 
     front = d.FRONT - 1
     s -= pane(d.FACE["inset"] - d.FACE["gap"], front, BACK)

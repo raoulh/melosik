@@ -241,8 +241,9 @@ State as of 2026-12-23.
   the battery down to 9 V. The RGB screen takes the I2S0 pins of the Pico Ultra W, so the
   audio leaves the board over USB to an RP2040 bridge that drives the amp (D-30): a Pico on
   the bench, an AYWHP RP2040-Zero in the enclosure; firmware in Rust on embassy (D-33), merged
-  (SQ-42); board side in SQ-5. On the bench the AMP-PRO V3.2 needs /ENABLE on GND, the booster
-  on 3V3 and 2.2 kOhm I2C pull-ups: [hardware/audio.md](hardware/audio.md#usb-to-i2s-bridge).
+  (SQ-42); board side in SQ-5. The bridge moves from jumper wires to a small PCB plugged on the
+  AMP Pro, which also drives /ENABLE, /MUTE and the booster (D-43, D-44): schematic merged
+  (SQ-100), [hw/bridge-board/README.md](../hw/bridge-board/README.md).
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated, and so are the concept page, the mockups and the drawing generator
@@ -381,11 +382,13 @@ State as of 2026-12-23.
   `scratch/SQ-71/notes.md`: first thing to run on the rewired bench, /MUTE before `t`.
 - SQ-42: USB to I2S bridge merged (D-33). Bench steps 0 to 20 in `src/bridge/README.md` and
   the board checks in [tasks/SQ-42.md](tasks/SQ-42.md#notes-at-merge); the listening steps
-  wait for a speaker (amp supply first, then the bridge USB). To decide: the bridge drives
-  the AMP Pro /ENABLE and booster through an external transistor, or the fixed wires stay.
-  Bench paused on 2026-12-22: the human replaces the breadboard wires with a PCB. State: the
+  wait for a speaker (amp supply first, then the bridge USB).
+  Bench paused on 2026-12-22: the human replaces the breadboard wires with a PCB (SQ-100). State: the
   amp answers, shows no error and switches, but no sound; notes in
   `scratch/SQ-42/bench-2026-12-21/findings.md`.
+- SQ-100: the measurements of
+  [hw/bridge-board/README.md](../hw/bridge-board/README.md#before-ordering-the-pcb), then the
+  PCB; the firmware of SQ-101 goes on the RP2040-Zero before it is soldered.
 - SQ-11: impedance measurement in
   [hardware/audio.md](hardware/audio.md#measuring-the-tuning-without-a-microphone), once the
   chamber is printed and closed. Stay under 12 W with the filter running, and under 3.8 W, about

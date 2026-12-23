@@ -8,4 +8,7 @@
 /hw/vendor/*
 !/hw/vendor/README.md
 /hw/**/build/
+/hw/**/*.kicad_prl
+/hw/**/fp-info-cache
+/hw/**/*-backups/
 __pycache__/

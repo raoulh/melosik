@@ -1,0 +1,50 @@
+import { Theme } from "theme.slint";
+import { LockIcon, MenuRow, StatePanel } from "components.slint";
+import { OverPage } from "settings.slint";
+
+export enum NameStage { typing, saving, local, locked }
+
+export struct NameData {
+    stage: NameStage,
+    title: string,
+    // The state of a rename, or the name fixed at start-up and why.
+    text: string,
+    note: string,
+    action: string,
+}
+
+// What the page shows once the keyboard is gone.
+export component PlayerNamePage inherits OverPage {
+    in property <NameData> data;
+    title: root.data.title;
+    if root.data.stage == NameStage.saving || root.data.stage == NameStage.local: StatePanel {
+        y: Theme.pn-state-y;
+        width: parent.width;
+        spinner: root.data.stage == NameStage.saving;
+        warn: root.data.stage == NameStage.local;
+        title: root.data.text;
+        subtitle: root.data.note;
+        action: root.data.action;
+        act => {
+            root.back();
+        }
+    }
+    if root.data.stage == NameStage.locked: MenuRow {
+        y: Theme.row-top;
+        label: root.data.text;
+        strong: true;
+        sub: root.data.action;
+        chevron: false;
+        LockIcon { }
+    }
+    if root.data.stage == NameStage.locked: Text {
+        x: Theme.state-side;
+        y: Theme.pn-note-y;
+        width: Theme.set-note-w;
+        text: root.data.note;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        wrap: word-wrap;
+    }
+}

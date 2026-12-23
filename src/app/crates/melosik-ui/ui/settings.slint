@@ -27,6 +27,8 @@ export struct SettingsData {
     server-sub: string,
     player: string,
     player-sub: string,
+    // The name was given at start-up: this screen cannot change it.
+    player-locked: bool,
     volume: string,
     volume-sub: string,
     language: string,
@@ -77,6 +79,7 @@ export component SettingsPage inherits OverPage {
     callback open-night;
     callback open-language;
     callback open-volume;
+    callback open-player;
     callback toggle-waveform;
     title: root.data.title;
     Flickable {
@@ -129,6 +132,10 @@ export component SettingsPage inherits OverPage {
             label: root.data.player;
             strong: true;
             sub: root.data.player-sub;
+            locked: root.data.player-locked;
+            clicked => {
+                root.open-player();
+            }
             RadioIcon { }
         }
         MenuRow {

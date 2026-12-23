@@ -1,0 +1,340 @@
+import { Theme } from "theme.slint";
+import { CloseIcon, DeleteIcon, EyeIcon, Shield, ShiftIcon, Tap } from "components.slint";
+
+export enum KeyGrid { letters, signs, pad }
+export enum KeyPlace { grid, first, second, space, delete, send }
+export enum KeyTone { plain, function, main }
+export enum KeyIcon { none, shift, delete }
+
+export struct KeyData {
+    label: string,
+    icon: KeyIcon,
+    tone: KeyTone,
+    place: KeyPlace,
+    col: int,
+    row: int,
+    cols: int,
+    rows: int,
+    // Shift, while it holds for the next letter.
+    on: bool,
+    off: bool,
+}
+
+// What stays the same while a text is typed. `FieldData` and the keys are apart so that a
+// key press draws the field and the key again, not the page.
+export struct KeyboardData {
+    open: bool,
+    grid: KeyGrid,
+    placeholder: string,
+    // Shows or hides the characters of a password.
+    eye: bool,
+}
+
+export struct FieldData {
+    first: string,
+    second: string,
+    lines: int,
+    caret-line: int,
+    caret-x: length,
+    counter: string,
+    error: string,
+}
+
+// The width of a text in the field, as it will be drawn.
+export component TextProbe inherits Rectangle {
+    width: 0;
+    height: 0;
+    visible: false;
+    public function measure(text: string) -> length {
+        probe.text = text;
+        return probe.preferred-width;
+    }
+    probe := Text {
+        font-size: Theme.fs-body;
+        font-weight: 300;
+    }
+}
+
+component KeyView inherits Rectangle {
+    in property <KeyGrid> grid;
+    in property <KeyData> key;
+    callback typed;
+    callback landed;
+    callback lifted;
+    property <bool> held;
+    property <bool> white: root.held || root.key.on || root.key.tone == KeyTone.main;
+    property <length> cell-w: root.grid == KeyGrid.letters ? Theme.kb-abc-w
+        : root.grid == KeyGrid.signs ? Theme.kb-sign-w : Theme.kb-pad-w;
+    property <length> cell-h: root.grid == KeyGrid.letters ? Theme.kb-abc-h : Theme.kb-tall-h;
+    property <length> gap-w: root.grid == KeyGrid.signs ? Theme.kb-sign-gap : Theme.kb-abc-gap;
+    property <bool> letters: root.grid == KeyGrid.letters;
+    property <bool> pad: root.grid == KeyGrid.pad;
+    x: root.key.place == KeyPlace.grid ? Theme.kb-x + root.key.col * root.cell-w
+        : root.key.place == KeyPlace.second ? Theme.kb-sign-second-x
+        : root.key.place == KeyPlace.space ? (root.letters ? Theme.kb-abc-space-x
+            : root.pad ? Theme.kb-x : Theme.kb-sign-space-x)
+        : root.key.place == KeyPlace.delete ? Theme.kb-sign-del-x
+        : root.key.place == KeyPlace.send ? (root.pad ? Theme.kb-pad-send-x : Theme.kb-send-x)
+        : Theme.kb-x;
+    y: root.key.place == KeyPlace.grid ? Theme.kb-top + root.key.row * root.cell-h
+        : root.key.place == KeyPlace.send && root.pad ? Theme.kb-pad-send-y
+        : Theme.kb-low-y;
+    width: root.key.place == KeyPlace.grid ? root.key.cols * root.cell-w - root.gap-w
+        : root.key.place == KeyPlace.first ? (root.letters ? Theme.kb-abc-page-w : Theme.kb-sign-page-w)
+        : root.key.place == KeyPlace.second ? Theme.kb-sign-page-w
+        : root.key.place == KeyPlace.space ? (root.letters ? Theme.kb-abc-space-w
+            : root.pad ? Theme.kb-pad-port-w : Theme.kb-sign-space-w)
+        : root.key.place == KeyPlace.delete ? Theme.kb-sign-del-w
+        : root.pad ? Theme.kb-pad-send-w : Theme.kb-send-w;
+    height: root.key.place == KeyPlace.grid ? root.key.rows * root.cell-h - Theme.kb-gap
+        : root.key.place == KeyPlace.send && root.pad ? Theme.kb-pad-send-h
+        : Theme.touch;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    border-radius: Theme.kb-radius;
+    background: root.white ? Theme.fg
+        : root.key.tone == KeyTone.function ? Theme.card-solid : Theme.kb-key;
+    border-width: root.key.tone == KeyTone.function && !root.white ? Theme.line : 0;
+    border-color: Theme.kb-ring;
+    opacity: root.key.off ? Theme.kb-off : 1;
+    if root.key.icon == KeyIcon.shift: ShiftIcon {
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+        stroke: root.white ? Theme.base : Theme.fg;
+    }
+    if root.key.icon == KeyIcon.delete: DeleteIcon {
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+        stroke: root.white ? Theme.base : Theme.fg;
+    }
+    if root.key.icon == KeyIcon.none && root.key.tone == KeyTone.plain
+        && root.key.place == KeyPlace.grid && !root.pad: Text {
+        text: root.key.label;
+        color: root.white ? Theme.base : Theme.fg;
+        font-family: "Cantarell Keyboard";
+        font-size: Theme.fs-kb-key;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.key.icon == KeyIcon.none && root.key.tone == KeyTone.plain
+        && root.key.place == KeyPlace.grid && root.pad: Text {
+        text: root.key.label;
+        color: root.white ? Theme.base : Theme.fg;
+        font-family: "Cantarell Pad";
+        font-size: Theme.fs-kb-pad;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.key.icon == KeyIcon.none
+        && (root.key.tone != KeyTone.plain || root.key.place != KeyPlace.grid): Text {
+        width: root.width;
+        text: root.key.label;
+        color: root.white ? Theme.base : Theme.fg;
+        font-size: Theme.fs-artist;
+        font-weight: root.key.tone == KeyTone.main ? 600 : 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    // A character is typed when the finger lands, so that the next one can land before this
+    // one has lifted. The other keys change the page or leave it: they wait for the lift.
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.held = true;
+                if root.key.tone == KeyTone.plain {
+                    root.landed();
+                    root.typed();
+                }
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                root.held = false;
+                root.lifted();
+            }
+        }
+        clicked => {
+            if root.key.tone != KeyTone.plain {
+                root.typed();
+            }
+        }
+    }
+}
+
+// The one keyboard of the app, over the whole page. The caller gives the keys and the field;
+// it is told the index of the key typed.
+export component KeyboardPage inherits Rectangle {
+    in property <KeyboardData> data;
+    in property <FieldData> field;
+    in property <[KeyData]> keys;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    callback typed(int);
+    callback close;
+    callback reveal;
+    callback place(int, length);
+    property <string> pop-label;
+    property <length> pop-x;
+    property <length> pop-y;
+    property <bool> popping;
+    background: Theme.base;
+    clip: true;
+    if root.has-backdrop: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    Shield { }
+    Tap {
+        x: Theme.kb-x;
+        y: 0;
+        width: Theme.touch;
+        height: Theme.touch;
+        clicked => {
+            root.close();
+        }
+        CloseIcon {
+            width: Theme.ic-s;
+            height: Theme.ic-s;
+        }
+    }
+    box := Rectangle {
+        x: Theme.kb-field-x;
+        y: Theme.kb-field-y;
+        width: root.data.eye ? Theme.kb-field-eye-w : Theme.kb-field-w;
+        height: Theme.kb-field-h;
+        border-radius: Theme.kb-radius;
+        background: Theme.kb-field;
+        clip: true;
+        property <length> line-y: root.field.lines > 1 ? self.height / 2 - Theme.lh-body
+            : (self.height - Theme.lh-body) / 2;
+        Text {
+            x: Theme.kb-field-pad;
+            y: box.line-y;
+            height: Theme.lh-body;
+            text: root.field.first;
+            color: Theme.fg;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            vertical-alignment: center;
+        }
+        Text {
+            x: Theme.kb-field-pad;
+            y: box.line-y + Theme.lh-body;
+            height: Theme.lh-body;
+            text: root.field.second;
+            color: Theme.fg;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            vertical-alignment: center;
+        }
+        if root.field.first == "": Text {
+            x: 2 * Theme.kb-field-pad;
+            width: box.width - 3 * Theme.kb-field-pad;
+            height: box.height;
+            text: root.data.placeholder;
+            color: Theme.fg;
+            opacity: Theme.kb-hint;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            x: Theme.kb-field-pad + root.field.caret-x;
+            y: box.line-y + root.field.caret-line * Theme.lh-body
+                + (Theme.lh-body - self.height) / 2;
+            width: Theme.kb-caret-w;
+            height: Theme.kb-caret-h;
+            background: Theme.fg;
+        }
+        // Over the end of a long address, on the field's own colour.
+        if root.field.error != "": Rectangle {
+            x: parent.width - self.width;
+            width: error.preferred-width + 2 * Theme.kb-field-pad;
+            height: parent.height;
+            background: Theme.kb-field;
+            error := Text {
+                text: root.field.error;
+                color: Theme.kb-error;
+                font-size: Theme.fs-body;
+                font-weight: 300;
+            }
+        }
+        TouchArea {
+            clicked => {
+                root.place(self.mouse-y >= box.line-y + Theme.lh-body ? 1 : 0,
+                    self.mouse-x - Theme.kb-field-pad);
+            }
+        }
+    }
+    if root.data.eye: Tap {
+        x: Theme.kb-eye-x;
+        y: 0;
+        width: Theme.touch;
+        height: Theme.touch;
+        clicked => {
+            root.reveal();
+        }
+        EyeIcon {
+            y: Theme.kb-eye-y;
+            width: Theme.ic-s;
+            height: Theme.ic-s;
+        }
+        Text {
+            y: Theme.kb-count-y;
+            width: parent.width;
+            height: Theme.lh-body;
+            text: root.field.counter;
+            color: Theme.fg;
+            font-size: Theme.fs-body;
+            font-weight: 300;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    for key[i] in root.keys: view := KeyView {
+        grid: root.data.grid;
+        key: key;
+        landed => {
+            pop-end.stop();
+            root.popping = key.place == KeyPlace.grid;
+            root.pop-label = key.label;
+            root.pop-x = max(0px, min(view.x + (view.width - Theme.kb-pop-w) / 2,
+                root.width - Theme.kb-pop-w));
+            root.pop-y = max(Theme.kb-top, view.y - Theme.kb-pop-h);
+        }
+        lifted => {
+            if root.popping {
+                pop-end.restart();
+            }
+        }
+        typed => {
+            root.typed(i);
+        }
+    }
+    pop-end := Timer {
+        interval: Theme.kb-pop-time;
+        running: false;
+        triggered => {
+            pop-end.stop();
+            root.popping = false;
+        }
+    }
+    // Takes no touch: a tap on what it covers still types.
+    if root.popping: Rectangle {
+        x: root.pop-x;
+        y: root.pop-y;
+        width: Theme.kb-pop-w;
+        height: Theme.kb-pop-h;
+        border-radius: Theme.radius;
+        background: Theme.fg;
+        Text {
+            text: root.pop-label;
+            color: Theme.base;
+            font-size: Theme.fs-big;
+            font-weight: 300;
+        }
+    }
+}

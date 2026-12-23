@@ -119,6 +119,29 @@ export component CloseIcon inherits Icon {
     commands: "M5.6 4L4 5.6 10.4 12 4 18.4 5.6 20 12 13.6 18.4 20 20 18.4 13.6 12 20 5.6 18.4 4 12 10.4z";
 }
 
+component LineIcon inherits Icon {
+    fill: transparent;
+    stroke: Theme.fg;
+    stroke-width: Theme.kb-stroke;
+}
+
+export component ShiftIcon inherits LineIcon {
+    commands: "M12 4l8 8h-4v7H8v-7H4z";
+}
+
+export component DeleteIcon inherits LineIcon {
+    commands: "M9 5h12v14H9l-7-7zM12 9l6 6M18 9l-6 6";
+}
+
+export component EyeIcon inherits LineIcon {
+    commands: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM9 12a3 3 0 0 0 6 0a3 3 0 0 0-6 0z";
+}
+
+export component LockIcon inherits Icon {
+    commands: "M7 10V8a5 5 0 0 1 10 0v2h2v11H5V10zM9 10h6V8a3 3 0 0 0-6 0z";
+    fill-rule: evenodd;
+}
+
 export component StopIcon inherits Icon {
     commands: "M6 6h12v12H6z";
 }
@@ -401,6 +424,8 @@ export component MenuRow inherits Tap {
     in property <string> sub;
     in property <length> label-w: Theme.row-lbl-w;
     in property <bool> chevron: true;
+    // A lock in place of the chevron: the row shows a value that cannot be changed.
+    in property <bool> locked;
     // Keeps the two-line weight on a row whose value is not known.
     in property <bool> strong;
     height: Theme.row-h;
@@ -435,7 +460,14 @@ export component MenuRow inherits Tap {
         overflow: elide;
         vertical-alignment: center;
     }
-    if root.chevron: ChevronIcon {
+    if root.locked: LockIcon {
+        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        y: Theme.row-chev-y;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
+        opacity: Theme.chev-opacity;
+    }
+    if root.chevron && !root.locked: ChevronIcon {
         x: root.width - Theme.row-chev-r - Theme.ic-s;
         y: Theme.row-chev-y;
         width: Theme.ic-s;

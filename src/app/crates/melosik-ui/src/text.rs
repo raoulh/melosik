@@ -72,6 +72,10 @@ pub enum Label {
     LongPressHint,
     SaveFailed,
     NightTheme,
+    Amber,
+    DimmedWhite,
+    DarkRed,
+    NightPreview,
     PlaybackWaveform,
     WaveformHint,
     LmsServer,
@@ -192,6 +196,14 @@ impl Lang {
             (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
             (Lang::En, NightTheme) => "Night theme",
             (Lang::Fr, NightTheme) => "Thème de nuit",
+            (Lang::En, Amber) => "Amber",
+            (Lang::Fr, Amber) => "Ambre",
+            (Lang::En, DimmedWhite) => "Dimmed white",
+            (Lang::Fr, DimmedWhite) => "Blanc atténué",
+            (Lang::En, DarkRed) => "Dark red",
+            (Lang::Fr, DarkRed) => "Rouge sombre",
+            (Lang::En, NightPreview) => "Preview: time, date and next alarm on black.",
+            (Lang::Fr, NightPreview) => "Aperçu : heure, date et prochain réveil sur fond noir.",
             (Lang::En, PlaybackWaveform) => "Playback waveform",
             (Lang::Fr, PlaybackWaveform) => "Onde de lecture",
             (Lang::En, WaveformHint) => "Plain bar when off",
@@ -456,7 +468,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 59] = [
+    const LABELS: [Label; 63] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -506,6 +518,10 @@ mod tests {
         Label::LongPressHint,
         Label::SaveFailed,
         Label::NightTheme,
+        Label::Amber,
+        Label::DimmedWhite,
+        Label::DarkRed,
+        Label::NightPreview,
         Label::PlaybackWaveform,
         Label::WaveformHint,
         Label::LmsServer,
@@ -757,6 +773,16 @@ mod tests {
     }
 
     #[test]
+    fn preview_size_has_its_glyphs() {
+        let font = &crate::fonts::PREVIEW;
+        let map = font.character_map.as_slice();
+        assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
+        assert_eq!(font.family_name.as_slice(), b"Cantarell Preview");
+        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+        assert_eq!(sizes, [31, 37, 56, 84]);
+    }
+
+    #[test]
     fn digits_size_has_its_glyphs() {
         let font = &crate::fonts::DIGITS;
         let map = font.character_map.as_slice();
@@ -798,10 +824,11 @@ mod tests {
             .collect();
         let two_digits: Vec<String> = (0..60).map(|n| format!("{n:02}")).collect();
         let colon = vec![":".to_owned()];
-        // Widths of the layout at scale 1 (al-time-w, rg-text-w, ed-col-w and ed-colon-w), at
+        // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w and ed-colon-w), at
         // the sizes of scale 1 (fs-time, fs-label and fs-digits).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
+            (&crate::fonts::PREVIEW, &times, 200.0, 56),
             (&crate::fonts::LABEL, &labels, 520.0, 48),
             (&crate::fonts::DIGITS, &two_digits, 200.0, 120),
             (&crate::fonts::DIGITS, &colon, 60.0, 120),

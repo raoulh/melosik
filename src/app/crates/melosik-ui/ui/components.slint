@@ -154,6 +154,51 @@ export component Shield inherits Rectangle {
     TouchArea { }
 }
 
+// Takes every touch, told as soon as the finger lands.
+export component WakeArea inherits Rectangle {
+    callback touched;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.touched();
+            }
+        }
+    }
+}
+
+// Tells that the content is in use, at most once a second. The position, not `pressed`: it
+// changes even when a child takes the event.
+export component ActivityArea inherits Rectangle {
+    callback touched;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    function seen() {
+        if !hold.running {
+            hold.running = true;
+            root.touched();
+        }
+    }
+    hold := Timer {
+        interval: 1s;
+        running: false;
+        triggered => {
+            self.running = false;
+        }
+    }
+    TouchArea {
+        changed has-hover => {
+            if self.has-hover {
+                root.seen();
+            }
+        }
+        changed mouse-x => { root.seen(); }
+        changed mouse-y => { root.seen(); }
+        @children
+    }
+}
+
 // The mouse wheel of a desktop, which has no knob.
 export component WheelArea inherits Rectangle {
     callback wheel(length);
@@ -386,6 +431,23 @@ export component AddButton inherits Tap {
     }
 }
 
+// The round mark of a choice, on the right of its row.
+export component RadioMark inherits Rectangle {
+    in property <bool> on;
+    width: Theme.sel-side;
+    height: Theme.sel-side;
+    border-radius: self.height / 2;
+    background: root.on ? Theme.fg : transparent;
+    border-width: root.on ? 0 : Theme.sel-ring;
+    border-color: Theme.sel-off;
+    if root.on: Rectangle {
+        width: Theme.sel-dot;
+        height: Theme.sel-dot;
+        border-radius: self.height / 2;
+        background: Theme.base;
+    }
+}
+
 // One choice of a list where a single row is on.
 export component RadioRow inherits Tap {
     in property <string> label;
@@ -402,20 +464,9 @@ export component RadioRow inherits Tap {
         overflow: elide;
         vertical-alignment: center;
     }
-    Rectangle {
+    RadioMark {
         x: root.width - Theme.sel-r - self.width;
-        width: Theme.sel-side;
-        height: Theme.sel-side;
-        border-radius: self.height / 2;
-        background: root.on ? Theme.fg : transparent;
-        border-width: root.on ? 0 : Theme.sel-ring;
-        border-color: Theme.sel-off;
-        if root.on: Rectangle {
-            width: Theme.sel-dot;
-            height: Theme.sel-dot;
-            border-radius: self.height / 2;
-            background: Theme.base;
-        }
+        on: root.on;
     }
     Rule { }
 }

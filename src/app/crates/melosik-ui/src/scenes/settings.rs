@@ -11,7 +11,7 @@ use crate::text::Lang;
 use crate::{LanguageData, Page, SettingsData};
 
 /// What the settings task posts for a player that follows a server.
-fn posted(language: Language) -> SettingsView {
+pub(super) fn posted(language: Language) -> SettingsView {
     let player = match language {
         Language::English => "Kitchen",
         Language::French => "Cuisine",
@@ -112,6 +112,7 @@ fn long_settings() -> SettingsData {
     SettingsData {
         title: "Alarm clock settings".into(),
         night: "Night display theme".into(),
+        night_sub: "Softly dimmed white".into(),
         waveform: "Playback progress waveform".into(),
         waveform_sub: "Plain bar when the waveform is off".into(),
         waveform_on: true,

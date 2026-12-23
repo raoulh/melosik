@@ -1,0 +1,225 @@
+//! The night clock over the pages: what it draws, what wakes it, what it leaves behind.
+
+use super::*;
+use crate::render::{advance_clock, redrawn};
+use melosik_core::{AmbientView, NowPlaying, UiUpdate};
+use slint::Rgb8Pixel;
+use slint::platform::{PointerEventButton, WindowEvent};
+
+const S: fn(u64) -> Duration = Duration::from_secs;
+
+const TINTS: [(&str, Rgb8Pixel); 3] = [
+    ("night-amber", Rgb8Pixel::new(0xb8, 0x74, 0x1a)),
+    ("night-white", Rgb8Pixel::new(0x8a, 0x8a, 0x8a)),
+    ("night-red", Rgb8Pixel::new(0xa0, 0x18, 0x18)),
+];
+
+/// Between black and `tint`, the edges of the glyphs included.
+fn shade_of(p: Rgb8Pixel, tint: Rgb8Pixel) -> bool {
+    let near = |a: u8, b: u8, c: u8, d: u8| {
+        (i32::from(a) * i32::from(b) - i32::from(c) * i32::from(d)).abs() <= 3 * 255
+    };
+    p.r <= tint.r && near(p.g, tint.r, p.r, tint.g) && near(p.b, tint.r, p.r, tint.b)
+}
+
+#[test]
+fn the_night_clock_is_its_color_on_black() {
+    let ui = offscreen_window().unwrap();
+    for (name, tint) in TINTS {
+        for name in [name.to_owned(), format!("{name}-no-alarm")] {
+            let pixels = capture_of(&ui, &name);
+            assert!(pixels.contains(&tint), "{name}");
+            let other = pixels.iter().find(|p| !shade_of(**p, tint));
+            assert_eq!(other, None, "{name}");
+        }
+    }
+}
+
+#[test]
+fn the_alarm_line_is_absent_without_an_alarm() {
+    let ui = offscreen_window().unwrap();
+    let lit = |pixels: &[Rgb8Pixel]| pixels[720 * 500..].iter().any(|p| luma(*p) > 0);
+    assert!(lit(&capture_of(&ui, "night-amber")));
+    assert!(!lit(&capture_of(&ui, "night-amber-no-alarm")));
+}
+
+#[test]
+fn the_first_touch_only_wakes() {
+    // The menu button, then the two cards of the Clock underneath.
+    for at in [(60.0, 44.0), (180.0, 500.0), (540.0, 500.0)] {
+        let (ui, _model, sink) = alarms_with_sink("night-amber");
+        press(&ui, at);
+        assert_eq!(sink.touches.get(), 1, "as soon as the finger lands");
+        // The day Clock comes back under the finger, which then lifts.
+        ui.set_asleep(false);
+        render_capture(&ui, 720, 720).unwrap();
+        release(&ui, at);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!((ui.get_page(), ui.get_menu_open()), (Page::Clock, false));
+        assert!(sink.sent.borrow().is_empty());
+        tap(&ui, at.0, at.1);
+        assert!(
+            ui.get_menu_open() || ui.get_page() != Page::Clock,
+            "the next touch acts: {at:?}"
+        );
+    }
+}
+
+/// The screen may be lit again before the finger lifts, or only after.
+#[test]
+fn a_whole_tap_at_night_does_nothing_else() {
+    let (ui, _model, sink) = alarms_with_sink("night-amber");
+    tap(&ui, 60.0, 44.0);
+    render_capture(&ui, 720, 720).unwrap();
+    assert_eq!(sink.touches.get(), 1);
+    assert_eq!((ui.get_page(), ui.get_menu_open()), (Page::Clock, false));
+    assert!(ui.get_asleep(), "the night policy, not the tap, wakes");
+}
+
+#[test]
+fn the_night_finds_the_clock_whatever_was_open() {
+    for name in [
+        "settings",
+        "language",
+        "menu",
+        "alarms",
+        "alarm-edit",
+        "queue",
+        "now-playing",
+    ] {
+        let (ui, _model, sink) = alarms_with_sink(name);
+        ui.set_asleep(true);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!(ui.get_page(), Page::Clock, "{name}");
+        assert!(!ui.get_menu_open() && !ui.get_editor().open, "{name}");
+        assert!(sink.sent.borrow().is_empty(), "{name}: nothing is saved");
+    }
+}
+
+#[test]
+fn an_alarm_rings_over_the_night_then_gives_it_back() {
+    let by_day = capture_of(&offscreen_window().unwrap(), "ringing");
+    let (ui, model, sink) = alarms_with_sink("night-red");
+    let wall = scene_named("night-red").wall;
+    let night = render_capture(&ui, 720, 720).unwrap().pixels;
+    let show = |id: Option<&str>| {
+        let id = id.map(str::to_owned);
+        model.borrow_mut().apply(&UiUpdate::AlarmRinging(id), S(1));
+        present(&ui, &model.borrow(), &wall, S(1));
+        render_capture(&ui, 720, 720).unwrap().pixels
+    };
+    let rung = show(Some("1"));
+    assert!(rung == by_day);
+    assert!(show(None) == night);
+    assert_eq!(sink.touches.get(), 0);
+}
+
+#[test]
+fn stop_at_night_does_not_wake_the_day_clock() {
+    let (ui, _model, sink) = alarms_with_sink("night-red-ringing");
+    tap(&ui, 360.0, 588.0);
+    advance_clock(S(2));
+    assert_eq!(*sink.sent.borrow(), [UiCommand::StopAlarm]);
+    assert_eq!(sink.touches.get(), 0);
+    ui.set_ringing(false);
+    let after = render_capture(&ui, 720, 720).unwrap().pixels;
+    assert!(after == capture_of(&ui, "night-red"));
+}
+
+#[test]
+fn the_night_is_drawn_once_a_minute_while_music_plays() {
+    let ui = offscreen_window().unwrap();
+    let mut scene = scene_named("night-amber");
+    show_scene(&ui, &scene, 720, 720).unwrap();
+    render_capture(&ui, 720, 720).unwrap();
+    let playing = |secs: u64| {
+        UiUpdate::NowPlaying(NowPlaying {
+            elapsed: S(secs),
+            volume: (secs % 100) as u8,
+            ..Default::default()
+        })
+    };
+    for secs in 1..60 {
+        scene.model.apply(&playing(secs), S(secs));
+        present(&ui, &scene.model, &scene.wall, S(secs));
+        assert!(!redrawn(S(1)), "second {secs}");
+    }
+    scene.wall.minute += 1;
+    present(&ui, &scene.model, &scene.wall, S(60));
+    assert!(redrawn(S(1)));
+    // The same updates by day do redraw.
+    let awake = UiUpdate::Ambient(AmbientView { asleep: false });
+    scene.model.apply(&awake, S(61));
+    present(&ui, &scene.model, &scene.wall, S(61));
+    assert!(redrawn(S(1)));
+    scene.model.apply(&playing(70), S(70));
+    present(&ui, &scene.model, &scene.wall, S(70));
+    assert!(redrawn(S(1)), "the volume overlay");
+}
+
+#[test]
+fn the_use_of_a_page_is_told_once_a_second() {
+    let (ui, _model, sink) = alarms_with_sink("language");
+    let mut touches = 0;
+    // A button, a row, then an empty part of the page.
+    for (x, y) in [(300.0, 152.0), (300.0, 255.0), (300.0, 600.0)] {
+        tap(&ui, x, y);
+        advance_clock(Duration::from_millis(100));
+        tap(&ui, x, y + 5.0);
+        advance_clock(Duration::from_millis(100));
+        touches += 1;
+        assert_eq!(sink.touches.get(), touches, "{x},{y}");
+        advance_clock(S(1));
+    }
+    assert_eq!(sink.sent.borrow().len(), 4, "the rows still act");
+    // A finger that stays down and moves, as in a scroll.
+    press(&ui, (300.0, 600.0));
+    for step in 1..=3 {
+        let position = slint::LogicalPosition::new(300.0, 600.0 - 10.0 * step as f32);
+        ui.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        advance_clock(S(1));
+        advance_clock(Duration::from_millis(1));
+    }
+    ui.window().dispatch_event(WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(300.0, 570.0),
+        button: PointerEventButton::Left,
+    });
+    assert!(sink.touches.get() >= touches + 3);
+}
+
+#[test]
+fn a_page_left_alone_tells_nothing() {
+    let (_ui, _model, sink) = alarms_with_sink("settings");
+    for _ in 0..120 {
+        advance_clock(S(1));
+    }
+    assert_eq!(sink.touches.get(), 0);
+}
+
+#[test]
+fn a_night_theme_row_asks_for_its_theme() {
+    let (ui, _model, sink) = alarms_with_sink("night-theme");
+    for y in [408.0, 284.0, 160.0] {
+        tap(&ui, 400.0, y);
+    }
+    let asked = [NightTheme::Red, NightTheme::White, NightTheme::Amber]
+        .map(|theme| UiCommand::Setting(SettingChange::NightTheme(theme)));
+    assert_eq!(*sink.sent.borrow(), asked);
+    assert_eq!(ui.get_page(), Page::NightTheme);
+}
+
+/// Each row shows its own color, whatever is selected.
+#[test]
+fn the_night_theme_rows_preview_their_color() {
+    let ui = offscreen_window().unwrap();
+    let pixels = capture_of(&ui, "night-theme");
+    for (row, (_, tint)) in TINTS.iter().enumerate() {
+        let top = 100 + 124 * row;
+        for (other, (_, color)) in TINTS.iter().enumerate() {
+            let found =
+                (top + 22..top + 98).any(|y| pixels[y * 720 + 28..y * 720 + 220].contains(color));
+            assert_eq!(found, row == other, "row {row}, {tint:?}");
+        }
+    }
+}

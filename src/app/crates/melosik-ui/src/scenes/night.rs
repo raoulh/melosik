@@ -1,0 +1,90 @@
+//! The night clock in its three themes, the alarm that rings over it, and the Night theme page.
+
+use melosik_core::{
+    AlarmDay, AmbientView, Language, NextAlarm, NightTheme, SettingsView, UiUpdate,
+};
+
+use super::{Art, SONG, Scene, model, now, scene, settings::posted, track, waveform};
+use crate::text::Lang;
+use crate::{NightThemeData, NightTint, Page};
+
+/// Asleep over a playing track, which the night clock does not show.
+fn night(theme: NightTheme, language: Language, alarm: bool) -> [UiUpdate; 5] {
+    let next = alarm.then(|| NextAlarm {
+        hour: 6,
+        minute: 45,
+        day: AlarmDay::Today,
+        source: "Radio Nova".into(),
+    });
+    [
+        now(Some(track("Teardrop", "Massive Attack", "Mezzanine")), 35),
+        waveform::levels_of(SONG),
+        UiUpdate::Settings(SettingsView {
+            night_theme: theme,
+            ..posted(language)
+        }),
+        UiUpdate::NextAlarm(next),
+        UiUpdate::Ambient(AmbientView { asleep: true }),
+    ]
+}
+
+fn asleep(name: &'static str, theme: NightTheme, language: Language, alarm: bool) -> Scene {
+    let updates = night(theme, language, alarm);
+    let model = model(Lang::En, &updates, true);
+    scene(name, Page::Clock, model, Some(Art::Warm))
+}
+
+fn ringing() -> Scene {
+    let mut updates = night(NightTheme::Red, Language::English, true).to_vec();
+    updates.push(UiUpdate::AlarmRinging(Some("1".into())));
+    let model = model(Lang::En, &updates, true);
+    scene("night-red-ringing", Page::Clock, model, Some(Art::Warm))
+}
+
+fn choice(name: &'static str, theme: NightTheme, language: Language) -> Scene {
+    let updates = [UiUpdate::Settings(SettingsView {
+        night_theme: theme,
+        ..posted(language)
+    })];
+    let model = model(Lang::En, &updates, true);
+    scene(name, Page::NightTheme, model, Some(Art::Warm))
+}
+
+pub(super) fn all() -> Vec<Scene> {
+    use Language::{English, French};
+    use NightTheme::{Amber, Red, White};
+    vec![
+        asleep("night-amber", Amber, English, true),
+        asleep("night-white", White, English, true),
+        asleep("night-red", Red, English, true),
+        asleep("night-amber-fr", Amber, French, true),
+        asleep("night-white-fr", White, French, true),
+        asleep("night-red-fr", Red, French, true),
+        asleep("night-amber-no-alarm", Amber, English, false),
+        asleep("night-white-no-alarm", White, English, false),
+        asleep("night-red-no-alarm", Red, English, false),
+        asleep("night-amber-no-alarm-fr", Amber, French, false),
+        asleep("night-white-no-alarm-fr", White, French, false),
+        asleep("night-red-no-alarm-fr", Red, French, false),
+        ringing(),
+        choice("night-theme", Amber, English),
+        choice("night-theme-fr", Red, French),
+        Scene {
+            night_theme_text: Some(long_choice()),
+            ..choice("night-theme-30", White, English)
+        },
+    ]
+}
+
+/// Labels 30 % longer than the English ones.
+fn long_choice() -> NightThemeData {
+    NightThemeData {
+        title: "Night display theme".into(),
+        amber: "Warm amber".into(),
+        white: "Softly dimmed white".into(),
+        red: "Very dark red".into(),
+        selected: NightTint::White,
+        sample: "06:45".into(),
+        note: "Preview: the time, the date and the next alarm on a black screen.".into(),
+    }
+}

@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use melosik_core::{
     ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NotKept, NowPlaying, PlayMode, SettingChange, SettingsView, Tickets, Track, UiCommand,
-    UiUpdate,
+    NightTheme, NotKept, NowPlaying, PlayMode, SettingChange, SettingsView, Tickets, Track,
+    UiCommand, UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -14,8 +14,8 @@ use crate::editor::{Editor, Field};
 use crate::text::{self, Label, Lang};
 use crate::waveform::{self, Bars};
 use crate::{
-    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NowData,
-    NowState, PlayCard, RingingData, SettingsData,
+    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NightData,
+    NightThemeData, NightTint, NowData, NowState, PlayCard, RingingData, SettingsData,
 };
 
 /// The snooze length when the config gives none, as in the alarm config.
@@ -70,6 +70,8 @@ pub struct Model {
     transport_failure: Option<(LmsFailure, Duration)>,
     /// The id of the ringing alarm.
     ringing: Option<String>,
+    /// The night clock is shown.
+    asleep: bool,
     snooze_min: u32,
     alarms: Vec<LmsAlarm>,
     alarm_lane: Tickets,
@@ -81,6 +83,34 @@ pub struct Model {
     /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
     editor_opened: u64,
     settings: SettingsView,
+}
+
+fn theme_label(theme: NightTheme) -> Label {
+    match theme {
+        NightTheme::Amber => Label::Amber,
+        NightTheme::White => Label::DimmedWhite,
+        NightTheme::Red => Label::DarkRed,
+    }
+}
+
+impl From<NightTheme> for NightTint {
+    fn from(theme: NightTheme) -> Self {
+        match theme {
+            NightTheme::Amber => Self::Amber,
+            NightTheme::White => Self::White,
+            NightTheme::Red => Self::Red,
+        }
+    }
+}
+
+impl From<NightTint> for NightTheme {
+    fn from(tint: NightTint) -> Self {
+        match tint {
+            NightTint::Amber => Self::Amber,
+            NightTint::White => Self::White,
+            NightTint::Red => Self::Red,
+        }
+    }
 }
 
 impl Model {
@@ -103,6 +133,7 @@ impl Model {
             transport_failure: None,
             ringing: None,
             snooze_min: DEFAULT_SNOOZE_MIN,
+            asleep: false,
             alarms: Vec::new(),
             alarm_lane: Tickets::new(Lane::Alarms),
             switched: Vec::new(),
@@ -401,6 +432,7 @@ impl Model {
                 self.lang = settings.language.into();
                 self.settings = settings.clone();
             }
+            UiUpdate::Ambient(ambient) => self.asleep = ambient.asleep,
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Alarms(list) => {
                 self.alarms = list.clone();
@@ -637,6 +669,7 @@ impl Model {
         let mut data = SettingsData {
             title: lang.label(Label::Settings).into(),
             night: lang.label(Label::NightTheme).into(),
+            night_sub: lang.label(theme_label(self.settings.night_theme)).into(),
             waveform: lang.label(Label::PlaybackWaveform).into(),
             waveform_sub: lang.label(Label::WaveformHint).into(),
             waveform_on: self.settings.waveform,
@@ -672,6 +705,37 @@ impl Model {
                 Lang::Fr => 1,
             },
             note: self.lang.label(Label::LanguageNote).into(),
+        }
+    }
+
+    pub fn asleep(&self) -> bool {
+        self.asleep
+    }
+
+    pub fn night_view(&self, wall: &WallClock) -> NightData {
+        let next = self.next_alarm.as_ref();
+        NightData {
+            time: text::clock_time(wall.hour, wall.minute).into(),
+            date: self.lang.date(wall.weekday, wall.day, wall.month).into(),
+            has_alarm: next.is_some(),
+            alarm_time: next
+                .map(|n| text::clock_time(n.hour, n.minute))
+                .unwrap_or_default()
+                .into(),
+            tint: self.settings.night_theme.into(),
+        }
+    }
+
+    pub fn night_theme_view(&self) -> NightThemeData {
+        let lang = self.lang;
+        NightThemeData {
+            title: lang.label(Label::NightTheme).into(),
+            amber: lang.label(theme_label(NightTheme::Amber)).into(),
+            white: lang.label(theme_label(NightTheme::White)).into(),
+            red: lang.label(theme_label(NightTheme::Red)).into(),
+            selected: self.settings.night_theme.into(),
+            sample: text::clock_time(6, 45).into(),
+            note: lang.label(Label::NightPreview).into(),
         }
     }
 
@@ -903,6 +967,80 @@ mod tests {
     }
 
     #[test]
+    fn the_night_clock_has_the_time_the_date_and_the_next_alarm() {
+        let mut m = Model::new(Lang::En, "lms");
+        let night = m.night_view(&wall());
+        assert_eq!((night.time.as_str(), night.has_alarm), ("06:42", false));
+        assert_eq!(
+            (night.date.as_str(), night.alarm_time.as_str()),
+            ("Monday, November 30", "")
+        );
+        assert_eq!(night.tint, NightTint::Amber);
+        m.apply(
+            &UiUpdate::NextAlarm(Some(melosik_core::NextAlarm {
+                hour: 7,
+                minute: 5,
+                day: AlarmDay::Today,
+                source: "Radio Nova".into(),
+            })),
+            S(1),
+        );
+        m.apply(
+            &settings(SettingsView {
+                language: melosik_core::Language::French,
+                night_theme: NightTheme::Red,
+                ..Default::default()
+            }),
+            S(1),
+        );
+        let night = m.night_view(&wall());
+        assert_eq!(
+            (night.alarm_time.as_str(), night.has_alarm),
+            ("07:05", true)
+        );
+        assert_eq!(
+            (night.date.as_str(), night.tint),
+            ("Lundi 30 novembre", NightTint::Red)
+        );
+    }
+
+    #[test]
+    fn the_night_theme_page_and_its_row_follow_the_settings() {
+        let mut m = Model::new(Lang::En, "lms");
+        for (theme, label) in [
+            (NightTheme::Amber, "Amber"),
+            (NightTheme::White, "Dimmed white"),
+            (NightTheme::Red, "Dark red"),
+        ] {
+            m.apply(
+                &settings(SettingsView {
+                    night_theme: theme,
+                    ..Default::default()
+                }),
+                S(1),
+            );
+            assert_eq!(m.settings_view().night_sub, label);
+            assert_eq!(NightTheme::from(m.night_theme_view().selected), theme);
+        }
+        let page = m.night_theme_view();
+        let labels = [&page.amber, &page.white, &page.red].map(|l| l.as_str());
+        assert_eq!(labels, ["Amber", "Dimmed white", "Dark red"]);
+    }
+
+    #[test]
+    fn the_night_comes_and_goes_with_the_night_task() {
+        let mut m = Model::new(Lang::En, "lms");
+        assert!(!m.asleep());
+        for asleep in [true, false] {
+            m.apply(
+                &UiUpdate::Ambient(melosik_core::AmbientView { asleep }),
+                S(1),
+            );
+            assert_eq!(m.asleep(), asleep);
+        }
+    }
+
+    #[test]
     fn a_setting_without_a_value_leaves_its_row_with_the_label() {
         let mut m = Model::new(Lang::En, "lms");
         let view = m.settings_view();
@@ -912,7 +1050,7 @@ mod tests {
         );
         assert_eq!(
             (view.night_sub.as_str(), view.volume_sub.as_str()),
-            ("", "")
+            ("Amber", "")
         );
         assert!(!view.banner);
         m.apply(

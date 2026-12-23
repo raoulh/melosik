@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use melosik_alarm::AlarmInput;
+use melosik_alarm::{Accepted, AlarmInput, LocalAlarm};
 use melosik_core::{AlarmSpec, HalEvent, Lane, MENU_PAGE, MenuItem, MenuPage, Track, WaveformKey};
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, WaveformCache};
@@ -39,6 +39,8 @@ struct Lms {
     /// The volume, or its absence, of the next `status` answer only: an answer computed
     /// before the latest change.
     late: Rc<Cell<Option<Option<u8>>>>,
+    /// Refuses the player's switch for all its alarms.
+    no_switch: Rc<Cell<bool>>,
 }
 
 impl Default for Lms {
@@ -53,6 +55,7 @@ impl Default for Lms {
             refused: Rc::default(),
             held: Rc::new(watch::channel(None).0),
             late: Rc::default(),
+            no_switch: Rc::default(),
         }
     }
 }
@@ -143,6 +146,7 @@ impl Transport for Lms {
                     json!({})
                 }
                 "alarm" if me.no_alarms.get() => return Err(TransportError::Status(500)),
+                "playerpref" if me.no_switch.get() => return Err(TransportError::Status(500)),
                 "alarm" if cmd[1] == "add" => json!({"id": "new1"}),
                 "alarm" if cmd[1] == "update" => json!({"id": cmd[2].strip_prefix("id:")}),
                 "alarms" => json!({
@@ -1366,6 +1370,152 @@ async fn the_alarm_learns_of_a_deletion_the_server_did_and_of_no_other() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_alarm_is_given_what_lms_took_with_the_switch_and_nothing_when_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let off = AlarmSpec {
+        days: vec![1],
+        ..AlarmSpec::default()
+    };
+    let on = AlarmSpec {
+        enabled: true,
+        ..off.clone()
+    };
+    let turn_on = LmsAction::AlarmTurnOn {
+        id: "a".into(),
+        spec: on.clone(),
+    };
+    let left_off =
+        |answer: &Result<LmsReply, LmsFailure>| matches!(answer, Err(LmsFailure::AlarmsLeftOff(_)));
+    let update = LmsAction::AlarmUpdate {
+        id: "a".into(),
+        spec: on.clone(),
+    };
+    let took = |id: &str, spec: &AlarmSpec, turned_on| {
+        let alarm = LmsAlarm {
+            id: id.into(),
+            station: None,
+            spec: spec.clone(),
+        };
+        AlarmInput::Accepted(Accepted {
+            alarm: LocalAlarm::from(&alarm),
+            replaces: Vec::new(),
+            turned_on,
+        })
+    };
+    let add = LmsAction::AlarmAdd;
+    for (action, no_alarms, no_switch, told) in [
+        (turn_on.clone(), false, false, Some(took("a", &on, true))),
+        (turn_on.clone(), false, true, Some(took("a", &on, false))),
+        (turn_on, true, false, None),
+        (add(on.clone()), false, false, Some(took("new1", &on, true))),
+        (add(on.clone()), false, true, Some(took("new1", &on, false))),
+        (add(on.clone()), true, false, None),
+        (
+            add(off.clone()),
+            false,
+            false,
+            Some(took("new1", &off, false)),
+        ),
+        (update.clone(), false, false, Some(took("a", &on, false))),
+        (update, true, false, None),
+    ] {
+        let lms = Lms::open();
+        lms.no_alarms.set(no_alarms);
+        lms.no_switch.set(no_switch);
+        let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+        let (tell, mut news) = crate::alarm::server_news();
+        screen.alarm = tell;
+        let (state_tx, state) = watch::channel(LmsState::default());
+        let rpc = Client::new(lms.clone(), MAC);
+        let sent = action.clone();
+        LocalSet::new()
+            .run_until(async {
+                let task = tokio::task::spawn_local(async move {
+                    session(rpc, state, &mut screen).await;
+                });
+                state_tx.send_replace(connected(None));
+                settle().await;
+                commands.send(ask(1, sent)).await.unwrap();
+                settle().await;
+                drop(state_tx);
+                task.await.unwrap();
+            })
+            .await;
+        let answers = answers(&posted);
+        assert_eq!(answers.len(), 1, "{action:?}");
+        assert_eq!(answers[0].1.is_err(), no_alarms || no_switch, "{action:?}");
+        assert_eq!(left_off(&answers[0].1), no_switch, "{action:?}");
+        let heard: Vec<_> = std::iter::from_fn(|| news.inputs.try_recv().ok()).collect();
+        assert_eq!(heard, Vec::from_iter(told.clone()), "{action:?}");
+        let on = matches!(&told, Some(AlarmInput::Accepted(a)) if a.turned_on);
+        let switched = lms.commands("playerpref").len();
+        assert_eq!(switched, usize::from(on || no_switch), "{action:?}");
+    }
+}
+
+#[test]
+fn the_alarm_learns_which_alarms_a_replacement_left() {
+    let replace = |copy: Option<&str>, keep| LmsAction::AlarmReplace {
+        id: "a".into(),
+        copy: copy.map(Into::into),
+        spec: AlarmSpec::default(),
+        default: Some(35),
+        keep,
+    };
+    let done = |id: &str| Ok(LmsReply::AlarmId(id.into()));
+    let left = |copy: &str| {
+        Err(RpcError::AlarmLeft {
+            copy: copy.into(),
+            why: "timeout".into(),
+        })
+    };
+    // The alarm LMS has now, its volume, and those deleted for it.
+    for (action, result, id, volume, gone) in [
+        (replace(None, false), done("new1"), "new1", None, vec!["a"]),
+        (
+            replace(Some("b"), false),
+            done("b"),
+            "b",
+            Some(35),
+            vec!["a"],
+        ),
+        // The copy of the last try was gone too, a new one was added.
+        (
+            replace(Some("b"), false),
+            done("new1"),
+            "new1",
+            None,
+            vec!["b", "a"],
+        ),
+        (replace(None, true), done("a"), "a", Some(35), vec![]),
+        (
+            replace(Some("b"), true),
+            done("a"),
+            "a",
+            Some(35),
+            vec!["b"],
+        ),
+        (replace(None, false), left("new1"), "new1", None, vec![]),
+        (replace(Some("b"), false), left("b"), "b", Some(35), vec![]),
+        (replace(Some("b"), true), left("b"), "a", Some(35), vec![]),
+    ] {
+        let case = format!("{action:?} {result:?}");
+        let After::Accepted(accepted) = after(action, &result) else {
+            panic!("{case}");
+        };
+        assert_eq!(accepted.alarm.id, id, "{case}");
+        assert_eq!(accepted.alarm.volume, volume, "{case}");
+        assert_eq!(accepted.replaces, gone, "{case}");
+        assert!(!accepted.turned_on, "{case}");
+    }
+    let refused = Err(RpcError::UnknownAlarm("a".into()));
+    assert!(matches!(
+        after(replace(None, false), &refused),
+        After::Nothing
+    ));
+}
+
 /// The alarm "a" given back to the default volume.
 fn replace_a() -> LmsAction {
     LmsAction::AlarmReplace {
@@ -1458,7 +1608,8 @@ async fn an_alarm_command_cut_with_its_session_reads_the_alarms_again() {
             joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
             settle().await;
             assert_eq!(answers(&posted), [(7, Err(LmsFailure::NotConnected))]);
-            let resync = tokio::time::timeout(Duration::from_millis(1), news.resync.notified());
+            let resync =
+                tokio::time::timeout(Duration::from_millis(1), news.tell.resync.notified());
             assert_eq!(resync.await.is_ok(), read, "{lane:?}");
         };
         tokio::select! {

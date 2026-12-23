@@ -191,19 +191,23 @@ fn answer(lane: Lane, seq: u64) -> UiUpdate {
 }
 
 #[test]
-fn answers_keep_the_latest_of_each_lane() {
+fn answers_keep_the_latest_of_each_lane_and_all_those_of_the_alarms() {
     let (bridge, _wakes) = counting();
     bridge.post(answer(Lane::Transport, 2));
     bridge.post(answer(Lane::Browse, 1));
     bridge.post(answer(Lane::Transport, 3));
     bridge.post(answer(Lane::Transport, 1));
     bridge.post(UiUpdate::Volume(10));
+    bridge.post(answer(Lane::Alarms, 1));
+    bridge.post(answer(Lane::Alarms, 2));
     assert_eq!(
         bridge.take(),
         [
             answer(Lane::Transport, 3),
             answer(Lane::Browse, 1),
-            UiUpdate::Volume(10)
+            UiUpdate::Volume(10),
+            answer(Lane::Alarms, 1),
+            answer(Lane::Alarms, 2),
         ]
     );
 }
@@ -539,8 +543,10 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
     let (ring, ringing) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
     let (_volumes, default) = watch::channel(None);
+    let (_switch, alarms_on) = watch::channel(true);
     let task = tokio::spawn(alarm_screen(
         alarms,
+        alarms_on,
         ringing,
         snooze,
         default,
@@ -552,7 +558,8 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
         UiUpdate::Alarms(_) => 0,
         UiUpdate::AlarmRinging(_) => 1,
         UiUpdate::SnoozeMinutes(_) => 2,
-        _ => 3,
+        UiUpdate::AlarmDefaultVolume(_) => 3,
+        _ => 4,
     });
     assert_eq!(
         got,
@@ -561,6 +568,7 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
             UiUpdate::AlarmRinging(None),
             UiUpdate::SnoozeMinutes(9),
             UiUpdate::AlarmDefaultVolume(None),
+            UiUpdate::AlarmsOn(true),
         ]
     );
     ring.send_replace(Some(rung("a")));
@@ -581,8 +589,10 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     let (ring, ringing) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
     let (_volumes, default) = watch::channel(None);
+    let (_switch, alarms_on) = watch::channel(true);
     let task = tokio::spawn(alarm_screen(
         alarms,
+        alarms_on,
         ringing,
         snooze,
         default,
@@ -607,6 +617,45 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     task.await.unwrap();
 }
 
+/// The other way round, the list would show alarms on for the time of one paint.
+#[tokio::test(start_paused = true)]
+async fn the_player_switch_reaches_the_screen_before_the_list_it_masks() {
+    let (bridge, _) = counting();
+    let (list, alarms) = watch::channel(Vec::new());
+    let (switch, alarms_on) = watch::channel(false);
+    let (_ring, ringing) = watch::channel(None);
+    let (_snoozes, snooze) = watch::channel(Duration::from_secs(60));
+    let (_volumes, default) = watch::channel(None);
+    let task = tokio::spawn(alarm_screen(
+        alarms,
+        alarms_on,
+        ringing,
+        snooze,
+        default,
+        bridge.clone(),
+    ));
+    tokio::task::yield_now().await;
+    let first = bridge.take();
+    assert_eq!(
+        first[..2],
+        [UiUpdate::AlarmsOn(false), UiUpdate::Alarms(Vec::new())]
+    );
+    switch.send_replace(true);
+    list.send_replace(Vec::new());
+    tokio::task::yield_now().await;
+    assert_eq!(
+        bridge.take(),
+        [UiUpdate::AlarmsOn(true), UiUpdate::Alarms(Vec::new())]
+    );
+    // Off and on again before the screen looked: a switch moved by a tap is put right by it.
+    switch.send_replace(false);
+    switch.send_replace(true);
+    tokio::task::yield_now().await;
+    assert_eq!(bridge.take(), [UiUpdate::AlarmsOn(true)]);
+    drop(switch);
+    task.await.unwrap();
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_default_alarm_volume_reaches_the_screen() {
     let (bridge, _) = counting();
@@ -614,8 +663,10 @@ async fn the_default_alarm_volume_reaches_the_screen() {
     let (_ring, ringing) = watch::channel(None);
     let (_snoozes, snooze) = watch::channel(Duration::from_secs(60));
     let (volumes, default) = watch::channel(None);
+    let (_switch, alarms_on) = watch::channel(true);
     let task = tokio::spawn(alarm_screen(
         alarms,
+        alarms_on,
         ringing,
         snooze,
         default,
@@ -637,8 +688,10 @@ async fn the_snooze_length_reaches_the_screen_in_minutes_rounded_up() {
     let (_ring, ringing) = watch::channel(None);
     let (snoozes, snooze) = watch::channel(Duration::from_secs(10));
     let (_volumes, default) = watch::channel(None);
+    let (_switch, alarms_on) = watch::channel(true);
     let task = tokio::spawn(alarm_screen(
         alarms,
+        alarms_on,
         ringing,
         snooze,
         default,
@@ -694,6 +747,10 @@ fn only_an_alarm_change_that_reached_lms_reads_the_alarms_again() {
             why: "timeout".into(),
         })
     )));
+    assert!(alarms_changed(&answer(
+        Lane::Alarms,
+        Err(LmsFailure::AlarmsLeftOff("timeout".into()))
+    )));
     assert!(!alarms_changed(&answer(
         Lane::Transport,
         Ok(LmsReply::Done)
@@ -705,7 +762,7 @@ fn only_an_alarm_change_that_reached_lms_reads_the_alarms_again() {
 async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_screen() {
     let (bridge, _) = counting();
     let (tell, news) = crate::alarm::server_news();
-    let resync = news.resync;
+    let resync = news.tell.resync;
     let post = post_with_resync(bridge.clone(), tell);
     post(UiUpdate::AlarmRinging(Some(rung("a"))));
     let woken = tokio::time::timeout(Duration::from_millis(50), resync.notified()).await;

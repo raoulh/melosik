@@ -177,8 +177,15 @@ one value the banner showed, never a sum. A volume set by another controller les
 ## Alarms
 
 - The list comes from `alarms 0 100 filter:all`, then `playerpref alarmsEnabled ?` (player
-  command, `_p2` in the result): only an explicit `0` disables all the player's alarms; an
-  empty or missing answer leaves them as they are.
+  command, `_p2` in the result): only an explicit `0` means that none of the player's
+  alarms rings; an empty or missing answer means on. `alarms` ignores this switch: `enabled` is
+  the alarm's own state ([alarm.md](alarm.md#the-players-switch)).
+- `LmsAction::AlarmTurnOn`, and `AlarmAdd` of an alarm that is on, send
+  `playerpref alarmsEnabled 1` after LMS took the alarm, whatever the local copy says of the
+  switch, which may have moved since. LMS does it by itself only for the first alarm of a player
+  (9.1.2, `Slim/Utils/Alarm.pm`). When this second command fails, the answer is
+  `AlarmsLeftOff`: the alarm is saved, and may not ring. `AlarmUpdate` and `AlarmReplace` leave
+  the switch as it is. Checked on the bench by `lms_bench`.
 - Volume of an alarm (LMS 9.1.2, `Slim/Control/Queries.pm`, `Slim/Control/Commands.pm`,
   `Slim/Utils/Alarm.pm`; checked on the bench by `lms_bench`):
   - `playerpref alarmDefaultVolume ?` gives the player's default (`_p2`), read with the

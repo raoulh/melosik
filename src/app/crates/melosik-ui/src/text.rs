@@ -73,6 +73,8 @@ pub enum Label {
     UseDefault,
     DefaultVolumeNote,
     SaveFailed,
+    AlarmLeftOff,
+    AlarmsNotTurnedOn,
     DeleteAsk,
     Cancel,
     Delete,
@@ -202,6 +204,10 @@ impl Lang {
             (Lang::Fr, DefaultVolumeNote) => "Valeur des nouveaux réveils et du son intégré.",
             (Lang::En, SaveFailed) => "Couldn't save the alarm",
             (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
+            (Lang::En, AlarmLeftOff) => "Alarm saved, but off",
+            (Lang::Fr, AlarmLeftOff) => "Réveil enregistré, mais éteint",
+            (Lang::En, AlarmsNotTurnedOn) => "LMS did not turn the alarms on",
+            (Lang::Fr, AlarmsNotTurnedOn) => "LMS n'a pas réactivé les réveils",
             (Lang::En, DeleteAsk) => "Delete this alarm?",
             (Lang::Fr, DeleteAsk) => "Supprimer ce réveil\u{a0}?",
             (Lang::En, Cancel) => "Cancel",
@@ -515,7 +521,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 68] = [
+    const LABELS: [Label; 70] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -566,6 +572,8 @@ mod tests {
         Label::UseDefault,
         Label::DefaultVolumeNote,
         Label::SaveFailed,
+        Label::AlarmLeftOff,
+        Label::AlarmsNotTurnedOn,
         Label::DeleteAsk,
         Label::Cancel,
         Label::Delete,

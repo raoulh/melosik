@@ -97,7 +97,7 @@ impl Rig {
         set_screen(&ui, screen, None);
         // The pages slide over the width of the window: without a size, nothing ever slides.
         ui.window().set_size(slint::PhysicalSize::new(720, 720));
-        ui.set_page(Page::NowPlaying);
+        wire_navigation(&ui, Navigator::at(Page::NowPlaying, false));
         let mut model = Model::new(Lang::En, "lms");
         model.set_motion(Motion::of(&ui));
         let connected = ConnectionState::Connected {
@@ -129,7 +129,7 @@ impl Rig {
 
     /// Slides to `page` and rests there, a fade before that over.
     fn rest_on(&mut self, page: Page, at: Duration) {
-        self.ui.set_page(page);
+        self.ui.invoke_choose(page);
         self.step(None, at);
         self.slid();
         self.step(None, at);
@@ -480,8 +480,11 @@ fn an_empty_queue_drops_the_cover_without_a_fade() {
 fn a_change_that_is_not_seen_is_immediate() {
     type Hide = fn(&mut Rig);
     let hides: [(&str, Hide); 4] = [
-        ("another page", |rig| rig.ui.set_page(Page::Queue)),
-        ("the menu", |rig| rig.ui.set_menu_open(true)),
+        ("another page", |rig| {
+            rig.ui.invoke_open(Page::Queue);
+            rig.slid();
+        }),
+        ("the menu", |rig| rig.ui.invoke_open_menu()),
         ("the night", |rig| {
             let asleep = UiUpdate::Ambient(AmbientView { asleep: true });
             rig.model.apply(&asleep, START);
@@ -537,7 +540,7 @@ fn a_page_that_changes_ends_the_fade_at_once() {
             rig.play(&song("two", Some("two")), at);
             rig.step(Some(Some(pixels("two", 55))), at);
             assert_eq!(rig.ui.get_fade(), 0.125);
-            rig.ui.set_page(to);
+            rig.ui.invoke_slide(to);
             assert!(rig.ui.get_sliding());
             if slid {
                 rig.slid();
@@ -567,12 +570,12 @@ fn a_page_that_changes_ends_the_rise_at_once() {
     rig.step(None, at);
     assert!(rig.ui.get_wave_rise() < 1.0);
     // To the Clock and back before the next look: the page is the same, but it slides.
-    rig.ui.set_page(Page::Clock);
+    rig.ui.invoke_slide(Page::Clock);
     assert!(rig.ui.get_sliding());
     advance_clock(MS(50));
     // Read as a frame does: a page that no frame has moved has nothing to slide back.
     assert!(rig.ui.get_sliding());
-    rig.ui.set_page(Page::NowPlaying);
+    rig.ui.invoke_slide(Page::NowPlaying);
     rig.step(None, at + MS(50));
     assert_eq!(rig.ui.get_page(), Page::NowPlaying);
     assert_eq!(rig.ui.get_wave_rise(), 1.0);
@@ -589,7 +592,7 @@ fn what_arrives_while_a_page_slides_is_final_at_once() {
         rig.play(&song("two", Some("two")), at);
         rig.model.apply(&levels("two"), at);
         rig.step(None, at);
-        rig.ui.set_page(to);
+        rig.ui.invoke_slide(to);
         // The change of page has been seen: only the slide is left.
         rig.step(None, at + MS(10));
         assert_eq!(rig.title(), "one", "still waited for");
@@ -629,7 +632,7 @@ fn the_first_frame_of_a_slide_has_no_fade() {
     let model = Rc::new(RefCell::new(model));
     wire_commands(&ui, model.clone(), Rc::new(Unsent), move || at + MS(40));
     assert!(ui.get_fade() < 1.0 && ui.get_wave_rise() < 1.0);
-    ui.set_page(Page::Clock);
+    ui.invoke_slide(Page::Clock);
     advance_clock(MS(1));
     assert!(ui.get_sliding());
     assert_eq!((ui.get_fade(), ui.get_wave_rise()), (1.0, 1.0));
@@ -679,10 +682,63 @@ fn a_page_left_to_the_menu_and_back_ends_the_fade_and_shows_none_under_the_menu(
         assert!(!rig.ui.get_menu_open());
         rig.step(None, at + MS(1200));
         assert_eq!(rig.ui.get_fade(), 1.0, "{root:?}");
+        advance_clock(MS(200));
         rig.play(&song("four", Some("four")), at + MS(1300));
         rig.step(Some(Some(pixels("four", 90))), at + MS(1300));
         assert!(rig.ui.get_fade() < 1.0, "seen again, {root:?}");
     }
+}
+
+#[test]
+fn a_menu_still_closing_covers_the_page() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    rig.ui.invoke_open_menu();
+    // Drawn, as on screen: a shade that no frame has read has nothing to close from.
+    render_capture(&rig.ui, 720, 720).unwrap();
+    advance_clock(MS(200));
+    assert_eq!(rig.ui.get_menu_shade(), 1.0);
+    rig.ui.invoke_close_menu();
+    assert!(!rig.ui.get_menu_open());
+    rig.play(&song("two", Some("two")), at);
+    rig.step(Some(Some(pixels("two", 55))), at);
+    assert_eq!(rig.ui.get_fade(), 1.0);
+    assert_eq!(rig.title(), "two");
+    assert!(rig.freed());
+    advance_clock(MS(50));
+    assert!(rig.ui.get_menu_shade() > 0.0);
+    rig.step(None, at + MS(50));
+    assert_eq!(rig.next(at + MS(50)), None);
+    advance_clock(MS(200));
+    assert_eq!(rig.ui.get_menu_shade(), 0.0);
+    rig.play(&song("three", Some("three")), at + MS(500));
+    rig.step(Some(Some(pixels("three", 99))), at + MS(500));
+    assert_eq!(rig.ui.get_fade(), 0.125);
+}
+
+#[test]
+fn a_change_of_track_during_the_slide_to_the_queue_is_final_and_one_after_it_fades() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    rig.ui.invoke_open(Page::Queue);
+    assert!(rig.ui.get_sliding());
+    rig.play(&song("two", Some("two")), at);
+    rig.model.apply(&levels("two"), at);
+    rig.step(Some(Some(pixels("two", 55))), at);
+    assert_eq!((rig.ui.get_fade(), rig.ui.get_wave_rise()), (1.0, 1.0));
+    assert_eq!(rig.title(), "two");
+    assert_eq!(gray_of(&rig.ui.get_cover()), Some(55));
+    assert!(rig.freed() && rig.ui.get_wave_shown());
+    assert_eq!(rig.next(at), None);
+    rig.slid();
+    assert_eq!(rig.ui.get_page(), Page::Queue);
+    rig.ui.invoke_back();
+    rig.slid();
+    rig.step(None, at + MS(400));
+    assert_eq!((rig.ui.get_fade(), rig.ui.get_wave_rise()), (1.0, 1.0));
+    rig.play(&song("three", Some("three")), at + MS(900));
+    rig.step(Some(Some(pixels("three", 99))), at + MS(900));
+    assert_eq!(rig.ui.get_fade(), 0.125);
 }
 
 /// It covers the Clock without a change of page.

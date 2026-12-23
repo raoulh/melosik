@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture, join};
+use melosik_alarm::{Accepted, LocalAlarm};
 use melosik_core::{
-    ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
+    ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure,
+    LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
@@ -434,15 +435,18 @@ where
             }
             (ticket, after, result) = &mut perform => {
                 commands.in_flight = None;
-                match (&result, after) {
-                    (Err(e), _) => tracing::warn!(?ticket, "lms: command: {e}"),
+                if let Err(e) = &result {
+                    tracing::warn!(?ticket, "lms: command: {e}");
+                }
+                match after {
                     // LMS pushes no status for a seek: without a read the bar keeps counting
                     // from the old position until the next event, maybe the end of the track.
-                    (Ok(_), After::Reread) => {
+                    After::Reread => {
                         reread = true;
                     }
-                    (Ok(_), After::Deleted(id)) => alarm.deleted(id),
-                    (Ok(_), After::Nothing) => {}
+                    After::Deleted(id) => alarm.deleted(id),
+                    After::Accepted(accepted) => alarm.accepted(accepted),
+                    After::Nothing => {}
                 }
                 post(UiUpdate::Answer(LmsAnswer { ticket, result }));
                 None
@@ -599,12 +603,80 @@ async fn fetch<T: Transport>(
     (cover, images)
 }
 
-/// What a command that LMS accepted leaves to do here.
+/// What a command that LMS accepted, even in part, leaves to do here.
 enum After {
     Nothing,
     /// A seek is the one change LMS sends no event for.
     Reread,
     Deleted(String),
+    Accepted(Accepted),
+}
+
+fn after(action: LmsAction, result: &Result<LmsReply, RpcError>) -> After {
+    let accepted = |id: &str, spec, replaces, turned_on| {
+        let alarm = LmsAlarm {
+            id: id.to_owned(),
+            station: None,
+            spec,
+        };
+        After::Accepted(Accepted {
+            alarm: LocalAlarm::from(&alarm),
+            replaces,
+            turned_on,
+        })
+    };
+    match (action, result) {
+        (LmsAction::Seek(_), Ok(_)) => After::Reread,
+        (LmsAction::AlarmDelete { id }, Ok(_)) => After::Deleted(id),
+        (LmsAction::AlarmAdd(spec), Ok(LmsReply::AlarmId(id))) => {
+            let on = spec.enabled;
+            accepted(id, spec, Vec::new(), on)
+        }
+        (LmsAction::AlarmTurnOn { id, spec }, Ok(_)) => accepted(&id, spec, Vec::new(), true),
+        (LmsAction::AlarmUpdate { id, spec }, Ok(_)) => accepted(&id, spec, Vec::new(), false),
+        (
+            LmsAction::AlarmAdd(spec) | LmsAction::AlarmTurnOn { spec, .. },
+            Err(RpcError::AlarmsLeftOff { id, .. }),
+        ) => accepted(id, spec, Vec::new(), false),
+        (
+            LmsAction::AlarmReplace {
+                id,
+                copy,
+                mut spec,
+                default,
+                keep,
+            },
+            Ok(LmsReply::AlarmId(new)),
+        ) => {
+            // An alarm LMS already had got the value of the default, a new one follows it.
+            if *new == id || copy.as_ref() == Some(new) {
+                spec.volume = spec.volume.or(default);
+            }
+            let mut replaces = Vec::from_iter(copy);
+            if !keep {
+                replaces.push(id);
+            }
+            replaces.retain(|gone| gone != new);
+            accepted(new, spec, replaces, false)
+        }
+        // The delete failed: LMS has both.
+        (
+            LmsAction::AlarmReplace {
+                id,
+                copy,
+                mut spec,
+                default,
+                keep,
+            },
+            Err(RpcError::AlarmLeft { copy: left, .. }),
+        ) => {
+            if keep || copy.as_ref() == Some(left) {
+                spec.volume = spec.volume.or(default);
+            }
+            accepted(if keep { &id } else { left }, spec, Vec::new(), false)
+        }
+        _ => After::Nothing,
+    }
 }
 
 /// An alarm that rings, is snoozed or is about to ring here is not replaced: LMS and the local
@@ -623,16 +695,13 @@ async fn run<T: Transport>(
     if let Ok(LmsReply::Menu(page)) = &mut result {
         composed_menu(page);
     }
-    let after = match request.action {
-        LmsAction::Seek(_) => After::Reread,
-        LmsAction::AlarmDelete { id } => After::Deleted(id),
-        _ => After::Nothing,
-    };
+    let after = after(request.action, &result);
     (
         request.ticket,
         after,
         result.map_err(|e| match e {
             RpcError::AlarmLeft { copy, why } => LmsFailure::AlarmLeft { copy, why },
+            RpcError::AlarmsLeftOff { why, .. } => LmsFailure::AlarmsLeftOff(why),
             e => LmsFailure::Failed(e.to_string()),
         }),
     )

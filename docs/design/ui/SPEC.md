@@ -188,6 +188,12 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - No moving translucent panel; only opaque surfaces slide.
 - No animated zoom or rotation of the cover art.
 - Allowed: whole-page slide, short fades, small areas.
+- A page opened over another slides in from the right and pushes it out to the left; back slides
+  it out to the right. 250 ms, ease-out, the same for every page. The menu does not slide: it
+  fades in place. The ring screen and the night Clock show at once and end a running slide.
+- The page that leaves takes no touch. The rows and states of a list (Browse, Queue) do not
+  change while a page slides: what arrives meanwhile shows at the end of the slide. The rest
+  (title, time, cover, backdrop, alarm, banners) takes its final state at once, without a fade.
 - Waveform: fallback D5-B (solid bar) if data is missing or the setting is off.
 - Change of track, on Now playing and on the Clock card: the new cover and background fade in
   over the old ones in 300 ms, at the same place and size. The old ones stay, with their title,

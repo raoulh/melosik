@@ -280,22 +280,34 @@ pub async fn next_alarm_card(
     }
 }
 
-/// Posts the alarm list, the ringing state, the snooze length and the default volume from the
-/// local alarm, so that the ring screen shows and the list is up to date without the network
-/// or the controller.
+/// Posts the alarm list, the player's switch for all of them, the ringing state, the snooze
+/// length and the default volume from the local alarm, so that the ring screen shows and the
+/// list is up to date without the network or the controller.
 pub async fn alarm_screen(
     mut alarms: watch::Receiver<Vec<LocalAlarm>>,
+    mut alarms_on: watch::Receiver<bool>,
     mut ringing: watch::Receiver<Option<Ringing>>,
     mut snooze: watch::Receiver<Duration>,
     mut default_volume: watch::Receiver<Option<u8>>,
     bridge: Arc<Bridge>,
 ) {
     alarms.mark_changed();
+    alarms_on.mark_changed();
     ringing.mark_changed();
     snooze.mark_changed();
     default_volume.mark_changed();
     loop {
         tokio::select! {
+            // Published before the list: otherwise alarms held off by the switch show as on for a
+            // moment.
+            biased;
+            changed = alarms_on.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let on = *alarms_on.borrow_and_update();
+                bridge.post(UiUpdate::AlarmsOn(on));
+            }
             changed = alarms.changed() => {
                 if changed.is_err() {
                     return;
@@ -338,7 +350,11 @@ pub fn alarms_changed(update: &UiUpdate) -> bool {
         UiUpdate::Answer(LmsAnswer {
             ticket,
             result: Ok(LmsReply::Done | LmsReply::AlarmId(_))
-                | Err(LmsFailure::Failed(_) | LmsFailure::AlarmLeft { .. }),
+                | Err(
+                    LmsFailure::Failed(_)
+                    | LmsFailure::AlarmLeft { .. }
+                    | LmsFailure::AlarmsLeftOff(_),
+                ),
         }) if matches!(ticket.lane, Lane::Alarms | Lane::AlarmDefault)
     )
 }
@@ -354,10 +370,13 @@ pub fn post_with_resync(bridge: Arc<Bridge>, alarm: TellAlarm) -> impl Fn(UiUpda
     }
 }
 
-/// One pending update of each kind, and one answer per lane.
+/// One pending update of each kind, and one answer per lane. The alarms keep them all: each may
+/// tell that an alarm on screen will not ring.
 fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
     match (a, b) {
-        (UiUpdate::Answer(a), UiUpdate::Answer(b)) => a.ticket.lane == b.ticket.lane,
+        (UiUpdate::Answer(a), UiUpdate::Answer(b)) => {
+            a.ticket.lane == b.ticket.lane && a.ticket.lane != Lane::Alarms
+        }
         _ => discriminant(a) == discriminant(b),
     }
 }

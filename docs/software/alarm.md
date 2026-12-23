@@ -15,7 +15,10 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   LMS pushes, which it also does when an alarm changes, whoever changed it: a change is in
   the copy within 5 s. Two reads asked by events are 2 s apart at least and the last event is
   always followed by a read; a read every minute stays as a safety net, also for a read that
-  failed. The copy is saved only when it changes. The Alarms screen shows this copy, kept with
+  failed. An alarm added or changed from the device does not wait for a read: LMS's answer puts
+  it in the copy as sent, with the player's switch when it came on too, and a deletion takes it
+  out. A read that began before such an answer is dropped and done again: it may show the list
+  as it was before the change. The copy is saved only when it changes. The Alarms screen shows this copy, kept with
   each alarm's source URL so that an edit from the screen does not reset it, and with the
   URL's name (`station`), so that the screen names the source without LMS. LMS gives the name
   only in `alarm playlists` ([lms.md](lms.md#alarms)): the scheduler keeps the names of its copy
@@ -23,7 +26,8 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   still unnamed, within the read timeout, and sends only the `(URL, name)` pairs it found,
   which the scheduler applies to the current alarms of that URL; a URL the list does not hold
   is not looked up again until the app restarts or the server changes. A file without `station`
-  reads as unnamed. The file also holds the server's snooze duration, its default alarm volume,
+  reads as unnamed. The file also holds the player's switch for all its alarms
+  ([below](#the-players-switch)), the server's snooze duration, its default alarm volume,
   and the last occurrence that rang, so that a restart never rings it twice.
 - An alarm rings at its own volume, or at the server's default for an alarm without one. LMS
   gives one volume per alarm, its own or the default, and does not say which: the copy keeps
@@ -228,8 +232,32 @@ Répéter and Arrêter are also sent to the server (`jivealarm`, [lms.md](lms.md
 waiting for its answer, so that it snoozes or stops its own alarm; Arrêter during a snooze is
 sent too.
 
-When the player's `alarmsEnabled` pref on the server is 0, every alarm of the local copy is
-disabled, and saved so.
+## The player's switch
+
+LMS has a switch per player, the `alarmsEnabled` pref, above the switch of each alarm. An alarm
+rings only when both are on.
+
+- The two travel apart: each alarm of the local copy keeps its own state, and the copy holds the
+  player's switch next to them (`alarms_on`), saved together. A file without `alarms_on` reads as
+  on: the app that wrote it had already saved every alarm off when the switch was off, and the
+  next list gives back their own states.
+- An update rolled back by RAUC puts an older app on the same file. It ignores `alarms_on`, so
+  that with the switch off it arms the alarms whose own state is on, until its first read of LMS
+  saves them off: without LMS after the rollback, they ring. `FILE_VERSION` stays 1: another
+  version would leave it without any saved alarm.
+- The switch is applied before the alarms read with it: alarms that were on under a switch that
+  went off never look on, not even for a moment.
+- While it is off, no alarm is armed, the RTC included, and the ring or the snooze of a repeating
+  alarm ends. A one-shot alarm that already rings goes on, as when LMS disables it
+  ([Time and RTC](#time-and-rtc)); one that does not ring yet has no 30 s grace. Its snooze ends
+  when the switch goes off, but not when LMS disables the alarm because it rang.
+- On the screen every alarm is off, and there is no next alarm. The editor saves the alarm's own
+  state, not the one shown.
+- An alarm turned on or added from the device turns the player's switch on too, once LMS took
+  the alarm: the other alarms whose own state is on come back with it. When LMS takes the alarm
+  but not the switch, the alarm shows off, with a banner that says so
+  ([ui.md](ui.md#alarms-screen)); turning it on again sends both commands again.
+- The device has no screen for this switch alone.
 
 ## Time and RTC
 
@@ -302,8 +330,9 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
   reboot, server list changes, each state the server tells), the app's alarm task on a paused
   clock with a fake engine and a fake RTC, the alarm sound mixed by the engine at its own
   volume with the playback volume at zero.
-- On the [LMS bench](tests.md#lms-bench): another client adds, moves, snoozes and stops an
-  alarm of a real LMS, and the local alarm follows
+- On the [LMS bench](tests.md#lms-bench): another client adds an alarm of a real LMS,
+  switches all the player's alarms off, turns this one on, snoozes and stops it, and the local
+  alarm follows
   (`the_local_alarm_follows_the_one_of_the_server`, up to 3 min: LMS sets alarms to the minute).
 - On the board: protocol below, run by the human.
 
@@ -319,5 +348,7 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
    after the server's snooze duration, then closes for good.
 8. Alarm deleted while it is snoozed: it does not ring again, and the LMS web page no longer
    lists it.
+9. All the player's alarms switched off from LMS, then one turned on from the screen: the others
+   that were on show on again, and the alarm rings.
 
 The full protocol, with the daylight saving, power cut and memory checks, goes with the task.

@@ -214,7 +214,8 @@ State as of 2026-12-23.
   port is open, `d` dumps the amp registers, `c` clears the MA12070P error accumulator, `t`
   tells whether audio data reaches the amp, per channel (SQ-71, not tried on the bench yet);
   the board kernel has CDC ACM. It drives the booster, /ENABLE and /MUTE of the amp and cuts them
-  on /ERROR (SQ-101, D-43), in the order of the Linux driver; not run on a board yet:
+  on /ERROR (SQ-101, D-43), in the order of the Linux driver, and `bootsel` restarts it ready to
+  flash, without the BOOT button (SQ-106); not run on a board yet:
   [src/bridge/README.md](../src/bridge/README.md#diagnostics).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
@@ -406,7 +407,8 @@ State as of 2026-12-23.
   PCB. The firmware of `main` goes on the RP2040-Zero before it is soldered; an image older than
   SQ-101 must not run on that board.
 - SQ-101: first power-up of that board, with a multimeter: steps 1 to 11 of
-  `scratch/SQ-101/notes.md`.
+  `scratch/SQ-101/notes.md`. Then SQ-106: `scratch/SQ-106/notes.md` (restart in BOOTSEL while a
+  sound plays).
 - SQ-11: impedance measurement in
   [hardware/audio.md](hardware/audio.md#measuring-the-tuning-without-a-microphone), once the
   chamber is printed and closed. Stay under 12 W with the filter running, and under 3.8 W, about
@@ -435,7 +437,7 @@ State as of 2026-12-23.
 
 ## Next launchable tasks
 - Code, in progress: SQ-89 (all alarms off), SQ-90 (keyboard), SQ-97 (page slides, queue ready),
-  SQ-102 (menu of an item) and SQ-107 (knob volume). SQ-88, SQ-93, SQ-106, SQ-108 and SQ-109 are
+  SQ-102 (menu of an item) and SQ-107 (knob volume). SQ-88, SQ-93, SQ-108 and SQ-109 are
   launchable, SQ-95 once SQ-97 is merged. SQ-49 and the SQ-5 follow-ups wait for board
   measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,

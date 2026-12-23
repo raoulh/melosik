@@ -38,6 +38,7 @@ fn alarm(id: &str, h: u32, m: u32, volume: u8) -> LocalAlarm {
         volume: Some(volume),
         url: None,
         station: None,
+        shuffle: None,
     }
 }
 
@@ -93,6 +94,7 @@ fn server_days_outside_the_week_are_dropped() {
             repeat: true,
             volume: None,
             url: None,
+            shuffle: None,
         },
     };
     assert_eq!(LocalAlarm::from(&lms).days, vec![0, 6]);

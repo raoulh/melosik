@@ -155,6 +155,39 @@ JSON decoding.
 - The list comes from `alarms 0 100 filter:all`, then `playerpref alarmsEnabled ?` (player
   command, `_p2` in the result): only an explicit `0` disables all the player's alarms; an
   empty or missing answer leaves them as they are.
+- Volume of an alarm (LMS 9.1.2, `Slim/Control/Queries.pm`, `Slim/Control/Commands.pm`,
+  `Slim/Utils/Alarm.pm`; checked on the bench by `lms_bench`):
+  - `playerpref alarmDefaultVolume ?` gives the player's default (`_p2`), read with the
+    alarms; `alarm defaultvolume volume:<0–100>` sets it.
+  - `volume` in the `alarms` list is what the alarm rings at, its own volume or the default. No
+    field tells which, and no command removes an own volume.
+  - `alarm add` without `volume` follows the default; `alarm update` without `volume` leaves
+    the volume as it is. The app sends `volume` only when the user changed it, otherwise a new
+    time would freeze the default of the day in the alarm. An alarm whose own volume equals
+    the default is shown as following it.
+  - An update of an alarm LMS no longer has succeeds, but its reply has no `id`: the app takes
+    every such reply as an error (`UnknownAlarm`).
+- `LmsAction::AlarmReplace` puts an alarm back on the default, or finishes a replacement that
+  left two alarms. It takes the alarm, the copy an earlier try left if any, the fields to
+  write, and the default when it is known:
+  - The alarm goes: the copy is updated, or added without one, with every field `alarms`
+    returned (time, days, repeat, enabled, URL, shuffle mode). An added copy carries a volume
+    only when the user chose one, else it follows the default. An updated copy may have its own
+    volume from an earlier try, so it always gets one: the user's, else the value of the
+    default, which it then keeps when the default moves. Then `alarm delete` of the old alarm,
+    once the reply gave an id. Without a copy, the `alarms` list is read first and an alarm it
+    does not have is an error (`UnknownAlarm`): LMS answers "success" to the delete of an
+    unknown id, so the add would bring back an alarm deleted elsewhere.
+  - The alarm stays, when the local alarm needs its id
+    ([alarm.md](alarm.md#sources-of-truth)): `alarm update` with the volume the user chose, else
+    the default, then `alarm delete` of the copy if there is one. The controller decides it when
+    the command leaves the queue, not when it is queued.
+  - When an alarm must get the value of the default and the app does not know it, nothing is
+    sent and the answer is an error (`NoDefaultVolume`).
+  - When the delete fails, the answer names the copy (`AlarmLeft`), to be given back with the
+    next try, so that no third alarm is added.
+- The alarms are read again after a failed alarm command, and after one whose session was cut
+  before its answer: LMS may have applied it.
 - Répéter and Arrêter during a ring send `jivealarm snooze:1` or `jivealarm stop:1` (player
   commands, as Jive does). They act on the alarm the server is ringing and do nothing without
   one. They are sent without waiting, with a 3 s timeout; a failure is logged at WARN and never

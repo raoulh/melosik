@@ -9,11 +9,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, AlarmSpec, ConnectionState, LmsAction, MENU_PAGE, Mac, MenuCommand, MenuItem,
-    MenuPage, PlayMode,
+    ActionKind, AlarmSpec, ConnectionState, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand,
+    MenuItem, MenuPage, PlayMode,
 };
 use melosik_lms::client::Reply;
-use melosik_lms::{Backoff, Client, Transport, TransportError};
+use melosik_lms::{Backoff, Client, RpcError, Transport, TransportError};
 use melosik_net::transport::MAX_REPLY;
 use melosik_net::{HyperTransport, LmsState, run_cometd};
 use melosik_testkit::{LmsBench, ReferencePlayer};
@@ -397,6 +397,7 @@ async fn an_alarm_without_url_plays_the_current_playlist() {
         repeat: true,
         volume: None,
         url: None,
+        shuffle: None,
     };
     let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
         panic!("no alarm id");
@@ -430,6 +431,7 @@ async fn a_deleted_alarm_is_gone_from_the_server_and_deleting_it_again_succeeds(
             repeat: true,
             volume: None,
             url: None,
+            shuffle: None,
         };
         let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec)).await.unwrap() else {
             panic!("no alarm id");
@@ -457,4 +459,125 @@ async fn a_deleted_alarm_is_gone_from_the_server_and_deleting_it_again_succeeds(
 
     let id = ids.swap_remove(1);
     c.perform(&LmsAction::AlarmDelete { id }).await.unwrap();
+}
+
+async fn alarms(c: &Client<HyperTransport>) -> Vec<LmsAlarm> {
+    match c.perform(&LmsAction::Alarms).await.unwrap() {
+        Reply::Alarms(alarms, _) => alarms,
+        other => panic!("no alarm list: {other:?}"),
+    }
+}
+
+// LMS never says whether an alarm has its own volume: only moving the default tells.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn an_alarm_follows_the_default_volume_until_it_has_its_own() {
+    let bench = bench();
+    let player = player(&bench, 11);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    for a in alarms(&c).await {
+        c.perform(&LmsAction::AlarmDelete { id: a.id })
+            .await
+            .unwrap();
+    }
+    let default = |volume| LmsAction::AlarmDefaultVolume(volume);
+
+    c.perform(&default(40)).await.unwrap();
+    assert_eq!(c.alarm_default_volume().await.unwrap(), Some(40));
+    let args = ["playerpref", "alarmDefaultVolume", "?"].map(String::from);
+    let raw = c.player_request(args.to_vec()).await.unwrap();
+    // The shape of `melosik-lms/fixtures/alarm_default_volume.json`.
+    assert_eq!(raw.to_string(), r#"{"_p2":"40"}"#);
+
+    let mut spec = AlarmSpec {
+        time: Duration::from_secs(7 * 3600),
+        days: vec![1, 3, 6],
+        enabled: false,
+        repeat: false,
+        volume: None,
+        url: Some("randomplay://track".into()),
+        shuffle: Some(1),
+    };
+    let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec.clone())).await.unwrap() else {
+        panic!("no alarm id");
+    };
+    let only = async |id: &str| {
+        let mut list = alarms(&c).await;
+        assert_eq!(list.len(), 1, "{list:?}");
+        let alarm = list.remove(0);
+        assert_eq!(alarm.id, id);
+        alarm.spec
+    };
+    let update = |spec: &AlarmSpec| LmsAction::AlarmUpdate {
+        id: id.clone(),
+        spec: spec.clone(),
+    };
+    assert_eq!(only(&id).await.volume, Some(40));
+
+    spec.time += Duration::from_secs(300);
+    c.perform(&update(&spec)).await.unwrap();
+    c.perform(&default(60)).await.unwrap();
+    let stored = only(&id).await;
+    assert_eq!(stored.time, spec.time);
+    assert_eq!(stored.volume, Some(60), "the new time kept the default");
+
+    spec.volume = Some(30);
+    c.perform(&update(&spec)).await.unwrap();
+    c.perform(&default(50)).await.unwrap();
+    assert_eq!(only(&id).await, spec, "its own volume");
+
+    let replace = |id: &str, copy: Option<&str>, keep| LmsAction::AlarmReplace {
+        id: id.into(),
+        copy: copy.map(Into::into),
+        spec: AlarmSpec {
+            volume: None,
+            ..spec.clone()
+        },
+        default: Some(50),
+        keep,
+    };
+    let Reply::AlarmId(new) = c.perform(&replace(&id, None, false)).await.unwrap() else {
+        panic!("no new alarm id");
+    };
+    assert_ne!(new, id);
+    c.perform(&default(20)).await.unwrap();
+    let with = |volume| AlarmSpec {
+        volume: Some(volume),
+        ..spec.clone()
+    };
+    assert_eq!(only(&new).await, with(20), "only the volume changed");
+
+    // LMS answers success to an update of the alarm deleted above: only the missing id tells.
+    let raw = ["alarm", "update", &format!("id:{id}"), "time:3600"].map(String::from);
+    let raw = c.player_request(raw.to_vec()).await.unwrap();
+    assert_eq!(raw.get("id"), None, "{raw}");
+    assert_eq!(
+        c.perform(&update(&spec)).await,
+        Err(RpcError::UnknownAlarm(id.clone()))
+    );
+    assert_eq!(
+        c.perform(&replace(&id, None, false)).await,
+        Err(RpcError::UnknownAlarm(id.clone()))
+    );
+    assert_eq!(only(&new).await, with(20), "the deleted alarm stays gone");
+
+    let Reply::AlarmId(copy) = c.perform(&LmsAction::AlarmAdd(spec.clone())).await.unwrap() else {
+        panic!("no alarm id");
+    };
+    let kept = c.perform(&replace(&new, Some(&copy), true)).await;
+    assert_eq!(kept, Ok(Reply::AlarmId(new.clone())));
+    c.perform(&default(60)).await.unwrap();
+    assert_eq!(only(&new).await, with(50), "the default as its own volume");
+
+    let Reply::AlarmId(copy) = c.perform(&LmsAction::AlarmAdd(spec.clone())).await.unwrap() else {
+        panic!("no alarm id");
+    };
+    let updated = c.perform(&replace(&new, Some(&copy), false)).await;
+    assert_eq!(updated, Ok(Reply::AlarmId(copy.clone())));
+    c.perform(&default(40)).await.unwrap();
+    assert_eq!(only(&copy).await, with(50), "a copy cannot follow again");
+    c.perform(&LmsAction::AlarmDelete { id: copy })
+        .await
+        .unwrap();
 }

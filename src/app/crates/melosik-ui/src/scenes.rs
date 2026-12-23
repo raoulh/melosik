@@ -333,6 +333,19 @@ pub fn all() -> Vec<Scene> {
         assert!(m.editor_ok().is_some(), "a request left without answer");
         m
     };
+    // An alarm that LMS saved without turning the player's switch on.
+    let left_off = |lang, playlist| {
+        let mut m = alarms(lang, alarm_list("Radio Nova", playlist), connected());
+        m.apply(&UiUpdate::AlarmsOn(false), T);
+        if let Some(UiCommand::Lms(request)) = m.alarm_toggle(0) {
+            let answer = LmsAnswer {
+                ticket: request.ticket,
+                result: Err(LmsFailure::AlarmsLeftOff("refused".into())),
+            };
+            m.apply(&UiUpdate::Answer(answer), T);
+        }
+        m
+    };
     // The play/pause key pressed, then the answer LMS or the io thread gave.
     let key_failed = |lang, failure| {
         let mut m = playing(lang);
@@ -628,6 +641,18 @@ pub fn all() -> Vec<Scene> {
             "alarms-swipe-offline",
             Alarms,
             swiped(Lang::En, "Morning playlist", retrying()),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-left-off",
+            Alarms,
+            left_off(Lang::En, "Morning playlist"),
+            Some(Art::Warm),
+        ),
+        scene(
+            "alarms-left-off-fr",
+            Alarms,
+            left_off(Lang::Fr, "Playlist Matin"),
             Some(Art::Warm),
         ),
         scene(

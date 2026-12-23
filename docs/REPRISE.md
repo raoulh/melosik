@@ -145,6 +145,9 @@ State as of 2026-12-23.
   A change of track is soft (SQ-96): cover, background and texts change together, the images
   fade in 0.3 s and the bars of the waveform rise from the plain bar; its frame rate on the board
   is not measured: [software/ui.md](software/ui.md).
+  The player's "all alarms off" switch no longer erases the state of each alarm (SQ-89): an alarm
+  rings when both are on, turning one on turns the switch on, and a change LMS accepted reaches
+  the local alarm at once: [software/alarm.md](software/alarm.md).
   An alarm has its own volume or follows the default (SQ-83), set from its editor and from the
   Settings, by touch or with the knob: [software/alarm.md](software/alarm.md).
   The network service is merged (SQ-91), without its screens (SQ-92): Wi-Fi and wired state,
@@ -153,6 +156,7 @@ State as of 2026-12-23.
   Wi-Fi is supervised (SQ-108): a daemon, event client or DHCP client that ends is started again
   within seconds, and a damaged configuration is replaced at boot by the default one:
   [software/system.md](software/system.md).
+  A Wi-Fi join that was cut never reaches the saved file (SQ-109).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -294,6 +298,8 @@ State as of 2026-12-23.
   every screen, place kept in a long list).
 - SQ-96: the steps of `scratch/SQ-96/notes.md` (frame rate of the fade, then the real app while a
   FLAC plays, memory over 20 tracks), and whether it looks right.
+- SQ-89: the 28 steps of `scratch/SQ-89/notes.md` (switch turned off and on in LMS, without LMS, RTC
+  wake, during a ring, power cut).
 - SQ-83: the steps of `scratch/SQ-83/notes.md` (an alarm at its own volume, one at the default,
   with LMS then without network). To decide, optional: a minimum alarm volume.
 - SQ-91: part 1 of `scratch/SQ-91/notes.md` (two networks joined by hand and their addresses,
@@ -443,14 +449,13 @@ State as of 2026-12-23.
   SQ-90 to SQ-93.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
   SQ-97 (page slides, queue preloaded) come from there and go first: SQ-96 and SQ-97 are merged,
-  SQ-95 is launchable. Round 7 (SQ-98) drew the menu of an item and the management of the queue,
+  SQ-95 is in progress. Round 7 (SQ-98) drew the menu of an item and the management of the queue,
   asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-89 (all alarms off), SQ-90 (keyboard), SQ-102 (menu of an item), SQ-107
-  (knob volume), SQ-108 (Wi-Fi supervision) and SQ-109 (clean Wi-Fi save). SQ-93 and SQ-95 are
-  launchable, SQ-88 once SQ-89 is merged. SQ-49 and the SQ-5 follow-ups wait for board
-  measurements.
+- Code, in progress: SQ-88 (source of an alarm), SQ-90 (keyboard), SQ-93 (night theme preview),
+  SQ-95 (press feedback), SQ-102 (menu of an item) and SQ-107 (knob volume). SQ-49 and the SQ-5
+  follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   Print none of the present enclosure parts, the test pieces of SQ-99 only; SQ-110, in progress,

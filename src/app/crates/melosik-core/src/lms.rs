@@ -35,8 +35,15 @@ pub enum LmsAction {
         count: u32,
     },
     Alarms,
+    /// Added on, an alarm turns the player's switch for all its alarms on.
     AlarmAdd(AlarmSpec),
+    /// Leaves the player's switch as it is, even for an alarm that is on.
     AlarmUpdate {
+        id: String,
+        spec: AlarmSpec,
+    },
+    /// An update that turns the alarm on, and the player's switch with it.
+    AlarmTurnOn {
         id: String,
         spec: AlarmSpec,
     },

@@ -272,7 +272,8 @@ downloads the file of the track a second time, decodes it in the background
 (`melosik::waveforms`, `melosik_player::track_levels`) and keeps the levels on disk. Nothing is
 computed without a screen, nor while the Playback waveform [setting](#settings-screen) is off:
 switching it off stops the analysis and its download at once and keeps nothing of them, switching
-it on again takes up the current track without a word from LMS.
+it on again takes up the current track without a word from LMS, and retries an analysis that had
+failed.
 
 **Source**: `GET /music/<track id>/download`, with the headers of every other request to LMS.
 Read in LMS 9.1.2 (`Slim/Web/HTTP.pm`): it sends the original file with its length, and a 404 for
@@ -303,14 +304,16 @@ so:
   no lock with it. While it waits it looks again every 500 ms; with nothing to compute no timer
   runs.
 - If LMS closes the waiting download, which a long alarm may cause, the track keeps the plain bar
-  until it is played again. Whether and when LMS does so was not checked.
-- The download stops with it: 64 KiB wait for the decoder, then the socket is no longer read.
+  until it is played again, or the setting is switched off then on. Whether and when LMS does so
+  was not checked.
+- The download stops while the analysis waits: 64 KiB wait for the decoder, then the socket is no
+  longer read.
 - A panic of the decoder ends that analysis only, and counts as a file that cannot be decoded.
 
-**Memory**: encoded bytes and samples hold in 1 MiB, whatever the track. The network side takes
-less than 128 KiB: the 64 KiB above, the read buffer of the HTTP client and the chunk being
-copied. The rest is bounded at 896 KiB by `melosik-player/tests/levels_memory.rs`. Peak heap of
-the decoding, measured there:
+**Memory**: encoded bytes and samples hold in 1 MiB, whatever the track. The network side is
+counted for 128 KiB: the 64 KiB above, held by construction, and 64 KiB assumed, not measured, in
+the HTTP client. The rest is bounded at 896 KiB by `melosik-player/tests/levels_memory.rs`. Peak
+heap of the decoding, measured there:
 
 | Track | Peak |
 |---|---|

@@ -119,8 +119,8 @@ impl Store {
         waveform(&lock(&self.state).table).unwrap_or(self.default_waveform)
     }
 
-    /// Calls `switch` with the setting, then at each change of it. It must not block: it runs on
-    /// the io thread.
+    /// Calls `switch` with the setting at once, then on the io thread at each change of it. It
+    /// must not block.
     pub(crate) fn follow_waveform(&self, switch: impl Fn(bool) + Send + Sync + 'static) {
         let switch = self.waveform_switch.get_or_init(|| Box::new(switch));
         switch(self.waveform());

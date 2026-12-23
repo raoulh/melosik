@@ -82,7 +82,12 @@ fn start_with(
 
 /// Open while the player's stream is calm and no alarm rings.
 fn gate(status: Arc<EngineStatus>, ringing: watch::Receiver<Option<String>>) -> Gate {
-    Box::new(move || ringing.borrow().is_none() && stream_calm(&status))
+    Box::new(move || {
+        // The guard must go at once: this nice 19 thread, preempted while it holds it, would
+        // delay the alarm that writes the value.
+        let quiet = ringing.borrow().is_none();
+        quiet && stream_calm(&status)
+    })
 }
 
 /// False while the player's stream is late: the analysis shares the core and the network with

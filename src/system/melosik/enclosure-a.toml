@@ -85,6 +85,7 @@ code = "KEY_PLAYPAUSE"
 [paths]
 data_dir = "/data/melosik"
 cache_dir = "/data/melosik/cache"
+data_unavailable = "/run/data-unavailable"
 
 [log]
 level = "info"

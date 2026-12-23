@@ -3,11 +3,50 @@ use crate::{
     Waveform,
 };
 
+/// Of the screens; the menus LMS sends are in the language of the server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Language {
+    #[default]
+    English,
+    French,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingChange {
+    Language(Language),
+    Waveform(bool),
+}
+
+/// Where the web server of LMS answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerAddress {
+    pub host: String,
+    pub port: u16,
+}
+
+/// Why the changes of the settings do not outlive the run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotKept {
+    /// The data folder does not keep what is written, or refuses the write.
+    Storage,
+    /// The saved file is left to the version that wrote it.
+    NewerVersion,
+}
+
+/// The settings as they apply now, the config and the changes of the user put together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettingsView {
+    pub language: Language,
+    /// The levels of the track in Now Playing, or the plain bar.
+    pub waveform: bool,
+    pub player_name: String,
+    /// `None` until a server is configured or found.
+    pub server: Option<ServerAddress>,
+    /// Why a change applies but is lost at the next restart, when it is.
+    pub not_kept: Option<NotKept>,
+}
+
 // Placeholders: filled by the UI.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SettingChange;
-#[derive(Clone, Debug, PartialEq)]
-pub struct SettingsView;
 #[derive(Clone, Debug, PartialEq)]
 pub struct BatteryView;
 #[derive(Clone, Debug, PartialEq)]

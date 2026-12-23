@@ -34,7 +34,7 @@ fn run(args: &[&str]) -> Start {
     start(args.iter().map(|a| a.to_string()), &env())
 }
 
-fn config(text: &str) -> Config {
+pub(crate) fn config(text: &str) -> Config {
     melosik_config::parse(text, None, &env()).unwrap()
 }
 
@@ -765,8 +765,8 @@ mod running {
 
     #[test]
     fn the_blocking_pool_has_a_thread_per_sensor_plus_lookup_and_writes() {
-        assert_eq!(blocking_threads(&config("version = 1\n")), 2);
-        assert_eq!(blocking_threads(&config(SENSORS)), 4);
+        assert_eq!(blocking_threads(&config("version = 1\n")), 3);
+        assert_eq!(blocking_threads(&config(SENSORS)), 5);
     }
 
     /// Two sensor reads hung in their driver and a hung name lookup: does a file write still
@@ -806,9 +806,9 @@ mod running {
     fn a_hung_sensor_driver_does_not_hold_the_file_writes() {
         let pool = blocking_threads(&config(SENSORS));
         assert!(write_through_hung_drivers(pool, Duration::from_secs(10)));
-        // Without the thread kept for writes, the same write waits behind the hung reads.
+        // Without the threads kept for writes, the same write waits behind the hung reads.
         assert!(!write_through_hung_drivers(
-            pool - 1,
+            pool - 2,
             Duration::from_millis(100)
         ));
     }

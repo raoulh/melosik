@@ -2579,7 +2579,8 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
     let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
     let (to_lms, commands) = tokio::sync::mpsc::channel(COMMAND_QUEUE);
     let (to_alarm, _alarm) = tokio::sync::mpsc::channel(1);
-    let sink = CommandQueue::new(to_lms, to_alarm);
+    let (to_settings, _settings) = tokio::sync::mpsc::channel(1);
+    let sink = CommandQueue::new(to_lms, to_alarm, to_settings);
     let screen = Screen {
         covers: None::<Shown>,
         cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),

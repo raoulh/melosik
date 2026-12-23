@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use melosik_core::{
     ConnectionState, Lane, LmsAction, LmsAlarm, LmsAnswer, LmsFailure, LmsRequest, NextAlarm,
-    NowPlaying, PlayMode, Tickets, Track, UiCommand, UiUpdate,
+    NotKept, NowPlaying, PlayMode, SettingChange, SettingsView, Tickets, Track, UiCommand,
+    UiUpdate,
 };
 use slint::{ModelRc, VecModel};
 
@@ -13,8 +14,8 @@ use crate::editor::{Editor, Field};
 use crate::text::{self, Label, Lang};
 use crate::waveform::{self, Bars};
 use crate::{
-    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, MenuData, NowData, NowState, PlayCard,
-    RingingData,
+    AlarmRow, AlarmsData, ClockData, DayPill, EditorData, LanguageData, MenuData, NowData,
+    NowState, PlayCard, RingingData, SettingsData,
 };
 
 /// The snooze length when the config gives none, as in the alarm config.
@@ -54,6 +55,7 @@ pub struct Model {
     server_host: String,
     connection: ConnectionState,
     connection_at: Duration,
+    unreachable: bool,
     network_up: bool,
     now: Option<NowPlaying>,
     now_at: Duration,
@@ -78,6 +80,7 @@ pub struct Model {
     editor: Option<Editor>,
     /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
     editor_opened: u64,
+    settings: SettingsView,
 }
 
 impl Model {
@@ -87,6 +90,7 @@ impl Model {
             server_host: server_host.into(),
             connection: ConnectionState::default(),
             connection_at: Duration::ZERO,
+            unreachable: false,
             network_up: true,
             now: None,
             now_at: Duration::ZERO,
@@ -105,6 +109,11 @@ impl Model {
             switch_pending: false,
             editor: None,
             editor_opened: 0,
+            // Until the settings come: a drawn waveform must not blink into the bar.
+            settings: SettingsView {
+                waveform: true,
+                ..Default::default()
+            },
         }
     }
 
@@ -113,6 +122,10 @@ impl Model {
     pub fn with_snooze_min(mut self, minutes: u32) -> Self {
         self.snooze_min = minutes;
         self
+    }
+
+    pub fn lang(&self) -> Lang {
+        self.lang
     }
 
     /// Whether the ring screen covers everything else.
@@ -350,6 +363,14 @@ impl Model {
             UiUpdate::Connection(state) => {
                 self.connection = state.clone();
                 self.connection_at = at;
+                // A new attempt says nothing yet: the last failure stands until it answers.
+                match state {
+                    ConnectionState::Retrying { .. } => self.unreachable = true,
+                    ConnectionState::Connected { .. } | ConnectionState::Disconnected => {
+                        self.unreachable = false;
+                    }
+                    ConnectionState::Connecting => {}
+                }
                 // "Server unreachable" stops being true, and the banner covers the keys that
                 // would clear it.
                 if matches!(state, ConnectionState::Connected { .. })
@@ -376,6 +397,10 @@ impl Model {
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
             UiUpdate::AlarmRinging(id) => self.ringing = id.clone(),
+            UiUpdate::Settings(settings) => {
+                self.lang = settings.language.into();
+                self.settings = settings.clone();
+            }
             UiUpdate::SnoozeMinutes(minutes) => self.snooze_min = *minutes,
             UiUpdate::Alarms(list) => {
                 self.alarms = list.clone();
@@ -563,6 +588,9 @@ impl Model {
     /// The bars and how many are played; `None` leaves the plain progress bar. Levels are
     /// matched by track id here, not when they come: they can precede their track or outlive it.
     pub fn waveform_view(&self, at: Duration) -> Option<(ModelRc<f32>, i32)> {
+        if !self.settings.waveform {
+            return None;
+        }
         let now = self.now.as_ref()?;
         let track = now.track.as_ref()?;
         let total = track.duration.filter(|total| !total.is_zero())?;
@@ -596,6 +624,60 @@ impl Model {
             alarms_sub: alarms_sub.into(),
             settings: lang.label(Label::Settings).into(),
         }
+    }
+
+    /// A value the app does not have yet leaves its row with the label alone.
+    pub fn settings_view(&self) -> SettingsData {
+        let lang = self.lang;
+        let server = if self.unreachable {
+            Some(lang.label(Label::ServerUnreachable).to_string())
+        } else {
+            self.settings.server.as_ref().map(|s| lang.address(s))
+        };
+        let mut data = SettingsData {
+            title: lang.label(Label::Settings).into(),
+            night: lang.label(Label::NightTheme).into(),
+            waveform: lang.label(Label::PlaybackWaveform).into(),
+            waveform_sub: lang.label(Label::WaveformHint).into(),
+            waveform_on: self.settings.waveform,
+            server: lang.label(Label::LmsServer).into(),
+            server_sub: server.unwrap_or_default().into(),
+            player: lang.label(Label::Player).into(),
+            player_sub: self.settings.player_name.as_str().into(),
+            volume: lang.label(Label::AlarmVolume).into(),
+            language: lang.label(Label::Language).into(),
+            language_sub: lang.name().into(),
+            ..Default::default()
+        };
+        if let Some(why) = self.settings.not_kept {
+            data.banner = true;
+            data.banner_title = lang.label(Label::NotKept).into();
+            data.banner_sub = lang
+                .label(match why {
+                    NotKept::Storage => Label::StorageUnavailable,
+                    NotKept::NewerVersion => Label::SavedByNewer,
+                })
+                .into();
+        }
+        data
+    }
+
+    pub fn language_view(&self) -> LanguageData {
+        LanguageData {
+            title: self.lang.label(Label::Language).into(),
+            english: Lang::En.name().into(),
+            french: Lang::Fr.name().into(),
+            selected: match self.lang {
+                Lang::En => 0,
+                Lang::Fr => 1,
+            },
+            note: self.lang.label(Label::LanguageNote).into(),
+        }
+    }
+
+    /// Nothing moves here: the switch shows the value the settings task posts back.
+    pub fn waveform_toggle(&self) -> UiCommand {
+        UiCommand::Setting(SettingChange::Waveform(!self.settings.waveform))
     }
 
     fn row(&self, alarm: &LmsAlarm) -> AlarmRow {
@@ -796,6 +878,99 @@ mod tests {
         let (heights, played) = m.waveform_view(at)?;
         assert_eq!(heights.row_count(), waveform::BARS);
         Some((heights.row_data(0)?, played))
+    }
+
+    fn settings(view: SettingsView) -> UiUpdate {
+        UiUpdate::Settings(view)
+    }
+
+    #[test]
+    fn the_waveform_setting_off_draws_the_plain_bar() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&numbered(Some(4021), Some(S(300))), S(0));
+        m.apply(&crate::scenes::waveform::levels_of(4021), S(0));
+        assert!(drawn(&m, S(0)).is_some(), "drawn before the settings come");
+        m.apply(&settings(SettingsView::default()), S(0));
+        assert_eq!(drawn(&m, S(0)), None);
+        m.apply(
+            &settings(SettingsView {
+                waveform: true,
+                ..Default::default()
+            }),
+            S(0),
+        );
+        assert!(drawn(&m, S(0)).is_some());
+    }
+
+    #[test]
+    fn a_setting_without_a_value_leaves_its_row_with_the_label() {
+        let mut m = Model::new(Lang::En, "lms");
+        let view = m.settings_view();
+        assert_eq!(
+            (view.server_sub.as_str(), view.player_sub.as_str()),
+            ("", "")
+        );
+        assert_eq!(
+            (view.night_sub.as_str(), view.volume_sub.as_str()),
+            ("", "")
+        );
+        assert!(!view.banner);
+        m.apply(
+            &settings(SettingsView {
+                language: melosik_core::Language::French,
+                player_name: "Cuisine".into(),
+                not_kept: Some(NotKept::Storage),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let view = m.settings_view();
+        assert_eq!(view.player_sub, "Cuisine");
+        assert!(view.banner);
+        assert_eq!(view.banner_title, "Réglages non conservés");
+        assert_eq!(view.banner_sub, "Stockage indisponible");
+        assert_eq!(m.lang(), Lang::Fr);
+        m.apply(
+            &settings(SettingsView {
+                not_kept: Some(NotKept::NewerVersion),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        assert_eq!(m.settings_view().banner_sub, "Saved by a newer version");
+    }
+
+    #[test]
+    fn the_server_row_says_when_the_server_does_not_answer() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(
+            &settings(SettingsView {
+                server: Some(melosik_core::ServerAddress {
+                    host: "192.168.1.20".into(),
+                    port: 9000,
+                }),
+                ..Default::default()
+            }),
+            S(0),
+        );
+        let retrying = ConnectionState::Retrying {
+            attempt: 1,
+            delay: Duration::from_secs(5),
+        };
+        for (state, sub) in [
+            (retrying, "Server unreachable"),
+            (ConnectionState::Connecting, "Server unreachable"),
+            (
+                ConnectionState::Connected {
+                    version: "9.1.2".into(),
+                },
+                "192.168.1.20:9000",
+            ),
+            (ConnectionState::Connecting, "192.168.1.20:9000"),
+        ] {
+            m.apply(&UiUpdate::Connection(state), S(0));
+            assert_eq!(m.settings_view().server_sub, sub);
+        }
     }
 
     #[test]

@@ -14,7 +14,7 @@ pub use error::ConfigError;
 pub use inputs::{ButtonInput, DeviceRef, Inputs, KnobInput, LineRef};
 pub use schema::{
     Alarm, Audio, Backend, Backlight, Battery, CurrentSign, Equalizer, Filter, FilterKind, Level,
-    LightSensor, Limiter, Log, LogFormat, Player, Resample, Rtc, Server, System,
+    LightSensor, Limiter, Log, LogFormat, Player, Resample, Rtc, Server, System, Ui,
 };
 
 use schema::{RawConfig, RawDisplay, RawPaths};
@@ -117,6 +117,8 @@ pub struct Paths {
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub cover_cache_mb: u32,
+    /// Exists when `data_dir` is a stand-in whose content is lost at the next restart.
+    pub data_unavailable: Option<PathBuf>,
 }
 
 /// The loaded config. A hardware section that is `None` disables its feature.
@@ -136,6 +138,7 @@ pub struct Config {
     pub rtc: Option<Rtc>,
     pub inputs: Inputs,
     pub paths: Paths,
+    pub ui: Ui,
     pub log: Log,
     pub system: System,
 }
@@ -382,6 +385,7 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         rtc: raw.rtc,
         inputs,
         paths,
+        ui: raw.ui,
         log: raw.log,
         system: raw.system,
     })
@@ -444,6 +448,11 @@ fn paths(
             env.xdg(&env.xdg_cache_home, ".cache"),
         )?,
         cover_cache_mb: p.cover_cache_mb,
+        data_unavailable: p
+            .data_unavailable
+            .map(|p| must_be_absolute(&p).map(|()| p))
+            .transpose()
+            .map_err(|e| err("paths.data_unavailable", e))?,
     })
 }
 

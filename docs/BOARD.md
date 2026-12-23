@@ -80,7 +80,6 @@ task file goes to `archive/tasks/`.
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | sq-108-wifi-supervision | SQ-77, SQ-91 | implementer-light | embedded-reviewer | 📋 | launch |
-| [SQ-109](tasks/SQ-109.md) | Wi-Fi service: a cut join never reaches the saved file | sq-109-wifi-clean-save | SQ-91 | implementer-light | reviewer | 🔨 | |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -705,6 +704,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `S41wifi stop` during a `wifi-dhcp` can leave a `udhcpc`;
   - a failed undo given up after 60 s is repaired only at the next contact: a screen that asks, or
     the next start of the app;
+- Wi-Fi save, left out of SQ-109 (reviews in `scratch/SQ-109/`):
+  - after a restart of the app the network of a cut join is not identified: it can be saved;
+  - `joined` ignores the refused removal of an older entry of the same name: the file keeps both;
+  - an entry the service never removes blocks every save: seen on a real `wpa_supplicant` or not;
+  - a service silent for more than 60 s just before the save of a new password, then reading its file
+    again: the link is cut and the old password comes back (skip `RECONFIGURE` in that case);
+  - two changes of network nobody watched within 10 s: the address of the second is shown at once;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

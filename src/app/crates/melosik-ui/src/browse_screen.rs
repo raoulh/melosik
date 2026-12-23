@@ -62,6 +62,8 @@ pub struct BrowseScreen {
     failed: Option<(ActionKind, LmsFailure)>,
     /// Under "Server unreachable": the host and the next attempt.
     server: String,
+    /// Whether something changed while a page slid, not shown yet.
+    stale: bool,
 }
 
 impl BrowseScreen {
@@ -81,6 +83,7 @@ impl BrowseScreen {
             favorites: false,
             failed: None,
             server: String::new(),
+            stale: false,
         }
     }
 
@@ -158,6 +161,8 @@ impl BrowseScreen {
             // A slide away turned round: what came meanwhile was held back.
             if shown {
                 self.pump(ui);
+            }
+            if shown || self.stale {
                 self.show(ui);
             }
             return;
@@ -312,7 +317,8 @@ impl BrowseScreen {
 
     /// Nothing changes on a page that slides; the end of the slide shows it all.
     fn show(&mut self, ui: &AppWindow) {
-        if ui.get_sliding() {
+        self.stale = ui.get_sliding();
+        if self.stale {
             return;
         }
         let b = &self.browse;

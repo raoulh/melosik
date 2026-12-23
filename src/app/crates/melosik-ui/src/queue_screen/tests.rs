@@ -879,3 +879,143 @@ fn a_read_ahead_refused_is_asked_again_by_the_queue() {
     rig.settle(3, Some(0));
     assert_eq!(rig.data().state, QueueState::Ready);
 }
+
+#[test]
+fn a_tap_that_fails_while_the_queue_slides_in_is_told_at_the_end() {
+    let failed = |rig: &Rig| {
+        let data = rig.data();
+        (data.banner, data.banner_title.to_string())
+    };
+    let told = (true, "Couldn’t play".to_owned());
+    // The command queue is full.
+    let rig = over_now_playing(0, 6);
+    rig.ui.invoke_open(Page::Queue);
+    rig.sink.full.set(true);
+    rig.ui.invoke_queue_play(2);
+    assert!(!rig.data().banner, "not on a frame of the slide");
+    rig.sink.full.set(false);
+    rig.ui.invoke_end_slide();
+    assert_eq!(failed(&rig), told);
+    assert_eq!(rig.data().state, QueueState::Ready);
+
+    // The server refuses.
+    let rig = over_now_playing(0, 6);
+    rig.fresh();
+    rig.ui.invoke_open(Page::Queue);
+    rig.ui.invoke_queue_play(2);
+    let (t, action) = rig.fresh()[0].clone();
+    assert_eq!(action, LmsAction::QueuePlay(2));
+    rig.reply(t, Err(LmsFailure::Failed("Bad index".into())));
+    assert!(!rig.data().banner);
+    rig.ui.invoke_end_slide();
+    assert_eq!(failed(&rig), told);
+
+    // The next visit starts clean.
+    rig.ui.invoke_back();
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_open(Page::Queue);
+    assert!(!rig.data().banner);
+    rig.ui.invoke_end_slide();
+    assert!(!rig.data().banner);
+}
+
+#[test]
+fn a_tap_refused_once_the_queue_has_left_is_not_told_later() {
+    let rig = Rig::new();
+    rig.open(0, 6);
+    rig.ui.invoke_queue_play(3);
+    let (t, _) = rig.fresh()[0].clone();
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    rig.reply(t, Err(LmsFailure::Failed("Bad index".into())));
+    rig.ui.invoke_open(Page::Queue);
+    assert!(!rig.data().banner);
+    rig.ui.invoke_end_slide();
+    assert!(!rig.data().banner);
+}
+
+#[test]
+fn a_page_that_comes_after_now_playing_was_left_does_not_place_the_list() {
+    let rig = Rig::new();
+    rig.player(playing(2, 60, 1.0));
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    let (t, _) = rig.fresh()[0].clone();
+    rig.ui.invoke_choose(Page::Clock);
+    rig.ui.invoke_end_slide();
+    rig.reply(t, Ok(LmsReply::Queue(page(0, 60, Some(2)))));
+    rig.player(playing(40, 60, 1.0));
+    rig.ui.invoke_choose(Page::Queue);
+    rig.ui.invoke_end_slide();
+    rig.settle(60, Some(40));
+    assert_eq!((rig.data().start, rig.marked()), (40, vec![40]));
+}
+
+#[test]
+fn a_list_scrolled_during_the_slide_keeps_its_rows_after_it() {
+    let rig = over_now_playing(5, 250);
+    rig.ui.invoke_open(Page::Queue);
+    let jump = rig.data().jump;
+    rig.ui.invoke_queue_scrolled(190, 8);
+    rig.ui.invoke_end_slide();
+    rig.settle(250, Some(5));
+    assert_eq!(
+        rig.data().jump,
+        jump,
+        "the list stays where the finger put it"
+    );
+    for i in 190..198 {
+        let row = rig.row(i);
+        assert!(row.loaded, "row {i}");
+        assert_eq!(row.title, format!("Track {i}"));
+    }
+}
+
+#[test]
+fn a_page_read_ahead_with_another_current_track_places_the_list_again() {
+    let rig = over_now_playing(2, 60);
+    rig.player(playing(2, 60, 2.0));
+    let (t, _) = rig.fresh().pop().unwrap();
+    rig.reply(t, Ok(LmsReply::Queue(page(0, 60, Some(40)))));
+    rig.ui.invoke_open(Page::Queue);
+    assert_eq!((rig.data().start, rig.marked()), (40, vec![40]));
+    rig.ui.invoke_end_slide();
+    assert_eq!((rig.data().start, rig.marked()), (40, vec![40]));
+}
+
+#[test]
+fn the_read_ahead_resumes_once_a_tap_is_answered_over_now_playing() {
+    let rig = Rig::new();
+    rig.open(0, 6);
+    rig.ui.invoke_queue_play(3);
+    let (t, _) = rig.fresh()[0].clone();
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    rig.player(playing(3, 8, 2.0));
+    assert!(rig.fresh().is_empty(), "one request at a time");
+    rig.reply(t, Ok(LmsReply::Done));
+    assert_eq!(rig.ui.get_page(), Page::NowPlaying);
+    assert!(!rig.ui.get_sliding());
+    assert_eq!(rig.sink.sent.borrow().len(), rig.seen.get() + 1);
+    rig.settle(8, Some(3));
+    rig.ui.invoke_open(Page::Queue);
+    assert_eq!((rig.data().state, rig.data().total), (QueueState::Ready, 8));
+}
+
+#[test]
+fn a_language_changed_during_a_slide_is_there_at_the_next_opening() {
+    let rig = Rig::new();
+    let english = rig.data().title;
+    rig.ui.invoke_choose(Page::Settings);
+    assert!(rig.ui.get_sliding());
+    rig.update(UiUpdate::Settings(melosik_core::SettingsView {
+        language: melosik_core::Language::French,
+        ..Default::default()
+    }));
+    assert_eq!(rig.data().title, english);
+    rig.ui.invoke_end_slide();
+    let french = rig.data().title;
+    assert_ne!(french, english);
+    rig.ui.invoke_choose(Page::Queue);
+    assert_eq!(rig.data().title, french);
+}

@@ -1417,3 +1417,26 @@ fn the_home_keeps_its_place_under_a_level() {
         assert!(screen.above_banner() == top, "{at}");
     }
 }
+
+#[test]
+fn what_changed_during_a_slide_is_there_at_the_next_opening() {
+    let rig = Rig::new();
+    let english = rig.data().title;
+    let apply = |update| rig.screen.borrow_mut().apply(&rig.ui, &update);
+    rig.ui.invoke_choose(Page::Settings);
+    assert!(rig.ui.get_sliding());
+    apply(UiUpdate::Settings(melosik_core::SettingsView {
+        language: melosik_core::Language::French,
+        ..Default::default()
+    }));
+    apply(UiUpdate::Network(false));
+    assert_eq!(
+        (rig.data().title, rig.data().banner),
+        (english.clone(), false)
+    );
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_choose(Page::Browse);
+    assert!(rig.ui.get_sliding());
+    assert_ne!(rig.data().title, english);
+    assert!(rig.data().banner);
+}

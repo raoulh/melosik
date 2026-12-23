@@ -28,6 +28,8 @@ pub struct QueueScreen {
     failed: Option<LmsFailure>,
     /// Under "Server unreachable": the host and the next attempt.
     server: String,
+    /// Whether something changed while a page slid, not shown yet.
+    stale: bool,
     /// Whether the list has been brought to the current track since the page was entered.
     placed: bool,
     jump: i32,
@@ -46,6 +48,7 @@ impl QueueScreen {
             rows_generation: 0,
             failed: None,
             server: String::new(),
+            stale: false,
             placed: false,
             jump: 0,
             start: 0,
@@ -57,10 +60,11 @@ impl QueueScreen {
         &self.queue
     }
 
-    /// A queue answer; one arriving after the page was left changes nothing.
+    /// A queue answer. A page asked ahead is kept wherever it finds the screens.
     /// Returns whether Now Playing is to be shown: the track tapped plays.
     #[must_use]
     pub fn answer(&mut self, ui: &AppWindow, answer: LmsAnswer) -> bool {
+        let current = self.queue.current();
         if !self.queue.answer(answer) {
             return false;
         }
@@ -68,10 +72,19 @@ impl QueueScreen {
             Some(Outcome::Played) => {
                 self.failed = None;
                 // A page on its way out does not lead anywhere any more.
-                return ui.get_page() == Page::Queue;
+                if ui.get_page() == Page::Queue {
+                    return true;
+                }
             }
-            Some(Outcome::Failed(failure)) => self.failed = Some(failure),
-            None => {}
+            // Once the queue has left, nobody waits for this track any more.
+            Some(Outcome::Failed(failure)) if ui.get_page() == Page::Queue || ui.get_sliding() => {
+                self.failed = Some(failure);
+            }
+            Some(Outcome::Failed(_)) | None => {}
+        }
+        // Not under the finger once the page slides in.
+        if ui.get_page() != Page::Queue && self.queue.current() != current {
+            self.placed = false;
         }
         self.place();
         self.pump(ui);
@@ -145,9 +158,15 @@ impl QueueScreen {
     pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
         match page {
             Page::Queue => {
-                if !self.queue.shown() {
+                // A row can be tapped, and the list scrolled, while the page slides in.
+                if self.queue.away() {
                     self.failed = None;
+                }
+                if !self.queue.shown() {
                     self.queue.enter();
+                    if self.placed {
+                        self.queue.set_window(self.visible.0, self.visible.1);
+                    }
                 }
             }
             Page::NowPlaying => {
@@ -155,7 +174,12 @@ impl QueueScreen {
                 self.placed = false;
                 self.queue.prepare();
             }
-            _ if self.queue.away() => return,
+            _ if self.queue.away() => {
+                if self.stale {
+                    self.show(ui);
+                }
+                return;
+            }
             _ => {
                 self.failed = None;
                 self.placed = false;
@@ -174,7 +198,8 @@ impl QueueScreen {
     /// Once the length is known, the list scrolls to the current track, given by the first
     /// page when the player state had none.
     fn place(&mut self) {
-        if self.placed || self.queue.total() == 0 {
+        // A page asked before leaving may still arrive.
+        if self.placed || self.queue.away() || self.queue.total() == 0 {
             return;
         }
         self.placed = true;
@@ -257,7 +282,8 @@ impl QueueScreen {
 
     /// Nothing changes on a page that slides; the end of the slide shows it all.
     fn show(&mut self, ui: &AppWindow) {
-        if ui.get_sliding() {
+        self.stale = ui.get_sliding();
+        if self.stale {
             return;
         }
         let q = &self.queue;

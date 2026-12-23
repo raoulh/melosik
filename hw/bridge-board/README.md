@@ -195,16 +195,39 @@ mirrored board. With x = X - 78 and y = 200 - Y:
 |---|---|---|
 | Header edge of the amp | X 178 | x 100 |
 | Front edge of the board | Y 60 | y 140 |
-| RP2040-Zero, front left and back right corners | 181.5, 76 and 199.5, 99.5 | 103.5, 124 and 121.5, 100.5 |
+| Back edge of the board | **Y 121 at most** | y 79 |
+| Right edge of the board | X 200 at most | x 122 |
+| Left edge of the board, **assumed**, goes with J1 | X 171.5 | x 93.5 |
+| J1, pin 1, **assumed** | 173.23, 110.63 | **95.23, 89.37**, B.Cu, orientation **180°** |
+| J1, pin 40, to check, **assumed** | 175.77, 62.37 | 97.77, 137.63 |
+| J1, body, **assumed** | X 172 to 177, Y 61 to 112 | x 94 to 99, y 88 to 139 |
+| U1, pin 1, module at the front edge | 198.12, 62.79 | **120.12, 137.21**, B.Cu, orientation **0°** |
+| U1, front left and back right corners, same place | 181.5, 61.2 and 199.5, 84.7 | 103.5, 138.8 and 121.5, 115.3 |
+| U1, pin 1, module at Y 76 | 198.12, 77.59 | **120.12, 122.41**, B.Cu, orientation **0°** |
+| U1, front left and back right corners, same place | 181.5, 76 and 199.5, 99.5 | 103.5, 124 and 121.5, 100.5 |
 | Zone 1, zone 2 | 192.5, 72.5 and 192.5, 117.5 | 114.5, 127.5 and 114.5, 82.5 |
 | Hole 1, hole 2 | 183, 106 and 196, 106 | 105, 94 and 118, 94 |
+
+U1 has one of its two places: see [Placement](#placement). The anchor of both footprints is their
+pin 1: flip them with F, then type the position and the orientation above.
+
+**J1 follows the amp; the outline, the holes and the zones follow the enclosure.** Only the left
+edge goes with J1.
+
+The place of J1 is **assumed: header placed as on a Raspberry Pi HAT, pin 1 at the back**. The amp
+is not a HAT (55 × 65 mm): its header is **to be measured**. The assumption puts the middle of the
+40 pins 3.5 mm from the header edge and at half of the 65 mm side, that is X 174.5, Y 86.5. With
+the measured distances from that middle to the header edge (a) and to the front end of the circuit
+of the amp (b), pin 1 is at X = 176.73 - a, Y = 78.13 + b, and the left edge at X = 175 - a.
 
 ### Outline and heights
 
 | Limit | Value | From |
 |---|---|---|
-| Wing past the header edge | 22 mm at most, X 178 to 200 | wall of the drawer at X 203 |
-| Depth | 65 mm at most, that of the amp | AMP Pro, 55 × 65 mm |
+| Right edge | X 200 at most, 22 mm past the header edge | wall of the drawer at X 203 |
+| Back edge | **Y 121 at most**, 61 mm from the front edge | back plate of the drawer at Y 122, less 1 mm |
+| Front edge | Y 60 | choice; J1 starts at Y 61 |
+| Left edge | X 171.5: 1.73 mm past the axis of the inner row of J1, 0.9 mm past its pads | place of J1, assumed; capacitors of the amp, below |
 | Board plane | Z 61.1 to 62.7 | socket 8.5 mm high (assumed), 1.6 mm board |
 | Parts above the board | **6 mm at most** | tray 2 at Z 70, 7.3 mm above, less 1 mm |
 | Parts above the board, under the Luckfox screws | **3.8 mm at most** | [two zones](#two-zones-under-the-luckfox-screws) |
@@ -213,8 +236,10 @@ mirrored board. With x = X - 78 and y = 200 - Y:
 
 The length of the pins that stick out above the amp is **to be measured**: it sets the socket, and
 every height moves with it. The capacitors of the amp come higher than the board; their distance to
-the header is **to be measured** too: it sets how far J1 and the edge of the board may go towards
-the middle of the amp.
+the header is **to be measured** too. The left edge at X 171.5 keeps its 1 mm only if they stay
+2.8 mm or more from the axis of the inner row (the odd pins, if pin 1 is at the back). If they are
+nearer, move the edge to X 171.9, along the body of J1, no further; nearer than 2.4 mm, this board
+does not fit.
 
 Height of the parts above the board:
 
@@ -227,6 +252,7 @@ Height of the parts above the board:
 | Pins of U1, seen from the top | 4.5 mm | **no** |
 | Q1, lying | **to be measured**, 6 mm at most | **no** |
 | JP1, JP2 with the cap on its side | **to be measured**, 6 mm at most | **no** |
+| J1, solder tails | **to be measured** on the socket bought, 6 mm at most | outside both zones |
 
 ### C2 lies on the board
 
@@ -239,6 +265,11 @@ Bend its two leads and lay it flat. On `Dwgs.User`, draw the rectangle of its bo
 Keep every other part 1 mm away, that is 7.1 × 10.9 mm in all. The body hides the board: no pad
 under it.
 
+Its place is free on the wing, outside the two zones, the rings of the holes and the outline of
+the RP2040-Zero. One that fits with the module at either place: that area anywhere in X 178 to
+188.5, Y 109.5 to 121 (KiCad x 100 to 110.5, y 79 to 90.5), its long side along Y, behind
+hole 1.
+
 ### Two zones under the Luckfox screws
 
 The heads of two M2.5 screws of the Luckfox hang under tray 2, over the wing.
@@ -246,7 +277,7 @@ The heads of two M2.5 screws of the Luckfox hang under tray 2, over the wing.
 | Zone | Centre | Area | On the board if |
 |---|---|---|---|
 | 1 | X 192.5 (+14.5), Y 72.5 | radius 4 mm: X 188.5 to 196.5, Y 68.5 to 76.5 | always |
-| 2 | X 192.5 (+14.5), Y 117.5 | radius 4 mm: X 188.5 to 196.5, Y 113.5 to 121.5 | the wing goes past Y 113.5 |
+| 2 | X 192.5 (+14.5), Y 117.5 | radius 4 mm: X 188.5 to 196.5, Y 113.5 to 121.5 | the back edge is past Y 113.5: yes at Y 121 |
 
 - Height: 7.3 mm under the tray, less a head of 2.5 mm, less 1 mm: **3.8 mm**.
 - Radius: 2.25 mm of head, 0.2 mm of play in its Ø2.9 hole, 1 mm: 3.45 mm, rounded up to 4 mm.
@@ -278,10 +309,15 @@ they stay empty.
 
 ### Placement
 
-- Fix the place of U1 first, then the rest: the wing is **dense**. Of its 1430 mm², the module
-  takes 423, the parts about 585 and the rings of the two holes 98, before the tracks. If there is
-  no room left, move the module to the front edge of the board: 40 mm of depth stay free behind it,
-  but only a right-angle or short USB plug fits (see [its place](#place-and-clearances)).
+- Fix the place of U1 first, then the rest: the wing is **dense**. Of its 1342 mm² (22 × 61 mm),
+  the module takes 423, the parts about 585 and the rings of the two holes 98: **236 mm² are left**
+  before the tracks. The tracks also run under the parts and on both faces.
+- **Try the module at the front edge of the board first**: 36 mm of depth stay free behind it, the
+  two holes included. Only a right-angle or short USB plug fits there (see
+  [its place](#place-and-clearances)).
+- With the module at Y 76, the band above the USB plug, about 220 mm², takes no through-hole part
+  unless its leads are cut to 0.7 mm. The other parts then need almost all the rest of the wing:
+  plan from the start which ones go in the band with trimmed leads. Tracks may cross it.
 - USB-C towards the front of the enclosure, with room for the plug.
 - No lead of a through-hole part inside the outlines of J1 and of the RP2040-Zero: both sit against
   the underside.
@@ -303,11 +339,14 @@ Checked by computation on the footprints, seen from above:
 
 - J1: with pin 1 at the origin and the pairs going down, the even pins of a Raspberry Pi header
   are at +2.54 mm on the right. That does not say which end of the amp header, front or back,
-  carries pin 1: **to be read on the amp** before placing it. As a cross-check, the layout of a
-  Raspberry Pi HAT would put pin 1 at the back; if the amp says otherwise, the amp is right.
-- U1: the parts of the module face down and its USB-C faces the front. Row **15 to 23 is on the
-  side of J1**, row **1 to 9 on the side of the drawer wall**, 10 to 14 at the back; pins 1 and
-  23 are the nearest to the front.
+  carries pin 1: **to be read on the amp** before placing it. The positions of this page assume the
+  back, as on a Raspberry Pi HAT: orientation 180° once on B.Cu. If the amp has pin 1 at the
+  front, the amp is right: orientation 0°, and pin 1 goes where the table puts pin 40.
+- After placing, compare pins 1 and 40 of J1 with the [table](#constraints-for-the-pcb): with
+  another orientation, pin 1 alone still falls right.
+- U1: orientation 0° once on B.Cu. The parts of the module face down and its USB-C faces the
+  front. Row **15 to 23 is on the side of J1**, row **1 to 9 on the side of the drawer wall**,
+  10 to 14 at the back; pins 1 and 23 are the nearest to the front.
 - For the routing: on the side of J1 there are only 3V3 (21) and GND (22). DATA, BCLK, LRCLK
   (3 to 5), SDA, SCL (7, 8) and AMP_EN (9) start from the far row and have to cross or go around
   the module.
@@ -329,8 +368,9 @@ board.
 
 #### Place and clearances
 
-The whole module stays past the edge of the amp, at X 181.5 to 199.5. Planned at Y 76 to 99.5; it
-clears everything from Y 61.2 (its USB-C at the front edge of the board) to Y 88.
+The whole module stays past the edge of the amp, at X 181.5 to 199.5. Along Y its front edge
+clears everything from Y 61.2 (its USB-C at the front edge of the board) to Y 88. Two places are
+worked out here, Y 61.2 and Y 76.
 
 | Clearance | Module | USB-C |
 |---|---|---|
@@ -345,8 +385,9 @@ The body of a USB-C plug is taken as 12.8 × 7.0 mm, the largest right-angle plu
 specification, 30 to 35 mm long; the plug in hand is **to be measured**. It passes 1.76 mm under
 the board and 6.1 mm from the amp and from the drawer. Its position along Y is a choice:
 
-- **At the front edge of the board**, no lead can touch the plug, but the end of a 35 mm plug is
-  3.8 mm from the frame of the screen: only a right-angle or short plug fits.
+- **At the front edge of the board** (Y 61.2), to be tried first: no lead can touch the plug, but
+  the end of a 35 mm plug is 3.8 mm from the frame of the screen: only a right-angle or short plug
+  fits.
 - **At Y 76**, there are 18.6 mm between that end and the frame, but if the board starts at Y 60,
   the first 15 mm of the plug run under it. In that band, 14.8 mm wide and centred on the USB-C,
   put no through-hole part, or cut its leads to 0.7 mm.
@@ -406,9 +447,11 @@ first.
 | **What holds the board: to be decided** | J1 and the USB plug load the solder joints alone | proposed: [two M2.5 holes](#two-holes-to-hold-the-board), support designed with the enclosure |
 | Head of the M2.5 screws of the Luckfox: diameter, height | taken from a search result, not from a datasheet | [the two low zones](#two-zones-under-the-luckfox-screws), the rings of the holes |
 | Jumper cap on its side, and Q1 lying: height | not published for the parts bought | place of JP1, JP2 and Q1, or a lower part above 6 mm |
-| End of the amp header that carries pin 1 | not published; expected at the back | placement of J1 |
+| End of the amp header that carries pin 1 | not published; assumed at the back | placement of J1 |
+| **Header pins of the amp**: axes of the end pins to both ends of the circuit, axis of each row to its edge | not published; assumed as on a HAT, 3.5 mm from the edge and centred on the 65 mm side | place of J1 and of the left edge against the rest of the board: holes, zones and U1 stay fixed to the enclosure |
 | Length of the pins above the amp | sets the socket | J1, board plane, every height |
-| Capacitors of the amp to the pins of its header | estimated: the envelope taken overlaps J1 by 1 mm | J1, edge of the board |
+| Capacitors of the amp to the pins of its header | estimated: the envelope taken overlaps J1 by 1 mm | left edge of the board; under 2.4 mm from the inner row, the board does not fit |
+| Socket bought: height, length of its solder tails | 8.5 mm assumed; tails not published | board plane; tails cut above 6 mm |
 | Pin 8 to GND through an ammeter, amp on | pull-up unknown | R6 1 kΩ above 6 mA |
 | Pins 10 and 11 to GND, ohmmeter, amp off | pull-downs unknown | R8, R10 if under 4.8 kΩ |
 | Booster with pin 11 through 1 kΩ, 10 kΩ to GND | threshold unknown | R10 |
@@ -428,8 +471,10 @@ manual forbids plugging or unplugging its header with the power on: remove both 
    0 Ω. Pins 1, 2, 4 and 17 to GND and to 3V3: open. 3V3 to GND: no short. Collector of Q1 to
    pin 8, emitter to GND: 0 Ω.
    **Way round of the module**, before any USB: TP7 to the shell of its USB-C, 0 Ω; TP6 to its
-   3V3 pin (21), 0 Ω; its 5V pin (23) to TP6, to TP7 and to every header pin, open. If not, the
-   module is mirrored: stop.
+   3V3 pin (21), 0 Ω; its 5V pin (23) to TP6, to TP7 and to every header pin, no short (0 Ω). The
+   module links 5V to 3V3 and GND through its regulator and capacitors: there the reading may
+   drift or show some kΩ. If TP7 or TP6 does not read 0 Ω, or if the 5V pin does, the module is
+   mirrored: stop.
 3. **Bridge alone, USB in BOOTSEL, not on the amp** (board turned over, hold BOOT while plugging
    USB). TP6: 3.3 V. TP10 and TP11: 0 V. Then Q1, with 10 kΩ from TP9 (header pin 8) to TP6, in
    place of the pull-up of the amp: TP9 at 3.3 V. Join TP6 to the GP8 leg of R6 through 1 kΩ: TP9
@@ -477,5 +522,10 @@ Datasheets and drawings are not in the repository; URLs in
 - Order of the lines: `ma120x0p.c` of the Raspberry Pi Linux kernel.
 - AMP Pro 55 × 65 mm, header at the edge, capacitors 13.7 mm above the circuit: measured on the
   amp, 2026-12-22 and 2026-12-23.
-- Dimensions of the wing, screw zones, fixing holes and clearances of the module: computed on the
-  3D model of enclosure A, 2026-12-23, not yet checked on a printed part.
+- Place of the header, assumed: "Raspberry Pi HAT board mechanical specification", read
+  2026-12-23, https://github.com/raspberrypi/hats/blob/master/hat-board-mechanical.pdf: header
+  centred on the 65 mm side, its axis 3.5 mm from the edge on the 56 mm board. It does not mark
+  pin 1.
+- Pins, body and orientation of J1 and U1: computed on their KiCad footprints, on B.Cu.
+- Outline (back plate at Y 122, wall at X 203), screw zones, fixing holes and clearances of the
+  module: computed on the 3D model of enclosure A, 2026-12-23, not yet checked on a printed part.

@@ -402,11 +402,12 @@ Clock or the list.
 
 A screen that holds resources while shown (Browse and Queue: their rows, covers and
 requests) learns the page change through `page-shown(Page)`, called once the page is at rest:
-at the end of its slide, or at once when nothing slides. It is a single Slint callback, set by
-`wire_pages`: every screen that needs it implements `PageScreen` and is added there. It may be raised from an answer handled
-inside the tick, so it borrows each screen with `try_borrow_mut` and never the `Model`; the
-screen entered is told last, whatever the order of the list, so that the cover wants of the
-others are dropped before it asks its own.
+at the end of its slide, or at once when nothing slides. Opening or closing the menu over a page
+is not a change: a failed read is not asked again for it. `page-shown` is a single Slint
+callback, set by `wire_pages`: every screen that needs it implements `PageScreen` and is added
+there. It may be raised from an answer handled inside the tick, so it borrows each screen with
+`try_borrow_mut` and never the `Model`; the screen entered is told last, whatever the order of
+the list, so that the cover wants of the others are dropped before it asks its own.
 
 A list screen with covers holds them in `Covers` (`melosik-ui/src/covers.rs`). The thumbnail
 path keeps one wanted set for all the screens, so `Covers` asks nothing while its page is
@@ -425,16 +426,19 @@ time and the easing are `Theme.slide-time` and `Theme.slide-easing`, for every p
   `front`, the place of the page on the right. At the end the page left is dropped, then
   `page-shown` tells the screens, which drop, ask and build there.
 - **On the frames of a slide** Browse and Queue take answers and updates into their models, but
-  touch neither the window nor the server; the end of the slide does both. The `Model` (time,
-  track, alarm, banners) is not held back.
+  touch neither the window nor the server; the end of the slide does both. The `Model` (title,
+  time, cover, backdrop, alarm, banners) is not held back: it takes its final state at once,
+  without a fade.
+- **First opening**: a list page never shown slides in with its skeletons, not empty.
 - **Touches**: a shield covers the page that leaves. The page that enters works at once.
 - **Back during a slide** turns it round from where it is. Any other page asked during a slide
   ends it at once, then slides in from the page it was going to.
 - **Ring screen and night**: `ringing` or `asleep` ends the slide at once, and nothing slides
   while either is set.
 - **Menu**: it fades in place, within 150 ms, over the page. A page chosen in it slides in over
-  it; back slides that page out and shows the menu again. The alarm editor and the dialogs are
-  views over a page, not pages of the stack: they show at once.
+  it; back slides that page out and shows the menu again. The page under the menu is not drawn
+  during these slides, since nothing shows it. The alarm editor and the dialogs are views over a
+  page, not pages of the stack: they show at once.
 - **Levels of Browse** do not slide: each would need a second list of rows and covers in memory,
   and a frame made of two lists costs at least one of the `list` scene, which is at the
   threshold on the board under load ([Board results](#board-results)).
@@ -577,10 +581,10 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   "No network" banner covers the list as on the other pages, and says that the list stays.
 - **Spinner**: it redraws at every frame, so it exists only while it can be seen: not on
   another page, nor under the menu or the ring screen.
-- **Leaving**: at the end of the slide to another page, `Browse::leave` drops the pending request and the
-  last failure, so the server coming back asks nothing for a hidden page; the rows, the
-  images and the wanted covers are released; nothing is prefetched outside Browse. Coming
-  back reads the current level again.
+- **Leaving**: at the end of the slide to another page, `Browse::leave` drops the pending
+  request and the last failure, so the server coming back asks nothing for a hidden page; the
+  rows, the images and the wanted covers are released; nothing is prefetched outside Browse.
+  Coming back reads the current level again.
 
 Memory: the rows of the window (three screens of rows) and their images, shared with the
 8 MiB thumbnail cache. The worst case of the cover paths together is summed under
@@ -612,17 +616,18 @@ of that lane, the player state, the network and server updates, and its thumbnai
 - **Window**: the rows window and the page bookkeeping are Browse's, shared in
   `melosik-ui/src/window.rs` (`Paged`, `rows_around`): three screens of rows, a repeater
   whose length depends only on the count in view and the total, so a press held while
-  scrolling still plays. One request at a time; an answer for an older request, or after
-  the page was left, is dropped. A page answered shorter than the total (tracks removed
-  while it was read) shows its missing rows as "Unavailable".
+  scrolling still plays. One request at a time. An answer to an older request is dropped, and
+  so is one that arrives after Queue was left. A page asked ahead is kept even when Now Playing
+  was left before it arrived; the list is placed at the next opening. A page answered shorter
+  than the total (tracks removed while it was read) shows its missing rows as "Unavailable".
 - **Queue changes**: the player state carries LMS's `playlist_timestamp`. A new timestamp or
   track count while the page is shown reads the window again in place, the scroll position
   kept and clamped to the new length; the rows are rebuilt, so a press held across the
   change plays nothing. A new current index only moves the play mark: no request, the rows
   kept.
 - **Tap**: sends `QueuePlay(index)`, even while the page slides in, and slides to Now Playing
-  when LMS accepts it; a refusal
-  or a full command queue keeps the rows and shows the "Couldn’t play" banner.
+  when LMS accepts it; a refusal or a full command queue keeps the rows and shows the
+  "Couldn’t play" banner, at the end of the slide if the page still slides in.
 - **States**: skeleton rows while loading; "Queue is empty" with a Browse button that opens
   Browse; on error a full-screen panel with Retry, "Server unreachable" with the host and
   countdown when no server answers (`NotConnected`), "Couldn’t load this list" when a server
@@ -1041,7 +1046,8 @@ Scenes (`--scene`, default `all`, one after the other):
 | Scene | What it moves | Stands for |
 |---|---|---|
 | `slide` | two full pages (fixed image background, texts) slide back and forth | page swipe |
-| `queue` | a Now playing page and a page of rows with their covers slide back and forth, each clipped to the screen | Now playing to a full Queue |
+| `queue` | a Now playing page (cover with its shadow, waveform, keys) and a page of transparent rows with rounded covers slide back and forth, each over its backdrop image | Now playing to a full Queue |
+| `menu` | the same page of rows slides back and forth over the menu page: backdrop image, shade, rows with icons | back from a list page to the menu |
 | `list` | 50 rows of 100 px with 76 px covers, scrolled back and forth | queue, menus |
 | `grid` | 3-column cover grid, scrolled back and forth | album browsing |
 | `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
@@ -1237,8 +1243,8 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
    - the screen notes, and a photo if something looks wrong.
 
 Reading the results: the smoothness threshold is about 40 fps (concept page), on `slide`,
-`queue` and `list`, both idle and under `flac-load`. p95 shows jank that the mean hides. The CSV
-fills the table below. Peak RSS (`max_rss_kib`) grows over the scenes of one command, so
+`queue`, `menu` and `list`, both idle and under `flac-load`. p95 shows jank that the mean hides.
+The CSV fills the table below. Peak RSS (`max_rss_kib`) grows over the scenes of one command, so
 for each command take its last, largest row. Then propose in `DECISIONS.md`:
 
 - the SoC: RV1106 kept, or RK3566;

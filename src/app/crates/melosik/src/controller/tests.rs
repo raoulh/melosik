@@ -1232,7 +1232,7 @@ fn waveforms(
     open: bool,
 ) -> (WaveformThread, std::sync::mpsc::Receiver<WaveformKey>) {
     let (deliver, delivered) = std::sync::mpsc::channel();
-    let thread = WaveformThread::with_timing(
+    let thread = WaveformThread::spawn(
         WaveformCache::new(dir.join("waveforms")),
         Box::new(move || open),
         Box::new(move |key, _| {
@@ -1244,6 +1244,7 @@ fn waveforms(
         },
     )
     .unwrap();
+    thread.handle().enable(true);
     (thread, delivered)
 }
 

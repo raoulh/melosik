@@ -4,17 +4,24 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read};
+use std::mem;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use melosik_core::{Track, Waveform, WaveformKey};
+use melosik_config::Config;
+use melosik_core::{Track, UiUpdate, Waveform, WaveformKey};
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, Download, Kept, WaveformCache};
 use melosik_player::{EngineStatus, LevelsError, track_levels};
 use tokio::sync::{Notify, watch};
+
+use crate::settings::Store;
+
+/// In the cache folder of the config.
+const FOLDER: &str = "waveforms";
 
 /// The lowest priority there is, below the covers: nobody waits for a waveform.
 const NICE: i32 = 19;
@@ -36,19 +43,46 @@ const TIMING: Timing = Timing {
     poll: Duration::from_millis(500),
 };
 
-/// False while the analysis has to wait. Called often, from the analysis thread.
-pub type Gate = Box<dyn Fn() -> bool + Send + Sync>;
-pub type Deliver = Box<dyn Fn(WaveformKey, Waveform) + Send + Sync>;
+/// False while the analysis has to wait. Called often, from the analysis thread, and never under
+/// its lock: the io thread takes that one too.
+pub(crate) type Gate = Box<dyn Fn() -> bool + Send + Sync>;
+pub(crate) type Deliver = Box<dyn Fn(WaveformKey, Waveform) + Send + Sync>;
 
-/// The id of the alarm ringing, empty until the alarm runs.
-pub type Ringing = Arc<OnceLock<watch::Receiver<Option<String>>>>;
+/// `ringing` is the id of the alarm ringing. `store` switches the analysis on and off: the thread
+/// starts even when the setting is off. None when it cannot start.
+pub fn start(
+    config: &Config,
+    store: &Store,
+    status: Arc<EngineStatus>,
+    ringing: watch::Receiver<Option<String>>,
+    post: impl Fn(UiUpdate) + Send + Sync + 'static,
+) -> Option<WaveformThread> {
+    start_with(config, store, status, ringing, post, TIMING)
+}
+
+fn start_with(
+    config: &Config,
+    store: &Store,
+    status: Arc<EngineStatus>,
+    ringing: watch::Receiver<Option<String>>,
+    post: impl Fn(UiUpdate) + Send + Sync + 'static,
+    timing: Timing,
+) -> Option<WaveformThread> {
+    let cache = WaveformCache::new(config.paths.cache_dir.join(FOLDER));
+    let deliver = Box::new(move |key, levels| post(UiUpdate::Waveform { key, levels }));
+    let thread = WaveformThread::spawn(cache, gate(status, ringing), deliver, timing)
+        .inspect_err(
+            |e| tracing::warn!(error = %e, "waveforms: cannot start the thread; plain bar"),
+        )
+        .ok()?;
+    let waves = thread.handle();
+    store.follow_waveform(move |on| waves.enable(on));
+    Some(thread)
+}
 
 /// Open while the player's stream is calm and no alarm rings.
-pub fn gate(status: Arc<EngineStatus>, ringing: Ringing) -> Gate {
-    Box::new(move || {
-        let quiet = ringing.get().is_none_or(|id| id.borrow().is_none());
-        quiet && stream_calm(&status)
-    })
+fn gate(status: Arc<EngineStatus>, ringing: watch::Receiver<Option<String>>) -> Gate {
+    Box::new(move || ringing.borrow().is_none() && stream_calm(&status))
 }
 
 /// False while the player's stream is late: the analysis shares the core and the network with
@@ -93,6 +127,9 @@ pub struct Waveforms {
     shared: Arc<Shared>,
 }
 
+/// A waiter is woken after the lock is released, or it would only wait for it. No wake-up is
+/// missed: a condvar's waiter checks the state under the lock it then sleeps on, and one of
+/// `fetch` registers before it checks. The gate wakes nobody, it is looked at again after `poll`.
 struct Shared {
     state: Mutex<State>,
     /// Wakes the worker when it has something else to do.
@@ -109,8 +146,10 @@ struct Shared {
 
 #[derive(Default)]
 struct State {
+    /// The setting. Off, the job is kept but nothing is done for it.
+    on: bool,
     job: Option<Job>,
-    /// Changes with the job: work done for another one is dropped.
+    /// Changes with the job, and when it is switched off: work done for another turn is dropped.
     turn: u64,
     pipe: Pipe,
     closed: bool,
@@ -123,23 +162,34 @@ struct Job {
     phase: Phase,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     /// The cache was not read yet.
     New,
     /// Absent from the cache.
     Waiting,
     Running,
-    /// Delivered, or given up.
+    /// Delivered, or given up for good.
     Done,
+    /// Cut by an error: the next play tries again.
+    Failed,
 }
 
 #[derive(Default)]
 struct Pipe {
     /// The path the io thread has to download.
     asked: Option<String>,
-    ring: VecDeque<u8>,
+    blocks: VecDeque<Vec<u8>>,
+    /// Bytes in `blocks` and in the one the decoder is reading.
+    waiting: usize,
     end: Option<End>,
+}
+
+impl Pipe {
+    /// Half empty, not only below the bound: the download wakes less often than at each block.
+    fn has_room(&self) -> bool {
+        self.waiting <= PIPE / 2
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,29 +204,31 @@ enum End {
 enum Step {
     Quit,
     Look(WaveformKey),
+    /// Only the gate is left to check, outside the lock.
+    AskGate,
     Analyse(WaveformKey),
     Pause(Duration),
     Idle,
 }
 
 impl State {
-    fn step(&self, now: Instant, timing: Timing, gate: &Gate) -> Step {
+    /// `open` is None when the gate was not looked at.
+    fn step(&self, now: Instant, timing: Timing, open: Option<bool>) -> Step {
         if self.closed {
             return Step::Quit;
         }
-        let Some(job) = &self.job else {
+        let Some(job) = self.job.as_ref().filter(|_| self.on) else {
             return Step::Idle;
         };
         match (job.phase, job.started) {
             (Phase::New, _) => Step::Look(job.source.key.clone()),
             (Phase::Waiting, Some(started)) => {
                 let left = (started + timing.delay).saturating_duration_since(now);
-                if !left.is_zero() {
-                    Step::Pause(left)
-                } else if !gate() {
-                    Step::Pause(timing.poll)
-                } else {
-                    Step::Analyse(job.source.key.clone())
+                match open {
+                    _ if !left.is_zero() => Step::Pause(left),
+                    None => Step::AskGate,
+                    Some(false) => Step::Pause(timing.poll),
+                    Some(true) => Step::Analyse(job.source.key.clone()),
                 }
             }
             _ => Step::Idle,
@@ -190,17 +242,17 @@ impl State {
 
     fn change(&mut self, job: Option<Job>) {
         self.job = job;
+        self.abandon();
+    }
+
+    fn abandon(&mut self) {
         self.turn += 1;
         self.pipe = Pipe::default();
     }
 }
 
 impl WaveformThread {
-    pub fn spawn(cache: WaveformCache, gate: Gate, deliver: Deliver) -> io::Result<Self> {
-        Self::with_timing(cache, gate, deliver, TIMING)
-    }
-
-    pub(crate) fn with_timing(
+    pub(crate) fn spawn(
         cache: WaveformCache,
         gate: Gate,
         deliver: Deliver,
@@ -237,6 +289,11 @@ impl WaveformThread {
             shared: self.shared.clone(),
         }
     }
+
+    /// Ends the thread without waiting for it: it may be in a slow disk call.
+    pub fn detach(mut self) {
+        self.worker.take();
+    }
 }
 
 impl Drop for WaveformThread {
@@ -272,12 +329,36 @@ impl Waveforms {
                     return;
                 }
                 job.started = started;
+                if playing && job.phase == Phase::Failed {
+                    job.phase = Phase::Waiting;
+                }
             }
             (_, source) => state.change(source.map(|source| Job {
                 source,
                 started: playing.then_some(now),
                 phase: Phase::New,
             })),
+        }
+        let on = state.on;
+        drop(state);
+        if on {
+            self.shared.wake();
+        }
+    }
+
+    /// Off: the analysis in progress is dropped with its download, and nothing more is done. On
+    /// again: the current track is taken up at once, LMS has nothing to send for that.
+    pub(crate) fn enable(&self, on: bool) {
+        let mut state = self.shared.lock();
+        if state.closed || state.on == on {
+            return;
+        }
+        state.on = on;
+        if !on {
+            state.abandon();
+            if let Some(job) = state.job.as_mut().filter(|job| job.phase != Phase::Done) {
+                job.phase = Phase::New;
+            }
         }
         drop(state);
         self.shared.wake();
@@ -338,14 +419,17 @@ impl Waveforms {
             Err(e) => return End::Broken(e.to_string()),
         };
         loop {
-            // Before the next chunk is taken from the socket: nothing is read ahead of the ring.
+            // Before the next chunk is taken from the socket: nothing is read ahead of the pipe.
             self.room(turn).await;
             match body.chunk().await {
                 Ok(Some(chunk)) => {
                     let mut left = chunk.as_ref();
                     while !left.is_empty() {
-                        self.room(turn).await;
-                        left = &left[self.shared.push(turn, left)..];
+                        let free = self.room(turn).await;
+                        let (now, later) = left.split_at(left.len().min(free));
+                        // Copied: a chunk may keep the whole buffer it was read into.
+                        self.shared.push(turn, now.to_vec());
+                        left = later;
                     }
                 }
                 Ok(None) => return End::Whole,
@@ -354,14 +438,15 @@ impl Waveforms {
         }
     }
 
-    /// Until the ring is half empty: less often than at each read of the decoder.
-    async fn room(&self, turn: u64) {
+    /// Waits for room in the pipe, and gives the bytes it can take. Still true at the push that
+    /// follows: only this download adds some.
+    async fn room(&self, turn: u64) -> usize {
         loop {
             let wake = self.shared.fetch.notified();
             {
                 let state = self.shared.lock();
-                if state.turn == turn && state.pipe.ring.len() <= PIPE / 2 {
-                    return;
+                if state.turn == turn && state.pipe.has_room() {
+                    return PIPE - state.pipe.waiting;
                 }
             }
             wake.await;
@@ -380,6 +465,7 @@ impl Drop for Ending<'_> {
         let mut state = self.shared.lock();
         if state.turn == self.turn {
             state.pipe.end = Some(self.end.clone());
+            drop(state);
             self.shared.bytes.notify_one();
         }
     }
@@ -396,24 +482,36 @@ impl Shared {
         self.fetch.notify_waiters();
     }
 
-    /// The bytes taken: what the ring has room for.
-    fn push(&self, turn: u64, bytes: &[u8]) -> usize {
+    fn push(&self, turn: u64, block: Vec<u8>) {
         let mut state = self.lock();
         if state.turn != turn {
-            return bytes.len();
+            return;
         }
-        let ring = &mut state.pipe.ring;
-        let taken = bytes.len().min(PIPE - ring.len());
-        ring.extend(&bytes[..taken]);
+        state.pipe.waiting += block.len();
+        state.pipe.blocks.push_back(block);
+        drop(state);
         self.bytes.notify_one();
-        taken
+    }
+
+    /// Waits for the setting to be on. False when the thread has to end instead.
+    fn switched_on(&self) -> bool {
+        let off = |state: &mut State| !state.on && !state.closed;
+        let state = self.work.wait_while(self.lock(), off);
+        !state.unwrap_or_else(PoisonError::into_inner).closed
     }
 
     /// Waits for the next thing to do. An analysis is asked to the io thread on the way.
     fn next(&self) -> (u64, Step) {
         let mut state = self.lock();
+        let mut open = None;
         loop {
-            match state.step(Instant::now(), self.timing, &self.gate) {
+            match state.step(Instant::now(), self.timing, open.take()) {
+                // The state decides again with the answer: it may have changed meanwhile.
+                Step::AskGate => {
+                    drop(state);
+                    open = Some((self.gate)());
+                    state = self.lock();
+                }
                 Step::Idle => {
                     state = self
                         .work
@@ -425,17 +523,15 @@ impl Shared {
                     state = waited.unwrap_or_else(PoisonError::into_inner).0;
                 }
                 step => {
+                    let turn = state.turn;
                     if let (Step::Analyse(_), Some(job)) = (&step, &mut state.job) {
                         job.phase = Phase::Running;
                         let path = format!("/music/{}/download", job.source.track);
-                        state.pipe = Pipe {
-                            asked: Some(path),
-                            ring: VecDeque::with_capacity(PIPE),
-                            end: None,
-                        };
+                        state.pipe.asked = Some(path);
+                        drop(state);
                         self.fetch.notify_waiters();
                     }
-                    return (state.turn, step);
+                    return (turn, step);
                 }
             }
         }
@@ -447,13 +543,12 @@ impl Shared {
     fn finish(&self, turn: u64, kept: Option<&Kept>) -> Option<()> {
         let mut state = self.lock();
         let job = state.job(turn)?;
-        job.phase = Phase::Done;
+        job.phase = kept.map_or(Phase::Failed, |_| Phase::Done);
         if let Some(Kept::Levels(levels)) = kept {
             (self.deliver)(job.source.key.clone(), levels.clone());
         }
         // The decoder may give up before the end of the file: its download stops too.
-        state.turn += 1;
-        state.pipe = Pipe::default();
+        state.abandon();
         drop(state);
         self.fetch.notify_waiters();
         Some(())
@@ -461,6 +556,9 @@ impl Shared {
 }
 
 fn run(shared: &Arc<Shared>, cache: &WaveformCache) {
+    if !shared.switched_on() {
+        return;
+    }
     cache.clean();
     loop {
         match shared.next() {
@@ -479,7 +577,7 @@ fn run(shared: &Arc<Shared>, cache: &WaveformCache) {
                 let begun = Instant::now();
                 let kept = analyse(shared, turn, key.duration);
                 if shared.finish(turn, kept.as_ref()).is_none() {
-                    tracing::debug!(url = key.url, "waveform: track changed, analysis dropped");
+                    tracing::debug!(url = key.url, "waveform: no longer wanted, dropped");
                     continue;
                 }
                 if let Some(kept) = kept {
@@ -488,7 +586,7 @@ fn run(shared: &Arc<Shared>, cache: &WaveformCache) {
                     cache.put(&key, &kept);
                 }
             }
-            (_, Step::Pause(_) | Step::Idle) => {}
+            (_, Step::AskGate | Step::Pause(_) | Step::Idle) => {}
         }
     }
 }
@@ -498,6 +596,8 @@ fn analyse(shared: &Arc<Shared>, turn: u64, duration: Duration) -> Option<Kept> 
     let reader = PipeReader {
         shared: shared.clone(),
         turn,
+        block: Vec::new(),
+        at: 0,
     };
     let result = panic::catch_unwind(AssertUnwindSafe(|| track_levels(reader, duration)));
     let missing = shared.lock().pipe.end == Some(End::Missing);
@@ -519,13 +619,33 @@ fn analyse(shared: &Arc<Shared>, turn: u64, duration: Duration) -> Option<Kept> 
 struct PipeReader {
     shared: Arc<Shared>,
     turn: u64,
+    /// Taken whole from the pipe: the decoder copies from it without the lock.
+    block: Vec<u8>,
+    at: usize,
 }
 
 impl Read for PipeReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.refill()?;
+        let read = (&self.block[self.at..]).read(buf)?;
+        self.at += read;
+        Ok(read)
+    }
+}
+
+impl PipeReader {
+    /// Leaves bytes in `block`, or none at the end of the file.
+    fn refill(&mut self) -> io::Result<()> {
         let shared = &self.shared;
-        let mut state = shared.lock();
+        let mut used = 0;
+        if self.at == self.block.len() {
+            used = mem::take(&mut self.block).len();
+            self.at = 0;
+        }
         loop {
+            // Looked at before the lock, and again after each wait.
+            let open = (shared.gate)();
+            let mut state = shared.lock();
             if state.turn != self.turn {
                 return Err(io::Error::other("track changed"));
             }
@@ -534,26 +654,34 @@ impl Read for PipeReader {
                 Some(End::Broken(e)) => return Err(io::Error::other(e.clone())),
                 Some(End::Whole) | None => {}
             }
-            if !(shared.gate)() {
-                let waited = shared.work.wait_timeout(state, shared.timing.poll);
-                state = waited.unwrap_or_else(PoisonError::into_inner).0;
+            if !open {
+                drop(shared.work.wait_timeout(state, shared.timing.poll));
                 continue;
             }
-            let before = state.pipe.ring.len();
-            if before > 0 {
-                let read = state.pipe.ring.read(buf)?;
-                if before > PIPE / 2 && before - read <= PIPE / 2 {
-                    shared.fetch.notify_waiters();
-                }
-                return Ok(read);
+            if self.at < self.block.len() {
+                return Ok(());
             }
-            if state.pipe.end.is_some() {
-                return Ok(0);
+            let pipe = &mut state.pipe;
+            let full = !pipe.has_room();
+            pipe.waiting -= mem::take(&mut used);
+            let room = full && pipe.has_room();
+            let ended = pipe.end.is_some();
+            let block = pipe.blocks.pop_front();
+            if block.is_none() && !ended && !room {
+                drop(shared.bytes.wait(state));
+                continue;
             }
-            state = shared
-                .bytes
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
+            drop(state);
+            if room {
+                shared.fetch.notify_waiters();
+            }
+            if let Some(block) = block {
+                self.block = block;
+                return Ok(());
+            }
+            if ended {
+                return Ok(());
+            }
         }
     }
 }

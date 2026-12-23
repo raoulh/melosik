@@ -2709,9 +2709,8 @@ fn a_block_heard_late_is_a_gap_of_the_output() {
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn a_library_track_gives_its_levels_while_it_plays_without_an_underrun() {
     use melosik::controller::{Commands, Screen, Server, follow};
-    use melosik::waveforms::{Ringing, WaveformThread, gate};
     use melosik::{identity::Stored, milestones::Milestones, output, player};
-    use melosik_core::{PlayerIdentity, WaveformKey};
+    use melosik_core::{PlayerIdentity, UiUpdate, WaveformKey};
     use std::sync::Arc;
 
     let bench = bench();
@@ -2738,10 +2737,16 @@ async fn a_library_track_gives_its_levels_while_it_plays_without_an_underrun() {
     let engine = player::start_engine(out, &config.audio, None, player::Fault::None).unwrap();
 
     let (levels_tx, mut levels) = tokio::sync::mpsc::unbounded_channel();
-    let waves = WaveformThread::spawn(
-        melosik_net::WaveformCache::new(config.paths.cache_dir.join("waveforms")),
-        gate(engine.status.clone(), Ringing::default()),
-        Box::new(move |key, wave| levels_tx.send((key, wave)).unwrap()),
+    let waves = melosik::waveforms::start(
+        &config,
+        &melosik::settings::Store::open(&config),
+        engine.status.clone(),
+        tokio::sync::watch::channel(None).1,
+        move |update| {
+            if let UiUpdate::Waveform { key, levels } = update {
+                levels_tx.send((key, levels)).unwrap();
+            }
+        },
     )
     .unwrap();
     let mut tasks = tokio::task::JoinSet::new();

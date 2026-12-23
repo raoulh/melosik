@@ -1,5 +1,8 @@
+use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{OnceLock, mpsc};
 
+use melosik_core::SettingChange;
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -50,6 +53,7 @@ enum Tail {
 struct Reply {
     answer: Result<(), TransportError>,
     file: Vec<u8>,
+    chunk: usize,
     tail: Tail,
 }
 
@@ -57,7 +61,16 @@ fn file(file: &[u8]) -> Reply {
     Reply {
         answer: Ok(()),
         file: file.to_vec(),
+        chunk: CHUNK,
         tail: Tail::End,
+    }
+}
+
+/// Half of the track, then nothing more.
+fn held() -> Reply {
+    Reply {
+        tail: Tail::Hold,
+        ..file(&FLAC[..FLAC.len() / 2])
     }
 }
 
@@ -117,16 +130,47 @@ impl Chunks for Body {
                 Tail::Hold => std::future::pending().await,
             };
         }
-        let chunk = left[..left.len().min(CHUNK)].to_vec();
+        let chunk = left[..left.len().min(self.reply.chunk)].to_vec();
         self.at += chunk.len();
         self.sent.fetch_add(chunk.len(), Ordering::SeqCst);
         Ok(Some(chunk))
     }
 }
 
+/// Fails its test when the worker does not end, where a plain join would hang.
+struct Thread(Option<WaveformThread>);
+
+impl Deref for Thread {
+    type Target = WaveformThread;
+
+    fn deref(&self) -> &WaveformThread {
+        self.0.as_ref().unwrap()
+    }
+}
+
+impl Drop for Thread {
+    fn drop(&mut self) {
+        let thread = self.0.take();
+        let ended = in_time(move || drop(thread));
+        if !std::thread::panicking() {
+            assert!(ended, "the waveform thread never ends");
+        }
+    }
+}
+
+/// False when `act` takes for ever; its thread is then left behind.
+fn in_time(act: impl FnOnce() + Send + 'static) -> bool {
+    let (done, end) = mpsc::channel();
+    std::thread::spawn(move || {
+        act();
+        let _ = done.send(());
+    });
+    end.recv_timeout(WAIT).is_ok()
+}
+
 struct Rig {
     /// Dropped first: the worker ends before its folder goes.
-    thread: WaveformThread,
+    thread: Thread,
     waves: Waveforms,
     delivered: UnboundedReceiver<(WaveformKey, Waveform)>,
     lms: Arc<Lms>,
@@ -136,27 +180,49 @@ struct Rig {
     dir: Arc<TempDir>,
 }
 
+/// No delay, and a gate looked at often.
+const FAST: Timing = Timing {
+    delay: Duration::ZERO,
+    poll: Duration::from_millis(1),
+};
+
+fn temp() -> Arc<TempDir> {
+    Arc::new(tempfile::tempdir().unwrap())
+}
+
 fn rig(replies: impl IntoIterator<Item = Reply>, gate: Gate) -> Rig {
-    let dir = Arc::new(tempfile::tempdir().unwrap());
-    rig_in(dir, replies, gate)
+    rig_in(temp(), replies, gate)
 }
 
 fn rig_in(dir: Arc<TempDir>, replies: impl IntoIterator<Item = Reply>, gate: Gate) -> Rig {
+    let r = rig_off(dir, replies, gate);
+    r.waves.enable(true);
+    r
+}
+
+/// The setting is off.
+fn rig_off(dir: Arc<TempDir>, replies: impl IntoIterator<Item = Reply>, gate: Gate) -> Rig {
+    let cache = WaveformCache::new(dir.path());
+    rig_of(dir, replies, |deliver| {
+        let deliver = Box::new(move |key, levels| {
+            let _ = deliver.send((key, levels));
+        });
+        WaveformThread::spawn(cache, gate, deliver, FAST).unwrap()
+    })
+}
+
+fn rig_of(
+    dir: Arc<TempDir>,
+    replies: impl IntoIterator<Item = Reply>,
+    start: impl FnOnce(UnboundedSender<(WaveformKey, Waveform)>) -> WaveformThread,
+) -> Rig {
     let (deliver, delivered) = unbounded_channel();
     let (asked_tx, asked) = unbounded_channel();
     let (left_tx, left) = unbounded_channel();
-    let timing = Timing {
-        delay: Duration::ZERO,
-        poll: Duration::from_millis(1),
-    };
-    let deliver = Box::new(move |key, levels| {
-        let _ = deliver.send((key, levels));
-    });
-    let cache = WaveformCache::new(dir.path());
-    let thread = WaveformThread::with_timing(cache, gate, deliver, timing).unwrap();
+    let thread = start(deliver);
     Rig {
         waves: thread.handle(),
-        thread,
+        thread: Thread(Some(thread)),
         delivered,
         lms: Arc::new(Lms {
             replies: Mutex::new(replies.into_iter().collect()),
@@ -174,6 +240,11 @@ fn open() -> Gate {
     Box::new(|| true)
 }
 
+/// Long enough for a thread that has to do nothing to be seen doing something.
+async fn a_moment() {
+    tokio::time::sleep(Duration::from_millis(30)).await;
+}
+
 impl Rig {
     /// Runs the downloads beside `test`, which cannot take for ever.
     async fn served<T>(&mut self, test: impl AsyncFnOnce(&mut Self) -> T) -> T {
@@ -184,13 +255,22 @@ impl Rig {
         }
     }
 
-    async fn done(&self) {
-        let done = async {
-            while self.thread.shared.lock().job.as_ref().unwrap().phase != Phase::Done {
+    fn phase(&self) -> Phase {
+        self.waves.shared.lock().job.as_ref().unwrap().phase
+    }
+
+    async fn reaches(&self, phase: Phase) {
+        let reached = async {
+            while self.phase() != phase {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
         };
-        tokio::time::timeout(WAIT, done).await.expect("never done");
+        let reached = tokio::time::timeout(WAIT, reached).await;
+        reached.unwrap_or_else(|_| panic!("{:?}, never {phase:?}", self.phase()));
+    }
+
+    fn sent(&self) -> usize {
+        self.lms.sent.load(Ordering::SeqCst)
     }
 
     /// What the cache holds for `track`, once the worker has ended.
@@ -234,13 +314,13 @@ async fn what_cannot_work_is_stored_and_not_tried_again() {
     ] {
         let mut r = rig([reply], open());
         r.waves.current(Some(source(1)), true);
-        r.served(async |r| r.done().await).await;
+        r.served(async |r| r.reaches(Phase::Done).await).await;
         let dir = r.dir.clone();
         assert_eq!(r.kept(1), Some(Kept::Never), "{what}");
 
         let mut again = rig_in(dir, [file(FLAC)], open());
         again.waves.current(Some(source(1)), true);
-        again.served(async |r| r.done().await).await;
+        again.served(async |r| r.reaches(Phase::Done).await).await;
         assert!(again.asked.try_recv().is_err(), "{what}");
     }
 }
@@ -259,11 +339,14 @@ async fn a_network_error_stores_nothing_and_the_track_is_tried_again() {
         let mut r = rig([broken, file(FLAC)], open());
         r.waves.current(Some(source(1)), true);
         r.served(async |r| {
-            r.done().await;
+            r.reaches(Phase::Failed).await;
             let kept = WaveformCache::new(r.dir.path()).get(&source(1).key);
             assert_eq!(kept, None);
             assert!(r.delivered.is_empty());
-            r.waves.current(None, true);
+            r.waves.current(Some(source(1)), true);
+            assert_eq!(r.phase(), Phase::Failed, "tried again without a stop");
+            r.waves.current(Some(source(1)), false);
+            assert_eq!(r.phase(), Phase::Failed, "tried again while stopped");
             r.waves.current(Some(source(1)), true);
             assert_eq!(r.delivered.recv().await.unwrap().0, source(1).key);
         })
@@ -272,22 +355,101 @@ async fn a_network_error_stores_nothing_and_the_track_is_tried_again() {
 }
 
 #[tokio::test]
+async fn an_analysis_with_a_result_is_not_done_again_for_the_same_track() {
+    for reply in [file(FLAC), file(&[7; 100_000])] {
+        let mut r = rig([reply], open());
+        r.waves.current(Some(source(1)), true);
+        r.served(async |r| r.reaches(Phase::Done).await).await;
+        r.waves.current(Some(source(1)), false);
+        r.waves.current(Some(source(1)), true);
+        assert_eq!(r.phase(), Phase::Done, "after a stop");
+        r.waves.enable(false);
+        r.waves.enable(true);
+        assert_eq!(r.phase(), Phase::Done, "after the setting");
+    }
+}
+
+#[tokio::test]
 async fn a_track_change_cuts_the_analysis_and_its_download() {
-    let held = Reply {
-        tail: Tail::Hold,
-        ..file(&FLAC[..FLAC.len() / 2])
+    let rescanned = Source {
+        track: 7,
+        ..source(1)
     };
-    let mut r = rig([held, file(FLAC)], open());
-    r.waves.current(Some(source(1)), true);
+    for next in [source(2), rescanned] {
+        let mut r = rig([held(), file(FLAC)], open());
+        r.waves.current(Some(source(1)), true);
+        r.served(async |r| {
+            assert_eq!(r.asked.recv().await.unwrap(), "/music/1/download");
+            assert!(r.left.is_empty());
+            r.waves.current(Some(next.clone()), true);
+            r.left.recv().await.unwrap();
+            assert_eq!(r.delivered.recv().await.unwrap().0, next.key);
+            let path = format!("/music/{}/download", next.track);
+            assert_eq!(r.asked.recv().await.unwrap(), path);
+        })
+        .await;
+        if next.track == 2 {
+            assert_eq!(r.kept(1), None);
+        }
+    }
+}
+
+#[tokio::test]
+async fn switched_off_nothing_is_read_or_asked() {
+    let dir = temp();
+    let levels = Waveform::new([9; Waveform::LEVELS]);
+    WaveformCache::new(dir.path()).put(&source(1).key, &Kept::Levels(levels.clone()));
+    let mut r = rig_off(dir, [file(FLAC)], open());
+    r.waves.current(Some(source(2)), true);
     r.served(async |r| {
-        assert_eq!(r.asked.recv().await.unwrap(), "/music/1/download");
-        assert!(r.left.is_empty());
+        a_moment().await;
+        assert_eq!(r.phase(), Phase::New, "the cache was read");
+        r.waves.current(Some(source(1)), true);
+        a_moment().await;
+        assert!(r.asked.is_empty() && r.delivered.is_empty());
+
+        r.waves.enable(true);
+        let got = r.delivered.recv().await.unwrap();
+        assert_eq!(got, (source(1).key, levels), "the levels of the cache");
+        assert!(r.asked.is_empty());
         r.waves.current(Some(source(2)), true);
-        r.left.recv().await.unwrap();
         assert_eq!(r.delivered.recv().await.unwrap().0, source(2).key);
     })
     .await;
+}
+
+#[tokio::test]
+async fn switching_off_cuts_the_analysis_and_its_download() {
+    let mut r = rig([held(), file(FLAC)], open());
+    r.waves.current(Some(source(1)), true);
+    r.served(async |r| {
+        assert_eq!(r.asked.recv().await.unwrap(), "/music/1/download");
+        r.waves.enable(false);
+        r.left.recv().await.unwrap();
+        r.waves.current(Some(source(2)), true);
+        a_moment().await;
+        assert_eq!(r.phase(), Phase::New);
+        assert!(r.asked.is_empty(), "a track change while off");
+        r.waves.enable(true);
+        assert_eq!(r.delivered.recv().await.unwrap().0, source(2).key);
+        assert_eq!(r.asked.recv().await.unwrap(), "/music/2/download");
+    })
+    .await;
     assert_eq!(r.kept(1), None);
+}
+
+#[tokio::test]
+async fn switched_on_again_the_current_track_is_analysed_without_a_word_from_lms() {
+    let mut r = rig([held(), file(FLAC)], open());
+    r.waves.current(Some(source(1)), true);
+    r.served(async |r| {
+        r.asked.recv().await.unwrap();
+        r.waves.enable(false);
+        r.waves.enable(true);
+        assert_eq!(r.delivered.recv().await.unwrap().0, source(1).key);
+        assert_eq!(r.asked.recv().await.unwrap(), "/music/1/download");
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -304,14 +466,10 @@ async fn the_download_stops_with_an_analysis_that_gives_up() {
 
 #[tokio::test]
 async fn a_session_that_ends_ends_its_analysis() {
-    let held = Reply {
-        tail: Tail::Hold,
-        ..file(&FLAC[..FLAC.len() / 2])
-    };
-    let mut r = rig([held], open());
+    let mut r = rig([held()], open());
     r.waves.current(Some(source(1)), true);
     r.served(async |r| r.asked.recv().await.unwrap()).await;
-    r.done().await;
+    r.reaches(Phase::Failed).await;
     assert_eq!(r.kept(1), None);
 }
 
@@ -336,13 +494,125 @@ async fn the_analysis_and_its_download_wait_at_a_closed_gate() {
         while looks.load(Ordering::SeqCst) < 30 {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
-        let sent = r.lms.sent.load(Ordering::SeqCst);
+        let sent = r.sent();
         assert!(sent > 0 && sent < pcm.len() / 2, "{sent} bytes");
         assert!(r.delivered.is_empty());
         calm.store(true, Ordering::SeqCst);
         r.delivered.recv().await.unwrap();
     })
     .await;
+}
+
+#[tokio::test]
+async fn no_chunk_is_taken_from_the_network_while_the_pipe_is_full() {
+    let looks = AtomicUsize::new(0);
+    // Open once, for the analysis to start: the decoder never takes a byte.
+    let gate = Box::new(move || looks.fetch_add(1, Ordering::SeqCst) == 0);
+    let mut r = rig([file(&wav(5))], gate);
+    r.waves.current(Some(source(1)), true);
+    r.served(async |r| {
+        while r.sent() < 3 * CHUNK {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        a_moment().await;
+        assert_eq!(r.sent(), 3 * CHUNK);
+    })
+    .await;
+}
+
+/// Looks at the thread's own state from the gate: how much waits in the pipe at most, and
+/// whether the gate is ever asked under the lock.
+#[derive(Default)]
+struct Probe {
+    waves: OnceLock<Waveforms>,
+    most: AtomicUsize,
+    under_lock: AtomicBool,
+}
+
+impl Probe {
+    fn gate(self: &Arc<Self>) -> Gate {
+        let probe = self.clone();
+        Box::new(move || {
+            let Some(waves) = probe.waves.get() else {
+                return true;
+            };
+            // The io thread may hold it for an instant.
+            let asked = Instant::now();
+            while asked.elapsed() < Duration::from_secs(1) {
+                if let Ok(state) = waves.shared.state.try_lock() {
+                    probe.most.fetch_max(state.pipe.waiting, Ordering::SeqCst);
+                    return true;
+                }
+                std::thread::yield_now();
+            }
+            probe.under_lock.store(true, Ordering::SeqCst);
+            true
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_chunk_larger_than_the_pipe_is_cut_and_the_gate_is_asked_without_the_lock() {
+    let mut levels = Vec::new();
+    for chunk in [CHUNK, 5 * PIPE + 1] {
+        let probe = Arc::<Probe>::default();
+        let reply = Reply {
+            chunk,
+            ..file(&wav(5))
+        };
+        let mut r = rig([reply], probe.gate());
+        assert!(probe.waves.set(r.waves.clone()).is_ok());
+        r.waves.current(Some(source(1)), true);
+        levels.push(r.served(async |r| r.delivered.recv().await.unwrap()).await);
+        assert!(!probe.under_lock.load(Ordering::SeqCst));
+        let most = probe.most.load(Ordering::SeqCst);
+        assert!(most > PIPE / 2 && most <= PIPE, "{most} bytes");
+    }
+    assert_eq!(levels[0], levels[1]);
+}
+
+/// The decoder's side alone, with the worker switched off.
+fn reader(r: &Rig) -> PipeReader {
+    PipeReader {
+        shared: r.waves.shared.clone(),
+        turn: r.waves.shared.lock().turn,
+        block: Vec::new(),
+        at: 0,
+    }
+}
+
+#[test]
+fn the_block_being_read_counts_in_the_pipe() {
+    let r = rig_off(temp(), [file(b"")], open());
+    let (shared, mut reader) = (&r.waves.shared, reader(&r));
+    let waiting = || shared.lock().pipe.waiting;
+    shared.push(reader.turn, vec![1; 10]);
+    shared.push(reader.turn, vec![2; 5]);
+    shared.push(reader.turn + 1, vec![3; 7]);
+    assert_eq!(waiting(), 15);
+    let mut buf = [0; 6];
+    assert_eq!(reader.read(&mut buf).unwrap(), 6);
+    assert_eq!((buf, waiting()), ([1; 6], 15));
+    assert_eq!(reader.read(&mut buf).unwrap(), 4);
+    assert_eq!(waiting(), 15);
+    assert_eq!(reader.read(&mut buf).unwrap(), 5);
+    assert_eq!((&buf[..5], waiting()), (&[2; 5][..], 5));
+    shared.lock().pipe.end = Some(End::Whole);
+    assert_eq!(reader.read(&mut buf).unwrap(), 0);
+    assert_eq!(waiting(), 0);
+}
+
+#[test]
+fn the_decoder_reads_nothing_more_of_a_track_that_is_gone() {
+    let r = rig_off(temp(), [file(b"")], open());
+    let (shared, mut reader) = (&r.waves.shared, reader(&r));
+    shared.push(reader.turn, vec![1; 10]);
+    let mut buf = [0; 6];
+    assert_eq!(reader.read(&mut buf).unwrap(), 6);
+    r.waves.current(Some(source(2)), true);
+    shared.push(reader.turn + 1, vec![2; 10]);
+    let error = reader.read(&mut buf).unwrap_err();
+    assert_eq!(error.to_string(), "track changed");
 }
 
 #[tokio::test]
@@ -355,7 +625,7 @@ async fn a_panic_ends_only_its_analysis() {
     let mut r = rig([file(FLAC)], gate);
     r.waves.current(Some(source(1)), true);
     r.served(async |r| {
-        r.done().await;
+        r.reaches(Phase::Done).await;
         r.waves.current(Some(source(2)), true);
         assert_eq!(r.delivered.recv().await.unwrap().0, source(2).key);
     })
@@ -380,6 +650,7 @@ fn levels_of_the_previous_track_are_neither_delivered_nor_stored() {
 
 fn job(started: Option<Instant>, phase: Phase) -> State {
     State {
+        on: true,
         job: Some(Job {
             source: source(1),
             started,
@@ -393,30 +664,39 @@ fn job(started: Option<Instant>, phase: Phase) -> State {
 fn an_analysis_starts_five_seconds_after_its_track() {
     let start = Instant::now();
     let state = job(Some(start), Phase::Waiting);
-    let after = |ms| state.step(start + Duration::from_millis(ms), TIMING, &open());
-    assert_eq!(after(0), Step::Pause(Duration::from_secs(5)));
-    assert_eq!(after(4999), Step::Pause(Duration::from_millis(1)));
-    assert_eq!(after(5000), Step::Analyse(source(1).key));
+    let after = |ms, open| state.step(start + Duration::from_millis(ms), TIMING, open);
+    for open in [None, Some(true)] {
+        assert_eq!(after(0, open), Step::Pause(Duration::from_secs(5)));
+        assert_eq!(after(4999, open), Step::Pause(Duration::from_millis(1)));
+    }
+    assert_eq!(after(5000, None), Step::AskGate);
+    assert_eq!(after(5000, Some(true)), Step::Analyse(source(1).key));
 }
 
 #[test]
 fn a_closed_gate_is_looked_at_twice_per_second() {
     let start = Instant::now();
     let state = job(Some(start), Phase::Waiting);
-    let step = state.step(start + TIMING.delay, TIMING, &(Box::new(|| false) as Gate));
+    let step = state.step(start + TIMING.delay, TIMING, Some(false));
     assert_eq!(step, Step::Pause(Duration::from_millis(500)));
 }
 
 #[test]
 fn nothing_to_compute_wakes_nobody() {
     let start = Instant::now();
+    let off = |phase| State {
+        on: false,
+        ..job(Some(start), phase)
+    };
     for state in [
         State::default(),
         job(None, Phase::Waiting),
         job(Some(start), Phase::Done),
+        job(Some(start), Phase::Failed),
+        off(Phase::New),
+        off(Phase::Waiting),
     ] {
-        let gate: Gate = Box::new(|| panic!("the gate is not looked at"));
-        assert_eq!(state.step(start + WAIT, TIMING, &gate), Step::Idle);
+        assert_eq!(state.step(start + WAIT, TIMING, None), Step::Idle);
     }
 }
 
@@ -430,11 +710,16 @@ fn the_delay_runs_from_the_start_of_the_track() {
     let turn = r.thread.shared.lock().turn;
     r.waves.current_at(Some(source(1)), true, after(3));
     assert_eq!(started(), Some(start), "the same track announced again");
+    r.waves.enable(false);
+    r.waves.enable(true);
+    assert_eq!(started(), Some(start), "the setting");
+    let switched = r.thread.shared.lock().turn;
+    assert_eq!(switched, turn + 1);
     r.waves.current_at(Some(source(1)), false, after(4));
     assert_eq!(started(), None);
     r.waves.current_at(Some(source(1)), true, after(9));
     assert_eq!(started(), Some(after(9)));
-    assert_eq!(r.thread.shared.lock().turn, turn);
+    assert_eq!(r.thread.shared.lock().turn, switched);
     r.waves.current_at(Some(source(2)), true, after(10));
     assert_eq!(started(), Some(after(10)));
 }
@@ -456,17 +741,15 @@ fn a_stream_is_calm_from_half_full_or_once_received() {
 
 #[tokio::test]
 async fn an_analysis_in_progress_does_not_hold_the_end_of_the_app() {
-    let held = Reply {
-        tail: Tail::Hold,
-        ..file(&FLAC[..FLAC.len() / 2])
-    };
-    let mut r = rig([held], open());
+    let mut r = rig([held()], open());
     r.waves.current(Some(source(1)), true);
     let (waves, lms) = (r.waves.clone(), r.lms.clone());
     let end = async {
         r.asked.recv().await.unwrap();
         drop(r.thread);
         waves.current(Some(source(2)), true);
+        waves.enable(false);
+        assert!(!waves.has_track());
     };
     let both = async { tokio::join!(waves.serve(&*lms), end) };
     tokio::time::timeout(WAIT, both).await.expect("still there");
@@ -474,12 +757,86 @@ async fn an_analysis_in_progress_does_not_hold_the_end_of_the_app() {
 }
 
 #[test]
+fn a_detached_thread_is_not_waited_for() {
+    let (entered, looked) = mpsc::channel();
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let gate = Box::new(move || {
+        entered.send(()).unwrap();
+        held.lock().unwrap().recv().is_ok()
+    });
+    let mut r = rig([file(FLAC)], gate);
+    r.waves.current(Some(source(1)), true);
+    looked.recv_timeout(WAIT).expect("the gate is not asked");
+    let thread = r.thread.0.take().unwrap();
+    assert!(in_time(move || thread.detach()), "waited for");
+    // It ends by itself: what it owns, the gate included, is freed.
+    drop((release, r));
+    let end = looked.recv_timeout(WAIT);
+    assert_eq!(end, Err(mpsc::RecvTimeoutError::Disconnected));
+}
+
+/// The thread as the app starts it, with `ui` as the section of the config.
+fn assembled(ui: &str, replies: [Reply; 1]) -> (Rig, Arc<Store>, watch::Sender<Option<String>>) {
+    let dir = temp();
+    let config = crate::tests::config(&format!(
+        "version = 1\n[ui]\n{ui}\n[paths]\ndata_dir = {0:?}\ncache_dir = {0:?}\n",
+        dir.path()
+    ));
+    let store = Store::open(&config);
+    let (ring, ringing) = watch::channel(None);
+    let rig = rig_of(dir, replies, |deliver| {
+        let post = move |update| {
+            if let UiUpdate::Waveform { key, levels } = update {
+                let _ = deliver.send((key, levels));
+            }
+        };
+        start_with(&config, &store, Arc::default(), ringing, post, FAST).unwrap()
+    });
+    (rig, store, ring)
+}
+
+#[tokio::test]
+async fn a_ringing_alarm_holds_the_analysis() {
+    let (mut r, _store, ring) = assembled("", [file(FLAC)]);
+    ring.send_replace(Some("a1".to_owned()));
+    r.waves.current(Some(source(1)), true);
+    r.served(async |r| {
+        r.reaches(Phase::Waiting).await;
+        a_moment().await;
+        assert!(r.asked.is_empty() && r.delivered.is_empty());
+        ring.send_replace(None);
+        assert_eq!(r.delivered.recv().await.unwrap().0, source(1).key);
+    })
+    .await;
+    // Ends the worker: it stores what it has delivered.
+    drop(r.thread);
+    let kept = WaveformCache::new(r.dir.path().join(FOLDER)).get(&source(1).key);
+    assert!(kept.is_some(), "in its own folder of the cache");
+}
+
+#[tokio::test]
+async fn the_setting_of_the_screen_switches_the_analysis() {
+    let (mut r, store, _ring) = assembled("waveform = false", [file(FLAC)]);
+    r.waves.current(Some(source(1)), true);
+    r.served(async |r| {
+        a_moment().await;
+        assert!(r.asked.is_empty(), "off in the config");
+        store.apply(SettingChange::Waveform(true));
+        assert_eq!(r.delivered.recv().await.unwrap().0, source(1).key);
+        r.asked.recv().await.unwrap();
+        store.apply(SettingChange::Waveform(false));
+        r.waves.current(Some(source(2)), true);
+        a_moment().await;
+        assert!(r.asked.is_empty(), "off on the screen");
+    })
+    .await;
+}
+
+#[test]
 fn an_alarm_that_rings_closes_the_gate() {
-    let ringing = Ringing::default();
-    let gate = gate(Arc::default(), ringing.clone());
-    assert!(gate(), "before the alarm runs");
-    let (alarm, rung) = watch::channel(None);
-    ringing.set(rung).unwrap();
+    let (alarm, ringing) = watch::channel(None);
+    let gate = gate(Arc::default(), ringing);
     assert!(gate());
     alarm.send_replace(Some("a1".to_owned()));
     assert!(!gate());
@@ -491,7 +848,7 @@ fn an_alarm_that_rings_closes_the_gate() {
 fn a_late_stream_closes_the_gate() {
     let status = Arc::new(EngineStatus::default());
     status.stream_size.store(100, Relaxed);
-    let gate = gate(status.clone(), Ringing::default());
+    let gate = gate(status.clone(), watch::channel(None).1);
     assert!(!gate());
     status.stream_fill.store(50, Relaxed);
     assert!(gate());

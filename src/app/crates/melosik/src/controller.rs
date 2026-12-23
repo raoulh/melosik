@@ -84,7 +84,7 @@ pub struct Screen<C, P> {
     pub commands: Commands,
     /// None without a screen.
     pub thumbs: Option<Thumbs>,
-    /// None without a screen, or with waveforms off.
+    /// None without a screen.
     pub waveforms: Option<Waveforms>,
     pub alarm: TellAlarm,
 }

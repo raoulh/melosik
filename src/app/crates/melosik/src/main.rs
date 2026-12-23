@@ -20,14 +20,14 @@ use melosik::settings::{self, Store};
 use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
-use melosik::waveforms::{self, Ringing, WaveformThread, Waveforms};
+use melosik::waveforms::{self, WaveformThread, Waveforms};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Lane, Language, Mac, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
-use melosik_net::{CoverCache, HyperTransport, WaveformCache};
+use melosik_net::{CoverCache, HyperTransport};
 use melosik_ui::browse_screen::{BrowseScreen, Thumbnails, wire_browse};
 use melosik_ui::queue_screen::{QueueScreen, wire_queue};
 use melosik_ui::{AppWindow, Lang, Model};
@@ -223,23 +223,8 @@ fn run(
             .ok()
         })
         .flatten();
-    let ringing = Ringing::default();
-    let waveforms = (screen.is_some() && config.ui.waveform)
-        .then(|| {
-            let cache = WaveformCache::new(config.paths.cache_dir.join(WAVEFORMS_DIR));
-            let gate = waveforms::gate(engine.status.clone(), ringing.clone());
-            WaveformThread::spawn(cache, gate, {
-                let bridge = bridge.clone();
-                Box::new(move |key, levels| bridge.post(UiUpdate::Waveform { key, levels }))
-            })
-            .inspect_err(
-                |e| tracing::warn!(error = %e, "waveforms: cannot start the thread; plain bar"),
-            )
-            .ok()
-        })
-        .flatten();
     let mut tasks = JoinSet::new();
-    let (io_beats, alarm_beats, commands) = {
+    let (io_beats, alarm_beats, commands, waveforms) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
             tasks.spawn(async { panic!("injected io fault") });
@@ -270,6 +255,20 @@ fn run(
         let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
         let (tell_alarm, news) = alarm::server_news();
+        let link = alarm::AlarmLink {
+            engine: alarm_engine,
+            status: status.clone(),
+            server: server.clone(),
+            news,
+        };
+        let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let waveforms = screen
+            .is_some()
+            .then(|| {
+                let (bridge, ringing) = (bridge.clone(), handle.ringing.clone());
+                waveforms::start(&config, &user, status, ringing, move |u| bridge.post(u))
+            })
+            .flatten();
         tasks.spawn(lms_controller(
             &config,
             server.clone(),
@@ -285,17 +284,9 @@ fn run(
             to_lms_rx,
         ));
         let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
-        let known = settings::Known::new(&config, server.clone(), player_name);
+        let known = settings::Known::new(&config, server, player_name);
         let post = bridge.clone();
         tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
-        let link = alarm::AlarmLink {
-            engine: alarm_engine,
-            status,
-            server,
-            news,
-        };
-        let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
-        let _ = ringing.set(handle.ringing.clone());
         let commands = CommandQueue::new(to_lms, handle.inputs.clone(), to_settings);
         let (turns, knob) = mpsc::channel(KNOB_QUEUE);
         tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
@@ -315,7 +306,7 @@ fn run(
             handle.inputs,
             ui::knob_to(vec![turns, steps]),
         ));
-        (beats, handle.beats, commands)
+        (beats, handle.beats, commands, waveforms)
     };
 
     let now = Instant::now();
@@ -384,7 +375,10 @@ fn run(
         // Closes the handles too: no cover is fetched for a screen that is not there.
         drop(art);
         drop(thumbs);
-        drop(waveforms);
+        // Not dropped: the player and the alarm would wait for the disk it may be reading.
+        if let Some(waveforms) = waveforms {
+            waveforms.detach();
+        }
         rt.block_on(serve_then_exit(hw, tasks, ready));
         return Ok(());
     };
@@ -454,9 +448,6 @@ const LMS_TIMEOUT: Duration = Duration::from_secs(10);
 /// Covers live in their own folder: every file in it counts in the bound and is evicted
 /// oldest first, except a `.part` being written, which its writer renames or removes.
 const COVERS_DIR: &str = "covers";
-
-/// Bounded on its own, by a number of files.
-const WAVEFORMS_DIR: &str = "waveforms";
 
 /// What the controller feeds the screen through: the background workers, if they run, and the
 /// bridge to the UI thread.

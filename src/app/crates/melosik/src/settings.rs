@@ -46,6 +46,8 @@ pub struct Store {
     state: Mutex<State>,
     /// Held during a write, so that a stop waits for the one in progress.
     writing: Mutex<()>,
+    /// Told of each change of the waveform setting, before anything is written.
+    waveform_switch: OnceLock<Box<dyn Fn(bool) + Send + Sync>>,
     /// Told each time a write is about to wait for `writing`.
     #[cfg(test)]
     entered: OnceLock<mpsc::UnboundedSender<()>>,
@@ -103,6 +105,7 @@ impl Store {
                 failed: false,
             }),
             writing: Mutex::new(()),
+            waveform_switch: OnceLock::new(),
             #[cfg(test)]
             entered: OnceLock::new(),
         })
@@ -114,6 +117,13 @@ impl Store {
 
     pub fn waveform(&self) -> bool {
         waveform(&lock(&self.state).table).unwrap_or(self.default_waveform)
+    }
+
+    /// Calls `switch` with the setting, then at each change of it. It must not block: it runs on
+    /// the io thread.
+    pub(crate) fn follow_waveform(&self, switch: impl Fn(bool) + Send + Sync + 'static) {
+        let switch = self.waveform_switch.get_or_init(|| Box::new(switch));
+        switch(self.waveform());
     }
 
     fn failed(&self) -> bool {
@@ -139,6 +149,10 @@ impl Store {
         // Flash wear: the value already in place is not a change.
         if state.table.insert(key.into(), value.clone()) != Some(value) {
             state.unsaved = !self.read_only;
+        }
+        drop(state);
+        if let (SettingChange::Waveform(on), Some(switch)) = (change, self.waveform_switch.get()) {
+            switch(on);
         }
     }
 
@@ -429,6 +443,27 @@ mod tests {
         store.apply(SettingChange::Waveform(true));
         store.flush();
         assert!(Store::open(&off).waveform(), "changed: the file decides");
+    }
+
+    #[test]
+    fn the_waveform_switch_follows_the_value_that_counts_before_any_write() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(&settings(dir.path(), "[ui]\nwaveform = false"));
+        // A disk that does not answer.
+        let _writing = lock(&store.writing);
+        let (switched, switches) = sync_mpsc::channel();
+        let follower = store.clone();
+        store.follow_waveform(move |on| {
+            // Called without the lock of the settings.
+            assert_eq!(follower.waveform(), on);
+            switched.send(on).unwrap();
+        });
+        store.apply(FRENCH);
+        store.apply(SettingChange::Waveform(true));
+        store.apply(SettingChange::Waveform(false));
+        let got: Vec<bool> = switches.try_iter().collect();
+        assert_eq!(got, [false, true, false]);
+        assert!(!dir.path().join(FILE).exists());
     }
 
     #[test]

@@ -78,6 +78,7 @@ task file goes to `archive/tasks/`.
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | sq-106-bridge-bootsel | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | sq-110-hublot-cad | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | 🔨 | in progress: model and fixings first, then drawings and docs; the test pieces of SQ-99 tune its parameters |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

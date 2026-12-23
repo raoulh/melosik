@@ -741,6 +741,12 @@ pub fn show_scene(
     if let Some(volume) = &scene.volume_text {
         ui.set_alarm_volume(volume.clone());
     }
+    if let Some(keyboard) = &scene.keyboard {
+        keyboard.apply(ui, scene.model.lang());
+    }
+    if let Some(name) = &scene.name_text {
+        ui.set_player_name(name.clone());
+    }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     use slint::ComponentHandle;
     // A scene that scrolls its list needs the layout of this size already.
@@ -752,6 +758,9 @@ pub fn show_scene(
     if let Some(queue) = scene.queue {
         scenes::queue::show(ui, queue).map_err(|e| format!("{}: {e}", scene.name))?;
     }
+    if let Some(keyboard) = &scene.keyboard {
+        keyboard.press(ui);
+    }
     Ok(())
 }
 
@@ -762,6 +771,7 @@ mod tests {
     use super::*;
 
     mod delete;
+    mod keyboard;
 
     const SIZES: [(u32, u32); 5] = [
         (720, 720),
@@ -1110,12 +1120,14 @@ mod tests {
     #[test]
     fn the_rows_without_a_screen_do_nothing_and_the_others_open_their_own() {
         let (ui, _model, sink) = alarms_with_sink("settings");
-        for index in [2, 3] {
-            let (x, y) = settings_row(index);
-            tap(&ui, x, y);
-            assert_eq!(ui.get_page(), Page::Settings, "row {index}");
-        }
-        for (index, page) in [(5, Page::Language), (0, Page::NightTheme)] {
+        let (x, y) = settings_row(2);
+        tap(&ui, x, y);
+        assert_eq!(ui.get_page(), Page::Settings);
+        for (index, page) in [
+            (5, Page::Language),
+            (0, Page::NightTheme),
+            (3, Page::PlayerName),
+        ] {
             let (x, y) = settings_row(index);
             tap(&ui, x, y);
             assert_eq!(ui.get_page(), page);
@@ -1124,7 +1136,7 @@ mod tests {
             assert_eq!(ui.get_page(), Page::Settings);
             render_capture(&ui, 720, 720).unwrap();
         }
-        assert!(sink.sent.borrow().is_empty());
+        assert!(asked(&sink).is_empty());
     }
 
     /// Centers, at scale 1, of the keys and of the switch row of the volume page.

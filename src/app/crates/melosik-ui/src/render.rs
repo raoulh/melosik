@@ -79,6 +79,35 @@ pub(crate) fn redrawn(by: Duration) -> bool {
     })
 }
 
+/// The areas (x, y, width, height) of the last window created on this thread that `act` makes
+/// drawn again, on a screen that keeps its previous frame. The first call draws everything.
+#[cfg(test)]
+pub(crate) fn damage(act: impl FnOnce()) -> Vec<(i32, i32, i32, i32)> {
+    act();
+    let window = WINDOW.with(|w| w.borrow().clone()).expect("a window");
+    let size = window.size();
+    let mut pixels = vec![Rgb8Pixel::default(); (size.width * size.height) as usize];
+    let mut areas = Vec::new();
+    window.draw_if_needed(|r| {
+        if r.repaint_buffer_type() != RepaintBufferType::ReusedBuffer {
+            r.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
+        }
+        let region = r.render(&mut pixels, size.width as usize);
+        areas = region
+            .iter()
+            .map(|(at, size)| {
+                (
+                    at.x,
+                    at.y,
+                    size.width.cast_signed(),
+                    size.height.cast_signed(),
+                )
+            })
+            .collect();
+    });
+    areas
+}
+
 /// Renders the last window created on this thread at `width`×`height`.
 pub fn render_capture(
     ui: &impl ComponentHandle,

@@ -726,6 +726,7 @@ mod tests {
         assert_eq!(args[15][..3], ["alarm", "update", "id:e1"]);
         assert_eq!(args[16], ["alarm", "delete", "id:e1"]);
         assert_eq!(args[17], ["alarm", "defaultvolume", "volume:100"]);
+        assert_eq!(args[18], ["name", "Chambre d'été"]);
         assert_eq!(action_args(&LmsAction::StepVolume(4)).unwrap()[2], "+4");
         let full = AlarmSpec {
             days: vec![0],

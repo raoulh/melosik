@@ -209,6 +209,3 @@ pub(crate) fn wire(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Comma
         show(&ui, &model);
     });
 }
-
-#[cfg(test)]
-mod tests;

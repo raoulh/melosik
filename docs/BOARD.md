@@ -48,7 +48,7 @@ task file goes to `archive/tasks/`.
 | [SQ-56](tasks/SQ-56.md) | Board image: a `/data` holding another filesystem is never formatted | merged (PR #18) | SQ-4 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-56/notes.md` (step 0 at the first flash, steps 1 to 14), with the board image |
 | [SQ-74](tasks/SQ-74.md) | Supervisor: let the app end its own stuck start | merged (PR #43) | SQ-73 | implementer-light | embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-74/notes.md` (steps 1 to 5), with those of SQ-73 |
 | [SQ-75](tasks/SQ-75.md) | Supervisor: ready signal outside the log, an app that cannot be killed | merged (PR #46) | SQ-74 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-75/notes.md` (steps 1 to 4), with those of SQ-73 and SQ-74 |
-| [SQ-77](tasks/SQ-77.md) | Supervisor: a reboot that always happens, a supervisor that always comes back | sq-77-last-resort | SQ-75 | implementer | reviewer, embedded-reviewer | 🔨 | running (implementer) |
+| [SQ-77](tasks/SQ-77.md) | Supervisor: a reboot that always happens, a supervisor that always comes back | merged (PR #50) | SQ-75 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-77/notes.md` (sections 1 to 9), with those of SQ-57 and SQ-75 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: on hold until the new look is chosen (SQ-99): test pieces and measurements only; then print and dry fit in 8 steps, `docs/hardware/enclosure-a.md` (Printing and dry fit); four choices to confirm before the parts they block |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
@@ -572,13 +572,26 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no `bin/` command times a test in a release build, so the host figure is an upper bound;
   - `bin/README.md` does not say that `image_check` compares the `[eq]` of the board config with
     the test copy.
-- Supervisor, left out of SQ-75 (reviews in `scratch/SQ-75/`; the other points are in SQ-77):
+- Supervisor, left out of SQ-75 (reviews in `scratch/SQ-75/`):
   - a crashed app whose main thread is stuck looks alive to `supervise` as long as its ready file
     is there;
   - two paths of `supervise` without a test: a pid used again by another process, a second TERM
     ignored;
   - `check_supervise` (`image.py`): one broken case has no red proof of its own;
   - `SUPERVISE=<script> bin/test <worktree> update_scripts` does not reach the container.
+- Forced reboot and supervisor, left out of SQ-77 (reviews in `scratch/SQ-77/`):
+  - `supervise` killed inside a launch, a few milliseconds wide and without a test: `S99melosik stop`
+    can miss an app about to start, or a second app can start;
+  - a forced reboot whose programs fail at once, with a feeder that cannot be named: no reset. Check
+    `/proc/sysrq-trigger` on the board, then `echo b` to it as the last step;
+  - `stop` reads the pid file twice: a supervisor born in between gets TERM, and the app KILL;
+  - `image.py` accepts an `oom_score_adj` of 0 on `supervise` itself, and an `S99melosik` that starts
+    a second supervisor;
+  - log reader of `supervise`: `wait` on a reader already gone, so that no job entry stays in ash
+    (under 100 KB a day in a crash loop, computed); say in `system.md` that a reader stuck on a hung
+    eMMC cannot be ended, one may stay per restart;
+  - `test_update.sh`: bound the loop of the `sleep` stub in the maybe-fed case; no test for the
+    parent check of `end_reader` nor for the subshell of `log`;
 - Slot confirmation, left out of SQ-53:
   - the audio criterion is the sticky `audio_open` milestone: an output lost later is not
     seen; an `audio_ok` flag held by the output thread would close it;

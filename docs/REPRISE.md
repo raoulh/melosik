@@ -189,7 +189,9 @@ State as of 2026-12-23.
   start is cut (SQ-73): the audio thread goes on with the next track and the alarm:
   [software/audio.md](software/audio.md).
   The supervisor of the board reads a ready file instead of the log (SQ-75, `--ready-file`), and
-  reboots the board when the app cannot be killed:
+  reboots the board when the app cannot be killed. If the eMMC hangs, that
+  reboot ends in a hardware reset; a supervisor that dies comes back and takes the running app
+  over (SQ-77):
   [software/system.md](software/system.md#pico-ultra-w-image).
   The equalizer and the limiter are merged (SQ-18): `[eq]` shapes the server stream and the
   local alarm; the board config sets the mandatory 60 Hz high-pass and a provisional limiter at
@@ -367,6 +369,8 @@ State as of 2026-12-23.
   after the config is read, an alarm due meanwhile.
 - SQ-75: steps 1 to 4 of `scratch/SQ-75/notes.md`: normal start, `log.level` at `error`, an app
   held, an app that cannot be killed (reboot at 5 minutes of uptime).
+- SQ-77: sections 1 to 9 of `scratch/SQ-77/notes.md`: supervisor killed while an alarm rings, stop
+  and start, an app that cannot be killed with a `sync` that hangs, length of a shutdown.
 - SQ-5: the 10 board checks in [tasks/SQ-5.md](tasks/SQ-5.md#notes-at-merge), steps in
   `scratch/SQ-5/notes.md`: host mode and card, both channels, 30 minutes per rate, volume,
   pops and pause, replug, 9 V, the app, output delay, power order. USB-C unplugged.
@@ -409,9 +413,8 @@ State as of 2026-12-23.
   the queue, asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
-- Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
-  progress, as are SQ-83 (alarm volume), SQ-91 (network service) and SQ-96
-  (soft track change). SQ-97 is launchable. SQ-88, SQ-89, SQ-90, SQ-95, SQ-102
+- Code, in progress: SQ-83 (alarm volume), SQ-91 (network service), SQ-96
+  (soft track change) and SQ-97 (page slides, queue ready). SQ-88, SQ-89, SQ-90, SQ-95, SQ-102
   and SQ-107 come after SQ-83. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard). SQ-99 draws new directions on its branch: print none of

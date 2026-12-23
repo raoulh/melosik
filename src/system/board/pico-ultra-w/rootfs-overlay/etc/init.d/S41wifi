@@ -1,18 +1,23 @@
 #!/bin/sh
 # Wi-Fi in the background: loading the firmware takes seconds and must not delay the app.
-# Networks are added with wpa_cli, which saves them in /data/etc/wpa_supplicant.conf.
+# Networks are added by the app or with wpa_cli, and saved in /data/etc/wpa_supplicant.conf.
+DHCP=/usr/libexec/melosik/wifi-dhcp
 up() {
 	for m in aic8800_bsp aic8800_fdrv aic8800_btlpm; do modprobe "$m"; done
 	i=0
 	while [ ! -d /sys/class/net/wlan0 ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
 	[ -d /sys/class/net/wlan0 ] || { echo "S41wifi: no wlan0"; return 1; }
 	wpa_supplicant -B -i wlan0 -c /data/etc/wpa_supplicant.conf -P /run/wpa_supplicant.pid
-	start-stop-daemon -S -q -b -m -p /run/udhcpc.wlan0.pid -x /sbin/udhcpc -- -f -S -i wlan0
+	$DHCP wlan0 start
+	# -r: it waits for the daemon and attaches again if it restarts.
+	start-stop-daemon -S -q -b -m -p /run/wpa_cli.wlan0.pid -x /usr/sbin/wpa_cli -- \
+		-r -i wlan0 -a $DHCP
 }
-
 case "$1" in
 	start) up </dev/null >/dev/console 2>&1 & ;;
 	stop)
+		# First, or it would start the DHCP client again.
+		start-stop-daemon -K -q -p /run/wpa_cli.wlan0.pid
 		start-stop-daemon -K -q -p /run/udhcpc.wlan0.pid
 		start-stop-daemon -K -q -p /run/wpa_supplicant.pid
 		;;

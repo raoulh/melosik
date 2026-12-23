@@ -996,7 +996,7 @@ def udev_links(tree):
 LIST_RE = re.compile(r"^([-dlcbps])([-rwxsStT]{9})\s+(\d+)/(\d+)\s+.*?squashfs-root(/\S*)?")
 EXECUTABLES = ("/usr/bin/melosik", SUPERVISE, "/usr/libexec/melosik/ntp-rtc",
                "/usr/libexec/melosik/update", "/usr/libexec/melosik/migrate-data",
-               "/usr/libexec/melosik/confirm-guard")
+               "/usr/libexec/melosik/confirm-guard", "/usr/libexec/melosik/wifi-dhcp")
 
 
 # Buildroot's device table gives the web root to www-data; read-only, nothing runs as it.

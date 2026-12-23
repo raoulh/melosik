@@ -1,0 +1,47 @@
+#!/bin/sh
+# DHCP client of the Wi-Fi interface $1. Run by S41wifi with `start`, then by `wpa_cli -a` with
+# the event in $2. udhcpc does not see the link change: after a move to another network it would
+# keep the address of the previous one until its lease ends.
+# MELOSIK_ROOT prefixes the files, for the host tests.
+ROOT=${MELOSIK_ROOT:-}
+UDHCPC=/sbin/udhcpc
+PID=$ROOT/run/udhcpc.$1.pid
+# Name of the network the client was started on, as wpa_cli escapes it: always one line.
+JOINED=$ROOT/run/udhcpc.$1.network
+
+signal() { start-stop-daemon -K -q -p "$PID" -x $UDHCPC "$@"; }
+start() { start-stop-daemon -S -q -b -m -p "$PID" -x $UDHCPC -- -f -S -i "$1"; }
+
+# wpa_cli reads no event meanwhile, so the wait is bounded.
+stop() {
+	signal
+	i=0
+	while signal -t; do
+		if [ $i -ge 25 ]; then
+			signal -s KILL
+			return
+		fi
+		sleep 0.2
+		i=$((i + 1))
+	done
+}
+
+case "$2" in
+	start)
+		rm -f "$JOINED"
+		start "$1"
+		;;
+	CONNECTED)
+		name=$(wpa_cli -i "$1" status | sed -n 's/^ssid=//p')
+		# Back on the same network: the address is kept if the server agrees, so that the
+		# connections of the app go on.
+		if [ -n "$name" ] && [ "$name" = "$(cat "$JOINED" 2>/dev/null)" ] && signal -s USR1; then
+			exit 0
+		fi
+		logger -t melosik-wifi "another network, asking for an address"
+		rm -f "$JOINED"
+		stop
+		start "$1"
+		[ -z "$name" ] || printf '%s\n' "$name" >"$JOINED"
+		;;
+esac

@@ -648,6 +648,8 @@ def main():
                           os.symlink("/bin/sh", os.path.join(t, "lib/libasound.so.2"))))
         broken("no-supervise", "listing: /usr/libexec/melosik/supervise missing",
                lambda t: os.remove(os.path.join(t, "usr/libexec/melosik/supervise")))
+        broken("wifi-dhcp-not-exec", "listing: /usr/libexec/melosik/wifi-dhcp is not executable",
+               lambda t: os.chmod(os.path.join(t, "usr/libexec/melosik/wifi-dhcp"), 0o644))
         broken("env-no-ro", "sys_bootargs must have ro", lambda t: None,
                env_override=env_with(sys_bootargs="root=/dev/mmcblk0p6 rootfstype=squashfs rw"))
         broken("env-no-squashfs", "sys_bootargs must have rootfstype=squashfs", lambda t: None,

@@ -4,6 +4,9 @@
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AmpState {
+    /// Not supplied, starting or stopping: nothing is known of the amplifier.
+    Off,
+    /// It did not answer the last time it was asked.
     Missing,
     /// The amplifier reported an error, pulled its error line, or keeps resetting.
     Fault,
@@ -82,9 +85,9 @@ impl Indicator {
         let (rgb, board) = match s.amp {
             AmpState::Missing => (if t % 10 < 5 { RED } else { OFF }, t % 10 < 5),
             AmpState::Fault => (RED, t.is_multiple_of(2)),
-            AmpState::Ok if s.playing => (GREEN, true),
-            AmpState::Ok if s.usb => (BLUE, t.is_multiple_of(20)),
-            AmpState::Ok => (IDLE, false),
+            AmpState::Ok | AmpState::Off if s.playing => (GREEN, true),
+            AmpState::Ok | AmpState::Off if s.usb => (BLUE, t.is_multiple_of(20)),
+            AmpState::Ok | AmpState::Off => (IDLE, false),
         };
         let rgb = match flash {
             Some(c) => c,
@@ -128,6 +131,8 @@ mod tests {
         assert_eq!(amp_state(AmpState::Ok, true), AmpState::Fault);
         assert_eq!(amp_state(AmpState::Fault, false), AmpState::Fault);
         assert_eq!(amp_state(AmpState::Missing, true), AmpState::Missing);
+        // Without its supply the amplifier may well pull the line.
+        assert_eq!(amp_state(AmpState::Off, true), AmpState::Off);
     }
 
     #[test]
@@ -154,6 +159,17 @@ mod tests {
         s.usb = false;
         let idle = run(&s, 20);
         assert!(idle.iter().all(|s| s.rgb == IDLE && !s.board));
+    }
+
+    #[test]
+    fn an_amplifier_without_supply_shows_the_host_state() {
+        for (usb, playing) in [(false, false), (true, false), (true, true)] {
+            let mut ok = status(AmpState::Ok);
+            (ok.usb, ok.playing) = (usb, playing);
+            let mut off = ok;
+            off.amp = AmpState::Off;
+            assert_eq!(run(&off, 40), run(&ok, 40));
+        }
     }
 
     #[test]

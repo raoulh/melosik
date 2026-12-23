@@ -931,7 +931,8 @@ name today, the server address and the Wi-Fi password later. The text model is p
   also when it is longer than the limit.
 - **Knob**: while the keyboard is shown it moves the cursor, and the volume does not move
   (`UiCommand::TakeKnob`, as on the [Alarm volume](#alarm-volume) page). The volume gets it
-  back when the page is left, while an alarm rings and while the night Clock is on.
+  back while an alarm rings and when the page is left. The night Clock leaves it: what was
+  typed and not sent is dropped.
 - **Address**: `keyboard/address.rs` accepts an IPv4 address or a host name, with a port or
   not. A text whose last part is a number must be a whole IPv4 address. IPv6 is refused. The
   `:9000` key sets the default port, replacing the one typed.

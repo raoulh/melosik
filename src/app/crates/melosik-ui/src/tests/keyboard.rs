@@ -172,6 +172,8 @@ fn the_popup_goes_away_after_the_finger() {
     assert!(during > 3 * 200, "{during}");
     release(&ui, at);
     ui.window().dispatch_event(WindowEvent::PointerExited);
+    // The timer starts when the event loop turns, not in the release itself.
+    render::advance_clock(Duration::ZERO);
     render::advance_clock(Duration::from_millis(200));
     assert_eq!(middle(&ui), before);
 }
@@ -180,16 +182,16 @@ fn the_popup_goes_away_after_the_finger() {
 fn a_key_redraws_itself_its_popup_and_the_field_only() {
     let (ui, model, _sink) = opened();
     let at = letter_key(&model, Key::Char('h'));
-    render::damage(|| {});
     let drawn = [
         render::damage(|| press(&ui, at)),
         render::damage(|| {
             release(&ui, at);
             ui.window().dispatch_event(WindowEvent::PointerExited);
+            render::advance_clock(Duration::ZERO);
         }),
         render::damage(|| render::advance_clock(Duration::from_millis(200))),
     ];
-    assert!(!drawn[0].is_empty());
+    assert!(!drawn[0].is_empty() && !drawn[2].is_empty(), "{drawn:?}");
     for (step, areas) in drawn.iter().enumerate() {
         for &(x, y, w, h) in areas {
             let in_field = y + h <= 90;
@@ -243,22 +245,32 @@ fn the_knob_moves_the_cursor_and_leaves_the_volume() {
 }
 
 #[test]
-fn the_knob_is_given_back_while_the_keyboard_is_covered() {
-    let ring = |on: bool| {
-        UiUpdate::AlarmRinging(on.then(|| Ringing {
-            id: "e1".into(),
-            sound: RingSound::Server,
-        }))
+fn the_knob_is_given_back_while_an_alarm_rings_over_the_keyboard() {
+    let (ui, model, sink) = opened();
+    let ringing = Ringing {
+        id: "e1".into(),
+        sound: RingSound::Server,
     };
-    let night = |asleep| UiUpdate::Ambient(AmbientView { asleep });
-    for (on, off) in [(ring(true), ring(false)), (night(true), night(false))] {
-        let (ui, model, sink) = opened();
-        apply(&ui, &model, &on, Duration::ZERO);
-        assert_eq!(knob_uses(&sink), [true, false], "{on:?}");
-        apply(&ui, &model, &off, Duration::ZERO);
-        assert_eq!(knob_uses(&sink), [true, false, true], "{on:?}");
-        assert_eq!(text(&model), "Kitchen");
+    let ring = |on: bool| UiUpdate::AlarmRinging(on.then(|| ringing.clone()));
+    apply(&ui, &model, &ring(true), Duration::ZERO);
+    assert_eq!(knob_uses(&sink), [true, false]);
+    apply(&ui, &model, &ring(false), Duration::ZERO);
+    assert_eq!(knob_uses(&sink), [true, false, true]);
+    assert_eq!(text(&model), "Kitchen");
+}
+
+#[test]
+fn the_night_clock_closes_the_keyboard_and_gives_the_knob_back() {
+    let (ui, model, sink) = opened();
+    type_in(&ui, &model, "x");
+    for asleep in [true, false] {
+        let night = UiUpdate::Ambient(AmbientView { asleep });
+        apply(&ui, &model, &night, Duration::ZERO);
+        assert_eq!(knob_uses(&sink), [true, false]);
+        assert_eq!(ui.get_page(), Page::Clock);
+        assert!(model.borrow().keyboard().is_none());
     }
+    assert!(asked(&sink).is_empty());
 }
 
 #[test]
@@ -434,7 +446,9 @@ fn the_caret_follows_the_size_of_the_screen() {
         caret(&ui)
     };
     let (small, large) = (at(480, 480), at(1080, 1080));
-    assert!((large / small - 2.25).abs() < 0.1, "{small} {large}");
+    // Each advance of the seven letters of "Kitchen" is rounded to a pixel at both sizes.
+    let rounding = 7.0 * 0.5 * (1.0 + 2.25);
+    assert!((large - 2.25 * small).abs() <= rounding, "{small} {large}");
 }
 
 #[test]

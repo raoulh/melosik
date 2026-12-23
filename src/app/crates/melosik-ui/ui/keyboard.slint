@@ -173,6 +173,7 @@ export component KeyboardPage inherits Rectangle {
     callback reveal;
     callback place(int, length);
     property <string> pop-label;
+    property <bool> pop-held;
     property <length> pop-x;
     property <length> pop-y;
     property <bool> popping;
@@ -301,7 +302,7 @@ export component KeyboardPage inherits Rectangle {
         grid: root.data.grid;
         key: key;
         landed => {
-            pop-end.stop();
+            root.pop-held = true;
             root.popping = key.place == KeyPlace.grid;
             root.pop-label = key.label;
             root.pop-x = max(0, min(view.x + (view.width - Theme.kb-pop-w) / 2,
@@ -309,9 +310,10 @@ export component KeyboardPage inherits Rectangle {
             root.pop-y = max(Theme.kb-top, view.y - Theme.kb-pop-h);
         }
         lifted => {
-            if root.popping {
-                pop-end.restart();
-            }
+            root.pop-held = false;
+            // Both: start() does nothing on a running timer, restart() on one never started.
+            pop-end.start();
+            pop-end.restart();
         }
         typed => {
             root.typed(i);
@@ -322,7 +324,9 @@ export component KeyboardPage inherits Rectangle {
         running: false;
         triggered => {
             pop-end.stop();
-            root.popping = false;
+            if !root.pop-held {
+                root.popping = false;
+            }
         }
     }
     // Takes no touch: a tap on what it covers still types.

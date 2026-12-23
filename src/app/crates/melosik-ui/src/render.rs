@@ -80,18 +80,21 @@ pub(crate) fn redrawn(by: Duration) -> bool {
 }
 
 /// The areas (x, y, width, height) of the last window created on this thread that `act` makes
-/// drawn again, on a screen that keeps its previous frame. The first call draws everything.
+/// drawn again, on a screen that keeps its previous frame.
 #[cfg(test)]
 pub(crate) fn damage(act: impl FnOnce()) -> Vec<(i32, i32, i32, i32)> {
-    act();
     let window = WINDOW.with(|w| w.borrow().clone()).expect("a window");
     let size = window.size();
     let mut pixels = vec![Rgb8Pixel::default(); (size.width * size.height) as usize];
+    window.request_redraw();
+    window.draw_if_needed(|r| {
+        // The renderer only knows what changed since a frame drawn in this mode.
+        r.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
+        r.render(&mut pixels, size.width as usize);
+    });
+    act();
     let mut areas = Vec::new();
     window.draw_if_needed(|r| {
-        if r.repaint_buffer_type() != RepaintBufferType::ReusedBuffer {
-            r.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
-        }
         let region = r.render(&mut pixels, size.width as usize);
         areas = region
             .iter()

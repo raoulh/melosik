@@ -47,7 +47,7 @@ export component AppWindow inherits Window {
     // Tied to `sliding`: a slide whose frames were all late still ends.
     property <bool> arrived: root.sliding && root.front == (root.forward ? 1 : 0);
     // How much of the menu shows when it opens or closes in place.
-    property <float> menu-shade: root.menu-open ? 1 : 0;
+    out property <float> menu-shade: root.menu-open ? 1 : 0;
     animate menu-shade {
         duration: root.sliding || root.asleep || root.ringing ? 0ms : Theme.menu-fade-time;
     }
@@ -56,10 +56,18 @@ export component AppWindow inherits Window {
     in property <bool> wave-shown;
     in property <[float]> wave-heights;
     in property <int> wave-played;
+    in property <bool> wave-was-shown;
+    in property <[float]> wave-from;
+    in property <float> wave-rise: 1;
     in property <image> cover;
     in property <image> clock-cover;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    in property <image> old-cover;
+    in property <image> old-clock-cover;
+    in property <image> old-backdrop;
+    in property <bool> had-cover;
+    in property <float> fade: 1;
     in property <MenuData> menu;
     in property <AlarmsData> alarms;
     in property <SettingsData> settings;
@@ -252,6 +260,10 @@ export component AppWindow inherits Window {
                         cover: root.clock-cover;
                         backdrop: root.backdrop;
                         has-backdrop: root.has-backdrop;
+                        old-cover: root.old-clock-cover;
+                        old-backdrop: root.old-backdrop;
+                        had-cover: root.had-cover;
+                        fade: root.fade;
                         menu => { root.open-menu(); }
                         open-alarms => { root.open(Page.alarms); }
                         add-alarm => { root.add-alarm(); }
@@ -269,9 +281,16 @@ export component AppWindow inherits Window {
                         cover: root.cover;
                         backdrop: root.backdrop;
                         has-backdrop: root.has-backdrop;
+                        old-cover: root.old-cover;
+                        old-backdrop: root.old-backdrop;
+                        had-cover: root.had-cover;
+                        fade: root.fade;
                         wave-shown: root.wave-shown;
                         wave-heights: root.wave-heights;
                         wave-played: root.wave-played;
+                        wave-was-shown: root.wave-was-shown;
+                        wave-from: root.wave-from;
+                        wave-rise: root.wave-rise;
                         menu => { root.open-menu(); }
                         queue => { root.open(Page.queue); }
                         toggle => { root.toggle(); }

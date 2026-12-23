@@ -45,6 +45,12 @@ export global Theme {
     out property <easing> slide-easing: ease-out;
     // The menu opens and closes in place.
     out property <duration> menu-fade-time: 150ms;
+    // Change of track. A step is a frame, of the whole screen for the fade: fewer steps for a
+    // slower board, one for no animation.
+    out property <duration> fade-time: 300ms;
+    out property <int> fade-steps: 8;
+    out property <duration> wave-rise-time: 400ms;
+    out property <int> wave-rise-steps: 16;
 
     // Shared geometry.
     out property <length> touch: 88px * scale;

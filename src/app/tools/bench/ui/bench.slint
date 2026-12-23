@@ -1,4 +1,8 @@
 import "../../../crates/melosik-ui/fonts/Cantarell-VF.otf";
+import { NowData, NowPlayingPage, NowState } from "../../../crates/melosik-ui/ui/now_playing.slint";
+import { Theme as UiTheme } from "../../../crates/melosik-ui/ui/theme.slint";
+
+export { NowData, NowState, UiTheme }
 
 // SPEC tokens, defined for 720×720 on 4", multiplied by the scale computed at launch.
 export global Theme {
@@ -248,64 +252,6 @@ component QueuePage inherits Backdrop {
     }
 }
 
-component PlayingPage inherits Backdrop {
-    in property <image> backdrop <=> self.source;
-    in property <image> cover;
-    property <length> text-x: 2 * Theme.gap + Theme.cover;
-    Header {
-        text: "Écoute en cours";
-    }
-    Rectangle {
-        x: Theme.gap;
-        y: Theme.cover-top;
-        width: Theme.cover;
-        height: Theme.cover;
-        border-radius: Theme.cover-radius;
-        drop-shadow-offset-x: Theme.shadow-x;
-        drop-shadow-offset-y: Theme.shadow-y;
-        drop-shadow-blur: Theme.shadow-blur;
-        drop-shadow-color: Theme.shadow;
-        background: Theme.card;
-        clip: true;
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: root.cover;
-        }
-    }
-    Text {
-        x: root.text-x;
-        y: Theme.cover-top;
-        width: parent.width - root.text-x - Theme.gap;
-        text: "Morceau en cours d'écoute";
-        color: Theme.fg;
-        font-size: Theme.title;
-        wrap: word-wrap;
-    }
-    Text {
-        x: root.text-x;
-        y: Theme.cover-top + Theme.row-m;
-        width: parent.width - root.text-x - Theme.gap;
-        text: "Artiste — Album";
-        color: Theme.fg-dim;
-        font-size: Theme.artist;
-        overflow: elide;
-    }
-    for i in 55: Rectangle {
-        x: Theme.wave-left + i * Theme.wave-pitch;
-        y: Theme.wave-top + (Theme.touch - self.height) / 2;
-        width: Theme.wave-bar;
-        height: Theme.wave-min + mod(i * 7, 11) / 10 * (Theme.wave-max - Theme.wave-min);
-        border-radius: self.width / 2;
-        background: i < 30 ? Theme.wave-on : Theme.wave-off;
-    }
-    for i in 3: Icon {
-        x: (parent.width - self.width) / 2 + (i - 1) * 1.5 * Theme.touch;
-        y: parent.height - 1.5 * Theme.row-m;
-        commands: "M7 4v16l13-8z";
-    }
-}
-
 component MenuPage inherits Backdrop {
     in property <image> backdrop <=> self.source;
     Rectangle {
@@ -341,7 +287,7 @@ component MenuPage inherits Backdrop {
 
 export component Bench inherits Window {
     // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide from the playing page to the queue,
-    // 5 slide back from the queue to the menu.
+    // 5 slide back from the queue to the menu, 6 change of track, 7 rise of the waveform.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
@@ -353,6 +299,13 @@ export component Bench inherits Window {
     in property <[image]> covers;
     in property <string> time: "07:30";
     in property <string> date: "Mercredi 16 décembre";
+    // Now playing, with the images and the bars of two tracks: `step` goes from 0 to 1.
+    in property <NowData> now;
+    in property <image> old-cover;
+    in property <image> old-backdrop;
+    in property <[float]> heights;
+    in property <[float]> old-heights;
+    in property <float> step: 1;
     out property <length> list-height: rows.length * Theme.row-m;
     out property <length> grid-height: ceil(covers.length / 3) * (self.cell + Theme.gap) + Theme.gap;
     out property <length> cell: (self.side - 4 * Theme.gap) / 3;
@@ -454,12 +407,17 @@ export component Bench inherits Window {
         if root.scene == 4: Rectangle {
             x: -root.offset;
             width: 2 * root.side;
-            PlayingPage {
+            NowPlayingPage {
                 x: 0;
                 width: root.side;
                 height: root.side;
-                backdrop: root.backdrop;
+                data: root.now;
                 cover: root.cover;
+                backdrop: root.backdrop;
+                has-backdrop: true;
+                wave-shown: true;
+                wave-heights: root.heights;
+                wave-played: 36;
             }
             QueuePage {
                 x: root.side;
@@ -486,6 +444,24 @@ export component Bench inherits Window {
                 backdrop: root.backdrop;
                 rows: root.rows;
             }
+        }
+
+        // The page of the app itself, so that the bench cannot drift from it.
+        if root.scene >= 6: NowPlayingPage {
+            data: root.now;
+            cover: root.cover;
+            backdrop: root.backdrop;
+            has-backdrop: true;
+            old-cover: root.old-cover;
+            old-backdrop: root.old-backdrop;
+            had-cover: true;
+            fade: root.scene == 6 ? root.step : 1;
+            wave-shown: true;
+            wave-heights: root.heights;
+            wave-played: 36;
+            wave-was-shown: root.scene == 6;
+            wave-from: root.scene == 6 ? root.old-heights : [];
+            wave-rise: root.step;
         }
     }
 }

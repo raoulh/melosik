@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub const USAGE: &str = "\
 usage: melosik-bench [options]
-  --scene slide|list|grid|clock|queue|menu|all   scene to run (default: all)
+  --scene slide|list|grid|clock|queue|menu|fade|bars|all   scene to run (default: all)
   --backend NAME       offscreen (bench platform, no display), linuxkms, winit…
                        (default: Slint's choice)
   --size WxH           window size, offscreen and winit (default: 720x720)
@@ -32,16 +32,20 @@ pub enum Scene {
     Clock,
     Queue,
     Menu,
+    Fade,
+    Bars,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 6] = [
+    pub const ALL: [Scene; 8] = [
         Scene::Slide,
         Scene::List,
         Scene::Grid,
         Scene::Clock,
         Scene::Queue,
         Scene::Menu,
+        Scene::Fade,
+        Scene::Bars,
     ];
 
     pub fn name(self) -> &'static str {
@@ -52,6 +56,8 @@ impl Scene {
             Scene::Clock => "clock",
             Scene::Queue => "queue",
             Scene::Menu => "menu",
+            Scene::Fade => "fade",
+            Scene::Bars => "bars",
         }
     }
 
@@ -64,6 +70,8 @@ impl Scene {
             Scene::Clock => 3,
             Scene::Queue => 4,
             Scene::Menu => 5,
+            Scene::Fade => 6,
+            Scene::Bars => 7,
         }
     }
 
@@ -259,12 +267,12 @@ pub fn ping_pong(t: f32, speed: f32, range: f32) -> f32 {
 }
 
 /// Offset of the moving part at `t` seconds: a page swipe every 300 ms, a fling at
-/// 1.5 screens per second for the list and the grid, nothing for the clock.
+/// 1.5 screens per second for the list and the grid, nothing for the others.
 pub fn scene_offset(scene: Scene, t: f32, side: f32, content: f32) -> f32 {
     match scene {
         Scene::Slide | Scene::Queue | Scene::Menu => ping_pong(t, side / 0.3, side),
         Scene::List | Scene::Grid => ping_pong(t, 1.5 * side, content - side),
-        Scene::Clock => 0.0,
+        Scene::Clock | Scene::Fade | Scene::Bars => 0.0,
     }
 }
 
@@ -592,9 +600,14 @@ mod tests {
     #[test]
     fn scene_names_and_indices() {
         let names: Vec<_> = Scene::ALL.iter().map(|s| s.name()).collect();
-        assert_eq!(names, ["slide", "list", "grid", "clock", "queue", "menu"]);
+        assert_eq!(
+            names,
+            [
+                "slide", "list", "grid", "clock", "queue", "menu", "fade", "bars"
+            ]
+        );
         let indices: Vec<_> = Scene::ALL.iter().map(|s| s.index()).collect();
-        assert_eq!(indices, [0, 1, 2, 3, 4, 5]);
+        assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]

@@ -154,8 +154,18 @@ reset B "B A" 3 2
 ln -s "$(command -p -v sleep)" "$t/watchdog"
 "$t/watchdog" 600 &
 echo $! | tee "$STUB/feeder" >"$MELOSIK_ROOT/run/watchdog.pid"
+# The shell forks before it execs, and guard only kills a process already named watchdog.
+n=0
+until grep -q '(watchdog) ' "/proc/$!/stat" 2>/dev/null; do
+	n=$((n + 1))
+	[ $n -lt 3000 ] || fail "the fake watchdog never starts"
+	command -p sleep 0.01
+done
 guard
-kill $! 2>/dev/null && fail "guard rebooted with the hardware watchdog fed"
+# A dead process not yet reaped still takes a signal.
+stat=
+read -r stat 2>/dev/null <"/proc/$!/stat" || :
+case $stat in *') '[!Z]*) fail "guard rebooted with the hardware watchdog fed" ;; esac
 [ -e "$STUB/reboot" ] || fail "guard kept an unconfirmed slot with a fallback"
 logged "rebooting towards slot A" "fallback"
 [ "$(cat "$STUB/reboot")" = "$(printf 'sync\nreboot ')" ] && ! grep -q "while fed" "$STUB/log" ||

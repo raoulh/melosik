@@ -396,6 +396,9 @@ start_supervisor() {  # start_supervisor <uptime> <plan> [flags]
 	: >"$t/events"
 	"$base/odd/watchdog" 600 &
 	echo $! >"$t/run/watchdog.pid"
+	# The shell forks before it execs, and a forced reboot only kills a process named watchdog.
+	wait_for 'grep -q "(watchdog) " "/proc/$(cat "$t/run/watchdog.pid")/stat" 2>/dev/null' \
+		"the fake watchdog never starts"
 	launch
 }
 

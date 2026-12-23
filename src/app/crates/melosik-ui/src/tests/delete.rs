@@ -55,6 +55,14 @@ fn open_row(ui: &AppWindow) -> Option<i32> {
     swipe.open.then_some(swipe.row)
 }
 
+#[test]
+fn a_page_change_closes_the_question() {
+    let (ui, model, _) = asked("alarms");
+    ui.invoke_page_changed();
+    assert!(!ui.get_confirm().open);
+    assert!(!model.borrow().delete_is_asked());
+}
+
 /// The list without its first row.
 fn below_first_row(ui: &AppWindow) -> Vec<slint::Rgb8Pixel> {
     let all = render_capture(ui, 720, 720).unwrap().pixels;

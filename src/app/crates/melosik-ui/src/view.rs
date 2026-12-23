@@ -840,6 +840,29 @@ mod tests {
     }
 
     #[test]
+    fn the_ring_screen_follows_a_language_change() {
+        let mut m = Model::new(Lang::En, "lms");
+        m.apply(&UiUpdate::AlarmRinging(Some(rung("1"))), S(0));
+        let english = m.ringing_view(&wall());
+        assert_eq!(english.stop, "Stop");
+        m.apply(
+            &UiUpdate::Settings(SettingsView {
+                language: melosik_core::Language::French,
+                ..Default::default()
+            }),
+            S(1),
+        );
+        assert!(m.ringing());
+        let ring = m.ringing_view(&wall());
+        assert_eq!(
+            (ring.snooze.as_str(), ring.stop.as_str()),
+            ("Répéter", "Arrêter")
+        );
+        assert_ne!(ring.header, english.header);
+        assert_ne!(ring.snooze_detail, english.snooze_detail);
+    }
+
+    #[test]
     fn the_ring_screen_follows_the_alarm_and_resumes_after_the_snooze() {
         let mut m = Model::new(Lang::En, "lms");
         assert!(!m.ringing());

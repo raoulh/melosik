@@ -311,12 +311,14 @@ export global Theme {
     out property <length> cf-title-y: 36px * scale;
     out property <length> cf-title-h: 44px * scale;
     out property <length> cf-text-x: 24px * scale;
-    // Centred on the mocked line, tall enough for two.
-    out property <length> cf-text-y: 78px * scale;
+    // Top of the first line, where the mocked one sits; room for a second below it.
+    out property <length> cf-text-y: 96px * scale;
     out property <length> cf-text-w: 576px * scale;
     out property <length> cf-text-h: 72px * scale;
     out property <length> cf-btn-y: 212px * scale;
     out property <length> cf-btn-w: 280px * scale;
+    // The list's error banner, placed to cover "Add an alarm" and stay clear of the card.
+    out property <length> cf-banner-y: 552px * scale;
 
     // Settings and Language. With the banner, the list ends above it and scrolls.
     out property <length> set-list-h: 620px * scale;

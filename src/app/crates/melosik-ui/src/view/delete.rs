@@ -196,6 +196,28 @@ mod tests {
     }
 
     #[test]
+    fn the_question_follows_a_language_change() {
+        let mut m = scene("delete");
+        let english = m.delete_view(Duration::ZERO);
+        assert_eq!(english.title, "Delete this alarm?");
+        m.apply(
+            &UiUpdate::Settings(melosik_core::SettingsView {
+                language: melosik_core::Language::French,
+                ..Default::default()
+            }),
+            Duration::ZERO,
+        );
+        let view = m.delete_view(Duration::ZERO);
+        assert!(view.open);
+        assert_eq!(view.title, "Supprimer ce réveil\u{a0}?");
+        assert_eq!(
+            (view.cancel.as_str(), view.ok.as_str()),
+            ("Annuler", "Supprimer")
+        );
+        assert_ne!(view.detail, english.detail, "the days are translated");
+    }
+
+    #[test]
     fn only_a_new_list_closes_the_open_row() {
         let mut m = scene("alarms-swipe");
         let list = m.alarms.clone();

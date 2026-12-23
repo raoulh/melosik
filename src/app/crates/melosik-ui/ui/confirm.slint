@@ -47,6 +47,7 @@ export component ConfirmDialog inherits Rectangle {
             height: Theme.cf-text-h;
             text: root.data.detail;
             color: Theme.fg-dim;
+            vertical-alignment: top;
         }
         Button {
             x: Theme.cf-text-x;
@@ -70,12 +71,12 @@ export component ConfirmDialog inherits Rectangle {
     }
     if root.data.banner: Banner {
         x: Theme.gap;
-        y: Theme.ed-banner-y;
+        y: Theme.cf-banner-y;
         width: Theme.ovl-w;
-        height: Theme.ck-banner-h;
-        icon-y: Theme.ck-banner-icon-top;
-        text-y: Theme.ck-banner-text-top;
-        text-h: Theme.ck-banner-text-h;
+        height: Theme.err-h;
+        icon-y: Theme.err-icon-y;
+        text-y: Theme.err-text-y;
+        text-h: Theme.err-text-h;
         title: root.data.banner-title;
         subtitle: root.data.banner-sub;
     }

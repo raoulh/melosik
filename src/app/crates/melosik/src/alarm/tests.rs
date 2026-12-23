@@ -1065,6 +1065,27 @@ async fn server_alarms_are_read_over_json_rpc() {
 }
 
 #[tokio::test]
+async fn the_alarms_are_kept_when_only_the_default_volume_is_unreadable() {
+    let body = include_str!("../../../melosik-lms/fixtures/alarms_one.json");
+    let on = include_str!("../../../melosik-lms/fixtures/alarms_enabled_on.json");
+    let (port, mut requests) = serve(vec![body, on, "not json"]).await;
+    let mac = Mac([2, 0, 0, 0, 0, 1]);
+    let read = fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.unwrap();
+    assert_eq!(read.alarms.len(), 1);
+    assert!(read.alarms[0].spec.enabled);
+    assert_eq!(read.default_volume, None);
+    requests.recv().await.unwrap();
+    requests.recv().await.unwrap();
+    assert!(
+        requests
+            .recv()
+            .await
+            .unwrap()
+            .contains("alarmDefaultVolume")
+    );
+}
+
+#[tokio::test]
 async fn alarms_switched_off_for_the_player_are_all_disabled() {
     let body = include_str!("../../../melosik-lms/fixtures/alarms_one.json");
     let off = include_str!("../../../melosik-lms/fixtures/alarms_enabled_off.json");

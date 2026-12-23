@@ -221,7 +221,6 @@ struct Ring {
 #[derive(Clone, Debug)]
 struct Snoozed {
     id: String,
-    volume: u8,
     due: SystemTime,
     until: SystemTime,
 }
@@ -608,7 +607,6 @@ impl Scheduler {
             self.end_ring(out);
             self.snoozed = Some(Snoozed {
                 id: r.id,
-                volume: r.volume,
                 due: r.due,
                 until: now + self.snooze_duration(),
             });
@@ -634,11 +632,17 @@ impl Scheduler {
     fn start_ring(
         &mut self,
         id: String,
-        volume: u8,
         due: SystemTime,
         now: SystemTime,
         out: &mut Vec<AlarmAction>,
     ) {
+        let volume = self
+            .alarms
+            .iter()
+            .find(|a| a.id == id)
+            .and_then(|a| a.volume)
+            .or(self.default_volume)
+            .unwrap_or(self.cfg.volume);
         self.end_ring(out);
         self.snoozed = None;
         self.ring = Some(Ring {
@@ -658,7 +662,7 @@ impl Scheduler {
         if self.snoozed.as_ref().is_some_and(|s| now >= s.until)
             && let Some(s) = self.snoozed.take()
         {
-            self.start_ring(s.id, s.volume, s.due, now, out);
+            self.start_ring(s.id, s.due, now, out);
         }
         self.cover(now, out);
         self.arm(now, out);
@@ -688,16 +692,12 @@ impl Scheduler {
             .max_by_key(|(t, _)| *t);
         let Some((at, i)) = due else { return };
         self.last_fired = Some(at);
-        let volume = self.alarms[i]
-            .volume
-            .or(self.default_volume)
-            .unwrap_or(self.cfg.volume);
         if !self.alarms[i].repeat {
             self.alarms[i].enabled = false;
         }
         let id = self.alarms[i].id.clone();
         self.dirty = true;
-        self.start_ring(id, volume, at, now, out);
+        self.start_ring(id, at, now, out);
     }
 
     /// The server rings its own alarm; the local sound covers while the stream is silent, for

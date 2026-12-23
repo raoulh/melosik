@@ -652,10 +652,15 @@ pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<ServerAla
             alarm.spec.enabled = false;
         }
     }
-    let default_volume = client
-        .alarm_default_volume()
-        .await
-        .map_err(|e| e.to_string())?;
+    // Only an alarm without a volume needs it, and the last one known serves: never worth
+    // losing the list.
+    let default_volume = match client.alarm_default_volume().await {
+        Ok(volume) => volume,
+        Err(e) => {
+            tracing::warn!("alarm: cannot read the default alarm volume: {e}");
+            None
+        }
+    };
     Ok(ServerAlarms {
         alarms,
         unread,

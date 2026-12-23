@@ -497,6 +497,36 @@ fn snooze_rings_again_after_the_snooze_duration() {
 }
 
 #[test]
+fn a_volume_changed_during_the_snooze_is_the_one_that_rings() {
+    let due = at(2026, 6, 1, 7, 0);
+    for (own, default, plays) in [
+        (Some(24), Some(35), 24),
+        (None, Some(35), 35),
+        (None, None, 50),
+    ] {
+        let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+        s.on_input(Tick, due);
+        assert!(has(
+            &s.on_input(Tick, due + DELAY),
+            &PlayLocal { volume: 70 }
+        ));
+        let pressed = due + 2 * MIN;
+        s.on_input(Snooze, pressed);
+        let mut changed = alarm("a", 7, 0);
+        changed.volume = own;
+        s.on_input(Synced(vec![changed]), pressed + MIN);
+        if let Some(v) = default {
+            s.on_input(DefaultVolume(v), pressed + MIN);
+        }
+        s.on_input(Tick, pressed + 9 * MIN);
+        assert_eq!(
+            s.on_input(Tick, pressed + 9 * MIN + DELAY),
+            vec![PlayLocal { volume: plays }]
+        );
+    }
+}
+
+#[test]
 fn snooze_or_stop_outside_a_ring_does_nothing() {
     let now = at(2026, 6, 1, 3, 0);
     let mut s = booted(vec![alarm("a", 7, 0)], now);

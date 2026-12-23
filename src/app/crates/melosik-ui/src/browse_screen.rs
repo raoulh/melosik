@@ -322,7 +322,12 @@ impl BrowseScreen {
             return;
         }
         let b = &self.browse;
-        let status = b.status();
+        // Entering asks the home again: the page slides in on its skeleton, not on what an
+        // earlier visit left unread.
+        let status = match b.status() {
+            Status::Empty | Status::Error(_) if !self.covers.shown() => Status::Loading,
+            status => status,
+        };
         let (state, state_title, state_sub, state_action) = match &status {
             Status::Ready => (
                 BrowseState::Ready,
@@ -484,9 +489,11 @@ fn icon(entry: HomeEntry) -> BrowseIcon {
 
 /// Hands the Browse callbacks of the window to `screen`; the caller keeps the handle to feed
 /// it answers, network changes and covers.
-pub fn wire_browse(ui: &AppWindow, screen: BrowseScreen) -> Rc<RefCell<BrowseScreen>> {
+pub fn wire_browse(ui: &AppWindow, mut screen: BrowseScreen) -> Rc<RefCell<BrowseScreen>> {
     ui.set_browse_home(ModelRc::from(screen.home.clone()));
     ui.set_browse_rows(ModelRc::from(screen.rows.clone()));
+    // The first opening slides in before the screen is told of it.
+    screen.show(ui);
     let screen = Rc::new(RefCell::new(screen));
     let handle = screen.clone();
     let weak = ui.as_weak();

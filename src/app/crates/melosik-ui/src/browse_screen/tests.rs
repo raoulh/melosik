@@ -1419,6 +1419,20 @@ fn the_home_keeps_its_place_under_a_level() {
 }
 
 #[test]
+fn the_first_opening_slides_its_skeleton_in() {
+    let rig = Rig::new();
+    rig.ui.invoke_choose(Page::Browse);
+    assert!(rig.ui.get_sliding());
+    let first = rig.data();
+    assert_eq!(first.state, BrowseState::Loading);
+    assert!(first.home && !first.title.is_empty());
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.data().state, BrowseState::Loading);
+    rig.settle(3, &|_| page(0, 0));
+    assert_eq!(rig.data().state, BrowseState::Ready);
+}
+
+#[test]
 fn what_changed_during_a_slide_is_there_at_the_next_opening() {
     let rig = Rig::new();
     let english = rig.data().title;

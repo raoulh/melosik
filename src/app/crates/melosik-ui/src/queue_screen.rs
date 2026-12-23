@@ -438,8 +438,10 @@ impl QueueScreen {
 
 /// Hands the Queue callbacks of the window to `screen`; the caller keeps the handle to feed
 /// it answers, player and network changes, and covers.
-pub fn wire_queue(ui: &AppWindow, screen: QueueScreen) -> Rc<RefCell<QueueScreen>> {
+pub fn wire_queue(ui: &AppWindow, mut screen: QueueScreen) -> Rc<RefCell<QueueScreen>> {
     ui.set_queue_rows(ModelRc::from(screen.rows.clone()));
+    // The first opening slides in before the screen is told of it.
+    screen.show(ui);
     let screen = Rc::new(RefCell::new(screen));
     let handle = screen.clone();
     let weak = ui.as_weak();

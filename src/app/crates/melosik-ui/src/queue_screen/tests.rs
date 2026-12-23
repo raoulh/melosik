@@ -1019,3 +1019,16 @@ fn a_language_changed_during_a_slide_is_there_at_the_next_opening() {
     rig.ui.invoke_choose(Page::Queue);
     assert_eq!(rig.data().title, french);
 }
+
+#[test]
+fn the_first_opening_from_the_menu_slides_its_skeleton_in() {
+    let rig = Rig::new();
+    rig.player(playing(0, 6, 1.0));
+    rig.ui.invoke_choose(Page::Queue);
+    assert!(rig.ui.get_sliding());
+    let data = rig.data();
+    assert_eq!(
+        (data.state, data.title.as_str()),
+        (QueueState::Loading, "Queue")
+    );
+}

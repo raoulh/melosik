@@ -756,6 +756,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - an amp that resets after every passing check is set up again every 300 to 600 ms, with no
     growing delay (`control.rs`, `Reset`);
   - the hold-off of the /ERROR task and the panic handler of the scan tool have no host test;
+  - `hw/bridge-board/README.md`, last check of J1: "pins 1 and 40 swap" can be read as a second
+    swap; say that with pin 1 at the front, the two formulas and the table give the same place.
 - Bridge bench protocol: check the AMP Pro screw terminal polarity with the meter (minus to
   header pin 6) rather than the board marking; bound step 14's second fault (amp powered
   within 10 s); step 14's "amp stops answering": move the wire in one motion at low volume,

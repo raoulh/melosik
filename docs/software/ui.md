@@ -696,14 +696,18 @@ of the track length LMS reported; nothing is sent without a length.
 #### Tickets and answers
 
 Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per lane
-(`Transport`, `Browse`, `Queue`, `Alarms`); `issue()` gives the next `seq`, increasing, and
+(`Transport`, `Browse`, `Queue`, `Alarms`, `ItemMenu`, `ItemRun`); `issue()` gives the next `seq`, increasing, and
 `is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
 answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
 coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
 `is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale.
 
-`result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, the same type as
-`Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`,
+The [menu of an item](lms.md#menu-of-an-item) holds its two lanes in `ItemMenuRequests`, one
+for the whole app: `ItemMenu` for the menu, `ItemRun` for the entries run from it. `forget()`,
+called when the menu closes, makes the answer still in flight stale without asking again.
+
+`result` is `Ok(LmsReply)` (`Done`, `Menu`, `Queue`, `Alarms`, `AlarmId`, `ItemMenu`, the same
+type as `Client::perform` returns) or `Err(LmsFailure)` (`NotConnected`, `Busy`, `Expired`,
 `Failed(text)`). A new screen that asks LMS gets its own lane, issues its tickets with
 `Tickets`, sends `UiCommand::Lms`, and reads only the answers that are `is_latest`.
 

@@ -188,6 +188,11 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - No moving translucent panel; only opaque surfaces slide.
 - No animated zoom or rotation of the cover art.
 - Allowed: whole-page slide, short fades, small areas.
+- A page opened over another slides in from the right and pushes it out to the left; back slides
+  it out to the right. 250 ms, ease-out, the same for every page. The menu does not slide: it
+  fades in place. The ring screen and the night Clock show at once and end a running slide.
+- The page that leaves takes no touch. Nothing changes on a page while it slides: what arrives
+  meanwhile shows at the end of the slide.
 - Waveform: fallback D5-B (solid bar) if data is missing or the setting is off.
 - The bottom sheet is opaque and only it slides. The veil behind it is fixed, not animated.
 - No row follows the finger to move a track.

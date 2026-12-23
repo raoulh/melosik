@@ -63,6 +63,7 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - Only opaque surfaces move. No translucent panel in motion.
 - No animated zoom or rotation of the cover art.
 - Allowed animations: full-page slide, short fades, small areas.
+- A slide builds, decodes and asks nothing on its frames: see [Page slides](#page-slides).
 - Cover art resized once to the sizes used at the current scale, then cached: scrolling only
   does opaque copies.
 
@@ -400,9 +401,9 @@ alarm editor is a view over the current page: it closes on the page it was opene
 Clock or the list.
 
 A screen that holds resources while shown (Browse and Queue: their rows, covers and
-requests) learns the page change through `page-shown(Page)`, called by `show_navigation`
-after every navigation. It is a single Slint callback, set by `wire_pages`: every screen that
-needs it implements `PageScreen` and is added there. It may be raised from an answer handled
+requests) learns the page change through `page-shown(Page)`, called once the page is at rest:
+at the end of its slide, or at once when nothing slides. It is a single Slint callback, set by
+`wire_pages`: every screen that needs it implements `PageScreen` and is added there. It may be raised from an answer handled
 inside the tick, so it borrows each screen with `try_borrow_mut` and never the `Model`; the
 screen entered is told last, whatever the order of the list, so that the cover wants of the
 others are dropped before it asks its own.
@@ -411,6 +412,33 @@ A list screen with covers holds them in `Covers` (`melosik-ui/src/covers.rs`). T
 path keeps one wanted set for all the screens, so `Covers` asks nothing while its page is
 hidden.
 
+#### Page slides
+
+`Slides` (`melosik-ui/src/slide.rs`) moves the window from one page to the next, whatever the
+callback that asked for it. `Navigator::forward` gives the direction from the stack: a page
+opened over another comes from the right and pushes it out to the left; back sends it out to the
+right and brings the one below from the left. Now playing is to the right of the Clock. The
+time and the easing are `Theme.slide-time` and `Theme.slide-easing`, for every page.
+
+- `sliding` of `app.slint` is the one flag that says a page slides; `slide.rs` alone sets it.
+  While it is set both pages exist, `page` and `page-left`, and the single animated value is
+  `front`, the place of the page on the right. At the end the page left is dropped, then
+  `page-shown` tells the screens, which drop, ask and build there.
+- **On the frames of a slide** Browse and Queue take answers and updates into their models, but
+  touch neither the window nor the server; the end of the slide does both. The `Model` (time,
+  track, alarm, banners) is not held back.
+- **Touches**: a shield covers the page that leaves. The page that enters works at once.
+- **Back during a slide** turns it round from where it is. Any other page asked during a slide
+  ends it at once, then slides in from the page it was going to.
+- **Ring screen and night**: `ringing` or `asleep` ends the slide at once, and nothing slides
+  while either is set.
+- **Menu**: it fades in place, within 150 ms, over the page. A page chosen in it slides in over
+  it; back slides that page out and shows the menu again. The alarm editor and the dialogs are
+  views over a page, not pages of the stack: they show at once.
+- **Levels of Browse** do not slide: each would need a second list of rows and covers in memory,
+  and a frame made of two lists costs at least one of the `list` scene, which is at the
+  threshold on the board under load ([Board results](#board-results)).
+
 Adding a screen:
 
 1. build the page as its own component, with the shared `Header` (`components.slint`):
@@ -418,8 +446,9 @@ Adding a screen:
    `right-button` for its action, and `Rule` under its rows, which stays one physical pixel
    thick when the scale goes below 1. The back key raises `back`, whatever
    opened the page, and the menu key `open-menu`;
-2. place it in `app.slint` under `root.page == Page.<page>`, opaque and drawn under the menu
-   and the volume banner, which stay on top of every page;
+2. place it in `app.slint` with the others, under `root.holds(Page.<page>)` and at
+   `root.x-of(Page.<page>)`, with its `Shield`: opaque, and drawn under the menu and the
+   volume banner, which stay on top of every page at rest;
 3. add its menu subtitle, if any, to `Model::menu_view`;
 4. add its scenes to `scenes.rs`: the captures and the render test pick them up.
 
@@ -548,7 +577,7 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   "No network" banner covers the list as on the other pages, and says that the list stays.
 - **Spinner**: it redraws at every frame, so it exists only while it can be seen: not on
   another page, nor under the menu or the ring screen.
-- **Leaving**: when another page is shown, `Browse::leave` drops the pending request and the
+- **Leaving**: at the end of the slide to another page, `Browse::leave` drops the pending request and the
   last failure, so the server coming back asks nothing for a hidden page; the rows, the
   images and the wanted covers are released; nothing is prefetched outside Browse. Coming
   back reads the current level again.
@@ -570,6 +599,16 @@ of that lane, the player state, the network and server updates, and its thumbnai
   rules for every page; captures `queue-from-menu` and `queue`. The first
   page read is the current track's, and the list scrolls to the current track once the
   length is known; when the player state has no index yet, the first answer gives it.
+- **Read ahead**: while Now Playing is shown, the page of 100 rows that holds the current track
+  is kept up to date, with the thumbnails of the rows Queue opens on, so the page slides in with
+  its rows, at the current track. The request leaves once the player state it follows is
+  handled, and those thumbnails wait behind Now Playing's cover, prepared first. One request
+  per playlist change (`playlist_timestamp` or track count), and one when the current track
+  enters another page of 100; none on another page, under the night Clock, or for an empty
+  playlist. Coming back to Now Playing asks nothing when the playlist did not change. A request
+  that failed waits for the server or the network to come back, or for Queue to be opened.
+- **Rows not there yet**: the skeletons slide in and the rows replace them in place at the end
+  of the slide (captures `queue-loading-sliding`, `queue-sliding`).
 - **Window**: the rows window and the page bookkeeping are Browse's, shared in
   `melosik-ui/src/window.rs` (`Paged`, `rows_around`): three screens of rows, a repeater
   whose length depends only on the count in view and the total, so a press held while
@@ -581,7 +620,8 @@ of that lane, the player state, the network and server updates, and its thumbnai
   kept and clamped to the new length; the rows are rebuilt, so a press held across the
   change plays nothing. A new current index only moves the play mark: no request, the rows
   kept.
-- **Tap**: sends `QueuePlay(index)` and slides to Now Playing when LMS accepts it; a refusal
+- **Tap**: sends `QueuePlay(index)`, even while the page slides in, and slides to Now Playing
+  when LMS accepts it; a refusal
   or a full command queue keeps the rows and shows the "Couldn’t play" banner.
 - **States**: skeleton rows while loading; "Queue is empty" with a Browse button that opens
   Browse; on error a full-screen panel with Retry, "Server unreachable" with the host and
@@ -593,8 +633,9 @@ of that lane, the player state, the network and server updates, and its thumbnai
 - **Banner**: the list keeps clear of the bottom banner as Browse's does.
 - **Covers**: asked from `Thumbnails` for the rows in view only, at the row side; dropped
   with the rows that leave the window. A missing cover shows the note tile.
-- **Leaving**: the request in flight is forgotten, and the rows, images and wanted covers
-  are released. The player state is still followed, for the next opening.
+- **Leaving**: at the end of the slide, the request in flight is forgotten, and the rows,
+  images and wanted covers are released; towards Now Playing, the page around the current
+  track stays, as read ahead. The player state is still followed, for the next opening.
 
 Memory: as Browse, the rows of the window and their images, shared with the 8 MiB thumbnail
 cache.
@@ -710,7 +751,7 @@ of the key, so it knows no screen size:
 
 - The first direction taken wins and is kept until the finger lifts: more vertical than
   horizontal is the scroll of the list, leftwards is the row. A swipe right on a closed row is
-  not taken by the row; the Alarms page has no page slide of its own today.
+  not taken by the row; no page but the Clock and Now playing slides under a finger.
 - Released past half of the key, the row stays open, otherwise it closes; an open row pushed
   back closes by the same half.
 - One row is open at a time. A tap elsewhere, a scroll, leaving the page or a new list closes
@@ -1000,6 +1041,7 @@ Scenes (`--scene`, default `all`, one after the other):
 | Scene | What it moves | Stands for |
 |---|---|---|
 | `slide` | two full pages (fixed image background, texts) slide back and forth | page swipe |
+| `queue` | a Now playing page and a page of rows with their covers slide back and forth, each clipped to the screen | Now playing to a full Queue |
 | `list` | 50 rows of 100 px with 76 px covers, scrolled back and forth | queue, menus |
 | `grid` | 3-column cover grid, scrolled back and forth | album browsing |
 | `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
@@ -1154,7 +1196,7 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
      (`alsa-utils`) is then optional: step 7 has a path without it.
 6. Open a shell on the board, `ssh -t pico@172.32.0.70`. `scp` copied the binaries to the
    home folder, where the shell starts; run everything from there. Idle system, 20 s per
-   scene, about 1 min 30 per command. Every command runs under `sudo`, so that all three
+   scene, about 2 min per command. Every command runs under `sudo`, so that all three
    can append to the same root-owned `bench.csv`:
    ```
    sudo ./melosik-bench --backend linuxkms --seconds 20 --csv bench.csv --label idle
@@ -1186,8 +1228,8 @@ root of the main checkout, `~/repos/calaos-squeeze`, once this bench is merged.
    - the backend used (DRM or fbdev) and the audio pacing used (card or `pv`);
    - the screen notes, and a photo if something looks wrong.
 
-Reading the results: the smoothness threshold is about 40 fps (concept page), on `slide`
-and `list`, both idle and under `flac-load`. p95 shows jank that the mean hides. The CSV
+Reading the results: the smoothness threshold is about 40 fps (concept page), on `slide`,
+`queue` and `list`, both idle and under `flac-load`. p95 shows jank that the mean hides. The CSV
 fills the table below. Peak RSS (`max_rss_kib`) grows over the scenes of one command, so
 for each command take its last, largest row. Then propose in `DECISIONS.md`:
 

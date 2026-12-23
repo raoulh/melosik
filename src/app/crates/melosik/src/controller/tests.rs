@@ -1277,33 +1277,36 @@ async fn the_session_computes_the_waveform_of_the_library_track_that_plays() {
         let files = gets.iter().filter(|p| p.ends_with("/download"));
         files.cloned().collect::<Vec<_>>()
     };
-    LocalSet::new()
-        .run_until(async {
-            let task = tokio::task::spawn_local(async move {
-                session(rpc, state, &mut screen).await;
-            });
-            state_tx.send_replace(on_track(library_track(6), PlayMode::Stop));
-            while !thread.handle().has_track() {
-                tokio::task::yield_now().await;
-            }
-            state_tx.send_replace(on_track(library_track(7), PlayMode::Play));
-            let got = tokio::task::spawn_blocking(move || {
-                delivered.recv_timeout(Duration::from_secs(10)).unwrap()
-            });
-            let key = WaveformKey::of(&library_track(7));
-            assert_eq!(Some(got.await.unwrap()), key);
-            let radio = Track {
-                id: Some(-1),
-                ..library_track(8)
-            };
-            state_tx.send_replace(on_track(radio, PlayMode::Play));
-            while thread.handle().has_track() {
-                tokio::task::yield_now().await;
-            }
-            drop(state_tx);
-            task.await.unwrap();
-        })
-        .await;
+    let set = LocalSet::new();
+    let played = set.run_until(async {
+        let task = tokio::task::spawn_local(async move {
+            session(rpc, state, &mut screen).await;
+        });
+        state_tx.send_replace(on_track(library_track(6), PlayMode::Stop));
+        while !thread.handle().has_track() {
+            tokio::task::yield_now().await;
+        }
+        state_tx.send_replace(on_track(library_track(7), PlayMode::Play));
+        let got = tokio::task::spawn_blocking(move || {
+            delivered.recv_timeout(Duration::from_secs(10)).unwrap()
+        });
+        let key = WaveformKey::of(&library_track(7));
+        assert_eq!(Some(got.await.unwrap()), key);
+        let radio = Track {
+            id: Some(-1),
+            ..library_track(8)
+        };
+        state_tx.send_replace(on_track(radio, PlayMode::Play));
+        while thread.handle().has_track() {
+            tokio::task::yield_now().await;
+        }
+        drop(state_tx);
+        task.await.unwrap();
+    });
+    let bound = Duration::from_secs(20);
+    tokio::time::timeout(bound, played)
+        .await
+        .expect("a track is not followed");
     assert_eq!(downloads(), ["/music/7/download"]);
 }
 

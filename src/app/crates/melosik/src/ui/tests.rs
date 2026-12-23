@@ -266,7 +266,7 @@ fn shown_volume_waits_for_lms_then_follows_the_knob() {
 fn knob_to_forwards_only_turns() {
     let (tx, mut rx) = mpsc::channel(1);
     let (both, mut other) = mpsc::channel(4);
-    let mut f = knob_to(vec![tx, both]);
+    let mut f = knob_to(vec![tx, both], Arc::default());
     f(&HalEvent::Button {
         id: ButtonId::Snooze,
         pressed: true,
@@ -277,6 +277,19 @@ fn knob_to_forwards_only_turns() {
     assert_eq!(other.try_recv(), Ok(-2));
     assert_eq!(other.try_recv(), Ok(5));
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn the_turn_that_lights_the_screen_leaves_the_volume() {
+    let (tx, mut rx) = mpsc::channel(4);
+    let activity = Arc::new(Activity::default());
+    let mut f = knob_to(vec![tx], activity.clone());
+    activity.wakes.store(true, Relaxed);
+    f(&HalEvent::Knob { delta: 1 });
+    assert!(rx.try_recv().is_err());
+    activity.wakes.store(false, Relaxed);
+    f(&HalEvent::Knob { delta: 2 });
+    assert_eq!(rx.try_recv(), Ok(2));
 }
 
 /// Fake knob → alarm button task → volume task → bridge → the model the UI thread presents.
@@ -290,7 +303,7 @@ async fn a_knob_turn_shows_the_volume_banner() {
     lms_tx.send_replace(Some(50));
     tokio::task::yield_now().await;
     let knob: Box<dyn InputSource> = Box::new(FakeInput::new([Ok(HalEvent::Knob { delta: 1 })]));
-    crate::alarm::buttons(vec![knob], alarm, knob_to(vec![turns_tx])).await;
+    crate::alarm::buttons(vec![knob], alarm, knob_to(vec![turns_tx], Arc::default())).await;
     drop(lms_tx);
     shown.await.unwrap();
 

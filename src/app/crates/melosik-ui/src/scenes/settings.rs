@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use melosik_core::{ConnectionState, Language, NotKept, ServerAddress, SettingsView, UiUpdate};
+use melosik_core::{
+    ConnectionState, Language, NightTheme, NotKept, ServerAddress, SettingsView, UiUpdate,
+};
 
 use super::{Art, SONG, Scene, model, now, scene, track, waveform};
 use crate::text::Lang;
@@ -23,6 +25,7 @@ fn posted(language: Language) -> SettingsView {
             port: 9000,
         }),
         not_kept: None,
+        night_theme: NightTheme::Amber,
     }
 }
 

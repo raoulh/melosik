@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixDatagram as StdDatagram};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -17,6 +17,9 @@ const REPLY_TIME: Duration = Duration::from_secs(10);
 
 /// Events kept while a request waits. The oldest go first: the state is read again anyway.
 const EVENT_QUEUE: usize = 32;
+
+/// More than a socket queues with the usual limits of the kernel.
+const MAX_STRAY: usize = 1024;
 
 /// The control socket the config names, one per interface.
 pub struct ControlSocket {
@@ -42,23 +45,34 @@ impl Daemon for ControlSocket {
             COUNT.fetch_add(1, Ordering::Relaxed)
         );
         let socket = StdDatagram::bind_addr(&SocketAddr::from_abstract_name(name)?)?;
-        socket.set_nonblocking(true)?;
-        // Once connected, the socket takes nothing from another process.
-        socket.connect(&self.path)?;
+        connect_empty(&socket, &self.path)?;
         let mut link = SocketLink {
             socket: UnixDatagram::from_std(socket)?,
             events: VecDeque::new(),
             buffer: vec![0; MAX_REPLY].into_boxed_slice(),
         };
-        // Before it was connected, any process could write to it, and what it wrote would pass
-        // for a reply.
-        link.clear();
         if is_ok(&link.request(b"ATTACH").await?) {
             Ok(link)
         } else {
             Err(io::Error::other("the Wi-Fi service sends no event"))
         }
     }
+}
+
+/// Until it is connected, any process can write to the socket, and what it wrote would pass for
+/// a reply. This has to be read before tokio takes the socket: its `try_recv` reads nothing as
+/// long as the runtime has not seen the socket ready.
+fn connect_empty(socket: &StdDatagram, path: &Path) -> io::Result<()> {
+    socket.set_nonblocking(true)?;
+    socket.connect(path)?;
+    for _ in 0..MAX_STRAY {
+        match socket.recv(&mut [0]) {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other("the socket does not empty"))
 }
 
 pub struct SocketLink {
@@ -183,6 +197,26 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_file(&self.path);
         }
+    }
+
+    #[test]
+    fn what_another_process_wrote_before_the_connection_is_dropped() {
+        let peer = Peer::new("stray");
+        let name = format!("melosik-wifi-test-stray-{}", std::process::id());
+        let address = SocketAddr::from_abstract_name(name).unwrap();
+        let socket = StdDatagram::bind_addr(&address).unwrap();
+        let stranger = StdDatagram::unbound().unwrap();
+        for _ in 0..3 {
+            stranger.send_to_addr(b"OK\n", &address).unwrap();
+        }
+
+        connect_empty(&socket, &peer.path).unwrap();
+        assert!(stranger.send_to_addr(b"OK\n", &address).is_err());
+        peer.socket.send_to_addr(b"FAIL\n", &address).unwrap();
+        let mut buffer = [0; 16];
+        let length = socket.recv(&mut buffer).unwrap();
+        assert_eq!(&buffer[..length], b"FAIL\n");
+        assert!(socket.recv(&mut buffer).is_err());
     }
 
     #[tokio::test]

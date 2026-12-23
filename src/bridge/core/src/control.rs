@@ -23,6 +23,8 @@ pub struct Wanted {
     pub rate: u32,
     /// Level of the amplifier's error line, high (`false`) when it is not wired.
     pub error_low: bool,
+    /// The bridge is to be restarted, which stops the amplifier for good.
+    pub restart: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +66,8 @@ pub enum Action {
     Cut,
     /// Nothing to do before this many milliseconds, or before the USB side signals.
     Wait(u32),
+    /// The control lines are off, the bridge may restart.
+    Restart,
 }
 
 impl Action {
@@ -319,6 +323,19 @@ impl Supervisor {
     }
 
     pub fn next(&mut self, w: &Wanted, now: u64) -> Action {
+        if w.restart && self.supply == Supply::Off {
+            return Action::Restart;
+        }
+        // The stop of a detached host. A rate change would use I2C after its first step.
+        let w = &if w.restart {
+            Wanted {
+                bus: false,
+                rate: self.rate,
+                ..*w
+            }
+        } else {
+            *w
+        };
         if w.error_low && self.cuts(Action::Cut, now) {
             return Action::Cut;
         }
@@ -401,7 +418,7 @@ impl Supervisor {
                 self.forget(now, STOP_AFTER_CUT as u8);
                 true
             }
-            (Action::Wait(_) | Action::Cut, _) => false,
+            (Action::Wait(_) | Action::Cut | Action::Restart, _) => false,
             (Action::Start { step }, _) => {
                 self.supply = if action.is_last_step() {
                     Supply::On
@@ -624,6 +641,7 @@ mod tests {
             mute: false,
             rate: R,
             error_low: false,
+            restart: false,
         }
     }
 
@@ -673,7 +691,11 @@ mod tests {
             let amp = self.amp;
             let i2c = !matches!(
                 a,
-                Action::Start { .. } | Action::Stop { .. } | Action::Wait(_) | Action::Cut
+                Action::Start { .. }
+                    | Action::Stop { .. }
+                    | Action::Wait(_)
+                    | Action::Cut
+                    | Action::Restart
             );
             // A rate change without an amplifier moves the clock only.
             if i2c && !matches!(a, Action::Retime { .. }) {
@@ -691,7 +713,7 @@ mod tests {
                     Outcome::Done
                 }
                 Action::Cut => Outcome::ErrorLine,
-                Action::Probe | Action::Wait(_) => Outcome::Done,
+                Action::Probe | Action::Wait(_) | Action::Restart => Outcome::Done,
                 Action::PowerUp { volume } => self.write(&amp.power_up(volume)),
                 Action::PowerDown => self.write(&amp.power_down()),
                 Action::Output { volume, mute } => self.write(&amp.output(volume, mute)),
@@ -771,6 +793,146 @@ mod tests {
             s.report(a, Outcome::Done, REST_MS);
         }
         s
+    }
+
+    fn restarting(w: Wanted) -> Wanted {
+        Wanted { restart: true, ..w }
+    }
+
+    /// Restarts from the state `s` is in and returns the actions up to the restart, checked:
+    /// no wait, the whole end of `STOP`, no I2C after its first step, no step longer than
+    /// the booster rest, so the heartbeat keeps moving.
+    fn restart(mut s: Supervisor, amp: &mut FakeAmp, w: Wanted, mut now: u64) -> Vec<Action> {
+        let w = restarting(w);
+        let stopping = matches!(s.supply, Supply::Stopping(_));
+        let off = s.supply == Supply::Off;
+        let mut done = Vec::new();
+        loop {
+            let a = s.next(&w, now);
+            done.push(a);
+            if a == Action::Restart {
+                break;
+            }
+            assert!(!matches!(a, Action::Wait(_)), "{done:?}");
+            assert!(duration(a) <= REST_MS, "{a:?}");
+            assert!(done.len() <= STOP.len() + 1, "{done:?}");
+            let o = amp.run(a);
+            now += duration(a);
+            amp.report(&mut s, a, o, now);
+        }
+        assert!(!amp.lines.enable && !amp.lines.booster, "{done:?}");
+        let stops: Vec<_> = done
+            .iter()
+            .skip_while(|a| !matches!(a, Action::Stop { .. }))
+            .filter(|&&a| a != Action::Restart)
+            .collect();
+        assert_eq!(stops.is_empty(), off, "{done:?}");
+        for (i, a) in stops.iter().rev().enumerate() {
+            let step = (STOP.len() - 1 - i) as u8;
+            assert_eq!(**a, Action::Stop { step }, "{done:?}");
+        }
+        if !off && !stopping {
+            assert!(stops.len() == STOP.len(), "{done:?}");
+        }
+        done
+    }
+
+    fn twin(amp: &FakeAmp) -> FakeAmp {
+        FakeAmp {
+            lines: amp.lines,
+            regs: amp.regs.clone(),
+            ..FakeAmp::new()
+        }
+    }
+
+    #[test]
+    fn a_restart_stops_the_amplifier_from_every_state() {
+        let w = wanted();
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        assert_eq!(restart(s, &mut amp, w, 0), [Action::Restart]);
+        // Every point of the start, probe, power-up and playing.
+        let mut now = 0;
+        loop {
+            let a = s.next(&w, now);
+            match a {
+                // The amp is given time to answer.
+                Action::Wait(ms) if !s.found() => {
+                    now += u64::from(ms);
+                    continue;
+                }
+                Action::Wait(_) | Action::Check { .. } => break,
+                _ => {}
+            }
+            let o = amp.run(a);
+            now += duration(a);
+            amp.report(&mut s, a, o, now);
+            restart(s, &mut twin(&amp), w, now);
+        }
+        assert!(s.powered());
+        let done = restart(s, &mut amp, w, now);
+        assert_eq!(done[0], Action::PowerDown);
+        assert_eq!(done.len(), STOP.len() + 2);
+    }
+
+    #[test]
+    fn a_restart_finishes_a_stop_under_way_and_skips_a_rate_change() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let mut w = wanted();
+        let mut now = settle(&mut s, &mut amp, &w, 0);
+        let done = restart(s, &mut twin(&amp), Wanted { rate: 44_100, ..w }, now);
+        assert!(!done.iter().any(|a| matches!(a, Action::Retime { .. })));
+        w.bus = false;
+        loop {
+            let a = s.next(&w, now);
+            if matches!(a, Action::Wait(_)) {
+                break;
+            }
+            let o = amp.run(a);
+            now += duration(a);
+            amp.report(&mut s, a, o, now);
+            // The host coming back does not turn the restart into a start.
+            restart(s, &mut twin(&amp), wanted(), now);
+        }
+        assert_eq!(s.supply, Supply::Off);
+    }
+
+    #[test]
+    fn a_restart_is_not_held_by_a_failed_amplifier() {
+        let mut s = started();
+        let mut amp = FakeAmp::new();
+        amp.lines.set(Line::Booster, true);
+        amp.lines.set(Line::Enable, true);
+        // No amplifier answers: the lines stop, then the next attempt is far off.
+        let a = s.next(&wanted(), REST_MS);
+        assert_eq!(a, Action::Probe);
+        amp.report(&mut s, a, Outcome::Failed, REST_MS);
+        restart(s, &mut amp, wanted(), REST_MS);
+        let mut now = REST_MS;
+        while s.supply != Supply::Off {
+            let a = s.next(&wanted(), now);
+            s.report(a, Outcome::Done, now);
+        }
+        assert!(matches!(s.next(&wanted(), now), Action::Wait(_)));
+        now += 1;
+        assert_eq!(s.next(&restarting(wanted()), now), Action::Restart);
+
+        // The error line cuts a powered amplifier, restart asked or not.
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::new();
+        let now = settle(&mut s, &mut amp, &wanted(), 0) + u64::from(SETTLE_TOTAL_MS);
+        let w = Wanted {
+            error_low: true,
+            ..wanted()
+        };
+        let a = s.next(&restarting(w), now);
+        assert_eq!(a, Action::Cut);
+        let o = amp.run(a);
+        assert!(amp.report(&mut s, a, o, now));
+        let done = restart(s, &mut amp, wanted(), now);
+        assert_eq!(done.first(), Some(&Action::Stop { step: 3 }));
+        assert_eq!(done.last(), Some(&Action::Restart));
     }
 
     #[test]

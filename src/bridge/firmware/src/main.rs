@@ -123,6 +123,9 @@ static AMP_VIEW: Mutex<CriticalSectionRawMutex, Cell<AmpView>> =
 static NOTES: Channel<CriticalSectionRawMutex, Note, 16> = Channel::new();
 static REQUEST: Signal<CriticalSectionRawMutex, Command> = Signal::new();
 static ANSWERED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static RESTART: AtomicBool = AtomicBool::new(false);
+/// The restart answer is out, or has nowhere to go.
+static RESTART_ANSWERED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 // Counters below are written only by tasks of the core 0 executor, never by an interrupt, so
 // a load then a store cannot lose a step (thumbv6m has no atomic read-modify-write).
 static DROPPED: AtomicU32 = AtomicU32::new(0);
@@ -805,6 +808,7 @@ async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
             mute: MUTE.load(Ordering::Relaxed),
             rate: REQ_RATE.load(Ordering::Relaxed),
             error_low: ERROR_LOW.load(Ordering::Relaxed),
+            restart: RESTART.load(Ordering::Relaxed),
         };
         let action = sup.next(&w, now_ms());
         LINE_CUTS.store(sup.cuts(Action::Cut, now_ms()), Ordering::Relaxed);
@@ -838,6 +842,11 @@ async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
                     } else {
                         Outcome::Failed
                     }
+                }
+                (Action::Restart, _) => {
+                    // No activity LED; both the drive and PICOBOOT stay enabled.
+                    embassy_rp::rom_data::reset_to_usb_boot(0, 0);
+                    Outcome::Done
                 }
                 (_, None) => Outcome::Failed,
                 (Action::PowerUp { volume }, Some((amp, addr))) => {
@@ -995,6 +1004,8 @@ impl Diag {
         if let Some(cmd) = REQUEST.try_take() {
             self.asked = true;
             match (cmd, powered) {
+                // Taken by the serial task, which never sends it here.
+                (Command::Bootsel, _) => {}
                 (_, None) => self.answer(Note::Refused(Refusal::NotPowered)),
                 (Command::Dump, Some((amp, _))) => {
                     self.dump = Some(Dump::new(amp.dump_registers()));
@@ -1085,7 +1096,11 @@ async fn serial_lines(mut tx: Sender<'static, Driver<'static, USB>>, panics: u32
             }
             Either::Second(n) => Some(n),
         };
+        let restarting = matches!(note, Some(Note::Restarting));
         if !tx.dtr() {
+            if restarting {
+                RESTART_ANSWERED.signal(());
+            }
             continue;
         }
         text.clear();
@@ -1102,6 +1117,9 @@ async fn serial_lines(mut tx: Sender<'static, Driver<'static, USB>>, panics: u32
         cut = !send(&mut tx, text.as_bytes()).await;
         if cut {
             bump(&DROPPED);
+        }
+        if restarting {
+            RESTART_ANSWERED.signal(());
         }
     }
 }
@@ -1148,6 +1166,17 @@ async fn serial_commands(
             match reader.push(b) {
                 None => {}
                 Some(Err(refusal)) => post(Note::Refused(refusal)),
+                Some(Ok(Command::Bootsel)) => {
+                    // A host that does not read must not hold the restart back.
+                    let _ = with_timeout(SERIAL_WRITE_TIMEOUT, async {
+                        NOTES.send(Note::Restarting).await;
+                        RESTART_ANSWERED.wait().await;
+                    })
+                    .await;
+                    RESTART.store(true, Ordering::Relaxed);
+                    WAKE.signal(());
+                    core::future::pending::<()>().await;
+                }
                 Some(Ok(cmd)) => {
                     ANSWERED.reset();
                     REQUEST.signal(cmd);

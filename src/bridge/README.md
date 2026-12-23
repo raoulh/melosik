@@ -101,7 +101,7 @@ other fields are read when the line is sent, not when the event happened.
 A normal start reads `starting`, `started`, `found`, `power-up`, then `check passed`. While no
 amp answers, each try reads `starting`, `started`, `stopping`, `stopped`.
 
-Commands, one letter then Enter:
+Commands, each followed by Enter:
 
 - `d`: dump the registers, by lines of eight: `dump 0x00=0x.. ... 0x07=0x..`, the last line
   ending in `end`. All of `0x00` to `0x7F` on the MA12070P; on the TAS5756M, the page-0
@@ -113,6 +113,13 @@ Commands, one letter then Enter:
   and while `0x6D` bit 7 (DC protection) is set, which lasts until the amp is reset: /ENABLE
   cycled (the bridge does it at each stop, when the line is wired) or supply cut.
 - `t`: test the I2S data, MA12070P only. See below.
+- `bootsel`: restart the bridge in the ROM's USB boot mode, to flash it without the BOOT
+  button: `echo bootsel > /dev/ttyACM0`. The bridge answers `bootsel: restarting` (it waits
+  100 ms at most for the host to take it), turns the amp off with the stop sequence, then
+  restarts: the serial port and the sound card go away and the `RPI-RP2` drive appears, with
+  PICOBOOT. It is taken in every amp state. In BOOTSEL every GPIO is in reset: the resistors
+  of the [bridge board](../../hw/bridge-board/README.md) keep the amp disabled and muted. To
+  leave without copying anything, unplug and plug the USB again.
 
 Answers of `c`:
 
@@ -340,7 +347,9 @@ error: note whether it is.
    the clocks running, about 1 % of the I2C reads fail and are absorbed by the firmware
    retries (measured on an AMP-PRO V3.2, 2026-12-20); a soldered harness should give none,
    not yet checked. Sources and figures: docs/hardware/audio.md.
-1. Flash: hold BOOTSEL, plug the USB, copy `melosik-bridge-grb.uf2` to the `RPI-RP2` drive.
+1. Flash: with a bridge firmware already running, send `echo bootsel > /dev/ttyACM0`; on a
+   blank or broken board, hold BOOTSEL and plug the USB. Then copy `melosik-bridge-grb.uf2`
+   to the `RPI-RP2` drive.
    With the amp supplied, the LED shows "USB configured" (see the LED table); with the amp
    supply off, "no amp found". From a USB charger it stays dim grey, amp supplied or not. The
    panic blink (magenta, or the Pico LED inverted for 0.3 s

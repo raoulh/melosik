@@ -722,7 +722,7 @@ its keys at every step and drop the touch the held key took.
 OK sends, on the `Alarms` lane, `alarm update` with the alarm's spec and only the time and the
 days changed (a switch the server took but has not read back yet is kept), the volume only when
 the user changed it ("Use default" on an alarm with its own volume sends
-`AlarmFollowDefault`, [lms.md](lms.md#alarms)), or `alarm add` for
+`AlarmReplace`, [lms.md](lms.md#alarms)), or `alarm add` for
 a new one: enabled, repeating, no URL, which LMS stores as `CURRENT_PLAYLIST`: the alarm plays
 the current playlist (checked on the bench LMS by `lms_bench`). OK does nothing, and shows dimmed, with no day
 selected, while the server cannot take it (the list's "No network" and "Music server

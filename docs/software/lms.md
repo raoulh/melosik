@@ -165,13 +165,23 @@ JSON decoding.
     the volume as it is. The app sends `volume` only when the user changed it, otherwise a new
     time would freeze the default of the day in the alarm. An alarm whose own volume equals
     the default is shown as following it.
-  - An update of an alarm LMS no longer has succeeds, but its reply has no `id`.
-- `LmsAction::AlarmFollowDefault` gives an alarm back to the default: `alarm add` with every
-  field `alarms` returned (time, days, repeat, enabled, URL, shuffle mode) but the volume, then
-  `alarm delete` of the old one once the reply gave an id. When the delete fails, the answer
-  names the alarm added (`AlarmLeft`), the alarms are read again, and the next OK updates that
-  one instead of adding a third. While the alarm rings or is snoozed, the controller sends
-  `alarm update` with the default as its volume instead.
+  - An update of an alarm LMS no longer has succeeds, but its reply has no `id`: the app takes
+    every such reply as an error (`UnknownAlarm`).
+- `LmsAction::AlarmReplace` puts an alarm back on the default, or finishes a replacement that
+  left two alarms. It takes the alarm, the copy an earlier try left if any, the fields to
+  write, and the default when it is known:
+  - The alarm goes: the copy is updated, or added without one, with every field `alarms`
+    returned (time, days, repeat, enabled, URL, shuffle mode). It carries a volume only when the
+    user chose one, else it follows the default. Then `alarm delete` of the old alarm, once the
+    reply gave an id.
+  - The alarm stays, when the local alarm needs its id
+    ([alarm.md](alarm.md#sources-of-truth)): `alarm update` with the volume the user chose, else
+    the default, then `alarm delete` of the copy if there is one. The controller decides it when
+    the command leaves the queue, not when it is queued.
+  - When the delete fails, the answer names the copy (`AlarmLeft`), to be given back with the
+    next try, so that no third alarm is added.
+- The alarms are read again after a failed alarm command, and after one whose session was cut
+  before its answer: LMS may have applied it.
 - Répéter and Arrêter during a ring send `jivealarm snooze:1` or `jivealarm stop:1` (player
   commands, as Jive does). They act on the alarm the server is ringing and do nothing without
   one. They are sent without waiting, with a 3 s timeout; a failure is logged at WARN and never

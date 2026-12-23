@@ -496,7 +496,7 @@ Adding a screen:
    thick when the scale goes below 1. The back key raises `back`, whatever
    opened the page, and the menu key `open-menu`;
 2. place it in `app.slint` with the others, under `root.holds(Page.<page>)` and at
-   `root.x-of(Page.<page>)`, with its `Shield`: opaque, and drawn under the menu and the
+   `root.x-of(Page.<page>)`, with `visible: root.seen(Page.<page>)` and its `Shield`: opaque, and drawn under the menu and the
    volume banner, which stay on top of every page at rest;
 3. add its menu subtitle, if any, to `Model::menu_view`;
 4. add its scenes to `scenes.rs`: the captures and the render test pick them up.

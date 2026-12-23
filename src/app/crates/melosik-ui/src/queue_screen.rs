@@ -76,14 +76,17 @@ impl QueueScreen {
                     return true;
                 }
             }
-            // Once the queue has left, nobody waits for this track any more.
-            Some(Outcome::Failed(failure)) if ui.get_page() == Page::Queue || ui.get_sliding() => {
+            // Once the queue has left, nobody waits for this track any more. It is still shown
+            // while it slides away, and may be turned round.
+            Some(Outcome::Failed(failure))
+                if ui.get_page() == Page::Queue || self.queue.shown() =>
+            {
                 self.failed = Some(failure);
             }
             Some(Outcome::Failed(_)) | None => {}
         }
-        // Not under the finger once the page slides in.
-        if ui.get_page() != Page::Queue && self.queue.current() != current {
+        // Not under the finger once the page slides in, nor while it slides away.
+        if ui.get_page() != Page::Queue && !self.queue.shown() && self.queue.current() != current {
             self.placed = false;
         }
         self.place();

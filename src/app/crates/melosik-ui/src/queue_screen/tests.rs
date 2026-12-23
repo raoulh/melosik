@@ -935,6 +935,64 @@ fn a_tap_refused_once_the_queue_has_left_is_not_told_later() {
 }
 
 #[test]
+fn a_tap_refused_between_two_other_pages_is_not_told_later() {
+    let rig = Rig::new();
+    rig.open(0, 6);
+    rig.ui.invoke_queue_play(3);
+    let (t, _) = rig.fresh()[0].clone();
+    for page in [Page::NowPlaying, Page::Clock] {
+        rig.ui.invoke_choose(page);
+        rig.ui.invoke_end_slide();
+    }
+    rig.ui.invoke_open_menu();
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_choose(Page::Settings);
+    assert!(rig.ui.get_sliding());
+    rig.reply(t, Err(LmsFailure::Failed("Bad index".into())));
+    rig.ui.invoke_end_slide();
+    rig.ui.invoke_choose(Page::Queue);
+    assert!(!rig.data().banner);
+    rig.ui.invoke_end_slide();
+    assert!(!rig.data().banner);
+}
+
+#[test]
+fn an_answer_as_the_queue_slides_away_leaves_the_list_where_it_is() {
+    let rig = Rig::new();
+    rig.open(5, 60);
+    rig.player(playing(5, 60, 2.0));
+    let (t, _) = rig.fresh().pop().unwrap();
+    let jump = rig.data().jump;
+    rig.ui.invoke_open(Page::NowPlaying);
+    assert!(rig.ui.get_sliding());
+    rig.reply(t, Ok(LmsReply::Queue(page(0, 60, Some(7)))));
+    rig.ui.invoke_choose(Page::Queue);
+    assert!(rig.ui.get_sliding());
+    rig.ui.invoke_end_slide();
+    assert_eq!(rig.ui.get_page(), Page::Queue);
+    assert_eq!((rig.data().jump, rig.marked()), (jump, vec![7]));
+}
+
+#[test]
+fn a_read_ahead_lost_with_the_server_is_read_again_when_it_is_back() {
+    let rig = Rig::new();
+    rig.player(playing(0, 3, 1.0));
+    rig.ui.invoke_choose(Page::NowPlaying);
+    rig.ui.invoke_end_slide();
+    let (t, _) = rig.fresh()[0].clone();
+    rig.reply(t, Err(LmsFailure::NotConnected));
+    assert!(rig.fresh().is_empty());
+    rig.update(UiUpdate::Connection(ConnectionState::Connected {
+        version: "9.1.2".into(),
+    }));
+    let (t, _) = rig.fresh()[0].clone();
+    rig.reply(t, Ok(LmsReply::Queue(page(0, 3, Some(0)))));
+    rig.ui.invoke_open(Page::Queue);
+    assert_eq!(rig.data().state, QueueState::Ready);
+    assert_eq!(rig.row(2).title, "Track 2");
+}
+
+#[test]
 fn a_page_that_comes_after_now_playing_was_left_does_not_place_the_list() {
     let rig = Rig::new();
     rig.player(playing(2, 60, 1.0));

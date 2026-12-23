@@ -1,5 +1,6 @@
-//! A `wpa_supplicant` in memory, down to what its commands do to the other networks. Joining is
-//! immediate, and time only passes where a test makes it pass.
+//! A `wpa_supplicant` in memory, down to what its commands do to the other networks, with the
+//! address of its interface. Joining is immediate unless a test asks otherwise, and time only
+//! passes where a test makes it pass.
 
 use std::collections::VecDeque;
 use std::fmt::Write;
@@ -17,8 +18,9 @@ pub struct Network {
     pub ssid: Vec<u8>,
     pub psk: Option<Vec<u8>>,
     pub key_mgmt: String,
-    pub hidden: bool,
     pub disabled: bool,
+    /// Put aside for a while after failures.
+    held: bool,
 }
 
 struct AccessPoint {
@@ -38,7 +40,12 @@ pub struct State {
     pub saved: Vec<Network>,
     pub current: Option<u32>,
     pub completed: bool,
+    /// The one of the interface: it outlives the connection.
     pub address: Option<&'static str>,
+    /// The DHCP client does not follow the changes of network.
+    pub late_dhcp: bool,
+    /// A connection only completes at `complete`.
+    pub slow: bool,
     air: Vec<AccessPoint>,
     events: VecDeque<Event>,
     /// Events are lost.
@@ -47,6 +54,8 @@ pub struct State {
     pub refuse: Option<&'static str>,
     /// The service stops when it receives what starts so.
     pub stop_at: Option<&'static str>,
+    /// The service does not answer, but forgets nothing.
+    pub hung: bool,
     pub commands: Vec<String>,
 }
 
@@ -128,6 +137,25 @@ impl Fake {
         id
     }
 
+    pub fn complete(&self) {
+        self.state().complete();
+        self.news.notify_one();
+    }
+
+    /// What the service does after several connections that failed.
+    pub fn hold(&self, ssid: &str) {
+        {
+            let mut state = self.state();
+            let network = state.networks.iter_mut();
+            let network = network.rev().find(|n| n.ssid == ssid.as_bytes()).unwrap();
+            network.held = true;
+            let id = network.id;
+            state.leave();
+            state.tell(Event::Held { id });
+        }
+        self.news.notify_one();
+    }
+
     pub fn count(&self, command: &str) -> usize {
         let state = self.state();
         state
@@ -201,7 +229,7 @@ impl State {
         let best = self
             .networks
             .iter()
-            .filter(|n| !n.disabled)
+            .filter(|n| !n.disabled && !n.held)
             .filter_map(|n| {
                 let seen = self.air.iter().filter(|ap| ap.ssid == n.ssid);
                 seen.max_by_key(|ap| ap.dbm).map(|ap| (n, ap))
@@ -218,12 +246,24 @@ impl State {
         let good = network.psk == ap.password && open == ap.password.is_none();
         let silent = ap.silent;
         self.current = Some(id);
-        self.completed = good && !silent;
-        if self.completed {
-            self.address = Some("192.168.1.20");
-            self.tell(Event::Connected { id });
-        } else if !silent {
+        self.completed = false;
+        if silent || good && self.slow {
+            return;
+        }
+        if good {
+            self.complete();
+        } else {
             self.tell(Event::WrongPassword { id });
+        }
+    }
+
+    fn complete(&mut self) {
+        if let Some(id) = self.current {
+            self.completed = true;
+            if !self.late_dhcp {
+                self.address = Some("192.168.1.20");
+            }
+            self.tell(Event::Connected { id });
         }
     }
 
@@ -253,7 +293,9 @@ impl State {
             }
             "SET_NETWORK" => self.find(first)?.set(second, value)?,
             "SELECT_NETWORK" => {
-                let id = self.find(first)?.id;
+                let network = self.find(first)?;
+                network.held = false;
+                let id = network.id;
                 for network in &mut self.networks {
                     network.disabled = network.id != id;
                 }
@@ -333,6 +375,9 @@ impl State {
             if network.disabled {
                 flags.push_str("[DISABLED]");
             }
+            if network.held {
+                flags.push_str("[TEMP-DISABLED]");
+            }
             let name = escape(&network.ssid);
             let _ = writeln!(reply, "{}\t{name}\tany\t{flags}", network.id);
         }
@@ -379,7 +424,6 @@ impl Network {
                 self.psk = Some(quoted.to_vec());
             }
             "key_mgmt" => self.key_mgmt = std::str::from_utf8(value).ok()?.to_owned(),
-            "scan_ssid" => self.hidden = value == b"1",
             _ => return None,
         }
         Some(())
@@ -409,6 +453,9 @@ impl Daemon for Fake {
     async fn connect(&mut self) -> io::Result<FakeLink> {
         let mut state = self.state();
         let start = state.running.ok_or(io::ErrorKind::NotFound)?;
+        if state.hung {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         state.events.clear();
         Ok(FakeLink {
             fake: self.clone(),
@@ -439,6 +486,9 @@ impl Link for FakeLink {
         let text = String::from_utf8_lossy(command).into_owned();
         let is = |start: Option<&str>| start.is_some_and(|s| text.starts_with(s));
         let (stop, refuse) = (is(state.stop_at), is(state.refuse));
+        if state.hung {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         if stop {
             state.stop();
             return Err(io::ErrorKind::TimedOut.into());

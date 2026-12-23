@@ -230,26 +230,29 @@ pub fn level(dbm: i32) -> Level {
     }
 }
 
-/// One row per name, best level first. An open access point must not hide that the others of
-/// the same name are protected: the most protected kind this device can join is kept.
+/// One row per name, best level first. The most protected kind this device can join is kept, so
+/// that an open access point does not hide a password. It does hide a kind this device cannot
+/// join: only `mixed` tells.
 pub fn rows(found: Vec<AccessPoint>) -> Vec<WifiNetwork> {
-    let mut best: Vec<AccessPoint> = Vec::new();
+    let mut best: Vec<(AccessPoint, bool)> = Vec::new();
     for ap in found {
-        match best.iter_mut().find(|b| b.ssid == ap.ssid) {
-            Some(row) => {
+        match best.iter_mut().find(|(b, _)| b.ssid == ap.ssid) {
+            Some((row, mixed)) => {
                 row.dbm = row.dbm.max(ap.dbm);
+                *mixed |= row.security != ap.security;
                 row.security = row.security.max(ap.security);
             }
-            None => best.push(ap),
+            None => best.push((ap, false)),
         }
     }
-    best.sort_by(|a, b| b.dbm.cmp(&a.dbm).then_with(|| a.ssid.cmp(&b.ssid)));
+    best.sort_by(|(a, _), (b, _)| b.dbm.cmp(&a.dbm).then_with(|| a.ssid.cmp(&b.ssid)));
     best.truncate(MAX_ROWS);
     best.into_iter()
-        .map(|ap| WifiNetwork {
+        .map(|(ap, mixed)| WifiNetwork {
             ssid: ap.ssid,
             level: level(ap.dbm),
             security: ap.security,
+            mixed,
             known: false,
         })
         .collect()
@@ -263,6 +266,8 @@ pub struct Known {
     pub ssid: Option<Ssid>,
     pub current: bool,
     pub enabled: bool,
+    /// Put aside for a while after failures: it is not looked for, even in range.
+    pub held: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -290,6 +295,7 @@ pub fn parse_known(reply: &[u8]) -> KnownPage {
             ssid,
             current: has(b"[CURRENT]"),
             enabled: !has(b"[DISABLED]"),
+            held: has(b"[TEMP-DISABLED]"),
         });
     }
     page.after = last.filter(|_| reply.len() > PAGED);
@@ -326,9 +332,17 @@ pub fn parse_status(reply: &[u8]) -> Status {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    Connected { id: u32 },
+    Connected {
+        id: u32,
+    },
     Disconnected,
-    WrongPassword { id: u32 },
+    WrongPassword {
+        id: u32,
+    },
+    /// Put aside for a while after failures of another kind.
+    Held {
+        id: u32,
+    },
     NetworkNotFound,
     ScanDone,
     ScanFailed,
@@ -362,7 +376,10 @@ pub fn parse_event(datagram: &[u8]) -> Option<Event> {
             // The name is printed between the two fields, not escaped: only the ends are safe.
             let mut words = rest.split(|b| *b == b' ');
             let id = words.next()?.strip_prefix(b"id=").and_then(number)?;
-            (words.next_back()? == b"reason=WRONG_KEY").then_some(Event::WrongPassword { id })
+            Some(match words.next_back()? {
+                b"reason=WRONG_KEY" => Event::WrongPassword { id },
+                _ => Event::Held { id },
+            })
         }
         b"CTRL-EVENT-NETWORK-NOT-FOUND" => Some(Event::NetworkNotFound),
         b"CTRL-EVENT-SCAN-RESULTS" => Some(Event::ScanDone),
@@ -571,6 +588,7 @@ mod tests {
             ssid: ssid(name),
             level,
             security,
+            mixed: name == "home",
             known: false,
         };
         assert_eq!(
@@ -588,6 +606,15 @@ mod tests {
                 row("far", Level::Weak, Security::Open),
             ]
         );
+        let kinds = [Security::Unsupported, Security::Open, Security::Password];
+        for (i, first) in kinds.into_iter().enumerate() {
+            for (j, second) in kinds.into_iter().enumerate() {
+                // A third one like the first does not make them alike again.
+                let row = &rows([first, second, first].map(|s| ap("x", -50, s)).into())[0];
+                assert_eq!(row.mixed, i != j, "{first:?} {second:?}");
+                assert_eq!(row.security, kinds[i.max(j)], "{first:?} {second:?}");
+            }
+        }
         assert_eq!([level(-61), level(-70)], [Level::Fair; 2]);
         assert_eq!(level(-71), Level::Weak);
         let crowd = (0..200).map(|i| ap(&format!("n{i}"), -i, Security::Open));
@@ -608,6 +635,7 @@ mod tests {
             ssid: Ssid::new(name),
             current,
             enabled,
+            held: id == 4,
         };
         let page = parse_known(reply);
         assert_eq!(
@@ -668,7 +696,7 @@ mod tests {
             ),
             (
                 "<3>CTRL-EVENT-SSID-TEMP-DISABLED id=3 ssid=\"id=1 reason=WRONG_KEY\" auth_failures=1 duration=10 reason=CONN_FAILED",
-                None,
+                Some(Event::Held { id: 3 }),
             ),
             (
                 "<3>CTRL-EVENT-NETWORK-NOT-FOUND ",

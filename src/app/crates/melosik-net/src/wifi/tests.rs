@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use melosik_core::{
-    CurrentWifi, JoinError, JoinState, Level, NetworkCommand, NetworkView, Password, Security,
-    Ssid, Watch, Wired,
+    CurrentWifi, ForgetError, ForgetFailed, JoinError, JoinState, Level, NetworkCommand,
+    NetworkView, Password, Security, Ssid, Watch, Wired,
 };
 use tokio::select;
 use tokio::sync::mpsc;
@@ -19,6 +19,7 @@ const HOME: &str = "Home";
 const CABIN: &str = "Cabin";
 const HOME_KEY: &str = "home sweet home";
 const CABIN_KEY: &str = "in the woods";
+const JOINED: JoinState = JoinState::Joined { saved: true };
 
 fn ssid(name: impl Into<Vec<u8>>) -> Ssid {
     Ssid::new(name).unwrap()
@@ -151,17 +152,17 @@ async fn joining_keeps_the_other_networks_and_saves_once_joined() {
     assert_eq!(fake.saved_names(), [HOME]);
     pass(&mut client, 1).await;
 
-    assert_eq!(state(&client), Some(JoinState::Joined));
+    assert_eq!(state(&client), Some(JOINED));
     assert_eq!(fake.joined().as_deref(), Some(CABIN));
     assert_eq!(fake.saved_names(), [HOME, CABIN]);
-    assert!(fake.state().saved.iter().all(|n| !n.disabled && !n.hidden));
+    assert!(fake.state().saved.iter().all(|n| !n.disabled));
     let current = client.view().current.as_ref();
     assert_eq!(current.map(|c| &c.ssid), Some(&ssid(CABIN)));
 
     // Back to the first one, which needs no password anymore.
     client.command(join(HOME, None)).await;
     pass(&mut client, 1).await;
-    assert_eq!(state(&client), Some(JoinState::Joined));
+    assert_eq!(state(&client), Some(JOINED));
     assert_eq!(fake.joined().as_deref(), Some(HOME));
     assert_eq!(fake.count("ADD_NETWORK"), 1);
     assert!(fake.state().saved.iter().all(|n| !n.disabled));
@@ -169,7 +170,7 @@ async fn joining_keeps_the_other_networks_and_saves_once_joined() {
     // The one in use has nothing to join.
     let selected = fake.count("SELECT_NETWORK");
     client.command(join(HOME, None)).await;
-    assert_eq!(state(&client), Some(JoinState::Joined));
+    assert_eq!(state(&client), Some(JOINED));
     assert_eq!(fake.count("SELECT_NETWORK"), selected);
     client.command(NetworkCommand::Cancel).await;
     assert_eq!(state(&client), None);
@@ -195,9 +196,11 @@ async fn hostile_names_and_passwords_go_through_whole() {
     for (name, password) in names.into_iter().zip(passwords) {
         let (fake, mut client) = at_home().await;
         fake.access_point(name, -40, Some(password));
+        client.command(NetworkCommand::Search).await;
+        pass(&mut client, 1).await;
         client.command(join(name, Some(password))).await;
         pass(&mut client, 1).await;
-        assert_eq!(state(&client), Some(JoinState::Joined), "{password}");
+        assert_eq!(state(&client), Some(JOINED), "{password}");
         let state = fake.state();
         let added = state.saved.last().unwrap();
         assert_eq!(added.ssid, name);
@@ -232,7 +235,7 @@ async fn a_wrong_password_gives_the_network_of_before_back() {
     // The number of the failed one is given again: what is left of it ends nothing.
     client.command(join(CABIN, Some(CABIN_KEY))).await;
     pass(&mut client, 1).await;
-    assert_eq!(state(&client), Some(JoinState::Joined));
+    assert_eq!(state(&client), Some(JOINED));
     assert_eq!(known(&client), 2);
 }
 
@@ -247,7 +250,7 @@ async fn a_new_password_replaces_the_one_of_a_known_network() {
     fake.access_point(HOME, -65, Some("a new password"));
     client.command(join(HOME, Some("a new password"))).await;
     pass(&mut client, 1).await;
-    assert_eq!(state(&client), Some(JoinState::Joined));
+    assert_eq!(state(&client), Some(JOINED));
     assert_eq!(fake.saved_names(), [HOME]);
     let state = fake.state();
     assert_eq!(state.saved[0].psk.as_deref(), Some(&b"a new password"[..]));
@@ -256,8 +259,8 @@ async fn a_new_password_replaces_the_one_of_a_known_network() {
 #[tokio::test(start_paused = true)]
 async fn a_network_out_of_range_is_told() {
     let (fake, mut client) = at_home().await;
-    client.command(join("Gone", None)).await;
-    assert!(fake.state().networks.last().unwrap().hidden);
+    fake.remove_access_point(CABIN);
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
     fake.send(Event::NetworkNotFound);
     pass(&mut client, 1).await;
     assert_eq!(state(&client), Some(JoinState::Connecting));
@@ -270,7 +273,11 @@ async fn a_network_out_of_range_is_told() {
     pass(&mut client, 1).await;
 
     // Seen missing once, then nothing more.
-    client.command(join("Gone", None)).await;
+    fake.access_point(CABIN, -50, Some(CABIN_KEY));
+    client.command(NetworkCommand::Search).await;
+    pass(&mut client, 1).await;
+    fake.remove_access_point(CABIN);
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
     pass(&mut client, 31).await;
     assert_eq!(state(&client), not_found);
     assert_as_before(&fake);
@@ -331,6 +338,7 @@ async fn without_a_network_before_the_service_chooses_again() {
     fake.access_point(CABIN, -50, Some(CABIN_KEY));
     let mut client = Client::new(fake.clone());
     client.command(NetworkCommand::Watch(Watch::Networks)).await;
+    pass(&mut client, 1).await;
     client.command(join(CABIN, Some("not this one"))).await;
     fake.access_point(HOME, -65, Some(HOME_KEY));
     pass(&mut client, 1).await;
@@ -373,15 +381,19 @@ async fn a_network_left_without_a_name_is_not_saved() {
     fake.saved("", None);
     let mut left = fake.state().networks.clone();
     left[1].disabled = true;
-    fake.state().networks = left;
+    fake.state().networks = left.clone();
     client.command(join(CABIN, Some(CABIN_KEY))).await;
     pass(&mut client, 1).await;
-    assert_eq!(state(&client), Some(JoinState::Joined));
+    assert_eq!(state(&client), Some(JOINED));
     assert_eq!(fake.saved_names(), [HOME, CABIN]);
+
+    fake.state().networks.extend(left.pop());
+    client.command(NetworkCommand::Forget(ssid(CABIN))).await;
+    assert_eq!(fake.saved_names(), [HOME]);
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_power_cut_at_any_step_leaves_the_file_of_before() {
+async fn a_service_cut_at_any_step_starts_again_from_the_file_of_before() {
     let steps = [
         "ADD_NETWORK",
         "SET_NETWORK 1 psk",
@@ -405,6 +417,281 @@ async fn a_power_cut_at_any_step_leaves_the_file_of_before() {
         assert!(matches!(state(&client), Some(JoinState::Failed(_))));
         assert_as_before(&fake);
     }
+}
+
+/// The write of the file is the business of the service: a cut during it is not seen here.
+#[tokio::test(start_paused = true)]
+async fn a_power_cut_before_the_file_is_written_loses_only_the_join() {
+    for step in ["ADD_NETWORK", "SELECT_NETWORK 1", "SAVE_CONFIG"] {
+        let (fake, mut client) = at_home().await;
+        fake.state().stop_at = Some(step);
+        client.command(join(CABIN, Some(CABIN_KEY))).await;
+        pass(&mut client, 1).await;
+        drop(client);
+        fake.start();
+        let mut client = Client::new(fake.clone());
+        client.start().await;
+        client.command(NetworkCommand::Watch(Watch::State)).await;
+        pass(&mut client, 1).await;
+        assert_eq!(state(&client), None, "{step}");
+        assert!(client.view().current.is_some(), "{step}");
+        assert_as_before(&fake);
+        assert_eq!(fake.count("RECONFIGURE"), 0, "{step}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_join_that_is_not_saved_is_told_and_can_be_saved_again() {
+    let (fake, mut client) = at_home().await;
+    fake.state().refuse = Some("SAVE_CONFIG");
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    pass(&mut client, 1).await;
+    let unsaved = Some(JoinState::Joined { saved: false });
+    assert_eq!(state(&client), unsaved);
+    assert_eq!(fake.joined().as_deref(), Some(CABIN));
+    assert_eq!(fake.saved_names(), [HOME]);
+    client.command(join(CABIN, None)).await;
+    assert_eq!(state(&client), unsaved);
+
+    fake.state().refuse = None;
+    client.command(join(CABIN, None)).await;
+    assert_eq!(state(&client), Some(JOINED));
+    assert_eq!(fake.saved_names(), [HOME, CABIN]);
+    assert_eq!(fake.count("SELECT_NETWORK"), 1);
+    let saves = fake.count("SAVE_CONFIG");
+    client.command(join(CABIN, None)).await;
+    assert_eq!(fake.count("SAVE_CONFIG"), saves);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_network_not_forgotten_for_good_is_told() {
+    let failed = |error| {
+        Some(ForgetFailed {
+            ssid: ssid(HOME),
+            error,
+        })
+    };
+    let forget = || NetworkCommand::Forget(ssid(HOME));
+    let (fake, mut client) = at_home().await;
+    fake.state().refuse = Some("SAVE_CONFIG");
+    client.command(forget()).await;
+    let not_saved = failed(ForgetError::NotSaved);
+    assert_eq!(client.view().forget_failed, not_saved);
+    assert!(fake.names().is_empty());
+    assert_eq!(fake.saved_names(), [HOME]);
+    pass(&mut client, 60).await;
+    assert_eq!(client.view().forget_failed, not_saved, "kept to be read");
+    fake.state().refuse = None;
+    client.command(forget()).await;
+    assert_eq!(client.view().forget_failed, None);
+    assert!(fake.saved_names().is_empty());
+
+    // Asked while the service is not there.
+    for dismiss in [
+        NetworkCommand::Cancel,
+        join(CABIN, Some(CABIN_KEY)),
+        NetworkCommand::Watch(Watch::Nothing),
+    ] {
+        let (fake, mut client) = at_home().await;
+        fake.stop();
+        client.command(forget()).await;
+        let unavailable = failed(ForgetError::Unavailable);
+        assert_eq!(client.view().forget_failed, unavailable);
+        client.command(dismiss).await;
+        assert_eq!(client.view().forget_failed, None);
+        fake.start();
+        assert_eq!(fake.names(), [HOME]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_name_that_nothing_shows_is_not_added() {
+    let (fake, mut client) = at_home().await;
+    let not_found = Some(JoinState::Failed(JoinError::NotFound));
+    for command in [join("Other", None), join("Other", Some(CABIN_KEY))] {
+        client.command(command).await;
+        assert_eq!(state(&client), not_found);
+    }
+    // In the list when it was shown, gone when it is pressed.
+    fake.remove_access_point(CABIN);
+    client.command(NetworkCommand::Search).await;
+    pass(&mut client, 1).await;
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    assert_eq!(state(&client), not_found);
+    assert_eq!(fake.count("ADD_NETWORK"), 0);
+    assert_as_before(&fake);
+
+    // A known one can be given another password from out of range.
+    fake.saved(CABIN, Some("an old password"));
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    assert_eq!(state(&client), Some(JoinState::Connecting));
+    assert_eq!(fake.count("ADD_NETWORK"), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_network_of_before_is_known_even_if_the_link_was_down() {
+    let fake = Fake::started();
+    fake.access_point("Shed", -40, None);
+    fake.access_point(HOME, -65, Some(HOME_KEY));
+    fake.access_point(CABIN, -50, Some(CABIN_KEY));
+    fake.saved("Shed", None);
+    fake.saved(HOME, Some(HOME_KEY));
+    let mut client = Client::new(fake.clone());
+    client.command(NetworkCommand::Watch(Watch::Networks)).await;
+    pass(&mut client, 1).await;
+    client.command(join(HOME, None)).await;
+    pass(&mut client, 1).await;
+    assert_eq!(fake.joined().as_deref(), Some(HOME));
+
+    {
+        let mut state = fake.state();
+        state.current = None;
+        state.completed = false;
+    }
+    client.command(join(CABIN, Some("in the wood"))).await;
+    pass(&mut client, 1).await;
+    let wrong = Some(JoinState::Failed(JoinError::WrongPassword));
+    assert_eq!(state(&client), wrong);
+    assert_eq!(fake.joined().as_deref(), Some(HOME), "not the strongest");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_address_of_the_network_before_is_not_shown() {
+    let shown = |client: &Client<Fake>| {
+        let current = client.view().current.clone().unwrap();
+        (current.ssid, current.address.map(|a| a.to_string()))
+    };
+    let on = |name: &str, address: Option<&str>| (ssid(name), address.map(str::to_owned));
+    let (fake, mut client) = at_home().await;
+    assert_eq!(shown(&client), on(HOME, Some("192.168.1.20")));
+    fake.state().late_dhcp = true;
+
+    // The new network gives another address.
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    pass(&mut client, 1).await;
+    assert_eq!(shown(&client), on(CABIN, None));
+    fake.state().address = Some("10.0.0.7");
+    pass(&mut client, 6).await;
+    assert_eq!(shown(&client), on(CABIN, Some("10.0.0.7")));
+
+    // It gives the same one, after a time without any.
+    client.command(join(HOME, None)).await;
+    fake.state().address = None;
+    pass(&mut client, 6).await;
+    assert_eq!(shown(&client), on(HOME, None));
+    fake.state().address = Some("10.0.0.7");
+    pass(&mut client, 6).await;
+    assert_eq!(shown(&client), on(HOME, Some("10.0.0.7")));
+
+    // It gives the same one too fast to be seen without any, and through two networks.
+    client.command(join(CABIN, None)).await;
+    pass(&mut client, 5).await;
+    client.command(join(HOME, None)).await;
+    pass(&mut client, 9).await;
+    assert_eq!(shown(&client), on(HOME, None));
+    pass(&mut client, 6).await;
+    assert_eq!(shown(&client), on(HOME, Some("10.0.0.7")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn networks_left_disabled_by_a_long_silence_are_read_again_once() {
+    for known in [false, true] {
+        let (fake, mut client) = at_home().await;
+        if known {
+            fake.saved(CABIN, Some(CABIN_KEY));
+            let mut state = fake.state();
+            state.networks[1].disabled = true;
+            state.saved[1].disabled = true;
+        }
+        let saved = fake.state().saved.clone();
+        fake.silence(CABIN);
+        let password = (!known).then_some(CABIN_KEY);
+        client.command(join(CABIN, password)).await;
+        fake.state().hung = true;
+        client.command(NetworkCommand::Cancel).await;
+        pass(&mut client, 70).await;
+        assert_eq!(fake.joined(), None);
+        fake.state().hung = false;
+        pass(&mut client, 3).await;
+        assert_eq!(fake.joined().as_deref(), Some(HOME));
+        assert_eq!(fake.state().networks, saved);
+        assert_eq!(fake.count("RECONFIGURE"), 1);
+
+        // What a join did not disable is not a reason to cut the link.
+        fake.saved("Shed", None);
+        fake.state().networks.last_mut().unwrap().disabled = true;
+        fake.state().hung = true;
+        pass(&mut client, 70).await;
+        fake.state().hung = false;
+        pass(&mut client, 10).await;
+        assert!(client.view().ready);
+        assert_eq!(fake.count("RECONFIGURE"), 1);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_contact_that_fails_does_not_leave_networks_disabled() {
+    let (fake, mut client) = at_home().await;
+    fake.silence(CABIN);
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    fake.state().hung = true;
+    let mut client = Client::new(fake.clone());
+    client.start().await;
+    fake.state().hung = false;
+    client.command(NetworkCommand::Watch(Watch::State)).await;
+    pass(&mut client, 3).await;
+    assert_as_before(&fake);
+    assert_eq!(fake.count("RECONFIGURE"), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_network_put_aside_by_the_service_is_not_out_of_range() {
+    let no_answer = Some(JoinState::Failed(JoinError::NoAnswer));
+    for lost in [false, true] {
+        for searches in [1, 5] {
+            let (fake, mut client) = at_home().await;
+            fake.silence(CABIN);
+            client.command(join(CABIN, Some(CABIN_KEY))).await;
+            pass(&mut client, 1).await;
+            // Another network put aside says nothing of this one.
+            fake.send(Event::Held { id: 7 });
+            fake.state().mute = lost;
+            fake.hold(CABIN);
+            fake.state().mute = false;
+            for _ in 0..searches {
+                fake.send(Event::NetworkNotFound);
+                pass(&mut client, 1).await;
+            }
+            assert_eq!(state(&client), Some(JoinState::Connecting));
+            pass(&mut client, 31).await;
+            assert_eq!(state(&client), no_answer, "{lost} {searches}");
+            assert_as_before(&fake);
+        }
+    }
+    // Nothing can be said of a service that does not answer at the end.
+    let (fake, mut client) = at_home().await;
+    fake.silence(CABIN);
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    fake.send(Event::NetworkNotFound);
+    pass(&mut client, 29).await;
+    fake.state().hung = true;
+    pass(&mut client, 2).await;
+    assert!(matches!(state(&client), Some(JoinState::Failed(_))));
+    assert!(!client.view().ready);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_connection_is_waited_for() {
+    let (fake, mut client) = at_home().await;
+    fake.state().slow = true;
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    pass(&mut client, 20).await;
+    assert_eq!(state(&client), Some(JoinState::Connecting));
+    assert_eq!(fake.saved_names(), [HOME]);
+    fake.complete();
+    pass(&mut client, 1).await;
+    assert_eq!(state(&client), Some(JOINED));
+    assert_eq!(fake.saved_names(), [HOME, CABIN]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -458,7 +745,10 @@ async fn a_service_gone_during_a_failed_join_is_put_back_later() {
     assert_as_before(&fake);
 
     // A service that never comes back is not waited for all the time.
-    client.command(join("Gone", None)).await;
+    client.command(NetworkCommand::Watch(Watch::Networks)).await;
+    pass(&mut client, 1).await;
+    client.command(join(CABIN, Some(CABIN_KEY))).await;
+    client.command(NetworkCommand::Watch(Watch::Nothing)).await;
     fake.stop();
     pass(&mut client, 120).await;
     fake.start();
@@ -473,7 +763,7 @@ async fn lost_events_only_delay_the_state() {
     fake.state().mute = true;
     client.command(join(CABIN, Some(CABIN_KEY))).await;
     pass(&mut client, 3).await;
-    assert_eq!(state(&client), Some(JoinState::Joined));
+    assert_eq!(state(&client), Some(JOINED));
     assert_eq!(fake.saved_names(), [HOME, CABIN]);
 
     {
@@ -639,10 +929,11 @@ async fn the_screens_get_a_state_only_when_it_changes() {
         .send(NetworkCommand::Watch(Watch::Networks))
         .await
         .unwrap();
+    sleep(Duration::from_secs(1)).await;
     commands.send(join(HOME, Some(HOME_KEY))).await.unwrap();
     sleep(Duration::from_secs(1)).await;
     let wifi = last().wifi.unwrap();
-    assert_eq!(wifi.join.map(|j| j.state), Some(JoinState::Joined));
+    assert_eq!(wifi.join.map(|j| j.state), Some(JOINED));
     let connected = Wired::Connected {
         address: "10.0.0.5".parse().ok(),
     };

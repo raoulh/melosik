@@ -1,10 +1,11 @@
 use std::future::pending;
 use std::io;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use melosik_core::{
-    CurrentWifi, Join, JoinError, JoinState, NetworkCommand, Password, Security, Ssid, Watch, Wifi,
-    WifiNetwork,
+    CurrentWifi, ForgetError, ForgetFailed, Join, JoinError, JoinState, NetworkCommand, Password,
+    Security, Ssid, Watch, Wifi, WifiNetwork,
 };
 use tokio::select;
 use tokio::time::{Instant, sleep_until};
@@ -31,8 +32,11 @@ const JOIN_TIME: Duration = Duration::from_secs(30);
 /// the join.
 const NOT_FOUND_LIMIT: u32 = 3;
 /// How long the network of before is put back for when the service does not answer. Past that
-/// it is gone, and starts again from its file, where a failed join is never written.
+/// it is most likely gone, and starts again from its file.
 const UNDO_TIME: Duration = Duration::from_secs(60);
+/// The address belongs to the interface: after a change of network, it stays the one of before
+/// for as long as the DHCP client takes to follow.
+const OLD_ADDRESS_TIME: Duration = Duration::from_secs(10);
 /// Networks read from the config of the service.
 const MAX_KNOWN: usize = 512;
 
@@ -65,10 +69,22 @@ struct Undo {
     enabled: Vec<Entry>,
 }
 
+/// What a join may have left in the service without anybody to put it back.
+#[derive(Clone)]
+enum Leftover {
+    /// The app has just started, and may have stopped in the middle of a join.
+    Unknown,
+    /// Given up before the service answered.
+    Undo(Undo),
+}
+
 struct Attempt {
     undo: Undo,
     deadline: Instant,
     not_found: u32,
+    /// The access point was tried. The service then puts the network aside for a while, during
+    /// which it tells it "not found".
+    in_range: bool,
 }
 
 impl Attempt {
@@ -77,6 +93,7 @@ impl Attempt {
             undo,
             deadline: Instant::now() + JOIN_TIME,
             not_found: 0,
+            in_range: false,
         }
     }
 }
@@ -97,6 +114,15 @@ pub struct Client<D: Daemon> {
     known: Vec<Known>,
     attempt: Option<Attempt>,
     undo: Option<(Undo, Instant)>,
+    leftover: Option<Leftover>,
+    /// The service holds a change that its file does not.
+    unsaved: bool,
+    /// The last network in use, to go back to when the link is down as a join starts.
+    last: Option<Entry>,
+    /// The last address read on `last`.
+    address: Option<IpAddr>,
+    /// The address of the network before `last`, and until when it is not believed.
+    old_address: Option<(IpAddr, Instant)>,
     /// The next reading of the state, or attempt to reach the service.
     poll_at: Instant,
     search_at: Option<Instant>,
@@ -115,6 +141,11 @@ impl<D: Daemon> Client<D> {
             known: Vec::new(),
             attempt: None,
             undo: None,
+            leftover: Some(Leftover::Unknown),
+            unsaved: false,
+            last: None,
+            address: None,
+            old_address: None,
             poll_at: Instant::now(),
             search_at: None,
             search_end: None,
@@ -126,20 +157,10 @@ impl<D: Daemon> Client<D> {
         &self.view
     }
 
-    /// If the app stopped in the middle of a join, the service still has all the other
-    /// networks disabled: its file, which a join writes last, holds the state of before.
+    /// Drops a join the app stopped in the middle of, without waiting for a screen to ask.
     pub async fn start(&mut self) {
-        let result = self.drop_unfinished_join().await;
+        let result = self.connect().await;
         self.settle(result);
-    }
-
-    async fn drop_unfinished_join(&mut self) -> io::Result<()> {
-        self.connect().await?;
-        if self.list().await?.iter().any(|k| !k.enabled) {
-            info!("Wi-Fi networks are disabled, reading the saved ones again");
-            self.accepted("RECONFIGURE").await?;
-        }
-        Ok(())
     }
 
     /// Waits for something to handle, forever if no screen asks. Can be dropped at any time;
@@ -189,6 +210,7 @@ impl<D: Daemon> Client<D> {
             }
             NetworkCommand::Cancel => {
                 self.view.join = None;
+                self.view.forget_failed = None;
                 self.take_back().await
             }
             NetworkCommand::Forget(ssid) => self.forget(ssid).await,
@@ -231,8 +253,11 @@ impl<D: Daemon> Client<D> {
             self.found = Vec::new();
             self.show();
         }
-        if watch == Watch::Nothing && self.attempt.is_none() {
-            self.view.join = None;
+        if watch == Watch::Nothing {
+            self.view.forget_failed = None;
+            if self.attempt.is_none() {
+                self.view.join = None;
+            }
         }
         self.watch = watch;
     }
@@ -254,6 +279,8 @@ impl<D: Daemon> Client<D> {
         if !self.active() {
             self.link = None;
             self.known = Vec::new();
+            self.address = None;
+            self.old_address = None;
         }
     }
 
@@ -280,6 +307,32 @@ impl<D: Daemon> Client<D> {
                 self.end_join(JoinState::Failed(JoinError::NoAnswer));
             }
         }
+        if self.attempt.is_none() {
+            self.drop_leftover().await?;
+        }
+        Ok(())
+    }
+
+    /// A join disables all the other networks, but writes the file last: it still holds the
+    /// state of before. Reading it cuts the link, so it is done once, and only for what a join
+    /// can have left.
+    async fn drop_leftover(&mut self) -> io::Result<()> {
+        let Some(leftover) = self.leftover.clone() else {
+            return Ok(());
+        };
+        let left = |known: &Known| match &leftover {
+            Leftover::Unknown => !known.enabled,
+            Leftover::Undo(undo) if is_target(known, undo) => {
+                undo.added || undo.was_disabled && known.enabled
+            }
+            Leftover::Undo(undo) => !known.enabled && undo.enabled.iter().any(|e| is(known, e)),
+        };
+        if self.list().await?.iter().any(left) {
+            info!("Wi-Fi networks are disabled, reading the saved ones again");
+            self.accepted("RECONFIGURE").await?;
+            self.unsaved = false;
+        }
+        self.leftover = None;
         Ok(())
     }
 
@@ -298,6 +351,13 @@ impl<D: Daemon> Client<D> {
             warn!(verb, "the Wi-Fi service refuses a command");
         }
         Ok(accepted)
+    }
+
+    /// Whether the file now holds the state of the service.
+    async fn save(&mut self) -> io::Result<bool> {
+        self.unsaved = true;
+        self.unsaved = !self.accepted("SAVE_CONFIG").await?;
+        Ok(!self.unsaved)
     }
 
     async fn list(&mut self) -> io::Result<Vec<Known>> {
@@ -324,12 +384,18 @@ impl<D: Daemon> Client<D> {
             Event::WrongPassword { id } if joining == Some(id) => {
                 self.failed(JoinError::WrongPassword).await
             }
+            Event::Held { id } => {
+                if let Some(attempt) = self.attempt.as_mut().filter(|a| a.undo.target.0 == id) {
+                    attempt.in_range = true;
+                }
+                Ok(())
+            }
             Event::NetworkNotFound => {
                 let Some(attempt) = &mut self.attempt else {
                     return Ok(());
                 };
                 attempt.not_found += 1;
-                if attempt.not_found < NOT_FOUND_LIMIT {
+                if attempt.not_found < NOT_FOUND_LIMIT || self.in_range().await? {
                     return Ok(());
                 }
                 self.failed(JoinError::NotFound).await
@@ -348,12 +414,19 @@ impl<D: Daemon> Client<D> {
 
     async fn due(&mut self) -> io::Result<()> {
         let now = Instant::now();
-        if self.undo.as_ref().is_some_and(|(_, until)| *until <= now) {
-            self.undo = None;
+        if let Some((undo, _)) = self.undo.take_if(|(_, until)| *until <= now) {
+            self.leftover = Some(Leftover::Undo(undo));
         }
         let late = self.attempt.as_ref().filter(|a| a.deadline <= now);
         if let Some(not_found) = late.map(|a| a.not_found) {
-            let error = if not_found > 0 {
+            let in_range = match self.in_range().await {
+                Ok(in_range) => in_range,
+                Err(error) => {
+                    self.settle(Err(error));
+                    true
+                }
+            };
+            let error = if not_found > 0 && !in_range {
                 JoinError::NotFound
             } else {
                 JoinError::NoAnswer
@@ -378,9 +451,51 @@ impl<D: Daemon> Client<D> {
         Ok(())
     }
 
+    /// Whether the network being joined was tried, even if the event that tells it was lost.
+    async fn in_range(&mut self) -> io::Result<bool> {
+        let Some(undo) = self.attempt.as_ref().map(|a| a.undo.clone()) else {
+            return Ok(false);
+        };
+        let held = self.link.is_some()
+            && self
+                .list()
+                .await?
+                .iter()
+                .any(|k| k.held && is_target(k, &undo));
+        Ok(self.attempt.as_mut().is_some_and(|a| {
+            a.in_range |= held;
+            a.in_range
+        }))
+    }
+
+    fn now_on(&mut self, network: Entry) {
+        if self.last.as_ref().is_some_and(|last| last.1 != network.1) {
+            let before = self.old_address.map(|(address, _)| address);
+            let until = Instant::now() + OLD_ADDRESS_TIME;
+            self.old_address = self.address.take().or(before).map(|a| (a, until));
+        }
+        self.last = Some(network);
+    }
+
+    /// The address of the interface, once it is the one of the network in use.
+    fn own_address(&mut self, address: Option<IpAddr>) -> Option<IpAddr> {
+        let now = Instant::now();
+        self.old_address
+            .take_if(|(old, until)| address != Some(*old) || *until <= now);
+        if self.old_address.is_some() {
+            return None;
+        }
+        self.address = address;
+        address
+    }
+
     async fn poll(&mut self) -> io::Result<()> {
-        let status = parse_status(&self.ask(b"STATUS").await?);
+        let mut status = parse_status(&self.ask(b"STATUS").await?);
         self.known = self.list().await?;
+        if let Some((id, ssid)) = &status.connected {
+            self.now_on((*id, Some(ssid.clone())));
+            status.address = self.own_address(status.address);
+        }
         self.view.current = status.connected.as_ref().map(|(_, ssid)| CurrentWifi {
             ssid: ssid.clone(),
             level: None,
@@ -465,6 +580,7 @@ impl<D: Daemon> Client<D> {
             ssid: ssid.clone(),
             state: JoinState::Connecting,
         });
+        self.view.forget_failed = None;
         if !storable(&ssid, password.as_ref()) {
             info!("the Wi-Fi service could not save this network name or password");
             self.end_join(JoinState::Failed(JoinError::Refused));
@@ -495,7 +611,12 @@ impl<D: Daemon> Client<D> {
         self.connect().await?;
         let known = self.list().await?;
         let status = parse_status(&self.ask(b"STATUS").await?);
-        let previous = known.iter().find(|k| k.current).map(entry);
+        let current = known.iter().find(|k| k.current);
+        let last = || {
+            let last = self.last.as_ref()?;
+            known.iter().find(|k| is(k, last))
+        };
+        let previous = current.or_else(last).map(entry);
         let enabled = known.iter().filter(|k| k.enabled).map(entry).collect();
 
         let same_name = || known.iter().filter(|k| k.ssid.as_ref() == Some(&ssid));
@@ -506,7 +627,8 @@ impl<D: Daemon> Client<D> {
             .filter(|_| password.is_none());
         let id = if let Some(target) = target {
             if status.is_on(&entry(target)) {
-                return Ok(Some(JoinState::Joined));
+                let saved = !self.unsaved || self.save().await?;
+                return Ok(Some(JoinState::Joined { saved }));
             }
             self.attempt = Some(Attempt::new(Undo {
                 target: entry(target),
@@ -519,6 +641,10 @@ impl<D: Daemon> Client<D> {
         } else {
             let row = self.found.iter().find(|row| row.ssid == ssid);
             let security = row.map(|row| row.security);
+            // Adding a name nothing has shown would save a network that may not exist.
+            if security.is_none() && same_name().next().is_none() {
+                return Ok(Some(JoinState::Failed(JoinError::NotFound)));
+            }
             let wanted = match password {
                 Some(_) => Security::Password,
                 None => Security::Open,
@@ -536,8 +662,7 @@ impl<D: Daemon> Client<D> {
                 previous,
                 enabled,
             }));
-            let hidden = security.is_none();
-            if !self.describe(id, &ssid, password, hidden).await? {
+            if !self.describe(id, &ssid, password).await? {
                 return Ok(REFUSED);
             }
             id
@@ -559,7 +684,6 @@ impl<D: Daemon> Client<D> {
         id: u32,
         ssid: &Ssid,
         password: Option<Password>,
-        hidden: bool,
     ) -> io::Result<bool> {
         if !self.accepted(&set_ssid(id, ssid)).await? {
             return Ok(false);
@@ -575,15 +699,8 @@ impl<D: Daemon> Client<D> {
             }
             None => "NONE",
         };
-        let keys = format!("SET_NETWORK {id} key_mgmt {keys}");
-        if !self.accepted(&keys).await? {
-            return Ok(false);
-        }
-        // A hidden network answers only to its name.
-        Ok(!hidden
-            || self
-                .accepted(&format!("SET_NETWORK {id} scan_ssid 1"))
-                .await?)
+        self.accepted(&format!("SET_NETWORK {id} key_mgmt {keys}"))
+            .await
     }
 
     /// Every step can run again: the join is over once the last one is.
@@ -607,9 +724,10 @@ impl<D: Daemon> Client<D> {
                 self.accepted(&format!("REMOVE_NETWORK {id}")).await?;
             }
         }
-        self.accepted("SAVE_CONFIG").await?;
+        let saved = self.save().await?;
         self.attempt = None;
-        self.end_join(JoinState::Joined);
+        self.now_on(undo.target);
+        self.end_join(JoinState::Joined { saved });
         self.poll_at = Instant::now();
         Ok(())
     }
@@ -675,27 +793,52 @@ impl<D: Daemon> Client<D> {
     }
 
     async fn forget(&mut self, ssid: Ssid) -> io::Result<()> {
+        self.view.forget_failed = None;
         if self.attempt.is_some() || self.view.join.as_ref().is_some_and(|j| j.ssid == ssid) {
             self.view.join = None;
         }
+        let result = self.remove(&ssid).await;
+        let error = match &result {
+            Ok(Removed { saved: true, .. }) => None,
+            Ok(_) => Some(ForgetError::NotSaved),
+            Err(_) => Some(ForgetError::Unavailable),
+        };
+        if self.watch != Watch::Nothing {
+            self.view.forget_failed = error.map(|error| ForgetFailed { ssid, error });
+        }
+        // The service leaves the network but does not look for another one by itself.
+        if result?.look_for_another {
+            self.accepted("REASSOCIATE").await?;
+        }
+        self.poll().await
+    }
+
+    async fn remove(&mut self, ssid: &Ssid) -> io::Result<Removed> {
         self.take_back().await?;
         self.connect().await?;
         let (forgotten, kept): (Vec<_>, Vec<_>) = self
             .list()
             .await?
             .into_iter()
-            .partition(|k| k.ssid.as_ref() == Some(&ssid));
-        for known in &forgotten {
-            let command = format!("REMOVE_NETWORK {}", known.id);
-            self.accepted(&command).await?;
-        }
+            .partition(|k| k.ssid.as_ref() == Some(ssid));
+        // One without a name is left by a join cut before it gave it: it must not reach the
+        // file.
+        let nameless = kept.iter().filter(|k| k.ssid.is_none() && !k.enabled);
         if !forgotten.is_empty() {
-            self.accepted("SAVE_CONFIG").await?;
+            for known in forgotten.iter().chain(nameless) {
+                let command = format!("REMOVE_NETWORK {}", known.id);
+                self.accepted(&command).await?;
+            }
+            self.unsaved = true;
         }
-        // The service leaves the network but does not look for another one by itself.
-        if forgotten.iter().any(|k| k.current) && kept.iter().any(|k| k.enabled) {
-            self.accepted("REASSOCIATE").await?;
-        }
-        self.poll().await
+        Ok(Removed {
+            saved: !self.unsaved || self.save().await?,
+            look_for_another: forgotten.iter().any(|k| k.current) && kept.iter().any(|k| k.enabled),
+        })
     }
+}
+
+struct Removed {
+    saved: bool,
+    look_for_another: bool,
 }

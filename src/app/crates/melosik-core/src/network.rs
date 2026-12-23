@@ -157,6 +157,8 @@ pub struct Wifi {
     /// The last join asked, kept once it has ended until `Cancel`, another join, or no screen
     /// watches anymore.
     pub join: Option<Join>,
+    /// The last `Forget`, only when it did not go through. Kept like `join`.
+    pub forget_failed: Option<ForgetFailed>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -172,6 +174,10 @@ pub struct WifiNetwork {
     pub ssid: Ssid,
     pub level: Level,
     pub security: Security,
+    /// Access points of this name do not all have the same protection. `security` is then the
+    /// highest one this device can join, so an `Open` row may be the twin of a network it
+    /// cannot join.
+    pub mixed: bool,
     /// Joined before: no password to ask.
     pub known: bool,
 }
@@ -201,14 +207,18 @@ pub struct Join {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoinState {
     Connecting,
-    Joined,
+    /// Not `saved`: the network works now, but it is lost at the next start of the device.
+    /// Joining it again tries to save it again.
+    Joined {
+        saved: bool,
+    },
     Failed(JoinError),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoinError {
     WrongPassword,
-    /// The network is not in range.
+    /// The network is not in range, or neither known nor in the list.
     NotFound,
     /// The network is there but the connection did not complete in time.
     NoAnswer,
@@ -220,18 +230,35 @@ pub enum JoinError {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ForgetFailed {
+    pub ssid: Ssid,
+    pub error: ForgetError,
+}
+
+/// Asking to forget the same network again tries again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForgetError {
+    /// The network is gone, but comes back at the next start of the device.
+    NotSaved,
+    /// The Wi-Fi service is not there: the network may still be known.
+    Unavailable,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum NetworkCommand {
     /// What the screen on display needs. Nothing is read, and no search runs, without one.
     Watch(Watch),
     /// Search now rather than at the next round.
     Search,
-    /// `password` is `None` for an open network or a known one. Ignored while a join runs.
+    /// `password` is `None` for an open network or a known one. Ignored while a join runs. A
+    /// network that is not known is looked for in the list: `Watch::Networks` must last until
+    /// the join is asked, while a password is typed too.
     Join {
         ssid: Ssid,
         password: Option<Password>,
     },
     /// End the join that runs and go back to the network of before, or dismiss how the last
-    /// one ended.
+    /// join or forget ended.
     Cancel,
     Forget(Ssid),
 }

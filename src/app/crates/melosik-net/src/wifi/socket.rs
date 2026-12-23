@@ -50,6 +50,9 @@ impl Daemon for ControlSocket {
             events: VecDeque::new(),
             buffer: vec![0; MAX_REPLY].into_boxed_slice(),
         };
+        // Before it was connected, any process could write to it, and what it wrote would pass
+        // for a reply.
+        link.clear();
         if is_ok(&link.request(b"ATTACH").await?) {
             Ok(link)
         } else {

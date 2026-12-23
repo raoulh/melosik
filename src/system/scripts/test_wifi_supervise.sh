@@ -251,8 +251,13 @@ wait "$other" || true
 : >"$t/quick"
 reset
 rmdir "$t/sys/class/net/wlan0"
+# Held in modprobe, so that the wait for wlan0 cannot be over before the pid file is looked at.
+: >"$t/modprobe-slow"
+rm -f "$t/loading"
 wifi start
+await test -e "$t/loading" || fail "modules not loaded"
 [ -e "$t/run/melosik-wifi.pid" ] || fail "no pid file while waiting for wlan0"
+rm "$t/modprobe-slow"
 await test ! -e "$t/run/melosik-wifi.pid" || fail "pid file left without wlan0"
 [ "$(count dev/console 'no wlan0')" = 1 ] || fail "wlan0 missing and not told"
 [ ! -s "$t/starts" ] || fail "a program was started without wlan0"
@@ -316,7 +321,7 @@ reset
 wifi start
 await at_least starts daemon 4 || fail "daemon not tried again"
 [ "$(count log 'wpa_supplicant ended (3)')" = 1 ] || fail "failing daemon not logged once"
-echo 3 >"$t/tick"
+echo 5 >"$t/tick"
 /bin/sleep 0.5
 starts=$(count starts daemon)
 /bin/sleep 1
@@ -324,7 +329,7 @@ starts=$(count starts daemon)
 before=$(date +%s)
 wifi stop
 [ $(($(date +%s) - before)) -le 2 ] || fail "stop waited for the delay"
-/bin/sleep 3.5
+/bin/sleep 4
 [ "$(count starts daemon)" = "$starts" ] || fail "daemon started after stop"
 rm "$t/daemon-ends"
 echo 0.1 >"$t/tick"
@@ -340,6 +345,51 @@ wifi stop
 [ -e "$t/slow-done" ] || fail "stop did not wait for wifi-dhcp"
 rm "$t/dhcp-slow"
 none_left
+
+# With the real wifi-dhcp: a daemon that ends just after a renewal, then the network again.
+reset
+wifi start
+await all_up || fail "start"
+/bin/sleep 0.3
+mkdir "$t/real" "$t/proc"
+sed "1s|.*|#!$(command -v "${shell%% *}") $args|" "$overlay/usr/libexec/melosik/wifi-dhcp" \
+	>"$t/real/wifi-dhcp"
+chmod +x "$t/real/wifi-dhcp"
+stub "$t/usr/libexec/melosik/wifi-dhcp" <<'END'
+#!/bin/sh
+"$T/real/wifi-dhcp" "$@"
+echo "$2" >>"$T/dhcp"
+END
+stub "$t/bin/start-stop-daemon" <<'END'
+#!/bin/sh
+case $* in
+	*"-p $T/run/udhcpc.wlan0.pid -x /sbin/udhcpc"*) ;;
+	*) echo "unexpected: start-stop-daemon $*" >>"$T/log"; exit 1 ;;
+esac
+pid=$(cat "$T/run/udhcpc.wlan0.pid" 2>/dev/null) || exit 1
+[ "$(cat "/proc/$pid/comm" 2>/dev/null)" = udhcpc ] || exit 1
+case $* in
+	*"-s USR1") echo renew >>"$T/signals" ;;
+	*" -t"*) ;;
+	*) echo "unexpected: start-stop-daemon $*" >>"$T/log"; exit 1 ;;
+esac
+END
+: >"$t/signals"
+# The uptime stands still: the renewal stays recent however slow the host is.
+echo "100.00 1.00" >"$t/proc/uptime"
+echo Home >"$t/run/udhcpc.wlan0.network"
+echo 100 >"$t/run/udhcpc.wlan0.renewed"
+printf 'ssid=Home\nwpa_state=SCANNING\n' >"$t/status"
+old=$(pid_of wpa_supplicant)
+kill "$old"
+await replaced wpa_supplicant "$old" || fail "daemon not started again"
+"$t/usr/libexec/melosik/wifi-dhcp" wlan0 CONNECTED
+[ "$(count signals renew)" = 1 ] || fail "no renewal after the end of the daemon"
+printf 'ssid=Home\nwpa_state=COMPLETED\n' >"$t/status"
+await at_least dhcp CONNECTED 2 || fail "network not told after the daemon restart"
+[ "$(count signals renew)" = 1 ] || fail "renewal asked twice"
+[ "$(count log unexpected)" = 0 ] || fail "unexpected call"
+stop_all
 
 # The configuration repair of S00data.
 body=$(sed '/^case "\$1" in/,$d' "$overlay/etc/init.d/S00data")

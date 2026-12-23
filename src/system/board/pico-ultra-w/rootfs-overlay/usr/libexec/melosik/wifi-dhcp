@@ -44,7 +44,7 @@ stop() {
 
 case "$2" in start | CONNECTED) ;; *) exit 0 ;; esac
 exec 9>"$ROOT/run/udhcpc.$1.lock"
-flock 9
+flock 9 || exit 1
 
 case "$2" in
 	start)

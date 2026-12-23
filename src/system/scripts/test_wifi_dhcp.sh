@@ -47,7 +47,12 @@ case $args in
 		echo start >>"$T/events"
 		[ ! -e "$T/late" ] || exit 0
 		: >"$T/client"
-		[ ! -e "$T/lingers" ] || (/bin/sleep 2; : >"$T/lingered") >/dev/null 2>&1 &
+		# Lives until released; `lingered` also appears if it gives up first, after 30 s.
+		[ ! -e "$T/lingers" ] || (
+			i=0
+			while [ ! -e "$T/release" ] && [ $i -lt 600 ]; do /bin/sleep 0.05; i=$((i + 1)); done
+			: >"$T/lingered"
+		) >/dev/null 2>&1 &
 		;;
 	-K*" -t") [ -e "$T/client" ] ;;
 	-K*" -s USR1")
@@ -255,6 +260,8 @@ event CONNECTED
 rm "$t/lingers"
 event CONNECTED
 [ ! -e "$t/lingered" ] || fail "an event waited for the client to end"
+: >"$t/release"
+while [ ! -e "$t/lingered" ]; do /bin/sleep 0.05; done
 echo "ok: an event after a start does not wait"
 
 rm -f "$t/asked"

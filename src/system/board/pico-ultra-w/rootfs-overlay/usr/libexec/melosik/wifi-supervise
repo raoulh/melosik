@@ -52,6 +52,9 @@ while [ -z "$stopping" ]; do
 		[ -n "$daemon_logged" ] || log "wpa_supplicant ended ($rc), starting it again"
 		daemon_logged=1
 		tell=1
+		# A daemon that ends cleanly takes the interface down, and the default route with it:
+		# the next network joined has to renew, however recent the last renewal.
+		rm -f "$ROOT/run/udhcpc.$IF.renewed"
 		start_daemon
 		continue
 	fi

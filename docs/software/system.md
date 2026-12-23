@@ -139,7 +139,8 @@ network is there, RTC otherwise. SSH access only in development images.
     answers, so a short drop does not cut the stream. If the server is silent, `udhcpc` asks
     for about 12 s, then removes the address and goes on asking;
   - a second renewal before the server has answered the first would remove the address at once:
-    none is asked within 15 s of the last, nor of the start of the client;
+    none is asked within 15 s of the last, nor of the start of the client, unless
+    `wpa_supplicant` has ended since: a clean end takes the default route with it;
   - on another network, `udhcpc` is started again without waiting: an address of the old network
     would be kept until its lease ends;
   - the supervisor below runs it too, so a lock (`/run/udhcpc.wlan0.lock`) lets one run at a

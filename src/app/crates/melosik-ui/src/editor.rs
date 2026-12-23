@@ -195,11 +195,12 @@ impl Editor {
             return Some(LmsAction::AlarmAdd(spec));
         };
         Some(match default {
-            Some(default) if moved && follows => LmsAction::AlarmFollowDefault {
+            Some(default) if moved && follows => LmsAction::AlarmReplace {
                 id,
                 copy: self.copy.clone(),
                 spec,
-                default,
+                default: Some(default),
+                keep: false,
             },
             _ => LmsAction::AlarmUpdate { id, spec },
         })
@@ -403,11 +404,12 @@ mod tests {
         let mut spec = alarm().spec;
         spec.volume = None;
         let replaced = |copy: Option<&str>| {
-            Some(LmsAction::AlarmFollowDefault {
+            Some(LmsAction::AlarmReplace {
                 id: "a1".into(),
                 copy: copy.map(Into::into),
                 spec: spec.clone(),
-                default: 40,
+                default: Some(40),
+                keep: false,
             })
         };
         assert_eq!(editor.action(DEFAULT), replaced(None));

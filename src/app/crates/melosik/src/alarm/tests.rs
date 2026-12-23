@@ -1755,6 +1755,38 @@ async fn a_ring_goes_on_with_the_copy_of_its_alarm_and_the_server_is_not_stopped
     r.task.abort();
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_replaced_alarm_is_forgotten_when_the_list_is_read_again() {
+    let r = rig(None, None, 8).await;
+    let at_eight = |id: &str| {
+        let mut a = lms(id);
+        a.spec.time = Duration::from_secs(8 * 3600);
+        a
+    };
+    let list = Arc::new(Mutex::new(vec![at_eight("a")]));
+    let resync = Arc::new(Notify::new());
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    let reads = tokio::spawn(sync(
+        r.server.subscribe(),
+        {
+            let list = list.clone();
+            move |_| std::future::ready(Ok(all(list.lock().unwrap().clone())))
+        },
+        no_names,
+        r.alarms.clone(),
+        r.inputs.clone(),
+        resync.clone(),
+    ));
+    let ids = |r: &Rig| -> Vec<String> { r.alarms.borrow().iter().map(|a| a.id.clone()).collect() };
+    r.until("read", |r| ids(r) == ["a"]).await;
+    *list.lock().unwrap() = vec![at_eight("new1")];
+    resync.notify_one();
+    tokio::time::sleep(SYNC_GAP + TICK * 2).await;
+    assert_eq!(ids(&r), ["new1"]);
+    reads.abort();
+    r.task.abort();
+}
+
 /// Rings alarm "a", then reads server lists without it, which name it in `unread` or not.
 async fn ring_then_read(unread: Vec<String>) -> (Rig, tokio::task::JoinHandle<()>) {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;

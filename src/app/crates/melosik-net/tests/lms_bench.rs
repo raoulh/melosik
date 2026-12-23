@@ -13,7 +13,7 @@ use melosik_core::{
     MenuItem, MenuPage, PlayMode,
 };
 use melosik_lms::client::Reply;
-use melosik_lms::{Backoff, Client, Transport, TransportError};
+use melosik_lms::{Backoff, Client, RpcError, Transport, TransportError};
 use melosik_net::transport::MAX_REPLY;
 use melosik_net::{HyperTransport, LmsState, run_cometd};
 use melosik_testkit::{LmsBench, ReferencePlayer};
@@ -527,19 +527,43 @@ async fn an_alarm_follows_the_default_volume_until_it_has_its_own() {
     c.perform(&default(50)).await.unwrap();
     assert_eq!(only(&id).await, spec, "its own volume");
 
-    let follow = LmsAction::AlarmFollowDefault {
-        id: id.clone(),
-        copy: None,
-        spec: only(&id).await,
-        default: 50,
+    let replace = |id: &str, copy: Option<&str>, keep| LmsAction::AlarmReplace {
+        id: id.into(),
+        copy: copy.map(Into::into),
+        spec: AlarmSpec {
+            volume: None,
+            ..spec.clone()
+        },
+        default: Some(50),
+        keep,
     };
-    let Reply::AlarmId(new) = c.perform(&follow).await.unwrap() else {
+    let Reply::AlarmId(new) = c.perform(&replace(&id, None, false)).await.unwrap() else {
         panic!("no new alarm id");
     };
     assert_ne!(new, id);
     c.perform(&default(20)).await.unwrap();
-    spec.volume = Some(20);
-    assert_eq!(only(&new).await, spec, "only the volume changed");
+    let with = |volume| AlarmSpec {
+        volume: Some(volume),
+        ..spec.clone()
+    };
+    assert_eq!(only(&new).await, with(20), "only the volume changed");
+
+    // LMS answers success to an update of the alarm deleted above: only the missing id tells.
+    let raw = ["alarm", "update", &format!("id:{id}"), "time:3600"].map(String::from);
+    let raw = c.player_request(raw.to_vec()).await.unwrap();
+    assert_eq!(raw.get("id"), None, "{raw}");
+    assert_eq!(
+        c.perform(&update(&spec)).await,
+        Err(RpcError::UnknownAlarm(id.clone()))
+    );
+
+    let Reply::AlarmId(copy) = c.perform(&LmsAction::AlarmAdd(spec.clone())).await.unwrap() else {
+        panic!("no alarm id");
+    };
+    let kept = c.perform(&replace(&new, Some(&copy), true)).await;
+    assert_eq!(kept, Ok(Reply::AlarmId(new.clone())));
+    c.perform(&default(60)).await.unwrap();
+    assert_eq!(only(&new).await, with(50), "the default as its own volume");
     c.perform(&LmsAction::AlarmDelete { id: new })
         .await
         .unwrap();

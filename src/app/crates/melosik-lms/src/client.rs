@@ -33,7 +33,9 @@ pub enum RpcError {
     MissingInput,
     #[error("an alarm needs at least one day, each from 0 to 6")]
     InvalidAlarm,
-    #[error("alarm added again as {copy}, the old one not deleted: {why}")]
+    #[error("LMS has no alarm {0}")]
+    UnknownAlarm(String),
+    #[error("two alarms left, the copy is {copy}: {why}")]
     AlarmLeft { copy: String, why: String },
 }
 
@@ -139,34 +141,57 @@ impl<T: Transport> Client<T> {
             .ok_or_else(|| RpcError::Malformed("no alarm id".into()))
     }
 
+    /// LMS answers "success" for an alarm it does not have: only the id in its reply says that
+    /// the update was applied.
+    async fn alarm_update(&self, id: &str, spec: &AlarmSpec) -> Result<String, RpcError> {
+        let result = self.player_request(update_args(id, spec)?).await?;
+        crate::json::field_str(&result, "id").ok_or_else(|| RpcError::UnknownAlarm(id.into()))
+    }
+
     /// Deletes `id` only once LMS gave the id of the alarm that replaces it: a failure leaves
     /// two alarms at worst, never none.
-    async fn follow_default(
+    async fn alarm_replace(
         &self,
         id: &str,
         copy: Option<&str>,
         spec: &AlarmSpec,
     ) -> Result<String, RpcError> {
-        let spec = AlarmSpec {
-            volume: None,
-            ..spec.clone()
+        let updated = match copy {
+            Some(copy) => match self.alarm_update(copy, spec).await {
+                Err(RpcError::UnknownAlarm(_)) => None,
+                updated => Some(updated?),
+            },
+            None => None,
         };
-        let mut kept = None;
-        if let Some(copy) = copy {
-            let mut args = vec!["alarm".into(), "update".into(), format!("id:{copy}")];
-            alarm_args(&spec, &mut args)?;
-            // Without an id in the reply, LMS no longer has this alarm.
-            kept = crate::json::field_str(&self.player_request(args).await?, "id");
-        }
-        let copy = match kept {
+        let copy = match updated {
             Some(copy) => copy,
-            None => self.alarm_add(&spec).await?,
+            None => self.alarm_add(spec).await?,
         };
+        self.delete_twin(id, &copy).await?;
+        Ok(copy)
+    }
+
+    /// The other way round: `id` stays and the copy of a previous try goes.
+    async fn alarm_keep(
+        &self,
+        id: &str,
+        copy: Option<&str>,
+        spec: &AlarmSpec,
+    ) -> Result<String, RpcError> {
+        let id = self.alarm_update(id, spec).await?;
+        if let Some(copy) = copy {
+            self.delete_twin(copy, copy).await?;
+        }
+        Ok(id)
+    }
+
+    /// Deletes one of an alarm and its `copy`; a failure names the copy for the next try.
+    async fn delete_twin(&self, id: &str, copy: &str) -> Result<(), RpcError> {
         let delete = vec!["alarm".into(), "delete".into(), format!("id:{id}")];
         match self.player_request(delete).await {
-            Ok(_) => Ok(copy),
+            Ok(_) => Ok(()),
             Err(e) => Err(RpcError::AlarmLeft {
-                copy,
+                copy: copy.into(),
                 why: e.to_string(),
             }),
         }
@@ -200,11 +225,24 @@ impl<T: Transport> Client<T> {
     pub async fn perform(&self, action: &LmsAction) -> Result<Reply, RpcError> {
         match action {
             LmsAction::AlarmAdd(spec) => return self.alarm_add(spec).await.map(Reply::AlarmId),
-            LmsAction::AlarmFollowDefault { id, copy, spec, .. } => {
-                return self
-                    .follow_default(id, copy.as_deref(), spec)
-                    .await
-                    .map(Reply::AlarmId);
+            LmsAction::AlarmUpdate { id, spec } => {
+                return self.alarm_update(id, spec).await.map(|_| Reply::Done);
+            }
+            LmsAction::AlarmReplace {
+                id,
+                copy,
+                spec,
+                default,
+                keep,
+            } => {
+                let copy = copy.as_deref();
+                let left = if *keep {
+                    self.alarm_keep(id, copy, &with_volume(spec, *default))
+                        .await
+                } else {
+                    self.alarm_replace(id, copy, spec).await
+                };
+                return left.map(Reply::AlarmId);
             }
             _ => {}
         }
@@ -305,24 +343,38 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             alarm_args(spec, &mut args)?;
             args
         }
-        LmsAction::AlarmUpdate { id, spec } => {
-            let mut args = vec!["alarm".into(), "update".into(), format!("id:{id}")];
-            alarm_args(spec, &mut args)?;
-            args
-        }
+        LmsAction::AlarmUpdate { id, spec } => update_args(id, spec)?,
         LmsAction::AlarmDelete { id } => vec!["alarm".into(), "delete".into(), format!("id:{id}")],
         LmsAction::AlarmDefaultVolume(v) => vec![
             "alarm".into(),
             "defaultvolume".into(),
             format!("volume:{}", (*v).min(100)),
         ],
-        LmsAction::AlarmFollowDefault { spec, .. } => {
-            return action_args(&LmsAction::AlarmAdd(AlarmSpec {
-                volume: None,
-                ..spec.clone()
-            }));
+        LmsAction::AlarmReplace {
+            id,
+            spec,
+            default,
+            keep: true,
+            ..
+        } => update_args(id, &with_volume(spec, *default))?,
+        LmsAction::AlarmReplace { spec, .. } => {
+            return action_args(&LmsAction::AlarmAdd(spec.clone()));
         }
     })
+}
+
+fn update_args(id: &str, spec: &AlarmSpec) -> Result<Vec<String>, RpcError> {
+    let mut args = vec!["alarm".into(), "update".into(), format!("id:{id}")];
+    alarm_args(spec, &mut args)?;
+    Ok(args)
+}
+
+/// `spec`, with `default` as its own volume when it has none.
+fn with_volume(spec: &AlarmSpec, default: Option<u8>) -> AlarmSpec {
+    AlarmSpec {
+        volume: spec.volume.or(default),
+        ..spec.clone()
+    }
 }
 
 #[cfg(test)]
@@ -440,6 +492,7 @@ mod tests {
         for action in every_action() {
             let reply = match action {
                 LmsAction::AlarmAdd(_) => Some(json!({"id": "e9"})),
+                LmsAction::AlarmUpdate { .. } => Some(json!({"id": "e1"})),
                 LmsAction::Alarms => Some(json!({"count": 0})),
                 _ => None,
             };
@@ -661,105 +714,165 @@ mod tests {
             args[6..],
             ["volume:100", "shufflemode:2", "url:file:///a.m3u"]
         );
-        let follow = LmsAction::AlarmFollowDefault {
+        let replace = |keep| LmsAction::AlarmReplace {
             id: "e1".into(),
             copy: None,
-            spec: full,
-            default: 35,
+            spec: AlarmSpec {
+                volume: None,
+                ..full.clone()
+            },
+            default: Some(35),
+            keep,
         };
-        let args = action_args(&follow).unwrap();
+        let args = action_args(&replace(false)).unwrap();
         assert_eq!(args[..2], ["alarm", "add"]);
         assert_eq!(args[6..], ["shufflemode:2", "url:file:///a.m3u"]);
+        let args = action_args(&replace(true)).unwrap();
+        assert_eq!(args[..3], ["alarm", "update", "id:e1"]);
+        assert_eq!(
+            args[7..],
+            ["volume:35", "shufflemode:2", "url:file:///a.m3u"]
+        );
     }
 
     type Answer = Result<Option<Value>, TransportError>;
 
-    /// Performs `AlarmFollowDefault` of e1; the commands sent, without their player.
-    fn followed(copy: Option<&str>, replies: Vec<Answer>) -> (Result<Reply, RpcError>, Vec<Value>) {
+    /// Performs `AlarmReplace` of e1, the default being 35; the commands sent, without their
+    /// player.
+    fn replaced(
+        copy: Option<&str>,
+        volume: Option<u8>,
+        keep: bool,
+        replies: Vec<Answer>,
+    ) -> (Result<Reply, RpcError>, Vec<Value>) {
         let client = Client::new(FakeTransport::default(), MAC);
         client.transport().replies.borrow_mut().extend(replies);
-        let result = block(client.perform(&LmsAction::AlarmFollowDefault {
+        let result = block(client.perform(&LmsAction::AlarmReplace {
             id: "e1".into(),
             copy: copy.map(Into::into),
             spec: AlarmSpec {
                 time: Duration::from_secs(60),
                 days: vec![1],
-                volume: Some(70),
+                volume,
                 shuffle: Some(1),
                 url: Some("file:///a.m3u".into()),
                 ..Default::default()
             },
-            default: 35,
+            default: Some(35),
+            keep,
         }));
         let sent = client.transport().sent.borrow();
         let commands = sent.iter().map(|(_, r)| r["params"][1].clone()).collect();
         (result, commands)
     }
 
-    fn spec_args(head: &[&str]) -> Value {
-        let tail = [
-            "time:60",
-            "dow:1",
-            "enabled:0",
-            "repeat:0",
-            "shufflemode:1",
-            "url:file:///a.m3u",
-        ];
-        json!([head, &tail[..]].concat())
+    fn spec_args(head: &[&str], volume: Option<&str>) -> Value {
+        let times = ["time:60", "dow:1", "enabled:0", "repeat:0"];
+        let sound = ["shufflemode:1", "url:file:///a.m3u"];
+        json!([head, &times[..], volume.as_slice(), &sound[..]].concat())
     }
 
+    fn id(id: &str) -> Answer {
+        Ok(Some(json!({"id": id})))
+    }
+
+    const ADD: &[&str] = &["alarm", "add"];
+    const UPDATE_OLD: &[&str] = &["alarm", "update", "id:e1"];
+    const UPDATE_COPY: &[&str] = &["alarm", "update", "id:e2"];
+
     #[test]
-    fn following_the_default_adds_the_alarm_again_then_deletes_the_old_one() {
-        let (result, sent) = followed(None, vec![Ok(Some(json!({"id": "e2"}))), Ok(None)]);
-        assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
-        assert_eq!(
-            sent,
-            [
-                spec_args(&["alarm", "add"]),
-                json!(["alarm", "delete", "id:e1"])
-            ]
-        );
+    fn a_replaced_alarm_is_added_again_then_the_old_one_is_deleted() {
+        for (volume, arg) in [(None, None), (Some(70), Some("volume:70"))] {
+            let (result, sent) = replaced(None, volume, false, vec![id("e2"), Ok(None)]);
+            assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
+            assert_eq!(
+                sent,
+                [spec_args(ADD, arg), json!(["alarm", "delete", "id:e1"])]
+            );
+        }
     }
 
     #[test]
     fn an_alarm_that_was_not_added_deletes_nothing() {
         let lost = || TransportError::Timeout;
         for reply in [Ok(None), Ok(Some(json!({"count": 1}))), Err(lost())] {
-            let (result, sent) = followed(None, vec![reply]);
+            let (result, sent) = replaced(None, None, false, vec![reply]);
             assert!(result.is_err());
-            assert_eq!(sent, [spec_args(&["alarm", "add"])]);
+            assert_eq!(sent, [spec_args(ADD, None)]);
         }
-        let (result, sent) = followed(Some("e2"), vec![Err(lost())]);
+        let (result, sent) = replaced(Some("e2"), None, false, vec![Err(lost())]);
         assert!(result.is_err());
-        assert_eq!(sent, [spec_args(&["alarm", "update", "id:e2"])]);
+        assert_eq!(sent, [spec_args(UPDATE_COPY, None)]);
     }
 
     #[test]
     fn a_failed_delete_names_the_copy_and_a_new_try_uses_it() {
-        let failed = vec![Ok(Some(json!({"id": "e2"}))), Err(TransportError::Timeout)];
-        let (result, _) = followed(None, failed);
+        let failed = vec![id("e2"), Err(TransportError::Timeout)];
+        let (result, _) = replaced(None, None, false, failed);
         let Err(RpcError::AlarmLeft { copy, .. }) = result else {
             panic!("{result:?}");
         };
+        assert_eq!(copy, "e2");
         let delete = json!(["alarm", "delete", "id:e1"]);
-        let found = vec![Ok(Some(json!({"id": "e2"}))), Ok(None)];
-        let (result, sent) = followed(Some(&copy), found);
+        let own = Some("volume:70");
+        let found = vec![id("e2"), Ok(None)];
+        let (result, sent) = replaced(Some(&copy), Some(70), false, found);
         assert_eq!(result, Ok(Reply::AlarmId("e2".into())));
-        assert_eq!(
-            sent,
-            [spec_args(&["alarm", "update", "id:e2"]), delete.clone()]
-        );
-        let gone = vec![Ok(None), Ok(Some(json!({"id": "e3"}))), Ok(None)];
-        let (result, sent) = followed(Some(&copy), gone);
+        assert_eq!(sent, [spec_args(UPDATE_COPY, own), delete.clone()]);
+        let gone = vec![Ok(None), id("e3"), Ok(None)];
+        let (result, sent) = replaced(Some(&copy), None, false, gone);
         assert_eq!(result, Ok(Reply::AlarmId("e3".into())));
         assert_eq!(
             sent,
+            [spec_args(UPDATE_COPY, None), spec_args(ADD, None), delete]
+        );
+    }
+
+    #[test]
+    fn a_kept_alarm_takes_a_volume_of_its_own_and_its_copy_is_deleted() {
+        let done = Ok(Reply::AlarmId("e1".into()));
+        let (result, sent) = replaced(None, None, true, vec![id("e1")]);
+        assert_eq!(result, done);
+        assert_eq!(sent, [spec_args(UPDATE_OLD, Some("volume:35"))]);
+
+        let (result, sent) = replaced(Some("e2"), Some(70), true, vec![id("e1"), Ok(None)]);
+        assert_eq!(result, done);
+        assert_eq!(
+            sent,
             [
-                spec_args(&["alarm", "update", "id:e2"]),
-                spec_args(&["alarm", "add"]),
-                delete
+                spec_args(UPDATE_OLD, Some("volume:70")),
+                json!(["alarm", "delete", "id:e2"])
             ]
         );
+
+        let failed = vec![id("e1"), Err(TransportError::Timeout)];
+        let (result, _) = replaced(Some("e2"), None, true, failed);
+        assert!(
+            matches!(&result, Err(RpcError::AlarmLeft { copy, .. }) if copy == "e2"),
+            "{result:?}"
+        );
+
+        let (result, sent) = replaced(Some("e2"), None, true, vec![Ok(None)]);
+        assert_eq!(result, Err(RpcError::UnknownAlarm("e1".into())));
+        assert_eq!(sent.len(), 1, "the copy is the only alarm left");
+    }
+
+    #[test]
+    fn an_update_answered_without_an_id_is_an_error() {
+        let client = Client::new(FakeTransport::default(), MAC);
+        let update = LmsAction::AlarmUpdate {
+            id: "e1".into(),
+            spec: AlarmSpec {
+                days: vec![1],
+                ..Default::default()
+            },
+        };
+        assert_eq!(
+            block(client.perform(&update)),
+            Err(RpcError::UnknownAlarm("e1".into()))
+        );
+        client.transport().replies.borrow_mut().push_back(id("e1"));
+        assert_eq!(block(client.perform(&update)), Ok(Reply::Done));
     }
 
     #[test]

@@ -699,6 +699,10 @@ fn only_an_alarm_change_that_reached_lms_reads_the_alarms_again() {
     };
     assert!(alarms_changed(&answer(Lane::Alarms, Ok(LmsReply::Done))));
     assert!(alarms_changed(&answer(
+        Lane::AlarmDefault,
+        Ok(LmsReply::Done)
+    )));
+    assert!(alarms_changed(&answer(
         Lane::Alarms,
         Ok(LmsReply::AlarmId("a".into()))
     )));

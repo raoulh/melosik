@@ -1207,10 +1207,10 @@ mod tests {
         tap(&ui, OK.0, OK.1);
         let sent = asked(&sink);
         let [
-            LmsAction::AlarmFollowDefault {
+            LmsAction::AlarmReplace {
                 id,
                 copy: None,
-                default: 35,
+                default: Some(35),
                 ..
             },
         ] = sent.as_slice()

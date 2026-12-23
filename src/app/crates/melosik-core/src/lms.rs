@@ -45,15 +45,19 @@ pub enum LmsAction {
     },
     /// The player's default alarm volume, 0 to 100.
     AlarmDefaultVolume(u8),
-    /// Gives alarm `id` back to the default volume. LMS has no command to unset a volume: the
-    /// alarm is added again without one, then `id` is deleted.
-    AlarmFollowDefault {
+    /// Replaces alarm `id` by a new one: LMS has no command to unset a volume, only an alarm
+    /// added without one follows the default.
+    AlarmReplace {
         id: String,
         /// The alarm added by a previous try that could not delete `id`.
         copy: Option<String>,
+        /// `volume: None` follows the default.
         spec: AlarmSpec,
-        /// The default, sent as the alarm's own volume when `id` must be kept: it is sounding.
-        default: u8,
+        /// The default volume when it is known; only read with `keep`.
+        default: Option<u8>,
+        /// `id` is updated instead, with the default as its own volume, and `copy` is deleted.
+        /// Only the controller knows when the command leaves its queue: false from a screen.
+        keep: bool,
     },
 }
 

@@ -10,7 +10,7 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::{Fuse, FusedFuture, join};
 use melosik_core::{
-    AlarmSpec, ConnectionState, CoverImages, CoverRef, LmsAction, LmsAnswer, LmsFailure, LmsReply,
+    ConnectionState, CoverImages, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
     LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
@@ -115,10 +115,11 @@ impl Commands {
         }
     }
 
-    fn abandon(&mut self, post: &impl Fn(UiUpdate)) {
-        if let Some(ticket) = self.in_flight.take() {
-            post(not_connected(ticket));
-        }
+    /// Answers the command in flight, which LMS may have performed, and returns its ticket.
+    fn abandon(&mut self, post: &impl Fn(UiUpdate)) -> Option<Ticket> {
+        let ticket = self.in_flight.take()?;
+        post(not_connected(ticket));
+        Some(ticket)
     }
 }
 
@@ -198,7 +199,11 @@ pub async fn follow<T, F, C, P>(
             }
         };
         no_network = seen.borrow().no_network;
-        screen.commands.abandon(&screen.post);
+        if let Some(Lane::Alarms | Lane::AlarmDefault) =
+            screen.commands.abandon(&screen.post).map(|t| t.lane)
+        {
+            screen.alarm.resync();
+        }
         // The next server may not have the track, and a new session says it again if it does.
         if let Some(waveforms) = &screen.waveforms {
             waveforms.current(None, false);
@@ -512,21 +517,11 @@ enum After {
     Deleted(String),
 }
 
-/// An alarm that rings, is snoozed or is about to ring keeps its id: it takes the default's
-/// value as its own volume instead of being replaced.
+/// An alarm that rings, is snoozed or is about to ring here is not replaced: LMS and the local
+/// alarm both know the current ring by its id.
 fn keep_id(action: &mut LmsAction, kept: impl Fn(&str) -> bool) {
-    if let LmsAction::AlarmFollowDefault {
-        id, spec, default, ..
-    } = action
-        && kept(id)
-    {
-        *action = LmsAction::AlarmUpdate {
-            id: std::mem::take(id),
-            spec: AlarmSpec {
-                volume: Some(*default),
-                ..spec.clone()
-            },
-        };
+    if let LmsAction::AlarmReplace { id, keep, .. } = action {
+        *keep = kept(id);
     }
 }
 

@@ -264,6 +264,11 @@ impl Told {
     }
 }
 
+/// Whether an alarm can still hold a ring: a one-shot alarm is disabled by its own ring.
+fn is_live(a: &LocalAlarm) -> bool {
+    a.enabled || !a.repeat
+}
+
 pub struct Scheduler {
     alarms: Vec<LocalAlarm>,
     cfg: AlarmConfig,
@@ -529,19 +534,42 @@ impl Scheduler {
         if too_long {
             tracing::warn!("alarm: a url over {MAX_URL} bytes is not kept");
         }
+        if let Some(id) = self.successor(&alarms).map(str::to_owned) {
+            tracing::info!(id, "alarm: the ring goes on under a new id");
+            if let Some(r) = self.ring.as_mut() {
+                r.id = id;
+            } else if let Some(s) = self.snoozed.as_mut() {
+                s.id = id;
+            }
+        }
         self.alarms = alarms;
         self.dirty = true;
-        // A one-shot alarm is disabled by its own ring.
-        let live = |id: &str| {
-            let mut alarms = self.alarms.iter();
-            alarms.any(|a| a.id == id && (a.enabled || !a.repeat))
-        };
+        let live = |id: &str| self.alarms.iter().any(|a| a.id == id && is_live(a));
         if self.snoozed.as_ref().is_some_and(|s| !live(&s.id)) {
             self.snoozed = None;
         }
         if self.ring.as_ref().is_some_and(|r| !live(&r.id)) {
             self.end_ring(out);
         }
+    }
+
+    /// The alarm of a list just read that takes over the ring or the snooze of the one that left
+    /// it: LMS puts an alarm back on the default volume only by adding a copy and deleting the
+    /// original, and the copy never rings again for the time that already rang.
+    pub fn successor<'a>(&self, alarms: &'a [LocalAlarm]) -> Option<&'a str> {
+        let id = self.current_id()?;
+        if alarms.iter().any(|a| a.id == id) {
+            return None;
+        }
+        let old = self.alarms.iter().find(|a| a.id == id)?;
+        let same_days =
+            |a: &LocalAlarm| (0..7).all(|d| a.days.contains(&d) == old.days.contains(&d));
+        alarms
+            .iter()
+            .filter(|a| is_live(a) && !self.deleted.contains(&a.id))
+            .filter(|a| a.time_s == old.time_s && a.repeat == old.repeat && same_days(a))
+            .find(|a| self.alarms.iter().all(|known| known.id != a.id))
+            .map(|a| a.id.as_str())
     }
 
     fn delete(&mut self, id: String, out: &mut Vec<AlarmAction>) {

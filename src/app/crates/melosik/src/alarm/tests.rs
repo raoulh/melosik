@@ -1724,6 +1724,35 @@ async fn the_server_is_told_to_stop_only_when_the_current_alarm_is_gone() {
     r.task.abort();
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_ring_goes_on_with_the_copy_of_its_alarm_and_the_server_is_not_stopped() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    tokio::time::sleep(cfg().fallback_delay + TICK * 2).await;
+    assert!(is_play(&r.commands()[0]));
+    let copy = LocalAlarm {
+        id: "c".into(),
+        ..seven(None)
+    };
+    r.inputs.send(AlarmInput::Synced(vec![copy])).await.unwrap();
+    let rings = |r: &Rig, id: &str| {
+        r.ringing
+            .borrow()
+            .as_ref()
+            .is_some_and(|ring| ring.id == id)
+    };
+    r.until("the ring has the new id", |r| rings(r, "c")).await;
+    assert_eq!(r.sounding.borrow().as_deref(), Some("c"));
+    assert_eq!(r.commands(), vec![]);
+    assert_eq!(r.tells(), vec![]);
+    r.inputs.send(AlarmInput::Stop).await.unwrap();
+    r.until("stopped", |r| r.ringing.borrow().is_none()).await;
+    assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
+    assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, false)]);
+    r.task.abort();
+}
+
 /// Rings alarm "a", then reads server lists without it, which name it in `unread` or not.
 async fn ring_then_read(unread: Vec<String>) -> (Rig, tokio::task::JoinHandle<()>) {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;

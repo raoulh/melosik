@@ -925,7 +925,9 @@ impl Alarm {
         let current = self.scheduler.current_id();
         let gone = |id: &str| match &input {
             AlarmInput::Deleted(deleted) => deleted == id,
-            AlarmInput::Synced(alarms) => alarms.iter().all(|a| a.id != id),
+            AlarmInput::Synced(alarms) => {
+                alarms.iter().all(|a| a.id != id) && self.scheduler.successor(alarms).is_none()
+            }
             _ => false,
         };
         let snooze = match &input {

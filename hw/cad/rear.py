@@ -3,7 +3,7 @@
 import math
 
 import controls
-from fixings import DRAWER_Y, FLOOR
+from fixings import DRAWER_Y, FLOOR, light_seat
 from front import hull
 from shapes import *  # noqa: F403
 
@@ -31,6 +31,9 @@ def chamber_back():
         s -= Pos(x, SPLIT, z) * Rot(-90, 0, 0) * countersink(hole(M3), M3_HEAD)
     for x, z in CAP_PEGS["body"]:
         s -= cyl_y(x, z, CAP_PEG["d"] + 2 * CAP_PEG["play"], y0 - 1, SPLIT + 1)
+    # The light board leaves past this corner without unsealing the plate.
+    slot = light_seat(hull())[1].bounding_box()
+    s -= box(slot.min.X + LIGHT_SEAT["play"] - GAP, FAR, y0 - 1, SPLIT + 1, slot.min.Z + LIGHT_SEAT["play"] - GAP, FAR)
     return single(s, "chamber-back")
 
 

@@ -1,18 +1,12 @@
-"""Checks of the drawer: its supports, the ribbon, its way out, and the manufacturer models."""
+"""Checks of the drawer: its supports, the ribbon, and the manufacturer models."""
 
 import math
 from itertools import pairwise
-
-import numpy as np
 
 from envelopes import VENDOR, luckfox_under, ribbon_path, screen_ribbon, ups_under, vendor_models
 from measure import HW, OVERLAP, overlap, spread
 from rear import REAR, lf_standoffs, ups_tray
 from shapes import *  # noqa: F403
-
-# What slides out with the drawer.
-LOAD = ("drawer", "bridge-support", "ups", "amp", "bridge", "rp2040", "usb-plug", "luckfox")
-SWEEP_STEP = 2.0  # below the depth of any wall or block standing in the way
 
 
 def ups_rails():
@@ -37,28 +31,6 @@ def check_ribbon(report, bought):
     # Square corners: the bends are shorter, the ends in the connectors are not counted.
     used = sum(math.dist(a, b) for leg in ribbon_path() for a, b in pairwise(map(tuple, leg)))
     report.add(used <= RIBBON["length"], f"ribbon: path of {used:.0f} mm for {RIBBON['length']:g} mm")
-
-
-def check_sweep(report, parts, bought):
-    """Rear cap off, pulls the loaded drawer out of the back, step by step."""
-    solids = {**parts, **bought}
-    del solids["screen-ribbon"]  # it follows the drawer
-    del solids["rear-cap"]
-    moving = {name: solids.pop(name) for name in LOAD}
-    travel = d.FORM["split"] - min(shape.bounding_box().min.Y for shape in moving.values())
-    steps = int(np.ceil(travel / SWEEP_STEP))
-    hits = {}
-    for i in range(1, steps + 1):
-        for name, shape in moving.items():
-            moved = Pos(0, i * SWEEP_STEP, 0) * shape
-            for other, fixed in solids.items():
-                if spread(moved, fixed) == 0 and overlap(moved, fixed) > OVERLAP:
-                    hits.setdefault((name, other), []).append(i * SWEEP_STEP)
-    for (name, other), at in hits.items():
-        report.add(False, f"drawer way out: {name} hits {other} from {at[0]:g} to {at[-1]:g} mm out")
-    report.add(not hits, f"drawer way out: loaded drawer pulled {steps * SWEEP_STEP:g} mm out in "
-                         f"steps of {SWEEP_STEP:g} mm, {len(hits)} pair(s) hit")
-    report.info("drawer way out: flexible ribbon and wires not checked")
 
 
 def check_vendor(report, parts):

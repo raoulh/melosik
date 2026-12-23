@@ -26,6 +26,11 @@ def prism_x(points, x0, x1):
     return extrude(Plane.YZ.offset(x0) * Polygon(*points, align=None), x1 - x0, dir=(1, 0, 0))
 
 
+def prism_y(points, y0, y1):
+    """Polygon given as (x, z), extruded along Y."""
+    return extrude(Plane.XZ.offset(-y0) * Polygon(*points, align=None), y1 - y0, dir=(0, 1, 0))
+
+
 def prism_z(points, z0, z1):
     return extrude(Plane.XY.offset(z0) * Polygon(*points, align=None), z1 - z0, dir=(0, 0, 1))
 

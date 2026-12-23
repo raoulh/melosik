@@ -1,16 +1,16 @@
 """Space taken by the bought parts, at full travel, from the dimensions of dims.py.
 
-Missing here, so not checked: the jack and the panel switch, whose depth is not published; the
-standby circuit, whose height is to be measured. The light sensor board is drawn without the place
-of its chip on it, not published either.
+Missing here, so not checked: the jack and the panel switch, whose depth is not published. The light
+sensor board is drawn without the place of its chip on it, not published either.
 """
 
 from build123d import FilletPolyline, Part, Plane, Pos, Rectangle, Rot, import_step, sweep
 
+import controls
 import front
+import snooze
 from fixings import light_roof
 from params import *
-from parts import CEIL, snooze_pins
 from shapes import (around_speaker, box, cyl_y, cyl_z, face_box, face_cyl, face_square, in_block, panel,
                     panel_box, panel_cyl)
 
@@ -103,7 +103,8 @@ def ups_under():
     s = box(u["x0"], u["x1"], u["y0"], u["y1"], u["z0"] - u["under"], u["z0"])
     for side in (-1, 1):
         x = (u["x0"] + u["x1"] + side * UPS_HOLES[0]) / 2
-        s -= box(x - UPS_FREE_W / 2, x + UPS_FREE_W / 2, u["y0"] - 1, u["y1"] + 1, u["z0"] - u["under"] - 1, u["z0"] + 1)
+        s -= box(x - UPS_FREE_W / 2, x + UPS_FREE_W / 2, u["y0"] - 1, u["y1"] + 1,
+                 u["z0"] - u["under"] - 1, u["z0"] + 1)
     return s
 
 
@@ -210,47 +211,79 @@ def light_board():
 
 
 def encoder():
-    e, v = d.ENC, d.derived()
-    x, y, top = e["x"], e["y"], v["enc_mount"]
+    e, x, y = d.ENC, KNOB["x"], KNOB["y"]
+    z = controls.heights(front.hull())
+    top = z["encoder"]
     w, h = ENC_BODY[0] / 2, ENC_BODY[1] / 2
     return (box(x - w, x + w, y - h, y + h, top - e["body"], top)
-            + box(x - w, x + w, y - 3, y + 3, v["enc_low"], top - e["body"])
-            + cyl_z(x, y, 7.0, top, d.H + e["knob_gap"])
-            + cyl_z(x, y, e["knob"], d.H + e["knob_gap"], v["knob_top"]))
+            + box(x - w, x + w, y - 3, y + 3, top - e["body"] - e["pins"], top - e["body"])
+            + cyl_z(x, y, 7.0, top, z["dish"] + e["knob_gap"]))
+
+
+def knob():
+    z = controls.heights(front.hull())["dish"] + d.ENC["knob_gap"]
+    return cyl_z(KNOB["x"], KNOB["y"], d.ENC["knob"], z, z + d.ENC["knob_h"])
+
+
+def screws_from_below(places, z, length):
+    """M3 cap screws, heads under a board whose underside is at z."""
+    s = None
+    for x, y in places:
+        one = cyl_z(x, y, M3_CAP["d"], z - M3_CAP["h"], z) + cyl_z(x, y, 3, z, z + length)
+        s = one if s is None else s + one
+    return s
+
+
+def switch_places():
+    """Plunger and centre of the body, along X: the bodies are turned towards each other."""
+    (left, right), dx = (PAD["x"] + x for x in TOUCH["plungers"]), D2F["dx"]
+    return (left, left + dx), (right, right - dx)
 
 
 def snooze_circuit():
-    s = SNOOZE
-    y0, y1 = s["pcb_y"]
-    z0 = d.SNOOZE["sw_pcb"]
-    return box(*s["pcb_x"], y0, y1, z0, z0 + s["pcb_t"])
+    """With the pins of the switches below it."""
+    z = snooze.levels(front.hull())["board"] - STRIP_T
+    s, h = snooze.snooze_circuit(front.hull()), D2F["body"][1] / 2
+    for _, x in switch_places():
+        half = D2F["body"][0] / 2
+        s += box(x - half, x + half, PAD["y"] - h, PAD["y"] + h, z - PIN_TAIL, z)
+    return s
 
 
-def snooze_switches():
-    """Micro switches, plungers free, at the highest point of the datasheet."""
-    s, (w, h, t), (pw, ph) = SNOOZE, D2F["body"], D2F["plunger"]
-    z0, y = d.SNOOZE["sw_pcb"] + s["pcb_t"], s["plunger_y"]
-    # The bodies are turned towards each other: their long side clears the posts of the circuit.
-    shape = None
-    for x, dx in zip(s["switches_x"], (D2F["dx"], -D2F["dx"]), strict=True):
-        one = box(x + dx - w / 2, x + dx + w / 2, y - h / 2, y + h / 2, z0, z0 + t)
-        one += box(x - pw / 2, x + pw / 2, y - ph / 2, y + ph / 2, z0 + t - 1, d.SNOOZE["sw_top"])
-        shape = one if shape is None else shape + one
-    return shape
-
-
-def snooze_hinge_pins():
-    left, right = snooze_pins(SNOOZE["pin"])
-    return left + right
+def snooze_switches(top=D2F["op"] + D2F["op_tol"] + D2F["pt"]):
+    """Plungers up to top above the board: by default free, at the highest of the datasheet."""
+    (w, h, t), (pw, ph) = D2F["body"], D2F["plunger"]
+    z, y = snooze.levels(front.hull())["board"], PAD["y"]
+    s = None
+    for plunger, x in switch_places():
+        one = box(x - w / 2, x + w / 2, y - h / 2, y + h / 2, z, z + t)
+        if top > t:
+            one += box(plunger - pw / 2, plunger + pw / 2, y - ph / 2, y + ph / 2, z + t - 1, z + top)
+        s = one if s is None else s + one
+    return s
 
 
 def snooze_screws():
-    """M3 x 8 cap screws of the bracket (ISO 4762: head of 5.5 by 3)."""
-    s = SNOOZE
-    z = CEIL - INSERT["depth"] - s["bracket_t"]
-    left, right = (cyl_z(x, s["bracket_screw_y"], 5.5, z - 3, z) + cyl_z(x, s["bracket_screw_y"], 3, z, z + 8)
-                   for x in s["bracket_screws"])
-    return left + right
+    z = snooze.levels(front.hull())["board"] - STRIP_T
+    return screws_from_below(snooze.ANCHORS, z, TOUCH_SCREW)
+
+
+def standby_circuit():
+    z, half = controls.standby_level(front.hull()) - STRIP_T, B3F["side"] / 2
+    x, y = STANDBY["x"], STANDBY["y"]
+    return (controls.standby_circuit(front.hull())
+            + box(x - half, x + half, y - half, y + half, z - PIN_TAIL, z))
+
+
+def standby_switch():
+    z, half = controls.standby_level(front.hull()), B3F["side"] / 2
+    x, y, (dia, low, high) = STANDBY["x"], STANDBY["y"], B3F["cap"]
+    return (box(x - half, x + half, y - half, y + half, z, z + B3F["case_h"])
+            + cyl_z(x, y, 4, z + B3F["case_h"], z + low) + cyl_z(x, y, dia, z + low, z + high))
+
+
+def standby_screws():
+    return screws_from_below(STANDBY_BOARD["screws"], controls.standby_level(front.hull()) - STRIP_T, STANDBY_SCREW)
 
 
 ENVELOPES = {
@@ -272,15 +305,14 @@ ENVELOPES = {
     "usb-plug": usb_plug,
     "luckfox": luckfox,
     "light-board": light_board,
-}
-
-# Placed for the snooze bar of parts.py, which is not in PARTS: not checked.
-INSIDE = {
     "encoder": encoder,
+    "knob": knob,
     "snooze-circuit": snooze_circuit,
     "snooze-switches": snooze_switches,
-    "snooze-pins": snooze_hinge_pins,
     "snooze-screws": snooze_screws,
+    "standby-circuit": standby_circuit,
+    "standby-switch": standby_switch,
+    "standby-screws": standby_screws,
 }
 
 # Manufacturer models: path below hw/vendor/, rotation about Z, then position of the file's

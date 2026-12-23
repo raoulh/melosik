@@ -1,6 +1,7 @@
-"""Openings of the top of the body: snooze pad, knob, standby button, light sensor."""
+"""Top of the body: openings of the snooze pad, the knob, the standby button and the light sensor,
+and what holds the encoder and the board of the button under the roof."""
 
-from build123d import Axis, Cone, Pos, RectangleRounded, Plane, extrude
+from build123d import Axis, Box, Cone, Pos, RectangleRounded, Plane, extrude
 
 from shapes import *  # noqa: F403
 
@@ -54,4 +55,46 @@ def openings(outer):
     cut += cyl_z(*button, STANDBY["hole"], z["button"] - 20, FAR)
     roof = surface(outer, LIGHT["x"], LIGHT["y"]) - TOP_ROOF - 3
     cut += cyl_z(LIGHT["x"], LIGHT["y"], LIGHT["d"], roof, FAR)
+    return add, cut
+
+
+def hanging(outer, x, y, z):
+    """Boss under the roof for an insert put in from below, down to z: (material, hole)."""
+    r, top = BOSS / 2, surface(outer, x, y)
+    if top - z < INSERT["depth"] + INSERT["wall"]:
+        raise ValueError(f"{top - z:.2f} mm of material for the insert at ({x}, {y})")
+    # The body is printed on its front: the boss starts at 45 degrees from the roof.
+    rise = top - z
+    boss = cyl_z(x, y, BOSS, z, top)
+    boss += prism_x([(y, z), (y - r, z), (y - r - rise, top), (y, top)], x - r, x + r)
+    return boss & outer, cyl_z(x, y, INSERT["d"], z - 1, z + INSERT["depth"])
+
+
+def standby_level(outer):
+    """Upper face of the board of the standby button."""
+    return surface(outer, STANDBY["x"], STANDBY["y"]) + STANDBY_OUT - B3F["cap"][2]
+
+
+def standby_circuit(outer):
+    b, z = STANDBY_BOARD, standby_level(outer)
+    s = box(b["x0"], b["x1"], b["y0"], b["y1"], z - STRIP_T, z)
+    for x, y in b["screws"]:
+        s -= cyl_z(x, y, M3, z - STRIP_T - 1, z + 1)
+    return s
+
+
+def fixings_on_top(outer):
+    """(material, holes): seat against the rotation of the encoder, bosses of the standby board."""
+    z = heights(outer)["encoder"]
+    w, h = (side + 2 * ENC_FIT for side in ENC_BODY)
+    x0, x1 = KNOB["x"] - w / 2, KNOB["x"] + w / 2
+    y0, y1, wall = KNOB["y"] - h / 2, KNOB["y"] + h / 2, ENC_FRAME["wall"]
+    # Open at the rear, where a fourth side would touch the plate of the drawer.
+    add = box(x0 - wall, x1 + wall, y0 - wall, y1, z - ENC_FRAME["h"], z)
+    add -= box(x0, x1, y0, y1 + 1, z - ENC_FRAME["h"] - 1, z + 1)
+    cut = None
+    for x, y in STANDBY_BOARD["screws"]:
+        boss, insert = hanging(outer, x, y, standby_level(outer))
+        add += boss
+        cut = insert if cut is None else cut + insert
     return add, cut

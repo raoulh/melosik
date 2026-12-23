@@ -12,7 +12,9 @@ from pathlib import Path
 import numpy as np
 from build123d import export_stl
 
-from check_drawer import check_drawer, check_ribbon, check_sweep, check_vendor
+from check_assembly import check_assembly
+from check_controls import check_controls
+from check_drawer import check_drawer, check_ribbon, check_vendor
 from envelopes import ENVELOPES
 from fixings import DRAWER_Y, light_roof
 from front import SPK_AT, hull
@@ -67,14 +69,29 @@ CONTACTS = {
     ("drawer", "ups"): "board on its rails",
     ("drawer", "luckfox"): "board on its standoffs",
     ("bridge-support", "bridge"): "board on its two columns",
+    ("body", "snooze-pad"): "block in its opening, leaves on their bosses",
+    ("body", "snooze-stop"): "both screwed on the bosses, the leaf between them",
+    ("body", "snooze-screws"): "screws in their inserts",
+    ("body", "encoder"): "body in its frame, bushing in its hole",
+    ("body", "standby-circuit"): "board on its bosses",
+    ("body", "standby-switch"): "cap in its hole, wider than the cutout of its datasheet",
+    ("body", "standby-screws"): "screws in their inserts",
+    ("snooze-pad", "snooze-stop"): "leaves held on the frame",
+    ("snooze-pad", "snooze-switches"): "tabs over the plungers",
+    ("snooze-pad", "snooze-screws"): "screws through the leaves",
+    ("snooze-stop", "snooze-circuit"): "board on the columns of the frame",
+    ("snooze-stop", "snooze-screws"): "screws through the columns",
+    ("snooze-circuit", "snooze-switches"): "switches soldered on the board",
+    ("snooze-circuit", "snooze-screws"): "heads under the board",
+    ("standby-circuit", "standby-switch"): "switch soldered on the board",
+    ("standby-circuit", "standby-screws"): "heads under the board",
+    ("encoder", "knob"): "knob on the shaft, over the nut",
 }
 # The same tail, drawn at the two depths its fold may take.
 SAME = {"screen-tail", "screen-tail-deep"}
 
 SEAL = ("body", "chamber-back")  # the parts that seal the chamber
 
-# M3 pitch 0.5: five threads, reached only if the gasket is not pressed at all.
-MIN_THREAD = 2.5
 GRILLE_CM2 = 16  # open area drawn by the design study
 
 
@@ -281,10 +298,11 @@ def run(parts, folder):
     report.gap("radiator at full travel / rear cap", bought["radiator"], parts["rear-cap"])
     check_drawer(report, parts, bought)
     check_ribbon(report, bought)
-    check_sweep(report, parts, bought)
     check_vendor(report, parts)
-    for name, shape in parts.items():
-        check_mesh(report, name, shape, folder / f"a-{name}.stl")
+    check_controls(report, parts, bought)
+    check_assembly(report, parts, bought)
+    for name, part in PARTS.items():
+        check_mesh(report, name, part.flat(), folder / f"a-{name}.stl")
     plan = subprocess.run([sys.executable, HW / "enclosure-a" / "plan.py", "--check"],
                           capture_output=True, text=True)
     report.add(plan.returncode == 0, "plan.py --check")
@@ -297,8 +315,8 @@ def run(parts, folder):
 def main():
     parts = {name: part.build() for name, part in PARTS.items()}
     with tempfile.TemporaryDirectory() as folder:
-        for name, shape in parts.items():
-            write_stl(Path(folder), name, shape)
+        for name, part in PARTS.items():
+            write_stl(Path(folder), name, part.flat())
         return 0 if run(parts, Path(folder)) else 1
 
 

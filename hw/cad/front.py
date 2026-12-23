@@ -6,6 +6,7 @@ from build123d import Axis, Plane, Polygon, Pos, RectangleRounded, Rot, fillet, 
 
 import controls
 import fixings
+import snooze
 from shapes import *  # noqa: F403
 
 F = d.FORM
@@ -75,10 +76,9 @@ def body():
     screws = around_speaker(SPK_BOLT, SPK_SCREWS)
     for at in screws:
         s += face_cyl(*at, BOSS, d.E - 1, SPK_BOSS_N)
-    add, cut = controls.openings(hull())
-    s = s + (add & before_split()) - cut
-    add, cut = fixings.fixings(hull())
-    s = s + (add & before_split()) - cut
+    for part in (controls.openings, controls.fixings_on_top, snooze.bosses, fixings.fixings):
+        add, cut = part(hull())
+        s = s + (add & before_split()) - cut
 
     front = d.FRONT - 1
     s -= pane(d.FACE["inset"] - d.FACE["gap"], front, BACK)

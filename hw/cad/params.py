@@ -29,6 +29,8 @@ BOSS = INSERT["d"] + 2 * INSERT["wall"] + 0.6
 
 M3 = 3.4  # ISO 273, medium fit
 M3_HEAD = 6.8  # ISO 10642 countersunk head, 6.72 at most
+# Thread pitch 0.5: five threads, reached only if a gasket is not pressed at all.
+MIN_THREAD = 2.5
 M25 = 2.9  # ISO 273, medium fit
 
 # --- rear cap -----------------------------------------------------------------------------------
@@ -166,14 +168,13 @@ TRAY_RIB = 6.0
 # One opening for the USB-A and the RJ45 of the Luckfox, too close for a wall between them.
 PORTS = dict(x0=d.LF_PORTS["x0"] - d.GAP, x1=d.LF_PORTS["x1"] + d.GAP, z1=d.LF_PORTS["z1"] + d.GAP)
 
-# --- top and snooze bar --------------------------------------------------------------------------
+# --- under the top -------------------------------------------------------------------------------
 ENC_BODY = (12.5, d.ENC["body_w"])  # Bourns PEC11R datasheet
 ENC_FIT = 0.5
 ENC_HOLE = 7.5
-STANDBY_HOLE = 9.7
-# Height of the B3F-4055 with its B32-1610 cap: to be measured, it sets the washers under the posts.
-STANDBY_POSTS = [(183.6, 37.0), (191.5, 50.0)]
-STANDBY_POST_H = 8.0
+ENC_FRAME = dict(h=1.0, wall=2.0)  # on three sides of its body: it cannot turn with the knob
+STRIP_T = 1.6  # strip board of both circuits
+PIN_TAIL = 2.0  # wires and pins under them are cut to this length
 
 # Omron D2F-01F, https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf. op: height of the
 # plunger above the board when the contact switches, 5.5 above the mounting holes, themselves
@@ -182,19 +183,25 @@ STANDBY_POST_H = 8.0
 D2F = dict(body=(12.8, 5.8, 6.5), plunger=(1.2, 2.9), dx=1.95, op=7.0, op_tol=0.3, pt=0.5, ot=0.25, md=0.12,
            force=0.74)
 
-SNOOZE = dict(
-    pivot_y=d.SNOOZE["y1"], pivot_z=121.5, knuckle=2.6,
-    # At the front edge, 1.26 at the plungers. With 2.0, a switch at the top of its tolerance
-    # range would eat the whole travel: 0.2 of play, 0.8 of plunger, the tab bending on top.
-    stroke=2.6,
-    pcb_y=(31.0, 44.0), pcb_x=(116.5, 177.5), pcb_t=d.SNOOZE["pcb_t"], posts_x=(121.0, 173.0), post_y=37.0,
-    switches_x=(133.0, 161.0), plunger_y=37.0,  # axes of the plungers, not of the bodies
-    # Steel pins, tight in the bar and free in the ears of the bracket. To be set on the test piece.
-    pin=2.0, pin_tight=2.0, pin_hole=2.2, pin_len=14.0,
-    ears_x=(124.0, 170.0), ear_t=3.0, ear_play=0.4,
-    bracket_y=(45.5, 60.0), bracket_t=3.0, bracket_screws=(140.0, 154.0), bracket_screw_y=55.0,
-    skin=2.0, corner=3.0, bevel=1.2, relief=0.6, heel_x=(136.0, 158.0), heel_gap=0.1,
-    # Flexible parts, to be confirmed on the test piece.
-    tab_t=0.8, tab_w=4.0, tab_z=122.2, tab_stem=3.5, tab_gap=0.2,
-    leaf_t=1.0, leaf_w=5.0, leaf_len=19.0, leaf_x=157.0, leaf_y=31.0,
+# Snooze pad. Its base is flat, all of it lies on the bed: block, leaves, tabs. Heights above the
+# board of the switches: rest, then stop. The leaves and tabs are to be confirmed on a test piece.
+TOUCH = dict(
+    play=0.5, hollow=1.0,  # around the visible part, and depth of its hollow: form of the study
+    half_x=25.5, half_y=14.5, corner=2.0, relief=0.7,  # block under the roof
+    anchor=(30.5, 17.5),  # from the centre of the pad to its four screws
+    stop=6.4, post=8.2,  # above the board: where the pad lands, and underside of its anchors
+    leaf_t=0.8, leaf_w=4.0, lug=8.0,
+    tab_t=0.8, tab_w=4.0, tab_len=22.0, tab_side=1.9, tab_room=1.0,
+    plungers=(-12.0, 12.0),  # from the centre of the pad, along X
 )
+TOUCH_FRAME = dict(x0=113.0, x1=183.0, y0=29.0, y1=75.0, corner=3.0, window=(26.0, 9.0))  # the board too
+TOUCH_SCREW = 16.0  # M3 ISO 4762, from under the board to the inserts of the roof
+
+# Standby button. Omron B3F-4055, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf, and
+# its cap B32-1610, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b32.pdf. case_h: height of the
+# flat version of the switch, plunger included; cap: diameter, underside and top above the board.
+B3F = dict(side=12.0, case_h=4.3, cap=(9.5, 4.5, 11.5))
+STANDBY_OUT = 1.5  # top of the cap above the surface, on its axis
+STANDBY_BOARD = dict(x0=165.0, x1=197.0, y0=85.0, y1=109.0, screws=((170.2, 90.2), (190.4, 104.0)))
+STANDBY_SCREW = 6.0
+M3_CAP = dict(d=5.5, h=3.0)  # head of ISO 4762 M3

@@ -21,9 +21,12 @@ use crate::{
 };
 
 mod delete;
+mod player_name;
 mod transition;
+mod typing;
 mod volume;
 pub use volume::VOLUME_STEP;
+use player_name::NameState;
 use volume::VolumeState;
 
 /// The snooze length when the config gives none, as in the alarm config.
@@ -92,6 +95,7 @@ pub struct Model {
     swipe: RowSwipe,
     deletion: Option<delete::Deletion>,
     alarm_volume: VolumeState,
+    name: NameState,
     settings: SettingsView,
 }
 
@@ -153,6 +157,7 @@ impl Model {
             swipe: RowSwipe::default(),
             deletion: None,
             alarm_volume: VolumeState::new(),
+            name: NameState::new(),
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -389,6 +394,8 @@ impl Model {
         } else if answer.ticket.lane == Lane::AlarmDefault {
             self.alarm_volume.answer(answer);
             self.refresh_editor_volume();
+        } else if answer.ticket.lane == Lane::PlayerName {
+            self.name.answer(answer, at);
         } else if self.alarm_lane.is_latest(answer.ticket) {
             self.switch_pending = false;
             if answer.result.is_err() {
@@ -475,12 +482,20 @@ impl Model {
                 let banner = self.transport_failure.clone();
                 self.answer(answer, at);
                 // An alarm answer can move a switch or the default volume back.
-                return matches!(answer.ticket.lane, Lane::Alarms | Lane::AlarmDefault)
+                return matches!(
+                    answer.ticket.lane,
+                    Lane::Alarms | Lane::AlarmDefault | Lane::PlayerName
+                )
                     || self.transport_failure != banner;
             }
             UiUpdate::AlarmDefaultVolume(volume) => {
                 self.alarm_volume.set_default(*volume);
                 self.refresh_editor_volume();
+            }
+            UiUpdate::Knob(turns) if self.keyboard_knob() => {
+                if let Some(keyboard) = self.keyboard_mut() {
+                    keyboard.move_cursor(*turns);
+                }
             }
             UiUpdate::Knob(turns) => return self.volume_step(turns.saturating_mul(VOLUME_STEP)),
             _ => return false,
@@ -677,7 +692,7 @@ impl Model {
     }
 
     /// A value the app does not have yet leaves its row with the label alone.
-    pub fn settings_view(&self) -> SettingsData {
+    pub fn settings_view(&self, at: Duration) -> SettingsData {
         let lang = self.lang;
         let server = if self.unreachable {
             Some(lang.label(Label::ServerUnreachable).to_string())
@@ -694,7 +709,11 @@ impl Model {
             server: lang.label(Label::LmsServer).into(),
             server_sub: server.unwrap_or_default().into(),
             player: lang.label(Label::Player).into(),
-            player_sub: self.settings.player_name.as_str().into(),
+            player_sub: match self.name.saved(at) {
+                Some(name) => lang.saved(name).into(),
+                None => self.settings.player_name.as_str().into(),
+            },
+            player_locked: self.settings.player_locked,
             volume: lang.label(Label::AlarmVolume).into(),
             volume_sub: self
                 .alarm_volume
@@ -1117,7 +1136,7 @@ mod tests {
                 }),
                 S(1),
             );
-            assert_eq!(m.settings_view().night_sub, label);
+            assert_eq!(m.settings_view(Duration::ZERO).night_sub, label);
             assert_eq!(NightTheme::from(m.night_theme_view().selected), theme);
         }
         let page = m.night_theme_view();
@@ -1141,7 +1160,7 @@ mod tests {
     #[test]
     fn a_setting_without_a_value_leaves_its_row_with_the_label() {
         let mut m = Model::new(Lang::En, "lms");
-        let view = m.settings_view();
+        let view = m.settings_view(Duration::ZERO);
         assert_eq!(
             (view.server_sub.as_str(), view.player_sub.as_str()),
             ("", "")
@@ -1160,7 +1179,7 @@ mod tests {
             }),
             S(0),
         );
-        let view = m.settings_view();
+        let view = m.settings_view(Duration::ZERO);
         assert_eq!(view.player_sub, "Cuisine");
         assert!(view.banner);
         assert_eq!(view.banner_title, "Réglages non conservés");
@@ -1173,7 +1192,7 @@ mod tests {
             }),
             S(0),
         );
-        assert_eq!(m.settings_view().banner_sub, "Saved by a newer version");
+        assert_eq!(m.settings_view(Duration::ZERO).banner_sub, "Saved by a newer version");
     }
 
     #[test]
@@ -1205,7 +1224,7 @@ mod tests {
             (ConnectionState::Connecting, "192.168.1.20:9000"),
         ] {
             m.apply(&UiUpdate::Connection(state), S(0));
-            assert_eq!(m.settings_view().server_sub, sub);
+            assert_eq!(m.settings_view(Duration::ZERO).server_sub, sub);
         }
     }
 

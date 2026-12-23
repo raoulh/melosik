@@ -371,6 +371,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             "defaultvolume".into(),
             format!("volume:{}", (*v).min(100)),
         ],
+        LmsAction::Rename(name) => vec!["name".into(), name.clone()],
         LmsAction::AlarmReplace {
             id,
             spec,
@@ -505,6 +506,7 @@ mod tests {
             },
             LmsAction::AlarmDelete { id: "e1".into() },
             LmsAction::AlarmDefaultVolume(120),
+            LmsAction::Rename("Chambre d'été".into()),
         ]
     }
 

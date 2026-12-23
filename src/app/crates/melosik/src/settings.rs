@@ -293,6 +293,7 @@ impl Known {
             language: store.language(),
             waveform: store.waveform(),
             night_theme: store.night_theme(),
+            player_locked: false,
             player_name: self.player.borrow_and_update().clone(),
             server: self.configured.clone().or_else(|| {
                 joined.map(|ip| ServerAddress {

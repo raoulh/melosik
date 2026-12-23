@@ -1,0 +1,218 @@
+//! Shows the keyboard of the model and brings its touches back.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use melosik_core::CommandSink;
+use slint::{ComponentHandle, ModelRc, VecModel};
+
+use crate::keyboard::keys::{Key, KeyPage, KeySpot, Spot};
+use crate::keyboard::{FieldKind, Keyboard};
+use crate::text::{Label, Lang};
+use crate::view::Model;
+use crate::{
+    AppWindow, FieldData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, KeyboardData, Theme,
+    kept_rows,
+};
+
+thread_local! {
+    /// The widths of the characters of the field at one scale: measuring them all again at
+    /// each key is felt while typing a long password.
+    static WIDTHS: RefCell<(f32, HashMap<String, f32>)> = RefCell::default();
+}
+
+fn width_of(ui: &AppWindow, text: &str) -> f32 {
+    let scale = ui.global::<Theme>().get_scale();
+    WIDTHS.with_borrow_mut(|(at, widths)| {
+        if *at != scale {
+            *at = scale;
+            widths.clear();
+        }
+        if let Some(width) = widths.get(text) {
+            return *width;
+        }
+        let width = ui.invoke_text_width(text.into());
+        widths.insert(text.to_owned(), width);
+        width
+    })
+}
+
+fn page_label(page: KeyPage) -> &'static str {
+    match page {
+        KeyPage::Letters => "abc",
+        KeyPage::Digits | KeyPage::Pad => "123",
+        KeyPage::Signs => "#+=",
+    }
+}
+
+fn key_view(spot: &KeySpot, keyboard: &Keyboard, lang: Lang) -> KeyData {
+    let (label, icon, tone) = match spot.key {
+        Key::Char(' ') => (
+            lang.label(Label::Space).to_owned(),
+            KeyIcon::None,
+            KeyTone::Plain,
+        ),
+        Key::Char(c) if keyboard.shift() => (
+            c.to_ascii_uppercase().to_string(),
+            KeyIcon::None,
+            KeyTone::Plain,
+        ),
+        Key::Char(c) => (c.to_string(), KeyIcon::None, KeyTone::Plain),
+        Key::Shift => (String::new(), KeyIcon::Shift, KeyTone::Function),
+        Key::Delete => (String::new(), KeyIcon::Delete, KeyTone::Function),
+        Key::Page(page) => (
+            page_label(page).to_owned(),
+            KeyIcon::None,
+            KeyTone::Function,
+        ),
+        Key::Port => (
+            format!(":{}", crate::keyboard::address::DEFAULT_PORT),
+            KeyIcon::None,
+            KeyTone::Function,
+        ),
+        Key::Send => (
+            lang.label(match keyboard.kind() {
+                FieldKind::Name => Label::Save,
+                FieldKind::Password | FieldKind::Address => Label::Connect,
+            })
+            .to_owned(),
+            KeyIcon::None,
+            KeyTone::Main,
+        ),
+    };
+    let mut data = KeyData {
+        label: label.into(),
+        icon,
+        tone,
+        on: spot.key == Key::Shift && keyboard.shift(),
+        off: spot.key == Key::Send && !keyboard.can_send(),
+        ..Default::default()
+    };
+    data.place = match spot.spot {
+        Spot::Grid {
+            col,
+            row,
+            cols,
+            rows,
+        } => {
+            data.col = col.into();
+            data.row = row.into();
+            data.cols = cols.into();
+            data.rows = rows.into();
+            KeyPlace::Grid
+        }
+        Spot::First => KeyPlace::First,
+        Spot::Second => KeyPlace::Second,
+        Spot::Space => KeyPlace::Space,
+        Spot::Delete => KeyPlace::Delete,
+        Spot::Send => KeyPlace::Send,
+    };
+    data
+}
+
+pub(crate) fn show_keyboard(
+    ui: &AppWindow,
+    keyboard: Option<&Keyboard>,
+    placeholder: &str,
+    lang: Lang,
+) {
+    let Some(keyboard) = keyboard else {
+        ui.set_keyboard(KeyboardData::default());
+        ui.set_keyboard_field(FieldData::default());
+        return;
+    };
+    ui.set_keyboard(KeyboardData {
+        open: true,
+        grid: match keyboard.page() {
+            KeyPage::Letters => KeyGrid::Letters,
+            KeyPage::Digits | KeyPage::Signs => KeyGrid::Signs,
+            KeyPage::Pad => KeyGrid::Pad,
+        },
+        placeholder: placeholder.into(),
+        eye: keyboard.kind() == FieldKind::Password,
+    });
+    let lines = keyboard.lines(ui.get_keyboard_line_w(), &|text| width_of(ui, text));
+    let [first, second] = &lines.shown;
+    ui.set_keyboard_field(FieldData {
+        first: first.as_str().into(),
+        second: second.as_str().into(),
+        lines: i32::try_from(lines.used).unwrap_or(1),
+        caret_line: i32::try_from(lines.caret_line).unwrap_or(0),
+        caret_x: lines.caret_x,
+        counter: keyboard
+            .counter()
+            .map(|(n, limit)| format!("{n}/{limit}"))
+            .unwrap_or_default()
+            .into(),
+        error: if keyboard.refused() {
+            lang.label(Label::BadAddress).into()
+        } else {
+            slint::SharedString::default()
+        },
+    });
+    let keys: Vec<KeyData> = keyboard
+        .keys(lang)
+        .iter()
+        .map(|spot| key_view(spot, keyboard, lang))
+        .collect();
+    let fresh = ModelRc::new(VecModel::from(keys));
+    ui.set_keyboard_keys(kept_rows(ui.get_keyboard_keys(), fresh));
+}
+
+/// The keyboard and the name page of the model.
+pub(crate) fn show(ui: &AppWindow, model: &Model) {
+    ui.set_player_name(model.name_view());
+    show_keyboard(
+        ui,
+        model.keyboard(),
+        &model.keyboard_placeholder(),
+        model.lang(),
+    );
+    ui.set_keyboard_knob(model.keyboard_knob());
+}
+
+pub(crate) fn wire(
+    ui: &AppWindow,
+    model: Rc<RefCell<Model>>,
+    sink: Rc<dyn CommandSink>,
+) {
+    let (weak, shared) = (ui.as_weak(), model.clone());
+    ui.on_keyboard_typed(move |index| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut model = shared.borrow_mut();
+        let sent = usize::try_from(index)
+            .ok()
+            .and_then(|index| model.keyboard_press(index));
+        if let Some(command) = sent
+            && sink.send(command).is_err()
+        {
+            model.keyboard_refused();
+        }
+        show(&ui, &model);
+    });
+    let (weak, shared) = (ui.as_weak(), model.clone());
+    ui.on_keyboard_reveal(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut model = shared.borrow_mut();
+        if let Some(keyboard) = model.keyboard_mut() {
+            keyboard.toggle_reveal();
+        }
+        show(&ui, &model);
+    });
+    let (weak, shared) = (ui.as_weak(), model);
+    ui.on_keyboard_place(move |line, x| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut model = shared.borrow_mut();
+        if let Some(keyboard) = model.keyboard_mut() {
+            let line = usize::try_from(line).unwrap_or(0);
+            keyboard.touch((line, x), ui.get_keyboard_line_w(), &|text| {
+                width_of(&ui, text)
+            });
+        }
+        show(&ui, &model);
+    });
+}
+
+#[cfg(test)]
+mod tests;

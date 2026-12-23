@@ -190,6 +190,27 @@ export component DragTap inherits Rectangle {
     }
 }
 
+// Over a drawing that acts as soon as the finger lands, or needs to know where it was tapped.
+export component TouchPad inherits Rectangle {
+    callback landed;
+    callback lifted;
+    callback clicked(length, length);
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.landed();
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                root.lifted();
+            }
+        }
+        clicked => {
+            root.clicked(self.mouse-x, self.mouse-y);
+        }
+    }
+}
+
 // Around a scrolling list, to see the moves of a finger before the list does: it scrolls after a
 // few pixels down, even when the finger mostly goes sideways and a row should follow it.
 export component DragWatch inherits Rectangle {

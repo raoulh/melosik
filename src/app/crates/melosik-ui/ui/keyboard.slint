@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { CloseIcon, DeleteIcon, EyeIcon, Shield, ShiftIcon, Tap } from "components.slint";
+import { CloseIcon, DeleteIcon, EyeIcon, Shield, ShiftIcon, Tap, TouchPad } from "components.slint";
 
 export enum KeyGrid { letters, signs, pad }
 export enum KeyPlace { grid, first, second, space, delete, send }
@@ -140,18 +140,17 @@ component KeyView inherits Rectangle {
     }
     // A character is typed when the finger lands, so that the next one can land before this
     // one has lifted. The other keys change the page or leave it: they wait for the lift.
-    TouchArea {
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down {
-                root.held = true;
-                if root.key.tone == KeyTone.plain {
-                    root.landed();
-                    root.typed();
-                }
-            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
-                root.held = false;
-                root.lifted();
+    TouchPad {
+        landed => {
+            root.held = true;
+            if root.key.tone == KeyTone.plain {
+                root.landed();
+                root.typed();
             }
+        }
+        lifted => {
+            root.held = false;
+            root.lifted();
         }
         clicked => {
             if root.key.tone != KeyTone.plain {
@@ -262,11 +261,15 @@ export component KeyboardPage inherits Rectangle {
                 font-weight: 300;
             }
         }
-        TouchArea {
-            clicked => {
-                root.place(self.mouse-y >= box.line-y + Theme.lh-body ? 1 : 0,
-                    self.mouse-x - Theme.kb-field-pad);
-            }
+    }
+    // The eye key, over its end, keeps its own touches.
+    TouchPad {
+        x: Theme.kb-field-x;
+        y: 0;
+        width: Theme.kb-field-w;
+        height: Theme.touch;
+        clicked(x, y) => {
+            root.place(y >= box.y + box.line-y + Theme.lh-body ? 1 : 0, x - Theme.kb-field-pad);
         }
     }
     if root.data.eye: Tap {
@@ -301,7 +304,7 @@ export component KeyboardPage inherits Rectangle {
             pop-end.stop();
             root.popping = key.place == KeyPlace.grid;
             root.pop-label = key.label;
-            root.pop-x = max(0px, min(view.x + (view.width - Theme.kb-pop-w) / 2,
+            root.pop-x = max(0, min(view.x + (view.width - Theme.kb-pop-w) / 2,
                 root.width - Theme.kb-pop-w));
             root.pop-y = max(Theme.kb-top, view.y - Theme.kb-pop-h);
         }

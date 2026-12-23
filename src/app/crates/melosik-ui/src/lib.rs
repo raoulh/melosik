@@ -7,6 +7,7 @@ mod covers;
 mod delete;
 pub mod editor;
 pub mod keyboard;
+mod keyboard_screen;
 pub mod nav;
 pub mod queue;
 pub mod queue_screen;
@@ -84,7 +85,8 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     let mut alarms = model.alarms_view(at);
     alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
     ui.set_alarms(alarms);
-    ui.set_settings(model.settings_view());
+    ui.set_settings(model.settings_view(at));
+    keyboard_screen::show(ui, model);
     ui.set_language(model.language_view());
     ui.set_night_theme(model.night_theme_view());
     ui.set_night(model.night_view(wall));
@@ -111,7 +113,13 @@ fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     let banner = model.transport_hide_at(at);
     let volume = model.volume_hide_at().filter(|end| *end > at);
     let track = model.transition.next(at);
-    volume.into_iter().chain(banner).chain(track).min()
+    let named = model.name_hide_at(at);
+    volume
+        .into_iter()
+        .chain(banner)
+        .chain(track)
+        .chain(named)
+        .min()
 }
 
 /// Arms `timer` to run `refresh` when the next thing shown changes by itself, or stops it.
@@ -217,7 +225,13 @@ pub fn wire_commands(
         {
             model.volume_refused();
         }
-        ui.set_settings(model.settings_view());
+        if ui.get_page() == Page::PlayerName {
+            model.name_open();
+        } else {
+            model.name_leave();
+        }
+        keyboard_screen::show(&ui, &model);
+        ui.set_settings(model.settings_view(at));
         ui.set_alarm_volume(model.volume_view(at));
     });
     let knob_sink = sink.clone();
@@ -292,6 +306,7 @@ pub fn wire_commands(
     ui.on_wake(move || {
         let _ = s.send(UiCommand::Touched);
     });
+    keyboard_screen::wire(ui, alarm_model.clone(), sink.clone());
     wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
     // thread lags, and then the tap is lost and can be repeated.
@@ -1084,7 +1099,7 @@ mod tests {
                     "{sent:?}"
                 );
                 // The switch follows the settings task, not the finger.
-                assert_eq!(model.borrow().settings_view().waveform_on, !asked);
+                assert_eq!(model.borrow().settings_view(Duration::ZERO).waveform_on, !asked);
             }
         }
     }

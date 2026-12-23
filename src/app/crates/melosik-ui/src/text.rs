@@ -91,6 +91,17 @@ pub enum Label {
     NotKept,
     StorageUnavailable,
     SavedByNewer,
+    PlayerName,
+    PlayerNameHint,
+    Saving,
+    SavedHere,
+    SavedHereHint,
+    NameFixed,
+    NameFixedNote,
+    Space,
+    Save,
+    Connect,
+    BadAddress,
 }
 
 /// The labels drawn at `Theme.fs-label`: that size carries only their glyphs (build.rs). Every
@@ -103,6 +114,28 @@ impl Lang {
     pub fn label(self, label: Label) -> &'static str {
         use Label::*;
         match (self, label) {
+            (Lang::En, PlayerName) => "Player name",
+            (Lang::Fr, PlayerName) => "Lecteur",
+            (Lang::En, PlayerNameHint) => "Player name",
+            (Lang::Fr, PlayerNameHint) => "Nom du lecteur",
+            (Lang::En, Saving) => "Saving…",
+            (Lang::Fr, Saving) => "Enregistrement…",
+            (Lang::En, SavedHere) => "Saved on this player only",
+            (Lang::Fr, SavedHere) => "Enregistré sur ce lecteur",
+            (Lang::En, SavedHereHint) => "The server gets the name when it is back.",
+            (Lang::Fr, SavedHereHint) => "Le serveur recevra le nom à son retour.",
+            (Lang::En, NameFixed) => "Set at start-up",
+            (Lang::Fr, NameFixed) => "Fixé au démarrage",
+            (Lang::En, NameFixedNote) => "This name was set at start-up. It cannot be changed here.",
+            (Lang::Fr, NameFixedNote) => "Ce nom a été fixé au démarrage. Il ne peut pas être changé ici.",
+            (Lang::En, Space) => "space",
+            (Lang::Fr, Space) => "espace",
+            (Lang::En, Save) => "Save",
+            (Lang::Fr, Save) => "Enregistrer",
+            (Lang::En, Connect) => "Connect",
+            (Lang::Fr, Connect) => "Connecter",
+            (Lang::En, BadAddress) => "Not a valid address",
+            (Lang::Fr, BadAddress) => "Adresse non valide",
             (Lang::En, NextAlarm) => "Next alarm",
             (Lang::Fr, NextAlarm) => "Prochain réveil",
             (Lang::En, Playing) => "Playing",
@@ -255,6 +288,22 @@ impl Lang {
         match self {
             Lang::En => format!("{host}:{port}"),
             Lang::Fr => format!("{host}\u{a0}:\u{a0}{port}"),
+        }
+    }
+
+    /// The Player row just after a rename.
+    pub fn saved(self, name: &str) -> String {
+        match self {
+            Lang::En => format!("{name} · Saved"),
+            Lang::Fr => format!("{name} · Enregistré"),
+        }
+    }
+
+    /// What the empty field of a Wi-Fi password says.
+    pub fn password_for(self, network: &str) -> String {
+        match self {
+            Lang::En => format!("Password for {network}"),
+            Lang::Fr => format!("Mot de passe de {network}"),
         }
     }
 
@@ -515,7 +564,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 68] = [
+    const LABELS: [Label; 79] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -584,6 +633,17 @@ mod tests {
         Label::NotKept,
         Label::StorageUnavailable,
         Label::SavedByNewer,
+        Label::PlayerName,
+        Label::PlayerNameHint,
+        Label::Saving,
+        Label::SavedHere,
+        Label::SavedHereHint,
+        Label::NameFixed,
+        Label::NameFixedNote,
+        Label::Space,
+        Label::Save,
+        Label::Connect,
+        Label::BadAddress,
     ];
 
     #[test]
@@ -893,6 +953,8 @@ mod tests {
         for (font, family, base) in [
             (&crate::fonts::VOLUME, "Cantarell Volume", 128_i16),
             (&crate::fonts::KEY, "Cantarell Key", 72),
+            (&crate::fonts::KEYBOARD, "Cantarell Keyboard", 40),
+            (&crate::fonts::PAD, "Cantarell Pad", 48),
         ] {
             assert_eq!(font.family_name.as_slice(), family.as_bytes());
             assert!(font.glyphs.iter().any(|g| g.pixel_size == base));

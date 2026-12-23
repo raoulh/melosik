@@ -11,6 +11,7 @@ pub enum Lane {
     Alarms,
     /// The default alarm volume: its page can close while an alarm is being saved.
     AlarmDefault,
+    PlayerName,
 }
 
 /// Given by the sender, increasing within its lane.

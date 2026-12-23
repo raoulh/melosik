@@ -45,6 +45,8 @@ pub enum LmsAction {
     },
     /// The player's default alarm volume, 0 to 100.
     AlarmDefaultVolume(u8),
+    /// The name LMS shows for the player.
+    Rename(String),
     /// Replaces alarm `id` by a new one: LMS has no command to unset a volume, only an alarm
     /// added without one follows the default.
     AlarmReplace {

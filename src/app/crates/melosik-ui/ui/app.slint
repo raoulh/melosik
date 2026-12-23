@@ -72,6 +72,12 @@ export component AppWindow inherits Window {
     out property <length> keyboard-line-w: (root.keyboard.eye ? Theme.kb-field-eye-w
         : Theme.kb-field-w) - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
     in property <NameData> player-name;
+    property <bool> name-done: root.page == Page.player-name && root.player-name.done;
+    changed name-done => {
+        if (self.name-done) {
+            root.back();
+        }
+    }
     // Whether the keyboard moves its cursor with the knob.
     in property <bool> keyboard-knob;
     property <bool> knob-taken: root.alarm-volume.knob || root.keyboard-knob;
@@ -143,7 +149,6 @@ export component AppWindow inherits Window {
     callback take-knob(bool);
     // The index of the key typed, in `keyboard-keys`.
     callback keyboard-typed(int);
-    callback keyboard-close;
     callback keyboard-reveal;
     // The line touched in the field, and how far along it.
     callback keyboard-place(int, length);
@@ -430,7 +435,7 @@ export component AppWindow inherits Window {
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 typed(i) => { root.keyboard-typed(i); }
-                close => { root.keyboard-close(); }
+                close => { root.back(); }
                 reveal => { root.keyboard-reveal(); }
                 place(line, x) => { root.keyboard-place(line, x); }
             }

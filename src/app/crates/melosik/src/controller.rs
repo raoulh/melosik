@@ -18,6 +18,7 @@ use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
 use tokio::sync::{mpsc, watch};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
+use crate::alarm::TellAlarm;
 use crate::art::ArtHandle;
 use crate::commands::ToLms;
 use crate::thumbs::Thumbs;
@@ -85,6 +86,7 @@ pub struct Screen<C, P> {
     pub thumbs: Option<Thumbs>,
     /// None without a screen, or with waveforms off.
     pub waveforms: Option<Waveforms>,
+    pub alarm: TellAlarm,
 }
 
 /// The screens' requests, and the one being performed: whoever drops the session answers it.
@@ -185,8 +187,10 @@ pub async fn follow<T, F, C, P>(
             ..LmsState::default()
         });
         let seen = state_tx.subscribe();
+        let alarm = screen.alarm.clone();
+        let told = |a| alarm.server_alarm(a);
         let carry_on = tokio::select! {
-            () = run_cometd(cometd, player, Backoff::default(), state_tx) => false,
+            () = run_cometd(cometd, player, Backoff::default(), state_tx, told) => false,
             end = session(Client::new(rpc, player), state, &mut screen) => end == End::Reconnect,
             next = next_server(&mut joined, &server, port, fixed) => {
                 target = Some(next);
@@ -253,6 +257,7 @@ where
         commands,
         thumbs,
         waveforms,
+        alarm: _,
     } = screen;
     let waveforms = waveforms.as_ref();
     let mut read = pin!(Fuse::terminated());

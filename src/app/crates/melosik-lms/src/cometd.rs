@@ -3,10 +3,13 @@
 
 use std::time::Duration;
 
-use melosik_core::{Mac, NowPlaying};
+use melosik_core::{Mac, NowPlaying, ServerAlarm};
 use serde_json::{Value, json};
 
-use crate::status::{STATUS_TAGS, now_playing_from_status, server_version};
+use crate::json::as_text;
+use crate::status::{
+    SNOOZE_FIELD, STATUS_TAGS, now_playing_from_status, server_alarm_from_status, server_version,
+};
 
 /// How long LMS holds a Cometd `connect`: a transport timeout must exceed it.
 pub const CONNECT_HOLD: Duration = Duration::from_secs(60);
@@ -23,10 +26,13 @@ pub enum CometdError {
     NoSession,
 }
 
+/// Characters of a refused value that reach the log.
+const REFUSED_LEN: usize = 32;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum CometdEvent {
     Handshaken,
-    PlayerStatus(Box<NowPlaying>),
+    PlayerStatus(Box<NowPlaying>, ServerAlarm),
     ServerStatus { version: Option<String> },
 }
 
@@ -35,6 +41,8 @@ pub struct CometdSession {
     player: Mac,
     client_id: Option<String>,
     subscribed: bool,
+    /// The last snooze duration refused: each status repeats it, the log does not.
+    refused_snooze: Option<String>,
 }
 
 impl CometdSession {
@@ -43,6 +51,7 @@ impl CometdSession {
             player,
             client_id: None,
             subscribed: false,
+            refused_snooze: None,
         }
     }
 
@@ -100,7 +109,7 @@ impl CometdSession {
             {
                 "channel": "/slim/subscribe", "clientId": cid, "id": 2,
                 "data": {
-                    "request": [mac, ["status", "-", "1", STATUS_TAGS, "subscribe:0"]],
+                    "request": [mac, ["status", "-", "1", STATUS_TAGS, "subscribe:0", "alarmData:1"]],
                     "response": format!("/{cid}/slim/playerstatus/{mac}"),
                 },
             },
@@ -154,7 +163,7 @@ impl CometdSession {
         Ok(events)
     }
 
-    fn data_event(&self, channel: &str, data: Option<&Value>) -> Option<CometdEvent> {
+    fn data_event(&mut self, channel: &str, data: Option<&Value>) -> Option<CometdEvent> {
         let cid = self.client_id.as_deref()?;
         let rest = channel.strip_prefix('/')?.strip_prefix(cid)?;
         let data = data?;
@@ -165,17 +174,34 @@ impl CometdSession {
         }
         // Events for another player cannot come from our subscription: never published.
         if rest == format!("/slim/playerstatus/{}", self.player) {
-            return now_playing_from_status(data)
-                .ok()
-                .map(|np| CometdEvent::PlayerStatus(Box::new(np)));
+            let now_playing = now_playing_from_status(data).ok()?;
+            let alarm = server_alarm_from_status(data);
+            self.warn_refused_snooze(data, &alarm);
+            return Some(CometdEvent::PlayerStatus(Box::new(now_playing), alarm));
         }
         None
+    }
+
+    fn warn_refused_snooze(&mut self, data: &Value, alarm: &ServerAlarm) {
+        let refused = data
+            .get(SNOOZE_FIELD)
+            .filter(|_| alarm.snooze.is_none())
+            .map(|v| as_text(v).unwrap_or_else(|| "not a number".into()))
+            .map(|v| v.chars().take(REFUSED_LEN).collect::<String>());
+        if refused != self.refused_snooze {
+            if let Some(value) = &refused {
+                tracing::warn!(value, "LMS snooze duration ignored");
+            }
+            self.refused_snooze = refused;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use melosik_core::PlayMode;
+    use std::time::Duration;
+
+    use melosik_core::{PlayMode, ServerAlarmState};
 
     use super::*;
 
@@ -227,6 +253,76 @@ mod tests {
         );
     }
 
+    fn alarm_of(s: &mut CometdSession, body: &[u8]) -> ServerAlarm {
+        s.on_response(body)
+            .unwrap()
+            .into_iter()
+            .find_map(|e| match e {
+                CometdEvent::PlayerStatus(_, alarm) => Some(alarm),
+                _ => None,
+            })
+            .expect("no player status")
+    }
+
+    #[test]
+    fn each_status_tells_the_alarm_of_the_server() {
+        use ServerAlarmState::{Idle, Ringing, Snoozed};
+        let mut s = session();
+        for (body, state, next, snooze) in [
+            (
+                &include_bytes!("../fixtures/cometd_alarm_none.json")[..],
+                Idle,
+                None,
+                540,
+            ),
+            (
+                include_bytes!("../fixtures/cometd_alarm_set.json"),
+                Idle,
+                Some(1_797_965_280),
+                15,
+            ),
+            (
+                include_bytes!("../fixtures/cometd_alarm_active.json"),
+                Ringing,
+                None,
+                15,
+            ),
+            (
+                include_bytes!("../fixtures/cometd_alarm_snooze.json"),
+                Snoozed,
+                None,
+                15,
+            ),
+        ] {
+            let want = ServerAlarm {
+                state: Some(state),
+                next,
+                snooze: Some(Duration::from_secs(snooze)),
+            };
+            assert_eq!(alarm_of(&mut s, body), want);
+        }
+    }
+
+    #[test]
+    fn a_refused_snooze_is_remembered_until_it_changes() {
+        let mut s = session();
+        let mut refused = |snooze: Value| {
+            let body = serde_json::json!([{
+                "channel": "/b4cd6ad8/slim/playerstatus/02:00:00:00:00:01",
+                "data": {"mode": "stop", "alarm_state": "set", "alarm_snooze_seconds": snooze},
+            }]);
+            let alarm = alarm_of(&mut s, body.to_string().as_bytes());
+            assert_eq!(alarm.state, Some(ServerAlarmState::Idle));
+            (alarm.snooze.map(|d| d.as_secs()), s.refused_snooze.clone())
+        };
+        assert_eq!(refused(0.into()), (None, Some("0".into())));
+        assert_eq!(refused(259_200.into()), (None, Some("259200".into())));
+        assert_eq!(refused(300.into()), (Some(300), None));
+        assert_eq!(refused(Value::Null), (None, Some("not a number".into())));
+        let long = refused("x".repeat(5000).into());
+        assert_eq!(long, (None, Some("x".repeat(REFUSED_LEN))));
+    }
+
     #[test]
     fn subscriptions_target_the_local_player() {
         let body = parse(&session().subscribe().unwrap());
@@ -235,6 +331,7 @@ mod tests {
         assert_eq!(body[1]["data"]["response"], "/b4cd6ad8/slim/serverstatus");
         assert_eq!(body[2]["data"]["request"][0], "02:00:00:00:00:01");
         assert_eq!(body[2]["data"]["request"][1][4], "subscribe:0");
+        assert_eq!(body[2]["data"]["request"][1][5], "alarmData:1");
         assert_eq!(
             body[2]["data"]["response"],
             "/b4cd6ad8/slim/playerstatus/02:00:00:00:00:01"
@@ -248,7 +345,7 @@ mod tests {
             .on_response(include_bytes!("../fixtures/cometd_connect_subscribe.json"))
             .unwrap();
         let status = events.iter().find_map(|e| match e {
-            CometdEvent::PlayerStatus(np) => Some(np),
+            CometdEvent::PlayerStatus(np, _) => Some(np),
             _ => None,
         });
         let status = status.unwrap();
@@ -264,7 +361,7 @@ mod tests {
         let events = s
             .on_response(include_bytes!("../fixtures/cometd_longpoll_volume.json"))
             .unwrap();
-        assert!(matches!(&events[..], [CometdEvent::PlayerStatus(np)] if np.volume == 37));
+        assert!(matches!(&events[..], [CometdEvent::PlayerStatus(np, _)] if np.volume == 37));
     }
 
     #[test]

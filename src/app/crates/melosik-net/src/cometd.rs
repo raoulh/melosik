@@ -1,7 +1,7 @@
 //! Keeps a Cometd session alive and publishes the server's state. After any failure the
 //! session is dropped and rebuilt (handshake then subscriptions) after a growing delay.
 
-use melosik_core::{ConnectionState, Mac, NowPlaying};
+use melosik_core::{ConnectionState, Mac, NowPlaying, ServerAlarm};
 use melosik_lms::cometd::COMETD_PATH;
 use melosik_lms::{Backoff, CometdError, CometdEvent, CometdSession, Transport, TransportError};
 use tokio::sync::watch;
@@ -23,16 +23,23 @@ enum RoundError {
 }
 
 /// Runs until every receiver of `state` is dropped.
+///
+/// `alarm` gets the server's alarm at every status, equal ones included: the server sends one
+/// after any alarm change. It gets `None` when a session starts or is lost, since what happened
+/// between two sessions was not seen. It must not block.
 pub async fn run_cometd<T: Transport>(
     transport: T,
     player: Mac,
     mut backoff: Backoff,
     state: watch::Sender<LmsState>,
+    alarm: impl Fn(Option<ServerAlarm>),
 ) {
     let mut session = CometdSession::new(player);
+    alarm(None);
     while !state.is_closed() {
         set_connection(&state, ConnectionState::Connecting);
-        let err = keep_session(&transport, &mut session, &mut backoff, &state).await;
+        let err = keep_session(&transport, &mut session, &mut backoff, &state, &alarm).await;
+        alarm(None);
         if state.is_closed() {
             break;
         }
@@ -76,6 +83,7 @@ async fn keep_session<T: Transport>(
     session: &mut CometdSession,
     backoff: &mut Backoff,
     state: &watch::Sender<LmsState>,
+    alarm: &impl Fn(Option<ServerAlarm>),
 ) -> RoundError {
     let mut version = String::new();
     let mut body = session.handshake();
@@ -94,7 +102,8 @@ async fn keep_session<T: Transport>(
             match ev {
                 CometdEvent::Handshaken | CometdEvent::ServerStatus { version: None } => {}
                 CometdEvent::ServerStatus { version: Some(v) } => version = v,
-                CometdEvent::PlayerStatus(np) => {
+                CometdEvent::PlayerStatus(np, server_alarm) => {
+                    alarm(Some(server_alarm));
                     // The subscription pushes the full state on every change: publish only diffs.
                     state.send_if_modified(|s| {
                         let changed = s.now_playing.as_ref() != Some(&*np);
@@ -133,6 +142,7 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
+    use melosik_core::ServerAlarmState;
     use serde_json::Value;
 
     use super::*;
@@ -173,6 +183,7 @@ mod tests {
         include_bytes!("../../melosik-lms/fixtures/cometd_connect_subscribe.json");
     const VOLUME_37: &[u8] =
         include_bytes!("../../melosik-lms/fixtures/cometd_longpoll_volume.json");
+    const ALARM_IDLE: &[u8] = include_bytes!("../../melosik-lms/fixtures/cometd_alarm_none.json");
 
     fn ok(b: &[u8]) -> Reply {
         Ok(b.to_vec())
@@ -193,17 +204,66 @@ mod tests {
     }
 
     async fn run(script: Vec<Reply>, until: impl Fn(&LmsState) -> bool) -> (Scripted, LmsState) {
+        let (t, state, _) = run_alarm(script, until).await;
+        (t, state)
+    }
+
+    /// Also returns what the alarm was told.
+    async fn run_alarm(
+        script: Vec<Reply>,
+        until: impl Fn(&LmsState) -> bool,
+    ) -> (Scripted, LmsState, Vec<Option<ServerAlarm>>) {
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let seen = told.clone();
+        let alarm = move |a| seen.borrow_mut().push(a);
         let t = Scripted::default();
         t.replies.borrow_mut().extend(script);
         let (tx, mut rx) = watch::channel(LmsState::default());
         let backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(4));
         let local = tokio::task::LocalSet::new();
-        let task = local.spawn_local(run_cometd(t.clone(), MAC, backoff, tx));
+        let task = local.spawn_local(run_cometd(t.clone(), MAC, backoff, tx, alarm));
         let state = local
             .run_until(async { rx.wait_for(|s| until(s)).await.unwrap().clone() })
             .await;
         task.abort();
-        (t, state)
+        let told = told.borrow().clone();
+        (t, state, told)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_alarm_is_told_every_status_and_each_loss_of_the_session() {
+        let idle = |next| {
+            Some(ServerAlarm {
+                state: Some(ServerAlarmState::Idle),
+                next,
+                snooze: Some(Duration::from_secs(540)),
+            })
+        };
+        let script = vec![
+            ok(HANDSHAKE),
+            ok(SUBSCRIBED),
+            ok(ALARM_IDLE),
+            ok(ALARM_IDLE),
+            Err(TransportError::Connect("reset".into())),
+            ok(HANDSHAKE),
+            ok(VOLUME_37),
+        ];
+        let (_, _, told) = run_alarm(script, |s| {
+            s.now_playing.as_ref().is_some_and(|n| n.volume == 37)
+        })
+        .await;
+        assert_eq!(
+            told,
+            [
+                None,
+                Some(ServerAlarm::default()),
+                idle(None),
+                idle(None),
+                None,
+                Some(ServerAlarm::default()),
+            ],
+            "equal statuses are all told; no state crosses a cut"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -311,7 +371,7 @@ mod tests {
         let t = Scripted::default();
         let (tx, rx) = watch::channel(LmsState::default());
         drop(rx);
-        run_cometd(t.clone(), MAC, Backoff::default(), tx).await;
+        run_cometd(t.clone(), MAC, Backoff::default(), tx, |_| {}).await;
         assert!(t.sent.borrow().is_empty());
 
         t.replies
@@ -321,8 +381,13 @@ mod tests {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async move {
-                let task =
-                    tokio::task::spawn_local(run_cometd(t.clone(), MAC, Backoff::default(), tx));
+                let task = tokio::task::spawn_local(run_cometd(
+                    t.clone(),
+                    MAC,
+                    Backoff::default(),
+                    tx,
+                    |_| {},
+                ));
                 rx.wait_for(|s| s.now_playing.is_some()).await.unwrap();
                 drop(rx);
                 let done = tokio::time::timeout(Duration::from_secs(7200), task).await;

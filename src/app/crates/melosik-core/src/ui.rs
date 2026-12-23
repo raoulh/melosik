@@ -40,6 +40,8 @@ pub enum UiUpdate {
     Ambient(AmbientView),
     /// The id of the alarm ringing, the screen offering Snooze and Stop; `None` when none is.
     AlarmRinging(Option<String>),
+    /// How long a snooze lasts, in minutes rounded up.
+    SnoozeMinutes(u32),
     NextAlarm(Option<NextAlarm>),
     /// The network link is up; down, the clock keeps running and shows a banner.
     Network(bool),

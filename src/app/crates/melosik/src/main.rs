@@ -32,7 +32,7 @@ use melosik_ui::queue_screen::{QueueScreen, wire_queue};
 use melosik_ui::{AppWindow, Lang, Model};
 use slint::ComponentHandle;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 thread_local! {
@@ -249,7 +249,7 @@ fn run(
         );
         let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
-        let resync = Arc::new(Notify::new());
+        let (tell_alarm, news) = alarm::server_news();
         tasks.spawn(lms_controller(
             &config,
             server.clone(),
@@ -258,7 +258,8 @@ fn run(
                 art: art.as_ref().map(ArtThread::handle),
                 thumbs: thumbs.as_ref().map(ThumbThread::handle),
                 waveforms: waveforms.as_ref().map(WaveformThread::handle),
-                post: ui::post_with_resync(bridge.clone(), resync.clone()),
+                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
+                alarm: tell_alarm,
             },
             steps_rx,
             to_lms_rx,
@@ -267,7 +268,7 @@ fn run(
             engine: alarm_engine,
             status,
             server,
-            resync,
+            news,
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
         let _ = ringing.set(handle.ringing.clone());
@@ -282,6 +283,7 @@ fn run(
         tasks.spawn(ui::alarm_screen(
             handle.alarms,
             handle.ringing,
+            handle.snooze,
             bridge.clone(),
         ));
         tasks.spawn(alarm::buttons(
@@ -447,6 +449,7 @@ struct ToScreen<P> {
     thumbs: Option<Thumbs>,
     waveforms: Option<Waveforms>,
     post: P,
+    alarm: alarm::TellAlarm,
 }
 
 fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
@@ -464,6 +467,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         thumbs,
         waveforms,
         post,
+        alarm,
     } = to_screen;
     let screen = Screen {
         covers: art,
@@ -477,6 +481,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         commands: Commands::new(commands, LMS_TIMEOUT),
         thumbs,
         waveforms,
+        alarm,
     };
     let connect = |s: &Server| {
         (

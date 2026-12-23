@@ -13,8 +13,9 @@ use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsReply, NextAlarm, UiUpdate};
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 
+use crate::alarm::TellAlarm;
 use crate::thumbs::{Thumb, ThumbKey};
 
 /// Where the kernel puts the DRM devices, and where Slint's linuxkms backend looks for one.
@@ -313,15 +314,17 @@ pub async fn next_alarm_card(
     }
 }
 
-/// Posts the alarm list and the ringing state from the local alarm, so that the ring screen
-/// shows and the list is up to date without the network or the controller.
+/// Posts the alarm list, the ringing state and the snooze length from the local alarm, so that
+/// the ring screen shows and the list is up to date without the network or the controller.
 pub async fn alarm_screen(
     mut alarms: watch::Receiver<Vec<LocalAlarm>>,
     mut ringing: watch::Receiver<Option<String>>,
+    mut snooze: watch::Receiver<Duration>,
     bridge: Arc<Bridge>,
 ) {
     alarms.mark_changed();
     ringing.mark_changed();
+    snooze.mark_changed();
     loop {
         tokio::select! {
             changed = alarms.changed() => {
@@ -338,12 +341,20 @@ pub async fn alarm_screen(
                 let id = ringing.borrow_and_update().clone();
                 bridge.post(UiUpdate::AlarmRinging(id));
             }
+            changed = snooze.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let minutes = snooze.borrow_and_update().as_secs().div_ceil(60);
+                let minutes = u32::try_from(minutes).unwrap_or(u32::MAX);
+                bridge.post(UiUpdate::SnoozeMinutes(minutes));
+            }
         }
     }
 }
 
-/// A change made from the Alarms screen and accepted by LMS: the local copy must be read
-/// again, since LMS sends no event for it.
+/// A change made from the Alarms screen and accepted by LMS: the local copy is read again
+/// without waiting for the event LMS sends over a second later.
 pub fn alarms_changed(update: &UiUpdate) -> bool {
     matches!(
         update,
@@ -355,10 +366,10 @@ pub fn alarms_changed(update: &UiUpdate) -> bool {
 }
 
 /// What the LMS controller posts to the screen, waking the alarm sync after an alarm change.
-pub fn post_with_resync(bridge: Arc<Bridge>, resync: Arc<Notify>) -> impl Fn(UiUpdate) + Send {
+pub fn post_with_resync(bridge: Arc<Bridge>, alarm: TellAlarm) -> impl Fn(UiUpdate) + Send {
     move |update| {
         if alarms_changed(&update) {
-            resync.notify_one();
+            alarm.resync();
         }
         bridge.post(update);
     }

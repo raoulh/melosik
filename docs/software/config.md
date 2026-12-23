@@ -116,7 +116,7 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 | `sound` | path | built-in sound | file played by the local alarm; unreadable: built-in sound, error logged |
 | `fallback_delay_s` | int | 30 | delay D after the alarm time before the local sound plays if no server stream is heard (a stream at volume 0 is not) |
 | `catch_up_max_min` | int | 10 | at start or after a clock jump, an alarm missed by less than this sounds |
-| `snooze_min` | int ≥ 1 | 9 | snooze duration |
+| `snooze_min` | int ≥ 1 | 9 | snooze duration until the server has told its own (`alarmSnoozeSeconds`) |
 | `ring_max_min` | int ≥ 1 | 60 | an alarm nobody stops or snoozes ends by itself after this long |
 | `volume` | int 0–100 | 50 | local alarm sound volume until the user changes it (then `settings.toml`) |
 

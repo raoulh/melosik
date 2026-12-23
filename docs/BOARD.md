@@ -21,6 +21,7 @@ task file goes to `archive/tasks/`.
 | [SQ-49](tasks/SQ-49.md) | Player: pause accounting at a group resume | sq-49-pause-accounting | SQ-46, SQ-5 | implementer | reviewer, embedded-reviewer | 📋 | wait for the human's R2 to R4 results (`scratch/SQ-46/notes.md`), which need SQ-4 and SQ-5 |
 | [SQ-47](tasks/SQ-47.md) | UI: the binary runs the `melosik-ui` screens | merged (PR #13) | SQ-7 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-47/notes.md` (steps 1 to 10), after SQ-4 |
 | [SQ-51](tasks/SQ-51.md) | UI: art thread, cover decoded and blurred off the UI thread | merged (PR #19) | SQ-47 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-51/notes.md` (steps 1 to 13), after SQ-4 |
+| [SQ-78](tasks/SQ-78.md) | Local alarm: follow the alarm state of the server | merged (PR #48) | SQ-8, SQ-61 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 21 steps of `scratch/SQ-78/notes.md` on the board |
 | [SQ-52](tasks/SQ-52.md) | UI: next-alarm card fed by the local alarm | merged (PR #15) | SQ-47 | implementer-light | reviewer | ⏸ | human: on-board check in `scratch/SQ-52/notes.md` (steps 1 to 9), after SQ-4 |
 | [SQ-48](tasks/SQ-48.md) | UI: LMS controller and covers in the binary | merged (PR #21) | SQ-47, SQ-51 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-48/notes.md` (steps 1 to 13), after SQ-4 |
 | [SQ-58](tasks/SQ-58.md) | LMS controller and covers: what SQ-48 left | merged (PR #23) | SQ-48 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-58/notes.md` (steps 1 to 6), with SQ-48's protocol |
@@ -58,7 +59,7 @@ task file goes to `archive/tasks/`.
 | [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | sq-84-night-mode | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-82 |
 | [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | complete the task file from the round 6 mockups, then launch |
 | [SQ-86](tasks/SQ-86.md) | Mockup round 6: text entry, server, player, Wi-Fi, night theme | sq-86-ui-round-6 | — | ui-designer | human | 📋 | launch |
-| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch once SQ-78 is merged |
+| [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | sq-87-delete-alarm | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -232,7 +233,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     221,455 frames for 220,500) and `two_grouped_references_read_in_sync_on_their_stamps`
     (two references only) each failed without a "host too loaded" verdict: an underrun during
     the overlap, or load not detected? The second one failed again on 2026-12-22 (run
-    51063907255, a branch without code): four clicks 3.11 ms apart for a budget of 3.03 ms.
+    51063907255, a branch without code): four clicks 3.11 ms apart for a budget of 3.03 ms;
+  - CI: `lms_long` failed on 2026-12-22 (run 51185528801) with the host too loaded: the
+    reference squeezelite restarted its schedule 33 to 58 times per minute, 4 of 8 minutes
+    were never quiet, Melosik never moved.
 - Queue screen, left out of SQ-69 (reviews in `scratch/SQ-69/`):
   - the UI thread takes the `Thumbs` lock for the Queue too (the SQ-60 item);
   - a burst of playlist changes queues one `status` page per change, only the last useful
@@ -258,12 +262,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a station renamed on LMS is never looked up again: the stored name stays;
   - the 56 px time does not grow with labels +30 %: say so in the SPEC or the task notes;
   - `alarms_view` allocates a `Vec` and a `VecModel` at each tick;
-  - the JSON-RPC body of `alarm playlists` has no size bound;
   - one `alarm playlists` request at each boot, `known` being empty at the first fetch;
   - `software/alarm.md` line 22 runs past the paragraph's wrap.
 - Alarm data, left out of SQ-61 (reviews in `scratch/SQ-61/`):
-  - the alarm `url` comes from LMS and is copied into `alarms.toml` with no bound on its
-    length: check that the controller bounds the response body, or bound the field;
   - the bridge keeps one pending update per kind: a ring that starts and stops between two
     frames is never shown, which matters only for an "alarm missed" notice;
   - an accepted change while LMS is unreachable leaves one wake pending: one extra read
@@ -375,11 +376,24 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - SQ-30 bench: `cargo-mutants` reaches neither what only `lms_bench` exercises
   (`ReferencePlayer::options`) nor the write-retry paths of `FakeRadio::serve` (all-zero
   body).
+- Local alarm, left out of SQ-78 (reviews in `scratch/SQ-78/`):
+  - an alarm whose URL over 4096 bytes was dropped goes to the current playlist if it is edited
+    on the screen (`alarm_args`, `melosik-lms/src/client.rs`);
+  - Arrêter tapped before a late server starts its ring is ignored by LMS, which then plays
+    (`melosik/src/alarm.rs`);
+  - a ring whose due time is unknown can be taken for that of a second, close alarm
+    (`melosik-alarm/src/lib.rs`);
+  - an HTTP client is opened for each read of the list (`melosik/src/alarm.rs`);
+  - a Répéter whose command to LMS failed is not sent again;
+  - a snooze the server took, then rang again before the local one ended (server snooze clearly
+    shorter): a stop made on the server ends the ring only, and the alarm rings again here
+    (`melosik-alarm/src/lib.rs`, `server_alarm`). No test on that sequence;
+  - no test of a restart or a clock set back in the 30 s before a one-shot alarm; kept enabled by
+    that rule, then missed with the app off, it can ring at the next matching day;
+  - three sentences of `software/alarm.md` say more than the code: which snooze is kept, "every
+    alarm of the local copy is disabled" (not the one-shot due within 30 s), "every answer given
+    on the server is ignored" (only with a known, different due time).
 - Local alarm, left out of SQ-8 (limits in `software/alarm.md`):
-  - alarms are polled every 60 s and at each connection: subscribe to the Cometd alarm
-    notification, which also fixes the stop sent to a sync group not counting as an answer;
-  - the server snooze pref is not read: after a snooze the server re-rings on its own
-    duration, with no local cover for that second ring;
   - the knob does not change the alarm volume during a ring: it still sets the LMS volume,
     its banner hidden under the ring screen;
     `zone_missing` has no reader and the SPEC has no state for it;
@@ -388,10 +402,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - zone files in the board image (SQ-4); a zone change reaches the alarm only after about
     5 min (time zone cache of `jiff`): the settings screen should tell the alarm directly;
   - the fallback beeps are computed on the audio thread: measure the cost on the board;
-  - no `lms_bench` test of `jivealarm`: checking the server's own ring needs the bench player
-    to play it for over a minute (covered by cases 4 and 7 of the on-board protocol);
-  - the fixtures `alarms_enabled_*.json` and `jivealarm_stop.json` are written by hand:
-    record them from the test LMS;
   - `cargo-mutants` misses: the format dispatch and header arithmetic of `decode_sound` and
     the waveform of `beeps` (`melosik-player/src/sound.rs`, 23), `Scheduler::is_snoozed` and
     the `next_deadline` boundary (`melosik-alarm`), the `failing` guard of `sync`

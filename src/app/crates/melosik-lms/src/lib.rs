@@ -22,7 +22,7 @@ pub use slimbrowse::{ModelError, menu_args, menu_from_slimbrowse};
 pub use stale::{Latest, Ticket};
 pub use status::{
     AlarmSounds, alarm_sounds_from_result, alarms_from_result, now_playing_from_status,
-    queue_from_status,
+    queue_from_status, server_alarm_from_status,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

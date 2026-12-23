@@ -1,3 +1,29 @@
+use std::time::Duration;
+
+/// What the server says of its own alarm for this player. It gives no id: the alarm that rings
+/// is only known by the time it was due.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerAlarm {
+    /// `None` when the server gives no state, or one this build does not know.
+    pub state: Option<ServerAlarmState>,
+    /// Unix seconds of the next enabled alarm, never the one that rings.
+    pub next: Option<u64>,
+    /// How long a snooze lasts on the server, within [`SNOOZE_RANGE`].
+    pub snooze: Option<Duration>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerAlarmState {
+    Ringing,
+    Snoozed,
+    Idle,
+}
+
+/// Snooze durations taken from the server. A shorter one could be over before the server has
+/// told of the snooze itself; a longer one would be an alarm that never rings again.
+pub const SNOOZE_RANGE: std::ops::RangeInclusive<Duration> =
+    Duration::from_secs(10)..=Duration::from_secs(86_400);
+
 /// Day of the next alarm, relative to the local date.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AlarmDay {

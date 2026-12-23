@@ -49,7 +49,7 @@ fn cometd(bench: &LmsBench, mac: Mac) -> watch::Receiver<LmsState> {
     let (tx, rx) = watch::channel(LmsState::default());
     let transport = HyperTransport::new(bench.host(), bench.http_port(), COMETD_TIMEOUT);
     let backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(5));
-    tokio::task::spawn_local(run_cometd(transport, mac, backoff, tx));
+    tokio::task::spawn_local(run_cometd(transport, mac, backoff, tx, |_| {}));
     rx
 }
 

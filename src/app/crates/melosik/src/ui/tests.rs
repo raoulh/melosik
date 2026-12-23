@@ -538,15 +538,21 @@ async fn the_alarm_list_and_the_ring_reach_the_screen() {
     };
     let (list, alarms) = watch::channel(vec![alarm.clone()]);
     let (ring, ringing) = watch::channel(None);
-    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
+    let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
+    let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
     tokio::task::yield_now().await;
     let mut got = bridge.take();
-    got.sort_by_key(|u| matches!(u, UiUpdate::AlarmRinging(_)));
+    got.sort_by_key(|u| match u {
+        UiUpdate::Alarms(_) => 0,
+        UiUpdate::AlarmRinging(_) => 1,
+        _ => 2,
+    });
     assert_eq!(
         got,
         [
             UiUpdate::Alarms(vec![melosik_core::LmsAlarm::from(&alarm)]),
-            UiUpdate::AlarmRinging(None)
+            UiUpdate::AlarmRinging(None),
+            UiUpdate::SnoozeMinutes(9),
         ]
     );
     ring.send_replace(Some("a".into()));
@@ -565,7 +571,8 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     let (bridge, _) = counting();
     let (_list, alarms) = watch::channel(Vec::new());
     let (ring, ringing) = watch::channel(None);
-    let task = tokio::spawn(alarm_screen(alarms, ringing, bridge.clone()));
+    let (_snoozes, snooze) = watch::channel(Duration::from_secs(9 * 60));
+    let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
     tokio::task::yield_now().await;
     bridge.take();
     ring.send_replace(Some("a".into()));
@@ -575,6 +582,27 @@ async fn the_ring_screen_hears_the_end_of_the_ring_and_the_task_ends_with_the_al
     tokio::task::yield_now().await;
     assert_eq!(bridge.take(), [UiUpdate::AlarmRinging(None)]);
     drop(ring);
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_snooze_length_reaches_the_screen_in_minutes_rounded_up() {
+    let (bridge, _) = counting();
+    let (_list, alarms) = watch::channel(Vec::new());
+    let (_ring, ringing) = watch::channel(None);
+    let (snoozes, snooze) = watch::channel(Duration::from_secs(10));
+    let task = tokio::spawn(alarm_screen(alarms, ringing, snooze, bridge.clone()));
+    let mut shown = Vec::new();
+    for secs in [10, 60, 61, 540] {
+        snoozes.send_replace(Duration::from_secs(secs));
+        tokio::task::yield_now().await;
+        shown.extend(bridge.take().into_iter().filter_map(|u| match u {
+            UiUpdate::SnoozeMinutes(m) => Some(m),
+            _ => None,
+        }));
+    }
+    assert_eq!(shown, [1, 1, 2, 9]);
+    drop(snoozes);
     task.await.unwrap();
 }
 
@@ -609,8 +637,9 @@ fn only_an_accepted_alarm_change_reads_the_alarms_again() {
 #[tokio::test(start_paused = true)]
 async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_screen() {
     let (bridge, _) = counting();
-    let resync = Arc::new(tokio::sync::Notify::new());
-    let post = post_with_resync(bridge.clone(), resync.clone());
+    let (tell, news) = crate::alarm::server_news();
+    let resync = news.resync;
+    let post = post_with_resync(bridge.clone(), tell);
     post(UiUpdate::AlarmRinging(Some("a".into())));
     let woken = tokio::time::timeout(Duration::from_millis(50), resync.notified()).await;
     assert!(woken.is_err());

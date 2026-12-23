@@ -421,11 +421,26 @@ mod tests {
 
     #[test]
     fn alarms_are_off_only_on_an_explicit_zero() {
+        let recorded = |text| {
+            let mut reply: Value = serde_json::from_str(text).unwrap();
+            reply["result"].take()
+        };
         let client = Client::new(FakeTransport::default(), MAC);
         for (result, enabled) in [
             (json!({"_p2": "0"}), false),
             (json!({"_p2": 0}), false),
-            (json!({"_p2": "1"}), true),
+            (
+                recorded(include_str!("../fixtures/alarms_enabled_off.json")),
+                false,
+            ),
+            (
+                recorded(include_str!("../fixtures/alarms_enabled_on.json")),
+                true,
+            ),
+            (
+                recorded(include_str!("../fixtures/alarms_enabled_default.json")),
+                true,
+            ),
             (json!({"_p2": ""}), true),
             (json!({}), true),
         ] {

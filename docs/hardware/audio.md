@@ -382,6 +382,9 @@ Raspberry Pi Pico (bench) and on the AYWHP RP2040-Zero (enclosure, a clone of th
 board whose schematic is cited below): the Zero brings out GPIO0-15 and GPIO26-29 on its edge,
 and its WS2812 LED is on GPIO16.
 
+This table is the bench wiring, with jumper wires. The board that replaces it is described in
+[Bridge board](#bridge-board).
+
 | Signal | RP2040 | Pico pin | RP2040-Zero pin | AMP Pro header pin |
 |---|---|---|---|---|
 | I2S data | GP2 | 4 | 3 | 40 (GPIO21, IIS_DOUT) |
@@ -406,10 +409,36 @@ the `merus-amp` overlay the AMP Pro readme asks for (GPIO14 enable, GPIO15 mute,
 booster, GPIO23 error), and the voltages measured on the AMP-PRO V3.2 in hand
 ([bench log](bench-log.md#amp-pro-header-voltages-and-enable-current), 2026-12-19). The V1.2
 manual is wrong for V3.2: it shows these four pins unconnected and 4.7 kΩ I2C pull-ups (R4,
-R6), where the V3.2 board carries 22 Ω series resistors (R4, R6, R7 marked "220"). Pin 6 as
-GND follows the Raspberry Pi 40-pin header; pin 14 as GND was used on the bench (same
-[bench log](bench-log.md#amp-pro-header-voltages-and-enable-current) entry); the AMP Pro
-manual does not list its ground pins.
+R6), where the V3.2 board carries 22 Ω series resistors (R4, R6, R7 marked "220"). The
+ground pins are 6, 9, 14, 20, 25, 30, 34 and 39 (same manual, section 3.2, p.4); pin 14 was
+used on the bench (same
+[bench log](bench-log.md#amp-pro-header-voltages-and-enable-current) entry).
+
+### Bridge board
+
+A board carries the RP2040-Zero, soldered under it, and plugs onto the 40-pin header of the AMP
+Pro. Schematic,
+values with their computation, parts and checks before ordering:
+[hw/bridge-board/README.md](../../hw/bridge-board/README.md). Not built yet. The I2S and I2C
+pins are those of the table above; the board also wires the amp control pins:
+
+| Signal | RP2040 | RP2040-Zero pin | AMP Pro header pin | Between the two | RP2040 in reset, in BOOTSEL or without USB |
+|---|---|---|---|---|---|
+| /ENABLE | GP8 | 9 | 8 | 2N3904, emitter to GND, collector on pin 8; GP8 high = amp enabled | amp disabled |
+| /MUTE | GP9 | 10 | 10 | 1 kΩ in series, 10 kΩ to GND; GP9 high = mute released | muted |
+| /ERROR | GP10, input | 11 | 16 | 2.2 kΩ in series | not read |
+| booster | GP11 | 12 | 11 | 1 kΩ in series, 10 kΩ to GND; GP11 high = booster on | booster off |
+| GND | GND | 22 | 6, 9, 14, 20, 25, 30, 34, 39 | direct | - |
+
+- Firmware order, that of the `merus-amp` driver: booster on, 200 ms, /ENABLE low (GP8 high),
+  50 ms, then mute released.
+- Supply order: the amp first, then USB; to stop, USB first. The firmware runs its clocks from its
+  boot: into an unpowered amp each I2S line pushes about 22 mA at its peaks, 33 mA on average for
+  the three (computed), and no published limit covers it. The finished radio needs the clocks
+  stopped while the amp does not answer, or that supply order guaranteed:
+  [state of the lines](../../hw/bridge-board/README.md#state-of-the-lines).
+- Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: the bridge is powered by
+  USB only, the amp by its own supply.
 
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
@@ -437,7 +466,8 @@ Wiring rules and open points:
   RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
   manual: **to be measured** at 9.0 V.
-- One GND wire, short, next to the I2S wires. The USB ground, this wire and, in the enclosure,
+- Bench wiring: one GND wire, short, next to the I2S wires; the bridge board uses the eight
+  ground pins. The USB ground, this link and, in the enclosure,
   the battery ground shared by the amp and the board form a loop: if a hum shows at idle,
   note it with the setup.
 - I2C pull-ups, mandatory: 2.2 kΩ from SDA and from SCL to the RP2040 3V3 (Pico pin 36,
@@ -464,13 +494,15 @@ Wiring rules and open points:
   3 V (/ERROR, open drain, pulled up). Pin 11 at 3.3 V with pin 8 to GND took the amp supply
   from 0.000 A to 0.020 A and the amp answered (bench log:
   [enable current](bench-log.md#amp-pro-header-voltages-and-enable-current), 2026-12-19;
-  [first contact](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20). Current wiring: a
-  jumper from pin 8 to GND (pin 14) and a wire from pin 11 to the bridge 3V3. On the bench
+  [first contact](bench-log.md#i2c-pull-ups-and-read-errors), 2026-12-20). Bench wiring: a
+  jumper from pin 8 to GND (pin 14) and a wire from pin 11 to the bridge 3V3; the bridge board
+  drives both pins. On the bench
   pin 8 was grounded after power-up; the `merus-amp` driver sets the booster, waits 200 ms
   "until stable PVDD", then pulls /ENABLE low (`ma120x0p.c`, probe). Starting with pin 8 already
-  grounded at power-up: **to be measured**. Pin 10 is left unwired, pulled low by the board;
-  whether the amp plays sound that way: **to be measured**. With 3.3 V on pin 10, measured on
-  the header, the AMP-PRO V3.2 gave no sound
+  grounded at power-up: **to be measured**. Pin 10 is left unwired on the
+  bench, pulled low by the amp (the bridge board drives it from GP9); whether the amp plays
+  sound that way: **to be measured**. With 3.3 V on pin 10, measured on the header, the
+  AMP-PRO V3.2 gave no sound
   ([bench log](bench-log.md#no-sound-from-the-amp-pro-v32), 2026-12-21). Whether header pin 10
   reaches pin 34 (/MUTE) of the MA12070P on the V3.2: **to be measured** (continuity,
   unpowered).
@@ -479,14 +511,13 @@ Wiring rules and open points:
   Neither an open drain nor a series resistor is enough: released, in reset, in BOOTSEL or
   with the bridge unpowered (the amp is powered first), the pin would still see the 4.2 V,
   and the RP2040 datasheet gives no injection current limit to size a resistor against.
-  Driving /ENABLE from the bridge needs an external switch that keeps the 4.2 V off the
-  RP2040 pin: an N-MOSFET (2N7002 class) or an NPN pulling pin 8 to GND, its gate or base
-  driven by GP8, with a pull-down so that the amp stays disabled while the bridge is in reset
-  or unpowered. The choice is made in the follow-up task, once the pull-up value and its rail
-  are measured (**to be measured**: ohmmeter from pin 8 to pin 2 or 4, amp unpowered). The
-  firmware drives GP8 push-pull high today; with the switch the polarity is inverted (switch
-  on = /ENABLE low), so that line must change before any wire goes on GP8. Until then GP8 to
-  GP10 stay reserved and unwired, the firmware muting through the amp's I2C register.
+  On the bridge board a 2N3904 pulls pin 8 to GND: GP8 drives its base through 2.2 kΩ, and
+  4.7 kΩ from base to GND keep the amp disabled while the bridge is in reset or unpowered. GP8
+  high therefore enables the amp. The value of the amp's pull-up and its rail are not
+  published: the transistor holds pin 8 low with any pull-up down to 645 Ω at 4.2 V.
+  **To be measured**: the current from pin 8 to GND through an ammeter, amp powered; above 6 mA
+  the base resistor goes to 1 kΩ. On the bench wiring GP8 to GP11 stay unwired and the
+  firmware mutes through the amp's I2C register.
 - The WS2812 of the RP2040-Zero runs at 3.3 V, below its rated supply; the standard WS2812B
   order is GRB (Worldsemi datasheet p.5). The AYWHP RP2040-Zero shows the right colours with
   the GRB image ([bench log](bench-log.md#led-colour-order), 2026-12-19: "no amp found" blinks red with GRB, green

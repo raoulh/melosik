@@ -160,12 +160,12 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - It applies to the rows and the grid of Browse, the rows of the queue, and the cover and title of Now playing (one block of 688×316 at (16, 96), filled with `--disc` and ringed with 4 px of `--fg` while held). It does not apply to the choice of an alarm source, where a tap picks.
 - List and queue rows carry a "⋯" key that opens it; the grid has none. A long press opens it everywhere it applies.
 - Long press: about 0.5 s. It is given up if the finger moves or the list scrolls, so a swipe left on a queue row, the scroll of a list and the page slide win over it. Lifting the finger afterwards does not run the action of a short tap.
-- The held row, thumbnail or block lights up on contact.
+- A key or block outside a list lights up on contact; a row or thumbnail of a scrolling list follows the rule of "Pressed states" below.
 - The sheet slides up from the bottom. It closes with the close key, a tap above it, or Back.
-- The three big keys are "Play", "Play Next" and "Add to End" ("Play this track", "Play Next" and "Move" for a queue row). The other entries follow in the order LMS gives them, in the language of the server.
+- The three big keys are "Play", "Play Next" and "Add to End" ("Play this track", "Play Next" and "Move" for a queue row). Their labels, like "Remove", are those of the application, in the language of the player: a key is recognised by the command its entry carries, not by its text. The other entries follow in the order LMS gives them, with the text of LMS.
 - An entry with a chevron opens a Browse page; Back returns from it to the list the menu was opened from.
 - Waiting for LMS: the header is already there, with a 96 px loader and "Loading…", no key yet. Server unreachable: "Server unreachable" and a white "Retry" key 256×88 at (232, 592).
-- After "Play", "Play Next" or "Add to End" the sheet closes and a banner shows for 2 s with a short fade. Only the text for "Add to End" is drawn; the two others are left to the implementation.
+- After an action the sheet closes. A banner then shows for 2 s with a short fade: "Added to end" after "Add to End", "Plays next" after "Play Next", "Saved" after "Save to Favorites". "Play" shows none: the current row follows LMS. An action LMS refuses shows the error banner of the application, "Couldn’t do that".
 
 ### Queue
 
@@ -173,14 +173,15 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
 - "Move": the sheet closes, the track's row turns white with `--base` text, every place it can go has a dashed frame (704×88, 3 px `--fg-dim`), five rows show above a hint that stays for the whole move, and "Cancel" replaces "⋯" in the header. The list scrolls as usual; a tap on a place moves the track there.
 - Swipe left on a row: it moves 168 px and shows a white "Remove" key 168×100. Removing one track asks for no confirmation.
 - Removing the current track goes to the next one.
-- "⋯" in the header: a sheet titled "Queue, {n} tracks" with "Save as playlist" and "Clear queue".
-- "Save as playlist" asks for the name with the on-screen keyboard of section 4. The keyboard's title, the confirmation text and the failure text are left to the implementation.
+- "⋯" in the header: a sheet titled "Queue, {n} tracks" ("Queue, 1 track" for one) with "Save as playlist" and "Clear queue".
+- "Save as playlist" asks for the name with the on-screen keyboard of section 4, then shows the banner "Playlist saved". The keyboard's title is left to the implementation.
 - "Clear queue" opens a full opaque confirmation screen with two keys 300×104 at y=496 (outlined "Cancel" at x=48, white "Clear" at x=372). Clearing stops the music.
 - Empty queue: "Queue is empty", "Add tracks from Browse" and a "Browse" key; the header has no "⋯".
 
 ### Pressed states
 
-- The pressed look of section 3 shows on contact, before LMS has answered. Its duration and any fade are left to the implementation.
+- The pressed look of section 3 shows before LMS has answered. A key outside a list lights up on contact. A row or thumbnail of a scrolling list lights up once the press is no longer a scroll (a short delay, left to the implementation) and goes out if a scroll starts.
+- A very short tap stays visible for at least 120 ms; a fade lasts at most 150 ms.
 
 ## 5. Rendering rules without a GPU
 - Background blur precomputed once per track (static image), never recomputed during animation.
@@ -214,8 +215,7 @@ Not done: contrast measured separately on the French and +30% variants (same col
 1. Dark red night theme: #b81c1c is to be judged in the dark on the real screen.
 2. Player name with the server unreachable: "Saved on this player only", sent to the server when it returns, is a proposal not yet validated.
 3. The dashed frames on the places a moved track can go are a choice of the mockup, not one the human made.
-4. The entries of a menu come in the language of the server, the other keys and messages in the language of the player: a sheet can mix the two when they differ.
-5. No text is drawn for the banner after "Play", "Play Next" or a saved playlist, nor for the queue menu title with one track.
+4. The entries under the three keys of a menu come in the language of the server, the rest of the sheet in the language of the player: a sheet can mix the two when they differ.
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.
@@ -400,27 +400,31 @@ which is the reference for the catalogue.
 | Network, empty text | Check that the router is on and close enough. | Vérifiez que la box est allumée et assez proche. |
 | Network, first start title | Choose your network | Choisissez votre réseau |
 | Network, first start button | Skip | Passer |
+| Context menu, key | Play | Lire |
+| Context menu, key | Play Next | Lire ensuite |
+| Context menu, key | Add to End | Ajouter à la fin |
+| Context menu, key of a queue row | Play this track | Lire ce morceau |
 | Context menu and queue, key and row | Move | Déplacer |
 | Queue menu row and swipe key | Remove | Retirer |
 | Context menu, banner after adding | Added to end | Ajouté à la fin de la liste |
+| Context menu, banner after Play Next | Plays next | Sera lu ensuite |
+| Context menu, banner after saving to favorites | Saved | Enregistré |
+| Queue, banner after saving the playlist | Playlist saved | Liste enregistrée |
 | Queue, move hint | Tap where to put {title} | Touchez la nouvelle place |
 | Queue menu, title | Queue, {n} tracks | File d'attente, {n} titres |
+| Queue menu, title (one track) | Queue, 1 track | File d'attente, 1 titre |
 | Queue menu, row | Save as playlist | Enregistrer comme liste de lecture |
 | Queue menu, row | Clear queue | Vider la file |
 | Clear confirmation, title | Clear the queue? | Vider la file d'attente ? |
 | Clear confirmation, text | {n} tracks will be removed and the music stops. | {n} titres seront retirés et la musique s'arrête. |
 | Clear confirmation, button | Clear | Vider |
 
-The context menu reuses "Loading…", "Server unreachable", "Retry" and "Cancel" from the rows above.
+The context menu reuses "Loading…", "Server unreachable", "Retry", "Cancel" and "Couldn’t do that" (action refused) from the rows above.
 
 The labels below come from LMS, in the language of the server: they are not in the catalogue of the application. The French is what `current.html` shows.
 
 | Context menu entry | English | French |
 |---|---|---|
-| Key | Play | Lire |
-| Key | Play Next | Lire ensuite |
-| Key | Add to End | Ajouter à la fin |
-| Key, queue row | Play this track | Lire ce morceau |
 | Row | Save to Favorites | Enregistrer dans les favoris |
 | Row | Artist: {name} | Artiste : {name} |
 | Row | Album: {name} | Album : {name} |

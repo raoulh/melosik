@@ -47,7 +47,7 @@ impl Midway {
 }
 
 pub(super) fn all() -> Vec<Scene> {
-    let of = |name, page, lang, song, art, midway| Scene {
+    let of = |name, page, lang, song, art: Option<Art>, midway| Scene {
         midway: Some(midway),
         ..scene(
             name,
@@ -55,9 +55,9 @@ pub(super) fn all() -> Vec<Scene> {
             model(
                 lang,
                 &[connected(), now(Some(song), 35), waveform::levels()],
-                true,
+                art.is_some(),
             ),
-            Some(art),
+            art,
         )
     };
     let song = || track("Teardrop", "Massive Attack", "Mezzanine");
@@ -65,13 +65,20 @@ pub(super) fn all() -> Vec<Scene> {
     let (en, fr) = (Lang::En, Lang::Fr);
     let (clock, playing) = (Page::Clock, Page::NowPlaying);
     vec![
-        of("now-fade", playing, en, song(), Art::Dark, from(Art::Warm)),
+        of(
+            "now-fade",
+            playing,
+            en,
+            song(),
+            Some(Art::Dark),
+            from(Art::Warm),
+        ),
         of(
             "now-fade-fr",
             playing,
             fr,
             song(),
-            Art::Light,
+            Some(Art::Light),
             from(Art::Dark),
         ),
         of(
@@ -79,7 +86,7 @@ pub(super) fn all() -> Vec<Scene> {
             playing,
             en,
             long_track(),
-            Art::Dark,
+            Some(Art::Dark),
             from(Art::Light),
         ),
         of(
@@ -87,16 +94,31 @@ pub(super) fn all() -> Vec<Scene> {
             playing,
             en,
             song(),
-            Art::Warm,
+            Some(Art::Warm),
             Midway::Fade(0.5, None),
         ),
-        of("clock-fade", clock, en, song(), Art::Dark, from(Art::Warm)),
+        of(
+            "now-fade-to-no-cover",
+            playing,
+            en,
+            song(),
+            None,
+            from(Art::Warm),
+        ),
+        of(
+            "clock-fade",
+            clock,
+            en,
+            song(),
+            Some(Art::Dark),
+            from(Art::Warm),
+        ),
         of(
             "clock-fade-fr",
             clock,
             fr,
             song(),
-            Art::Light,
+            Some(Art::Light),
             from(Art::Dark),
         ),
         of(
@@ -104,15 +126,23 @@ pub(super) fn all() -> Vec<Scene> {
             clock,
             en,
             long_track(),
-            Art::Dark,
+            Some(Art::Dark),
             from(Art::Light),
+        ),
+        of(
+            "clock-fade-no-cover",
+            clock,
+            en,
+            song(),
+            Some(Art::Warm),
+            Midway::Fade(0.5, None),
         ),
         of(
             "now-rise",
             playing,
             en,
             song(),
-            Art::Light,
+            Some(Art::Light),
             Midway::Rise(0.3),
         ),
         of(
@@ -120,7 +150,7 @@ pub(super) fn all() -> Vec<Scene> {
             playing,
             fr,
             song(),
-            Art::Dark,
+            Some(Art::Dark),
             Midway::Rise(0.7),
         ),
         of(
@@ -128,7 +158,7 @@ pub(super) fn all() -> Vec<Scene> {
             playing,
             en,
             long_track(),
-            Art::Dark,
+            Some(Art::Dark),
             Midway::Rise(0.5),
         ),
     ]

@@ -63,6 +63,8 @@ struct Undo {
     target: Entry,
     /// Added for this join rather than already known.
     added: bool,
+    /// Added while the service had other entries of that name, which go once it is joined.
+    replaces: bool,
     was_disabled: bool,
     previous: Option<Entry>,
     /// Joining one network disables all the others.
@@ -115,6 +117,9 @@ pub struct Client<D: Daemon> {
     attempt: Option<Attempt>,
     undo: Option<(Undo, Instant)>,
     leftover: Option<Leftover>,
+    /// Networks a join has left and the service refused to drop, and whether to remove them
+    /// rather than disable them. The file must not get them.
+    unwanted: Vec<(Entry, bool)>,
     /// The service may hold a change that its file does not.
     unsaved: bool,
     /// The last network in use, to go back to when the link is down as a join starts.
@@ -123,7 +128,8 @@ pub struct Client<D: Daemon> {
     address: Option<IpAddr>,
     /// The address of the network before `last`, and until when it is not believed.
     old_address: Option<(Option<IpAddr>, Instant)>,
-    /// No event was received since the address was last read.
+    /// Events may have been missed since the address was last read: nothing listened to the
+    /// service for a while.
     unwatched: bool,
     /// The next reading of the state, or attempt to reach the service.
     poll_at: Instant,
@@ -144,6 +150,7 @@ impl<D: Daemon> Client<D> {
             attempt: None,
             undo: None,
             leftover: Some(Leftover::Unknown),
+            unwanted: Vec::new(),
             // One may date from before the app started.
             unsaved: true,
             last: None,
@@ -335,23 +342,18 @@ impl<D: Daemon> Client<D> {
             info!("Wi-Fi networks are disabled, reading the saved ones again");
             if self.accepted("RECONFIGURE").await? {
                 self.unsaved = false;
+                self.unwanted.clear();
             } else {
-                if let Leftover::Undo(undo) = &leftover {
-                    for target in known.iter().filter(|k| is_target(k, undo)) {
-                        let verb = if undo.added {
-                            "REMOVE_NETWORK"
-                        } else if undo.was_disabled && target.enabled {
-                            "DISABLE_NETWORK"
-                        } else {
-                            continue;
-                        };
-                        self.accepted(&format!("{verb} {}", target.id)).await?;
-                    }
-                }
+                let kept = match &leftover {
+                    Leftover::Unknown => false,
+                    Leftover::Undo(undo) => self.undo_target(undo, &known).await?,
+                };
                 let disabled = known.iter().filter(|k| !k.enabled);
                 for known in disabled.filter(|k| match &leftover {
                     Leftover::Unknown => k.ssid.is_some(),
-                    Leftover::Undo(undo) => undo.enabled.iter().any(|e| is(k, e)),
+                    Leftover::Undo(undo) => {
+                        kept && is(k, &undo.target) || undo.enabled.iter().any(|e| is(k, e))
+                    }
                 }) {
                     let command = format!("ENABLE_NETWORK {}", known.id);
                     self.accepted(&command).await?;
@@ -360,6 +362,62 @@ impl<D: Daemon> Client<D> {
         }
         self.leftover = None;
         Ok(())
+    }
+
+    /// Removes or disables again the target of a join, as it was before. Whether it is kept
+    /// instead: once the entry it replaces is gone, nothing else is left of that network.
+    async fn undo_target(&mut self, undo: &Undo, known: &[Known]) -> io::Result<bool> {
+        let Some(target) = known.iter().find(|k| is_target(k, undo)) else {
+            return Ok(false);
+        };
+        let named = target.ssid.is_some();
+        let mut others = known.iter().filter(|k| k.id != target.id);
+        if undo.replaces && named && !others.any(|k| k.ssid == target.ssid) {
+            self.unsaved = true;
+            return Ok(true);
+        }
+        if !undo.added && !(undo.was_disabled && target.enabled) {
+            return Ok(false);
+        }
+        let unwanted = (entry(target), undo.added);
+        // `save` looks for those without a name by itself.
+        if !self.drop_network(&unwanted).await? && named && !self.unwanted.contains(&unwanted) {
+            self.unwanted.push(unwanted);
+        }
+        Ok(false)
+    }
+
+    async fn drop_network(&mut self, (entry, added): &(Entry, bool)) -> io::Result<bool> {
+        let verb = if *added {
+            "REMOVE_NETWORK"
+        } else {
+            "DISABLE_NETWORK"
+        };
+        self.accepted(&format!("{verb} {}", entry.0)).await
+    }
+
+    /// Tries again to drop what a join has left; whether nothing is left. The network in use
+    /// stays: a save must not cut the link.
+    async fn drop_unwanted(&mut self) -> io::Result<bool> {
+        while let Some(unwanted) = self.unwanted.last().cloned() {
+            let (entry, added) = &unwanted;
+            let known = self.list().await?;
+            let left = known.iter().find(|k| is(k, entry));
+            if let Some(left) = left.filter(|k| *added || k.enabled)
+                && (left.current || !self.drop_network(&unwanted).await?)
+            {
+                return Ok(false);
+            }
+            self.unwanted.pop();
+        }
+        Ok(true)
+    }
+
+    /// The user has joined this network: it is to be saved, even if a cut join had left it.
+    fn want(&mut self, network: &Entry) {
+        let before = self.unwanted.len();
+        self.unwanted.retain(|(entry, _)| entry != network);
+        self.unsaved |= self.unwanted.len() != before;
     }
 
     async fn ask(&mut self, command: &[u8]) -> io::Result<Vec<u8>> {
@@ -381,9 +439,12 @@ impl<D: Daemon> Client<D> {
 
     /// Whether the file now holds the state of the service. The disabled entries of `known`
     /// without a name go first: a join cut before it gave the name leaves one, and the file
-    /// must not get it. `unsaved` stays set if one does not go.
+    /// must not get it. `unsaved` stays set if one does not go, or if one of `unwanted` is left.
     async fn save(&mut self, known: Vec<&Known>) -> io::Result<bool> {
         self.unsaved = true;
+        if !self.drop_unwanted().await? {
+            return Ok(false);
+        }
         for entry in known {
             if entry.ssid.is_none() && !entry.enabled {
                 let command = format!("REMOVE_NETWORK {}", entry.id);
@@ -515,6 +576,7 @@ impl<D: Daemon> Client<D> {
     /// The address of the interface, once it is the one of the network in use.
     fn own_address(&mut self, address: Option<IpAddr>) -> Option<IpAddr> {
         let now = Instant::now();
+        self.old_address.take_if(|(_, until)| *until <= now);
         // Unwatched, the service may have gone to another network and come back, and the
         // interface still have the address of that one: a changed address waits too.
         let changed = address.is_some() && self.address.is_some_and(|a| Some(a) != address);
@@ -523,9 +585,8 @@ impl<D: Daemon> Client<D> {
             self.address = address;
         }
         // When the network left had no address read, the first one read may still be its own.
-        self.old_address.take_if(|(old, until)| {
-            *until <= now || address.is_some_and(|new| *old.get_or_insert(new) != new)
-        });
+        self.old_address
+            .take_if(|(old, _)| address.is_some_and(|new| *old.get_or_insert(new) != new));
         if self.old_address.is_some() {
             return None;
         }
@@ -673,12 +734,14 @@ impl<D: Daemon> Client<D> {
             .filter(|_| password.is_none());
         let id = if let Some(target) = target {
             if status.is_on(&entry(target)) {
+                self.want(&entry(target));
                 let saved = !self.unsaved || self.save(known.iter().collect()).await?;
                 return Ok(Some(JoinState::Joined { saved }));
             }
             self.attempt = Some(Attempt::new(Undo {
                 target: entry(target),
                 added: false,
+                replaces: false,
                 was_disabled: !target.enabled,
                 previous,
                 enabled,
@@ -704,6 +767,7 @@ impl<D: Daemon> Client<D> {
             self.attempt = Some(Attempt::new(Undo {
                 target: (id, Some(ssid.clone())),
                 added: true,
+                replaces: same_name().next().is_some(),
                 was_disabled: true,
                 previous,
                 enabled,
@@ -773,6 +837,7 @@ impl<D: Daemon> Client<D> {
             .iter()
             .filter(|k| !undo.enabled.iter().any(|e| is(k, e)))
             .collect();
+        self.want(&undo.target);
         let saved = self.save(others).await?;
         self.attempt = None;
         self.now_on(undo.target);
@@ -814,14 +879,7 @@ impl<D: Daemon> Client<D> {
         };
         let known = self.list().await?;
         let there = |entry: &Entry| known.iter().any(|k| is(k, entry));
-        let id = undo.target.0;
-        if known.iter().any(|k| is_target(k, &undo)) {
-            if undo.added {
-                self.accepted(&format!("REMOVE_NETWORK {id}")).await?;
-            } else if undo.was_disabled {
-                self.accepted(&format!("DISABLE_NETWORK {id}")).await?;
-            }
-        }
+        let kept = self.undo_target(&undo, &known).await?;
         let previous = undo.previous.filter(|p| there(p)).map(|p| p.0);
         // Without a network to go back to, the service chooses among those it may join.
         let how = match previous {
@@ -831,7 +889,9 @@ impl<D: Daemon> Client<D> {
             }
             None => "",
         };
-        for (id, _) in undo.enabled.iter().filter(|e| there(e)) {
+        // Going back to the previous one has disabled the target too.
+        let kept = kept.then_some(&undo.target);
+        for (id, _) in undo.enabled.iter().chain(kept).filter(|e| there(e)) {
             if previous != Some(*id) {
                 self.accepted(&format!("ENABLE_NETWORK {id}{how}")).await?;
             }

@@ -234,3 +234,4 @@ migrate && fail "a failed migration passed"
 echo "ok: migrate-data skips a stale record, keeps a newer format, stops on a failure"
 
 sh "$here/test_supervise.sh"
+sh "$here/test_wifi_dhcp.sh"

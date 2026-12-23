@@ -35,14 +35,14 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   |---|---|
   | `[display]` | headless: player only, no UI |
   | `[backlight]` | no brightness control; night mode only darkens the colors |
-  | `[light_sensor]` | night mode follows the time (settings) |
+  | `[light_sensor]` | night mode follows the time (`from` and `to` of [`[night]`](#night)) |
   | `[battery]` | no battery indicator, no low-battery behavior |
   | `[rtc]` | no wake by RTC; the local alarm sounds only if the app runs |
   | `[eq]` | no equalizer, no limiter: the signal is untouched |
   | `[inputs.<control>]` | the control does not exist; the touch screen stays the fallback |
 
-  The other sections (`[player]`, `[server]`, `[audio]`, `[alarm]`, `[paths]`, `[ui]`,
-  `[log]`, `[system]`) always apply, with the defaults below for the missing keys.
+  The other sections (`[player]`, `[server]`, `[audio]`, `[alarm]`, `[night]`, `[paths]`,
+  `[ui]`, `[log]`, `[system]`) always apply, with the defaults below for the missing keys.
 - An unknown section or key is an error (`deny_unknown_fields`): a typo must not silently
   disable a feature.
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
@@ -156,7 +156,7 @@ RS100-4 speaker: [hardware/audio.md](../hardware/audio.md#high-pass-filter).
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `path` | path | required | sysfs backlight directory (`/sys/class/backlight/<name>`) |
-| `min_percent` | int | 5 | lowest level used by night mode, so the screen never goes fully dark by accident |
+| `min_percent` | int | 5 | lowest level used by night mode, so the screen never goes fully dark by accident; at most `night.max_percent` |
 
 ### `[light_sensor]` (absent: night mode by the time)
 
@@ -165,6 +165,30 @@ RS100-4 speaker: [hardware/audio.md](../hardware/audio.md#high-pass-filter).
 | `path` | path | required | IIO device directory (`/sys/bus/iio/devices/iio:deviceN`) |
 | `channel` | string | `"in_illuminance"` | channel prefix; `_input` is used if present, otherwise `_raw`, `_offset` and `_scale`, read again at each poll |
 | `poll_ms` | int | 1000 | read interval, at least 100 |
+
+### `[night]`
+
+When the night Clock shows, and how bright it is: [ui.md](ui.md#night-mode).
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `dark_lux` | float 0–120000 | 2.0 | it is night at or below this reading |
+| `light_lux` | float 0–120000 | 6.0 | it is day at or above this reading; above `dark_lux` |
+| `hold_s` | int 1–3600 | 30 | how long the readings must stay past a threshold before the screen follows |
+| `from` | string `HH:MM` | `"22:00"` | start of the night, local time, when no sensor answers |
+| `to` | string `HH:MM` | `"07:00"` | end of the night; the window may cross midnight, and equal to `from` it is empty |
+| `idle_s` | int 5–3600 | 60 | without a touch for that long at night, the night Clock shows |
+| `max_percent` | int 1–100 | 20 | backlight of the night Clock when the reading reaches `light_lux`; it goes down to `backlight.min_percent` in the dark |
+
+**`dark_lux`, `light_lux`, `max_percent` and `backlight.min_percent` are starting values**, not
+measurements. The sensor of enclosure A sits under its top, behind a window whose
+transmission is not known yet, so the light it reads is lower than that of the room. They are
+to be set from readings on the board. The night starts with the **day** Clock on, at 100 %, and
+ends with the **night** Clock on:
+- `dark_lux` above the reading in the darkest room with the day Clock on;
+- `light_lux` below the reading with a bedside lamp on and the night Clock showing.
+
+If the first reading exceeds the second, the screen lights its own sensor and no setting works.
 
 ### `[battery]` (absent: no battery indicator)
 
@@ -404,6 +428,11 @@ path = "/sys/class/backlight/backlight"          # SQ-17
 
 [light_sensor]
 path = "/sys/bus/iio/devices/iio:device0"        # SQ-17
+
+[night]                         # starting values, to be set from readings on the board
+dark_lux = 2.0
+light_lux = 6.0
+max_percent = 20
 
 [battery]
 hwmon_name = "ina219"           # SQ-17: gauge driver name

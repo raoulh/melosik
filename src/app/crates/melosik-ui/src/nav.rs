@@ -100,7 +100,7 @@ impl Navigator {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 7] = [
+    const ALL: [Page; 8] = [
         Page::Clock,
         Page::NowPlaying,
         Page::Queue,
@@ -108,6 +108,7 @@ mod tests {
         Page::Alarms,
         Page::Settings,
         Page::Language,
+        Page::NightTheme,
     ];
 
     #[test]

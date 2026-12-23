@@ -19,7 +19,7 @@ sizes.
 |---|---|---|
 | Clock (Horloge) | time and date centered, next alarm, now playing | D3-B |
 | Now playing (Lecture en cours) | cover art on the left, text on the right, [waveform](#waveform) or plain bar, three buttons | D1-B, D5-A, D5-B |
-| Volume | opaque banner at the bottom when the knob turns, on every page and above the menu | D6-A |
+| Volume | opaque banner at the bottom when the knob turns or LMS changes the volume set, on every page and above the menu | D6-A |
 | Menu | full screen, opened from the header of each view | D2-C |
 | Browse (Parcourir) | LMS menus as a list at the first level, cover art grid after that | D4-C |
 | Queue (File d'attente) | thumbnail, title, artist, current track marked | — |
@@ -29,8 +29,9 @@ sizes.
 | Settings (Réglages) | night theme, waveform, server, player, alarm volume, language | — |
 
 Navigation: menu from every header, back `<` on the left, contextual action on the right
-(model: [Navigation](#navigation)). The left key follows how the page was opened (D-40): a page
-chosen from the menu shows the menu key, a page pushed from another shows back.
+(model: [Navigation](#navigation)). The left key follows how the page was opened (D-40): Queue
+and Browse chosen from the menu show the menu key, a page opened by a link shows back. Back
+undoes the last step (D-42).
 
 ## Screen adaptation
 
@@ -356,7 +357,14 @@ The screens are fed by the controller on the io thread ([lms.md](lms.md#expected
   or a failed name lookup with no route out, gives the "Network down" banner, content kept;
   a failed lookup with a route out is "Server unreachable";
 - Now Playing, its strings already NFC-normalised on the io thread;
-- the volume: the banner shows on every change, from LMS or from the knob, on every page.
+- the volume: the banner shows on every page when the volume set changes, in LMS or by the
+  knob. It follows the `mixer volume` of the status, which LMS reads from its preference, not
+  the volume frames of the player: LMS sends one every 50 ms to fade a pause, a resume or a
+  track start, and only the audio output follows those. The first status after a connection
+  shows nothing.
+  While the knob turns, the banner counts its notches from the value shown and ignores the
+  status: LMS sends it 1.3 s after a change, so one read in between is older. 2.5 s after the
+  last notch (`KNOB_HOLD`), the last status has the final word, a step LMS refused included.
 
 The cover is asked from LMS at the side the layout shows it (720 before the first layout),
 cached on disk, then handed to the art thread. A resize that changes the cover side asks it
@@ -366,19 +374,30 @@ new one cannot be fetched.
 ### Navigation
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
-It holds a stack of pages (Clock, Now playing, Queue, Browse, Alarms, Settings, Language) and
-whether the full-screen menu is open; the window only reads `page` (top of the stack) and `menu-open`
-back from it. `wire_navigation` connects the window callbacks to it on the UI thread; every
-step is a few vector operations, nothing waits.
+It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
+Settings, Language), each with whether the menu or a link opened it, and whether the full-screen
+menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
+`menu-open` back from it. `wire_navigation` connects the window callbacks to it on the UI
+thread; every step is a few vector operations, nothing waits.
 
 | Callback | Effect |
 |---|---|
 | `open-menu` | opens the menu over the current page, from the header of every view |
 | `close-menu` | closes it (the ✕ of the menu header), the page under it unchanged |
-| `choose(page)` | a menu entry: the stack becomes that page alone, the menu closes; Alarms and Settings, whose header has back, go over the root page (Clock or Now playing) instead |
-| `open(page)` | a link inside a page (the queue key of Now playing): pushes the page, whose header then shows back |
-| `back` | closes the menu if open, else pops one level; the root page is never popped |
+| `choose(page)` | a menu entry: Clock or Now playing becomes the root page, alone; another page goes over the one under the menu, which closes |
+| `open(page)` | a link inside a page (the queue key of Now playing): the page goes over the one holding the link |
+| `back` | closes the menu if open, else leaves the page: to the menu, over the page that was under it, when the menu opened it, to the page holding the link otherwise; the root page is never left |
 | `slide(page)` | the Clock / Now playing swipe: only at the root, menu closed |
+
+Back undoes the last step (D-42), with this one rule and no case per page. A page is in the
+stack once at most, which bounds it: opened again, it moves to the top and the pages linked
+from it leave the stack, while a link to a page the current one was opened from goes back to it.
+So from Now playing, after the queue key, "Browse" and Queue in the menu, back leads to the
+menu, over Now playing.
+
+The levels of Browse are not in this stack: back pops them first, then leaves the page. The
+alarm editor is a view over the current page: it closes on the page it was opened from, the
+Clock or the list.
 
 A screen that holds resources while shown (Browse and Queue: their rows, covers and
 requests) learns the page change through `page-shown(Page)`, called by `show_navigation`
@@ -395,9 +414,10 @@ hidden.
 Adding a screen:
 
 1. build the page as its own component, with the shared `Header` (`components.slint`):
-   `left-button: back` for a page reached by `open`, `menu` for a menu root, and
+   `left-button: back`, or `menu` when the page has a menu key and `page-over` is false, and
    `right-button` for its action, and `Rule` under its rows, which stays one physical pixel
-   thick when the scale goes below 1;
+   thick when the scale goes below 1. The back key raises `back`, whatever
+   opened the page, and the menu key `open-menu`;
 2. place it in `app.slint` under `root.page == Page.<page>`, opaque and drawn under the menu
    and the volume banner, which stay on top of every page;
 3. add its menu subtitle, if any, to `Model::menu_view`;
@@ -436,7 +456,8 @@ Opening an entry, in this order:
   Squeezebox Radio (Jive): the root menu's "Turn Off" is such an entry.
 
 `play` and `add` run the entry's action, inherited from the page's `base` when the entry has
-none ([lms.md](lms.md#slimbrowse-menus)). `back` pops one level and never the home.
+none ([lms.md](lms.md#slimbrowse-menus)). `back` pops one level and never the home; the
+page the level left was waiting for is given up, so the level above asks its own at once.
 
 A level is read by pages of `MENU_PAGE` entries ([lms.md](lms.md#page-size)). The window
 reports the rows it shows with `set_window(first, count)`; the pages under them, plus half a
@@ -488,7 +509,8 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
 `take_thumbs`; its commands leave through the same `CommandSink` as Now Playing's.
 
 - **Root and levels**: the home is a list of the LMS entries with their subtitles; the header
-  shows the menu key at the home and back from the first level down (D-40). A row taps open
+  shows back from the first level down, and at the home the menu key, or back when a link
+  opened Browse (D-40). A row taps open
   when it opens a level, otherwise it plays, and a row with only a `do` (the root menu's
   "Turn Off") runs it: to Now Playing when its `nextWindow` says so, else it stays on the
   level; a level of albums opens as a grid, and the
@@ -498,6 +520,12 @@ answers of the Browse lane, the network and server updates, and the thumbnails t
   rebuilt when the view leaves them; `set_window` gets the rows in view, so the pages read
   follow the scroll. A level of more than 50,000 rows (`MAX_ROWS`) shows the first 50,000:
   past that the viewport height leaves what Slint lays out reliably.
+- **Place**: each level under the one shown keeps the height its list was scrolled by and the
+  rows in view, not the rows. Back places the list there before the first frame and asks first
+  the pages missing around it, their rows being skeletons until then; a level that got shorter
+  shows its last rows. The home keeps its place too. Opened again, Browse starts at the top of
+  the home. The height is that of the window size at the time: a desktop window resized in
+  between comes back on another row.
 - **Covers**: asked from `Thumbnails` for the rows in view only, at the side the layout draws
   them (row or grid cell); an image is kept for the rows of the window and dropped with them.
   A row not read yet, or a cover not arrived, shows a skeleton; a missing cover the note.
@@ -759,7 +787,7 @@ busy opens the screen at its next take.
 
 ### Settings screen
 
-Opened from the menu, over the root page, so its header shows back. Two pages: `SettingsPage`
+Opened from the menu, its header shows back, which leads to the menu. Two pages: `SettingsPage`
 and `LanguagePage` (`melosik-ui/ui/settings.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in

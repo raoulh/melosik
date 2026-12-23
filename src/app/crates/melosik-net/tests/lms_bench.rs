@@ -9,8 +9,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, AlarmSpec, ConnectionState, LmsAction, MENU_PAGE, Mac, MenuCommand, MenuItem,
-    MenuPage, PlayMode,
+    ActionKind, AlarmSpec, ConnectionState, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand,
+    MenuItem, MenuPage, PlayMode,
 };
 use melosik_lms::client::Reply;
 use melosik_lms::{Backoff, Client, Transport, TransportError};
@@ -413,4 +413,88 @@ async fn an_alarm_without_url_plays_the_current_playlist() {
         .unwrap();
     let stored = stored.unwrap_or_else(|| panic!("{id} not read back: {raw}"));
     assert_eq!(stored["url"], "CURRENT_PLAYLIST", "{stored}");
+}
+
+async fn alarms(c: &Client<HyperTransport>) -> Vec<LmsAlarm> {
+    match c.perform(&LmsAction::Alarms).await.unwrap() {
+        Reply::Alarms(alarms) => alarms,
+        other => panic!("no alarm list: {other:?}"),
+    }
+}
+
+// LMS never says whether an alarm has its own volume: only moving the default tells.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn an_alarm_follows_the_default_volume_until_it_has_its_own() {
+    let bench = bench();
+    let player = player(&bench, 11);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    for a in alarms(&c).await {
+        c.perform(&LmsAction::AlarmDelete { id: a.id })
+            .await
+            .unwrap();
+    }
+    let default = |volume| LmsAction::AlarmDefaultVolume(volume);
+
+    c.perform(&default(40)).await.unwrap();
+    assert_eq!(c.alarm_default_volume().await.unwrap(), Some(40));
+    let args = ["playerpref", "alarmDefaultVolume", "?"].map(String::from);
+    let raw = c.player_request(args.to_vec()).await.unwrap();
+    // The shape of `melosik-lms/fixtures/alarm_default_volume.json`.
+    assert_eq!(raw.to_string(), r#"{"_p2":"40"}"#);
+
+    let mut spec = AlarmSpec {
+        time: Duration::from_secs(7 * 3600),
+        days: vec![1, 3, 6],
+        enabled: false,
+        repeat: false,
+        volume: None,
+        url: Some("randomplay://track".into()),
+        shuffle: Some(1),
+    };
+    let Reply::AlarmId(id) = c.perform(&LmsAction::AlarmAdd(spec.clone())).await.unwrap() else {
+        panic!("no alarm id");
+    };
+    let only = async |id: &str| {
+        let mut list = alarms(&c).await;
+        assert_eq!(list.len(), 1, "{list:?}");
+        let alarm = list.remove(0);
+        assert_eq!(alarm.id, id);
+        alarm.spec
+    };
+    let update = |spec: &AlarmSpec| LmsAction::AlarmUpdate {
+        id: id.clone(),
+        spec: spec.clone(),
+    };
+    assert_eq!(only(&id).await.volume, Some(40));
+
+    spec.time += Duration::from_secs(300);
+    c.perform(&update(&spec)).await.unwrap();
+    c.perform(&default(60)).await.unwrap();
+    let stored = only(&id).await;
+    assert_eq!(stored.time, spec.time);
+    assert_eq!(stored.volume, Some(60), "the new time kept the default");
+
+    spec.volume = Some(30);
+    c.perform(&update(&spec)).await.unwrap();
+    c.perform(&default(50)).await.unwrap();
+    assert_eq!(only(&id).await, spec, "its own volume");
+
+    let follow = LmsAction::AlarmFollowDefault {
+        id: id.clone(),
+        copy: None,
+        spec: only(&id).await,
+        default: 50,
+    };
+    let Reply::AlarmId(new) = c.perform(&follow).await.unwrap() else {
+        panic!("no new alarm id");
+    };
+    assert_ne!(new, id);
+    c.perform(&default(20)).await.unwrap();
+    spec.volume = Some(20);
+    assert_eq!(only(&new).await, spec, "only the volume changed");
+    c.perform(&LmsAction::AlarmDelete { id: new })
+        .await
+        .unwrap();
 }

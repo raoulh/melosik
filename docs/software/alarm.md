@@ -23,8 +23,18 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   still unnamed, within the read timeout, and sends only the `(URL, name)` pairs it found,
   which the scheduler applies to the current alarms of that URL; a URL the list does not hold
   is not looked up again until the app restarts or the server changes. A file without `station`
-  reads as unnamed. The file also holds the server's snooze duration, and the last occurrence
-  that rang, so that a restart never rings it twice.
+  reads as unnamed. The file also holds the server's snooze duration, its default alarm volume,
+  and the last occurrence that rang, so that a restart never rings it twice.
+- An alarm rings at its own volume, or at the server's default for an alarm without one. LMS
+  gives one volume per alarm, its own or the default, and does not say which: the copy keeps
+  that value, and the default, read just before the list, serves an alarm that comes without a
+  volume. `alarm.volume` applies only while no server ever gave a default.
+- LMS cannot take a volume back from an alarm. "Use default" therefore adds the same alarm
+  without a volume, then deletes the old one once LMS gave the new id: a failure in between
+  leaves two alarms at worst, never none, and the read that follows shows both. An alarm that
+  rings or is snoozed keeps its id, which the ring depends on, and takes the value of the
+  default as its own volume: it no longer follows the default if that changes
+  ([lms.md](lms.md#alarms)). The new alarm does not ring an occurrence that already rang.
 - The local copy is replaced as a whole by the server's list: an alarm the server deleted or
   disabled never rings locally, and stops ringing if it was, except a one-shot alarm, which LMS
   disables itself when it starts it (see [Time and RTC](#time-and-rtc)). Editing alarms without
@@ -75,7 +85,7 @@ empty or the file cannot be used (a decoder that panics on it included) or does 
 within 5 s. It is played
 by the built-in player's audio engine with a local source instead of the server stream
 (D-17): there is no second process to compete with for the ALSA output. It plays at the
-alarm's own volume (from the server's alarm, else `alarm.volume`), half a decibel per step
+alarm's volume (see [Sources of truth](#sources-of-truth)), half a decibel per step
 below 100, whatever the playback volume, with a 20 s ramp from silence. A sound at a rate
 missing from `audio.rates` is converted when it is loaded, as a track would be
 ([audio.md](audio.md#rate-conversion)); the generated sound is made at the rate a 44.1 kHz

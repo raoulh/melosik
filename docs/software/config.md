@@ -118,7 +118,7 @@ Types: `string`, `int`, `float`, `bool`, `path`, `duration` in the unit named by
 | `catch_up_max_min` | int | 10 | at start or after a clock jump, an alarm missed by less than this sounds |
 | `snooze_min` | int ≥ 1 | 9 | snooze duration until the server has told its own (`alarmSnoozeSeconds`) |
 | `ring_max_min` | int ≥ 1 | 60 | an alarm nobody stops or snoozes ends by itself after this long |
-| `volume` | int 0–100 | 50 | local alarm sound volume until the user changes it (then `settings.toml`) |
+| `volume` | int 0–100 | 50 | local alarm sound volume of an alarm without its own, while no server ever gave a default alarm volume ([alarm.md](alarm.md#sources-of-truth)) |
 
 ### `[eq]` (absent: no equalizer)
 

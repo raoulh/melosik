@@ -155,6 +155,23 @@ JSON decoding.
 - The list comes from `alarms 0 100 filter:all`, then `playerpref alarmsEnabled ?` (player
   command, `_p2` in the result): only an explicit `0` disables all the player's alarms; an
   empty or missing answer leaves them as they are.
+- Volume of an alarm (LMS 9.1.2, `Slim/Control/Queries.pm`, `Slim/Control/Commands.pm`,
+  `Slim/Utils/Alarm.pm`; checked on the bench by `lms_bench`):
+  - `playerpref alarmDefaultVolume ?` gives the player's default (`_p2`), read with the
+    alarms; `alarm defaultvolume volume:<0–100>` sets it.
+  - `volume` in the `alarms` list is what the alarm rings at, its own volume or the default. No
+    field tells which, and no command removes an own volume.
+  - `alarm add` without `volume` follows the default; `alarm update` without `volume` leaves
+    the volume as it is. The app sends `volume` only when the user changed it, otherwise a new
+    time would freeze the default of the day in the alarm. An alarm whose own volume equals
+    the default is shown as following it.
+  - An update of an alarm LMS no longer has succeeds, but its reply has no `id`.
+- `LmsAction::AlarmFollowDefault` gives an alarm back to the default: `alarm add` with every
+  field `alarms` returned (time, days, repeat, enabled, URL, shuffle mode) but the volume, then
+  `alarm delete` of the old one once the reply gave an id. When the delete fails, the answer
+  names the alarm added (`AlarmLeft`), the alarms are read again, and the next OK updates that
+  one instead of adding a third. While the alarm rings or is snoozed, the controller sends
+  `alarm update` with the default as its volume instead.
 - Répéter and Arrêter during a ring send `jivealarm snooze:1` or `jivealarm stop:1` (player
   commands, as Jive does). They act on the alarm the server is ringing and do nothing without
   one. They are sent without waiting, with a 3 s timeout; a failure is logged at WARN and never

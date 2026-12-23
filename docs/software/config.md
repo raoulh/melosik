@@ -230,7 +230,7 @@ config changes later (see
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `waveform` | bool | `true` | draws the progress bar of a library track as its waveform, computed in the background from a second download of the file ([ui.md](ui.md#waveform-levels)); `false` computes nothing and shows the plain bar |
+| `waveform` | bool | `true` | draws the progress bar of a library track as its waveform, computed in the background from a second download of the file ([ui.md](ui.md#waveform-levels)); `false` computes and downloads nothing and shows the plain bar. The Playback waveform setting of the screen, once changed, wins over this key; off, it does the same |
 
 ### `[log]`
 

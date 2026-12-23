@@ -269,9 +269,10 @@ every second, unchanged, as the plain bar is.
 
 LMS gives no levels, and the player sees the samples only as it plays them. So the app
 downloads the file of the track a second time, decodes it in the background
-(`melosik::waveforms`, `melosik_player::track_levels`) and keeps the levels on disk. The
-`ui.waveform` setting turns it off ([config.md](config.md#ui)): nothing is then computed. Nothing
-is computed without a screen either.
+(`melosik::waveforms`, `melosik_player::track_levels`) and keeps the levels on disk. Nothing is
+computed without a screen, nor while the Playback waveform [setting](#settings-screen) is off:
+switching it off stops the analysis and its download at once and keeps nothing of them, switching
+it on again takes up the current track without a word from LMS.
 
 **Source**: `GET /music/<track id>/download`, with the headers of every other request to LMS.
 Read in LMS 9.1.2 (`Slim/Web/HTTP.pm`): it sends the original file with its length, and a 404 for
@@ -297,9 +298,12 @@ so:
 - A track change stops it at once and closes the download. A stop does not start one, a pause
   lets it go on.
 - It waits, download included, while the player's stream buffer is under half full and not fully
-  received, and while an alarm rings. It reads the fill in the atomics of `EngineStatus`: the
-  audio thread shares no lock with it. While it waits it looks again every 500 ms; with nothing
-  to compute no timer runs.
+  received, and while an alarm rings. A stream is fully received once the server has closed it; one
+  that was cut is not. It reads the fill in the atomics of `EngineStatus`: the audio thread shares
+  no lock with it. While it waits it looks again every 500 ms; with nothing to compute no timer
+  runs.
+- If LMS closes the waiting download, which a long alarm may cause, the track keeps the plain bar
+  until it is played again. Whether and when LMS does so was not checked.
 - The download stops with it: 64 KiB wait for the decoder, then the socket is no longer read.
 - A panic of the decoder ends that analysis only, and counts as a file that cannot be decoded.
 
@@ -328,12 +332,16 @@ the player plays the track.
 **Cache**: `waveforms/` in `paths.cache_dir`, one file of 261 bytes per track, 2000 at most, the
 ones written first removed first.
 
-- The key is the `url` and the duration, not the id, which a rescan changes.
+- The key is the `url` and the duration, not the id, which a rescan changes. The download does
+  go by id: if a full rescan gives the id the player still holds to another file, whose length is
+  within the tolerance above, the levels of that file are kept under the first `url`. Whether LMS
+  reuses ids this way was not checked.
 - A file is written whole or not at all; one with a wrong size or header is removed and the track
   computed again. A full partition or a folder that cannot be written costs only the caching.
 - What will never work is kept as such and not tried again: a 404, a format, a length, a decoding
   error. A network error or an analysis cut short keeps nothing; the track is tried again the next
-  time it is played, or with the next session with LMS.
+  time it is played, or with the next session with LMS. Stopping then starting the same track
+  counts as playing it again; a pause, a seek to the start or a repeat without a stop does not.
 
 ### LMS controller
 
@@ -727,8 +735,9 @@ after each change; the file and its rules are in
 - **No optimistic state**: a tap sends the change, and the switch or the radio follows the
   view that comes back. When the queue is full (io stuck) the tap is lost with a log line and
   the row keeps showing the real value.
-- **Playback waveform** off: Now Playing shows the plain bar even when the levels are there.
-  It wins over `ui.waveform` of the config ([config.md](config.md)).
+- **Playback waveform** off: Now Playing shows the plain bar even when the levels are there, and
+  [nothing is computed](#waveform-levels). It wins over `ui.waveform` of the config
+  ([config.md](config.md#ui)).
 - **Language**: applied on the UI thread to the player model, Browse and Queue at once, dates
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.

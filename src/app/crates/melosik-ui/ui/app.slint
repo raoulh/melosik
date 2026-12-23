@@ -23,7 +23,7 @@ export component AppWindow inherits Window {
     in property <length> side: min(self.width, self.height);
     // Set by the app's navigator, which the navigation callbacks below drive.
     in property <Page> page: Page.clock;
-    // The page is opened over another one, which Back returns to.
+    // The page was opened by a link, not in the menu: its header has back.
     in property <bool> page-over;
     in property <bool> menu-open;
     in property <ClockData> clock;
@@ -48,6 +48,8 @@ export component AppWindow inherits Window {
     in property <[BrowseHome]> browse-home;
     in property <[BrowseRow]> browse-rows;
     in property <int> browse-first;
+    // Height above the view when a row was last tapped.
+    out property <length> browse-above;
     in property <QueueData> queue-data;
     in property <[QueueRow]> queue-rows;
     in property <int> queue-first;
@@ -173,10 +175,7 @@ export component AppWindow inherits Window {
                     has-backdrop: root.has-backdrop;
                     menu => { root.open-menu(); }
                     open-alarms => { root.open(Page.alarms); }
-                    add-alarm => {
-                        root.open(Page.alarms);
-                        root.add-alarm();
-                    }
+                    add-alarm => { root.add-alarm(); }
                     open-playing => {
                         root.slide(Page.now-playing);
                         root.open-playing();
@@ -213,11 +212,21 @@ export component AppWindow inherits Window {
             rows: root.browse-rows;
             first: root.browse-first;
             menu => { root.open-menu(); }
-            back => { root.browse-back(); }
+            over: root.page-over;
+            back => {
+                if root.browse-data.home {
+                    root.back();
+                } else {
+                    root.browse-back();
+                }
+            }
             toggle => { root.browse-toggle(); }
             retry => { root.browse-retry(); }
             open-home(i) => { root.browse-open-home(i); }
-            open(i) => { root.browse-open(i); }
+            open(i) => {
+                root.browse-above = self.above;
+                root.browse-open(i);
+            }
             scrolled(first, count) => { root.browse-scrolled(first, count); }
         }
         if root.page == Page.queue: QueuePage {
@@ -232,7 +241,7 @@ export component AppWindow inherits Window {
             menu => { root.open-menu(); }
             back => { root.back(); }
             retry => { root.queue-retry(); }
-            browse => { root.choose(Page.browse); }
+            browse => { root.browse(); }
             play(i) => { root.queue-play(i); }
             scrolled(first, count) => { root.queue-scrolled(first, count); }
         }

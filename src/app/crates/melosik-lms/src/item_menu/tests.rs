@@ -1,4 +1,4 @@
-use melosik_core::{ActionKind, MenuPage};
+use melosik_core::{ActionKind, INPUT, MenuPage};
 use serde_json::json;
 
 use super::*;
@@ -39,7 +39,15 @@ fn entries(menu: &ItemMenu) -> Vec<String> {
 }
 
 fn decode(result: &Value) -> ItemMenu {
-    let menu = item_menu_from_slimbrowse(result).unwrap();
+    decode_as(result, None)
+}
+
+fn decode_at(result: &Value, index: u32) -> ItemMenu {
+    decode_as(result, Some(index))
+}
+
+fn decode_as(result: &Value, queued: Option<u32>) -> ItemMenu {
+    let menu = item_menu_from_slimbrowse(result, queued).unwrap();
     assert!(menu.known.iter().all(|(_, c)| !c.paged), "{menu:?}");
     menu
 }
@@ -217,7 +225,7 @@ fn a_favorite_and_a_radio_are_played_by_the_favorites_commands() {
 
 #[test]
 fn a_queue_row_plays_moves_and_removes_by_its_index() {
-    let first = decode(&recorded!("item_menu_queue_first"));
+    let first = decode_at(&recorded!("item_menu_queue_first"), 0);
     assert_eq!(
         known(&first),
         list(&[
@@ -238,7 +246,7 @@ fn a_queue_row_plays_moves_and_removes_by_its_index() {
             "More Info"
         ]
     );
-    let last = decode(&recorded!("item_menu_queue_last"));
+    let last = decode_at(&recorded!("item_menu_queue_last"), 3);
     assert_eq!(
         known(&last),
         list(&[
@@ -249,7 +257,7 @@ fn a_queue_row_plays_moves_and_removes_by_its_index() {
     );
     same_but_texts(
         &last,
-        &decode(&recorded!("item_menu_queue_last_fr")),
+        &decode_at(&recorded!("item_menu_queue_last_fr"), 3),
         &[
             "Enregistrer dans les favoris",
             "Artiste : Ørjan Núñez",
@@ -262,13 +270,13 @@ fn a_queue_row_plays_moves_and_removes_by_its_index() {
 
 #[test]
 fn the_playing_track_is_neither_played_nor_moved() {
-    let menu = decode(&recorded!("item_menu_queue_current"));
+    let menu = decode_at(&recorded!("item_menu_queue_current"), 1);
     assert_eq!(known(&menu), list(&[(Remove, "playlist delete 1")]));
     assert_eq!(menu.entries[0].text, "Delete Favorite");
     assert!(menu.entries[0].opens());
     same_but_texts(
         &menu,
-        &decode(&recorded!("item_menu_queue_current_fr")),
+        &decode_at(&recorded!("item_menu_queue_current_fr"), 1),
         &[
             "Supprimer les favoris",
             "Artiste : Ørjan Núñez",
@@ -281,7 +289,7 @@ fn the_playing_track_is_neither_played_nor_moved() {
 
 #[test]
 fn a_remote_track_of_the_queue_has_the_same_actions() {
-    let first = decode(&recorded!("item_menu_queue_remote_first"));
+    let first = decode_at(&recorded!("item_menu_queue_remote_first"), 0);
     assert_eq!(first.title.as_deref(), Some("Radio Été 1"));
     assert_eq!(
         known(&first),
@@ -294,7 +302,7 @@ fn a_remote_track_of_the_queue_has_the_same_actions() {
     assert_eq!(
         entries(&first),
         [
-            "Don't search for title artwork on this station | opens | \
+            "Don't search for title artwork on this station | acts | \
              trackinfo items item_id:0 menu:trackinfo track_id:-93945539832568",
             "Save to Favorites | acts | \
              favorites add title:Radio Été 1 url:http://192.0.2.1/radio1.mp3",
@@ -307,7 +315,7 @@ fn a_remote_track_of_the_queue_has_the_same_actions() {
         (recorded!("item_menu_queue_remote_last"), 2),
     ] {
         assert_eq!(
-            known(&decode(&result)),
+            known(&decode_at(&result, index)),
             [
                 (Remove, format!("playlist delete {index}")),
                 (Play, format!("playlist jump {index}")),
@@ -486,15 +494,89 @@ fn an_empty_answer_is_an_empty_menu() {
 #[test]
 fn an_answer_that_is_not_a_menu_is_an_error() {
     assert_eq!(
-        item_menu_from_slimbrowse(&json!([])),
+        item_menu_from_slimbrowse(&json!([]), None),
         Err(ModelError::NotAnObject)
     );
     assert_eq!(
-        item_menu_from_slimbrowse(&json!({"item_loop": {}})),
+        item_menu_from_slimbrowse(&json!({"item_loop": {}}), None),
         Err(ModelError::BadField("item_loop"))
     );
     assert_eq!(
-        item_menu_from_slimbrowse(&json!({"networkerror": "timed out", "count": 0})),
+        item_menu_from_slimbrowse(&json!({"networkerror": "timed out", "count": 0}), None),
         Err(ModelError::Refused("timed out".into()))
+    );
+}
+
+#[test]
+fn an_items_command_that_goes_back_acts() {
+    let entry = |next: &str| {
+        json!({"text": next, "actions": {"go": {
+            "cmd": ["trackinfo", "items"], "nextWindow": next}}})
+    };
+    let menu = decode(&json!({"item_loop": [
+        entry("parent"), entry("grandparent"), entry("myMusic")
+    ]}));
+    assert_eq!(
+        entries(&menu),
+        [
+            "parent | acts | trackinfo items",
+            "grandparent | acts | trackinfo items",
+            "myMusic | opens | trackinfo items",
+        ]
+    );
+}
+
+#[test]
+fn only_the_commands_on_the_asked_index_are_keys_of_a_queued_track() {
+    let entry = |cmd: &[&str]| json!({"text": cmd.join(" "), "actions": {"go": {"cmd": cmd}}});
+    let result = json!({"item_loop": [
+        entry(&["someplugin", "playlist", "play"]),
+        entry(&["playlist", "jump", "3"]),
+        entry(&["playlist", "jump", "2"]),
+        entry(&["playlist", "move", "2", "1"]),
+        entry(&["playlist", "delete", "2"]),
+        entry(&["playlist", "delete", "x"]),
+    ]});
+    let menu = decode_at(&result, 2);
+    assert_eq!(
+        known(&menu),
+        list(&[
+            (Play, "playlist jump 2"),
+            (PlayNext, "playlist move 2 1"),
+            (Remove, "playlist delete 2"),
+        ])
+    );
+    assert_eq!(
+        entries(&menu),
+        [
+            "someplugin playlist play | acts | someplugin playlist play",
+            "playlist jump 3 | acts | playlist jump 3",
+            "playlist delete x | acts | playlist delete x",
+        ]
+    );
+}
+
+#[test]
+fn only_the_entry_that_saves_a_favorite_is_told_apart() {
+    let saving = |menu: ItemMenu| -> Vec<String> {
+        let entries = menu.entries.into_iter();
+        entries
+            .filter(ItemEntry::saves_favorite)
+            .map(|e| e.text)
+            .collect()
+    };
+    let other = decode_at(&recorded!("item_menu_queue_first"), 0);
+    assert_eq!(saving(other), ["Save to Favorites"]);
+    // Offers "Delete Favorite" instead.
+    let saved = decode_at(&recorded!("item_menu_queue_current"), 1);
+    assert_eq!(saving(saved), [""; 0]);
+}
+
+#[test]
+fn a_long_refusal_is_cut_on_a_character() {
+    let why = "é€😀".repeat(100);
+    assert_eq!(
+        item_menu_from_slimbrowse(&json!({"networkerror": why}), None),
+        Err(ModelError::Refused(why.chars().take(200).collect()))
     );
 }

@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use melosik_core::{AlarmSpec, LmsAction, Mac, NowPlaying};
+use melosik_core::{AlarmSpec, LmsAction, Mac, MenuOf, NowPlaying};
 use serde_json::{Value, json};
 
 use crate::item_menu::{item_menu_args, item_menu_from_slimbrowse, refused};
@@ -281,7 +281,13 @@ impl<T: Transport> Client<T> {
                 refused(&result)?;
                 Reply::Done
             }
-            LmsAction::ItemMenu(_) => Reply::ItemMenu(item_menu_from_slimbrowse(&result)?),
+            LmsAction::ItemMenu(of) => {
+                let queued = match of {
+                    MenuOf::Queued { index, .. } => Some(*index),
+                    MenuOf::Row(_) => None,
+                };
+                Reply::ItemMenu(item_menu_from_slimbrowse(&result, queued)?)
+            }
             LmsAction::QueuePage { .. } => Reply::Queue(queue_from_status(&result)?),
             LmsAction::Alarms => {
                 let (alarms, unread) = alarms_from_result(&result)?;

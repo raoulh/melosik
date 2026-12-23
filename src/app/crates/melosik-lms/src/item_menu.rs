@@ -3,8 +3,8 @@
 use melosik_core::{ItemEntry, ItemMenu, KnownAction, MENU_PAGE, MenuCommand, MenuOf};
 use serde_json::{Map, Value};
 
-use crate::json::field_str;
-use crate::slimbrowse::{INPUT, ModelError, TAGGED_INPUT, menu_args, resolve};
+use crate::json::{field_str, field_u32};
+use crate::slimbrowse::{ModelError, menu_args, resolve};
 
 /// Without it, the menu of a favourite or a radio has no play or add entry, and a row that LMS
 /// marks `touchToPlay` is played instead of answering its menu.
@@ -35,16 +35,22 @@ pub(crate) fn item_menu_args(of: &MenuOf) -> Option<Vec<String>> {
     Some(args)
 }
 
+const MAX_REFUSAL: usize = 200;
+
 /// LMS answers a source it could not reach with this text, no entry and no error.
 pub(crate) fn refused(result: &Value) -> Result<(), ModelError> {
     match field_str(result, "networkerror") {
-        Some(why) => Err(ModelError::Refused(why)),
+        Some(why) => Err(ModelError::Refused(why.chars().take(MAX_REFUSAL).collect())),
         None => Ok(()),
     }
 }
 
-/// Decodes a menu. An entry the client cannot run is left out: what is shown is a key that works.
-pub fn item_menu_from_slimbrowse(result: &Value) -> Result<ItemMenu, ModelError> {
+/// Decodes a menu, asked for the track at `queued` of the queue or for a row. An entry the
+/// client cannot run is left out: what is shown is a key that works.
+pub fn item_menu_from_slimbrowse(
+    result: &Value,
+    queued: Option<u32>,
+) -> Result<ItemMenu, ModelError> {
     let obj = result.as_object().ok_or(ModelError::NotAnObject)?;
     refused(result)?;
     let empty = Vec::new();
@@ -64,6 +70,10 @@ pub fn item_menu_from_slimbrowse(result: &Value) -> Result<ItemMenu, ModelError>
             .or_else(|| field_str(result, "title")),
         ..ItemMenu::default()
     };
+    let total = field_u32(result, "count").unwrap_or(0);
+    if total.max(items.len() as u32) > MENU_PAGE {
+        tracing::debug!(total, kept = MENU_PAGE, "menu cut");
+    }
     for (index, item) in items.iter().take(MENU_PAGE as usize).enumerate() {
         let entry = match entry_from(item, base) {
             Ok(entry) => entry,
@@ -72,7 +82,11 @@ pub fn item_menu_from_slimbrowse(result: &Value) -> Result<ItemMenu, ModelError>
                 continue;
             }
         };
-        match known_action(&entry.command) {
+        let action = match queued {
+            Some(at) => queued_action(&entry.command, at),
+            None => known_action(&entry.command),
+        };
+        match action {
             Some(action) if menu.known(action).is_none() => {
                 menu.known.push((action, entry.command));
             }
@@ -98,8 +112,7 @@ fn entry_from(item: &Value, base: Option<&Map<String, Value>>) -> Result<ItemEnt
     let command = resolve(item, base, "go")
         .or_else(|| resolve(item, base, "do"))
         .ok_or("no command")?;
-    let is_input = |v: &String| v == INPUT || v == TAGGED_INPUT;
-    if command.cmd.iter().any(is_input) || command.params.iter().any(|(_, v)| is_input(v)) {
+    if command.needs_input() {
         return Err("needs an input");
     }
     Ok(ItemEntry {
@@ -114,7 +127,11 @@ fn runnable(mut command: MenuCommand) -> Result<MenuCommand, &'static str> {
     let cmd: Vec<&str> = command.cmd.iter().map(String::as_str).collect();
     command.paged = match cmd[..] {
         [] => return Err("empty command"),
-        [.., "items"] => true,
+        // Sent back to where it came from: it acts and has no list of its own.
+        [.., "items"] => !matches!(
+            command.next_window.as_deref(),
+            Some("parent" | "grandparent")
+        ),
         // LMS answers these with a list of "Cancel" and the deletion itself.
         ["jivefavorites" | "jiveplaylists", "delete"] => true,
         // Also a confirmation list, but adding loses nothing: the command it holds is sent at
@@ -127,6 +144,19 @@ fn runnable(mut command: MenuCommand) -> Result<MenuCommand, &'static str> {
         _ => false,
     };
     Ok(command)
+}
+
+/// The keys of a queued track act on its index and nothing else: a plugin entry that loads
+/// something is not the `Play` of this track.
+fn queued_action(command: &MenuCommand, at: u32) -> Option<KnownAction> {
+    let cmd: Vec<&str> = command.cmd.iter().map(String::as_str).collect();
+    let (action, index) = match cmd[..] {
+        ["playlist", "jump", index] => (KnownAction::Play, index),
+        ["playlist", "move", index, _] => (KnownAction::PlayNext, index),
+        ["playlist", "delete", index] => (KnownAction::Remove, index),
+        _ => return None,
+    };
+    (index.parse() == Ok(at)).then_some(action)
 }
 
 /// Tells an action by its command alone: its text is in the server's language.

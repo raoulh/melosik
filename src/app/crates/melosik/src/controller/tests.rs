@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use melosik_alarm::AlarmInput;
 use melosik_core::{
-    AlarmSpec, ItemEntry, Lane, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Track, WaveformKey,
+    AlarmSpec, ItemEntry, ItemMenuRequests, Lane, MENU_PAGE, MenuCommand, MenuItem, MenuOf,
+    MenuPage, Track, WaveformKey,
 };
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, WaveformCache};
@@ -94,6 +95,15 @@ impl Transport for Lms {
                         "input": {"len": 1, "title": "Cherche\u{301}"},
                     }],
                 }),
+                "trackinfo" => json!({
+                    "count": 1,
+                    "window": {"text": "Nin\u{303}o"},
+                    "item_loop": [{
+                        "text": "Plus d\u{2019}e\u{301}te\u{301}",
+                        "actions": {"go": {"cmd": ["trackinfo", "items"]}},
+                    }],
+                }),
+                "playlist" => json!({"networkerror": "Re\u{301}seau coupe\u{301}"}),
                 _ => json!({}),
             };
             Ok(serde_json::to_vec(&json!({"id": body["id"], "result": result})).unwrap())
@@ -744,6 +754,28 @@ fn the_texts_of_an_item_menu_are_composed() {
     composed_item_menu(&mut menu);
     assert_eq!(menu.title.as_deref(), Some("R\u{e9}cents"));
     assert_eq!(menu.entries[0].text, "Ni\u{f1}o");
+}
+
+#[tokio::test]
+async fn an_item_menu_and_a_refusal_come_back_composed() {
+    let rpc = Client::new(Lms::open(), MAC);
+    let mut requests = ItemMenuRequests::default();
+    let open = requests.open(MenuOf::Queued { track: 7, index: 0 });
+    let (_, _, result) = run(&rpc, open).await;
+    let Ok(LmsReply::ItemMenu(menu)) = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(menu.entries[0].text, "Plus d\u{2019}\u{e9}t\u{e9}");
+
+    let delete = requests.run(&MenuCommand {
+        cmd: vec!["playlist".into(), "delete".into(), "0".into()],
+        ..MenuCommand::default()
+    });
+    let (_, _, result) = run(&rpc, delete).await;
+    let Err(LmsFailure::Failed(why)) = result else {
+        panic!("{result:?}");
+    };
+    assert!(why.contains("R\u{e9}seau coup\u{e9}"), "{why}");
 }
 
 #[test]

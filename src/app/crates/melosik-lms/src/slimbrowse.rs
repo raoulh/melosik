@@ -2,7 +2,9 @@
 //! the neutral model of melosik-core. Action resolution follows SqueezePlay's SlimBrowserApplet:
 //! `<kind>Action` aliases, item actions over base actions, `itemsParams` merged into `params`.
 
-use melosik_core::{ActionKind, CoverRef, MenuCommand, MenuInput, MenuItem, MenuPage};
+use melosik_core::{
+    ActionKind, CoverRef, INPUT, MenuCommand, MenuInput, MenuItem, MenuPage, TAGGED_INPUT,
+};
 use serde_json::{Map, Value};
 
 use crate::json::{as_bool, as_text, field_str, field_u32};
@@ -26,9 +28,6 @@ const KINDS: [(ActionKind, &str); 5] = [
     (ActionKind::Add, "add"),
     (ActionKind::More, "more"),
 ];
-
-pub(crate) const INPUT: &str = "__INPUT__";
-pub(crate) const TAGGED_INPUT: &str = "__TAGGEDINPUT__";
 
 /// Decodes one page asked at `start`. An entry that cannot be decoded is logged and kept as an
 /// unreadable placeholder: a buggy plugin must not empty the whole menu, nor move the entries

@@ -130,6 +130,10 @@ pub struct NowPlaying {
     pub track: Option<Track>,
 }
 
+/// Where the text typed by the user goes in a command.
+pub const INPUT: &str = "__INPUT__";
+pub const TAGGED_INPUT: &str = "__TAGGEDINPUT__";
+
 /// A command of a SlimBrowse entry, base actions already merged.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct MenuCommand {
@@ -139,6 +143,14 @@ pub struct MenuCommand {
     /// `go` and `more` open a page and take `start count`; `do`, `play` and `add` do not.
     pub paged: bool,
     pub next_window: Option<String>,
+}
+
+impl MenuCommand {
+    /// Cannot be sent as it is: it holds the place of a text to type.
+    pub fn needs_input(&self) -> bool {
+        let marker = |v: &String| v == INPUT || v == TAGGED_INPUT;
+        self.cmd.iter().any(marker) || self.params.iter().any(|(_, v)| marker(v))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

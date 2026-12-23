@@ -1,10 +1,15 @@
 //! The menu LMS gives for one item, a row of Browse or a track of the queue:
 //! docs/software/lms.md, "Menu of an item".
 
+use std::collections::VecDeque;
+
 use crate::{
     ActionKind, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply, LmsRequest, MENU_PAGE,
-    MenuCommand, MenuItem, Tickets, Track,
+    MenuCommand, MenuItem, Ticket, Tickets, Track,
 };
+
+/// Runs awaiting their answer: far above what taps can pile up within one request timeout.
+const MAX_RUNS: usize = 8;
 
 /// What a menu is asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +42,11 @@ impl ItemEntry {
     pub fn opens(&self) -> bool {
         self.command.paged
     }
+
+    /// Adds the item to the favourites, which the screens draw apart. Removing it does not.
+    pub fn saves_favorite(&self) -> bool {
+        self.command.cmd == ["favorites", "add"]
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -62,11 +72,11 @@ impl ItemMenu {
 }
 
 impl MenuItem {
-    /// None: this row has no menu.
+    /// None: this row has no menu, or one that asks for a text first.
     pub fn menu(&self) -> Option<MenuOf> {
         self.actions
             .iter()
-            .find(|(kind, _)| *kind == ActionKind::More)
+            .find(|(kind, command)| *kind == ActionKind::More && !command.needs_input())
             .map(|(_, command)| MenuOf::Row(command.clone()))
     }
 }
@@ -84,6 +94,7 @@ impl Track {
 pub struct ItemMenuRequests {
     menus: Tickets,
     runs: Tickets,
+    running: VecDeque<Ticket>,
 }
 
 /// An answer still awaited.
@@ -98,6 +109,7 @@ impl Default for ItemMenuRequests {
         Self {
             menus: Tickets::new(Lane::ItemMenu),
             runs: Tickets::new(Lane::ItemRun),
+            running: VecDeque::new(),
         }
     }
 }
@@ -117,8 +129,13 @@ impl ItemMenuRequests {
 
     /// Runs a command that acts. One that opens a list goes to Browse, which pages it.
     pub fn run(&mut self, command: &MenuCommand) -> LmsRequest {
+        let ticket = self.runs.issue();
+        if self.running.len() == MAX_RUNS {
+            self.running.pop_front();
+        }
+        self.running.push_back(ticket);
         LmsRequest {
-            ticket: self.runs.issue(),
+            ticket,
             action: LmsAction::Menu {
                 command: MenuCommand {
                     paged: false,
@@ -131,15 +148,16 @@ impl ItemMenuRequests {
         }
     }
 
-    /// None: a late answer, or one that is not for the item menu.
-    pub fn answer<'a>(&self, answer: &'a LmsAnswer) -> Option<ItemMenuAnswer<'a>> {
+    /// None: a late answer, or one that is not for the item menu. Each run is answered once.
+    pub fn answer<'a>(&mut self, answer: &'a LmsAnswer) -> Option<ItemMenuAnswer<'a>> {
         if self.menus.is_latest(answer.ticket) {
             match &answer.result {
                 Ok(LmsReply::ItemMenu(menu)) => Some(ItemMenuAnswer::Menu(Ok(menu))),
                 Ok(_) => None,
                 Err(why) => Some(ItemMenuAnswer::Menu(Err(why))),
             }
-        } else if self.runs.is_latest(answer.ticket) {
+        } else if let Some(at) = self.running.iter().position(|t| *t == answer.ticket) {
+            self.running.remove(at);
             Some(ItemMenuAnswer::Ran(answer.result.as_ref().map(|_| ())))
         } else {
             None
@@ -150,6 +168,7 @@ impl ItemMenuRequests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{INPUT, TAGGED_INPUT};
 
     fn command(paged: bool) -> MenuCommand {
         MenuCommand {
@@ -191,7 +210,13 @@ mod tests {
             ..command(true)
         };
         item.actions.push((ActionKind::More, more.clone()));
-        assert_eq!(item.menu(), Some(MenuOf::Row(more)));
+        assert_eq!(item.menu(), Some(MenuOf::Row(more.clone())));
+        for marker in [INPUT, TAGGED_INPUT] {
+            let mut asks = more.clone();
+            asks.params.push(("search".into(), marker.into()));
+            item.actions = vec![(ActionKind::More, asks)];
+            assert_eq!(item.menu(), None, "{marker}");
+        }
     }
 
     #[test]
@@ -219,6 +244,16 @@ mod tests {
         assert!(m.entries[0].opens());
         m.entries[0].command.paged = false;
         assert!(!m.entries[0].opens());
+        let entry = |cmd: [&str; 2]| ItemEntry {
+            text: String::new(),
+            command: MenuCommand {
+                cmd: cmd.map(str::to_owned).to_vec(),
+                ..command(false)
+            },
+        };
+        assert!(entry(["favorites", "add"]).saves_favorite());
+        assert!(!entry(["jivefavorites", "delete"]).saves_favorite());
+        assert!(!entry(["favorites", "delete"]).saves_favorite());
     }
 
     #[test]
@@ -268,11 +303,36 @@ mod tests {
         }
         let done = reply(&run, Ok(LmsReply::Done));
         assert_eq!(r.answer(&done), Some(ItemMenuAnswer::Ran(Ok(()))));
+        assert_eq!(r.answer(&done), None);
+    }
+
+    #[test]
+    fn a_second_run_does_not_hide_the_failures_of_the_first() {
         let failure = LmsFailure::Failed("timeout".into());
-        let failed = reply(&run, Err(failure.clone()));
-        assert_eq!(r.answer(&failed), Some(ItemMenuAnswer::Ran(Err(&failure))));
-        r.run(&command(false));
-        assert_eq!(r.answer(&failed), None);
+        let ran = Some(ItemMenuAnswer::Ran(Err(&failure)));
+        let mut r = ItemMenuRequests::default();
+        let first = r.run(&command(false));
+        let second = r.run(&command(false));
+        assert_eq!(r.answer(&reply(&first, Err(failure.clone()))), ran);
+        assert_eq!(
+            r.answer(&reply(&second, Ok(LmsReply::Done))),
+            Some(ItemMenuAnswer::Ran(Ok(())))
+        );
+        let first = r.run(&command(false));
+        let second = r.run(&command(false));
+        assert_eq!(r.answer(&reply(&first, Err(failure.clone()))), ran);
+        assert_eq!(r.answer(&reply(&second, Err(failure.clone()))), ran);
+        assert_eq!(r.answer(&reply(&second, Err(failure.clone()))), None);
+    }
+
+    #[test]
+    fn the_runs_awaited_are_bounded() {
+        let mut r = ItemMenuRequests::default();
+        let runs: Vec<LmsRequest> = (0..=MAX_RUNS).map(|_| r.run(&command(false))).collect();
+        assert_eq!(r.answer(&reply(&runs[0], Ok(LmsReply::Done))), None);
+        for run in &runs[1..] {
+            assert!(r.answer(&reply(run, Ok(LmsReply::Done))).is_some());
+        }
     }
 
     #[test]

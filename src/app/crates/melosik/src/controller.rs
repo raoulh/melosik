@@ -555,7 +555,11 @@ async fn run<T: Transport>(
         after,
         result.map_err(|e| match e {
             RpcError::AlarmLeft { copy, why } => LmsFailure::AlarmLeft { copy, why },
-            e => LmsFailure::Failed(e.to_string()),
+            e => {
+                let mut why = e.to_string();
+                compose(&mut why);
+                LmsFailure::Failed(why)
+            }
         }),
     )
 }

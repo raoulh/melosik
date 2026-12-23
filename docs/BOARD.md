@@ -66,7 +66,7 @@ task file goes to `archive/tasks/`.
 | [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 and SQ-91 |
 | [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83 |
 | [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83; asked by the human on 2026-12-23, first of the UI tasks |
-| [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | sq-96-track-transitions | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23 |
+| [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | sq-96-track-transitions | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | 🔨 | running; asked by the human on 2026-12-23 |
 | [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | sq-97-page-slides | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-94; asked by the human on 2026-12-23 |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the

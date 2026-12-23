@@ -1598,7 +1598,7 @@ async fn a_ring_ends_at_once_when_the_server_deleted_its_alarm() {
     r.until("ended", |r| r.ringing.borrow().is_none()).await;
     assert_eq!(r.commands(), vec![PlayerCommand::StopLocal]);
     assert_eq!(r.tells(), vec![(Ipv4Addr::LOCALHOST, false)]);
-    r.until("the wake moved", |r| {
+    r.until("the wake is for the next alarm", |r| {
         r.rtc.wake() == Some(base() + Duration::from_secs(3610))
     })
     .await;

@@ -30,8 +30,8 @@ task file goes to `archive/tasks/`.
 | [SQ-69](tasks/SQ-69.md) | UI: Queue screen | merged (PR #36) | SQ-60, SQ-62, SQ-64 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-69/notes.md` |
 | [SQ-72](tasks/SQ-72.md) | UI: SPEC gaps of the merged screens | merged (PR #41) | SQ-60, SQ-68, SQ-69 | implementer | reviewer, ui-reviewer | ⏸ | human: the 3 board checks of the task file, steps in `scratch/SQ-72/notes.md` |
 | [SQ-76](tasks/SQ-76.md) | UI: the bottom banner no longer hides the last rows | merged (PR #47) | SQ-72 | implementer-light | reviewer, ui-reviewer | ⏸ | human: with the steps of SQ-60 and SQ-69, scroll to the last row of Browse and the Queue with the network cut |
-| [SQ-80](tasks/SQ-80.md) | UI: the waveform on Now Playing, drawn from given levels | merged (PR #52) | SQ-7, SQ-72 | implementer | reviewer, ui-reviewer | ⏸ | human: step 5 of `scratch/SQ-80/notes.md` now, steps 1 to 4 once SQ-81 computes the levels |
-| [SQ-81](tasks/SQ-81.md) | Waveform levels computed from the track, in the background | sq-81-waveform-levels | SQ-79, SQ-80 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-80](tasks/SQ-80.md) | UI: the waveform on Now Playing, drawn from given levels | merged (PR #52) | SQ-7, SQ-72 | implementer | reviewer, ui-reviewer | ⏸ | human: step 5 of `scratch/SQ-80/notes.md`; steps 1 to 4 are steps 13 to 16 of SQ-81 |
+| [SQ-81](tasks/SQ-81.md) | Waveform levels computed from the track, in the background | merged (PR #54) | SQ-79, SQ-80 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-81/notes.md` on the board, B2, B3, B4, B8 and B9 first |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
 | [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
@@ -607,6 +607,17 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (run 50561080397, first attempt): two reference squeezelites 3.25 ms apart on all four
   clicks, over the stamping budget of about 3 ms, with no load verdict; passed on the
   re-run. Measure the spread of that offset on the runner before widening the budget.
+- Waveform levels, left out of SQ-81 (reviews in `scratch/SQ-81/`):
+  - no guard was removed to see its test fail (P-9): list in PR #54;
+  - Vorbis peaks at 1876 KiB for the codebooks of the decoder, over the 1 MiB of the task: accepted;
+  - a file whose server closes the connection cleanly mid-track counts as whole, so its levels
+    are kept short; a connection reset has no test of its own;
+  - an alarm that LMS rings and the local copy does not hold does not stop an analysis;
+  - `folder.rs`: the entry count is one too high after an overwrite, so the eviction may come a
+    file early; a nice 19 refused is only logged;
+  - `headers.rs`: a file full of zeros is skipped one byte at a time, an `ftyp` box of 8 bytes
+    shifts the parse by 4;
+  - the 64 KiB kept by the HTTP client are assumed, not measured;
 - Waveform, left out of SQ-80 (reviews in `scratch/SQ-80/`):
   - its pixels are painted again every second, as the bar's: elapsed and progress are fields of
     `NowData` with the texts; out of it, only a new bar would repaint the area;

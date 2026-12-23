@@ -145,6 +145,7 @@ async fn a_stream_closed_by_the_server_reports_dsco_ok() {
     assert_eq!(r.status.bytes_received.load(Relaxed), 3000);
     assert_eq!(r.take(3000), data);
     assert!(r.ring.view().ended());
+    assert!(r.status.stream_whole.load(Relaxed));
     within(r.task).await.unwrap();
 }
 
@@ -430,13 +431,16 @@ async fn a_new_stream_replaces_the_previous_one() {
     // up on its own at the header timeout.
     first.write_all(HEADERS).await.unwrap();
     conn.expect(b"RESP").await;
+    p.status.stream_whole.store(true, Relaxed);
     conn.send(b"strm", &s).await;
     let (mut second, _) = http.accept().await;
     wait_eof(&mut first).await;
     second.write_all(HEADERS).await.unwrap();
-    drop(second);
     assert_eq!(conn.expect(b"RESP").await, HEADERS);
+    assert!(!p.status.stream_whole.load(Relaxed), "left by the first");
+    drop(second);
     assert_eq!(conn.expect(b"DSCO").await, [Dsco::Ok as u8]);
+    assert!(p.status.stream_whole.load(Relaxed));
     p.task.abort();
 }
 
@@ -633,6 +637,7 @@ async fn a_body_silent_while_the_ring_has_room_is_closed_as_a_cut() {
     );
     assert_eq!(r.event().await, StreamEvent::Closed(Dsco::Ok));
     assert!(last.elapsed() + Duration::from_millis(100) >= BODY_SILENCE);
+    assert!(!r.status.stream_whole.load(Relaxed));
     wait_eof(&mut sock).await;
 }
 

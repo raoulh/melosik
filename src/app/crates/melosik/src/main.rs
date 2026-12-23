@@ -20,6 +20,7 @@ use melosik::settings::{self, Store};
 use melosik::thumbs::{self, ThumbThread, Thumbs};
 use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
+use melosik::waveforms::{self, WaveformThread, Waveforms};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env};
 use melosik_core::{CommandSink, Lane, Language, Mac, SettingChange, UiUpdate};
@@ -223,7 +224,7 @@ fn run(
         })
         .flatten();
     let mut tasks = JoinSet::new();
-    let (io_beats, alarm_beats, commands) = {
+    let (io_beats, alarm_beats, commands, waveforms) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
             tasks.spawn(async { panic!("injected io fault") });
@@ -254,6 +255,20 @@ fn run(
         let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
         let (tell_alarm, news) = alarm::server_news();
+        let link = alarm::AlarmLink {
+            engine: alarm_engine,
+            status: status.clone(),
+            server: server.clone(),
+            news,
+        };
+        let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let waveforms = screen
+            .is_some()
+            .then(|| {
+                let (bridge, ringing) = (bridge.clone(), handle.ringing.clone());
+                waveforms::start(&config, &user, status, ringing, move |u| bridge.post(u))
+            })
+            .flatten();
         tasks.spawn(lms_controller(
             &config,
             server.clone(),
@@ -261,6 +276,7 @@ fn run(
             ToScreen {
                 art: art.as_ref().map(ArtThread::handle),
                 thumbs: thumbs.as_ref().map(ThumbThread::handle),
+                waveforms: waveforms.as_ref().map(WaveformThread::handle),
                 post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
                 alarm: tell_alarm,
             },
@@ -268,16 +284,9 @@ fn run(
             to_lms_rx,
         ));
         let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
-        let known = settings::Known::new(&config, server.clone(), player_name);
+        let known = settings::Known::new(&config, server, player_name);
         let post = bridge.clone();
         tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
-        let link = alarm::AlarmLink {
-            engine: alarm_engine,
-            status,
-            server,
-            news,
-        };
-        let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
         let commands = CommandQueue::new(to_lms, handle.inputs.clone(), to_settings);
         let (turns, knob) = mpsc::channel(KNOB_QUEUE);
         tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
@@ -297,7 +306,7 @@ fn run(
             handle.inputs,
             ui::knob_to(vec![turns, steps]),
         ));
-        (beats, handle.beats, commands)
+        (beats, handle.beats, commands, waveforms)
     };
 
     let now = Instant::now();
@@ -366,6 +375,10 @@ fn run(
         // Closes the handles too: no cover is fetched for a screen that is not there.
         drop(art);
         drop(thumbs);
+        // Not dropped: the player and the alarm would wait for the disk it may be reading.
+        if let Some(waveforms) = waveforms {
+            waveforms.detach();
+        }
         rt.block_on(serve_then_exit(hw, tasks, ready));
         return Ok(());
     };
@@ -405,6 +418,7 @@ fn run(
     // Headless from here on, so no cover is wanted; the io join only returns if io panics.
     drop(art);
     drop(thumbs);
+    drop(waveforms);
     io.join().map_err(|_| "the io thread panicked")?;
     Ok(())
 }
@@ -435,11 +449,12 @@ const LMS_TIMEOUT: Duration = Duration::from_secs(10);
 /// oldest first, except a `.part` being written, which its writer renames or removes.
 const COVERS_DIR: &str = "covers";
 
-/// What the controller feeds the screen through: the cover workers, if they run, and the
+/// What the controller feeds the screen through: the background workers, if they run, and the
 /// bridge to the UI thread.
 struct ToScreen<P> {
     art: Option<ArtHandle>,
     thumbs: Option<Thumbs>,
+    waveforms: Option<Waveforms>,
     post: P,
     alarm: alarm::TellAlarm,
 }
@@ -457,6 +472,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
     let ToScreen {
         art,
         thumbs,
+        waveforms,
         post,
         alarm,
     } = to_screen;
@@ -471,6 +487,7 @@ fn lms_controller<P: Fn(UiUpdate) + Send + 'static>(
         turns,
         commands: Commands::new(commands, LMS_TIMEOUT),
         thumbs,
+        waveforms,
         alarm,
     };
     let connect = |s: &Server| {

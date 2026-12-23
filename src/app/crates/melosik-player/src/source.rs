@@ -9,6 +9,8 @@ pub type StreamProducer = Producer<u8>;
 /// producer lives, EOF once it is gone.
 pub struct StreamConsumer {
     ring: RingView,
+    /// Read instead of the ring: its reads wait for bytes.
+    pull: Option<Box<dyn Read + Send>>,
     /// Bytes already taken from the ring that a rewind serves again.
     kept: Vec<u8>,
     pos: usize,
@@ -24,6 +26,7 @@ pub fn stream_ring(capacity: usize) -> (StreamProducer, StreamConsumer) {
     let (p, c) = RingBuffer::new(capacity);
     let consumer = StreamConsumer {
         ring: RingView(Arc::new(Mutex::new(c))),
+        pull: None,
         kept: Vec::new(),
         pos: 0,
         keep: false,
@@ -52,6 +55,21 @@ impl RingView {
 }
 
 impl StreamConsumer {
+    /// A stream read straight from `src`, on a thread that may wait for it.
+    pub(crate) fn pulled(src: impl Read + Send + 'static) -> Self {
+        let (_, mut consumer) = stream_ring(1);
+        consumer.pull = Some(Box::new(src));
+        consumer
+    }
+
+    /// A pulled stream never runs dry, so its probe is never tried again: the header read
+    /// from here on is not worth a second copy.
+    pub(crate) fn settle(&mut self) {
+        if self.pull.is_some() {
+            self.keep(false);
+        }
+    }
+
     pub fn view(&self) -> RingView {
         self.ring.clone()
     }
@@ -94,6 +112,9 @@ impl StreamConsumer {
     }
 
     fn read_ring(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(src) = &mut self.pull {
+            return src.read(buf);
+        }
         let mut c = self.ring.lock();
         // Checked before the read, so that every byte pushed before the producer left is read.
         let ended = c.is_abandoned();

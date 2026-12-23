@@ -15,6 +15,7 @@ rtrb.workspace = true
 rubato.workspace = true
 symphonia.workspace = true
 symphonia-opus = { workspace = true, optional = true }
+thiserror.workspace = true
 tracing.workspace = true
 
 [features]

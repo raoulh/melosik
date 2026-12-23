@@ -187,6 +187,18 @@ capacitor lying at this pitch: [draw its area by hand](#c2-lies-on-the-board).
 Positions are in the frame of enclosure A: X from left to right seen from the front, Y from front
 to back, Z up. The header edge of the amp is at X 178: "+5" means 5 mm past it.
 
+**In the PCB editor the front of the enclosure is at the bottom of the page.** KiCad shows the board
+from above with y going down, while Y goes to the back: typed as they are, these positions give a
+mirrored board. With x = X - 78 and y = 200 - Y:
+
+| Point | Enclosure X, Y | KiCad x, y |
+|---|---|---|
+| Header edge of the amp | X 178 | x 100 |
+| Front edge of the board | Y 60 | y 140 |
+| RP2040-Zero, front left and back right corners | 181.5, 76 and 199.5, 99.5 | 103.5, 124 and 121.5, 100.5 |
+| Zone 1, zone 2 | 192.5, 72.5 and 192.5, 117.5 | 114.5, 127.5 and 114.5, 82.5 |
+| Hole 1, hole 2 | 183, 106 and 196, 106 | 105, 94 and 118, 94 |
+
 ### Outline and heights
 
 | Limit | Value | From |

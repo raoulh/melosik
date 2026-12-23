@@ -122,36 +122,42 @@ menu. A `more` command is therefore never sent as a plain Browse command
 
 In the queue LMS leaves out `Play` for the track that is playing, and `PlayNext` for the
 current track, for the one after it and in a queue of one track. An action left out is absent
-from `ItemMenu::known`.
+from `ItemMenu::known`. In the queue a known action is `playlist jump`, `move` or `delete` on the
+index the menu was asked for; any other command stays an entry.
 
 **Other entries**, in LMS order. In a menu `go` acts more often than it opens: an entry has
 the same command under `go`, `play` and `add`.
 
-- A command ending in `items` opens a list: it goes to Browse, which pages it.
+- A command ending in `items` opens a list: it goes to Browse, which pages it. With
+  `nextWindow` `parent` or `grandparent` it acts instead: it goes back once run.
 - `jivefavorites delete` and `jiveplaylists delete` open a list too: LMS answers "Cancel" and
   the deletion itself. This confirmation is kept. Its two rows act, though
   Browse reads their `go` as opening a page: they are run like an entry, below. They carry
   `nextWindow` `parent` and `grandparent`.
 - `jivefavorites add` answers the same kind of list. Adding loses nothing, so the command
-  held by that list, `favorites add` with the same parameters, is sent at once.
+  held by that list, `favorites add` with the same parameters, is sent at once. The screens
+  draw that entry apart: `ItemEntry::saves_favorite`.
 - Anything else acts. A plugin command that answers a list without ending in `items` is
   therefore run, and its list ignored.
 - Left out, with a debug log: an entry without text or command, one that asks for an input,
-  and "Show Artwork".
+  and "Show Artwork". A row whose `more` action asks for an input has no menu.
 
-A few `items` commands act when they are opened ("Rescan Album"): nothing in the entry tells
-them apart, they are given as opening a list.
+"Rescan Album" acts when it is opened and nothing in the entry tells it apart: it is given as
+opening a list.
 
 **Running an entry.** `ItemMenuRequests::run` sends it through the command path, with a
 ticket, without page numbers: a command that acts would take them for arguments. LMS answers a
 source it cannot reach with `networkerror`, no entry and no error: it comes back as a failure,
-for the menu as for an entry. A `playlistcontrol` on an album that has left the library is
+for the menu as for an entry, its text cut to 200 characters. A run that gets no answer within
+the timeout may still have been performed by LMS: the screen says there was no response.
+A `playlistcontrol` on an album that has left the library is
 answered as a success with nothing loaded; it is not told apart.
 
 **Late answers.** `ItemMenuRequests` holds the menu open, one at a time for the whole app.
 Opening another one or closing it makes the answer still in flight stale, and `answer` gives
 None for it. The entries run have their own lane, so that closing the menu does not hide the
-failure of the entry just pressed.
+failure of the entry just pressed. The last 8 runs are awaited, so that a second one does not
+hide the failure of the first; an answer from an earlier session is still dropped.
 
 **Indexes of the queue.** They count from 0.
 
@@ -160,12 +166,17 @@ failure of the entry just pressed.
 | `playlist move <from> <to>` (`QueueMove`) | `<to>` is the index the track has **after** the move, upward and downward alike; the current track stays current, its index follows |
 | `playlist delete <n>` (`QueueRemove`), before the current track | the current track plays on, its index is one lower |
 | the same, at the current track | the next track takes its index and plays if the removed one was playing; the last track of the queue is replaced by the one before it |
+| the same, at the current track while paused | the next track takes its index and playback stops |
+| the same, the only track | the queue is empty, playback stops |
 | the same, after the current track | nothing else changes |
 | `playlist clear` (`QueueClear`) | playback stops, the queue is empty |
 
+With shuffle on, `status` lists the queue in playing order and every index, those of
+`playlist jump` and `delete` and of `trackinfo` included, counts in that order.
+
 An index out of range is answered as a success and changes nothing. An index is only good for
 the queue it was read from: the menu is asked with the index of the moment, and its commands
-are not kept after the queue has changed.
+are not kept after the queue has changed: `playlist_timestamp` in `status` is the signal.
 
 The fixtures `item_menu_*.json` and `browse_favorites.json` are recorded from the bench server
 (LMS 9.1.2), the `_fr` ones with the server set to French.

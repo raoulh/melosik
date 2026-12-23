@@ -697,22 +697,21 @@ async fn done(c: &Client<HyperTransport>, action: LmsAction) {
     assert_eq!(c.perform(&action).await.unwrap(), Reply::Done, "{action:?}");
 }
 
-/// Pauses once the sound is out: LMS answers a pause during the buffering and ignores it.
+/// Pauses once the sound is out: LMS answers a pause during the buffering and ignores it, and
+/// the elapsed time it reports then may be above zero, so the command is sent until it takes.
 async fn pause(c: &Client<HyperTransport>) {
     let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
     loop {
         let np = c.now_playing().await.unwrap();
-        if np.mode == PlayMode::Play && np.elapsed > Duration::ZERO {
+        if np.mode == PlayMode::Pause {
             break;
         }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "not playing: {np:?}"
-        );
+        assert!(tokio::time::Instant::now() < deadline, "not paused: {np:?}");
+        if np.mode == PlayMode::Play && np.elapsed > Duration::ZERO {
+            done(c, LmsAction::Pause).await;
+        }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    done(c, LmsAction::Pause).await;
-    mode_is(c, "pause", PlayMode::Pause).await;
 }
 
 const A: &str = "Première lueur";
@@ -785,6 +784,55 @@ async fn the_menu_of_a_queued_track_plays_moves_and_removes_it() {
     run_known(&c, &last, KnownAction::Play).await;
     queue_is(&c, "play", &[A, D, C], Some(2)).await;
     mode_is(&c, "play", PlayMode::Play).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn queue_indexes_follow_a_shuffled_order_and_survive_removals() {
+    let bench = bench();
+    let player = player(&bench, 16);
+    let c = client(&bench, player.mac());
+    player_connected(&c).await;
+    let (album, _) = bench_album(&c).await;
+    let play = command(&album, ActionKind::Play);
+    run(&c, &play).await;
+    queue_is(&c, "play", &[A, B, C, D], Some(0)).await;
+    let shuffle = MenuCommand {
+        cmd: ["playlist", "shuffle", "1"].map(String::from).to_vec(),
+        params: Vec::new(),
+        paged: false,
+        next_window: None,
+    };
+    run(&c, &shuffle).await;
+    let shuffled = queue(&c).await;
+    let mut titles: Vec<&str> = shuffled.items.iter().map(|t| t.title.as_str()).collect();
+    assert_eq!(titles.len(), 4, "{titles:?}");
+    done(&c, LmsAction::QueuePlay(2)).await;
+    queue_is(&c, "jump when shuffled", &titles, Some(2)).await;
+    mode_is(&c, "jump when shuffled", PlayMode::Play).await;
+    done(&c, LmsAction::Next).await;
+    queue_is(&c, "next when shuffled", &titles, Some(3)).await;
+    let second = item_menu(&c, shuffled.items[1].menu(1)).await;
+    run_known(&c, &second, KnownAction::Remove).await;
+    titles.remove(1);
+    queue_is(&c, "remove when shuffled", &titles, Some(2)).await;
+    let mut shuffle_off = shuffle;
+    shuffle_off.cmd[2] = "0".to_string();
+    run(&c, &shuffle_off).await;
+
+    run(&c, &play).await;
+    queue_is(&c, "play again", &[A, B, C, D], Some(0)).await;
+    pause(&c).await;
+    done(&c, LmsAction::QueueRemove(0)).await;
+    queue_is(&c, "remove the current in pause", &[B, C, D], Some(0)).await;
+    mode_is(&c, "remove the current in pause", PlayMode::Stop).await;
+
+    done(&c, LmsAction::QueueRemove(2)).await;
+    done(&c, LmsAction::QueueRemove(1)).await;
+    queue_is(&c, "one track left", &[B], Some(0)).await;
+    done(&c, LmsAction::QueueRemove(0)).await;
+    queue_is(&c, "remove the only track", &[], None).await;
+    mode_is(&c, "remove the only track", PlayMode::Stop).await;
 }
 
 // The index rules of docs/software/lms.md, "Menu of an item".

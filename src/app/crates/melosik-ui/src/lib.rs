@@ -1158,7 +1158,34 @@ mod tests {
             tap(&ui, BACK.0, BACK.1);
             render_capture(&ui, 720, 720).unwrap();
             assert!(asked(&sink).is_empty(), "{name}");
+            assert!(knob_uses(&sink).is_empty(), "{name}: left to the player");
         }
+    }
+
+    #[test]
+    fn an_alarm_that_rings_over_the_volume_page_gives_the_knob_back() {
+        use melosik_core::{RingSound, Ringing, UiUpdate};
+        let (ui, model, sink) = alarms_with_sink("settings");
+        let (x, y) = settings_row(4);
+        tap(&ui, x, y);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!(knob_uses(&sink), [true]);
+        let ring = Ringing {
+            id: "1".into(),
+            sound: RingSound::Server,
+        };
+        for (ringing, uses) in [
+            (Some(ring), &[true, false][..]),
+            (None, &[true, false, true]),
+        ] {
+            model
+                .borrow_mut()
+                .apply(&UiUpdate::AlarmRinging(ringing), Duration::ZERO);
+            present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+            render_capture(&ui, 720, 720).unwrap();
+            assert_eq!(knob_uses(&sink), uses);
+        }
+        assert_eq!(ui.get_page(), Page::AlarmVolume);
     }
 
     #[test]
@@ -1360,15 +1387,15 @@ mod tests {
     }
 
     /// Centers, at scale 1, of the editor keys.
-    const HOUR_UP: (f32, f32) = (202.0, 148.0);
-    const MINUTE_UP: (f32, f32) = (518.0, 148.0);
-    const MINUTE_DOWN: (f32, f32) = (518.0, 388.0);
+    const HOUR_UP: (f32, f32) = (202.0, 132.0);
+    const MINUTE_UP: (f32, f32) = (518.0, 132.0);
+    const MINUTE_DOWN: (f32, f32) = (518.0, 308.0);
     const OK: (f32, f32) = (652.0, 44.0);
     const BACK: (f32, f32) = (60.0, 44.0);
 
     /// Center of the pill of `day`, counted from Monday.
     fn pill(day: u8) -> (f32, f32) {
-        (72.0 + 96.0 * f32::from(day), 564.0)
+        (72.0 + 96.0 * f32::from(day), 438.0)
     }
 
     fn press(ui: &AppWindow, (x, y): (f32, f32)) {
@@ -1403,6 +1430,62 @@ mod tests {
             panic!("{sent:?}");
         };
         action.clone()
+    }
+
+    /// What a tap on the open editor moves, the volume page closed again if it opened.
+    fn moved_by(ui: &AppWindow, (x, y): (f32, f32)) -> Vec<String> {
+        let state = || {
+            let editor = ui.get_editor();
+            let mut state = vec![editor.hour.to_string(), editor.minute.to_string()];
+            state.extend(days_on(ui).iter().map(bool::to_string));
+            state
+        };
+        let before = state();
+        tap(ui, x, y);
+        render_capture(ui, 720, 720).unwrap();
+        let mut moved: Vec<String> = (before.iter().zip(state()))
+            .zip(["hour", "minute", "0", "1", "2", "3", "4", "5", "6"])
+            .filter(|((was, is), _)| *was != is)
+            .map(|((was, is), name)| match name {
+                "hour" | "minute" if *was < is => format!("{name}+"),
+                "hour" | "minute" => format!("{name}-"),
+                day => format!("day {day}"),
+            })
+            .collect();
+        if ui.get_alarm_volume().for_alarm {
+            moved.push("volume".into());
+            tap(ui, BACK.0, BACK.1);
+            render_capture(ui, 720, 720).unwrap();
+        }
+        moved
+    }
+
+    #[test]
+    fn no_target_of_the_editor_covers_another() {
+        let (ui, _model, _sink) = alarms_with_sink("alarm-edit");
+        // Name, then left, top, width and height at scale 1.
+        let mut targets = vec![
+            ("hour+".to_string(), (102.0, 88.0, 200.0, 88.0)),
+            ("hour-".to_string(), (102.0, 264.0, 200.0, 88.0)),
+            ("minute+".to_string(), (418.0, 88.0, 200.0, 88.0)),
+            ("minute-".to_string(), (418.0, 264.0, 200.0, 88.0)),
+            ("volume".to_string(), (0.0, 595.0, 720.0, 100.0)),
+        ];
+        for day in 0..7u8 {
+            let x = 28.0 + 96.0 * f32::from(day);
+            targets.push((format!("day {day}"), (x, 394.0, 88.0, 88.0)));
+        }
+        for (name, (x, y, w, h)) in &targets {
+            for dx in [2.0, w - 2.0] {
+                for dy in [2.0, h - 2.0] {
+                    let at = (x + dx, y + dy);
+                    assert_eq!(moved_by(&ui, at), [name.as_str()], "{at:?}");
+                }
+            }
+        }
+        for at in [(360.0, 486.0), (360.0, 542.0), (360.0, 591.0)] {
+            assert!(moved_by(&ui, at).is_empty(), "between the days and Volume");
+        }
     }
 
     #[test]
@@ -1562,7 +1645,7 @@ mod tests {
         tap(&ui, ROW.0, ROW.1);
         press(&ui, HOUR_UP);
         assert_eq!(shown_time(&ui), "07:45");
-        let colon = (360.0, 268.0);
+        let colon = (360.0, 220.0);
         ui.window().dispatch_event(WindowEvent::PointerMoved {
             position: slint::LogicalPosition::new(colon.0, colon.1),
         });

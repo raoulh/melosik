@@ -839,13 +839,27 @@ mod tests {
     }
 
     #[test]
-    fn digits_size_has_its_glyphs() {
-        let font = &crate::fonts::DIGITS;
-        let map = font.character_map.as_slice();
-        assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
-        assert_eq!(font.family_name.as_slice(), b"Cantarell Digits");
-        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
-        assert_eq!(sizes, [66, 80, 120, 180]);
+    fn digits_and_colon_sizes_have_their_glyphs() {
+        for (font, family, chars, expected) in [
+            (
+                &crate::fonts::DIGITS,
+                "Cantarell Digits",
+                "0123456789\u{2026}",
+                [44, 53, 80, 120],
+            ),
+            (
+                &crate::fonts::COLON,
+                "Cantarell Colon",
+                ":\u{2026}",
+                [53, 64, 96, 144],
+            ),
+        ] {
+            let map = font.character_map.as_slice();
+            assert_eq!(map.iter().collect::<String>(), chars);
+            assert_eq!(font.family_name.as_slice(), family.as_bytes());
+            let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+            assert_eq!(sizes, expected);
+        }
     }
 
     #[test]
@@ -897,12 +911,13 @@ mod tests {
             .collect();
         let keys = vec!["\u{2212}".to_owned(), "+".to_owned()];
         // Widths of the layout at scale 1 (al-time-w, rg-text-w, ed-col-w, ed-colon-w, av-w and
-        // av-key-w), at the sizes of scale 1 (fs-time, fs-label, fs-digits, fs-volume, fs-key).
+        // av-key-w), at the sizes of scale 1 (fs-time, fs-label, fs-digits, fs-colon, fs-volume,
+        // fs-key).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::LABEL, &labels, 520.0, 48),
-            (&crate::fonts::DIGITS, &two_digits, 200.0, 120),
-            (&crate::fonts::DIGITS, &colon, 60.0, 120),
+            (&crate::fonts::DIGITS, &two_digits, 200.0, 80),
+            (&crate::fonts::COLON, &colon, 60.0, 96),
             (&crate::fonts::VOLUME, &volumes, 528.0, 128),
             (&crate::fonts::KEY, &keys, 240.0, 72),
         ] {

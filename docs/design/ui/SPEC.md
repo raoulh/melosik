@@ -52,7 +52,7 @@ Navigation: menu from every header (`hdr-l`), back `<` on the left, contextual a
 ## 4. States and behaviors
 - Loading: `.skel` skeletons + `.spin`, never an empty screen. Empty: icon, title, action ("Add an alarm"). Server error: full-screen `.state` with "Retry"; on an already filled screen, opaque banner at the bottom. Network down: banner, content kept.
 - Long texts: title 2 lines then ellipsis; never permanent automatic scrolling. Missing cover art: `.cover.none` square with a note.
-- Long press ▲▼: fast scroll. The "Long press: fast scroll" hint is removed from the editing screen because the Volume row takes its place (the application still shows it, to be removed from the code).
+- Long press ▲▼: fast scroll. The "Long press: fast scroll" hint is removed from the editing screen because the Volume row takes its place.
 - No server found: banner "No server found · searching again in {n} s", rows "Search again" (searches at once) and "Enter a server" (opens the address entry of Settings).
 - Alarm volume: one screen for one alarm and for the default. For one alarm, "Use default" shows active when the alarm's volume equals the default volume.
   - LMS 9.1.2 keeps a volume per alarm (`alarm update id:… volume:…`) and a default (`alarm defaultvolume volume:…`).

@@ -707,11 +707,11 @@ question; a request already sent goes on. The ring and the RTC wake follow the a
 ### Alarm editor
 
 The editor (SPEC D7-B, `ui/editor.slint`, model `editor.rs`) covers the Alarms page: the hour
-and the minute in the 120 px subset "Cantarell Digits" (digits and `:` only, D-39), a ▲ and a
-▼ key over and under each, seven day pills from Monday, and the Volume row, which shows "45%" or
-"Default · 35%" and opens the [Alarm volume](#alarm-volume) page. A new alarm starts at 07:00,
-Monday to Friday, at the default volume. A step wraps within its field and never
-carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once, waits 400 ms, then
+and the minute in the 80 px subset "Cantarell Digits", the colon in the 96 px "Cantarell Colon"
+(D-39), a ▲ and a ▼ key over and under each, seven day pills from Monday, and the Volume row,
+which shows "45%" or "Default · 35%" and opens the [Alarm volume](#alarm-volume) page. A new
+alarm starts at 07:00, Monday to Friday, at the default volume. A step wraps within its field and
+never carries: 59 + 1 gives 00 and leaves the hour alone. A held key steps once, waits 400 ms, then
 repeats every 150 ms ten times and every 50 ms after that, on a 50 ms UI timer; the count of
 repeats follows the timer ticks, so a late tick slows the scroll down rather than making it
 jump. The repeat stops when the finger lifts, wherever it lifts, on Back, and when the editor
@@ -735,6 +735,10 @@ unreachable" with the host when the server is not connected; "Couldn't save the 
 server refused the command, when the command expired or when the queue to the io thread was
 full, the server's text going to the log only. Back leaves without sending anything.
 
+A volume change that failed once sent leaves the server's volume unknown: every later OK sends
+the volume shown. A copy left on the server by `AlarmReplace` serves every later OK. A list read
+while the editor is open corrects only a volume the user has not touched.
+
 ### Alarm volume
 
 One page for two uses (SPEC D15-C, `ui/volume.slint`, model `view/volume.rs`): the value in
@@ -751,9 +755,9 @@ that repeat like the ▲▼ of the editor, bounded at 0 and 100.
   Settings row shows the new value at once and goes back to the server's if it is refused, with
   a line in the log.
 
-While the page is open the knob moves its value instead of the player volume, by the same step:
-the page takes the knob with `UiCommand::TakeKnob`, and the controller sends the notches as
-`UiUpdate::Knob`. The ring screen gives it back to the player.
+While the page is open and can be changed, the knob moves its value instead of the player volume,
+by the same step: the page takes the knob with `UiCommand::TakeKnob`, and the controller sends the
+notches as `UiUpdate::Knob`. The ring screen gives it back to the player.
 
 ### Ringing screen
 
@@ -920,8 +924,8 @@ by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSE
 720, weight, strings in every language of the catalogue), rasterizes them from the same
 Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
-times, `Cantarell Digits` for the 120 px editor digits, `Cantarell Volume` for the 128 px
-volume, `Cantarell Key` for its 72 px − and +). `melosik_ui::new_window` registers
+times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px
+colon of the editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +). `melosik_ui::new_window` registers
 them with the software renderer just after the window is created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font
 rather than on a subset of the same weight. No test guards that order yet: a probe window

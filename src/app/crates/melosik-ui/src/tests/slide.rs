@@ -201,6 +201,168 @@ fn the_night_ends_the_slide_on_the_clock() {
     assert_eq!(told.borrow().last(), Some(&Page::Clock));
 }
 
+/// The volume page opened from Settings, at rest, its value moved from 35 to 37 %.
+fn moved_volume() -> (AppWindow, Rc<RefCell<Model>>, Rc<Sink>) {
+    let (ui, model, sink) = alarms_with_sink("settings");
+    let (x, y) = settings_row(4);
+    tap(&ui, x, y);
+    rest(&ui);
+    tap(&ui, MORE.0, MORE.1);
+    assert_eq!(ui.get_alarm_volume().value, "37%");
+    (ui, model, sink)
+}
+
+fn refresh(ui: &AppWindow, model: &RefCell<Model>, update: &melosik_core::UiUpdate) {
+    model.borrow_mut().apply(update, Duration::ZERO);
+    let wall = &scenes::all()[0].wall;
+    present(ui, &model.borrow(), wall, Duration::ZERO);
+}
+
+fn assert_sent(sink: &Sink, volumes: &[u8]) {
+    let sent: Vec<u8> = asked(sink)
+        .iter()
+        .map(|action| match action {
+            melosik_core::LmsAction::AlarmDefaultVolume(volume) => *volume,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(sent, volumes);
+}
+
+#[test]
+fn the_volume_page_slides_in_filled_with_the_knob() {
+    let (ui, _model, sink) = alarms_with_sink("settings");
+    let settings = rest(&ui);
+    let (x, y) = settings_row(4);
+    tap(&ui, x, y);
+    assert!(ui.get_sliding());
+    assert!(later(&ui, Duration::ZERO) == settings, "nothing jumps");
+    assert_eq!(knob_uses(&sink), [true]);
+    let coming = later(&ui, slide_time(&ui) / 5);
+    let front = ui.get_front();
+    let volume = rest(&ui);
+    assert!((edge(&coming, &settings) as f32 + SIDE * front).abs() <= 1.5);
+    assert!((edge(&coming, &volume) as f32 - SIDE * (1.0 - front)).abs() <= 1.5);
+    assert_eq!(knob_uses(&sink), [true]);
+}
+
+#[test]
+fn the_volume_page_keeps_its_content_until_it_is_out() {
+    use melosik_core::UiUpdate;
+    let (ui, model, sink) = moved_volume();
+    let volume = rest(&ui);
+    let shown = ui.get_alarm_volume();
+    tap(&ui, BACK.0, BACK.1);
+    assert_eq!(ui.get_page(), Page::Settings);
+    assert!(later(&ui, Duration::ZERO) == volume, "nothing jumps");
+    assert_sent(&sink, &[37]);
+    assert_eq!(knob_uses(&sink), [true, false]);
+
+    later(&ui, slide_time(&ui) / 5);
+    refresh(&ui, &model, &UiUpdate::AlarmDefaultVolume(Some(50)));
+    let going = later(&ui, Duration::ZERO);
+    let front = ui.get_front();
+    assert!(ui.get_sliding() && (0.3..0.7).contains(&front), "{front}");
+    let kept = VolumeData {
+        knob: false,
+        ..shown
+    };
+    assert_eq!(ui.get_alarm_volume(), kept);
+    let settings = rest(&ui);
+    assert!((edge(&going, &settings) as f32 + SIDE * front).abs() <= 1.5);
+    assert!((edge(&going, &volume) as f32 - SIDE * (1.0 - front)).abs() <= 1.5);
+
+    assert_eq!(ui.get_alarm_volume(), VolumeData::default());
+    refresh(&ui, &model, &UiUpdate::AlarmDefaultVolume(Some(50)));
+    rest(&ui);
+    assert_eq!(ui.get_alarm_volume(), VolumeData::default());
+    assert_sent(&sink, &[37]);
+    assert_eq!(knob_uses(&sink), [true, false]);
+}
+
+#[test]
+fn the_volume_keys_that_leave_take_no_touch() {
+    let (ui, _model, sink) = moved_volume();
+    tap(&ui, BACK.0, BACK.1);
+    for by in [Duration::ZERO, slide_time(&ui) / 10] {
+        later(&ui, by);
+        let moved = SIDE * (1.0 - ui.get_front());
+        for (x, y) in [LESS, MORE] {
+            assert!(x + moved < SIDE);
+            tap(&ui, x + moved, y);
+            assert_eq!(ui.get_alarm_volume().value, "37%");
+        }
+        assert!(ui.get_sliding());
+    }
+    rest(&ui);
+    assert_eq!(ui.get_page(), Page::Settings);
+    assert_sent(&sink, &[37]);
+}
+
+#[test]
+fn the_volume_page_opened_again_while_it_leaves_is_live() {
+    let (ui, _model, sink) = moved_volume();
+    tap(&ui, BACK.0, BACK.1);
+    later(&ui, slide_time(&ui) / 5);
+    let front = ui.get_front();
+    // The part of Settings already in.
+    tap(&ui, SIDE * (1.0 - front) / 2.0, settings_row(4).1);
+    assert_eq!(ui.get_page(), Page::AlarmVolume);
+    assert!(ui.get_sliding());
+    assert!((ui.get_front() - front).abs() < 0.01, "turned round");
+    rest(&ui);
+    assert_eq!(ui.get_alarm_volume().value, "37%");
+    assert_eq!(knob_uses(&sink), [true, false, true]);
+    tap(&ui, MORE.0, MORE.1);
+    assert_eq!(ui.get_alarm_volume().value, "39%");
+    assert_sent(&sink, &[37]);
+    tap(&ui, BACK.0, BACK.1);
+    rest(&ui);
+    assert_sent(&sink, &[37, 39]);
+    assert_eq!(knob_uses(&sink), [true, false, true, false]);
+}
+
+#[test]
+fn back_while_the_volume_page_enters_leaves_it_as_from_rest() {
+    let (ui, _model, sink) = alarms_with_sink("settings");
+    let (x, y) = settings_row(4);
+    tap(&ui, x, y);
+    later(&ui, slide_time(&ui) / 5);
+    ui.invoke_back();
+    later(&ui, Duration::ZERO);
+    assert!(ui.get_sliding());
+    assert_eq!(ui.get_alarm_volume().value, "35%");
+    assert_eq!(knob_uses(&sink), [true, false]);
+    rest(&ui);
+    assert_eq!(ui.get_page(), Page::Settings);
+    assert_eq!(ui.get_alarm_volume(), VolumeData::default());
+    assert_sent(&sink, &[]);
+    assert_eq!(knob_uses(&sink), [true, false]);
+}
+
+#[test]
+fn an_alarm_or_the_night_cuts_the_exit_of_the_volume_page() {
+    use melosik_core::{AmbientView, RingSound, Ringing, UiUpdate};
+    let ring = UiUpdate::AlarmRinging(Some(Ringing {
+        id: "1".into(),
+        sound: RingSound::Server,
+    }));
+    let night = UiUpdate::Ambient(AmbientView { asleep: true });
+    for (update, page) in [(ring, Page::Settings), (night, Page::Clock)] {
+        let (ui, model, sink) = moved_volume();
+        tap(&ui, BACK.0, BACK.1);
+        later(&ui, slide_time(&ui) / 5);
+        assert!(ui.get_sliding());
+        refresh(&ui, &model, &update);
+        render::advance_clock(Duration::ZERO);
+        assert!(!ui.get_sliding());
+        assert_eq!(ui.get_page(), page);
+        assert_eq!(ui.get_alarm_volume(), VolumeData::default());
+        assert_sent(&sink, &[37]);
+        assert_eq!(knob_uses(&sink), [true, false]);
+    }
+}
+
 #[test]
 fn the_menu_fades_in_place() {
     let (ui, _model, _sink) = alarms_with_sink("now-playing");

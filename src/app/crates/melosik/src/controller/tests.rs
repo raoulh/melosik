@@ -75,6 +75,12 @@ impl Transport for Lms {
             me.gate.acquire().await.unwrap().forget();
             let result = match cmd[0].as_str() {
                 "alarm" if me.no_alarms.get() => return Err(TransportError::Status(500)),
+                "alarm" if cmd[1] == "add" => json!({"id": "new1"}),
+                "alarm" if cmd[1] == "update" => json!({"id": cmd[2].strip_prefix("id:")}),
+                "alarms" => json!({
+                    "count": 1,
+                    "alarms_loop": [{"id": "a", "time": 25200, "dow": "1"}],
+                }),
                 "status" => me.status.borrow().clone(),
                 "menu" => json!({
                     "count": 1,
@@ -856,6 +862,108 @@ async fn the_alarm_learns_of_a_deletion_the_server_did_and_of_no_other() {
     }
 }
 
+/// The alarm "a" given back to the default volume.
+fn replace_a() -> LmsAction {
+    LmsAction::AlarmReplace {
+        id: "a".into(),
+        copy: None,
+        spec: AlarmSpec {
+            time: Duration::from_secs(7 * 3600),
+            days: vec![1],
+            enabled: true,
+            repeat: true,
+            volume: None,
+            url: Some("u".into()),
+            shuffle: Some(1),
+        },
+        default: Some(35),
+        keep: false,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_that_sounds_when_its_command_leaves_the_queue_is_not_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let args = |head: &[&str], volume: &[&str]| {
+        let times = ["time:25200", "dow:1", "enabled:1", "repeat:1"];
+        [head, &times, volume, &["shufflemode:1", "url:u"]]
+            .concat()
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let delete = ["alarm", "delete", "id:a"].map(str::to_owned).to_vec();
+    for (kept, id, expected) in [
+        (
+            "a",
+            "a",
+            vec![args(&["alarm", "update", "id:a"], &["volume:35"])],
+        ),
+        ("b", "new1", vec![args(&["alarm", "add"], &[]), delete]),
+    ] {
+        let lms = Lms::default();
+        let (mut screen, posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+        let (tell, mut news) = crate::alarm::server_news();
+        screen.alarm = tell;
+        let (state_tx, state) = watch::channel(LmsState::default());
+        let rpc = Client::new(lms.clone(), MAC);
+        LocalSet::new()
+            .run_until(async {
+                let task = tokio::task::spawn_local(async move {
+                    session(rpc, state, &mut screen).await;
+                });
+                state_tx.send_replace(connected(None));
+                settle().await;
+                commands.send(ask(1, LmsAction::Pause)).await.unwrap();
+                commands.send(ask(2, replace_a())).await.unwrap();
+                settle().await;
+                // It starts to sound while its command waits behind the first one.
+                news.kept.send_replace(vec![kept.into()]);
+                lms.gate.add_permits(Semaphore::MAX_PERMITS);
+                settle().await;
+                drop(state_tx);
+                task.await.unwrap();
+            })
+            .await;
+        assert_eq!(lms.commands("alarm"), expected);
+        assert_eq!(answers(&posted)[1], (2, Ok(LmsReply::AlarmId(id.into()))));
+        let deleted = std::iter::from_fn(|| news.inputs.try_recv().ok())
+            .any(|i| matches!(i, AlarmInput::Deleted(_)));
+        assert!(!deleted, "the next list hands the ring over");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_command_cut_with_its_session_reads_the_alarms_again() {
+    for (lane, read) in [
+        (Lane::Alarms, true),
+        (Lane::AlarmDefault, true),
+        (Lane::Transport, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut screen, posted, _inputs) = commanded(dir.path(), Shown::default());
+        let (tell, news) = crate::alarm::server_news();
+        screen.alarm = tell;
+        screen.commands.in_flight = Some(Ticket { lane, seq: 7 });
+        let (joined_tx, joined) = watch::channel(Some(Ipv4Addr::new(10, 0, 0, 1)));
+        let connect = |_: &Server| (Lms::default(), Lms::default());
+        let follower = follow(None, joined, 9000, connect, MAC, screen);
+        let driver = async {
+            settle().await;
+            assert_eq!(answers(&posted), []);
+            joined_tx.send_replace(Some(Ipv4Addr::new(10, 0, 0, 2)));
+            settle().await;
+            assert_eq!(answers(&posted), [(7, Err(LmsFailure::NotConnected))]);
+            let resync = tokio::time::timeout(Duration::from_millis(1), news.resync.notified());
+            assert_eq!(resync.await.is_ok(), read, "{lane:?}");
+        };
+        tokio::select! {
+            () = follower => panic!("follow ended"),
+            () = driver => {}
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_command_while_not_connected_is_answered_at_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -1217,10 +1325,10 @@ fn abandoning_answers_the_command_in_flight_once() {
     let mut commands = Commands::new(rx, EXPIRY);
     let posted = Posted::default();
     let post = |u| posted.borrow_mut().push(u);
-    commands.abandon(&post);
+    assert_eq!(commands.abandon(&post), None);
     commands.in_flight = Some(transport(4));
-    commands.abandon(&post);
-    commands.abandon(&post);
+    assert_eq!(commands.abandon(&post), Some(transport(4)));
+    assert_eq!(commands.abandon(&post), None);
     assert_eq!(answers(&posted), [(4, Err(LmsFailure::NotConnected))]);
 }
 

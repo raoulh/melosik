@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::mem::discriminant;
 use std::path::Path;
 use std::pin::pin;
-use std::sync::atomic::{AtomicBool, Ordering::AcqRel, Ordering::Release};
+use std::sync::atomic::{AtomicBool, Ordering::AcqRel, Ordering::Relaxed, Ordering::Release};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -13,8 +13,8 @@ use jiff::Timestamp;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    AlarmDay, ConnectionState, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsReply, NextAlarm, Ringing,
-    UiUpdate,
+    AlarmDay, ConnectionState, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply,
+    NextAlarm, Ringing, UiUpdate,
 };
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
@@ -148,7 +148,7 @@ impl Bridge {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             match pending.iter_mut().find(|u| same_slot(u, &update)) {
                 Some(kept) if older(kept, &update) => {}
-                Some(slot) => *slot = update,
+                Some(slot) => *slot = merged(slot, update),
                 None => pending.push(update),
             }
         }
@@ -203,7 +203,7 @@ impl Bridge {
 }
 
 /// Volume points per knob notch, shown at once; LMS still sets the volume that plays.
-pub const KNOB_STEP: i32 = 2;
+pub const KNOB_STEP: i32 = melosik_ui::VOLUME_STEP;
 
 /// How long the knob keeps the last word after a notch: LMS sends the status 1.3 s after the
 /// change, and the ones read in between still carry the volume from before.
@@ -285,10 +285,13 @@ impl ShownVolume {
 }
 
 /// The knob turns of an input event, to each of `turns`: the banner in [`volume`] and the
-/// steps sent to LMS. The turn that lights the screen at night does not change the volume.
+/// steps sent to LMS. While `taken`, they go to the screen only. The turn that lights the
+/// screen at night does nothing else.
 pub fn knob_to(
     turns: Vec<mpsc::Sender<i32>>,
     activity: Arc<Activity>,
+    taken: Arc<AtomicBool>,
+    bridge: Arc<Bridge>,
 ) -> impl FnMut(&HalEvent) + Send {
     move |event| {
         let used = matches!(
@@ -299,6 +302,10 @@ pub fn knob_to(
         if let HalEvent::Knob { delta } = event
             && !wakes
         {
+            if taken.load(Relaxed) {
+                bridge.post(UiUpdate::Knob(*delta));
+                return;
+            }
             for to in &turns {
                 if to.try_send(*delta).is_err() {
                     tracing::debug!("knob: busy, turn dropped");
@@ -398,17 +405,20 @@ pub async fn next_alarm_card(
     }
 }
 
-/// Posts the alarm list, the ringing state and the snooze length from the local alarm, so that
-/// the ring screen shows and the list is up to date without the network or the controller.
+/// Posts the alarm list, the ringing state, the snooze length and the default volume from the
+/// local alarm, so that the ring screen shows and the list is up to date without the network
+/// or the controller.
 pub async fn alarm_screen(
     mut alarms: watch::Receiver<Vec<LocalAlarm>>,
     mut ringing: watch::Receiver<Option<Ringing>>,
     mut snooze: watch::Receiver<Duration>,
+    mut default_volume: watch::Receiver<Option<u8>>,
     bridge: Arc<Bridge>,
 ) {
     alarms.mark_changed();
     ringing.mark_changed();
     snooze.mark_changed();
+    default_volume.mark_changed();
     loop {
         tokio::select! {
             changed = alarms.changed() => {
@@ -433,19 +443,28 @@ pub async fn alarm_screen(
                 let minutes = u32::try_from(minutes).unwrap_or(u32::MAX);
                 bridge.post(UiUpdate::SnoozeMinutes(minutes));
             }
+            changed = default_volume.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let volume = *default_volume.borrow_and_update();
+                bridge.post(UiUpdate::AlarmDefaultVolume(volume));
+            }
         }
     }
 }
 
-/// A change made from the Alarms screen and accepted by LMS: the local copy is read again
-/// without waiting for the event LMS sends over a second later.
+/// A change made from the screen and accepted by LMS: the local copy is read again without
+/// waiting for the event LMS sends over a second later. A failed change may still have been
+/// made, or half made: only the server's list tells.
 pub fn alarms_changed(update: &UiUpdate) -> bool {
     matches!(
         update,
         UiUpdate::Answer(LmsAnswer {
             ticket,
-            result: Ok(LmsReply::Done | LmsReply::AlarmId(_)),
-        }) if ticket.lane == Lane::Alarms
+            result: Ok(LmsReply::Done | LmsReply::AlarmId(_))
+                | Err(LmsFailure::Failed(_) | LmsFailure::AlarmLeft { .. }),
+        }) if matches!(ticket.lane, Lane::Alarms | Lane::AlarmDefault)
     )
 }
 
@@ -470,6 +489,16 @@ fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
     match (a, b) {
         (UiUpdate::Answer(a), UiUpdate::Answer(b)) => a.ticket.lane == b.ticket.lane,
         _ => discriminant(a) == discriminant(b),
+    }
+}
+
+/// Notches add up; anything else is its latest value.
+fn merged(kept: &UiUpdate, update: UiUpdate) -> UiUpdate {
+    match (kept, update) {
+        (UiUpdate::Knob(turned), UiUpdate::Knob(more)) => {
+            UiUpdate::Knob(turned.saturating_add(more))
+        }
+        (_, update) => update,
     }
 }
 

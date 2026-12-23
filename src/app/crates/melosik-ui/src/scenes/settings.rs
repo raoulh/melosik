@@ -6,7 +6,7 @@ use melosik_core::{
     ConnectionState, Language, NightTheme, NotKept, ServerAddress, SettingsView, UiUpdate,
 };
 
-use super::{Art, Scene, model, now, scene, track, waveform};
+use super::{Art, Scene, connected, model, now, scene, track, waveform};
 use crate::text::Lang;
 use crate::{LanguageData, Page, SettingsData};
 
@@ -31,7 +31,13 @@ pub(super) fn posted(language: Language) -> SettingsView {
 
 fn shown(name: &'static str, page: Page, view: SettingsView, art: Option<Art>) -> Scene {
     let song = Some(track("Teardrop", "Massive Attack", "Mezzanine"));
-    let updates = [now(song, 35), waveform::levels(), UiUpdate::Settings(view)];
+    let updates = [
+        connected(),
+        now(song, 35),
+        waveform::levels(),
+        UiUpdate::Settings(view),
+        UiUpdate::AlarmDefaultVolume(Some(35)),
+    ];
     let has_cover = art.is_some();
     scene(name, page, model(Lang::En, &updates, has_cover), art)
 }
@@ -39,6 +45,7 @@ fn shown(name: &'static str, page: Page, view: SettingsView, art: Option<Art>) -
 fn unreachable() -> Scene {
     let updates = [
         UiUpdate::Settings(posted(Language::English)),
+        UiUpdate::AlarmDefaultVolume(Some(35)),
         UiUpdate::Connection(ConnectionState::Retrying {
             attempt: 2,
             delay: Duration::from_secs(5),
@@ -117,6 +124,7 @@ fn long_settings() -> SettingsData {
         player: "Player name".into(),
         player_sub: "Kitchen".into(),
         volume: "Alarm start volume".into(),
+        volume_sub: "35%".into(),
         language: "Interface language".into(),
         language_sub: "English".into(),
         ..Default::default()

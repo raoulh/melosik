@@ -1,0 +1,159 @@
+import { Theme } from "theme.slint";
+import { Banner, Lines, RepeatTap, Switch, Tap } from "components.slint";
+import { OverPage } from "settings.slint";
+
+export struct VolumeData {
+    title: string,
+    // Whether the knob moves this value rather than the player's volume.
+    knob: bool,
+    // Over the editor of one alarm; from Settings otherwise.
+    for-alarm: bool,
+    editable: bool,
+    value: string,
+    percent: float,
+    default-label: string,
+    default-sub: string,
+    default-on: bool,
+    note: string,
+    banner: bool,
+    banner-title: string,
+    banner-sub: string,
+}
+
+component VolumeKey inherits RepeatTap {
+    in property <string> sign;
+    in property <color> ink;
+    y: Theme.av-key-y;
+    width: Theme.av-key-w;
+    height: Theme.av-key-h;
+    border-radius: Theme.radius;
+    Text {
+        text: root.sign;
+        color: root.ink;
+        font-family: "Cantarell Key";
+        font-size: Theme.fs-key;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component VolumePage inherits OverPage {
+    in property <VolumeData> data;
+    callback press(int);
+    callback release;
+    callback use-default;
+    title: root.data.title;
+    Text {
+        x: 0;
+        y: Theme.av-value-y;
+        width: parent.width;
+        height: Theme.av-value-h;
+        text: root.data.value;
+        color: Theme.fg;
+        font-family: "Cantarell Volume";
+        font-size: Theme.fs-volume;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: Theme.av-side;
+        y: Theme.av-bar-y;
+        width: Theme.av-w;
+        height: Theme.av-bar-h;
+        border-radius: self.height / 2;
+        background: Theme.track-off;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.data.percent, 0, 100) / 100;
+            border-radius: parent.border-radius;
+            background: Theme.fg;
+        }
+    }
+    VolumeKey {
+        x: Theme.av-side;
+        sign: "\u{2212}";
+        ink: Theme.fg;
+        background: Theme.disc;
+        opacity: root.data.editable && root.data.percent > 0 ? 1 : Theme.al-off;
+        pressed => {
+            root.press(-1);
+        }
+        released => {
+            root.release();
+        }
+    }
+    VolumeKey {
+        x: Theme.av-side + Theme.av-w - self.width;
+        sign: "+";
+        ink: Theme.base;
+        background: Theme.fg;
+        opacity: root.data.editable && root.data.percent < 100 ? 1 : Theme.al-off;
+        pressed => {
+            root.press(1);
+        }
+        released => {
+            root.release();
+        }
+    }
+    if root.data.for-alarm: Rectangle {
+        y: Theme.av-low-y;
+        width: parent.width;
+        height: Theme.row-h;
+        opacity: root.data.editable ? 1 : Theme.al-off;
+        Tap {
+            clicked => {
+                root.use-default();
+            }
+        }
+        Text {
+            x: Theme.ed-days-x;
+            y: (parent.height - 2 * Theme.lh-body) / 2;
+            width: Theme.av-lbl-w;
+            height: Theme.lh-body;
+            text: root.data.default-label;
+            color: Theme.fg;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: Theme.ed-days-x;
+            y: parent.height / 2;
+            width: Theme.av-lbl-w;
+            height: Theme.lh-body;
+            text: root.data.default-sub;
+            color: Theme.fg-dim;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Switch {
+            x: parent.width - Theme.set-sw-r - self.width;
+            y: Theme.set-sw-y;
+            on: root.data.default-on;
+            clicked => {
+                root.use-default();
+            }
+        }
+    }
+    if !root.data.for-alarm: Lines {
+        x: Theme.state-side;
+        y: Theme.av-low-y;
+        width: Theme.set-note-w;
+        height: Theme.set-note-h;
+        text: root.data.note;
+        color: Theme.fg-dim;
+    }
+    if root.data.banner: Banner {
+        x: Theme.gap;
+        y: Theme.ed-banner-y;
+        width: Theme.ovl-w;
+        height: Theme.ck-banner-h;
+        icon-y: Theme.ck-banner-icon-top;
+        text-y: Theme.ck-banner-text-top;
+        text-h: Theme.ck-banner-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+}

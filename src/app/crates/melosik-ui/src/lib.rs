@@ -71,7 +71,7 @@ pub use nav::Navigator;
 pub use render::{Capture, CaptureError, offscreen_window, render_capture};
 pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
 pub use text::Lang;
-pub use view::{Model, TransportKey, WallClock};
+pub use view::{Model, TransportKey, VOLUME_STEP, WallClock};
 
 /// Sets the theme scale for a screen; returns the layout and the scale.
 pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
@@ -97,12 +97,28 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     editor.days = kept_rows(ui.get_editor().days, editor.days);
     ui.set_editor(editor);
     delete::show(ui, model, at);
+    show_volume(ui, model, at);
     let ringing = model.ringing();
     // The ring view is read only while the screen is up.
     if ringing {
         ui.set_ring(model.ringing_view(wall));
     }
     ui.set_ringing(ringing);
+}
+
+/// The model closes the page as soon as it is left, to send its value and give the knob back;
+/// what it showed stays until its slide ends.
+fn show_volume(ui: &AppWindow, model: &Model, at: Duration) {
+    let leaves = ui.get_sliding() && ui.get_page_left() == Page::AlarmVolume;
+    let shown = if leaves && model.volume_generation().is_none() {
+        VolumeData {
+            knob: false,
+            ..ui.get_alarm_volume()
+        }
+    } else {
+        model.volume_view(at)
+    };
+    ui.set_alarm_volume(shown);
 }
 
 /// When something shown now changes by itself: the volume overlay or the banner of a failed
@@ -208,17 +224,32 @@ pub fn wire_commands(
         }
     });
     let (shared, show) = (model.clone(), show_now.clone());
-    let (page_ui, page_clock) = (ui.as_weak(), clock.clone());
+    let (page_ui, page_sink, page_clock) = (ui.as_weak(), sink.clone(), clock.clone());
     ui.on_page_changed(move || {
         let mut model = shared.borrow_mut();
         model.transport_dismissed();
         model.row_close();
         model.delete_close();
         show(&model);
-        if let Some(ui) = page_ui.upgrade() {
-            let at = page_clock();
-            delete::show(&ui, &model, at);
-            transition::leave(&ui, &mut model, at);
+        let Some(ui) = page_ui.upgrade() else {
+            return;
+        };
+        let at = page_clock();
+        delete::show(&ui, &model, at);
+        transition::leave(&ui, &mut model, at);
+        if ui.get_page() != Page::AlarmVolume
+            && let Some(command) = model.volume_leave()
+            && page_sink.send(command).is_err()
+        {
+            model.volume_refused();
+        }
+        ui.set_settings(model.settings_view());
+        show_volume(&ui, &model, at);
+    });
+    let knob_sink = sink.clone();
+    ui.on_take_knob(move |taken| {
+        if knob_sink.send(UiCommand::TakeKnob(taken)).is_err() {
+            tracing::warn!("the knob keeps its previous use");
         }
     });
     let send_clock = clock.clone();
@@ -355,6 +386,29 @@ fn wire_editor(
         });
     });
     let c = change.clone();
+    ui.on_volume_open(move |for_alarm| {
+        c(&|m| {
+            if for_alarm {
+                return m.volume_open_alarm();
+            }
+            m.volume_open_default();
+            true
+        });
+    });
+    let (c, h, t) = (change.clone(), held.clone(), timer.clone());
+    ui.on_volume_back(move || {
+        h.take();
+        t.stop();
+        c(&|m| {
+            m.volume_close();
+            true
+        });
+    });
+    let c = change.clone();
+    ui.on_volume_default(move || {
+        c(&Model::volume_use_default);
+    });
+    let c = change.clone();
     ui.on_editor_ok(move || {
         c(&|m| {
             if let Some(command) = m.editor_ok()
@@ -371,23 +425,18 @@ fn wire_editor(
         t.stop();
     });
     let weak_timer = Rc::downgrade(&timer);
-    ui.on_editor_press(move |field, delta| {
-        let field = if field == 0 {
-            Field::Hour
-        } else {
-            Field::Minute
-        };
+    let press = Rc::new(move |key: Key, delta: i32| {
         held.take();
         timer.stop();
-        if !change(&|m| m.editor_step(field, delta)) {
+        if !change(&|m| key.step(m, delta)) {
             return;
         }
-        let Some(editor) = shared.borrow().editor_generation() else {
+        let Some(owner) = key.owner(&shared.borrow()) else {
             return;
         };
         held.replace(Some(Held {
-            repeat: Repeat::new(field, delta),
-            editor,
+            repeat: Repeat::default(),
+            owner,
         }));
         let (c, h, m, weak_timer) = (
             change.clone(),
@@ -396,16 +445,16 @@ fn wire_editor(
             weak_timer.clone(),
         );
         timer.start(slint::TimerMode::Repeated, REPEAT_TICK, move || {
-            let Some((steps, editor)) = h
+            let Some((steps, owner)) = h
                 .borrow_mut()
                 .as_mut()
-                .map(|held| (held.repeat.tick(), held.editor))
+                .map(|held| (held.repeat.tick(), held.owner))
             else {
                 return;
             };
-            // The editor closed under the finger, an answer or Back, and may have reopened
+            // The screen closed under the finger, an answer or Back, and may have reopened
             // since: the key no longer exists.
-            if m.borrow().editor_generation() != Some(editor) {
+            if key.owner(&m.borrow()) != Some(owner) {
                 h.take();
                 if let Some(timer) = weak_timer.upgrade() {
                     timer.stop();
@@ -413,16 +462,50 @@ fn wire_editor(
                 return;
             }
             if steps > 0 {
-                c(&|m| (0..steps).all(|_| m.editor_step(field, delta)));
+                c(&|m| (0..steps).all(|_| key.step(m, delta)));
             }
         });
     });
+    let p = press.clone();
+    ui.on_editor_press(move |field, delta| {
+        let field = if field == 0 {
+            Field::Hour
+        } else {
+            Field::Minute
+        };
+        p(Key::Time(field), delta);
+    });
+    ui.on_volume_press(move |delta| press(Key::Volume, delta));
 }
 
-/// A held ▲▼ key and the editor it belongs to.
+/// A key that repeats while it is held.
+#[derive(Clone, Copy)]
+enum Key {
+    Time(Field),
+    Volume,
+}
+
+impl Key {
+    fn step(self, model: &mut Model, delta: i32) -> bool {
+        match self {
+            Self::Time(field) => model.editor_step(field, delta),
+            Self::Volume => model.volume_step(delta * VOLUME_STEP),
+        }
+    }
+
+    /// The opening of the screen that draws the key; None once it is closed.
+    fn owner(self, model: &Model) -> Option<u64> {
+        match self {
+            Self::Time(_) => model.editor_generation(),
+            Self::Volume => model.volume_generation(),
+        }
+    }
+}
+
+/// A held key and the opening of the screen it belongs to.
 struct Held {
     repeat: Repeat,
-    editor: u64,
+    owner: u64,
 }
 
 fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
@@ -431,6 +514,7 @@ fn show_editor(ui: &AppWindow, model: &Model, at: Duration) {
     ui.set_editor(fresh);
     // The editor opening closed the row moved aside.
     ui.set_alarm_swipe(model.swipe_view());
+    show_volume(ui, model, at);
 }
 
 /// A screen that follows the page shown.
@@ -674,6 +758,9 @@ pub fn show_scene(
     }
     if let Some(language) = &scene.language_text {
         ui.set_language(language.clone());
+    }
+    if let Some(volume) = &scene.volume_text {
+        ui.set_alarm_volume(volume.clone());
     }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     use slint::ComponentHandle;
@@ -1062,7 +1149,7 @@ mod tests {
     #[test]
     fn the_rows_without_a_screen_do_nothing_and_the_others_open_their_own() {
         let (ui, _model, sink) = alarms_with_sink("settings");
-        for index in [2, 3, 4] {
+        for index in [2, 3] {
             let (x, y) = settings_row(index);
             tap(&ui, x, y);
             assert_eq!(ui.get_page(), Page::Settings, "row {index}");
@@ -1077,6 +1164,242 @@ mod tests {
             render_capture(&ui, 720, 720).unwrap();
         }
         assert!(sink.sent.borrow().is_empty());
+    }
+
+    /// Centers, at scale 1, of the keys and of the switch row of the volume page.
+    const LESS: (f32, f32) = (216.0, 386.0);
+    const MORE: (f32, f32) = (504.0, 386.0);
+    const USE_DEFAULT: (f32, f32) = (300.0, 590.0);
+    /// The Volume row of the editor.
+    const VOLUME_ROW: (f32, f32) = (300.0, 646.0);
+
+    /// Everything sent but the use of the knob, which follows the page.
+    fn asked(sink: &Sink) -> Vec<melosik_core::LmsAction> {
+        sink.sent
+            .borrow()
+            .iter()
+            .filter_map(|c| match c {
+                UiCommand::Lms(request) => Some(request.action.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn knob_uses(sink: &Sink) -> Vec<bool> {
+        sink.sent
+            .borrow()
+            .iter()
+            .filter_map(|c| match c {
+                UiCommand::TakeKnob(taken) => Some(*taken),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_default_volume_is_sent_when_its_page_is_left() {
+        use melosik_core::LmsAction;
+        let (ui, _model, sink) = alarms_with_sink("settings");
+        let (x, y) = settings_row(4);
+        tap(&ui, x, y);
+        assert_eq!(ui.get_page(), Page::AlarmVolume);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!(ui.get_alarm_volume().value, "35%");
+        tap(&ui, MORE.0, MORE.1);
+        tap(&ui, MORE.0, MORE.1);
+        tap(&ui, LESS.0, LESS.1);
+        assert_eq!(ui.get_alarm_volume().value, "37%");
+        // No switch here.
+        tap(&ui, USE_DEFAULT.0, USE_DEFAULT.1);
+        assert_eq!(ui.get_alarm_volume().value, "37%");
+        assert!(asked(&sink).is_empty(), "nothing before the page is left");
+        assert_eq!(knob_uses(&sink), [true]);
+        tap(&ui, BACK.0, BACK.1);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!(ui.get_page(), Page::Settings);
+        assert!(
+            matches!(asked(&sink)[..], [LmsAction::AlarmDefaultVolume(37)]),
+            "{:?}",
+            sink.sent.borrow()
+        );
+        assert_eq!(ui.get_settings().volume_sub, "37%");
+        assert_eq!(knob_uses(&sink), [true, false]);
+    }
+
+    #[test]
+    fn a_default_volume_refused_by_a_full_queue_goes_back() {
+        let (ui, _model, sink) = alarms_with_sink("settings");
+        let (x, y) = settings_row(4);
+        tap(&ui, x, y);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, MORE.0, MORE.1);
+        assert_eq!(ui.get_alarm_volume().value, "37%");
+        sink.full.set(true);
+        tap(&ui, BACK.0, BACK.1);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!(ui.get_settings().volume_sub, "35%");
+        assert!(asked(&sink).is_empty());
+    }
+
+    #[test]
+    fn the_default_volume_does_not_move_without_a_server() {
+        for name in ["alarm-volume-unreachable", "alarm-volume-network-down"] {
+            let (ui, _model, sink) = alarms_with_sink(name);
+            assert!(ui.get_alarm_volume().banner, "{name}");
+            tap(&ui, MORE.0, MORE.1);
+            assert_eq!(ui.get_alarm_volume().value, "35%", "{name}");
+            tap(&ui, BACK.0, BACK.1);
+            render_capture(&ui, 720, 720).unwrap();
+            assert!(asked(&sink).is_empty(), "{name}");
+            assert!(knob_uses(&sink).is_empty(), "{name}: left to the player");
+        }
+    }
+
+    #[test]
+    fn an_alarm_that_rings_over_the_volume_page_gives_the_knob_back() {
+        use melosik_core::{RingSound, Ringing, UiUpdate};
+        let (ui, model, sink) = alarms_with_sink("settings");
+        let (x, y) = settings_row(4);
+        tap(&ui, x, y);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!(knob_uses(&sink), [true]);
+        let ring = Ringing {
+            id: "1".into(),
+            sound: RingSound::Server,
+        };
+        for (ringing, uses) in [
+            (Some(ring), &[true, false][..]),
+            (None, &[true, false, true]),
+        ] {
+            model
+                .borrow_mut()
+                .apply(&UiUpdate::AlarmRinging(ringing), Duration::ZERO);
+            present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+            render_capture(&ui, 720, 720).unwrap();
+            assert_eq!(knob_uses(&sink), uses);
+        }
+        assert_eq!(ui.get_page(), Page::AlarmVolume);
+    }
+
+    #[test]
+    fn the_volume_of_an_alarm_goes_back_to_the_editor_and_leaves_with_ok() {
+        use melosik_core::LmsAction;
+        let (ui, model, sink) = alarms_with_sink("alarm-edit");
+        assert_eq!(ui.get_editor().volume_sub, "Default · 35%");
+        tap(&ui, VOLUME_ROW.0, VOLUME_ROW.1);
+        render_capture(&ui, 720, 720).unwrap();
+        let page = ui.get_alarm_volume();
+        assert!(page.for_alarm && page.default_on);
+        tap(&ui, MORE.0, MORE.1);
+        // The knob, whose turns come from the controls.
+        model
+            .borrow_mut()
+            .apply(&melosik_core::UiUpdate::Knob(4), Duration::ZERO);
+        present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+        assert_eq!(ui.get_alarm_volume().value, "45%");
+        assert!(!ui.get_alarm_volume().default_on);
+        tap(&ui, BACK.0, BACK.1);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(!ui.get_alarm_volume().for_alarm, "closed");
+        assert!(ui.get_editor().open);
+        assert_eq!(ui.get_editor().volume_sub, "45%");
+        assert!(asked(&sink).is_empty());
+        assert_eq!(knob_uses(&sink), [true, false]);
+        tap(&ui, OK.0, OK.1);
+        let sent = asked(&sink);
+        let [LmsAction::AlarmUpdate { id, spec }] = sent.as_slice() else {
+            panic!("{sent:?}");
+        };
+        assert_eq!((id.as_str(), spec.volume), ("1", Some(45)));
+    }
+
+    fn doze(ui: &AppWindow, model: &RefCell<Model>, asleep: bool) {
+        use melosik_core::{AmbientView, UiUpdate};
+        let update = UiUpdate::Ambient(AmbientView { asleep });
+        model.borrow_mut().apply(&update, Duration::ZERO);
+        present(ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+        render_capture(ui, 720, 720).unwrap();
+    }
+
+    #[test]
+    fn falling_asleep_on_the_default_volume_page_sends_the_moved_value() {
+        use melosik_core::LmsAction;
+        let (ui, model, sink) = alarms_with_sink("settings");
+        let (x, y) = settings_row(4);
+        tap(&ui, x, y);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, MORE.0, MORE.1);
+        doze(&ui, &model, true);
+        assert_eq!(ui.get_page(), Page::Clock);
+        let sent = asked(&sink);
+        assert!(
+            matches!(sent.as_slice(), [LmsAction::AlarmDefaultVolume(37)]),
+            "{sent:?}"
+        );
+        assert_eq!(knob_uses(&sink), [true, false]);
+    }
+
+    #[test]
+    fn falling_asleep_on_the_volume_of_an_alarm_closes_it_with_the_editor() {
+        let (ui, model, sink) = alarms_with_sink("alarm-edit");
+        tap(&ui, VOLUME_ROW.0, VOLUME_ROW.1);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, MORE.0, MORE.1);
+        doze(&ui, &model, true);
+        assert_eq!(ui.get_page(), Page::Clock);
+        assert!(!ui.get_editor().open);
+        assert!(!ui.get_alarm_volume().for_alarm);
+        assert!(asked(&sink).is_empty());
+        assert_eq!(knob_uses(&sink), [true, false]);
+
+        doze(&ui, &model, false);
+        ui.invoke_choose(Page::Alarms);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, ROW.0, ROW.1);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(ui.get_editor().open);
+        assert!(!ui.get_alarm_volume().for_alarm);
+        assert_eq!(knob_uses(&sink), [true, false]);
+    }
+
+    #[test]
+    fn the_switch_puts_the_default_back_and_ok_asks_to_follow_it() {
+        use melosik_core::LmsAction;
+        let (ui, _model, sink) = alarms_with_sink("alarm-volume-own");
+        assert_eq!(ui.get_alarm_volume().value, "45%");
+        tap(&ui, USE_DEFAULT.0, USE_DEFAULT.1);
+        assert_eq!(ui.get_alarm_volume().value, "35%");
+        assert!(ui.get_alarm_volume().default_on);
+        tap(&ui, BACK.0, BACK.1);
+        render_capture(&ui, 720, 720).unwrap();
+        assert_eq!(ui.get_editor().volume_sub, "Default · 35%");
+        tap(&ui, OK.0, OK.1);
+        let sent = asked(&sink);
+        let [
+            LmsAction::AlarmReplace {
+                id,
+                copy: None,
+                default: Some(35),
+                ..
+            },
+        ] = sent.as_slice()
+        else {
+            panic!("{sent:?}");
+        };
+        assert_eq!(id, "1");
+    }
+
+    /// A held key repeats, and stops with the page.
+    #[test]
+    fn a_held_volume_key_repeats_until_the_page_closes() {
+        let (ui, model, _sink) = alarms_with_sink("alarm-volume-own");
+        press(&ui, LESS);
+        assert_eq!(ui.get_alarm_volume().value, "43%");
+        held_for(400);
+        assert_eq!(ui.get_alarm_volume().value, "41%");
+        ui.invoke_volume_back();
+        held_for(1000);
+        assert_eq!(model.borrow().editor_view(Duration::ZERO).volume_sub, "41%");
     }
 
     #[test]
@@ -1211,15 +1534,15 @@ mod tests {
     }
 
     /// Centers, at scale 1, of the editor keys.
-    const HOUR_UP: (f32, f32) = (202.0, 148.0);
-    const MINUTE_UP: (f32, f32) = (518.0, 148.0);
-    const MINUTE_DOWN: (f32, f32) = (518.0, 388.0);
+    const HOUR_UP: (f32, f32) = (202.0, 132.0);
+    const MINUTE_UP: (f32, f32) = (518.0, 132.0);
+    const MINUTE_DOWN: (f32, f32) = (518.0, 308.0);
     const OK: (f32, f32) = (652.0, 44.0);
     const BACK: (f32, f32) = (60.0, 44.0);
 
     /// Center of the pill of `day`, counted from Monday.
     fn pill(day: u8) -> (f32, f32) {
-        (72.0 + 96.0 * f32::from(day), 564.0)
+        (72.0 + 96.0 * f32::from(day), 438.0)
     }
 
     fn press(ui: &AppWindow, (x, y): (f32, f32)) {
@@ -1254,6 +1577,62 @@ mod tests {
             panic!("{sent:?}");
         };
         action.clone()
+    }
+
+    /// What a tap on the open editor moves, the volume page closed again if it opened.
+    fn moved_by(ui: &AppWindow, (x, y): (f32, f32)) -> Vec<String> {
+        let state = || {
+            let editor = ui.get_editor();
+            let mut state = vec![editor.hour.to_string(), editor.minute.to_string()];
+            state.extend(days_on(ui).iter().map(bool::to_string));
+            state
+        };
+        let before = state();
+        tap(ui, x, y);
+        render_capture(ui, 720, 720).unwrap();
+        let mut moved: Vec<String> = (before.iter().zip(state()))
+            .zip(["hour", "minute", "0", "1", "2", "3", "4", "5", "6"])
+            .filter(|((was, is), _)| *was != is)
+            .map(|((was, is), name)| match name {
+                "hour" | "minute" if *was < is => format!("{name}+"),
+                "hour" | "minute" => format!("{name}-"),
+                day => format!("day {day}"),
+            })
+            .collect();
+        if ui.get_alarm_volume().for_alarm {
+            moved.push("volume".into());
+            tap(ui, BACK.0, BACK.1);
+            render_capture(ui, 720, 720).unwrap();
+        }
+        moved
+    }
+
+    #[test]
+    fn no_target_of_the_editor_covers_another() {
+        let (ui, _model, _sink) = alarms_with_sink("alarm-edit");
+        // Name, then left, top, width and height at scale 1.
+        let mut targets = vec![
+            ("hour+".to_string(), (102.0, 88.0, 200.0, 88.0)),
+            ("hour-".to_string(), (102.0, 264.0, 200.0, 88.0)),
+            ("minute+".to_string(), (418.0, 88.0, 200.0, 88.0)),
+            ("minute-".to_string(), (418.0, 264.0, 200.0, 88.0)),
+            ("volume".to_string(), (0.0, 595.0, 720.0, 100.0)),
+        ];
+        for day in 0..7u8 {
+            let x = 28.0 + 96.0 * f32::from(day);
+            targets.push((format!("day {day}"), (x, 394.0, 88.0, 88.0)));
+        }
+        for (name, (x, y, w, h)) in &targets {
+            for dx in [2.0, w - 2.0] {
+                for dy in [2.0, h - 2.0] {
+                    let at = (x + dx, y + dy);
+                    assert_eq!(moved_by(&ui, at), [name.as_str()], "{at:?}");
+                }
+            }
+        }
+        for at in [(360.0, 486.0), (360.0, 542.0), (360.0, 591.0)] {
+            assert!(moved_by(&ui, at).is_empty(), "between the days and Volume");
+        }
     }
 
     #[test]
@@ -1353,6 +1732,39 @@ mod tests {
     }
 
     #[test]
+    fn the_volume_of_an_alarm_added_from_the_clock_leads_back_to_the_editor_then_the_clock() {
+        use melosik_core::{ConnectionState, UiUpdate};
+        const ADD_ON_CLOCK: (f32, f32) = (160.0, 590.0);
+        let (ui, model, sink) = alarms_with_sink("clock-no-alarm");
+        for update in [
+            UiUpdate::Connection(ConnectionState::Connected {
+                version: "9".into(),
+            }),
+            UiUpdate::AlarmDefaultVolume(Some(35)),
+        ] {
+            model.borrow_mut().apply(&update, Duration::ZERO);
+        }
+        tap(&ui, ADD_ON_CLOCK.0, ADD_ON_CLOCK.1);
+        render_capture(&ui, 720, 720).unwrap();
+        tap(&ui, VOLUME_ROW.0, VOLUME_ROW.1);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(ui.get_alarm_volume().for_alarm);
+        tap(&ui, MORE.0, MORE.1);
+        tap(&ui, BACK.0, BACK.1);
+        render_capture(&ui, 720, 720).unwrap();
+        assert!(!ui.get_alarm_volume().for_alarm);
+        assert!(ui.get_editor().open);
+        assert_eq!(ui.get_editor().volume_sub, "37%");
+        assert_eq!(ui.get_page(), Page::Clock);
+        tap(&ui, BACK.0, BACK.1);
+        assert!(!ui.get_editor().open);
+        assert_eq!(ui.get_page(), Page::Clock);
+        assert!(!ui.get_menu_open());
+        assert!(asked(&sink).is_empty());
+        assert_eq!(knob_uses(&sink), [true, false]);
+    }
+
+    #[test]
     fn ok_with_the_server_unreachable_sends_nothing() {
         for name in ["alarms-unreachable", "alarms-network-down"] {
             let (ui, _model, sink) = alarms_with_sink(name);
@@ -1448,7 +1860,7 @@ mod tests {
         tap(&ui, ROW.0, ROW.1);
         press(&ui, HOUR_UP);
         assert_eq!(shown_time(&ui), "07:45");
-        let colon = (360.0, 268.0);
+        let colon = (360.0, 220.0);
         ui.window().dispatch_event(WindowEvent::PointerMoved {
             position: slint::LogicalPosition::new(colon.0, colon.1),
         });

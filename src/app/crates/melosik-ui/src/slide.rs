@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use crate::nav::Navigator;
-use crate::{AppWindow, Page};
+use crate::{AppWindow, Page, VolumeData};
 
 /// What the window shows of the `Navigator`, read before the window is changed: setting a
 /// property may run a callback that borrows the `Navigator` again.
@@ -97,6 +97,10 @@ impl Slides {
         }
         ui.set_sliding(false);
         ui.set_menu_left(false);
+        if ui.get_page_left() == Page::AlarmVolume {
+            // Kept on the frames of the slide only.
+            ui.set_alarm_volume(VolumeData::default());
+        }
         ui.invoke_page_shown(self.shown.get().page);
     }
 }

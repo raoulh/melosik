@@ -76,6 +76,7 @@ export component SettingsPage inherits OverPage {
     in property <SettingsData> data;
     callback open-night;
     callback open-language;
+    callback open-volume;
     callback toggle-waveform;
     title: root.data.title;
     Flickable {
@@ -135,6 +136,9 @@ export component SettingsPage inherits OverPage {
             label: root.data.volume;
             strong: true;
             sub: root.data.volume-sub;
+            clicked => {
+                root.open-volume();
+            }
             NoteIcon { }
         }
         MenuRow {

@@ -103,6 +103,7 @@ fn outcome(o: Outcome) -> &'static str {
         Outcome::Fault => "Fault, the error register is not zero",
         Outcome::Settling => "Settling, a fault if still set past the settle window",
         Outcome::NotApplied => "NotApplied",
+        Outcome::ErrorLine => "ErrorLine",
     }
 }
 

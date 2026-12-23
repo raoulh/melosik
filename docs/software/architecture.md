@@ -405,7 +405,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | io | tokio current-thread runtime: SlimProto, HTTP stream, the LMS controller (JSON-RPC, Cometd, cover downloads and their cache, [lms.md](lms.md#expected-behavior)), discovery, input sources, sensor polling, alarm timer, state writes | normal |
 | audio | engine: stream buffer → decoding → replay gain → equalizer (filters, limiter) → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
-| thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's | nice 10 |
+| thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's, which go first | nice 10 |
 | audio-events | blocks on the audio event channel and forwards each event to io; nothing else | normal |
 | watchdog | started before every other thread: bounds the start, then wakes every second and checks the heartbeat of the others (audio, io, the alarm task, and UI when a screen is shown) | normal |
 
@@ -569,6 +569,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   directory. At start, leftover `.tmp` files are removed. A file that does not parse is
   renamed `name.bad` (the previous `.bad` is replaced) and the defaults are used, with an
   error in the log. A power cut thus leaves either the old or the new file, never a mix.
+  The cover cache skips the directory `fsync`: a cover lost by a power cut is fetched again.
 - Settings writes are delayed 2 s after the last change, so a knob turn does not write ten
   files, and done at once on a clean stop. Alarm and identity writes are immediate.
 - **`settings.toml`** holds only what the user changed: a missing key means "never
@@ -589,10 +590,11 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   otherwise a random locally administered unicast MAC is drawn at the first start and saved.
   The name: `-n` > the name set by LMS (saved in `identity.toml`) > `player.name` > the host
   name > `Melosik`. A corrupt `identity.toml` is logged and replaced, never fatal. This replaces squeezelite's `-N`.
-- **Cover art cache**: limited by `paths.cover_cache_mb` (default 32 MB), oldest files removed
-  first. In memory, at most the previous, current and next covers, already decoded and at
-  screen size (about 2 MB each at 720×720), plus their blurred backgrounds in RGB (about
-  1.5 MB each): about 10 MB in all. A cache entry that does not decode is removed and
+- **Cover art cache**: limited by `paths.cover_cache_mb` (default 32 MB), files written first
+  removed first, down to a margin below it ([config.md](config.md)). In memory, at most the
+  previous, current and next covers, already decoded and at screen size (about 2 MB each at
+  720×720), plus their blurred backgrounds in RGB (about 1.5 MB each): about 10 MB in all. A
+  cache entry that does not decode, or over 8 MiB, is removed and
   downloaded again. No full-size image is kept (256 MB of RAM).
 
 ## Logging and measurements

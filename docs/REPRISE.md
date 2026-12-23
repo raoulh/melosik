@@ -112,6 +112,11 @@ State as of 2026-12-22.
   decoded and resized off the UI thread without blur, kept in an 8 MiB cache, dropped when
   they leave the visible window; no screen uses it yet:
   [software/ui.md](software/ui.md#thumbnails).
+  The bounds of the covers hold in every case (SQ-79): a cached file too large is never read, a
+  full data partition evicts the oldest covers, storing one costs one fsync and no folder scan,
+  a cover too costly to decode is refused from its headers, Now playing goes before the
+  thumbnails, and a thumbnail lost to a passing failure is asked again; under 96 MiB in all:
+  [software/ui.md](software/ui.md#art-thread).
   The alarm data for the Alarms screens is merged (SQ-61): the local alarm posts its copy of
   the alarms and its ring state to the UI, with LMS down too; an alarm change LMS accepts is
   read back at once rather than within 60 s; each alarm keeps its URL:
@@ -310,6 +315,9 @@ State as of 2026-12-22.
   stopped, rules and titles by eye.
 - SQ-76: with the steps of SQ-60 and SQ-69, the last rows of Browse and the Queue reached with the
   network cut.
+- SQ-79: parts A to D of `scratch/SQ-79/notes.md` (memory while scrolling a covers grid with
+  track skips, nearly full data partition, passing failures, cost of the writes) and the board
+  points at the end of `scratch/SQ-79/review-emb-0b30f00.md`.
 - SQ-80: step 5 of `scratch/SQ-80/notes.md`: the plain bar as before, a tap seeks. Steps 1 to 4
   (legibility, fps of the slide, CPU) need the levels of SQ-81.
 - SQ-73: the board checks in [tasks/SQ-73.md](tasks/SQ-73.md#notes-at-merge), steps in
@@ -357,9 +365,9 @@ State as of 2026-12-22.
 
 ## Next launchable tasks
 - Code: SQ-77 (supervisor: a reboot that always happens, a supervisor that comes back) is in
-  progress. SQ-82 (Settings) is launchable; SQ-81 (the levels of the waveform, computed by the
-  app from a second download of the track) after SQ-79, SQ-87 (delete an alarm) after SQ-78,
-  then SQ-83, SQ-84 and SQ-88. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+  progress. SQ-82 (Settings) and SQ-81 (the levels of the waveform, computed by the app from a
+  second download of the track) are launchable; SQ-87 (delete an alarm) after SQ-78, then SQ-83,
+  SQ-84 and SQ-88. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: SQ-12 is launchable; SQ-86 (mockup round 6) is running. SQ-15 waits for
   the human's measurements.
 

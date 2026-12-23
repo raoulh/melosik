@@ -80,9 +80,11 @@ thread:
   the pixels: a profile that inflates past it is dropped, as covers are shown without colour
   management, while a compressed iCCP chunk, a text or an EXIF chunk over 2 MiB refuses the
   cover. A JPEG must end with its end marker (zero padding after it is accepted): the decoder
-  fills a cut file with grey instead of failing. A progressive JPEG too costly to decode is
-  refused from its frame header, and so is a JPEG whose headers the decoder reads otherwise
-  (below). A refused, cut or undecodable cover shows the missing state.
+  fills a cut file with grey instead of failing. A JPEG too costly to decode, by its pixels or
+  by its metadata, is refused from its headers, and so is a JPEG whose headers the decoder reads
+  otherwise (below). A cover up to 2048² and about 3 MiB, metadata included, is not refused for
+  its weight, except a progressive one in 4:4:4 or CMYK over the sides given below. A refused,
+  cut or undecodable cover shows the missing state.
 - **Failure**: a panic in the preparation is caught; the cover shows the missing state, a
   warning is logged, and the thread takes the next cover. If the thread cannot start, the app
   runs without covers, like a headless display.
@@ -107,6 +109,11 @@ under **32 MiB** by that test:
 | PNG 2048² with alpha and a 1 MiB ICC profile | | 28 MiB |
 | PNG 2048² with alpha and a 15 MiB ICC profile | | 28 MiB |
 | PNG 1×1 with a 64 MiB ICC profile | 8.3 MiB | |
+| JPEG 2048², baseline RGB or CMYK, 7.5 to 8.3 MB of pixels | | 21.3 MiB |
+| JPEG 2048², baseline, 8.3 MB with its ICC profile | | 26.5 MiB |
+| JPEG 2048², baseline, 7.5 MB with its extended XMP | | 30.6 MiB |
+| JPEG 2048², progressive 4:2:0, 750 KB of small segments after its last scan | | 27.1 MiB |
+| PNG 2048² with alpha, 7.8 MB of pixels | | 28 MiB |
 
 The PNG peak is the decoded RGBA buffer and its RGB copy, both alive for a moment; the JPEG peak
 at 1080 is the source plus the backdrop's float buffer. The covers kept for the screen take
@@ -116,14 +123,18 @@ viewport of 1080 or less; a larger desktop window costs more.
 A progressive JPEG keeps the 16-bit coefficients of every component for the whole image until
 its last scan, then writes the RGB output while they are still alive. So does a baseline JPEG
 whose first scan lacks a component, as `cjpeg -scans` can write one: the decoder keeps every
-coefficient until the other scans come. The peak of both is
+coefficient until the other scans come. The peak of any JPEG is counted as
 
-    Σ over components (MCUs × 64 × Hi × Vi × 2) + 3 × width × height + 2 × the encoded size
+    coefficients + 3 × width × height + the encoded size + the metadata the decoder keeps
+    coefficients = Σ over components (MCUs × 64 × Hi × Vi × 2), or 0 when it decodes by blocks
 
-with the MCUs padded as the decoder does (a single component counts as 1×1). The encoded size
-counts twice: the decoder holds a copy of the input, plus copies of its EXIF, XMP and ICC
-segments, which no allocation limit sees. This matches the measurements within 0.1 MiB: at
-2048², 36.2 MiB in 4:4:4 and 44.2 MiB in CMYK, over the bound. The art thread finds the frame
+with the MCUs padded as the decoder does (a single component counts as 1×1). No allocation limit
+of the decoder sees the metadata. It keeps each APP segment, plus a record of it, counted as 128
+bytes: a file made of tiny segments costs several times its size. APP1 counts twice, as extended
+XMP is kept in parts, then joined. Segments between or after the scans are kept too and count
+the same. At 2048², a progressive JPEG would take 36 MiB in 4:4:4 and 44 MiB in CMYK, and a
+baseline one of 8.3 MB took 32.9 MiB with extended XMP and 36.4 MiB with tiny ICC segments: all
+are over the bound and refused. The art thread finds the frame
 header by the decoder's own marker walk, so that a dummy segment cannot hide it, and reads its
 type, size, sampling factors and the number of components in the first scan. The decoder's
 header pass must then report the same size, component count, progressive flag and largest
@@ -133,11 +144,14 @@ frame. The decoder reports neither the factors of each component nor the number 
 in the first scan, so those come from the walk alone, which mirrors the decoder's version
 (pinned for that reason). Only baseline, extended and progressive Huffman frames (SOF0 to SOF2)
 are accepted; the other coding processes, which the decoder cannot decode, are
-refused. A progressive JPEG, or a baseline one whose first scan lacks a component, whose sum is
-over 31 MiB is refused, the last MiB being left to the decoder's small buffers. The largest
-squares kept are 1896² in 4:4:4, 1712² in CMYK, and 2048² in 4:2:0 or greyscale. A baseline
-JPEG whose first scan holds every component decodes block by block and is never refused this
-way.
+refused. A JPEG whose sum is over 31 MiB is refused, the last MiB being left to the decoder's
+small buffers. The largest squares kept with their coefficients are 1896² in 4:4:4, 1712² in
+CMYK, and 2048² in 4:2:0 or greyscale. A baseline JPEG whose first scan holds every component
+decodes block by block: only its metadata can have it refused.
+
+The art and `thumbs` threads prepare one cover at a time, by turns, so that their peaks never
+add. When both wait, Now Playing's cover goes first; a thumbnail in progress is not interrupted,
+so Now Playing waits for one thumbnail preparation at most. A panic gives the turn back.
 
 ### Thumbnails
 
@@ -154,8 +168,16 @@ Playing's single cover:
 - **Work**: the `thumbs` thread (nice 10) applies the art thread's header check and bounds,
   decodes, shrinks and resizes to side × side, without blur. A refused or undecodable cover,
   or a panic in the preparation, gives the missing state (`.cover.none`) and is cached as
-  such. A cover that could not be fetched (network, 404) is also delivered missing, but not
-  cached: it is asked again when wanted anew or at the next session.
+  such. A cover that could not be fetched is also delivered missing, but not cached.
+- **Retries**: a cover not fetched for a reason that may pass (no connection, no network,
+  timeout, closed without a reply, HTTP 5xx) is asked again on its own while it is wanted: after
+  5 s, then twice as long each time, up to 60 s. A successful fetch goes back to 5 s. There is
+  one delay for the whole worker, and one request at its end: the others follow only if it
+  succeeds. During the delay, the covers never asked are fetched at once if the server answers
+  (HTTP 5xx, closed without a reply); if it does not (no connection, no network, timeout), they
+  wait for the same deadline. A try dropped by a scroll while the server is silent waits the
+  current delay again, without lengthening it. Any other failure, a 404 for one, is asked again
+  when wanted anew or at the next session. No timer runs when nothing wanted is left to ask again.
 - **Hand-over**: each thumbnail goes through the UI bridge keyed by `ThumbKey`, the latest one
   per key kept until the UI thread takes them all with `take_thumbs`, sharing the wake of the
   other updates. The UI thread applies each one to its row; it never decodes nor copies the
@@ -168,7 +190,6 @@ The least recently used thumbnail not wanted goes first. The wanted keys are nev
 `want` keeps only the first keys whose sum of bounds fits the 8 MiB; the others are ignored
 until the window shrinks.
 
-The thumbnail preparation and the art thread take one shared lock, so their peaks never add.
 Peak heap per thumbnail, above what was live before, measured by `tests/thumbs_memory.rs` and
 held under **32 MiB** by that test:
 
@@ -181,7 +202,13 @@ held under **32 MiB** by that test:
 The peak is the decode of the source, the same as for Now Playing: the side changes little.
 The worker also holds at most three encoded covers at a time, each at most 8 MiB, the bound of
 a cover read: the one being fetched, the one waiting for the worker and the one being prepared.
-The lock costs Now Playing at most one thumbnail preparation of delay.
+A fetch cancelled while its cover is written to the disk cache leaves the bytes to that write;
+no other cover starts to be read, from the network or the disk, before it ends, so the count
+stands however fast tracks and rows change.
+
+The disk cache evicts by date of writing, not of use, and thumbnails share it with Now Playing:
+a long scroll may push Now Playing's cover out of it. That costs one more download after a
+restart or a resize, its pixels being kept in memory until then.
 
 #### Worst case of the cover paths
 
@@ -192,7 +219,7 @@ term at its bound (not yet checked on the board):
 |---|---|
 | Decoded thumbnail cache | 8 MiB |
 | Encoded covers in the thumbnail worker: three of 8 MiB | 24 MiB |
-| One preparation, thumbnail or art (one lock) | 31 MiB |
+| One preparation, thumbnail or art (one turn) | 31 MiB |
 | Encoded covers of the art thread: the one prepared and the one waiting, two of 8 MiB | 16 MiB |
 | Encoded cover of a newer track, being read on the io thread | 8 MiB |
 | Now Playing covers kept, old and new set during the swap: 2 × 4.0 MiB | 8 MiB |
@@ -202,10 +229,15 @@ term at its bound (not yet checked on the board):
 
 Each encoded cover is at most 8 MiB, the bound of a cover read. The io thread reads a newer
 track's cover while the art thread still prepares one and holds another waiting, so the three
-can be alive at once; handing it over drops the one waiting. The Browse images are the
+can be alive at once; a cover being written by a cancelled fetch takes the place of the one
+being read, never adds to it. Handing it over drops the one waiting. The Browse images are the
 thumbnail cache's own buffers, so they add nothing. On the 256 MiB of the RV1106 this leaves
 room for the player's buffers and the system, but no second cover path may be added beside
 these without taking from this sum.
+
+One cost stays outside this sum: the io thread checks the headers of a cover just read, and the
+decoder copies its metadata until the check ends. That is almost nothing for a usual cover, and
+about 16 MiB at worst, for a cover of 8 MiB made of extended XMP only.
 
 ### Waveform
 

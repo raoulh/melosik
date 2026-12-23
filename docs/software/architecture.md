@@ -64,7 +64,7 @@ hardware sit at the edges, behind traits, so the logic is tested without a board
 
 | Crate | Kind | Role |
 |---|---|---|
-| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock`; one module per domain (`identity`, `clock`, `player`, `lms`, `hal`, `alarm`, `ui`) |
+| `melosik-core` | logic | shared types: messages between threads, models shown by the UI, player identity, `Clock`; one module per domain (`identity`, `clock`, `player`, `lms`, `hal`, `alarm`, `network`, `ui`) |
 | `melosik-slimproto` | logic | SlimProto messages: binary encoding and decoding, without input/output |
 | `melosik-hal` | logic | hardware traits, debouncing and encoder decoding, fakes (`fake` feature) |
 | `melosik-player` | logic | audio engine (stream buffer, decoding, equalizer, volume, sources) and the SlimProto player session |
@@ -72,8 +72,8 @@ hardware sit at the edges, behind traits, so the logic is tested without a board
 | `melosik-alarm` | logic | local alarms, snooze, catch-up, fallback sound decision |
 | `melosik-ui` | UI | Slint components, theme, layouts, models bound to the UI, scale and layout choice |
 | `melosik-config` | edge | config file, command-line options, validation, atomic writing of the state files |
-| `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output |
-| `melosik-net` | adapter | sockets: SlimProto TCP, HTTP stream, JSON-RPC and Cometd over HTTP, UDP discovery, cover art downloads |
+| `melosik-linux` | adapter | Linux implementations of the `melosik-hal` traits: sysfs, IIO, hwmon, RTC, evdev, GPIO, ALSA, file output; link state of the wired interface |
+| `melosik-net` | adapter | sockets: SlimProto TCP, HTTP stream, JSON-RPC and Cometd over HTTP, UDP discovery, cover art downloads, control socket of `wpa_supplicant` |
 | `melosik` | binary | wiring, threads, logging, signals, watchdog, headless mode |
 | `melosik-testkit` | tests only | fake clock, LMS container control, reference squeezelite, PCM comparison |
 
@@ -137,13 +137,13 @@ pub enum PlayerEvent {            // audio thread → io thread
     OutputUnderrun, StreamStarved, LocalSoundEnded, OutputError(String),
 }
 pub enum UiCommand {              // UI thread → io thread
-    Lms(LmsRequest), Setting(SettingChange),
+    Lms(LmsRequest), Setting(SettingChange), Network(NetworkCommand),
     Snooze, StopAlarm, Standby(bool), Backlight(u8), …
 }
 pub enum UiUpdate {               // io thread → UI thread
     Connection(ConnectionState), NowPlaying(NowPlaying), Menu(MenuPage), Queue(QueuePage),
     Alarms(Vec<LmsAlarm>), Settings(SettingsView), Battery(Option<BatteryView>),
-    Ambient(AmbientView), AlarmRinging(bool), …
+    Ambient(AmbientView), AlarmRinging(bool), Networks(NetworkView), …
 }
 pub enum HalEvent {               // adapters → io thread
     Button { id: ButtonId, pressed: bool }, Knob { delta: i32 },
@@ -329,12 +329,12 @@ pub mod store {               // state files: settings, alarms, identity
 
 **`melosik-linux`**: `SysfsBacklight`, `IioLight`, `HwmonGauge` (found by hwmon name),
 `RtcDevice`, `EvdevInput`, `GpioInput`, `KeyboardInput` (desktop, through the UI),
-`AlsaOutput`, `FileOutput` (WAV or raw), `list_alsa_outputs()`. Each constructor takes plain
+`AlsaOutput`, `FileOutput` (WAV or raw), `WiredInterface`, `list_alsa_outputs()`. Each constructor takes plain
 values (path, line, code) and returns `io::Result<Self>`.
 
 **`melosik-net`**: `HyperTransport` (implements `Transport`), `run_slimproto(…)`,
-`run_stream(…)`, `run_cometd(…)`, `discover(…)`, `fetch_cover(…)`. They are async functions
-run on the io thread; they only move bytes between sockets and the sessions of the logic
+`run_stream(…)`, `run_cometd(…)`, `discover(…)`, `fetch_cover(…)`, `wifi::run(…)`
+([Network service](#network-service)). They are async functions run on the io thread; they only move bytes between sockets and the sessions of the logic
 crates.
 
 ```rust
@@ -402,7 +402,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 | Thread | Contents | Priority |
 |---|---|---|
 | main (UI) | Slint event loop: rendering, touch, keyboard on a desktop. Nothing else. | normal |
-| io | tokio current-thread runtime: SlimProto, HTTP stream, the LMS controller (JSON-RPC, Cometd, cover downloads and their cache, [lms.md](lms.md#expected-behavior)), discovery, input sources, sensor polling, alarm timer, state writes | normal |
+| io | tokio current-thread runtime: SlimProto, HTTP stream, the LMS controller (JSON-RPC, Cometd, cover downloads and their cache, [lms.md](lms.md#expected-behavior)), discovery, input sources, sensor polling, alarm timer, [network service](#network-service), state writes | normal |
 | audio | engine: stream buffer → decoding → replay gain → equalizer (filters, limiter) → volume → `AudioOutput::write` | `SCHED_FIFO` if `audio.realtime_priority` is set (squeezelite `-p`), otherwise normal |
 | art | cover art: decoding, resizing, blur once per track, in memory ([ui.md](ui.md#art-thread)). Started by main before the window opens when a screen is configured, its handle passed to the controller, fed through `ArtHandle` clones, stopped and joined by main as soon as the event loop has ended (the app goes on headless, and later requests do nothing), never by the UI or audio thread | nice 10 |
 | thumbs | thumbnails for lists of covers: decoding and resizing at the side drawn, without blur, in a bounded memory cache ([ui.md](ui.md#thumbnails)). Started and stopped by main like art; its fetches run on the io thread, its preparations never overlap art's, which go first | nice 10 |
@@ -448,7 +448,7 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 
 | From → to | Channel | When full |
 |---|---|---|
-| UI → io | tokio `mpsc`, one per consumer (LMS and settings: 8, alarm: 16), `try_send` | the UI drops the command and logs it; no wait on the UI thread |
+| UI → io | tokio `mpsc`, one per consumer (LMS and settings: 8, alarm: 16, network: 8), `try_send` | the UI drops the command and logs it; no wait on the UI thread |
 | io → UI | `slint::invoke_from_event_loop` | updates are coalesced on the io side: one pending update per kind |
 | io → audio, bytes | SPSC byte ring (`stream_ring`, crate `rtrb`) | the stream reader stops reading the socket |
 | io → audio, commands | `std::sync::mpsc::sync_channel(32)`, read with `try_recv` between periods | `try_send` fails, logged; does not happen in normal use |
@@ -553,6 +553,42 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   file, license compatible with D-21). `alarm.sound` replaces it with a file; an unreadable
   file is logged and the built-in sound plays. The io thread reads the file and passes the
   bytes in `LocalSound`: the engine reads no file.
+
+## Network service
+
+Reads and changes the networks of the machine for the settings screens. It exists only if the
+config has a `[network]` section ([config.md](config.md)); a desktop leaves it out and the app
+then touches no network.
+
+- **Wi-Fi** goes through the control socket of `wpa_supplicant`, never through `wpa_cli`: no
+  command line carries a name or a password. `melosik_net::wifi` holds the text of the
+  protocol (`protocol`), the state and the join (`Client`) and the loop (`run`), behind the
+  `Daemon` and `Link` traits that a fake daemon implements in tests. **The cable** is read from
+  the kernel's interface folder by `melosik_linux::wired`.
+- **Nothing runs unasked.** `NetworkCommand::Watch` says what the screen on display needs:
+  nothing, the state, or the state and the list. Only the list starts searches, one 15 s after
+  the end of the last. The state follows the events of the service, and is read again every
+  5 s because some changes have no event and an event can be lost. While the state is watched,
+  a service that is absent is tried again every 2 s.
+- **One join at a time**; a second one is ignored until the first ends. It ends as joined, or
+  as wrong password, not found, no answer (30 s), refused or unavailable.
+- **A join that does not succeed leaves no trace.** The service saves its file only once the
+  new network is joined, and writes it to a temporary file that it renames. On a failure or a
+  cancel, the added network is removed, a known one gets back its state, the other networks
+  are enabled again and the one of before is joined. If the app stops halfway, its next start
+  makes the service read its file again.
+- **Names and passwords are hostile input.** A name is bytes, not text: it is sent in
+  hexadecimal and compared as bytes, and the screens show its lossy UTF-8. A password is 8 to
+  63 bytes without control characters. The service's file cannot hold every pair of quote and
+  `#`: a name or password it would not read back is refused before anything is sent, rather
+  than lost at the next boot.
+- **The password is never kept.** `Password` shows nothing in `Debug`, no command is logged,
+  and its bytes are cleared when the last holder drops it, on a best effort basis: copies made
+  by the kernel or by a text field are out of reach.
+- Networks other than open and WPA or WPA2 with a password (mixed WPA2/WPA3 included) are
+  listed as unsupported, for the screens to offer no join: one asked for anyway fails and is
+  undone. `wpa_supplicant` picks a known network by its signal at start: the app sets no
+  priority between them.
 
 ## Persistent data
 

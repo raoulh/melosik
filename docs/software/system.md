@@ -129,6 +129,21 @@ RAM is 256 MB on the RV1106. Sizes and offsets on the Pico Ultra W:
 Ethernet and 2.4 GHz Wi-Fi. Wi-Fi setup from the UI, stored on /data. Time from NTP when the
 network is there, RTC otherwise. SSH access only in development images.
 
+- The app joins and forgets networks through the control socket of `wpa_supplicant`,
+  `/run/wpa_supplicant/wlan0`, set as `network.wpa_socket` in the board config
+  ([architecture.md](architecture.md#network-service)). `update_config=1` in
+  `/data/etc/wpa_supplicant.conf` lets the service save a joined network.
+- `wpa_supplicant` does not tell the DHCP client that the network has changed. `S41wifi`
+  leaves a `wpa_cli` in the background that runs `/usr/libexec/melosik/wifi-dhcp` at each
+  connection:
+  - back on the same network, `udhcpc` renews its lease and the address stays, so a short
+    drop does not cut the stream;
+  - on another network, `udhcpc` is started again: an address of the old network would be
+    kept until its lease ends.
+- After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
+  signal, not the last one joined. Forgetting the unwanted one is the only choice today.
+- Cable and Wi-Fi can be up together; nothing chooses between them.
+
 ## Flash and console
 
 - Flash the eMMC over USB-C in Rockchip download mode, with the Luckfox tools (exact tool and
@@ -300,8 +315,8 @@ half the size, and RAUC writes a whole image per slot anyway. Writable state liv
 
 Init: BusyBox init and `/etc/init.d` scripts, enough for a handful of services; systemd costs
 RAM and boot time the board does not have.
-- Network: `udhcpc` on `eth0`; Wi-Fi with `wpa_supplicant` and `wpa_cli` on
-  `/data/etc/wpa_supplicant.conf`. Not iwd: it needs D-Bus and the kernel crypto API, and
+- Network: `udhcpc` on `eth0`; Wi-Fi with `wpa_supplicant` on `/data/etc/wpa_supplicant.conf`
+  and `udhcpc` on `wlan0`, renewed or restarted by `wifi-dhcp` ([Network](#network)). Not iwd: it needs D-Bus and the kernel crypto API, and
   `wpa_supplicant` is what the AIC8800 driver is tested with.
 - Time: BusyBox `ntpd` on `pool.ntp.org`. Hostname `melosik`.
 - SSH (development image): dropbear; `touch /data/etc/ssh-disabled` turns it off at the next

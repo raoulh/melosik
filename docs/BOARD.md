@@ -78,7 +78,7 @@ task file goes to `archive/tasks/`.
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
-| [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 🔨 | launch |
+| [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | sq-108-wifi-supervision | SQ-77, SQ-91 | implementer-light | embedded-reviewer | 📋 | launch |
 | [SQ-109](tasks/SQ-109.md) | Wi-Fi service: a cut join never reaches the saved file | sq-109-wifi-clean-save | SQ-91 | implementer-light | reviewer | 📋 | launch |
 
@@ -658,7 +658,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - Back tapped while a flicked list still glides: the parent list goes on gliding from the place
     left (Slint 1.19.1 keeps the fling when the position is set). Stop the fling first, with a test;
     also check it on the levels of SQ-97 and SQ-103;
-  - the volume knob: SQ-107;
 - Soft track change, left out of SQ-96 (reviews in `scratch/SQ-96/`):
   - the fade of the full background is the costly part: if the board cannot hold it, lower
     `fade-steps`, else fade the cover only;
@@ -705,6 +704,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `S41wifi stop` during a `wifi-dhcp` can leave a `udhcpc`;
   - a failed undo given up after 60 s is repaired only at the next contact: a screen that asks, or
     the next start of the app;
+- Knob volume, left out of SQ-107 (reviews in `scratch/SQ-107/`):
+  - the `lms-client` skill still says the knob sends `mixer volume +N`: tooling, needs a proposal;
+  - whether LMS pushes a status because of a plain `status` read is not checked on a server;
+  - a status read that hangs can leave the knob dead for up to 10 s after a failure;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -57,26 +57,26 @@ task file goes to `archive/tasks/`.
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
 | [SQ-15](tasks/SQ-15.md) | Measurements on receipt, carried into plan.py | sq-15-measured-dimensions | SQ-14 | human, then hw-designer | hw-reviewer | 🧑 | human: measure the parts in hand into `scratch/SQ-15/mesures.md`, the RP2040 board included; then hw-designer carries them into `hw/enclosure-a/plan.py` |
 | [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | merged (PR #53) | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 17 steps of `scratch/SQ-82/notes.md` on the board |
-| [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | sq-83-alarm-volume | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; fixes the default volume pinned by an edit |
+| [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | merged (PR #57) | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-83/notes.md` on the board |
 | [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | merged (PR #55) | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-84/notes.md` on the board, lux readings first |
 | [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86, SQ-90 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-90; task file completed from round 6 |
 | [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | merged (PR #56) | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-87/notes.md` on the board, 17 and 18 first |
-| [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83; how the built-in sound is stored in LMS is checked first |
-| [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | sq-89-all-alarms-off | SQ-83 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83; a missed wake-up otherwise, on `main` too |
-| [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | sq-90-keyboard | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-83 |
+| [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; how the built-in sound is stored in LMS is checked first |
+| [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | sq-89-all-alarms-off | SQ-83 | implementer | reviewer, embedded-reviewer | 📋 | launch; a missed wake-up otherwise, on `main` too |
+| [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | sq-90-keyboard | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
 | [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | sq-91-network-service | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | 📋 | launch |
 | [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 and SQ-91 |
-| [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83 |
+| [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | launch |
 | [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | merged (PR #62) | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 19 steps of `scratch/SQ-94/notes.md` on the board |
-| [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-83; asked by the human on 2026-12-23, first of the UI tasks |
+| [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23, first of the UI tasks |
 | [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | merged (PR #64) | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-96/notes.md` on the board, frame rate first |
 | [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | sq-97-page-slides | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23 |
-| [SQ-102](tasks/SQ-102.md) | LMS: the menu of an item, without the screens | sq-102-context-menu-lms | SQ-83, SQ-98 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83 |
+| [SQ-102](tasks/SQ-102.md) | LMS: the menu of an item, without the screens | sq-102-context-menu-lms | SQ-83, SQ-98 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-97 and SQ-102; asked by the human on 2026-12-23 |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | sq-106-bridge-bootsel | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | 📋 | after SQ-101 |
-| [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | after SQ-83 |
+| [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | launch |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -663,6 +663,18 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no test for a track without a cover arriving while another cover is awaited (the code is
     right: it shows at once); `Seen::of` copies the editor struct to read `open`, while the model
     has `editor_is_open()`;
+- Alarm volume, left out of SQ-83 (reviews in `scratch/SQ-83/`):
+  - a default volume refused by LMS shows nothing on screen;
+  - an answer lost while an alarm is added leaves a duplicate;
+  - a one-shot alarm copied after its time might ring on the next checked day: not checked;
+  - no minimum volume: an alarm can be set to 0, the human has not decided;
+  - after a failure the banner hides the Volume row until the time or the days change;
+  - the two-line banner is tight at the bottom edge (shared component);
+  - the hour and minute keys are hard to see without a cover behind them;
+  - `rootfs.img` not measured again;
+  - `default_failing` and `failing` (`melosik/src/alarm.rs`) survive a change of server: a warning
+    missing or a misleading "readable again" in the log; reset them when the address changes, not
+    at each reconnection;
 - Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
   - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
     first reading, or the window, says night;

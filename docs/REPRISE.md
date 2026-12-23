@@ -145,6 +145,8 @@ State as of 2026-12-23.
   A change of track is soft (SQ-96): cover, background and texts change together, the images
   fade in 0.3 s and the bars of the waveform rise from the plain bar; its frame rate on the board
   is not measured: [software/ui.md](software/ui.md).
+  An alarm has its own volume or follows the default (SQ-83), set from its editor and from the
+  Settings, by touch or with the knob: [software/alarm.md](software/alarm.md).
   The Settings and Language screens are merged (SQ-82): the waveform switch and the language
   apply at once and are kept in `settings.toml`, written 2 s after the last change and on a
   clean stop, tried again every 60 s when the disk refuses; a banner says when and why the
@@ -280,6 +282,8 @@ State as of 2026-12-23.
   every screen, place kept in a long list).
 - SQ-96: the steps of `scratch/SQ-96/notes.md` (frame rate of the fade, then the real app while a
   FLAC plays, memory over 20 tracks), and whether it looks right.
+- SQ-83: the steps of `scratch/SQ-83/notes.md` (an alarm at its own volume, one at the default,
+  with LMS then without network). To decide, optional: a minimum alarm volume.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
   cut, a full or read-only `/data`, a language change while a FLAC plays).
 - SQ-78: the 21 steps of `scratch/SQ-78/notes.md` (alarm followed from another controller,
@@ -417,13 +421,13 @@ State as of 2026-12-23.
   SQ-90 to SQ-93.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
   SQ-97 (page slides, queue preloaded) come from there and go first: SQ-96 is merged,
-  SQ-97 in progress, SQ-95 after SQ-83 and SQ-97. Round 7 (SQ-98) drew the menu of an item and the management of
+  SQ-97 in progress, SQ-95 after SQ-97. Round 7 (SQ-98) drew the menu of an item and the management of
   the queue, asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-83 (alarm volume), SQ-91 (network service), SQ-97 (page slides, queue
-  ready) and SQ-101 (bridge lines). SQ-88, SQ-89, SQ-90, SQ-95, SQ-102
-  and SQ-107 come after SQ-83. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-91 (network service), SQ-97 (page slides, queue ready) and SQ-101
+  (bridge lines). SQ-88, SQ-89, SQ-90, SQ-93, SQ-95, SQ-102 and SQ-107 are launchable, SQ-95
+  once SQ-97 is merged. SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard). SQ-99 draws new directions on its branch: print none of
   the enclosure parts before the choice, the test pieces only. SQ-12 is launchable. SQ-15 waits

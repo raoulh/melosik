@@ -241,14 +241,15 @@ about 16 MiB at worst, for a cover of 8 MiB made of extended XMP only.
 
 ### Waveform
 
-Now Playing draws the levels it is given in `UiUpdate::Waveform`: the LMS id of a track and 256
-levels of one byte, spread evenly over it. Nothing sends them yet; the track then keeps the
-plain bar.
+Now Playing draws the levels it is given in `UiUpdate::Waveform`: 256 levels of one byte, spread
+evenly over the track, with the URL and the duration of that track. They come from
+[an analysis in the background](#waveform-levels); until then the track keeps the plain bar.
 
-- The model keeps one waveform, the last one received, and matches its id with the current track
-  when it draws. Levels may come before their track, but they replace those shown: the levels of
-  the next track are sent at the track change, not earlier.
-- The plain bar stays when the ids differ, and for a radio, a track without an id and a track
+- The model keeps one waveform, the last one received, and matches its URL and duration with the
+  current track when it draws. The LMS id would not do: another server, or a rescan, gives the
+  same one to another track. New levels replace those shown, so they are sent only while their
+  track is the current one.
+- The plain bar stays when they differ, and for a radio, a track without a URL and a track
   without a duration. It takes the same place and the same touch: a tap seeks to the touched
   fraction on either.
 - 55 bars, 6 wide, one every 9, 10 to 56 high at scale 1. A bar shows the mean of the levels
@@ -262,6 +263,76 @@ The texts do change every second, title and artist included, since they are fiel
 structure. The renderer merges what it redraws into three rectangles at most, and one of them
 then covers the waveform: at 720x720, 672 x 240 from y 280. Its bars are painted again there
 every second, unchanged, as the plain bar is.
+
+### Waveform levels
+
+LMS gives no levels, and the player sees the samples only as it plays them. So the app
+downloads the file of the track a second time, decodes it in the background
+(`melosik::waveforms`, `melosik_player::track_levels`) and keeps the levels on disk. The
+`ui.waveform` setting turns it off ([config.md](config.md#ui)): nothing is then computed. Nothing
+is computed without a screen either.
+
+**Source**: `GET /music/<track id>/download`, with the headers of every other request to LMS.
+Read in LMS 9.1.2 (`Slim/Web/HTTP.pm`): it sends the original file with its length, and a 404 for
+anything but a library file. No request is made for a track without a duration, for one whose
+`url` (tag `u` of `status`) is not a `file:` one, nor for a track of a cue sheet: its `url` ends
+in `#<start>-<end>`, and LMS would send the file of the whole album.
+
+**Levels**: each is the RMS of 1/256 of the track, all channels together, scaled so that the
+loudest is 255. The slices come from the duration LMS gives, so nothing has to be kept until the
+end. A track that lasts more than 2 s or 2 % (the larger one) away from it has no waveform; the
+decoding stops as soon as it is exceeded.
+
+**Formats**: those the player decodes. These are given up, from their header alone when it says
+so:
+
+- an MP4 whose header is at its end, or one made of fragments;
+- an MP4 whose sample tables exceed 256 KiB: about 25 minutes of AAC;
+- a FLAC with blocks over 64 Ki samples, an MP4 sample or an Ogg packet over 128 KiB.
+
+**When it runs**: on the `melosik-waves` thread, nice 19, below the covers.
+
+- It starts 5 s after the track does. Levels already on disk are shown without this delay.
+- A track change stops it at once and closes the download. A stop does not start one, a pause
+  lets it go on.
+- It waits, download included, while the player's stream buffer is under half full and not fully
+  received, and while an alarm rings. It reads the fill in the atomics of `EngineStatus`: the
+  audio thread shares no lock with it. While it waits it looks again every 500 ms; with nothing
+  to compute no timer runs.
+- The download stops with it: 64 KiB wait for the decoder, then the socket is no longer read.
+- A panic of the decoder ends that analysis only, and counts as a file that cannot be decoded.
+
+**Memory**: encoded bytes and samples hold in 1 MiB, whatever the track. The network side takes
+less than 128 KiB: the 64 KiB above, the read buffer of the HTTP client and the chunk being
+copied. The rest is bounded at 896 KiB by `melosik-player/tests/levels_memory.rs`. Peak heap of
+the decoding, measured there:
+
+| Track | Peak |
+|---|---|
+| FLAC 16/44.1 | 171 KiB |
+| FLAC 24/192, blocks of 4096 | 460 KiB |
+| FLAC 24/192, blocks of 32768, not compressed | 838 KiB |
+| MP3 with a 3 MiB picture | 431 KiB |
+| AAC, in ADTS or MP4 | 158 KiB |
+| AAC in MP4, tables of 25 minutes | 736 KiB |
+| Ogg Vorbis | 1876 KiB |
+
+Pictures and tags are skipped as they arrive. Vorbis is over the sum because of its codebooks,
+which the decoder unpacks whole: neither encoded bytes nor samples, and the same amount as when
+the player plays the track.
+
+**Cost**: not measured on the board yet. Playing a FLAC took about 10 % of its core, which puts a
+4-minute track at about 25 s of it, once.
+
+**Cache**: `waveforms/` in `paths.cache_dir`, one file of 261 bytes per track, 2000 at most, the
+ones written first removed first.
+
+- The key is the `url` and the duration, not the id, which a rescan changes.
+- A file is written whole or not at all; one with a wrong size or header is removed and the track
+  computed again. A full partition or a folder that cannot be written costs only the caching.
+- What will never work is kept as such and not tried again: a 404, a format, a length, a decoding
+  error. A network error or an analysis cut short keeps nothing; the track is tried again the next
+  time it is played, or with the next session with LMS.
 
 ### LMS controller
 
@@ -659,7 +730,7 @@ time (D-15).
 | `.sw`, `.sel`, `.day`, `.btn` | `Switch`, `Select`, `DayPill`, `Button` |
 | `.banner`, `.state`, `.spin`, `.skel` | `Banner`, `StateView`, `Spinner`, `Skeleton` |
 | cover art, `.cover.none` | `Cover` with a "missing" state |
-| waveform (D5-A), bar (D5-B) | `Waveform` and `SeekBar`, chosen by data availability; by setting too once Settings exists |
+| waveform (D5-A), bar (D5-B) | `Waveform` and `SeekBar`, chosen by data availability; `ui.waveform` set to `false` keeps the bar |
 | volume banner (D6-A) | opaque `VolumeBar`, shown by the knob |
 | SVG icon sprite | embedded SVG or PNG images, rendered at the sizes used |
 | screens of current.html | one component per screen and per layout, a page stack for navigation |
@@ -1007,8 +1078,6 @@ pre-rendered glyphs (D-27).
   the sound or the station, choosing the language, full theme preview (SQ-16).
 - Strip layout for enclosure B: mockup round to open when the time comes.
 - Amber Répéter key on the dark red night theme: keep or tint depending on the theme.
-- Levels of the [waveform](#waveform): to be computed by the app from the track, in the background
-  ([SQ-81](../tasks/SQ-81.md)); until then the plain bar shows.
 - Settings: built with the locked components, without variants.
 - Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
   be confirmed or changed on the board with the real encoder.

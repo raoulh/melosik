@@ -50,6 +50,15 @@ The dimensions taken from them are copied, with their source, into
 | ruthex RX-M3x5.7 heat-set insert (candidate, vendor page, read 2026-12-22) | https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces |
 | RS PRO 204-0616 heat-set insert (hole diameter, vendor page, read 2026-12-22) | https://uk.rs-online.com/web/p/threaded-inserts/2040616 |
 | Depth of a blind insert hole (printer maker's guide, read 2026-12-22) | https://qidi3d.com/blogs/guides/heat-set-inserts-3d-prints |
+| Waveshare RP2040-Zero, dimension drawing (read 2026-12-23) | https://www.waveshare.com/w/upload/f/f4/900px-RP2040-Zero-details-size.jpg |
+| Waveshare RP2040-Zero, pinout (read 2026-12-23) | https://www.waveshare.com/w/upload/1/1f/900px-RP2040-Zero-details-7.jpg |
+| Waveshare RP2040-Zero, STEP model (read 2026-12-23) | https://files.waveshare.com/upload/f/f7/RP2040_Zero_stp.zip |
+| Waveshare RP2040-Zero, schematic (read 2026-12-23) | https://files.waveshare.com/upload/4/4c/RP2040_Zero.pdf |
+| onsemi 2N3904 datasheet, 2N3904/D (read 2026-12-23) | https://www.onsemi.com/download/data-sheet/pdf/2n3904-d.pdf |
+| onsemi BC547 family datasheet, BC550/D (read 2026-12-23) | https://www.onsemi.com/pdf/datasheet/bc550-d.pdf |
+| onsemi PN2222A datasheet, PN2222/D (read 2026-12-23) | https://www.onsemi.com/download/data-sheet/pdf/pn2222-d.pdf |
+| onsemi P2N2222A datasheet, P2N2222A/D (read 2026-12-23) | https://www.onsemi.com/download/data-sheet/pdf/p2n2222a-d.pdf |
+| KEMET radial X7R capacitors, C1050 (read 2026-12-23) | https://content.kemet.com/datasheets/KEM_C1050_GOLDMAX_X7R.pdf |
 
 A dead URL is replaced here, with the date of the new reading; a dimension that changes is
 carried over into docs/hardware and `hw/enclosure-a/dims.py`.

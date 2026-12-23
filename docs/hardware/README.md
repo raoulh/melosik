@@ -42,7 +42,8 @@ the screen. The RGB screen takes the I2S0 pins of the Pico Ultra W
 ([cpu-display.md](cpu-display.md#audio-output)), so the audio leaves the board over USB: an
 RP2040 seen as a standard USB sound card drives the amp in I2S and configures it over I2C
 (D-30). The bridge is powered from the USB port; the amp keeps its own supply and gets no 5 V
-from the bridge. Wiring and open points: [audio.md](audio.md#usb-to-i2s-bridge).
+from the bridge. Wiring and open points: [audio.md](audio.md#usb-to-i2s-bridge). Board that
+replaces the wires, schematic only: [hw/bridge-board](../../hw/bridge-board/README.md).
 
 ## Files
 

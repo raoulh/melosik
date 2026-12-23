@@ -12,6 +12,7 @@ documentation (choices, dimensions, sources, bill of materials) is in
 | `vendor/` | manufacturers' 3D models and datasheets, not versioned: see [vendor/README.md](vendor/README.md) |
 | `cad/` | parametric 3D model of enclosure A: `parts.py` (printed parts), `envelopes.py` (components), `params.py` (dimensions of the printed details), `check.py` (checks), `build.py` (STEP, STL, PNG views in `cad/build/`, not versioned) |
 | `acoustics/` | `speaker_box.py`: simulation of the speaker and passive radiator in the chamber |
+| `bridge-board/` | KiCad schematic of the RP2040 board that plugs onto the AMP Pro: [README](bridge-board/README.md) |
 
 ## CAD tool
 

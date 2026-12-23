@@ -145,6 +145,8 @@ State as of 2026-12-23.
   A change of track is soft (SQ-96): cover, background and texts change together, the images
   fade in 0.3 s and the bars of the waveform rise from the plain bar; its frame rate on the board
   is not measured: [software/ui.md](software/ui.md).
+  An alarm has its own volume or follows the default (SQ-83), set from its editor and from the
+  Settings, by touch or with the knob: [software/alarm.md](software/alarm.md).
   The Settings and Language screens are merged (SQ-82): the waveform switch and the language
   apply at once and are kept in `settings.toml`, written 2 s after the last change and on a
   clean stop, tried again every 60 s when the disk refuses; a banner says when and why the
@@ -208,7 +210,8 @@ State as of 2026-12-23.
   The bridge reports the amp state on a USB serial port (SQ-70): one line a second while the
   port is open, `d` dumps the amp registers, `c` clears the MA12070P error accumulator, `t`
   tells whether audio data reaches the amp, per channel (SQ-71, not tried on the bench yet);
-  the board kernel has CDC ACM:
+  the board kernel has CDC ACM. It drives the booster, /ENABLE and /MUTE of the amp and cuts them
+  on /ERROR (SQ-101, D-43), in the order of the Linux driver; not run on a board yet:
   [src/bridge/README.md](../src/bridge/README.md#diagnostics).
   The board image is merged (SQ-4, D-34): Buildroot with the SDK's 5.10 kernel and U-Boot and
   a glibc toolchain, squashfs rootfs, ext4 `/data` checked at boot (repaired with `e2fsck -fy`
@@ -275,12 +278,14 @@ State as of 2026-12-23.
 - SQ-81: the steps of `scratch/SQ-81/notes.md`, B2, B3, B4, B8 and B9 first: time and CPU of an
   analysis, no gap in the sound, fps of a list meanwhile, an alarm on time, a mains cut. Its
   steps 13 to 16 are the legibility, fps and CPU steps of SQ-80.
-- SQ-99: enclosure A, Hublot form chosen (D-45); round 2 in progress, page
-  `scratch/SQ-99/round-2.html` once it is ready.
+- SQ-99: enclosure A, Hublot form and finish chosen (D-45, D-46); print the test pieces of
+  `scratch/SQ-99/essais.md`, screen pocket first, and send the measures back.
 - SQ-94: the 19 steps of `scratch/SQ-94/notes.md` (banner at pause and with the knob, Back from
   every screen, place kept in a long list).
 - SQ-96: the steps of `scratch/SQ-96/notes.md` (frame rate of the fade, then the real app while a
   FLAC plays, memory over 20 tracks), and whether it looks right.
+- SQ-83: the steps of `scratch/SQ-83/notes.md` (an alarm at its own volume, one at the default,
+  with LMS then without network). To decide, optional: a minimum alarm volume.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
   cut, a full or read-only `/data`, a language change while a FLAC plays).
 - SQ-78: the 21 steps of `scratch/SQ-78/notes.md` (alarm followed from another controller,
@@ -394,7 +399,10 @@ State as of 2026-12-23.
   `scratch/SQ-42/bench-2026-12-21/findings.md`.
 - SQ-100: the measurements of
   [hw/bridge-board/README.md](../hw/bridge-board/README.md#before-ordering-the-pcb), then the
-  PCB; the firmware of SQ-101 goes on the RP2040-Zero before it is soldered.
+  PCB. The firmware of `main` goes on the RP2040-Zero before it is soldered; an image older than
+  SQ-101 must not run on that board.
+- SQ-101: first power-up of that board, with a multimeter: steps 1 to 11 of
+  `scratch/SQ-101/notes.md`.
 - SQ-11: impedance measurement in
   [hardware/audio.md](hardware/audio.md#measuring-the-tuning-without-a-microphone), once the
   chamber is printed and closed. Stay under 12 W with the filter running, and under 3.8 W, about
@@ -418,16 +426,18 @@ State as of 2026-12-23.
   SQ-90 to SQ-93.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
   SQ-97 (page slides, queue preloaded) come from there and go first: SQ-96 is merged,
-  SQ-97 in progress, SQ-95 after SQ-83 and SQ-97. Round 7 (SQ-98) drew the menu of an item and the management of
+  SQ-97 in progress, SQ-95 after SQ-97. Round 7 (SQ-98) drew the menu of an item and the management of
   the queue, asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-83 (alarm volume), SQ-91 (network service), SQ-97 (page slides, queue
-  ready) and SQ-101 (bridge lines). SQ-88, SQ-89, SQ-90, SQ-95, SQ-102
-  and SQ-107 come after SQ-83. SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-89 (all alarms off), SQ-90 (keyboard), SQ-91 (network service), SQ-97
+  (page slides, queue ready), SQ-102 (menu of an item) and SQ-107 (knob volume). SQ-88, SQ-93
+  and SQ-106 are launchable, SQ-95 once SQ-97 is merged. SQ-49 and the SQ-5 follow-ups wait for
+  board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
-  visible screws, proud speaker guard) and chose the Hublot form (D-45). SQ-99 details it: print
-  none of the present enclosure parts, the test pieces only. SQ-12 is launchable. SQ-15 waits
+  visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
+  Print none of the present enclosure parts, the test pieces of SQ-99 only; a new task then
+  carries the form into the CAD. SQ-12 is launchable. SQ-15 waits
   for the human's measurements.
 
 ## Watch points

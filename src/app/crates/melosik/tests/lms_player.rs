@@ -2581,7 +2581,8 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
     let (to_lms, commands) = tokio::sync::mpsc::channel(COMMAND_QUEUE);
     let (to_alarm, _alarm) = tokio::sync::mpsc::channel(1);
     let (to_settings, _settings) = tokio::sync::mpsc::channel(1);
-    let sink = CommandQueue::new(to_lms, to_alarm, to_settings, std::sync::Arc::default());
+    let (knob, activity) = Default::default();
+    let sink = CommandQueue::new(to_lms, to_alarm, to_settings, knob, activity);
     let screen = Screen {
         covers: None::<Shown>,
         cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
@@ -3047,6 +3048,7 @@ async fn the_local_alarm_follows_the_one_of_the_server() {
             repeat: true,
             volume: None,
             url: None,
+            shuffle: None,
         };
         let add = LmsAction::AlarmAdd(spec.clone());
         let Reply::AlarmId(id) = c.perform(&add).await.unwrap() else {

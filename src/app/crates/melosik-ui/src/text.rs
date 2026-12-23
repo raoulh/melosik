@@ -69,7 +69,9 @@ pub enum Label {
     Once,
     Ok,
     Days,
-    LongPressHint,
+    Volume,
+    UseDefault,
+    DefaultVolumeNote,
     SaveFailed,
     DeleteAsk,
     Cancel,
@@ -193,8 +195,11 @@ impl Lang {
             (Lang::Fr, Ok) => "OK",
             (Lang::En, Days) => "Days",
             (Lang::Fr, Days) => "Jours",
-            (Lang::En, LongPressHint) => "Long press: fast scroll",
-            (Lang::Fr, LongPressHint) => "Appui long : défilement rapide",
+            (_, Volume) => "Volume",
+            (Lang::En, UseDefault) => "Use default",
+            (Lang::Fr, UseDefault) => "Volume par défaut",
+            (Lang::En, DefaultVolumeNote) => "Default for new alarms and the built-in sound.",
+            (Lang::Fr, DefaultVolumeNote) => "Valeur des nouveaux réveils et du son intégré.",
             (Lang::En, SaveFailed) => "Couldn't save the alarm",
             (Lang::Fr, SaveFailed) => "Impossible d'enregistrer le réveil",
             (Lang::En, DeleteAsk) => "Delete this alarm?",
@@ -332,6 +337,24 @@ impl Lang {
         match self {
             Lang::En => format!("{value}%"),
             Lang::Fr => format!("{value}\u{a0}%"),
+        }
+    }
+
+    /// The Volume row of an alarm that follows the default volume.
+    pub fn default_volume(self, value: u8) -> String {
+        let default = match self {
+            Lang::En => "Default",
+            Lang::Fr => "Par défaut",
+        };
+        format!("{default} · {}", self.percent(value))
+    }
+
+    /// Under the "Use default" switch.
+    pub fn same_as_settings(self, value: u8) -> String {
+        let percent = self.percent(value);
+        match self {
+            Lang::En => format!("Same as Settings: {percent}"),
+            Lang::Fr => format!("Comme dans Réglages\u{a0}: {percent}"),
         }
     }
 
@@ -492,7 +515,7 @@ pub fn duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
-    const LABELS: [Label; 66] = [
+    const LABELS: [Label; 68] = [
         Label::NextAlarm,
         Label::Playing,
         Label::NoAlarm,
@@ -539,7 +562,9 @@ mod tests {
         Label::Once,
         Label::Ok,
         Label::Days,
-        Label::LongPressHint,
+        Label::Volume,
+        Label::UseDefault,
+        Label::DefaultVolumeNote,
         Label::SaveFailed,
         Label::DeleteAsk,
         Label::Cancel,
@@ -572,6 +597,7 @@ mod tests {
                 Label::Menu,
                 Label::Radios,
                 Label::Services,
+                Label::Volume,
                 Label::ServicesHint,
                 Label::Ok,
             ]
@@ -622,6 +648,13 @@ mod tests {
         ] {
             assert_eq!(lang.ringing_header(sound, Some("Radio Nova")), text);
         }
+        assert_eq!(Lang::En.default_volume(35), "Default · 35%");
+        assert_eq!(Lang::Fr.default_volume(35), "Par défaut · 35\u{a0}%");
+        assert_eq!(Lang::En.same_as_settings(35), "Same as Settings: 35%");
+        assert_eq!(
+            Lang::Fr.same_as_settings(35),
+            "Comme dans Réglages\u{a0}: 35\u{a0}%"
+        );
         let server = ServerAddress {
             host: "192.168.1.20".into(),
             port: 9000,
@@ -706,6 +739,8 @@ mod tests {
         for lang in Lang::ALL {
             let mut all: Vec<String> = LABELS.iter().map(|l| lang.label(*l).into()).collect();
             all.push(lang.percent(35));
+            all.push(lang.default_volume(35));
+            all.push(lang.same_as_settings(35));
             all.push(lang.unreachable_host("lms", 5));
             all.push(lang.retrying_in(5));
             all.push(lang.tracks(1));
@@ -830,13 +865,38 @@ mod tests {
     }
 
     #[test]
-    fn digits_size_has_its_glyphs() {
-        let font = &crate::fonts::DIGITS;
-        let map = font.character_map.as_slice();
-        assert_eq!(map.iter().collect::<String>(), "0123456789:\u{2026}");
-        assert_eq!(font.family_name.as_slice(), b"Cantarell Digits");
-        let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
-        assert_eq!(sizes, [66, 80, 120, 180]);
+    fn digits_and_colon_sizes_have_their_glyphs() {
+        for (font, family, chars, expected) in [
+            (
+                &crate::fonts::DIGITS,
+                "Cantarell Digits",
+                "0123456789\u{2026}",
+                [44, 53, 80, 120],
+            ),
+            (
+                &crate::fonts::COLON,
+                "Cantarell Colon",
+                ":\u{2026}",
+                [53, 64, 96, 144],
+            ),
+        ] {
+            let map = font.character_map.as_slice();
+            assert_eq!(map.iter().collect::<String>(), chars);
+            assert_eq!(font.family_name.as_slice(), family.as_bytes());
+            let sizes: Vec<i16> = font.glyphs.iter().map(|g| g.pixel_size).collect();
+            assert_eq!(sizes, expected);
+        }
+    }
+
+    #[test]
+    fn the_volume_and_its_keys_have_their_glyphs() {
+        for (font, family, base) in [
+            (&crate::fonts::VOLUME, "Cantarell Volume", 128_i16),
+            (&crate::fonts::KEY, "Cantarell Key", 72),
+        ] {
+            assert_eq!(font.family_name.as_slice(), family.as_bytes());
+            assert!(font.glyphs.iter().any(|g| g.pixel_size == base));
+        }
     }
 
     /// Width in pixels of `text` drawn from a subset at one of its sizes; the bitmap fonts
@@ -871,14 +931,22 @@ mod tests {
             .collect();
         let two_digits: Vec<String> = (0..60).map(|n| format!("{n:02}")).collect();
         let colon = vec![":".to_owned()];
-        // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w and ed-colon-w), at
-        // the sizes of scale 1 (fs-time, fs-label and fs-digits).
+        let volumes: Vec<String> = Lang::ALL
+            .iter()
+            .flat_map(|lang| (0..=100).map(|v| lang.percent(v)))
+            .collect();
+        let keys = vec!["\u{2212}".to_owned(), "+".to_owned()];
+        // Widths of the layout at scale 1 (al-time-w, nt-tile-w, rg-text-w, ed-col-w,
+        // ed-colon-w, av-w and av-key-w), at the sizes of scale 1 (fs-time, fs-label,
+        // fs-digits, fs-colon, fs-volume, fs-key).
         for (font, strings, width, base) in [
             (&crate::fonts::TIME, &times, 200.0, 56_i16),
             (&crate::fonts::PREVIEW, &times, 200.0, 56),
             (&crate::fonts::LABEL, &labels, 520.0, 48),
-            (&crate::fonts::DIGITS, &two_digits, 200.0, 120),
-            (&crate::fonts::DIGITS, &colon, 60.0, 120),
+            (&crate::fonts::DIGITS, &two_digits, 200.0, 80),
+            (&crate::fonts::COLON, &colon, 60.0, 96),
+            (&crate::fonts::VOLUME, &volumes, 528.0, 128),
+            (&crate::fonts::KEY, &keys, 240.0, 72),
         ] {
             assert!(
                 font.glyphs.iter().any(|g| g.pixel_size == base),

@@ -3,7 +3,7 @@
 
 use core::fmt::{self, Write};
 
-use crate::amp::{Amp, Regs};
+use crate::amp::{Amp, Lines, Regs};
 use crate::command::{Clear, DataTest, Doubt};
 use crate::control::{Action, Outcome};
 use crate::format::SampleFormat;
@@ -15,7 +15,7 @@ pub const DUMP_CHUNK: usize = 8;
 /// Longest command line kept; a longer one is refused whole.
 pub const COMMAND_MAX: usize = 16;
 /// Capacity of one line of text.
-pub const TEXT_BYTES: usize = 1024;
+pub const TEXT_BYTES: usize = 1280;
 
 /// "no error", or the names of the set bits; a bit beyond `names` is "unknown".
 pub fn decode_bits(v: u8, names: &[&str], out: &mut impl Write) -> fmt::Result {
@@ -50,6 +50,8 @@ pub enum Refusal {
     DcProtection,
     NoDataTest,
     Muted,
+    /// The error line cut the amplifier during the command.
+    Cut,
 }
 
 /// Splits the serial input into command lines, ended by CR or LF.
@@ -184,6 +186,12 @@ impl Readings {
 /// Something the amplifier task did that a line reports at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
+    Starting,
+    Started,
+    Stopping,
+    Stopped,
+    /// The error line fell and cut the amplifier.
+    ErrorLine,
     Found,
     PowerUp,
     PowerDown,
@@ -201,6 +209,7 @@ pub enum Event {
 pub struct Tracker {
     ok: bool,
     settling: bool,
+    stopping: bool,
 }
 
 impl Tracker {
@@ -208,6 +217,7 @@ impl Tracker {
         Tracker {
             ok: false,
             settling: false,
+            stopping: false,
         }
     }
 
@@ -217,14 +227,33 @@ impl Tracker {
         let was_settling = self.settling;
         if !matches!(
             action,
-            Action::Check { .. } | Action::Wait(_) | Action::Output { .. }
+            Action::Check { .. }
+                | Action::LineCheck { .. }
+                | Action::Wait(_)
+                | Action::Output { .. }
         ) {
             // A new cycle: the next clean check is news again.
             self.ok = false;
             self.settling = false;
         }
         match (action, outcome) {
-            (Action::Wait(_), _) | (_, Outcome::NotApplied) => None,
+            (_, Outcome::ErrorLine) => {
+                self.ok = false;
+                Some(Event::ErrorLine)
+            }
+            (Action::Wait(_) | Action::Cut, _) | (_, Outcome::NotApplied) => None,
+            (Action::Start { step: 0 }, _) => Some(Event::Starting),
+            (Action::Start { .. }, _) => action.is_last_step().then_some(Event::Started),
+            // After a cut the sequence begins past its first steps.
+            (Action::Stop { .. }, _) => {
+                let begun = self.stopping;
+                self.stopping = !action.is_last_step();
+                match (begun, self.stopping) {
+                    (false, _) => Some(Event::Stopping),
+                    (true, false) => Some(Event::Stopped),
+                    (true, true) => None,
+                }
+            }
             (Action::Retime { rate }, _) => Some(Event::Rate(rate)),
             (Action::Probe, Outcome::Failed) => None,
             (Action::Check { .. }, Outcome::Failed) if !safe => None,
@@ -241,16 +270,21 @@ impl Tracker {
                 self.settling = false;
                 (!was_ok).then_some(Event::CheckOk)
             }
-            (Action::Check { .. }, Outcome::Settling) if !safe => {
+            // Clean registers, but the line is low: not a passed check.
+            (Action::LineCheck { .. }, Outcome::Done) => {
+                self.settling = false;
+                None
+            }
+            (Action::Check { .. } | Action::LineCheck { .. }, Outcome::Settling) if !safe => {
                 self.ok = false;
                 self.settling = true;
                 (!was_settling).then_some(Event::Settling)
             }
-            (Action::Check { .. }, Outcome::Reset) => {
+            (Action::Check { .. } | Action::LineCheck { .. }, Outcome::Reset) => {
                 self.ok = false;
                 Some(Event::Reset)
             }
-            (Action::Check { .. }, _) => {
+            (Action::Check { .. } | Action::LineCheck { .. }, _) => {
                 self.ok = false;
                 Some(Event::Fault)
             }
@@ -265,6 +299,8 @@ pub struct AmpView {
     pub amp: Option<(Amp, u8)>,
     pub readings: Readings,
     pub accumulator: Read,
+    /// What the control lines are driven to.
+    pub lines: Lines,
 }
 
 impl AmpView {
@@ -273,6 +309,7 @@ impl AmpView {
             amp: None,
             readings: Readings::new(),
             accumulator: Read::Unread,
+            lines: Lines::SAFE,
         }
     }
 }
@@ -291,6 +328,8 @@ pub struct View {
     /// What supervision reports, before the error line is taken into account.
     pub reported: AmpState,
     pub error_line_low: bool,
+    /// Falls of the error line since power-up.
+    pub error_falls: u32,
     /// What the LED shows; its `amp` takes the error line into account.
     pub led: Status,
     /// Zero while the rate changes.
@@ -317,14 +356,15 @@ pub fn led_reason(v: &View) -> &'static str {
             "red: amplifier reports an error or keeps resetting"
         }
         (AmpState::Fault, ..) => "red: error line low",
-        (AmpState::Ok, ..) if v.led.playing => "green: playing",
-        (AmpState::Ok, ..) if v.led.usb => "blue: host connected, not playing",
-        (AmpState::Ok, ..) => "grey: no host",
+        (AmpState::Ok | AmpState::Off, ..) if v.led.playing => "green: playing",
+        (AmpState::Ok | AmpState::Off, ..) if v.led.usb => "blue: host connected, not playing",
+        (AmpState::Ok | AmpState::Off, ..) => "grey: no host",
     }
 }
 
 fn state_name(s: AmpState) -> &'static str {
     match s {
+        AmpState::Off => "off",
         AmpState::Missing => "missing",
         AmpState::Fault => "fault",
         AmpState::Ok => "ok",
@@ -333,18 +373,27 @@ fn state_name(s: AmpState) -> &'static str {
 
 fn action_name(a: Action) -> &'static str {
     match a {
+        Action::Start { .. } => "start",
+        Action::Stop { .. } => "stop",
         Action::Probe => "probe",
         Action::PowerUp { .. } => "power-up",
         Action::PowerDown => "power-down",
         Action::Retime { .. } => "rate change",
         Action::Output { .. } => "volume",
         Action::Check { .. } => "check",
+        Action::LineCheck { .. } => "error-line check",
+        Action::Cut => "cut",
         Action::Wait(_) => "wait",
     }
 }
 
 fn write_event(e: Event, out: &mut impl Write) -> fmt::Result {
     match e {
+        Event::Starting => write!(out, "starting"),
+        Event::Started => write!(out, "started"),
+        Event::Stopping => write!(out, "stopping"),
+        Event::Stopped => write!(out, "stopped"),
+        Event::ErrorLine => write!(out, "error line fell"),
         Event::Found => write!(out, "found"),
         Event::PowerUp => write!(out, "power-up"),
         Event::PowerDown => write!(out, "power-down"),
@@ -380,6 +429,10 @@ fn write_volume(v: i16, out: &mut impl Write) -> fmt::Result {
     write!(out, "{sign}{}.{:02}dB", a / 256, a % 256 * 100 / 256)
 }
 
+fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
+}
+
 /// One status line, ended by a newline; `event` names what made it, when not the period.
 pub fn write_line(v: &View, event: Option<Event>, out: &mut impl Write) -> fmt::Result {
     write!(out, "t={}.{:03}", v.uptime_ms / 1000, v.uptime_ms % 1000)?;
@@ -400,8 +453,12 @@ pub fn write_line(v: &View, event: Option<Event>, out: &mut impl Write) -> fmt::
     )?;
     write!(
         out,
-        " error-line={}",
-        if v.error_line_low { "low" } else { "high" }
+        " error-line={} error-falls={} booster={} enable={} mute-line={}",
+        if v.error_line_low { "low" } else { "high" },
+        v.error_falls,
+        on_off(v.amp.lines.booster),
+        on_off(v.amp.lines.enable),
+        if v.amp.lines.mute { "held" } else { "released" },
     )?;
     write!(out, " errors=")?;
     write_errors(v.amp.readings.error(), model, out)?;
@@ -535,6 +592,8 @@ pub fn write_note(n: &Note, out: &mut impl Write) -> fmt::Result {
                 Refusal::NoDataTest => "this amplifier has no data test",
                 Refusal::Muted =>
                     "amplifier muted (nothing playing, or volume too low), the test would see no data",
+                Refusal::Cut =>
+                    "the error line fell and cut the amplifier during the command, its registers are lost",
             }
         ),
     }
@@ -592,6 +651,7 @@ fn write_data_test(t: &DataTest, out: &mut impl Write) -> fmt::Result {
 mod tests {
     use super::*;
     use crate::amp::MA12070P_ERROR_BITS;
+    use crate::amp::STOP_AFTER_CUT;
     use crate::scan::Buf;
 
     fn text(f: impl FnOnce(&mut Buf<TEXT_BYTES>) -> fmt::Result) -> String {
@@ -712,6 +772,66 @@ mod tests {
         mute: false,
     };
 
+    const LINE_CHECK: Action = Action::LineCheck {
+        volume: 0,
+        mute: false,
+    };
+
+    /// Events of the steps from `first` on, all successful.
+    fn sequence(t: &mut Tracker, step: fn(u8) -> Action, first: u8) -> Vec<Event> {
+        (first..)
+            .map(step)
+            .take_while(|a| a.op().is_some())
+            .filter_map(|a| t.on(a, Outcome::Done, false))
+            .collect()
+    }
+
+    #[test]
+    fn the_supply_sequences_report_their_ends() {
+        let start = |step| Action::Start { step };
+        let stop = |step| Action::Stop { step };
+        let mut t = Tracker::new();
+        for _ in 0..2 {
+            assert_eq!(
+                sequence(&mut t, start, 0),
+                [Event::Starting, Event::Started]
+            );
+            assert_eq!(sequence(&mut t, stop, 0), [Event::Stopping, Event::Stopped]);
+        }
+        // An error line, then the rest of the stop sequence.
+        assert_eq!(
+            t.on(Action::Wait(1), Outcome::ErrorLine, true),
+            Some(Event::ErrorLine)
+        );
+        assert_eq!(
+            sequence(&mut t, stop, STOP_AFTER_CUT as u8),
+            [Event::Stopping, Event::Stopped]
+        );
+        // A start given up on the way.
+        t.on(start(0), Outcome::Done, false);
+        assert_eq!(sequence(&mut t, stop, 0), [Event::Stopping, Event::Stopped]);
+    }
+
+    #[test]
+    fn a_line_check_is_never_a_passed_check() {
+        let mut t = Tracker::new();
+        assert_eq!(t.on(LINE_CHECK, Outcome::Done, false), None);
+        assert_eq!(
+            t.on(LINE_CHECK, Outcome::Settling, false),
+            Some(Event::Settling)
+        );
+        assert_eq!(t.on(CHECK, Outcome::Settling, false), None);
+        assert_eq!(t.on(LINE_CHECK, Outcome::Done, false), None);
+        assert_eq!(t.on(CHECK, Outcome::Done, false), Some(Event::CheckOk));
+        assert_eq!(t.on(LINE_CHECK, Outcome::Fault, true), Some(Event::Fault));
+        assert_eq!(t.on(LINE_CHECK, Outcome::Reset, false), Some(Event::Reset));
+        assert_eq!(
+            t.on(LINE_CHECK, Outcome::Failed, true),
+            Some(Event::Failed(LINE_CHECK))
+        );
+        assert_eq!(t.on(Action::Cut, Outcome::Done, false), None);
+    }
+
     #[test]
     fn a_passing_check_is_reported_once_per_cycle() {
         let mut t = Tracker::new();
@@ -805,9 +925,15 @@ mod tests {
                 amp: Some((Amp::Ma12070p, 0x20)),
                 readings,
                 accumulator: Read::Value(0x84),
+                lines: Lines {
+                    booster: true,
+                    enable: true,
+                    mute: false,
+                },
             },
             reported: AmpState::Ok,
             error_line_low: false,
+            error_falls: 7,
             led: Status {
                 usb: true,
                 playing: true,
@@ -836,6 +962,7 @@ mod tests {
         assert_eq!(
             line(&view(), None),
             "t=12.345 amp=MA12070P@0x20 state=ok led=green: playing error-line=high \
+             error-falls=7 booster=on enable=on mute-line=released \
              errors=0x04 (bit 2 PLL error) \
              accumulated=0x84 (bit 2 PLL error, bit 7 DC protection) \
              regs=[0x35=0x08 ok, 0x36=0x81 want 0x01] rate=48000 format=24-bit \
@@ -847,6 +974,11 @@ mod tests {
     #[test]
     fn an_event_line_names_the_event() {
         let cases = [
+            (Event::Starting, "starting"),
+            (Event::Started, "started"),
+            (Event::Stopping, "stopping"),
+            (Event::Stopped, "stopped"),
+            (Event::ErrorLine, "error line fell"),
             (Event::Found, "found"),
             (Event::PowerUp, "power-up"),
             (Event::PowerDown, "power-down"),
@@ -872,6 +1004,19 @@ mod tests {
                 "I2C failed during volume",
             ),
             (Event::Failed(Action::Wait(1)), "I2C failed during wait"),
+            (
+                Event::Failed(Action::Start { step: 0 }),
+                "I2C failed during start",
+            ),
+            (
+                Event::Failed(Action::Stop { step: 0 }),
+                "I2C failed during stop",
+            ),
+            (Event::Failed(Action::Cut), "I2C failed during cut"),
+            (
+                Event::Failed(LINE_CHECK),
+                "I2C failed during error-line check",
+            ),
         ];
         for (e, name) in cases {
             let l = line(&view(), Some(e));
@@ -901,7 +1046,8 @@ mod tests {
         assert!(
             l.contains(
                 " amp=none state=missing led=red blinking: no amplifier answers \
-                 error-line=high errors=none accumulated=none regs=[] rate=changing \
+                 error-line=high error-falls=7 booster=off enable=off mute-line=held \
+                 errors=none accumulated=none regs=[] rate=changing \
                  format=idle volume=-20.25dB mute=yes "
             ),
             "{l}"
@@ -919,6 +1065,7 @@ mod tests {
         assert!(
             l.contains(
                 " amp=TAS5756M@0x4d state=ok led=green: playing error-line=high \
+                 error-falls=7 booster=on enable=on mute-line=released \
                  errors=none accumulated=none regs=[0x3d=0x30 ok] rate=48000 format=16-bit "
             ),
             "{l}"
@@ -979,12 +1126,21 @@ mod tests {
             "blue: host connected, not playing"
         );
         assert_eq!(reason(Ok, Ok, false, false, false), "grey: no host");
+        assert_eq!(reason(Off, Off, false, true, true), "green: playing");
+        assert_eq!(
+            reason(Off, Off, false, true, false),
+            "blue: host connected, not playing"
+        );
+        assert_eq!(reason(Off, Off, true, false, false), "grey: no host");
         let v = view();
         assert!(line(&v, None).contains(" state=ok led=green: playing "));
         let mut v = view();
         v.reported = Fault;
         v.led.amp = Fault;
         assert!(line(&v, None).contains(" state=fault led=red: amplifier reports"));
+        v.reported = Off;
+        v.led.amp = Off;
+        assert!(line(&v, None).contains(" state=off led=green: playing "));
     }
 
     fn note(n: &Note) -> String {
@@ -1070,6 +1226,10 @@ mod tests {
             refused(Refusal::Muted),
             "refused: amplifier muted (nothing playing, or volume too low), the test would see no data\n"
         );
+        assert_eq!(
+            refused(Refusal::Cut),
+            "refused: the error line fell and cut the amplifier during the command, its registers are lost\n"
+        );
     }
 
     #[test]
@@ -1136,14 +1296,19 @@ mod tests {
         v.i2c_failed = u32::MAX;
         v.recoveries = u32::MAX;
         v.dropped = u32::MAX;
+        v.error_falls = u32::MAX;
         v.led.underruns = u32::MAX;
         v.led.overruns = u32::MAX;
         v.led.panics = u32::MAX;
         v.check_fails = u8::MAX;
+        let line_check = Action::LineCheck {
+            volume: 0,
+            mute: false,
+        };
         let mut b = Buf::<TEXT_BYTES>::new();
         // As the serial task does after a line cut by a stalled host.
         b.write_str("\n").unwrap();
-        write_line(&v, Some(Event::Failed(Action::PowerDown)), &mut b).unwrap();
+        write_line(&v, Some(Event::Failed(line_check)), &mut b).unwrap();
         assert!(!b.truncated(), "{} bytes", b.as_bytes().len());
     }
 }

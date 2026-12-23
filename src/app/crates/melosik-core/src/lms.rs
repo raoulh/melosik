@@ -43,6 +43,23 @@ pub enum LmsAction {
     AlarmDelete {
         id: String,
     },
+    /// The player's default alarm volume, 0 to 100.
+    AlarmDefaultVolume(u8),
+    /// Replaces alarm `id` by a new one: LMS has no command to unset a volume, only an alarm
+    /// added without one follows the default.
+    AlarmReplace {
+        id: String,
+        /// The alarm added by a previous try that could not delete `id`.
+        copy: Option<String>,
+        /// `volume: None` follows the default.
+        spec: AlarmSpec,
+        /// The default volume when it is known; needed by an update without a volume, so with
+        /// `keep` or a `copy`.
+        default: Option<u8>,
+        /// `id` is updated instead, with the default as its own volume, and `copy` is deleted.
+        /// Only the controller knows when the command leaves its queue: false from a screen.
+        keep: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -185,10 +202,13 @@ pub struct AlarmSpec {
     pub days: Vec<u8>,
     pub enabled: bool,
     pub repeat: bool,
-    /// None: the player's default volume.
+    /// Read: the volume it sounds at, LMS not telling an alarm's own volume from the default.
+    /// Sent: None leaves it as it is, and gives a new alarm the default.
     pub volume: Option<u8>,
     /// None: the current playlist.
     pub url: Option<String>,
+    /// LMS `shufflemode`, 0 to 2. Sent: None leaves it as it is.
+    pub shuffle: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

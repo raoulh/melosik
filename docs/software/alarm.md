@@ -23,8 +23,28 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   still unnamed, within the read timeout, and sends only the `(URL, name)` pairs it found,
   which the scheduler applies to the current alarms of that URL; a URL the list does not hold
   is not looked up again until the app restarts or the server changes. A file without `station`
-  reads as unnamed. The file also holds the server's snooze duration, and the last occurrence
-  that rang, so that a restart never rings it twice.
+  reads as unnamed. The file also holds the server's snooze duration, its default alarm volume,
+  and the last occurrence that rang, so that a restart never rings it twice.
+- An alarm rings at its own volume, or at the server's default for an alarm without one. LMS
+  gives one volume per alarm, its own or the default, and does not say which: the copy keeps
+  that value, and the default serves an alarm that comes without a volume. The default is read
+  last and applied before the list. When only that read fails, it is logged at WARN once until
+  it works again, the list is taken all the same and the last default known stays.
+  `alarm.volume` applies only while no server ever gave a default. The volume is looked up each
+  time the sound may start, so a ring after a snooze takes the volume set during that snooze.
+- LMS cannot take a volume back from an alarm. "Use default" therefore adds the same alarm
+  without a volume, then deletes the old one once LMS gave the new id: a failure in between
+  leaves two alarms at worst, never none, and the read that follows shows both. The new alarm
+  does not ring an occurrence that already rang.
+- An alarm that rings, is snoozed or is due within one minute keeps its id, which the ring
+  depends on: it takes the value of the default as its own volume, and no longer follows the
+  default if that changes ([lms.md](lms.md#alarms)). The minute covers the time a replacement
+  takes on the server.
+- An alarm replaced all the same, by another client or by a command sent before it rang, does
+  not silence its ring: when the list no longer has the alarm that rings or is snoozed but has
+  a new one at the same time, on the same days and with the same repeat, the ring or the snooze
+  goes on under the new id. A list without such an alarm ends it, as for a deleted alarm. The
+  app does not remove the replaced alarm from its copy itself: it leaves with the next list.
 - The local copy is replaced as a whole by the server's list: an alarm the server deleted or
   disabled never rings locally, and stops ringing if it was, except a one-shot alarm, which LMS
   disables itself when it starts it (see [Time and RTC](#time-and-rtc)). An alarm deleted from
@@ -81,7 +101,7 @@ empty or the file cannot be used (a decoder that panics on it included) or does 
 within 5 s. It is played
 by the built-in player's audio engine with a local source instead of the server stream
 (D-17): there is no second process to compete with for the ALSA output. It plays at the
-alarm's own volume (from the server's alarm, else `alarm.volume`), half a decibel per step
+alarm's volume (see [Sources of truth](#sources-of-truth)), half a decibel per step
 below 100, whatever the playback volume, with a 20 s ramp from silence. A sound at a rate
 missing from `audio.rates` is converted when it is loaded, as a track would be
 ([audio.md](audio.md#rate-conversion)); the generated sound is made at the rate a 44.1 kHz
@@ -115,7 +135,8 @@ Deleting an alarm that rings or is snoozed ends its ring, whichever side deleted
   its ring or pending snooze ends, the copy is saved and the RTC wake moves to the next alarm, or
   is cleared, without waiting for the next read. A list the app was reading while the deletion
   was made may still hold the alarm: lists are taken without it until one no longer has it.
-- From another client: the same happens on the next list, within 5 s. A list that may lack an
+- From another client: the same happens on the next list, within 5 s, unless a new alarm of
+  that list takes the ring over ([Sources of truth](#sources-of-truth)). A list that may lack an
   alarm (no `count`, fewer entries than it, an entry without an id) is refused as a failed read,
   and an alarm listed but not readable keeps its local copy.
 - LMS does not stop an alarm deleted while it rings or is snoozed (`Slim/Utils/Alarm.pm`,

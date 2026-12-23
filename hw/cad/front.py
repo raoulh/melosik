@@ -132,6 +132,9 @@ def screen_clamp():
                   GLASS["s1"] + CLAMP_TOP[0], n0 - 1, n1 + 1)
     for a, b in clamp_pads():
         s += face_box(a, b, *pad_span(), n0 - PAD_H, n0)
+    # The lower corner on the encoder side would touch the rounded wall of the body. That wall leans:
+    # an inset measured in the plane of the face leaves less across it, hence the 0.2.
+    s &= hull(d.E + GAP + 0.2)
     for at in clamp_screws():
         s -= face_cyl(*at, M3, n0 - 1, n1 + 1)
     return single(s, "screen-clamp")

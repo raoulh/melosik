@@ -429,10 +429,6 @@ impl Model {
                 }
             }
             UiUpdate::NowPlaying(now) => {
-                if self.now.is_some() && now.volume != self.volume {
-                    self.volume_at = Some(at);
-                }
-                self.volume = now.volume;
                 self.now = Some(now.clone());
                 self.now_at = at;
             }
@@ -1499,10 +1495,10 @@ mod tests {
         let mut m = Model::new(Lang::Fr, "lms");
         m.apply(&playing(PlayMode::Play, 30, Some(track("a", None))), S(0));
         assert_eq!(m.volume_hide_at(), None);
-        m.apply(&playing(PlayMode::Play, 30, Some(track("a", None))), S(1));
-        assert_eq!(m.volume_hide_at(), None);
+        m.apply(&playing(PlayMode::Play, 35, Some(track("a", None))), S(1));
+        assert_eq!(m.volume_hide_at(), None, "a status is not the banner");
 
-        m.apply(&playing(PlayMode::Play, 35, Some(track("a", None))), S(3));
+        m.apply(&UiUpdate::Volume(35), S(3));
         assert_eq!(m.volume_hide_at(), Some(S(5)));
         let n = m.now_view(S(4));
         assert!(n.volume_shown);

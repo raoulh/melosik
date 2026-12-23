@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::mem::discriminant;
 use std::path::Path;
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering::AcqRel, Ordering::Relaxed, Ordering::Release};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -12,11 +13,12 @@ use jiff::Timestamp;
 use melosik_alarm::{LocalAlarm, Upcoming};
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    AlarmDay, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply, NextAlarm, Ringing,
-    UiUpdate,
+    AlarmDay, ConnectionState, HalEvent, Lane, LmsAlarm, LmsAnswer, LmsFailure, LmsReply, NextAlarm,
+    Ringing, UiUpdate,
 };
 use melosik_ui::{CoverPixels, ScreenInfo, WallClock};
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 use crate::alarm::TellAlarm;
 use crate::night::Activity;
@@ -196,18 +198,58 @@ impl Bridge {
 /// Volume points per knob notch, shown at once; LMS still sets the volume that plays.
 pub const KNOB_STEP: i32 = melosik_ui::VOLUME_STEP;
 
-/// The volume the banner shows: the last one LMS set, moved by the knob until LMS answers.
-#[derive(Default)]
-pub struct ShownVolume {
+/// How long the knob keeps the last word after a notch: LMS sends the status 1.3 s after the
+/// change, and the ones read in between still carry the volume from before.
+pub const KNOB_HOLD: Duration = Duration::from_millis(2500);
+
+/// The player volume as the LMS status tells it: the preference, which the fades LMS plays on
+/// a pause or a track start leave alone, unlike the volume frames sent to the player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LmsVolume {
+    /// Counts the losses of the server: one may be over before the banner task sees it.
+    losses: u32,
     level: Option<u8>,
 }
 
+impl LmsVolume {
+    /// Returns whether `update` changed anything.
+    pub fn follow(&mut self, update: &UiUpdate) -> bool {
+        match update {
+            UiUpdate::Connection(state) => {
+                let lost = !matches!(state, ConnectionState::Connected { .. });
+                if lost && self.level.is_some() {
+                    self.losses = self.losses.wrapping_add(1);
+                    self.level = None;
+                    return true;
+                }
+                false
+            }
+            UiUpdate::NowPlaying(now) if self.level != Some(now.volume) => {
+                self.level = Some(now.volume);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The volume the banner shows: the last one LMS told, moved by the knob while it turns.
+#[derive(Default)]
+pub struct ShownVolume {
+    level: Option<u8>,
+    lms: LmsVolume,
+    turning: bool,
+}
+
 impl ShownVolume {
-    /// Returns the volume to show; the first one LMS sends at connection is not shown.
-    pub fn lms(&mut self, volume: u8) -> Option<u8> {
-        let show = self.level.is_some_and(|l| l != volume);
-        self.level = Some(volume);
-        show.then_some(volume)
+    /// Returns the volume to show; the first one after a connection is not shown.
+    pub fn lms(&mut self, told: LmsVolume) -> Option<u8> {
+        if told.losses != self.lms.losses || told.level.is_none() {
+            self.level = None;
+            self.turning = false;
+        }
+        self.lms = told;
+        self.agree()
     }
 
     /// Nothing to show before LMS has told the volume.
@@ -215,7 +257,23 @@ impl ShownVolume {
         let level = i32::from(self.level?);
         let next = u8::try_from((level + notches * KNOB_STEP).clamp(0, 100)).ok()?;
         self.level = Some(next);
+        self.turning = true;
         Some(next)
+    }
+
+    /// The knob rests: LMS has the last word again, a step it refused included.
+    pub fn settle(&mut self) -> Option<u8> {
+        self.turning = false;
+        self.agree()
+    }
+
+    fn agree(&mut self) -> Option<u8> {
+        if self.turning || self.level == self.lms.level {
+            return None;
+        }
+        let known = self.level.is_some();
+        self.level = self.lms.level;
+        self.level.filter(|_| known)
     }
 }
 
@@ -250,9 +308,9 @@ pub fn knob_to(
     }
 }
 
-/// Posts the volume banner when LMS changes the volume or the knob turns.
+/// Posts the volume banner when the volume set in LMS changes or the knob turns.
 pub async fn volume(
-    mut lms: watch::Receiver<Option<u8>>,
+    mut lms: watch::Receiver<LmsVolume>,
     mut turns: mpsc::Receiver<i32>,
     bridge: Arc<Bridge>,
 ) {
@@ -260,22 +318,27 @@ pub async fn volume(
     let mut lms_open = true;
     // With no input configured or opened, the turns close at start: LMS still moves the volume.
     let mut turns_open = true;
+    let mut hold = pin!(tokio::time::sleep(Duration::ZERO));
     while lms_open || turns_open {
         let show = tokio::select! {
             changed = lms.changed(), if lms_open => match changed {
-                Ok(()) => (*lms.borrow_and_update()).and_then(|v| shown.lms(v)),
+                Ok(()) => shown.lms(*lms.borrow_and_update()),
                 Err(_) => {
                     lms_open = false;
                     None
                 }
             },
             turn = turns.recv(), if turns_open => match turn {
-                Some(notches) => shown.turn(notches),
+                Some(notches) => {
+                    hold.as_mut().reset(Instant::now() + KNOB_HOLD);
+                    shown.turn(notches)
+                }
                 None => {
                     turns_open = false;
                     None
                 }
             },
+            () = hold.as_mut(), if shown.turning => shown.settle(),
         };
         if let Some(v) = show {
             bridge.post(UiUpdate::Volume(v));
@@ -398,9 +461,15 @@ pub fn alarms_changed(update: &UiUpdate) -> bool {
     )
 }
 
-/// What the LMS controller posts to the screen, waking the alarm sync after an alarm change.
-pub fn post_with_resync(bridge: Arc<Bridge>, alarm: TellAlarm) -> impl Fn(UiUpdate) + Send {
+/// What the LMS controller posts to the screen, waking the alarm sync after an alarm change and
+/// telling [`volume`] the volume LMS holds.
+pub fn post_with_resync(
+    bridge: Arc<Bridge>,
+    alarm: TellAlarm,
+    volume: watch::Sender<LmsVolume>,
+) -> impl Fn(UiUpdate) + Send {
     move |update| {
+        volume.send_if_modified(|v| v.follow(&update));
         if alarms_changed(&update) {
             alarm.resync();
         }

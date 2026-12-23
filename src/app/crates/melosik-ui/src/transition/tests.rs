@@ -110,7 +110,7 @@ impl Rig {
     fn update(&mut self, track: Option<Track>, at: Duration) {
         let now = NowPlaying {
             mode: PlayMode::Play,
-            volume: 35,
+            volume: Some(35),
             tracks: 12,
             track,
             ..Default::default()

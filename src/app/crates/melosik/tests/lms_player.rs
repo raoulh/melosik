@@ -261,7 +261,7 @@ async fn pause_resume_stop_and_volume_reach_the_player() {
     assert!(grows(&player).await, "the file does not grow after resume");
 
     request(&c, &["mixer", "volume", "37"]).await;
-    until(&c, "volume 37", EVENT_TIMEOUT, |np| np.volume == 37).await;
+    until(&c, "volume 37", EVENT_TIMEOUT, |np| np.volume == Some(37)).await;
 
     request(&c, &["stop"]).await;
     until(&c, "stop", EVENT_TIMEOUT, |np| np.mode == PlayMode::Stop).await;
@@ -373,7 +373,7 @@ fn assert_peak(what: &str, mono: &[i32]) {
 
 async fn full_volume(c: &Client<HyperTransport>) {
     request(c, &["mixer", "volume", "100"]).await;
-    until(c, "volume 100", EVENT_TIMEOUT, |np| np.volume == 100).await;
+    until(c, "volume 100", EVENT_TIMEOUT, |np| np.volume == Some(100)).await;
 }
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -2746,7 +2746,7 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
     let script = async {
         let mode = |m: PlayMode| move |np: &NowPlaying| np.mode == m;
         let first = shown(&last, "playback", EVENT_TIMEOUT, mode(PlayMode::Play)).await;
-        assert_eq!(first.volume, 100);
+        assert_eq!(first.volume, Some(100));
         request(&c, &["pause", "1"]).await;
         shown(&last, "pause", EVENT_TIMEOUT, mode(PlayMode::Pause)).await;
         tokio::time::sleep(LAST_STATUS).await;
@@ -2761,7 +2761,10 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
         assert_eq!(volumes(), None, "on the next track");
 
         request(&c, &["mixer", "volume", &SET.to_string()]).await;
-        shown(&last, "volume set", EVENT_TIMEOUT, |np| np.volume == SET).await;
+        shown(&last, "volume set", EVENT_TIMEOUT, |np| {
+            np.volume == Some(SET)
+        })
+        .await;
         tokio::time::sleep(POLL).await;
         assert_eq!(volumes(), Some(SET));
     };
@@ -2788,7 +2791,7 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
     let c = client(&bench, player.mac);
     seen(&c).await;
     request(&c, &["mixer", "volume", "4"]).await;
-    until(&c, "volume 4", EVENT_TIMEOUT, |np| np.volume == 4).await;
+    until(&c, "volume 4", EVENT_TIMEOUT, |np| np.volume == Some(4)).await;
 
     let cache = tempfile::tempdir().unwrap();
     let last = Rc::new(RefCell::new(None));
@@ -2825,7 +2828,7 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
     let (_joined_tx, joined) = tokio::sync::watch::channel(None);
     let controller = follow(Some(server), joined, 0, connect, player.mac, screen);
     let script = async {
-        shown(&last, "volume 4", EVENT_TIMEOUT, |np| np.volume == 4).await;
+        shown(&last, "volume 4", EVENT_TIMEOUT, |np| np.volume == Some(4)).await;
         for (past, back, end) in [(-5, 3, 6), (60, -3, 94), (-60, 2, 4)] {
             for turn in [past, back] {
                 for _ in 0..i32::abs(turn) {
@@ -2833,11 +2836,18 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
                     tokio::time::sleep(NOTCH).await;
                 }
             }
-            until(&c, "the volume shown", EVENT_TIMEOUT, |np| np.volume == end).await;
+            until(&c, "the volume shown", EVENT_TIMEOUT, |np| {
+                np.volume == Some(end)
+            })
+            .await;
             // Past the status LMS pushes and the one read when the knob rests.
             tokio::time::sleep(KNOB_HOLD + Duration::from_secs(1)).await;
             let lms = c.now_playing().await.unwrap().volume;
-            assert_eq!((lms, banner.get()), (end, Some(end)), "after {past} {back}");
+            assert_eq!(
+                (lms, banner.get()),
+                (Some(end), Some(end)),
+                "after {past} {back}"
+            );
         }
     };
     tokio::select! {

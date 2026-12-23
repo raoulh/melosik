@@ -160,12 +160,15 @@ of late steps could jump by up to 100 points.
 - A command that fails, times out (10 s) or is still unanswered 2.5 s after the last notch
   drops what waited, and its connection is reset (TCP RST), so that a request not yet
   received by LMS is not sent again when the network comes back. LMS may have applied it all
-  the same: the notches do nothing until a status tells the volume, and the banner goes back
-  to it.
+  the same: the notches do nothing until a status read after the failure tells the volume,
+  and the banner goes back to it. A pushed status shows but does not count for that, and a
+  dropped notch has the read sent at once.
 - A lost connection drops what waited and forgets the volume: the next server tells its own.
 - When the knob is let go, the status is read once more: LMS pushes no status that equals the
   last one it pushed, for example a volume set elsewhere then set back.
 - LMS gives a muted player a negative volume: it is read as 0. `mixer volume <n>` unmutes it.
+- A player without volume control has no `mixer volume` in its status (LMS 9.1.2,
+  `Slim/Control/Queries.pm`): nothing is counted or shown for it.
 
 Limits: a request already received by LMS, or by its kernel, may still be applied late. It is
 one value the banner showed, never a sum. A volume set by another controller less than about

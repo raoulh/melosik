@@ -62,10 +62,11 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
     let index = field_u32(result, "playlist_cur_index");
     // A muted player reports its volume as a negative number: what plays is silence, and a
     // volume counted from the number would end it at once.
+    // A player without volume control has no field at all, which is not a volume of 0.
     let volume = result
         .get("mixer volume")
         .and_then(as_f64)
-        .map_or(0.0, |v| v.clamp(0.0, 100.0)) as u8;
+        .map(|v| v.clamp(0.0, 100.0) as u8);
     let track = playlist(result)
         .iter()
         .find(|t| index.is_some() && field_u32(t, "playlist index") == index)
@@ -253,7 +254,7 @@ mod tests {
         let events: Value =
             serde_json::from_str(include_str!("../fixtures/cometd_longpoll_volume.json")).unwrap();
         let np = now_playing_from_status(&events[1]["data"]).unwrap();
-        assert_eq!(np.volume, 37);
+        assert_eq!(np.volume, Some(37));
         assert_eq!(np.mode, PlayMode::Stop);
         assert_eq!(np.playlist_timestamp, Some(1797405554.3024));
     }
@@ -315,6 +316,12 @@ mod tests {
     }
 
     #[test]
+    fn a_status_without_a_volume_field_has_no_volume() {
+        let np = now_playing_from_status(&json!({"mode": "play"}));
+        assert_eq!(np.unwrap().volume, None);
+    }
+
+    #[test]
     fn status_fields_accept_strings_numbers_and_absence() {
         let np = now_playing_from_status(&json!({
             "mode": "pause", "mixer volume": "-30", "time": "12.5", "playlist_cur_index": "1",
@@ -324,7 +331,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(np.mode, PlayMode::Pause);
-        assert_eq!(np.volume, 0, "muted");
+        assert_eq!(np.volume, Some(0), "muted");
         assert_eq!(np.playlist_timestamp, None);
         assert_eq!(np.elapsed, Duration::from_millis(12500));
         let t = np.track.unwrap();

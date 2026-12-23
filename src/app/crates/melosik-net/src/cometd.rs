@@ -249,7 +249,7 @@ mod tests {
             ok(VOLUME_37),
         ];
         let (_, _, told) = run_alarm(script, |s| {
-            s.now_playing.as_ref().is_some_and(|n| n.volume == 37)
+            s.now_playing.as_ref().is_some_and(|n| n.volume == Some(37))
         })
         .await;
         assert_eq!(
@@ -272,7 +272,7 @@ mod tests {
             matches!(s.connection, ConnectionState::Connected { .. })
         })
         .await;
-        assert_eq!(state.now_playing.unwrap().volume, 50);
+        assert_eq!(state.now_playing.unwrap().volume, Some(50));
         let sent = t.sent.borrow();
         assert_eq!(
             channels(&sent)[..3],
@@ -294,7 +294,7 @@ mod tests {
             ok(VOLUME_37),
         ];
         let (t, state) = run(script, |s| {
-            s.now_playing.as_ref().is_some_and(|n| n.volume == 37)
+            s.now_playing.as_ref().is_some_and(|n| n.volume == Some(37))
         })
         .await;
         assert!(matches!(
@@ -338,7 +338,7 @@ mod tests {
             ok(VOLUME_37),
         ];
         let (t, _) = run(script, |s| {
-            s.now_playing.as_ref().is_some_and(|n| n.volume == 37)
+            s.now_playing.as_ref().is_some_and(|n| n.volume == Some(37))
         })
         .await;
         assert_eq!(channels(&t.sent.borrow())[3], "/meta/handshake");

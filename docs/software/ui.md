@@ -411,7 +411,11 @@ The screens are fed by the controller on the io thread ([lms.md](lms.md#expected
   (`Knob`), and gives the same value to the banner and to LMS
   ([lms.md](lms.md#knob-volume)):
   - A notch turned before LMS has told its volume, or after a command that failed, does
-    nothing: no banner, nothing sent.
+    nothing: no banner, nothing sent. It has the status read at once, one read at a time. After
+    a failure, only a status read since then lets the notches count again: one LMS pushes on
+    its own shows, but may be older than the command.
+  - A status without `mixer volume` comes from a player without volume setting: the banner
+    stays as it is and the notches do nothing.
   - While the knob turns, it wins over another controller: the banner ignores the status, and
     each notch sends the value shown. LMS sends its status 1.3 s after a volume change, so one
     read in between is older.

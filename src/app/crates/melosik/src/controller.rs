@@ -170,7 +170,8 @@ pub async fn follow<T, F, C, P>(
     let mut no_network = false;
     loop {
         let Some(server) = target.clone() else {
-            // Notches kept with no server would move the volume of the next one.
+            // A notch left in the queue would count as soon as the next server tells its
+            // volume.
             tokio::select! {
                 changed = joined.changed() => {
                     if changed.is_err() {
@@ -305,7 +306,9 @@ where
     let mut knob = Knob::default();
     loop {
         let mut reread = false;
-        let fresh = tokio::select! {
+        // `fresh` comes from a read this session asked for.
+        let mut answered = false;
+        let fresh: Option<NowPlaying> = tokio::select! {
             changed = state.changed() => {
                 if changed.is_err() {
                     return End::Closed;
@@ -331,13 +334,28 @@ where
                 fresh
             }
             (ticket, result) = &mut read => match result {
-                Ok(np) if latest.accepts(ticket) => Some(np),
-                Ok(_) => {
+                Ok(np) if latest.accepts(ticket) => {
+                    answered = true;
+                    Some(np)
+                }
+                Ok(np) => {
                     tracing::debug!("lms: status read older than the last event, dropped");
+                    // Still asked after the failure: waiting for a newer one would leave
+                    // the knob dead for as long as LMS keeps pushing.
+                    if knob.doubted() {
+                        if let Some(volume) = np.volume {
+                            knob.confirmed();
+                            if let Some(level) = knob.told(volume) {
+                                post(UiUpdate::Volume(level));
+                            }
+                        } else {
+                            again.set(tokio::time::sleep(REREAD.1).fuse());
+                        }
+                    }
                     None
                 }
                 Err(e) => {
-                    if connected(&last.connection) && latest.accepts(ticket) {
+                    if connected(&last.connection) && (latest.accepts(ticket) || knob.doubted()) {
                         again.set(tokio::time::sleep(retries.failure()).fuse());
                     }
                     if retries.failures() <= 1 {
@@ -385,6 +403,7 @@ where
                     hold.set(tokio::time::sleep(KNOB_HOLD).fuse());
                 } else {
                     tracing::debug!("lms: volume not known, knob notch dropped");
+                    reread = connected(&last.connection) && read.is_terminated();
                 }
                 None
             }
@@ -472,9 +491,23 @@ where
         let playing = np.mode != PlayMode::Stop;
         post(UiUpdate::NowPlaying(np));
         if connected(&last.connection)
-            && let Some(level) = knob.told(level)
+            && let Some(level) = level
         {
-            post(UiUpdate::Volume(level));
+            if answered {
+                knob.confirmed();
+            }
+            if let Some(level) = knob.told(level) {
+                post(UiUpdate::Volume(level));
+            }
+        }
+        // A doubt must end: a read is in flight, or one is planned. An answer without a
+        // volume is not asked again at once, it would loop.
+        if knob.doubted() && read.is_terminated() {
+            if answered {
+                again.set(tokio::time::sleep(REREAD.1).fuse());
+            } else {
+                read.set(now_playing(&rpc, latest.begin()).fuse());
+            }
         }
         if let Some(waveforms) = waveforms {
             waveforms.current(source, playing);

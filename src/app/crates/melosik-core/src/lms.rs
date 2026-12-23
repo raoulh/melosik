@@ -10,7 +10,6 @@ pub enum LmsAction {
     /// Absolute volume, 0 to 100.
     SetVolume(u8),
     /// Relative volume step, grouped by the caller.
-    StepVolume(i8),
     Seek(Duration),
     QueuePlay(u32),
     QueueMove {
@@ -114,7 +113,7 @@ pub struct NowPlaying {
     pub player_name: String,
     pub player_connected: bool,
     pub mode: PlayMode,
-    pub volume: u8,
+    pub volume: Option<u8>,
     pub elapsed: Duration,
     pub index: Option<u32>,
     pub tracks: u32,

@@ -341,7 +341,6 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
         // Like the Radio: back one track at the start of a track, otherwise restart it.
         LmsAction::Previous => strings(&["button", "jump_rew"]),
         LmsAction::SetVolume(v) => vec!["mixer".into(), "volume".into(), (*v).min(100).to_string()],
-        LmsAction::StepVolume(d) => vec!["mixer".into(), "volume".into(), format!("{d:+}")],
         LmsAction::Seek(at) => vec!["time".into(), format!("{:.3}", at.as_secs_f64())],
         LmsAction::QueuePlay(i) => vec!["playlist".into(), "index".into(), n(i)],
         LmsAction::QueueMove { from, to } => vec!["playlist".into(), "move".into(), n(from), n(to)],
@@ -478,7 +477,6 @@ mod tests {
             LmsAction::Next,
             LmsAction::Previous,
             LmsAction::SetVolume(150),
-            LmsAction::StepVolume(-3),
             LmsAction::Seek(Duration::from_millis(1500)),
             LmsAction::QueuePlay(2),
             LmsAction::QueueMove { from: 1, to: 3 },
@@ -701,16 +699,15 @@ mod tests {
         assert_eq!(args[2], ["playlist", "index", "+1"]);
         assert_eq!(args[3], ["button", "jump_rew"]);
         assert_eq!(args[4], ["mixer", "volume", "100"]);
-        assert_eq!(args[5], ["mixer", "volume", "-3"]);
-        assert_eq!(args[6], ["time", "1.500"]);
-        assert_eq!(args[7], ["playlist", "index", "2"]);
-        assert_eq!(args[8], ["playlist", "move", "1", "3"]);
-        assert_eq!(args[9], ["playlist", "delete", "4"]);
-        assert_eq!(args[10], ["status", "0", "10", STATUS_TAGS]);
-        assert_eq!(args[11], ["menu", "0", "100", "direct:1"]);
-        assert_eq!(args[12], ["x", "0", "5"]);
+        assert_eq!(args[5], ["time", "1.500"]);
+        assert_eq!(args[6], ["playlist", "index", "2"]);
+        assert_eq!(args[7], ["playlist", "move", "1", "3"]);
+        assert_eq!(args[8], ["playlist", "delete", "4"]);
+        assert_eq!(args[9], ["status", "0", "10", STATUS_TAGS]);
+        assert_eq!(args[10], ["menu", "0", "100", "direct:1"]);
+        assert_eq!(args[11], ["x", "0", "5"]);
         assert_eq!(
-            args[14],
+            args[13],
             [
                 "alarm",
                 "add",
@@ -721,10 +718,9 @@ mod tests {
                 "url:0"
             ]
         );
-        assert_eq!(args[15][..3], ["alarm", "update", "id:e1"]);
-        assert_eq!(args[16], ["alarm", "delete", "id:e1"]);
-        assert_eq!(args[17], ["alarm", "defaultvolume", "volume:100"]);
-        assert_eq!(action_args(&LmsAction::StepVolume(4)).unwrap()[2], "+4");
+        assert_eq!(args[14][..3], ["alarm", "update", "id:e1"]);
+        assert_eq!(args[15], ["alarm", "delete", "id:e1"]);
+        assert_eq!(args[16], ["alarm", "defaultvolume", "volume:100"]);
         let full = AlarmSpec {
             days: vec![0],
             volume: Some(120),

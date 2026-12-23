@@ -25,7 +25,6 @@ impl Knob {
     /// The volume LMS holds. Returns what the banner has to show: nothing for the first one
     /// after a connection, nor while the knob turns.
     pub fn told(&mut self, level: u8) -> Option<u8> {
-        self.doubt = false;
         if self.turning {
             return None;
         }
@@ -58,10 +57,20 @@ impl Knob {
     }
 
     /// A command had no good answer: what waited behind it is dropped, and the notches do
-    /// nothing until LMS tells its volume again.
+    /// nothing until [`Self::confirmed`].
     pub fn failed(&mut self) {
         self.rest();
         self.doubt = true;
+    }
+
+    pub fn doubted(&self) -> bool {
+        self.doubt
+    }
+
+    /// The volume about to be told was asked after the failure. A status LMS pushes on its
+    /// own may predate the command and does not count.
+    pub fn confirmed(&mut self) {
+        self.doubt = false;
     }
 
     /// The server is gone: the volume of the next one is not known.
@@ -127,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_drops_what_waits_until_lms_tells_its_volume() {
+    fn a_failure_drops_what_waits_until_the_volume_is_confirmed() {
         let mut knob = at(40);
         knob.turn(1);
         assert_eq!(knob.to_send(), Some(42));
@@ -135,6 +144,10 @@ mod tests {
         knob.failed();
         assert_eq!(knob.to_send(), None);
         assert_eq!(knob.turn(1), None, "LMS may hold 40 or 42");
+        assert_eq!(knob.told(40), Some(40));
+        assert_eq!(knob.turn(1), None, "shown, not trusted");
+        assert!(knob.doubted());
+        knob.confirmed();
         assert_eq!(knob.told(42), Some(42));
         assert_eq!(knob.turn(1), Some(44));
     }

@@ -1,12 +1,14 @@
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use melosik_alarm::AlarmInput;
-use melosik_core::{AlarmSpec, Lane, MENU_PAGE, MenuItem, MenuPage, Track, WaveformKey};
+use melosik_core::{AlarmSpec, HalEvent, Lane, MENU_PAGE, MenuItem, MenuPage, Track, WaveformKey};
 use melosik_lms::TransportError;
 use melosik_net::{Chunks, WaveformCache};
+use melosik_ui::{Lang, Model};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio::task::LocalSet;
@@ -421,7 +423,7 @@ impl Joined {
     /// A status pushed by LMS.
     async fn told(&self, volume: u8, title: &str) {
         let now = NowPlaying {
-            volume,
+            volume: Some(volume),
             ..playing(title, None)
         };
         self.state.send_replace(connected(Some(now)));
@@ -545,7 +547,7 @@ async fn after_a_failure_the_notches_wait_for_the_volume_of_lms() {
         j.lms.set_volume(20);
         j.lms.release();
         j.lms.refuse(None);
-        j.after(Duration::from_secs(1)).await;
+        j.after(REREAD.1).await;
         j.turn(&[1]).await;
         assert_eq!(j.sent(), ["20", "22"]);
     })
@@ -587,12 +589,11 @@ async fn a_lost_server_drops_what_waited_and_its_return_shows_no_banner() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_failed_status_read_is_asked_again_and_the_notches_before_it_do_nothing() {
+async fn a_failed_status_read_is_asked_again_less_and_less_often() {
     let lms = Lms::at(50);
     lms.refuse(Some("status"));
     joined_to(lms, async |j| {
         assert_eq!(j.reads(), 1);
-        j.turn(&[3, 4]).await;
         j.after(REREAD.0).await;
         assert_eq!(j.reads(), 2);
         j.after(REREAD.0).await;
@@ -676,6 +677,152 @@ async fn a_read_asked_before_a_volume_is_set_is_asked_again() {
         assert_eq!(j.reads(), 1);
         j.turn(&[1]).await;
         assert_eq!(j.reads(), 2);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_status_pushed_after_a_failure_shows_but_does_not_end_the_doubt() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("status");
+        j.lms.refuse(Some("mixer"));
+        j.turn(&[1]).await;
+        j.lms.refuse(None);
+        // Pushed before LMS applied the command.
+        j.told(50, "One").await;
+        assert_eq!(j.banners(), [52, 50]);
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52"]);
+        j.lms.set_volume(52);
+        j.lms.release();
+        settle().await;
+        assert_eq!(j.banners(), [52, 50, 52]);
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52", "54"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn statuses_pushed_in_a_row_leave_the_read_that_ends_the_doubt() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("status");
+        j.lms.refuse(Some("mixer"));
+        j.turn(&[1]).await;
+        j.lms.refuse(None);
+        for track in 0..5 {
+            j.told(50, &format!("Track {track}")).await;
+        }
+        assert_eq!(j.reads(), 2);
+        j.lms.release();
+        settle().await;
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52", "52"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_overtaken_read_that_fails_in_doubt_is_asked_again() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("status");
+        j.lms.refuse(Some("mixer"));
+        j.turn(&[1]).await;
+        j.told(50, "One").await;
+        j.lms.refuse(Some("status"));
+        j.lms.release();
+        settle().await;
+        assert_eq!(j.reads(), 2);
+        j.lms.refuse(None);
+        j.after(REREAD.0).await;
+        assert_eq!(j.reads(), 3);
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52", "52"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_status_pushed_while_a_retry_waits_asks_a_new_read_at_once() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("mixer");
+        j.turn(&[1]).await;
+        j.lms.refuse(Some("status"));
+        j.after(KNOB_HOLD).await;
+        let reads = j.reads();
+        j.lms.refuse(None);
+        j.lms.release();
+        j.lms.set_volume(52);
+        j.told(50, "One").await;
+        assert_eq!(j.reads(), reads + 1);
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52", "54"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_notch_asks_the_status_at_once_one_read_at_a_time() {
+    let lms = Lms::at(50);
+    lms.refuse(Some("status"));
+    joined_to(lms, async |j| {
+        j.lms.refuse(None);
+        j.lms.hold("status");
+        j.turn(&[3, 4, 5]).await;
+        assert_eq!(j.reads(), 2);
+        j.lms.release();
+        settle().await;
+        assert!(j.sent().is_empty(), "the dropped notches stay dropped");
+        assert!(j.banners().is_empty());
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_status_without_a_volume_leaves_the_notches_dead() {
+    let lms = Lms::at(50);
+    lms.status
+        .borrow_mut()
+        .as_object_mut()
+        .unwrap()
+        .remove("mixer volume");
+    joined_to(lms, async |j| {
+        j.turn(&[1]).await;
+        assert!(j.sent().is_empty());
+        assert!(j.banners().is_empty());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_notch_on_a_muted_player_sets_a_volume_from_zero() {
+    for (notch, to) in [(1, 2), (-1, 0)] {
+        let lms = Lms::at(50);
+        lms.status.borrow_mut()["mixer volume"] = json!(-40);
+        joined_to(lms, async |j| {
+            j.turn(&[notch]).await;
+            assert_eq!(j.banners(), [to]);
+            assert_eq!(j.sent(), [to.to_string()]);
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_notch_of_the_knob_reaches_the_banner_of_the_screen() {
+    joined_to(Lms::at(50), async |j| {
+        let bridge = crate::ui::Bridge::new(|| {});
+        let mut knob = crate::ui::knob_to(j.turns.clone(), Arc::default(), Arc::default(), bridge);
+        knob(&HalEvent::Knob { delta: 1 });
+        settle().await;
+        let mut model = Model::new(Lang::En, "");
+        for update in j.posted.borrow().iter() {
+            model.apply(update, Duration::ZERO);
+        }
+        assert_eq!(j.sent(), ["52"]);
+        assert!(model.now_view(Duration::ZERO).volume_shown);
     })
     .await;
 }
@@ -1387,7 +1534,10 @@ async fn a_slow_command_holds_up_neither_cometd_nor_the_knob() {
             commands.send(ask(1, LmsAction::Next)).await.unwrap();
             settle().await;
             // Neither the read on connect nor the command is let through.
-            state_tx.send_replace(connected(Some(playing("Next one", None))));
+            state_tx.send_replace(connected(Some(NowPlaying {
+                volume: Some(0),
+                ..playing("Next one", None)
+            })));
             settle().await;
             turns.send(1).await.unwrap();
             settle().await;

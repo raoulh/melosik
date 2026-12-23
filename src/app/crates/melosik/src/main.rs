@@ -22,7 +22,7 @@ use melosik::ui::{self, Bridge, Fit};
 use melosik::watchdog::{self, End, Watchdog};
 use melosik::{Hardware, Launch, Roots, Start, alarm, identity, keys};
 use melosik_config::{Config, Display, Env};
-use melosik_core::{CommandSink, Lane, Mac, UiUpdate};
+use melosik_core::{CommandSink, Lane, Language, Mac, SettingChange, UiUpdate};
 use melosik_linux::keyboard::{KeyboardSink, WindowInput};
 use melosik_linux::system::{self, RealtimeCpu};
 use melosik_lms::CONNECT_HOLD;
@@ -170,6 +170,10 @@ fn run(
     tracing::info!(mac = %who.mac, name = who.name, "player");
     starting.step("settings");
     let user = saved.get_or_init(|| Store::open(&config)).clone();
+    if fault == Fault::UnsavedSetting {
+        user.apply(SettingChange::Language(Language::French));
+        tracing::info!("injected unsaved setting");
+    }
     let lang = Lang::from(user.language());
 
     let spec = output::spec(&config.audio);
@@ -362,12 +366,7 @@ fn run(
         // Closes the handles too: no cover is fetched for a screen that is not there.
         drop(art);
         drop(thumbs);
-        rt.block_on(async {
-            tokio::select! {
-                _ = serve_then_exit(hw, tasks, ready) => {}
-                _ = tokio::signal::ctrl_c() => ready.end(),
-            }
-        });
+        rt.block_on(serve_then_exit(hw, tasks, ready));
         return Ok(());
     };
     let keyboard = hw.keyboard.take();

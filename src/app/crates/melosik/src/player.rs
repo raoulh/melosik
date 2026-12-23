@@ -54,6 +54,8 @@ pub enum Fault {
     PanicIoOnSignal,
     /// The start gets [`SHORT_START`] instead of its real limit, too long for a test.
     ShortStart,
+    /// The language is changed behind the back of the saver: only a stop writes it.
+    UnsavedSetting,
 }
 
 impl Fault {
@@ -66,6 +68,7 @@ impl Fault {
             Some("panic-io-on-signal") => Self::PanicIoOnSignal,
             Some("spin-audio") => Self::SpinAudio,
             Some("short-start") => Self::ShortStart,
+            Some("unsaved-setting") => Self::UnsavedSetting,
             Some(other) => {
                 tracing::warn!("{FAULT_VAR}={other:?} is not a known fault; ignored");
                 return Self::None;

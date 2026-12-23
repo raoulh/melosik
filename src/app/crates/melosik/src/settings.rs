@@ -130,7 +130,7 @@ impl Store {
     }
 
     /// Memory only; the caller has it written later.
-    fn apply(&self, change: SettingChange) {
+    pub fn apply(&self, change: SettingChange) {
         let (key, value) = match change {
             SettingChange::Language(l) => (LANGUAGE, Value::from(code(l))),
             SettingChange::Waveform(on) => (WAVEFORM, Value::from(on)),

@@ -117,9 +117,13 @@ Commands, each followed by Enter:
   button: `echo bootsel > /dev/ttyACM0`. The bridge answers `bootsel: restarting` (it waits
   100 ms at most for the host to take it), turns the amp off with the stop sequence, then
   restarts: the serial port and the sound card go away and the `RPI-RP2` drive appears, with
-  PICOBOOT. It is taken in every amp state. In BOOTSEL every GPIO is in reset: the resistors
-  of the [bridge board](../../hw/bridge-board/README.md) keep the amp disabled and muted. To
-  leave without copying anything, unplug and plug the USB again.
+  PICOBOOT. It is taken in every amp state. The answer shows only in a reader that is already
+  open. The `resets` count starts again at 0 afterwards.
+  In BOOTSEL every GPIO is in reset. The resistors of the
+  [bridge board](../../hw/bridge-board/README.md) keep the amp disabled and muted. With GP8 to
+  GP11 unconnected, only the I2C registers mute: the amp stays enabled in BOOTSEL. Stop the
+  playback first.
+  To leave without copying anything, unplug and plug the USB again.
 
 Answers of `c`:
 
@@ -347,8 +351,9 @@ error: note whether it is.
    the clocks running, about 1 % of the I2C reads fail and are absorbed by the firmware
    retries (measured on an AMP-PRO V3.2, 2026-12-20); a soldered harness should give none,
    not yet checked. Sources and figures: docs/hardware/audio.md.
-1. Flash: with a bridge firmware already running, send `echo bootsel > /dev/ttyACM0`; on a
-   blank or broken board, hold BOOTSEL and plug the USB. Then copy `melosik-bridge-grb.uf2`
+1. Flash: with a bridge firmware already running, send `echo bootsel > /dev/ttyACM0`. With
+   the jumper wiring, stop the playback first: the amp stays enabled in BOOTSEL. On a blank or
+   broken board, hold BOOTSEL and plug the USB. Then copy `melosik-bridge-grb.uf2`
    to the `RPI-RP2` drive.
    With the amp supplied, the LED shows "USB configured" (see the LED table); with the amp
    supply off, "no amp found". From a USB charger it stays dim grey, amp supplied or not. The

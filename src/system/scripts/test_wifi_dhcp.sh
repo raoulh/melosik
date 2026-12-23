@@ -126,12 +126,16 @@ expect "another network does not wait" stop start
 logged "another network" "another network, asking for an address"
 event CONNECTED
 expect "the new network is the one remembered" renew
+renewed=$t/run/udhcpc.wlan0.renewed
+[ -e "$renewed" ] || fail "no renewal to forget"
 rm -f "$t/client"
 event start
+# Before the next event, which removes the file too.
+[ ! -e "$renewed" ] || fail "a restart of Wi-Fi forgets the last renewal"
 event CONNECTED
 expect "a restart of Wi-Fi forgets the network" stop start
 event CONNECTED
-expect "and the last renewal" renew
+expect "and the next drop renews" renew
 event CTRL-EVENT-CHANNEL-SWITCH
 expect "another event does nothing"
 

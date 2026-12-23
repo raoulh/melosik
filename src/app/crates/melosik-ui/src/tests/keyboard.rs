@@ -192,13 +192,15 @@ fn a_key_redraws_itself_its_popup_and_the_field_only() {
         render::damage(|| render::advance_clock(Duration::from_millis(200))),
     ];
     assert!(!drawn[0].is_empty() && !drawn[2].is_empty(), "{drawn:?}");
+    // Wider than the key and kept on the screen.
+    let popup = (at.0 as i32 - 100).clamp(0, 520);
     for (step, areas) in drawn.iter().enumerate() {
         for &(x, y, w, h) in areas {
             let in_field = y + h <= 90;
             let near_key = y >= at.1 as i32 - 190
                 && y + h <= at.1 as i32 + 48
-                && x >= at.0 as i32 - 104
-                && x + w <= at.0 as i32 + 104;
+                && x >= popup
+                && x + w <= popup + 200;
             assert!(in_field || near_key, "step {step}: {areas:?}");
         }
     }
@@ -433,6 +435,18 @@ fn an_address_starts_on_the_pad_and_shows_its_error() {
     show(&keyboard);
     assert_eq!(ui.get_keyboard().grid, KeyGrid::Letters);
     assert_eq!(ui.get_keyboard_field().error, "");
+}
+
+#[test]
+fn a_key_held_in_a_scene_leaves_the_next_one_alone() {
+    let capture = |ui: &AppWindow, name| {
+        show_scene(ui, &scene_named(name), 720, 720).unwrap();
+        render_capture(ui, 720, 720).unwrap().pixels
+    };
+    let alone = capture(&offscreen_window().unwrap(), "password-masked");
+    let ui = offscreen_window().unwrap();
+    capture(&ui, "password-key");
+    assert!(capture(&ui, "password-masked") == alone);
 }
 
 #[test]

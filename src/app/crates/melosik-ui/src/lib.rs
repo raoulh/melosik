@@ -672,6 +672,7 @@ fn copied_rows<T: Clone + 'static>(rows: &ModelRc<T>) -> ModelRc<T> {
 fn discard_page(ui: &AppWindow) {
     use slint::ComponentHandle;
     ui.set_page(Page::Clock);
+    ui.set_keyboard(KeyboardData::default());
     ui.window()
         .dispatch_event(slint::platform::WindowEvent::PointerMoved {
             position: slint::LogicalPosition::default(),

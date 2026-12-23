@@ -992,9 +992,10 @@ by one screen does not cost the whole glyph set. `build.rs` lists them in `SUBSE
 720, weight, strings in every language of the catalogue), rasterizes them from the same
 Cantarell file at each screen side, and writes a `BitmapFont` per subset under its own family
 (`Cantarell Label` for the 48 px Snooze and Stop labels, `Cantarell Time` for the 56 px list
-times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px
-colon of the editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +). `melosik_ui::new_window` registers
-them with the software renderer just after the window is created: its generated code registers
+times, `Cantarell Digits` and `Cantarell Colon` for the 80 px digits and 96 px colon of the
+editor, `Cantarell Volume` for the 128 px volume, `Cantarell Key` for its 72 px − and +).
+`melosik_ui::new_window` registers them with the software renderer just after the window is
+created: its generated code registers
 the compiler's fonts first, so a text whose family matches no font falls back on a full font
 rather than on a subset of the same weight. No test guards that order yet: a probe window
 without a default family makes the compiler embed a whole system font (about 54 MB), and the

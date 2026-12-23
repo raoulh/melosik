@@ -14,6 +14,7 @@ pub mod hardware;
 pub mod healthy;
 pub mod identity;
 pub mod keys;
+pub mod knob;
 pub mod logs;
 pub mod milestones;
 pub mod night;

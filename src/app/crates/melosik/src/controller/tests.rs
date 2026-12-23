@@ -30,6 +30,10 @@ struct Lms {
     no_covers: Rc<Cell<bool>>,
     /// Refuses the alarm commands.
     no_alarms: Rc<Cell<bool>>,
+    /// The one command that gets an error.
+    refused: Rc<Cell<Option<&'static str>>>,
+    /// The one command that waits for its answer.
+    held: Rc<watch::Sender<Option<&'static str>>>,
 }
 
 impl Default for Lms {
@@ -41,6 +45,8 @@ impl Default for Lms {
             gate: Rc::new(Semaphore::new(0)),
             no_covers: Rc::default(),
             no_alarms: Rc::default(),
+            refused: Rc::default(),
+            held: Rc::new(watch::channel(None).0),
         }
     }
 }
@@ -50,6 +56,34 @@ impl Lms {
         let lms = Self::default();
         lms.gate.add_permits(Semaphore::MAX_PERMITS);
         lms
+    }
+
+    fn at(volume: u8) -> Self {
+        let lms = Self::open();
+        *lms.status.borrow_mut() = old_status();
+        lms.set_volume(volume);
+        lms
+    }
+
+    fn volume(&self) -> u8 {
+        let volume = self.status.borrow()["mixer volume"].as_u64().unwrap();
+        u8::try_from(volume).unwrap()
+    }
+
+    fn set_volume(&self, volume: u8) {
+        self.status.borrow_mut()["mixer volume"] = volume.into();
+    }
+
+    fn refuse(&self, verb: Option<&'static str>) {
+        self.refused.set(verb);
+    }
+
+    fn hold(&self, verb: &'static str) {
+        self.held.send_replace(Some(verb));
+    }
+
+    fn release(&self) {
+        self.held.send_replace(None);
     }
 
     fn commands(&self, verb: &str) -> Vec<Vec<String>> {
@@ -73,7 +107,18 @@ impl Transport for Lms {
             };
             me.sent.borrow_mut().push(cmd.clone());
             me.gate.acquire().await.unwrap().forget();
+            let mut held = me.held.subscribe();
+            held.wait_for(|h| *h != Some(cmd[0].as_str()))
+                .await
+                .unwrap();
+            if me.refused.get() == Some(cmd[0].as_str()) {
+                return Err(TransportError::Status(500));
+            }
             let result = match cmd[0].as_str() {
+                "mixer" if cmd[1] == "volume" => {
+                    me.set_volume(cmd[2].parse().unwrap());
+                    json!({})
+                }
                 "alarm" if me.no_alarms.get() => return Err(TransportError::Status(500)),
                 "alarm" if cmd[1] == "add" => json!({"id": "new1"}),
                 "alarm" if cmd[1] == "update" => json!({"id": cmd[2].strip_prefix("id:")}),
@@ -357,77 +402,282 @@ async fn the_banner_follows_the_network_and_a_track_without_cover_clears_it() {
     assert_eq!(*shown.0.borrow(), ["clear", "clear"]);
 }
 
-#[tokio::test(start_paused = true)]
-async fn knob_notches_turned_during_a_step_are_sent_as_one() {
+/// A session joined to a player, its knob, and what the banner was asked to show.
+struct Joined {
+    lms: Lms,
+    posted: Posted,
+    turns: mpsc::Sender<i32>,
+    state: watch::Sender<LmsState>,
+}
+
+impl Joined {
+    async fn turn(&self, notches: &[i32]) {
+        for n in notches {
+            self.turns.send(*n).await.unwrap();
+            settle().await;
+        }
+    }
+
+    /// A status pushed by LMS.
+    async fn told(&self, volume: u8, title: &str) {
+        let now = NowPlaying {
+            volume,
+            ..playing(title, None)
+        };
+        self.state.send_replace(connected(Some(now)));
+        settle().await;
+    }
+
+    async fn after(&self, wait: Duration) {
+        tokio::time::sleep(wait).await;
+        settle().await;
+    }
+
+    fn banners(&self) -> Vec<u8> {
+        let posted = self.posted.borrow();
+        posted
+            .iter()
+            .filter_map(|u| match u {
+                UiUpdate::Volume(v) => Some(*v),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn sent(&self) -> Vec<String> {
+        let sent = self.lms.commands("mixer");
+        sent.into_iter().map(|c| c[2].clone()).collect()
+    }
+
+    fn reads(&self) -> usize {
+        self.lms.commands("status").len()
+    }
+}
+
+async fn joined_to(lms: Lms, then: impl AsyncFnOnce(&Joined)) {
     let dir = tempfile::tempdir().unwrap();
-    let lms = Lms::default();
-    let (mut screen, _posted, turns) = screen(dir.path(), Shown::default());
-    let (state_tx, state) = watch::channel(LmsState::default());
+    let (mut screen, posted, turns) = screen(dir.path(), Shown::default());
+    let (state, rx) = watch::channel(LmsState::default());
     let rpc = Client::new(lms.clone(), MAC);
+    let joined = Joined {
+        lms,
+        posted,
+        turns,
+        state,
+    };
     LocalSet::new()
         .run_until(async {
             let task = tokio::task::spawn_local(async move {
-                session(rpc, state, &mut screen).await;
+                session(rpc, rx, &mut screen).await;
             });
-            state_tx.send_replace(connected(None));
+            joined.state.send_replace(connected(None));
             settle().await;
-            turns.send(1).await.unwrap();
-            settle().await;
-            for n in [2, 3, -1] {
-                turns.send(n).await.unwrap();
-            }
-            settle().await;
-            // The read on connect, then the two steps.
-            lms.gate.add_permits(3);
-            settle().await;
-            drop(state_tx);
+            then(&joined).await;
+            drop(joined);
             task.await.unwrap();
         })
         .await;
-    let steps: Vec<String> = lms
-        .commands("mixer")
-        .into_iter()
-        .map(|c| c[2].clone())
-        .collect();
-    assert_eq!(steps, ["+2", "+8"]);
 }
 
 #[tokio::test(start_paused = true)]
-async fn knob_notches_turned_before_the_server_answers_are_dropped() {
-    let dir = tempfile::tempdir().unwrap();
-    let lms = Lms::open();
-    let (mut screen, _posted, turns) = screen(dir.path(), Shown::default());
-    let (state_tx, state) = watch::channel(LmsState::default());
-    let rpc = Client::new(lms.clone(), MAC);
-    LocalSet::new()
-        .run_until(async {
-            let task = tokio::task::spawn_local(async move {
-                session(rpc, state, &mut screen).await;
-            });
-            state_tx.send_replace(LmsState {
-                connection: ConnectionState::Connecting,
-                ..LmsState::default()
-            });
-            settle().await;
-            for n in [3, 4] {
-                turns.send(n).await.unwrap();
-            }
-            settle().await;
-            state_tx.send_replace(connected(None));
-            settle().await;
-            assert!(lms.commands("mixer").is_empty());
-            turns.send(1).await.unwrap();
-            settle().await;
-            drop(state_tx);
-            task.await.unwrap();
+async fn notches_against_an_end_leave_lms_and_the_banner_on_the_same_volume() {
+    for (from, back, there, end) in [(4, -1, 1, 6), (96, 1, -1, 94)] {
+        joined_to(Lms::at(from), async |j| {
+            j.turn(&[back; 5]).await;
+            j.turn(&[there; 3]).await;
+            assert_eq!(j.banners().last(), Some(&end));
+            assert_eq!(j.lms.volume(), end);
         })
         .await;
-    let steps: Vec<String> = lms
-        .commands("mixer")
-        .into_iter()
-        .map(|c| c[2].clone())
-        .collect();
-    assert_eq!(steps, ["+2"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn notches_turned_during_a_command_send_only_the_last_volume() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("mixer");
+        j.turn(&[1, 1, 1, 1, 1, 1]).await;
+        assert_eq!(j.sent(), ["52"], "one command in flight");
+        assert_eq!(j.banners(), [52, 54, 56, 58, 60, 62]);
+        j.lms.release();
+        settle().await;
+        assert_eq!(j.sent(), ["52", "62"]);
+        assert_eq!(j.lms.volume(), 62);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_that_fails_while_the_knob_turns_drops_what_waited() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("mixer");
+        for _ in 0..10 {
+            j.turn(&[3]).await;
+            j.after(Duration::from_secs(1)).await;
+        }
+        assert_eq!(j.banners().last(), Some(&100));
+        j.lms.refuse(Some("mixer"));
+        j.lms.release();
+        settle().await;
+        assert_eq!(j.sent(), ["56"], "nothing that waited leaves");
+        assert_eq!(j.banners().last(), Some(&50), "back to the volume of LMS");
+        j.lms.refuse(None);
+        j.after(Duration::from_secs(30)).await;
+        assert_eq!(j.sent(), ["56"]);
+        j.turn(&[1]).await;
+        assert_eq!(j.lms.volume(), 52);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_failure_the_notches_wait_for_the_volume_of_lms() {
+    joined_to(Lms::at(60), async |j| {
+        j.lms.hold("mixer");
+        j.turn(&[-20]).await;
+        j.lms.refuse(Some("status"));
+        j.after(KNOB_HOLD).await;
+        let shown = j.banners();
+        j.turn(&[1, 1]).await;
+        assert_eq!(j.banners(), shown);
+        assert_eq!(j.sent(), ["20"]);
+        // The command had reached LMS all the same.
+        j.lms.set_volume(20);
+        j.lms.release();
+        j.lms.refuse(None);
+        j.after(Duration::from_secs(1)).await;
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["20", "22"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_leaves_once_the_knob_is_let_go_and_lms_is_silent() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("mixer");
+        j.turn(&[1, 10]).await;
+        j.after(KNOB_HOLD).await;
+        assert_eq!(j.banners(), [52, 72, 50]);
+        j.lms.release();
+        j.after(Duration::from_secs(30)).await;
+        assert_eq!(j.sent(), ["52"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_server_drops_what_waited_and_its_return_shows_no_banner() {
+    joined_to(Lms::at(50), async |j| {
+        j.lms.hold("mixer");
+        j.turn(&[1, 10]).await;
+        j.state.send_replace(LmsState::default());
+        settle().await;
+        j.lms.release();
+        j.turn(&[5]).await;
+        j.lms.set_volume(30);
+        j.state.send_replace(connected(None));
+        j.after(Duration::from_secs(30)).await;
+        assert_eq!(j.sent(), ["52"]);
+        assert_eq!(j.banners(), [52, 72]);
+        j.turn(&[1]).await;
+        assert_eq!(j.banners(), [52, 72, 32]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_status_read_is_asked_again_and_the_notches_before_it_do_nothing() {
+    let lms = Lms::at(50);
+    lms.refuse(Some("status"));
+    joined_to(lms, async |j| {
+        assert_eq!(j.reads(), 1);
+        j.turn(&[3, 4]).await;
+        j.after(REREAD.0).await;
+        assert_eq!(j.reads(), 2);
+        j.after(REREAD.0).await;
+        assert_eq!(j.reads(), 2, "the wait grows");
+        j.after(REREAD.0).await;
+        assert_eq!(j.reads(), 3);
+        assert!(j.sent().is_empty());
+        assert!(j.banners().is_empty());
+        j.lms.refuse(None);
+        j.after(REREAD.1).await;
+        assert_eq!(j.reads(), 4);
+        j.turn(&[1]).await;
+        assert_eq!(j.sent(), ["52"]);
+        assert_eq!(j.banners(), [52]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_status_read_is_not_asked_again_without_a_server() {
+    let lms = Lms::at(50);
+    lms.refuse(Some("status"));
+    joined_to(lms, async |j| {
+        j.state.send_replace(LmsState::default());
+        j.after(Duration::from_secs(60)).await;
+        assert_eq!(j.reads(), 1);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_knob_wins_over_another_controller_while_it_turns() {
+    joined_to(Lms::at(50), async |j| {
+        j.turn(&[1]).await;
+        j.lms.set_volume(30);
+        j.told(30, "One").await;
+        assert_eq!(j.banners(), [52]);
+        j.turn(&[1]).await;
+        assert_eq!(j.lms.volume(), 54);
+        assert_eq!(j.banners(), [52, 54]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_controller_wins_once_the_knob_rests() {
+    joined_to(Lms::at(50), async |j| {
+        j.turn(&[1]).await;
+        j.lms.set_volume(30);
+        j.told(30, "One").await;
+        j.after(KNOB_HOLD).await;
+        assert_eq!(j.banners(), [52, 30]);
+        assert_eq!(j.sent(), ["52"], "the knob does not insist");
+        j.turn(&[1]).await;
+        assert_eq!(j.lms.volume(), 32);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_volume_set_elsewhere_shows_one_banner_and_a_repeated_one_none() {
+    joined_to(Lms::at(50), async |j| {
+        for track in 0..20 {
+            j.told(50, &format!("Track {track}")).await;
+        }
+        assert!(j.banners().is_empty());
+        for track in 0..20 {
+            j.told(30, &format!("Track {track}")).await;
+        }
+        assert_eq!(j.banners(), [30]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_asked_before_a_volume_is_set_is_asked_again() {
+    let lms = Lms::at(50);
+    lms.hold("status");
+    joined_to(lms, async |j| {
+        j.told(50, "One").await;
+        assert_eq!(j.reads(), 1);
+        j.turn(&[1]).await;
+        assert_eq!(j.reads(), 2);
+    })
+    .await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -1138,6 +1388,7 @@ async fn a_slow_command_holds_up_neither_cometd_nor_the_knob() {
             settle().await;
             // Neither the read on connect nor the command is let through.
             state_tx.send_replace(connected(Some(playing("Next one", None))));
+            settle().await;
             turns.send(1).await.unwrap();
             settle().await;
             assert_eq!(titles(&posted), ["Next one"]);

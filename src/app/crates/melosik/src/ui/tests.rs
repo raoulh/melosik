@@ -5,11 +5,8 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use melosik_config::{Backend, Display};
 use melosik_core::{
-    ButtonId, ConnectionState, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, NowPlaying,
-    RingSound, Ticket, UiUpdate,
+    ButtonId, HalEvent, Lane, LmsAnswer, LmsFailure, LmsReply, RingSound, Ticket, UiUpdate,
 };
-use melosik_hal::InputSource;
-use melosik_testkit::fake::FakeInput;
 use melosik_ui::{Lang, Model};
 use tokio::sync::{mpsc, watch};
 
@@ -275,183 +272,12 @@ fn thumbnails_keep_the_latest_of_each_key_apart_from_the_cover() {
     assert_eq!(wakes.load(Relaxed), 2);
 }
 
-fn status(volume: u8) -> UiUpdate {
-    UiUpdate::NowPlaying(NowPlaying {
-        volume,
-        ..NowPlaying::default()
-    })
-}
-
-fn connected() -> UiUpdate {
-    UiUpdate::Connection(ConnectionState::Connected {
-        version: "9.1.2".into(),
-    })
-}
-
-fn told(level: u8) -> LmsVolume {
-    LmsVolume {
-        losses: 0,
-        level: Some(level),
-    }
-}
-
-#[test]
-fn shown_volume_waits_for_lms_then_follows_the_knob() {
-    let mut v = ShownVolume::default();
-    assert_eq!(v.turn(1), None);
-    assert_eq!(v.lms(told(40)), None);
-    assert_eq!(v.lms(told(40)), None);
-    assert_eq!(v.lms(told(42)), Some(42));
-    assert_eq!(v.turn(3), Some(48));
-    assert_eq!(v.turn(-100), Some(0));
-    assert_eq!(v.turn(100), Some(100));
-}
-
-#[test]
-fn a_status_never_moves_the_volume_while_the_knob_turns() {
-    let mut v = ShownVolume::default();
-    v.lms(told(40));
-    assert_eq!(v.turn(1), Some(42));
-    assert_eq!(v.lms(told(41)), None, "older than the notch");
-    assert_eq!(v.turn(1), Some(44), "from the volume shown");
-    assert_eq!(v.lms(told(44)), None);
-    assert_eq!(v.settle(), None, "LMS agrees");
-    assert_eq!(v.lms(told(30)), Some(30));
-
-    assert_eq!(v.turn(1), Some(32));
-    assert_eq!(v.settle(), Some(30), "LMS never took the step");
-    assert_eq!(v.turn(1), Some(32));
-}
-
-#[test]
-fn a_server_joined_again_is_heard_in_silence_even_when_the_loss_went_unseen() {
-    let mut now = LmsVolume::default();
-    assert!(!now.follow(&connected()));
-    assert!(!now.follow(&UiUpdate::Connection(ConnectionState::Connecting)));
-    assert!(now.follow(&status(40)));
-    assert!(!now.follow(&status(40)));
-    assert!(!now.follow(&connected()));
-    assert!(!now.follow(&UiUpdate::Network(false)));
-    let mut v = ShownVolume::default();
-    assert_eq!(v.lms(now), None);
-    assert_eq!(v.turn(1), Some(42));
-
-    assert!(now.follow(&UiUpdate::Connection(ConnectionState::Disconnected)));
-    let lost = now;
-    assert!(now.follow(&status(60)));
-    let mut seen = ShownVolume::default();
-    seen.lms(told(40));
-    assert_eq!(seen.lms(lost), None);
-    assert_eq!(seen.turn(1), None, "no volume to start from");
-    assert_eq!(seen.lms(now), None);
-    assert_eq!(v.lms(now), None);
-    assert_eq!(v.turn(1), Some(62));
-}
-
-const SILENT: [u8; 0] = [];
-
-/// The banner task fed as in the app: the updates of the controller on one side, the knob on
-/// the other.
-struct Banner {
-    bridge: Arc<Bridge>,
-    post: Box<dyn Fn(UiUpdate)>,
-    knob: mpsc::Sender<i32>,
-}
-
-impl Banner {
-    fn start() -> Self {
-        let (bridge, _) = counting();
-        let (tell, lms) = watch::channel(LmsVolume::default());
-        let (knob, turns) = mpsc::channel(8);
-        tokio::spawn(volume(lms, turns, bridge.clone()));
-        let alarm = crate::alarm::server_news().0;
-        let post = Box::new(post_with_resync(bridge.clone(), alarm, tell));
-        Self { bridge, post, knob }
-    }
-
-    async fn told(&self, update: UiUpdate) -> Vec<u8> {
-        (self.post)(update);
-        self.shown().await
-    }
-
-    async fn turned(&self, notches: i32) -> Vec<u8> {
-        self.knob.send(notches).await.unwrap();
-        self.shown().await
-    }
-
-    async fn after(&self, time: Duration) -> Vec<u8> {
-        tokio::time::sleep(time).await;
-        self.shown().await
-    }
-
-    async fn shown(&self) -> Vec<u8> {
-        tokio::task::yield_now().await;
-        let volume = |u| match u {
-            UiUpdate::Volume(v) => Some(v),
-            _ => None,
-        };
-        self.bridge.take().into_iter().filter_map(volume).collect()
-    }
-}
-
-/// The volume set by the user stays in every status of a fade, whatever plays meanwhile.
-#[tokio::test(start_paused = true)]
-async fn a_fade_shows_no_banner_and_a_change_made_elsewhere_shows_one() {
-    let b = Banner::start();
-    b.told(connected()).await;
-    assert_eq!(b.told(status(40)).await, SILENT, "the first status");
-    for _ in 0..20 {
-        assert_eq!(b.told(status(40)).await, SILENT);
-        assert_eq!(b.after(Duration::from_millis(50)).await, SILENT);
-    }
-    assert_eq!(b.told(status(55)).await, [55]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_banner_ends_on_the_volume_of_lms_in_every_order() {
-    const STATUS: Duration = Duration::from_millis(1300);
-    let b = Banner::start();
-    b.told(status(40)).await;
-
-    assert_eq!(b.turned(1).await, [42]);
-    assert_eq!(b.told(status(40)).await, SILENT, "a status from before");
-    assert_eq!(b.after(STATUS).await, SILENT);
-    assert_eq!(b.turned(1).await, [44]);
-    assert_eq!(b.told(status(42)).await, SILENT, "the first notch");
-    assert_eq!(b.after(STATUS).await, SILENT);
-    assert_eq!(b.told(status(44)).await, SILENT);
-    assert_eq!(b.after(KNOB_HOLD).await, SILENT);
-
-    assert_eq!(b.turned(1).await, [46]);
-    assert_eq!(b.told(status(20)).await, SILENT, "set elsewhere meanwhile");
-    assert_eq!(b.after(KNOB_HOLD).await, [20]);
-    assert_eq!(b.turned(1).await, [22]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_reconnection_shows_no_banner() {
-    let b = Banner::start();
-    b.told(status(40)).await;
-    b.turned(1).await;
-    (b.post)(UiUpdate::Connection(ConnectionState::Disconnected));
-    (b.post)(connected());
-    assert_eq!(b.told(status(70)).await, SILENT);
-    assert_eq!(b.after(KNOB_HOLD).await, SILENT);
-    assert_eq!(b.told(status(71)).await, [71]);
-}
-
 #[tokio::test(start_paused = true)]
 async fn knob_to_forwards_only_turns() {
     let (tx, mut rx) = mpsc::channel(1);
-    let (both, mut other) = mpsc::channel(4);
     let (bridge, _) = counting();
     let activity = Arc::new(Activity::default());
-    let mut f = knob_to(
-        vec![tx, both],
-        activity.clone(),
-        Arc::default(),
-        bridge.clone(),
-    );
+    let mut f = knob_to(tx, activity.clone(), Arc::default(), bridge.clone());
     f(&HalEvent::Button {
         id: ButtonId::Snooze,
         pressed: true,
@@ -462,9 +288,7 @@ async fn knob_to_forwards_only_turns() {
     f(&HalEvent::Knob { delta: -2 });
     f(&HalEvent::Knob { delta: 5 });
     assert_eq!(rx.try_recv(), Ok(-2));
-    assert_eq!(other.try_recv(), Ok(-2));
-    assert_eq!(other.try_recv(), Ok(5));
-    assert!(rx.try_recv().is_err());
+    assert!(rx.try_recv().is_err(), "the queue was full");
     assert_eq!(bridge.take(), []);
 }
 
@@ -473,7 +297,7 @@ fn a_screen_that_takes_the_knob_gets_every_notch_and_the_player_none() {
     let (tx, mut player) = mpsc::channel(4);
     let (bridge, _) = counting();
     let taken = Arc::new(AtomicBool::new(true));
-    let mut f = knob_to(vec![tx], Arc::default(), taken.clone(), bridge.clone());
+    let mut f = knob_to(tx, Arc::default(), taken.clone(), bridge.clone());
     f(&HalEvent::Knob { delta: 3 });
     f(&HalEvent::Knob { delta: -1 });
     f(&HalEvent::Knob { delta: 2 });
@@ -489,7 +313,7 @@ fn a_screen_that_takes_the_knob_gets_every_notch_and_the_player_none() {
 fn the_turn_that_lights_the_screen_leaves_the_volume() {
     let (tx, mut rx) = mpsc::channel(4);
     let activity = Arc::new(Activity::default());
-    let mut f = knob_to(vec![tx], activity.clone(), Arc::default(), counting().0);
+    let mut f = knob_to(tx, activity.clone(), Arc::default(), counting().0);
     activity.wakes.store(true, Relaxed);
     f(&HalEvent::Knob { delta: 1 });
     assert!(rx.try_recv().is_err());
@@ -508,7 +332,7 @@ fn the_turn_that_lights_the_screen_does_not_reach_a_page_that_holds_the_knob() {
     let (bridge, _) = counting();
     let activity = Arc::new(Activity::default());
     let taken = Arc::new(AtomicBool::new(true));
-    let mut f = knob_to(vec![tx], activity.clone(), taken, bridge.clone());
+    let mut f = knob_to(tx, activity.clone(), taken, bridge.clone());
     activity.wakes.store(true, Relaxed);
     f(&HalEvent::Knob { delta: 3 });
     assert_eq!(bridge.take(), []);
@@ -516,125 +340,6 @@ fn the_turn_that_lights_the_screen_does_not_reach_a_page_that_holds_the_knob() {
     f(&HalEvent::Knob { delta: 2 });
     assert_eq!(bridge.take(), [UiUpdate::Knob(2)]);
     assert!(player.try_recv().is_err());
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_banner_counts_from_the_value_shown_after_the_waking_notch() {
-    let (bridge, _) = counting();
-    let (lms_tx, lms) = watch::channel(LmsVolume::default());
-    let (turns_tx, turns) = mpsc::channel(8);
-    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
-    lms_tx.send_replace(told(50));
-    tokio::task::yield_now().await;
-    let activity = Arc::new(Activity::default());
-    let mut f = knob_to(
-        vec![turns_tx],
-        activity.clone(),
-        Arc::default(),
-        bridge.clone(),
-    );
-    activity.wakes.store(true, Relaxed);
-    f(&HalEvent::Knob { delta: 5 });
-    activity.wakes.store(false, Relaxed);
-    f(&HalEvent::Knob { delta: 1 });
-    drop((f, lms_tx));
-    shown.await.unwrap();
-    assert_eq!(bridge.take(), [UiUpdate::Volume(52)]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_notches_of_a_page_that_holds_the_knob_leave_the_player_banner() {
-    let (bridge, _) = counting();
-    let (lms_tx, lms) = watch::channel(LmsVolume::default());
-    let (turns_tx, turns) = mpsc::channel(8);
-    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
-    lms_tx.send_replace(told(50));
-    tokio::task::yield_now().await;
-    let taken = Arc::new(AtomicBool::new(true));
-    let mut f = knob_to(
-        vec![turns_tx],
-        Arc::default(),
-        taken.clone(),
-        bridge.clone(),
-    );
-    f(&HalEvent::Knob { delta: 5 });
-    tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::Knob(5)], "no banner");
-    taken.store(false, Relaxed);
-    f(&HalEvent::Knob { delta: 1 });
-    drop((f, lms_tx));
-    shown.await.unwrap();
-    assert_eq!(bridge.take(), [UiUpdate::Volume(52)]);
-}
-
-/// Fake knob → alarm button task → volume task → bridge → the model the UI thread presents.
-#[tokio::test(start_paused = true)]
-async fn a_knob_turn_shows_the_volume_banner() {
-    let (bridge, _) = counting();
-    let (lms_tx, lms) = watch::channel(LmsVolume::default());
-    let (turns_tx, turns) = mpsc::channel(8);
-    let (alarm, _alarm_rx) = mpsc::channel(8);
-    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
-    lms_tx.send_replace(told(50));
-    tokio::task::yield_now().await;
-    let knob: Box<dyn InputSource> = Box::new(FakeInput::new([Ok(HalEvent::Knob { delta: 1 })]));
-    let to = knob_to(
-        vec![turns_tx],
-        Arc::default(),
-        Arc::default(),
-        bridge.clone(),
-    );
-    crate::alarm::buttons(vec![knob], alarm, to).await;
-    drop(lms_tx);
-    shown.await.unwrap();
-
-    let updates = bridge.take();
-    assert_eq!(updates, [UiUpdate::Volume(52)]);
-    let mut model = Model::new(Lang::En, "lms");
-    let at = Duration::from_secs(5);
-    assert_eq!(model.volume_hide_at(), None);
-    for u in &updates {
-        model.apply(u, at);
-    }
-    assert!(model.volume_hide_at().is_some_and(|t| t > at));
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_lms_change_shows_the_banner_and_a_closed_player_does_not_stop_the_knob() {
-    let (bridge, _) = counting();
-    let (lms_tx, lms) = watch::channel(told(30));
-    let (turns_tx, turns) = mpsc::channel(8);
-    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
-    tokio::task::yield_now().await;
-    lms_tx.send_replace(told(30));
-    tokio::task::yield_now().await;
-    lms_tx.send_replace(told(35));
-    tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::Volume(35)]);
-    drop(lms_tx);
-    tokio::task::yield_now().await;
-    turns_tx.send(-1).await.unwrap();
-    drop(turns_tx);
-    shown.await.unwrap();
-    assert_eq!(bridge.take(), [UiUpdate::Volume(33)]);
-}
-
-#[tokio::test]
-async fn with_no_input_an_lms_change_still_shows_the_banner() {
-    let (bridge, _) = counting();
-    let (lms_tx, lms) = watch::channel(told(30));
-    let (turns_tx, turns) = mpsc::channel(8);
-    drop(turns_tx);
-    let shown = tokio::spawn(volume(lms, turns, bridge.clone()));
-    tokio::task::yield_now().await;
-    lms_tx.send_replace(told(30));
-    tokio::task::yield_now().await;
-    lms_tx.send_replace(told(40));
-    tokio::task::yield_now().await;
-    assert_eq!(bridge.take(), [UiUpdate::Volume(40)]);
-    assert!(!shown.is_finished());
-    drop(lms_tx);
-    shown.await.unwrap();
 }
 
 fn instant(text: &str) -> SystemTime {
@@ -1001,7 +706,7 @@ async fn an_accepted_alarm_change_wakes_the_alarm_sync_and_still_reaches_the_scr
     let (bridge, _) = counting();
     let (tell, news) = crate::alarm::server_news();
     let resync = news.resync;
-    let post = post_with_resync(bridge.clone(), tell, watch::channel(LmsVolume::default()).0);
+    let post = post_with_resync(bridge.clone(), tell);
     post(UiUpdate::AlarmRinging(Some(rung("a"))));
     let woken = tokio::time::timeout(Duration::from_millis(50), resync.notified()).await;
     assert!(woken.is_err());

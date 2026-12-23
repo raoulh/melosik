@@ -116,6 +116,28 @@ fn an_editor_opened_before_the_new_list_takes_its_volume() {
 }
 
 #[test]
+fn a_default_that_moves_alone_leaves_an_open_editor_its_volume() {
+    let mut m = model(Lang::En);
+    m.editor_open(2);
+    assert_eq!(m.editor_view(T).volume_sub, "Default · 40%");
+    m.apply(&UiUpdate::AlarmDefaultVolume(Some(62)), T);
+    assert_eq!(m.editor_view(T).volume_sub, "40%");
+}
+
+#[test]
+fn a_refused_default_gives_an_open_editor_its_own_volume_back() {
+    let mut m = model(Lang::En);
+    m.apply(&UiUpdate::AlarmDefaultVolume(Some(30)), T);
+    let (ticket, volume) = change_default(&mut m, 10).unwrap();
+    assert_eq!(volume, 40);
+    m.editor_open(2);
+    assert_eq!(m.editor_view(T).volume_sub, "Default · 40%");
+    answered(&mut m, ticket, Err(LmsFailure::Busy));
+    assert_eq!(shown_default(&m), "30%");
+    assert_eq!(m.editor_view(T).volume_sub, "40%");
+}
+
+#[test]
 fn without_a_server_the_default_is_shown_but_not_changed() {
     let mut m = model(Lang::En);
     lost(&mut m);

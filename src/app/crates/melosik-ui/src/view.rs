@@ -386,6 +386,7 @@ impl Model {
             self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
         } else if answer.ticket.lane == Lane::AlarmDefault {
             self.alarm_volume.answer(answer);
+            self.refresh_editor_volume();
         } else if self.alarm_lane.is_latest(answer.ticket) {
             self.switch_pending = false;
             if answer.result.is_err() {
@@ -403,6 +404,13 @@ impl Model {
                     }
                 }
             }
+        }
+    }
+
+    fn refresh_editor_volume(&mut self) {
+        let default = self.alarm_volume.default_volume();
+        if let Some(editor) = self.editor.as_mut() {
+            editor.refresh_volume(&self.alarms, default);
         }
     }
 
@@ -453,10 +461,7 @@ impl Model {
                     self.swipe.close();
                 }
                 self.alarms = list.clone();
-                let default = self.alarm_volume.default_volume();
-                if let Some(editor) = self.editor.as_mut() {
-                    editor.refresh_volume(list, default);
-                }
+                self.refresh_editor_volume();
                 if !self.switch_pending {
                     self.switched.clear();
                 }
@@ -468,7 +473,10 @@ impl Model {
                 return matches!(answer.ticket.lane, Lane::Alarms | Lane::AlarmDefault)
                     || self.transport_failure != banner;
             }
-            UiUpdate::AlarmDefaultVolume(volume) => self.alarm_volume.set_default(*volume),
+            UiUpdate::AlarmDefaultVolume(volume) => {
+                self.alarm_volume.set_default(*volume);
+                self.refresh_editor_volume();
+            }
             UiUpdate::Knob(turns) => return self.volume_step(turns.saturating_mul(VOLUME_STEP)),
             _ => return false,
         }

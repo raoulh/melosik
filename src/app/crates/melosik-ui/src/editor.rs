@@ -179,8 +179,8 @@ impl Editor {
         true
     }
 
-    /// A default and the volumes read with it come in separate updates: an editor opened in
-    /// between takes a volume that follows the default for an own one.
+    /// A default and the volumes read with it come in separate updates, and either may move
+    /// alone: whether the alarm follows the default is only known by comparing the last of both.
     pub(crate) fn refresh_volume(&mut self, alarms: &[LmsAlarm], default: Option<u8>) {
         if self.opened_volume != Some(self.volume) {
             return;

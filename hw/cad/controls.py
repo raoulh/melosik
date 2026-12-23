@@ -1,13 +1,17 @@
 """Openings of the top of the body: snooze pad, knob, standby button, light sensor."""
 
-from build123d import Cone, Pos, RectangleRounded, Plane, extrude
+from build123d import Axis, Cone, Pos, RectangleRounded, Plane, extrude
 
 from shapes import *  # noqa: F403
 
 
 def surface(outer, x, y):
     """Height of the outer form above (x, y)."""
-    return (outer & cyl_z(x, y, 0.4, -FAR, FAR)).bounding_box().max.Z
+    # A line, not a thin cylinder: that boolean sometimes comes out empty, and reads as 0 high.
+    crossed = outer.intersect(Axis((x, y, 0), (0, 0, 1)))
+    if not crossed:
+        raise ValueError(f"no outer form above ({x}, {y})")
+    return max(vertex.Z for vertex in crossed.vertices())
 
 
 def lowest(outer, at, offsets):

@@ -21,10 +21,29 @@ export global Theme {
     out property <length> card-height: 280px * scale;
     out property <length> clock-spacing: -2px * scale;
     out property <length> thumb: 76px * scale;
+    out property <length> cover: 300px * scale;
+    out property <length> cover-top: 104px * scale;
+    out property <length> cover-radius: 6px * scale;
+    out property <length> shadow-x: 8px * scale;
+    out property <length> shadow-y: 12px * scale;
+    out property <length> shadow-blur: 28px * scale;
+    out property <length> wave-left: 112px * scale;
+    out property <length> wave-top: 444px * scale;
+    out property <length> wave-pitch: 9px * scale;
+    out property <length> wave-bar: 6px * scale;
+    out property <length> wave-min: 10px * scale;
+    out property <length> wave-max: 56px * scale;
+    out property <length> icon: 48px * scale;
+    out property <length> hairline: 1px * scale;
     out property <color> base: #1a1214;
     out property <color> card: #1f1618;
     out property <color> fg: #ffffff;
     out property <color> fg-dim: #ffffffeb;
+    out property <color> wave-on: #ffffffeb;
+    out property <color> wave-off: #ffffff59;
+    out property <color> shadow: #0000008c;
+    out property <color> menu-shade: #0000004d;
+    out property <color> rule: #ffffff2e;
 }
 
 export struct Row {
@@ -136,14 +155,200 @@ component RowItem inherits Rectangle {
     }
 }
 
+// The scenes below copy what the app's pages cost to draw: transparent rows over the backdrop,
+// rounded covers, a shadow, icons drawn as paths.
+component Backdrop inherits Rectangle {
+    in property <image> source;
+    background: Theme.base;
+    clip: true;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: fill;
+    }
+}
+
+component Rule inherits Rectangle {
+    height: Theme.hairline;
+    background: Theme.rule;
+}
+
+component Header inherits Text {
+    y: 0;
+    height: Theme.touch;
+    color: Theme.fg;
+    font-size: Theme.title;
+    font-weight: 400;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+component Icon inherits Path {
+    width: Theme.icon;
+    height: self.width;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: Theme.fg;
+}
+
+component QueueRow inherits Rectangle {
+    in property <Row> track;
+    height: Theme.row-m;
+    Rectangle {
+        x: Theme.gap;
+        y: (parent.height - self.height) / 2;
+        width: Theme.thumb;
+        height: Theme.thumb;
+        border-radius: Theme.cover-radius;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.track.cover;
+        }
+    }
+    Text {
+        x: 2 * Theme.gap + Theme.thumb;
+        y: (Theme.row-m - Theme.body - Theme.artist) / 2 - Theme.gap / 4;
+        width: parent.width - 3 * Theme.gap - Theme.thumb;
+        text: root.track.title;
+        color: Theme.fg;
+        font-size: Theme.body;
+        overflow: elide;
+    }
+    Text {
+        x: 2 * Theme.gap + Theme.thumb;
+        y: Theme.row-m / 2 + Theme.gap / 8;
+        width: parent.width - 3 * Theme.gap - Theme.thumb;
+        text: root.track.artist;
+        color: Theme.fg-dim;
+        font-size: Theme.body;
+        overflow: elide;
+    }
+    Rule {
+        y: parent.height - self.height;
+    }
+}
+
+component QueuePage inherits Backdrop {
+    in property <image> backdrop <=> self.source;
+    in property <[Row]> rows;
+    Header {
+        text: "File d'attente";
+    }
+    Rectangle {
+        y: Theme.touch;
+        height: parent.height - Theme.touch;
+        clip: true;
+        for row[i] in root.rows: QueueRow {
+            y: i * Theme.row-m;
+            track: row;
+        }
+    }
+}
+
+component PlayingPage inherits Backdrop {
+    in property <image> backdrop <=> self.source;
+    in property <image> cover;
+    property <length> text-x: 2 * Theme.gap + Theme.cover;
+    Header {
+        text: "Écoute en cours";
+    }
+    Rectangle {
+        x: Theme.gap;
+        y: Theme.cover-top;
+        width: Theme.cover;
+        height: Theme.cover;
+        border-radius: Theme.cover-radius;
+        drop-shadow-offset-x: Theme.shadow-x;
+        drop-shadow-offset-y: Theme.shadow-y;
+        drop-shadow-blur: Theme.shadow-blur;
+        drop-shadow-color: Theme.shadow;
+        background: Theme.card;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.cover;
+        }
+    }
+    Text {
+        x: root.text-x;
+        y: Theme.cover-top;
+        width: parent.width - root.text-x - Theme.gap;
+        text: "Morceau en cours d'écoute";
+        color: Theme.fg;
+        font-size: Theme.title;
+        wrap: word-wrap;
+    }
+    Text {
+        x: root.text-x;
+        y: Theme.cover-top + Theme.row-m;
+        width: parent.width - root.text-x - Theme.gap;
+        text: "Artiste — Album";
+        color: Theme.fg-dim;
+        font-size: Theme.artist;
+        overflow: elide;
+    }
+    for i in 55: Rectangle {
+        x: Theme.wave-left + i * Theme.wave-pitch;
+        y: Theme.wave-top + (Theme.touch - self.height) / 2;
+        width: Theme.wave-bar;
+        height: Theme.wave-min + mod(i * 7, 11) / 10 * (Theme.wave-max - Theme.wave-min);
+        border-radius: self.width / 2;
+        background: i < 30 ? Theme.wave-on : Theme.wave-off;
+    }
+    for i in 3: Icon {
+        x: (parent.width - self.width) / 2 + (i - 1) * 1.5 * Theme.touch;
+        y: parent.height - 1.5 * Theme.row-m;
+        commands: "M7 4v16l13-8z";
+    }
+}
+
+component MenuPage inherits Backdrop {
+    in property <image> backdrop <=> self.source;
+    Rectangle {
+        background: Theme.menu-shade;
+    }
+    Header {
+        text: "Menu";
+    }
+    for label[i] in ["Horloge", "Écoute en cours", "File d'attente", "Musique", "Réveils", "Réglages"]: Rectangle {
+        y: Theme.row-m + i * Theme.row-m;
+        height: Theme.row-m;
+        Icon {
+            x: Theme.gap;
+            commands: "M12 3v10.6A4 4 0 1 0 14 17V7h5V3z";
+        }
+        Text {
+            x: 2 * Theme.gap + Theme.thumb;
+            height: parent.height;
+            text: label;
+            color: Theme.fg;
+            font-size: Theme.body;
+            vertical-alignment: center;
+        }
+        Icon {
+            x: parent.width - Theme.gap - self.width;
+            commands: "M8.5 3.5L7 5.3 13.4 12 7 18.7l1.5 1.8L17 12z";
+        }
+        Rule {
+            y: parent.height - self.height;
+        }
+    }
+}
+
 export component Bench inherits Window {
-    // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide to a page of rows.
+    // 0 page slide, 1 list, 2 grid, 3 clock, 4 slide from the playing page to the queue,
+    // 5 slide back from the queue to the menu.
     in property <int> scene: 3;
     // Horizontal offset of the slide, or vertical offset of the list and the grid.
     in property <length> offset: 0px;
     // Square of the SPEC layout, centered when the screen is not square.
     in property <length> side: 720px;
     in property <image> backdrop;
+    in property <image> cover;
     in property <[Row]> rows;
     in property <[image]> covers;
     in property <string> time: "07:30";
@@ -249,38 +454,37 @@ export component Bench inherits Window {
         if root.scene == 4: Rectangle {
             x: -root.offset;
             width: 2 * root.side;
-            Page {
+            PlayingPage {
                 x: 0;
                 width: root.side;
                 height: root.side;
                 backdrop: root.backdrop;
-                title: "Écoute en cours";
-                artist: "Artiste — Album";
+                cover: root.cover;
             }
-            Rectangle {
+            QueuePage {
                 x: root.side;
                 width: root.side;
                 height: root.side;
-                background: Theme.base;
-                clip: true;
-                Text {
-                    x: Theme.gap;
-                    height: Theme.touch;
-                    width: parent.width - 2 * Theme.gap;
-                    text: "File d'attente";
-                    color: Theme.fg;
-                    font-size: Theme.title;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    y: Theme.touch;
-                    height: parent.height - Theme.touch;
-                    clip: true;
-                    for row[i] in root.rows: RowItem {
-                        y: i * Theme.row-m;
-                        track: row;
-                    }
-                }
+                backdrop: root.backdrop;
+                rows: root.rows;
+            }
+        }
+
+        if root.scene == 5: Rectangle {
+            x: root.offset - root.side;
+            width: 2 * root.side;
+            MenuPage {
+                x: 0;
+                width: root.side;
+                height: root.side;
+                backdrop: root.backdrop;
+            }
+            QueuePage {
+                x: root.side;
+                width: root.side;
+                height: root.side;
+                backdrop: root.backdrop;
+                rows: root.rows;
             }
         }
     }

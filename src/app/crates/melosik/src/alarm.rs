@@ -1025,7 +1025,8 @@ impl Alarm {
             }
             changed
         });
-        // Before the list, which reads as on without it.
+        // Published before the list: otherwise alarms held off by the switch show as on for a
+        // moment.
         let on = self.scheduler.alarms_on();
         self.alarms_on
             .send_if_modified(|current| std::mem::replace(current, on) != on);

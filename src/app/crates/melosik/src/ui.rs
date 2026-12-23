@@ -423,7 +423,8 @@ pub async fn alarm_screen(
     default_volume.mark_changed();
     loop {
         tokio::select! {
-            // The switch before the list, which reads as on without it.
+            // Published before the list: otherwise alarms held off by the switch show as on for a
+            // moment.
             biased;
             changed = alarms_on.changed() => {
                 if changed.is_err() {

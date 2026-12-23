@@ -9,7 +9,7 @@ use super::*;
 use crate::browse_screen::tests::{BANNER, BOTTOM, GAP, SIZES, at, drag};
 use crate::browse_screen::{BrowseScreen, ThumbPixels, wire_browse};
 use crate::queue::tests::{page, playing};
-use crate::{Navigator, offscreen_window, render_capture, wire_navigation};
+use crate::{Capture, Navigator, offscreen_window, render_capture, wire_navigation};
 
 #[derive(Default)]
 struct Sink {
@@ -1048,6 +1048,61 @@ fn the_menu_over_the_queue_does_not_ask_a_failed_read_again() {
     rig.ui.invoke_end_slide();
     assert_eq!(rig.data().state, QueueState::Error);
     assert!(rig.fresh().is_empty());
+}
+
+/// What is drawn over the ground in an area of SPEC pixels: left, right, top, bottom.
+fn drawn(rig: &Rig, shot: &Capture, x: [f32; 2], y: [f32; 2]) -> [u32; 4] {
+    let size = (shot.width, shot.height);
+    let (from, to) = (at(&rig.ui, size, x[0], y[0]), at(&rig.ui, size, x[1], y[1]));
+    let ground = shot.pixel(from.x as u32, from.y as u32);
+    let mut found = [u32::MAX, 0, u32::MAX, 0];
+    for py in from.y as u32..to.y as u32 {
+        for px in from.x as u32..to.x as u32 {
+            if shot.pixel(px, py) != ground {
+                found = [
+                    found[0].min(px),
+                    found[1].max(px),
+                    found[2].min(py),
+                    found[3].max(py),
+                ];
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_rows_take_the_place_of_their_skeleton() {
+    // The second row: its cover, its title, its artist.
+    const COVER: ([f32; 2], [f32; 2]) = ([4.0, 116.0], [205.0, 301.0]);
+    const LINES: [([f32; 2], [f32; 2]); 2] = [
+        ([116.0, 600.0], [220.0, 253.0]),
+        ([116.0, 600.0], [253.0, 288.0]),
+    ];
+    for size in SIZES {
+        let rig = Rig::new();
+        rig.player(playing(0, 6, 1.0));
+        rig.ui.invoke_choose(Page::Queue);
+        rig.ui.invoke_end_slide();
+        let skeleton = render_capture(&rig.ui, size.0, size.1).unwrap();
+        assert_eq!(rig.data().state, QueueState::Loading);
+        rig.settle(6, Some(0));
+        let rows = render_capture(&rig.ui, size.0, size.1).unwrap();
+        assert_eq!(rig.data().state, QueueState::Ready);
+
+        let cover = drawn(&rig, &skeleton, COVER.0, COVER.1);
+        assert_eq!(cover, drawn(&rig, &rows, COVER.0, COVER.1), "{size:?}");
+        for (x, y) in LINES {
+            let bar = drawn(&rig, &skeleton, x, y);
+            let text = drawn(&rig, &rows, x, y);
+            assert!(bar[0].abs_diff(text[0]) <= 3, "{size:?} {bar:?} {text:?}");
+            let middle = |r: [u32; 4]| r[2] + r[3];
+            assert!(
+                middle(bar).abs_diff(middle(text)) <= 10,
+                "{size:?} {bar:?} {text:?}"
+            );
+        }
+    }
 }
 
 #[test]

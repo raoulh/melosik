@@ -126,7 +126,7 @@ component HomeRow inherits Tap {
 }
 
 // Skeleton lines shrink row after row, as in the mockup; `step` is the row's place.
-export component SkeletonRow inherits Rectangle {
+component SkeletonRow inherits Rectangle {
     in property <int> step;
     Skeleton {
         x: Theme.row-ic-x;

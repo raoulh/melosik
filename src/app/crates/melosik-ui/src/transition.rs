@@ -85,7 +85,8 @@ impl Seen {
         let page = ui.get_page();
         let last = model.transition.page.replace(page);
         let moved = last.is_some_and(|last| last != page) || ui.get_sliding();
-        if moved || ui.get_menu_open() || model.asleep() || model.ringing() {
+        let covered = ui.get_menu_open() || ui.get_editor().open;
+        if moved || covered || model.asleep() || model.ringing() {
             return Self::default();
         }
         Self {

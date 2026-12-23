@@ -281,8 +281,9 @@ tokens (`fade-time`, `fade-steps`, `wave-rise-time`, `wave-rise-steps`), read on
   Now Playing too: a slide already redraws the whole window at each frame. What comes during the
   slide takes its final state at once. `Seen::of` is the only place that reads this, from the
   page of the last look and `AppWindow.sliding`; another slide only has to be added there.
-- **Not seen, not played.** On a page other than Now Playing and the Clock, under the menu, on
-  the night Clock and while an alarm rings, the final state is set at once and no timer runs.
+- **Not seen, not played.** On a page other than Now Playing and the Clock, under the menu or the
+  alarm editor, which opens over the Clock without a change of page, on the night Clock and while
+  an alarm rings, the final state is set at once and no timer runs.
 
 ### Waveform
 

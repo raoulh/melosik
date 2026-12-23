@@ -9,7 +9,10 @@ use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::*;
 use crate::render::{advance_clock, offscreen_window, redrawn, render_capture};
-use crate::{Lang, NowState, ScreenInfo, WallClock, arm_hide, present, set_screen, wire_commands};
+use crate::{
+    Lang, Navigator, NowState, ScreenInfo, WallClock, arm_hide, present, set_screen, wire_commands,
+    wire_navigation,
+};
 
 const MS: fn(u64) -> Duration = Duration::from_millis;
 const START: Duration = Duration::from_secs(100);
@@ -632,6 +635,84 @@ fn the_first_frame_of_a_slide_has_no_fade() {
     assert_eq!((ui.get_fade(), ui.get_wave_rise()), (1.0, 1.0));
     assert_eq!(ui.get_old_backdrop(), Image::default());
     assert_eq!(model.borrow().transition.next(at + MS(40)), None);
+}
+
+/// The Now Playing or Clock page under a page chosen in its menu comes back with the menu over it.
+#[test]
+fn a_page_left_to_the_menu_and_back_ends_the_fade_and_shows_none_under_the_menu() {
+    for root in [Page::NowPlaying, Page::Clock] {
+        let mut rig = Rig::new();
+        wire_navigation(&rig.ui, Navigator::at(root, false));
+        let at = START + MS(1000);
+        rig.rest_on(root, at);
+        rig.play(&song("two", Some("two")), at);
+        rig.step(Some(Some(pixels("two", 55))), at);
+        render_capture(&rig.ui, 720, 720).unwrap();
+        assert!(rig.ui.get_fade() < 1.0, "{root:?}");
+
+        let Rig { ui, model } = rig;
+        let model = Rc::new(RefCell::new(model));
+        wire_commands(&ui, model.clone(), Rc::new(Unsent), move || at + MS(40));
+        ui.invoke_open_menu();
+        ui.invoke_choose(Page::Alarms);
+        advance_clock(MS(1));
+        assert_eq!(ui.get_fade(), 1.0, "{root:?}");
+        assert_eq!(model.borrow().transition.next(at + MS(40)), None);
+
+        let mut rig = Rig {
+            ui,
+            model: model.borrow().clone(),
+        };
+        rig.slid();
+        rig.step(None, at + MS(500));
+        rig.ui.invoke_back();
+        assert_eq!((rig.ui.get_page(), rig.ui.get_menu_open()), (root, true));
+        rig.slid();
+        rig.step(None, at + MS(1000));
+        rig.play(&song("three", Some("three")), at + MS(1100));
+        rig.step(Some(Some(pixels("three", 200))), at + MS(1100));
+        assert_eq!(rig.ui.get_fade(), 1.0, "under the menu, {root:?}");
+        assert_eq!(rig.title(), "three");
+        assert!(rig.freed());
+
+        rig.ui.invoke_back();
+        assert!(!rig.ui.get_menu_open());
+        rig.step(None, at + MS(1200));
+        assert_eq!(rig.ui.get_fade(), 1.0, "{root:?}");
+        rig.play(&song("four", Some("four")), at + MS(1300));
+        rig.step(Some(Some(pixels("four", 90))), at + MS(1300));
+        assert!(rig.ui.get_fade() < 1.0, "seen again, {root:?}");
+    }
+}
+
+/// It covers the Clock without a change of page.
+#[test]
+fn the_alarm_editor_over_the_clock_ends_the_fade() {
+    let mut rig = Rig::new();
+    let at = START + MS(1000);
+    rig.rest_on(Page::Clock, at);
+    rig.play(&song("two", Some("two")), at);
+    rig.step(Some(Some(pixels("two", 55))), at);
+    assert!(rig.ui.get_fade() < 1.0);
+
+    let Rig { ui, model } = rig;
+    let model = Rc::new(RefCell::new(model));
+    wire_commands(&ui, model.clone(), Rc::new(Unsent), move || at + MS(10));
+    ui.invoke_add_alarm();
+    assert!(ui.get_editor().open);
+    assert_eq!(ui.get_page(), Page::Clock);
+    let mut rig = Rig {
+        ui,
+        model: model.borrow().clone(),
+    };
+    rig.step(None, at + MS(40));
+    assert_eq!(rig.ui.get_fade(), 1.0);
+    assert!(rig.freed());
+    assert_eq!(rig.next(at + MS(40)), None);
+
+    rig.play(&song("three", Some("three")), at + MS(1000));
+    rig.step(Some(Some(pixels("three", 200))), at + MS(1000));
+    assert_eq!((rig.title().as_str(), rig.ui.get_fade()), ("three", 1.0));
 }
 
 #[test]

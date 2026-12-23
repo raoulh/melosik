@@ -197,7 +197,8 @@ No delay is drawn for "Connecting…", "Saving…", "Connected to" or "Saved": t
   and one fade shows the last cover. The time and the play state follow the new track at once.
 - Waveform levels that come during the track: the solid bar fades out while the bars rise from
   its line to their height, in 400 ms. Levels known from the start come with the fade.
-- Neither is played on a hidden page, under the menu, on the night Clock or while an alarm rings.
+- Neither is played on a hidden page, under the menu or the alarm editor, on the night Clock or
+  while an alarm rings.
 - The bottom sheet is opaque and only it slides. The veil behind it is fixed, not animated.
 - No row follows the finger to move a track.
 

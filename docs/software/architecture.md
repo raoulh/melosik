@@ -577,8 +577,8 @@ then touches no network.
   point has been tried, a join that goes on failing ends as no answer, not as not found.
 - **A file that could not be saved is told.** A join then ends as joined with `saved` false: the
   link is kept, but the network is lost at the next start. A forget that is not saved, or that
-  the service did not answer, is told by `forget_failed`. Asking again for the same thing tries
-  again.
+  the service refused or did not answer, is told by `forget_failed`. Asking again for the same
+  thing tries again.
 - **A join that does not succeed leaves no trace.** The service saves its file only once the
   new network is joined, and writes it to a temporary file that it renames. On a failure or a
   cancel, the added network is removed, a known one gets back its state, the other networks
@@ -586,7 +586,9 @@ then touches no network.
   started. If the app stops halfway, or if the service does not answer for 60 s, the next contact
   looks for networks left disabled, and only then makes the service read its file again: this
   cuts the link, so it is done once. With no screen open, that contact is the next screen that
-  asks or the next start of the app.
+  asks or the next start of the app. This reading also loses a network joined but never saved, and
+  a file that itself holds a disabled network makes the link drop once at each start of the app.
+  If the service refuses to read its file, the disabled networks are only enabled again.
 - **The address is that of the interface**, not of the network. After a change of network the
   one of before is not shown: the address stays empty until it changes, for 10 s at most.
 - **One row per name.** When its access points do not have the same protection, the row is

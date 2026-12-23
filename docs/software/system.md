@@ -145,7 +145,9 @@ network is there, RTC otherwise. SSH access only in development images.
     would be kept until its lease ends.
 - Restart Wi-Fi with `/etc/init.d/S41wifi stop`, then `start`, never `wpa_supplicant` alone:
   `wpa_cli` misses a connection made before it is attached again, and the address then stays the
-  one of the network before.
+  one of the network before. `stop` does not wait for the programs to end: before `start`, check
+  with `ps` that `wpa_supplicant`, `wpa_cli` and `udhcpc` are gone, or one of them may not start
+  again.
 - Never add `-K` to `wpa_supplicant`: it would write the passwords in the log.
 - After a boot, or when several known networks are in range, `wpa_supplicant` picks one by its
   signal, not the last one joined. Forgetting the unwanted one is the only choice today.

@@ -35,6 +35,13 @@ impl AlarmVolume {
             AlarmVolume::Own(v) => Some(v) == default,
         }
     }
+
+    fn of(alarm: &LmsAlarm, default: Option<u8>) -> Self {
+        match alarm.spec.volume {
+            Some(v) if Some(v) != default => AlarmVolume::Own(v),
+            _ => AlarmVolume::Default,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -43,11 +50,14 @@ pub struct Editor {
     id: Option<String>,
     /// What OK sends besides the time, the days and the volume.
     base: AlarmSpec,
-    /// The volume the editor opened on: OK sends a volume only when it moved from it.
-    opened_volume: AlarmVolume,
+    /// The volume LMS holds: OK sends a volume only when it moved from it. None once a request
+    /// that carried a volume failed: LMS may have applied it.
+    opened_volume: Option<AlarmVolume>,
     volume: AlarmVolume,
+    /// The request without an answer yet carries a volume.
+    volume_sent: bool,
     /// The alarm that already replaces this one, its deletion having failed.
-    pub(crate) copy: Option<String>,
+    copy: Option<String>,
     hour: u8,
     minute: u8,
     /// Monday first.
@@ -60,10 +70,7 @@ pub struct Editor {
 impl Editor {
     /// `default` is the default alarm volume, None while unknown.
     pub fn existing(alarm: &LmsAlarm, default: Option<u8>) -> Self {
-        let volume = match alarm.spec.volume {
-            Some(v) if Some(v) != default => AlarmVolume::Own(v),
-            _ => AlarmVolume::Default,
-        };
+        let volume = AlarmVolume::of(alarm, default);
         let minutes = alarm.spec.time.as_secs() / 60 % (24 * 60);
         let mut days = [false; 7];
         for d in alarm.spec.days.iter().filter(|d| **d < 7) {
@@ -72,8 +79,9 @@ impl Editor {
         Self {
             id: Some(alarm.id.clone()),
             base: alarm.spec.clone(),
-            opened_volume: volume,
+            opened_volume: Some(volume),
             volume,
+            volume_sent: false,
             copy: None,
             hour: (minutes / 60) as u8,
             minute: (minutes % 60) as u8,
@@ -92,8 +100,9 @@ impl Editor {
                 repeat: true,
                 ..AlarmSpec::default()
             },
-            opened_volume: AlarmVolume::Default,
+            opened_volume: Some(AlarmVolume::Default),
             volume: AlarmVolume::Default,
+            volume_sent: false,
             copy: None,
             hour: 7,
             minute: 0,
@@ -170,8 +179,46 @@ impl Editor {
         true
     }
 
+    /// A default and the volumes read with it come in separate updates: an editor opened in
+    /// between takes a volume that follows the default for an own one.
+    pub(crate) fn refresh_volume(&mut self, alarms: &[LmsAlarm], default: Option<u8>) {
+        if self.opened_volume != Some(self.volume) {
+            return;
+        }
+        if let Some(alarm) = alarms.iter().find(|a| Some(&a.id) == self.id.as_ref()) {
+            self.volume = AlarmVolume::of(alarm, default);
+            self.opened_volume = Some(self.volume);
+        }
+    }
+
+    /// The request of OK, the editor then waiting for its answer; None without a day.
+    pub(crate) fn send(&mut self, default: Option<u8>) -> Option<LmsAction> {
+        let action = self.action(default)?;
+        self.volume_sent = match &action {
+            LmsAction::AlarmUpdate { spec, .. } => spec.volume.is_some(),
+            LmsAction::AlarmReplace { .. } => true,
+            _ => false,
+        };
+        self.saving = true;
+        self.failure = None;
+        Some(action)
+    }
+
+    pub(crate) fn failed(&mut self, failure: &LmsFailure) {
+        // A busy queue and an expired request never reached LMS.
+        let reached = !matches!(failure, LmsFailure::Busy | LmsFailure::Expired);
+        if reached && self.volume_sent {
+            self.opened_volume = None;
+        }
+        if let LmsFailure::AlarmLeft { copy, .. } = failure {
+            self.copy = Some(copy.clone());
+        }
+        self.saving = false;
+        self.failure = Some(failure.clone());
+    }
+
     /// What OK sends; None without a day. An existing alarm keeps all but what was edited.
-    pub fn action(&self, default: Option<u8>) -> Option<LmsAction> {
+    pub(crate) fn action(&self, default: Option<u8>) -> Option<LmsAction> {
         // LMS counts from Sunday.
         let days: Vec<u8> = (0..7u8)
             .filter(|lms| self.days[usize::from((lms + 6) % 7)])
@@ -180,8 +227,9 @@ impl Editor {
             return None;
         }
         let follows = self.volume.follows(default);
-        let moved =
-            self.volume != self.opened_volume && !(follows && self.opened_volume.follows(default));
+        let moved = self
+            .opened_volume
+            .is_none_or(|opened| self.volume != opened && !(follows && opened.follows(default)));
         let spec = AlarmSpec {
             time: Duration::from_secs(u64::from(self.hour) * 3600 + u64::from(self.minute) * 60),
             days,
@@ -194,15 +242,17 @@ impl Editor {
         let Some(id) = self.id.clone() else {
             return Some(LmsAction::AlarmAdd(spec));
         };
-        Some(match default {
-            Some(default) if moved && follows => LmsAction::AlarmReplace {
+        // With a copy left behind, an update would leave two alarms ringing.
+        Some(if self.copy.is_some() || (moved && follows) {
+            LmsAction::AlarmReplace {
                 id,
                 copy: self.copy.clone(),
                 spec,
-                default: Some(default),
+                default,
                 keep: false,
-            },
-            _ => LmsAction::AlarmUpdate { id, spec },
+            }
+        } else {
+            LmsAction::AlarmUpdate { id, spec }
         })
     }
 }
@@ -397,28 +447,155 @@ mod tests {
     }
 
     #[test]
-    fn use_default_replaces_the_alarm_and_reuses_a_copy_left_behind() {
+    fn use_default_replaces_the_alarm_and_does_not_send_a_volume() {
         let mut editor = Editor::existing(&alarm(), DEFAULT);
         assert!(editor.use_default(40));
         assert!(editor.follows(DEFAULT));
         let mut spec = alarm().spec;
         spec.volume = None;
-        let replaced = |copy: Option<&str>| {
-            Some(LmsAction::AlarmReplace {
-                id: "a1".into(),
-                copy: copy.map(Into::into),
-                spec: spec.clone(),
-                default: Some(40),
-                keep: false,
-            })
-        };
-        assert_eq!(editor.action(DEFAULT), replaced(None));
-        editor.copy = Some("a2".into());
-        assert_eq!(editor.action(DEFAULT), replaced(Some("a2")));
+        let replaced = Some(LmsAction::AlarmReplace {
+            id: "a1".into(),
+            copy: None,
+            spec,
+            default: Some(40),
+            keep: false,
+        });
+        assert_eq!(editor.action(DEFAULT), replaced);
         // Stepped onto the default, the switch shows on: OK does the same.
         let mut editor = Editor::existing(&alarm(), DEFAULT);
         assert!(editor.step_volume(5, DEFAULT));
-        assert_eq!(editor.action(DEFAULT), replaced(None));
+        assert_eq!(editor.action(DEFAULT), replaced);
+    }
+
+    fn failed_with(editor: &mut Editor, failure: LmsFailure) {
+        assert!(editor.send(DEFAULT).is_some());
+        assert!(editor.saving);
+        editor.failed(&failure);
+        assert!(!editor.saving);
+        assert_eq!(editor.failure, Some(failure));
+    }
+
+    fn refused() -> LmsFailure {
+        LmsFailure::Failed("no".into())
+    }
+
+    #[test]
+    fn after_a_failed_volume_change_ok_sends_what_is_shown() {
+        for failure in [refused(), LmsFailure::NotConnected] {
+            let mut editor = Editor::existing(&alarm(), DEFAULT);
+            assert!(editor.step_volume(10, DEFAULT));
+            failed_with(&mut editor, failure.clone());
+            assert!(editor.step_volume(-10, DEFAULT));
+            assert_eq!(sent_volume(&editor, DEFAULT), Some(35));
+            // Still unknown after a failure of another kind.
+            failed_with(&mut editor, LmsFailure::Busy);
+            assert_eq!(sent_volume(&editor, DEFAULT), Some(35));
+
+            let mut editor = Editor::existing(&alarm(), Some(35));
+            assert!(editor.step_volume(10, Some(35)));
+            failed_with(&mut editor, failure);
+            assert!(editor.use_default(35));
+            let mut spec = alarm().spec;
+            spec.volume = None;
+            for default in [Some(35), None] {
+                assert_eq!(
+                    editor.action(default),
+                    Some(LmsAction::AlarmReplace {
+                        id: "a1".into(),
+                        copy: None,
+                        spec: spec.clone(),
+                        default,
+                        keep: false,
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_request_not_sent_or_without_a_volume_forgets_nothing() {
+        for failure in [LmsFailure::Busy, LmsFailure::Expired] {
+            let mut editor = Editor::existing(&alarm(), DEFAULT);
+            assert!(editor.step_volume(10, DEFAULT));
+            failed_with(&mut editor, failure);
+            assert_eq!(sent_volume(&editor, DEFAULT), Some(45));
+            assert!(editor.step_volume(-10, DEFAULT));
+            assert_eq!(sent_volume(&editor, DEFAULT), None);
+        }
+        for failure in [refused(), LmsFailure::NotConnected] {
+            let mut editor = Editor::existing(&alarm(), DEFAULT);
+            editor.step(Field::Hour, 1);
+            failed_with(&mut editor, failure);
+            assert_eq!(sent_volume(&editor, DEFAULT), None);
+        }
+    }
+
+    #[test]
+    fn a_copy_left_behind_serves_every_later_ok() {
+        let mut editor = Editor::existing(&alarm(), DEFAULT);
+        assert!(editor.use_default(40));
+        failed_with(
+            &mut editor,
+            LmsFailure::AlarmLeft {
+                copy: "a2".into(),
+                why: "no".into(),
+            },
+        );
+        let replaced = |editor: &Editor| match editor.action(DEFAULT) {
+            Some(LmsAction::AlarmReplace {
+                id,
+                copy: Some(copy),
+                spec,
+                default: Some(40),
+                keep: false,
+            }) => (id, copy, spec.volume),
+            other => panic!("not a replacement by the copy: {other:?}"),
+        };
+        let sent = |volume| ("a1".to_string(), "a2".to_string(), volume);
+        assert_eq!(replaced(&editor), sent(None));
+        for failure in [refused(), LmsFailure::NotConnected, LmsFailure::Busy] {
+            failed_with(&mut editor, failure);
+            assert_eq!(replaced(&editor), sent(None));
+        }
+        // The volume it opened on: the copy does not have it.
+        assert!(editor.step_volume(-5, DEFAULT));
+        assert_eq!(replaced(&editor), sent(Some(35)));
+        assert!(editor.step_volume(-5, DEFAULT));
+        assert_eq!(replaced(&editor), sent(Some(30)));
+    }
+
+    #[test]
+    fn a_list_read_later_corrects_only_an_untouched_volume() {
+        let at = |id: &str, volume| {
+            let mut read = alarm();
+            read.id = id.into();
+            read.spec.volume = Some(volume);
+            read.spec.time = Duration::from_secs(60);
+            read
+        };
+        let new = Some(50);
+        let list = [at("a0", 20), at("a1", 50)];
+        // The default is already the new one, the alarm still reads the old one.
+        let mut editor = Editor::existing(&at("a1", 40), new);
+        editor.step(Field::Hour, 5);
+        assert!(!editor.follows(new));
+        editor.refresh_volume(&list, new);
+        assert!(editor.follows(new));
+        assert_eq!((editor.hour(), editor.minute()), (5, 1));
+        assert_eq!(sent_volume(&editor, new), None);
+
+        let mut touched = Editor::existing(&at("a1", 40), new);
+        assert!(touched.step_volume(2, new));
+        let mut unknown = Editor::existing(&at("a1", 40), new);
+        assert!(unknown.step_volume(2, new));
+        failed_with(&mut unknown, refused());
+        let mut deleted = Editor::existing(&at("a9", 40), new);
+        let mut added = Editor::new_alarm();
+        for editor in [&mut touched, &mut unknown, &mut deleted, &mut added] {
+            let before = editor.clone();
+            editor.refresh_volume(&list, new);
+            assert_eq!(*editor, before);
+        }
     }
 
     #[test]

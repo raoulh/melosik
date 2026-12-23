@@ -333,9 +333,7 @@ impl Model {
             return None;
         }
         let editor = self.editor.as_mut().filter(|e| !e.saving)?;
-        let action = editor.action(self.alarm_volume.default_volume())?;
-        editor.saving = true;
-        editor.failure = None;
+        let action = editor.send(self.alarm_volume.default_volume())?;
         self.switch_pending = true;
         Some(UiCommand::Lms(LmsRequest {
             ticket: self.alarm_lane.issue(),
@@ -347,8 +345,7 @@ impl Model {
     pub fn editor_refused(&mut self) {
         self.switch_pending = false;
         if let Some(editor) = self.editor.as_mut() {
-            editor.saving = false;
-            editor.failure = Some(LmsFailure::Busy);
+            editor.failed(&LmsFailure::Busy);
         }
     }
 
@@ -370,11 +367,7 @@ impl Model {
                     Some(failure) => {
                         tracing::warn!(%failure, "alarm not saved");
                         if let Some(editor) = self.editor.as_mut() {
-                            if let LmsFailure::AlarmLeft { copy, .. } = failure {
-                                editor.copy = Some(copy.clone());
-                            }
-                            editor.saving = false;
-                            editor.failure = Some(failure.clone());
+                            editor.failed(failure);
                         }
                     }
                 }
@@ -432,6 +425,10 @@ impl Model {
                     self.swipe.close();
                 }
                 self.alarms = list.clone();
+                let default = self.alarm_volume.default_volume();
+                if let Some(editor) = self.editor.as_mut() {
+                    editor.refresh_volume(list, default);
+                }
                 if !self.switch_pending {
                     self.switched.clear();
                 }
@@ -2155,5 +2152,44 @@ mod tests {
         m.editor_open(0);
         m.apply(&alarm_answer(seq + 1, Ok(LmsReply::Done)), S(0));
         assert!(m.editor_is_open());
+    }
+
+    /// The deletion of the replaced alarm failed: the copy the answer names serves the next OK.
+    #[test]
+    fn a_copy_left_on_the_server_is_used_by_the_next_ok() {
+        fn replace(command: Option<UiCommand>) -> (u64, Option<String>, Option<u8>) {
+            match command {
+                Some(UiCommand::Lms(LmsRequest {
+                    ticket,
+                    action: LmsAction::AlarmReplace { copy, spec, .. },
+                })) => (ticket.seq, copy, spec.volume),
+                other => panic!("not a replacement: {other:?}"),
+            }
+        }
+        let copy = Some("a2".to_string());
+        for own in [false, true] {
+            let mut m = connected(Lang::En);
+            m.apply(&UiUpdate::AlarmDefaultVolume(Some(35)), S(0));
+            m.editor_open(0);
+            assert!(m.volume_open_alarm() && m.volume_use_default());
+            m.volume_close();
+            let (seq, none, _) = replace(m.editor_ok());
+            assert_eq!(none, None);
+            let left = LmsFailure::AlarmLeft {
+                copy: "a2".into(),
+                why: "refused".into(),
+            };
+            m.apply(&alarm_answer(seq, Err(left)), S(0));
+            assert!(m.editor_is_open());
+            assert!(m.editor_view(S(0)).banner);
+            if own {
+                assert!(m.volume_open_alarm() && m.volume_step(10));
+                m.volume_close();
+            }
+            let (seq, sent, volume) = replace(m.editor_ok());
+            assert_eq!((sent, volume), (copy.clone(), own.then_some(45)));
+            m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+            assert!(!m.editor_is_open());
+        }
     }
 }

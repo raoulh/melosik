@@ -8,8 +8,9 @@ use crate::{
     MenuCommand, MenuItem, Ticket, Tickets, Track,
 };
 
-/// Runs awaiting their answer: far above what taps can pile up within one request timeout.
-const MAX_RUNS: usize = 8;
+/// Runs awaiting their answer. The app's command queue holds 8 and one more is in flight; the
+/// last slot is for the run about to be refused, which must not push out a live one.
+const MAX_RUNS: usize = 10;
 
 /// What a menu is asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,6 +147,11 @@ impl ItemMenuRequests {
                 count: MENU_PAGE,
             },
         }
+    }
+
+    /// The command queue did not take `request`: no answer will come for it.
+    pub fn refused(&mut self, request: &LmsRequest) {
+        self.running.retain(|t| *t != request.ticket);
     }
 
     /// None: a late answer, or one that is not for the item menu. Each run is answered once.
@@ -331,6 +337,20 @@ mod tests {
         let runs: Vec<LmsRequest> = (0..=MAX_RUNS).map(|_| r.run(&command(false))).collect();
         assert_eq!(r.answer(&reply(&runs[0], Ok(LmsReply::Done))), None);
         for run in &runs[1..] {
+            assert!(r.answer(&reply(run, Ok(LmsReply::Done))).is_some());
+        }
+    }
+
+    #[test]
+    fn a_refused_run_leaves_its_slot() {
+        let mut r = ItemMenuRequests::default();
+        let live: Vec<LmsRequest> = (1..MAX_RUNS).map(|_| r.run(&command(false))).collect();
+        for _ in 0..2 {
+            let refused = r.run(&command(false));
+            r.refused(&refused);
+            assert_eq!(r.answer(&reply(&refused, Ok(LmsReply::Done))), None);
+        }
+        for run in &live {
             assert!(r.answer(&reply(run, Ok(LmsReply::Done))).is_some());
         }
     }

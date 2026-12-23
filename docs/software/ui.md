@@ -512,8 +512,8 @@ not asked again in a loop: it is asked again when the user scrolls on, presses R
 network comes back. `status()` gives `Loading`, `Ready`, `Empty` or `Error` for a level with
 no rows to show.
 
-**One request at a time on the Browse lane.** The bridge keeps one answer per lane, the one
-with the highest `seq` ([Tickets and answers](#tickets-and-answers)): two pages asked
+**One request at a time on the Browse lane.** The bridge keeps one answer for this lane, the
+one with the highest `seq` ([Tickets and answers](#tickets-and-answers)): two pages asked
 together would lose one of them. Giving each page its own lane would need a lane per page
 in flight and a bridge slot each, for no gain, since the io thread performs LMS commands one
 at a time anyway. So:
@@ -699,7 +699,9 @@ Each request carries a `Ticket { lane, seq }`. A screen holds one `Tickets` per 
 (`Transport`, `Browse`, `Queue`, `Alarms`, `ItemMenu`, `ItemRun`); `issue()` gives the next `seq`, increasing, and
 `is_latest(ticket)` tells whether an answer is for the latest request of that lane. The
 answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the bridge, which
-coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
+coalesces answers per lane and keeps the highest `seq`, except on `ItemRun`: every run is
+answered, so that one does not hide the failure of another, and no more than the command queue
+and the one in flight can wait there. A screen drops an answer that is not
 `is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale.
 
 The [menu of an item](lms.md#menu-of-an-item) holds its two lanes in `ItemMenuRequests`, one

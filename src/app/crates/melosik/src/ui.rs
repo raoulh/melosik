@@ -484,10 +484,15 @@ pub fn post_with_resync(
     }
 }
 
-/// One pending update of each kind, and one answer per lane.
+/// One pending update of each kind, and one answer per lane. Each run of a menu entry keeps its
+/// own answer, or a second one would hide the first's failure. They stay bounded: a stalled UI
+/// thread sends nothing more, so only the command queue and the one in flight can pile up.
 fn same_slot(a: &UiUpdate, b: &UiUpdate) -> bool {
     match (a, b) {
-        (UiUpdate::Answer(a), UiUpdate::Answer(b)) => a.ticket.lane == b.ticket.lane,
+        (UiUpdate::Answer(a), UiUpdate::Answer(b)) => {
+            a.ticket.lane == b.ticket.lane
+                && (a.ticket.lane != Lane::ItemRun || a.ticket.seq == b.ticket.seq)
+        }
         _ => discriminant(a) == discriminant(b),
     }
 }

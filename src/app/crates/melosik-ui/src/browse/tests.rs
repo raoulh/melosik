@@ -523,6 +523,37 @@ fn a_page_of_a_level_left_is_dropped() {
 }
 
 #[test]
+fn back_asks_the_missing_pages_without_waiting_for_the_level_left() {
+    let mut b = in_radios(250);
+    b.set_window(150, 8);
+    let second = b.next_command().unwrap();
+    // The request of the level opened replaces the page in flight.
+    let child = b.open(150 - 100).unwrap();
+    assert!(!menu_answer(&mut b, &second, page(100, 250)));
+    assert_eq!(b.next_command(), None);
+    assert!(b.back());
+    let again = b.next_command().unwrap();
+    assert_eq!(asked(&again), ("radios".into(), 100, MENU_PAGE));
+    assert!(!menu_answer(&mut b, &child, page(0, 30)));
+    assert!(menu_answer(&mut b, &again, page(100, 250)));
+    assert_eq!(b.loaded_pages(), [0, 1]);
+}
+
+/// A play tapped just before back still reports its outcome.
+#[test]
+fn back_keeps_the_action_in_flight() {
+    let mut b = in_radios(1);
+    let cmd = b.open(0).unwrap();
+    let mut stations = page(0, 1);
+    stations.items[0].actions = vec![(ActionKind::Do, command("power 0", &[], false))];
+    menu_answer(&mut b, &cmd, stations);
+    let run = b.open(0).unwrap();
+    assert!(b.back());
+    assert!(answer(&mut b, &run, Err(LmsFailure::Busy)));
+    assert!(matches!(b.take_outcome(), Some(Outcome::Failed { .. })));
+}
+
+#[test]
 fn a_page_far_from_the_window_is_not_kept() {
     let mut b = in_radios(500);
     b.set_window(150, 8);

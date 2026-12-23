@@ -143,7 +143,6 @@ pub struct Player {
     pub status: Arc<EngineStatus>,
     pub name: watch::Receiver<String>,
     pub connected: watch::Receiver<Option<Ipv4Addr>>,
-    pub volume: watch::Receiver<Option<u8>>,
 }
 
 pub fn config(host: Option<&str>, port: u16) -> SlimprotoConfig {
@@ -157,7 +156,6 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
     let (events, events_rx) = mpsc::channel(16);
     let (name_tx, name) = watch::channel(String::new());
     let (connected_tx, connected) = watch::channel(None);
-    let (volume_tx, volume) = watch::channel(None);
     let status = Arc::new(EngineStatus::default());
     let info = PlayerInfo {
         mac: MAC,
@@ -171,7 +169,6 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
         status: Arc::clone(&status),
         name: name_tx,
         connected: connected_tx,
-        volume: volume_tx,
     };
     let task = tokio::spawn(run_slimproto(cfg, session, link));
     Player {
@@ -181,7 +178,6 @@ pub fn start(cfg: SlimprotoConfig) -> Player {
         status,
         name,
         connected,
-        volume,
     }
 }
 

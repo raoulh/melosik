@@ -21,7 +21,7 @@ mod transition;
 pub use engine::{Engine, EngineCommand, EngineConfig, Step};
 pub use equalizer::{EqConfig, EqFilter, EqKind, EqLimiter};
 pub use levels::{LevelsError, track_levels};
-pub use session::{Action, Dsco, PlayerInfo, Session, StreamEvent, volume_percent};
+pub use session::{Action, Dsco, PlayerInfo, Session, StreamEvent};
 pub use sound::{beeps, convert_sound, decode_sound, sound_rate};
 pub use source::{RingView, StreamConsumer, StreamProducer, stream_ring};
 pub use status::EngineStatus;

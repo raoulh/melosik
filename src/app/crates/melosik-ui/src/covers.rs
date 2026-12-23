@@ -9,6 +9,9 @@ use slint::Image;
 
 use crate::browse_screen::{ThumbPixels, Thumbnails};
 
+/// A thumbnail prepared, or `None` when it cannot be, with the side it was asked at.
+pub type Arrived = (CoverRef, u32, Option<ThumbPixels>);
+
 /// The thumbnail path holds one wanted set for every screen: a hidden screen asking would
 /// replace the covers of the one shown, so nothing is asked until `enter`.
 pub(crate) struct Covers {
@@ -67,7 +70,7 @@ impl Covers {
 
     /// Takes the covers prepared since the last call, but those no longer wanted; returns
     /// whether one is to be drawn.
-    pub fn arrived(&mut self, arrived: Vec<(CoverRef, u32, Option<ThumbPixels>)>) -> bool {
+    pub fn arrived(&mut self, arrived: Vec<Arrived>) -> bool {
         let (covers, side) = &self.wanted;
         let mut changed = false;
         for (cover, at, pixels) in arrived {

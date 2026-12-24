@@ -21,6 +21,7 @@ use crate::{
 };
 
 mod delete;
+mod preview;
 mod transition;
 mod volume;
 pub use volume::VOLUME_STEP;
@@ -107,6 +108,9 @@ pub struct Model {
     swipe: RowSwipe,
     deletion: Option<delete::Deletion>,
     alarm_volume: VolumeState,
+    /// The theme on the preview page, while it is open.
+    preview: Option<NightTheme>,
+    preview_turns: i32,
     settings: SettingsView,
 }
 
@@ -171,6 +175,8 @@ impl Model {
             swipe: RowSwipe::default(),
             deletion: None,
             alarm_volume: VolumeState::new(),
+            preview: None,
+            preview_turns: 0,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -541,7 +547,14 @@ impl Model {
                 self.alarm_volume.set_default(*volume);
                 self.refresh_editor_volume();
             }
-            UiUpdate::Knob(turns) => return self.volume_step(turns.saturating_mul(VOLUME_STEP)),
+            // The knob belongs to one page at a time.
+            UiUpdate::Knob(turns) => {
+                return if self.preview.is_some() {
+                    self.preview_step(*turns)
+                } else {
+                    self.volume_step(turns.saturating_mul(VOLUME_STEP))
+                };
+            }
             _ => return false,
         }
         true

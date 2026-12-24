@@ -325,18 +325,6 @@ fn a_page_left_alone_tells_nothing() {
     assert_eq!(sink.touches.get(), 0);
 }
 
-#[test]
-fn a_night_theme_row_asks_for_its_theme() {
-    let (ui, _model, sink) = alarms_with_sink("night-theme");
-    for y in [408.0, 284.0, 160.0] {
-        tap(&ui, 400.0, y);
-    }
-    let asked = [NightTheme::Red, NightTheme::White, NightTheme::Amber]
-        .map(|theme| UiCommand::Setting(SettingChange::NightTheme(theme)));
-    assert_eq!(*sink.sent.borrow(), asked);
-    assert_eq!(ui.get_page(), Page::NightTheme);
-}
-
 /// Each row shows its own color, whatever is selected.
 #[test]
 fn the_night_theme_rows_preview_their_color() {

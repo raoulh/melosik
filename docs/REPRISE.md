@@ -478,8 +478,9 @@ State as of 2026-12-23.
   (merged) to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-85 (no server found, choice of the server) and SQ-112 (an alarm survives a
-  restart). SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-85 (no server found, choice of the server), SQ-112 (an alarm survives a
+  restart) and SQ-103 (the menu of an item). SQ-49 and the SQ-5 follow-ups wait for board
+  measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110); print the test pieces of SQ-99 only, the open choices and the

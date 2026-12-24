@@ -950,6 +950,65 @@ async fn the_alarm_is_given_what_lms_took_with_the_switch_and_nothing_when_refus
     }
 }
 
+/// The other way round, the screen would drop its own state before the copy has the new one.
+#[tokio::test(start_paused = true)]
+async fn the_alarm_has_what_lms_took_before_the_screen_is_answered() {
+    let id = || "a".to_owned();
+    let update = LmsAction::AlarmUpdate {
+        id: id(),
+        spec: AlarmSpec {
+            days: vec![1],
+            ..AlarmSpec::default()
+        },
+    };
+    for action in [update, LmsAction::AlarmDelete { id: id() }] {
+        let dir = tempfile::tempdir().unwrap();
+        let (screen, _, (_turns, commands)) = commanded(dir.path(), Shown::default());
+        let (alarm, news) = crate::alarm::server_news();
+        let inputs = RefCell::new(news.inputs);
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let at_answer = heard.clone();
+        let mut screen = Screen {
+            covers: screen.covers,
+            cache: screen.cache,
+            post: move |u| {
+                if matches!(u, UiUpdate::Answer(_)) {
+                    let told = inputs.borrow_mut().try_recv().ok();
+                    at_answer.borrow_mut().push(told);
+                }
+            },
+            turns: screen.turns,
+            commands: screen.commands,
+            thumbs: None,
+            waveforms: None,
+            alarm,
+        };
+        let (state_tx, state) = watch::channel(LmsState::default());
+        let rpc = Client::new(Lms::open(), MAC);
+        LocalSet::new()
+            .run_until(async {
+                let task = tokio::task::spawn_local(async move {
+                    session(rpc, state, &mut screen).await;
+                });
+                state_tx.send_replace(connected(None));
+                settle().await;
+                commands.send(ask(1, action.clone())).await.unwrap();
+                settle().await;
+                drop(state_tx);
+                task.await.unwrap();
+            })
+            .await;
+        let heard = heard.take();
+        assert!(
+            matches!(
+                heard[..],
+                [Some(AlarmInput::Accepted(_) | AlarmInput::Deleted(_))]
+            ),
+            "{action:?}: {heard:?}"
+        );
+    }
+}
+
 #[test]
 fn the_alarm_learns_which_alarms_a_replacement_left() {
     let replace = |copy: Option<&str>, keep| LmsAction::AlarmReplace {

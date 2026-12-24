@@ -1536,6 +1536,7 @@ async fn a_read_begun_before_a_deletion_does_not_bring_the_alarm_back() {
     assert!(r.alarms.borrow().is_empty());
     assert_eq!(upcoming_at(&r), None);
     assert_eq!(*r.ringing.borrow(), None);
+    assert_eq!(server.reads.lock().unwrap().len(), 2);
     reads.abort();
     r.task.abort();
 }
@@ -1577,6 +1578,8 @@ async fn a_ringing_alarm_replaced_by_an_unlike_one_stops_on_the_server_too() {
         r.until("replaced", |r| *r.alarms.borrow() == [copy.clone()])
             .await;
         assert_eq!(r.ringing.borrow().is_none(), stopped);
+        let told = stopped.then_some((Ipv4Addr::LOCALHOST, Told::Stopped));
+        assert_eq!(r.tells(), Vec::from_iter(told));
         r.task.abort();
     }
 }
@@ -2131,6 +2134,52 @@ async fn the_server_is_told_to_stop_only_when_the_current_alarm_is_gone() {
     assert_eq!(r.tells()[1], (Ipv4Addr::LOCALHOST, Told::Stopped));
     tokio::time::sleep(cfg().snooze + TICK * 2).await;
     assert!(r.ringing.borrow().is_none());
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_turned_off_while_it_rings_or_is_snoozed_stops_on_the_server_too() {
+    let mut off = seven(None);
+    off.enabled = false;
+    for input in [
+        AlarmInput::Synced(vec![off.clone()]),
+        AlarmInput::Accepted(taken(off.clone(), false)),
+        AlarmInput::AlarmsOn(false),
+    ] {
+        for snoozed in [false, true] {
+            let case = format!("{input:?}, snoozed: {snoozed}");
+            let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+            r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+            r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+            if snoozed {
+                r.inputs.send(AlarmInput::Snooze).await.unwrap();
+                r.until("snoozed", |r| r.ringing.borrow().is_none()).await;
+                assert_eq!(r.tells().len(), 1, "{case}");
+            }
+            r.inputs.send(input.clone()).await.unwrap();
+            tokio::time::sleep(TICK * 2).await;
+            assert_eq!(*r.ringing.borrow(), None, "{case}");
+            let stopped = (Ipv4Addr::LOCALHOST, Told::Stopped);
+            let tells = r.tells();
+            assert_eq!(tells.last(), Some(&stopped), "{case}");
+            assert_eq!(tells.len(), 1 + usize::from(snoozed), "{case}");
+            r.task.abort();
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_one_shot_alarm_disabled_by_its_own_ring_is_not_stopped_on_the_server() {
+    let mut once = seven(None);
+    once.repeat = false;
+    let r = rig(Some(&toml_of(&saved(vec![once.clone()]))), None, 8).await;
+    r.server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    once.enabled = false;
+    r.inputs.send(AlarmInput::Synced(vec![once])).await.unwrap();
+    tokio::time::sleep(TICK * 2).await;
+    assert!(r.ringing.borrow().is_some());
+    assert_eq!(r.tells(), vec![]);
     r.task.abort();
 }
 

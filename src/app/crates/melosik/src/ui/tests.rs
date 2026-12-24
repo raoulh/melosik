@@ -941,13 +941,16 @@ async fn the_player_switch_reaches_the_screen_before_the_list_it_masks() {
         first[..2],
         [UiUpdate::AlarmsOn(false), UiUpdate::Alarms(Vec::new())]
     );
-    switch.send_replace(true);
-    list.send_replace(Vec::new());
-    tokio::task::yield_now().await;
-    assert_eq!(
-        bridge.take(),
-        [UiUpdate::AlarmsOn(true), UiUpdate::Alarms(Vec::new())]
-    );
+    // An order left to chance would come out right half of the time.
+    for _ in 0..32 {
+        switch.send_replace(true);
+        list.send_replace(Vec::new());
+        tokio::task::yield_now().await;
+        assert_eq!(
+            bridge.take(),
+            [UiUpdate::AlarmsOn(true), UiUpdate::Alarms(Vec::new())]
+        );
+    }
     // Off and on again before the screen looked: a switch moved by a tap is put right by it.
     switch.send_replace(false);
     switch.send_replace(true);

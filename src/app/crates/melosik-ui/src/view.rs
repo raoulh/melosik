@@ -35,6 +35,10 @@ pub const VOLUME_HIDE_AFTER: Duration = Duration::from_secs(2);
 /// The banner of a failed transport key covers the keys: it gives them back after this long.
 pub const TRANSPORT_HIDE_AFTER: Duration = Duration::from_secs(4);
 
+/// The copy is read again well within this time after a change: a switch it finds off later was
+/// not left off by that change.
+const LEFT_OFF_READ_BACK: Duration = Duration::from_secs(60);
+
 /// Local time, already converted from the system clock and the time zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WallClock {
@@ -91,9 +95,9 @@ pub struct Model {
     alarms: Vec<LmsAlarm>,
     /// The player's switch over all its alarms: off, none rings and every row shows off.
     alarms_on: bool,
-    /// LMS took an alarm but not the player's switch. Said only while the copy has the switch
-    /// off: it may have been on in LMS all along.
-    left_off: bool,
+    /// When LMS took an alarm but not the player's switch. Said only while the copy has the
+    /// switch off: it may have been on in LMS all along.
+    left_off: Option<Duration>,
     /// The latest request that turns the alarms on.
     turn_on_seq: Option<u64>,
     alarm_lane: Tickets,
@@ -161,7 +165,7 @@ impl Model {
             asleep: false,
             alarms: Vec::new(),
             alarms_on: true,
-            left_off: false,
+            left_off: None,
             turn_on_seq: None,
             alarm_lane: Tickets::new(Lane::Alarms),
             switched: Vec::new(),
@@ -322,7 +326,7 @@ impl Model {
             seq: ticket.seq,
         });
         self.switch_pending = true;
-        self.left_off = false;
+        self.left_off = None;
         // Whatever the copy says of the player's switch: it may have moved since.
         let action = if spec.enabled {
             self.turn_on_seq = Some(ticket.seq);
@@ -357,7 +361,7 @@ impl Model {
     }
 
     fn show_editor(&mut self, editor: Editor) {
-        self.left_off = false;
+        self.left_off = None;
         self.swipe.close();
         self.alarm_volume.close();
         self.editor = Some(editor);
@@ -444,13 +448,13 @@ impl Model {
     fn answer(&mut self, answer: &LmsAnswer, at: Duration) {
         let left_off = matches!(answer.result, Err(LmsFailure::AlarmsLeftOff(_)));
         if left_off {
-            self.left_off = true;
+            self.left_off = Some(at);
             self.switched.retain(|s| !s.on);
         } else if answer.ticket.lane == Lane::Alarms {
             if answer.result.is_err() {
                 self.switched.retain(|s| s.seq != answer.ticket.seq);
             } else if self.turn_on_seq == Some(answer.ticket.seq) {
-                self.left_off = false;
+                self.left_off = None;
             }
         }
         if self.transport.is_latest(answer.ticket) {
@@ -543,10 +547,16 @@ impl Model {
                 }
             }
             UiUpdate::AlarmsOn(on) => {
+                // Known on until now: a switch off long after the refusal is somebody's choice.
+                let chosen = self.alarms_on
+                    && self
+                        .left_off
+                        .is_some_and(|since| at.saturating_sub(since) > LEFT_OFF_READ_BACK);
+                if *on || chosen {
+                    self.left_off = None;
+                }
                 self.alarms_on = *on;
-                if *on {
-                    self.left_off = false;
-                } else if !self.switch_pending {
+                if !*on && !self.switch_pending {
                     self.switched.clear();
                 }
             }
@@ -913,7 +923,7 @@ impl Model {
             data.banner = true;
             data.banner_title = lang.label(Label::ServerUnreachable).into();
             data.banner_sub = lang.unreachable_host(&self.server_host, secs).into();
-        } else if self.left_off && !self.alarms_on {
+        } else if self.left_off.is_some() && !self.alarms_on {
             data.banner = true;
             data.banner_title = lang.label(Label::AlarmLeftOff).into();
             data.banner_sub = lang.label(Label::AlarmsNotTurnedOn).into();
@@ -2191,6 +2201,20 @@ mod tests {
         m.apply(&UiUpdate::AlarmsOn(false), S(0));
         assert_eq!(shown(&m), [false; 3]);
         assert!(banner(&m).is_some());
+    }
+
+    #[test]
+    fn a_switch_off_long_after_a_refusal_is_not_blamed_on_it() {
+        for (read, said) in [(60, true), (61, false)] {
+            let mut m = connected(Lang::En);
+            let (seq, ..) = turn_on(m.alarm_toggle(1));
+            m.apply(&alarm_answer(seq, left_off()), S(0));
+            m.apply(&UiUpdate::AlarmsOn(false), S(read));
+            assert_eq!(banner(&m).is_some(), said, "read back after {read} s");
+            // Once said, it does not depend on when the same switch is read again.
+            m.apply(&UiUpdate::AlarmsOn(false), S(3600));
+            assert_eq!(banner(&m).is_some(), said, "read back after {read} s");
+        }
     }
 
     /// The switch then goes off in LMS before the screen saw it on.

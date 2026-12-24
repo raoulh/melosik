@@ -990,30 +990,27 @@ impl Alarm {
     }
 
     async fn feed(&mut self, input: AlarmInput, now: SystemTime) {
-        let current = self.scheduler.current_id();
-        let gone = |id: &str| match &input {
-            AlarmInput::Deleted(deleted) => deleted == id,
-            AlarmInput::Accepted(accepted) => {
-                let alarms = self.scheduler.with_accepted(accepted);
-                accepted.replaces.iter().any(|r| r == id)
-                    && self.scheduler.successor(&alarms).is_none()
-            }
-            AlarmInput::Synced(alarms) => {
-                alarms.iter().all(|a| a.id != id) && self.scheduler.successor(alarms).is_none()
-            }
-            _ => false,
-        };
+        let held = self.scheduler.current_id().is_some();
+        let edited = matches!(
+            input,
+            AlarmInput::Deleted(_)
+                | AlarmInput::Accepted(_)
+                | AlarmInput::Synced(_)
+                | AlarmInput::AlarmsOn(_)
+        );
         // The server may ring its own alarm on this player; it ignores this otherwise.
         match &input {
             AlarmInput::Snooze if self.scheduler.is_ringing() => self.tell_server(Told::Snoozed),
             AlarmInput::Stop if self.scheduler.is_ringing() || self.scheduler.is_snoozed() => {
                 self.tell_server(Told::Stopped);
             }
-            // The server keeps ringing an alarm deleted while it rings.
-            _ if current.is_some_and(gone) => self.tell_server(Told::Stopped),
             _ => {}
         }
         let mut actions = VecDeque::from(self.step(input, now));
+        // The server keeps ringing an alarm deleted or turned off while it rings.
+        if edited && held && self.scheduler.current_id().is_none() {
+            self.tell_server(Told::Stopped);
+        }
         while let Some(action) = actions.pop_front() {
             if let Some(next) = self.act(action).await {
                 actions.extend(self.step(next, now));

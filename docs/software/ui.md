@@ -790,7 +790,9 @@ come back when LMS took it. The tapped switch moves at once (`set_row_data` on t
 value is kept over the local copy until the read-back that follows the server's answer. When LMS
 took the alarm but not the player's switch, the row goes back to off and the banner says "Alarm
 saved, but off", until an alarm is tapped or opened or the next one is turned on. It shows only
-while the copy has the player's switch off: over alarms that ring, it would be wrong. An
+while the copy has the player's switch off: over alarms that ring, it would be wrong. A copy that
+had the switch on and reads it off more than a minute after that answer clears the message: the
+switch was then turned off by someone. An
 error answer to an older request puts back the switch it was for. An error answer to the
 lane's latest request, or a queue to the io thread that is full, puts the
 switches back where the copy has them. A newer read-back during a pending request does not

@@ -615,7 +615,7 @@ impl Scheduler {
 
     /// The alarms once the server took `accepted`. One deleted from this device does not come
     /// back.
-    pub fn with_accepted(&self, accepted: &Accepted) -> Vec<LocalAlarm> {
+    fn with_accepted(&self, accepted: &Accepted) -> Vec<LocalAlarm> {
         let mut alarms = self.alarms.clone();
         let mut alarm = accepted.alarm.clone();
         if self.deleted.contains(&alarm.id) {

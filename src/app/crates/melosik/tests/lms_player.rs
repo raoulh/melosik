@@ -3731,6 +3731,7 @@ async fn a_player_that_found_no_server_joins_the_one_chosen_on_the_screen() {
         joined: joined.clone(),
         search_again,
         next_search,
+        alarm: server_news().0,
         locked: false,
         http_port: 9000,
     };

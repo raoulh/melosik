@@ -132,15 +132,17 @@ impl Scheduler {
         }
     }
 
-    /// `picked`: chosen on the screen since the start, so meant even at an address already
-    /// known, whose server is a new one.
+    /// A new `choice` on the screen is meant even at an address already known, whose server is
+    /// a new one.
     pub(super) fn identified(
         &mut self,
         server: KnownServer,
-        picked: bool,
+        choice: u32,
         now: SystemTime,
         out: &mut Vec<AlarmAction>,
     ) {
+        let picked = choice > self.choice;
+        self.choice = self.choice.max(choice);
         let mut taken = self.standing != Standing::Usual;
         let usual = match &self.usual {
             None => server,
@@ -155,9 +157,11 @@ impl Scheduler {
                 if self.standing != Standing::Other {
                     tracing::warn!(?usual, joined = ?server, "alarm: not the usual server");
                     self.standing = Standing::Other;
+                    self.listed = false;
                     self.out_of_touch();
                     self.meet(now, out);
-                    if self.playing && self.ring.is_some() {
+                    let ring = self.ring.as_ref();
+                    if ring.is_some_and(|r| r.built_in || self.playing) {
                         out.push(AlarmAction::PauseStream);
                     }
                 }

@@ -39,8 +39,8 @@ fn read_lists(r: &Rig, other: &'static [&'static str], by_hand: bool) -> JoinHan
         move |ip| async move {
             let theirs = if ip == USUAL { &["a"][..] } else { other };
             let mut read = listed(ip, theirs.iter().map(|id| every_day(id)).collect());
-            read.picked = by_hand && ip == OTHER;
-            read.server.chosen = read.picked.then(|| format!("{ip}:9000"));
+            read.choice = u32::from(by_hand && ip == OTHER);
+            read.server.chosen = (read.choice > 0).then(|| format!("{ip}:9000"));
             Ok(read)
         },
         no_names,
@@ -213,6 +213,257 @@ async fn the_first_server_listed_is_the_usual_one_of_a_file_without_any() {
     r.task.abort();
 }
 
+/// The servers of a network that changes, and the one chosen on the screen.
+#[derive(Clone, Default)]
+struct Lan(Arc<Mutex<LanState>>);
+
+#[derive(Default)]
+struct LanState {
+    /// UUID and alarms of each server that answers.
+    servers: Vec<(Ipv4Addr, &'static str, &'static [&'static str])>,
+    target: ServerTarget,
+}
+
+impl Lan {
+    fn set(&self, ip: Ipv4Addr, uuid: &'static str, alarms: &'static [&'static str]) {
+        let mut lan = self.0.lock().unwrap();
+        lan.servers.retain(|s| s.0 != ip);
+        lan.servers.push((ip, uuid, alarms));
+    }
+
+    fn choose(&self, r: &Rig, ip: Ipv4Addr) {
+        self.0.lock().unwrap().target = ServerTarget {
+            address: Some(ServerAddress {
+                host: ip.to_string(),
+                port: 9000,
+            }),
+            answered: Some(ip),
+        };
+        r.tell.server_chosen();
+    }
+
+    fn read(&self, choice: u32, ip: Ipv4Addr) -> Result<ServerAlarms, String> {
+        let lan = self.0.lock().unwrap();
+        let server = lan.servers.iter().find(|s| s.0 == ip);
+        let &(_, uuid, alarms) = server.ok_or("no answer")?;
+        let mut read = listed(ip, alarms.iter().map(|id| every_day(id)).collect());
+        read.server.uuid = Some(uuid.into());
+        (read.server.chosen, read.choice) = chosen_as(&lan.target, choice, ip);
+        Ok(read)
+    }
+
+    fn lists(&self, r: &Rig) -> JoinHandle<()> {
+        let (lan, choices) = (self.clone(), r.tell.clone());
+        tokio::spawn(sync(
+            r.server.subscribe(),
+            move |ip| std::future::ready(lan.read(choices.choice(), ip)),
+            no_names,
+            r.alarms.clone(),
+            r.tell.clone(),
+        ))
+    }
+}
+
+/// With the usual server, whose alarm is "a"; no other one answers yet.
+async fn at_home(r: &Rig) -> (Lan, JoinHandle<()>) {
+    let lan = Lan::default();
+    lan.set(USUAL, "one", &["a"]);
+    let lists = lan.lists(r);
+    r.server.send_replace(Some(USUAL));
+    r.until("listed", |r| ids(r) == ["a"]).await;
+    (lan, lists)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_choice_by_hand_is_for_the_first_server_that_says_who_it_is() {
+    let r = rig(None, None, 8).await;
+    let (lan, lists) = at_home(&r).await;
+    lan.set(OTHER, "two", &["b"]);
+    lan.choose(&r, OTHER);
+    move_to(&r, OTHER).await;
+    assert_eq!(ids(&r), ["b"]);
+
+    // Another LMS takes the address, which is still the one chosen.
+    lan.set(OTHER, "three", &[]);
+    move_to(&r, OTHER).await;
+    assert_eq!(ids(&r), ["b"]);
+    assert_eq!(owner(&r), AlarmsOwner::Absent(OTHER.to_string()));
+
+    lan.choose(&r, OTHER);
+    r.until("adopted", |r| owner(r) == AlarmsOwner::Joined)
+        .await;
+    assert!(ids(&r).is_empty());
+    lists.abort();
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_choice_by_hand_waits_for_its_server_to_say_who_it_is() {
+    let r = rig(None, None, 8).await;
+    let (lan, lists) = at_home(&r).await;
+    // It goes off right after the choice: the player is back with the usual one meanwhile.
+    lan.choose(&r, OTHER);
+    move_to(&r, USUAL).await;
+    assert_eq!(ids(&r), ["a"]);
+    // Joined, but the first reading fails.
+    move_to(&r, OTHER).await;
+    assert_eq!(ids(&r), ["a"]);
+    lan.set(OTHER, "two", &["b"]);
+    r.tell.resync();
+    r.until("adopted", |r| ids(r) == ["b"]).await;
+    assert_eq!(owner(&r), AlarmsOwner::Joined);
+    lists.abort();
+    r.task.abort();
+}
+
+/// What was read is the list of the server that was there before it.
+#[tokio::test(start_paused = true)]
+async fn the_copy_is_not_read_from_a_server_that_took_the_address_of_the_usual_one() {
+    let r = rig(None, None, 8).await;
+    let (lan, lists) = at_home(&r).await;
+    assert_eq!(owner(&r), AlarmsOwner::Joined);
+    lan.set(USUAL, "three", &["b"]);
+    move_to(&r, USUAL).await;
+    assert_eq!(owner(&r), AlarmsOwner::Absent("Salon".into()));
+    r.server.send_replace(None);
+    tokio::time::sleep(TICK * 2).await;
+    assert_eq!(owner(&r), AlarmsOwner::Unread);
+    lists.abort();
+    r.task.abort();
+}
+
+/// How a ring ends.
+#[derive(Debug, Clone, Copy)]
+enum End {
+    Stop,
+    Snooze,
+    Over,
+}
+
+const ENDS: [End; 3] = [End::Stop, End::Snooze, End::Over];
+
+/// Ends the ring, and gives what the engine got for it.
+async fn ended(r: &Rig, end: End) -> Vec<PlayerCommand> {
+    r.commands();
+    match end {
+        End::Stop => r.inputs.send(AlarmInput::Stop).await.unwrap(),
+        End::Snooze => r.inputs.send(AlarmInput::Snooze).await.unwrap(),
+        End::Over => tokio::time::sleep(cfg().ring_max - Duration::from_secs(30)).await,
+    }
+    r.until("ended", |r| r.ringing.borrow().is_none()).await;
+    tokio::time::sleep(TICK * 2).await;
+    r.commands()
+}
+
+async fn rings(r: &Rig) {
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    tokio::time::sleep(TICK).await;
+}
+
+/// The engine decodes a stream under the local sound, whose end uncovers it: it is dropped
+/// first, playing or still filling.
+#[tokio::test(start_paused = true)]
+async fn the_end_of_a_ring_drops_the_stream_of_another_server() {
+    for end in ENDS {
+        for playing in [true, false] {
+            let r = rig(None, None, 8).await;
+            let lists = found(&r, &["b"]).await;
+            rings(&r).await;
+            r.status.stream_audible.store(playing, Relaxed);
+            tokio::time::sleep(TICK * 2).await;
+            assert_eq!(ended(&r, end).await, SILENCED, "{end:?} {playing}");
+            lists.abort();
+            r.task.abort();
+        }
+    }
+}
+
+/// The stream outlives the link: the engine goes on with what it has buffered.
+#[tokio::test(start_paused = true)]
+async fn the_stream_of_another_server_is_paused_then_dropped_with_the_link_down() {
+    for end in ENDS {
+        for back in [false, true] {
+            let r = rig(None, None, 8).await;
+            let lists = found(&r, &["b"]).await;
+            r.status.stream_audible.store(true, Relaxed);
+            r.server.send_replace(None);
+            rings(&r).await;
+            assert!(matches!(r.commands()[..], [PlayerCommand::Pause, ..]));
+            assert_eq!(r.tells(), []);
+            if back {
+                r.server.send_replace(Some(OTHER));
+                tokio::time::sleep(TICK * 4).await;
+            }
+            assert_eq!(ended(&r, end).await, SILENCED, "{end:?} back: {back}");
+            lists.abort();
+            r.task.abort();
+        }
+    }
+}
+
+/// It may be the usual one, whose alarm a pause would stop.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_did_not_say_who_it_is_is_silenced_here_and_told_nothing() {
+    for end in ENDS {
+        let r = rig(None, None, 8).await;
+        let (_lan, lists) = at_home(&r).await;
+        move_to(&r, OTHER).await;
+        r.status.stream_audible.store(true, Relaxed);
+        rings(&r).await;
+        assert_eq!(ended(&r, end).await, SILENCED, "{end:?}");
+        assert_eq!(r.tells(), []);
+        lists.abort();
+        r.task.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_on_the_built_in_sound_tells_nothing_to_a_server_not_known_yet() {
+    let alarm = LocalAlarm {
+        url: Some(BUILT_IN_SOUND.into()),
+        ..seven(None)
+    };
+    let file = Saved {
+        usual: Some(server_at(USUAL)),
+        ..saved(vec![alarm])
+    };
+    let r = rig(Some(&toml_of(&file)), None, 8).await;
+    let lan = Lan::default();
+    let lists = lan.lists(&r);
+    r.server.send_replace(Some(OTHER));
+    rings(&r).await;
+    assert!(matches!(r.commands()[..], [PlayerCommand::Pause, ..]));
+    assert_eq!(r.tells(), []);
+
+    // It is told once it is known not to be the usual one.
+    lan.set(OTHER, "two", &["b"]);
+    r.tell.resync();
+    r.until("known", |r| owner(r) == salon_is_absent()).await;
+    tokio::time::sleep(TICK).await;
+    assert_eq!(r.tells(), [(OTHER, Told::Pause)]);
+    lists.abort();
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_end_of_a_ring_leaves_the_stream_of_the_usual_server_as_it_was() {
+    for (end, expected) in [
+        (End::Stop, &SILENCED[..]),
+        (End::Snooze, &[PlayerCommand::StopLocal]),
+        (End::Over, &[PlayerCommand::StopLocal]),
+    ] {
+        let r = rig(None, None, 8).await;
+        let (_lan, lists) = at_home(&r).await;
+        rings(&r).await;
+        // The stream did not come: the local sound took over.
+        r.until("local sound", |r| r.commands().iter().any(is_play))
+            .await;
+        assert_eq!(ended(&r, end).await, expected, "{end:?}");
+        lists.abort();
+        r.task.abort();
+    }
+}
+
 /// Read as the new server's, it would change the alarms the new one just gave.
 #[tokio::test(start_paused = true)]
 async fn what_a_server_said_before_it_was_left_is_not_taken_from_the_next_one() {
@@ -267,14 +518,14 @@ fn a_server_is_chosen_by_hand_only_when_the_one_joined_is_the_one_asked() {
         answered,
     };
     for (target, chosen) in [
-        (target(&None, None), (None, false)),
+        (target(&None, None), (None, 0)),
         // From the config: known by the address written there.
-        (target(&asked, None), (written.clone(), false)),
-        (target(&asked, Some(USUAL)), (written, true)),
+        (target(&asked, None), (written.clone(), 0)),
+        (target(&asked, Some(USUAL)), (written, 3)),
         // The choice was made, and the player is still with the one before.
-        (target(&asked, Some(OTHER)), (None, false)),
+        (target(&asked, Some(OTHER)), (None, 0)),
     ] {
-        assert_eq!(chosen_as(&target, USUAL), chosen, "{target:?}");
+        assert_eq!(chosen_as(&target, 3, USUAL), chosen, "{target:?}");
     }
 }
 

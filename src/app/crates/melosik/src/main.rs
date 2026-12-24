@@ -271,6 +271,7 @@ fn run(
         let (turns, turns_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
         let (tell_alarm, news) = alarm::server_news();
+        let tell_choice = tell_alarm.clone();
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status: status.clone(),
@@ -320,6 +321,7 @@ fn run(
                 joined: server,
                 search_again,
                 next_search,
+                alarm: tell_choice,
                 locked: config.server.host.is_some(),
                 http_port: config.server.http_port,
             };

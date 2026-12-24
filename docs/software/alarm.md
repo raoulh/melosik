@@ -375,7 +375,9 @@ at most, and told at the next state the server gives of its alarm:
 - While the player is away, LMS may forget it, and says at its return that the alarm is idle. The
   local ring then goes on, until Arrêter, Répéter or its own end: only a state told while the
   player stayed connected since the start of the ring ends it. An alarm stopped from another
-  client during the cut looks the same, and rings on here too.
+  client during the cut looks the same, and rings on here too. So does one stopped there up to
+  about 2.5 s after the return: LMS itself sends stop orders to a player that comes back, and
+  believing them would cut a ring nobody stopped.
 
 ### The usual server
 
@@ -402,7 +404,12 @@ With another server than the usual one:
   no switch. The screen refuses the changes and says why ([ui.md](ui.md#alarms-screen));
 - its list, its player's switch, its default volume and its alarm state are not applied to them;
 - the music it plays is paused when an alarm of the copy rings, as for any alarm on the built-in
-  sound: that is about its music, not about an alarm;
+  sound: that is about its music, not about an alarm. When the ring ends (Arrêter, Répéter or
+  `alarm.ring_max_min`), the engine drops whatever that server plays before the built-in sound
+  stops, so that nothing of it is heard. The server is not told of it, and may believe that it
+  still plays: its music is started again from its screen or its app;
+- a server not identified yet is told nothing at all, not even that pause: its music is silenced in
+  the player only;
 - **an alarm that this other server has for this player still plays**, through it, as music does:
   without a ring screen, a local fallback nor a snooze. Turn it off there if it is not wanted.
 
@@ -415,8 +422,8 @@ the app when only the usual server answers, brings it back.
 Limits:
 
 - a server chosen by hand is taken as the usual one even when it is a new LMS at a known address,
-  but only during that run of the app: an LMS reinstalled at the address chosen before is another
-  server, to be chosen again on the screen;
+  but only until a server first says who it is after the choice. An LMS reinstalled later at that
+  address is another server, to be chosen again on the screen, at the same address;
 - between the join and the first reading, a server at the address of the usual one is taken for
   it. If another LMS took that address meanwhile, an answer owed may be told to it;
 - the name shown is the one of the discovery reply, asked once per address. A server that does not

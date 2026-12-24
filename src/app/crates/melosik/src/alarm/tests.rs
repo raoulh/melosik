@@ -606,13 +606,13 @@ async fn a_full_engine_queue_gets_the_command_at_the_next_tick() {
     r.task.abort();
 }
 
+/// The stream is stopped first all the same: the end of the local sound would uncover it.
 #[tokio::test(start_paused = true)]
 async fn a_stop_the_queue_takes_does_not_drop_the_one_it_refused() {
     let [stream, local] = SILENCED;
     for (refused, taken) in [(stream.clone(), local.clone()), (local, stream)] {
         // Nobody waits on it: a queue without a slot refuses everything.
         let (full, _reader) = sync_channel(0);
-        let sent = [taken.clone(), refused.clone()];
         let r = rig_full(
             None,
             None,
@@ -628,7 +628,7 @@ async fn a_stop_the_queue_takes_does_not_drop_the_one_it_refused() {
         )
         .await;
         tokio::time::sleep(TICK * 2).await;
-        assert_eq!(r.commands(), sent);
+        assert_eq!(r.commands(), SILENCED);
         r.task.abort();
     }
 }
@@ -707,7 +707,7 @@ fn all(alarms: Vec<LmsAlarm>) -> ServerAlarms {
             name: None,
             chosen: None,
         },
-        picked: false,
+        choice: 0,
         alarms,
         alarms_on: true,
         unread: Vec::new(),
@@ -1207,7 +1207,7 @@ async fn server_alarms_are_read_over_json_rpc() {
         name: None,
         chosen: None,
     };
-    assert_eq!((read.server, read.picked), (one, false));
+    assert_eq!((read.server, read.choice), (one, 0));
     assert_eq!(read.default_volume_error, None);
     assert!(read.alarms_on);
     let alarms = read.alarms;

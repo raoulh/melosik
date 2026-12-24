@@ -7,8 +7,8 @@ use std::io;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicU32, AtomicU64};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -174,6 +174,8 @@ pub struct TellAlarm {
     pub(crate) resync: Arc<Notify>,
     inputs: mpsc::UnboundedSender<News>,
     from: Option<Ipv4Addr>,
+    /// How many servers were chosen on the screen since the start.
+    choices: Arc<AtomicU32>,
     /// Changes the server took from this device. Held while `inputs` is given a change or a
     /// read: a read begun before a change is then given before it, or not at all.
     changes: Arc<Mutex<u64>>,
@@ -189,6 +191,7 @@ pub fn server_news() -> (TellAlarm, ServerNews) {
         resync: Arc::new(Notify::new()),
         inputs: tx,
         from: None,
+        choices: Arc::default(),
         changes: Arc::default(),
         kept,
         copy,
@@ -224,6 +227,18 @@ impl TellAlarm {
     /// Has the server's alarms read again.
     pub fn resync(&self) {
         self.resync.notify_one();
+    }
+
+    /// A server was chosen on the screen, maybe the one already in use, and is the one to join
+    /// from now on.
+    pub fn server_chosen(&self) {
+        self.choices.fetch_add(1, Relaxed);
+        self.resync();
+    }
+
+    /// The number of the last choice, 0 for none.
+    pub(crate) fn choice(&self) -> u32 {
+        self.choices.load(Relaxed)
     }
 
     /// Whether this alarm rings, is snoozed or is about to ring here: it must keep its id.
@@ -333,15 +348,20 @@ pub fn spawn(
     let default_port = config.server.http_port;
     let port = move || http_port(&target.borrow(), default_port);
     let (list_port, names_port) = (port.clone(), port.clone());
+    let choices = link.news.tell.clone();
     tasks.spawn(sync(
         link.server.clone(),
         move |ip| {
-            let (port, target, names) = (list_port(), wanted_server.clone(), names.clone());
+            let (port, names) = (list_port(), names.clone());
+            // Both before the reading, which may be the answer of the server left by a later
+            // choice, and the number first: it is raised once the target is set.
+            let choice = choices.choice();
+            let chosen = chosen_as(&wanted_server.borrow(), choice, ip);
             async move {
                 let (read, name) = tokio::join!(fetch_alarms(ip, port, mac), names.of(ip));
                 let mut read = read?;
                 read.server.name = name;
-                (read.server.chosen, read.picked) = chosen_as(&target.borrow(), ip);
+                (read.server.chosen, read.choice) = chosen;
                 Ok(read)
             }
         },
@@ -643,16 +663,16 @@ pub fn load_saved(path: &Path) -> (Saved, bool) {
     (loaded.value, true)
 }
 
-/// The address by which this server was chosen, and whether that was on the screen since the
-/// start. Nothing when the choice is for another server, not joined yet.
-fn chosen_as(target: &ServerTarget, joined: Ipv4Addr) -> (Option<String>, bool) {
+/// The address by which this server was chosen, and the number of that choice when it was made
+/// on the screen since the start. Nothing when the choice is for another server, not joined yet.
+fn chosen_as(target: &ServerTarget, choice: u32, joined: Ipv4Addr) -> (Option<String>, u32) {
     if target.answered.is_some_and(|ip| ip != joined) {
-        return (None, false);
+        return (None, 0);
     }
     let chosen = target.address.as_ref();
     (
         chosen.map(|a| format!("{}:{}", a.host, a.port)),
-        chosen.is_some() && target.answered.is_some(),
+        chosen.and(target.answered).map_or(0, |_| choice),
     )
 }
 
@@ -694,7 +714,7 @@ impl ServerNames {
 pub struct ServerAlarms {
     pub server: KnownServer,
     /// See [`AlarmInput::Identified`].
-    pub picked: bool,
+    pub choice: u32,
     pub alarms: Vec<LmsAlarm>,
     /// The player's switch for all its alarms; each alarm keeps its own state.
     pub alarms_on: bool,
@@ -743,7 +763,7 @@ pub async fn sync<F, Fut, N, NFut>(
         match read {
             Ok(ServerAlarms {
                 server: identity,
-                picked,
+                choice,
                 alarms,
                 alarms_on,
                 unread,
@@ -781,7 +801,7 @@ pub async fn sync<F, Fut, N, NFut>(
                     .collect();
                 let identified = AlarmInput::Identified {
                     server: identity,
-                    picked,
+                    choice,
                 };
                 let volume = default_volume.map(AlarmInput::DefaultVolume);
                 // The switch before the alarms: one that it holds off must not ring in between.
@@ -905,7 +925,7 @@ pub async fn fetch_alarms(ip: Ipv4Addr, port: u16, mac: Mac) -> Result<ServerAla
             name: None,
             chosen: None,
         },
-        picked: false,
+        choice: 0,
         alarms,
         alarms_on,
         unread,
@@ -1462,8 +1482,14 @@ impl Alarm {
             // play again once the ring is answered.
             AlarmAction::PauseStream => {
                 self.send(PlayerCommand::Pause);
+                // Not one that did not say who it is: a pause would stop the alarm of the usual
+                // server.
+                if self.scheduler.standing() == Standing::Unknown {
+                    return None;
+                }
                 self.tell_server(Told::Pause, None);
             }
+            AlarmAction::DropStream => self.send(PlayerCommand::Stop),
             // Comes before the `PauseStream` of the same ring, which is then told.
             AlarmAction::Ringing(on) => {
                 tracing::info!(on, "alarm: ringing");
@@ -1486,6 +1512,11 @@ impl Alarm {
     }
 
     fn send(&mut self, cmd: PlayerCommand) {
+        // The local sound covers the stream, whose own command must come first.
+        if self.unsent_stream.is_some() && matches!(cmd, PlayerCommand::StopLocal) {
+            self.unsent_local = Some(cmd);
+            return;
+        }
         let unsent = match cmd {
             PlayerCommand::PlayLocal(_) | PlayerCommand::StopLocal => &mut self.unsent_local,
             _ => &mut self.unsent_stream,

@@ -126,13 +126,7 @@ fn join_chosen(s: &mut Scheduler, now: SystemTime) -> Vec<AlarmAction> {
     };
     let mut out = s.on_input(Joined(OTHER), now);
     out.extend(s.on_input(Server { connected: true }, now));
-    out.extend(s.on_input(
-        Identified {
-            server,
-            picked: true,
-        },
-        now,
-    ));
+    out.extend(s.on_input(Identified { server, choice: 1 }, now));
     out
 }
 

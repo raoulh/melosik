@@ -8,9 +8,9 @@ use melosik_alarm::{
     Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, KnownServer, LocalAlarm, Saved,
     SavedRing, Scheduler, Standing,
 };
-use melosik_core::{RingSound, ServerAlarm, ServerAlarmState};
+use melosik_core::{BUILT_IN_SOUND, RingSound, ServerAlarm, ServerAlarmState};
 
-use AlarmAction::{PauseStream, PlayLocal, StopLocal};
+use AlarmAction::{DropStream, PauseStream, PlayLocal, StopLocal};
 use AlarmInput::{
     AlarmsOn, Boot, DefaultVolume, Deleted, Identified, Joined, Named, Player, Server, ServerStop,
     Snooze, Stop, Synced, Tick,
@@ -90,17 +90,18 @@ fn copy() -> Saved {
 fn join(s: &mut Scheduler, server: KnownServer, now: SystemTime) -> Vec<AlarmAction> {
     let mut out = s.on_input(Joined(server.address), now);
     out.extend(s.on_input(Server { connected: true }, now));
-    out.extend(identify(s, server, false, now));
+    out.extend(identify(s, server, 0, now));
     out
 }
 
+/// `choice`: the number of the choice by hand the server is joined for, 0 for none.
 fn identify(
     s: &mut Scheduler,
     server: KnownServer,
-    picked: bool,
+    choice: u32,
     now: SystemTime,
 ) -> Vec<AlarmAction> {
-    s.on_input(Identified { server, picked }, now)
+    s.on_input(Identified { server, choice }, now)
 }
 
 fn lose(s: &mut Scheduler, now: SystemTime) {
@@ -257,9 +258,9 @@ fn music_of_another_server_is_paused_when_it_says_who_it_is_during_a_ring() {
     s.on_input(Server { connected: true }, due() + SEC);
     s.on_input(Player { playing: true }, due() + 2 * SEC);
     let server = found(Some("two"), ELSEWHERE);
-    let out = identify(&mut s, server.clone(), false, due() + 3 * SEC);
+    let out = identify(&mut s, server.clone(), 0, due() + 3 * SEC);
     assert_eq!(out, [PauseStream]);
-    assert_eq!(identify(&mut s, server, false, due() + 4 * SEC), []);
+    assert_eq!(identify(&mut s, server, 0, due() + 4 * SEC), []);
 }
 
 #[test]
@@ -298,7 +299,7 @@ fn an_answer_owed_to_the_usual_server_is_told_once_to_it_and_to_no_other() {
         lose(&mut s, due() + 30 * SEC);
         s.on_input(Joined(HOME), due() + 40 * SEC);
         s.on_input(Server { connected: true }, due() + 40 * SEC);
-        let mut out = identify(&mut s, home(), false, due() + 41 * SEC);
+        let mut out = identify(&mut s, home(), 0, due() + 41 * SEC);
         out.extend(s.on_input(says(Ringing, true), due() + 42 * SEC));
         assert_eq!(tells(&out), 1, "{answer:?}");
     }
@@ -313,7 +314,7 @@ fn the_usual_server_is_known_again_at_a_new_address() {
     s.on_input(Tick, due());
     s.on_input(says(Ringing, true), due() + SEC);
     let moved = found(Some("one"), ELSEWHERE);
-    identify(&mut s, moved, false, due() + 2 * SEC);
+    identify(&mut s, moved, 0, due() + 2 * SEC);
     assert_eq!(s.standing(), Standing::Usual);
     assert!(s.answered(Answer::Stopped, due() + 3 * SEC).is_some());
     let usual = s.saved().usual.expect("a usual server");
@@ -369,23 +370,52 @@ fn only_a_server_chosen_by_hand_becomes_the_usual_one() {
     assert_eq!(s.alarms()[0].id, "b");
 }
 
+/// Joined again at the address chosen, for the choice given.
+fn join_again(s: &mut Scheduler, uuid: &str, choice: u32, now: SystemTime) -> Standing {
+    lose(s, now);
+    s.on_input(Joined(HOME), now);
+    s.on_input(Server { connected: true }, now);
+    identify(s, chosen(uuid, HOME), choice, now);
+    s.standing()
+}
+
 #[test]
 fn a_new_server_at_the_address_chosen_is_the_usual_one_only_when_chosen_again() {
-    for picked in [false, true] {
-        let mut s = started(copy(), due() - 5 * MIN);
-        join(&mut s, chosen("one", HOME), due() - 5 * MIN);
-        lose(&mut s, due() - 4 * MIN);
-        s.on_input(Joined(HOME), due() - 4 * MIN);
-        s.on_input(Server { connected: true }, due() - 4 * MIN);
-        identify(&mut s, chosen("two", HOME), picked, due() - 4 * MIN);
-        let expected = if picked {
+    let mut s = started(copy(), due() - 5 * MIN);
+    // By the config, then by the first choice since the start.
+    assert_eq!(
+        join_again(&mut s, "one", 0, due() - 5 * MIN),
+        Standing::Usual
+    );
+    assert_eq!(
+        join_again(&mut s, "two", 0, due() - 5 * MIN),
+        Standing::Other
+    );
+    s.on_input(Synced(vec![]), due() - 5 * MIN);
+    assert_eq!(s.alarms().len(), 1);
+    assert_eq!(
+        join_again(&mut s, "two", 1, due() - 4 * MIN),
+        Standing::Usual
+    );
+    s.on_input(Synced(vec![alarm("b", 3600, None)]), due() - 4 * MIN);
+    assert_eq!(s.alarms()[0].id, "b");
+
+    // A choice is for one server, whether it was new or known already.
+    for (known, new, choice) in [("two", "three", 1), ("three", "four", 2)] {
+        assert_eq!(
+            join_again(&mut s, known, choice, due() - 3 * MIN),
             Standing::Usual
-        } else {
-            Standing::Other
-        };
-        assert_eq!(s.standing(), expected);
-        s.on_input(Synced(vec![]), due() - 3 * MIN);
-        assert_eq!(s.alarms().is_empty(), picked);
+        );
+        assert_eq!(
+            join_again(&mut s, new, choice, due() - 3 * MIN),
+            Standing::Other,
+            "{new}"
+        );
+        assert_eq!(
+            join_again(&mut s, new, choice + 1, due() - 3 * MIN),
+            Standing::Usual,
+            "{new}"
+        );
     }
 }
 
@@ -479,4 +509,67 @@ fn the_next_alarm_announces_the_built_in_sound_with_another_server_only() {
     assert_eq!(next(&s), (None, true));
     lose(&mut s, due() - 3 * MIN);
     assert_eq!((next(&s), s.absent()), (radio, None));
+}
+
+/// The stream goes on under the local sound, whose end would uncover it.
+#[test]
+fn the_stream_of_another_server_is_dropped_before_the_ring_ends() {
+    for (standing, linked, dropped) in [
+        (Standing::Usual, true, false),
+        (Standing::Usual, false, false),
+        (Standing::Other, true, true),
+        (Standing::Other, false, true),
+        (Standing::Unknown, true, true),
+        (Standing::Unknown, false, true),
+    ] {
+        for end in [Stop, Snooze, Tick] {
+            let case = format!("{standing:?}, linked: {linked}, {end:?}");
+            let mut s = started(copy(), due() - 5 * MIN);
+            let address = if standing == Standing::Usual {
+                HOME
+            } else {
+                ELSEWHERE
+            };
+            s.on_input(Joined(address), due() - 5 * MIN);
+            s.on_input(Server { connected: true }, due() - 5 * MIN);
+            if standing == Standing::Other {
+                identify(&mut s, found(Some("two"), ELSEWHERE), 0, due() - 5 * MIN);
+            }
+            assert_eq!(s.standing(), standing);
+            if !linked {
+                lose(&mut s, due() - MIN);
+            }
+            s.on_input(Tick, due());
+            s.on_input(Tick, due() + 40 * SEC);
+            assert!(s.is_ringing(), "{case}");
+            let out = s.on_input(end, due() + 61 * MIN);
+            assert!(!s.is_ringing(), "{case}");
+            let drop = out.iter().position(|a| *a == DropStream);
+            let stop = out.iter().position(|a| *a == StopLocal);
+            assert_eq!(drop.is_some(), dropped, "{case}: {out:?}");
+            assert!(stop.is_some() && drop < stop, "{case}: {out:?}");
+        }
+    }
+}
+
+/// Nothing could be asked of it before: it may have been the usual one.
+#[test]
+fn another_server_is_paused_once_known_in_a_ring_on_the_built_in_sound() {
+    for (sound, paused) in [(Some(BUILT_IN_SOUND), true), (None, false)] {
+        let mut a = alarm("a", 7 * 3600, Some(70));
+        a.url = sound.map_or(a.url, |url| Some(url.into()));
+        let saved = Saved {
+            alarms: vec![a],
+            ..copy()
+        };
+        let mut s = started(saved, due() - 5 * MIN);
+        s.on_input(Joined(ELSEWHERE), due() - 5 * MIN);
+        s.on_input(Server { connected: true }, due() - 5 * MIN);
+        s.on_input(Tick, due());
+        assert!(s.is_ringing());
+        assert_eq!(s.standing(), Standing::Unknown);
+        let out = identify(&mut s, found(Some("two"), ELSEWHERE), 0, due() + SEC);
+        assert_eq!(out.contains(&PauseStream), paused, "{sound:?}: {out:?}");
+        assert!(s.is_ringing());
+    }
 }

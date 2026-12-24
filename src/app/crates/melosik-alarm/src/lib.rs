@@ -239,8 +239,9 @@ pub enum AlarmInput {
     /// Who the server joined is. Given before the alarms read with it.
     Identified {
         server: KnownServer,
-        /// Chosen on the screen since the start.
-        picked: bool,
+        /// The number of the choice on the screen that made the player join it, 0 for none
+        /// since the start. A choice counts once, for the first server that says who it is.
+        choice: u32,
     },
     /// Whether the server answers: without it, nothing will play and the local sound starts
     /// at once.
@@ -285,6 +286,10 @@ pub enum AlarmAction {
     /// Pauses what the server plays: the ring does not come from it, and the music must not
     /// come back when it is answered.
     PauseStream,
+    /// Drops what a server other than the usual one plays: the end of the ring would uncover
+    /// it, and a pause does not hold a stream still filling. That server is told nothing, as it
+    /// may not have said who it is.
+    DropStream,
     /// For the screen: an alarm is ringing (or is no longer).
     Ringing(bool),
     /// Tells the server an answer it missed.
@@ -400,6 +405,8 @@ pub struct Scheduler {
     /// Address of the server joined last.
     joined: Option<Ipv4Addr>,
     standing: Standing,
+    /// The last choice on the screen that a server answered.
+    choice: u32,
     /// The list of the server joined last was taken since the player joined it.
     listed: bool,
     /// What the server joined last said, kept for when it turns out to be the usual one.
@@ -455,6 +462,7 @@ impl Scheduler {
             usual: saved.usual,
             joined: None,
             standing: Standing::Usual,
+            choice: 0,
             listed: false,
             last_told: None,
             ring: None,
@@ -648,8 +656,8 @@ impl Scheduler {
             }
             AlarmInput::ServerAlarm(Some(alarm)) => self.server_told(alarm, now, &mut out),
             AlarmInput::Joined(address) => self.join(address),
-            AlarmInput::Identified { server, picked } => {
-                self.identified(server, picked, now, &mut out);
+            AlarmInput::Identified { server, choice } => {
+                self.identified(server, choice, now, &mut out);
             }
             AlarmInput::Server { connected } => {
                 self.link = connected;
@@ -993,6 +1001,9 @@ impl Scheduler {
 
     fn end_ring(&mut self, out: &mut Vec<AlarmAction>) {
         if let Some(r) = self.ring.take() {
+            if self.standing != Standing::Usual {
+                out.push(AlarmAction::DropStream);
+            }
             if r.local {
                 out.push(AlarmAction::StopLocal);
             }
@@ -1034,7 +1045,7 @@ impl Scheduler {
             foreign: foreign_id,
         });
         out.push(AlarmAction::Ringing(true));
-        if built_in || self.absent().is_some() {
+        if built_in || self.standing == Standing::Other {
             out.push(AlarmAction::PauseStream);
         }
     }

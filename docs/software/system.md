@@ -390,8 +390,8 @@ RAM and boot time the board does not have.
 
   If `supervise` itself ends (killed, script error), init starts it again, at most once a second.
   The new one takes over the app that the previous one left rather than restart it: an alarm
-  that rings goes on, while a restarted app never rings the same occurrence again
-  ([alarm.md](alarm.md)). It knows the app from `/run/melosik/app`, the number and the start time
+  that rings goes on without a gap, where a restart would cut the sound until the app is back
+  ([alarm.md](alarm.md#after-a-restart)). It knows the app from `/run/melosik/app`, the number and the start time
   of its process, so a reused number is not mistaken for it. An app taken over gets the same
   bounds, its 40 s counted from the takeover, and its exit code is logged as unknown.
   `supervise` runs with `oom_score_adj` -1000 and sets the app back to 0: short of memory, the

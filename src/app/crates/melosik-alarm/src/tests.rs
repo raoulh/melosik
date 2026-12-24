@@ -354,7 +354,7 @@ fn server_alarm_stopped_on_the_server_ends_the_ring_without_the_local_sound() {
     s.on_input(Tick, due);
     s.on_input(Player { playing: true }, due + Duration::from_secs(2));
     let out = s.on_input(ServerStop, due + 5 * MIN);
-    assert_eq!(out, vec![Ringing(false)]);
+    assert_eq!(out, vec![Ringing(false), Persist]);
     s.on_input(Player { playing: false }, due + 5 * MIN);
     let out = run(
         &mut s,
@@ -372,7 +372,7 @@ fn server_alarm_started_just_before_ours_still_counts_as_the_server_alarm() {
     s.on_input(Player { playing: true }, due - DELAY);
     s.on_input(Tick, due);
     let out = s.on_input(ServerStop, due + MIN);
-    assert_eq!(out, vec![Ringing(false)]);
+    assert_eq!(out, vec![Ringing(false), Persist]);
 }
 
 #[test]
@@ -541,7 +541,7 @@ fn stop_ends_the_ring_until_the_next_occurrence_without_disabling() {
     s.on_input(Tick, due);
     s.on_input(Tick, due + DELAY);
     let out = s.on_input(Stop, due + MIN);
-    assert_eq!(out, vec![StopLocal, Ringing(false)]);
+    assert_eq!(out, vec![StopLocal, Ringing(false), Persist]);
     assert_eq!(s.next_deadline(due + MIN), Some(at(2026, 6, 2, 7, 0)));
     assert!(s.alarms()[0].enabled);
     let out = run(&mut s, due + MIN, at(2026, 6, 2, 6, 59), MIN);
@@ -572,7 +572,7 @@ fn unanswered_ring_stops_after_the_maximum_duration() {
     );
     assert_eq!(
         s.on_input(Tick, due + 60 * MIN),
-        vec![StopLocal, Ringing(false)]
+        vec![StopLocal, Ringing(false), Persist]
     );
     assert!(s.alarms()[0].enabled);
 }
@@ -716,8 +716,427 @@ fn restart_after_an_alarm_that_rang_does_not_ring_it_again() {
     let due = at(2026, 6, 1, 7, 0);
     let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
     s.on_input(Tick, due);
+    s.on_input(Stop, due + MIN);
     let mut again = Scheduler::new(s.saved(), cfg(), paris());
     assert_eq!(rings(&again.on_input(Boot, due + 2 * MIN)), 0);
+}
+
+/// The app stops, and starts again at `now` from what the file holds.
+fn restarted(s: &Scheduler, now: SystemTime) -> (Scheduler, Vec<AlarmAction>) {
+    let text = toml::to_string(&s.saved()).unwrap();
+    let mut again = Scheduler::new(toml::from_str(&text).unwrap(), cfg(), paris());
+    let out = again.on_input(Boot, now);
+    (again, out)
+}
+
+fn ringing_at(due: SystemTime) -> Scheduler {
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    assert!(has(&s.on_input(Tick, due), &Ringing(true)));
+    s
+}
+
+#[test]
+fn a_ring_in_progress_rings_again_at_once_after_a_restart() {
+    let due = at(2026, 6, 1, 7, 0);
+    // Later than the catch-up window: a ring already started has its own length.
+    let now = due + 60 * MIN - Duration::from_secs(1);
+    let (s, out) = restarted(&ringing_at(due), now);
+    assert_eq!(out[..2], [Ringing(true), PlayLocal { volume: 70 }]);
+    assert_eq!(s.current_id(), Some("a"));
+    assert!(!has(&out, &Persist), "the file already says it: {out:?}");
+}
+
+#[test]
+fn a_ring_due_longer_ago_than_its_length_does_not_ring_after_a_restart() {
+    let due = at(2026, 6, 1, 7, 0);
+    let (s, out) = restarted(&ringing_at(due), due + 60 * MIN);
+    assert_eq!(out, [SetRtcWake(at(2026, 6, 2, 7, 0)), Persist]);
+    assert_eq!(s.saved().ring, None);
+    assert_eq!(s.current_id(), None);
+}
+
+#[test]
+fn restarts_do_not_lengthen_a_ring() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_at(due);
+    for m in [20, 40, 55] {
+        let (again, out) = restarted(&s, due + m * MIN);
+        assert_eq!(rings(&out), 1);
+        s = again;
+    }
+    let last = due + 60 * MIN - Duration::from_secs(1);
+    assert!(!has(&s.on_input(Tick, last), &Ringing(false)));
+    let out = s.on_input(Tick, due + 60 * MIN);
+    assert_eq!(out, [StopLocal, Ringing(false), Persist]);
+}
+
+#[test]
+fn a_snooze_goes_on_after_a_restart_and_wakes_the_board_at_its_end() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_at(due);
+    let out = s.on_input(Snooze, due + MIN);
+    assert_eq!(out.last(), Some(&Persist));
+    let (mut s, out) = restarted(&s, due + 5 * MIN);
+    assert_eq!(out, [SetRtcWake(due + 10 * MIN)]);
+    assert!(s.is_snoozed());
+    assert_eq!(rings(&s.on_input(Tick, due + 10 * MIN - DELAY)), 0);
+    assert_eq!(rings(&s.on_input(Tick, due + 10 * MIN)), 1);
+}
+
+#[test]
+fn a_snooze_that_ended_during_the_stop_rings_at_once() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_at(due);
+    s.on_input(Snooze, due);
+    let now = due + 69 * MIN - Duration::from_secs(1);
+    let (mut again, out) = restarted(&s, now);
+    assert_eq!(out[..2], [Ringing(true), PlayLocal { volume: 70 }]);
+    let out = again.on_input(Tick, due + 69 * MIN);
+    assert!(has(&out, &Ringing(false)), "counted from the end: {out:?}");
+    let (_, out) = restarted(&s, due + 69 * MIN);
+    assert_eq!(rings(&out), 0);
+}
+
+#[test]
+fn a_ring_after_a_snooze_goes_on_after_a_restart() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_at(due);
+    s.on_input(Snooze, due + 58 * MIN);
+    let out = s.on_input(Tick, due + 67 * MIN);
+    assert_eq!(rings(&out), 1);
+    assert!(
+        !has(&out, &Persist),
+        "the end of the snooze says it: {out:?}"
+    );
+    let (s, out) = restarted(&s, due + 68 * MIN);
+    assert_eq!(rings(&out), 1);
+    assert_eq!(s.ring.unwrap().due, due);
+}
+
+#[test]
+fn an_answered_or_ended_ring_does_not_ring_after_a_restart() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut stopped = ringing_at(due);
+    let out = stopped.on_input(Stop, due + MIN);
+    assert_eq!(out.last(), Some(&Persist));
+    let mut snoozed = ringing_at(due);
+    snoozed.on_input(Snooze, due + MIN);
+    let out = snoozed.on_input(Stop, due + MIN);
+    assert_eq!(out.last(), Some(&Persist));
+    let mut ended = ringing_at(due);
+    ended.on_input(Tick, due + 60 * MIN);
+    for (s, now) in [
+        (stopped, due + 2 * MIN),
+        (snoozed, due + 2 * MIN),
+        (ended, due + 61 * MIN),
+    ] {
+        assert_eq!(s.saved().ring, None);
+        let (_, out) = restarted(&s, now);
+        assert_eq!(out, [SetRtcWake(at(2026, 6, 2, 7, 0))]);
+    }
+}
+
+#[test]
+fn the_ring_of_an_alarm_gone_or_off_does_not_go_on_after_a_restart() {
+    let due = at(2026, 6, 1, 7, 0);
+    let now = due + MIN;
+    let rang = ringing_at(due).saved();
+    let gone = Saved {
+        alarms: vec![alarm("b", 8, 0)],
+        ..rang.clone()
+    };
+    let mut off = rang.clone();
+    off.alarms[0].enabled = false;
+    let all_off = Saved {
+        alarms_on: false,
+        ..rang
+    };
+    for saved in [gone, off, all_off] {
+        let mut s = Scheduler::new(saved, cfg(), paris());
+        let out = s.on_input(Boot, now);
+        assert_eq!(rings(&out), 0, "{out:?}");
+        assert_eq!(out.last(), Some(&Persist));
+        assert_eq!(s.current_id(), None);
+    }
+}
+
+#[test]
+fn a_one_shot_disabled_by_its_own_ring_still_goes_on_after_a_restart() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut once = alarm("a", 7, 0);
+    once.repeat = false;
+    let mut s = booted(vec![once], due - MIN);
+    s.on_input(Tick, due);
+    assert!(!s.saved().alarms[0].enabled);
+    let (_, out) = restarted(&s, due + 2 * MIN);
+    assert_eq!(rings(&out), 1);
+    s.on_input(Snooze, due + 2 * MIN);
+    let (_, out) = restarted(&s, due + 3 * MIN);
+    assert_eq!(out, [SetRtcWake(due + 11 * MIN)]);
+}
+
+#[test]
+fn an_alarm_due_during_the_stop_takes_the_place_of_the_ring_in_progress() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![alarm("a", 7, 0), alarm("b", 7, 5)], due - MIN);
+    s.on_input(Tick, due);
+    let (s, out) = restarted(&s, due + 6 * MIN);
+    assert_eq!(rings(&out), 1);
+    assert_eq!(s.current_id(), Some("b"));
+}
+
+#[test]
+fn a_built_in_ring_goes_on_as_one_after_a_restart() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = booted(vec![built_in("a", 7, 0)], due - MIN);
+    s.on_input(Tick, due);
+    let (mut s, out) = restarted(&s, due + MIN);
+    assert_eq!(out[..2], [Ringing(true), PauseStream]);
+    s.on_input(Server { connected: true }, due + MIN);
+    let out = s.on_input(Player { playing: true }, due + 2 * MIN);
+    assert!(!has(&out, &StopLocal), "{out:?}");
+}
+
+#[test]
+fn the_server_music_replaces_the_local_sound_of_a_ring_that_goes_on() {
+    let due = at(2026, 6, 1, 7, 0);
+    let (mut s, _) = restarted(&ringing_at(due), due + MIN);
+    s.on_input(Server { connected: true }, due + MIN);
+    let out = s.on_input(Player { playing: true }, due + 2 * MIN);
+    assert!(has(&out, &StopLocal));
+}
+
+#[test]
+fn the_list_of_the_server_ends_a_ring_that_goes_on() {
+    let due = at(2026, 6, 1, 7, 0);
+    for input in [Synced(Vec::new()), AlarmsOn(false), Deleted("a".into())] {
+        let (mut s, _) = restarted(&ringing_at(due), due + MIN);
+        let out = s.on_input(input, due + MIN);
+        assert!(has(&out, &Ringing(false)), "{out:?}");
+        assert_eq!(s.saved().ring, None);
+    }
+}
+
+#[test]
+fn a_ring_is_written_when_it_changes_and_not_at_every_tick() {
+    let due = at(2026, 6, 1, 7, 0);
+    let mut s = ringing_at(due);
+    let out = run(&mut s, due, due + 30 * MIN, Duration::from_secs(1));
+    assert!(!has(&out, &Persist), "{out:?}");
+    s.on_input(Snooze, due + 30 * MIN);
+    let out = run(&mut s, due + 30 * MIN, due + 38 * MIN, MIN);
+    assert_eq!(out, []);
+    let copy = LocalAlarm {
+        volume: None,
+        ..alarm("a2", 7, 0)
+    };
+    s.on_input(Synced(vec![copy]), due + 38 * MIN);
+    assert_eq!(s.saved().ring.unwrap().id, "a2");
+}
+
+#[test]
+fn a_small_step_back_of_the_clock_only_delays_a_ring_after_a_restart() {
+    let due = at(2026, 6, 10, 7, 0);
+    let (mut s, _) = restarted(&ringing_at(due), due - 5 * MIN);
+    assert!(s.is_snoozed());
+    assert_eq!(rings(&run(&mut s, due - 5 * MIN, due + 5 * MIN, MIN)), 1);
+}
+
+/// What a clock gives when it lost the time.
+fn lost() -> SystemTime {
+    SystemTime::UNIX_EPOCH + 5 * MIN
+}
+
+fn one_shot_ringing_at(due: SystemTime) -> Scheduler {
+    let mut once = alarm("a", 7, 0);
+    once.repeat = false;
+    let mut s = booted(vec![once], due - MIN);
+    assert_eq!(rings(&s.on_input(Tick, due)), 1);
+    s
+}
+
+fn snoozed_at(due: SystemTime, now: SystemTime) -> Scheduler {
+    let mut s = ringing_at(due);
+    s.on_input(Snooze, now);
+    s
+}
+
+#[test]
+fn a_ring_waits_in_the_file_for_a_clock_that_lost_the_time() {
+    let due = at(2026, 6, 10, 7, 0);
+    for s in [ringing_at(due), snoozed_at(due, due + MIN)] {
+        let (mut again, mut out) = restarted(&s, lost());
+        assert!(!again.is_snoozed());
+        assert_eq!(again.current_id(), Some("a"));
+        out.extend(run(&mut again, lost(), lost() + 5 * MIN, MIN));
+        assert_eq!(rings(&out), 0);
+        let wakes = |a: &&AlarmAction| matches!(a, SetRtcWake(_));
+        assert_eq!(out.iter().filter(wakes).count(), 1, "its alarm: {out:?}");
+        assert!(!has(&out, &Persist), "{out:?}");
+        assert_eq!(again.saved(), s.saved());
+        let (again, _) = restarted(&again, lost());
+        assert_eq!(again.saved(), s.saved());
+    }
+}
+
+#[test]
+fn a_ring_goes_on_once_the_clock_is_set_after_a_restart() {
+    let due = at(2026, 6, 10, 7, 0);
+    // Five minutes later, the catch-up could ring the same time as well.
+    for late in [5 * MIN, 20 * MIN, 60 * MIN - Duration::from_secs(1)] {
+        for s in [ringing_at(due), one_shot_ringing_at(due)] {
+            let (mut s, _) = restarted(&s, lost());
+            let mut out = s.on_input(Tick, due + late);
+            assert_eq!(out[..2], [Ringing(true), PlayLocal { volume: 70 }]);
+            s.on_input(Stop, due + late);
+            out.extend(run(&mut s, due + late, due + late + 15 * MIN, MIN));
+            assert_eq!(rings(&out), 1);
+        }
+    }
+}
+
+#[test]
+fn a_ring_over_when_the_clock_is_set_does_not_go_on() {
+    let due = at(2026, 6, 10, 7, 0);
+    for late in [60 * MIN, 120 * MIN] {
+        let (mut s, _) = restarted(&ringing_at(due), lost());
+        let out = s.on_input(Tick, due + late);
+        assert_eq!(out, [SetRtcWake(at(2026, 6, 11, 7, 0)), Persist]);
+        assert_eq!(s.saved().ring, None);
+    }
+}
+
+#[test]
+fn a_snooze_goes_on_once_the_clock_is_set_after_a_restart() {
+    let due = at(2026, 6, 10, 7, 0);
+    let (mut s, _) = restarted(&snoozed_at(due, due + MIN), lost());
+    let out = s.on_input(Tick, due + 5 * MIN);
+    assert_eq!(out, [SetRtcWake(due + 10 * MIN)]);
+    assert!(s.is_snoozed());
+    assert_eq!(rings(&run(&mut s, due + 5 * MIN, due + 20 * MIN, MIN)), 1);
+}
+
+#[test]
+fn a_ring_that_waits_for_the_clock_ends_with_its_alarm() {
+    let due = at(2026, 6, 10, 7, 0);
+    for input in [Synced(Vec::new()), AlarmsOn(false), Deleted("a".into())] {
+        for s in [ringing_at(due), one_shot_ringing_at(due)] {
+            let (mut s, _) = restarted(&s, lost());
+            s.on_input(input.clone(), lost());
+            assert_eq!(s.saved().ring, None, "{input:?}");
+            assert_eq!(rings(&s.on_input(Tick, due + MIN)), 0, "{input:?}");
+        }
+    }
+}
+
+#[test]
+fn a_new_ring_replaces_the_one_that_waits_for_the_clock() {
+    let due = at(2026, 6, 10, 7, 0);
+    let (mut s, _) = restarted(&ringing_at(due), lost());
+    s.on_input(Synced(vec![alarm("a", 7, 0), alarm("b", 9, 0)]), lost());
+    let other = at(1970, 1, 1, 9, 0);
+    assert_eq!(rings(&run(&mut s, other - MIN, other, MIN)), 1);
+    s.on_input(Stop, other);
+    assert_eq!(s.saved().ring, None);
+    assert_eq!(rings(&s.on_input(Tick, due + 20 * MIN)), 0);
+}
+
+#[test]
+fn a_ring_that_waits_for_the_clock_follows_its_alarm_under_a_new_id() {
+    let due = at(2026, 6, 10, 7, 0);
+    let (mut s, _) = restarted(&ringing_at(due), lost());
+    s.on_input(Synced(vec![alarm("a2", 7, 0)]), lost());
+    assert_eq!(s.saved().ring.unwrap().id, "a2");
+    assert_eq!(rings(&s.on_input(Tick, due + 20 * MIN)), 1);
+}
+
+#[test]
+fn a_restored_ring_whose_time_is_over_once_the_clock_is_set_does_not_ring() {
+    let due = at(2026, 6, 10, 7, 0);
+    for (late, expected) in [(59 * MIN, 1), (60 * MIN, 0)] {
+        let (mut s, _) = restarted(&ringing_at(due), due - 5 * MIN);
+        let out = s.on_input(Tick, due + late);
+        assert_eq!(rings(&out), expected);
+        assert_eq!(s.is_ringing(), expected == 1);
+    }
+}
+
+#[test]
+fn a_snooze_of_this_run_rings_however_late_the_clock_makes_it() {
+    let due = at(2026, 6, 10, 7, 0);
+    let mut s = snoozed_at(due, due);
+    assert_eq!(rings(&s.on_input(Tick, due + 180 * MIN)), 1);
+}
+
+#[test]
+fn an_alarm_answered_before_the_clock_lost_the_time_does_not_ring_again() {
+    let due = at(2026, 6, 10, 7, 0);
+    let mut s = ringing_at(due);
+    s.on_input(Stop, due + MIN);
+    let (mut again, mut out) = restarted(&s, lost());
+    assert_eq!(again.saved(), s.saved());
+    out.extend(again.on_input(Tick, due + 5 * MIN));
+    out.extend(run(&mut again, due + 5 * MIN, due + 15 * MIN, MIN));
+    assert_eq!(rings(&out), 0);
+    assert!(!has(&out, &Persist), "{out:?}");
+}
+
+#[test]
+fn an_alarm_rings_at_the_time_a_clock_days_ahead_already_rang_it() {
+    // A Thursday, rung by a clock that is then set back to the Monday before.
+    let due = at(2026, 6, 4, 7, 0);
+    let monday = at(2026, 6, 1, 12, 0);
+    let thursdays = |repeat| {
+        let mut a = alarm("a", 7, 0);
+        a.days = vec![4];
+        a.repeat = repeat;
+        let mut s = booted(vec![a], due - MIN);
+        assert_eq!(rings(&s.on_input(Tick, due)), 1);
+        s
+    };
+    let mut stopped = thursdays(true);
+    stopped.on_input(Stop, due);
+    let mut snoozed = thursdays(true);
+    snoozed.on_input(Snooze, due);
+    for s in [stopped, snoozed, thursdays(true), thursdays(false)] {
+        let (mut s, out) = restarted(&s, monday);
+        assert_eq!(rings(&out), 0);
+        assert_eq!(rings(&run(&mut s, monday, due - MIN, MIN)), 0);
+        assert_eq!(rings(&run(&mut s, due - MIN, due + 30 * MIN, MIN)), 1);
+        assert_eq!(s.ring.unwrap().from, due);
+    }
+}
+
+#[test]
+fn an_alarm_caught_up_later_than_its_whole_length_still_rings() {
+    let short = AlarmConfig {
+        ring_max: 5 * MIN,
+        ..cfg()
+    };
+    let due = at(2026, 6, 1, 7, 0);
+    let saved = Saved {
+        alarms: vec![alarm("a", 7, 0)],
+        ..Saved::default()
+    };
+    let mut s = Scheduler::new(saved, short, paris());
+    let now = due + 9 * MIN;
+    let out = s.on_input(Boot, now);
+    assert_eq!((rings(&out), has(&out, &Ringing(false))), (1, false));
+    assert!(!has(&s.on_input(Tick, now + 4 * MIN), &Ringing(false)));
+    assert!(has(&s.on_input(Tick, now + 5 * MIN), &Ringing(false)));
+}
+
+#[test]
+fn a_file_without_a_ring_loads_and_an_older_app_skips_the_one_it_does_not_know() {
+    let old = "version = 1\nlast_fired = 1780290000\n\
+               [[alarms]]\nid = \"a\"\ntime_s = 25200\nenabled = true\nrepeat = true\n";
+    let back: Saved = toml::from_str(old).unwrap();
+    assert_eq!(back.ring, None);
+    let text = toml::to_string(&ringing_at(at(2026, 6, 1, 7, 0)).saved()).unwrap();
+    assert!(text.contains("[ring]"), "{text}");
+    assert!(text.starts_with("version = 1"), "{text}");
+    let unknown: Saved = toml::from_str(&format!("{old}\n[later]\nx = 1\n")).unwrap();
+    assert_eq!(unknown, back);
 }
 
 #[test]
@@ -761,6 +1180,18 @@ fn rtc_error_is_retried_after_a_minute_not_on_every_tick() {
     assert_eq!(
         s.on_input(Tick, now + RTC_RETRY),
         vec![SetRtcWake(at(2026, 6, 1, 7, 0))]
+    );
+}
+
+#[test]
+fn an_rtc_retry_set_before_the_clock_went_back_is_not_waited_for() {
+    let now = at(2026, 6, 1, 3, 0);
+    let mut s = booted(vec![alarm("a", 7, 0)], now);
+    s.on_input(RtcFailed, now);
+    let back = at(2026, 5, 20, 3, 0);
+    assert_eq!(
+        s.on_input(Tick, back),
+        vec![SetRtcWake(at(2026, 5, 20, 7, 0))]
     );
 }
 
@@ -864,17 +1295,18 @@ fn due_alarm_asks_for_the_sound_before_the_disk() {
 }
 
 #[test]
-fn last_ring_stamped_by_a_clock_a_year_ahead_is_forgotten() {
+fn last_ring_stamped_by_a_clock_a_year_ahead_blocks_no_alarm() {
     let ahead = at(2027, 6, 1, 7, 0);
     let mut s = booted(vec![alarm("a", 7, 0)], ahead - MIN);
     assert!(has(&s.on_input(Tick, ahead), &Ringing(true)));
     s.on_input(Stop, ahead);
     let back = at(2026, 6, 1, 12, 0);
-    let out = s.on_input(Tick, back);
-    assert!(has(&out, &Persist));
-    assert_eq!(s.saved().last_fired, None);
+    s.on_input(Tick, back);
+    assert_eq!(s.saved().last_fired, Some(secs(ahead)));
     let next = at(2026, 6, 2, 7, 0);
     assert_eq!(rings(&run(&mut s, back, next, MIN)), 1);
+    s.on_input(Tick, next + MIN);
+    assert_eq!(s.saved().last_fired, Some(secs(next)));
 
     let mut stale = Saved {
         alarms: vec![alarm("a", 7, 0)],
@@ -882,7 +1314,7 @@ fn last_ring_stamped_by_a_clock_a_year_ahead_is_forgotten() {
     };
     stale.last_fired = Some(secs(ahead));
     let mut s = Scheduler::new(stale, cfg(), paris());
-    assert!(has(&s.on_input(Boot, back), &Persist));
+    s.on_input(Boot, back);
     s.on_input(Server { connected: true }, back);
     assert_eq!(rings(&run(&mut s, back, next, MIN)), 1);
 }

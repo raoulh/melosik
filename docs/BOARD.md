@@ -69,11 +69,11 @@ task file goes to `archive/tasks/`.
 | [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | launch, after SQ-85 (both extend the keyboard screen) |
 | [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | merged (PR #74) | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the 15 steps of `scratch/SQ-93/notes.md` on the board, step 15 in the dark |
 | [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | merged (PR #62) | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 19 steps of `scratch/SQ-94/notes.md` on the board |
-| [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 🔨 | launch; asked by the human on 2026-12-23, first of the UI tasks |
+| [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | merged (PR #76) | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the 12 steps of `scratch/SQ-95/notes.md` (is the 100 ms delay felt, is the pressed fill strong enough on the panel, day and night) |
 | [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | merged (PR #64) | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-96/notes.md` on the board, frame rate first |
 | [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | merged (PR #65) | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-97/notes.md` on the board, bench first |
 | [SQ-99](tasks/SQ-99.md) | Enclosure A: form study | sq-99-enclosure-form | SQ-10 | general-purpose (fable, asked by the human) | human | ⏸ | merged (PR #66): form and finish chosen (D-45, D-46), test pieces ready and sliced. Human: print the three files of `scratch/SQ-99/essais.md`, black and screen first, send the measures back. SQ-110 carries the form into the CAD |
-| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-95; asked by the human on 2026-12-23 |
+| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | ready to launch; asked by the human on 2026-12-23 |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
@@ -754,6 +754,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     picker (`melosik-lms/src/slimbrowse.rs`);
   - once Snooze has closed the ring screen the device has no Stop key for that snooze;
   - the test LMS has no playlist folder (`bin/lib/lms_bench.sh`): no saved playlist on the bench;
+- Press feedback, left out of SQ-95 (reviews in `scratch/SQ-95/`):
+  - the round plate of the eye key of the keyboard also holds the counter: the eye is off its centre;
+  - the unit tests of `melosik-ui` take 677 s in the coverage build: find what costs the most;
+  - the walk of the screens (`tests/press.rs`) no longer sees an inert key that redraws its area, or the
+    whole page, without changing the image: bound the painted area before the filter; it takes one
+    frame per press, so a shorter flash passes; its failure message forgets `TouchPad`;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

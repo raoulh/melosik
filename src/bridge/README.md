@@ -155,7 +155,7 @@ underrun or change rate; otherwise the answer is `not tested`.
 | `data: not tested, the amplifier was reset or muted during the test` | send it again once `state=ok`; if it lasts, look at the amp's supply |
 | `data: not tested, the stream stopped or changed during the test` | send it again during a continuous sound |
 
-`none` points to the wiring of GP2 to GP4 only when all of these hold:
+`none` points to the wiring of GP1 to GP3 only when all of these hold:
 
 - a continuous tone is playing, with the host volume well up;
 - the status line shows `mute-line=released`, and /MUTE is high, measured at pin 34 of the
@@ -166,7 +166,7 @@ underrun or change rate; otherwise the answer is `not tested`.
 `raw` is every sample ORed; a channel in `raw` but not named was seen once only, which a
 corrupted read can do. `; restoring the registers failed, the bridge will write them again`
 after an answer: the thresholds are written again until it works, and the check configures the
-amp anew if `0x36` is not as it left it. How a GP2 left unconnected reads is not
+amp anew if `0x36` is not as it left it. How a GP1 left unconnected reads is not
 known: noise may pass for audio.
 
 A command answers before the next is read. Refusals:
@@ -212,14 +212,22 @@ with a current image before connecting the amp**. A current bridge shows `booste
 status line, a current scan tool starts its report with `amp lines:`; without these, the image
 is too old.
 
+These two marks do not prove that the I2S pins match. Current images put data on GP1, BCLK on
+GP2 and LRCLK on GP3; every older image, some with these marks, uses GP2, GP3 and GP4. An older
+image on the bridge board gives the amp no bit clock on header pin 12, and a current image does
+the same on wires left on GP2 to GP4. The MA12070P then keeps its PLL error (`0x7C` bit 2): the
+events show `PLL settling`, then `fault` after 15 s, never `check passed`. No image prints its
+I2S pins: flash one built from this tree.
+
 | Wiring | Current images | Older images |
 |---|---|---|
-| bridge board: the four lines driven, transistor on /ENABLE | yes | **no** |
-| jumper wiring: pin 8 to GND, pin 11 to 3V3, GP8 to GP11 unconnected | yes | yes |
-| Amp4 (TAS5756M), GP8 to GP11 unconnected | yes | yes |
+| bridge board: I2S on GP1 to GP3, the four lines driven, transistor on /ENABLE | yes | **no** |
+| jumper wiring or Amp4 (TAS5756M), GP8 to GP11 unconnected, I2S on GP1 to GP3 | yes | no: no bit clock |
+| the same, I2S wires left on GP2 to GP4 | no: no bit clock | yes |
 
-With the last two, the lines are driven but reach nothing: only the I2C registers mute, and
-`booster`, `enable` and `mute-line` do not describe the amp.
+The jumper wiring also ties pin 8 to GND and pin 11 to 3V3. With the last two rows, the lines
+are driven but reach nothing: only the I2C registers mute, and `booster`, `enable` and
+`mute-line` do not describe the amp.
 
 ### Supply sequences
 
@@ -304,8 +312,9 @@ Pin 16 may be low for up to 15 s after a start or a rate change, while the amp r
 error: note whether it is.
 
 1. Bridge board alone, unpowered: continuity from GP9 to header pin 10, GP10 to pin 16 and GP11
-   to pin 11 (a series resistor shows its value); none from GP8 to pin 8, none from any of the
-   four pins to 3V3 or to GND (pull resistors show their value).
+   to pin 11 (a series resistor shows its value); JP1 closed, about 100 Ohm from GP1 to pin 40,
+   GP2 to pin 12 and GP3 to pin 35; none from GP8 to pin 8, none from any of the seven pins to
+   3V3 or to GND (pull resistors show their value).
 2. Bridge board alone, a 10 kOhm resistor from header pin 8 to 3V3 in place of the amp's pull-up.
    Plug the USB with BOOTSEL held: pins 10 and 11 low, pin 8 high. Pin 8 low here means that the
    transistor conducts while the RP2040 is in reset: stop.
@@ -319,8 +328,10 @@ error: note whether it is.
 6. Connect the amp. Amp supply first, then the bridge from a USB charger, which is no host: the
    second row, LED dim grey. The amp must stay off: pin 11 low, pin 8 at 4.2 V.
 7. Unplug the charger, plug the PC: third row, `state=ok`, LED blue. The events read `starting`,
-   `started`, `found`, `power-up`. If no amp answers, pin 11 rises and falls at each try: flash
-   the scan tool to measure at rest.
+   `started`, `found`, `power-up`. `check passed` must follow; `fault` after 15 s of
+   `PLL settling` means that the image or the I2S wires use
+   [the wrong pins](#which-firmware-goes-with-which-wiring). If no amp answers, pin 11 rises and
+   falls at each try: flash the scan tool to measure at rest.
 8. Play a file: pin 10 goes high; pause it, then mute it with `amixer`: pin 10 goes low each time.
 9. Suspend the PC: the second row again. Resume: the third.
 10. More than 15 s after the last start or rate change, while playing, pull pin 16 to GND through
@@ -397,7 +408,7 @@ error: note whether it is.
     the LED never shows a fault, note the supply current. The AMP Pro's documentation
     disagrees on its minimum (9 V or 12 V): a failure at 9.0 V is a finding, not a fault of
     the bridge.
-11. Latency, on one scope time base: probe 1 on GP2 (I2S data) or GP4 (LRCLK); the amp
+11. Latency, on one scope time base: probe 1 on GP1 (I2S data) or GP3 (LRCLK); the amp
     output measured differentially, with two probes on the two terminals of one channel and
     A-B math, or a differential probe. The output is bridged: never put a ground clip on a
     speaker terminal. Keep the load connected and the volume low (-30 dB). Play `click.wav`,
@@ -562,7 +573,7 @@ and, for an empty bus, the scan part:
 
 After the scan, when an MA12070P answered, the report runs an I2S phase at 48000 Hz and
 again at 44100 Hz. It starts the bridge's I2S clocks (same PIO program, 64 BCLK per frame,
-data held at 0, GP2 data, GP3 BCLK, GP4 LRCLK), reads the error register, applies the
+data held at 0, GP1 data, GP2 BCLK, GP3 LRCLK), reads the error register, applies the
 bridge's power-up writes, then reads back the registers the bridge checks. The clocks stop
 before the next phase. Without an amp the phase is replaced by
 `I2S phase skipped: no MA12070P answered at 0x20 to 0x23`.

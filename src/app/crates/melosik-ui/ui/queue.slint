@@ -13,6 +13,7 @@ export struct QueueRow {
     loaded: bool,
     available: bool,
     current: bool,
+    waiting: bool,
 }
 
 export struct QueueData {
@@ -60,6 +61,8 @@ component QueueRowView inherits Tap {
     in property <QueueRow> data;
     in property <int> index;
     height: Theme.row-h;
+    inert: !root.data.loaded || !root.data.available;
+    waiting: root.data.waiting;
     property <length> label-w: root.data.current ? Theme.qu-lbl-cur-w : Theme.br-lbl-w;
     if !root.data.loaded: SkeletonQueueRow {
         step: root.index;

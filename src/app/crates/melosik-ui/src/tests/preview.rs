@@ -45,17 +45,47 @@ fn shown(ui: &AppWindow) -> NightTint {
     ui.get_night_preview().theme
 }
 
-fn drag(ui: &AppWindow, from: f32, to: f32) {
-    let at = |x: f32| slint::LogicalPosition::new(x, 300.0);
-    press(ui, (from, 300.0));
+/// A finger set down at `from` and moved to `to`, still on the screen.
+fn pull(ui: &AppWindow, y: f32, from: f32, to: f32) {
+    press(ui, (from, y));
     for step in 1..=8_u8 {
-        let position = at(from + (to - from) * f32::from(step) / 8.0);
+        let x = from + (to - from) * f32::from(step) / 8.0;
+        let position = slint::LogicalPosition::new(x, y);
         ui.window()
             .dispatch_event(WindowEvent::PointerMoved { position });
         advance_clock(Duration::from_millis(16));
     }
+}
+
+fn drag(ui: &AppWindow, from: f32, to: f32) {
+    pull(ui, 300.0, from, to);
     release(ui, (to, 300.0));
     rest(ui);
+}
+
+/// The screen once a press and its fade would be over.
+fn settled(ui: &AppWindow) -> Vec<slint::Rgb8Pixel> {
+    render::render_after(ui, 720, 720, Duration::from_millis(500)).unwrap();
+    render::render_after(ui, 720, 720, Duration::from_millis(500))
+        .unwrap()
+        .pixels
+}
+
+#[test]
+fn a_swipe_or_a_notch_leaves_no_key_lit() {
+    let white = settled(&opened(1).0);
+    let (ui, _model, _sink) = opened(0);
+    let amber = settled(&ui);
+    // Starting on the key, which lets go as soon as the finger is seen to swipe.
+    pull(&ui, USE.1, 500.0, 200.0);
+    assert!(settled(&ui) == amber);
+    release(&ui, (200.0, USE.1));
+    rest(&ui);
+    assert!(settled(&ui) == white);
+
+    let (ui, model, _sink) = opened(0);
+    refresh(&ui, &model, &UiUpdate::Knob(1));
+    assert!(settled(&ui) == white);
 }
 
 #[test]

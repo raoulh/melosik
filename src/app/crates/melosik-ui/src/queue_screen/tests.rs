@@ -1187,3 +1187,17 @@ fn a_slide_from_the_menu_turned_round_finds_the_queue_where_it_was_scrolled() {
     let back = render_capture(&rig.ui, size.0, size.1).unwrap();
     assert!(back.pixels == scrolled.pixels);
 }
+
+#[test]
+fn a_track_keeps_its_mark_while_the_server_answers() {
+    let rig = Rig::new();
+    rig.open(0, 6);
+    for result in [Err(LmsFailure::Busy), Ok(LmsReply::Done)] {
+        rig.ui.invoke_queue_play(2);
+        let (ticket, _) = rig.fresh()[0].clone();
+        assert!(rig.row(2).waiting);
+        assert!(!rig.row(1).waiting);
+        rig.reply(ticket, result);
+        assert!(!rig.row(2).waiting);
+    }
+}

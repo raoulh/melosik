@@ -218,6 +218,9 @@ export component NightPreviewPage inherits Rectangle {
                 y: 0;
                 width: Theme.touch;
                 height: Theme.touch;
+                border-radius: self.width / 2;
+                // The white of `disc` must not flash on a black screen.
+                press-fill: root.tint.with-alpha(Theme.press-tint);
                 clicked => {
                     root.close();
                 }
@@ -258,6 +261,7 @@ export component NightPreviewPage inherits Rectangle {
                 border-radius: Theme.radius;
                 border-width: Theme.np-ring;
                 border-color: root.tint;
+                press-fill: root.tint.with-alpha(Theme.press-tint);
                 clicked => {
                     root.choose(root.data.theme);
                 }

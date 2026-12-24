@@ -133,6 +133,8 @@ pub struct Row<'a> {
     /// False for a row the server never served: it shows "unavailable" and does nothing.
     pub available: bool,
     pub opens: bool,
+    /// Whether a tap does anything at all.
+    pub acts: bool,
     /// While choosing what an alarm plays: the URL a tap picks.
     pub source: Option<&'a str>,
     pub play: bool,
@@ -189,6 +191,8 @@ pub struct Browse {
     levels: Vec<Level>,
     next_id: u64,
     run_window: Option<String>,
+    /// The level and index of the latest row tapped.
+    asked: Option<(u64, u32)>,
     outcome: Option<Outcome>,
     /// The latest toggle, applied to the levels with covers opened after it.
     choice: Option<Style>,
@@ -211,6 +215,7 @@ impl Browse {
             levels: Vec::new(),
             next_id: 0,
             run_window: None,
+            asked: None,
             outcome: None,
             choice: None,
         }
@@ -329,7 +334,11 @@ impl Browse {
     pub fn open(&mut self, index: u32) -> Option<UiCommand> {
         let item = self.item(index)?.clone();
         let title = first_line(&item.text).to_owned();
-        self.open_item(&item, title)
+        let row = self.place(index);
+        let command = self.open_item(&item, title)?;
+        // Only now: a row that asks nothing leaves the mark on the one still waiting.
+        self.asked = row;
+        Some(command)
     }
 
     /// What an alarm set on the row at `index` plays: its URL and its name.
@@ -450,7 +459,20 @@ impl Browse {
             return None;
         }
         let command = action(self.item(index)?, kind)?.clone();
+        self.asked = self.place(index);
         Some(self.run(kind, &command))
+    }
+
+    fn place(&self, index: u32) -> Option<(u64, u32)> {
+        self.levels.last().map(|level| (level.id, index))
+    }
+
+    /// The row of the level shown whose action the server has not answered yet.
+    pub fn waiting(&self) -> Option<u32> {
+        let (level, index) = self.asked?;
+        (matches!(self.pending, Some((_, Want::Run(_))))
+            && self.levels.last().is_some_and(|l| l.id == level))
+        .then_some(index)
     }
 
     fn run(&mut self, kind: ActionKind, command: &MenuCommand) -> UiCommand {
@@ -755,6 +777,15 @@ impl Browse {
             cover: item.icon.as_ref(),
             available: true,
             opens: self.leads(item),
+            acts: if self.picks {
+                self.source(item).is_some() || self.leads(item)
+            } else {
+                item.input.is_none()
+                    && (has(ActionKind::Play)
+                        || has(ActionKind::Go)
+                        || item.is_node
+                        || has(ActionKind::Do))
+            },
             source: self.source(item),
             play: has(ActionKind::Play),
             add: has(ActionKind::Add),
@@ -770,6 +801,7 @@ impl Browse {
             cover: None,
             available: false,
             opens: false,
+            acts: false,
             source: None,
             play: false,
             add: false,

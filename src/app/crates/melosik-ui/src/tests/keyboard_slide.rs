@@ -4,7 +4,7 @@ use melosik_core::{AmbientView, LmsAction, LmsAnswer, LmsReply, RingSound, Ringi
 use slint::platform::WindowEvent;
 
 use super::keyboard::{CLOSE, PLAYER_ROW, apply, caret, hit, letter_key, opened, text, type_in};
-use super::slide::{SIDE, assert_side_by_side, later, refresh, rest, slide_time};
+use super::slide::{SIDE, assert_side_by_side, later, refresh, rest, slide_time, tap_seen};
 use super::*;
 use crate::keyboard::keys::Key;
 
@@ -94,12 +94,12 @@ fn the_keyboard_slides_in_and_out_with_what_it_shows() {
     let (ui, model, sink) = alarms_with_sink("settings");
     let settings = rest(&ui);
     let part = slide_time(&ui) / 5;
-    let (x, y) = settings_row(PLAYER_ROW);
-    tap(&ui, x, y);
-    assert!(later(&ui, Duration::ZERO) == settings, "nothing jumps");
+    let pressed = tap_seen(&ui, settings_row(PLAYER_ROW));
+    assert!(pressed != settings);
+    assert!(later(&ui, Duration::ZERO) == pressed, "nothing jumps");
     assert_eq!(knob_uses(&sink), [true], "from the start of the slide");
     let coming = later(&ui, part);
-    assert_side_by_side(&ui, &coming, &settings, &empty);
+    assert_side_by_side(&ui, &coming, &pressed, &empty);
     rest(&ui);
 
     type_in(&ui, &model, "xy");
@@ -107,13 +107,14 @@ fn the_keyboard_slides_in_and_out_with_what_it_shows() {
     assert!(typed != empty);
     let field = ui.get_keyboard_field();
     assert_eq!(field.first, "Kitchenxy");
-    tap(&ui, CLOSE.0, CLOSE.1);
+    let pressed = tap_seen(&ui, CLOSE);
+    assert!(pressed != typed);
     assert_eq!(ui.get_page(), Page::Settings);
-    assert!(later(&ui, Duration::ZERO) == typed, "nothing jumps");
+    assert!(later(&ui, Duration::ZERO) == pressed, "nothing jumps");
     assert_eq!(knob_uses(&sink), [true, false], "not at the end");
     assert!(model.borrow().keyboard().is_none());
     let going = later(&ui, part);
-    assert_side_by_side(&ui, &going, &settings, &typed);
+    assert_side_by_side(&ui, &going, &settings, &pressed);
     assert_eq!(ui.get_keyboard_field(), field);
     assert!(rest(&ui) == settings);
     assert_closed(&ui);

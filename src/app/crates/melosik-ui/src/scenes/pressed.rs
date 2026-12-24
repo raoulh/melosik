@@ -1,0 +1,100 @@
+//! One screen per kind of key and row, with a finger on it.
+
+use super::Scene;
+
+/// Where the finger is, in the 720 square the screens are drawn in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Finger {
+    pub at: (f32, f32),
+    /// The finger has left after a tap: what is left is the mark of an unanswered action.
+    pub lifted: bool,
+}
+
+impl Finger {
+    /// The position in a `width`×`height` window, the square being centered in it.
+    pub fn on(self, width: u32, height: u32) -> (f32, f32) {
+        let side = width.min(height);
+        let place = |p: f32, whole: u32| (whole - side) as f32 / 2.0 + p * side as f32 / 720.0;
+        (place(self.at.0, width), place(self.at.1, height))
+    }
+}
+
+const fn held(x: f32, y: f32) -> Finger {
+    Finger {
+        at: (x, y),
+        lifted: false,
+    }
+}
+
+const PRESSED: &[(&str, &str, Finger)] = &[
+    ("pressed-header", "now-playing", held(660.0, 44.0)),
+    ("pressed-play", "now-playing", held(360.0, 620.0)),
+    ("pressed-skip-key", "now-playing", held(508.0, 650.0)),
+    ("pressed-card", "clock-day", held(180.0, 540.0)),
+    ("pressed-menu-row", "menu", held(360.0, 250.0)),
+    ("pressed-home-row", "browse", held(300.0, 160.0)),
+    ("pressed-list-row", "browse-albums-list", held(360.0, 250.0)),
+    (
+        "pressed-grid-cell",
+        "browse-albums-grid",
+        held(126.0, 207.0),
+    ),
+    ("pressed-pick-row", "pick-favorites", held(360.0, 459.0)),
+    ("pressed-queue-row", "queue", held(360.0, 355.0)),
+    ("pressed-alarm-row", "alarms-six", held(360.0, 285.0)),
+    ("pressed-text-key", "alarms-six", held(360.0, 645.0)),
+    ("pressed-step-key", "alarm-edit", held(201.0, 130.0)),
+    ("pressed-day-key", "alarm-edit", held(76.0, 437.0)),
+    ("pressed-settings-row", "settings", held(360.0, 560.0)),
+    ("pressed-switch-row", "settings", held(633.0, 253.0)),
+    ("pressed-volume-key", "alarm-volume-own", held(504.0, 385.0)),
+    ("pressed-snooze", "ringing", held(360.0, 360.0)),
+    ("pressed-stop", "ringing", held(360.0, 587.0)),
+    (
+        "pressed-night-stop",
+        "night-amber-ringing",
+        held(360.0, 587.0),
+    ),
+    (
+        "pressed-preview-key",
+        "night-preview-amber",
+        held(360.0, 648.0),
+    ),
+    (
+        "pressed-preview-close",
+        "night-preview-amber",
+        held(60.0, 44.0),
+    ),
+    ("pressed-dialog-key", "delete", held(507.0, 446.0)),
+    (
+        "pressed-waiting-row",
+        "queue",
+        Finger {
+            at: (360.0, 355.0),
+            lifted: true,
+        },
+    ),
+    ("pressed-keyboard-key", "name", held(648.0, 586.0)),
+    ("pressed-keyboard-main", "name", held(610.0, 676.0)),
+    (
+        "pressed-keyboard-shift",
+        "password-shift",
+        held(648.0, 496.0),
+    ),
+    ("pressed-keyboard-eye", "password-masked", held(660.0, 44.0)),
+];
+
+pub(super) fn all() -> Vec<Scene> {
+    PRESSED
+        .iter()
+        .map(|&(name, of, finger)| {
+            let mut scene = super::at_rest()
+                .into_iter()
+                .find(|s| s.name == of)
+                .unwrap_or_else(|| panic!("no scene {of}"));
+            scene.name = name;
+            scene.finger = Some(finger);
+            scene
+        })
+        .collect()
+}

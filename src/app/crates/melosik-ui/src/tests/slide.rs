@@ -18,6 +18,14 @@ pub(super) fn later(ui: &AppWindow, by: Duration) -> Vec<slint::Rgb8Pixel> {
     render::render_after(ui, 720, 720, by).unwrap().pixels
 }
 
+/// A tap, with the frame shown under the finger: what the slide starts from.
+pub(super) fn tap_seen(ui: &AppWindow, at: (f32, f32)) -> Vec<slint::Rgb8Pixel> {
+    press(ui, at);
+    let pressed = later(ui, Duration::ZERO);
+    release(ui, at);
+    pressed
+}
+
 /// Where the left edge of `page`, drawn at rest, is found in `shot`.
 fn edge(shot: &[slint::Rgb8Pixel], page: &[slint::Rgb8Pixel]) -> i32 {
     let differ = |shift: i32| {
@@ -71,10 +79,12 @@ fn a_page_comes_from_the_right_and_back_sends_it_there() {
     assert!(rest(&ui) == settings);
 
     let part = slide_time(&ui) / 5;
-    tap(&ui, x, y);
+    let pressed = tap_seen(&ui, (x, y));
+    assert!(pressed != settings);
     assert!(ui.get_sliding());
-    assert!(later(&ui, Duration::ZERO) == settings, "nothing jumps");
-    assert_side_by_side(&ui, &later(&ui, part), &settings, &language);
+    assert!(later(&ui, Duration::ZERO) == pressed, "nothing jumps");
+    // The page leaving still carries its lit row.
+    assert_side_by_side(&ui, &later(&ui, part), &pressed, &language);
     assert!(rest(&ui) == language);
     assert!(!ui.get_sliding());
 
@@ -230,13 +240,24 @@ fn assert_sent(sink: &Sink, volumes: &[u8]) {
 }
 
 #[test]
+fn no_key_stays_lit_on_a_page_that_has_slid() {
+    let (ui, _model, _sink) = alarms_with_sink("settings");
+    let settings = rest(&ui);
+    let (x, y) = settings_row(5);
+    tap(&ui, x, y);
+    let language = later(&ui, slide_time(&ui));
+    assert!(language == rest(&ui));
+    tap(&ui, BACK.0, BACK.1);
+    assert!(later(&ui, slide_time(&ui)) == settings);
+}
+
+#[test]
 fn the_volume_page_slides_in_filled_with_the_knob() {
     let (ui, _model, sink) = alarms_with_sink("settings");
     let settings = rest(&ui);
-    let (x, y) = settings_row(4);
-    tap(&ui, x, y);
+    let pressed = tap_seen(&ui, settings_row(4));
     assert!(ui.get_sliding());
-    assert!(later(&ui, Duration::ZERO) == settings, "nothing jumps");
+    assert!(later(&ui, Duration::ZERO) == pressed, "nothing jumps");
     assert_eq!(knob_uses(&sink), [true]);
     let coming = later(&ui, slide_time(&ui) / 5);
     let front = ui.get_front();
@@ -252,9 +273,10 @@ fn the_volume_page_keeps_its_content_until_it_is_out() {
     let (ui, model, sink) = moved_volume();
     let volume = rest(&ui);
     let shown = ui.get_alarm_volume();
-    tap(&ui, BACK.0, BACK.1);
+    let pressed = tap_seen(&ui, BACK);
+    assert!(pressed != volume);
     assert_eq!(ui.get_page(), Page::Settings);
-    assert!(later(&ui, Duration::ZERO) == volume, "nothing jumps");
+    assert!(later(&ui, Duration::ZERO) == pressed, "nothing jumps");
     assert_sent(&sink, &[37]);
     assert_eq!(knob_uses(&sink), [true, false]);
 
@@ -283,6 +305,10 @@ fn the_volume_page_keeps_its_content_until_it_is_out() {
 #[test]
 fn the_volume_keys_that_leave_take_no_touch() {
     let (ui, _model, sink) = moved_volume();
+    // A repeat of the value already shown would not show in what is sent.
+    let presses = Rc::new(std::cell::Cell::new(0));
+    let seen = presses.clone();
+    ui.on_volume_press(move |_| seen.set(seen.get() + 1));
     tap(&ui, BACK.0, BACK.1);
     for by in [Duration::ZERO, slide_time(&ui) / 10] {
         later(&ui, by);
@@ -295,6 +321,7 @@ fn the_volume_keys_that_leave_take_no_touch() {
         assert!(ui.get_sliding());
     }
     rest(&ui);
+    assert_eq!(presses.get(), 0);
     assert_eq!(ui.get_page(), Page::Settings);
     assert_sent(&sink, &[37]);
 }

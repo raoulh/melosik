@@ -14,6 +14,7 @@ pub mod queue_screen;
 pub mod render;
 pub mod scale;
 pub mod scenes;
+mod server_screen;
 mod slide;
 pub mod swipe;
 pub mod text;
@@ -29,8 +30,8 @@ use std::time::Duration;
 use covers::Arrived;
 use editor::{Field, REPEAT_TICK, Repeat};
 use melosik_core::{
-    CommandSink, CoverRef, Lane, Language, LmsAnswer, NightTheme, SettingChange, UiCommand,
-    UiUpdate,
+    CommandSink, CoverRef, Lane, Language, LmsAnswer, NightTheme, ServerCommand, SettingChange,
+    UiCommand, UiUpdate,
 };
 use slint::{ComponentHandle, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
@@ -91,7 +92,7 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
     ui.set_alarms(alarms);
     ui.set_settings(model.settings_view(at));
-    keyboard_screen::show(ui, model);
+    keyboard_screen::show(ui, model, at);
     ui.set_language(model.language_view());
     ui.set_night_theme(model.night_theme_view());
     show_preview(ui, model);
@@ -142,11 +143,13 @@ fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     let volume = model.volume_hide_at().filter(|end| *end > at);
     let track = model.transition.next(at);
     let named = model.name_hide_at(at);
+    let server = model.server_hide_at(at);
     volume
         .into_iter()
         .chain(banner)
         .chain(track)
         .chain(named)
+        .chain(server)
         .min()
 }
 
@@ -268,7 +271,17 @@ pub fn wire_commands(
         } else {
             model.name_leave();
         }
-        keyboard_screen::show(&ui, &model);
+        let asked = if ui.get_page() == Page::Server {
+            model.server_open()
+        } else {
+            model.server_leave()
+        };
+        if let Some(command) = asked
+            && page_sink.send(command).is_err()
+        {
+            model.server_refused();
+        }
+        keyboard_screen::show(&ui, &model, at);
         ui.set_settings(model.settings_view(at));
         show_volume(&ui, &model, at);
     });
@@ -361,13 +374,20 @@ pub fn wire_commands(
     ui.on_wake(move || {
         let _ = s.send(UiCommand::Touched);
     });
-    keyboard_screen::wire(ui, alarm_model.clone(), sink.clone());
+    keyboard_screen::wire(ui, alarm_model.clone(), sink.clone(), clock.clone());
+    server_screen::wire(ui, alarm_model.clone(), sink.clone(), clock.clone());
+    let retry_model = alarm_model.clone();
     wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
     // thread lags, and then the tap is lost and can be repeated.
     let s = sink.clone();
     ui.on_retry(move || {
-        let _ = s.send(UiCommand::Reconnect);
+        let command = if retry_model.borrow().server_missing() {
+            UiCommand::Server(ServerCommand::Search)
+        } else {
+            UiCommand::Reconnect
+        };
+        let _ = s.send(command);
     });
     // The screen stays up until the alarm posts that it stopped ringing, so a refused key can
     // be tapped again.
@@ -816,6 +836,15 @@ pub fn show_scene(
     if let Some(name) = &scene.name_text {
         ui.set_player_name(name.clone());
     }
+    if let Some(server) = &scene.server_text {
+        ui.set_server(ServerData {
+            rows: copied_rows(&server.rows),
+            ..server.clone()
+        });
+    }
+    if let Some(clock) = &scene.clock_text {
+        ui.set_clock(clock.clone());
+    }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     use slint::ComponentHandle;
     // A scene that scrolls its list needs the layout of this size already.
@@ -862,6 +891,7 @@ mod tests {
     mod keyboard;
     mod keyboard_slide;
     mod preview;
+    mod server;
     mod slide;
 
     const SIZES: [(u32, u32); 5] = [
@@ -1212,14 +1242,12 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_without_a_screen_do_nothing_and_the_others_open_their_own() {
+    fn the_rows_of_the_settings_open_their_screen_and_back_returns() {
         let (ui, _model, sink) = alarms_with_sink("settings");
-        let (x, y) = settings_row(2);
-        tap(&ui, x, y);
-        assert_eq!(ui.get_page(), Page::Settings);
         for (index, page) in [
             (5, Page::Language),
             (0, Page::NightTheme),
+            (2, Page::Server),
             (3, Page::PlayerName),
         ] {
             let (x, y) = settings_row(index);

@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    Backdrop, Banner, Button, Cover, Lines, MenuButton, NoteIcon, Tap, WarnIcon,
+    Backdrop, Banner, Button, Cover, GearIcon, Lines, MenuButton, MenuRow, NoteIcon, SearchIcon,
+    Tap, WarnIcon,
 } from "components.slint";
 
 export enum PlayCard { track, nothing, warn }
@@ -20,6 +21,14 @@ export struct ClockData {
     banner: bool,
     banner-title: string,
     banner-sub: string,
+    // No server was found: the banner and two rows take the place of the cards.
+    no-server: bool,
+    search: string,
+    search-sub: string,
+    enter: string,
+    enter-sub: string,
+    // The next alarm, which the cards no longer show; empty when there is none.
+    alarm-line: string,
 }
 
 component Card inherits Tap {
@@ -59,6 +68,8 @@ export component ClockPage inherits Rectangle {
     callback open-alarms;
     callback add-alarm;
     callback open-playing;
+    callback search-server;
+    callback enter-server;
 
     background: Theme.base;
     clip: true;
@@ -100,7 +111,7 @@ export component ClockPage inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    Card {
+    if !root.data.no-server: Card {
         x: Theme.gap;
         key: root.data.alarm-key;
         clicked => {
@@ -147,7 +158,7 @@ export component ClockPage inherits Rectangle {
             }
         }
     }
-    Card {
+    if !root.data.no-server: Card {
         x: Theme.card-r-x;
         key: root.data.play-key;
         clicked => {
@@ -186,7 +197,49 @@ export component ClockPage inherits Rectangle {
             color: root.data.play == PlayCard.nothing ? Theme.fg-dim : Theme.fg;
         }
     }
-    if root.data.banner: Banner {
+    if root.data.no-server && root.data.alarm-line != "": Text {
+        x: Theme.gap;
+        y: Theme.ck-line-y;
+        width: root.width - 2 * Theme.gap;
+        height: Theme.lh-body;
+        text: root.data.alarm-line;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.data.no-server: Banner {
+        x: Theme.gap;
+        y: Theme.ck-none-y;
+        width: root.width - 2 * Theme.gap;
+        height: Theme.ck-none-h;
+        icon-y: (Theme.ck-none-h - Theme.ic) / 2;
+        text-h: Theme.ck-none-h;
+        wrap: true;
+        title: root.data.banner-title;
+    }
+    if root.data.no-server: MenuRow {
+        y: Theme.ck-search-y;
+        label: root.data.search;
+        strong: true;
+        sub: root.data.search-sub;
+        clicked => {
+            root.search-server();
+        }
+        SearchIcon { }
+    }
+    if root.data.no-server: MenuRow {
+        y: Theme.ck-enter-y;
+        label: root.data.enter;
+        sub: root.data.enter-sub;
+        clicked => {
+            root.enter-server();
+        }
+        GearIcon { }
+    }
+    if root.data.banner && !root.data.no-server: Banner {
         x: Theme.gap;
         width: root.width - 2 * Theme.gap;
         y: Theme.ck-banner-top;

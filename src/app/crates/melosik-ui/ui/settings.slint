@@ -25,6 +25,8 @@ export struct SettingsData {
     waveform-on: bool,
     server: string,
     server-sub: string,
+    // The address was given at start-up: this screen cannot change it.
+    server-locked: bool,
     player: string,
     player-sub: string,
     // The name was given at start-up: this screen cannot change it.
@@ -50,6 +52,8 @@ export struct LanguageData {
 // Opaque, so that they cover the pages that slide underneath.
 export component OverPage inherits Rectangle {
     in property <string> title;
+    // Without the header, on a page that has its own way out.
+    in property <bool> bare;
     in property <image> backdrop;
     in property <bool> has-backdrop;
     callback back;
@@ -63,7 +67,7 @@ export component OverPage inherits Rectangle {
     }
     // Takes the taps and swipes meant for the page underneath.
     Shield { }
-    Header {
+    if !root.bare: Header {
         title: root.title;
         left-button: HeaderLeft.back;
         left-clicked => {
@@ -73,13 +77,13 @@ export component OverPage inherits Rectangle {
     @children
 }
 
-// A row without a `clicked` has no screen yet: it shows its value and does nothing.
 export component SettingsPage inherits OverPage {
     in property <SettingsData> data;
     callback open-night;
     callback open-language;
     callback open-volume;
     callback open-player;
+    callback open-server;
     callback toggle-waveform;
     title: root.data.title;
     Flickable {
@@ -125,6 +129,10 @@ export component SettingsPage inherits OverPage {
             label: root.data.server;
             strong: true;
             sub: root.data.server-sub;
+            locked: root.data.server-locked;
+            clicked => {
+                root.open-server();
+            }
             CloudIcon { }
         }
         MenuRow {

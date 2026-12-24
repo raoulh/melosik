@@ -96,6 +96,10 @@ export component CloudIcon inherits Icon {
     commands: "M7 18a4 4 0 01-.6-8A6 6 0 0118 10a4 4 0 010 8z";
 }
 
+export component CheckIcon inherits Icon {
+    commands: "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z";
+}
+
 export component SearchIcon inherits Icon {
     fill-rule: evenodd;
     commands: "M10 3a7 7 0 105.2 11.7l4.6 4.6 1.4-1.4-4.6-4.6A7 7 0 0010 3zm0 2a5 5 0 110 10 5 5 0 010-10z";
@@ -439,6 +443,22 @@ export component Header inherits Rectangle {
     }
 }
 
+export component RadioMark inherits Rectangle {
+    in property <bool> on;
+    width: Theme.sel-side;
+    height: Theme.sel-side;
+    border-radius: self.height / 2;
+    background: root.on ? Theme.fg : transparent;
+    border-width: root.on ? 0 : Theme.sel-ring;
+    border-color: Theme.sel-off;
+    if root.on: Rectangle {
+        width: Theme.sel-dot;
+        height: Theme.sel-dot;
+        border-radius: self.height / 2;
+        background: Theme.base;
+    }
+}
+
 // A list row: the icon given as child, the label, an optional second line, the chevron.
 export component MenuRow inherits Tap {
     in property <string> label;
@@ -449,6 +469,9 @@ export component MenuRow inherits Tap {
     in property <bool> locked;
     // Keeps the two-line weight on a row whose value is not known.
     in property <bool> strong;
+    // One choice of a list where a single row is on; goes without the chevron.
+    in property <bool> radio;
+    in property <bool> on;
     height: Theme.row-h;
     Rectangle {
         x: Theme.row-ic-x;
@@ -494,6 +517,10 @@ export component MenuRow inherits Tap {
         width: Theme.ic-s;
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
+    }
+    if root.radio: RadioMark {
+        x: root.width - Theme.sel-r - self.width;
+        on: root.on;
     }
     Rule { }
 }
@@ -552,19 +579,33 @@ export component AddButton inherits Tap {
     }
 }
 
-export component RadioMark inherits Rectangle {
-    in property <bool> on;
-    width: Theme.sel-side;
-    height: Theme.sel-side;
-    border-radius: self.height / 2;
-    background: root.on ? Theme.fg : transparent;
-    border-width: root.on ? 0 : Theme.sel-ring;
-    border-color: Theme.sel-off;
-    if root.on: Rectangle {
-        width: Theme.sel-dot;
-        height: Theme.sel-dot;
-        border-radius: self.height / 2;
-        background: Theme.base;
+// What was just done, said for a moment at the bottom of a page.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    height: Theme.touch;
+    border-radius: Theme.radius;
+    background: Theme.card-solid;
+    border-width: Theme.line;
+    border-color: Theme.inset;
+    HorizontalLayout {
+        alignment: center;
+        spacing: Theme.btn-gap;
+        VerticalLayout {
+            alignment: center;
+            CheckIcon {
+                width: Theme.ic-s;
+                height: Theme.ic-s;
+            }
+        }
+        Text {
+            max-width: Theme.btn-text-w;
+            text: root.text;
+            color: Theme.fg;
+            font-size: Theme.fs-body;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -715,6 +756,8 @@ export component Banner inherits Rectangle {
     in property <length> icon-y;
     in property <length> text-y;
     in property <length> text-h;
+    // A long title on two lines, in a banner without a subtitle.
+    in property <bool> wrap;
     border-radius: Theme.radius;
     background: Theme.card-solid;
     border-width: Theme.line;
@@ -736,6 +779,7 @@ export component Banner inherits Rectangle {
             color: Theme.fg;
             font-size: Theme.fs-body;
             font-weight: 600;
+            wrap: root.wrap ? word-wrap : no-wrap;
             overflow: elide;
         }
         // A hidden Text would still take its line and push a lone title off centre.

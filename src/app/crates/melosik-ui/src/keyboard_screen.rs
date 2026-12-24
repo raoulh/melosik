@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use melosik_core::CommandSink;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -13,7 +14,7 @@ use crate::text::{Label, Lang};
 use crate::view::Model;
 use crate::{
     AppWindow, FieldData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, KeyboardData, NameData,
-    Page, Theme, kept_rows,
+    Page, ServerData, Theme, kept_rows,
 };
 
 thread_local! {
@@ -174,10 +175,15 @@ pub(crate) fn show_keyboard(
     ui.set_keyboard_keys(kept_rows(ui.get_keyboard_keys(), fresh));
 }
 
-/// The keyboard and the name page of the model, which drops them as soon as the page is left:
-/// what they showed stays until its slide ends.
-pub(crate) fn show(ui: &AppWindow, model: &Model) {
-    if ui.get_sliding() && ui.get_page_left() == Page::PlayerName {
+/// Whether the model drops what `page` shows as soon as it is left.
+pub(crate) fn dropped(page: Page) -> bool {
+    matches!(page, Page::PlayerName | Page::Server)
+}
+
+/// The keyboard and the pages that open it, which the model drops as soon as they are left:
+/// what they showed stays until the slide ends.
+pub(crate) fn show(ui: &AppWindow, model: &Model, at: Duration) {
+    if ui.get_sliding() && dropped(ui.get_page_left()) {
         ui.set_keyboard_knob(false);
         // Opened again before the slide ends, a page still done would close by itself.
         ui.set_player_name(NameData {
@@ -187,6 +193,12 @@ pub(crate) fn show(ui: &AppWindow, model: &Model) {
         return;
     }
     ui.set_player_name(model.name_view());
+    let mut server = model.server_view(at);
+    server.rows = kept_rows(ui.get_server().rows, server.rows);
+    ui.set_server(server);
+    if model.keyboard().is_some() {
+        ui.set_keyboard_page(model.keyboard_page());
+    }
     show_keyboard(
         ui,
         model.keyboard(),
@@ -200,12 +212,18 @@ pub(crate) fn show(ui: &AppWindow, model: &Model) {
 pub(crate) fn clear(ui: &AppWindow) {
     forget_widths();
     ui.set_player_name(NameData::default());
+    ui.set_server(ServerData::default());
     ui.set_keyboard(KeyboardData::default());
     ui.set_keyboard_field(FieldData::default());
 }
 
-pub(crate) fn wire(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn CommandSink>) {
-    let (weak, shared) = (ui.as_weak(), model.clone());
+pub(crate) fn wire(
+    ui: &AppWindow,
+    model: Rc<RefCell<Model>>,
+    sink: Rc<dyn CommandSink>,
+    clock: Rc<dyn Fn() -> Duration>,
+) {
+    let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
     ui.on_keyboard_typed(move |index| {
         let Some(ui) = weak.upgrade() else { return };
         let mut model = shared.borrow_mut();
@@ -217,16 +235,16 @@ pub(crate) fn wire(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Comma
         {
             model.keyboard_refused();
         }
-        show(&ui, &model);
+        show(&ui, &model, now());
     });
-    let (weak, shared) = (ui.as_weak(), model.clone());
+    let (weak, shared, now) = (ui.as_weak(), model.clone(), clock.clone());
     ui.on_keyboard_reveal(move || {
         let Some(ui) = weak.upgrade() else { return };
         let mut model = shared.borrow_mut();
         if let Some(keyboard) = model.keyboard_mut() {
             keyboard.toggle_reveal();
         }
-        show(&ui, &model);
+        show(&ui, &model, now());
     });
     let (weak, shared) = (ui.as_weak(), model);
     ui.on_keyboard_place(move |line, x| {
@@ -238,6 +256,6 @@ pub(crate) fn wire(ui: &AppWindow, model: Rc<RefCell<Model>>, sink: Rc<dyn Comma
                 width_of(&ui, text)
             });
         }
-        show(&ui, &model);
+        show(&ui, &model, clock());
     });
 }

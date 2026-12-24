@@ -126,6 +126,14 @@ impl BrowseScreen {
             }
             return;
         }
+        if *update == UiUpdate::ServerChanged {
+            if self.covers.shown() {
+                self.covers.clear();
+                self.open_root(ui);
+                self.show(ui);
+            }
+            return;
+        }
         if self.browse.apply(update) {
             self.pump(ui);
             self.show(ui);
@@ -167,19 +175,25 @@ impl BrowseScreen {
             }
             return;
         }
-        self.failed = None;
-        self.places.clear();
         if shown {
             self.covers.enter();
-            self.browse.enter();
-            self.new_level(Place::TOP);
-            self.pump(ui);
+            self.open_root(ui);
         } else {
+            self.failed = None;
+            self.places.clear();
             self.browse.leave();
             self.covers.leave();
             self.rows.set_vec(Vec::new());
         }
         self.show(ui);
+    }
+
+    fn open_root(&mut self, ui: &AppWindow) {
+        self.failed = None;
+        self.places.clear();
+        self.browse.enter();
+        self.new_level(Place::TOP);
+        self.pump(ui);
     }
 
     fn open_home(&mut self, ui: &AppWindow, index: i32) {

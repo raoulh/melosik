@@ -105,6 +105,16 @@ impl QueueScreen {
                 self.lang = lang;
                 self.show(ui);
             }
+        } else if *update == UiUpdate::ServerChanged {
+            self.failed = None;
+            self.queue.server_changed();
+            if !self.queue.shown() {
+                self.placed = false;
+                self.place();
+            }
+            self.covers.clear();
+            self.pump(ui);
+            self.show(ui);
         } else if self.queue.apply(update) {
             self.pump(ui);
             self.show(ui);

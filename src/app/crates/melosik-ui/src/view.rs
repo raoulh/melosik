@@ -23,10 +23,12 @@ use crate::{
 mod delete;
 mod player_name;
 mod preview;
+mod server;
 mod transition;
 mod typing;
 mod volume;
 use player_name::NameState;
+use server::ServerState;
 pub use volume::VOLUME_STEP;
 use volume::VolumeState;
 
@@ -112,6 +114,7 @@ pub struct Model {
     deletion: Option<delete::Deletion>,
     alarm_volume: VolumeState,
     name: NameState,
+    server: ServerState,
     /// The theme on the preview page, while it is open.
     preview: Option<NightTheme>,
     preview_turns: i32,
@@ -180,6 +183,7 @@ impl Model {
             deletion: None,
             alarm_volume: VolumeState::new(),
             name: NameState::new(),
+            server: ServerState::default(),
             preview: None,
             preview_turns: 0,
             // Until the settings come: a drawn waveform must not blink into the bar.
@@ -556,6 +560,12 @@ impl Model {
                 self.alarm_volume.set_default(*volume);
                 self.refresh_editor_volume();
             }
+            UiUpdate::Server(view) => self.server_apply(view, at),
+            // What has its own update keeps it: a newer one may already have been applied.
+            UiUpdate::ServerChanged => {
+                self.waveform = None;
+                self.transport_failure = None;
+            }
             // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {
                 if let Some(keyboard) = self.keyboard_mut() {
@@ -620,6 +630,30 @@ impl Model {
             data.alarm_time = text::clock_time(next.hour, next.minute).into();
             data.alarm_label = lang.alarm_label(next.day, &next.source).into();
         }
+        let no_server = self.no_server(at).filter(|_| self.network_up);
+        if let Some(next) = no_server {
+            data.no_server = true;
+            data.banner = true;
+            data.banner_title = match next {
+                Some(secs) => lang.no_server(secs).into(),
+                None => lang.label(Label::SearchingServers).into(),
+            };
+            data.search = lang.label(Label::SearchNow).into();
+            data.search_sub = next
+                .map(|secs| lang.next_search(secs))
+                .unwrap_or_default()
+                .into();
+            data.enter = lang.label(Label::EnterServer).into();
+            data.enter_sub = lang.label(Label::EnterServerWhere).into();
+            if let Some(next) = &self.next_alarm {
+                let time = text::clock_time(next.hour, next.minute);
+                data.alarm_line = Lang::alarm_line(
+                    lang.label(Label::NextAlarm),
+                    &lang.alarm_when(next.day, &time),
+                )
+                .into();
+            }
+        }
         let (card, label) = if !self.network_up {
             data.banner = true;
             data.banner_title = lang.label(Label::NoNetwork).into();
@@ -665,6 +699,17 @@ impl Model {
                 lang.label(Label::ServerUnreachable),
                 lang.unreachable_host(&self.server_host, secs),
                 Some(Label::Retry),
+            )
+        } else if let (Some(next), None) = (self.no_server(at), self.track()) {
+            let (title, sub) = match next {
+                Some(secs) => (Label::NoServer, lang.next_search(secs)),
+                None => (Label::SearchingServers, String::new()),
+            };
+            (
+                NowState::Unreachable,
+                lang.label(title),
+                sub,
+                Some(Label::SearchNow),
             )
         } else if self.now.is_none() {
             (
@@ -767,6 +812,8 @@ impl Model {
         let lang = self.lang;
         let server = if self.unreachable {
             Some(lang.label(Label::ServerUnreachable).to_string())
+        } else if self.no_server(at).is_some() {
+            Some(lang.label(Label::NoServer).to_string())
         } else {
             self.settings.server.as_ref().map(|s| lang.address(s))
         };
@@ -779,6 +826,7 @@ impl Model {
             waveform_on: self.settings.waveform,
             server: lang.label(Label::LmsServer).into(),
             server_sub: server.unwrap_or_default().into(),
+            server_locked: self.settings.server_locked,
             player: lang.label(Label::Player).into(),
             // No "Saved" under a banner that says nothing is kept.
             player_sub: match self

@@ -113,7 +113,7 @@ pub(super) fn all() -> Vec<Scene> {
 }
 
 /// The labels of the mockup's +30 % list.
-fn long_settings() -> SettingsData {
+pub(super) fn long_settings() -> SettingsData {
     SettingsData {
         title: "Alarm clock settings".into(),
         night: "Night display theme".into(),

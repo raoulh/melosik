@@ -1005,6 +1005,22 @@ fn a_tap_picks_what_has_a_url_and_opens_the_rest() {
 }
 
 #[test]
+fn a_name_too_long_is_cut_between_two_characters() {
+    // 255 bytes, then a character of two bytes across the bound.
+    let odd = format!("{}éé", "a".repeat(MAX_ALARM_NAME - 1));
+    let longest = "é".repeat(MAX_ALARM_NAME / 2);
+    let b = picking(vec![
+        picked_by(&odd, Some("u")),
+        picked_by(&longest, Some("u")),
+        picked_by(&format!("{longest}é\nArtist"), Some("u")),
+    ]);
+    let name = |i| b.pick(i).unwrap().1;
+    assert_eq!(name(0), "a".repeat(MAX_ALARM_NAME - 1));
+    assert_eq!(name(1), longest);
+    assert_eq!(name(2), longest);
+}
+
+#[test]
 fn an_entry_that_only_acts_is_inert_in_the_picker() {
     let act = |kind, item: MenuItem| MenuItem {
         actions: vec![(kind, command("radio play", &[], false))],

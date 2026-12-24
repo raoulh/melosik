@@ -581,8 +581,8 @@ taken, so an answer arriving outside Browse changes nothing.
 
 **Pages that come back short.** A page is filed under the offset of the reply, and cut to
 `MENU_PAGE` entries. An entry the parser cannot decode is kept in the page as an unreadable
-placeholder: its row shows "Unavailable" at its own index and does nothing, and the rows after
-it keep their place. A plugin may also serve fewer entries than asked or more: the rows it did
+placeholder: its row shows "Unavailable", dimmed, at its own index and does nothing, and the
+rows after it keep their place. A plugin may also serve fewer entries than asked or more: the rows it did
 not serve at the end of a page show "Unavailable" too, and the page counts as answered, so it
 is not asked again. `total` is the server's; it is not lowered, which would shift the rows
 after a short page and change the scroll length. The entries of a node follow the server
@@ -896,7 +896,8 @@ A volume change that failed once sent leaves the server's volume unknown: every 
 the volume shown. A copy left on the server by `AlarmReplace` serves every later OK; one that
 goes back to the default this way takes its value, and does not follow it if it moves afterwards
 ([lms.md](lms.md#alarms)). A list read while the editor is open, or a default that moves alone,
-corrects only a volume the user has not touched.
+corrects a volume the user has not touched; the list also corrects the source as long as none
+was picked in this editor. The rest stays as it was when the editor opened.
 
 ### Pick a source
 
@@ -914,7 +915,8 @@ are not touched. It shows a list at every level, without the grid key.
   no mark and does nothing. Nothing plays and the queue does not change.
 - **Mark**: a circle at the right of what can be picked, filled on the current source, compared
   by URL. A source that is not listed fills none.
-- **The choice** is the URL and the first line of the row. It stays in the editor until OK, and
+- **The choice** is the URL and the first line of the row, cut at 256 bytes (`MAX_ALARM_NAME`).
+  The Source row shows the URL when no name is known. The choice stays in the editor until OK, and
   Back from the editor drops it. OK sends the URL; the name goes to the local alarm with the
   answer ([alarm.md](alarm.md#sources-of-truth)).
 - **Back** goes up one level, and to the editor from the home, without a choice. The picker

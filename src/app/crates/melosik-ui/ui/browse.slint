@@ -177,6 +177,7 @@ component ListRow inherits Tap {
     in property <int> index;
     property <length> lbl-w: Theme.br-lbl-w - (root.data.picks ? Theme.sel-side : Theme.ic-s);
     height: Theme.row-h;
+    opacity: root.data.available || !root.data.loaded ? 1 : Theme.chev-opacity;
     if !root.data.loaded: SkeletonRow {
         step: root.index;
     }
@@ -187,7 +188,6 @@ component ListRow inherits Tap {
         height: Theme.br-cover;
         source: root.data.cover;
         present: root.data.has-cover;
-        opacity: root.data.available ? 1 : Theme.chev-opacity;
     }
     if root.data.loaded && root.data.subtitle == "": RowTitle {
         x: Theme.br-lbl-x;

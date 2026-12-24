@@ -230,6 +230,8 @@ pub const BUILT_IN_SOUND: &str = "cli://melosik__builtin";
 /// Longest `url` of an alarm the local copy keeps, in bytes: its file is written again at each
 /// change.
 pub const MAX_ALARM_URL: usize = 4096;
+/// Longest name of a source picked for an alarm, in bytes: it goes to the same file.
+pub const MAX_ALARM_NAME: usize = 256;
 
 /// An LMS alarm. Days: 0 = Sunday to 6; `time` from midnight.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]

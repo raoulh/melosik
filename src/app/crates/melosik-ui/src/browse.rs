@@ -3,8 +3,8 @@
 
 use melosik_core::{
     ActionKind, ConnectionState, CoverRef, Lane, LmsAction, LmsAnswer, LmsFailure, LmsReply,
-    LmsRequest, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Ticket, Tickets,
-    UiCommand, UiUpdate,
+    LmsRequest, MAX_ALARM_NAME, MAX_ALARM_URL, MENU_PAGE, MenuCommand, MenuItem, MenuPage, Ticket,
+    Tickets, UiCommand, UiUpdate,
 };
 
 use crate::text::{Label, Lang};
@@ -336,7 +336,9 @@ impl Browse {
     pub fn pick(&self, index: u32) -> Option<(String, String)> {
         let item = self.item(index)?;
         let url = self.source(item)?;
-        Some((url.to_owned(), first_line(&item.text).to_owned()))
+        let name = first_line(&item.text);
+        let name = &name[..name.floor_char_boundary(MAX_ALARM_NAME)];
+        Some((url.to_owned(), name.to_owned()))
     }
 
     /// The URL is dropped by the local copy past its bound, which would leave the alarm on

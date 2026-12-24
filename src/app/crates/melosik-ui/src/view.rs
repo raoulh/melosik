@@ -472,7 +472,7 @@ impl Model {
             self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
         } else if answer.ticket.lane == Lane::AlarmDefault {
             self.alarm_volume.answer(answer);
-            self.refresh_editor_volume();
+            self.refresh_editor();
         } else if answer.ticket.lane == Lane::PlayerName {
             self.name.answer(answer, at);
         } else if self.alarm_lane.is_latest(answer.ticket) {
@@ -497,10 +497,10 @@ impl Model {
         }
     }
 
-    fn refresh_editor_volume(&mut self) {
+    fn refresh_editor(&mut self) {
         let default = self.alarm_volume.default_volume();
         if let Some(editor) = self.editor.as_mut() {
-            editor.refresh_volume(&self.alarms, default);
+            editor.refresh(&self.alarms, default);
         }
     }
 
@@ -554,7 +554,7 @@ impl Model {
                     self.swipe.close();
                 }
                 self.alarms = list.clone();
-                self.refresh_editor_volume();
+                self.refresh_editor();
                 if !self.switch_pending {
                     self.switched.clear();
                 }
@@ -584,7 +584,7 @@ impl Model {
             }
             UiUpdate::AlarmDefaultVolume(volume) => {
                 self.alarm_volume.set_default(*volume);
-                self.refresh_editor_volume();
+                self.refresh_editor();
             }
             // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {
@@ -1032,7 +1032,10 @@ impl Model {
             source: lang.label(Label::Source).into(),
             source_sub: match editor.url() {
                 None => lang.label(Label::CurrentPlaylist),
-                url => self.source_name(url, editor.station()).unwrap_or_default(),
+                Some(url) => self
+                    .source_name(Some(url), editor.station())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(url),
             }
             .into(),
             volume: lang.label(Label::Volume).into(),
@@ -2489,6 +2492,8 @@ mod tests {
             assert!(m.editor_source(BUILT_IN_SOUND.into(), None));
             assert_eq!(m.editor_url(), Some(BUILT_IN_SOUND));
             assert_eq!(m.editor_view(S(0)).source_sub, built_in);
+            assert!(m.editor_source("http://unknown".into(), None));
+            assert_eq!(m.editor_view(S(0)).source_sub, "http://unknown");
             assert!(m.editor_source("u".into(), Some("Kind of Blue".into())));
             assert_eq!(m.editor_view(S(0)).source_sub, "Kind of Blue");
             assert!(m.editor_ok().is_some());

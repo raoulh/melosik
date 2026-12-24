@@ -79,8 +79,8 @@ task file goes to `archive/tasks/`.
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
-| [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure, then answer the open choices (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable; `docs/hardware/enclosure-a.md`). `a-drawer` and `a-rear-cap` not before that |
-| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🔨 | hw-designer: the answers of D-47 in the model, wires under the Luckfox, no support for the bridge board |
+| [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure (`docs/hardware/enclosure-a.md`, To be measured on receipt); the choices are drawn (SQ-111) |
+| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | merged (PR #82) | SQ-110 | hw-designer | hw-reviewer | ⏸ | human: buy the feet, a thin USB-C data cable and a tie (`docs/hardware/bom.md`); print the standby cap with a piece of the top; read the sizes of `docs/hardware/enclosure-a.md` (To be measured on receipt) before printing `a-drawer` |
 | [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | merged (PR #78) | SQ-88 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-112/notes.md`, first of all: does the board keep the time with mains and battery cut for 15 min? |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -134,7 +134,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - before the first power-on: wire gauge and fuse between the UPS module and the amp are not
     chosen;
   - no air outlet at the top of the electronics compartment;
-  - the feet are not modelled;
   - the fixing of the light sensor and the cover of its window are still to design;
   - `check_screws` misses a sideways shift of 1.5 mm or less and a hole that is too deep;
     `check_seats` only checks minimum plays (`hw/cad/check.py`);
@@ -737,10 +736,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a full settings queue drops a choice in silence, as for every setting;
   - no test covers the night Clock arriving during the slide back from the preview;
 - Hublot form in the CAD, left out of SQ-110 (reviews in `scratch/SQ-110/`):
-  - the choices of the human (D-47) and the text points of the second review are SQ-111;
   - gauge and fuse of the wires from the battery to the amp, before the first power-up;
   - length of the screen ribbon: measure the tail of the screen before buying it;
-  - no price read yet for a few screws, the feet, the foam, the sealant and the ribbon;
+  - no price read yet for a few screws, the foam, the sealant, the ribbon, the USB cable and its tie;
   - temperature inside at full power, before the drawer is frozen;
 - Source of an alarm, left out of SQ-88 (reviews in `scratch/SQ-88/`):
   - no entry sets an alarm back to "Current playlist", and the root of "Pick a source" does not show
@@ -766,6 +764,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - after a cut of more than 300 s LMS starts the music again by itself, heard until our `stop`: only
     the player could refuse that stream;
   - a ring that crashes the app rings again at each restart, up to `alarm.ring_max_min`;
+- Choices of the human in the enclosure, left out of SQ-111:
+  - clearances of 1.00 to 1.06 mm on assumed sizes (AMP Pro beside the bridge board, jack twice, feet,
+    Luckfox, standby circuit): no margin for the print, to look at again with the measured sizes;
+  - the comparison with the 3D model of the Luckfox is run by hand, not in the CI;
+  - balance on the feet when the volume knob is pushed, strength of the USB joints: only on the print;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

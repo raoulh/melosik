@@ -81,26 +81,26 @@ fi
 
 mrc=0
 task=$(sq_task_id "$WT")
-case $(sq_task_mutation "$WT") in
-    true)
-        sq_mutants_json "$WT" >"$OUT/mutants.txt" 2>&1
-        mrc=$?
-        mut="$(summary_of "$OUT/mutants.txt") (log: $OUT/mutants.txt)"
-        [ $mrc -eq 0 ] || mut="FAILED: $mut"
-        # Survivors here are not blocking by themselves: the review judges them (review.md).
-        sq_mutants_diff "$WT" >"$OUT/cargo-mutants.txt" 2>&1
-        cm=$(grep -E 'mutants tested|^summary:' "$OUT/cargo-mutants.txt" | sed 's/^summary: //' |
-            paste -s -d ';' | sed 's/;/; /g')
-        ;;
-    false)
-        mut="not required (mutation: false in docs/tasks/$task.md)"
-        cm="not run (mutation: false)"
-        ;;
-    *)
-        mut="not run: no mutation flag in docs/tasks/$task.md"
-        cm="not run"
-        ;;
-esac
+flag=$(sq_task_mutation "$WT")
+why="${flag:+mutation: $flag}"
+why="${why:-no mutation flag} in docs/tasks/$task.md"
+runners=$(sq_mutant_runners "$WT")
+if [[ $runners == *json* ]]; then
+    sq_mutants_json "$WT" >"$OUT/mutants.txt" 2>&1
+    mrc=$?
+    mut="$(summary_of "$OUT/mutants.txt") (log: $OUT/mutants.txt)"
+    [ $mrc -eq 0 ] || mut="FAILED: $mut"
+else
+    mut="not run: no docs/tasks/$task.mut.json, $why"
+fi
+if [[ $runners == *diff* ]]; then
+    # Survivors here are not blocking by themselves: the review judges them (review.md).
+    sq_mutants_diff "$WT" >"$OUT/cargo-mutants.txt" 2>&1
+    cm=$(grep -E 'mutants tested|^summary:' "$OUT/cargo-mutants.txt" | sed 's/^summary: //' |
+        paste -s -d ';' | sed 's/;/; /g')
+else
+    cm="not run: needs mutation: true, $why"
+fi
 
 if [ $brc -ne 0 ] && [ $brc -ne 3 ]; then rc=2
 elif [ $trc -ne 0 ] || [ $lrc -ne 0 ] || { [ $arc -ne 0 ] && [ $arc -ne 3 ]; } || [ $mrc -ne 0 ]; then rc=1

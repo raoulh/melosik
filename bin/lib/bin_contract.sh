@@ -199,6 +199,27 @@ rm -rf "$FX/.git"
 
 lib "$GOOD"
 mkdir -p "$FX/docs/tasks"
+
+# choice <flag> <mut.json: yes|no> <runners>
+choice() {
+    local got
+    printf -- '---\nmutation: %s\n---\n' "$1" >"$FX/docs/tasks/FX.md"
+    rm -f "$FX/docs/tasks/FX.mut.json"
+    [ "$2" = yes ] && : >"$FX/docs/tasks/FX.mut.json"
+    got=$(SQ_TASK_ID=FX sq_mutant_runners "$FX")
+    if [ "$got" = "$3" ]; then
+        echo "ok   verify: mutant runners, mutation $1, file $2"
+    else
+        echo "FAIL verify: mutant runners, mutation $1, file $2: '$got', expected '$3'"
+        failed=1
+    fi
+}
+choice true yes 'json diff'
+choice true no 'json diff'
+choice false yes json
+choice false no ''
+rm -f "$FX/docs/tasks/FX.md"
+
 cat >"$FX/docs/tasks/FX.mut.json" <<'EOF'
 {"task": "FX", "repo": "melosik", "mutants": [
   {"id": "M01", "file": "src/app/src/lib.rs", "old": "x * 2", "new": "x + 2", "why": "killed", "expect": ["doubles"]},

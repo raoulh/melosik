@@ -6,7 +6,7 @@
   board and its task file goes to `docs/archive/tasks/`.
 - `docs/tasks/<ID>.md`: the task file, self-contained, 2 to 3 pages at most. ID `SQ-<n>`, or
   `P-<n>` for a tooling change (`rules/archi.md`).
-- `docs/tasks/<ID>.mut.json`: the mutants, only if `mutation: true`.
+- `docs/tasks/<ID>.mut.json`: the hand-written mutants (see "Mutants" below).
 - `scratch/<ID>/`: temporary files of the task (review pack, diff, review, notes). Never
   versioned.
 - Worktree: `.wt/<ID>-melosik`, branch `sq-<n>-<word>`, starting from `main`.
@@ -63,10 +63,11 @@ human runs (the task goes to ⏸ until the human reports back).
 ## Expected tests
 The tests to write, and the `bin/test` command that runs them.
 
-## Invariants to protect        (if mutation: true)
+## Invariants to protect        (when the task has guards worth proving)
 The properties taken from the spec that a mutant must break. The implementer does not
-translate them into mutants: that is the role of test-engineer or reviewer, after the
-implementation.
+translate them into mutants: that is the role of the reviewer or test-engineer, after the
+implementation. A task file never asks the implementer to remove a guard to see its test
+fail: it names the guard here instead.
 
 ## References
 Links to the full sections of docs/, hw/ and src/.
@@ -74,8 +75,9 @@ Links to the full sections of docs/, hw/ and src/.
 
 ## Mutants `tasks/<ID>.mut.json`
 
-Written by test-engineer or reviewer, never by the implementer. Run by `bin/verify` as soon
-as its runner exists (see `bin/README.md`).
+Written by the reviewer (or test-engineer) after the implementation, never by the implementer:
+five guards at most without `mutation: true`. Run by `bin/verify` whenever the file exists
+(see `bin/README.md`).
 
 ```json
 {

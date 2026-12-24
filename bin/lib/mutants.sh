@@ -20,6 +20,14 @@ sq_task_mutation() {
     [ -f "$f" ] && sed -n 's/^mutation: *\([a-z]*\).*/\1/p' "$f" | head -1
 }
 
+# sq_mutant_runners <worktree>: "json diff", "json" or nothing. A mut.json file that exists is
+# always run; mutation: true also asks for it, so that a missing file fails.
+sq_mutant_runners() {
+    if [ "$(sq_task_mutation "$1")" = true ]; then echo "json diff"
+    elif [ -f "$1/docs/tasks/$(sq_task_id "$1").mut.json" ]; then echo json
+    fi
+}
+
 # sq_mutants_json <worktree>: the hand-written mutants of docs/tasks/<ID>.mut.json, applied to a
 # mirror of src/app so that the worktree is never modified.
 sq_mutants_json() {

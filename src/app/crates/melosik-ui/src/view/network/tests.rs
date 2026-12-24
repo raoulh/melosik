@@ -330,6 +330,13 @@ fn a_search_that_still_waits_is_not_asked_twice() {
 }
 
 #[test]
+fn only_a_network_that_cannot_be_joined_is_dimmed() {
+    let m = opened(&plugged(home()));
+    let dimmed: Vec<bool> = shown(&m).rows.iter().map(|row| row.dimmed).collect();
+    assert_eq!(dimmed, [false, false, false, false, true]);
+}
+
+#[test]
 fn the_list_does_not_change_under_a_finger() {
     let mut m = opened(&home());
     m.network_held(true, NOW);
@@ -608,7 +615,7 @@ fn an_unsupported_network_is_not_asked_for() {
     assert_eq!(
         said(&m),
         [
-            "Not supported",
+            "Cannot join this network",
             "Office uses a protection the player cannot join.",
             "OK",
             ""

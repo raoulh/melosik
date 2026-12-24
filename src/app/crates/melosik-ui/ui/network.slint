@@ -14,6 +14,8 @@ export struct NetworkRow {
     locked: bool,
     // A row that opens nothing.
     fixed: bool,
+    // A network the player cannot join. The row still opens the page that says why.
+    dimmed: bool,
 }
 
 export struct NetworkData {
@@ -53,6 +55,7 @@ component Row inherits Rectangle {
         label-w: Theme.nw-lbl-w;
         chevron: false;
         inert: root.entry.fixed;
+        opacity: root.entry.dimmed ? Theme.chev-opacity : 1;
         clicked => {
             root.clicked();
         }
@@ -71,16 +74,17 @@ component Row inherits Rectangle {
         y: Theme.row-chev-y;
         width: Theme.ic-s;
         height: Theme.ic-s;
-        opacity: Theme.chev-opacity;
+        opacity: root.entry.dimmed ? Theme.chev-opacity * Theme.chev-opacity : Theme.chev-opacity;
     }
 }
 
 component Head inherits Text {
-    x: Theme.state-side;
-    width: Theme.set-note-w;
+    x: Theme.gap;
+    width: Theme.ovl-w;
+    height: Theme.nw-title-h;
     color: Theme.fg;
-    font-size: Theme.fs-title;
-    font-weight: 600;
+    font-size: Theme.nw-fs-title;
+    font-weight: 400;
     horizontal-alignment: center;
     wrap: word-wrap;
     overflow: elide;
@@ -129,6 +133,7 @@ export component NetworkPage inherits OverPage {
         color: Theme.fg;
         font-size: Theme.fs-title;
         font-weight: 600;
+        horizontal-alignment: center;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -182,7 +187,6 @@ export component NetworkPage inherits OverPage {
         }
         Head {
             y: Theme.sv-title-y;
-            height: Theme.sv-title-h;
             text: root.data.head;
         }
         Note {
@@ -197,8 +201,10 @@ export component NetworkPage inherits OverPage {
             height: Theme.ic-state;
             icon: root.data.icon;
         }
-        Head {
+        Note {
             y: Theme.nw-level-y;
+            color: Theme.fg;
+            font-size: Theme.fs-title;
             text: root.data.head;
         }
         Note {
@@ -209,7 +215,6 @@ export component NetworkPage inherits OverPage {
     if root.data.stage == NetworkStage.asking: Rectangle {
         Head {
             y: Theme.nw-ask-y;
-            height: Theme.nw-ask-h;
             text: root.data.head;
         }
         Note {

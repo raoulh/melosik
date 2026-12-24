@@ -236,10 +236,11 @@ fn unplugged() -> NetworkView {
 }
 
 /// Each state in a language, under the names of its captures.
-fn states(lang: Lang, names: [&'static str; 22]) -> Vec<Scene> {
+fn states(lang: Lang, names: [&'static str; 23]) -> Vec<Scene> {
     let [
         list,
         no_cable,
+        with_unsupported,
         password,
         wait,
         wrong,
@@ -263,7 +264,8 @@ fn states(lang: Lang, names: [&'static str; 22]) -> Vec<Scene> {
     ] = names;
     let mut office = around(lang);
     office.extend(network("Bureau", Level::Fair, Security::Unsupported));
-    let mut unsupported_picked = opened(lang, on(wifi(office), HOME));
+    let office = on(wifi(office), HOME);
+    let mut unsupported_picked = opened(lang, office.clone());
     unsupported_picked.network_pick(3, T);
     let row_of = |name, view| {
         scene(
@@ -276,6 +278,7 @@ fn states(lang: Lang, names: [&'static str; 22]) -> Vec<Scene> {
     vec![
         page(list, opened(lang, plugged(home(lang)))),
         page(no_cable, opened(lang, home(lang))),
+        page(with_unsupported, opened(lang, office)),
         page(password, typing(lang, "")),
         page(wait, connecting(lang)),
         page(wrong, failed(lang, JoinError::WrongPassword)),
@@ -456,9 +459,6 @@ fn long() -> Vec<Scene> {
                 );
             },
         ),
-        Scene {
-            settings_text: Some(SettingsData {
-                network: "Network connection".into(),
         longer(
             page("network-not-forgotten-30", not_forgotten(en)),
             |data| {
@@ -473,6 +473,9 @@ fn long() -> Vec<Scene> {
                 );
             },
         ),
+        Scene {
+            settings_text: Some(SettingsData {
+                network: "Network connection".into(),
                 network_sub: "Livebox-4F2A of the living room".into(),
                 network_icon: NetworkIcon::WifiGood,
                 ..settings::long_settings()
@@ -493,6 +496,7 @@ pub(super) fn all() -> Vec<Scene> {
         [
             "network-list",
             "network-list-no-cable",
+            "network-list-unsupported",
             "network-password",
             "network-connecting",
             "network-wrong-password",
@@ -520,6 +524,7 @@ pub(super) fn all() -> Vec<Scene> {
         [
             "network-list-fr",
             "network-list-no-cable-fr",
+            "network-list-unsupported-fr",
             "network-password-fr",
             "network-connecting-fr",
             "network-wrong-password-fr",

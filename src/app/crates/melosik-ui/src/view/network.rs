@@ -220,6 +220,7 @@ impl Row {
                 },
                 icon: level_icon(network.level),
                 locked: network.security != Security::Open,
+                dimmed: network.security == Security::Unsupported,
                 ..Default::default()
             },
         }
@@ -784,7 +785,7 @@ fn stage_data(stage: &Stage, state: &NetworkState, lang: Lang) -> NetworkData {
         ),
         Stage::Unsupported(ssid) => told(
             ssid,
-            label(Label::NetworkUnsupported),
+            label(Label::NetworkRefused),
             lang.unsupported(&ssid.to_string()).into(),
         ),
         Stage::ForgetFailed(ssid, error) => {

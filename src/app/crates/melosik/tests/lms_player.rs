@@ -2535,10 +2535,12 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
     let cover = &shown.0.borrow()[0];
     assert_eq!(cover.size, 300);
     assert!(melosik::art::readable(&cover.bytes), "{:?}", cover.cover);
-    let cached = std::fs::read_dir(cache.path().join("covers"))
+    let (owner, cached): (Vec<_>, Vec<_>) = std::fs::read_dir(cache.path().join("covers"))
         .unwrap()
-        .count();
-    assert_eq!(cached, 1, "the cover is cached under cache_dir");
+        .map(|entry| entry.unwrap().file_name())
+        .partition(|name| name == ".server");
+    assert_eq!(cached.len(), 1, "the cover is cached under cache_dir");
+    assert_eq!(owner.len(), 1, "the folder names its server");
     let written = std::fs::read_dir(cache.path()).unwrap().count();
     assert_eq!(written, 1, "nothing written beside the cover folder");
 }

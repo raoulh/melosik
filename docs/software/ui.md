@@ -407,10 +407,21 @@ The screens are fed by the controller on the io thread ([lms.md](lms.md#expected
   knob. It follows the `mixer volume` of the status, which LMS reads from its preference, not
   the volume frames of the player: LMS sends one every 50 ms to fade a pause, a resume or a
   track start, and only the audio output follows those. The first status after a connection
-  shows nothing.
-  While the knob turns, the banner counts its notches from the value shown and ignores the
-  status: LMS sends it 1.3 s after a change, so one read in between is older. 2.5 s after the
-  last notch (`KNOB_HOLD`), the last status has the final word, a step LMS refused included.
+  shows nothing. A muted player shows 0, and a notch counts from there.
+  The controller session turns the notches into a volume, from 0 to 100, in one place
+  (`Knob`), and gives the same value to the banner and to LMS
+  ([lms.md](lms.md#knob-volume)):
+  - A notch turned before LMS has told its volume, or after a command that failed, does
+    nothing: no banner, nothing sent. It has the status read at once, one read at a time. After
+    a failure, only a status read since then lets the notches count again: one LMS pushes on
+    its own shows, but may be older than the command.
+  - A status without `mixer volume` comes from a player without volume setting: the banner
+    stays as it is and the notches do nothing.
+  - While the knob turns, it wins over another controller: the banner ignores the status, and
+    each notch sends the value shown. LMS sends its status 1.3 s after a volume change, so one
+    read in between is older.
+  - 2.5 s after the last notch (`KNOB_HOLD`), the knob is let go: nothing leaves any more, the
+    status is read again and LMS wins, whoever set its volume.
 
 The cover is asked from LMS at the side the layout shows it (720 before the first layout),
 cached on disk, then handed to the art thread. A resize that changes the cover side asks it
@@ -421,10 +432,10 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme, Player name), each with whether the menu or a link opened it, and
-whether the full-screen menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
-`menu-open` back from it. `wire_navigation` connects the window callbacks to it on the UI
-thread; every step is a few vector operations, nothing waits.
+Settings, Language, Night theme, its preview, Player name), each with whether the menu or a link
+opened it, and whether the full-screen menu is open; the window only reads `page` (top of the
+stack), `page-over` (opened by a link) and `menu-open` back from it. `wire_navigation` connects
+the window callbacks to it on the UI thread; every step is a few vector operations, nothing waits.
 
 | Callback | Effect |
 |---|---|
@@ -722,7 +733,7 @@ would all be replayed once it answers again, a Next skipping several tracks.
 In the session ([lms.md](lms.md#expected-behavior)):
 
 - LMS commands run through `Client::perform`, one at a time, in the order they were sent.
-  The Cometd stream, the knob volume steps and the cover fetches are other arms of the same
+  The Cometd stream, the volume of the knob and the cover fetches are other arms of the same
   `select!`: a slow command delays none of them.
 - While the connection is not `Connected`, a command is answered `NotConnected` at once, so
   a key never waits for a reconnection. A command already sent when the connection drops is
@@ -923,8 +934,8 @@ busy opens the screen at its next take.
 
 ### Settings screen
 
-Opened from the menu, its header shows back, which leads to the menu. Three pages: `SettingsPage`
-and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage`
+Opened from the menu, its header shows back, which leads to the menu. Its pages: `SettingsPage`
+and `LanguagePage` (`melosik-ui/ui/settings.slint`), `NightThemePage` and `NightPreviewPage`
 (`melosik-ui/ui/night.slint`). They show the last `UiUpdate::Settings`
 (`SettingsView`), posted by the settings task (`melosik/src/settings.rs`) at start-up and
 after each change; the file and its rules are in
@@ -951,7 +962,8 @@ after each change; the file and its rules are in
   and number formats included. The page stack, the rows and the playback are not touched. The
   titles LMS gave to the Browse levels stay as they were received.
 - **Night theme**: amber, dimmed white or dark red, each row with a sample of the time in its
-  color. Kept in `settings.toml`, used the next time the night Clock shows.
+  color. A row opens the [preview](#night-theme-preview) of its theme and changes nothing by
+  itself. The choice is kept in `settings.toml`, used the next time the night Clock shows.
 - **Banner**: when the settings will not be kept (`SettingsView::not_kept`), the shared banner
   says so at the bottom of the Settings page, and the list scrolls above it, its last visible
   row cut so that the scroll shows. Its subtitle gives the reason: storage unavailable (the
@@ -1026,6 +1038,28 @@ The Player row of Settings opens the keyboard on the current name (`view/player_
 - The page keeps what it shows, "Saving…" included, until its slide ends. Opened again during
   that slide, it is live, with a new keyboard on the current name.
 
+### Night theme preview
+
+The night Clock itself (`NightClock`) in the theme shown, with the current time, date and next
+alarm, the theme name, a dot per theme and "Use this theme". The alarm line is higher than on
+the night Clock, to leave room for the dots and the key.
+
+- A horizontal swipe or a notch of the knob goes to the next or previous theme, in the order of
+  the list, and stops at both ends. The theme changes at once: nothing slides over the black.
+- "Use this theme" sends `SettingChange::NightTheme` and goes back to the list; the close key
+  goes back without sending anything.
+- The page takes the knob with `UiCommand::TakeKnob` like [Alarm volume](#alarm-volume), so
+  the player volume does not move. It is given back when the page is left, under a ringing
+  alarm and under the night Clock.
+- For five minutes after it opens, after a touch, a notch of the knob or a wake, it reports
+  itself as in use once a second: neither the light sensor nor `idle_s` interrupts it, and the
+  backlight stays at the day level. Then it stops, and the [night rules](#night-mode) apply as
+  on any page. By day it stays on screen until left.
+- The night Clock covers it instead of replacing it. Once woken, the preview is there for five
+  more minutes and takes the knob again. The touch or notch that wakes does nothing else; while
+  the night Clock shows, the knob is not taken. An alarm longer than `idle_s`, at night, leaves
+  the night Clock over the preview; a touch brings it back.
+
 ## States
 
 Loading (skeletons and indicator, never an empty screen), empty list (icon, title, action),
@@ -1056,7 +1090,8 @@ drives the backlight. Keys: [config.md](config.md#night).
 **Night Clock**
 - It shows when it is night and nobody touched the screen or the knob for `idle_s`. It
   replaces the page in use: the app goes back to the Clock, the menu closes and **an alarm
-  being edited is dropped without being saved**.
+  being edited is dropped without being saved**. The one exception is the
+  [theme preview](#night-theme-preview), found again on waking.
 - The first touch, or the first notch of the knob, lights the day Clock at full brightness and
   does nothing else; `idle_s` then runs from the last touch. `ActivityArea` tells the io thread
   that a page is in use, once a second at most; on a desktop, moving the mouse counts.
@@ -1464,5 +1499,5 @@ pre-rendered glyphs (D-27).
 - Strip layout for enclosure B: mockup round to open when the time comes.
 - Settings: the LMS server row opens nothing yet.
 - Night mode: the thresholds and the levels are starting values, to be set on the board.
-- Volume step per knob notch: 2 points (`KNOB_STEP` in the binary), not given by the SPEC; to
-  be confirmed or changed on the board with the real encoder.
+- Volume step per knob notch: 2 points (`VOLUME_STEP` in `melosik-ui`), not given by the
+  SPEC; to be confirmed or changed on the board with the real encoder.

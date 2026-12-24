@@ -264,10 +264,9 @@ fn run(
             milestones.clone(),
             started,
         );
-        let (steps, steps_rx) = mpsc::channel(KNOB_QUEUE);
+        let (turns, turns_rx) = mpsc::channel(KNOB_QUEUE);
         let (to_lms, to_lms_rx) = mpsc::channel(COMMAND_QUEUE);
         let (tell_alarm, news) = alarm::server_news();
-        let (tell_volume, lms_volume) = watch::channel(ui::LmsVolume::default());
         let link = alarm::AlarmLink {
             engine: alarm_engine,
             status: status.clone(),
@@ -290,10 +289,10 @@ fn run(
                 art: art.as_ref().map(ArtThread::handle),
                 thumbs: thumbs.as_ref().map(ThumbThread::handle),
                 waveforms: waveforms.as_ref().map(WaveformThread::handle),
-                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone(), tell_volume),
+                post: ui::post_with_resync(bridge.clone(), tell_alarm.clone()),
                 alarm: tell_alarm,
             },
-            steps_rx,
+            turns_rx,
             to_lms_rx,
         ));
         let (to_settings, changes) = mpsc::channel(settings::CHANGE_QUEUE);
@@ -336,8 +335,6 @@ fn run(
             jiff::Zoned::now,
             move |u| post.post(u),
         ));
-        let (turns, knob) = mpsc::channel(KNOB_QUEUE);
-        tasks.spawn(ui::volume(lms_volume, knob, bridge.clone()));
         tasks.spawn(ui::next_alarm_card(
             handle.upcoming,
             bridge.clone(),
@@ -354,12 +351,7 @@ fn run(
         tasks.spawn(alarm::buttons(
             std::mem::take(&mut hw.inputs),
             handle.inputs,
-            ui::knob_to(
-                vec![turns, steps],
-                activity.clone(),
-                knob_taken.clone(),
-                bridge.clone(),
-            ),
+            ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
         ));
         (beats, handle.beats, commands, waveforms)
     };
@@ -498,7 +490,7 @@ fn open(display: &Display, backend: Option<&str>) -> Result<AppWindow, slint::Pl
     Ok(window)
 }
 
-/// Knob turns waiting for the volume task; more is a stuck io thread, and turns are dropped.
+/// Knob turns waiting for the LMS controller; more is a stuck io thread, and turns are dropped.
 const KNOB_QUEUE: usize = 16;
 
 /// A command or a cover past this counts as failed; Cometd's hold gets this much on top.

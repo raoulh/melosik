@@ -45,7 +45,7 @@ pub(super) fn all() -> Vec<Scene> {
         let song = track("Teardrop", "Massive Attack", "Mezzanine");
         let playing = UiUpdate::NowPlaying(NowPlaying {
             mode: PlayMode::Play,
-            volume: 35,
+            volume: Some(35),
             elapsed: Duration::from_secs(elapsed),
             tracks: 12,
             track: Some(song),

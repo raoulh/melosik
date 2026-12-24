@@ -1,8 +1,8 @@
 //! Fingers and knob on the keyboard, and the player renamed with it.
 
 use melosik_core::{
-    AmbientView, LmsAction, LmsAnswer, LmsFailure, LmsReply, RingSound, Ringing, SettingsView,
-    UiUpdate,
+    AmbientView, LmsAction, LmsAnswer, LmsFailure, LmsReply, NightTheme, RingSound, Ringing,
+    SettingsView, UiUpdate,
 };
 use slint::platform::WindowEvent;
 
@@ -269,6 +269,18 @@ fn the_knob_moves_the_cursor_and_leaves_the_volume() {
     tap(&ui, CLOSE.0, CLOSE.1);
     render_capture(&ui, 720, 720).unwrap();
     assert_eq!(knob_uses(&sink), [true, false]);
+}
+
+/// The two pages are never open together: were a preview left behind, the keyboard still wins.
+#[test]
+fn the_keyboard_takes_the_knob_before_a_preview() {
+    let (ui, model, _sink) = opened();
+    model.borrow_mut().preview_open(NightTheme::White);
+    let end = caret(&ui);
+    apply(&ui, &model, &UiUpdate::Knob(-3), Duration::ZERO);
+    assert!(caret(&ui) < end);
+    let preview = model.borrow().preview_view().unwrap();
+    assert_eq!(preview.theme, crate::NightTint::White);
 }
 
 #[test]

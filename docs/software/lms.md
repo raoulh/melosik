@@ -111,7 +111,7 @@ board, nor on a plugin level (Qobuz, radios) of a real server.
 |---|---|
 | Clock | player `status` (mode, current title); `alarms` for the next alarm |
 | Now playing | `status` subscription; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time` |
-| Volume | `mixer volume +N` / `-N` at each notch; value received through the subscription |
+| Volume | `mixer volume <0–100>`, the value shown ([knob](#knob-volume)); value received through the subscription |
 | Browse | `menu`, then the actions of the SlimBrowse entries |
 | Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>` |
 | Alarms | `alarms`, `alarm add`, `alarm update id:<id>`, `alarm delete id:<id>`; player alarm preferences |
@@ -139,7 +139,9 @@ JSON decoding.
   is the "network down" banner; a route is a DNS fault, so "server unreachable". On a LAN
   with no default route, a lookup failure therefore shows "network down".
 - A `status` read started on connection is dropped if a Cometd event came after it began:
-  the older state never replaces the newer one.
+  the older state never replaces the newer one. A read that fails while the connection holds
+  is asked again after 0.5 s, then at a growing delay up to 5 s, until a read or a Cometd
+  event brings the state.
 - Strings from LMS are NFC-normalised on the io thread, before the update is posted to the
   UI: a file tagged in NFD (macOS) shows precomposed letters with the embedded glyphs, and a
   string already in NFC is not copied.
@@ -156,14 +158,36 @@ JSON decoding.
   if it does not.
 - A JSON-RPC or Cometd reply over 4 MiB is an error: the transport stops reading at the
   bound.
-- A knob turn sends `mixer volume ±n` to the player; notches turned while a step is in
-  flight are sent as one. Notches turned before the player is connected to a server are
-  dropped, so they never move the volume of a server joined later.
+- The knob sends the volume the banner shows, never a step: see [Knob volume](#knob-volume).
 - Screen commands go through `Client::perform`, one at a time and in order; while the
   connection is down they are answered `NotConnected` at once. `perform` returns
   `melosik_core::LmsReply`, re-exported as `melosik_lms::Reply`, so the answer reaches the
   screen unchanged ([ui.md](ui.md#command-path)).
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).
+
+### Knob volume
+
+The controller session sends `mixer volume <n>`, the absolute value the banner shows: a
+relative step counted from what LMS holds would differ from the banner at 0 and 100, and a sum
+of late steps could jump by up to 100 points.
+
+- One command in flight; only the latest value waits behind it.
+- A command that fails, times out (10 s) or is still unanswered 2.5 s after the last notch
+  drops what waited, and its connection is reset (TCP RST), so that a request not yet
+  received by LMS is not sent again when the network comes back. LMS may have applied it all
+  the same: the notches do nothing until a status read after the failure tells the volume,
+  and the banner goes back to it. A pushed status shows but does not count for that, and a
+  dropped notch has the read sent at once.
+- A lost connection drops what waited and forgets the volume: the next server tells its own.
+- When the knob is let go, the status is read once more: LMS pushes no status that equals the
+  last one it pushed, for example a volume set elsewhere then set back.
+- LMS gives a muted player a negative volume: it is read as 0. `mixer volume <n>` unmutes it.
+- A player without volume control has no `mixer volume` in its status (LMS 9.1.2,
+  `Slim/Control/Queries.pm`): nothing is counted or shown for it.
+
+Limits: a request already received by LMS, or by its kernel, may still be applied late. It is
+one value the banner showed, never a sum. A volume set by another controller less than about
+1.3 s before the first notch is not known yet: that notch counts from the value before.
 
 ## Alarms
 

@@ -67,7 +67,7 @@ task file goes to `archive/tasks/`.
 | [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | merged (PR #73) | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-90/notes.md` on the board, typing speed and missed keys first |
 | [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | merged (PR #63) | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | ⏸ | human: part 1 of `scratch/SQ-91/notes.md` on the board (13 steps, by hand with `wpa_cli`), part 2 with SQ-92 |
 | [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | launch, after SQ-85 (both extend the keyboard screen) |
-| [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | sq-93-night-preview | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | 📋 | launch |
+| [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | merged (PR #74) | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the 15 steps of `scratch/SQ-93/notes.md` on the board, step 15 in the dark |
 | [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | merged (PR #62) | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 19 steps of `scratch/SQ-94/notes.md` on the board |
 | [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 📋 | launch; asked by the human on 2026-12-23, first of the UI tasks |
 | [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | merged (PR #64) | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-96/notes.md` on the board, frame rate first |
@@ -78,7 +78,7 @@ task file goes to `archive/tasks/`.
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
-| [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | sq-107-knob-volume | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -657,7 +657,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - Back tapped while a flicked list still glides: the parent list goes on gliding from the place
     left (Slint 1.19.1 keeps the fling when the position is set). Stop the fling first, with a test;
     also check it on the levels of SQ-97 and SQ-103;
-  - the volume knob: SQ-107;
 - Soft track change, left out of SQ-96 (reviews in `scratch/SQ-96/`):
   - the fade of the full background is the costly part: if the board cannot hold it, lower
     `fade-steps`, else fade the cover only;
@@ -703,6 +702,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     read next is right;
   - a failed undo given up after 60 s is repaired only at the next contact: a screen that asks, or
     the next start of the app;
+- Knob volume, left out of SQ-107 (reviews in `scratch/SQ-107/`):
+  - the `lms-client` skill still says the knob sends `mixer volume +N`: tooling, needs a proposal;
+  - whether LMS pushes a status because of a plain `status` read is not checked on a server;
+  - a status read that hangs can leave the knob dead for up to 10 s after a failure;
 - Wi-Fi supervision, left out of SQ-108 (reviews in `scratch/SQ-108/`):
   - nothing starts the supervisor again once killed: a respawn line in `inittab` if the board shows
     the need;
@@ -732,6 +735,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - IPv6 addresses are refused by the address field;
   - the screen side (`view/typing.rs`, `keyboard_screen.rs`, `slide.rs`) knows the name page only:
     SQ-85 and SQ-92 extend it;
+- Night theme preview, left out of SQ-93 (reviews in `scratch/SQ-93/`):
+  - the order of the themes is written three times (list, dots, knob): a new theme goes in all three;
+  - a full settings queue drops a choice in silence, as for every setting;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

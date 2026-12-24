@@ -21,8 +21,8 @@ use crate::art::RgbImage;
 use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::{
-    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData, NightThemeData,
-    Page, RingingData, SettingsData, VolumeData,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, LanguageData, MenuData,
+    NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -105,6 +105,7 @@ pub struct Scene {
     pub settings_text: Option<SettingsData>,
     pub language_text: Option<LanguageData>,
     pub night_theme_text: Option<NightThemeData>,
+    pub night_preview_text: Option<NightPreviewData>,
     pub volume_text: Option<VolumeData>,
     pub keyboard: Option<keyboard::KeyboardScene>,
     /// The player name page with the widest words of +30 %.
@@ -162,7 +163,7 @@ fn track(title: &str, artist: &str, album: &str) -> Track {
 fn now(track: Option<Track>, volume: u8) -> UiUpdate {
     UiUpdate::NowPlaying(NowPlaying {
         mode: PlayMode::Play,
-        volume,
+        volume: Some(volume),
         elapsed: Duration::from_secs(80),
         tracks: if track.is_some() { 12 } else { 0 },
         track,
@@ -250,6 +251,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         settings_text: None,
         language_text: None,
         night_theme_text: None,
+        night_preview_text: None,
         volume_text: None,
         keyboard: None,
         name_text: None,

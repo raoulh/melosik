@@ -22,6 +22,7 @@ use crate::{
 
 mod delete;
 mod player_name;
+mod preview;
 mod transition;
 mod typing;
 mod volume;
@@ -111,6 +112,9 @@ pub struct Model {
     deletion: Option<delete::Deletion>,
     alarm_volume: VolumeState,
     name: NameState,
+    /// The theme on the preview page, while it is open.
+    preview: Option<NightTheme>,
+    preview_turns: i32,
     settings: SettingsView,
 }
 
@@ -176,6 +180,8 @@ impl Model {
             deletion: None,
             alarm_volume: VolumeState::new(),
             name: NameState::new(),
+            preview: None,
+            preview_turns: 0,
             // Until the settings come: a drawn waveform must not blink into the bar.
             settings: SettingsView {
                 waveform: true,
@@ -550,12 +556,19 @@ impl Model {
                 self.alarm_volume.set_default(*volume);
                 self.refresh_editor_volume();
             }
+            // The knob belongs to one page at a time.
             UiUpdate::Knob(turns) if self.keyboard_knob() => {
                 if let Some(keyboard) = self.keyboard_mut() {
                     keyboard.move_cursor(*turns);
                 }
             }
-            UiUpdate::Knob(turns) => return self.volume_step(turns.saturating_mul(VOLUME_STEP)),
+            UiUpdate::Knob(turns) => {
+                return if self.preview.is_some() {
+                    self.preview_step(*turns)
+                } else {
+                    self.volume_step(turns.saturating_mul(VOLUME_STEP))
+                };
+            }
             _ => return false,
         }
         true
@@ -1082,7 +1095,7 @@ mod tests {
     fn playing(mode: PlayMode, volume: u8, track: Option<Track>) -> UiUpdate {
         UiUpdate::NowPlaying(NowPlaying {
             mode,
-            volume,
+            volume: Some(volume),
             elapsed: S(80),
             track,
             ..Default::default()

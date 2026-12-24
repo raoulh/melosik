@@ -364,6 +364,19 @@ export global Theme {
     out property <length> nt-lbl-w: 320px * scale;
     out property <length> nt-note-y: 490px * scale;
 
+    // Night theme preview. The alarm line is higher than on the night clock, to leave room
+    // for the dots and the key.
+    out property <length> np-name-y: 24px * scale;
+    out property <length> np-name-w: 480px * scale;
+    out property <length> np-name-h: 48px * scale;
+    out property <length> np-alarm-top: 420px * scale;
+    out property <length> np-dots-y: 548px * scale;
+    out property <length> np-dot: 16px * scale;
+    out property <length> np-dot-gap: 16px * scale;
+    out property <length> np-ring: 2px * scale;
+    out property <length> np-key-y: 604px * scale;
+    out property <length> np-key-w: 500px * scale;
+
     // Alarm volume. Both sizes are drawn from glyph subsets of build.rs: digits and the percent
     // sign for the value, minus and plus for the keys.
     out property <length> fs-volume: 128px * scale;

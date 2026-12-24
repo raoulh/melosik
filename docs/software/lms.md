@@ -51,8 +51,22 @@ not answer with a JSON error: LMS closes the socket with an empty reply.
   must not change between Ethernet and Wi-Fi. Both routes are kept: set by the config or
   `-m`, otherwise drawn at the first start and kept in `identity.toml`
   ([architecture.md](architecture.md#persistent-data)).
-- The player name, first found wins: `-n`, a rename from LMS (saved in `identity.toml` at
-  once), `player.name`, the host name, `Melosik`.
+- The player name, first found wins: `-n`, a rename from LMS or from the screen (saved in
+  `identity.toml` at once), `player.name`, the host name, `Melosik`.
+- A rename from the screen goes to the player, then into the command queue as the `name`
+  command, which changes the name in LMS at once. The file is written without waiting for the
+  server. The write and the command run on their own: nothing says which one ends first. A
+  write the disk refuses shows the storage banner and is tried again.
+- LMS 9.1.2 also asks the player its name each time it connects, and a name that is not empty
+  replaces the one LMS had (`Slim/Player/Squeezebox2.pm`). A rename made while the server was
+  away reaches it at the next connection. A rename made in LMS while the player was off is
+  replaced by the name of the player.
+- LMS sends each new name back to the player. After two renames in a row on a slow LMS, the
+  first name can come back after the second was chosen. It stays if the second command fails.
+- LMS ignores the command `name 0` (`nameCommand` in `Slim/Control/Commands.pm`): a player
+  named "0" gets that name in LMS at its next connection only.
+- `-n` sets the name at startup, and the screen does not offer to change it. A rename made in
+  LMS while the player runs is taken, as squeezelite does, until the restart.
 - The controller uses this same identifier in every command: it always targets the local
   player.
 
@@ -194,7 +208,8 @@ The fixtures `item_menu_*.json` and `browse_favorites.json` are recorded from th
 | Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)) |
 | Menu of an item | the `more` action of the row, or `trackinfo items` in the queue ([Menu of an item](#menu-of-an-item)) |
 | Alarms | `alarms`, `alarm add`, `alarm update id:<id>`, `alarm delete id:<id>`; player alarm preferences |
-| Settings (to be checked) | `serverstatus`, `players`, `playerpref`, player rename |
+| Player name | `name <new name>` |
+| Settings (to be checked) | `serverstatus`, `players`, `playerpref` |
 
 The tags requested in `status` must stay short: each useless field costs network and CPU in
 JSON decoding.

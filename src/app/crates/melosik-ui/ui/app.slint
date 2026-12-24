@@ -14,7 +14,13 @@ import { QueueData, QueuePage, QueueRow, QueueState } from "queue.slint";
 import { DayPill, EditorData, EditorScreen } from "editor.slint";
 import { VolumeData, VolumePage } from "volume.slint";
 
+import {
+    FieldData, KeyboardData, KeyboardPage, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, TextProbe,
+} from "keyboard.slint";
+import { NameData, NameStage, PlayerNamePage } from "player_name.slint";
+
 export {
+    FieldData, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
     Theme, ClockData, PlayCard, NowData, NowState, MenuData, Page, RingingData, BrowseData,
     BrowseHome, BrowseIcon, BrowseRow, BrowseState, AlarmRow, AlarmsData, DayPill, EditorData,
     QueueData, QueueRow, QueueState, ConfirmData, RowSwipeData, SettingsData, LanguageData,
@@ -83,7 +89,22 @@ export component AppWindow inherits Window {
     in property <RowSwipeData> alarm-swipe;
     in property <ConfirmData> confirm;
     in property <VolumeData> alarm-volume;
-    property <bool> knob-taken: root.alarm-volume.knob
+    in property <KeyboardData> keyboard;
+    in property <FieldData> keyboard-field;
+    in property <[KeyData]> keyboard-keys;
+    // The room for a line of text in the field of the keyboard.
+    out property <length> keyboard-line-w: (root.keyboard.eye ? Theme.kb-field-eye-w
+        : Theme.kb-field-w) - 2 * Theme.kb-field-pad - Theme.kb-caret-w;
+    in property <NameData> player-name;
+    property <bool> name-done: root.page == Page.player-name && root.player-name.done;
+    changed name-done => {
+        if (self.name-done) {
+            root.back();
+        }
+    }
+    // Whether the keyboard moves its cursor with the knob.
+    in property <bool> keyboard-knob;
+    property <bool> knob-taken: root.alarm-volume.knob || root.keyboard-knob
         || (root.page == Page.night-preview && !root.ringing && !root.asleep);
     // The preview is looked at without being touched: for this long after the last use it must
     // neither dim nor give way to the night clock. The night policy sees these as touches.
@@ -119,7 +140,7 @@ export component AppWindow inherits Window {
     // drawn. Covers Latin-1, then the letters Cantarell has in Latin Extended-A and B, Greek and
     // Cyrillic (U+0100..U+024F, U+0370..U+03FF, U+0400..U+04FF); U+00A0 is the French space
     // before "%".
-    out property <string> glyph-set: "\u{a0}àâäæçéèêëîïôöœùûüÿÀÂÄÆÇÉÈÊËÎÏÔÖŒÙÛÜŸáíóúñÁÍÓÚÑãõÃÕåøÅØßẞ¡¿«»‹›‘’‚“”„–—·•…°×€£¥©®™"
+    out property <string> glyph-set: "\u{a0}`àâäæçéèêëîïôöœùûüÿÀÂÄÆÇÉÈÊËÎÏÔÖŒÙÛÜŸáíóúñÁÍÓÚÑãõÃÕåøÅØßẞ¡¿«»‹›‘’‚“”„–—·•…°×€£¥©®™"
         + "ĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦħĨĩĪīĬĭĮįİıĴĵĶķĸĹĺĻļĽľĿŀŁłŃńŅņŇňŊŋŌōŎŏŐőŒœŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžƏƒƠơƯưǄǅǆǇǈǉǊǋǌǍǎǏǐǑǒǓǔǕǖǗǘǙǚǛǜǦǧǪǫǺǻǼǽǾǿȀȁȂȃȄȅȆȇȈȉȊȋȌȍȎȏȐȑȒȓȔȕȖȗȘșȚțȪȫȬȭȰȱȲȳȷ͵ͺ΄΅ΆΈΉΊΌΎΏΐΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩΪΫάέήίΰαβγδεζηθικλμνξοπρςστυφχψωϊϋόύώϗЀЁЂЃЄЅІЇЈЉЊЋЌЍЎЏАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюяѐёђѓєѕіїјљњћќѝўџѢѣѪѫѲѳѴѵҐґҒғҔҕҖҗҘҙҚқҜҝҠҡҢңҤҥҪҫҮүҰұҲҳҶҷҸҹҺһӀӁӂӋӌӏӐӑӒӓӔӕӖӗӘәӜӝӞӟӢӣӤӥӦӧӨөӮӯӰӱӲӳӴӵӶӷӸӹ";
 
     callback open-menu;
@@ -169,6 +190,14 @@ export component AppWindow inherits Window {
     callback volume-default;
     // Whether the knob moves the page shown instead of the player's volume.
     callback take-knob(bool);
+    // The index of the key typed, in `keyboard-keys`.
+    callback keyboard-typed(int);
+    callback keyboard-reveal;
+    // The line touched in the field, and how far along it.
+    callback keyboard-place(int, length);
+    public function text-width(text: string) -> length {
+        return probe.measure(text);
+    }
     callback open-playing;
     callback toggle;
     callback previous;
@@ -256,6 +285,7 @@ export component AppWindow inherits Window {
     default-font-size: Theme.fs-body;
     forward-focus: keys;
 
+    probe := TextProbe { }
     WheelArea {
         wheel(delta) => {
             root.wheel(delta);
@@ -426,6 +456,7 @@ export component AppWindow inherits Window {
                     root.volume-open(false);
                     root.open(Page.alarm-volume);
                 }
+                open-player => { root.open(Page.player-name); }
                 toggle-waveform => { root.toggle-waveform(); }
             }
             if root.holds(Page.language): LanguagePage {
@@ -479,6 +510,17 @@ export component AppWindow inherits Window {
                 press(delta) => { root.volume-press(delta); }
                 release => { root.editor-release(); }
             }
+            if root.holds(Page.player-name): PlayerNamePage {
+                // The keyboard is opaque too, and covers it.
+                visible: root.seen(Page.player-name) && !root.keyboard.open;
+                x: root.x-of(Page.player-name);
+                width: root.side;
+                height: root.side;
+                data: root.player-name;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                back => { root.back(); }
+            }
             if root.editor.open: EditorScreen {
                 width: root.side;
                 height: root.side;
@@ -502,6 +544,22 @@ export component AppWindow inherits Window {
                 press(delta) => { root.volume-press(delta); }
                 release => { root.editor-release(); }
                 use-default => { root.volume-default(); }
+            }
+            if root.keyboard.open: KeyboardPage {
+                visible: root.seen(Page.player-name);
+                x: root.x-of(Page.player-name);
+                sliding: root.sliding;
+                width: root.side;
+                height: root.side;
+                data: root.keyboard;
+                field: root.keyboard-field;
+                keys: root.keyboard-keys;
+                backdrop: root.backdrop;
+                has-backdrop: root.has-backdrop;
+                typed(i) => { root.keyboard-typed(i); }
+                close => { root.back(); }
+                reveal => { root.keyboard-reveal(); }
+                place(line, x) => { root.keyboard-place(line, x); }
             }
             if root.confirm.open: ConfirmDialog {
                 width: root.side;

@@ -211,8 +211,12 @@ pub struct IoLinks {
     pub beats: Arc<AtomicU64>,
     /// Address of the server the player joined.
     pub server: watch::Receiver<Option<Ipv4Addr>>,
-    /// Follows a rename from LMS.
+    /// Follows a rename, from LMS or from the screen.
     pub player_name: watch::Receiver<String>,
+    /// Renames the player, connected or not.
+    pub rename: watch::Sender<String>,
+    /// The last name is not on disk.
+    pub name_lost: watch::Receiver<bool>,
 }
 
 /// Spawns the SlimProto link, the name keeper, the milestone of the first server answer and
@@ -239,13 +243,17 @@ pub fn spawn_io(
     };
     let session = Session::new(info, engine.status.clone(), started);
     let (name, names) = watch::channel(identity.name.clone());
+    let (rename, asked) = watch::channel(identity.name.clone());
     let (connected, mut is_connected) = watch::channel(None);
     let server = is_connected.clone();
     let player_name = names.clone();
+    let (lost, name_lost) = watch::channel(false);
+    let to_keep = asked.clone();
     let link = PlayerLink {
         engine: engine.commands,
         events: engine.events,
         status: engine.status,
+        rename: asked,
         name,
         connected,
     };
@@ -256,6 +264,8 @@ pub fn spawn_io(
         stored,
         identity.name.clone(),
         names,
+        to_keep,
+        lost,
     ));
     tasks.spawn(async move {
         if is_connected.wait_for(Option::is_some).await.is_ok() {
@@ -268,6 +278,8 @@ pub fn spawn_io(
         beats,
         server,
         player_name,
+        rename,
+        name_lost,
     }
 }
 

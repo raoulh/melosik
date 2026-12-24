@@ -11,6 +11,8 @@ publish.workspace = true
 melosik-core.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
+# Characters as they are seen, for the keyboard; already in the tree through Slint.
+unicode-segmentation = "1.14.0"
 # No backend here: the binary picks winit or linuxkms, the captures use their own platform.
 slint = { version = "=1.19.1", default-features = false, features = [
     "std",

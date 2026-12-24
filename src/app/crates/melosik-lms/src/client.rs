@@ -411,6 +411,7 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
             "defaultvolume".into(),
             format!("volume:{}", (*v).min(100)),
         ],
+        LmsAction::Rename(name) => vec!["name".into(), name.clone()],
         LmsAction::AlarmReplace {
             id,
             spec,
@@ -553,6 +554,7 @@ mod tests {
                 track: -1,
                 index: 0,
             }),
+            LmsAction::Rename("Chambre d'été".into()),
         ]
     }
 
@@ -835,6 +837,7 @@ mod tests {
         assert_eq!(args[15][..3], ["alarm", "update", "id:e1"]);
         assert_eq!(args[16], ["alarm", "delete", "id:e1"]);
         assert_eq!(args[17], ["alarm", "defaultvolume", "volume:100"]);
+        assert_eq!(args[20], ["name", "Chambre d'été"]);
         let full = AlarmSpec {
             days: vec![0],
             volume: Some(120),

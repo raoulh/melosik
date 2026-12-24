@@ -168,6 +168,10 @@ impl Keyboard {
         self.revealed = !self.revealed;
     }
 
+    pub fn hide(&mut self) {
+        self.revealed = false;
+    }
+
     /// By characters: a notch of the knob is one.
     pub fn move_cursor(&mut self, by: i32) {
         self.field.move_by(by);

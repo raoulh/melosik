@@ -611,7 +611,12 @@ impl Model {
             }
             UiUpdate::Network(up) => self.network_up = *up,
             UiUpdate::NextAlarm(next) => self.next_alarm = next.clone(),
-            UiUpdate::AlarmRinging(ring) => self.ringing = ring.clone(),
+            UiUpdate::AlarmRinging(ring) => {
+                self.ringing = ring.clone();
+                if let Some(keyboard) = self.keyboard_mut().filter(|_| ring.is_some()) {
+                    keyboard.hide();
+                }
+            }
             UiUpdate::Settings(settings) => {
                 self.lang = settings.language.into();
                 self.settings = settings.clone();

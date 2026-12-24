@@ -289,6 +289,78 @@ fn a_refused_join_is_sent_again_and_a_cancelled_one_is_not() {
     assert_eq!(asked(&sink), [join("Guest", None)]);
     render::advance_clock(OFFER_RETRY);
     assert_eq!(asked(&sink), []);
+
+    let (ui, _model, sink) = page("network-list-no-cable");
+    sink.full.set(true);
+    touch(&ui, list_row(OPEN_ROW));
+    assert_eq!(stage(&ui), NetworkStage::State);
+    touch(&ui, LAST);
+    assert_eq!(stage(&ui), NetworkStage::List);
+    sink.full.set(false);
+    render::advance_clock(OFFER_RETRY);
+    assert_eq!(asked(&sink), []);
+}
+
+#[test]
+fn a_network_that_leaves_the_list_keeps_its_password_being_typed() {
+    let shown = page("network-list-no-cable");
+    let (ui, model, sink) = &shown;
+    touch(ui, list_row(OTHER_ROW));
+    model
+        .borrow_mut()
+        .keyboard_mut()
+        .unwrap()
+        .press(Key::Char('S'));
+    post(&shown, networks(&[HOME]));
+    assert!(ui.get_keyboard().open);
+    assert_eq!(
+        ui.get_keyboard().placeholder,
+        format!("Password for {OTHER}")
+    );
+    assert_eq!(text(model), "S");
+    send(ui, model, "oleil-2026");
+    assert_eq!(asked(sink), [join(OTHER, Some(TYPED))]);
+
+    let mut gone = networks(&[HOME]);
+    if let Some(wifi) = &mut gone.wifi {
+        wifi.join = Some(Join {
+            ssid: ssid(OTHER),
+            state: JoinState::Failed(melosik_core::JoinError::NotFound),
+        });
+    }
+    post(&shown, gone);
+    assert_eq!(ui.get_network().title, OTHER);
+    assert_eq!(ui.get_network().head, "Network not found");
+}
+
+fn ring(on: bool) -> UiUpdate {
+    UiUpdate::AlarmRinging(on.then(|| Ringing {
+        id: "1".to_owned(),
+        sound: RingSound::Server,
+    }))
+}
+
+#[test]
+fn a_ringing_alarm_hides_the_password_and_keeps_it() {
+    let (ui, model, _sink) = page("network-list-no-cable");
+    touch(&ui, list_row(OTHER_ROW));
+    for c in TYPED.chars() {
+        model
+            .borrow_mut()
+            .keyboard_mut()
+            .unwrap()
+            .press(Key::Char(c));
+    }
+    ui.invoke_keyboard_reveal();
+    assert_eq!(ui.get_keyboard_field().first, TYPED);
+    apply(&ui, &model, &ring(true), at());
+    apply(&ui, &model, &ring(false), at());
+    render_capture(&ui, 720, 720).unwrap();
+    assert!(ui.get_keyboard().open);
+    let first = ui.get_keyboard_field().first;
+    assert_eq!(first.chars().count(), TYPED.chars().count());
+    assert!(!first.contains("oleil"), "still in clear");
+    assert_eq!(text(&model), TYPED);
 }
 
 /// The Clock of a player never set up, once its settings and its networks are known.
@@ -296,11 +368,7 @@ fn new_player(ringing: bool) -> Shown {
     let shown = alarms_with_sink("clock-day");
     let (ui, model, sink) = &shown;
     if ringing {
-        let ring = Ringing {
-            id: "1".to_owned(),
-            sound: RingSound::Server,
-        };
-        apply(ui, model, &UiUpdate::AlarmRinging(Some(ring)), at());
+        apply(ui, model, &ring(true), at());
     }
     apply(
         ui,
@@ -335,7 +403,7 @@ fn a_ringing_alarm_comes_before_the_first_start() {
     let (ui, model, _sink) = &shown;
     assert!(ui.get_ringing());
     assert_eq!(ui.get_page(), Page::Clock);
-    apply(ui, model, &UiUpdate::AlarmRinging(None), at());
+    apply(ui, model, &ring(false), at());
     render_capture(ui, 720, 720).unwrap();
     assert_eq!(ui.get_page(), Page::Network);
 }

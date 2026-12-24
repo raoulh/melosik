@@ -124,8 +124,9 @@ export component StopIcon inherits Icon {
 }
 
 // Every touch target is at least Theme.touch on each side, whatever its visible content.
-// A list delays the press to its rows and replays a quick tap at once, so the pressed state is
-// held from the press event and not read from `pressed`.
+// A list, a row or a page that follows the finger delays the press by 100 ms, to know a drag from
+// a press, and replays a quick tap at once: the pressed state is held from the press event and
+// not read from `pressed`.
 component KeyArea inherits Rectangle {
     // A key that does nothing shows nothing.
     in property <bool> inert;
@@ -220,6 +221,9 @@ export component RepeatTap inherits Rectangle {
     in property <brush> press-fill: Theme.disc;
     in property <bool> inert;
     out property <bool> lit: key.lit;
+    // `inert` when the finger landed: the press may bring the value to its limit, and the key
+    // has to show it all the same.
+    property <bool> dead;
     min-width: Theme.touch;
     min-height: Theme.touch;
     PressLayer {
@@ -228,8 +232,9 @@ export component RepeatTap inherits Rectangle {
         border-radius: root.border-radius;
     }
     key := KeyArea {
-        inert: root.inert;
+        inert: root.dead;
         down => {
+            root.dead = root.inert;
             root.pressed();
         }
         up => {

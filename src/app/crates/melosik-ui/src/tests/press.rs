@@ -526,6 +526,7 @@ const NOT_KEYS: &[(&str, &str)] = &[
     ),
     ("Shield", "swallows the touches of a page that slides"),
     ("WakeArea", "a touch anywhere wakes the night screen"),
+    ("Veil", "a touch anywhere beside a sheet closes it"),
     ("ActivityArea", "only tells that the screen was touched"),
     (
         "WheelArea",

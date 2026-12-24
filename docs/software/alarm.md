@@ -25,8 +25,10 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   when a sync brings none; a sync sends the alarms, then reads that list only for a URL
   still unnamed, within the read timeout, and sends only the `(URL, name)` pairs it found,
   which the scheduler applies to the current alarms of that URL; a URL the list does not hold
-  is not looked up again until the app restarts or the server changes. A file without `station`
-  reads as unnamed. The file also holds the player's switch for all its alarms
+  is not looked up again until the app restarts or the server changes. That list holds the
+  favorites and the saved playlists, not an album nor a radio that is not a favorite: a source
+  picked on the screen goes into the copy with the name of its row, once LMS took the alarm. A
+  file without `station` reads as unnamed. The file also holds the player's switch for all its alarms
   ([below](#the-players-switch)), the server's snooze duration, its default alarm volume,
   and the last occurrence that rang, so that a restart never rings it twice.
 - An alarm rings at its own volume, or at the server's default for an alarm without one. LMS
@@ -58,10 +60,37 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   written by a newer app (`version` higher than known) is left untouched, never overwritten,
   and the app runs without saved alarms until the server answers.
 
+## Built-in sound as a source
+
+An alarm set on "Built-in sound" stays an alarm of LMS, with the URL `cli://melosik__builtin`
+(`BUILT_IN_SOUND`, `melosik-core`). LMS 9.1.2 runs an alarm whose URL starts with `cli://` as a
+command; it does not know this one, refuses it, and touches neither the player nor its volume
+([lms.md](lms.md#alarms)). The local alarm rings it alone:
+
+- at the alarm time, without the fallback delay, whether or not a server answers;
+- what plays at that moment is paused, in the player and on the server: the music does not come
+  back when the ring is answered. A stream that starts during the ring does not replace the sound;
+- the header is "Alarm · Built-in sound" in every case. Snooze and Stop act as on any local
+  ring. What the server tells of its own alarms does not end this one.
+
+The sound is the one of a fallback, `alarm.sound` or the generated beeps. Where the URL is not
+understood:
+
+- **an older version of the app**: with nothing playing, its local sound starts after the
+  fallback delay. With music already playing, that music is taken for the alarm: it goes on, and
+  the local sound starts after the delay once it stops;
+- **another player with the MAC address of Melosik** (squeezelite in its place): **the alarm is
+  silent**. LMS keeps the alarms of each player apart, so no other player gets this one;
+- **the web page of LMS** can edit the alarm, but shows "current playlist" for a source it does
+  not list, and a save stores that: the alarm then plays the current playlist, or the local
+  sound when that is silent. It is the same for an album or a radio that is not a favorite.
+
 ## Sequence at alarm time
 
 The app rings every alarm of its local copy itself, whether or not the server rings it too;
 the screen and the controls then offer Répéter and Arrêter (`UiUpdate::AlarmRinging`).
+
+An alarm on the [built-in sound](#built-in-sound-as-a-source) starts at step 3 in every case.
 
 1. Server reachable: LMS triggers the alarm and the built-in player plays the chosen source.
 2. The local alarm watches the player: if no server stream is heard `alarm.fallback_delay_s`
@@ -320,10 +349,6 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
   delay runs from the last touch before it.
 - The physical buttons act on the alarm at the first press, screen lit or not.
 
-## Still to design
-
-- Choosing the sound: mocked up (D14-C), not built.
-
 ## Tests
 
 - In CI: alarm logic with a simulated clock (time change, daylight saving, alarm missed at
@@ -334,6 +359,8 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
   switches all the player's alarms off, turns this one on, snoozes and stops it, and the local
   alarm follows
   (`the_local_alarm_follows_the_one_of_the_server`, up to 3 min: LMS sets alarms to the minute).
+  An alarm on the built-in sound leaves a stopped and a playing player as they are, and keeps its
+  source and its repeat (`an_alarm_with_the_built_in_sound_does_nothing_on_the_server`).
 - On the board: protocol below, run by the human.
 
 ## On-board validation
@@ -350,5 +377,9 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
    lists it.
 9. All the player's alarms switched off from LMS, then one turned on from the screen: the others
    that were on show on again, and the alarm rings.
+10. Alarm on a radio, then on an album, both picked on the screen: each plays at its time, with
+    its name in the header.
+11. Alarm on the built-in sound, network cut: it rings at its time, with "Alarm · Built-in
+    sound", and Snooze and Arrêter act on it.
 
 The full protocol, with the daylight saving, power cut and memory checks, goes with the task.

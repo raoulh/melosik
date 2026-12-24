@@ -298,6 +298,7 @@ mod tests {
                 state: Some(state),
                 next,
                 snooze: Some(Duration::from_secs(snooze)),
+                playing: state == Ringing,
             };
             assert_eq!(alarm_of(&mut s, body), want);
         }

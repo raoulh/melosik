@@ -10,6 +10,8 @@ pub struct ServerAlarm {
     pub next: Option<u64>,
     /// How long a snooze lasts on the server, within [`SNOOZE_RANGE`].
     pub snooze: Option<Duration>,
+    /// The server plays something on this player, for its alarm or not.
+    pub playing: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

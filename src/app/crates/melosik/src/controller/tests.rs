@@ -1635,9 +1635,17 @@ fn a_source_picked_reaches_the_local_alarm_with_its_name() {
         id: "a".into(),
         spec: spec.clone(),
     };
+    let replace = LmsAction::AlarmReplace {
+        id: "a".into(),
+        copy: None,
+        spec: spec.clone(),
+        default: Some(35),
+        keep: false,
+    };
     for (action, reply) in [
         (LmsAction::AlarmAdd(spec), LmsReply::AlarmId("a".into())),
         (update, LmsReply::Done),
+        (replace, LmsReply::AlarmId("new1".into())),
     ] {
         let After::Accepted(accepted) = after(action, &Ok(reply)) else {
             panic!("not accepted");

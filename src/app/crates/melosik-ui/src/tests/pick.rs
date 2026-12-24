@@ -286,19 +286,52 @@ fn the_source_does_not_open_while_the_alarm_is_saved() {
 #[test]
 fn choosing_a_source_leaves_browse_where_it_was() {
     let rig = Rig::new("alarm-edit");
+    // Leaving Browse drops its rows: entered under the editor, it has some to compare.
+    rig.ui.invoke_page_shown(Page::Browse);
+    rig.settle();
+    rig.ui.invoke_browse_open_home(1);
+    rig.settle_with(&|action| Ok(long_level(action)));
+    rig.ui.invoke_browse_scrolled(12, 8);
+    rig.settle_with(&|action| Ok(long_level(action)));
     let browse = || {
+        let rows: Vec<_> = rig.ui.get_browse_rows().iter().map(|r| r.title).collect();
         (
             rig.ui.get_browse_data(),
+            rows,
             rig.ui.get_browse_first(),
             rig.ui.get_browse_above(),
         )
     };
     let before = browse();
+    assert_eq!(before.0.title, "Favorites");
+    assert!(before.2 > 0);
+    assert_eq!(before.1[0], format!("Station {}", before.2));
+
     rig.open();
     rig.tap(row(ALBUMS));
     rig.settle();
     rig.tap(row(0));
+    assert_eq!(rig.source().1, "Dummy");
     assert_eq!(browse(), before);
+}
+
+/// The page asked of a level of 60 entries.
+fn long_level(action: &LmsAction) -> MenuPage {
+    let LmsAction::Menu { start, count, .. } = action else {
+        panic!("{action:?}");
+    };
+    let total = 60;
+    let station = |i: u32| MenuItem {
+        text: format!("Station {i}"),
+        actions: vec![(ActionKind::Go, command("folder items"))],
+        ..MenuItem::default()
+    };
+    MenuPage {
+        title: None,
+        offset: *start,
+        total,
+        items: (*start..total.min(start + count)).map(station).collect(),
+    }
 }
 
 #[test]

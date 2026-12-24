@@ -9,8 +9,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use melosik_core::{
-    ActionKind, AlarmSpec, ConnectionState, ItemMenu, ItemMenuRequests, KnownAction, LmsAction,
-    LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuOf, MenuPage, PlayMode, QueuePage,
+    ActionKind, AlarmSpec, BUILT_IN_SOUND, ConnectionState, ItemMenu, ItemMenuRequests,
+    KnownAction, LmsAction, LmsAlarm, MENU_PAGE, Mac, MenuCommand, MenuItem, MenuOf, MenuPage,
+    PlayMode, QueuePage,
 };
 use melosik_lms::client::Reply;
 use melosik_lms::{Backoff, Client, RpcError, Transport, TransportError};
@@ -1067,7 +1068,6 @@ async fn save_alarm_page(bench: &LmsBench, mac: Mac, id: &str) {
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn an_alarm_with_the_built_in_sound_does_nothing_on_the_server() {
-    const BUILT_IN: &str = "cli://melosik__builtin";
     const DAY: u64 = 86_400;
     let bench = bench();
     let quiet = player(&bench, 12);
@@ -1103,7 +1103,7 @@ async fn an_alarm_with_the_built_in_sound_does_nothing_on_the_server() {
         enabled: true,
         repeat: true,
         volume: Some(40),
-        url: Some(BUILT_IN.into()),
+        url: Some(BUILT_IN_SOUND.into()),
         shuffle: None,
         picked: None,
     };
@@ -1114,7 +1114,7 @@ async fn an_alarm_with_the_built_in_sound_does_nothing_on_the_server() {
         let add = LmsAction::AlarmAdd(spec.clone());
         assert!(matches!(c.perform(&add).await, Ok(Reply::AlarmId(_))));
         let alarm = alarms(c).await.remove(0);
-        assert_eq!(alarm.spec.url.as_deref(), Some(BUILT_IN));
+        assert_eq!(alarm.spec.url.as_deref(), Some(BUILT_IN_SOUND));
         assert_eq!(alarm.spec.time, spec.time);
         kept.push(alarm);
         let status = alarm_status(c).await;

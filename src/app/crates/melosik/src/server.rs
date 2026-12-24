@@ -184,6 +184,9 @@ struct Chooser<N> {
     named: Option<(Ipv4Addr, String)>,
     /// Chosen, and not joined by the player yet.
     expected: Option<Ipv4Addr>,
+    /// `next_search` still speaks of the search that the last choice ended: the player clears it
+    /// when it takes the choice, after the outcome is shown.
+    outdated: bool,
     found: Vec<ListedServer>,
     outcome: Option<(u32, ServerOutcome)>,
 }
@@ -203,6 +206,7 @@ pub async fn run<N: Network>(
         naming: None,
         named: None,
         expected: None,
+        outdated: false,
         found: Vec::new(),
         outcome: None,
     };
@@ -258,7 +262,7 @@ impl<N: Network> Chooser<N> {
                 }
                 self.look_up_name();
             }
-            Ok(()) = self.links.next_search.changed() => {}
+            Ok(()) = self.links.next_search.changed() => self.outdated = false,
         }
         true
     }
@@ -331,18 +335,26 @@ impl<N: Network> Chooser<N> {
         if let Some(name) = name {
             self.named = Some((ip, name));
         }
-        if *self.links.joined.borrow() != Some(ip) {
+        let in_use = *self.links.joined.borrow() == Some(ip);
+        if !in_use {
             self.expected = Some(ip);
         }
         let target = ServerTarget {
             address,
             answered: Some(ip),
         };
-        self.links.target.send_if_modified(|now| {
+        let moved = self.links.target.send_if_modified(|now| {
             let new = *now != target;
             *now = target;
             new
         });
+        if moved {
+            self.outdated = self.links.next_search.borrow().is_some();
+        } else if !in_use {
+            // The same choice again tells the player nothing: it would sit out its delay before
+            // it joins a server that has just answered.
+            self.links.search_again.send_replace(());
+        }
         self.look_up_name();
         ServerOutcome::Connected(shown)
     }
@@ -382,7 +394,7 @@ impl<N: Network> Chooser<N> {
             joined,
             found: self.found.clone(),
             searching: self.listing.is_some(),
-            missing: *self.links.next_search.borrow(),
+            missing: self.links.next_search.borrow().filter(|_| !self.outdated),
             outcome: self.outcome.clone(),
         }
     }

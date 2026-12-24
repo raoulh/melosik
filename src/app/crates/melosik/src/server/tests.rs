@@ -244,6 +244,50 @@ async fn a_server_is_left_only_once_the_new_one_has_answered() {
 }
 
 #[tokio::test]
+async fn a_server_chosen_while_none_was_found_ends_the_countdown_with_its_outcome() {
+    let mut b = start(ServerTarget::default(), None, false);
+    b.view().await;
+    let next = Some(NextSearch::At(std::time::Instant::now()));
+    b.next_search.send_replace(next);
+    assert_eq!(b.view().await.missing, next);
+    let new = address("nas.lan", 9000);
+    b.choose(1, Some(new.clone())).await;
+    b.probe(&new).await.send(Some(NEW)).unwrap();
+    let view = b.view().await;
+    let connected = ServerOutcome::Connected("nas.lan:9000".into());
+    assert_eq!(outcome(&view), Some((1, connected)));
+    assert_eq!(view.missing, None);
+    // The player takes the choice, then loses the server: what it says counts again.
+    b.next_search.send_replace(None);
+    b.settle().await;
+    b.next_search.send_replace(Some(NextSearch::Running));
+    assert_eq!(b.view().await.missing, Some(NextSearch::Running));
+}
+
+#[tokio::test]
+async fn the_same_server_chosen_again_wakes_the_player_that_lost_it() {
+    let new = address("10.0.0.2", 9000);
+    let target = ServerTarget {
+        address: Some(new.clone()),
+        answered: Some(NEW),
+    };
+    for (joined, wakes) in [(None, true), (Some(NEW), false)] {
+        let mut b = start(target.clone(), joined, false);
+        if joined.is_some() {
+            b.name(NEW).await.send(Some("Cellar".into())).unwrap();
+        }
+        b.settle().await;
+        b.choose(1, Some(new.clone())).await;
+        let answer = b.probe(&new).await;
+        b.name(NEW).await.send(Some("Cellar".into())).unwrap();
+        answer.send(Some(NEW)).unwrap();
+        b.settle().await;
+        assert_eq!(*b.target.borrow(), target);
+        assert_eq!(b.search_again.has_changed().unwrap(), wakes, "{joined:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_server_that_does_not_answer_or_is_given_up_changes_nothing() {
     let mut b = start(ServerTarget::default(), None, false);
     b.view().await;

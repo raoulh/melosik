@@ -434,7 +434,7 @@ filters = [
   { type = "highpass", freq_hz = 60.0, q = 0.5412, gain_db = 0.0 },   # 4th-order Butterworth,
   { type = "highpass", freq_hz = 60.0, q = 1.3066, gain_db = 0.0 },   # protects the speaker
 ]
-limiter.threshold_db = -10.5    # a sine under 12 W, volts at full scale not measured
+limiter.threshold_db = -9.5     # a sine under 12 W with the AMP Pro, from its measured volts
 limiter.release_ms = 100
 
 [display]

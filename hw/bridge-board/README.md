@@ -400,7 +400,7 @@ the board and 6.1 mm from the amp and from the drawer. Its position along Y is a
 - **At the front edge of the board** (Y 61.2), to be tried first: no lead can touch the plug, but
   the end of a 35 mm plug is 3.6 mm from the clamp of the screen: only a right-angle or short plug
   fits.
-- **At Y 76**, there are 18.4 mm between that end and the clamp, but if the board starts at Y 60,
+- **At Y 76**, there are 18.2 mm between that end and the clamp, but if the board starts at Y 60,
   the first 15 mm of the plug run under it. In that band, 14.8 mm wide and centred on the USB-C,
   put no through-hole part, or cut its leads to 0.7 mm.
 

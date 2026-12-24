@@ -16,6 +16,7 @@ PETG_E, PETG_BEND = 2000, 30
 MARGIN = 0.1  # mm, smallest play of the plungers at rest and smallest travel left once they worked
 TAB_ROOM_LEFT = 0.3  # mm, above a tab bent as far as it goes
 STOP_AREA = 50  # mm2, smallest contact of the pressed pad with the frame
+FLUSH = 0.05  # mm, largest step of the standby cap under the lowest edge of its hole
 TURN = 10  # degrees, largest turn of the body of the encoder with its knob
 PROBE = 12  # mm, looked at above the mouth of an insert hole
 # What the pad slides in or rests on, and what it only comes close to when it is pressed.
@@ -96,7 +97,6 @@ def check_control_seats(report, parts, bought):
     block = snooze.rounded(PAD["x"] - TOUCH["half_x"], PAD["x"] + TOUCH["half_x"], PAD["y"] - TOUCH["half_y"],
                            PAD["y"] + TOUCH["half_y"], TOUCH["corner"], z["base"], z["roof"] - TOUCH["relief"])
     plane = controls.heights(hull())["encoder"]
-    cap = below(bought["standby-circuit"].bounding_box().max.Z + B3F["case_h"])
     for label, shape, other, minimum in (
             ("snooze pad in its opening / body", pad - below(z["roof"] + 0.05), body, TOUCH["play"] - 0.01),
             ("block of the snooze pad / body", pad & block, body, GAP / 2),
@@ -105,9 +105,7 @@ def check_control_seats(report, parts, bought):
             ("snooze circuit / body", bought["snooze-circuit"], body, GAP),
             ("standby board away from its bosses / body",
              bought["standby-circuit"] - around(STANDBY_BOARD["screws"]), body, GAP),
-            ("case of the standby switch / body", bought["standby-switch"] & cap, body, GAP),
-            ("cap of the standby switch / its hole", bought["standby-switch"] - cap, body,
-             (STANDBY["hole"] - B3F["cap"][0]) / 2 - 0.01),
+            ("standby switch / body", bought["standby-switch"], body, GAP),
             ("encoder in its frame / body", bought["encoder"] & below(plane - ENC_FIT - 0.1), body, ENC_FIT - 0.01)):
         report.gap(label, shape, other, minimum)
     opened = controls.openings(hull())[1]
@@ -119,6 +117,41 @@ def check_control_seats(report, parts, bought):
     for side in (-1, 1):
         turned = axis * Rot(0, 0, side * TURN) * axis.inverse() * bought["encoder"]
         report.add(overlap(turned, body) > OVERLAP, f"encoder held by its frame before {side * TURN:+d} degrees")
+
+
+def check_cap(report, parts, bought):
+    """Standby cap: flush, off the plunger at rest, free down to the stop, kept in its hole."""
+    cap, body, switch = parts["standby-cap"], parts["body"], bought["standby-switch"]
+    size, play = STANDBY_CAP, STANDBY_CAP["play"]
+    ends = cap.bounding_box()
+    edges = controls.rim(hull())
+    step = min(edges) - ends.max.Z
+    report.add(0 <= round(step, 3) <= FLUSH, f"standby cap {step:.2f} mm under the lowest edge of its hole")
+    report.info(f"standby cap {max(edges) - ends.max.Z:.2f} mm under the highest edge of its hole")
+    report.gap("standby cap at rest / body", cap, body, play - 0.01)
+    report.add(overlap(cap, switch) <= OVERLAP < overlap(Pos(0, 0, -0.1) * cap, switch),
+               "standby cap on the plunger, which it does not press")
+    down = Pos(0, 0, -size["travel"]) * cap
+    report.gap(f"standby cap pressed by {size['travel']:g} mm / body", down, body, play - 0.01)
+    case = switch & below(bought["standby-circuit"].bounding_box().max.Z + B3F["case_h"])
+    report.gap("standby cap pressed / case of its switch", down, case)
+    turns = [math.radians(90 * i) for i in range(4)]
+    held = [overlap(Pos(play * math.cos(a), play * math.sin(a), size["lift"] + 0.2) * cap, body) for a in turns]
+    report.add(min(held) > OVERLAP, "standby cap kept in by its flange, wherever it stands in its hole")
+    # Pressed on its edge, the cap turns about the opposite edge of its flange, stopped by the roof.
+    r, face = STANDBY["hole"] / 2 + size["lap"], ends.min.Z + size["flange"]
+    lean = math.atan((size["lift"] + B3F["pretravel"]) / r)
+    # Leaning, its head goes towards the finger: the hole pushes the foot back by half of that.
+    back = (ends.max.Z - face) / 2 * math.sin(lean)
+    jammed = []
+    for a in turns:
+        ux, uy = math.cos(a), math.sin(a)
+        edge = Pos(STANDBY["x"] - r * ux, STANDBY["y"] - r * uy, face)
+        turn = Rot(0, 0, math.degrees(a)) * Rot(0, math.degrees(lean), 0) * Rot(0, 0, -math.degrees(a))
+        leaning = Pos(-back * ux, -back * uy, size["lift"]) * edge * turn * edge.inverse() * cap
+        jammed.append(overlap(leaning, body))
+    report.add(max(jammed) <= OVERLAP, f"standby cap pressed on its edge, leaning by {math.degrees(lean):.1f} "
+                                       f"degrees: {max(jammed):.2f} mm3 in the body")
 
 
 def check_control_screws(report, parts, bought):
@@ -148,6 +181,7 @@ def check_light(report, parts, bought):
 
 def check_controls(report, parts, bought):
     check_pad(report, parts, bought)
+    check_cap(report, parts, bought)
     check_switches(report)
     check_control_seats(report, parts, bought)
     check_control_screws(report, parts, bought)

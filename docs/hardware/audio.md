@@ -61,7 +61,8 @@ the human.
   the underside of the board to the top of the capacitors; header going 14 mm down under the board,
   its opening in the tray about 54 × 8 mm. **To be measured**: mounting holes, place of the header,
   height of the parts under the board, and the right edge of the tall parts from the left edge of
-  the board, [47.5 mm at most](enclosure-a.md#to-be-measured-on-receipt).
+  the board, [47.5 mm at most](enclosure-a.md#to-be-measured-on-receipt); place and type of the
+  speaker terminal.
 
 ### Louder Raspberry HAT (Sonocotta)
 

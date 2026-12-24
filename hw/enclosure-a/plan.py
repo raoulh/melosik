@@ -24,9 +24,9 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "cad")]
 import form
 import params as P
 from dims import (ADAPTER, AMP, AMP_HEADER, BLOCK, BRIDGE, BRIDGE_SOCKET, CHAMBER,
-                  CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, FACE, FORM, FRONT, GASKET, JACK, LF,
-                  LIGHT_BOARD, PR, RING, RP2040, SCREEN, SHELF1, SHELF2, SIN, SPK, SWITCH, UPS,
-                  USB_C, VENTS, derived)
+                  CHAMBER_DISPLACEMENT_L, COS, D, DIV_X, E, ENC, FACE, FOOT, FORM, FRONT, GASKET, JACK, LF,
+                  LF_RJ45, LF_USB_A, LIGHT_BOARD, PR, RING, RP2040, SCREEN, SHELF1, SHELF2, SIN, SPK, SWITCH,
+                  UPS, USB_C, VENTS, derived)
 
 PAGE = HERE.parents[1] / "docs" / "concept" / "index.html"
 
@@ -49,6 +49,7 @@ CONTROL = form.heights(P)
 
 SPLIT = FORM["split"]
 CAP_FLOOR = FORM["rear"] - P.CAP_T
+CAP_R = P.STANDBY["hole"] / 2 - P.STANDBY_CAP["play"]
 PLATE = (D - E + BLOCK[0], D + BLOCK[0])  # rear plate of the drawer
 
 
@@ -101,7 +102,7 @@ def clearances(d):
         "Jack / edge of the niche": min(niche["x1"] - JACK["x"], niche["r"] - corner) - jack,
         "Switch / wall of the drawer": SWITCH["x"] - switch - wall["x1"],
         "Switch / sockets of the cap pegs": min(abs(SWITCH["z"] - z) for _, z in P.CAP_PEGS["drawer"]) - switch - socket,
-        "Knob / standby cap": P.STANDBY["x"] - P.KNOB["x"] - ENC["knob"] / 2 - P.B3F["cap"][0] / 2,
+        "Knob / standby cap": P.STANDBY["x"] - P.KNOB["x"] - ENC["knob"] / 2 - CAP_R,
         "Radiator at full travel / speaker magnet": nut_travel - form.at_face(magnet_n, (nut_top + magnet_n * SIN) / COS)[0],
         "Radiator at full travel / rear cap": CAP_FLOOR - (SPLIT + GASKET + PR["flange_t"] + PR["xmax"] + 1),
         "Net volume of the chamber (L)": chamber_volume() - CHAMBER_DISPLACEMENT_L,
@@ -277,13 +278,13 @@ def plate_overview(d):
 
     knob, stand = P.KNOB, P.STANDBY
     r = ENC["knob"] / 2
-    top_of_cap = form.surface(stand["x"], stand["y"]) + P.STANDBY_OUT
     plinth = P.PLINTH
     base = FORM["z0"] - plinth["h"]
+    table = base - FOOT["h"]
 
+    o += feet(fv, 0)
     o.append(box(fv, plinth["x0"], FORM["z0"] + 3, plinth["x1"], base, "part"))
     o.append(box(fv, knob["x"] - r, KNOB_Z, knob["x"] + r, KNOB_Z + ENC["knob_h"], "part", 4))
-    o.append(box(fv, stand["x"] - 4.75, 120, stand["x"] + 4.75, top_of_cap, "part", 1))
     o.append(shape(fv, form.section_y(129.5), "case"))
     o.append(shape(fv, on_front(form.front_outline()), "ring"))
     o.append(shape(fv, on_front(PANE), "glass"))
@@ -308,8 +309,8 @@ def plate_overview(d):
 
     x0, x1 = FORM["x0"], FORM["x1"]
     o.append(dim_h(fv.p(x0, 0)[0], fv.p(x1, 0)[0], 382, f"{f(x1 - x0)} mm"))
-    height = max(z for _, z in form.side(form.CX)) - base
-    o.append(dim_v(26, fv.p(0, base + height)[1], fv.p(0, base)[1], f"{f(height)} without feet"))
+    height = max(z for _, z in form.side(form.CX)) - table
+    o.append(dim_v(26, fv.p(0, table + height)[1], fv.p(0, table)[1], f"{f(height)} mm"))
 
     o.append(key(fv.p(pad["x"] - 26, 0)[0], fv.p(0, 141)[1], 1))
     o.append(key(fv.p(stand["x"] + 14, 0)[0], fv.p(0, 141)[1], 2))
@@ -321,6 +322,7 @@ def plate_overview(d):
 
     # side view, from the screen side
     o.append(box(sv, knob["y"] - r, KNOB_Z, knob["y"] + r, KNOB_Z + ENC["knob_h"], "part", 4))
+    o += feet(sv, 1)
     o.append(box(sv, plinth["y0"], FORM["z0"] + 3, plinth["y1"], base, "part"))
     o.append(shape(sv, tilted(FRONT - RING["proud"], FRONT, SPK_S - RING["outer"] / 2, SPK_S + RING["outer"] / 2), "part"))
     shell = form.side(form.CX)
@@ -331,7 +333,7 @@ def plate_overview(d):
     o.append(box(sv, UPS["y0"], UPS["z0"] - UPS["under"], UPS["y1"], LEVEL["ups_top"], "hid", 3))
     o.append(box(sv, SHELF1["y0"], SHELF1["z0"], PLATE[1], LEVEL["lf_top"], "hid", 3))
     o.append(box(sv, RADIATOR_Y, PR["z"] - PR["flange"] / 2, RADIATOR_Y + PR["flange_t"], PR["z"] + PR["flange"] / 2, "hid", 1))
-    ports = SHELF2["z1"], LEVEL["lf_face"] + P.PORTS["z1"]
+    ports = SHELF2["z1"], LEVEL["lf_face"] + P.RJ45_HOLE["z1"]
     o.append(box(sv, PLATE[1], ports[0], PLATE[1] + 3, ports[1], "hid"))
     o.append(box(sv, PLATE[1], SWITCH["z"] - SWITCH["d"] / 2, PLATE[1] + 3, SWITCH["z"] + SWITCH["d"] / 2, "hid"))
     y0, y1 = min(y for y, _ in shell), FORM["rear"]
@@ -363,6 +365,14 @@ def shell_section(v, x, room):
               shape(v, clip(inside, lambda q: beyond(q) - n["t"]), "void"),
               box(v, PLATE[1] + 1, edge, SPLIT, edge + e * n["t"], "wall")]
     return o
+
+
+def feet(v, axis, cls="part"):
+    """The feet seen along Y (axis 0) or along X (axis 1)."""
+    low, r = FORM["z0"] - P.PLINTH["h"], FOOT["d"] / 2
+    seen = sorted({foot[axis] for foot in P.FEET})
+    pairs = [sorted((at - r, at + r), key=lambda a: v.p(a, 0)[0]) for at in seen]
+    return [box(v, a, low, b, low - FOOT["h"], cls) for a, b in pairs]
 
 
 def plinth_section(v):
@@ -447,6 +457,7 @@ def electronics_section(v):
     # air: floor, drawer plate, niche
     slot = P.INLET
     o.append(box(v, slot["y0"], FORM["z0"] - .3, slot["y1"], FORM["z0"] + 3.3, "void"))
+    o += feet(v, 1, "hid")
     o += plinth_section(v)
     o.append(arrow(v, (-12, -18), (52, -18), (52, 0)))
     o.append(arrow(v, (52, -18), (84, -18), (84, 0)))
@@ -501,6 +512,7 @@ def speaker_section(v):
             at = z + i * P.GRILLE["pitch"]
             o.append(box(v, CAP_FLOOR - .2, at - hole / 2, FORM["rear"] + .5, at + hole / 2, "void"))
     low, top_z = FORM["z0"] - P.PLINTH["h"], FORM["z0"]
+    o += feet(v, 1)
     o.append(box(v, P.PLINTH["y0"], low, P.PLINTH["y1"], top_z, "part"))
     return o
 
@@ -524,7 +536,7 @@ def plate_sections(d, c):
     o.append(tag(a, 98, 140, a.p(80, 0)[0], 42, "knob", "left"))
     right = a.p(FORM["rear"], 0)[0] + 12
     o.append(tag(a, 137, 129.5, right, a.p(0, 132)[1], "rear cap"))
-    o.append(tag(a, LF["y1"] - 6, LEVEL["lf_face"] + 9, right, a.p(0, 87)[1], "RJ45, USB-A"))
+    o.append(tag(a, LF["y1"] - 6, LEVEL["lf_face"] + 9, right, a.p(0, 87)[1], "RJ45"))
     o.append(tag(a, 134, P.NICHE["z0"] - .7, right, a.p(0, 13)[1], "niche for the"))
     o.append(text(right + 4, a.p(0, 13)[1] + 19, "connectors"))
     o.append(tag(a, PLATE[0] + 1.5, 32, right, a.p(0, 32)[1], "drawer plate"))
@@ -568,7 +580,7 @@ SECTIONS_CAPTION = (
     "Same scale as the front view, front on the left. Dashed parts are beside the section: the header of the "
     "AMP Pro, and the bridge board with its RP2040 module. The screen and the speaker are held from the inside, "
     "against the front. The electronics slide out of the back on their drawer once the rear cap is pulled off its "
-    "magnets. Cool air comes in under the plinth, through the slots of the floor, passes the boards and leaves "
+    "magnets. Cool air comes in under the plinth, between its feet, through the slots of the floor, passes the boards and leaves "
     "through the drawer plate, behind the connectors; none of it crosses the chamber. The clearances between "
     "boards, shelves, speaker and radiator are computed with this drawing; those against a curved or cut-out part "
     "(shell, controls, ribbon) are measured on the 3D model, and a gap under 1 mm fails either check.")
@@ -658,7 +670,7 @@ def top_section(v):
     pad, knob, light = P.PAD, P.KNOB, LIGHT_BOARD
     o.append(box(v, pad["x"] - PAD_X, pad["y"] - pad["half_w"], pad["x"] + PAD_X, pad["y"] + pad["half_w"], "above", pad["half_w"] * v.k))
     o.append(circle(*v.p(knob["x"], knob["y"]), ENC["knob"] / 2 * v.k, "above"))
-    o.append(circle(*v.p(P.STANDBY["x"], P.STANDBY["y"]), 4.75 * v.k, "above"))
+    o.append(circle(*v.p(P.STANDBY["x"], P.STANDBY["y"]), CAP_R * v.k, "above"))
     o.append(box(v, light["x"] - light["w"] / 2, light["y0"], light["x"] + light["w"] / 2, light["y0"] + light["l"], "above"))
     return o
 
@@ -682,6 +694,7 @@ def holes(v):
 def rear_view(v):
     n, low = P.NICHE, FORM["z0"] - P.PLINTH["h"]
     o = [box(v, P.PLINTH["x1"], FORM["z0"], P.PLINTH["x0"], low, "part"),
+         *feet(v, 0),
          shape(v, form.section_y(SPLIT), "case"),
          shape(v, form.section_y(FORM["rear"]), "ring"),
          holes(v)]
@@ -692,9 +705,10 @@ def rear_view(v):
             at = w["x0"] + i * w["pitch"]
             seen = "dot" if at > n["x0"] else "hid"
             o.append(box(v, at + w["w"], w["z1"], at, w["z0"], seen, 1.5 * v.k))
-    o.append(box(v, LF["x0"] + P.PORTS["x1"], LEVEL["lf_face"] + P.PORTS["z1"], LF["x0"] + P.PORTS["x0"], SHELF2["z1"], "dot"))
-    for x0, x1, h in ((6.2, 22.2, 13.4), (23.1, 30.3, 14.15)):
-        o.append(box(v, LF["x1"] - x0, LEVEL["lf_face"] + h, LF["x1"] - x1, LEVEL["lf_face"], "pcb"))
+    hole = P.RJ45_HOLE
+    o.append(box(v, LF["x0"] + hole["x1"], LEVEL["lf_face"] + hole["z1"], LF["x0"] + hole["x0"], SHELF2["z1"], "dot"))
+    for port, look in ((LF_RJ45, "pcb"), (LF_USB_A, "hid")):
+        o.append(box(v, LF["x0"] + port["x1"], LEVEL["lf_face"] + port["z1"], LF["x0"] + port["x0"], LEVEL["lf_face"], look))
     for q, look in ((JACK, "pcb"), (SWITCH, "hid")):
         o.append(circle(*v.p(q["x"], q["z"]), q["d"] / 2 * v.k, look))
     # behind the cap
@@ -740,7 +754,7 @@ def plate_top(d):
     left, right = 790, 1180
     port = LF["x1"] - 27, LEVEL["lf_face"] + 9
     o.append(tag(b, P.VENTS_HIGH["x0"] + 9 * P.VENTS_HIGH["pitch"] + 1.5, 103, left, 74, "Air vents", "left"))
-    o.append(tag(b, LF["x1"] - 9, port[1], left, 104, "RJ45, USB-A", "left"))
+    o.append(tag(b, LF["x1"] - 9, port[1], left, 104, "RJ45", "left"))
     o.append(tag(b, *P.CAP_PEGS["drawer"][1], left, 134, "Peg", "left"))
     o.append(tag(b, SWITCH["x"], SWITCH["z"], left, 168, "Switch, under the cap", "left"))
     o.append(tag(b, P.NICHE["x1"], 45, left, 200, "Niche", "left"))
@@ -758,11 +772,12 @@ def plate_top(d):
 TOP_CAPTION = (
     "Scale 3/4 of the front view. On the left, dotted parts are above the cut: the Luckfox and its connectors, the "
     "volume knob, the standby button, the snooze pad and, near the partition, the light sensor board. Dashed parts "
-    "are under the amp. The bridge board is held under the amp board, next to its header, so that the RP2040 module "
+    "are under the amp. The bridge board holds by the header of the amp alone, so that the RP2040 module "
     "stands in the free strip beside it. On the right, dashed parts are behind the rear cap: the radiator, the "
-    "chamber back, the drawer plate, the battery switch and the four pegs, whose magnets hold the cap. The niche "
-    "leaves the connectors and the air vents open, and its edge gives the fingers a hold to pull the cap. The place "
-    "of the header and the sizes of the bridge board, of the jack and of the switch are to be measured on the parts."
+    "chamber back, the drawer plate, the USB-A port that it closes off, the battery switch and the four pegs, "
+    "whose magnets hold the cap. The niche leaves the connectors and the air vents open, and its edge gives the "
+    "fingers a hold to pull the cap. The place of the header and the sizes of the bridge board, of the jack and of"
+    " the switch are to be measured on the parts."
 )
 
 

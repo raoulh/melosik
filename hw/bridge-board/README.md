@@ -6,7 +6,11 @@ takes its power from the USB of the RP2040-Zero only; the amp keeps its own supp
 
 The KiCad 10 project is the source: `bridge-board.kicad_pro`, one sheet, with the RP2040-Zero
 symbol and footprint in the local libraries `bridge-board.kicad_sym` and `bridge-board.pretty`.
-[bridge-board.pdf](bridge-board.pdf) is its export. There is no PCB layout yet.
+[bridge-board.pdf](bridge-board.pdf) is its export. There is no PCB layout.
+
+The board is built by hand on a prototyping board, from this schematic: no PCB is ordered. The
+positions below hold for both. What names KiCad, layers or copper serves only if a PCB is drawn
+one day.
 
 **The board has never been built.** The values below are computed from the sources listed at
 the end; what no source gives is marked "to be measured".
@@ -160,7 +164,7 @@ capacitors are on the RP2040-Zero. The load of this board on 3V3 is 3 mA (R4 and
 
 ## Bill of materials
 
-Prices: none was read; about €5 in all without the PCB (estimated).
+Prices: none was read; about €5 in all without the prototyping board (estimated).
 
 | Reference | Value | Footprint | Qty | Part | In hand |
 |---|---|---|---|---|---|
@@ -177,7 +181,7 @@ Prices: none was read; about €5 in all without the PCB (estimated).
 | JP1, JP2 | 1×2, 2.54 mm, right angle | `PinHeader_1x02_P2.54mm_Horizontal` | 2 | pin header and jumper cap | to buy |
 | TP1 to TP13 | pad, hole Ø1.0 mm | `TestPoint_THTPad_D2.0mm_Drill1.0mm` | 13 | none, bare pads | - |
 | for U1 | male strip, 1 row, 2.54 mm | - | 1 | 23 pins, cut in 9 + 5 + 9; plastic 2.54 mm high, as Harwin M20-999 | to buy |
-| for U1 | USB cable from the USB-A port of the Luckfox to the USB-C of the module | - | 1 | **to be chosen before the layout**: its plug sets the place of U1 | to choose |
+| for U1 | USB cable that ends in USB-C, other end cut and [soldered under the Luckfox](../../docs/hardware/enclosure-a.md#route-of-the-usb-cable-of-the-bridge) | - | 1 | **to be chosen before U1 is placed**: its plug sets the place of U1 | to buy |
 
 The footprint of C2 only gives its two holes; it draws an upright disc. KiCad has none for a radial
 capacitor lying at this pitch: [draw its area by hand](#c2-lies-on-the-board).
@@ -209,12 +213,11 @@ mirrored board. With x = X - 78 and y = 200 - Y:
 | U1, pin 1, module at Y 76 | 198.12, 77.59 | **120.12, 122.41**, B.Cu, orientation **0°** |
 | U1, front left and back right corners, same place | 181.5, 76 and 199.5, 99.5 | 103.5, 124 and 121.5, 100.5 |
 | Zone 1, zone 2 | 192.5, 72.5 and 192.5, 117.5 | 114.5, 127.5 and 114.5, 82.5 |
-| Hole 1, hole 2 | 183, 106 and 196, 106 | 105, 94 and 118, 94 |
 
 U1 has one of its two places: see [Placement](#placement). The anchor of both footprints is their
 pin 1: flip them with F, then type the position and the orientation above.
 
-**J1 follows the amp; the outline, the holes and the zones follow the enclosure.** Only the left
+**J1 follows the amp; the outline and the zones follow the enclosure.** Only the left
 edge goes with J1. Once J1 is placed with the measured distances, check that its body stays between
 Y 60 and Y 121: it runs from Y = 28.5 + b to 79.5 + b (b below). If it passes the front edge, move
 that edge, which is a choice; the places of U1 and the area of the wing on this page are for Y 60.
@@ -271,13 +274,12 @@ Bend its two leads and lay it flat. On `Dwgs.User`, draw the rectangle of its bo
   5.84 mm of body. The 1.5 mm is a choice, KEMET gives no bend radius.
 
 Keep every other part 1 mm away, that is 7.1 × 10.9 mm in all. The body hides the board: no pad
-under it. The pads of C2 go on the side of hole 1, not towards the back edge, where their copper
-could be 0.2 mm from the edge.
+under it. The pads of C2 go towards the front, not towards the back edge, where their copper could
+be 0.2 mm from the edge.
 
-Its place is free on the wing, outside the two zones, the rings of the holes and the outline of
-the RP2040-Zero. One that fits with the module at either place, with the back edge at Y 121: that
+Its place is free on the wing, outside the two zones and the outline of the RP2040-Zero. One that fits with the module at either place, with the back edge at Y 121: that
 area anywhere in X 178 to 188.5, Y 109.5 to 121 (KiCad x 100 to 110.5, y 79 to 90.5), its long side
-along Y, behind hole 1.
+along Y.
 
 ### Two zones under the Luckfox screws
 
@@ -296,34 +298,30 @@ U1 stays clear of both: at Y 76 its nearest pin is 7.6 mm from the centre of zon
 places it may take (front edge at Y 61.2 to 88) no pin comes closer than 5.6 mm. It would enter
 zone 1 with its front edge at Y 55 or less, zone 2 from Y 91.2.
 
-### Two holes to hold the board
+### Nothing else holds the board
 
-J1 and the push of the USB plug would otherwise load the solder joints alone. The 3D model of
-enclosure A holds the board on a printed support with two M2.5 × 30 screws, through these two
-holes. Not printed yet.
+No screw, no hole, no printed support: the board is light and holds by its 40-pin header alone. J1 and
+the solder joints of U1 take every push.
 
-| Hole | Centre | Nearest things to the centre |
-|---|---|---|
-| 1 | **X 183 (+5), Y 106** | J1 6.0 mm, module 6.5 mm, a pin of U1 8 mm |
-| 2 | **X 196 (+18), Y 106** | edge of the board 4.0 mm, module 6.5 mm, wall of the drawer 7.0 mm |
+- Solder all 40 pins of J1.
+- Hold the board by hand each time the USB-C is plugged or unplugged: the plug pushes 16 mm beside
+  J1 and would twist it on the pins of the amp.
+- The USB cable is tied to the tray above, so its weight and its pulls do not reach the board.
 
-- `MountingHole:MountingHole_2.7mm_M2.5`: Ø2.7 mm, not plated, added in the PCB editor (they are
-  not in the schematic).
-- **Clear ring of 3.5 mm radius on both faces**: no part, pad or track. It takes a head (2.25 mm),
-  its play (0.1 mm) and 1 mm.
-- Under each hole, a column of the support, Ø7 mm, rises 22.1 mm from tray 1: it passes 1.5 mm from the
-  circuit of the amp, 2.5 mm from J1 and 3.0 mm from the module.
-- The module fits in front of them at Y 76 as at the front edge of the board. Further back than
-  Y 76, compute the clearances again.
+**The board is plugged on the amp, and unplugged, outside the drawer.** In the drawer it has 1.3 mm
+above it, less than the length of the pins. The amp and the board slide together through the open front
+of the drawer, the header pins of the amp in the opening of the lower tray. To take the board out: the
+drawer out of the enclosure, the tie cut, the USB-C plug pulled forward, the wires and the screws of the amp
+undone, the amp lifted 0.5 mm and slid forward. The gestures are in the
+[assembly order](../../docs/hardware/enclosure-a.md#assembly-order).
 
 ### Placement
 
 - Fix the place of U1 first, then the rest: the wing is **dense**. Of its 1342 mm² (22 × 61 mm),
-  the module takes 423, the parts about 585 and the rings of the two holes 98: **236 mm² are left**
-  before the tracks. The tracks also run under the parts and on both faces.
-- **Try the module at the front edge of the board first**: 36 mm of depth stay free behind it, the
-  two holes included. Only a right-angle or short USB plug fits there (see
-  [its place](#place-and-clearances)).
+  the module takes 423 and the parts about 585: **334 mm² are left** before the tracks. The tracks
+  also run under the parts and on both faces.
+- **Try the module at the front edge of the board first**: 36 mm of depth stay free behind it.
+  Only a right-angle or short USB plug fits there (see [its place](#place-and-clearances)).
 - With the module at Y 76, the band above the USB plug, about 220 mm², takes no through-hole part
   unless its leads are cut to 0.7 mm. The other parts then need almost all the rest of the wing:
   plan from the start which ones go in the band with trimmed leads. Tracks may cross it.
@@ -399,12 +397,14 @@ the board and 6.1 mm from the amp and from the drawer. Its position along Y is a
 
 - **At the front edge of the board** (Y 61.2), to be tried first: no lead can touch the plug, but
   the end of a 35 mm plug is 3.6 mm from the clamp of the screen: only a right-angle or short plug
-  fits.
+  fits. The enclosure model has this place, with a 30 mm plug: 8.5 mm are left for the cable.
 - **At Y 76**, there are 18.2 mm between that end and the clamp, but if the board starts at Y 60,
   the first 15 mm of the plug run under it. In that band, 14.8 mm wide and centred on the USB-C,
   put no through-hole part, or cut its leads to 0.7 mm.
 
-The wires and the path of the USB cable are not in the enclosure model yet.
+The path of the USB cable is in the enclosure model:
+[its route](../../docs/hardware/enclosure-a.md#route-of-the-usb-cable-of-the-bridge). The other wires
+are not.
 
 #### Soldering order
 
@@ -422,7 +422,7 @@ from below, where the module and J1 hide the board afterwards.
    the module, less than the USB-C.
 5. J1, from the top.
 
-Solder the 23 pins, not a few: the plug pushes on the module, and so far only the solder holds it.
+Solder the 23 pins, not a few: the plug pushes on the module, and only the solder holds it.
 
 The plastic of the end strip passes 0.35 mm from the zone of the parts at the back of the module,
 1.4 mm for the side strips. The footprint draws that zone on `Dwgs.User`: check it on the clone.
@@ -430,7 +430,7 @@ The plastic of the end strip passes 0.35 mm from the zone of the parts at the ba
 #### Seen and reached from below only
 
 The LED, BOOT, RESET and the USB-C are under the board. In the enclosure, the tray is 18.5 mm
-under them: BOOT, RESET and the USB-C need the drawer out, and the
+under them: the USB-C needs the drawer out, BOOT and RESET need the amp out of the drawer too, and the
 LED faces the tray.
 
 ### The footprint comes from the Waveshare drawing
@@ -445,22 +445,23 @@ LED faces the tray.
 | USB-C past the edge | - | 1.21 mm |
 
 The board in hand is an AYWHP clone: **measure its outline, its pitch, the distance between the
-rows and the pinout printed on it before ordering the PCB**. Its holes, if they are 0.90 mm like
+rows and the pinout printed on it before building the board**. Its holes, if they are 0.90 mm like
 the original, are tight for a square 0.64 mm pin (0.905 mm across the corners): try a strip
 first.
 
 ## Before ordering the PCB
 
+No PCB is ordered: the same list goes before the first solder joint on the prototyping board.
+
 | To measure | Why | What changes |
 |---|---|---|
 | The RP2040-Zero in hand: outline, rows, pitch, holes, back parts | footprint from the original | footprint |
 | Strip bought: height of the plastic, length of the pins | taken from the Harwin drawing | height of the module |
-| USB cable, **to be chosen**: section and length of the body of its plug | taken from the USB specification | place of the module along Y |
-| What holds the board: the printed support, tried with the board | J1 and the USB plug load the solder joints alone | [the two M2.5 holes](#two-holes-to-hold-the-board), height of the support |
-| Head of the M2.5 screws of the Luckfox: diameter, height | taken from a search result, not from a datasheet | [the two low zones](#two-zones-under-the-luckfox-screws), the rings of the holes |
+| USB cable, **to be chosen**: section and length of the body of its plug, diameter of its jacket | taken from the USB specification | place of the module along Y, route in the drawer |
+| Head of the M2.5 screws of the Luckfox: diameter, height | taken from a search result, not from a datasheet | [the two low zones](#two-zones-under-the-luckfox-screws) |
 | Jumper cap on its side, and Q1 lying: height | not published for the parts bought | place of JP1, JP2 and Q1, or a lower part above 6 mm |
 | End of the amp header that carries pin 1 | not published; assumed at the back | placement of J1 |
-| **Header pins of the amp**: axes of the end pins to both ends of the circuit, axis of each row to its edge | not published; assumed as on a HAT, 3.5 mm from the edge and centred on the 65 mm side | place of J1 and of the left edge against the rest of the board: holes, zones and U1 stay fixed to the enclosure |
+| **Header pins of the amp**: axes of the end pins to both ends of the circuit, axis of each row to its edge | not published; assumed as on a HAT, 3.5 mm from the edge and centred on the 65 mm side | place of J1 and of the left edge against the rest of the board: zones and U1 stay fixed to the enclosure |
 | Length of the pins above the amp | sets the socket | J1, board plane, every height |
 | Capacitors of the amp to the pins of its header | estimated: the envelope taken overlaps J1 by 1 mm | left edge of the board; under 2.4 mm from the inner row, the board does not fit |
 | Socket bought: height, length of its solder tails | 8.5 mm assumed; tails not published | board plane; tails cut above 6 mm |
@@ -526,7 +527,6 @@ Datasheets and drawings are not in the repository; URLs in
   [MISUMI](https://us.misumi-ec.com/blog/metric-socket-head-cap-screws-dimensions/) and
   [Würth](https://eshop.wuerth.de/Hexagon-Socket-Head-Cap-Screw-SCR-CYL-ISO4762-A2-70-IH2-M25X4/009425%204.sku/en/US/EUR/),
   2026-12-23. The pages themselves could not be opened: to be measured.
-- Fixing hole Ø2.7 mm: KiCad 10 footprint, the diameter of the holes of the Luckfox in its STEP.
 - Male strip: Harwin drawing DRG-00479 (M20-999, issue 23), read 2026-12-23: plastic
   2.54 ± 0.10 mm, pins 0.64 mm square, 6.10 and 3.00 mm long.
 - USB-C plug: USB Type-C specification R2.5 (March 2026), figure 3-4 p.56, read 2026-12-23. It
@@ -539,5 +539,5 @@ Datasheets and drawings are not in the repository; URLs in
   centred on the 65 mm side, its axis 3.5 mm from the edge on the 56 mm board. It does not mark
   pin 1.
 - Pins, body and orientation of J1 and U1: computed on their KiCad footprints, on B.Cu.
-- Outline (back plate at Y 122, wall at X 203), screw zones, fixing holes and clearances of the
+- Outline (back plate at Y 122, wall at X 203), screw zones and clearances of the
   module: computed on the 3D model of enclosure A, 2026-12-23, not yet checked on a printed part.

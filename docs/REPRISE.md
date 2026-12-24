@@ -4,10 +4,11 @@ State as of 2026-12-24.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
-- UI mocked up and validated on 202 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
+- UI mocked up and validated on 233 screens: [design/ui/SPEC.md](design/ui/SPEC.md).
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
-  form (SQ-110):
-  `bin/build <worktree> --target cad` exports the parts to print; nothing printed yet.
+  form (SQ-110) and the choices of the human (SQ-111):
+  `bin/build <worktree> --target cad` exports the parts to print; the first print started on
+  2026-12-24, the body first; the drawer and the rear cap wait for measurements.
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
@@ -331,9 +332,10 @@ State as of 2026-12-24.
   and after a restart).
 - SQ-93: the 15 steps of `scratch/SQ-93/notes.md` (preview of the night themes; the last one in a dark
   room decides the dark red).
-- SQ-110 (merged): the CAD has the Hublot form; six choices to answer and the sizes to measure,
-  in [hardware/enclosure-a.md](hardware/enclosure-a.md#choices-to-confirm-before-printing). Print
-  neither the drawer nor the rear cap before.
+- SQ-110, SQ-111 (merged): the CAD has the Hublot form and the choices of D-47. Buy the feet, the USB
+  cable and its tie ([hardware/bom.md](hardware/bom.md)), then read the sizes of
+  [hardware/enclosure-a.md](hardware/enclosure-a.md#to-be-measured-on-receipt): print neither the
+  drawer nor the rear cap before.
 - SQ-88: the 43 steps of `scratch/SQ-88/notes.md` (sources, built-in sound without the network, Stop
   and Snooze, slow server, sync group).
 - SQ-95: the 12 steps of `scratch/SQ-95/notes.md` (press feedback, the 100 ms delay, night screens,
@@ -480,15 +482,16 @@ State as of 2026-12-24.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
   SQ-97 (page slides, queue preloaded) come from there and are merged. Round 7
   (SQ-98) drew the menu of an item and the management of the queue, asked the same day: SQ-102
-  (merged) to SQ-105.
+  (merged) to SQ-105. Round 8 (SQ-114), chosen on 2026-12-24, drew Stop during a snooze, "Current
+  playlist" among the sources and the alarms of an absent server: SQ-115 and SQ-113.
 
 ## Next launchable tasks
-- Code, in progress: SQ-103 (the menu of an item) and SQ-92 (Network screens). SQ-49 and the SQ-5
-  follow-ups wait for board measurements.
+- Code, in progress: SQ-103 (the menu of an item), SQ-92 (Network screens) and SQ-113 (alarms of the
+  usual server). SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
-  The CAD carries it (SQ-110); print the test pieces of SQ-99 only, the open choices and the
-  measures (SQ-15) come first. SQ-12 is launchable.
+  The CAD carries it (SQ-110, SQ-111); print the test pieces of SQ-99 only, the measures (SQ-15) come
+  first. SQ-12 is launchable.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

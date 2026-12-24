@@ -49,7 +49,10 @@ CAP_PEGS = dict(body=((-4.4, 24.0), (-4.4, 96.0)), drawer=((214.0, 38.0), (214.0
 PLINTH = dict(x0=40.0, x1=176.0, y0=14.0, y1=124.0, h=4.0, r=25.0)
 PLINTH_SCREWS = ((64.0, 30.0), (64.0, 104.0), (166.0, 30.0), (166.0, 104.0))  # (x, y)
 INLET = dict(x0=121.0, pitch=7.0, count=5, w=3.0, y0=40.0, y1=96.0)  # slots of the floor
-PLINTH_AIR = dict(x0=117.0, x1=157.0, y0=36.0, y1=100.0)
+PLINTH_AIR = dict(x0=117.0, x1=157.0, y0=38.0, y1=98.0)
+# Beside the screws, so that the plinth comes off with its feet on. The left ones are under the speaker,
+# the heaviest part.
+FEET = ((52.0, 39.0), (52.0, 95.0), (152.0, 25.4), (152.0, 112.6))  # (x, y)
 
 # --- light sensor -------------------------------------------------------------------------------
 # Grooves holding the two long edges of the board. Free width along these edges: to be measured.
@@ -112,7 +115,7 @@ TOP_ROOF = 3.0  # thickness of the material around them, under the lowest point 
 PAD = dict(x=148.0, y=52.0, half_l=23.0, half_w=12.0, rim=4.0)
 KNOB = dict(x=148.0, y=102.0, dish=6.0, gap=2.0, flare=0.5, land=46.0, panel=2.0)
 DISH_PROBE = 2.5  # the dish is measured from the surface this far outside its floor
-STANDBY = dict(x=179.0, y=102.0, land=19.0, hole=11.0)
+STANDBY = dict(x=179.0, y=102.0, land=19.0, hole=12.0)
 LIGHT = dict(x=117.0, y=102.0, d=3.5)
 
 # --- screen ribbon ------------------------------------------------------------------------------
@@ -144,9 +147,6 @@ UPS_TRAY = dict(z0=-1.0, x0=124.0, rim=12.0)  # floor under the rails
 UPS_FREE_W = 11.0
 AMP_PRO_HOLES = []  # (x, y, diameter), to be measured
 WIRING_HOLES = []  # (x, y, diameter), to be measured
-# hw/bridge-board/README.md: two holes and the ring kept clear around them. To be measured.
-BRIDGE_HOLES = [(183.0, 106.0), (196.0, 106.0)]
-BRIDGE_COLUMN = 7.0
 VENTS_HIGH = dict(x0=131.0, pitch=7.0, count=10, w=3.0, z0=97.0, z1=106.0)  # above the Luckfox
 LF_HOLE_INSET = d.LF["hole"]  # Luckfox STEP file: 4 holes Ø2.7, 45 mm apart
 LF_STANDOFF = 5.2
@@ -172,8 +172,23 @@ SWITCH_CABLE = dict(y0=70.0, y1=86.0, z0=16.0, z1=30.0)
 DRAWER_LEFT = dict(x0=113.0, x1=116.0, z1=50.0)
 DRAWER_RIGHT = dict(x0=203.0, x1=206.0, z1=106.0, front_z=50.0)
 TRAY_RIB = 6.0
-# One opening for the USB-A and the RJ45 of the Luckfox, too close for a wall between them.
-PORTS = dict(x0=d.LF_PORTS["x0"] - d.GAP, x1=d.LF_PORTS["x1"] + d.GAP, z1=d.LF_PORTS["z1"] + d.GAP)
+# Only the RJ45 of the Luckfox opens at the rear. Its USB-A, soldered from below to the bridge board,
+# stays behind the plate, thinned by a pocket: the connector ends too close to it.
+RJ45_HOLE = dict(x0=d.LF_RJ45["x0"] - d.GAP, x1=d.LF_RJ45["x1"] + d.GAP, z1=d.LF_RJ45["z1"] + d.GAP)
+USB_A_POCKET = dict(x0=d.LF_USB_A["x0"] - d.GAP, x1=d.LF_USB_A["x1"] + d.GAP, z1=d.LF_USB_A["z1"] + d.GAP,
+                    depth=0.8)
+# Luckfox STEP file: the four signal tails of the USB-A under the board. X from its left edge, Y from
+# its front edge.
+LF_USB_TAILS = dict(x=23.3, y0=33.35, y1=39.77)
+# USB cable cut at one end, coordinates of the boards. x, z: its centre in the slot of the upper tray.
+# Diameter and tightest bend (at the centre) assumed, to be measured on the cable.
+USB_CABLE = dict(d=4.5, bend=5.0, x=167.5, z=70.5)
+# Open at the front: the cable, already soldered, comes down with the Luckfox.
+USB_SLOT = dict(x0=164.0, x1=171.0, y1=112.5)
+USB_JOINTS = dict(y0=100.0, y1=111.0)
+# Eyelet at the end of the upper tray, beside the slot. w, t: largest cable tie, whose loop takes the
+# cable and the strip between the hole and the slot.
+USB_TIE = dict(x0=155.5, y0=58.0, hole=(158.5, 161.0, 61.0, 65.0), w=2.5, t=1.3)
 
 # --- under the top -------------------------------------------------------------------------------
 ENC_BODY = (12.5, d.ENC["body_w"])  # Bourns PEC11R datasheet
@@ -204,11 +219,18 @@ TOUCH = dict(
 TOUCH_FRAME = dict(x0=113.0, x1=183.0, y0=29.0, y1=75.0, corner=3.0, window=(26.0, 9.0))  # the board too
 TOUCH_SCREW = 16.0  # M3 ISO 4762, from under the board to the inserts of the roof
 
-# Standby button. Omron B3F-4055, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf, and
-# its cap B32-1610, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b32.pdf. case_h: height of the
-# flat version of the switch, plunger included; cap: diameter, underside and top above the board.
-B3F = dict(side=12.0, case_h=4.3, cap=(9.5, 4.5, 11.5))
-STANDBY_OUT = 1.5  # top of the cap above the surface, on its axis
-STANDBY_BOARD = dict(x0=165.0, x1=197.0, y0=85.0, y1=109.0, screws=((170.4, 89.9), (190.4, 104.0)))
+# Standby button. Omron B3F-4055, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf.
+# Above the board: case_h, the case with its shoulder, and top, the plunger at rest. plunger: side of
+# its square head. pretravel: the largest one.
+B3F = dict(side=12.0, case_h=4.3, plunger=3.8, top=7.3, pretravel=0.5)
+# Printed cap, flush with the lowest edge of its hole and kept in by a flange under the roof.
+STANDBY_CAP = dict(
+    play=0.5,  # around it, wherever it stands in its hole
+    lift=0.5,  # flange to roof at rest: the 0.2 of the switch and that of the print never load it
+    flange=1.2, lap=1.5,  # thickness, and what stands past the edge of the hole
+    hollow=0.5, chamfer=0.4,
+    travel=1.0,  # total travel of the switch, not published: taken past the pretravel, to be measured
+)
+STANDBY_BOARD = dict(x0=165.0, x1=199.0, y0=85.0, y1=109.0, screws=((170.4, 89.9), (192.4, 104.0)))
 STANDBY_SCREW = 6.0
 M3_CAP = dict(d=5.5, h=3.0)  # head of ISO 4762 M3

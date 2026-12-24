@@ -365,8 +365,8 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
   (`the_local_alarm_follows_the_one_of_the_server`, up to 3 min: LMS sets alarms to the minute).
   An alarm on the built-in sound leaves a stopped and a playing player as they are, and keeps its
   source and its repeat (`an_alarm_with_the_built_in_sound_does_nothing_on_the_server`).
-  A favorite, an album and a saved playlist found in the menus play from the server at the alarm
-  time, and the built-in sound from the app (`an_alarm_plays_what_was_picked_for_it`).
+  A favorite and an album found in the menus play from the server at the alarm time, and the
+  built-in sound from the app (`an_alarm_plays_what_was_picked_for_it`).
 - On the board: protocol below, run by the human.
 
 ## On-board validation

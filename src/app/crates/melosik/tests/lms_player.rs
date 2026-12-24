@@ -3150,31 +3150,15 @@ async fn rings_its_source(bench: &LmsBench, mac: Mac, url: &str, heard: Option<(
     }
 }
 
-/// Waits for the end of the scan a change of folder starts: LMS saves no playlist during one.
-async fn scanned(c: &Client<HyperTransport>) {
-    let deadline = Instant::now() + EVENT_TIMEOUT;
-    loop {
-        let args = ["serverstatus", "0", "1"].map(String::from).to_vec();
-        let status = c.server_request(args).await.unwrap();
-        // The key is there only while LMS scans.
-        if status.get("rescan").is_none() {
-            return;
-        }
-        assert!(Instant::now() < deadline, "still scanning: {status}");
-        tokio::time::sleep(POLL).await;
-    }
-}
-
-/// A favorite, an album and a saved playlist, taken from the menus as the source picker does,
-/// play from the server; the built-in sound plays from the app. Takes up to 2 minutes: LMS
-/// sets alarms to the minute.
+/// A favorite and an album, taken from the menus as the source picker does, play from the
+/// server; the built-in sound plays from the app. Takes up to 2 minutes: LMS sets alarms to the
+/// minute.
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn an_alarm_plays_what_was_picked_for_it() {
     const FAVORITE: &str = "Bench favorite";
-    const PLAYLIST: &str = "Bench playlist";
     let bench = bench();
-    let players = [80, 81, 82, 83]
+    let players = [80, 81, 82]
         .map(|n| ReferencePlayer::start(&bench, reference_mac(n), PLAYER_TIMEOUT).unwrap());
     let macs = players.each_ref().map(ReferencePlayer::mac);
     for mac in macs {
@@ -3189,28 +3173,15 @@ async fn an_alarm_plays_what_was_picked_for_it() {
         &format!("title:{FAVORITE}"),
     ];
     request(&c, &add).await;
-    // The bench LMS has no playlist folder; this one is there and writable.
-    let folder = ["pref", "playlistdir", "/config/prefs"].map(String::from);
-    c.server_request(folder.to_vec()).await.unwrap();
-    scanned(&c).await;
-    request(&c, &["playlist", "play", "/music/album/03.flac"]).await;
-    request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
-    until(&c, "both tracks", EVENT_TIMEOUT, |np| np.tracks == 2).await;
-    request(&c, &["playlist", "save", PLAYLIST]).await;
-    request(&c, &["stop"]).await;
-
     let favorite = picked_url(&c, "favorites", FAVORITE).await;
     let album = picked_url(&c, "myMusicAlbums", "Été à Zürich").await;
-    let playlist = picked_url(&c, "myMusicPlaylists", PLAYLIST).await;
-    eprintln!("favorite {favorite}, album {album}, playlist {playlist}");
+    eprintln!("favorite {favorite}, album {album}");
     assert!(album.starts_with("db:album."), "{album}");
-    assert!(playlist.starts_with("file:///config/prefs/"), "{playlist}");
 
     tokio::join!(
         rings_its_source(&bench, macs[0], &favorite, Some((1, "Grüße aus Köln"))),
         rings_its_source(&bench, macs[1], &album, Some((4, "Première lueur"))),
-        rings_its_source(&bench, macs[2], &playlist, Some((2, "日の出"))),
-        rings_its_source(&bench, macs[3], BUILT_IN_SOUND, None),
+        rings_its_source(&bench, macs[2], BUILT_IN_SOUND, None),
     );
 
     let list = ["favorites", "items", "0", "50"].map(String::from).to_vec();

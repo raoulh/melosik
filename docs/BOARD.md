@@ -81,6 +81,8 @@ task file goes to `archive/tasks/`.
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
 | [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure, then answer the open choices (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable; `docs/hardware/enclosure-a.md`). `a-drawer` and `a-rear-cap` not before that |
 | [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🧑 | human: answer the six choices of the task file (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable). Then the drawer and the rear cap can be drawn for good |
+| [P-5](tasks/P-5.md) | Tools: reliable `lms_ctl`, acoustic model in `bin/test`, mutants on demand, skills (P-4, P-5, P-7, P-8, P-9) | sq-p5-tools | — | implementer-light | reviewer | 🔨 | in progress; approved by the human on 2026-12-24 |
+| [P-6](tasks/P-6.md) | Subagent hooks: harmless writes and listings still refused | p6-hook-writes-listings (claude-config) | — | implementer-light | reviewer | 🔨 | in progress; merged locally, then the human pushes claude-config |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

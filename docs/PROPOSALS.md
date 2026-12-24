@@ -3,7 +3,7 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
-## P-9 — Guard removal: task files ask for it, a hook refuses it    state: proposed
+## P-9 — Guard removal: task files ask for it, a hook refuses it    state: approved 2026-12-24
 - Repository: melosik (`docs/rules/tasks.md`), claude-config if the hook changes
 - Revealed by: SQ-82 and SQ-81, implementers, hook `subagent_sandbox`, 2026-12-23
 - Gap: SQ-79 and SQ-81 ask the implementer to remove each guard once and see its test fail. The
@@ -15,7 +15,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   Task files stop asking the implementer for it.
 - Impact: until then these proofs are not done, and the PR says so.
 
-## P-8 — `hw-designer` is compacted after 50 000 tokens of work    state: proposed
+## P-8 — `hw-designer` is compacted after 50 000 tokens of work    state: approved 2026-12-24
 - Repository: melosik
 - Revealed by: SQ-10, two hw-designer runs, 2026-12-22
 - Gap: `.claude/agents/hw-designer.md` sets `autoCompactWindow: 120000`. The agent starts at
@@ -24,16 +24,17 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Proposal: 150000, as `implementer`. Lots and briefs stay narrow anyway.
 - Impact: the CAD lots of SQ-10 cost one agent each, some of them two.
 
-## P-7 — Skill `enclosure-cad`: old export folder and names    state: proposed
+## P-7 — Skill `enclosure-cad`: old export folder and names    state: approved 2026-12-24
 - Repository: melosik
 - Revealed by: SQ-10, 2026-12-22
 - Gap: `.claude/skills/enclosure-cad/SKILL.md` still gives `hw/cao/build/` and French STL
   names (`a-coque-avant`, `a-tiroir`, `a-fond-chambre`), and says that no CAD tool is chosen.
 - Proposal: `hw/cad/build/`, the English names of `hw/cad/parts.py`, build123d in the image of
-  SQ-10. Apply once SQ-10 is merged.
+  SQ-10. With it, one line of the skill `lms-client`: the knob sends an absolute volume since
+  SQ-107, no longer `+N` / `-N`.
 - Impact: every hardware agent reads two paths that do not exist.
 
-## P-6 — Subagent hooks: writes and listings still refused    state: proposed
+## P-6 — Subagent hooks: writes and listings still refused    state: approved 2026-12-24
 - Repository: claude-config
 - Revealed by: SQ-72 and SQ-73, implementer, hooks `no_busy_wait` and `subagent_sandbox`,
   2026-12-22
@@ -45,7 +46,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   waits) stay refused, as cases too.
 - Impact: no task blocked; each false refusal costs an agent a few turns.
 
-## P-5 — `lms_ctl`: the "private copy" check reads the process once    state: proposed
+## P-5 — `lms_ctl`: the "private copy" check reads the process once    state: approved 2026-12-24
 - Repository: melosik
 - Revealed by: SQ-73, CI run 51039548494 on edb3cfb, 2026-12-22; again the same day, run
   51063907255 on cb51d02, a branch without code; then SQ-81, SQ-107 (run 51404935644, first
@@ -61,7 +62,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   `--help`); stop there.
 - Impact: a false red costs a CI run, about an hour, and holds the merges behind it.
 
-## P-4 — `bin/test` replays the acoustic model    state: proposed
+## P-4 — `bin/test` replays the acoustic model    state: approved 2026-12-24
 - Repository: melosik
 - Revealed by: SQ-11, orchestrator, 2026-12-22
 - Gap: `bin/test` runs `plan.py --check` but has no step for the other checks of `hw/`; the

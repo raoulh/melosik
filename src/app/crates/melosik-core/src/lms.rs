@@ -79,15 +79,12 @@ pub enum LmsAction {
 impl LmsAction {
     /// Whether what plays afterwards may be what was asked here.
     pub fn may_play(&self) -> bool {
-        matches!(
-            self,
-            Self::Play
-                | Self::Next
-                | Self::Previous
-                | Self::Seek(_)
-                | Self::QueuePlay(_)
-                | Self::Menu { .. }
-        )
+        match self {
+            Self::Play | Self::Next | Self::Previous | Self::Seek(_) | Self::QueuePlay(_) => true,
+            // Opening a list or reading its next page asks for no music.
+            Self::Menu { command, .. } => !command.paged,
+            _ => false,
+        }
     }
 }
 
@@ -281,11 +278,11 @@ mod tests {
 
     #[test]
     fn only_the_actions_that_start_music_may_play() {
-        let menu = LmsAction::Menu {
+        let menu = |paged| LmsAction::Menu {
             command: MenuCommand {
                 cmd: vec!["playlist".into(), "play".into()],
                 params: Vec::new(),
-                paged: false,
+                paged,
                 next_window: None,
             },
             input: None,
@@ -298,7 +295,7 @@ mod tests {
             LmsAction::Previous,
             LmsAction::Seek(Duration::ZERO),
             LmsAction::QueuePlay(0),
-            menu,
+            menu(false),
         ] {
             assert!(action.may_play(), "{action:?}");
         }
@@ -308,6 +305,7 @@ mod tests {
             LmsAction::QueueClear,
             LmsAction::QueueRemove(0),
             LmsAction::Alarms,
+            menu(true),
         ] {
             assert!(!action.may_play(), "{action:?}");
         }

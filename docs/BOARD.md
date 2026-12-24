@@ -33,7 +33,7 @@ task file goes to `archive/tasks/`.
 | [SQ-80](tasks/SQ-80.md) | UI: the waveform on Now Playing, drawn from given levels | merged (PR #52) | SQ-7, SQ-72 | implementer | reviewer, ui-reviewer | ⏸ | human: step 5 of `scratch/SQ-80/notes.md`; steps 1 to 4 are steps 13 to 16 of SQ-81 |
 | [SQ-81](tasks/SQ-81.md) | Waveform levels computed from the track, in the background | merged (PR #54) | SQ-79, SQ-80 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-81/notes.md` on the board, B2, B3, B4, B8 and B9 first |
 | [SQ-70](tasks/SQ-70.md) | Bridge: amplifier diagnostics over USB serial | merged (PR #38) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the 8 board checks in the task file (Notes at merge), steps in `scratch/SQ-70/notes.md`; from a desktop until the board kernel has CDC ACM |
-| [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`, once the bench is on its PCB |
+| [SQ-71](tasks/SQ-71.md) | Bridge: amplifier commands in the core, data test, CDC ACM on the board | merged (PR #39) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the board checks in the task file (Notes at merge), steps in `scratch/SQ-71/notes.md`; the bridge board is ready for them |
 | [SQ-59](tasks/SQ-59.md) | UI: full-screen menu and page navigation | merged (PR #24) | SQ-48 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-59/notes.md`, after SQ-4 |
 | [SQ-62](tasks/SQ-62.md) | UI: command path from the UI to the io thread | merged (PR #26) | SQ-59 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board steps in `scratch/SQ-62/notes.md` (steps 1 to 7), after SQ-4 |
 | [SQ-66](tasks/SQ-66.md) | UI: ringing alarm screen | merged (PR #32) | SQ-61 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: on-board steps in `scratch/SQ-66/notes.md` (steps 1 to 16) |
@@ -41,9 +41,9 @@ task file goes to `archive/tasks/`.
 | [SQ-68](tasks/SQ-68.md) | UI: alarm editor | merged (PR #35) | SQ-67 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: steps 1 to 8 in `scratch/SQ-68/notes.md` and the 9 board checks in the task file |
 | [SQ-17](tasks/SQ-17.md) | Board controls and sensors: pins, DT, config | merged (PR #14) | SQ-4, SQ-22 | implementer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-17/notes.md`, wiring checks first (R10, JPAD3, RTC cell), after SQ-4; BH1750 purchase approved on 2026-12-19, to order (SQ-14) |
 | [SQ-5](tasks/SQ-5.md) | Audio on the board: USB audio card, ALSA, board config | merged (PR #37) | SQ-4, SQ-42 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 10 board checks in the task file (Notes at merge), steps in `scratch/SQ-5/notes.md`; USB-C unplugged, board on its 5 V pins |
-| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: the bench is rewired on a PCB first (no sound so far, cause open), then bench steps 0 to 20 in `src/bridge/README.md` and the board checks in the task file, starting with the `t` data test of SQ-71 |
-| [SQ-101](tasks/SQ-101.md) | Bridge: booster, enable and mute lines driven as the Linux driver does | merged (PR #61) | SQ-71 | implementer | reviewer, embedded-reviewer | ⏸ | human: the first power-up, steps 1 to 11 of `scratch/SQ-101/notes.md`, once the bridge board is made |
-| [SQ-100](tasks/SQ-100.md) | Bridge board on the AMP Pro: KiCad schematic | merged (PR #60) | SQ-42 | hw-designer | hw-reviewer, embedded-reviewer | ⏸ | human: the measurements and the fixing of the board, "Before ordering the PCB" in `hw/bridge-board/README.md`, then draw the PCB; firmware of SQ-101 needed on it |
+| [SQ-42](tasks/SQ-42.md) | USB to I2S bridge on an RP2040 | merged (PR #5) | — | implementer, hw-designer | reviewer, embedded-reviewer, hw-reviewer | ⏸ | human: the board of SQ-100 plays at 48 and 44.1 kHz (2026-12-24, SQ-117); left: the listening and latency steps of `src/bridge/README.md` and the board checks in the task file |
+| [SQ-101](tasks/SQ-101.md) | Bridge: booster, enable and mute lines driven as the Linux driver does | merged (PR #61) | SQ-71 | implementer | reviewer, embedded-reviewer | ⏸ | human: first power-up done on 2026-12-24; left: the levels of the lines on the header, steps 5 to 11 of `scratch/SQ-101/notes.md` |
+| [SQ-100](tasks/SQ-100.md) | Bridge board on the AMP Pro: KiCad schematic | merged (PR #60) | SQ-42 | hw-designer | hw-reviewer, embedded-reviewer | ⏸ | human: board built by hand on a prototyping board, no PCB to order; the sizes of the board in `hw/bridge-board/README.md` still to measure for the enclosure |
 | [SQ-9](tasks/SQ-9.md) | RAUC A/B update | merged (PR #20) | SQ-4 | implementer | reviewer, security-auditor | ⏸ | human: build the image from `main` (`bin/build . --target image`), flash the full set (`env.img` changed layout), then the on-board protocol in `scratch/SQ-9/notes.md` (sections 0 to 7, with 5b) |
 | [SQ-57](tasks/SQ-57.md) | Board image: hardware watchdog | merged (PR #22) | SQ-4, SQ-9 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-57/notes.md` (sections 1 to 8), on the image of SQ-9's protocol |
 | [SQ-53](tasks/SQ-53.md) | The app confirms its slot once alive (`system.healthy_command`) | merged (PR #17) | SQ-47 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-53/notes.md` (cases 1 to 9), on the image of SQ-9's protocol |
@@ -51,7 +51,7 @@ task file goes to `archive/tasks/`.
 | [SQ-74](tasks/SQ-74.md) | Supervisor: let the app end its own stuck start | merged (PR #43) | SQ-73 | implementer-light | embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-74/notes.md` (steps 1 to 5), with those of SQ-73 |
 | [SQ-75](tasks/SQ-75.md) | Supervisor: ready signal outside the log, an app that cannot be killed | merged (PR #46) | SQ-74 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-75/notes.md` (steps 1 to 4), with those of SQ-73 and SQ-74 |
 | [SQ-77](tasks/SQ-77.md) | Supervisor: a reboot that always happens, a supervisor that always comes back | merged (PR #50) | SQ-75 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-77/notes.md` (sections 1 to 9), with those of SQ-57 and SQ-75 |
-| [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
+| [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md`; the voltage at full scale is measured for the AMP Pro (SQ-117), not for the Amp4 |
 | [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: these parts are replaced by the Hublot form (SQ-110); measurements only, `docs/hardware/enclosure-a.md` (To be measured on receipt) |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
@@ -76,13 +76,13 @@ task file goes to `archive/tasks/`.
 | [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | ready to launch; asked by the human on 2026-12-23 |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
-| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
+| [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, which now plays |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
 | [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure, then answer the open choices (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable; `docs/hardware/enclosure-a.md`). `a-drawer` and `a-rear-cap` not before that |
 | [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🧑 | human: answer the six choices of the task file (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable). Then the drawer and the rear cap can be drawn for good |
 | [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | merged (PR #78) | SQ-88 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-112/notes.md`, first of all: does the board keep the time with mains and battery cut for 15 min? |
-| [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | sq-117-i2s-pins | SQ-100, SQ-101 | hw-designer | hw-reviewer | 🔨 | asked by the human on 2026-12-24; image under test on the bench |
+| [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -571,8 +571,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `short-start` test: 3 s of margin on a loaded host;
   - CPU cost of the capture per packet: measured by the on-board protocol only.
 - Equalizer and limiter, left out of SQ-18 (reviews in `scratch/SQ-18/`):
-  - the limiter threshold is provisional: set it again once the voltage at full scale is
-    measured, then once the tuning is (`enclosure-a.toml` and its test copy);
+  - the limiter threshold is set from the measured level of the AMP Pro (SQ-117), for 12 W: set it
+    again once the tuning of the box is measured (`enclosure-a.toml` and its test copy);
   - `f64::round` on each sample may be a library call on ARMv7: look at it if the CPU measured
     on the board is high;
   - the equalizer runs outside the panic containment of the decoder: a panic there would
@@ -768,6 +768,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - after a cut of more than 300 s LMS starts the music again by itself, heard until our `stop`: only
     the player could refuse that stream;
   - a ring that crashes the app rings again at each restart, up to `alarm.ring_max_min`;
+- I2S pins and limiter, left out of SQ-117:
+  - no bridge image prints its I2S pins or its version: an image with the old pins cannot be told
+    from its status line;
+  - an Amp4 at −9.5 dBFS can reach 14 W by its datasheet: measure its level first (`audio.md`);
+  - `hw/bridge-board/README.md` still says the board has never been built;
+  - results of the bench of 2026-12-24 to add to `docs/hardware/bench-log.md`.
+- `lms_bench`, `the_queue_is_moved_removed_and_cleared_by_index`: failed once in the CI on a branch
+  that touches no code (2026-12-24): the short tracks end before the move on a loaded host.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -1904,13 +1904,14 @@ async fn only_the_usual_server_is_asked_to_change_an_alarm() {
         away: true,
         ..usual(1)
     });
-    let (state_tx, state) = watch::channel(connected(None));
+    let (state_tx, state) = watch::channel(LmsState::default());
     let rpc = Client::new(lms.clone(), MAC);
     LocalSet::new()
         .run_until(async {
             let task = tokio::task::spawn_local(async move {
                 session(rpc, state, &mut screen).await;
             });
+            state_tx.send_replace(connected(None));
             settle().await;
             for command in [
                 delete_alarm(1, Lane::Alarms),

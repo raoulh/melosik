@@ -71,7 +71,11 @@ impl Session {
     }
 
     fn volume(&self) -> Option<u8> {
-        self.state.borrow().now_playing.as_ref().map(|n| n.volume)
+        self.state
+            .borrow()
+            .now_playing
+            .as_ref()
+            .and_then(|n| n.volume)
     }
 
     /// True when a receiver would be woken since the previous call.
@@ -202,7 +206,7 @@ async fn the_first_player_state_is_published() {
         s.after_post(3).await;
         assert!(s.notified());
         let state = s.until(|st| st.now_playing.is_some()).await;
-        assert_eq!(state.now_playing.map(|n| n.volume), Some(37));
+        assert_eq!(state.now_playing.and_then(|n| n.volume), Some(37));
     })
     .await;
 }

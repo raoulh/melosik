@@ -215,7 +215,7 @@ fn the_night_is_drawn_once_a_minute_while_music_plays() {
     let playing = |secs: u64| {
         UiUpdate::NowPlaying(NowPlaying {
             elapsed: S(secs),
-            volume: (secs % 100) as u8,
+            volume: Some((secs % 100) as u8),
             track: Some(Track {
                 title: format!("Track {secs}"),
                 ..Default::default()

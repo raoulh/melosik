@@ -1178,9 +1178,10 @@ impl Alarm {
                     tracing::warn!("alarm: server not told {told:?} within {TELL_TIMEOUT:?}");
                 }
             }
-            if let Some(untold) = untold {
+            if let Some(untold) = &mut untold {
+                untold.tries += 1;
                 // The alarm only stops with the app.
-                let _ = failed.send((order, untold));
+                let _ = failed.send((order, *untold));
             }
             untold
         })));

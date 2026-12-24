@@ -4,8 +4,8 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    AlarmAction, AlarmConfig, AlarmInput, Answer, LocalAlarm, RETURN_WINDOW, SAME_ALARM, Saved,
-    Scheduler, Untold,
+    AlarmAction, AlarmConfig, AlarmInput, Answer, LocalAlarm, MAX_TRIES, RETURN_WINDOW, SAME_ALARM,
+    Saved, Scheduler, Untold,
 };
 use melosik_core::{BUILT_IN_SOUND, ServerAlarm, ServerAlarmState};
 
@@ -147,6 +147,7 @@ fn a_stop_is_told_once_at_the_return_of_a_server_still_ringing_or_snoozed() {
             due: due(),
             at: due() + 10 * SEC,
             built_in: false,
+            tries: 0,
         };
         assert_eq!(got, [expected]);
         assert_eq!(state(&mut s, running, true, back + 2 * SEC), []);
@@ -288,13 +289,126 @@ fn music_asked_from_the_screen_since_the_answer_is_left_alone() {
 }
 
 #[test]
-fn music_asked_since_does_not_keep_an_alarm_ringing_on_the_server() {
+fn music_asked_since_outlives_the_end_of_the_alarm_on_the_server() {
+    for running in [Ringing, Snoozed] {
+        let mut s = cut(seven());
+        press(&mut s, Stop, due() + 10 * SEC);
+        s.on_input(Asked, due() + 20 * SEC);
+        come_back(&mut s, due() + 60 * SEC);
+        let got = state(&mut s, running, true, due() + 61 * SEC);
+        assert_eq!(answers(&got), [Answer::SnoozeStopped]);
+        // Told again after a failure, it still leaves the music.
+        assert_eq!(failed(&mut s, got[0], due() + 62 * SEC), []);
+        let got = state(&mut s, Ringing, true, due() + 63 * SEC);
+        assert_eq!(answers(&got), [Answer::SnoozeStopped]);
+    }
+}
+
+/// `untold` was sent, and the server did not take it or took only part of it.
+fn failed(s: &mut Scheduler, mut untold: Untold, now: SystemTime) -> Vec<Untold> {
+    untold.tries += 1;
+    told(&s.on_input(AlarmInput::Untold(untold), now))
+}
+
+/// The alarm stopped with the server there, long after its return: the order leaves at once.
+fn stop_told(s: &mut Scheduler, now: SystemTime) -> Untold {
+    come_back(s, due() + 6 * SEC);
+    state(s, Ringing, true, due() + 7 * SEC);
+    let Some(untold) = s.answered(Answer::Stopped, now) else {
+        panic!("no answer to tell");
+    };
+    s.on_input(Stop, now);
+    s.telling(untold)
+}
+
+#[test]
+fn music_left_by_a_stop_that_failed_halfway_is_stopped() {
+    let at = due() + 20 * MIN;
+    for state_first in [false, true] {
+        for (asked, expected) in [(false, vec![Answer::Stopped]), (true, vec![])] {
+            let mut s = cut(seven());
+            let untold = stop_told(&mut s, at);
+            if asked {
+                s.on_input(Asked, at + SEC);
+            }
+            if state_first {
+                assert_eq!(state(&mut s, Idle, true, at + SEC), []);
+            }
+            let mut got = failed(&mut s, untold, at + 2 * SEC);
+            assert_eq!(got.is_empty(), !state_first || asked);
+            got.extend(state(&mut s, Idle, true, at + 3 * SEC));
+            assert_eq!(answers(&got), expected);
+        }
+    }
+}
+
+#[test]
+fn a_stop_that_failed_halfway_leaves_the_music_started_after_a_silence() {
+    let at = due() + 20 * MIN;
     let mut s = cut(seven());
-    press(&mut s, Stop, due() + 10 * SEC);
-    s.on_input(Asked, due() + 20 * SEC);
-    come_back(&mut s, due() + 60 * SEC);
-    let got = state(&mut s, Ringing, true, due() + 61 * SEC);
+    let untold = stop_told(&mut s, at);
+    failed(&mut s, untold, at + SEC);
+    assert_eq!(state(&mut s, Idle, false, at + 2 * SEC), []);
+    assert_eq!(state(&mut s, Idle, true, at + 3 * SEC), []);
+}
+
+#[test]
+fn an_answer_the_server_keeps_refusing_is_given_up() {
+    for running in [Ringing, Idle] {
+        let mut s = cut(seven());
+        let mut at = due() + 20 * MIN;
+        let mut untold = stop_told(&mut s, at);
+        for _ in 1..MAX_TRIES {
+            assert_eq!(failed(&mut s, untold, at), []);
+            at += SEC;
+            let got = state(&mut s, running, true, at);
+            assert_eq!(answers(&got), [Answer::Stopped]);
+            untold = got[0];
+        }
+        assert_eq!(failed(&mut s, untold, at), []);
+        assert_eq!(state(&mut s, running, true, at + SEC), []);
+    }
+}
+
+#[test]
+fn a_new_answer_starts_its_tries_from_zero() {
+    let mut s = cut(seven());
+    press(&mut s, Snooze, due() + 10 * SEC);
+    come_back(&mut s, due() + 20 * SEC);
+    let got = state(&mut s, Ringing, true, due() + 21 * SEC);
+    failed(&mut s, got[0], due() + 22 * SEC);
+    press(&mut s, Stop, due() + 23 * SEC);
+    let got = state(&mut s, Ringing, true, due() + 24 * SEC);
     assert_eq!(answers(&got), [Answer::Stopped]);
+    assert_eq!(got[0].tries, 0);
+}
+
+#[test]
+fn a_snooze_goes_on_when_the_music_started_again_is_stopped() {
+    for url in [None, Some(BUILT_IN_SOUND)] {
+        for (after, asked, expected) in [
+            (3 * SEC, false, vec![Answer::Stopped]),
+            (3 * SEC, true, vec![]),
+            (RETURN_WINDOW, false, vec![]),
+        ] {
+            let mut s = cut(vec![alarm("a", 7 * 3600, url)]);
+            press(&mut s, Snooze, due() + 10 * SEC);
+            if asked {
+                s.on_input(Asked, due() + 20 * SEC);
+            }
+            let back = due() + 6 * MIN;
+            come_back(&mut s, back);
+            let got = state(&mut s, Idle, true, back + after);
+            assert_eq!(answers(&got), expected);
+            state(&mut s, Idle, false, back + after + SEC);
+            assert!(s.is_snoozed());
+            let end = due() + 10 * SEC + 9 * MIN;
+            s.on_input(Tick, end - SEC);
+            assert!(!s.is_ringing());
+            s.on_input(Tick, end);
+            assert!(s.is_ringing());
+        }
+    }
 }
 
 #[test]

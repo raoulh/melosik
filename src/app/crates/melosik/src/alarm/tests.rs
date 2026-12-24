@@ -2155,6 +2155,21 @@ async fn an_answer_the_server_did_not_take_is_told_again_when_it_says_its_state(
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_answer_the_server_always_refuses_is_given_up() {
+    let r = rig_deaf(usize::MAX).await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    r.inputs.send(AlarmInput::Stop).await.unwrap();
+    for _ in 0..8 {
+        tokio::time::sleep(TICK * 2).await;
+        let state = told(ServerAlarmState::Ringing, cfg().snooze);
+        r.news.send(state).unwrap();
+    }
+    tokio::time::sleep(TICK * 2).await;
+    assert_eq!(whats(&r), [Told::Stopped; 5]);
+    r.task.abort();
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_answer_with_no_reply_is_told_again_after_its_time_limit() {
     let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
     r.server.send_replace(Some(Ipv4Addr::LOCALHOST));

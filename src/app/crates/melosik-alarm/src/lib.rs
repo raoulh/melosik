@@ -18,14 +18,14 @@ mod owed;
 mod tests;
 
 use owed::Owed;
-pub use owed::{Answer, RETURN_WINDOW, Untold};
+pub use owed::{Answer, MAX_TRIES, RETURN_WINDOW, Untold};
 
 /// Version of the alarm file this build writes and reads.
 pub const FILE_VERSION: u32 = 1;
 /// An RTC that refused a wake is tried again after this long, not on every tick.
 pub const RTC_RETRY: Duration = Duration::from_secs(60);
-/// A last ring further ahead than this was stamped by a clock set wrong, and would silence
-/// every alarm until the clock caught up with it.
+/// A saved ring further ahead than this shows a clock that is wrong, now or when it rang: a
+/// last ring believed there would silence every alarm for as long.
 pub const FUTURE_SLACK: Duration = Duration::from_secs(86_400);
 /// The clocks of the server and of the board may differ by this for a due time of the server
 /// to be the one of a local alarm. Alarms are set to the minute.
@@ -302,6 +302,15 @@ struct Snoozed {
     due: SystemTime,
     until: SystemTime,
     built_in: bool,
+    /// Read from the file: the clock may still move by hours, so its age is checked again when
+    /// it rings.
+    restored: bool,
+}
+
+/// Whether the clock is wrong rather than `at` late to come: one that lost the time is years
+/// behind.
+fn is_far_ahead(at: SystemTime, now: SystemTime) -> bool {
+    at > now + FUTURE_SLACK
 }
 
 /// The server's alarm as last told on this connection.
@@ -351,6 +360,8 @@ pub struct Scheduler {
     cfg: AlarmConfig,
     tz: TimeZone,
     last_fired: Option<SystemTime>,
+    /// `last_fired` is too far in the future to be believed: it blocks no alarm.
+    last_far_ahead: bool,
     /// Occurrences up to here were considered.
     checked: Option<SystemTime>,
     playing: bool,
@@ -358,6 +369,8 @@ pub struct Scheduler {
     connected: bool,
     ring: Option<Ring>,
     snoozed: Option<Snoozed>,
+    /// The ring or the snooze read from the file, as long as the clock is too far behind it.
+    aside: Option<Snoozed>,
     told: Option<Told>,
     owed: Owed,
     server_snooze: Option<Duration>,
@@ -372,13 +385,14 @@ pub struct Scheduler {
 
 impl Scheduler {
     pub fn new(saved: Saved, cfg: AlarmConfig, tz: TimeZone) -> Self {
-        // A ring cut by the stop is a snooze already over: `Boot` rings it again.
-        let snoozed = saved.ring.and_then(|r| {
+        // A ring cut by the stop is a snooze already over: it rings again once judged.
+        let aside = saved.ring.and_then(|r| {
             let alarm = saved.alarms.iter().find(|a| a.id == r.id);
             Some(Snoozed {
                 due: from_unix(r.due)?,
                 until: from_unix(r.from)?,
                 built_in: alarm.is_some_and(LocalAlarm::is_built_in),
+                restored: true,
                 id: r.id,
             })
         });
@@ -390,12 +404,14 @@ impl Scheduler {
             last_fired: saved
                 .last_fired
                 .map(|s| SystemTime::UNIX_EPOCH + Duration::from_secs(s)),
+            last_far_ahead: false,
             checked: None,
             playing: false,
             stream_since: None,
             connected: false,
             ring: None,
-            snoozed,
+            snoozed: None,
+            aside,
             told: None,
             owed: Owed::default(),
             server_snooze: saved
@@ -442,10 +458,11 @@ impl Scheduler {
         })
     }
 
-    /// The id of the alarm ringing or snoozed.
+    /// The id of the alarm ringing or snoozed, or that was when the app stopped.
     pub fn current_id(&self) -> Option<&str> {
         let ring = self.ring.as_ref().map(|r| r.id.as_str());
-        ring.or_else(|| self.snoozed.as_ref().map(|s| s.id.as_str()))
+        let snoozed = self.snoozed.as_ref().or(self.aside.as_ref());
+        ring.or_else(|| snoozed.map(|s| s.id.as_str()))
     }
 
     /// The alarms whose id must not change: the one that rings or is snoozed, which Snooze and
@@ -489,7 +506,8 @@ impl Scheduler {
 
     fn saved_ring(&self) -> Option<SavedRing> {
         let ring = self.ring.as_ref().map(|r| (&r.id, r.due, r.from));
-        let snoozed = self.snoozed.as_ref().map(|s| (&s.id, s.due, s.until));
+        let snoozed = self.snoozed.as_ref().or(self.aside.as_ref());
+        let snoozed = snoozed.map(|s| (&s.id, s.due, s.until));
         ring.or(snoozed).map(|(id, due, from)| SavedRing {
             id: id.clone(),
             due: unix(due),
@@ -528,7 +546,10 @@ impl Scheduler {
                 // A wake set before the stop may be gone or stale: it is always set again.
                 self.armed = None;
                 self.checked = None;
-                self.check_restored(now);
+                if let Some(s) = self.aside.as_ref().filter(|s| is_far_ahead(s.until, now)) {
+                    let id = &s.id;
+                    tracing::warn!(id, ?now, "alarm: a ring waits for the clock to be set");
+                }
             }
             AlarmInput::Player { playing } => {
                 if let Some(r) = self.ring.as_mut().filter(|_| self.playing) {
@@ -565,6 +586,7 @@ impl Scheduler {
                 // switch going off ends its snooze. One asked while off was asked on the device.
                 if self.alarms_on && !on {
                     self.snoozed = None;
+                    self.aside = None;
                 }
                 self.dirty |= on != self.alarms_on;
                 self.alarms_on = on;
@@ -585,7 +607,7 @@ impl Scheduler {
             AlarmInput::Named(names) => self.name(&names),
             AlarmInput::Snooze => self.snooze(now, &mut out),
             AlarmInput::Stop => self.stop(&mut out),
-            AlarmInput::Untold(untold) => self.untold(untold, &mut out),
+            AlarmInput::Untold(untold) => self.untold(untold, now, &mut out),
             AlarmInput::Asked => self.owed.asked = Some(now),
             AlarmInput::RtcFailed => {
                 self.armed = None;
@@ -596,7 +618,8 @@ impl Scheduler {
                 self.armed = None;
             }
         }
-        self.forget_future_ring(now);
+        self.check_last_ring(now);
+        self.judge_restored(now);
         self.drive(now, &mut out);
         self.dirty |= ring != self.saved_ring();
         if std::mem::take(&mut self.dirty) {
@@ -605,32 +628,55 @@ impl Scheduler {
         out
     }
 
-    /// Drops the restored ring or snooze that must not go on.
-    fn check_restored(&mut self, now: SystemTime) {
-        let Some(s) = &self.snoozed else { return };
+    /// Whether the clock ran to `now` instead of being set. A time once far ahead and reached
+    /// this way was stamped by a clock that was ahead; reached by a jump, it was right, and the
+    /// clock had lost the time since.
+    fn clock_ran(&self, now: SystemTime) -> bool {
+        self.checked.is_some_and(|c| !is_far_ahead(now, c))
+    }
+
+    /// Resumes or drops the ring read from the file, once the clock can tell which. The catch-up
+    /// must not ring its occurrence as well.
+    fn judge_restored(&mut self, now: SystemTime) {
+        let Some(s) = self.aside.take_if(|s| !is_far_ahead(s.until, now)) else {
+            return;
+        };
+        if !self.clock_ran(now) && self.last_fired.is_none_or(|f| f < s.due) {
+            self.last_fired = Some(s.due);
+            self.dirty = true;
+        }
+        if self.goes_on(&s, now) {
+            tracing::info!(id = s.id, "alarm: the ring goes on after a restart");
+            self.snoozed = Some(s);
+        }
+    }
+
+    /// Whether a restored ring or snooze may still ring.
+    fn goes_on(&self, s: &Snoozed, now: SystemTime) -> bool {
         let late = now.duration_since(s.until).unwrap_or_default();
         let why = if !self.alarms.iter().any(|a| a.id == s.id && self.is_live(a)) {
             "its alarm is gone or off"
         } else if late >= self.cfg.ring_max {
             "its time is over"
-        } else if s.until > now + FUTURE_SLACK {
-            "the clock was set wrong"
         } else {
-            tracing::info!(id = s.id, ?late, "alarm: the ring goes on after a restart");
-            return;
+            return true;
         };
         tracing::warn!(id = s.id, ?late, why, "alarm: the ring does not go on");
-        self.snoozed = None;
+        false
     }
 
-    fn forget_future_ring(&mut self, now: SystemTime) {
-        if let Some(f) = self.last_fired
-            && f > now + FUTURE_SLACK
-        {
-            tracing::warn!(?f, ?now, "alarm: last ring is in the future, forgotten");
+    /// A last ring far in the future is ignored and not forgotten: it counts again if the clock
+    /// had lost the time, or the catch-up would ring an alarm already answered.
+    fn check_last_ring(&mut self, now: SystemTime) {
+        let far_ahead = self.last_fired.is_some_and(|f| is_far_ahead(f, now));
+        if far_ahead && !self.last_far_ahead {
+            tracing::warn!(last = ?self.last_fired, ?now, "alarm: last ring is in the future");
+        }
+        if self.last_far_ahead && !far_ahead && self.clock_ran(now) {
             self.last_fired = None;
             self.dirty = true;
         }
+        self.last_far_ahead = far_ahead;
     }
 
     fn name(&mut self, names: &[(String, String)]) {
@@ -753,7 +799,7 @@ impl Scheduler {
             tracing::info!(id, "alarm: the ring goes on under a new id");
             if let Some(r) = self.ring.as_mut() {
                 r.id = id;
-            } else if let Some(s) = self.snoozed.as_mut() {
+            } else if let Some(s) = self.snoozed.as_mut().or(self.aside.as_mut()) {
                 s.id = id;
             }
         }
@@ -766,9 +812,13 @@ impl Scheduler {
     fn end_dead_ring(&mut self, out: &mut Vec<AlarmAction>) {
         let dead = |id: &str| !self.alarms.iter().any(|a| a.id == id && self.is_live(a));
         let snooze_dead = self.snoozed.as_ref().is_some_and(|s| dead(&s.id));
+        let aside_dead = self.aside.as_ref().is_some_and(|s| dead(&s.id));
         let ring_dead = self.ring.as_ref().is_some_and(|r| dead(&r.id));
         if snooze_dead {
             self.snoozed = None;
+        }
+        if aside_dead {
+            self.aside = None;
         }
         if ring_dead {
             self.end_ring(out);
@@ -799,6 +849,7 @@ impl Scheduler {
         self.alarms.retain(|a| a.id != id);
         self.dirty |= self.alarms.len() != before;
         if self.current_id() == Some(id.as_str()) {
+            self.aside = None;
             self.stop(out);
         }
         if !self.deleted.contains(&id) {
@@ -814,6 +865,7 @@ impl Scheduler {
                 due: r.due,
                 until: now + self.snooze_duration(),
                 built_in: r.built_in,
+                restored: false,
             });
         }
     }
@@ -853,6 +905,7 @@ impl Scheduler {
             .unwrap_or(self.cfg.volume);
         self.end_ring(out);
         self.snoozed = None;
+        self.aside = None;
         self.owed.answer = None;
         self.ring = Some(Ring {
             id,
@@ -875,6 +928,7 @@ impl Scheduler {
         self.fire_due(now, out);
         if self.snoozed.as_ref().is_some_and(|s| now >= s.until)
             && let Some(s) = self.snoozed.take()
+            && (!s.restored || self.goes_on(&s, now))
         {
             self.start_ring(s.id, s.due, s.until, now, out);
         }
@@ -892,7 +946,7 @@ impl Scheduler {
             Some(c) if c <= now => c.max(window),
             _ => window,
         };
-        if let Some(f) = self.last_fired {
+        if let Some(f) = self.last_fired.filter(|_| !self.last_far_ahead) {
             from = from.max(f);
         }
         self.checked = Some(now);
@@ -906,6 +960,7 @@ impl Scheduler {
             .max_by_key(|(t, _)| *t);
         let Some((at, i)) = due else { return };
         self.last_fired = Some(at);
+        self.last_far_ahead = false;
         if !self.alarms[i].repeat {
             self.alarms[i].enabled = false;
         }
@@ -946,7 +1001,11 @@ impl Scheduler {
     }
 
     fn arm(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
-        if self.rtc_retry.is_some_and(|t| now < t) {
+        // Further away than its delay, it was set before the clock went back.
+        if self
+            .rtc_retry
+            .is_some_and(|t| now < t && t <= now + RTC_RETRY)
+        {
             return;
         }
         self.rtc_retry = None;

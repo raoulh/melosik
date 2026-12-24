@@ -216,8 +216,9 @@ These two marks do not prove that the I2S pins match. Current images put data on
 GP2 and LRCLK on GP3; every older image, some with these marks, uses GP2, GP3 and GP4. An older
 image on the bridge board gives the amp no bit clock on header pin 12, and a current image does
 the same on wires left on GP2 to GP4. The MA12070P then keeps its PLL error (`0x7C` bit 2): the
-events show `PLL settling`, then `fault` after 15 s, never `check passed`. No image prints its
-I2S pins: flash one built from this tree.
+events show `PLL settling`, then `fault` after 15 s, never `check passed`. Each rate change
+restarts the 15 s, up to 60 s in total. No image prints its I2S pins: flash one built from this
+tree.
 
 | Wiring | Current images | Older images |
 |---|---|---|
@@ -329,8 +330,8 @@ error: note whether it is.
    second row, LED dim grey. The amp must stay off: pin 11 low, pin 8 at 4.2 V.
 7. Unplug the charger, plug the PC: third row, `state=ok`, LED blue. The events read `starting`,
    `started`, `found`, `power-up`. `check passed` must follow; `fault` after 15 s of
-   `PLL settling` means that the image or the I2S wires use
-   [the wrong pins](#which-firmware-goes-with-which-wiring). If no amp answers, pin 11 rises and
+   `PLL settling`, up to 60 s if the rate changes meanwhile, means that the image or the I2S wires
+   use [the wrong pins](#which-firmware-goes-with-which-wiring). If no amp answers, pin 11 rises and
    falls at each try: flash the scan tool to measure at rest.
 8. Play a file: pin 10 goes high; pause it, then mute it with `amixer`: pin 10 goes low each time.
 9. Suspend the PC: the second row again. Resume: the third.
@@ -466,8 +467,10 @@ error: note whether it is.
 17. Amp4 (TAS5756M), I2S, I2C and GND wired as above, without the AMP Pro jumper and booster
     wire, GP8 to GP11 unconnected: steps 0, 1, 4, 7, 8 and 9. The decoded I2C shows `0x0D` (PLL reference) at `0x10`
     (BCK; SCK is not wired), `0x28` at `0x03`, `0x02` at `0x00`, and `0x3D`, `0x3E` following
-    the volume; the amp plays without SCK. Then stop the stream and note the idle supply
-    current: the bridge does not put the TAS5756M in standby.
+    the volume; the amp plays without SCK. Before Melosik plays on it, lower the limiter threshold
+    of the board config, which is for the AMP Pro
+    ([value and reason](../../docs/hardware/audio.md#high-pass-filter)). Then stop the
+    stream and note the idle supply current: the bridge does not put the TAS5756M in standby.
     The datasheet puts the standby request at `0x02` bit 5, the Linux driver at bit 4:
     - take the bridge off the bus: amp supply on, unplug the bridge's SDA and SCL wires and
       leave its USB plugged, so the I2S clocks keep running. The LED shows "no amp found";

@@ -39,6 +39,8 @@ the human.
 - Price: €84.90 at Audiophonics (ref 19117), $64.90 at HiFiBerry.
 - **To be checked**: the battery drops to 9 V and HiFiBerry states 12 V minimum. If the board
   does not hold over the whole discharge, take the AMP Pro or the Louder HAT.
+- **Before it plays**: the limiter threshold of the board config is for the AMP Pro and lets too
+  much through on this amp; [set it lower first](#high-pass-filter).
 
 ### Innomaker HiFi AMP Pro
 
@@ -192,7 +194,9 @@ The threshold keeps a sine under 12 W while the tuning is not measured. −9.5 d
 AMP Pro, the amp of this board config: 6.6 V RMS and 11 W into 4 Ω, from the voltage measured at
 its terminals (below). That is the threshold of the highest reading, less 0.3 dB for the
 multimeter, whose error is not known. **It does not hold for the Amp4**, not measured, which could
-then give 14 W: before an Amp4 plays, set −10.2 dBFS or lower, the first row below, then measure.
+then give 14 W: before an Amp4 plays, set −10.5 dBFS or lower, then measure. At −10.2 dBFS, the
+first row below, it could already give 12.0 W, with no margin on a gain spread of ±1 dB that is
+only typical; −10.5 dBFS gives 11.2 W.
 
 #### Voltage at full scale
 
@@ -210,15 +214,15 @@ sine). Neither datasheet states the voltage at 0 dBFS in full, and only the AMP 
   dBV means volts RMS for a full-scale sine: it is read that way here.
 
 A sine into 4 Ω, mixer at 0 dB, before the supply limits it, from the highest voltage to the
-lowest. The last column is
-20·log10(6.9 / V at 0 dBFS), the threshold that gives 12 W:
+lowest. The last column is 20·log10(6.93 / V at 0 dBFS), the threshold that gives 12 W, rounded
+down to stay under it:
 
 | Amp, reading | At 0 dBFS | At −30 dBFS | At −9.5 dBFS | Threshold for 12 W |
 |---|---|---|---|---|
 | Amp4, 26 dBV + 1 | 22.4 V RMS | 0.71 V | 7.5 V, 14.1 W | −10.2 dBFS |
 | Amp4, 26 dBV | 20.0 V RMS | 0.63 V | 6.7 V, 11.2 W | −9.2 dBFS |
 | **AMP Pro, measured at 200 Hz** | 19.8 V RMS | **0.627 V** | 6.6 V, 11.0 W | −9.2 dBFS |
-| **AMP Pro, measured at 1 kHz** | 19.5 V RMS | **0.618 V** | 6.5 V, 10.7 W | −9.0 dBFS |
+| **AMP Pro, measured at 1 kHz** | 19.5 V RMS | **0.618 V** | 6.5 V, 10.7 W | −9.1 dBFS |
 | AMP Pro, 25.6 dB over 1 V RMS | 19.1 V RMS | 0.60 V | 6.4 V, 10.2 W | −8.8 dBFS |
 | Amp4, 20 dBV | 10.0 V RMS | 0.32 V | 3.3 V, 2.8 W | −3.2 dBFS |
 

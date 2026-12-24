@@ -236,7 +236,7 @@ fn run(
     let mut tasks = JoinSet::new();
     let (lux, lux_rx) = watch::channel(None);
     let activity = Arc::new(Activity::default());
-    let (io_beats, alarm_beats, commands, waveforms) = {
+    let (io_beats, alarm_beats, commands, to_network, waveforms) = {
         let _io = rt.enter();
         if fault == Fault::PanicIo {
             tasks.spawn(async { panic!("injected io fault") });
@@ -344,7 +344,7 @@ fn run(
             knob_taken.clone(),
             activity.clone(),
         )
-        .with_network(to_network)
+        .with_network(to_network.clone())
         .with_server(to_server);
         let post = bridge.clone();
         tasks.spawn(night::run(
@@ -376,7 +376,7 @@ fn run(
             handle.inputs,
             ui::knob_to(turns, activity.clone(), knob_taken.clone(), bridge.clone()),
         ));
-        (beats, handle.beats, commands, waveforms)
+        (beats, handle.beats, commands, to_network, waveforms)
     };
 
     let now = Instant::now();
@@ -443,6 +443,7 @@ fn run(
     let Some((display, window)) = window else {
         ui_gone.store(true, Relaxed);
         activity.no_screen();
+        network::no_screen(to_network);
         // Closes the handles too: no cover is fetched for a screen that is not there.
         drop(art);
         drop(thumbs);
@@ -493,6 +494,7 @@ fn run(
     drop(art);
     drop(thumbs);
     drop(waveforms);
+    network::no_screen(to_network);
     io.join().map_err(|_| "the io thread panicked")?;
     Ok(())
 }

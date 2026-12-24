@@ -159,6 +159,8 @@ State as of 2026-12-23.
   within seconds, and a damaged configuration is replaced at boot by the default one:
   [software/system.md](software/system.md).
   A Wi-Fi join that was cut never reaches the saved file (SQ-109).
+  A night theme is chosen from its full-screen preview (SQ-93), walked by swipe or knob:
+  [software/ui.md](software/ui.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -310,6 +312,8 @@ State as of 2026-12-23.
   with a very quiet track.
 - SQ-108: `scratch/SQ-108/notes.md`, from the serial console (programs killed, stop and start,
   damaged configuration, power cut during a join).
+- SQ-93: the 15 steps of `scratch/SQ-93/notes.md` (preview of the night themes; the last one in a dark
+  room decides the dark red).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -457,9 +461,8 @@ State as of 2026-12-23.
   asked the same day: SQ-102 to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-88 (source of an alarm), SQ-90 (keyboard), SQ-93 (night theme preview),
-  SQ-95 (press feedback) and SQ-102 (menu of an item). SQ-49 and the SQ-5 follow-ups wait for board
-  measurements.
+- Code, in progress: SQ-88 (source of an alarm), SQ-90 (keyboard), SQ-95 (press feedback) and
+  SQ-102 (menu of an item). SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   Print none of the present enclosure parts, the test pieces of SQ-99 only; SQ-110, in progress,

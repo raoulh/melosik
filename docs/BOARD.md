@@ -85,7 +85,7 @@ task file goes to `archive/tasks/`.
 | [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | sq-113-usual-server | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85; decided by the human on 2026-12-24 (D-48), screens chosen on round 8 (A1-A) |
 | [SQ-114](tasks/SQ-114.md) | Mockup round 8: Stop during a snooze, "Current playlist", alarms of an absent server | merged (PR #83) | SQ-88, SQ-98 | ui-designer | the human's choices | ✅ | round 8 chosen and in the reference mockup; the code is SQ-115 and SQ-113 |
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
-| [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses and the base (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the eight checks of `docs/hardware/power.md`; the amp stays off the battery until then |
+| [SQ-116](tasks/SQ-116.md) | Wires and fuse between the UPS module and the amp | merged (PR #87) | SQ-111 | hw-designer | hw-reviewer | ⏸ | human: buy the lead, the holder, the fuses, the base and the sleeve (`docs/hardware/bom.md`), measure (`scratch/SQ-116/notes.md`), then the checks of `docs/hardware/power.md`; the amp stays off the battery until then |
 | [SQ-117](tasks/SQ-117.md) | I2S of the bridge on GP1 to GP3, as the board is built | merged (PR #84) | SQ-100, SQ-101 | hw-designer | hw-reviewer | ⏸ | human: one hour of playback in a row, then step 11 of the first power-up in `src/bridge/README.md`; only images built from SQ-117 or later go on this board |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
@@ -791,7 +791,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - two slots in the drawer floor for the tie of the fuse holder, if the adhesive does not hold on matt
     PLA: to decide before `a-drawer` is printed;
   - between 3.15 and 6.6 A the XH contact is above its 3 A rating before the fuse opens;
-  - 92 mm of the plus wire, from the UPS module to the holder, are not behind the fuse;
+  - 92 mm of the plus wire, from the UPS module to the holder, are sleeved but not behind the fuse;
   - the large capacitors of the amp are not added up: above 10 000 µF the inrush is to be looked at again
     before any power-up;
   - current at 9 V computed with the efficiency read at 21 V: to measure with the INA219, once the

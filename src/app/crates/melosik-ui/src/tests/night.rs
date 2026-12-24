@@ -100,12 +100,7 @@ fn the_night_finds_the_clock_whatever_was_open() {
         assert!(!ui.get_confirm().open, "{name}");
         assert!(!ui.get_alarm_swipe().open, "{name}");
         assert!(!model.borrow().delete_is_asked(), "{name}");
-        let sent = sink.sent.borrow().clone();
-        assert!(
-            sent.iter().all(|c| matches!(c, UiCommand::TakeKnob(_))),
-            "{name}: nothing is saved"
-        );
-        assert_ne!(sent.last(), Some(&UiCommand::TakeKnob(true)), "{name}");
+        assert!(sink.sent.borrow().is_empty(), "{name}: nothing is saved");
         ui.invoke_back();
         ui.invoke_end_slide();
         assert_eq!(ui.get_page(), Page::Clock, "{name}: nothing is left below");

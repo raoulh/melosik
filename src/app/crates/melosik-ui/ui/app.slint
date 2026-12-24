@@ -199,6 +199,8 @@ export component AppWindow inherits Window {
             // The night clock covers the preview, which is still there once woken.
             if root.page != Page.night-preview {
                 root.choose(Page.clock);
+            } else {
+                root.end-slide();
             }
         }
     }

@@ -119,6 +119,6 @@ fn long_choice() -> NightThemeData {
         red: "Very dark red".into(),
         selected: NightTint::White,
         sample: "06:45".into(),
-        note: "Preview: the time, the date and the next alarm on a black screen.".into(),
+        note: "Tap on a theme to see it on the full screen.".into(),
     }
 }

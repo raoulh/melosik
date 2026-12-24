@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::render::advance_clock;
-use melosik_core::{NightTheme, RingSound, Ringing, UiUpdate};
+use melosik_core::{NightTheme, RingSound, Ringing, SettingsView, UiUpdate};
 use slint::platform::WindowEvent;
 
 const S: fn(u64) -> Duration = Duration::from_secs;
@@ -32,6 +32,13 @@ fn refresh(ui: &AppWindow, model: &RefCell<Model>, update: &UiUpdate) {
     let wall = &scenes::all()[0].wall;
     present(ui, &model.borrow(), wall, Duration::ZERO);
     rest(ui);
+}
+
+fn themed(night_theme: NightTheme) -> UiUpdate {
+    UiUpdate::Settings(SettingsView {
+        night_theme,
+        ..Default::default()
+    })
 }
 
 fn shown(ui: &AppWindow) -> NightTint {
@@ -125,6 +132,40 @@ fn use_this_theme_keeps_the_one_shown_and_returns_to_the_list() {
     assert_eq!(kept, [NightTheme::Red]);
     assert_eq!(knob_uses(&sink), [true, false]);
     assert!(model.borrow().preview_view().is_none());
+    refresh(&ui, &model, &themed(NightTheme::Red));
+    assert_eq!(ui.get_night_theme().selected, NightTint::Red);
+}
+
+#[test]
+fn a_theme_changed_elsewhere_leaves_the_preview_alone() {
+    let (ui, model, sink) = opened(0);
+    refresh(&ui, &model, &themed(NightTheme::White));
+    assert_eq!(shown(&ui), NightTint::Amber);
+    tap(&ui, USE.0, USE.1);
+    assert!(
+        sink.sent
+            .borrow()
+            .contains(&UiCommand::Setting(SettingChange::NightTheme(
+                NightTheme::Amber
+            )))
+    );
+}
+
+#[test]
+fn the_slide_to_a_preview_ends_when_the_night_comes() {
+    let (ui, model, _sink) = alarms_with_sink("night-theme");
+    let (x, y) = settings_row(2);
+    tap(&ui, x, y);
+    let slide = ui.global::<Theme>().get_slide_time().unsigned_abs();
+    advance_clock(Duration::from_millis(slide) / 5);
+    assert!(ui.get_sliding());
+    ui.set_asleep(true);
+    advance_clock(Duration::ZERO);
+    assert!(!ui.get_sliding());
+    ui.set_asleep(false);
+    doze(&ui, &model, false);
+    assert_eq!(ui.get_page(), Page::NightPreview);
+    assert_eq!(shown(&ui), NightTint::Red);
 }
 
 #[test]
@@ -223,4 +264,7 @@ fn a_ringing_alarm_covers_the_preview_and_takes_the_knob_back() {
             .iter()
             .all(|c| !matches!(c, UiCommand::Setting(SettingChange::NightTheme(_))))
     );
+    refresh(&ui, &model, &UiUpdate::AlarmRinging(None));
+    assert_eq!(ui.get_page(), Page::NightPreview);
+    assert_eq!(knob_uses(&sink), [true, false, true]);
 }

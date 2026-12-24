@@ -421,8 +421,8 @@ new one cannot be fetched.
 
 `Navigator` (`melosik-ui/src/nav.rs`) is the page model: pure Rust, no Slint, no screen size.
 It holds the root page (Clock or Now playing), the pages opened over it (Queue, Browse, Alarms,
-Settings, Language, Night theme, its preview), each with whether the menu or a link opened it, and whether the full-screen
-menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
+Settings, Language, Night theme, its preview), each with whether the menu or a link opened it,
+and whether the full-screen menu is open; the window only reads `page` (top of the stack), `page-over` (opened by a link) and
 `menu-open` back from it. `wire_navigation` connects the window callbacks to it on the UI
 thread; every step is a few vector operations, nothing waits.
 
@@ -965,7 +965,8 @@ the night Clock, to leave room for the dots and the key.
   on any page. By day it stays on screen until left.
 - The night Clock covers it instead of replacing it. Once woken, the preview is there for five
   more minutes and takes the knob again. The touch or notch that wakes does nothing else; while
-  the night Clock shows, the knob is not taken.
+  the night Clock shows, the knob is not taken. An alarm longer than `idle_s`, at night, leaves
+  the night Clock over the preview; a touch brings it back.
 
 ## States
 

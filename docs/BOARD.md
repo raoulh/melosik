@@ -82,7 +82,7 @@ task file goes to `archive/tasks/`.
 | [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure, then answer the open choices (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable; `docs/hardware/enclosure-a.md`). `a-drawer` and `a-rear-cap` not before that |
 | [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🧑 | human: answer the six choices of the task file (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable). Then the drawer and the rear cap can be drawn for good |
 | [SQ-112](tasks/SQ-112.md) | An alarm survives a restart and a server cut | merged (PR #78) | SQ-88 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-112/notes.md`, first of all: does the board keep the time with mains and battery cut for 15 min? |
-| [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | sq-113-usual-server | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85; decided by the human on 2026-12-24 (D-48), screens chosen on round 8 (A1-A) |
+| [SQ-113](tasks/SQ-113.md) | Alarms: those of the usual server survive a server found by the search | sq-113-usual-server | SQ-85, SQ-112, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 🔨 | decided by the human on 2026-12-24 (D-48), screens chosen on round 8 (A1-A) |
 | [SQ-114](tasks/SQ-114.md) | Mockup round 8: Stop during a snooze, "Current playlist", alarms of an absent server | merged (PR #83) | SQ-88, SQ-98 | ui-designer | the human's choices | ✅ | round 8 chosen and in the reference mockup; the code is SQ-115 and SQ-113 |
 | [SQ-115](tasks/SQ-115.md) | UI: Stop during a snooze, "Current playlist", minimum volume of an alarm | sq-115-snooze-stop | SQ-85, SQ-103, SQ-114 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-85 and SQ-103 (same screens); decided by the human on 2026-12-24 (D-48, round 8) |
 
@@ -777,6 +777,10 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     gives a version passes the check;
   - an app restarted after the list of the new server was read does not take up the ring of the old one;
   - the page of a server that does not answer leaves "right." alone on a line in English;
+  - the covers of the old server may still show when emptying the cache fails; the "address" of a
+    server is its IP for the alarms and host:port for the covers;
+  - the search accepts 0.0.0.0, broadcast and multicast addresses in an answer;
+  - a host name of 63 characters hides "is not answering": elide the host, not the sentence;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

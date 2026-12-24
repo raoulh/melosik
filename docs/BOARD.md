@@ -73,8 +73,7 @@ task file goes to `archive/tasks/`.
 | [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | merged (PR #64) | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-96/notes.md` on the board, frame rate first |
 | [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | merged (PR #65) | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-97/notes.md` on the board, bench first |
 | [SQ-99](tasks/SQ-99.md) | Enclosure A: form study | sq-99-enclosure-form | SQ-10 | general-purpose (fable, asked by the human) | human | ⏸ | merged (PR #66): form and finish chosen (D-45, D-46), test pieces ready and sliced. Human: print the three files of `scratch/SQ-99/essais.md`, black and screen first, send the measures back. SQ-110 carries the form into the CAD |
-| [SQ-102](tasks/SQ-102.md) | LMS: the menu of an item, without the screens | sq-102-context-menu-lms | SQ-83, SQ-98 | implementer | reviewer, embedded-reviewer | 🔨 | launch |
-| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-95 and SQ-102; asked by the human on 2026-12-23 |
+| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-95; asked by the human on 2026-12-23 |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
@@ -640,7 +639,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Bench control `two_grouped_references_read_in_sync_on_their_stamps` failed once in CI
   (run 50561080397, first attempt): two reference squeezelites 3.25 ms apart on all four
   clicks, over the stamping budget of about 3 ms, with no load verdict; passed on the
-  re-run. Measure the spread of that offset on the runner before widening the budget.
+  re-run. Red again on 2026-12-23 (run 51442445857): 3.15 ms. Measure the spread of that offset on the runner before widening the budget.
 - Alarm deletion, left out of SQ-87 (reviews in `scratch/SQ-87/`):
   - a refused deletion clears the wait of a switch still unanswered (`view/delete.rs`, same in
     `alarm_refused` and `editor_refused`);
@@ -727,6 +726,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Night theme preview, left out of SQ-93 (reviews in `scratch/SQ-93/`):
   - the order of the themes is written three times (list, dots, knob): a new theme goes in all three;
   - a full settings queue drops a choice in silence, as for every setting;
+  - no test covers the night Clock arriving during the slide back from the preview;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -740,6 +740,17 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no test proves that the page under the menu is not drawn during a slide;
   - the Queue being read shows a skeleton, not the spinner of SPEC section 4;
   - no capture shows the alarm volume page in the middle of a slide;
+- Menu of an item, left out of SQ-102 (reviews in `scratch/SQ-102/`):
+  - for SQ-103: both rows of the confirmation of a deletion act through `ItemMenuRequests::run`;
+    `nextWindow` `parent` and `grandparent` are not followed by Browse; the two lanes are routed in
+    `main.rs`; on `Busy` call `ItemMenuRequests::refused`, which nothing calls yet; drop the request of a menu when it closes or when a transport
+    key is pressed (it can hold Pause up to 10 s), never a run;
+  - for SQ-105: `playlist save` failed on the test LMS, which has no playlist folder;
+  - Browse shows an empty list for a source that cannot be reached;
+  - LMS ignores a pause while it buffers and answers success: the key looks dead;
+  - "Don't search for title artwork" never run on a real LMS;
+  - a command with a value that is not text or a number is dropped without a log; the arguments are
+    cloned for each entry; `has_menu()` clones for a list;
 - Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
   - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
     first reading, or the window, says night;

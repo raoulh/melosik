@@ -6,7 +6,7 @@ use jiff::tz::TimeZone;
 use melosik_alarm::{AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, Saved, Scheduler};
 use melosik_core::{AlarmSpec, LmsAlarm};
 
-use AlarmAction::{PlayLocal, Ringing, StopLocal};
+use AlarmAction::{Persist, PlayLocal, Ringing, StopLocal};
 use AlarmInput::{Boot, Player, Server, Snooze, Stop, Synced, Tick};
 
 const MIN: Duration = Duration::from_secs(60);
@@ -124,7 +124,7 @@ fn the_ring_ends_exactly_at_the_maximum_duration() {
     assert!(s.on_input(Tick, end - Duration::from_secs(1)).is_empty());
     assert!(s.is_ringing());
     let out = s.on_input(Tick, end);
-    assert_eq!(out, [StopLocal, Ringing(false)]);
+    assert_eq!(out, [StopLocal, Ringing(false), Persist]);
 }
 
 /// Deterministic xorshift: the same seed always plays the same session.

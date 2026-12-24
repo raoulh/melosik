@@ -159,8 +159,8 @@ while :; do
 	while [ -e "$STOPPED" ]; do in_background sleep 1; done
 	killed=
 	read_record
-	# Kept rather than ended: it may be ringing, and a restarted app never rings the same
-	# alarm again. Two apps would fight over the sound card.
+	# Kept rather than ended: it may be ringing, and a restart would cut the sound until the
+	# app is back. Two apps would fight over the sound card.
 	if [ -n "$child" ] && look && [ $state != gone ]; then
 		log "taking over the app left by the previous supervisor"
 	else

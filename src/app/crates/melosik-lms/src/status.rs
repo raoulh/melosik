@@ -107,6 +107,7 @@ pub fn server_alarm_from_status(result: &Value) -> ServerAlarm {
             .filter(|t| *t > 0)
             .map(u64::from),
         snooze: seconds(result.get(SNOOZE_FIELD)).filter(|d| SNOOZE_RANGE.contains(d)),
+        playing: result.get("mode").and_then(Value::as_str) == Some("play"),
     }
 }
 
@@ -264,6 +265,13 @@ mod tests {
     fn an_alarm_state_not_known_is_no_state() {
         assert_eq!(
             server_alarm_from_status(&json!({"mode": "play"})),
+            ServerAlarm {
+                playing: true,
+                ..ServerAlarm::default()
+            }
+        );
+        assert_eq!(
+            server_alarm_from_status(&json!({"mode": "pause"})),
             ServerAlarm::default()
         );
         for state in [

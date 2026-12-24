@@ -52,7 +52,7 @@ task file goes to `archive/tasks/`.
 | [SQ-75](tasks/SQ-75.md) | Supervisor: ready signal outside the log, an app that cannot be killed | merged (PR #46) | SQ-74 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-75/notes.md` (steps 1 to 4), with those of SQ-73 and SQ-74 |
 | [SQ-77](tasks/SQ-77.md) | Supervisor: a reboot that always happens, a supervisor that always comes back | merged (PR #50) | SQ-75 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-77/notes.md` (sections 1 to 9), with those of SQ-57 and SQ-75 |
 | [SQ-18](tasks/SQ-18.md) | Speaker equalization and protection | merged (PR #45) | SQ-11, SQ-29 | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-18/notes.md` once the amp bench plays, first the voltage at full scale of each amp, before any listening |
-| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: print none of these parts, the form changes (D-45, D-46); measurements only; then print and dry fit in 8 steps, `docs/hardware/enclosure-a.md` (Printing and dry fit); four choices to confirm before the parts they block |
+| [SQ-10](tasks/SQ-10.md) | Parametric CAD of enclosure A | merged (PR #44) | — | hw-designer | hw-reviewer | ⏸ | human: these parts are replaced by the Hublot form (SQ-110); measurements only, `docs/hardware/enclosure-a.md` (To be measured on receipt) |
 | [SQ-11](tasks/SQ-11.md) | Acoustic simulation RS100-4 + DMA105-PR | merged (PR #42) | — | hw-designer | hw-reviewer | ⏸ | human: impedance measurement of `docs/hardware/audio.md` (Tuning) once the chamber is printed; stay under 12 W with the filter running, 3.8 W without it |
 | [SQ-12](tasks/SQ-12.md) | 720×720 DSI screen for the Lyra | sq-12-lyra-dsi-display | — | hw-designer | hw-reviewer | 📋 | launch |
 | [SQ-14](tasks/SQ-14.md) | Parts order | — | — | human | — | 🧑 | most parts in hand, Amp4 ordered (D-28): note what was bought and what is missing in `scratch/SQ-14/commande.md`; order the BH1750 light sensor (GY-302, BerryBase, €2.40 on 2026-12-19), approved on 2026-12-19 |
@@ -79,7 +79,8 @@ task file goes to `archive/tasks/`.
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
 | [SQ-107](tasks/SQ-107.md) | Knob: LMS gets the volume shown, no late jump | merged (PR #67) | SQ-83, SQ-94 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-107/notes.md` on the board |
 | [SQ-108](tasks/SQ-108.md) | System: Wi-Fi back after a daemon crash or a damaged configuration | merged (PR #72) | SQ-77, SQ-91 | implementer-light | embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-108/notes.md` on the board, from the serial console |
-| [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | sq-110-hublot-cad | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | 👀 | in review: model, drawings, documents and concept page follow the form. Before the print: the test pieces of SQ-99, the route of the USB cable of the bridge and five other choices of the human (`docs/hardware/enclosure-a.md`) |
+| [SQ-110](tasks/SQ-110.md) | Enclosure A: the Hublot form in the CAD | merged (PR #75) | SQ-10, SQ-99, SQ-100 | hw-designer | hw-reviewer | ⏸ | human: print the test pieces of SQ-99 and measure, then answer the open choices (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable; `docs/hardware/enclosure-a.md`). `a-drawer` and `a-rear-cap` not before that |
+| [SQ-111](tasks/SQ-111.md) | Enclosure A: the choices of the human in the model | sq-111-enclosure-choices | SQ-110 | hw-designer | hw-reviewer | 🧑 | human: answer the six choices of the task file (standby cap, magnets, feet, chamber back, place of the switch, route of the USB cable). Then the drawer and the rear cap can be drawn for good |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -728,6 +729,13 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the order of the themes is written three times (list, dots, knob): a new theme goes in all three;
   - a full settings queue drops a choice in silence, as for every setting;
   - no test covers the night Clock arriving during the slide back from the preview;
+- Hublot form in the CAD, left out of SQ-110 (reviews in `scratch/SQ-110/`):
+  - the choices of the human and the text points of the second review are SQ-111; the decision that
+    amends D-9, D-10 and D-41 is written with the answers;
+  - gauge and fuse of the wires from the battery to the amp, before the first power-up;
+  - length of the screen ribbon: measure the tail of the screen before buying it;
+  - no price read yet for a few screws, the feet, the foam, the sealant and the ribbon;
+  - temperature inside at full power, before the drawer is frozen;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

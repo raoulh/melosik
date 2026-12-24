@@ -29,6 +29,10 @@ impl Milestones {
         }
     }
 
+    pub fn started(&self) -> Instant {
+        self.started
+    }
+
     /// Logs `name` the first time only: a reconnection is not a start-up.
     pub fn reach(&self, name: &'static str) {
         let ready = {

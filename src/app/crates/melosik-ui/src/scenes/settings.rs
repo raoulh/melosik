@@ -25,6 +25,7 @@ pub(super) fn posted(language: Language) -> SettingsView {
             host: "192.168.1.20".into(),
             port: 9000,
         }),
+        server_locked: false,
         not_kept: None,
         night_theme: NightTheme::Amber,
     }

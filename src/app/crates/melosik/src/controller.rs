@@ -12,8 +12,8 @@ use futures_util::future::{Fuse, FusedFuture, join};
 use melosik_alarm::{Accepted, LocalAlarm};
 use melosik_core::{
     ConnectionState, CoverImages, CoverRef, ItemMenu, Lane, LmsAction, LmsAlarm, LmsAnswer,
-    LmsFailure, LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode, Ticket,
-    UiUpdate,
+    LmsFailure, LmsReply, LmsRequest, MENU_PAGE, Mac, MenuPage, NowPlaying, PlayMode,
+    ServerAddress, ServerTarget, Ticket, UiUpdate,
 };
 use melosik_lms::{Backoff, Client, Latest, RpcError, Ticket as ReadTicket, Transport};
 use melosik_net::{CoverCache, CoverError, Download, LmsState, run_cometd};
@@ -75,6 +75,15 @@ impl<C: Covers> Covers for Option<C> {
 pub struct Server {
     pub host: String,
     pub port: u16,
+}
+
+impl From<ServerAddress> for Server {
+    fn from(address: ServerAddress) -> Self {
+        Self {
+            host: address.host,
+            port: address.port,
+        }
+    }
 }
 
 pub struct Screen<C, P> {
@@ -148,12 +157,69 @@ pub(crate) enum End {
     Reconnect,
 }
 
-/// Follows `configured` when set, else the server the player joined. A lost server keeps its
-/// session, which retries on its own; only a different server replaces it. `connect` gives the
-/// command transport and the Cometd one, whose timeout must outlast the Cometd hold.
+/// The server to follow: the one the target names, else the one the player joined.
+struct Followed {
+    target: watch::Receiver<ServerTarget>,
+    joined: watch::Receiver<Option<Ipv4Addr>>,
+    /// HTTP port of a server the player joined by itself.
+    port: u16,
+    /// Nobody can choose a server any more.
+    fixed: bool,
+}
+
+impl Followed {
+    fn now(&mut self) -> Option<Server> {
+        let named = self.target.borrow_and_update().address.clone();
+        let joined = *self.joined.borrow_and_update();
+        named.map(Server::from).or_else(|| self.at(joined))
+    }
+
+    fn at(&self, ip: Option<Ipv4Addr>) -> Option<Server> {
+        ip.map(|ip| Server {
+            host: ip.to_string(),
+            port: self.port,
+        })
+    }
+
+    /// The next server that is not `current`: a server only lost keeps its session. None once
+    /// the player is gone.
+    async fn next(&mut self, current: Option<&Server>) -> Option<Server> {
+        loop {
+            // The player leaves the old server after the target has changed: the server it says
+            // it joined before that is taken first, the target has the last word.
+            let next = tokio::select! {
+                biased;
+                changed = self.joined.changed() => {
+                    changed.ok()?;
+                    let ip = *self.joined.borrow_and_update();
+                    if self.target.borrow().address.is_some() {
+                        continue;
+                    }
+                    self.at(ip)
+                }
+                changed = self.target.changed(), if !self.fixed => {
+                    if changed.is_err() {
+                        self.fixed = true;
+                        continue;
+                    }
+                    let target = self.target.borrow_and_update().clone();
+                    target.address.map(Server::from).or_else(|| self.at(target.answered))
+                }
+            };
+            if next.is_some() && next.as_ref() != current {
+                return next;
+            }
+        }
+    }
+}
+
+/// Follows the server `target` names, else the server the player joined. A lost server keeps
+/// its session, which retries on its own; only a different server replaces it, and nothing of
+/// the old one stays on screen. `connect` gives the command transport and the Cometd one,
+/// whose timeout must outlast the Cometd hold.
 pub async fn follow<T, F, C, P>(
-    configured: Option<Server>,
-    mut joined: watch::Receiver<Option<Ipv4Addr>>,
+    target: watch::Receiver<ServerTarget>,
+    joined: watch::Receiver<Option<Ipv4Addr>>,
     port: u16,
     connect: F,
     player: Mac,
@@ -167,27 +233,32 @@ pub async fn follow<T, F, C, P>(
     if let Err(e) = screen.cache.clean().await {
         tracing::warn!("cover cache: cannot clean: {e}");
     }
-    let fixed = configured.is_some();
-    let mut target = configured.or_else(|| joined_server(*joined.borrow_and_update(), port));
+    let mut followed = Followed {
+        target,
+        joined,
+        port,
+        fixed: false,
+    };
+    let mut server = followed.now();
     let mut no_network = false;
     loop {
-        let Some(server) = target.clone() else {
+        let Some(current) = server.clone() else {
             // A notch left in the queue would count as soon as the next server tells its
             // volume.
             tokio::select! {
-                changed = joined.changed() => {
-                    if changed.is_err() {
+                next = followed.next(None) => {
+                    if next.is_none() {
                         return;
                     }
-                    target = joined_server(*joined.borrow_and_update(), port);
+                    server = next;
                 }
                 Some(_) = screen.turns.recv() => tracing::debug!("lms: no server, knob notch dropped"),
                 Some(command) = screen.commands.rx.recv() => Commands::refuse(command, &screen.post),
             }
             continue;
         };
-        tracing::info!(host = server.host, port = server.port, "lms: following");
-        let (rpc, cometd) = connect(&server);
+        tracing::info!(host = current.host, port = current.port, "lms: following");
+        let (rpc, cometd) = connect(&current);
         // A known missing route stays on screen while the next session tries again.
         let (state_tx, state) = watch::channel(LmsState {
             no_network,
@@ -196,13 +267,17 @@ pub async fn follow<T, F, C, P>(
         let seen = state_tx.subscribe();
         let alarm = screen.alarm.clone();
         let told = |a| alarm.server_alarm(a);
+        let mut moved = false;
+        // The old server gets no command queued before the change.
         let carry_on = tokio::select! {
-            () = run_cometd(cometd, player, Backoff::default(), state_tx, told) => false,
-            end = session(Client::new(rpc, player), state, &mut screen) => end == End::Reconnect,
-            next = next_server(&mut joined, &server, port, fixed) => {
-                target = Some(next);
+            biased;
+            next = another(&mut followed, &current) => {
+                server = Some(next);
+                moved = true;
                 true
             }
+            () = run_cometd(cometd, player, Backoff::default(), state_tx, told) => false,
+            end = session(Client::new(rpc, player), state, &mut screen) => end == End::Reconnect,
         };
         no_network = seen.borrow().no_network;
         if let Some(Lane::Alarms | Lane::AlarmDefault) =
@@ -214,36 +289,38 @@ pub async fn follow<T, F, C, P>(
         if let Some(waveforms) = &screen.waveforms {
             waveforms.current(None, false);
         }
+        if moved {
+            screen.leave().await;
+        }
         if !carry_on {
             return;
         }
     }
 }
 
-fn joined_server(ip: Option<Ipv4Addr>, port: u16) -> Option<Server> {
-    ip.map(|ip| Server {
-        host: ip.to_string(),
-        port,
-    })
+async fn another(followed: &mut Followed, current: &Server) -> Server {
+    match followed.next(Some(current)).await {
+        Some(next) => next,
+        None => pending().await,
+    }
 }
 
-async fn next_server(
-    joined: &mut watch::Receiver<Option<Ipv4Addr>>,
-    current: &Server,
-    port: u16,
-    fixed: bool,
-) -> Server {
-    if fixed {
-        return pending().await;
-    }
-    loop {
-        if joined.changed().await.is_err() {
-            return pending().await;
+impl<C: Covers, P: Fn(UiUpdate)> Screen<C, P> {
+    /// Drops what the screen shows or has queued for a server that is replaced. The covers go
+    /// too: some are named after a track number, which is another track on the next server.
+    async fn leave(&mut self) {
+        while self.turns.try_recv().is_ok() {}
+        while let Ok(command) = self.commands.rx.try_recv() {
+            Commands::refuse(command, &self.post);
         }
-        if let Some(next) = joined_server(*joined.borrow_and_update(), port)
-            && next != *current
-        {
-            return next;
+        (self.post)(UiUpdate::ServerChanged);
+        (self.post)(UiUpdate::NowPlaying(NowPlaying::default()));
+        self.covers.clear();
+        if let Some(thumbs) = &self.thumbs {
+            thumbs.forget();
+        }
+        if let Err(e) = self.cache.forget().await {
+            tracing::warn!("cover cache: cannot empty: {e}");
         }
     }
 }

@@ -103,6 +103,14 @@ impl Folder {
         Ok(())
     }
 
+    /// Removes every file, except a `.part` being written.
+    pub(crate) fn empty(&self) -> io::Result<()> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        *held = None;
+        *held = Some(self.evict(None, |_| true)?);
+        Ok(())
+    }
+
     /// Writes a file, evicting the oldest ones to make room for it.
     pub(crate) fn put(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);

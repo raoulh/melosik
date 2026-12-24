@@ -70,6 +70,19 @@ impl CoverCache {
             .map_err(io::Error::other)?
     }
 
+    /// Removes every cover, the one being written included.
+    pub async fn forget(&self) -> io::Result<()> {
+        let turn = self.writes.turn().await;
+        let folder = self.folder.clone();
+        spawn_blocking(move || {
+            let emptied = folder.empty();
+            drop(turn);
+            emptied
+        })
+        .await
+        .map_err(io::Error::other)?
+    }
+
     /// The cover at `size`, from the cache when already fetched. A cache that is full or
     /// broken costs a download, never the cover.
     pub async fn fetch<T: Transport>(

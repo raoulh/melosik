@@ -17,7 +17,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::time::Duration;
 
-use melosik_core::PlayerEvent;
+use melosik_core::{NextSearch, PlayerEvent, ServerTarget};
 use melosik_lms::Backoff;
 use melosik_lms::discovery::DISCOVERY_PORT;
 use melosik_player::{
@@ -57,7 +57,8 @@ pub(crate) fn system_resolver(host: &str, port: u16) -> io::Result<Vec<SocketAdd
 
 #[derive(Clone, Debug)]
 pub struct SlimprotoConfig {
-    /// Server name or address; `None` searches the network.
+    /// Server name or address; `None` searches the network. The first one only:
+    /// `PlayerLink::target` changes it.
     pub host: Option<String>,
     pub port: u16,
     pub discovery: SocketAddr,
@@ -99,6 +100,12 @@ pub struct PlayerLink {
     pub name: watch::Sender<String>,
     /// The server's address once it has spoken on the current connection, `None` when it ends.
     pub connected: watch::Sender<Option<Ipv4Addr>>,
+    /// Each change is a server chosen on the player.
+    pub target: watch::Receiver<ServerTarget>,
+    /// Each change ends the wait before the next attempt.
+    pub search_again: watch::Receiver<()>,
+    /// The next search, once one has found no server; `None` as soon as a server is known.
+    pub search: watch::Sender<Option<NextSearch>>,
 }
 
 /// Runs until `link.events` closes. `session` must share `link.status`.
@@ -112,6 +119,7 @@ pub async fn run_slimproto(cfg: SlimprotoConfig, session: Session, link: PlayerL
         stream: None,
         frame: Vec::new(),
         lookup: None,
+        known: false,
     };
     runner.run().await;
 }
@@ -160,6 +168,14 @@ impl Plan {
         } else {
             Target::Discover
         }
+    }
+
+    /// A chosen server is a fresh start, on the address where it answered when it gave one.
+    fn chosen(&mut self, configured: bool, answered: Option<Ipv4Addr>) {
+        let mut backoff = self.backoff.clone();
+        backoff.success();
+        *self = Self::new(backoff, configured);
+        self.current = answered;
     }
 
     fn reached(&mut self, ip: Ipv4Addr) {
@@ -215,10 +231,12 @@ enum End {
     Failed,
     Lost(String),
     Moved(Ipv4Addr),
+    Chosen,
 }
 
 enum Input {
     Rename(String),
+    Chosen,
     Read(io::Result<usize>),
     Player(Option<PlayerEvent>),
     Stream(Option<StreamEvent>),
@@ -252,6 +270,12 @@ async fn renamed(names: &mut watch::Receiver<String>) -> String {
     }
 }
 
+async fn changed<T>(rx: &mut watch::Receiver<T>) {
+    if rx.changed().await.is_err() {
+        std::future::pending().await
+    }
+}
+
 fn now() -> std::time::Instant {
     Instant::now().into_std()
 }
@@ -268,23 +292,33 @@ struct Runner {
     /// until the resolver gives up, so the next attempt waits on it instead of starting
     /// another one that would take a second thread from the file writes.
     lookup: Option<JoinHandle<io::Result<Vec<SocketAddr>>>>,
+    /// A server has spoken since the last choice: when it goes silent, it is unreachable, not
+    /// missing.
+    known: bool,
 }
 
 impl Runner {
     async fn run(&mut self) {
         loop {
-            let ip = match self.plan.next() {
-                Target::Ip(ip) => Some(ip),
-                Target::Host => self.resolve().await,
-                Target::Discover => self.discover().await,
+            let mut chosen = self.link.target.clone();
+            let located = tokio::select! {
+                ip = self.locate() => Ok(ip),
+                () = changed(&mut chosen) => Err(End::Chosen),
             };
-            let end = match ip {
-                Some(ip) => self.connect(ip).await,
-                None => End::Failed,
+            let ip = located.as_ref().ok().copied().flatten();
+            let end = match located {
+                Ok(Some(ip)) => self.connect(ip).await,
+                Ok(None) => End::Failed,
+                Err(end) => end,
             };
             self.link.connected.send_if_modified(|c| c.take().is_some());
+            let missing = self.cfg.host.is_none() && !self.known;
             let delay = match end {
                 End::Shutdown => return,
+                End::Chosen => {
+                    self.retarget().await;
+                    continue;
+                }
                 End::Failed => self.plan.failed(),
                 End::Lost(reason) => {
                     let delay = self.plan.lost();
@@ -297,10 +331,56 @@ impl Runner {
                     self.plan.moved(to, from)
                 }
             };
-            if !self.offline(delay.max(MIN_GAP)).await {
+            let delay = delay.max(MIN_GAP);
+            self.post_search(missing.then(|| NextSearch::At(now() + delay)));
+            if !self.offline(delay).await {
                 return;
             }
         }
+    }
+
+    async fn locate(&mut self) -> Option<Ipv4Addr> {
+        match self.plan.next() {
+            Target::Ip(ip) => Some(ip),
+            Target::Host => self.resolve().await,
+            Target::Discover => {
+                if self.link.search.borrow().is_some() {
+                    self.post_search(Some(NextSearch::Running));
+                }
+                self.discover().await
+            }
+        }
+    }
+
+    fn post_search(&self, next: Option<NextSearch>) {
+        self.link
+            .search
+            .send_if_modified(|s| std::mem::replace(s, next) != next);
+    }
+
+    /// The server just chosen is the one in use: its connection and the playback go on.
+    fn keeps_server(&self) -> bool {
+        let answered = self.link.target.borrow().answered;
+        answered.is_some() && answered == self.plan.current
+    }
+
+    async fn retarget(&mut self) {
+        let kept = self.keeps_server();
+        let target = self.link.target.borrow_and_update().clone();
+        self.cfg.host = target.address.map(|a| a.host);
+        self.lookup = None;
+        let configured = self.cfg.host.is_some();
+        if kept {
+            self.plan.configured = configured;
+            return;
+        }
+        tracing::info!(host = self.cfg.host, "LMS server chosen on the player");
+        self.plan.chosen(configured, target.answered);
+        self.known = false;
+        self.post_search(None);
+        let actions = self.session.leave();
+        // Without a connection nothing can end it.
+        let _ = self.apply(actions, None).await;
     }
 
     async fn resolve(&mut self) -> Option<Ipv4Addr> {
@@ -363,7 +443,12 @@ impl Runner {
 
     async fn connect(&mut self, ip: Ipv4Addr) -> End {
         let addr = SocketAddrV4::new(ip, self.cfg.port);
-        let sock = match time::timeout(self.cfg.connect_timeout, TcpStream::connect(addr)).await {
+        let mut chosen = self.link.target.clone();
+        let opened = tokio::select! {
+            r = time::timeout(self.cfg.connect_timeout, TcpStream::connect(addr)) => r,
+            () = changed(&mut chosen) => return End::Chosen,
+        };
+        let sock = match opened {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => {
                 tracing::warn!(%addr, error = %e, "LMS connection failed");
@@ -395,6 +480,7 @@ impl Runner {
                 ev = self.link.events.recv() => Input::Player(ev),
                 ev = stream_event(&mut self.stream) => Input::Stream(ev),
                 name = renamed(&mut self.link.rename) => Input::Rename(name),
+                () = changed(&mut self.link.target) => Input::Chosen,
                 _ = tick.tick() => Input::Tick,
                 () = &mut silent => Input::Silent,
             };
@@ -407,6 +493,8 @@ impl Runner {
                     let (actions, heard) = self.decode(&mut decoder);
                     if heard {
                         self.plan.heard();
+                        self.known = true;
+                        self.post_search(None);
                         self.link
                             .connected
                             .send_if_modified(|c| c.replace(ip) != Some(ip));
@@ -421,6 +509,11 @@ impl Runner {
                     Vec::new()
                 }
                 Input::Rename(name) => self.session.rename(name),
+                Input::Chosen if self.keeps_server() => {
+                    self.retarget().await;
+                    Vec::new()
+                }
+                Input::Chosen => return End::Chosen,
                 Input::Tick => self.session.on_tick(now()),
                 Input::Silent => return End::Lost(format!("silent for {:?}", self.cfg.silence)),
             };
@@ -562,6 +655,7 @@ impl Runner {
     async fn offline(&mut self, delay: Duration) -> bool {
         let until = time::sleep(delay);
         tokio::pin!(until);
+        self.link.search_again.mark_unchanged();
         loop {
             let actions = tokio::select! {
                 () = &mut until => return true,
@@ -577,6 +671,11 @@ impl Runner {
                     }
                 },
                 name = renamed(&mut self.link.rename) => self.session.rename(name),
+                () = changed(&mut self.link.search_again) => return true,
+                () = changed(&mut self.link.target) => {
+                    self.retarget().await;
+                    return true;
+                }
             };
             // Without a connection nothing can end the wait early.
             let _ = self.apply(actions, None).await;
@@ -665,6 +764,21 @@ mod tests {
         p.reached(ip(1));
         p.heard();
         assert_eq!(p.moved(ip(2), ip(1)), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_chosen_server_starts_afresh_where_it_answered() {
+        let mut p = plan(false);
+        p.reached(ip(1));
+        p.lost();
+        p.failed();
+        p.chosen(true, Some(ip(2)));
+        assert!(!p.reconnect);
+        assert_eq!(p.next(), Target::Ip(ip(2)));
+        assert_eq!(p.failed(), Duration::from_millis(500));
+
+        p.chosen(false, None);
+        assert_eq!(p.next(), Target::Discover);
     }
 
     #[test]

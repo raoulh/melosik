@@ -1,5 +1,4 @@
-//! LMS discovery: one request to `target` (a broadcast address or a configured server),
-//! first valid reply wins.
+//! LMS discovery: one request to `target`, a broadcast address or a server.
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -7,10 +6,43 @@ use std::time::Duration;
 
 use melosik_lms::discovery::{ServerInfo, parse, request};
 use tokio::net::UdpSocket;
+use tokio::time::{Instant, timeout_at};
 
-/// `Ok(None)` when no server answered within `wait`. An empty announced address is
-/// replaced by the sender's.
+/// Anything on the network can answer: the list of servers is kept to what a screen can use.
+pub const MAX_SERVERS: usize = 32;
+
+/// First valid reply; `Ok(None)` when no server answered within `wait`. An empty announced
+/// address is replaced by the sender's.
 pub async fn discover(target: SocketAddr, wait: Duration) -> io::Result<Option<ServerInfo>> {
+    let end = Instant::now() + wait;
+    let sock = ask(target).await?;
+    match timeout_at(end, reply(&sock)).await {
+        Ok(found) => found.map(Some),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Every server that answers within `wait`, in the order of their replies.
+pub async fn discover_all(target: SocketAddr, wait: Duration) -> io::Result<Vec<ServerInfo>> {
+    let end = Instant::now() + wait;
+    let sock = ask(target).await?;
+    let mut found: Vec<ServerInfo> = Vec::new();
+    while found.len() < MAX_SERVERS {
+        let Ok(info) = timeout_at(end, reply(&sock)).await else {
+            break;
+        };
+        let info = info?;
+        if !found
+            .iter()
+            .any(|s| (&s.ip, s.http_port) == (&info.ip, info.http_port))
+        {
+            found.push(info);
+        }
+    }
+    Ok(found)
+}
+
+async fn ask(target: SocketAddr) -> io::Result<UdpSocket> {
     let bind: IpAddr = if target.is_ipv4() {
         Ipv4Addr::UNSPECIFIED.into()
     } else {
@@ -19,24 +51,20 @@ pub async fn discover(target: SocketAddr, wait: Duration) -> io::Result<Option<S
     let sock = UdpSocket::bind((bind, 0)).await?;
     sock.set_broadcast(true)?;
     sock.send_to(&request(), target).await?;
+    Ok(sock)
+}
+
+async fn reply(sock: &UdpSocket) -> io::Result<ServerInfo> {
     let mut buf = [0u8; 1500];
-    let found = tokio::time::timeout(wait, async {
-        loop {
-            let (n, from) = sock.recv_from(&mut buf).await?;
-            if let Some(mut info) = parse(&buf[..n]) {
-                if info.ip.is_empty() {
-                    info.ip = from.ip().to_string();
-                }
-                return Ok::<_, io::Error>(info);
+    loop {
+        let (n, from) = sock.recv_from(&mut buf).await?;
+        if let Some(mut info) = parse(&buf[..n]) {
+            if info.ip.is_empty() {
+                info.ip = from.ip().to_string();
             }
-            tracing::debug!(%from, "not an LMS discovery reply");
+            return Ok(info);
         }
-    })
-    .await;
-    match found {
-        Ok(Ok(info)) => Ok(Some(info)),
-        Ok(Err(e)) => Err(e),
-        Err(_) => Ok(None),
+        tracing::debug!(%from, "not an LMS discovery reply");
     }
 }
 
@@ -85,5 +113,44 @@ mod tests {
     async fn no_answer_is_none() {
         let addr = fake_server(&[]).await;
         assert_eq!(discover(addr, Duration::from_secs(2)).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn every_server_is_listed_once() {
+        let addr = fake_server(&[
+            b"ENAME\x05SalonIPAD\x0810.0.0.2JSON\x049000",
+            b"garbage",
+            b"ENAME\x06BureauIPAD\x0810.0.0.3JSON\x049000",
+            b"ENAME\x05SalonIPAD\x0810.0.0.2JSON\x049000",
+        ])
+        .await;
+        let found = discover_all(addr, Duration::from_millis(300))
+            .await
+            .unwrap();
+        let names: Vec<_> = found.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Salon", "Bureau"]);
+    }
+
+    #[tokio::test]
+    async fn the_list_of_servers_is_bounded() {
+        let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = sock.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut buf = [0u8; 64];
+            let (_, from) = sock.recv_from(&mut buf).await.unwrap();
+            for port in 10_000..10_100 {
+                let reply = format!("EIPAD\x0810.0.0.2JSON\x05{port}");
+                sock.send_to(reply.as_bytes(), from).await.unwrap();
+            }
+        });
+        let found = discover_all(addr, Duration::from_secs(60)).await.unwrap();
+        assert_eq!(found.len(), MAX_SERVERS);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_answer_is_an_empty_list() {
+        let addr = fake_server(&[]).await;
+        let found = discover_all(addr, Duration::from_secs(2)).await.unwrap();
+        assert!(found.is_empty());
     }
 }

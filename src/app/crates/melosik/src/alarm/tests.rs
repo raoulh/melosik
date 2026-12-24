@@ -1907,6 +1907,7 @@ async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
         engine,
         status: Arc::default(),
         server: watched,
+        target: watch::channel(ServerTarget::default()).1,
         news: server_news().1,
     };
     // Ends the hung read even when an assert fails: the runtime waits for it at shutdown.

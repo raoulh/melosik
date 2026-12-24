@@ -21,7 +21,7 @@ use melosik_alarm::{
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
     ButtonId, Gain, HalEvent, LmsAction, LmsAlarm, LocalSound, Mac, PlayerCommand, Ringing,
-    ServerAlarm, UiCommand,
+    ServerAlarm, ServerTarget, UiCommand,
 };
 use melosik_hal::{InputSource, OutputFormat, Rtc};
 use melosik_lms::Client;
@@ -32,6 +32,7 @@ use serde::Deserialize;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 
+use crate::server::http_port;
 use crate::{Blocking, READ_TIMEOUT};
 
 /// Under `paths.data_dir`.
@@ -78,6 +79,7 @@ pub struct AlarmLink {
     pub status: Arc<EngineStatus>,
     /// The server's address while it is connected.
     pub server: watch::Receiver<Option<Ipv4Addr>>,
+    pub target: watch::Receiver<ServerTarget>,
     pub news: ServerNews,
 }
 
@@ -214,11 +216,14 @@ pub fn spawn(
     let (alarms, list) = watch::channel(Vec::new());
     let (alarms_on, on) = watch::channel(true);
     let beats = Arc::new(AtomicU64::new(0));
-    let port = config.server.http_port;
+    let target = link.target;
+    let default_port = config.server.http_port;
+    let port = move || http_port(&target.borrow(), default_port);
+    let (list_port, names_port) = (port.clone(), port.clone());
     tasks.spawn(sync(
         link.server.clone(),
-        move |ip| fetch_alarms(ip, port, mac),
-        move |ip| fetch_sound_names(ip, port, mac),
+        move |ip| fetch_alarms(ip, list_port(), mac),
+        move |ip| fetch_sound_names(ip, names_port(), mac),
         list.clone(),
         link.news.tell,
     ));
@@ -255,7 +260,7 @@ pub fn spawn(
         snooze,
         default_volume,
         kept: link.news.kept,
-        tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port, mac, snooze))),
+        tell: Arc::new(move |ip, snooze| Box::pin(answer_alarm(ip, port(), mac, snooze))),
         start_timeout: START_TIMEOUT,
     };
     let beat = beats.clone();
@@ -554,7 +559,14 @@ pub async fn sync<F, Fut, N, NFut>(
         };
         let Some(ip) = ip else { continue };
         let begun = *tell.changes();
-        match fetch(ip).await {
+        let read = fetch(ip).await;
+        // The list of a server left meanwhile must not replace the copy, nor count as a failure.
+        if server.borrow().is_some_and(|now| now != ip) {
+            unlisted.clear();
+            names_failing = false;
+            continue;
+        }
+        match read {
             Ok(ServerAlarms {
                 alarms,
                 alarms_on,

@@ -125,6 +125,7 @@ struct State {
     retries: u64,
     /// Fetched, waiting for the worker.
     fetched: Option<(ThumbKey, Vec<u8>)>,
+    /// Taken away when the cover is not to be kept any more.
     preparing: Option<ThumbKey>,
     closed: bool,
 }
@@ -254,6 +255,17 @@ impl State {
         }
     }
 
+    /// The keys name covers of one server: nothing asked, kept or under way outlives it.
+    fn forget(&mut self) {
+        self.wanted.clear();
+        self.wanted_set.clear();
+        self.kept.clear();
+        self.failed.clear();
+        self.retry.clear();
+        self.fetched = None;
+        self.preparing = None;
+    }
+
     fn keep(&mut self, key: ThumbKey, thumb: Thumb) {
         self.kept.insert(key, thumb, &self.wanted_set);
     }
@@ -320,11 +332,7 @@ impl Drop for ThumbThread {
         let mut state = self.shared.lock();
         state.closed = true;
         // Handles may outlive the worker: they must keep neither pixels nor encoded bytes.
-        state.wanted.clear();
-        state.wanted_set.clear();
-        state.fetched = None;
-        state.retry.clear();
-        state.kept.clear();
+        state.forget();
         drop(state);
         self.shared.work.notify_one();
         self.shared.fetch.notify_one();
@@ -377,6 +385,12 @@ impl Thumbs {
         drop(state);
         self.shared.fetch.notify_one();
         hits
+    }
+
+    /// Drops every thumbnail, those of a server that is replaced: the same name is another
+    /// picture on the next one.
+    pub fn forget(&self) {
+        self.shared.lock().forget();
     }
 
     /// Fetches the wanted thumbnails one at a time through `cache`, until the thread is gone.
@@ -499,11 +513,11 @@ fn run(shared: &Shared, prepare: &Prepare) {
             });
         drop(bytes);
         state = shared.lock();
-        state.preparing = None;
+        let asked = state.preparing.take().is_some();
         shared.fetch.notify_one();
         // Delivered under the lock, so a screen that stopped wanting the key in the meantime
         // never gets it after that.
-        if state.wants(&key) {
+        if asked && state.wants(&key) {
             state.keep(key.clone(), thumb.clone());
             (shared.deliver)(key, thumb);
         } else {

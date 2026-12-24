@@ -135,11 +135,14 @@ fn on_disk(data: &Path) -> Stored {
 /// (a watch coalesces), then the session ends.
 async fn session(data: &Path, stored: Stored, current: &str, names: &[String]) {
     let (tx, rx) = watch::channel(current.to_owned());
+    let (_screen, asked) = watch::channel(current.to_owned());
     let task = tokio::spawn(identity::keep_name(
         data.to_path_buf(),
         stored,
         current.to_owned(),
         rx,
+        asked,
+        watch::channel(false).0,
     ));
     for name in names {
         tx.send(name.clone()).unwrap();

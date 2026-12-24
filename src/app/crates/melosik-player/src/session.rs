@@ -134,6 +134,13 @@ impl Session {
         &self.info.name
     }
 
+    /// A name chosen on the player. LMS asks for the name at each connection, so it is not
+    /// told here.
+    pub fn rename(&mut self, name: String) -> Vec<Action> {
+        self.info.name.clone_from(&name);
+        vec![Action::Rename(name)]
+    }
+
     /// The HELO that opens a connection to `server`.
     pub fn connected(&mut self, server: Ipv4Addr, reconnect: bool) -> ClientMessage {
         self.server = server;

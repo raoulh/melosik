@@ -159,11 +159,15 @@ State as of 2026-12-23.
   within seconds, and a damaged configuration is replaced at boot by the default one:
   [software/system.md](software/system.md).
   A Wi-Fi join that was cut never reaches the saved file (SQ-109).
+  The on-screen keyboard and the player name are merged (SQ-90): name, password and address fields,
+  the knob moves the cursor, the name goes to LMS: [software/ui.md](software/ui.md).
   A night theme is chosen from its full-screen preview (SQ-93), walked by swipe or knob:
   [software/ui.md](software/ui.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
+  The menu LMS gives an item is served to the UI (SQ-102), drawn by no screen yet: known actions,
+  entries, queue commands: [software/lms.md](software/lms.md).
   The Settings and Language screens are merged (SQ-82): the waveform switch and the language
   apply at once and are kept in `settings.toml`, written 2 s after the last change and on a
   clean stop, tried again every 60 s when the disk refuses; a banner says when and why the
@@ -312,6 +316,8 @@ State as of 2026-12-23.
   with a very quiet track.
 - SQ-108: `scratch/SQ-108/notes.md`, from the serial console (programs killed, stop and start,
   damaged configuration, power cut during a join).
+- SQ-90: `scratch/SQ-90/notes.md` (typing speed and missed keys first, then the knob, the name in LMS
+  and after a restart).
 - SQ-93: the 15 steps of `scratch/SQ-93/notes.md` (preview of the night themes; the last one in a dark
   room decides the dark red).
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
@@ -458,11 +464,11 @@ State as of 2026-12-23.
 - The human tried the UI on 2026-12-23: SQ-95 (press feedback), SQ-96 (soft track change) and
   SQ-97 (page slides, queue preloaded) come from there and go first: SQ-96 and SQ-97 are merged,
   SQ-95 is in progress. Round 7 (SQ-98) drew the menu of an item and the management of the queue,
-  asked the same day: SQ-102 to SQ-105.
+  asked the same day: SQ-102 (merged) to SQ-105.
 
 ## Next launchable tasks
-- Code, in progress: SQ-88 (source of an alarm), SQ-90 (keyboard), SQ-95 (press feedback) and
-  SQ-102 (menu of an item). SQ-49 and the SQ-5 follow-ups wait for board measurements.
+- Code, in progress: SQ-88 (source of an alarm) and SQ-95 (press feedback). SQ-49 and the
+  SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   Print none of the present enclosure parts, the test pieces of SQ-99 only; SQ-110, in progress,

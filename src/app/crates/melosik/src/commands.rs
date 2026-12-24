@@ -5,8 +5,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use melosik_alarm::AlarmInput;
-use melosik_core::{Busy, CommandSink, LmsRequest, NetworkCommand, SettingChange, UiCommand};
+use melosik_core::{
+    Busy, CommandSink, LmsAction, LmsRequest, NetworkCommand, SettingChange, UiCommand,
+};
 use tokio::sync::mpsc::{self, error::TrySendError};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::alarm;
@@ -30,17 +33,20 @@ pub struct CommandQueue {
     lms: mpsc::Sender<ToLms>,
     alarm: mpsc::Sender<AlarmInput>,
     settings: mpsc::Sender<SettingChange>,
+    names: watch::Sender<String>,
     network: Option<mpsc::Sender<NetworkCommand>>,
     knob: Arc<AtomicBool>,
     activity: Arc<Activity>,
 }
 
 impl CommandQueue {
+    /// `names`: the player's own name, see [`crate::player::IoLinks::rename`].
     /// `knob`: whether the screen takes the knob, see [`crate::ui::knob_to`].
     pub fn new(
         lms: mpsc::Sender<ToLms>,
         alarm: mpsc::Sender<AlarmInput>,
         settings: mpsc::Sender<SettingChange>,
+        names: watch::Sender<String>,
         knob: Arc<AtomicBool>,
         activity: Arc<Activity>,
     ) -> Self {
@@ -48,6 +54,7 @@ impl CommandQueue {
             lms,
             alarm,
             settings,
+            names,
             network: None,
             knob,
             activity,
@@ -68,7 +75,13 @@ impl CommandSink for CommandQueue {
                 .inspect_err(|_| tracing::warn!(?command, "ui: alarm command refused"));
         }
         match command {
-            UiCommand::Lms(request) => offer(&self.lms, ToLms::Perform(request, Instant::now())),
+            UiCommand::Lms(request) => {
+                // Before the queue: the player keeps the name even when LMS cannot take it.
+                if let LmsAction::Rename(name) = &request.action {
+                    self.names.send_replace(name.clone());
+                }
+                offer(&self.lms, ToLms::Perform(request, Instant::now()))
+            }
             UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
             UiCommand::Setting(change) => offer(&self.settings, change),
             UiCommand::Network(command) => match &self.network {
@@ -123,12 +136,44 @@ mod tests {
                 lms_tx,
                 alarm_tx,
                 settings_tx,
+                names(),
                 Arc::default(),
                 Arc::default(),
             ),
             lms_rx,
             alarm_rx,
         )
+    }
+
+    fn names() -> watch::Sender<String> {
+        watch::Sender::new("Kitchen".into())
+    }
+
+    #[test]
+    fn a_rename_reaches_the_player_even_when_the_lms_queue_is_full() {
+        let (lms, mut lms_rx) = mpsc::channel(1);
+        let (alarm, _alarm_rx) = mpsc::channel(1);
+        let (settings, _settings_rx) = mpsc::channel(1);
+        let names = names();
+        let name = names.subscribe();
+        let queue = CommandQueue::new(lms, alarm, settings, names, Arc::default(), Arc::default());
+        let rename = |to: &str| {
+            let ticket = Ticket {
+                lane: Lane::PlayerName,
+                seq: 1,
+            };
+            queue.send(UiCommand::Lms(LmsRequest {
+                ticket,
+                action: LmsAction::Rename(to.into()),
+            }))
+        };
+        assert_eq!(rename("Bedroom"), Ok(()));
+        assert_eq!(*name.borrow(), "Bedroom");
+        assert_eq!(rename("Attic"), Err(Busy));
+        assert_eq!(*name.borrow(), "Attic");
+        assert!(
+            matches!(lms_rx.try_recv(), Ok(ToLms::Perform(r, _)) if r.action == LmsAction::Rename("Bedroom".into()))
+        );
     }
 
     fn play(seq: u64) -> LmsRequest {
@@ -201,7 +246,14 @@ mod tests {
         let (lms, mut lms_rx) = mpsc::channel(1);
         let (alarm, _alarm_rx) = mpsc::channel(1);
         let (settings, mut settings_rx) = mpsc::channel(1);
-        let queue = CommandQueue::new(lms, alarm, settings, Arc::default(), Arc::default());
+        let queue = CommandQueue::new(
+            lms,
+            alarm,
+            settings,
+            names(),
+            Arc::default(),
+            Arc::default(),
+        );
         let change = SettingChange::Waveform(false);
         queue.send(UiCommand::Setting(change)).unwrap();
         assert_eq!(queue.send(UiCommand::Setting(change)), Err(Busy));
@@ -215,7 +267,14 @@ mod tests {
         let (alarm, _alarm_rx) = mpsc::channel(1);
         let (settings, _settings_rx) = mpsc::channel(1);
         let activity = Arc::new(Activity::default());
-        let queue = CommandQueue::new(lms, alarm, settings, Arc::default(), activity.clone());
+        let queue = CommandQueue::new(
+            lms,
+            alarm,
+            settings,
+            names(),
+            Arc::default(),
+            activity.clone(),
+        );
         queue.send(UiCommand::Touched).unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(1), activity.seen.notified())
             .await

@@ -400,4 +400,65 @@ export global Theme {
     out property <length> av-key-h: 120px * scale;
     out property <length> av-low-y: 540px * scale;
     out property <length> av-lbl-w: 480px * scale;
+
+    // Player name.
+    out property <length> pn-state-y: 130px * scale;
+    out property <length> pn-note-y: 300px * scale;
+
+    // On-screen keyboard. The key and pad sizes are drawn from glyph subsets of build.rs, as
+    // every character typed at `fs-kb-key` and the digits, dot and colon at `fs-kb-pad`.
+    out property <length> fs-kb-key: 40px * scale;
+    out property <length> fs-kb-pad: 48px * scale;
+    out property <color> kb-key: #3a2d31;
+    out property <color> kb-ring: #ffffff40;
+    out property <color> kb-field: #000000;
+    out property <color> kb-error: #ff9a9a;
+    out property <float> kb-off: 0.35;
+    out property <float> kb-hint: 0.6;
+    // Long enough to be read once the finger has gone.
+    out property <duration> kb-pop-time: 120ms;
+    out property <length> kb-radius: 12px * scale;
+    out property <length> kb-stroke: 3.7px * scale;
+    out property <length> kb-x: 2px * scale;
+    out property <length> kb-top: 92px * scale;
+    out property <length> kb-low-y: 632px * scale;
+    out property <length> kb-gap: 2px * scale;
+    // A cell is a key and the gap after it.
+    out property <length> kb-abc-w: 144px * scale;
+    out property <length> kb-abc-h: 90px * scale;
+    out property <length> kb-abc-gap: 4px * scale;
+    out property <length> kb-sign-w: 103px * scale;
+    out property <length> kb-sign-gap: 3px * scale;
+    out property <length> kb-pad-w: 180px * scale;
+    out property <length> kb-tall-h: 134px * scale;
+    // Bottom row: page key, space and primary key of the letters, then of the signs.
+    out property <length> kb-abc-page-w: 140px * scale;
+    out property <length> kb-abc-space-x: 146px * scale;
+    out property <length> kb-abc-space-w: 352px * scale;
+    out property <length> kb-sign-page-w: 112px * scale;
+    out property <length> kb-sign-second-x: 118px * scale;
+    out property <length> kb-sign-space-x: 234px * scale;
+    out property <length> kb-sign-space-w: 144px * scale;
+    out property <length> kb-sign-del-x: 382px * scale;
+    out property <length> kb-sign-del-w: 116px * scale;
+    out property <length> kb-send-x: 502px * scale;
+    out property <length> kb-send-w: 216px * scale;
+    out property <length> kb-pad-send-x: 542px * scale;
+    out property <length> kb-pad-send-y: 494px * scale;
+    out property <length> kb-pad-send-w: 176px * scale;
+    out property <length> kb-pad-send-h: 226px * scale;
+    out property <length> kb-pad-port-w: 536px * scale;
+    out property <length> kb-field-x: 92px * scale;
+    out property <length> kb-field-y: 6px * scale;
+    out property <length> kb-field-w: 624px * scale;
+    out property <length> kb-field-eye-w: 534px * scale;
+    out property <length> kb-field-h: 80px * scale;
+    out property <length> kb-field-pad: 12px * scale;
+    out property <length> kb-eye-x: 630px * scale;
+    out property <length> kb-eye-y: 8px * scale;
+    out property <length> kb-count-y: 50px * scale;
+    out property <length> kb-caret-w: 3px * scale;
+    out property <length> kb-caret-h: 32px * scale;
+    out property <length> kb-pop-w: 200px * scale;
+    out property <length> kb-pop-h: 140px * scale;
 }

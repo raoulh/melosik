@@ -20,6 +20,7 @@ pub(super) fn posted(language: Language) -> SettingsView {
         language,
         waveform: true,
         player_name: player.into(),
+        player_locked: false,
         server: Some(ServerAddress {
             host: "192.168.1.20".into(),
             port: 9000,

@@ -68,6 +68,8 @@ pub struct SettingsView {
     pub waveform: bool,
     pub night_theme: NightTheme,
     pub player_name: String,
+    /// The name was given at start-up: a rename would not outlive it.
+    pub player_locked: bool,
     /// `None` until a server is configured or found.
     pub server: Option<ServerAddress>,
     /// Why a change applies but is lost at the next restart, when it is.

@@ -60,21 +60,20 @@ task file goes to `archive/tasks/`.
 | [SQ-82](tasks/SQ-82.md) | UI: Settings screen, settings file, language | merged (PR #53) | SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the 17 steps of `scratch/SQ-82/notes.md` on the board |
 | [SQ-83](tasks/SQ-83.md) | Alarm volume: one alarm and the default | merged (PR #57) | SQ-78, SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-83/notes.md` on the board |
 | [SQ-84](tasks/SQ-84.md) | Night mode: dark clock, three themes, backlight | merged (PR #55) | SQ-82 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-84/notes.md` on the board, lux readings first |
-| [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86, SQ-90 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-90; task file completed from round 6 |
+| [SQ-85](tasks/SQ-85.md) | UI: no server found, choice of the server | sq-85-no-server | SQ-82, SQ-86, SQ-90 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; task file completed from round 6 |
 | [SQ-87](tasks/SQ-87.md) | UI: delete an alarm, header of the local ring | merged (PR #56) | SQ-78, SQ-80 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-87/notes.md` on the board, 17 and 18 first |
 | [SQ-88](tasks/SQ-88.md) | UI: choose what an alarm plays | sq-88-alarm-source | SQ-83 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch; how the built-in sound is stored in LMS is checked first; takes the small findings of SQ-89 (follow-ups) |
 | [SQ-89](tasks/SQ-89.md) | Alarms: the "all alarms off" switch of the player no longer erases each alarm's own state | merged (PR #70) | SQ-83 | implementer | reviewer, embedded-reviewer | ⏸ | human: the steps of `scratch/SQ-89/notes.md` on the board |
-| [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | sq-90-keyboard | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | launch |
+| [SQ-90](tasks/SQ-90.md) | UI: on-screen keyboard, player name | merged (PR #73) | SQ-83, SQ-86 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: `scratch/SQ-90/notes.md` on the board, typing speed and missed keys first |
 | [SQ-91](tasks/SQ-91.md) | Network: Wi-Fi and wired state, joining a network, without the screens | merged (PR #63) | SQ-86 | implementer | reviewer, embedded-reviewer, security-auditor | ⏸ | human: part 1 of `scratch/SQ-91/notes.md` on the board (13 steps, by hand with `wpa_cli`), part 2 with SQ-92 |
-| [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | after SQ-90 |
+| [SQ-92](tasks/SQ-92.md) | UI: Network screens | sq-92-network-screens | SQ-86, SQ-90, SQ-91 | implementer | reviewer, ui-reviewer, security-auditor | 📋 | launch, after SQ-85 (both extend the keyboard screen) |
 | [SQ-93](tasks/SQ-93.md) | UI: full-screen preview of the night theme | merged (PR #74) | SQ-83, SQ-84, SQ-86 | implementer-light | reviewer, ui-reviewer | ⏸ | human: the 15 steps of `scratch/SQ-93/notes.md` on the board, step 15 in the dark |
 | [SQ-94](tasks/SQ-94.md) | UI: volume banner, back key, place kept in Browse | merged (PR #62) | SQ-82, SQ-87 | implementer | reviewer, embedded-reviewer | ⏸ | human: the 19 steps of `scratch/SQ-94/notes.md` on the board |
 | [SQ-95](tasks/SQ-95.md) | UI: every key and row shows that it is pressed | sq-95-press-feedback | SQ-83, SQ-84, SQ-98 | implementer-light | reviewer, ui-reviewer | 🔨 | launch; asked by the human on 2026-12-23, first of the UI tasks |
 | [SQ-96](tasks/SQ-96.md) | UI: soft change of track, cover, background and waveform | merged (PR #64) | SQ-81, SQ-84 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-96/notes.md` on the board, frame rate first |
 | [SQ-97](tasks/SQ-97.md) | UI: pages slide, the queue is ready before it shows | merged (PR #65) | SQ-84, SQ-94 | implementer | reviewer, embedded-reviewer, ui-reviewer | ⏸ | human: the steps of `scratch/SQ-97/notes.md` on the board, bench first |
 | [SQ-99](tasks/SQ-99.md) | Enclosure A: form study | sq-99-enclosure-form | SQ-10 | general-purpose (fable, asked by the human) | human | ⏸ | merged (PR #66): form and finish chosen (D-45, D-46), test pieces ready and sliced. Human: print the three files of `scratch/SQ-99/essais.md`, black and screen first, send the measures back. SQ-110 carries the form into the CAD |
-| [SQ-102](tasks/SQ-102.md) | LMS: the menu of an item, without the screens | sq-102-context-menu-lms | SQ-83, SQ-98 | implementer | reviewer, embedded-reviewer | 📋 | launch |
-| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-95 and SQ-102; asked by the human on 2026-12-23 |
+| [SQ-103](tasks/SQ-103.md) | UI: the menu of an item, in Browse and Now playing | sq-103-context-menu | SQ-94, SQ-95, SQ-97, SQ-102 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-95; asked by the human on 2026-12-23 |
 | [SQ-104](tasks/SQ-104.md) | UI: move, remove and clear in the queue | sq-104-queue-edit | SQ-103 | implementer | reviewer, embedded-reviewer, ui-reviewer | 📋 | after SQ-103; asked by the human on 2026-12-23 |
 | [SQ-105](tasks/SQ-105.md) | UI: save the queue as a playlist | sq-105-save-queue | SQ-90, SQ-104 | implementer-light | reviewer, ui-reviewer | 📋 | after SQ-90 and SQ-104 |
 | [SQ-106](tasks/SQ-106.md) | Bridge: restart in BOOTSEL from the serial port | merged (PR #69) | SQ-100, SQ-101 | implementer-light | reviewer, embedded-reviewer | ⏸ | human: `scratch/SQ-106/notes.md` on the bridge board, after the first power-up of SQ-101 |
@@ -640,7 +639,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Bench control `two_grouped_references_read_in_sync_on_their_stamps` failed once in CI
   (run 50561080397, first attempt): two reference squeezelites 3.25 ms apart on all four
   clicks, over the stamping budget of about 3 ms, with no load verdict; passed on the
-  re-run. Measure the spread of that offset on the runner before widening the budget.
+  re-run. Red again on 2026-12-23 (run 51442445857): 3.15 ms. Measure the spread of that offset on the runner before widening the budget.
 - Alarm deletion, left out of SQ-87 (reviews in `scratch/SQ-87/`):
   - a refused deletion clears the wait of a switch still unanswered (`view/delete.rs`, same in
     `alarm_refused` and `editor_refused`);
@@ -724,9 +723,26 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a service silent for more than 60 s just before the save of a new password, then reading its file
     again: the link is cut and the old password comes back (skip `RECONFIGURE` in that case);
   - two changes of network nobody watched within 10 s: the address of the second is shown at once;
+- On-screen keyboard, left out of SQ-90 (reviews in `scratch/SQ-90/`):
+  - Slint follows one touch point: with two thumbs, a letter comes late, or is lost while the first
+    one is typed twice; to be judged on the board;
+  - a rename made in LMS while the player is off is replaced by the player's own name at its next
+    connection;
+  - a rename made in LMS at the same moment as one on the screen: the late echo can win until the next
+    change;
+  - LMS ignores the name `0`;
+  - IPv6 addresses are refused by the address field;
+  - the screen side (`view/typing.rs`, `keyboard_screen.rs`, `slide.rs`) knows the name page only:
+    SQ-85 and SQ-92 extend it;
+  - the popup may stay less than 120 ms when "123" is tapped right after a letter
+    (`ui/keyboard.slint`);
+  - `keep_name` leaves at shutdown without a last try to write the name (`identity.rs`);
+  - the width cache of the keyboard is not seen emptied by a test when the window goes with the
+    keyboard open;
 - Night theme preview, left out of SQ-93 (reviews in `scratch/SQ-93/`):
   - the order of the themes is written three times (list, dots, knob): a new theme goes in all three;
   - a full settings queue drops a choice in silence, as for every setting;
+  - no test covers the night Clock arriving during the slide back from the preview;
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -740,6 +756,17 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - no test proves that the page under the menu is not drawn during a slide;
   - the Queue being read shows a skeleton, not the spinner of SPEC section 4;
   - no capture shows the alarm volume page in the middle of a slide;
+- Menu of an item, left out of SQ-102 (reviews in `scratch/SQ-102/`):
+  - for SQ-103: both rows of the confirmation of a deletion act through `ItemMenuRequests::run`;
+    `nextWindow` `parent` and `grandparent` are not followed by Browse; the two lanes are routed in
+    `main.rs`; on `Busy` call `ItemMenuRequests::refused`, which nothing calls yet; drop the request of a menu when it closes or when a transport
+    key is pressed (it can hold Pause up to 10 s), never a run;
+  - for SQ-105: `playlist save` failed on the test LMS, which has no playlist folder;
+  - Browse shows an empty list for a source that cannot be reached;
+  - LMS ignores a pause while it buffers and answers success: the key looks dead;
+  - "Don't search for title artwork" never run on a real LMS;
+  - a command with a value that is not text or a number is dropped without a log; the arguments are
+    cloned for each entry; `has_menu()` clones for a list;
 - Night mode, left out of SQ-84 (reviews in `scratch/SQ-84/`):
   - an app restarted at night shows the day Clock at 100 % for `idle_s`: start asleep when the
     first reading, or the window, says night;

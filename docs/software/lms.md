@@ -51,8 +51,22 @@ not answer with a JSON error: LMS closes the socket with an empty reply.
   must not change between Ethernet and Wi-Fi. Both routes are kept: set by the config or
   `-m`, otherwise drawn at the first start and kept in `identity.toml`
   ([architecture.md](architecture.md#persistent-data)).
-- The player name, first found wins: `-n`, a rename from LMS (saved in `identity.toml` at
-  once), `player.name`, the host name, `Melosik`.
+- The player name, first found wins: `-n`, a rename from LMS or from the screen (saved in
+  `identity.toml` at once), `player.name`, the host name, `Melosik`.
+- A rename from the screen goes to the player, then into the command queue as the `name`
+  command, which changes the name in LMS at once. The file is written without waiting for the
+  server. The write and the command run on their own: nothing says which one ends first. A
+  write the disk refuses shows the storage banner and is tried again.
+- LMS 9.1.2 also asks the player its name each time it connects, and a name that is not empty
+  replaces the one LMS had (`Slim/Player/Squeezebox2.pm`). A rename made while the server was
+  away reaches it at the next connection. A rename made in LMS while the player was off is
+  replaced by the name of the player.
+- LMS sends each new name back to the player. After two renames in a row on a slow LMS, the
+  first name can come back after the second was chosen. It stays if the second command fails.
+- LMS ignores the command `name 0` (`nameCommand` in `Slim/Control/Commands.pm`): a player
+  named "0" gets that name in LMS at its next connection only.
+- `-n` sets the name at startup, and the screen does not offer to change it. A rename made in
+  LMS while the player runs is taken, as squeezelite does, until the restart.
 - The controller uses this same identifier in every command: it always targets the local
   player.
 
@@ -91,6 +105,98 @@ read and parse a page on the single board core grows with it; nor smaller, becau
 is one round trip and a fast scroll would wait on more of them. Not yet measured on the
 board, nor on a plugin level (Qobuz, radios) of a real server.
 
+## Menu of an item
+
+What LMS offers for one track, album, artist, playlist, favourite or radio: play it, play it
+next, add it to the end, then the entries of the server and its plugins. The model is
+`ItemMenu` (`melosik-core/src/item_menu.rs`), decoded by `melosik-lms/src/item_menu.rs`. Read
+off LMS 9.1.2 (`Slim/Menu/*.pm`, `Slim/Control/XMLBrowser.pm`, `Slim/Control/Jive.pm`,
+`Slim/Player/StreamingController.pm`, `Slim/Player/Playlist.pm`).
+
+**Asking.** One page of `MENU_PAGE` entries, always with `xmlBrowseInterimCM:1`.
+
+| Item | Command |
+|---|---|
+| a Browse row | its `more` action, most often `<kind>info items 0 100 menu:1 …`; a row without `more` has no menu (`MenuItem::menu` is None) |
+| a track of the queue, the current one included | `trackinfo items 0 100 menu:1 track_id:<id> context:playlist playlist_index:<n>`; the id of a remote track is negative |
+
+Without `xmlBrowseInterimCM:1` the menu of a favourite or a radio holds only lines of text,
+no play and no add; and LMS **plays** a row it marks `touchToPlay` instead of answering its
+menu. A `more` command is therefore never sent as a plain Browse command
+(`LmsAction::Menu`), only as `LmsAction::ItemMenu`.
+
+**Known actions.** They are told by their command: the text is in the server's language.
+
+| Action | From Browse | From the queue |
+|---|---|---|
+| `Play` | `playlistcontrol cmd:load`, `<query> playlist play` | `playlist jump <n>` |
+| `PlayNext` | `playlistcontrol cmd:insert`, `<query> playlist insert` | `playlist move <n> <to>` |
+| `AddToEnd` | `playlistcontrol cmd:add`, `<query> playlist add` | not offered |
+| `Remove` | not offered | `playlist delete <n>` |
+
+In the queue LMS leaves out `Play` for the track that is playing, and `PlayNext` for the
+current track, for the one after it and in a queue of one track. An action left out is absent
+from `ItemMenu::known`. In the queue a known action is `playlist jump`, `move` or `delete` on the
+index the menu was asked for; any other command stays an entry.
+
+**Other entries**, in LMS order. In a menu `go` acts more often than it opens: an entry has
+the same command under `go`, `play` and `add`.
+
+- A command ending in `items` opens a list: it goes to Browse, which pages it. With
+  `nextWindow` `parent` or `grandparent` it acts instead: it goes back once run.
+- `jivefavorites delete` and `jiveplaylists delete` open a list too: LMS answers "Cancel" and
+  the deletion itself. This confirmation is kept. Its two rows act, though
+  Browse reads their `go` as opening a page: they are run like an entry, below. They carry
+  `nextWindow` `parent` and `grandparent`.
+- `jivefavorites add` answers the same kind of list. Adding loses nothing, so the command
+  held by that list, `favorites add` with the same parameters, is sent at once. The screens
+  draw that entry apart: `ItemEntry::saves_favorite`.
+- Anything else acts. A plugin command that answers a list without ending in `items` is
+  therefore run, and its list ignored.
+- Left out, with a debug log: an entry without text or command, one that asks for an input,
+  and "Show Artwork". A row whose `more` action asks for an input has no menu.
+
+"Rescan Album" acts when it is opened and nothing in the entry tells it apart: it is given as
+opening a list.
+
+**Running an entry.** `ItemMenuRequests::run` sends it through the command path, with a
+ticket, without page numbers: a command that acts would take them for arguments. LMS answers a
+source it cannot reach with `networkerror`, no entry and no error: it comes back as a failure,
+for the menu as for an entry, its text cut to 200 characters. A run that gets no answer within
+the timeout may still have been performed by LMS: the screen says there was no response.
+A `playlistcontrol` on an album that has left the library is
+answered as a success with nothing loaded; it is not told apart.
+
+**Late answers.** `ItemMenuRequests` holds the menu open, one at a time for the whole app.
+Opening another one or closing it makes the answer still in flight stale, and `answer` gives
+None for it. The entries run have their own lane, so that closing the menu does not hide the
+failure of the entry just pressed. The last 10 runs are awaited, so that a second one does not
+hide the failure of the first; a run the command queue refuses is taken back with `refused`.
+When the session ends, each run still pending is answered with a failure, which is shown; only
+the answer of a ticket no longer awaited is ignored.
+
+**Indexes of the queue.** They count from 0.
+
+| Command | Effect |
+|---|---|
+| `playlist move <from> <to>` (`QueueMove`) | `<to>` is the index the track has **after** the move, upward and downward alike; the current track stays current, its index follows |
+| `playlist delete <n>` (`QueueRemove`), before the current track | the current track plays on, its index is one lower |
+| the same, at the current track | the next track takes its index and plays if the removed one was playing; the last track of the queue is replaced by the one before it |
+| the same, at the current track while paused | the next track takes its index and playback stops |
+| the same, the only track | the queue is empty, playback stops |
+| the same, after the current track | nothing else changes |
+| `playlist clear` (`QueueClear`) | playback stops, the queue is empty |
+
+With shuffle on, `status` lists the queue in playing order and every index, those of
+`playlist jump` and `delete` and of `trackinfo` included, counts in that order.
+
+An index out of range is answered as a success and changes nothing. An index is only good for
+the queue it was read from: the menu is asked with the index of the moment, and its commands
+are not kept after the queue has changed: `playlist_timestamp` in `status` is the signal.
+
+The fixtures `item_menu_*.json` and `browse_favorites.json` are recorded from the bench server
+(LMS 9.1.2), the `_fr` ones with the server set to French.
+
 ## Commands per screen
 
 | Screen | Commands |
@@ -99,9 +205,11 @@ board, nor on a plugin level (Qobuz, radios) of a real server.
 | Now playing | `status` subscription; `pause 1`, `play`, `playlist index +1`, `button jump_rew`, `time` |
 | Volume | `mixer volume <0–100>`, the value shown ([knob](#knob-volume)); value received through the subscription |
 | Browse | `menu`, then the actions of the SlimBrowse entries |
-| Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>` |
+| Queue | `status <start> <count>` with the title, artist and cover art tags; `playlist index <n>`; `playlist move`, `playlist delete`, `playlist clear` ([indexes](#menu-of-an-item)) |
+| Menu of an item | the `more` action of the row, or `trackinfo items` in the queue ([Menu of an item](#menu-of-an-item)) |
 | Alarms | `alarms`, `alarm add`, `alarm update id:<id>`, `alarm delete id:<id>`; player alarm preferences |
-| Settings (to be checked) | `serverstatus`, `players`, `playerpref`, player rename |
+| Player name | `name <new name>` |
+| Settings (to be checked) | `serverstatus`, `players`, `playerpref` |
 
 The tags requested in `status` must stay short: each useless field costs network and CPU in
 JSON decoding.

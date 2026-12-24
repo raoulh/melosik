@@ -93,7 +93,9 @@ pub struct PlayerLink {
     pub engine: SyncSender<EngineCommand>,
     pub events: mpsc::Receiver<PlayerEvent>,
     pub status: Arc<EngineStatus>,
-    /// Player name set from LMS, to be kept by the caller.
+    /// A name chosen on the player, taken while disconnected too.
+    pub rename: watch::Receiver<String>,
+    /// Player name set from LMS or by `rename`, to be kept by the caller.
     pub name: watch::Sender<String>,
     /// The server's address once it has spoken on the current connection, `None` when it ends.
     pub connected: watch::Sender<Option<Ipv4Addr>>,
@@ -216,6 +218,7 @@ enum End {
 }
 
 enum Input {
+    Rename(String),
     Read(io::Result<usize>),
     Player(Option<PlayerEvent>),
     Stream(Option<StreamEvent>),
@@ -239,6 +242,13 @@ async fn stream_event(stream: &mut Option<ActiveStream>) -> Option<StreamEvent> 
     match stream {
         Some(s) => s.events.recv().await,
         None => std::future::pending().await,
+    }
+}
+
+async fn renamed(names: &mut watch::Receiver<String>) -> String {
+    match names.changed().await {
+        Ok(()) => names.borrow_and_update().clone(),
+        Err(_) => std::future::pending().await,
     }
 }
 
@@ -384,6 +394,7 @@ impl Runner {
                 r = rd.read(&mut buf) => Input::Read(r),
                 ev = self.link.events.recv() => Input::Player(ev),
                 ev = stream_event(&mut self.stream) => Input::Stream(ev),
+                name = renamed(&mut self.link.rename) => Input::Rename(name),
                 _ = tick.tick() => Input::Tick,
                 () = &mut silent => Input::Silent,
             };
@@ -409,6 +420,7 @@ impl Runner {
                     self.stream = None;
                     Vec::new()
                 }
+                Input::Rename(name) => self.session.rename(name),
                 Input::Tick => self.session.on_tick(now()),
                 Input::Silent => return End::Lost(format!("silent for {:?}", self.cfg.silence)),
             };
@@ -564,6 +576,7 @@ impl Runner {
                         Vec::new()
                     }
                 },
+                name = renamed(&mut self.link.rename) => self.session.rename(name),
             };
             // Without a connection nothing can end the wait early.
             let _ = self.apply(actions, None).await;

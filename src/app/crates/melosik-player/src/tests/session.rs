@@ -303,6 +303,26 @@ fn volume_follows_audg_and_unity_when_not_adjusted() {
 }
 
 #[test]
+fn a_name_chosen_on_the_player_answers_the_next_name_query() {
+    let (mut s, _, now) = session();
+    assert_eq!(
+        s.rename("Chambre d'été".into()),
+        [Action::Rename("Chambre d'été".into())]
+    );
+    let query = ServerMessage::Setd {
+        id: 0,
+        data: Vec::new(),
+    };
+    assert_eq!(
+        s.on_server(query, now),
+        [Action::Send(ClientMessage::Setd {
+            id: 0,
+            data: "Chambre d'été\0".into(),
+        })]
+    );
+}
+
+#[test]
 fn setd_reports_and_stores_the_name() {
     let (mut s, _, now) = session();
     let reply = |n: &str| {

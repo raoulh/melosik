@@ -6,6 +6,8 @@ pub mod browse_screen;
 mod covers;
 mod delete;
 pub mod editor;
+pub mod keyboard;
+mod keyboard_screen;
 pub mod nav;
 pub mod queue;
 pub mod queue_screen;
@@ -88,7 +90,8 @@ pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
     let mut alarms = model.alarms_view(at);
     alarms.rows = kept_rows(ui.get_alarms().rows, alarms.rows);
     ui.set_alarms(alarms);
-    ui.set_settings(model.settings_view());
+    ui.set_settings(model.settings_view(at));
+    keyboard_screen::show(ui, model);
     ui.set_language(model.language_view());
     ui.set_night_theme(model.night_theme_view());
     show_preview(ui, model);
@@ -138,7 +141,13 @@ fn next_hide(model: &Model, at: Duration) -> Option<Duration> {
     let banner = model.transport_hide_at(at);
     let volume = model.volume_hide_at().filter(|end| *end > at);
     let track = model.transition.next(at);
-    volume.into_iter().chain(banner).chain(track).min()
+    let named = model.name_hide_at(at);
+    volume
+        .into_iter()
+        .chain(banner)
+        .chain(track)
+        .chain(named)
+        .min()
 }
 
 /// How often a knob use refused by a full command queue is offered again.
@@ -257,7 +266,13 @@ pub fn wire_commands(
         {
             model.volume_refused();
         }
-        ui.set_settings(model.settings_view());
+        if ui.get_page() == Page::PlayerName {
+            model.name_open();
+        } else {
+            model.name_leave();
+        }
+        keyboard_screen::show(&ui, &model);
+        ui.set_settings(model.settings_view(at));
         show_volume(&ui, &model, at);
     });
     let knob_sink = sink.clone();
@@ -362,6 +377,7 @@ pub fn wire_commands(
     ui.on_wake(move || {
         let _ = s.send(UiCommand::Touched);
     });
+    keyboard_screen::wire(ui, alarm_model.clone(), sink.clone());
     wire_editor(ui, alarm_model, sink.clone(), clock);
     // While retrying, the session empties the queue at once: it is full only when the io
     // thread lags, and then the tap is lost and can be repeated.
@@ -737,6 +753,7 @@ fn copied_rows<T: Clone + 'static>(rows: &ModelRc<T>) -> ModelRc<T> {
 fn discard_page(ui: &AppWindow) {
     use slint::ComponentHandle;
     ui.set_page(Page::Clock);
+    ui.set_keyboard(KeyboardData::default());
     ui.window()
         .dispatch_event(slint::platform::WindowEvent::PointerMoved {
             position: slint::LogicalPosition::default(),
@@ -809,6 +826,12 @@ pub fn show_scene(
     if let Some(volume) = &scene.volume_text {
         ui.set_alarm_volume(volume.clone());
     }
+    if let Some(keyboard) = &scene.keyboard {
+        keyboard.apply(ui, scene.model.lang());
+    }
+    if let Some(name) = &scene.name_text {
+        ui.set_player_name(name.clone());
+    }
     wire_navigation(ui, Navigator::at(scene.page, scene.menu));
     use slint::ComponentHandle;
     // A scene that scrolls its list needs the layout of this size already.
@@ -819,6 +842,9 @@ pub fn show_scene(
     }
     if let Some(queue) = scene.queue {
         scenes::queue::show(ui, queue).map_err(|e| format!("{}: {e}", scene.name))?;
+    }
+    if let Some(keyboard) = &scene.keyboard {
+        keyboard.press(ui);
     }
     Ok(())
 }
@@ -884,6 +910,8 @@ mod tests {
     use super::*;
 
     mod delete;
+    mod keyboard;
+    mod keyboard_slide;
     mod preview;
     mod slide;
 
@@ -1226,7 +1254,10 @@ mod tests {
                     "{sent:?}"
                 );
                 // The switch follows the settings task, not the finger.
-                assert_eq!(model.borrow().settings_view().waveform_on, !asked);
+                assert_eq!(
+                    model.borrow().settings_view(Duration::ZERO).waveform_on,
+                    !asked
+                );
             }
         }
     }
@@ -1234,12 +1265,14 @@ mod tests {
     #[test]
     fn the_rows_without_a_screen_do_nothing_and_the_others_open_their_own() {
         let (ui, _model, sink) = alarms_with_sink("settings");
-        for index in [2, 3] {
-            let (x, y) = settings_row(index);
-            tap(&ui, x, y);
-            assert_eq!(ui.get_page(), Page::Settings, "row {index}");
-        }
-        for (index, page) in [(5, Page::Language), (0, Page::NightTheme)] {
+        let (x, y) = settings_row(2);
+        tap(&ui, x, y);
+        assert_eq!(ui.get_page(), Page::Settings);
+        for (index, page) in [
+            (5, Page::Language),
+            (0, Page::NightTheme),
+            (3, Page::PlayerName),
+        ] {
             let (x, y) = settings_row(index);
             tap(&ui, x, y);
             assert_eq!(ui.get_page(), page);
@@ -1248,7 +1281,7 @@ mod tests {
             assert_eq!(ui.get_page(), Page::Settings);
             render_capture(&ui, 720, 720).unwrap();
         }
-        assert!(sink.sent.borrow().is_empty());
+        assert!(asked(&sink).is_empty());
     }
 
     /// Centers, at scale 1, of the keys and of the switch row of the volume page.

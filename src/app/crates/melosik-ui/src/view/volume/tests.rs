@@ -50,7 +50,7 @@ fn answered(m: &mut Model, ticket: Ticket, result: Result<LmsReply, LmsFailure>)
 }
 
 fn shown_default(m: &Model) -> String {
-    m.settings_view().volume_sub.to_string()
+    m.settings_view(T).volume_sub.to_string()
 }
 
 #[test]

@@ -55,7 +55,11 @@ the human.
   battery module, it is never hot-plugged.
 - Its page states 40 W peak on the Pi's 5 V: the sentence comes from the original Infineon
   board and does not apply to it.
-- Footprint **to be measured**: the middle level of the drawer leaves 31 mm, standoffs included.
+- Size, measured by the human on the part, 2026-12-23: board 55 × 65 mm, 1.6 mm thick; 15.3 mm from
+  the underside of the board to the top of the capacitors; header going 14 mm down under the board,
+  its opening in the tray about 54 × 8 mm. **To be measured**: mounting holes, place of the header,
+  height of the parts under the board, and the right edge of the tall parts from the left edge of
+  the board, [47.5 mm at most](enclosure-a.md#to-be-measured-on-receipt).
 
 ### Louder Raspberry HAT (Sonocotta)
 

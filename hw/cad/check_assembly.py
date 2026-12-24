@@ -30,7 +30,7 @@ SNOOZE = ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-switches", "sno
 STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws")
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
 BRIDGE = ("bridge-support", "bridge", "rp2040", "usb-plug")
-DRAWER = ("drawer", *BRIDGE, "ups", "amp", "luckfox")
+DRAWER = ("drawer", *BRIDGE, "ups", "amp", "luckfox", "jack", "switch")
 FLEXIBLE = ("screen-ribbon",)
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.

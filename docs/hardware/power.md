@@ -35,8 +35,9 @@ Implementation points:
   the holder.
 - When first connecting the cells, press BOOT (Waveshare wiki).
 - The DC jack and the switch are delivered on cables of about 15 cm: they mount on the back
-  plate of the drawer. Hole diameter for each **to be measured** (plan.py uses Ø10.9 and Ø16
-  meanwhile).
+  plate of the drawer, the jack in the niche of the rear cap, the switch behind the cap, which comes
+  off to reach it. Their sizes are **to be measured** (plan.py uses holes of Ø10.9 and Ø16 meanwhile):
+  [largest sizes accepted](enclosure-a.md#jack-and-switch).
 - The 5 V and the gauge's I2C go from the 2×4 connector to the Luckfox pins. A USB-C cable
   would have no room to bend in front of the board.
 - The I2C lines of the 2×4 connector go through level shifters with 4.7 kΩ pull-ups (R32,

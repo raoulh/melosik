@@ -1,7 +1,7 @@
 """Space taken by the bought parts, at full travel, from the dimensions of dims.py.
 
-Missing here, so not checked: the jack and the panel switch, whose depth is not published. The light
-sensor board is drawn without the place of its chip on it, not published either.
+The jack and the panel switch have no published size: theirs are assumed. The light sensor board is
+drawn without the place of its chip on it, not published either.
 """
 
 from build123d import FilletPolyline, Part, Plane, Pos, Rectangle, Rot, import_step, sweep
@@ -171,11 +171,32 @@ def luckfox():
     above = (box(*at, v["lf_pcb"], v["lf_top"])
              - box(a["x0"] - 1, a["x1"] + 1, a["y0"] - 1, a["y0"] + LF_LOW["y"], low, v["lf_top"] + 1)
              - box(x - fpc["w"] / 2, x + fpc["w"] / 2, y - half, y + half, v["lf_face"] + fpc["top"], low + 1))
-    return in_block(above + luckfox_under())
+    p = d.LF_PORTS
+    ports = box(a["x0"] + p["x0"], a["x0"] + p["x1"], a["y1"] - 1, a["y1"] + p["out"],
+                v["lf_face"], v["lf_face"] + p["z1"])
+    return in_block(above + ports + luckfox_under())
 
 
-def ribbon_path():
-    """Centre lines of the two legs of the screen ribbon, on each side of its 45 degree fold."""
+def on_plate(part):
+    """Jack or switch: body behind the plate, flange and nut on each side of it."""
+    x, z, front = part["x"], part["z"], part["front"]
+    return in_block(cyl_y(x, z, part["body"], d.D - d.E - part["back"], d.D - d.E)
+                    + cyl_y(x, z, part["flange"], d.D - d.E - front, d.D - d.E)
+                    + cyl_y(x, z, part["d"], d.D - d.E, d.D)
+                    + cyl_y(x, z, part["flange"], d.D, d.D + front))
+
+
+def jack():
+    return on_plate(d.JACK)
+
+
+def switch():
+    return on_plate(d.SWITCH)
+
+
+def ribbon_path(out=0.0):
+    """Centre lines of the two legs of the screen ribbon, on each side of its 45 degree fold.
+    out: how far the drawer is pulled."""
     r, scr = RIBBON, d.SCREEN
     # Lowest pass over the pin headers of the Luckfox.
     dy, dz = d.BLOCK
@@ -186,17 +207,17 @@ def ribbon_path():
     start = (face * Pos(0, -s, n)).position
     up = (face * Pos(0, -1, 0)).position - face.position
     turn = start + up * ((z - start.Z) / up.Z)
-    x, y = d.LF["x0"] + LF_FPC["x"], d.LF["y0"] + LF_FPC["y"] + dy
+    x, y = d.LF["x0"] + LF_FPC["x"], d.LF["y0"] + LF_FPC["y"] + dy + out
     return ((start, turn, (scr["x"], y, z)),
             ((scr["x"], y, z), (x, y, z), (x, y, board + LF_FPC["top"])))
 
 
-def screen_ribbon(end=0.0):
+def screen_ribbon(end=0.0, out=0.0):
     """Shorter by end next to its two connectors, for the clearances of the rest of it."""
     r = RIBBON
-    first, second = (FilletPolyline(*leg, radius=r["bend"]) for leg in ribbon_path())
+    first, second = (FilletPolyline(*leg, radius=r["bend"]) for leg in ribbon_path(out))
     first, second = first.trim(end / first.length, 1), second.trim(0, 1 - end / second.length)
-    x, y, z = ribbon_path()[1][0]
+    x, y, z = ribbon_path(out)[1][0]
     half = r["w"] / 2
     s = box(x - half, x + half, y - half, y + half, z - r["fold"] / 2, z + r["fold"] / 2)
     for path, across in ((first, (1, 0, 0)), (second, (0, 1, 0))):
@@ -304,6 +325,8 @@ ENVELOPES = {
     "rp2040": rp2040,
     "usb-plug": usb_plug,
     "luckfox": luckfox,
+    "jack": jack,
+    "switch": switch,
     "light-board": light_board,
     "encoder": encoder,
     "knob": knob,

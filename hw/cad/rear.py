@@ -107,6 +107,8 @@ def trays():
                   (high["y0"], right["front_z"] + step), (high["y0"], right["z1"]),
                   (REAR, right["z1"]), (REAR, z0)], right["x0"], right["x1"])
     s += ups_tray() + lf_standoffs()
+    c = SWITCH_CABLE
+    s -= box(right["x0"] - 1, right["x1"] + 1, c["y0"], c["y1"], c["z0"], c["z1"])
 
     h = d.AMP_HEADER
     s -= box(h["x0"] - GAP, h["x1"] + GAP, h["y0"] - GAP, h["y1"] + GAP, low["z0"] - 1, low["z1"] + 1)
@@ -119,6 +121,12 @@ def trays():
     return s
 
 
+def vent_slots(y0, y1):
+    """Both rows of slots of the air outlet, in the coordinates of the boards."""
+    return sum((box(x, x + v["w"], y0, y1, v["z0"], v["z1"]) for v in (d.VENTS, VENTS_HIGH)
+                for x in (v["x0"] + i * v["pitch"] for i in range(v["count"]))), start=Part())
+
+
 def plate_openings():
     """Connectors and air outlet, in the coordinates of the boards."""
     lf = d.LF
@@ -126,11 +134,7 @@ def plate_openings():
             d.derived()["lf_face"] + PORTS["z1"])
     for part in (d.JACK, d.SWITCH):
         s += cyl_y(part["x"], part["z"], hole(part["d"]), REAR - 1, d.D + 1)
-    for v in (d.VENTS, VENTS_HIGH):
-        for i in range(v["count"]):
-            x = v["x0"] + i * v["pitch"]
-            s += box(x, x + v["w"], REAR - 1, d.D + 1, v["z0"], v["z1"])
-    return s
+    return s + vent_slots(REAR - 1, d.D + 1)
 
 
 def drawer():

@@ -43,7 +43,7 @@ MAGNET_SEAT = dict(d=d.MAGNET["d"] + 0.2, depth=d.MAGNET["t"] + 0.1)
 # Four pegs under the cap, a magnet at the end of each and one facing it: they centre it and hold it.
 # end: left between peg and seat, so that the cap rests on its edge.
 CAP_PEG = dict(d=9.0, play=0.3, end=0.3, rim=2.0, socket=2.5, wall=1.0)
-CAP_PEGS = dict(body=((-4.4, 24.0), (-4.4, 96.0)), drawer=((214.0, 45.0), (214.0, 78.0)))  # (x, z)
+CAP_PEGS = dict(body=((-4.4, 24.0), (-4.4, 96.0)), drawer=((214.0, 38.0), (214.0, 78.0)))  # (x, z)
 
 # --- plinth and air inlet -----------------------------------------------------------------------
 PLINTH = dict(x0=40.0, x1=176.0, y0=14.0, y1=124.0, h=4.0, r=25.0)
@@ -116,9 +116,14 @@ STANDBY = dict(x=179.0, y=102.0, land=19.0, hole=11.0)
 LIGHT = dict(x=117.0, y=102.0, d=3.5)
 
 # --- screen ribbon ------------------------------------------------------------------------------
-# 40 wires, 0.5 mm apart, 150 mm long: docs/hardware/cpu-display.md. Width, thickness, smallest bend
-# radius and height of the 45 degree fold are to be measured, these are upper bounds.
-RIBBON = dict(w=21.0, t=0.5, length=150.0, bend=3.0, fold=2.0)
+# 40 wires, 0.5 mm apart, 200 mm long: docs/hardware/cpu-display.md. Width, thickness, smallest bend
+# radius, height of the 45 degree fold and length inside each connector (plug) are to be measured,
+# these are upper bounds.
+RIBBON = dict(w=21.0, t=0.5, length=200.0, bend=3.0, fold=2.0, plug=4.0)
+# Drawer pulled by this much to plug the ribbon: most of its connector is then behind the body.
+RIBBON_OUT = 56.0
+# With the drawer home, what is left of the ribbon hangs in a loop between the screen and the amp.
+RIBBON_LOOP = dict(y0=20.0, y1=38.0)
 RIBBON_END = 2.0  # length of the ribbon next to a connector that may be closer than GAP to it
 
 # --- chamber back and drawer -------------------------------------------------------------------
@@ -160,6 +165,8 @@ LF_LOW = dict(y=27.0, top=8.5)
 # Its section shows a slot open upwards: entry from the top, to be confirmed on the board.
 LF_FPC = dict(x=41.2, y=13.0, w=3.5, top=d.LF["fpc"])
 DRAWER_WALL_Z0 = 14.0
+# Opening of the right wall for the cable of the switch: its connector, to be measured, goes through.
+SWITCH_CABLE = dict(y0=70.0, y1=86.0, z0=16.0, z1=30.0)
 # Side walls of the drawer. The left one stays under the hole of the speaker wires, the right one
 # is lower at the front, behind the tilted screen.
 DRAWER_LEFT = dict(x0=113.0, x1=116.0, z1=50.0)

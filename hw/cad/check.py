@@ -69,6 +69,8 @@ CONTACTS = {
     ("drawer", "bridge-support"): "foot on the lower tray",
     ("drawer", "ups"): "board on its rails",
     ("drawer", "luckfox"): "board on its standoffs",
+    ("drawer", "jack"): "in its hole of the plate",
+    ("drawer", "switch"): "in its hole of the plate",
     ("bridge-support", "bridge"): "board on its two columns",
     ("body", "snooze-pad"): "block in its opening, leaves on their bosses",
     ("body", "snooze-stop"): "both screwed on the bosses, the leaf between them",
@@ -298,7 +300,7 @@ def run(parts, folder):
     # Drawn at full excursion.
     report.gap("radiator at full travel / rear cap", bought["radiator"], parts["rear-cap"])
     check_drawer(report, parts, bought)
-    check_ribbon(report, bought)
+    check_ribbon(report, parts, bought)
     check_vendor(report, parts)
     check_controls(report, parts, bought)
     check_assembly(report, parts, bought)

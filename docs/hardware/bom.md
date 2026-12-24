@@ -99,7 +99,7 @@ of the budget; the PCB itself is not priced.
 | 2×20 female header, 2.54 mm | 1 | to buy, once the pins above the amp are measured |
 | right-angle 1×2 pin header with its jumper cap | 2 | to buy |
 | male strip 2.54 mm, 23 pins cut in 9 + 5 + 9, for the RP2040-Zero | 1 | to buy |
-| USB cable, USB-A to USB-C, from the Luckfox to the RP2040-Zero | 1 | to be chosen before the layout: its plug sets the place of the module |
+| USB cable, USB-A to USB-C, from the Luckfox to the RP2040-Zero | 1 | to be chosen before the layout: its plug sets the place of the module. An angled USB-A plug and about 25 to 30 cm (estimated) for the [recommended route](enclosure-a.md#route-of-the-usb-cable-of-the-bridge), not decided; price not read |
 | M2.5 × 30 screws and nuts, on the printed support of the 3D model | 2 | see [Screws, inserts and small hardware](#screws-inserts-and-small-hardware) |
 
 ## Screws, inserts and small hardware
@@ -133,6 +133,10 @@ date they were read; "not read" means no vendor page was read, and the line is n
 
 - The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
   or A4 screw does not hold them.
+- Magnet pull: about 740 g each, on thick steel and in contact (page of the S-06-02-N, read
+  2026-12-24). It is not the pull of the cap, magnet to magnet through the prints: to be tried.
+- 12328, the M3 × 16 screws: the address of the page says "wood screw", its title an M3 cap screw.
+  Check the thread on receipt.
 - The eight magnets of the rear cap are not needed if it is held by clips, and the feet can be
   printed: both are
   [choices to confirm](enclosure-a.md#choices-to-confirm-before-printing) before any order.
@@ -153,7 +157,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
 |---|---|---|
 | 3 unprotected 18650 cells, 67 mm at most | about €18 (estimated) | module + cells budgeted at €46 |
 | 12.6 V 2 A mains adapter, 5.5 × 2.1 plug | €10 (estimated) | model not chosen |
-| 40-pin 0.5 mm pitch FFC ribbon, 150 mm | estimated in the wiring line | contact direction to be checked |
+| 40-pin 0.5 mm pitch FFC ribbon, **200 mm**, not bought yet | estimated in the wiring line, price not read | for example [LCSC C6936368](https://www.lcsc.com/product-detail/C6936368.html), contacts on the same side (page read 2026-12-24, no price shown). Contact direction to be checked on the two connectors first. 250 mm if the connector cannot be reached: [enclosure-a.md](enclosure-a.md#choices-to-confirm-before-printing) |
 | Ambient light sensor: BH1750 on a GY-302 module (purchase accepted on 2026-12-19, not ordered yet) | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
 | 3.3 kΩ (×2) and 820 Ω (×2) resistors, wires, Dupont connectors | estimated in the wiring line | [controls.md](controls.md#pins) |
 | 2 × 2.2 kΩ I2C pull-ups, a jumper and a wire for the AMP Pro /ENABLE and booster | estimated in the wiring line | bench wiring, replaced by the [bridge board](#bridge-board); mandatory: the AMP-PRO V3.2 has no I2C pull-ups and stays off without /ENABLE low and the booster high; no level shifter ([audio.md](audio.md#usb-to-i2s-bridge)) |

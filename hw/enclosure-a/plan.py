@@ -77,6 +77,11 @@ def clearances(d):
     nut_travel = SPLIT + GASKET - PR["depth"] + PR["flange_t"] - PR["xmax"]
     pins = CONTROL["encoder"] - ENC["body"] - ENC["pins"]
     plate = PLATE[0]
+    wall, niche = P.DRAWER_RIGHT, P.NICHE
+    socket = P.CAP_PEG["d"] / 2 + P.CAP_PEG["play"] + P.CAP_PEG["rim"]
+    jack = max(JACK["body"], JACK["flange"]) / 2
+    switch = max(SWITCH["body"], SWITCH["flange"]) / 2
+    corner = math.dist((JACK["x"], JACK["z"]), (niche["x1"] - niche["r"], niche["z0"] + niche["r"]))
     return {
         "Clamp of the screen / UPS module": UPS["y0"] - form.face_y(LEVEL["ups_top"], P.CLAMP["t"] - 1),
         "UPS module, cells included / amp shelf": SHELF1["z0"] - LEVEL["ups_top"],
@@ -84,13 +89,18 @@ def clearances(d):
         "Header of the AMP Pro, downwards / UPS module": LEVEL["amp_pcb"] - AMP_HEADER["down"] - LEVEL["ups_top"],
         "Tallest part of the AMP Pro / Luckfox shelf": SHELF2["z0"] - LEVEL["amp_top"],
         "AMP Pro / drawer plate": plate - AMP["y1"],
-        "Tallest part of the AMP Pro / bridge board": BRIDGE["x0"] - AMP["tall_x1"],
+        "Tall parts of the AMP Pro / bridge board, sideways": BRIDGE["x0"] - AMP["tall_x1"],
         "AMP Pro / RP2040 module": RP2040["x0"] - AMP["x1"],
         "Bridge board and its parts / Luckfox shelf": SHELF2["z0"] - LEVEL["bridge_top"],
         "Underside of the Luckfox / its shelf": LEVEL["lf_bottom"] - SHELF2["z1"],
         "Luckfox / drawer plate": plate - LF["y1"],
         "Top of the Luckfox / encoder pins": pins - LEVEL["lf_top"],
         "Top of the Luckfox / screws of the snooze board": CONTROL["board"] - 1.6 - P.M3_CAP["h"] - LEVEL["lf_top"],
+        "Jack / UPS module": JACK["x"] - jack - UPS["x1"],
+        "Jack / wall of the drawer": wall["x0"] - JACK["x"] - jack,
+        "Jack / edge of the niche": min(niche["x1"] - JACK["x"], niche["r"] - corner) - jack,
+        "Switch / wall of the drawer": SWITCH["x"] - switch - wall["x1"],
+        "Switch / sockets of the cap pegs": min(abs(SWITCH["z"] - z) for _, z in P.CAP_PEGS["drawer"]) - switch - socket,
         "Knob / standby cap": P.STANDBY["x"] - P.KNOB["x"] - ENC["knob"] / 2 - P.B3F["cap"][0] / 2,
         "Radiator at full travel / speaker magnet": nut_travel - form.at_face(magnet_n, (nut_top + magnet_n * SIN) / COS)[0],
         "Radiator at full travel / rear cap": CAP_FLOOR - (SPLIT + GASKET + PR["flange_t"] + PR["xmax"] + 1),
@@ -685,8 +695,8 @@ def rear_view(v):
     o.append(box(v, LF["x0"] + P.PORTS["x1"], LEVEL["lf_face"] + P.PORTS["z1"], LF["x0"] + P.PORTS["x0"], SHELF2["z1"], "dot"))
     for x0, x1, h in ((6.2, 22.2, 13.4), (23.1, 30.3, 14.15)):
         o.append(box(v, LF["x1"] - x0, LEVEL["lf_face"] + h, LF["x1"] - x1, LEVEL["lf_face"], "pcb"))
-    for q in (JACK, SWITCH):
-        o.append(circle(*v.p(q["x"], q["z"]), q["d"] / 2 * v.k, "pcb"))
+    for q, look in ((JACK, "pcb"), (SWITCH, "hid")):
+        o.append(circle(*v.p(q["x"], q["z"]), q["d"] / 2 * v.k, look))
     # behind the cap
     drawer = clip(form.section_y(PLATE[0], P.CAP_T + 1.6), lambda q: q[0] - PLATE_X)
     back = clip(form.section_y(SPLIT - 1, P.BACK_SEAT + P.BACK_GAP), lambda q: DIV_X[1] - q[0])
@@ -731,10 +741,10 @@ def plate_top(d):
     port = LF["x1"] - 27, LEVEL["lf_face"] + 9
     o.append(tag(b, P.VENTS_HIGH["x0"] + 9 * P.VENTS_HIGH["pitch"] + 1.5, 103, left, 74, "Air vents", "left"))
     o.append(tag(b, LF["x1"] - 9, port[1], left, 104, "RJ45, USB-A", "left"))
-    o.append(tag(b, 214, 78, left, 134, "Peg", "left"))
-    o.append(tag(b, P.NICHE["x1"], 50, left, 164, "Niche", "left"))
-    o.append(tag(b, JACK["x"], JACK["z"], left, 204, "12.6 V jack", "left"))
-    o.append(tag(b, SWITCH["x"], SWITCH["z"], left, 234, "Switch", "left"))
+    o.append(tag(b, *P.CAP_PEGS["drawer"][1], left, 134, "Peg", "left"))
+    o.append(tag(b, SWITCH["x"], SWITCH["z"], left, 168, "Switch, under the cap", "left"))
+    o.append(tag(b, P.NICHE["x1"], 45, left, 200, "Niche", "left"))
+    o.append(tag(b, JACK["x"], JACK["z"], left, 234, "12.6 V jack", "left"))
     o.append(tag(b, -8, 112, right, 74, "Rear cap"))
     o.append(tag(b, *P.CAP_PEGS["body"][1], right, 104, "Peg, magnet"))
     o.append(tag(b, PR["x"] - 38, PR["z"] + 1, right, 140, "Field of holes"))
@@ -750,9 +760,9 @@ TOP_CAPTION = (
     "volume knob, the standby button, the snooze pad and, near the partition, the light sensor board. Dashed parts "
     "are under the amp. The bridge board is held under the amp board, next to its header, so that the RP2040 module "
     "stands in the free strip beside it. On the right, dashed parts are behind the rear cap: the radiator, the "
-    "chamber back, the drawer plate and the four pegs, whose magnets hold the cap. The niche leaves the connectors, "
-    "the switch and the air vents open, and its edge gives the fingers a hold to pull the cap. The place of the "
-    "header, the size of the bridge board and the depths of the jack and of the switch are to be measured on the parts."
+    "chamber back, the drawer plate, the battery switch and the four pegs, whose magnets hold the cap. The niche "
+    "leaves the connectors and the air vents open, and its edge gives the fingers a hold to pull the cap. The place "
+    "of the header and the sizes of the bridge board, of the jack and of the switch are to be measured on the parts."
 )
 
 

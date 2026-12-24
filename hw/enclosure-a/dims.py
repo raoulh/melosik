@@ -66,7 +66,7 @@ MAGNET = dict(d=6.0, t=2.0)
 UPS = dict(x0=125.0, x1=185.0, y0=27.0, y1=120.0, z0=7.0, pcb=1.6, holder=21.5, under=4.0)
 SHELF1 = dict(z0=36.0, z1=39.0, y0=34.0, x0=112.0)
 # AMP Pro: board, height of the capacitors and length of the header measured on the part
-# (docs/tasks/SQ-110.md). The place of the header and the parts under the board are to be measured.
+# (docs/hardware/audio.md). The place of the header and the parts under the board are to be measured.
 AMP = dict(x0=123.0, x1=178.0, y0=54.0, y1=119.0, spacer=12.0, pcb=1.6, top=13.7, under=7.0,
            tall_x1=170.5)  # the capacitors stop before the bridge board: to be measured
 AMP_HEADER = dict(x0=170.5, x1=178.5, y0=59.5, y1=113.5, down=14.0)
@@ -74,8 +74,8 @@ SHELF2 = dict(z0=70.0, z1=73.0, y0=66.0, x0=140.0)
 LF = dict(x0=145.0, x1=195.0, y0=70.0, y1=120.0, spacer=3.5, pcb=1.6, top=14.15, under=2.46,
           hole=2.5, fpc=4.1)
 # USB-A and RJ45 together in the Luckfox STEP file, only 0.88 mm apart: X from the left edge of
-# the board, Z above its upper face.
-LF_PORTS = dict(x0=19.6, x1=43.9, z1=14.2)
+# the board, Z above its upper face. out: past the rear edge of the board, RJ45 (USB-A: 1.65).
+LF_PORTS = dict(x0=19.6, x1=43.9, z1=14.2, out=1.77)
 # Bourns PEC11R: the M7 bushing is only 5 mm long, hence the floor of its dish, 2 mm thick (hw/cad/params.py).
 ENC = dict(knob=35.0, knob_h=16.3, knob_gap=1.0, body=6.5, body_w=13.4, pins=3.7)
 # Board between the amp and the Luckfox, and the RP2040-Zero soldered under it: values of
@@ -91,10 +91,13 @@ USB_PLUG = dict(w=12.8, h=7.0, length=30.0)
 # BH1750 board, docs/hardware/controls.md. The place of the sensor on it is to be measured.
 # Long side along Y, between the material above the chamber and the knob; y0 keeps it off the drawer.
 LIGHT_BOARD = dict(x=117.0, y=102.0, w=13.5, l=18.5, t=2.3, y0=91.0)
-JACK = dict(x=192.0, z=24.0, d=10.9)
-SWITCH = dict(x=168.0, z=24.0, d=16.0)
+# Every size of these two is assumed and to be measured on the part. d: hole of the plate; body:
+# largest diameter behind the plate, over the length back, wires included; flange: largest diameter
+# of the flange and of the nut, over the length front on each side of the plate.
+JACK = dict(x=193.0, z=24.0, d=10.9, body=14.0, back=30.0, flange=14.0, front=5.0)
+SWITCH = dict(x=216.5, z=56.3, d=16.0, body=16.0, back=30.0, flange=18.0, front=5.0)
 # Slots of the rear plate, from the first one.
-VENTS = dict(x0=122.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
+VENTS = dict(x0=129.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
 
 
 def face_y(z):

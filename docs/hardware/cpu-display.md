@@ -89,6 +89,11 @@ configured by default for the RGB screen.
 - Hence the audio leaves the board over USB: the USB-A port feeds an RP2040 seen as a standard
   USB sound card, which drives the amp in I2S (D-30). Wiring and open points:
   [audio.md](audio.md#usb-to-i2s-bridge).
+- **The board has one usable USB host port, and the bridge takes it.** A switch connects the only
+  USB controller to the USB-A or to the USB-C, never both, and a powered USB-C takes it from the
+  USB-A: plugging a USB-C supply or a computer cuts the sound
+  ([Luckfox wiki](https://wiki.luckfox.com/Luckfox-Pico-Ultra/USB/), read 2026-12-24). Nothing else
+  can use the rear USB-A port.
 
 ### RTC
 
@@ -150,8 +155,9 @@ Luckfox Core3566 (not studied).
 | Thickness | 3.34 mm for the whole screen, 1.35 mm at the rim of the glass with its adhesive tape | not published; measured by the human, 2026-12-23 ([D-46](../DECISIONS.md)) |
 | Price | $29.99 | Waveshare, Dec 2026 |
 
-The ribbon runs back behind the screen to the Luckfox: plan on a 150 mm 40-pin ribbon
-(length to be confirmed on receipt, see [enclosure-a.md](enclosure-a.md)).
+The ribbon runs back behind the screen to the Luckfox: plan on a 200 mm 40-pin ribbon,
+long enough to be plugged with the drawer partly out
+([enclosure-a.md](enclosure-a.md#assembly-order), step 10).
 
 ## Sources
 

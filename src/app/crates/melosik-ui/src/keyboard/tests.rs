@@ -97,6 +97,16 @@ fn a_join_leaves_the_cursor_between_characters() {
     assert_eq!(lone.text(), "");
 }
 
+/// Two regional indicators that meet make one flag.
+#[test]
+fn a_delete_that_joins_two_characters_leaves_the_cursor_after_them() {
+    let mut field = Field::new("\u{1F1EB}x\u{1F1F7}", false);
+    assert_eq!(field.count(), 3);
+    field.place(2);
+    assert!(field.delete());
+    assert_eq!((field.count(), field.cursor()), (1, 1));
+}
+
 #[test]
 fn a_field_at_its_limit_takes_no_more() {
     let full = "x".repeat(63);
@@ -191,6 +201,16 @@ fn the_port_key_ends_the_address_with_the_default_port() {
 }
 
 #[test]
+fn the_port_key_that_changes_no_text_keeps_the_error() {
+    let mut keyboard = Keyboard::new(FieldKind::Address, "192.168.1.300:9000");
+    keyboard.press(Key::Send);
+    assert!(keyboard.refused());
+    keyboard.move_cursor(-3);
+    keyboard.press(Key::Port);
+    assert!(keyboard.refused());
+}
+
+#[test]
 fn addresses() {
     let good = |text: &str, host: &str, port| {
         let read = address::parse(text).unwrap();
@@ -200,6 +220,7 @@ fn addresses() {
     good(" 192.168.1.10:80 ", "192.168.1.10", 80);
     good("lms:65535", "lms", 65535);
     good("my-nas.local", "my-nas.local", DEFAULT_PORT);
+    good("NAS.Local", "NAS.Local", DEFAULT_PORT);
     good("3com.example", "3com.example", DEFAULT_PORT);
     good(&"a".repeat(63), &"a".repeat(63), DEFAULT_PORT);
     let longest = format!("{}.{}", vec!["a".repeat(63); 3].join("."), "b".repeat(61));
@@ -262,12 +283,15 @@ fn every_printable_ascii_character_can_be_typed_in_both_languages() {
             let mut chars = BTreeSet::new();
             let mut at = 0;
             while at < reached.len() {
-                for spot in keys::layout(reached[at], lang) {
+                let layout = keys::layout(reached[at], lang);
+                let shifts = layout.iter().any(|spot| spot.key == Key::Shift);
+                assert_eq!(shifts, reached[at] == KeyPage::Letters, "{lang:?}");
+                for spot in layout {
                     match spot.key {
                         Key::Page(page) if !reached.contains(&page) => reached.push(page),
                         Key::Char(c) => {
                             chars.insert(c);
-                            if reached[at] == KeyPage::Letters {
+                            if shifts {
                                 chars.insert(c.to_ascii_uppercase());
                             }
                         }

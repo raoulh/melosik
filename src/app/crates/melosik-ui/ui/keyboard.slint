@@ -61,6 +61,8 @@ component KeyView inherits Rectangle {
     callback typed;
     callback landed;
     callback lifted;
+    // Its label would show under the popup that repeats it.
+    in property <bool> popped;
     property <bool> held;
     property <bool> white: root.held || root.key.on || root.key.tone == KeyTone.main;
     property <length> cell-w: root.grid == KeyGrid.letters ? Theme.kb-abc-w
@@ -108,7 +110,7 @@ component KeyView inherits Rectangle {
         stroke: root.white ? Theme.base : Theme.fg;
     }
     if root.key.icon == KeyIcon.none && root.key.tone == KeyTone.plain
-        && root.key.place == KeyPlace.grid && !root.pad: Text {
+        && root.key.place == KeyPlace.grid && !root.pad && !root.popped: Text {
         text: root.key.label;
         color: root.white ? Theme.base : Theme.fg;
         font-family: "Cantarell Keyboard";
@@ -118,7 +120,7 @@ component KeyView inherits Rectangle {
         vertical-alignment: center;
     }
     if root.key.icon == KeyIcon.none && root.key.tone == KeyTone.plain
-        && root.key.place == KeyPlace.grid && root.pad: Text {
+        && root.key.place == KeyPlace.grid && root.pad && !root.popped: Text {
         text: root.key.label;
         color: root.white ? Theme.base : Theme.fg;
         font-family: "Cantarell Pad";
@@ -176,6 +178,7 @@ export component KeyboardPage inherits Rectangle {
     callback place(int, length);
     property <string> pop-label;
     property <bool> pop-held;
+    property <int> pop-key;
     property <length> pop-x;
     property <length> pop-y;
     property <bool> popping;
@@ -304,7 +307,9 @@ export component KeyboardPage inherits Rectangle {
     for key[i] in root.keys: view := KeyView {
         grid: root.data.grid;
         key: key;
+        popped: root.popping && !root.sliding && root.pop-key == i;
         landed => {
+            root.pop-key = i;
             root.pop-held = true;
             root.popping = key.place == KeyPlace.grid;
             root.pop-label = key.label;

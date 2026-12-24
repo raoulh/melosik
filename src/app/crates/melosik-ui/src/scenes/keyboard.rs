@@ -145,6 +145,11 @@ fn revealed(mut keyboard: Keyboard, back: i32) -> Keyboard {
     keyboard
 }
 
+fn shifted(mut keyboard: Keyboard) -> Keyboard {
+    keyboard.press(Key::Shift);
+    keyboard
+}
+
 fn address(text: &str) -> Keyboard {
     Keyboard::new(FieldKind::Address, text)
 }
@@ -229,7 +234,12 @@ pub(super) fn all() -> Vec<Scene> {
             field("password-key", En, revealed(password(PASSWORD), 0)),
             (74.0, 226.0),
         ),
+        held(
+            field("password-key-edge", En, revealed(password(PASSWORD), 0)),
+            (650.0, 226.0),
+        ),
         field("password-masked", En, password(PASSWORD)),
+        field("password-shift", En, shifted(password(PASSWORD))),
         field("password-fr", Fr, revealed(password(PASSWORD), 0)),
         digits(En, "password-digits"),
         digits(Fr, "password-digits-fr"),

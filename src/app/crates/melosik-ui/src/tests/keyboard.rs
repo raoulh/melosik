@@ -206,14 +206,39 @@ fn a_key_redraws_itself_its_popup_and_the_field_only() {
     }
 }
 
+/// The top bar ends at y = 90 and the keys start under it: none of them redraws the whole page.
+/// Neither the top edge nor the bottom row of keys, which a change of case leaves alone.
+fn assert_not_whole(areas: &[(i32, i32, i32, i32)]) {
+    assert!(!areas.is_empty());
+    for &(_, y, _, h) in areas {
+        assert!(y > 0 && y + h <= 632, "{areas:?}");
+    }
+}
+
 #[test]
 fn a_letter_after_shift_redraws_the_keys_but_not_the_whole_page() {
     let (ui, model, _sink) = opened();
-    hit(&ui, &model, Key::Shift);
+    let shift = render::damage(|| hit(&ui, &model, Key::Shift));
     assert_eq!(ui.get_keyboard_keys().row_data(0).unwrap().label, "Q");
-    hit(&ui, &model, Key::Char('q'));
+    assert_not_whole(&shift);
+    let letter = render::damage(|| hit(&ui, &model, Key::Char('q')));
     assert_eq!(ui.get_keyboard_keys().row_data(0).unwrap().label, "q");
     assert_eq!(text(&model), "KitchenQ");
+    assert_not_whole(&letter);
+}
+
+#[test]
+fn a_cursor_move_redraws_the_field_only() {
+    let (ui, model, _sink) = opened();
+    // Not `apply`: it draws, and nothing would be left to measure.
+    let areas = render::damage(|| {
+        model
+            .borrow_mut()
+            .apply(&UiUpdate::Knob(-3), Duration::ZERO);
+        present(&ui, &model.borrow(), &scenes::all()[0].wall, Duration::ZERO);
+    });
+    assert!(!areas.is_empty());
+    assert!(areas.iter().all(|&(_, y, _, h)| y + h <= 92), "{areas:?}");
 }
 
 #[test]
@@ -288,6 +313,29 @@ fn close_drops_what_was_typed() {
     tap(&ui, x, y);
     render_capture(&ui, 720, 720).unwrap();
     assert_eq!(text(&model), "Kitchen");
+}
+
+#[test]
+fn nothing_typed_stays_in_the_width_cache() {
+    let kept = keyboard_screen::kept_texts;
+    let (ui, model, _sink) = opened();
+    type_in(&ui, &model, "xyz");
+    assert!(!kept().is_empty());
+    assert!(
+        kept().iter().all(|t| t.chars().count() == 1),
+        "{:?}",
+        kept()
+    );
+    tap(&ui, CLOSE.0, CLOSE.1);
+    render_capture(&ui, 720, 720).unwrap();
+    assert!(kept().is_empty(), "{:?}", kept());
+
+    let mut password = Keyboard::new(FieldKind::Password, "Secret-7");
+    password.toggle_reveal();
+    keyboard_screen::show_keyboard(&ui, Some(&password), "", Lang::En);
+    assert!(!kept().is_empty());
+    keyboard_screen::show_keyboard(&ui, None, "", Lang::En);
+    assert!(kept().is_empty(), "{:?}", kept());
 }
 
 #[test]

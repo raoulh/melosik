@@ -130,7 +130,7 @@ impl Keyboard {
                 }
                 let text = format!("{host}:{}", address::DEFAULT_PORT);
                 let next = Field::new(&text, false);
-                let fits = next.count() <= limit && next != *field;
+                let fits = next.count() <= limit && next.text() != field.text();
                 if fits {
                     *field = next;
                 }

@@ -17,12 +17,16 @@ use crate::{
 };
 
 thread_local! {
-    /// The widths of the characters of the field at one scale: measuring them all again at
-    /// each key is felt while typing a long password.
+    /// The widths of single characters at one scale: measuring them all again at each key is
+    /// felt while typing a long password. Nothing longer goes in, and it is emptied with the
+    /// page: a password must not outlive it.
     static WIDTHS: RefCell<(f32, HashMap<String, f32>)> = RefCell::default();
 }
 
 fn width_of(ui: &AppWindow, text: &str) -> f32 {
+    if text.chars().nth(1).is_some() {
+        return ui.invoke_text_width(text.into());
+    }
     let scale = ui.global::<Theme>().get_scale();
     WIDTHS.with_borrow_mut(|(at, widths)| {
         if *at != scale {
@@ -36,6 +40,15 @@ fn width_of(ui: &AppWindow, text: &str) -> f32 {
         widths.insert(text.to_owned(), width);
         width
     })
+}
+
+fn forget_widths() {
+    WIDTHS.with_borrow_mut(|(_, widths)| widths.clear());
+}
+
+#[cfg(test)]
+pub(crate) fn kept_texts() -> Vec<String> {
+    WIDTHS.with_borrow(|(_, widths)| widths.keys().cloned().collect())
 }
 
 fn page_label(page: KeyPage) -> &'static str {
@@ -118,6 +131,7 @@ pub(crate) fn show_keyboard(
     lang: Lang,
 ) {
     let Some(keyboard) = keyboard else {
+        forget_widths();
         ui.set_keyboard(KeyboardData::default());
         ui.set_keyboard_field(FieldData::default());
         return;
@@ -184,6 +198,7 @@ pub(crate) fn show(ui: &AppWindow, model: &Model) {
 
 /// Drops what [`show`] kept for the slide.
 pub(crate) fn clear(ui: &AppWindow) {
+    forget_widths();
     ui.set_player_name(NameData::default());
     ui.set_keyboard(KeyboardData::default());
     ui.set_keyboard_field(FieldData::default());

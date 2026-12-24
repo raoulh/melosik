@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { AlarmIcon, Lines, RadioMark, Rule, Tap, WakeArea } from "components.slint";
+import { CloseIcon, AlarmIcon, Lines, RadioMark, Rule, Tap, WakeArea } from "components.slint";
 import { OverPage } from "settings.slint";
 
 export enum NightTint { amber, white, red }
@@ -36,7 +36,8 @@ export global NightColors {
 
 export component NightClock inherits WakeArea {
     in property <NightData> data;
-    property <color> tint: NightColors.of(root.data.tint);
+    in property <color> tint: NightColors.of(root.data.tint);
+    in property <length> alarm-top: Theme.ng-alarm-top;
     background: Theme.bands;
     clip: true;
     Text {
@@ -63,7 +64,7 @@ export component NightClock inherits WakeArea {
         vertical-alignment: center;
     }
     if root.data.has-alarm: HorizontalLayout {
-        y: Theme.ng-alarm-top;
+        y: root.alarm-top;
         width: parent.width;
         height: Theme.ng-icon;
         alignment: center;
@@ -128,7 +129,7 @@ component ThemeRow inherits Tap {
 
 export component NightThemePage inherits OverPage {
     in property <NightThemeData> data;
-    callback choose(NightTint);
+    callback preview(NightTint);
     title: root.data.title;
     ThemeRow {
         y: Theme.row-top;
@@ -137,7 +138,7 @@ export component NightThemePage inherits OverPage {
         tint: NightTint.amber;
         selected: root.data.selected;
         clicked => {
-            root.choose(self.tint);
+            root.preview(self.tint);
         }
     }
     ThemeRow {
@@ -147,7 +148,7 @@ export component NightThemePage inherits OverPage {
         tint: NightTint.white;
         selected: root.data.selected;
         clicked => {
-            root.choose(self.tint);
+            root.preview(self.tint);
         }
     }
     ThemeRow {
@@ -157,7 +158,7 @@ export component NightThemePage inherits OverPage {
         tint: NightTint.red;
         selected: root.data.selected;
         clicked => {
-            root.choose(self.tint);
+            root.preview(self.tint);
         }
     }
     Lines {
@@ -167,5 +168,111 @@ export component NightThemePage inherits OverPage {
         height: Theme.set-note-h;
         text: root.data.note;
         color: Theme.fg-dim;
+    }
+}
+
+export struct NightPreviewData {
+    theme: NightTint,
+    name: string,
+    use-label: string,
+    // Knob notches and swipes since the start, only there to be seen changing.
+    turns: int,
+}
+
+component ThemeDot inherits Rectangle {
+    in property <color> tint;
+    in property <bool> current;
+    width: Theme.np-dot;
+    height: Theme.np-dot;
+    border-radius: Theme.np-dot / 2;
+    border-width: Theme.np-ring;
+    border-color: root.tint;
+    background: root.current ? root.tint : Theme.bands;
+}
+
+// The night clock in a theme, with what chooses it. Everything added over the clock is in the
+// theme color: nothing brighter may light a dark room.
+export component NightPreviewPage inherits Rectangle {
+    in property <NightData> night;
+    in property <NightPreviewData> data;
+    callback close;
+    // Towards the next theme of the list when positive.
+    callback step(int);
+    callback choose(NightTint);
+    property <color> tint: NightColors.of(root.data.theme);
+    background: Theme.bands;
+    SwipeGestureHandler {
+        handle-swipe-left: true;
+        handle-swipe-right: true;
+        swiped => {
+            root.step(self.current-position.x < self.pressed-position.x ? 1 : -1);
+        }
+        Rectangle {
+            NightClock {
+                data: root.night;
+                tint: root.tint;
+                alarm-top: Theme.np-alarm-top;
+            }
+            Tap {
+                x: Theme.hdr-side;
+                y: 0;
+                width: Theme.touch;
+                height: Theme.touch;
+                clicked => {
+                    root.close();
+                }
+                CloseIcon {
+                    width: Theme.ic;
+                    height: Theme.ic;
+                    fill: root.tint;
+                }
+            }
+            Text {
+                x: (parent.width - self.width) / 2;
+                y: Theme.np-name-y;
+                width: Theme.np-name-w;
+                height: Theme.np-name-h;
+                text: root.data.name;
+                color: root.tint;
+                font-size: Theme.fs-title;
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                y: Theme.np-dots-y;
+                width: 3 * Theme.np-dot + 2 * Theme.np-dot-gap;
+                height: Theme.np-dot;
+                spacing: Theme.np-dot-gap;
+                for theme in [NightTint.amber, NightTint.white, NightTint.red]: ThemeDot {
+                    tint: root.tint;
+                    current: theme == root.data.theme;
+                }
+            }
+            Tap {
+                x: (parent.width - self.width) / 2;
+                y: Theme.np-key-y;
+                width: Theme.np-key-w;
+                height: Theme.touch;
+                border-radius: Theme.radius;
+                border-width: Theme.np-ring;
+                border-color: root.tint;
+                clicked => {
+                    root.choose(root.data.theme);
+                }
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.data.use-label;
+                    color: root.tint;
+                    font-size: Theme.fs-body;
+                    font-weight: 600;
+                    overflow: elide;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
     }
 }

@@ -176,10 +176,14 @@ Deleting an alarm that rings or is snoozed ends its ring, whichever side deleted
   `delete`, 9.1.2): its stream would go on, or start again after the snooze. The app therefore
   tells it to stop, as Arrêter does, in both cases.
 
+A repeating alarm turned off while it rings or is snoozed, by its own switch or by the player's,
+ends the same way: the ring ends here and LMS is told to stop. A one-shot alarm is disabled by
+LMS when it starts to ring, so reading it as disabled ends nothing.
+
 Two limits remain. That stop is sent once and given up after 3 s: if it is lost, or if the app
 restarted during the snooze, LMS may play the deleted alarm again when the snooze ends, without
-a ring screen; pause silences it, as any playback. An alarm disabled elsewhere while it rings
-ends the local ring, and LMS is not told.
+a ring screen; pause silences it, as any playback. A one-shot alarm turned off elsewhere while it
+rings goes on: nothing tells it from one that LMS disabled.
 
 ### Answer given on the server
 
@@ -361,6 +365,8 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
   (`the_local_alarm_follows_the_one_of_the_server`, up to 3 min: LMS sets alarms to the minute).
   An alarm on the built-in sound leaves a stopped and a playing player as they are, and keeps its
   source and its repeat (`an_alarm_with_the_built_in_sound_does_nothing_on_the_server`).
+  A favorite, an album and a saved playlist found in the menus play from the server at the alarm
+  time, and the built-in sound from the app (`an_alarm_plays_what_was_picked_for_it`).
 - On the board: protocol below, run by the human.
 
 ## On-board validation

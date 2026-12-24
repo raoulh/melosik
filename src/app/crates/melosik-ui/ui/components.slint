@@ -124,28 +124,40 @@ export component StopIcon inherits Icon {
 }
 
 // Every touch target is at least Theme.touch on each side, whatever its visible content.
-// The touch side of every key and row. A list delays the press to its rows and replays a
-// quick tap at once, so the state is held from the press event and not read from `pressed`.
-component KeyArea inherits TouchArea {
+// A list delays the press to its rows and replays a quick tap at once, so the pressed state is
+// held from the press event and not read from `pressed`.
+component KeyArea inherits Rectangle {
     // A key that does nothing shows nothing.
     in property <bool> inert;
     callback down;
     callback up;
+    callback clicked;
+    out property <length> mouse-x <=> touch.mouse-x;
+    out property <length> mouse-y <=> touch.mouse-y;
+    out property <length> pressed-x <=> touch.pressed-x;
+    out property <length> pressed-y <=> touch.pressed-y;
     property <bool> holding;
-    property <bool> inside: self.mouse-x >= 0 && self.mouse-x <= self.width
-        && self.mouse-y >= 0 && self.mouse-y <= self.height;
-    out property <bool> lit: !self.inert && self.inside && (self.holding || self.pressed);
-    // A list taking the finger for a scroll cancels the press.
-    pointer-event(event) => {
-        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-            self.holding = true;
-            hold.restart();
-            self.down();
-        } else if (event.kind == PointerEventKind.cancel) {
-            self.holding = false;
-            self.up();
-        } else if (event.kind == PointerEventKind.up) {
-            self.up();
+    property <bool> inside: touch.mouse-x >= 0 && touch.mouse-x <= touch.width
+        && touch.mouse-y >= 0 && touch.mouse-y <= touch.height;
+    out property <bool> lit: !self.inert && self.inside && (self.holding || touch.pressed);
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+        // A list taking the finger for a scroll cancels the press.
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.holding = true;
+                hold.restart();
+                root.down();
+            } else if (event.kind == PointerEventKind.cancel) {
+                root.holding = false;
+                root.up();
+            } else if (event.kind == PointerEventKind.up) {
+                root.up();
+            }
         }
     }
     hold := Timer {

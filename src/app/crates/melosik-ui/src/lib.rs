@@ -912,6 +912,14 @@ pub fn show_scene(
     if let Some(queue) = scene.queue {
         scenes::queue::show(ui, queue).map_err(|e| format!("{}: {e}", scene.name))?;
     }
+    ui.set_sheet_open(false);
+    ui.set_toast(ToastData::default());
+    if let Some(sheet) = scene.sheet {
+        scenes::sheet::show(ui, sheet, &scene.model);
+    }
+    // Read here so that their animations start before a capture moves the clock.
+    ui.get_sheet_rise();
+    ui.get_toast_shade();
     if let Some(keyboard) = &scene.keyboard {
         keyboard.press(ui);
     }
@@ -979,6 +987,7 @@ mod tests {
     use super::*;
 
     mod delete;
+    mod hold;
     mod keyboard;
     mod keyboard_press;
     mod keyboard_slide;

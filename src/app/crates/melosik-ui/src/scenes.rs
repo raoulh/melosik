@@ -7,6 +7,7 @@ pub mod pick;
 pub mod pressed;
 pub mod queue;
 mod settings;
+pub mod sheet;
 pub mod transition;
 mod volume;
 pub(crate) mod waveform;
@@ -101,6 +102,8 @@ pub struct Scene {
     pub pick: Option<pick::PickScene>,
     /// The Queue screen state, reached by driving the screen.
     pub queue: Option<queue::QueueScene>,
+    /// The menu of an item over the page, reached by opening it.
+    pub sheet: Option<sheet::SheetScene>,
     /// Replaces the Alarms screen strings of the model, to check longer labels.
     pub alarms_text: Option<AlarmsData>,
     pub confirm_text: Option<ConfirmData>,
@@ -119,8 +122,9 @@ pub struct Scene {
     pub finger: Option<pressed::Finger>,
 }
 
-/// A wheel turn longer than any list here, at the middle of the window.
-fn scroll_to_end(ui: &crate::AppWindow) {
+/// A wheel turn longer than any list here, in the middle of the window, `down` of its height
+/// from the top.
+fn scroll_to_end(ui: &crate::AppWindow, down: f32) {
     use slint::ComponentHandle;
 
     let size = ui.window().size();
@@ -128,7 +132,7 @@ fn scroll_to_end(ui: &crate::AppWindow) {
         .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
             position: slint::LogicalPosition::new(
                 size.width as f32 / 2.0,
-                size.height as f32 / 2.0,
+                size.height as f32 * down,
             ),
             delta_x: 0.0,
             delta_y: -100_000.0,
@@ -171,6 +175,7 @@ fn now(track: Option<Track>, volume: u8) -> UiUpdate {
         volume: Some(volume),
         elapsed: Duration::from_secs(80),
         tracks: if track.is_some() { 12 } else { 0 },
+        index: track.as_ref().map(|_| 2),
         track,
         ..Default::default()
     })
@@ -253,6 +258,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         browse: None,
         pick: None,
         queue: None,
+        sheet: None,
         alarms_text: None,
         editor_text: None,
         confirm_text: None,
@@ -928,6 +934,7 @@ fn at_rest() -> Vec<Scene> {
     scenes.extend(pick_scenes(&|lang| editing(lang, connected())));
     scenes.extend(queue_scenes(playing(Lang::En)));
     scenes.extend(queue_slides(playing));
+    scenes.extend(sheet_scenes(playing));
     scenes
 }
 
@@ -1153,6 +1160,53 @@ fn browse_scenes(model: Model) -> Vec<Scene> {
     .map(|(name, b)| Scene {
         browse: Some(b),
         ..scene(name, Page::Browse, model.clone(), None)
+    })
+    .collect()
+}
+
+/// The menu of an item, and the banner after one of its keys.
+fn sheet_scenes(playing: impl Fn(Lang) -> Model) -> Vec<Scene> {
+    use sheet::{Of, SheetScene, State};
+    let of = |of, state| SheetScene {
+        of,
+        ..SheetScene::new(state)
+    };
+    let fr = |scene| SheetScene {
+        lang: Lang::Fr,
+        ..scene
+    };
+    let long = |state| SheetScene {
+        long_labels: true,
+        ..SheetScene::new(state)
+    };
+    [
+        ("album-menu", of(Of::Row, State::Short)),
+        ("album-menu-fr", fr(of(Of::Row, State::Short))),
+        ("album-menu-long", long(State::Short)),
+        ("album-menu-many", of(Of::Row, State::Many)),
+        ("album-menu-many-end", of(Of::Row, State::ManyEnd)),
+        ("tile-menu", of(Of::Tile, State::Short)),
+        ("now-menu", of(Of::Playing, State::Many)),
+        ("now-menu-fr", fr(of(Of::Playing, State::Many))),
+        ("sheet-waiting", of(Of::Row, State::Waiting)),
+        ("sheet-unreachable", of(Of::Row, State::NoServer)),
+        ("sheet-unreachable-fr", fr(of(Of::Row, State::NoServer))),
+        ("sheet-unreachable-long", long(State::NoServer)),
+        ("added-to-end", of(Of::Row, State::Added)),
+        ("added-to-end-fr", fr(of(Of::Row, State::Added))),
+        ("added-to-end-long", long(State::Added)),
+        ("action-refused", of(Of::Row, State::Refused)),
+    ]
+    .into_iter()
+    .map(|(name, s)| {
+        let page = match s.of {
+            Of::Playing => Page::NowPlaying,
+            Of::Row | Of::Tile => Page::Browse,
+        };
+        Scene {
+            sheet: Some(s),
+            ..scene(name, page, playing(s.lang), Some(Art::Warm))
+        }
     })
     .collect()
 }

@@ -160,7 +160,7 @@ pub fn show(ui: &AppWindow, scene: QueueScene) -> Result<(), String> {
     }
     // Before the longer strings, which the screen overwrites when it learns of the scroll.
     if scene.to_end {
-        super::scroll_to_end(ui);
+        super::scroll_to_end(ui, 0.5);
     }
     if scene.long_labels {
         lengthen(ui, scene.kind);

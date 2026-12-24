@@ -222,4 +222,4 @@ No reason was given.
 - F2-C: behind "⋯", undo instead of a confirmation.
 
 The points of round 7 are closed. The dashed frames of the places a moved track can go were not
-a point of the round: the human has not judged them.
+a point of the round; the human confirmed them afterwards (D-48).

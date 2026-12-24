@@ -242,8 +242,7 @@ Not done: contrast measured separately on the French and +30% variants (same col
 ## 8. Open questions
 1. Dark red night theme: #b81c1c is to be judged in the dark on the real screen.
 2. Player name with the server unreachable: "Saved on this player only", sent to the server when it returns, is a proposal not yet validated.
-3. The dashed frames on the places a moved track can go are a choice of the mockup, not one the human made.
-4. The entries under the three keys of a menu come in the language of the server, the rest of the sheet in the language of the player: a sheet can mix the two when they differ.
+3. The entries under the three keys of a menu come in the language of the server, the rest of the sheet in the language of the player: a sheet can mix the two when they differ.
 
 ## 9. On-screen strings (EN / FR)
 Complete list of the labels shown by `current.html`; the catalogue of the app is built from it.

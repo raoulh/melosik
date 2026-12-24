@@ -3,9 +3,12 @@
 
 use std::fmt;
 
+use melosik_core::{Password, wipe};
 use unicode_segmentation::UnicodeSegmentation;
 
-#[derive(Clone, PartialEq)]
+/// A secret one is wiped when it goes. Its buffer holds the longest password from the start: one
+/// that grew would leave a copy behind.
+#[derive(PartialEq)]
 pub struct Field {
     text: String,
     /// In bytes, always between two characters.
@@ -26,14 +29,40 @@ impl fmt::Debug for Field {
     }
 }
 
+impl Clone for Field {
+    fn clone(&self) -> Self {
+        let mut field = Self::new(&self.text, self.secret);
+        field.cursor = self.cursor;
+        field
+    }
+}
+
+impl Drop for Field {
+    fn drop(&mut self) {
+        if self.secret {
+            wiped(std::mem::take(&mut self.text));
+        }
+    }
+}
+
+/// The whole buffer, with what a deletion left after the text.
+pub(super) fn wiped(text: String) -> Vec<u8> {
+    let mut bytes = text.into_bytes();
+    bytes.resize(bytes.capacity(), 0);
+    wipe(&mut bytes);
+    bytes
+}
+
 impl Field {
     /// The cursor starts at the end. Control characters are dropped: they have no glyph, and a
     /// line feed would break the line.
     pub fn new(text: &str, secret: bool) -> Self {
-        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        let room = if secret { Password::MAX_BYTES } else { 0 };
+        let mut kept = String::with_capacity(text.len().max(room));
+        kept.extend(text.chars().filter(|c| !c.is_control()));
         Self {
-            cursor: text.len(),
-            text,
+            cursor: kept.len(),
+            text: kept,
             secret,
         }
     }
@@ -50,6 +79,15 @@ impl Field {
         self.chars().count()
     }
 
+    /// What its limit counts: characters, or the bytes of a password.
+    pub fn size(&self) -> usize {
+        if self.secret {
+            self.text.len()
+        } else {
+            self.count()
+        }
+    }
+
     /// The characters before the cursor.
     pub fn cursor(&self) -> usize {
         self.text[..self.cursor].graphemes(true).count()
@@ -57,7 +95,8 @@ impl Field {
 
     /// Whether the text changed: not when it is at its limit.
     pub fn insert(&mut self, c: char, limit: usize) -> bool {
-        if self.count() >= limit {
+        let more = if self.secret { c.len_utf8() } else { 1 };
+        if self.size() + more > limit {
             return false;
         }
         self.text.insert(self.cursor, c);

@@ -6,13 +6,24 @@ use super::field::Field;
 pub const SHOWN: usize = 2;
 const MASK: &str = "•";
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Lines {
     pub shown: [String; SHOWN],
     /// How many of them are used: a single one is centred in the field.
     pub used: usize,
     pub caret_line: usize,
     pub caret_x: f32,
+}
+
+/// A password shown in clear must not reach the logs.
+impl std::fmt::Debug for Lines {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lines")
+            .field("used", &self.used)
+            .field("caret_line", &self.caret_line)
+            .field("caret_x", &self.caret_x)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Lines {

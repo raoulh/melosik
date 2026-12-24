@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::address::{BadAddress, DEFAULT_PORT, HOST_MAX};
+use super::field::wiped;
 use super::keys::Spot;
 use super::*;
 
@@ -158,6 +159,59 @@ fn a_password_is_sent_from_eight_characters_as_typed() {
     assert_eq!(keyboard.press(Key::Send), None);
     typed(&mut keyboard, " ");
     assert_eq!(keyboard.press(Key::Send).as_deref(), Some(" 23456  "));
+}
+
+/// The limits of WPA are in bytes: an accent counts for two.
+#[test]
+fn a_password_is_counted_in_bytes() {
+    let mut keyboard = Keyboard::new(FieldKind::Password, "ééé");
+    assert_eq!(keyboard.counter(), Some((6, 63)));
+    assert!(!keyboard.can_send());
+    typed(&mut keyboard, "é");
+    assert_eq!(keyboard.counter(), Some((8, 63)));
+    assert!(keyboard.can_send());
+
+    let mut full = Keyboard::new(FieldKind::Password, &"é".repeat(31));
+    typed(&mut full, "é");
+    assert_eq!(full.counter(), Some((62, 63)), "one byte is left, not two");
+    typed(&mut full, "ab");
+    assert_eq!(full.counter(), Some((63, 63)));
+}
+
+/// A buffer that grew would leave a copy of the password behind.
+#[test]
+fn a_password_stays_in_its_first_buffer() {
+    let mut field = Field::new("", true);
+    let first = field.text().as_ptr();
+    while field.insert('x', 63) {}
+    assert_eq!(field.size(), 63);
+    assert_eq!(field.text().as_ptr(), first);
+}
+
+#[test]
+fn what_a_deletion_leaves_of_a_password_is_wiped_too() {
+    let mut text = String::with_capacity(16);
+    text.push_str("hunter2hunter2");
+    text.truncate(3);
+    let bytes = wiped(text);
+    assert!(bytes.len() >= 16);
+    assert!(bytes.iter().all(|byte| *byte == 0));
+}
+
+#[test]
+fn a_copy_of_a_field_keeps_its_cursor() {
+    let mut field = Field::new("hunter2hunter2", true);
+    field.place(3);
+    assert!(field.clone() == field);
+}
+
+#[test]
+fn a_password_shown_in_clear_does_not_reach_the_logs() {
+    let mut keyboard = Keyboard::new(FieldKind::Password, "hunter2hunter2");
+    keyboard.toggle_reveal();
+    let lines = keyboard.lines(1000.0, &tens);
+    assert!(lines.shown[0].contains("hunter2"));
+    assert!(!format!("{lines:?}").contains("hunter"));
 }
 
 #[test]

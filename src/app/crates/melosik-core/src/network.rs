@@ -119,7 +119,8 @@ impl Drop for Secret {
     }
 }
 
-fn wipe(bytes: &mut [u8]) {
+/// Clears what held a password, before its memory is freed.
+pub fn wipe(bytes: &mut [u8]) {
     bytes.fill(0);
     // Without them the compiler may drop writes that nothing reads before the memory is freed.
     std::hint::black_box(&mut *bytes);

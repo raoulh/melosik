@@ -921,6 +921,20 @@ fn the_entry_whose_action_is_out_is_marked_until_the_answer() {
 }
 
 #[test]
+fn a_press_that_asks_nothing_leaves_the_mark_where_it_is() {
+    let mut b = at_home(3);
+    let cmd = b.open_home(HomeEntry::Radios).unwrap();
+    let mut rows = page(0, 5);
+    rows.items[3].actions.clear();
+    menu_answer(&mut b, &cmd, rows);
+    let cmd = b.play(2).unwrap();
+    assert_eq!(b.open(3), None);
+    assert_eq!(b.waiting(), Some(2));
+    answer(&mut b, &cmd, Ok(LmsReply::Done));
+    assert_eq!(b.waiting(), None);
+}
+
+#[test]
 fn the_mark_of_an_action_does_not_follow_to_another_level() {
     let mut b = in_radios(5);
     b.play(2).unwrap();

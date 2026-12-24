@@ -267,9 +267,12 @@ impl Browse {
     /// Opens the entry at `index` of the current level: a new level, or its action run.
     pub fn open(&mut self, index: u32) -> Option<UiCommand> {
         let item = self.item(index)?.clone();
-        self.note(index);
         let title = first_line(&item.text).to_owned();
-        self.open_item(&item, title)
+        let row = self.place(index);
+        let command = self.open_item(&item, title)?;
+        // Only now: a row that asks nothing leaves the mark on the one still waiting.
+        self.asked = row;
+        Some(command)
     }
 
     fn open_item(&mut self, item: &MenuItem, title: String) -> Option<UiCommand> {
@@ -355,12 +358,12 @@ impl Browse {
 
     fn act(&mut self, index: u32, kind: ActionKind) -> Option<UiCommand> {
         let command = action(self.item(index)?, kind)?.clone();
-        self.note(index);
+        self.asked = self.place(index);
         Some(self.run(kind, &command))
     }
 
-    fn note(&mut self, index: u32) {
-        self.asked = self.levels.last().map(|level| (level.id, index));
+    fn place(&self, index: u32) -> Option<(u64, u32)> {
+        self.levels.last().map(|level| (level.id, index))
     }
 
     /// The row of the level shown whose action the server has not answered yet.

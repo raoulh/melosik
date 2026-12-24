@@ -169,11 +169,15 @@ fn a_held_row_that_leaves_the_screen_opens_nothing() {
 /// Lights and answers a tap only: an item without a menu, or a page that picks a source.
 #[test]
 fn a_row_without_a_menu_is_never_held() {
-    let mut finger = Finger::on("browse");
-    finger.press(ROW);
-    finger.wait(HOLD * 3);
-    finger.release(ROW);
-    assert_eq!(finger.menus(), []);
+    for (name, at) in [("browse", ROW), ("pick-favorites", (360.0, 459.0))] {
+        let mut finger = Finger::on(name);
+        let rest = finger.screen.pixels.clone();
+        finger.press(at);
+        finger.wait(HOLD * 3);
+        assert!(finger.screen.pixels != rest, "{name}: no row there");
+        finger.release(at);
+        assert_eq!(finger.menus(), [], "{name}");
+    }
 }
 
 #[test]
@@ -340,8 +344,72 @@ fn a_low_screen_keeps_the_keys_and_scrolls_the_entries() {
         rest_again(&mut screen);
         // The last row ends 8 above the edge.
         tap_at(&mut screen, at(300.0, 668.0));
-        assert_eq!(rows.take(), [0, 5], "{width}x{height}");
+        assert_eq!(rows.take(), [0, 6], "{width}x{height}");
         tap_at(&mut screen, at(360.0, 284.0));
         assert_eq!(keys.take(), [1], "the keys stay");
+    }
+}
+
+/// A menu of any length, and the entries the screen asked it for.
+struct Entries {
+    count: usize,
+    asked: Rc<RefCell<std::collections::BTreeSet<usize>>>,
+}
+
+impl slint::Model for Entries {
+    type Data = SheetChoice;
+
+    fn row_count(&self) -> usize {
+        self.count
+    }
+
+    fn row_data(&self, row: usize) -> Option<SheetChoice> {
+        self.asked.borrow_mut().insert(row);
+        (row < self.count).then(|| SheetChoice {
+            text: format!("Entry {row}").into(),
+            ..SheetChoice::default()
+        })
+    }
+
+    fn model_tracker(&self) -> &dyn slint::ModelTracker {
+        &()
+    }
+}
+
+#[test]
+fn a_long_menu_makes_the_entries_in_view_and_taps_the_right_one() {
+    let (ui, mut screen) = shown("album-menu-many");
+    let asked = Rc::<RefCell<std::collections::BTreeSet<usize>>>::default();
+    let entries = Entries {
+        count: 100,
+        asked: asked.clone(),
+    };
+    ui.set_sheet_rows(slint::ModelRc::new(entries));
+    rest_again(&mut screen);
+    let first = asked.take();
+    assert!((4..=6).contains(&first.len()), "{first:?}");
+
+    let taps = Rc::new(RefCell::new(Vec::new()));
+    let seen = taps.clone();
+    ui.on_sheet_row(move |i| seen.borrow_mut().push(i));
+    // The entries start at 368, one every 88.
+    let mut scrolled = 0.0;
+    for by in [30.0, 88.0, 250.0, 1000.0, 5000.0, -700.0, -88.0] {
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(300.0, 500.0),
+                delta_x: 0.0,
+                delta_y: -by,
+            });
+        rest_again(&mut screen);
+        scrolled += by;
+        for y in [390.0, 500.0, 700.0] {
+            press(&ui, (300.0, y));
+            screen.frame(SEEN);
+            release(&ui, (300.0, y));
+            rest_again(&mut screen);
+            let index = ((y - 368.0 + scrolled) / 88.0) as i32;
+            assert_eq!(taps.take(), [index], "{y} once scrolled by {scrolled}");
+        }
     }
 }

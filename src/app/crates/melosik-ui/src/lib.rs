@@ -655,7 +655,10 @@ impl Screens {
                 None => Then::Stay,
             },
             Lane::ItemMenu | Lane::ItemRun => match &self.sheet {
-                Some(sheet) => plays(sheet.borrow_mut().answer(ui, &answer)),
+                Some(sheet) => {
+                    let shown = self.browse.borrow().browse().shown_level();
+                    sheet.borrow_mut().answer(ui, &answer, shown)
+                }
                 None => Then::Stay,
             },
             _ => Then::Stay,
@@ -668,6 +671,7 @@ impl Screens {
                 ui.invoke_sheet_close();
                 ui.invoke_back();
             }
+            Then::Reread => self.browse.borrow_mut().reread(ui),
         }
     }
 

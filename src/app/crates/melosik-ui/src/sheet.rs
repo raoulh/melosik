@@ -133,7 +133,12 @@ pub enum Answered {
     Sheet,
     Banner,
     /// An action ran whose `nextWindow` is Now playing.
-    Plays,
+    Plays {
+        /// The list its menu was opened from.
+        from: Option<u64>,
+    },
+    /// An action ran that changed the list it was asked in.
+    Changed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,12 +154,15 @@ struct Run {
     ticket: Ticket,
     done: Option<Label>,
     plays: bool,
+    changes: bool,
+    from: Option<u64>,
 }
 
 pub struct Sheet {
     lang: Lang,
     open: bool,
     of: Option<MenuOf>,
+    from: Option<u64>,
     offer: Offer,
     content: Content,
     requests: ItemMenuRequests,
@@ -168,6 +176,7 @@ impl Sheet {
             lang,
             open: false,
             of: None,
+            from: None,
             offer: LIBRARY,
             content: Content::Waiting,
             requests: ItemMenuRequests::default(),
@@ -178,6 +187,11 @@ impl Sheet {
 
     pub fn set_lang(&mut self, lang: Lang) {
         self.lang = lang;
+    }
+
+    /// The list of Browse the next menus are opened from, if any.
+    pub fn set_from(&mut self, from: Option<u64>) {
+        self.from = from;
     }
 
     /// Asks for the menu; the sheet waits for it.
@@ -248,6 +262,11 @@ impl Sheet {
                     ticket: request.ticket,
                     done,
                     plays: command.next_window.as_deref() == Some("nowPlaying"),
+                    changes: matches!(
+                        command.next_window.as_deref(),
+                        Some("parent" | "grandparent")
+                    ),
+                    from: self.from,
                 });
                 Pressed::Run(request)
             }
@@ -272,7 +291,7 @@ impl Sheet {
             Some(ItemMenuAnswer::Menu(result)) => {
                 self.content = match result {
                     Ok(menu) => ready(self.lang, menu, &self.offer),
-                    Err(why) => Content::Failed(why.clone()),
+                    Err(why) => Content::Failed(why.into_owned()),
                 };
                 Answered::Sheet
             }
@@ -295,8 +314,10 @@ impl Sheet {
                         until: at + DONE_FOR,
                     });
                 }
-                if run.is_some_and(|r| r.plays) {
-                    Answered::Plays
+                if let Some(run) = run.as_ref().filter(|r| r.plays) {
+                    Answered::Plays { from: run.from }
+                } else if run.is_some_and(|r| r.changes) {
+                    Answered::Changed
                 } else if done.is_some() {
                     Answered::Banner
                 } else {
@@ -394,8 +415,10 @@ fn icon(entry: &ItemEntry) -> SheetIcon {
             Some("albums") if param("artist_id").is_some() => SheetIcon::Note,
             Some("albums") if param("year").is_some() => SheetIcon::Clock,
             Some("tracks") if param("album_id").is_some() => SheetIcon::Disc,
+            _ if param("genre_id").is_some() => SheetIcon::Folder,
             _ => SheetIcon::None,
         },
+        ["trackinfo", "items"] => SheetIcon::Search,
         _ => SheetIcon::None,
     }
 }

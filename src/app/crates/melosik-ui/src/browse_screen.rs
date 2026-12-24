@@ -91,6 +91,8 @@ pub enum Then {
     NowPlaying,
     /// The list another page opened is done with.
     Back,
+    /// The list shown in Browse changed.
+    Reread,
 }
 
 pub struct BrowseScreen {
@@ -184,7 +186,9 @@ impl BrowseScreen {
                         Then::Stay
                     };
                 }
-                let closed = self.browse.close_after(next_window.as_deref());
+                // Back would act on the menu, or on the page that comes.
+                let may_leave = ui.get_page() == Page::Browse && !ui.get_menu_open();
+                let closed = self.browse.close_after(next_window.as_deref(), may_leave);
                 if closed > 0 {
                     if self.browse.leaves() && self.browse.depth() == 0 {
                         return Then::Back;
@@ -201,6 +205,13 @@ impl BrowseScreen {
         self.pump(ui);
         self.show(ui);
         Then::Stay
+    }
+
+    /// An action run from an item's menu changed the list under it.
+    pub fn reread(&mut self, ui: &AppWindow) {
+        self.browse.reread();
+        self.pump(ui);
+        self.show(ui);
     }
 
     /// Network, connection and language changes; answers go to `answer`.

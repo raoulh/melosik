@@ -4,7 +4,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use melosik_core::{ItemEntry, ItemMenu, KnownAction, LmsAnswer, LmsFailure, LmsReply, UiCommand};
+use melosik_core::{
+    ItemEntry, ItemMenu, KnownAction, LmsAnswer, LmsFailure, LmsReply, MenuCommand, UiCommand,
+};
 use slint::{Model as _, ModelRc, VecModel};
 
 use super::browse::{Covers, Sink, albums, command, settle};
@@ -71,6 +73,22 @@ fn menu(scene: SheetScene) -> ItemMenu {
             (KnownAction::AddToEnd, run()),
         ]
     };
+    let library = |params: &[(&str, &str)]| MenuCommand {
+        params: params
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        ..command("browselibrary items", true)
+    };
+    let commands = [
+        command("favorites add", false),
+        library(&[("mode", "albums"), ("artist_id", "2")]),
+        library(&[("mode", "tracks"), ("album_id", "4")]),
+        library(&[("mode", "artists"), ("genre_id", "9")]),
+        library(&[("mode", "albums"), ("year", "1998")]),
+        command("youtube items", true),
+        command("trackinfo items", true),
+    ];
     // LMS words its entries in the language of the player.
     let texts: &[&str] = match scene.lang {
         Lang::En => &[
@@ -80,6 +98,7 @@ fn menu(scene: SheetScene) -> ItemMenu {
             "Genre: Trip-Hop",
             "Year: 1998",
             "On YouTube",
+            "More Info",
         ],
         Lang::Fr => &[
             "Enregistrer dans les favoris",
@@ -88,6 +107,7 @@ fn menu(scene: SheetScene) -> ItemMenu {
             "Genre : Trip-hop",
             "Année : 1998",
             "Sur YouTube",
+            "Plus d’infos",
         ],
     };
     let shown = match scene.state {
@@ -96,14 +116,10 @@ fn menu(scene: SheetScene) -> ItemMenu {
     };
     let entries = texts[..shown]
         .iter()
-        .enumerate()
-        .map(|(i, text)| ItemEntry {
+        .zip(commands)
+        .map(|(text, command)| ItemEntry {
             text: (*text).to_owned(),
-            command: if i == 0 {
-                command("jivefavorites add", false)
-            } else {
-                command("browselibrary items", true)
-            },
+            command,
         });
     ItemMenu {
         title: None,
@@ -127,7 +143,11 @@ fn lengthened(choices: ModelRc<SheetChoice>, texts: &[&str]) -> ModelRc<SheetCho
 fn lengthen(ui: &AppWindow) {
     ui.set_sheet_keys(lengthened(
         ui.get_sheet_keys(),
-        &["Play right now", "Play right after", "Add to the end"],
+        &[
+            "Play right now",
+            "Play right after this one",
+            "Add to the end",
+        ],
     ));
     ui.set_sheet_rows(lengthened(
         ui.get_sheet_rows(),
@@ -187,18 +207,16 @@ pub fn show(ui: &AppWindow, scene: SheetScene, model: &Model) {
             screens.answer(ui, LmsAnswer { ticket, result });
         }
     };
+    // An answer waits for the sheet to be up.
+    ui.get_sheet_rise();
+    crate::render::advance_clock(Duration::from_secs(1));
     match scene.state {
         State::Waiting => {}
         State::NoServer => answer(Err(LmsFailure::NotConnected)),
         _ => answer(Ok(LmsReply::ItemMenu(menu(scene)))),
     }
     match scene.state {
-        State::ManyEnd => {
-            // The rows are under the wheel once the sheet is up.
-            ui.get_sheet_rise();
-            crate::render::advance_clock(Duration::from_secs(1));
-            super::scroll_to_end(ui, 0.8);
-        }
+        State::ManyEnd => super::scroll_to_end(ui, 0.8),
         State::Added => {
             ui.invoke_sheet_key(2);
             answer(Ok(LmsReply::Done));

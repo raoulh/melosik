@@ -71,6 +71,13 @@ export component AppWindow inherits Window {
         duration: root.sliding || root.asleep || root.ringing ? 0ms : Theme.slide-time;
         easing: Theme.slide-easing;
     }
+    callback sheet-up;
+    property <bool> sheet-arrived: root.sheet-open && root.sheet-rise == 1;
+    changed sheet-arrived => {
+        if root.sheet-arrived {
+            root.sheet-up();
+        }
+    }
     callback sheet-key(int);
     callback sheet-row(int);
     callback sheet-close;

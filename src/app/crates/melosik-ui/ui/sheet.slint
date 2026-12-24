@@ -1,11 +1,11 @@
 import { Theme } from "theme.slint";
 import {
-    Banner, ChevronIcon, CheckIcon, ClockIcon, CloseIcon, DiscIcon, Lines, NextIcon, NoteIcon, PlayIcon,
-    PlusIcon, Rule, Shield, Spinner, StarIcon, Tap, TrashIcon,
+    Banner, ChevronIcon, CheckIcon, ClockIcon, CloseIcon, DiscIcon, FolderIcon, Lines, NextIcon, NoteIcon,
+    PlayIcon, PlusIcon, Rule, SearchIcon, Shield, Spinner, StarIcon, Tap, TrashIcon,
 } from "components.slint";
 import { Thumb } from "browse.slint";
 
-export enum SheetIcon { none, play, next, add, star, trash, note, disc, clock }
+export enum SheetIcon { none, play, next, add, star, trash, note, disc, clock, folder, search }
 
 export enum SheetState { waiting, ready, empty, error }
 
@@ -47,6 +47,8 @@ component Glyph inherits Rectangle {
     if root.icon == SheetIcon.note: NoteIcon { fill: root.tint; }
     if root.icon == SheetIcon.disc: DiscIcon { fill: root.tint; }
     if root.icon == SheetIcon.clock: ClockIcon { fill: root.tint; }
+    if root.icon == SheetIcon.folder: FolderIcon { fill: root.tint; }
+    if root.icon == SheetIcon.search: SearchIcon { fill: root.tint; }
 }
 
 component ActionKey inherits Tap {
@@ -191,16 +193,27 @@ export component Sheet inherits Rectangle {
             choice: k;
             clicked => { root.key-tapped(i); }
         }
-        Flickable {
+        list := Flickable {
             y: root.list-y;
             height: root.height - self.y;
             viewport-height: root.rows.length * root.pitch + Theme.sh-foot;
-            for r[i] in root.rows: EntryRow {
-                y: i * root.pitch;
+            // LMS sets no bound on the entries: only those in view and one more are made.
+            property <int> made: min(root.rows.length, ceil(self.height / root.pitch) + 1);
+            property <int> top: clamp(floor(-self.viewport-y / root.pitch), 0,
+                root.rows.length - self.made);
+            // Set, not bound: a press touches `viewport-y` without moving it, and rows bound to it
+            // would all be drawn again.
+            property <int> first;
+            changed top => { self.first = self.top; }
+            for n in list.made: EntryRow {
+                // Going around, so that a row keeps its entry, and its mark, while it scrolls.
+                property <int> index:
+                    list.first + Math.mod(n + list.first * (list.made - 1), list.made);
+                y: self.index * root.pitch;
                 height: root.pitch;
-                choice: r;
+                choice: root.rows[self.index];
                 side: root.data.of-item ? Theme.ic-s : Theme.ic;
-                clicked => { root.row-tapped(i); }
+                clicked => { root.row-tapped(self.index); }
             }
         }
     }

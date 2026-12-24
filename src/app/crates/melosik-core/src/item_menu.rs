@@ -1,6 +1,7 @@
 //! The menu LMS gives for one item, a row of Browse or a track of the queue:
 //! docs/software/lms.md, "Menu of an item".
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use crate::{
@@ -102,7 +103,7 @@ pub struct ItemMenuRequests {
 /// An answer still awaited.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemMenuAnswer<'a> {
-    Menu(Result<&'a ItemMenu, &'a LmsFailure>),
+    Menu(Result<&'a ItemMenu, Cow<'a, LmsFailure>>),
     Ran(Result<(), &'a LmsFailure>),
 }
 
@@ -167,8 +168,11 @@ impl ItemMenuRequests {
         if self.awaited.take_if(|t| *t == answer.ticket).is_some() {
             match &answer.result {
                 Ok(LmsReply::ItemMenu(menu)) => Some(ItemMenuAnswer::Menu(Ok(menu))),
-                Ok(_) => None,
-                Err(why) => Some(ItemMenuAnswer::Menu(Err(why))),
+                // The request is over: without a failure the sheet would wait for ever.
+                Ok(_) => Some(ItemMenuAnswer::Menu(Err(Cow::Owned(LmsFailure::Failed(
+                    "the answer is not a menu".into(),
+                ))))),
+                Err(why) => Some(ItemMenuAnswer::Menu(Err(Cow::Borrowed(why)))),
             }
         } else if let Some(at) = self.running.iter().position(|t| *t == answer.ticket) {
             self.running.remove(at);
@@ -298,7 +302,9 @@ mod tests {
         let again = r.open(queued(1));
         assert_eq!(
             r.answer(&reply(&again, Err(LmsFailure::NotConnected))),
-            Some(ItemMenuAnswer::Menu(Err(&LmsFailure::NotConnected)))
+            Some(ItemMenuAnswer::Menu(Err(Cow::Owned(
+                LmsFailure::NotConnected
+            ))))
         );
         assert_eq!(r.close(), None, "answered: nothing to drop");
         let refused = r.open(queued(1));
@@ -369,10 +375,15 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_of_another_lane_or_kind_is_not_a_menu() {
+    fn an_answer_of_another_kind_fails_and_one_of_another_lane_is_not_heard() {
         let mut r = ItemMenuRequests::default();
         let asked = r.open(queued(1));
-        assert_eq!(r.answer(&reply(&asked, Ok(LmsReply::Done))), None);
+        let done = reply(&asked, Ok(LmsReply::Done));
+        let Some(ItemMenuAnswer::Menu(Err(why))) = r.answer(&done) else {
+            panic!("no failure");
+        };
+        assert!(matches!(*why, LmsFailure::Failed(_)), "{why:?}");
+        assert_eq!(r.close(), None, "still awaited");
         let mut browse = Tickets::new(Lane::Browse);
         let other = LmsAnswer {
             ticket: browse.issue(),

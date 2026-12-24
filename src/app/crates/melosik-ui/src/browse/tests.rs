@@ -1155,7 +1155,7 @@ fn run_and_close(b: &mut Browse, index: u32) -> usize {
     let Some(Outcome::Done { next_window }) = b.take_outcome() else {
         panic!("the entry was not run");
     };
-    b.close_after(next_window.as_deref())
+    b.close_after(next_window.as_deref(), true)
 }
 
 #[test]
@@ -1218,12 +1218,24 @@ fn an_action_closes_the_list_it_is_in() {
     for kind in [ActionKind::Do, ActionKind::Go] {
         let mut b = in_radios(5);
         let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
-        let entries = vec![closing(kind, "parent"), closing(kind, "grandparent")];
+        let entries = vec![
+            closing(kind, "parentNoRefresh"),
+            closing(kind, "grandparent"),
+            closing(kind, "parent"),
+        ];
         menu_answer(&mut b, &cmd, listing(entries.clone()));
         assert!(!b.row(0).unwrap().opens);
         assert_eq!(run_and_close(&mut b, 0), 1);
         assert_eq!(b.title(), "Radios");
-        assert_eq!(b.next_command(), None, "nothing changed: the rows are kept");
+        assert_eq!(b.next_command(), None, "the rows are kept as asked");
+
+        let cmd = b.open_list("Rename?".into(), &command("jivefavorites", &[], true));
+        menu_answer(&mut b, &cmd, listing(entries.clone()));
+        assert_eq!(run_and_close(&mut b, 2), 1);
+        assert_eq!((b.title(), b.total()), ("Radios", 5));
+        let cmd = b.next_command().unwrap();
+        assert_eq!(asked(&cmd).0, "radios");
+        menu_answer(&mut b, &cmd, page(0, 5));
 
         // The menu the list was opened from is a window of the server, not a level.
         let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
@@ -1271,17 +1283,61 @@ fn a_grandparent_closes_two_levels_opened_by_taps() {
 }
 
 #[test]
-fn an_action_of_a_level_left_closes_nothing() {
+fn an_action_of_a_level_left_closes_nothing_and_the_list_shown_is_read_again() {
+    for (next_window, read_again) in [
+        ("parent", true),
+        ("grandparent", true),
+        ("parentNoRefresh", false),
+    ] {
+        let mut b = in_radios(5);
+        let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
+        let entry = closing(ActionKind::Do, next_window);
+        menu_answer(&mut b, &cmd, listing(vec![entry]));
+        let run = b.open(0).unwrap();
+        b.back();
+        answer(&mut b, &run, Ok(LmsReply::Done));
+        assert_eq!(b.close_after(Some(next_window), true), 0);
+        assert_eq!((b.depth(), b.total()), (1, 5));
+        let cmd = b.next_command();
+        assert_eq!(cmd.is_some(), read_again, "{next_window}");
+        if let Some(cmd) = cmd {
+            assert_eq!(asked(&cmd).0, "radios");
+            menu_answer(&mut b, &cmd, page(0, 4));
+            assert_eq!(b.total(), 4);
+        }
+    }
+}
+
+#[test]
+fn a_page_on_its_way_when_the_list_changes_is_asked_again() {
     let mut b = in_radios(5);
-    let cmd = b.open_list("Remove?".into(), &command("jivefavorites", &[], true));
-    menu_answer(
-        &mut b,
-        &cmd,
-        listing(vec![closing(ActionKind::Do, "parent")]),
-    );
-    let run = b.open(0).unwrap();
+    b.reread();
+    let before = b.next_command().unwrap();
+    b.reread();
+    let after = b.next_command().unwrap();
+    menu_answer(&mut b, &before, page(0, 5));
+    assert!(b.row(0).is_none(), "read before the change");
+    menu_answer(&mut b, &after, page(0, 4));
+    assert_eq!(b.total(), 4);
+
+    // The home has no rows of its own to read again.
     b.back();
-    answer(&mut b, &run, Ok(LmsReply::Done));
-    assert_eq!(b.close_after(Some("parent")), 0);
-    assert_eq!(b.depth(), 1);
+    b.reread();
+    assert_eq!(b.next_command(), None);
+}
+
+#[test]
+fn the_last_level_of_a_list_another_page_opened_stays_when_the_page_may_not_be_left() {
+    for (may_leave, closed) in [(true, 1), (false, 0)] {
+        let mut b = Browse::new(Lang::En);
+        b.enter_list("Remove?".into(), command("jivefavorites", &[], true));
+        let cmd = b.next_command().unwrap();
+        let entry = closing(ActionKind::Do, "grandparent");
+        menu_answer(&mut b, &cmd, listing(vec![entry]));
+        let run = b.open(0).unwrap();
+        answer(&mut b, &run, Ok(LmsReply::Done));
+        assert_eq!(b.close_after(Some("grandparent"), may_leave), closed);
+        assert_eq!(b.depth(), 1 - closed);
+        assert!(b.leaves());
+    }
 }

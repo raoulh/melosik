@@ -308,6 +308,13 @@ export component Bench inherits Window {
     in property <[float]> heights;
     in property <[float]> old-heights;
     in property <float> step: 1;
+    // Moved as the app moves its sheet.
+    in property <bool> sheet-open: true;
+    property <float> sheet-rise: root.sheet-open ? 1 : 0;
+    animate sheet-rise {
+        duration: UiTheme.slide-time;
+        easing: UiTheme.slide-easing;
+    }
     out property <length> list-height: rows.length * Theme.row-m;
     out property <length> grid-height: ceil(covers.length / 3) * (self.cell + Theme.gap) + Theme.gap;
     out property <length> cell: (self.side - 4 * Theme.gap) / 3;
@@ -479,7 +486,7 @@ export component Bench inherits Window {
             }
             Sheet {
                 width: root.side;
-                y: root.side - self.height * root.step;
+                y: root.side - self.height * root.sheet-rise;
                 room: root.side - UiTheme.sh-top-min;
                 data: {
                     title: "Album",
@@ -498,6 +505,10 @@ export component Bench inherits Window {
                     { text: "Enregistrer dans les favoris", icon: SheetIcon.star },
                     { text: "Titres", icon: SheetIcon.note, opens: true },
                     { text: "Artiste", icon: SheetIcon.disc, opens: true },
+                    { text: "Album", icon: SheetIcon.disc, opens: true },
+                    { text: "Genre", icon: SheetIcon.folder, opens: true },
+                    { text: "Titre", icon: SheetIcon.clock, opens: true },
+                    { text: "Liste", icon: SheetIcon.search, opens: true },
                 ];
                 still: true;
             }

@@ -42,6 +42,12 @@ const PRESSED: &[(&str, &str, Finger)] = &[
     ("pressed-dots", "browse-albums-list", held(672.0, 250.0)),
     ("pressed-sheet-key", "album-menu", held(360.0, 540.0)),
     ("pressed-sheet-row", "album-menu", held(360.0, 668.0)),
+    ("pressed-sheet-close", "album-menu", held(660.0, 412.0)),
+    (
+        "pressed-sheet-retry",
+        "sheet-unreachable",
+        held(360.0, 636.0),
+    ),
     ("pressed-now-block", "now-playing", held(360.0, 250.0)),
     ("pressed-pick-row", "pick-favorites", held(360.0, 459.0)),
     ("pressed-queue-row", "queue", held(360.0, 355.0)),

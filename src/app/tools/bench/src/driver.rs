@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use melosik_bench::{
     Command, FrameStats, Options, Record, Scene, USAGE, clock_text, compute_scale, frame_stats,
     parse_proc_cpu_ticks, parse_status_kib, parse_system_ticks, picture_rgb, ping_pong,
-    proc_cpu_percent, scene_offset, square_side, system_cpu_percent,
+    proc_cpu_percent, scene_offset, sheet_open, square_side, system_cpu_percent,
 };
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
@@ -213,7 +213,7 @@ fn apply_frame(ui: &Bench, geo: &Geometry, scene: Scene, t: Duration) {
     match scene {
         Scene::Fade => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.fade_seconds, 1.0)),
         Scene::Bars => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.rise_seconds, 1.0)),
-        Scene::Sheet => ui.set_step(ping_pong(t.as_secs_f32(), 1.0 / geo.slide_seconds, 1.0)),
+        Scene::Sheet => ui.set_sheet_open(sheet_open(t.as_secs_f32(), geo.slide_seconds)),
         _ => {}
     }
     if scene == Scene::Clock {

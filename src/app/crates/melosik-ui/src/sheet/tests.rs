@@ -187,7 +187,7 @@ fn each_action_has_its_banner_and_play_has_none() {
         let answered = sheet.answer(&answer_to(&request, Ok(LmsReply::Done)), NOW);
         (answered, sheet.banner(NOW).map(|b| b.title))
     };
-    assert_eq!(banner(|s| s.key(0)), (Answered::Plays, None));
+    assert_eq!(banner(|s| s.key(0)), (Answered::Plays { from: None }, None));
     assert_eq!(
         banner(|s| s.key(2)),
         (Answered::Banner, Some(Label::AddedToEnd))
@@ -322,6 +322,15 @@ fn entries_have_the_icon_of_what_they_lead_to() {
             library(&[("mode", "tracks"), ("album_id", "4")]),
             SheetIcon::Disc,
         ),
+        (
+            library(&[("mode", "artists"), ("genre_id", "9")]),
+            SheetIcon::Folder,
+        ),
+        (
+            library(&[("mode", "albums"), ("artist_id", "2"), ("genre_id", "9")]),
+            SheetIcon::Note,
+        ),
+        (other(&["trackinfo", "items"]), SheetIcon::Search),
         (library(&[("mode", "albums")]), SheetIcon::None),
         (library(&[]), SheetIcon::None),
     ];

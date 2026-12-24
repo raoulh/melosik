@@ -280,6 +280,13 @@ pub fn scene_offset(scene: Scene, t: f32, side: f32, content: f32) -> f32 {
     }
 }
 
+/// Whether the sheet is asked up at `t` seconds: the other way as soon as a slide is over. It
+/// goes down first: an animation only runs from a value already drawn, and it is drawn up.
+pub fn sheet_open(t: f32, slide: f32) -> bool {
+    let phase = (t / slide).rem_euclid(2.0);
+    phase == 0.0 || phase > 1.0
+}
+
 /// Text of the clock at `t` seconds: it changes once a minute, like the real clock.
 pub fn clock_text(t: Duration) -> String {
     let minutes = 7 * 60 + 30 + t.as_secs() / 60;
@@ -617,6 +624,8 @@ mod tests {
     #[test]
     fn motion_stays_in_range() {
         assert_eq!(ping_pong(1.0, 10.0, 0.0), 0.0);
+        let asked = [0.0, 0.29, 0.31, 0.59, 0.61].map(|t| sheet_open(t, 0.3));
+        assert_eq!(asked, [true, false, true, true, false]);
         assert_eq!(ping_pong(0.5, 10.0, 10.0), 5.0);
         assert_eq!(ping_pong(1.5, 10.0, 10.0), 5.0);
         assert_eq!(ping_pong(2.0, 10.0, 10.0), 0.0);

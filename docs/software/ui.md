@@ -557,9 +557,20 @@ the source picker. A list opened from that menu is a level like the others (`ope
 Back returns to that page instead of the home.
 
 An action may ask to close windows with `nextWindow`: `parent` and `parentNoRefresh` close the
-level it is in, `grandparent` the one above too, and the level shown again is then read anew.
-LMS counts the menu of an item as a window, so a level opened from it counts for two. Nothing is
-closed when the user has left the level in between.
+level it is in, `grandparent` the one above too. LMS counts the menu of an item as a window, so a
+level opened from it counts for two. Two cases close less:
+
+- nothing is closed when the user has left the level in between;
+- the last level of a list opened from another page stays when the user has left Browse or has the
+  full-screen menu open: closing it would act on the page they went to.
+
+After `parent` and `grandparent`, the level then shown is read again, whether one was closed or
+not: the user may already be back on the list the action changed. Its length is kept until the
+answer, so the list stays at the same place. `parentNoRefresh` keeps the rows. An action run from
+the menu of an item closes the sheet only; the list under it follows the same rule.
+
+"Play" from the menu of an item opens Now playing only when Browse still shows the list the menu
+was opened from, with neither another sheet nor the full-screen menu over it.
 
 A level is read by pages of `MENU_PAGE` entries ([lms.md](lms.md#page-size)). The window
 reports the rows it shows with `set_window(first, count)`; the pages under them, plus half a
@@ -665,7 +676,7 @@ The sheet over the page (SPEC, "Context menu") is `Sheet` in `ui/sheet.slint`, w
 `Toast`. It knows nothing of the page that opens it: the header, the three keys and the rows are
 data, and the tap of a key or a row comes back as an index. With no keys the rows start under the
 header. On a low screen the sheet stops at the top of the SPEC, the header and keys stay and the
-rows scroll.
+rows scroll. Only the rows in view exist, as in Browse.
 
 | File | Role |
 |---|---|
@@ -677,18 +688,22 @@ rows scroll.
 page that slides delays the press by 100 ms: the 500 ms count from the landing all the same. The
 timer runs only while a finger is down. A drift of more than a quarter of a key, a scroll, a page
 slide, or a row that leaves the screen gives the press up. Once the menu is open, what that
-finger does next runs nothing.
+finger does next runs nothing. The menu is that of the item shown when the hold ends: a track that
+changes under the finger gives its own. None opens while the alarm rings, under the night clock or
+during a page slide, even for a press begun before.
 
 **Requests.** The menu has its lane and the entries run from it have another
 ([Tickets and answers](#tickets-and-answers)):
 
-- the sheet shows at once with the title and the cover of the item, then waits;
+- the sheet shows at once with the title and the cover of the item, then waits; an answer that
+  comes while it slides in shows at the end of the slide, since laying the menu out takes a long
+  frame and the sheet would jump;
 - closing it while the menu is awaited drops the request in the controller too
   ([Dropped menu](#dropped-menu)), and a late answer changes nothing; a transport key closes the
   sheet, so it does not wait behind the menu;
 - an action already sent is never dropped: it runs, and its banner shows even if the sheet is gone;
 - a menu that fails shows "Server unreachable" and Retry when no server answered in time, else
-  "Couldn’t load this list" and Retry;
+  "Couldn’t load this list" and Retry, an answer that is not a menu included;
 - an action that fails shows a banner: "Server unreachable", "No response" when LMS did not
   answer in time, else "Couldn’t do that", a full command queue included.
 
@@ -1386,11 +1401,14 @@ Scenes (`--scene`, default `all`, one after the other):
 | `clock` | the time text, woken once a second; the text changes once a minute | screen at rest |
 | `fade` | the Now Playing page of the app, between two covers, backgrounds and waveforms | change of track |
 | `bars` | the same page, its bars between the plain bar and their height | waveform that comes during the track |
-| `sheet` | the sheet of an item, three keys and three rows, rises and falls over a page of rows under its veil | menu of an item |
+| `sheet` | the sheet of an item at its full height, three keys and more rows than it shows, rises and falls over a page of rows under its veil, with the animation of the app | menu of an item |
 
 `fade` and `bars` go back and forth at the speed of the theme tokens but draw a new step at
 every frame, where the app draws only 8 and 16: their fps is what the board can do, not what the
-app asks for. `sheet` rises and falls in the time of the app, one step per frame too.
+app asks for. `sheet` must hold 40 fps on the board, with a 95th percentile under 25 ms, idle and
+while a FLAC plays, and is compared with `menu` in the same run. If it does not, the veil is painted
+in a frame of its own, before or after the slide; if that is not enough, the sheet shows without a
+slide.
 
 Per scene, the bench reports on the console, and appends to the CSV (`--csv`):
 

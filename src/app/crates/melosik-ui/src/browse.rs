@@ -558,33 +558,52 @@ impl Browse {
     }
 
     /// Closes the levels an action that succeeded asks to close, if its row is still on the
-    /// level shown, and returns how many; the level shown again is read anew when the action
-    /// changed it. One opened from an item's menu counts for two: the menu was a window too.
-    pub fn close_after(&mut self, next_window: Option<&str>) -> usize {
+    /// level shown, and returns how many. One opened from an item's menu counts for two: the
+    /// menu was a window too. Unless `may_leave`, the last level of a list another page opened
+    /// stays: closing it would leave the page.
+    /// The level then shown is read again even when none was closed, except when the action
+    /// asks for the contrary: the user may be back on the list it changed.
+    pub fn close_after(&mut self, next_window: Option<&str>, may_leave: bool) -> usize {
         let Some(mut windows) = closes(next_window) else {
             return 0;
         };
-        let changed = windows > 1;
         let asked = self.asked.map(|(level, _)| level);
-        if self.levels.last().map(|l| l.id) != asked {
-            return 0;
-        }
         let mut closed = 0;
-        while windows > 0
-            && let Some(level) = self.levels.last()
-        {
-            windows = windows.saturating_sub(if level.from_menu { 2 } else { 1 });
-            self.back();
-            closed += 1;
+        if self.shown_level() == asked {
+            while windows > 0
+                && (may_leave || !self.leaves())
+                && let Some(level) = self.levels.last()
+            {
+                windows = windows.saturating_sub(if level.from_menu { 2 } else { 1 });
+                self.back();
+                closed += 1;
+            }
         }
-        if let Some(level) = self
-            .levels
-            .last_mut()
-            .filter(|l| changed && l.command.is_some())
-        {
-            level.rows.clear();
+        if next_window != Some("parentNoRefresh") {
+            self.reread();
         }
         closed
+    }
+
+    /// The level shown, none at the home.
+    pub fn shown_level(&self) -> Option<u64> {
+        self.levels.last().map(|l| l.id)
+    }
+
+    /// Reads the level shown again: an action changed what it lists. Its length is kept
+    /// meanwhile, and the place in it with it.
+    pub fn reread(&mut self) {
+        let Some(level) = self.levels.last_mut().filter(|l| l.command.is_some()) else {
+            return;
+        };
+        level.rows.clear();
+        level.failure = None;
+        // The page on its way was read before the change.
+        if let Some((_, Want::Fetch(Fetch::Page { level: id, .. }))) = self.pending
+            && id == level.id
+        {
+            self.pending = None;
+        }
     }
 
     /// The rows shown, `first` to `first + count`: pages around them are read, those far

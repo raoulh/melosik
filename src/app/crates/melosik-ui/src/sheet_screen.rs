@@ -11,7 +11,7 @@ use melosik_core::{
 use slint::{ComponentHandle, Image, ModelRc, SharedPixelBuffer, VecModel};
 
 use crate::art::{self, RgbImage};
-use crate::browse_screen::BrowseScreen;
+use crate::browse_screen::{BrowseScreen, Then};
 use crate::sheet::{Answered, Choice, Content, LIBRARY, Offer, Pressed, QUEUED, Sheet};
 use crate::text::{Label, Lang};
 use crate::{AppWindow, Model, Page, SheetChoice, SheetData, SheetState, Theme, ToastData};
@@ -39,6 +39,8 @@ pub struct SheetScreen {
     rows: Rc<VecModel<SheetChoice>>,
     /// Under "Server unreachable": the host and the next attempt.
     server: String,
+    /// An answer came while the sheet was sliding in: it shows once the sheet is up.
+    held: bool,
     /// Runs while a banner shows, and only then.
     pub(crate) hide: slint::Timer,
     me: Weak<RefCell<Self>>,
@@ -59,6 +61,7 @@ impl SheetScreen {
                 keys: Rc::default(),
                 rows: Rc::default(),
                 server: String::new(),
+                held: false,
                 hide: slint::Timer::default(),
                 me: me.clone(),
             })
@@ -77,6 +80,7 @@ impl SheetScreen {
             cover: cover.unwrap_or_default(),
             ..SheetData::default()
         });
+        self.held = false;
         let request = self.sheet.open(of, offer);
         self.send(request);
         self.show(ui);
@@ -92,6 +96,7 @@ impl SheetScreen {
         {
             tracing::debug!("ui: item menu not dropped");
         }
+        self.held = false;
         ui.set_sheet_open(false);
     }
 
@@ -122,17 +127,39 @@ impl SheetScreen {
         }
     }
 
-    /// Returns whether the action it answers leads to Now playing.
+    /// Returns where the action it answers leads. `shown` is the list Browse shows.
     #[must_use]
-    pub fn answer(&mut self, ui: &AppWindow, answer: &LmsAnswer) -> bool {
+    pub fn answer(&mut self, ui: &AppWindow, answer: &LmsAnswer, shown: Option<u64>) -> Then {
         match self.sheet.answer(answer, (self.clock)()) {
-            Answered::Nothing => return false,
+            Answered::Nothing => {}
+            // Laying the menu out costs a long frame, and the sheet would jump.
+            Answered::Sheet if ui.get_sheet_rise() < 1.0 => self.held = true,
             Answered::Sheet => self.show(ui),
             Answered::Banner => self.show_banner(ui),
-            // Only from the list it was asked in: the page may have changed meanwhile.
-            Answered::Plays => return ui.get_page() == Page::Browse,
+            // Only from the list it was asked in: the user may have gone on meanwhile.
+            Answered::Plays { from } => {
+                if from.is_some()
+                    && from == shown
+                    && ui.get_page() == Page::Browse
+                    && !ui.get_menu_open()
+                    && !self.sheet.is_open()
+                {
+                    return Then::NowPlaying;
+                }
+            }
+            Answered::Changed => {
+                self.show_banner(ui);
+                return Then::Reread;
+            }
         }
-        false
+        Then::Stay
+    }
+
+    /// The sheet is up: what was answered while it slid in shows.
+    fn up(&mut self, ui: &AppWindow) {
+        if std::mem::take(&mut self.held) {
+            self.show(ui);
+        }
     }
 
     pub fn apply(&mut self, update: &UiUpdate) {
@@ -220,6 +247,12 @@ fn choices(choices: &[Choice]) -> Vec<SheetChoice> {
     choices.iter().map(choice).collect()
 }
 
+/// Whether a menu may open. A press begun before the alarm, the night clock or a change of page
+/// can still end in one.
+fn may_open(ui: &AppWindow) -> bool {
+    !ui.get_ringing() && !ui.get_asleep() && !ui.get_sliding()
+}
+
 /// `cover` at the size of the header: the renderer has no filter to reduce it, and would do it
 /// again on each frame of the slide.
 fn reduced(cover: Image, side: u32) -> Image {
@@ -261,7 +294,12 @@ pub fn wire_sheet(
     let (w, rows) = (with.clone(), browse.clone());
     ui.on_browse_item_menu(move |index| {
         w(&|s, ui| {
-            let (head, of) = rows.borrow().menu_of(index)?;
+            if !may_open(ui) {
+                return None;
+            }
+            let rows = rows.borrow();
+            let (head, of) = rows.menu_of(index)?;
+            s.sheet.set_from(rows.browse().shown_level());
             s.open(ui, head, of, LIBRARY);
             None
         });
@@ -269,6 +307,9 @@ pub fn wire_sheet(
     let w = with.clone();
     ui.on_now_menu(move || {
         w(&|s, ui| {
+            if !may_open(ui) {
+                return None;
+            }
             let model = model.borrow();
             let (track, of) = model.now_item()?;
             let head = Head {
@@ -276,6 +317,7 @@ pub fn wire_sheet(
                 subtitle: track.artist.clone(),
                 cover: ui.get_now().has_cover.then(|| ui.get_clock_cover()),
             };
+            s.sheet.set_from(None);
             s.open(ui, head, of, QUEUED);
             None
         });
@@ -284,6 +326,13 @@ pub fn wire_sheet(
     ui.on_sheet_close(move || {
         w(&|s, ui| {
             s.close(ui);
+            None
+        });
+    });
+    let w = with.clone();
+    ui.on_sheet_up(move || {
+        w(&|s, ui| {
+            s.up(ui);
             None
         });
     });

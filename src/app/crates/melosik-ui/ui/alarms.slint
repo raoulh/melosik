@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
-    AddButton, Banner, Button, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer, Rule, StatePanel,
-    Switch, Tap, TrashIcon, WarnIcon
+    AddButton, Banner, Button, CloudIcon, DragTap, DragWatch, Header, HeaderLeft, Lines, PressLayer, Rule,
+    StatePanel, Switch, Tap, TrashIcon
 } from "components.slint";
 
 export struct AlarmRow {
@@ -43,11 +43,11 @@ component AbsentBanner inherits Rectangle {
     background: Theme.card-solid;
     border-width: Theme.line;
     border-color: Theme.inset;
-    WarnIcon {
+    CloudIcon {
         x: Theme.gone-icon-x;
         y: Theme.gone-icon-y;
-        width: Theme.ic;
-        height: Theme.ic;
+        width: Theme.ic-s;
+        height: Theme.ic-s;
     }
     Text {
         x: Theme.gone-title-x;

@@ -1072,7 +1072,7 @@ mod tests {
     fn playing(mode: PlayMode, volume: u8, track: Option<Track>) -> UiUpdate {
         UiUpdate::NowPlaying(NowPlaying {
             mode,
-            volume,
+            volume: Some(volume),
             elapsed: S(80),
             track,
             ..Default::default()

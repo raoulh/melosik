@@ -159,7 +159,7 @@ fn track(title: &str, artist: &str, album: &str) -> Track {
 fn now(track: Option<Track>, volume: u8) -> UiUpdate {
     UiUpdate::NowPlaying(NowPlaying {
         mode: PlayMode::Play,
-        volume,
+        volume: Some(volume),
         elapsed: Duration::from_secs(80),
         tracks: if track.is_some() { 12 } else { 0 },
         track,

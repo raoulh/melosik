@@ -9,7 +9,7 @@
 # shellcheck source=mutants.sh
 . "$SQ_LIB/mutants.sh"
 SQ_BASE=main
-WT=$(sq_worktree "${1:-}")
+WT=$(sq_worktree "${1:-}") || exit 2
 FX=$SCRATCH/tmp/bin-contract-$(basename "$WT")
 failed=0
 
@@ -83,6 +83,26 @@ expect() {
         failed=1
     fi
 }
+
+# The whole output is the refusal: nothing was run after it.
+refused() {  # refused <message> <label> <cmd…>
+    local message=$1 label=$2 out rc
+    shift 2
+    out=$("$@" 2>&1)
+    rc=$?
+    if [ "$rc" -eq 2 ] && [ "$out" = "$message" ]; then
+        echo "ok   $label (rc=$rc)"
+    else
+        echo "FAIL $label: rc=$rc, expected 2 and only '$message'"
+        tail -20 <<<"$out"
+        failed=1
+    fi
+}
+
+refused 'usage: build <worktree> …' "build: no worktree argument" "$SQ_BIN/build"
+refused "worktree not found: $FX/absent" "build: no such worktree" "$SQ_BIN/build" "$FX/absent"
+refused 'usage: test <worktree> …' "test: no worktree argument" "$SQ_BIN/test"
+refused "worktree not found: $FX/absent" "test: no such worktree" "$SQ_BIN/test" "$FX/absent"
 
 expect 2 'unknown option' "build: bad option" "$SQ_BIN/build" "$FX" --bogus
 expect 3 'no src/bridge/Cargo.toml' "build: no bridge" "$SQ_BIN/build" "$FX" --target bridge
@@ -178,7 +198,43 @@ expect 0 'release/melosik: +ELF' "build: --target host on a shallow clone" \
 rm -rf "$FX/.git"
 
 lib "$GOOD"
-mkdir -p "$FX/docs/tasks"
+mkdir -p "$FX/docs/tasks" "$FX/docs/archive/tasks"
+rm -f "$FX"/docs/tasks/FX.* "$FX"/docs/archive/tasks/FX.*
+
+# choice <folder under docs> <flag> <mut.json: yes|no> <runners>
+choice() {
+    local got d=$FX/docs/$1
+    printf -- '---\nmutation: %s\n---\n' "$2" >"$d/FX.md"
+    rm -f "$d/FX.mut.json"
+    [ "$3" = yes ] && : >"$d/FX.mut.json"
+    got=$(SQ_TASK_ID=FX sq_mutant_runners "$FX")
+    if [ "$got" = "$4" ]; then
+        echo "ok   verify: mutant runners, $1, mutation $2, file $3"
+    else
+        echo "FAIL verify: mutant runners, $1, mutation $2, file $3: '$got', expected '$4'"
+        failed=1
+    fi
+    rm -f "$d"/FX.*
+}
+for d in tasks archive/tasks; do
+    choice "$d" true yes 'json diff'
+    choice "$d" true no 'json diff'
+    choice "$d" false yes json
+    choice "$d" false no ''
+done
+
+# refused <label> <pattern> <content>: an archived mut.json that the runner rejects before it
+# runs anything.
+refused() {
+    printf '%s\n' "$3" >"$FX/docs/archive/tasks/FX.mut.json"
+    expect 1 "$2" "verify: mut.json runner, $1" \
+        python3 -I "$SQ_LIB/mut_json.py" "$FX" FX "$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")"
+}
+refused 'empty list' '^summary: mut.json: error, no mutant in FX.mut.json' '{"mutants": []}'
+refused 'no list' '^summary: mut.json: error, FX.mut.json is not a mutant list' '{}'
+refused 'invalid JSON' '^summary: mut.json: error, FX.mut.json is not a mutant list' '{'
+rm -f "$FX/docs/archive/tasks/FX.mut.json"
+
 cat >"$FX/docs/tasks/FX.mut.json" <<'EOF'
 {"task": "FX", "repo": "melosik", "mutants": [
   {"id": "M01", "file": "src/app/src/lib.rs", "old": "x * 2", "new": "x + 2", "why": "killed", "expect": ["doubles"]},

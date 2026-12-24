@@ -12,7 +12,7 @@
 
 ## On what
 Never a worktree or a build for a review. The reviewer reads:
-1. the task file `docs/tasks/<ID>.md`;
+1. the task file `docs/tasks/<ID>.md` (`docs/archive/tasks/` once the task is closed);
 2. the diff: `gh pr diff <n>` if a PR exists, otherwise `scratch/<ID>/diff.patch`, written by
    explorer with `git diff main...<branch>`;
 3. the pack prepared by explorer: `scratch/<ID>/pack.md`;
@@ -34,7 +34,7 @@ The depth is decided at split time, in the task file, not by the reviewer.
 | update, signatures, network, root | + security-auditor |
 | UI | + ui-reviewer, 720×720 screenshots mandatory |
 | hardware (dimensions, parts, bill of materials, CAD, acoustics) | hw-reviewer |
-| `mutation: true` | the mutants must be killed in summary.md; a survivor is blocking. An equivalent mutant (no test can kill it) is removed from `mut.json`, its reason written in the review |
+| `mutation: true`, or a `mut.json` file | the mutants must be killed in summary.md; a survivor is blocking. An equivalent mutant (no test can kill it) is removed from `mut.json`, its reason written in the review |
 
 The proof is read in summary.md: the reviewer does not replay the campaign. What can only be
 proven on the board is checked in the test protocol: complete, runnable as is, expected result
@@ -43,6 +43,11 @@ explicit.
 ## Result
 - `scratch/<ID>/review.md` (or `hw-review.md`, `ui-review.md`, `security-review.md`): APPROVE
   or REQUEST CHANGES, SHA reviewed, `[blocking]` / `[nit]` findings with file:line.
+- With `mutation: true`, test-engineer writes `docs/tasks/<ID>.mut.json` before the review:
+  without the file the CI is red and nothing is reviewed.
+- Otherwise, when the task has guards to prove, the reviewer writes it with its first review.
+  The orchestrator commits it with the fixes or with the closing commit, so that it costs no
+  extra CI run.
 - REQUEST CHANGES: the orchestrator launches a **new** agent on the existing branch with the
   review file. The previous agent is never woken up. After three review cycles the
   orchestrator chooses between a short fourth round and a follow-up task, and tells the

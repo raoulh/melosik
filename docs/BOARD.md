@@ -145,8 +145,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the ribbon is not checked with the adapter board at the shifted place of the tail.
 - Acoustics (SQ-11): the concept page says 87 dB (87.5 on the sheet) and 130 Hz sealed, which
   is the 1.12 L chamber (0.8 L gives 142 Hz); the net volume of `plan.py` does not deduct the
-  radiator's own volume (10 % less moves the tuning to 71 Hz); `speaker_box.py --check` runs in
-  `bin/test` with P-4.
+  radiator's own volume (10 % less moves the tuning to 71 Hz).
 - The concept page still shows the Amp4 driven in I2S by the Luckfox (audio chain, sections,
   dimensions): bring it in line with D-28 and D-30 once SQ-42 and SQ-15 give the RP2040 board
   and its place; the "≈ 1.1 L net" label touches the magnet bar in the chamber section. The
@@ -379,7 +378,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   changes `bin/lib/lms_ctl.sh` or `lms_bench.sh` tests main's scripts against its own bench
   image (SQ-30 ran `.wt/…/bin/verify`). Taking `$WT/bin/lib` for those two tests in
   `tests.sh` fixes it, but conflicts with the item above: decide both together.
-- Subagent hooks after P-2 (claude-config af1095d): eight wait loops still pass, as before
+- Subagent hooks after P-2 and P-6 (claude-config ec8846d): deleting `scratch/` through the folder
+  above still passes (proposal P-10); eight wait loops still pass, as before
   (`range(600)`, `iter(int, 1)`, an aliased `sleep`, `Event().wait`, a helper function, Perl
   `for(;;)`, Node `setInterval`, `Atomics.wait`); `cargo llvm-cov` and `cargo mutants` are not
   in `HEAVY` (`hooks/subagent_sandbox.py:28`); a module planted in the cwd by an earlier call

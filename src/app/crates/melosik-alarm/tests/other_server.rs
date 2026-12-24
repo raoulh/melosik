@@ -1,16 +1,19 @@
-//! A ring, a snooze or an answer of one server once the player has joined another.
+//! A ring, a snooze or an answer of one server once another was chosen by hand.
 
+use std::net::Ipv4Addr;
 use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, LocalAlarm, Saved, Scheduler, Untold,
+    Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, KnownServer, LocalAlarm, Saved,
+    Scheduler, Untold,
 };
 use melosik_core::{BUILT_IN_SOUND, RingSound, ServerAlarm, ServerAlarmState};
 
 use AlarmAction::{PauseStream, PlayLocal, StopLocal};
 use AlarmInput::{
-    AlarmsOn, Boot, Deleted, OtherServer, Player, Server, ServerStop, Snooze, Stop, Synced, Tick,
+    AlarmsOn, Boot, Deleted, Identified, Joined, Player, Server, ServerStop, Snooze, Stop, Synced,
+    Tick,
 };
 use ServerAlarmState::{Idle, Ringing, Snoozed};
 
@@ -20,6 +23,7 @@ const SNOOZE: Duration = Duration::from_secs(9 * 60);
 const RING_MAX: Duration = Duration::from_secs(3600);
 /// Wednesday 2026-12-16 07:00 UTC.
 const DUE: u64 = 1_797_379_200 + 7 * 3600;
+const OTHER: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 2);
 
 fn due() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(DUE)
@@ -53,6 +57,12 @@ fn cfg() -> AlarmConfig {
 fn before() -> Scheduler {
     let saved = Saved {
         alarms: vec![alarm("a", 7 * 3600, Some(70))],
+        usual: Some(KnownServer {
+            uuid: Some("one".into()),
+            address: Ipv4Addr::new(192, 0, 2, 1),
+            name: None,
+            chosen: None,
+        }),
         ..Saved::default()
     };
     let mut s = Scheduler::new(saved, cfg(), TimeZone::UTC);
@@ -103,8 +113,26 @@ fn lose(s: &mut Scheduler, now: SystemTime) -> Vec<AlarmAction> {
 
 fn change(s: &mut Scheduler, now: SystemTime) -> Vec<AlarmAction> {
     let mut out = lose(s, now);
-    out.extend(s.on_input(OtherServer, now));
+    out.extend(join_chosen(s, now));
+    out
+}
+
+fn join_chosen(s: &mut Scheduler, now: SystemTime) -> Vec<AlarmAction> {
+    let server = KnownServer {
+        uuid: Some("two".into()),
+        address: OTHER,
+        name: None,
+        chosen: Some("192.0.2.2:9000".into()),
+    };
+    let mut out = s.on_input(Joined(OTHER), now);
     out.extend(s.on_input(Server { connected: true }, now));
+    out.extend(s.on_input(
+        Identified {
+            server,
+            picked: true,
+        },
+        now,
+    ));
     out
 }
 
@@ -250,10 +278,11 @@ fn an_answer_owed_to_a_server_is_told_to_that_one_only() {
             lose(&mut s, due() + 5 * SEC);
             press_alone(&mut s, input.clone(), answer, due() + 10 * SEC);
             let back = due() + MIN;
-            if other {
-                s.on_input(OtherServer, back);
-            }
-            let mut out = s.on_input(Server { connected: true }, back);
+            let mut out = if other {
+                join_chosen(&mut s, back)
+            } else {
+                s.on_input(Server { connected: true }, back)
+            };
             out.extend(tell(&mut s, Ringing, true, back + SEC));
             out.extend(tell(&mut s, Idle, true, back + 2 * SEC));
             tells(&out)
